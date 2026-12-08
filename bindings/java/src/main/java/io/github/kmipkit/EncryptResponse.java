@@ -95,7 +95,7 @@ public record EncryptResponse(
      * (the answer a handler gives to a Query), with memory of {@code marshal}.
      */
     void write(Marshal marshal, MemorySegment structure) {
-        marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier);
+        marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier, "EncryptResponse.uniqueIdentifier");
         marshal.bytes(structure, DATA, data);
         marshal.bytes(structure, IV_COUNTER_NONCE, ivCounterNonce);
         marshal.bytes(structure, CORRELATION_VALUE, correlationValue);

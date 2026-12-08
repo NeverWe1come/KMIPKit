@@ -85,7 +85,7 @@ public record ObtainLeaseResponse(
      * (the answer a handler gives to a Query), with memory of {@code marshal}.
      */
     void write(Marshal marshal, MemorySegment structure) {
-        marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier);
+        marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier, "ObtainLeaseResponse.uniqueIdentifier");
         marshal.integer(structure, LEASE_TIME, leaseTime);
         marshal.longInteger(structure, LAST_CHANGE_DATE, lastChangeDate);
     }

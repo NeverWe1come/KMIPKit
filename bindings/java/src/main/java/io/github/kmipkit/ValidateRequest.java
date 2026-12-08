@@ -117,7 +117,7 @@ public final class ValidateRequest extends Request<ValidateResponse> {
         MemorySegment structure = marshal.allocate(LAYOUT);
         structure.set(JAVA_LONG, 0, LAYOUT.byteSize());
         marshal.items(structure, CERTIFICATES, certificates);
-        marshal.ids(structure, UNIQUE_IDENTIFIERS, uniqueIdentifiers);
+        marshal.ids(structure, UNIQUE_IDENTIFIERS, uniqueIdentifiers, "ValidateRequest.uniqueIdentifiers");
         marshal.optionalLong(structure, VALIDITY_DATE, validityDate);
         return structure;
     }

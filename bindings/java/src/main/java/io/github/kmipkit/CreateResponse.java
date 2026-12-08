@@ -81,7 +81,7 @@ public record CreateResponse(
      */
     void write(Marshal marshal, MemorySegment structure) {
         marshal.integer(structure, OBJECT_TYPE, objectType);
-        marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier);
+        marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier, "CreateResponse.uniqueIdentifier");
     }
 
     /**

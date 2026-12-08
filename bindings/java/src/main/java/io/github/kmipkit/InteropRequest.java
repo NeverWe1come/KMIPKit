@@ -88,7 +88,7 @@ public final class InteropRequest extends Request<InteropResponse> {
         MemorySegment structure = marshal.allocate(LAYOUT);
         structure.set(JAVA_LONG, 0, LAYOUT.byteSize());
         marshal.integer(structure, INTEROP_FUNCTION, interopFunction);
-        marshal.text(structure, INTEROP_IDENTIFIER, interopIdentifier);
+        marshal.text(structure, INTEROP_IDENTIFIER, interopIdentifier, "InteropRequest.interopIdentifier");
         return structure;
     }
 

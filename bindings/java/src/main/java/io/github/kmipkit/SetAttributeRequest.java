@@ -105,7 +105,7 @@ public final class SetAttributeRequest extends Request<SetAttributeResponse> {
     MemorySegment write(Marshal marshal) {
         MemorySegment structure = marshal.allocate(LAYOUT);
         structure.set(JAVA_LONG, 0, LAYOUT.byteSize());
-        marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier);
+        marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier, "SetAttributeRequest.uniqueIdentifier");
         marshal.item(structure, NEW_ATTRIBUTE, newAttribute);
         return structure;
     }

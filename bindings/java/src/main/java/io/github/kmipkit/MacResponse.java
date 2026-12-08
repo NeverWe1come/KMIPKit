@@ -85,7 +85,7 @@ public record MacResponse(
      * (the answer a handler gives to a Query), with memory of {@code marshal}.
      */
     void write(Marshal marshal, MemorySegment structure) {
-        marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier);
+        marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier, "MacResponse.uniqueIdentifier");
         marshal.bytes(structure, MAC_DATA, macData);
         marshal.bytes(structure, CORRELATION_VALUE, correlationValue);
     }

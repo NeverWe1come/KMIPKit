@@ -80,8 +80,8 @@ public record CreateKeyPairResponse(
      * (the answer a handler gives to a Query), with memory of {@code marshal}.
      */
     void write(Marshal marshal, MemorySegment structure) {
-        marshal.id(structure, PRIVATE_KEY_UNIQUE_IDENTIFIER, privateKeyUniqueIdentifier);
-        marshal.id(structure, PUBLIC_KEY_UNIQUE_IDENTIFIER, publicKeyUniqueIdentifier);
+        marshal.id(structure, PRIVATE_KEY_UNIQUE_IDENTIFIER, privateKeyUniqueIdentifier, "CreateKeyPairResponse.privateKeyUniqueIdentifier");
+        marshal.id(structure, PUBLIC_KEY_UNIQUE_IDENTIFIER, publicKeyUniqueIdentifier, "CreateKeyPairResponse.publicKeyUniqueIdentifier");
     }
 
     /**

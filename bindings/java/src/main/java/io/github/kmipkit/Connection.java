@@ -5,7 +5,11 @@ import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * A server connected to a {@link Listener} ({@code kmip_connection} in C).
- * One thread at a time uses it; the others wait.
+ * One thread at a time uses it; the others wait. {@link #close()} from another
+ * thread waits until {@link #serve} returns, that is until the server closes
+ * the connection or gives the roles back (or the read times out): the C ABI
+ * has no way to interrupt it. A handler's function cannot use or close the
+ * connection it is called for ({@link IllegalStateException}).
  */
 public final class Connection implements AutoCloseable {
     private final Handle handle;
@@ -17,6 +21,7 @@ public final class Connection implements AutoCloseable {
     }
 
     private <T> T with(java.util.function.Function<MemorySegment, T> body) {
+        refuseReentry();
         lock.lock();
         try {
             return body.apply(handle.get("connection"));
@@ -67,9 +72,23 @@ public final class Connection implements AutoCloseable {
             Native.kmip_connection_serve(connection, structure, how, error)));
     }
 
-    /** Closes the connection. Closing twice does nothing. */
+    private void refuseReentry() {
+        if (lock.isHeldByCurrentThread()) {
+            throw new IllegalStateException("the connection is serving on this thread: a handler's function "
+                + "cannot use or close the connection it is called for");
+        }
+    }
+
+    /**
+     * Closes the connection, waiting for {@link #serve} in another thread to
+     * return. Closing twice does nothing.
+     *
+     * @throws IllegalStateException if called from a handler's function while
+     *     this connection serves
+     */
     @Override
     public void close() {
+        refuseReentry();
         lock.lock();
         try {
             handle.close();
@@ -80,6 +99,9 @@ public final class Connection implements AutoCloseable {
 
     @Override
     public String toString() {
-        return handle.isClosed() ? "Connection[closed]" : "Connection[" + peer() + "]";
+        if (handle.isClosed()) {
+            return "Connection[closed]";
+        }
+        return lock.isHeldByCurrentThread() ? "Connection[serving]" : "Connection[" + peer() + "]";
     }
 }

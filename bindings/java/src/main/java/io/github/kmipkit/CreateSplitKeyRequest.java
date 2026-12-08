@@ -252,7 +252,7 @@ public final class CreateSplitKeyRequest extends Request<CreateSplitKeyResponse>
         MemorySegment structure = marshal.allocate(LAYOUT);
         structure.set(JAVA_LONG, 0, LAYOUT.byteSize());
         marshal.integer(structure, OBJECT_TYPE, objectType);
-        marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier);
+        marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier, "CreateSplitKeyRequest.uniqueIdentifier");
         marshal.integer(structure, SPLIT_KEY_PARTS, splitKeyParts);
         marshal.integer(structure, SPLIT_KEY_THRESHOLD, splitKeyThreshold);
         marshal.integer(structure, SPLIT_KEY_METHOD, splitKeyMethod);

@@ -134,7 +134,7 @@ public final class DeleteAttributeRequest extends Request<DeleteAttributeRespons
     MemorySegment write(Marshal marshal) {
         MemorySegment structure = marshal.allocate(LAYOUT);
         structure.set(JAVA_LONG, 0, LAYOUT.byteSize());
-        marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier);
+        marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier, "DeleteAttributeRequest.uniqueIdentifier");
         marshal.item(structure, CURRENT_ATTRIBUTE, currentAttribute);
         marshal.item(structure, ATTRIBUTE_REFERENCE, attributeReference);
         return structure;

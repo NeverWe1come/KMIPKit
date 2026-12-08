@@ -48,10 +48,20 @@ public record Event(
     private static final long ERROR = Layouts.offset(Structs.KMIP_EVENT, "error");
     private static final long HINT = Layouts.offset(Structs.KMIP_EVENT, "hint");
 
+    /** The kind; one this binding does not know is {@link EventKind#OTHER}, not lost. */
+    static EventKind kind(int number) {
+        for (EventKind kind : EventKind.values()) {
+            if (kind.number() == number && kind != EventKind.OTHER) {
+                return kind;
+            }
+        }
+        return EventKind.OTHER;
+    }
+
     static Event read(MemorySegment pointer) {
         MemorySegment event = pointer.reinterpret(Structs.KMIP_EVENT.byteSize());
         return new Event(
-            EventKind.of(event.get(JAVA_INT, KIND)),
+            kind(event.get(JAVA_INT, KIND)),
             CNames.translate(Read.cText(event.get(ADDRESS, TEXT))),
             Read.cText(event.get(ADDRESS, MESSAGE)),
             event.get(JAVA_LONG, ELAPSED),

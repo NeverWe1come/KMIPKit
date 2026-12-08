@@ -134,7 +134,7 @@ public final class RevokeRequest extends Request<RevokeResponse> {
     MemorySegment write(Marshal marshal) {
         MemorySegment structure = marshal.allocate(LAYOUT);
         structure.set(JAVA_LONG, 0, LAYOUT.byteSize());
-        marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier);
+        marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier, "RevokeRequest.uniqueIdentifier");
         marshal.item(structure, REVOCATION_REASON, revocationReason);
         marshal.optionalLong(structure, COMPROMISE_OCCURRENCE_DATE, compromiseOccurrenceDate);
         return structure;

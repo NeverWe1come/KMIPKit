@@ -78,7 +78,7 @@ public final class GetAttributeListRequest extends Request<GetAttributeListRespo
     MemorySegment write(Marshal marshal) {
         MemorySegment structure = marshal.allocate(LAYOUT);
         structure.set(JAVA_LONG, 0, LAYOUT.byteSize());
-        marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier);
+        marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier, "GetAttributeListRequest.uniqueIdentifier");
         return structure;
     }
 

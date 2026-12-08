@@ -165,7 +165,7 @@ public final class DeriveKeyRequest extends Request<DeriveKeyResponse> {
         MemorySegment structure = marshal.allocate(LAYOUT);
         structure.set(JAVA_LONG, 0, LAYOUT.byteSize());
         marshal.integer(structure, OBJECT_TYPE, objectType);
-        marshal.ids(structure, UNIQUE_IDENTIFIERS, uniqueIdentifiers);
+        marshal.ids(structure, UNIQUE_IDENTIFIERS, uniqueIdentifiers, "DeriveKeyRequest.uniqueIdentifiers");
         marshal.integer(structure, DERIVATION_METHOD, derivationMethod);
         marshal.item(structure, DERIVATION_PARAMETERS, derivationParameters);
         marshal.attributes(structure, ATTRIBUTES, attributes);

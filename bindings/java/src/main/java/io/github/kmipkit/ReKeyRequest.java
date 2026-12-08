@@ -157,7 +157,7 @@ public final class ReKeyRequest extends Request<ReKeyResponse> {
     MemorySegment write(Marshal marshal) {
         MemorySegment structure = marshal.allocate(LAYOUT);
         structure.set(JAVA_LONG, 0, LAYOUT.byteSize());
-        marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier);
+        marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier, "ReKeyRequest.uniqueIdentifier");
         marshal.optionalInteger(structure, OFFSET, offset);
         marshal.attributes(structure, ATTRIBUTES, attributes);
         marshal.integers(structure, PROTECTION_STORAGE_MASKS, protectionStorageMasks);

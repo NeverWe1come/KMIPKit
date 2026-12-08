@@ -272,10 +272,14 @@ public final class Item {
      * @return the item
      */
     public static Item uniqueIdentifier(int tag, String text, KmipVersion version) {
+        Objects.requireNonNull(text, "text");
         try (Arena arena = Arena.ofConfined()) {
-            MemorySegment pointer = Native.kmip_item_unique_identifier(
-                tag, arena.allocateFrom(text, StandardCharsets.UTF_8), version.number());
-            return owned(pointer, "the identifier " + text);
+            MemorySegment c = Marshal.cText(arena, text, "the identifier");
+            try {
+                return owned(Native.kmip_item_unique_identifier(tag, c, version.number()), "the identifier " + text);
+            } finally {
+                c.fill((byte) 0);
+            }
         }
     }
 
@@ -624,7 +628,7 @@ public final class Item {
 
     /** Calls {@code make} with the text as C text, erased afterwards. */
     private MemorySegment withText(Arena arena, java.util.function.Function<MemorySegment, MemorySegment> make) {
-        MemorySegment text = arena.allocateFrom((String) value, StandardCharsets.UTF_8);
+        MemorySegment text = Marshal.cText(arena, (String) value, "the text of " + label());
         try {
             return make.apply(text);
         } finally {
@@ -728,6 +732,22 @@ public final class Item {
         return 31 * hash + (value instanceof byte[] bytes ? Arrays.hashCode(bytes) : value.hashCode());
     }
 
+    /**
+     * The texts that are secrets, hidden by {@link #toString()}: the same
+     * list as the library's (SECRET_TEXT of crates/kmipkit/src/codec/describe.rs).
+     */
+    private static final int[] SECRET_TEXT = {Tag.PASSWORD, Tag.ONE_TIME_PASSWORD};
+
+    /** Whether a text with this tag is a secret, and never shown. */
+    static boolean isSecretText(int tag) {
+        for (int secret : SECRET_TEXT) {
+            if (secret == tag) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private String label() {
         String name = Kmip.tagName(tag);
         return name != null ? name : String.format("0x%06X", tag);
@@ -750,8 +770,7 @@ public final class Item {
                 out.append('}');
             }
             case byte[] bytes -> out.append("=<").append(bytes.length).append(" bytes>");
-            // A password is the one text that is a secret.
-            case String text when tag == Tag.PASSWORD -> out.append("=<").append(text.length()).append(" characters>");
+            case String text when isSecretText(tag) -> out.append("=<").append(text.length()).append(" characters>");
             default -> out.append('=').append(value);
         }
         return out.toString();

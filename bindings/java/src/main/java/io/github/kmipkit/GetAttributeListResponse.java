@@ -81,7 +81,7 @@ public record GetAttributeListResponse(
      * (the answer a handler gives to a Query), with memory of {@code marshal}.
      */
     void write(Marshal marshal, MemorySegment structure) {
-        marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier);
+        marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier, "GetAttributeListResponse.uniqueIdentifier");
         marshal.items(structure, ATTRIBUTE_REFERENCES, attributeReferences);
     }
 

@@ -9,7 +9,6 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.WeakHashMap;
-import java.util.concurrent.locks.ReadWriteLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -34,7 +33,7 @@ import java.util.function.Function;
 public final class Pool implements AutoCloseable {
     private final Handle handle;
     /** Taking a client shares the pool; closing it does not. */
-    private final ReadWriteLock lock = new ReentrantReadWriteLock();
+    private final ReentrantReadWriteLock lock = new ReentrantReadWriteLock();
     /** The clients lent and not given back: weakly, so that a lost one is collected. */
     private final Set<Client> lent = Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
 
@@ -148,9 +147,25 @@ public final class Pool implements AutoCloseable {
     /**
      * Closes the clients it lent (waiting for a call one of them is making),
      * then the pool. Closing twice does nothing.
+     *
+     * @throws IllegalStateException if called from a function the library
+     *     calls (the pool's trace) while this thread takes a connection of the
+     *     pool or makes a call with one: closing would free what that call uses
      */
     @Override
     public void close() {
+        if (lock.getReadHoldCount() > 0) {
+            throw new IllegalStateException("the pool is lending a connection on this thread: "
+                + "its trace cannot close it");
+        }
+        synchronized (lent) {
+            for (Client client : lent) {
+                if (client.inCall()) {
+                    throw new IllegalStateException("a client of the pool is in a call on this thread: "
+                        + "a function the library calls cannot close the pool");
+                }
+            }
+        }
         lock.writeLock().lock();
         try {
             // No client can be taken while the others are closed.
@@ -169,6 +184,9 @@ public final class Pool implements AutoCloseable {
 
     @Override
     public String toString() {
-        return handle.isClosed() ? "Pool[closed]" : "Pool[size=" + size() + ", idle=" + idle() + "]";
+        if (handle.isClosed()) {
+            return "Pool[closed]";
+        }
+        return "Pool[size=" + size() + ", idle=" + idle() + "]";
     }
 }

@@ -107,7 +107,7 @@ public final class GetAttributesRequest extends Request<GetAttributesResponse> {
     MemorySegment write(Marshal marshal) {
         MemorySegment structure = marshal.allocate(LAYOUT);
         structure.set(JAVA_LONG, 0, LAYOUT.byteSize());
-        marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier);
+        marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier, "GetAttributesRequest.uniqueIdentifier");
         marshal.items(structure, ATTRIBUTE_REFERENCES, attributeReferences);
         return structure;
     }

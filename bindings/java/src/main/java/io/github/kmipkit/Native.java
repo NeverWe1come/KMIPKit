@@ -1208,6 +1208,12 @@ final class Native {
 
     /**
      * Closes a connection, or gives it back to its pool. Null is accepted.
+     *
+     * What was changed on a client of a pool ({@code kmip_client_set_trace},
+     * {@code kmip_client_add_credential}, {@code kmip_client_add_vendor},
+     * {@code kmip_client_set_unreadable_attributes}) ends here: the pool lends the
+     * connection again as it makes them, and a trace function set on it is not
+     * called after this returns.
      */
     static void kmip_client_free(MemorySegment client) {
         try {
@@ -2048,6 +2054,11 @@ final class Native {
     /**
      * Waits for a server to connect and does the TLS handshake with it.
      * {@code connection} receives it, to free with {@code kmip_connection_free}.
+     *
+     * It waits for as long as it takes: nothing interrupts it. The listener
+     * must not be freed while a thread waits here; a program that wants to stop
+     * such a thread connects to the port itself, and frees the listener when
+     * the call has returned.
      */
     static int kmip_listener_accept(MemorySegment listenerPointer, MemorySegment connection, MemorySegment error) {
         try {
@@ -2061,7 +2072,8 @@ final class Native {
         Library.function("kmip_listener_free", FunctionDescriptor.ofVoid(ADDRESS));
 
     /**
-     * Stops listening. Null is accepted.
+     * Stops listening, once no thread is inside {@code kmip_listener_accept} with
+     * it. Null is accepted.
      */
     static void kmip_listener_free(MemorySegment listener) {
         try {

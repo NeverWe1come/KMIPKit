@@ -103,7 +103,7 @@ public final class GetUsageAllocationRequest extends Request<GetUsageAllocationR
     MemorySegment write(Marshal marshal) {
         MemorySegment structure = marshal.allocate(LAYOUT);
         structure.set(JAVA_LONG, 0, LAYOUT.byteSize());
-        marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier);
+        marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier, "GetUsageAllocationRequest.uniqueIdentifier");
         marshal.longInteger(structure, USAGE_LIMITS_COUNT, usageLimitsCount);
         return structure;
     }

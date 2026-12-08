@@ -176,7 +176,7 @@ public final class ExportRequest extends Request<ExportResponse> {
     MemorySegment write(Marshal marshal) {
         MemorySegment structure = marshal.allocate(LAYOUT);
         structure.set(JAVA_LONG, 0, LAYOUT.byteSize());
-        marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier);
+        marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier, "ExportRequest.uniqueIdentifier");
         marshal.integer(structure, KEY_FORMAT_TYPE, keyFormatType);
         marshal.integer(structure, KEY_WRAP_TYPE, keyWrapType);
         marshal.integer(structure, KEY_COMPRESSION_TYPE, keyCompressionType);

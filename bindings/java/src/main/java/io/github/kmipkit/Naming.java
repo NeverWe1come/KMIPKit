@@ -64,7 +64,7 @@ public final class Naming {
     MemorySegment write(Marshal marshal) {
         MemorySegment structure = marshal.allocate(Structs.KMIP_NAMING);
         structure.set(JAVA_LONG, SIZE, Structs.KMIP_NAMING.byteSize());
-        marshal.texts(structure, VENDORS, vendors);
+        marshal.texts(structure, VENDORS, vendors, "Naming.vendors");
         structure.set(JAVA_BOOLEAN, VENDOR_NAMES, vendorNames);
         structure.set(JAVA_BOOLEAN, HEXADECIMAL, hexadecimalEnumerations);
         return structure;

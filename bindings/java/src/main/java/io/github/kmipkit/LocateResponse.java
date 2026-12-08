@@ -82,7 +82,7 @@ public record LocateResponse(
      */
     void write(Marshal marshal, MemorySegment structure) {
         marshal.optionalInteger(structure, LOCATED_ITEMS, locatedItems);
-        marshal.ids(structure, UNIQUE_IDENTIFIERS, uniqueIdentifiers);
+        marshal.ids(structure, UNIQUE_IDENTIFIERS, uniqueIdentifiers, "LocateResponse.uniqueIdentifiers");
     }
 
     /**

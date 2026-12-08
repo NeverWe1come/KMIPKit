@@ -163,7 +163,7 @@ public final class JoinSplitKeyRequest extends Request<JoinSplitKeyResponse> {
         MemorySegment structure = marshal.allocate(LAYOUT);
         structure.set(JAVA_LONG, 0, LAYOUT.byteSize());
         marshal.integer(structure, OBJECT_TYPE, objectType);
-        marshal.ids(structure, UNIQUE_IDENTIFIERS, uniqueIdentifiers);
+        marshal.ids(structure, UNIQUE_IDENTIFIERS, uniqueIdentifiers, "JoinSplitKeyRequest.uniqueIdentifiers");
         marshal.integer(structure, SECRET_DATA_TYPE, secretDataType);
         marshal.attributes(structure, ATTRIBUTES, attributes);
         marshal.integers(structure, PROTECTION_STORAGE_MASKS, protectionStorageMasks);

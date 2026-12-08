@@ -95,7 +95,7 @@ public record Pkcs11Response(
      * (the answer a handler gives to a Query), with memory of {@code marshal}.
      */
     void write(Marshal marshal, MemorySegment structure) {
-        marshal.text(structure, INTERFACE, interface_);
+        marshal.text(structure, INTERFACE, interface_, "Pkcs11Response.interface_");
         marshal.integer(structure, FUNCTION, function);
         marshal.bytes(structure, CORRELATION_VALUE, correlationValue);
         marshal.bytes(structure, OUTPUT_PARAMETERS, outputParameters);

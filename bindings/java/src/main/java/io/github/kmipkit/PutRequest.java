@@ -193,9 +193,9 @@ public final class PutRequest extends Request<PutResponse> {
     MemorySegment write(Marshal marshal) {
         MemorySegment structure = marshal.allocate(LAYOUT);
         structure.set(JAVA_LONG, 0, LAYOUT.byteSize());
-        marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier);
+        marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier, "PutRequest.uniqueIdentifier");
         marshal.integer(structure, PUT_FUNCTION, putFunction);
-        marshal.id(structure, REPLACED_UNIQUE_IDENTIFIER, replacedUniqueIdentifier);
+        marshal.id(structure, REPLACED_UNIQUE_IDENTIFIER, replacedUniqueIdentifier, "PutRequest.replacedUniqueIdentifier");
         marshal.item(structure, OBJECT, object);
         marshal.attributes(structure, ATTRIBUTES, attributes);
         return structure;

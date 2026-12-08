@@ -276,7 +276,7 @@ public final class SignatureVerifyRequest extends Request<SignatureVerifyRespons
     MemorySegment write(Marshal marshal) {
         MemorySegment structure = marshal.allocate(LAYOUT);
         structure.set(JAVA_LONG, 0, LAYOUT.byteSize());
-        marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier);
+        marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier, "SignatureVerifyRequest.uniqueIdentifier");
         marshal.item(structure, CRYPTOGRAPHIC_PARAMETERS, cryptographicParameters);
         marshal.data(structure, DATA, data);
         marshal.bytes(structure, DIGESTED_DATA, digestedData);

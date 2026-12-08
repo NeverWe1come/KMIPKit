@@ -1,6 +1,7 @@
 package io.github.kmipkit;
 
 import io.github.kmipkit.spec.NameType;
+import io.github.kmipkit.spec.Tag;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.nio.charset.StandardCharsets;
@@ -331,37 +332,15 @@ public final class Attributes implements Iterable<Item> {
     /** The C list, for the caller to free with {@code kmip_attributes_free}. */
     MemorySegment toNative() {
         MemorySegment list = Native.kmip_attributes_new();
+        List<MemorySegment> secrets = new ArrayList<>();
         try (Arena arena = Arena.ofConfined()) {
-            List<MemorySegment> secrets = new ArrayList<>();
-            for (Added each : added) {
-                boolean done = switch (each.how) {
-                    case INTEGER -> Native.kmip_attributes_add_integer(list, each.tag, (Integer) each.value);
-                    case MASK -> Native.kmip_attributes_add_mask(list, each.tag, (Integer) each.value);
-                    case LONG -> Native.kmip_attributes_add_long_integer(list, each.tag, (Long) each.value);
-                    case ENUMERATION -> Native.kmip_attributes_add_enumeration(list, each.tag, (Integer) each.value);
-                    case BOOLEAN -> Native.kmip_attributes_add_boolean(list, each.tag, (Boolean) each.value);
-                    case TEXT -> Native.kmip_attributes_add_text(list, each.tag, text(arena, secrets, (String) each.value));
-                    case BYTES -> {
-                        byte[] bytes = (byte[]) each.value;
-                        MemorySegment copy = arena.allocate(Math.max(bytes.length, 1));
-                        MemorySegment.copy(bytes, 0, copy, java.lang.foreign.ValueLayout.JAVA_BYTE, 0, bytes.length);
-                        secrets.add(copy);
-                        yield Native.kmip_attributes_add_bytes(list, each.tag, copy, bytes.length);
-                    }
-                    case DATE_TIME -> Native.kmip_attributes_add_date_time(list, each.tag, (Long) each.value);
-                    case INTERVAL -> Native.kmip_attributes_add_interval(list, each.tag, (Integer) each.value);
-                    case NAME -> Native.kmip_attributes_add_name(list, text(arena, secrets, (String) each.value), each.extra);
-                    // Both take the item they are given, whatever happens.
-                    case ITEM -> Native.kmip_attributes_add_item(list, ((Item) each.value).toNative());
-                    case RAW -> Native.kmip_attributes_add_raw(list, ((Item) each.value).toNative());
-                };
-                if (!done) {
-                    throw new KmipException(ErrorKind.INVALID_ARGUMENT, String.format(
-                        "the attribute with tag 0x%06X cannot be added: the tag is not one", each.tag));
+            try {
+                add(list, arena, secrets);
+            } finally {
+                // Erased whether or not the list could be made: some are secrets.
+                for (MemorySegment secret : secrets) {
+                    secret.fill((byte) 0);
                 }
-            }
-            for (MemorySegment secret : secrets) {
-                secret.fill((byte) 0);
             }
             return list;
         } catch (RuntimeException failure) {
@@ -370,8 +349,40 @@ public final class Attributes implements Iterable<Item> {
         }
     }
 
-    private static MemorySegment text(Arena arena, List<MemorySegment> secrets, String text) {
-        MemorySegment segment = arena.allocateFrom(text, StandardCharsets.UTF_8);
+    private void add(MemorySegment list, Arena arena, List<MemorySegment> secrets) {
+        for (Added each : added) {
+            boolean done = switch (each.how) {
+                case INTEGER -> Native.kmip_attributes_add_integer(list, each.tag, (Integer) each.value);
+                case MASK -> Native.kmip_attributes_add_mask(list, each.tag, (Integer) each.value);
+                case LONG -> Native.kmip_attributes_add_long_integer(list, each.tag, (Long) each.value);
+                case ENUMERATION -> Native.kmip_attributes_add_enumeration(list, each.tag, (Integer) each.value);
+                case BOOLEAN -> Native.kmip_attributes_add_boolean(list, each.tag, (Boolean) each.value);
+                case TEXT -> Native.kmip_attributes_add_text(list, each.tag, text(arena, secrets, (String) each.value, each.tag));
+                case BYTES -> {
+                    byte[] bytes = (byte[]) each.value;
+                    MemorySegment copy = arena.allocate(Math.max(bytes.length, 1));
+                    MemorySegment.copy(bytes, 0, copy, java.lang.foreign.ValueLayout.JAVA_BYTE, 0, bytes.length);
+                    secrets.add(copy);
+                    yield Native.kmip_attributes_add_bytes(list, each.tag, copy, bytes.length);
+                }
+                case DATE_TIME -> Native.kmip_attributes_add_date_time(list, each.tag, (Long) each.value);
+                case INTERVAL -> Native.kmip_attributes_add_interval(list, each.tag, (Integer) each.value);
+                case NAME -> Native.kmip_attributes_add_name(list, text(arena, secrets, (String) each.value, Tag.NAME), each.extra);
+                // Both take the item they are given, whatever happens.
+                case ITEM -> Native.kmip_attributes_add_item(list, ((Item) each.value).toNative());
+                case RAW -> Native.kmip_attributes_add_raw(list, ((Item) each.value).toNative());
+            };
+            if (!done) {
+                throw new KmipException(ErrorKind.INVALID_ARGUMENT, String.format(
+                    "the attribute with tag 0x%06X cannot be added: the tag is not one", each.tag));
+            }
+        }
+    }
+
+    private static MemorySegment text(Arena arena, List<MemorySegment> secrets, String text, int tag) {
+        String name = Kmip.tagName(tag);
+        MemorySegment segment = Marshal.cText(arena, text,
+            "the attribute " + (name != null ? name : String.format("0x%06X", tag)));
         secrets.add(segment);
         return segment;
     }

@@ -153,7 +153,7 @@ public final class CheckRequest extends Request<CheckResponse> {
     MemorySegment write(Marshal marshal) {
         MemorySegment structure = marshal.allocate(LAYOUT);
         structure.set(JAVA_LONG, 0, LAYOUT.byteSize());
-        marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier);
+        marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier, "CheckRequest.uniqueIdentifier");
         marshal.optionalLong(structure, USAGE_LIMITS_COUNT, usageLimitsCount);
         marshal.optionalInteger(structure, CRYPTOGRAPHIC_USAGE_MASK, cryptographicUsageMask);
         marshal.optionalInteger(structure, LEASE_TIME, leaseTime);

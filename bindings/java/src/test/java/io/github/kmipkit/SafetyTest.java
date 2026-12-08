@@ -1,0 +1,239 @@
+package io.github.kmipkit;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.github.kmipkit.spec.CredentialType;
+import io.github.kmipkit.spec.Operation;
+import io.github.kmipkit.spec.PutFunction;
+import io.github.kmipkit.spec.QueryFunction;
+import io.github.kmipkit.spec.ResultReason;
+import io.github.kmipkit.spec.ResultStatus;
+import io.github.kmipkit.spec.Tag;
+import io.github.kmipkit.vendors.Cosmian;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.Test;
+
+/** What the review of the binding found, each a case that failed before. */
+class SafetyTest {
+    private static final QueryRequest QUERY = new QueryRequest()
+        .queryFunctions(List.of(QueryFunction.QUERY_OPERATIONS, QueryFunction.QUERY_SERVER_INFORMATION));
+
+    private static Client loopBack(Handler handler) {
+        return Client.over(request -> Kmip.respond(handler, request).reply(), KmipVersion.V3_0);
+    }
+
+    private static KmipException invalid(org.junit.jupiter.api.function.Executable call) {
+        KmipException failure = assertThrows(KmipException.class, call);
+        assertEquals(ErrorKind.INVALID_ARGUMENT, failure.kind(), failure.toString());
+        return failure;
+    }
+
+    // ---- Texts C cannot hold
+
+    @Test
+    void aTextWithANulIsRefusedNamingTheField() {
+        try (Client client = loopBack(new Handler())) {
+            KmipException id = invalid(() -> client.validateRequest(new GetRequest().uniqueIdentifier("a\0b")));
+            assertTrue(id.getMessage().contains("GetRequest.uniqueIdentifier"), id.getMessage());
+        }
+        KmipException password = invalid(() -> Client.connect(
+            TestServer.get().options().credential("someone", "pass\0word")));
+        assertTrue(password.getMessage().contains("ClientOptions.password"), password.getMessage());
+        assertFalse(password.getMessage().contains("pass\0word"), "the message shows the password");
+
+        KmipException text = invalid(() -> Item.text(Tag.NAME_VALUE, "abc\0def").encode(Encoding.TTLV));
+        assertTrue(text.getMessage().contains("Name Value"), text.getMessage());
+        invalid(() -> new Attributes().addText(Tag.OBJECT_GROUP, "group\0").items());
+        invalid(() -> new Attributes().addName("name\0").items());
+        invalid(() -> Item.uniqueIdentifier(Tag.UNIQUE_IDENTIFIER, "id\0", KmipVersion.V2_1));
+    }
+
+    // ---- A handler's answer
+
+    @Test
+    void aListSetToNullInAQueryAnswerIsCleared() {
+        Handler handler = new Handler().onQuery((query, version, answer) -> {
+            assertFalse(answer.operations().isEmpty(), "the library's answer has operations");
+            return answer.withOperations(null).withVendorIdentification("mine");
+        });
+        try (Client client = loopBack(handler)) {
+            QueryResponse answer = client.query(QUERY);
+            assertEquals("mine", answer.vendorIdentification());
+            assertTrue(answer.operations() == null || answer.operations().isEmpty(),
+                "operations: " + answer.operations());
+        }
+    }
+
+    @Test
+    void whatAHandlerThrowsStaysOnThisSide() {
+        Handler handler = new Handler().onPut(put -> {
+            throw new IllegalStateException("the database password is hunter2");
+        });
+        try (Client server = loopBack(handler)) {
+            KmipException refused = assertThrows(KmipException.class, () -> server.put(new PutRequest()
+                .uniqueIdentifier("k").putFunction(PutFunction.NEW).object(ServeTest.symmetricKey())));
+            assertEquals(ResultReason.GENERAL_FAILURE, refused.resultReason());
+            assertEquals(Handler.UNEXPECTED, refused.resultMessage());
+        }
+    }
+
+    // ---- Transports and events
+
+    @Test
+    void anErrorOfATransportIsTheFailureOfTheExchange() {
+        try (Client client = Client.over(request -> {
+            throw new AssertionError("the tunnel broke hard");
+        }, KmipVersion.V2_1)) {
+            KmipException failure = assertThrows(KmipException.class,
+                () -> client.get(new GetRequest().uniqueIdentifier("x")));
+            assertTrue(failure.getMessage().contains("the tunnel broke hard"), failure.getMessage());
+        }
+    }
+
+    @Test
+    void anEventOfANewerLibraryIsNotLost() {
+        assertEquals(EventKind.FAILED, Event.kind(Abi.EVENT_FAILED));
+        assertEquals(EventKind.OTHER, Event.kind(99));
+        assertEquals(EventKind.OTHER, Event.kind(-1));
+    }
+
+    // ---- Durations and retries
+
+    @Test
+    void durationsMeanWhatTheySay() {
+        assertThrows(IllegalArgumentException.class, () -> new ClientOptions().timeout(Duration.ZERO));
+        assertThrows(IllegalArgumentException.class, () -> new ClientOptions().connectTimeout(Duration.ZERO));
+        assertThrows(IllegalArgumentException.class, () -> new ListenerOptions("127.0.0.1:0").timeout(Duration.ZERO));
+        assertEquals(0, ClientOptions.millis(null));
+        assertEquals(-1, ClientOptions.millis(Duration.ofSeconds(-1)));
+        assertEquals(1, ClientOptions.millis(Duration.ofNanos(1)));
+        assertEquals(1, ClientOptions.millis(Duration.ZERO), "a pool wait of zero does not wait");
+        assertEquals(Long.MAX_VALUE, ClientOptions.millis(Duration.ofSeconds(Long.MAX_VALUE)));
+
+        assertThrows(IllegalArgumentException.class, () -> new Retry(-1, Duration.ZERO, 0, null, null));
+        assertThrows(IllegalArgumentException.class, () -> new Retry(1, Duration.ofMillis(-1), 0, null, null));
+        assertThrows(IllegalArgumentException.class, () -> new Retry(1, Duration.ZERO, -2, null, null));
+        assertThrows(IllegalArgumentException.class,
+            () -> new Retry(1, Duration.ZERO, 0, Duration.ofSeconds(-1), null));
+
+        // As long as Java can say: no ArithmeticException, and it connects.
+        ClientOptions longest = TestServer.get().options()
+            .timeout(Duration.ofSeconds(Long.MAX_VALUE))
+            .connectTimeout(Duration.ofSeconds(Long.MAX_VALUE))
+            .retry(new Retry(1, Duration.ofSeconds(Long.MAX_VALUE), 0, Duration.ofSeconds(Long.MAX_VALUE), null));
+        try (Client client = Client.connect(longest)) {
+            assertEquals(KmipVersion.V2_1, client.version());
+        }
+    }
+
+    // ---- What the tests did not cover
+
+    @Test
+    void optionsWithRetryAndVendors() {
+        ClientOptions options = TestServer.get().options()
+            .retry(new Retry(2, Duration.ofMillis(50), 2, Duration.ofSeconds(1), List.of(Operation.CREATE)))
+            .vendor(Vendor.of(Cosmian.PRODUCT, 5, 30, 0))
+            .vendor(Vendor.of("cosmian"));
+        assertTrue(options.toString().contains("retry=Retry[attempts=2"), options.toString());
+        try (Client client = Client.connect(options)) {
+            assertEquals(KmipVersion.V2_1, client.version());
+            // The vendor's tag is known to the client: a field of it can be sent.
+            client.validateRequest(new GetRequest().uniqueIdentifier("x"),
+                new Call().extension(Item.structure(Cosmian.TAG_CERTIFICATE_ATTRIBUTES)));
+        }
+    }
+
+    @Test
+    void credentialsVendorsAndUnreadableAttributesOnAClient() {
+        try (Client client = loopBack(new Handler())) {
+            client.addCredential(Item.structure(Tag.CREDENTIAL,
+                Item.enumeration(Tag.CREDENTIAL_TYPE, CredentialType.USERNAME_AND_PASSWORD),
+                Item.structure(Tag.CREDENTIAL_VALUE,
+                    Item.text(Tag.USERNAME, "someone"), Item.text(Tag.PASSWORD, "hunter2"))));
+            String preview = client.previewRequest(QUERY);
+            assertTrue(preview.contains("Credential"), preview);
+            assertTrue(preview.contains("someone"), preview);
+            assertFalse(preview.contains("hunter2"), preview);
+            client.query(QUERY);
+
+            assertThrows(KmipException.class, () -> client.addCredential(Item.text(Tag.USERNAME, "not a credential")));
+            client.addVendor(Vendor.of(Cosmian.PRODUCT));
+            assertThrows(KmipException.class, () -> client.addVendor(Vendor.of("nobody we know")));
+            client.setUnreadableAttributes(UnreadableAttributes.KEEP);
+            client.setUnreadableAttributes(UnreadableAttributes.FAIL);
+            client.query(QUERY);
+        }
+    }
+
+    @Test
+    void aPendingAnswerGivesItsCorrelationValue() {
+        byte[] correlation = {1, 2, 3, 4};
+        Transport pending = request -> Item.structure(Tag.RESPONSE_MESSAGE,
+            Item.structure(Tag.RESPONSE_HEADER,
+                Item.structure(Tag.PROTOCOL_VERSION,
+                    Item.integer(Tag.PROTOCOL_VERSION_MAJOR, 2), Item.integer(Tag.PROTOCOL_VERSION_MINOR, 1)),
+                Item.dateTime(Tag.TIME_STAMP, Instant.now()),
+                Item.integer(Tag.BATCH_COUNT, 1)),
+            Item.structure(Tag.BATCH_ITEM,
+                Item.enumeration(Tag.OPERATION, Operation.GET),
+                Item.enumeration(Tag.RESULT_STATUS, ResultStatus.OPERATION_PENDING),
+                Item.bytes(Tag.ASYNCHRONOUS_CORRELATION_VALUE, correlation)))
+            .encode(Encoding.TTLV);
+        try (Client client = Client.over(pending, KmipVersion.V2_1)) {
+            KmipException later = assertThrows(KmipException.class,
+                () -> client.get(new GetRequest().uniqueIdentifier("x")));
+            assertEquals(ErrorKind.PENDING, later.kind(), later.toString());
+            assertArrayEquals(correlation, later.correlationValue());
+        }
+    }
+
+    @Test
+    void aPoolWithNoConnectionLeftTimesOut() {
+        try (Pool pool = Pool.open(TestServer.get().options().poolWait(Duration.ofMillis(200)), 1)) {
+            try (Client one = pool.get()) {
+                KmipException none = assertThrows(KmipException.class, pool::get);
+                assertEquals(ErrorKind.POOL_TIMEOUT, none.kind());
+                assertTrue(pool.tryGet().isEmpty());
+                assertEquals(KmipVersion.V2_1, one.version());
+            }
+            pool.get().close();
+        }
+    }
+
+    /**
+     * A trace set on a client lent by a pool lasts until it is given back,
+     * as kmip_client_free says: the next borrower has the pool's again.
+     */
+    @Test
+    void aTraceSetOnALentClientEndsWhenItIsGivenBack() {
+        AtomicInteger poolTrace = new AtomicInteger();
+        AtomicInteger own = new AtomicInteger();
+        GetRequest missing = new GetRequest().uniqueIdentifier("no-such");
+        try (Pool pool = Pool.open(TestServer.get().options().trace(event -> poolTrace.incrementAndGet()), 1)) {
+            try (Client first = pool.get()) {
+                assertThrows(KmipException.class, () -> first.get(missing));
+            }
+            int afterFirst = poolTrace.get();
+            assertTrue(afterFirst > 0);
+            try (Client second = pool.get()) {
+                second.setTrace(event -> own.incrementAndGet());
+                assertThrows(KmipException.class, () -> second.get(missing));
+            }
+            assertEquals(afterFirst, poolTrace.get(), "the pool's trace was told of the second borrower's calls");
+            int owned = own.get();
+            assertTrue(owned > 0);
+            try (Client third = pool.get()) {
+                assertThrows(KmipException.class, () -> third.get(missing));
+            }
+            assertTrue(poolTrace.get() > afterFirst, "the third borrower has no trace");
+            assertEquals(owned, own.get(), "the second borrower's trace outlived it");
+        }
+    }
+}

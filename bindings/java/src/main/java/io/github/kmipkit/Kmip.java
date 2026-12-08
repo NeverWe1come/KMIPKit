@@ -96,7 +96,7 @@ public final class Kmip {
      */
     public static String vendorProduct(String name) {
         try (Marshal marshal = new Marshal()) {
-            return Read.cText(Native.kmip_vendor_product(marshal.cText(Objects.requireNonNull(name, "name"))));
+            return Read.cText(Native.kmip_vendor_product(marshal.cText(Objects.requireNonNull(name, "name"), "the product")));
         }
     }
 
@@ -126,7 +126,7 @@ public final class Kmip {
      */
     public static int vendorTag(String product, String name) {
         try (Marshal marshal = new Marshal()) {
-            return Native.kmip_vendor_tag(marshal.cText(product), marshal.cText(name));
+            return Native.kmip_vendor_tag(marshal.cText(product, "the product"), marshal.cText(name, "the name"));
         }
     }
 
@@ -141,7 +141,7 @@ public final class Kmip {
      */
     public static int vendorValue(String product, int tag, String name) {
         try (Marshal marshal = new Marshal()) {
-            return Native.kmip_vendor_value(marshal.cText(product), tag, marshal.cText(name));
+            return Native.kmip_vendor_value(marshal.cText(product, "the product"), tag, marshal.cText(name, "the name"));
         }
     }
 

@@ -204,7 +204,7 @@ public final class ImportRequest extends Request<ImportResponse> {
     MemorySegment write(Marshal marshal) {
         MemorySegment structure = marshal.allocate(LAYOUT);
         structure.set(JAVA_LONG, 0, LAYOUT.byteSize());
-        marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier);
+        marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier, "ImportRequest.uniqueIdentifier");
         marshal.integer(structure, OBJECT_TYPE, objectType);
         marshal.optionalBool(structure, REPLACE_EXISTING, replaceExisting);
         marshal.integer(structure, KEY_WRAP_TYPE, keyWrapType);

@@ -20,8 +20,10 @@ import java.util.function.Consumer;
  * }</pre>
  *
  * <p>A function that returns accepts the request; one that throws a
- * {@link KmipRefusal} refuses it with its reason, and one that throws anything
- * else refuses it as a General Failure. What is not set is answered as the
+ * {@link KmipRefusal} refuses it with its reason and message, and one that
+ * throws anything else refuses it as a General Failure with a fixed message
+ * (what was thrown may say more than the server should know: it is logged
+ * instead, on the {@link System.Logger} {@code io.github.kmipkit}). What is not set is answered as the
  * library does without a handler: a Put or a Notify is refused as not
  * supported, a Query receives the library's answer. Set the functions before
  * serving; then the handler can serve several connections at once, with the
@@ -179,6 +181,11 @@ public final class Handler {
         }
     }
 
+    private static final System.Logger LOGGER = System.getLogger("io.github.kmipkit");
+
+    /** What the server is told when a function fails with anything but a {@link KmipRefusal}. */
+    static final String UNEXPECTED = "the client failed to handle the request";
+
     /** A request handled: 0, or the reason it was refused for. */
     private static int answer(MemorySegment refusal, Runnable body) {
         try {
@@ -188,8 +195,10 @@ public final class Handler {
             setMessage(refusal, refused.getMessage());
             return refused.resultReason();
         } catch (Throwable failure) {
-            // Nothing may escape into C: the server learns that it failed.
-            setMessage(refusal, failure.toString());
+            // Nothing may escape into C: the server learns that it failed,
+            // not why (the text may hold what only this side should see).
+            LOGGER.log(System.Logger.Level.WARNING, "a handler's function failed", failure);
+            setMessage(refusal, UNEXPECTED);
             return ResultReason.GENERAL_FAILURE;
         }
     }

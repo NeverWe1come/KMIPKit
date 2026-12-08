@@ -1691,13 +1691,7 @@ fn request(operation: &Operation, classes: &BTreeSet<String>) -> Result<String, 
          structure.set(JAVA_LONG, 0, LAYOUT.byteSize());\n",
     );
     for field in &operation.request.fields {
-        let _ = writeln!(
-            out,
-            "        marshal.{}(structure, {}, {});",
-            field.kind.method(),
-            field.name.to_ascii_uppercase(),
-            lower_camel(&field.name)
-        );
+        let _ = writeln!(out, "{}", write_field(&class, field));
     }
     out.push_str("        return structure;\n    }\n\n");
     let _ = writeln!(
@@ -1735,6 +1729,24 @@ fn request(operation: &Operation, classes: &BTreeSet<String>) -> Result<String, 
             .collect::<String>()
     );
     Ok(out)
+}
+
+/// The line of `write` that writes one field. The writers of text also get
+/// the field's Java name: a text C cannot carry (with a NUL) is refused
+/// naming it.
+fn write_field(class: &str, field: &OperationField) -> String {
+    let java = lower_camel(&field.name);
+    let named = matches!(field.kind, Kind::Id | Kind::Ids | Kind::Text | Kind::Texts);
+    format!(
+        "        marshal.{}(structure, {}, {java}{});",
+        field.kind.method(),
+        field.name.to_ascii_uppercase(),
+        if named {
+            format!(", \"{class}.{java}\"")
+        } else {
+            String::new()
+        }
+    )
 }
 
 fn response(operation: &Operation, classes: &BTreeSet<String>) -> Result<String, String> {
@@ -1891,13 +1903,7 @@ fn response(operation: &Operation, classes: &BTreeSet<String>) -> Result<String,
          void write(Marshal marshal, MemorySegment structure) {\n",
     );
     for field in &operation.response.fields {
-        let _ = writeln!(
-            out,
-            "        marshal.{}(structure, {}, {});",
-            field.kind.method(),
-            field.name.to_ascii_uppercase(),
-            lower_camel(&field.name)
-        );
+        let _ = writeln!(out, "{}", write_field(&class, field));
     }
     out.push_str("    }\n\n");
     // A record cannot be changed: a handler that answers a Query changes

@@ -157,7 +157,7 @@ public final class AdjustAttributeRequest extends Request<AdjustAttributeRespons
     MemorySegment write(Marshal marshal) {
         MemorySegment structure = marshal.allocate(LAYOUT);
         structure.set(JAVA_LONG, 0, LAYOUT.byteSize());
-        marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier);
+        marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier, "AdjustAttributeRequest.uniqueIdentifier");
         marshal.item(structure, ATTRIBUTE_REFERENCE, attributeReference);
         marshal.integer(structure, ADJUSTMENT_TYPE, adjustmentType);
         marshal.item(structure, ADJUSTMENT_VALUE, adjustmentValue);

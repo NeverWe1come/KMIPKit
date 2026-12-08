@@ -129,7 +129,7 @@ public final class DeactivateRequest extends Request<DeactivateResponse> {
     MemorySegment write(Marshal marshal) {
         MemorySegment structure = marshal.allocate(LAYOUT);
         structure.set(JAVA_LONG, 0, LAYOUT.byteSize());
-        marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier);
+        marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier, "DeactivateRequest.uniqueIdentifier");
         marshal.item(structure, DEACTIVATION_REASON, deactivationReason);
         marshal.optionalLong(structure, DEACTIVATION_DATE, deactivationDate);
         return structure;

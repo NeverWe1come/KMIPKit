@@ -257,7 +257,7 @@ public final class ReKeyKeyPairRequest extends Request<ReKeyKeyPairResponse> {
     MemorySegment write(Marshal marshal) {
         MemorySegment structure = marshal.allocate(LAYOUT);
         structure.set(JAVA_LONG, 0, LAYOUT.byteSize());
-        marshal.id(structure, PRIVATE_KEY_UNIQUE_IDENTIFIER, privateKeyUniqueIdentifier);
+        marshal.id(structure, PRIVATE_KEY_UNIQUE_IDENTIFIER, privateKeyUniqueIdentifier, "ReKeyKeyPairRequest.privateKeyUniqueIdentifier");
         marshal.optionalInteger(structure, OFFSET, offset);
         marshal.attributes(structure, COMMON_ATTRIBUTES, commonAttributes);
         marshal.attributes(structure, PRIVATE_KEY_ATTRIBUTES, privateKeyAttributes);

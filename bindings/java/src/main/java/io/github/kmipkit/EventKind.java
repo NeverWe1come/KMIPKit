@@ -15,7 +15,13 @@ public enum EventKind {
     RETRYING(Abi.EVENT_RETRYING),
 
     /** An operation failed. */
-    FAILED(Abi.EVENT_FAILED);
+    FAILED(Abi.EVENT_FAILED),
+
+    /**
+     * An event of a newer library that this binding does not know yet: its
+     * {@link Event#text()} says what happened. Never a number of the C ABI.
+     */
+    OTHER(-1);
 
     private final int number;
 

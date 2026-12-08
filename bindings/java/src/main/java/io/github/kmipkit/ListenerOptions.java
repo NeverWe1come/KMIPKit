@@ -178,13 +178,15 @@ public final class ListenerOptions {
     }
 
     /**
-     * How long to wait for a server to speak; negative: for ever.
+     * How long to wait for a server to speak; negative: for ever; null: the
+     * default. Zero is refused, as {@link ClientOptions#timeout} says.
      *
      * @param timeout the time
      * @return these options
+     * @throws IllegalArgumentException if it is zero
      */
     public ListenerOptions timeout(Duration timeout) {
-        this.timeout = timeout;
+        this.timeout = ClientOptions.notZero(timeout, "timeout");
         return this;
     }
 
@@ -215,29 +217,26 @@ public final class ListenerOptions {
     }
 
     private static long millis(Duration duration) {
-        if (duration == null) {
-            return 0;
-        }
-        return duration.isNegative() ? -1 : Math.max(duration.toMillis(), 1);
+        return ClientOptions.millis(duration);
     }
 
     /** The C structure, in memory of {@code marshal}. */
     MemorySegment write(Marshal marshal) {
         MemorySegment o = marshal.allocate(Structs.KMIP_LISTENER_OPTIONS);
         o.set(JAVA_LONG, SIZE, Structs.KMIP_LISTENER_OPTIONS.byteSize());
-        o.set(ADDRESS, ADDRESS_FIELD, marshal.cText(address));
-        o.set(ADDRESS, CERTIFICATE_FILE, marshal.cText(path(certificateFile)));
-        o.set(ADDRESS, KEY_FILE, marshal.cText(path(keyFile)));
+        o.set(ADDRESS, ADDRESS_FIELD, marshal.cText(address, "ListenerOptions.address"));
+        o.set(ADDRESS, CERTIFICATE_FILE, marshal.cText(path(certificateFile), "ListenerOptions.certificateFile"));
+        o.set(ADDRESS, KEY_FILE, marshal.cText(path(keyFile), "ListenerOptions.keyFile"));
         marshal.bytes(o, CERTIFICATE_PEM, certificatePem);
         marshal.bytes(o, KEY_PEM, keyPem);
         marshal.bytes(o, PKCS12, pkcs12);
-        o.set(ADDRESS, PKCS12_PASSWORD, marshal.cText(pkcs12Password));
-        o.set(ADDRESS, CA_FILE, marshal.cText(path(caFile)));
+        o.set(ADDRESS, PKCS12_PASSWORD, marshal.cText(pkcs12Password, "ListenerOptions.pkcs12Password"));
+        o.set(ADDRESS, CA_FILE, marshal.cText(path(caFile), "ListenerOptions.caFile"));
         marshal.bytes(o, CA_PEM, caPem);
         o.set(JAVA_BOOLEAN, INSECURE, insecureAcceptAnyone);
         o.set(JAVA_INT, ENCODING, encoding == null ? 0 : encoding.number());
         o.set(JAVA_BOOLEAN, HTTPS, https);
-        o.set(ADDRESS, HTTPS_PATH, marshal.cText(httpsPath));
+        o.set(ADDRESS, HTTPS_PATH, marshal.cText(httpsPath, "ListenerOptions.httpsPath"));
         o.set(JAVA_LONG, TIMEOUT, millis(timeout));
         o.set(JAVA_LONG, MAX_MESSAGE_SIZE, maxMessageSize);
         o.set(JAVA_LONG, MAX_DEPTH, maxDepth);

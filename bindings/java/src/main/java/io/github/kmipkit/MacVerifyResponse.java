@@ -85,7 +85,7 @@ public record MacVerifyResponse(
      * (the answer a handler gives to a Query), with memory of {@code marshal}.
      */
     void write(Marshal marshal, MemorySegment structure) {
-        marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier);
+        marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier, "MacVerifyResponse.uniqueIdentifier");
         marshal.integer(structure, VALIDITY_INDICATOR, validityIndicator);
         marshal.bytes(structure, CORRELATION_VALUE, correlationValue);
     }

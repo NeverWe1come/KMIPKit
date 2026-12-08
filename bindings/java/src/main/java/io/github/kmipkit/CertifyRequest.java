@@ -180,7 +180,7 @@ public final class CertifyRequest extends Request<CertifyResponse> {
     MemorySegment write(Marshal marshal) {
         MemorySegment structure = marshal.allocate(LAYOUT);
         structure.set(JAVA_LONG, 0, LAYOUT.byteSize());
-        marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier);
+        marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier, "CertifyRequest.uniqueIdentifier");
         marshal.integer(structure, CERTIFICATE_REQUEST_TYPE, certificateRequestType);
         marshal.bytes(structure, CERTIFICATE_REQUEST_VALUE, certificateRequestValue);
         marshal.attributes(structure, ATTRIBUTES, attributes);

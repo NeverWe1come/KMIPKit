@@ -159,9 +159,9 @@ public record QueryResponse(
     void write(Marshal marshal, MemorySegment structure) {
         marshal.integers(structure, OPERATIONS, operations);
         marshal.integers(structure, OBJECT_TYPES, objectTypes);
-        marshal.text(structure, VENDOR_IDENTIFICATION, vendorIdentification);
+        marshal.text(structure, VENDOR_IDENTIFICATION, vendorIdentification, "QueryResponse.vendorIdentification");
         marshal.item(structure, SERVER_INFORMATION, serverInformation);
-        marshal.texts(structure, APPLICATION_NAMESPACES, applicationNamespaces);
+        marshal.texts(structure, APPLICATION_NAMESPACES, applicationNamespaces, "QueryResponse.applicationNamespaces");
         marshal.items(structure, EXTENSION_INFORMATION, extensionInformation);
         marshal.integers(structure, ATTESTATION_TYPES, attestationTypes);
         marshal.items(structure, RNG_PARAMETERS, rngParameters);

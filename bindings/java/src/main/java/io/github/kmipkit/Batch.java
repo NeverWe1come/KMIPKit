@@ -35,6 +35,8 @@ public final class Batch implements AutoCloseable {
     /** The asynchronous pool it was made for, or null. */
     private final AsyncPool pool;
     private final List<Receipt<?>> waiting = new ArrayList<>();
+    /** The thread sending it, while {@link #send()} runs; else null. */
+    private Thread sender;
 
     Batch(MemorySegment pointer, Client client, AsyncPool pool) {
         if (pointer.equals(MemorySegment.NULL)) {
@@ -51,12 +53,25 @@ public final class Batch implements AutoCloseable {
     }
 
     /**
+     * Refuses what a function the library calls while the batch is sent (a
+     * trace, a transport) would do to it: it would change or free it under
+     * the call.
+     */
+    private void refuseReentry() {
+        if (sender == Thread.currentThread()) {
+            throw new IllegalStateException("the batch is being sent on this thread: a function the library "
+                + "calls cannot use or close it");
+        }
+    }
+
+    /**
      * What the server does with the rest of the batch when an operation fails.
      *
      * @param option a value of {@link io.github.kmipkit.spec.BatchErrorContinuationOption}
      * @return this batch
      */
     public synchronized Batch onError(int option) {
+        refuseReentry();
         try (Marshal marshal = new Marshal()) {
             MemorySegment error = marshal.pointer();
             KmipException.check(Native.kmip_batch_set_error_continuation(pointer(), option, error), error);
@@ -71,6 +86,7 @@ public final class Batch implements AutoCloseable {
      * @return this batch
      */
     public synchronized Batch asynchronous(int indicator) {
+        refuseReentry();
         try (Marshal marshal = new Marshal()) {
             MemorySegment error = marshal.pointer();
             KmipException.check(Native.kmip_batch_set_asynchronous(pointer(), indicator, error), error);
@@ -87,6 +103,7 @@ public final class Batch implements AutoCloseable {
      * @throws KmipException if the library cannot read it
      */
     public synchronized <R extends Response> Receipt<R> add(Request<R> request) {
+        refuseReentry();
         try (Marshal marshal = new Marshal()) {
             MemorySegment receipt = marshal.allocate(JAVA_LONG);
             MemorySegment error = marshal.pointer();
@@ -111,6 +128,8 @@ public final class Batch implements AutoCloseable {
         }
         return client.with(() -> {
             synchronized (this) {
+                refuseReentry();
+                sender = Thread.currentThread();
                 try (Marshal marshal = new Marshal()) {
                     MemorySegment out = marshal.pointer();
                     MemorySegment error = marshal.pointer();
@@ -124,6 +143,8 @@ public final class Batch implements AutoCloseable {
                     } finally {
                         Native.kmip_batch_results_free(results);
                     }
+                } finally {
+                    sender = null;
                 }
             }
         });
@@ -137,6 +158,7 @@ public final class Batch implements AutoCloseable {
      * @throws IllegalStateException if the batch is of a client
      */
     public synchronized CompletableFuture<BatchResults> sendAsync() {
+        refuseReentry();
         if (pool == null) {
             throw new IllegalStateException("a batch of a client is sent with send");
         }
@@ -145,9 +167,15 @@ public final class Batch implements AutoCloseable {
         return pool.sendBatch(pointer(), sent);
     }
 
-    /** Frees the batch. Closing twice does nothing. */
+    /**
+     * Frees the batch. Closing twice does nothing.
+     *
+     * @throws IllegalStateException if called from a function the library
+     *     calls while this batch is sent
+     */
     @Override
     public synchronized void close() {
+        refuseReentry();
         handle.close();
     }
 

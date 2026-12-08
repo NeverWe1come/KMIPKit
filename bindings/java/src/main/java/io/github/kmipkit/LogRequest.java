@@ -62,7 +62,7 @@ public final class LogRequest extends Request<LogResponse> {
     MemorySegment write(Marshal marshal) {
         MemorySegment structure = marshal.allocate(LAYOUT);
         structure.set(JAVA_LONG, 0, LAYOUT.byteSize());
-        marshal.text(structure, LOG_MESSAGE, logMessage);
+        marshal.text(structure, LOG_MESSAGE, logMessage, "LogRequest.logMessage");
         return structure;
     }
 

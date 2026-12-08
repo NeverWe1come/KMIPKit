@@ -27,9 +27,26 @@ public record Retry(int attempts, Duration delay, int backoff, Duration maxDelay
     private static final long MAX_DELAY = Layouts.offset(Structs.KMIP_RETRY, "max_delay_ms");
     private static final long ALSO = Layouts.offset(Structs.KMIP_RETRY, "also");
 
-    /** Checks the values and copies the list. */
+    /**
+     * Checks the values and copies the list.
+     *
+     * @throws IllegalArgumentException if a number or a duration is negative
+     *     (the C ABI takes them unsigned: -1 would be four billion attempts)
+     */
     public Retry {
         Objects.requireNonNull(delay, "delay");
+        if (attempts < 0) {
+            throw new IllegalArgumentException("attempts cannot be negative: " + attempts);
+        }
+        if (backoff < 0) {
+            throw new IllegalArgumentException("backoff cannot be negative: " + backoff);
+        }
+        if (delay.isNegative()) {
+            throw new IllegalArgumentException("delay cannot be negative: " + delay);
+        }
+        if (maxDelay != null && maxDelay.isNegative()) {
+            throw new IllegalArgumentException("maxDelay cannot be negative: " + maxDelay);
+        }
         also = also == null ? List.of() : List.copyOf(also);
     }
 
@@ -45,12 +62,22 @@ public record Retry(int attempts, Duration delay, int backoff, Duration maxDelay
         return new Retry(attempts, delay, 0, null, List.of());
     }
 
+    /** Milliseconds, at most {@code Long.MAX_VALUE}: longer is that. */
+    private static long millis(Duration duration) {
+        try {
+            return duration.toMillis();
+        } catch (ArithmeticException tooLong) {
+            return Long.MAX_VALUE;
+        }
+    }
+
     MemorySegment write(Marshal marshal) {
         MemorySegment structure = marshal.allocate(Structs.KMIP_RETRY);
         structure.set(JAVA_INT, ATTEMPTS, attempts);
-        structure.set(JAVA_LONG, DELAY, delay.toMillis());
+        structure.set(JAVA_LONG, DELAY, millis(delay));
         structure.set(JAVA_INT, BACKOFF, backoff);
-        structure.set(JAVA_LONG, MAX_DELAY, maxDelay == null ? 0 : maxDelay.toMillis());
+        // 0 is the default there: a max delay of zero is sent as 1 ms.
+        structure.set(JAVA_LONG, MAX_DELAY, maxDelay == null ? 0 : Math.max(millis(maxDelay), 1));
         marshal.integers(structure, ALSO, also.isEmpty() ? null : also);
         return structure;
     }

@@ -141,7 +141,7 @@ public final class Pkcs11Request extends Request<Pkcs11Response> {
     MemorySegment write(Marshal marshal) {
         MemorySegment structure = marshal.allocate(LAYOUT);
         structure.set(JAVA_LONG, 0, LAYOUT.byteSize());
-        marshal.text(structure, INTERFACE, interface_);
+        marshal.text(structure, INTERFACE, interface_, "Pkcs11Request.interface_");
         marshal.integer(structure, FUNCTION, function);
         marshal.bytes(structure, CORRELATION_VALUE, correlationValue);
         marshal.bytes(structure, INPUT_PARAMETERS, inputParameters);

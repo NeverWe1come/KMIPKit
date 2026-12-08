@@ -85,7 +85,7 @@ public record DecryptResponse(
      * (the answer a handler gives to a Query), with memory of {@code marshal}.
      */
     void write(Marshal marshal, MemorySegment structure) {
-        marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier);
+        marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier, "DecryptResponse.uniqueIdentifier");
         marshal.bytes(structure, DATA, data);
         marshal.bytes(structure, CORRELATION_VALUE, correlationValue);
     }

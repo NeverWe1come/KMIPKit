@@ -3,6 +3,8 @@ package io.github.kmipkit;
 import static java.lang.foreign.ValueLayout.ADDRESS;
 
 import java.lang.foreign.MemorySegment;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
+import java.util.function.Function;
 
 /**
  * Where servers connect to a client (KMIP 3.0's server-to-client
@@ -20,10 +22,16 @@ import java.lang.foreign.MemorySegment;
  * }</pre>
  *
  * <p>It can be used by several threads at once: one accepting while others
- * serve what it accepted.
+ * serve what it accepted. {@link #close()} waits until no thread is in
+ * {@link #accept()}: an accept returns when a server connects and its
+ * handshake ends (or fails), and the C ABI has no way to interrupt one that
+ * waits; to stop a listener whose accepting thread waits, connect to it once
+ * after asking that thread to stop, or leave that thread as a daemon.
  */
 public final class Listener implements AutoCloseable {
     private final Handle handle;
+    /** Accepting (and asking the port) shares the listener; closing it does not. */
+    private final ReentrantReadWriteLock lock = new ReentrantReadWriteLock();
 
     private Listener(MemorySegment pointer) {
         this.handle = new Handle(this, pointer, Native::kmip_listener_free, null);
@@ -51,7 +59,16 @@ public final class Listener implements AutoCloseable {
      * @return the port, or 0 if it cannot be known
      */
     public int port() {
-        return Short.toUnsignedInt(Native.kmip_listener_port(handle.get("listener")));
+        return shared(listener -> Short.toUnsignedInt(Native.kmip_listener_port(listener)));
+    }
+
+    private <T> T shared(Function<MemorySegment, T> body) {
+        lock.readLock().lock();
+        try {
+            return body.apply(handle.get("listener"));
+        } finally {
+            lock.readLock().unlock();
+        }
     }
 
     /**
@@ -61,19 +78,33 @@ public final class Listener implements AutoCloseable {
      * @throws KmipException if the handshake fails
      */
     public Connection accept() {
-        MemorySegment listener = handle.get("listener");
-        try (Marshal marshal = new Marshal()) {
-            MemorySegment out = marshal.pointer();
-            MemorySegment error = marshal.pointer();
-            KmipException.check(Native.kmip_listener_accept(listener, out, error), error);
-            return new Connection(out.get(ADDRESS, 0), this);
-        }
+        return shared(listener -> {
+            try (Marshal marshal = new Marshal()) {
+                MemorySegment out = marshal.pointer();
+                MemorySegment error = marshal.pointer();
+                KmipException.check(Native.kmip_listener_accept(listener, out, error), error);
+                return new Connection(out.get(ADDRESS, 0), this);
+            }
+        });
     }
 
-    /** Stops listening. Closing twice does nothing. */
+    /**
+     * Stops listening, once every {@link #accept()} in progress has returned
+     * (it does not interrupt them: see the class). Closing twice does nothing.
+     *
+     * @throws IllegalStateException if this thread is in {@link #accept()}
+     */
     @Override
     public void close() {
-        handle.close();
+        if (lock.getReadHoldCount() > 0) {
+            throw new IllegalStateException("this thread is accepting on the listener: it cannot close it");
+        }
+        lock.writeLock().lock();
+        try {
+            handle.close();
+        } finally {
+            lock.writeLock().unlock();
+        }
     }
 
     @Override

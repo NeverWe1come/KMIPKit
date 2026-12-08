@@ -54,7 +54,7 @@ public record Vendor(String product, boolean versioned, int major, int minor, in
     }
 
     void write(Marshal marshal, MemorySegment structure, long offset) {
-        structure.set(ADDRESS, offset + PRODUCT, marshal.cText(product));
+        structure.set(ADDRESS, offset + PRODUCT, marshal.cText(product, "Vendor.product"));
         structure.set(JAVA_BOOLEAN, offset + VERSIONED, versioned);
         structure.set(JAVA_SHORT, offset + MAJOR, (short) major);
         structure.set(JAVA_SHORT, offset + MINOR, (short) minor);

@@ -139,7 +139,9 @@ final class Upcalls {
                 try {
                     answer = transport.exchange(request.reinterpret(length).toArray(
                         java.lang.foreign.ValueLayout.JAVA_BYTE));
-                } catch (Exception failure) {
+                } catch (Throwable failure) {
+                    // An Error too (out of memory, a stack overflow): the
+                    // library learns that the exchange failed, and why.
                     try (Marshal marshal = new Marshal()) {
                         String message = failure.getMessage() != null ? failure.getMessage() : failure.toString();
                         Native.kmip_reply_fail(reply, marshal.cText(message));

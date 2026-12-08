@@ -251,7 +251,7 @@ public final class MacVerifyRequest extends Request<MacVerifyResponse> {
     MemorySegment write(Marshal marshal) {
         MemorySegment structure = marshal.allocate(LAYOUT);
         structure.set(JAVA_LONG, 0, LAYOUT.byteSize());
-        marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier);
+        marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier, "MacVerifyRequest.uniqueIdentifier");
         marshal.item(structure, CRYPTOGRAPHIC_PARAMETERS, cryptographicParameters);
         marshal.data(structure, DATA, data);
         marshal.bytes(structure, MAC_DATA, macData);

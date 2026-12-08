@@ -1792,6 +1792,7 @@ kmip_request_preview	Client.previewRequest
 kmip_request_validate	Client.validateRequest
 kmip_respond	Kmip.respond
 kmip_retry	Retry
+kmip_retry.attempts	Retry.attempts()
 kmip_revoke	Client.revoke
 kmip_revoke_request	RevokeRequest
 kmip_revoke_response	RevokeResponse

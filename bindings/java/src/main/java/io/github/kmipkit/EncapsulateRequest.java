@@ -129,7 +129,7 @@ public final class EncapsulateRequest extends Request<EncapsulateResponse> {
     MemorySegment write(Marshal marshal) {
         MemorySegment structure = marshal.allocate(LAYOUT);
         structure.set(JAVA_LONG, 0, LAYOUT.byteSize());
-        marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier);
+        marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier, "EncapsulateRequest.uniqueIdentifier");
         marshal.item(structure, CRYPTOGRAPHIC_PARAMETERS, cryptographicParameters);
         marshal.attributes(structure, ATTRIBUTES, attributes);
         return structure;

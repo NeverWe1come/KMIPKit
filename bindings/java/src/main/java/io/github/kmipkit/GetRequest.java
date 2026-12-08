@@ -176,7 +176,7 @@ public final class GetRequest extends Request<GetResponse> {
     MemorySegment write(Marshal marshal) {
         MemorySegment structure = marshal.allocate(LAYOUT);
         structure.set(JAVA_LONG, 0, LAYOUT.byteSize());
-        marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier);
+        marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier, "GetRequest.uniqueIdentifier");
         marshal.integer(structure, KEY_FORMAT_TYPE, keyFormatType);
         marshal.integer(structure, KEY_WRAP_TYPE, keyWrapType);
         marshal.integer(structure, KEY_COMPRESSION_TYPE, keyCompressionType);

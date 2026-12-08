@@ -40,8 +40,14 @@ import java.util.function.Function;
 public final class AsyncPool implements AsyncOperations, AutoCloseable {
     private final Handle handle;
     private final Executor executor;
-    /** Sending shares the pool; closing it does not. */
+    /**
+     * Sending shares the pool; marking it closed does not. The pool is freed
+     * outside the lock: freeing waits for the answers, whose completions may
+     * send again (and must then fail, not wait for the lock).
+     */
     private final ReadWriteLock lock = new ReentrantReadWriteLock();
+    /** Set, under the write lock, when the pool starts closing. */
+    private boolean closing;
 
     private AsyncPool(MemorySegment pointer, MemorySegment traceUser, Executor executor) {
         this.executor = executor;
@@ -100,6 +106,9 @@ public final class AsyncPool implements AsyncOperations, AutoCloseable {
     private <T> T shared(Function<MemorySegment, T> body) {
         lock.readLock().lock();
         try {
+            if (closing) {
+                throw new IllegalStateException("the asynchronous pool is closed");
+            }
             return body.apply(handle.get("asynchronous pool"));
         } finally {
             lock.readLock().unlock();
@@ -302,7 +311,10 @@ public final class AsyncPool implements AsyncOperations, AutoCloseable {
 
     /**
      * Waits until every request given has been answered, closes the
-     * connections and stops the library's thread. Closing twice does nothing.
+     * connections and stops the library's thread. From the moment it starts,
+     * a request sent (also from what is chained to a future of the pool)
+     * fails with {@link IllegalStateException}. Closing twice does nothing;
+     * the second waits for the first.
      *
      * @throws IllegalStateException if called on the library's thread (from a
      *     future completed there), where it would wait for itself
@@ -314,15 +326,28 @@ public final class AsyncPool implements AsyncOperations, AutoCloseable {
         }
         lock.writeLock().lock();
         try {
-            handle.close();
+            closing = true;
         } finally {
             lock.writeLock().unlock();
         }
+        // No call of the library holds the pool now, and none will start.
+        handle.close();
     }
 
     @Override
     public String toString() {
-        return handle.isClosed() ? "AsyncPool[closed]"
-            : "AsyncPool[" + version() + ", size=" + size() + ", in flight=" + inFlight() + "]";
+        lock.readLock().lock();
+        try {
+            if (closing || handle.isClosed()) {
+                return "AsyncPool[closed]";
+            }
+        } finally {
+            lock.readLock().unlock();
+        }
+        try {
+            return "AsyncPool[" + version() + ", size=" + size() + ", in flight=" + inFlight() + "]";
+        } catch (IllegalStateException closedMeanwhile) {
+            return "AsyncPool[closed]";
+        }
     }
 }

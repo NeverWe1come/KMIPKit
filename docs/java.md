@@ -164,13 +164,28 @@ operations whose name is a keyword of Java end with `_`:
   time; it has a lock, so two threads that share one wait for each other. To
   work from several threads, a `Pool` lends each its own client. An
   `AsyncPool` can be used by any number of threads at once.
+- **Functions the library calls** (a trace, a `Transport`, a `Handler`'s
+  functions) run inside a call of the library. They cannot use or close the
+  object that call is for: the client (and its batch and its pool), the
+  connection served. They get an `IllegalStateException` instead of freeing
+  memory the call still uses. Other objects they may use.
+- **Closing waits** for a call another thread makes with the object: a
+  client's `close()` for the request in flight, a `Connection`'s for `serve`
+  to end (the server closes or gives the roles back), a `Listener`'s for an
+  `accept()` to return (a server connects, or its handshake fails). The C
+  ABI cannot interrupt them.
+- **Texts** go to C as UTF-8 ending with a zero byte: a text with a NUL
+  character (U+0000) is refused with `ErrorKind.INVALID_ARGUMENT`, naming the
+  field (`GetRequest.uniqueIdentifier`, `ClientOptions.password`), rather
+  than cut short there.
 - **What a request holds** is copied when it is sent; the request can be
   changed and sent again. **What a response holds** is copied into Java when
   it arrives: a response is a record, valid after the client is closed, and
   nothing in it points to memory of the library.
-- **Secrets.** `toString()` of a response, an `Item`, `Attributes`,
-  `ClientOptions` or `OperationData` shows how many bytes there are, never
-  the bytes, and no password. The bytes a request carries are copied into
+- **Secrets.** `toString()` of a request, a response, an `Item`,
+  `Attributes`, a `Call`, `ClientOptions`, `ListenerOptions` or
+  `OperationData` shows how many bytes there are, never the bytes, and no
+  *Password* or *One Time Password* (the texts the library hides too). The bytes a request carries are copied into
   memory the library reads and erased (filled with zeros) when the call
   returns. Java's own `byte[]` and `String` are the caller's: a program that
   must erase a key from memory clears its arrays itself.
@@ -356,7 +371,11 @@ message that would be sent; neither sends anything.
 `ClientOptions` has every setting of `kmip_options`, as fluent setters; what
 is not set is the default of the library, which
 [`docs/configuration.md`](configuration.md) lists. Durations are
-`java.time.Duration`; a negative one waits for ever.
+`java.time.Duration`: null is the default, a negative one waits for ever,
+less than a millisecond is a millisecond, and one longer than the C ABI can
+say is the longest it can. A `timeout` or `connectTimeout` of zero is refused
+(`IllegalArgumentException`: every read would fail at once); a `poolWait` of
+zero does not wait. `Retry` refuses negative numbers and durations.
 
 ```java
 ClientOptions options = new ClientOptions()
@@ -374,7 +393,9 @@ System.out.println(options);                    // the password and the archive 
 ```
 
 A client's settings can change after it connected: `addCredential`,
-`addVendor`, `setUnreadableAttributes`, `setTrace`.
+`addVendor`, `setUnreadableAttributes`, `setTrace`. On a client lent by a
+`Pool` they last until it is given back, as in Rust and C
+(`kmip_client_free`): the next borrower has the pool's settings and trace.
 
 ## Seeing what happens
 
@@ -390,7 +411,8 @@ static Client traced(ClientOptions options) {
 ```
 
 An exception thrown by the trace function does not reach the client: it is
-dropped, and the request goes on.
+dropped, and the request goes on. An event of a newer library that this
+binding does not know is given as `EventKind.OTHER`, with its `text()`.
 
 ## Batches
 
@@ -475,9 +497,11 @@ static void createMany(ClientOptions options, CreateRequest request) {
   `KmipException`.
 - `pool.batch()` makes a batch whose `sendAsync()` gives a
   `CompletableFuture<BatchResults>`.
-- Closing the pool waits for every answer. Closing it from its own thread (in
-  a function chained with `Runnable::run`) throws `IllegalStateException`,
-  since it would wait for itself.
+- Closing the pool waits for every answer. From the moment it starts, a
+  request sent through the pool (also from what is chained to its futures)
+  fails with `IllegalStateException` instead of waiting for the close.
+  Closing it from its own thread (in a function chained with `Runnable::run`)
+  throws `IllegalStateException`, since it would wait for itself.
 
 ## What a server sends to the client
 
@@ -508,7 +532,9 @@ static ServeEnd listen(Path certificate, Path key, Path ca) {
 
 A function that returns accepts the request; one that throws a `KmipRefusal`
 refuses it with that *Result Reason* and message; anything else it throws is
-answered as a *General Failure*. A function not set is answered as the
+answered as a *General Failure* with a fixed message ("the client failed to
+handle the request"): what was thrown may say what the server should not
+know, so it is logged instead, on the `System.Logger` `io.github.kmipkit`. A function not set is answered as the
 library does: *Put* and *Notify* refused as not supported, *Query* with the
 library's answer. The requests are records, like the responses, and so is the
 answer to a *Query*: `answer.with...` copies it with a field changed.
@@ -541,8 +567,8 @@ with the vendor's names (`item.encode(Encoding.JSON, new Naming()
 `Client.over(transport, version)` sends the messages through a `Transport`
 of the program (a tunnel, another protocol, a test double) instead of TLS:
 it is given each request message, in TTLV, and returns the response message.
-What it throws fails the request with its message. It is closed with the
-client.
+What it throws (an `Error` too) fails the request with its message. It is
+closed with the client.
 
 ```java
 static Client loopBack(Handler handler) {
@@ -599,7 +625,12 @@ mvn -f bindings/java/pom.xml verify
   by threads, the asynchronous pool, a transport of the test, a handler and a
   listener; and that every object created was destroyed, that a forgotten
   handle is freed by the cleaner, that the examples compile, and that every
-  block of Java of this guide compiles.
+  block of Java of this guide compiles. Beyond `abi.c`: what a function the
+  library calls may not do (`ReentryTest`), that no `toString()` of any
+  request or response shows a secret (`SecretsTest`, by reflection over all
+  of them), the cases a review found (`SafetyTest`), and that every structure
+  has the layout C gives it, computed from the header without a C compiler
+  (`LayoutTest`).
 - Lint: `javac -Xlint:all -Werror` and `-Xdoclint` on the main code, with no
   formatter or linter added as a dependency.
 - `.github/workflows/java.yml` runs it on Linux, macOS and Windows, with Java

@@ -126,14 +126,34 @@ public final class Client implements Operations, AutoCloseable {
         return new Client(pointer, MemorySegment.NULL, pool);
     }
 
-    /** Runs {@code body} with the pointer, one thread at a time. */
+    /**
+     * Runs {@code body} with the pointer, one thread at a time.
+     *
+     * @throws IllegalStateException if this thread is already in a call of
+     *     this client: a function the library called during it (a trace, a
+     *     transport, a handler) that uses the client again, which would change
+     *     or free it under the call
+     */
     <T> T with(Supplier<T> body) {
+        refuseReentry();
         lock.lock();
         try {
             handle.get("client");
             return body.get();
         } finally {
             lock.unlock();
+        }
+    }
+
+    /** Whether this thread is in a call of this client. */
+    boolean inCall() {
+        return lock.isHeldByCurrentThread();
+    }
+
+    private void refuseReentry() {
+        if (lock.isHeldByCurrentThread()) {
+            throw new IllegalStateException("the client is in a call on this thread: a function the library "
+                + "calls (trace, transport, handler) cannot use or close the client it runs under");
         }
     }
 
@@ -390,9 +410,14 @@ public final class Client implements Operations, AutoCloseable {
     /**
      * Closes the connection, or gives it back to its pool. Waits for a call
      * another thread is making with it. Closing twice does nothing.
+     *
+     * @throws IllegalStateException if called from a function the library
+     *     calls during a call of this client (its trace, its transport, a
+     *     handler it serves with)
      */
     @Override
     public void close() {
+        refuseReentry();
         lock.lock();
         try {
             handle.close();
@@ -406,6 +431,9 @@ public final class Client implements Operations, AutoCloseable {
 
     @Override
     public String toString() {
-        return handle.isClosed() ? "Client[closed]" : "Client[" + version() + "]";
+        if (handle.isClosed()) {
+            return "Client[closed]";
+        }
+        return inCall() ? "Client[in a call]" : "Client[" + version() + "]";
     }
 }

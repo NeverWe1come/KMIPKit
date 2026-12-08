@@ -76,7 +76,7 @@ public record CreateSplitKeyResponse(
      * (the answer a handler gives to a Query), with memory of {@code marshal}.
      */
     void write(Marshal marshal, MemorySegment structure) {
-        marshal.ids(structure, UNIQUE_IDENTIFIERS, uniqueIdentifiers);
+        marshal.ids(structure, UNIQUE_IDENTIFIERS, uniqueIdentifiers, "CreateSplitKeyResponse.uniqueIdentifiers");
     }
 
     /**

@@ -315,25 +315,29 @@ public final class ClientOptions {
     }
 
     /**
-     * How long to wait for an answer. A negative duration waits for ever.
-     * Default: the library's (docs/configuration.md).
+     * How long to wait for an answer. A negative duration waits for ever;
+     * null: the library's default (docs/configuration.md). Zero is refused:
+     * every read would fail at once. Less than a millisecond is a millisecond;
+     * longer than the C ABI can say ({@code Long.MAX_VALUE} ms) is that.
      *
      * @param timeout the time
      * @return these options
+     * @throws IllegalArgumentException if it is zero
      */
     public ClientOptions timeout(Duration timeout) {
-        this.timeout = timeout;
+        this.timeout = notZero(timeout, "timeout");
         return this;
     }
 
     /**
-     * How long to wait for the connection. A negative duration waits for ever.
+     * How long to wait for the connection, the same way as {@link #timeout}.
      *
      * @param timeout the time
      * @return these options
+     * @throws IllegalArgumentException if it is zero
      */
     public ClientOptions connectTimeout(Duration timeout) {
-        this.connectTimeout = timeout;
+        this.connectTimeout = notZero(timeout, "connectTimeout");
         return this;
     }
 
@@ -361,7 +365,9 @@ public final class ClientOptions {
 
     /**
      * How long a pool makes a caller wait for a connection. A negative
-     * duration waits for ever.
+     * duration waits for ever; null: the default (for ever). Zero does not
+     * wait: it is sent as 1 ms, the shortest the C ABI can say (its 0 is the
+     * default).
      *
      * @param wait the time
      * @return these options
@@ -482,11 +488,31 @@ public final class ClientOptions {
         return trace;
     }
 
-    private static long millis(Duration duration) {
+    /** A timeout, refused if zero. */
+    static Duration notZero(Duration duration, String name) {
+        if (duration != null && duration.isZero()) {
+            throw new IllegalArgumentException(name + " of zero would fail at once: "
+                + "a negative duration waits for ever, null is the default");
+        }
+        return duration;
+    }
+
+    /**
+     * A wait in the milliseconds of the C ABI: 0 for null (the default), -1
+     * for negative (for ever), at least 1, at most {@code Long.MAX_VALUE}.
+     */
+    static long millis(Duration duration) {
         if (duration == null) {
             return 0;
         }
-        return duration.isNegative() ? -1 : Math.max(duration.toMillis(), 1);
+        if (duration.isNegative()) {
+            return -1;
+        }
+        try {
+            return Math.max(duration.toMillis(), 1);
+        } catch (ArithmeticException tooLong) {
+            return Long.MAX_VALUE;
+        }
     }
 
     private static String path(Path path) {
@@ -503,23 +529,23 @@ public final class ClientOptions {
         }
         MemorySegment o = marshal.allocate(Structs.KMIP_OPTIONS);
         o.set(JAVA_LONG, SIZE, Structs.KMIP_OPTIONS.byteSize());
-        o.set(ADDRESS, HOST, marshal.cText(host));
+        o.set(ADDRESS, HOST, marshal.cText(host, "ClientOptions.host"));
         o.set(JAVA_SHORT, PORT, (short) port);
-        o.set(ADDRESS, CA_FILE, marshal.cText(path(caFile)));
+        o.set(ADDRESS, CA_FILE, marshal.cText(path(caFile), "ClientOptions.caFile"));
         marshal.bytes(o, CA_PEM, caPem);
-        o.set(ADDRESS, CERTIFICATE_FILE, marshal.cText(path(certificateFile)));
-        o.set(ADDRESS, KEY_FILE, marshal.cText(path(keyFile)));
+        o.set(ADDRESS, CERTIFICATE_FILE, marshal.cText(path(certificateFile), "ClientOptions.certificateFile"));
+        o.set(ADDRESS, KEY_FILE, marshal.cText(path(keyFile), "ClientOptions.keyFile"));
         marshal.bytes(o, CERTIFICATE_PEM, certificatePem);
         marshal.bytes(o, KEY_PEM, keyPem);
         marshal.bytes(o, PKCS12, pkcs12);
-        o.set(ADDRESS, PKCS12_PASSWORD, marshal.cText(pkcs12Password));
-        o.set(ADDRESS, SERVER_NAME, marshal.cText(serverName));
+        o.set(ADDRESS, PKCS12_PASSWORD, marshal.cText(pkcs12Password, "ClientOptions.pkcs12Password"));
+        o.set(ADDRESS, SERVER_NAME, marshal.cText(serverName, "ClientOptions.serverName"));
         o.set(JAVA_BOOLEAN, INSECURE, insecureSkipVerification);
-        o.set(ADDRESS, CIPHER_LIST, marshal.cText(cipherList));
-        o.set(ADDRESS, CIPHER_SUITES, marshal.cText(cipherSuites));
+        o.set(ADDRESS, CIPHER_LIST, marshal.cText(cipherList, "ClientOptions.cipherList"));
+        o.set(ADDRESS, CIPHER_SUITES, marshal.cText(cipherSuites, "ClientOptions.cipherSuites"));
         o.set(JAVA_INT, MINIMUM_TLS, minimumTlsVersion == null ? 0 : minimumTlsVersion.number());
         o.set(JAVA_BOOLEAN, HTTPS, https);
-        o.set(ADDRESS, HTTPS_PATH, marshal.cText(httpsPath));
+        o.set(ADDRESS, HTTPS_PATH, marshal.cText(httpsPath, "ClientOptions.httpsPath"));
         o.set(JAVA_INT, ENCODING, encoding == null ? 0 : encoding.number());
         if (!versions.isEmpty()) {
             marshal.integers(o, VERSIONS, versions.stream().map(KmipVersion::number).toList());
@@ -529,8 +555,8 @@ public final class ClientOptions {
         o.set(JAVA_LONG, MAX_MESSAGE_SIZE, maxMessageSize);
         o.set(JAVA_LONG, MAX_DEPTH, maxDepth);
         o.set(JAVA_LONG, POOL_WAIT, millis(poolWait));
-        o.set(ADDRESS, USERNAME, marshal.cText(username));
-        o.set(ADDRESS, PASSWORD, marshal.cText(password));
+        o.set(ADDRESS, USERNAME, marshal.cText(username, "ClientOptions.username"));
+        o.set(ADDRESS, PASSWORD, marshal.cText(password, "ClientOptions.password"));
         if (!vendors.isEmpty()) {
             MemorySegment array = marshal.allocate(
                 java.lang.foreign.MemoryLayout.sequenceLayout(vendors.size(), Structs.KMIP_VENDOR));
