@@ -794,7 +794,8 @@ pub struct kmip_transport {
     /// with `kmip_reply_set`, or the reason there is none with
     /// `kmip_reply_fail`.
     pub exchange: Option<unsafe extern "C" fn(*mut c_void, *const u8, usize, *mut kmip_reply)>,
-    /// Called once when the client is freed. May be null.
+    /// Called once: when the client is freed, or by `kmip_client_over`
+    /// itself when it fails after reading this structure. May be null.
     pub close: Option<unsafe extern "C" fn(*mut c_void)>,
 }
 

@@ -88,9 +88,9 @@ pub mod activate {
             context: Context,
         ) -> Result<(), Failure> {
             self.unique_identifier = put::id(&rust.unique_identifier, owner, context)?;
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -182,9 +182,9 @@ pub mod add_attribute {
             context: Context,
         ) -> Result<(), Failure> {
             self.unique_identifier = put::id(&rust.unique_identifier, owner, context)?;
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -304,9 +304,9 @@ pub mod adjust_attribute {
             context: Context,
         ) -> Result<(), Failure> {
             self.unique_identifier = put::id(&rust.unique_identifier, owner, context)?;
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -393,9 +393,9 @@ pub mod archive {
             context: Context,
         ) -> Result<(), Failure> {
             self.unique_identifier = put::id(&rust.unique_identifier, owner, context)?;
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -495,9 +495,9 @@ pub mod cancel {
             self.asynchronous_correlation_value =
                 put::bytes(&rust.asynchronous_correlation_value, owner, context)?;
             self.cancellation_result = put::enumeration(&rust.cancellation_result, owner, context)?;
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -614,9 +614,9 @@ pub mod certify {
             context: Context,
         ) -> Result<(), Failure> {
             self.unique_identifier = put::id(&rust.unique_identifier, owner, context)?;
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -736,9 +736,9 @@ pub mod check {
             self.cryptographic_usage_mask =
                 put::optional_mask(&rust.cryptographic_usage_mask, owner, context)?;
             self.lease_time = put::optional(&rust.lease_time, owner, context)?;
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -843,9 +843,9 @@ pub mod create {
         ) -> Result<(), Failure> {
             self.object_type = put::enumeration(&rust.object_type, owner, context)?;
             self.unique_identifier = put::id(&rust.unique_identifier, owner, context)?;
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -946,9 +946,9 @@ pub mod create_credential {
             context: Context,
         ) -> Result<(), Failure> {
             self.unique_identifier = put::id(&rust.unique_identifier, owner, context)?;
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -1036,9 +1036,9 @@ pub mod create_group {
             context: Context,
         ) -> Result<(), Failure> {
             self.unique_identifier = put::id(&rust.unique_identifier, owner, context)?;
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -1182,9 +1182,9 @@ pub mod create_key_pair {
                 put::id(&rust.private_key_unique_identifier, owner, context)?;
             self.public_key_unique_identifier =
                 put::id(&rust.public_key_unique_identifier, owner, context)?;
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -1305,9 +1305,9 @@ pub mod create_split_key {
             context: Context,
         ) -> Result<(), Failure> {
             self.unique_identifiers = put::ids(&rust.unique_identifiers, owner, context)?;
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -1395,9 +1395,9 @@ pub mod create_user {
             context: Context,
         ) -> Result<(), Failure> {
             self.unique_identifier = put::id(&rust.unique_identifier, owner, context)?;
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -1502,9 +1502,9 @@ pub mod deactivate {
             context: Context,
         ) -> Result<(), Failure> {
             self.unique_identifier = put::id(&rust.unique_identifier, owner, context)?;
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -1613,9 +1613,9 @@ pub mod decapsulate {
             context: Context,
         ) -> Result<(), Failure> {
             self.unique_identifier = put::id(&rust.unique_identifier, owner, context)?;
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -1765,9 +1765,9 @@ pub mod decrypt {
             self.unique_identifier = put::optional_id(&rust.unique_identifier, owner, context)?;
             self.data = put::optional_secret(&rust.data, owner, context)?;
             self.correlation_value = put::optional_bytes(&rust.correlation_value, owner, context)?;
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -1887,9 +1887,9 @@ pub mod delegated_login {
             context: Context,
         ) -> Result<(), Failure> {
             self.ticket = put::structure(&rust.ticket, kmipkit::spec::Tag::Ticket, owner, context)?;
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -1996,9 +1996,9 @@ pub mod delete_attribute {
             context: Context,
         ) -> Result<(), Failure> {
             self.unique_identifier = put::id(&rust.unique_identifier, owner, context)?;
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -2113,9 +2113,9 @@ pub mod derive_key {
             context: Context,
         ) -> Result<(), Failure> {
             self.unique_identifier = put::id(&rust.unique_identifier, owner, context)?;
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -2202,9 +2202,9 @@ pub mod destroy {
             context: Context,
         ) -> Result<(), Failure> {
             self.unique_identifier = put::id(&rust.unique_identifier, owner, context)?;
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -2309,9 +2309,9 @@ pub mod discover_versions {
                 owner,
                 context,
             )?;
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -2420,9 +2420,9 @@ pub mod encapsulate {
         ) -> Result<(), Failure> {
             self.unique_identifier = put::id(&rust.unique_identifier, owner, context)?;
             self.data = put::secret(&rust.data, owner, context)?;
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -2576,9 +2576,9 @@ pub mod encrypt {
             self.correlation_value = put::optional_bytes(&rust.correlation_value, owner, context)?;
             self.authenticated_encryption_tag =
                 put::optional_bytes(&rust.authenticated_encryption_tag, owner, context)?;
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -2715,9 +2715,9 @@ pub mod export {
             self.unique_identifier = put::id(&rust.unique_identifier, owner, context)?;
             self.attributes = put::attributes(&rust.attributes, owner, context)?;
             self.object = put::object(&rust.object, owner, context)?;
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -2849,9 +2849,9 @@ pub mod get {
             self.object_type = put::enumeration(&rust.object_type, owner, context)?;
             self.unique_identifier = put::id(&rust.unique_identifier, owner, context)?;
             self.object = put::object(&rust.object, owner, context)?;
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -2952,9 +2952,9 @@ pub mod get_attribute_list {
                 owner,
                 context,
             )?;
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -3060,9 +3060,9 @@ pub mod get_attributes {
         ) -> Result<(), Failure> {
             self.unique_identifier = put::id(&rust.unique_identifier, owner, context)?;
             self.attributes = put::attributes(&rust.attributes, owner, context)?;
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -3153,9 +3153,9 @@ pub mod get_constraints {
                 owner,
                 context,
             )?;
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -3246,9 +3246,9 @@ pub mod get_usage_allocation {
             context: Context,
         ) -> Result<(), Failure> {
             self.unique_identifier = put::id(&rust.unique_identifier, owner, context)?;
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -3366,9 +3366,9 @@ pub mod hash {
         ) -> Result<(), Failure> {
             self.data = put::optional_secret(&rust.data, owner, context)?;
             self.correlation_value = put::optional_bytes(&rust.correlation_value, owner, context)?;
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -3481,9 +3481,9 @@ pub mod import {
             context: Context,
         ) -> Result<(), Failure> {
             self.unique_identifier = put::id(&rust.unique_identifier, owner, context)?;
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -3571,9 +3571,9 @@ pub mod interop {
             owner: &mut kmip_owner,
             context: Context,
         ) -> Result<(), Failure> {
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -3683,9 +3683,9 @@ pub mod join_split_key {
             context: Context,
         ) -> Result<(), Failure> {
             self.unique_identifier = put::id(&rust.unique_identifier, owner, context)?;
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -3800,9 +3800,9 @@ pub mod locate {
         ) -> Result<(), Failure> {
             self.located_items = put::optional(&rust.located_items, owner, context)?;
             self.unique_identifiers = put::ids(&rust.unique_identifiers, owner, context)?;
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -3883,9 +3883,9 @@ pub mod log {
             owner: &mut kmip_owner,
             context: Context,
         ) -> Result<(), Failure> {
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -4000,9 +4000,9 @@ pub mod login {
             context: Context,
         ) -> Result<(), Failure> {
             self.ticket = put::structure(&rust.ticket, kmipkit::spec::Tag::Ticket, owner, context)?;
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -4085,9 +4085,9 @@ pub mod logout {
             owner: &mut kmip_owner,
             context: Context,
         ) -> Result<(), Failure> {
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -4213,9 +4213,9 @@ pub mod mac {
             self.unique_identifier = put::optional_id(&rust.unique_identifier, owner, context)?;
             self.mac_data = put::optional_bytes(&rust.mac_data, owner, context)?;
             self.correlation_value = put::optional_bytes(&rust.correlation_value, owner, context)?;
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -4347,9 +4347,9 @@ pub mod mac_verify {
             self.validity_indicator =
                 put::optional_enumeration(&rust.validity_indicator, owner, context)?;
             self.correlation_value = put::optional_bytes(&rust.correlation_value, owner, context)?;
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -4446,9 +4446,9 @@ pub mod modify_attribute {
             context: Context,
         ) -> Result<(), Failure> {
             self.unique_identifier = put::id(&rust.unique_identifier, owner, context)?;
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -4550,9 +4550,9 @@ pub mod notify {
             owner: &mut kmip_owner,
             context: Context,
         ) -> Result<(), Failure> {
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -4635,9 +4635,9 @@ pub mod obliterate {
             owner: &mut kmip_owner,
             context: Context,
         ) -> Result<(), Failure> {
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -4732,9 +4732,9 @@ pub mod obtain_lease {
             self.unique_identifier = put::id(&rust.unique_identifier, owner, context)?;
             self.lease_time = put::value(&rust.lease_time, owner, context)?;
             self.last_change_date = put::value(&rust.last_change_date, owner, context)?;
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -4810,9 +4810,9 @@ pub mod ping {
             owner: &mut kmip_owner,
             context: Context,
         ) -> Result<(), Failure> {
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -4927,9 +4927,9 @@ pub mod pkcs11 {
             self.correlation_value = put::optional_bytes(&rust.correlation_value, owner, context)?;
             self.output_parameters = put::optional_secret(&rust.output_parameters, owner, context)?;
             self.return_code = put::value(&rust.return_code, owner, context)?;
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -5023,9 +5023,9 @@ pub mod poll {
             context: Context,
         ) -> Result<(), Failure> {
             self.fields = put::items(&rust.fields, owner, context)?;
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -5118,9 +5118,9 @@ pub mod process {
         ) -> Result<(), Failure> {
             self.asynchronous_correlation_value =
                 put::optional_bytes(&rust.asynchronous_correlation_value, owner, context)?;
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -5229,9 +5229,9 @@ pub mod put {
             owner: &mut kmip_owner,
             context: Context,
         ) -> Result<(), Failure> {
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -5478,9 +5478,9 @@ pub mod query {
                 owner,
                 context,
             )?;
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -5604,9 +5604,9 @@ pub mod query_asynchronous_requests {
                 owner,
                 context,
             )?;
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -5735,9 +5735,9 @@ pub mod re_certify {
             context: Context,
         ) -> Result<(), Failure> {
             self.unique_identifier = put::id(&rust.unique_identifier, owner, context)?;
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -5842,9 +5842,9 @@ pub mod re_key {
             context: Context,
         ) -> Result<(), Failure> {
             self.unique_identifier = put::id(&rust.unique_identifier, owner, context)?;
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -5996,9 +5996,9 @@ pub mod re_key_key_pair {
                 put::id(&rust.private_key_unique_identifier, owner, context)?;
             self.public_key_unique_identifier =
                 put::id(&rust.public_key_unique_identifier, owner, context)?;
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -6108,9 +6108,9 @@ pub mod re_provision {
             context: Context,
         ) -> Result<(), Failure> {
             self.unique_identifier = put::optional_id(&rust.unique_identifier, owner, context)?;
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -6197,9 +6197,9 @@ pub mod recover {
             context: Context,
         ) -> Result<(), Failure> {
             self.unique_identifier = put::id(&rust.unique_identifier, owner, context)?;
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -6308,9 +6308,9 @@ pub mod register {
             context: Context,
         ) -> Result<(), Failure> {
             self.unique_identifier = put::id(&rust.unique_identifier, owner, context)?;
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -6421,9 +6421,9 @@ pub mod revoke {
             context: Context,
         ) -> Result<(), Failure> {
             self.unique_identifier = put::id(&rust.unique_identifier, owner, context)?;
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -6509,9 +6509,9 @@ pub mod rng_retrieve {
             context: Context,
         ) -> Result<(), Failure> {
             self.data = put::secret(&rust.data, owner, context)?;
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -6597,9 +6597,9 @@ pub mod rng_seed {
             context: Context,
         ) -> Result<(), Failure> {
             self.data_length = put::value(&rust.data_length, owner, context)?;
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -6691,9 +6691,9 @@ pub mod set_attribute {
             context: Context,
         ) -> Result<(), Failure> {
             self.unique_identifier = put::id(&rust.unique_identifier, owner, context)?;
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -6785,9 +6785,9 @@ pub mod set_constraints {
             owner: &mut kmip_owner,
             context: Context,
         ) -> Result<(), Failure> {
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -6879,9 +6879,9 @@ pub mod set_defaults {
             owner: &mut kmip_owner,
             context: Context,
         ) -> Result<(), Failure> {
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -6969,9 +6969,9 @@ pub mod set_endpoint_role {
             context: Context,
         ) -> Result<(), Failure> {
             self.endpoint_role = put::enumeration(&rust.endpoint_role, owner, context)?;
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -7101,9 +7101,9 @@ pub mod sign {
             self.unique_identifier = put::optional_id(&rust.unique_identifier, owner, context)?;
             self.signature_data = put::optional_bytes(&rust.signature_data, owner, context)?;
             self.correlation_value = put::optional_bytes(&rust.correlation_value, owner, context)?;
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -7244,9 +7244,9 @@ pub mod signature_verify {
                 put::optional_enumeration(&rust.validity_indicator, owner, context)?;
             self.data = put::optional_secret(&rust.data, owner, context)?;
             self.correlation_value = put::optional_bytes(&rust.correlation_value, owner, context)?;
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())
@@ -7352,9 +7352,9 @@ pub mod validate {
             context: Context,
         ) -> Result<(), Failure> {
             self.validity_indicator = put::enumeration(&rust.validity_indicator, owner, context)?;
-            self.raw_ttlv = put::bytes(rust.raw_ttlv.bytes(), owner, context)?;
-            self.raw_json = put::bytes(rust.raw_json.bytes(), owner, context)?;
-            self.raw_xml = put::bytes(rust.raw_xml.bytes(), owner, context)?;
+            self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);
+            self.raw_json = put::raw(rust.raw_json.bytes(), owner);
+            self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
             Ok(())

@@ -1430,7 +1430,8 @@ typedef struct kmip_transport {
      */
     void (*exchange)(void *, const uint8_t *, size_t, kmip_reply *);
     /**
-     * Called once when the client is freed. May be null.
+     * Called once: when the client is freed, or by `kmip_client_over`
+     * itself when it fails after reading this structure. May be null.
      */
     void (*close)(void *);
 } kmip_transport;
@@ -1854,7 +1855,9 @@ typedef struct kmip_handler {
     /**
      * A *Query*: the server asks what the client supports. The response
      * arrives filled with the library's answer; the function changes what
-     * it wants (what it sets must live until it returns). Null: the
+     * it wants. What it sets is read after it returns: it must live
+     * until the request has been answered (`kmip_connection_serve`
+     * returns, or the next function of the handler is called). Null: the
      * library's answer.
      */
     uint32_t (*on_query)(void *, const kmip_query_request *, uint32_t, kmip_query_response *, kmip_refusal *);

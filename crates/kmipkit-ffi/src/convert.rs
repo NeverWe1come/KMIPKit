@@ -396,6 +396,16 @@ pub(crate) mod put {
         Ok(owner.bytes(rust))
     }
 
+    /// A response as it arrived: none when it arrived in another encoding,
+    /// which the library keeps as no bytes.
+    pub(crate) fn raw(rust: &[u8], owner: Owner<'_>) -> kmip_bytes {
+        if rust.is_empty() {
+            kmip_bytes::NONE
+        } else {
+            owner.bytes(rust)
+        }
+    }
+
     pub(crate) fn optional_bytes(
         rust: &Option<Vec<u8>>,
         owner: Owner<'_>,

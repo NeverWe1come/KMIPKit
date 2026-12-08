@@ -62,7 +62,9 @@ pub struct kmip_handler {
     >,
     /// A *Query*: the server asks what the client supports. The response
     /// arrives filled with the library's answer; the function changes what
-    /// it wants (what it sets must live until it returns). Null: the
+    /// it wants. What it sets is read after it returns: it must live
+    /// until the request has been answered (`kmip_connection_serve`
+    /// returns, or the next function of the handler is called). Null: the
     /// library's answer.
     pub on_query: Option<
         unsafe extern "C" fn(
