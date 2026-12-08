@@ -83,6 +83,26 @@ jobs:
       - name: Test, with every feature
         run: cargo test --workspace --all-features --locked
 
+  c:
+    name: C examples and verifier
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Build the library
+        run: cargo build -p kmipkit-ffi --locked
+      # With the warnings as errors, as a program that uses the header
+      # would be built.
+      - name: Build the examples
+        run: make -C crates/kmipkit-ffi/examples
+      - name: Build the verifier
+        run: make -C verifications/c
+
   msrv:
     name: minimum supported Rust version
     runs-on: ubuntu-latest

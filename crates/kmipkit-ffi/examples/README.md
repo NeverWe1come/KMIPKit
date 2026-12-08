@@ -1,0 +1,103 @@
+# Examples in C
+
+Complete programs, one per task, that run against any KMIP server. Each is a
+single file meant to be read from top to bottom and copied from; none needs
+any knowledge of the protocol. They are the examples of the Rust library
+([`crates/kmipkit/examples`](../../kmipkit/examples)) written against the C
+header, [`kmipkit.h`](../include/kmipkit.h): the same names, the same steps, the
+same output. The guide of the C API is [`docs/c-abi.md`](../../../docs/c-abi.md).
+
+| Example | What it shows |
+|---|---|
+| [`connect.c`](connect.c) | Connect with mutual TLS; ask the server which KMIP versions, operations and objects it offers. **Run this first.** |
+| [`key_lifecycle.c`](key_lifecycle.c) | Create a key, find it by name, activate it, rotate it, revoke and destroy it. |
+| [`encrypt.c`](encrypt.c) | Encrypt and decrypt (AES-GCM, with additional authenticated data) with a key that never leaves the server. |
+| [`sign.c`](sign.c) | Create a key pair; sign (RSASSA-PSS) on the server and verify. |
+| [`wrap_export.c`](wrap_export.c) | Take a key out of the server wrapped with another key (AES Key Wrap). |
+| [`certificate.c`](certificate.c) | Have the server issue an X.509 certificate for a key pair; write it as PEM. Also how a vendor's extension is used. |
+| [`pool.c`](pool.c) | Share a pool of connections between threads; retries. |
+| [`async_pool.c`](async_pool.c) | The asynchronous pool: requests that do not block, answered through a function. |
+| [`diagnostics.c`](diagnostics.c) | Trace the messages, preview and validate a request before sending it, read the hint of an error. |
+
+## Building them
+
+The library first, from the root of the repository; then the examples, here.
+A C11 compiler and `make` are all they need.
+
+```bash
+cargo build -p kmipkit-ffi          # leaves target/debug/libkmipkit_c.so
+cd crates/kmipkit-ffi/examples
+make                                # or: make connect
+```
+
+| Variable of `make` | Meaning | Default |
+|---|---|---|
+| `KMIPKIT_LIB` | Directory with `libkmipkit_c.so`. | `target/debug` of the repository |
+| `KMIPKIT_INCLUDE` | Directory with `kmipkit.h`. | `../include` |
+| `CC`, `CFLAGS`, `LDFLAGS` | The compiler and what else to give it. | `cc`, `-O1 -g`, nothing |
+
+The programs are compiled with `-std=c11 -Wall -Wextra -Wpedantic -Wsign-conversion -Werror`
+and remember where the library is, so they run without `LD_LIBRARY_PATH`.
+For a release build of the library: `make KMIPKIT_LIB=$PWD/../../../target/release`.
+To run them under the sanitizers:
+
+```bash
+make clean
+make CFLAGS="-g -fsanitize=address,undefined -fno-sanitize-recover=undefined"
+```
+
+`make clean` removes the programs.
+
+## Running them
+
+The server is named with environment variables, the same ones as for the
+Rust examples:
+
+| Variable | Meaning | Default |
+|---|---|---|
+| `KMIP_HOST` | Host name of the server. | `localhost` |
+| `KMIP_PORT` | Port. | 5696 |
+| `KMIP_CA` | PEM file with the authority that signed the server's certificate. | the system's authorities |
+| `KMIP_CERT`, `KMIP_KEY` | PEM files with the client certificate and its private key. | no client certificate |
+| `KMIP_TRACE` | Set to anything to print every message exchanged, without its secrets. | off |
+| `KMIP_VENDOR` | `cosmian`, for `certificate.c` only. | none |
+
+```bash
+export KMIP_HOST=kms.example.com KMIP_CA=ca.pem KMIP_CERT=client.pem KMIP_KEY=client.key
+./connect
+```
+
+```bash
+./key_lifecycle
+```
+
+Every example removes what it creates. When one fails it prints the kind of
+error and what happened, the reason the server gave if it was the server
+that refused, and, when the library can tell, a hint of what to check.
+
+[`common.h`](common.h) holds what they share (reading those variables,
+reporting an error, creating a key, removing an object); it is not an
+example.
+
+## How they read
+
+What the header says at its top is all there is to know; the examples show
+it at work:
+
+- A request is a structure that starts from its `_INIT` macro; a response is
+  a structure that starts at zero and is freed with `kmip_response_free`,
+  whether the call filled it or not.
+- A function that can fail returns a `kmip_status` and leaves the details in
+  a `kmip_error`, freed with `kmip_error_free`.
+- The attributes of an object are a list (`kmip_attributes`). A structure of
+  KMIP that is not a field of a request (*Cryptographic Parameters*, a *Key
+  Wrapping Specification*, a *Revocation Reason*) is built with
+  `kmip_item_*`, and what a response holds as an item (a key, a certificate)
+  is read with them.
+- Tags, enumeration values and mask bits are always the `KMIP_*` constants.
+
+## Tested against
+
+| Date | Server | Result |
+|---|---|---|
+| 2026-12-08 | Cosmian KMS 5.30.0, TTLV over TLS, KMIP 2.1 | All pass, also under `-fsanitize=address,undefined` with leak detection; `certificate` needs `KMIP_VENDOR=cosmian` (the server reads the subject only from a structure of its own: discrepancy D13 of `docs/interop/`). |

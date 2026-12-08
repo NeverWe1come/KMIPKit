@@ -1,0 +1,465 @@
+/*
+ * kmipkit-verify-c: what the files of the program share.
+ *
+ * The program is the C counterpart of verifications/rust, built on the C ABI
+ * of KMIPKit (kmipkit.h): the same options, the same checks, the same report.
+ * Each file has the name and the job of its Rust counterpart:
+ *
+ *   options.c    the command line and the environment
+ *   claims.c     what a server's documentation says, read from a .claims file
+ *   catalogue.c  the tables of the report and their rows
+ *   harness.c    connecting, running one check, recording its outcome
+ *   kit.c        small steps most checks share
+ *   local.c      cryptography done on this side with OpenSSL (see local.h)
+ *   report.c     the results document
+ *   checks_*.c   the checks, by the part of KMIP they try
+ *   main.c       the run
+ *
+ * HOW A CHECK IS WRITTEN
+ *
+ *   A check is a function `bool body(session *s, const void *argument)` given
+ *   to check(). It returns true if the check passes. Every step that can fail
+ *   returns false after recording why in the session (the first failure is
+ *   the one that counts), so a body is a chain of
+ *
+ *       if (!step(s, ...)) {
+ *           return false;
+ *       }
+ *
+ *   MEMORY: a body never frees anything. Whatever it allocates is handed to
+ *   the session with a keep_*() function (or comes from a function of this
+ *   header that already did so) and is freed when the attempt ends, however
+ *   it ends. Pointers got during an attempt are not to be used after it.
+ */
+
+#ifndef KMIPKIT_VERIFY_H
+#define KMIPKIT_VERIFY_H
+
+#include <stdarg.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "kmipkit.h"
+
+#if defined(__GNUC__)
+#define PRINTF_LIKE(format_index, first_argument) \
+    __attribute__((format(printf, format_index, first_argument)))
+#else
+#define PRINTF_LIKE(format_index, first_argument)
+#endif
+
+/* ---- Text (util.c) ------------------------------------------------------ */
+
+/* A string that grows. `data` is always a C string once something was added;
+ * the owner frees it with free(). */
+typedef struct text {
+    char *data;
+    size_t length;
+    size_t capacity;
+} text;
+
+void text_add(text *out, const char *more);
+void text_add_bytes(text *out, const char *more, size_t length);
+void text_addf(text *out, const char *format, ...) PRINTF_LIKE(2, 3);
+
+/* A new string, for the caller to free(). */
+char *format_text(const char *format, ...) PRINTF_LIKE(1, 2);
+char *format_text_v(const char *format, va_list arguments);
+char *copy_text(const char *source);
+
+/* A list of strings the list owns. */
+typedef struct strings {
+    char **items;
+    size_t count;
+} strings;
+
+/* Adds a copy of `item`. */
+void strings_add(strings *list, const char *item);
+bool strings_contain(const strings *list, const char *item);
+/* The items with `separator` between them, for the caller to free(). */
+char *strings_join(const strings *list, const char *separator);
+void strings_free(strings *list);
+
+/* malloc and realloc that end the program if there is no memory: nothing
+ * in a verification can go on without it. */
+void *allocate(size_t size);
+void *reallocate(void *pointer, size_t size);
+
+/* ---- Options (options.c) ------------------------------------------------ */
+
+/* Reads the command line. Returns NULL, or what is wrong in it (to free). */
+char *options_parse(int count, char **arguments);
+/* The value of an option, from its flag or from the environment
+ * (`--tls-port` is KMIPKIT_INTEROP_TLS_PORT; a flag wins). NULL if it is
+ * not set or is empty. */
+const char *option(const char *name);
+/* The items of an option that is a list separated by commas; false if the
+ * option is not set. The caller frees the list. */
+bool option_list(const char *name, strings *items);
+/* The text of --help, to free. */
+char *options_usage(void);
+
+/* ---- KMIP versions ------------------------------------------------------ */
+
+#define VERSION_COUNT 3
+/* The versions KMIPKit speaks (KMIP_VERSION_*), oldest first. */
+extern const uint32_t ALL_VERSIONS[VERSION_COUNT];
+/* "2.0", "2.1", "3.0". */
+const char *version_label(uint32_t version);
+/* The version with that label, or 0. */
+uint32_t version_from_label(const char *label);
+
+/* ---- Transports and configurations (harness.c) -------------------------- */
+
+/* How messages travel to the server. */
+typedef enum transport {
+    TRANSPORT_TTLV_TLS,   /* TTLV straight over TLS (--tls-port, 5696) */
+    TRANSPORT_TTLV_HTTPS, /* TTLV in HTTPS requests (--https-port, 9998) */
+    TRANSPORT_JSON_HTTPS, /* JSON in HTTPS requests */
+    TRANSPORT_XML_HTTPS,  /* XML in HTTPS requests */
+    TRANSPORT_COUNT
+} transport;
+
+/* "TTLV/TLS"... */
+const char *transport_label(transport t);
+/* The name of the transport in --transports: "ttlv-tls"... */
+const char *transport_key(transport t);
+/* The port and, over HTTPS, the path the transport uses in this run; to free. */
+char *transport_address(transport t);
+
+/* How the library behaves in a check. Every check is tried the standard way
+ * first, and the flexible way only if that does not pass. */
+typedef enum way {
+    /* The library as it is by default: what KMIP says and nothing else. */
+    WAY_STANDARD,
+    /* With the options it has to adapt to a server turned on: enumerations
+     * in hexadecimal in JSON and XML, the attributes of a response that
+     * cannot be read kept instead of failing, and the items of the product
+     * --vendor names, by name. */
+    WAY_FLEXIBLE
+} way;
+
+/* One way of talking to the server: every check runs once per configuration. */
+typedef struct config {
+    uint32_t version; /* KMIP_VERSION_* */
+    transport transport;
+} config;
+
+/* "2.1 TTLV/TLS", to free. */
+char *config_label(config c);
+bool config_equal(config a, config b);
+
+/* Connects as the options say over `t`, in `version` (0: the one the library
+ * negotiates), with the library behaving the `way` asked. */
+kmip_status transport_connect(transport t, uint32_t version, way w, kmip_client **client,
+                              kmip_error **error);
+
+/* ---- Outcomes and records (harness.c) ----------------------------------- */
+
+/* The table of the report a check belongs to. */
+typedef enum area {
+    AREA_OPERATION,
+    AREA_MESSAGE,
+    AREA_OBJECT_TYPE,
+    AREA_BASE_OBJECT,
+    AREA_TRANSPARENT_KEY,
+    AREA_KEY_FORMAT,
+    AREA_KEY_GENERATION,
+    AREA_KEY_PAIR,
+    AREA_ENCRYPTION,
+    AREA_SIGNATURE,
+    AREA_MAC,
+    AREA_HASH,
+    AREA_DERIVATION,
+    AREA_WRAPPING,
+    AREA_ATTRIBUTE
+} area;
+
+/* What a check found. */
+typedef enum outcome_kind {
+    /* The server did it and the result is right. */
+    OUTCOME_PASS,
+    /* The server refused or failed: Result Status other than Success. */
+    OUTCOME_REFUSED,
+    /* The library could not write the request or read the response. */
+    OUTCOME_LIBRARY,
+    /* Everything was exchanged, and the result is not what it must be. */
+    OUTCOME_WRONG,
+    /* The library says the request does not exist in this KMIP version. */
+    OUTCOME_NOT_IN_VERSION,
+    /* The message could not be exchanged. */
+    OUTCOME_TRANSPORT,
+    /* The check passes only the flexible way; `text` keeps the outcome of
+     * the standard way. */
+    OUTCOME_FLEXIBLE
+} outcome_kind;
+
+typedef struct outcome {
+    outcome_kind kind;
+    /* The step that failed (REFUSED, LIBRARY, TRANSPORT); else NULL. */
+    char *step;
+    /* The name of the Result Reason (REFUSED); else NULL. */
+    char *reason;
+    /* The outcome in one line, as the report shows it. */
+    char *text;
+} outcome;
+
+/* The check passes, the standard way or the flexible one. */
+bool outcome_is_pass(const outcome *o);
+/* The check passes with the library as it is by default. */
+bool outcome_is_standard_pass(const outcome *o);
+/* A short name of the kind of outcome: "pass", "server refuses"... */
+const char *outcome_kind_name(outcome_kind kind);
+
+/* One check, in one configuration. */
+typedef struct record {
+    area area;
+    char *row;     /* the row of the table: an operation, an algorithm... */
+    char *variant; /* what is tried for that row */
+    char *sent;    /* the requests of the check, for the detail list */
+    config config;
+    outcome outcome;
+    strings notes; /* facts worth showing next to the outcome */
+} record;
+
+typedef struct records {
+    record *items;
+    size_t count;
+} records;
+
+void records_free(records *list);
+
+/* ---- The session (harness.c) -------------------------------------------- */
+
+/* What the session frees when an attempt ends. */
+typedef enum kept_kind {
+    KEPT_MEMORY,     /* free() */
+    KEPT_STRING,     /* kmip_string_free() */
+    KEPT_ITEM,       /* kmip_item_free() */
+    KEPT_ATTRIBUTES, /* kmip_attributes_free() */
+    KEPT_RESPONSE,   /* the owner of a response: kmip_response_free() */
+    KEPT_BUFFER,     /* the bytes of a kmip_buffer: kmip_buffer_free() */
+    KEPT_BATCH,      /* kmip_batch_free() */
+    KEPT_RESULTS,    /* kmip_batch_results_free() */
+    KEPT_OTHER       /* a function the keeper gave */
+} kept_kind;
+
+typedef struct kept {
+    kept_kind kind;
+    void *pointer;
+    size_t length;           /* KEPT_BUFFER */
+    void (*release)(void *); /* KEPT_OTHER */
+} kept;
+
+/* A connection in one configuration, and what the checks did with it. Checks
+ * use the functions below, not the fields. */
+typedef struct session {
+    config config;
+    way way;             /* how the library behaves in the running attempt */
+    kmip_client *client; /* NULL until a step needs it */
+    records records;
+    strings created;     /* objects to destroy when the check ends */
+    strings notes;       /* of the running check */
+    unsigned counter;    /* for names */
+    bool ran;            /* whether the last check ran (--only skips some) */
+    strings left_behind; /* objects that could not be destroyed */
+    bool failed;         /* whether the running attempt has a failure */
+    outcome failure;     /* that failure */
+    kmip_error *error;   /* where GO() receives the details of a failure */
+    kept *kept;          /* what to free when the attempt ends */
+    size_t kept_count;
+} session;
+
+void session_init(session *s, config c);
+/* Closes the connection and frees everything but `records` and
+ * `left_behind`, which the caller takes. */
+void session_close(session *s);
+
+/* The body of a check: true if it passes. `argument` is what check() was
+ * given, for bodies that serve several rows. */
+typedef bool check_body(session *s, const void *argument);
+
+/* Runs one check and records its outcome; whatever it created is destroyed
+ * afterwards.
+ *
+ * The check is tried the standard way. If it does not pass, it is tried
+ * again the flexible way, from the start and on a new connection: passing
+ * either way is passing (the record says which), and only failing both is
+ * failing. */
+void check(session *s, area a, const char *row, const char *variant, const char *sent,
+           check_body *body, const void *argument);
+
+/* Records, for another row, the outcome the last check had: one exchange can
+ * be the evidence for two tables. */
+void also(session *s, area a, const char *row);
+
+/* The KMIP version of the session (KMIP_VERSION_*). */
+uint32_t session_version(const session *s);
+/* Whether --vendor says the server is this product ("cosmian"): the checks
+ * of what a product adds to KMIP run only against it. */
+bool server_is(const session *s, const char *product);
+
+/* The client, connecting first if there is no connection. NULL, with the
+ * failure recorded, if it cannot connect. */
+kmip_client *session_client(session *s);
+/* Forgets the connection, so that the next request opens a clean one. */
+void session_reconnect(session *s);
+/* Sends every request from now on with `credential` (a Credential
+ * structure) too, on a new connection that the next check does not inherit. */
+bool session_with_credential(session *s, const kmip_item *credential);
+
+/*
+ * Sends one operation and settles its result: GO(s, "Get", kmip_get,
+ * &request, &response) is true if the server did it. The response (start
+ * it as {0}) is then filled and kept by the session, which frees it when the
+ * attempt ends. If it is false the failure is recorded, with `step` naming
+ * the request, and the response is untouched.
+ *
+ * It is a macro only so that the compiler checks that the request and the
+ * response are those of the operation.
+ */
+#define GO(s, step, operation, request, response)                             \
+    (session_client(s) != NULL &&                                             \
+     session_settle((s), (step),                                              \
+                    operation((s)->client, (request), (response), &(s)->error), \
+                    (response)))
+
+/* The second half of GO(): what `status` (and the error in s->error) means
+ * for the check. `response` may be NULL. */
+bool session_settle(session *s, const char *step, kmip_status status, void *response);
+
+/* Records what a failed call means, for the checks that talk to the client
+ * themselves (batches). Frees `error`. Always returns false. */
+bool fail_step(session *s, const char *step, kmip_status status, kmip_error *error);
+/* Records that the server refused `step` with this Result Reason (0: none)
+ * and Result Message (may be NULL), for the checks that read the response
+ * message themselves. Always returns false. */
+bool fail_refused(session *s, const char *step, uint32_t reason, const char *message);
+/* Fails the check: everything was exchanged and the result is not what it
+ * must be. Always returns false. */
+bool fail_wrong(session *s, const char *format, ...) PRINTF_LIKE(2, 3);
+/* Fails the check with fail_wrong() unless `condition` holds; returns
+ * `condition`. */
+bool ensure(session *s, bool condition, const char *format, ...) PRINTF_LIKE(3, 4);
+
+/* Whether the running attempt failed because the server refused a request. */
+bool was_refused(const session *s);
+/* The name of the Result Reason of that refusal, kept by the session. */
+const char *refusal_reason(session *s);
+/* The Result Message of that refusal, kept by the session. */
+const char *refusal_message(session *s);
+/* Whether the running attempt failed in the library, not at the server. */
+bool was_library_error(const session *s);
+/* Forgets the failure of the running attempt: a check that expected it goes
+ * on. */
+void forgive(session *s);
+
+/* A name no other object of this run has, kept by the session. */
+const char *new_name(session *s);
+/* Remembers an object to destroy when the check ends. */
+void track(session *s, const char *id);
+/* Adds a fact to the record of the running check. */
+void note(session *s, const char *format, ...) PRINTF_LIKE(2, 3);
+
+/* Hand something to the session, which frees it when the attempt ends. Each
+ * returns what it was given (or the copy it made). */
+char *keep_text(session *s, const char *source);                /* a copy */
+char *keep_format(session *s, const char *format, ...) PRINTF_LIKE(2, 3);
+void *keep_memory(session *s, void *allocated);                 /* from malloc */
+void *keep_new(session *s, size_t size);                        /* zeroed memory */
+kmip_bytes keep_bytes(session *s, const uint8_t *data, size_t length); /* a copy */
+char *keep_string(session *s, char *from_library);              /* kmip_string_free */
+kmip_item *keep_item(session *s, kmip_item *root);              /* an item with no parent */
+kmip_attributes *keep_attributes(session *s);                   /* a new, empty list */
+kmip_bytes keep_buffer(session *s, kmip_buffer buffer);
+kmip_batch *keep_batch(session *s, kmip_batch *batch);
+kmip_batch_results *keep_results(session *s, kmip_batch_results *results);
+void keep_response(session *s, void *response);
+void keep_other(session *s, void *pointer, void (*release)(void *));
+
+/* ---- Names (harness.c) --------------------------------------------------- */
+
+/* The name the specification gives to `value` of the enumeration that tag
+ * `tag` holds ("Operation Not Supported"), or the number as 0x00000000 when
+ * the value has no name; kept by the session. This is how the Rust library
+ * prints an enumeration value. */
+const char *enum_name(session *s, uint32_t tag, uint32_t value);
+/* The name of a tag, or its number as 0x000000; kept by the session. */
+const char *tag_label(session *s, uint32_t tag);
+
+/* ---- The catalogue (catalogue.c) ---------------------------------------- */
+
+/* One table of the report. */
+typedef struct table {
+    area area;
+    const char *key;     /* the name of the table in a claims file */
+    const char *title;
+    const char *heading; /* of the column of row names */
+    const char *const *rows; /* ends with NULL */
+} table;
+
+extern const table TABLES[];
+extern const size_t TABLE_COUNT;
+bool table_has_row(const table *t, const char *row);
+
+/* ---- Claims (claims.c) -------------------------------------------------- */
+
+/* What the documentation says about one row, for one KMIP version. */
+typedef enum claim {
+    CLAIM_YES,            /* supported */
+    CLAIM_NO,             /* not implemented */
+    CLAIM_NOT_APPLICABLE, /* not defined in that KMIP version */
+    CLAIM_UNLISTED        /* not mentioned */
+} claim;
+
+typedef struct claims claims;
+
+/* Reads a claims file's text. NULL, and `problem` (to free) saying the line
+ * that is wrong, if it is not well formed. */
+claims *claims_parse(const char *file_text, char **problem);
+void claims_free(claims *c);
+const char *claims_product(const claims *c);
+const char *claims_source(const claims *c);
+/* What is claimed about a row in a KMIP version: CLAIM_UNLISTED if the file
+ * does not have the row or the version. */
+claim claims_claim(const claims *c, area a, const char *row, uint32_t version);
+/* The remark about a row; empty if there is none. */
+const char *claims_remark(const claims *c, area a, const char *row);
+/* Where the claims of a table were read, or NULL. */
+const char *claims_source_of(const claims *c, area a);
+
+/* ---- The report (report.c) ---------------------------------------------- */
+
+/* What the server said about itself, for the header. */
+typedef struct server_identity {
+    char *name;
+    char *version;
+    char *vendor;
+    char *versions;
+} server_identity;
+
+/* A run, as the report tells it. */
+typedef struct run {
+    const records *records;
+    const config *configs; /* the configurations the checks ran in */
+    size_t config_count;
+    const server_identity *server;
+    const strings *left_behind; /* objects the suite could not destroy */
+    const claims *claims;       /* NULL without --claims */
+    const char *vendor;         /* the product --vendor named, or NULL */
+    const char *command;        /* the options that say what was verified */
+} run;
+
+/* Builds the whole results document, for the caller to free(). */
+char *report_render(const run *r);
+
+/* ---- The checks (checks_*.c) -------------------------------------------- */
+
+void checks_operations(session *s);
+void checks_messages(session *s);
+void checks_objects(session *s);
+void checks_algorithms(session *s);
+void checks_attributes(session *s);
+
+#endif /* KMIPKIT_VERIFY_H */

@@ -1,0 +1,616 @@
+/*
+ * What a message can ask for beyond one operation: batches, the ID
+ * Placeholder, what to do when a request of a batch fails, and the
+ * Asynchronous Indicator.
+ *
+ * The counterpart of verifications/rust/src/checks/messages.rs.
+ *
+ * These checks talk to the batch functions of the ABI themselves, so they
+ * do not use GO(): each request of a batch has its own answer, and a check
+ * often wants to look at an answer that is a failure without failing.
+ */
+
+#include <string.h>
+
+#include "kit.h"
+
+#define AREA AREA_MESSAGE
+
+/* An identifier no object has. */
+#define NO_SUCH_OBJECT "kmipkit-interop-no-such-object"
+
+/* ---- The answer to one request of a batch ------------------------------------ */
+
+/* How one request of a batch ended. The error is kept by the session. */
+typedef struct answer {
+    kmip_status status;
+    const kmip_error *error; /* NULL if the status is KMIP_STATUS_OK */
+} answer;
+
+static void release_error(void *error)
+{
+    kmip_error_free(error);
+}
+
+static answer answer_of(session *s, kmip_status status, kmip_error *error)
+{
+    if (error != NULL) {
+        keep_other(s, error, release_error);
+    }
+    answer result = {status, error};
+    return result;
+}
+
+static bool answered(answer a)
+{
+    return a.status == KMIP_STATUS_OK;
+}
+
+/* Fails the check with what the answer to `step` means, classified as the
+ * harness does. Always returns false. */
+static bool fail_answer(session *s, const char *step, answer a)
+{
+    /* fail_step() frees the error it is given, and this one is the
+     * session's. */
+    return fail_step(s, step, a.status, kmip_error_clone(a.error));
+}
+
+/* An answer in a few words, for notes and messages. */
+static const char *describe(session *s, answer a)
+{
+    switch (a.status) {
+    case KMIP_STATUS_OK:
+        return "Success";
+    case KMIP_STATUS_SERVER: {
+        text line = {0};
+        text_add(&line,
+                 enum_name(s, KMIP_TAG_RESULT_STATUS, kmip_error_result_status(a.error)));
+        uint32_t reason = kmip_error_result_reason(a.error);
+        if (reason != 0) {
+            text_addf(&line, ", %s", enum_name(s, KMIP_TAG_RESULT_REASON, reason));
+        }
+        const char *message = kmip_error_result_message(a.error);
+        if (message != NULL) {
+            text_addf(&line, ": %s", message);
+        }
+        return keep_memory(s, line.data);
+    }
+    case KMIP_STATUS_NOT_PERFORMED:
+        return "no answer (not performed)";
+    case KMIP_STATUS_PENDING:
+        return "Operation Pending";
+    default:
+        return a.error != NULL ? keep_text(s, kmip_error_message(a.error)) : "no details";
+    }
+}
+
+/* Whether the server answered the request with a failure of its own. */
+static bool refused(answer a)
+{
+    return a.status == KMIP_STATUS_SERVER;
+}
+
+/* ---- Building and sending a batch ---------------------------------------------- */
+
+/* A new batch, kept by the session; NULL, with the failure recorded, if
+ * there is no connection. */
+static kmip_batch *new_batch(session *s)
+{
+    kmip_client *client = session_client(s);
+    return client != NULL ? keep_batch(s, kmip_batch_new(client)) : NULL;
+}
+
+/* What every function below does with the result of adding a request. */
+static bool added(session *s, kmip_status status, kmip_error *error)
+{
+    return status == KMIP_STATUS_OK || fail_step(s, "Batch", status, error);
+}
+
+/* Adds Create of an AES key with a Name and, if `usage` is not 0, a
+ * Cryptographic Usage Mask. */
+static bool add_create(session *s, kmip_batch *batch, int32_t bits, const char *name,
+                       uint32_t usage, size_t *receipt)
+{
+    kmip_attributes *attributes = keep_attributes(s);
+    kmip_attributes_add_enumeration(attributes, KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM,
+                                    KMIP_CRYPTOGRAPHIC_ALGORITHM_AES);
+    kmip_attributes_add_integer(attributes, KMIP_TAG_CRYPTOGRAPHIC_LENGTH, bits);
+    kmip_attributes_add_name(attributes, name, 0);
+    if (usage != 0) {
+        kmip_attributes_add_mask(attributes, KMIP_TAG_CRYPTOGRAPHIC_USAGE_MASK, usage);
+    }
+    kmip_create_request request = KMIP_CREATE_REQUEST_INIT;
+    request.object_type = KMIP_OBJECT_TYPE_SYMMETRIC_KEY;
+    request.attributes = attributes;
+    kmip_error *error = NULL;
+    kmip_status status = kmip_batch_add_create(batch, &request, receipt, &error);
+    return added(s, status, error);
+}
+
+static bool add_get(session *s, kmip_batch *batch, kmip_id id, size_t *receipt)
+{
+    kmip_get_request request = KMIP_GET_REQUEST_INIT;
+    request.unique_identifier = id;
+    kmip_error *error = NULL;
+    kmip_status status = kmip_batch_add_get(batch, &request, receipt, &error);
+    return added(s, status, error);
+}
+
+static bool add_activate(session *s, kmip_batch *batch, kmip_id id, size_t *receipt)
+{
+    kmip_activate_request request = KMIP_ACTIVATE_REQUEST_INIT;
+    request.unique_identifier = id;
+    kmip_error *error = NULL;
+    kmip_status status = kmip_batch_add_activate(batch, &request, receipt, &error);
+    return added(s, status, error);
+}
+
+/* Says what the server does with the rest of the batch when a request fails. */
+static bool on_error(session *s, kmip_batch *batch, uint32_t option)
+{
+    kmip_error *error = NULL;
+    kmip_status status = kmip_batch_set_error_continuation(batch, option, &error);
+    return added(s, status, error);
+}
+
+/* Sends the batch; the results are kept by the session. `step` names the
+ * exchange if it fails. */
+static bool send_batch(session *s, const char *step, kmip_batch *batch,
+                       kmip_batch_results **results)
+{
+    kmip_error *error = NULL;
+    kmip_status status = kmip_batch_send(batch, results, &error);
+    if (status != KMIP_STATUS_OK) {
+        if (kmip_error_is_connection_failure(error)) {
+            session_reconnect(s);
+        }
+        return fail_step(s, step, status, error);
+    }
+    keep_results(s, *results);
+    return true;
+}
+
+static answer get_create(session *s, const kmip_batch_results *results, size_t receipt,
+                         kmip_create_response *response)
+{
+    kmip_error *error = NULL;
+    kmip_status status = kmip_batch_get_create(results, receipt, response, &error);
+    if (status == KMIP_STATUS_OK) {
+        keep_response(s, response);
+    }
+    return answer_of(s, status, error);
+}
+
+static answer get_get(session *s, const kmip_batch_results *results, size_t receipt,
+                      kmip_get_response *response)
+{
+    kmip_error *error = NULL;
+    kmip_status status = kmip_batch_get_get(results, receipt, response, &error);
+    if (status == KMIP_STATUS_OK) {
+        keep_response(s, response);
+    }
+    return answer_of(s, status, error);
+}
+
+static kmip_id id_of(const char *text)
+{
+    kmip_id id = {text, KMIP_ID_TEXT, 0};
+    return id;
+}
+
+/* Whether the object exists, by asking for its attributes. */
+static bool exists(session *s, const char *id)
+{
+    item_array found;
+    if (kit_attributes(s, id, NULL, 0, &found)) {
+        return true;
+    }
+    /* The library may not be able to read them: by hand, then. Neither
+     * failure is the check's. */
+    forgive(s);
+    if (kit_all_attributes(s, id, &found)) {
+        return true;
+    }
+    forgive(s);
+    return false;
+}
+
+/* ---- Batches --------------------------------------------------------------------- */
+
+static bool several_operations(session *s, const void *argument)
+{
+    (void)argument;
+    const char *first_name = new_name(s);
+    const char *second_name = new_name(s);
+    kmip_batch *batch = new_batch(s);
+    if (batch == NULL) {
+        return false;
+    }
+    size_t first_receipt = 0, second_receipt = 0, query_receipt = 0;
+    if (!add_create(s, batch, 256, first_name, CIPHER_USAGE, &first_receipt) ||
+        !add_create(s, batch, 128, second_name, CIPHER_USAGE, &second_receipt)) {
+        return false;
+    }
+    uint32_t functions[] = {KMIP_QUERY_FUNCTION_QUERY_OPERATIONS};
+    kmip_query_request query = KMIP_QUERY_REQUEST_INIT;
+    query.query_functions.items = functions;
+    query.query_functions.count = 1;
+    kmip_error *error = NULL;
+    kmip_status status = kmip_batch_add_query(batch, &query, &query_receipt, &error);
+    if (!added(s, status, error)) {
+        return false;
+    }
+    kmip_batch_results *results = NULL;
+    if (!send_batch(s, "Batch", batch, &results)) {
+        return false;
+    }
+    size_t count = kmip_batch_results_count(results);
+    if (!ensure(s, count == 3, "%zu answers for 3 requests", count)) {
+        return false;
+    }
+    kmip_create_response first = {0}, second = {0};
+    answer first_answer = get_create(s, results, first_receipt, &first);
+    if (!answered(first_answer)) {
+        return fail_answer(s, "Create (1st)", first_answer);
+    }
+    answer second_answer = get_create(s, results, second_receipt, &second);
+    if (!answered(second_answer)) {
+        return fail_answer(s, "Create (2nd)", second_answer);
+    }
+    kmip_query_response queried = {0};
+    status = kmip_batch_get_query(results, query_receipt, &queried, &error);
+    if (status != KMIP_STATUS_OK) {
+        return fail_step(s, "Query", status, error);
+    }
+    keep_response(s, &queried);
+    track(s, first.unique_identifier.text);
+    track(s, second.unique_identifier.text);
+    if (!ensure(s, queried.operations.count > 0, "Query returned no operations")) {
+        return false;
+    }
+    kmip_bytes key;
+    if (!kit_get_bytes(s, first.unique_identifier.text, &key) ||
+        !ensure(s, key.len == 32, "the first key has %zu bytes", key.len)) {
+        return false;
+    }
+    return kit_get_bytes(s, second.unique_identifier.text, &key) &&
+           ensure(s, key.len == 16, "the second key has %zu bytes", key.len);
+}
+
+/* The whole response message of a batch as JSON, kept by the session; NULL
+ * if it cannot be had. */
+static const char *response_as_json(session *s, const kmip_batch_results *results)
+{
+    kmip_bytes json = kmip_batch_results_raw(results, KMIP_ENCODING_JSON);
+    if (json.data != NULL && json.len > 0) {
+        return keep_format(s, "%.*s", (int)json.len, (const char *)json.data);
+    }
+    kmip_bytes ttlv = kmip_batch_results_raw(results, KMIP_ENCODING_TTLV);
+    kmip_item *message = NULL;
+    if (ttlv.data == NULL ||
+        kmip_item_decode(KMIP_ENCODING_TTLV, ttlv.data, ttlv.len, &message, NULL) !=
+            KMIP_STATUS_OK) {
+        return NULL;
+    }
+    keep_item(s, message);
+    kmip_buffer written = {0};
+    if (kmip_item_encode(message, KMIP_ENCODING_JSON, &written, NULL) != KMIP_STATUS_OK) {
+        return NULL;
+    }
+    kmip_bytes text = keep_buffer(s, written);
+    return keep_format(s, "%.*s", (int)text.len, (const char *)text.data);
+}
+
+/* `argument`: whether the ID Placeholder is meant by leaving the Unique
+ * Identifier out (a bool), or written as the enumeration value. */
+static bool id_placeholder(session *s, const void *argument)
+{
+    bool omitted = *(const bool *)argument;
+    const char *name = new_name(s);
+    kmip_batch *batch = new_batch(s);
+    if (batch == NULL) {
+        return false;
+    }
+    kmip_id placeholder = {NULL, KMIP_ID_PLACEHOLDER, KMIP_UNIQUE_IDENTIFIER_ID_PLACEHOLDER};
+    if (omitted) {
+        placeholder = id_of(NULL);
+    }
+    size_t created_receipt = 0, activated_receipt = 0, got_receipt = 0;
+    if (!add_create(s, batch, 256, name, CIPHER_USAGE, &created_receipt) ||
+        !add_activate(s, batch, placeholder, &activated_receipt) ||
+        !add_get(s, batch, placeholder, &got_receipt)) {
+        return false;
+    }
+    kmip_batch_results *results = NULL;
+    if (!send_batch(s, "Batch", batch, &results)) {
+        return false;
+    }
+    kmip_create_response created = {0};
+    answer created_answer = get_create(s, results, created_receipt, &created);
+    if (!answered(created_answer)) {
+        return fail_answer(s, "Create", created_answer);
+    }
+    const char *id = created.unique_identifier.text;
+    track(s, id);
+
+    kmip_activate_response activated = {0};
+    kmip_error *error = NULL;
+    kmip_status status = kmip_batch_get_activate(results, activated_receipt, &activated, &error);
+    if (status != KMIP_STATUS_OK) {
+        const char *message = response_as_json(s, results);
+        if (message != NULL) {
+            note(s, "the response message: `%s`", message);
+        }
+        return fail_step(s, "Activate", status, error);
+    }
+    keep_response(s, &activated);
+
+    kmip_get_response key = {0};
+    answer got_answer = get_get(s, results, got_receipt, &key);
+    if (!answered(got_answer)) {
+        return fail_answer(s, "Get", got_answer);
+    }
+    const char *returned = key.unique_identifier.text != NULL ? key.unique_identifier.text : "";
+    if (!ensure(s, strcmp(returned, id) == 0, "Get returned %s after creating %s", returned,
+                id)) {
+        return false;
+    }
+    kmip_bytes bytes;
+    return ensure(s, kit_key_bytes(s, key.object, &bytes) && bytes.len == 32, "Get returned %s",
+                  kit_describe(s, key.object));
+}
+
+/* The three requests of the checks of the Batch Error Continuation Option:
+ * Create, Get of an object that does not exist, and Create. */
+typedef struct with_a_failure {
+    answer first, failed, last;
+    kmip_create_response first_created, last_created;
+} with_a_failure;
+
+/* Sends them, with `option` (0: none) in the header. */
+static bool send_with_a_failure(session *s, uint32_t option, with_a_failure *out)
+{
+    const char *first_name = new_name(s);
+    const char *second_name = new_name(s);
+    kmip_batch *batch = new_batch(s);
+    if (batch == NULL) {
+        return false;
+    }
+    if (option != 0 && !on_error(s, batch, option)) {
+        return false;
+    }
+    size_t first_receipt = 0, missing_receipt = 0, last_receipt = 0;
+    if (!add_create(s, batch, 256, first_name, 0, &first_receipt) ||
+        !add_get(s, batch, id_of(NO_SUCH_OBJECT), &missing_receipt) ||
+        !add_create(s, batch, 256, second_name, 0, &last_receipt)) {
+        return false;
+    }
+    kmip_batch_results *results = NULL;
+    if (!send_batch(s, "Batch", batch, &results)) {
+        return false;
+    }
+    memset(out, 0, sizeof *out);
+    out->first = get_create(s, results, first_receipt, &out->first_created);
+    kmip_get_response missing = {0};
+    out->failed = get_get(s, results, missing_receipt, &missing);
+    out->last = get_create(s, results, last_receipt, &out->last_created);
+    return true;
+}
+
+/* `argument`: the Batch Error Continuation Option (a uint32_t; 0 for none,
+ * which means Stop too). */
+static bool stop(session *s, const void *argument)
+{
+    with_a_failure *sent = keep_new(s, sizeof *sent);
+    if (!send_with_a_failure(s, *(const uint32_t *)argument, sent)) {
+        return false;
+    }
+    if (!answered(sent->first)) {
+        return fail_answer(s, "Create (1st)", sent->first);
+    }
+    track(s, sent->first_created.unique_identifier.text);
+    if (answered(sent->last)) {
+        track(s, sent->last_created.unique_identifier.text);
+    }
+    if (!ensure(s, refused(sent->failed), "Get of an object that does not exist: %s",
+                describe(s, sent->failed))) {
+        return false;
+    }
+    note(s, "the request after the failure: %s", describe(s, sent->last));
+    if (!ensure(s, !answered(sent->last),
+                "the server performed the request after the one that failed")) {
+        return false;
+    }
+    return ensure(s, exists(s, sent->first_created.unique_identifier.text),
+                  "the object created before the failure does not exist");
+}
+
+static bool continue_after_a_failure(session *s, const void *argument)
+{
+    (void)argument;
+    with_a_failure *sent = keep_new(s, sizeof *sent);
+    if (!send_with_a_failure(s, KMIP_BATCH_ERROR_CONTINUATION_OPTION_CONTINUE, sent)) {
+        return false;
+    }
+    if (answered(sent->first)) {
+        track(s, sent->first_created.unique_identifier.text);
+    }
+    if (answered(sent->last)) {
+        track(s, sent->last_created.unique_identifier.text);
+    }
+    if (!ensure(s, refused(sent->failed), "Get of an object that does not exist: %s",
+                describe(s, sent->failed))) {
+        return false;
+    }
+    if (!answered(sent->first)) {
+        return fail_answer(s, "Create (1st)", sent->first);
+    }
+    if (!answered(sent->last)) {
+        return fail_answer(s, "Create (after the failure)", sent->last);
+    }
+    return ensure(s, exists(s, sent->last_created.unique_identifier.text),
+                  "the object created after the failure does not exist");
+}
+
+static bool undo(session *s, const void *argument)
+{
+    (void)argument;
+    const char *name = new_name(s);
+    kmip_batch *batch = new_batch(s);
+    if (batch == NULL || !on_error(s, batch, KMIP_BATCH_ERROR_CONTINUATION_OPTION_UNDO)) {
+        return false;
+    }
+    size_t created_receipt = 0, missing_receipt = 0;
+    if (!add_create(s, batch, 256, name, 0, &created_receipt) ||
+        !add_get(s, batch, id_of(NO_SUCH_OBJECT), &missing_receipt)) {
+        return false;
+    }
+    kmip_batch_results *results = NULL;
+    if (!send_batch(s, "Batch", batch, &results)) {
+        return false;
+    }
+    kmip_create_response created = {0};
+    answer created_answer = get_create(s, results, created_receipt, &created);
+    if (answered(created_answer)) {
+        track(s, created.unique_identifier.text);
+    }
+    note(s, "the Create that was undone: %s", describe(s, created_answer));
+    kmip_get_response missing = {0};
+    answer failed = get_get(s, results, missing_receipt, &missing);
+    if (!ensure(s, refused(failed), "Get of an object that does not exist: %s",
+                describe(s, failed))) {
+        return false;
+    }
+    bool undone = refused(created_answer) && kmip_error_result_status(created_answer.error) ==
+                                                 KMIP_RESULT_STATUS_OPERATION_UNDONE;
+    if (!ensure(s, undone, "the Create before the failure is answered with %s",
+                describe(s, created_answer))) {
+        return false;
+    }
+    kmip_attributes *wanted = keep_attributes(s);
+    kmip_attributes_add_name(wanted, name, 0);
+    kmip_locate_request request = KMIP_LOCATE_REQUEST_INIT;
+    request.attributes = wanted;
+    kmip_locate_response found = {0};
+    if (!GO(s, "Locate", kmip_locate, &request, &found)) {
+        return false;
+    }
+    return ensure(s, found.unique_identifiers.count == 0,
+                  "the object of the undone Create still exists");
+}
+
+static void batches(session *s)
+{
+    check(s, AREA, "Batch: several operations in one message", "Create, Create and Query",
+          "One message with Create (AES-256), Create (AES-128) and Query (Query Operations); "
+          "then Get of each key",
+          several_operations, NULL);
+
+    static const bool written = false, left_out = true;
+    check(s, AREA, "Batch: ID Placeholder",
+          "written as the Unique Identifier Enumeration value ID Placeholder",
+          "One message with Create (AES-256), Activate and Get, the last two on the ID "
+          "Placeholder",
+          id_placeholder, &written);
+    check(s, AREA, "Batch: ID Placeholder", "by leaving the Unique Identifier out",
+          "One message with Create (AES-256), Activate and Get, the last two on the ID "
+          "Placeholder",
+          id_placeholder, &left_out);
+
+    static const uint32_t no_option = 0;
+    static const uint32_t stop_option = KMIP_BATCH_ERROR_CONTINUATION_OPTION_STOP;
+    check(s, AREA, "Batch Error Continuation Option: Stop (and the default)",
+          "no Batch Error Continuation Option",
+          "One message with Create, Get of an object that does not exist, and Create", stop,
+          &no_option);
+    check(s, AREA, "Batch Error Continuation Option: Stop (and the default)", "Stop",
+          "One message with Create, Get of an object that does not exist, and Create", stop,
+          &stop_option);
+
+    check(s, AREA, "Batch Error Continuation Option: Continue", "a failure in the middle",
+          "One message (Continue) with Create, Get of an object that does not exist, and Create",
+          continue_after_a_failure, NULL);
+
+    check(s, AREA, "Batch Error Continuation Option: Undo", "a failure after a Create",
+          "One message (Undo) with Create and Get of an object that does not exist; then Locate "
+          "(the Name of the key)",
+          undo, NULL);
+}
+
+/* ---- The Asynchronous Indicator -------------------------------------------------- */
+
+/* `argument`: the Asynchronous Indicator (a uint32_t). */
+static bool asynchronous_create(session *s, const void *argument)
+{
+    uint32_t indicator = *(const uint32_t *)argument;
+    kmip_client *client = session_client(s);
+    if (client == NULL) {
+        return false;
+    }
+    kmip_attributes *attributes = keep_attributes(s);
+    kmip_attributes_add_enumeration(attributes, KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM,
+                                    KMIP_CRYPTOGRAPHIC_ALGORITHM_AES);
+    kmip_attributes_add_integer(attributes, KMIP_TAG_CRYPTOGRAPHIC_LENGTH, 256);
+    kmip_attributes_add_name(attributes, new_name(s), 0);
+    kmip_attributes_add_mask(attributes, KMIP_TAG_CRYPTOGRAPHIC_USAGE_MASK, CIPHER_USAGE);
+    kmip_create_request request = KMIP_CREATE_REQUEST_INIT;
+    request.object_type = KMIP_OBJECT_TYPE_SYMMETRIC_KEY;
+    request.attributes = attributes;
+    kmip_call call = KMIP_CALL_INIT;
+    call.asynchronous = indicator;
+
+    /* Whatever goes wrong here is the answer to the Create, which the check
+     * looks at itself: it does not go through GO(). */
+    kmip_create_response created = {0};
+    kmip_error *error = NULL;
+    kmip_status status =
+        kmip_send_with(client, KMIP_OPERATION_CREATE, &request, &call, &created, &error);
+    if (status == KMIP_STATUS_OK) {
+        keep_response(s, &created);
+    } else if (kmip_error_is_connection_failure(error)) {
+        session_reconnect(s);
+    }
+    answer create_answer = answer_of(s, status, error);
+    if (answered(create_answer)) {
+        track(s, created.unique_identifier.text);
+    }
+    note(s, "the server's answer: %s", describe(s, create_answer));
+    if (answered(create_answer)) {
+        if (indicator == KMIP_ASYNCHRONOUS_INDICATOR_MANDATORY) {
+            return fail_wrong(s, "the server performed the request synchronously, with no "
+                                 "Asynchronous Correlation Value");
+        }
+        return true;
+    }
+    if (create_answer.status == KMIP_STATUS_PENDING) {
+        if (indicator == KMIP_ASYNCHRONOUS_INDICATOR_PROHIBITED) {
+            return fail_wrong(
+                s, "the server answered Operation Pending to a request that prohibits it");
+        }
+        return true;
+    }
+    return fail_answer(s, "Create", create_answer);
+}
+
+static void asynchronous(session *s)
+{
+    static const struct {
+        const char *row;
+        uint32_t indicator;
+    } indicators[] = {
+        {"Asynchronous Indicator: Prohibited", KMIP_ASYNCHRONOUS_INDICATOR_PROHIBITED},
+        {"Asynchronous Indicator: Optional", KMIP_ASYNCHRONOUS_INDICATOR_OPTIONAL},
+        {"Asynchronous Indicator: Mandatory", KMIP_ASYNCHRONOUS_INDICATOR_MANDATORY},
+    };
+    for (size_t i = 0; i < sizeof indicators / sizeof indicators[0]; i++) {
+        check(s, AREA, indicators[i].row, "on a Create",
+              "Create (AES-256) with the Asynchronous Indicator in the header",
+              asynchronous_create, &indicators[i].indicator);
+    }
+}
+
+void checks_messages(session *s)
+{
+    batches(s);
+    asynchronous(s);
+}

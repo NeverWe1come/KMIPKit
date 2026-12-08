@@ -1,7 +1,8 @@
 /*
  * KMIPKit for C: a client of the Key Management Interoperability Protocol
  * (KMIP 2.0, 2.1 and 3.0), every operation, over TLS or HTTPS, in TTLV, JSON
- * or XML. The guide is docs/c-abi.md; the examples are in examples/c.
+ * or XML. The guide is docs/c-abi.md; the examples are in
+ * crates/kmipkit-ffi/examples.
  *
  * THE SHAPE
  *

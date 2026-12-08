@@ -102,6 +102,18 @@ cargo run -p kmipkit-verify -- --host localhost \
     --name cosmian-kms-5.30.0 --output docs/interop
 ```
 
+The same verification in C, [`verifications/c`](../verifications/c/README.md),
+is how the C ABI is checked against a real server: `kmipkit-verify-c` takes
+the same options and writes the same report. Against Cosmian KMS 5.30.0
+both give the same numbers in each of the six configurations (2034 of 3228
+checks pass, 360 of them only the flexible way); the reports differ only in
+how some notes print a value and in three messages the C ABI words as an
+unreadable response where Rust says transport error.
+
+```bash
+cargo build -p kmipkit-ffi && make -C verifications/c
+```
+
 ## Standard first, flexible on request
 
 The library does what KMIP says, and only that, unless it is told otherwise.

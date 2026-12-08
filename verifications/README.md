@@ -7,16 +7,34 @@ The same checks for every server, so that the documents can be compared.
 | | |
 |---|---|
 | `rust/` | `kmipkit-verify`, built on the Rust library. |
+| `c/` | `kmipkit-verify-c`, built on the C ABI ([`c/README.md`](c/README.md)): the same checks, options and report. |
 | `claims/` | What each server's documentation says it supports, as data, to compare with what is measured. Shared by every language. |
 
 One project per language: when the library exists in another one, its
 verification goes in a folder next to `rust/`, with the same checks, the same
-options and the same report.
+options and the same report. Two reports of the same server made with two
+languages must say the same: a difference is a defect of one of the
+libraries, or something one of them cannot do.
 
 ## Running it
 
 ```bash
 cargo run -p kmipkit-verify -- --host kms.example.com \
+    --ca ca.pem --cert client-cert.pem --key client-key.pem
+```
+
+The same in C, with the same options:
+
+```bash
+cargo build -p kmipkit-ffi
+```
+
+```bash
+make -C verifications/c
+```
+
+```bash
+verifications/c/kmipkit-verify-c --host kms.example.com \
     --ca ca.pem --cert client-cert.pem --key client-key.pem
 ```
 

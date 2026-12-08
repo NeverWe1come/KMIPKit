@@ -20,7 +20,7 @@ use crate::batch::{self, kmip_batch, kmip_batch_results};
 use crate::client::{self, kmip_options};
 use crate::convert::Context;
 use crate::memory::kmip_owner;
-use crate::operations::{self, Structure, Visitor};
+use crate::operations::{self, Call, Structure, Visitor, kmip_call};
 use crate::status::{Failure, KMIP_STATUS_OK, guard, kmip_error, kmip_status};
 
 /// Called when a request is answered, on the thread of the pool: `status`
@@ -212,6 +212,18 @@ pub unsafe extern "C" fn kmip_async_pool_in_flight(pool_pointer: *const kmip_asy
     pool(pool_pointer).map_or(0, |pool| *pool.in_flight.count())
 }
 
+/// How many connections the pool may have open at once.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_async_pool_size(pool_pointer: *const kmip_async_pool) -> usize {
+    pool(pool_pointer).map_or(0, |pool| pool.pool.size())
+}
+
+/// How many connections are open and waiting to be used.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_async_pool_idle(pool_pointer: *const kmip_async_pool) -> usize {
+    pool(pool_pointer).map_or(0, |pool| pool.pool.idle())
+}
+
 /// Waits until every request given has been answered and its function has
 /// returned, closes the connections and stops the thread. Not to be called
 /// from a completion function. Null is accepted.
@@ -232,6 +244,7 @@ pub unsafe extern "C" fn kmip_async_pool_free(pool: *mut kmip_async_pool) {
 struct Launch<'a> {
     pool: &'a kmip_async_pool,
     request: *const c_void,
+    call: *const kmip_call,
     completion: Completion<Callback>,
 }
 
@@ -248,12 +261,16 @@ impl Visitor for Launch<'_> {
         let context = self.pool.context;
         // SAFETY: the structure is the one of the operation (kmipkit.h).
         let request = unsafe { operations::request::<Rq>(self.request, context) }?;
+        // SAFETY: null or a `kmip_call` of the caller (kmipkit.h).
+        let call = unsafe { Call::read(self.call, context) }?;
         let (connections, completion) = (self.pool.pool.clone(), self.completion);
         let flight = self.pool.in_flight.one_more();
         self.pool.runtime.spawn(async move {
             let result = async {
                 let mut client = connections.get().await?;
-                client.send(&request).await
+                client
+                    .send_with(&request, call.asynchronous, &call.extensions)
+                    .await
             };
             completion.complete::<Rs>(result.await, context);
             drop(flight);
@@ -277,6 +294,32 @@ pub unsafe extern "C" fn kmip_async_send(
     user: *mut c_void,
     error: *mut *mut kmip_error,
 ) -> kmip_status {
+    // SAFETY: the caller's promises, passed on.
+    unsafe {
+        kmip_async_send_with(
+            pool_pointer,
+            operation,
+            request,
+            std::ptr::null(),
+            completion,
+            user,
+            error,
+        )
+    }
+}
+
+/// `kmip_async_send` with what a request is sent with besides its own
+/// fields (`kmip_send_with`). `call` null is `kmip_async_send`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_async_send_with(
+    pool_pointer: *const kmip_async_pool,
+    operation: u32,
+    request: *const c_void,
+    call: *const kmip_call,
+    completion: kmip_completion,
+    user: *mut c_void,
+    error: *mut *mut kmip_error,
+) -> kmip_status {
     guard(error, || {
         let pool = pool(pool_pointer)?;
         let function =
@@ -286,6 +329,7 @@ pub unsafe extern "C" fn kmip_async_send(
             Launch {
                 pool,
                 request,
+                call,
                 completion: Completion { function, user },
             },
         )?

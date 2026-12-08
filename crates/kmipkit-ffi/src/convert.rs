@@ -11,6 +11,7 @@ use std::ffi::c_char;
 use kmipkit::Version;
 use kmipkit::protocol::{Identifier, Item};
 use kmipkit::spec::Tag;
+use kmipkit::ttlv::Ttlv;
 
 use crate::item::kmip_item;
 use crate::memory::{kmip_bytes, kmip_list, kmip_owner};
@@ -302,6 +303,16 @@ pub(crate) mod get {
 }
 
 /// From Rust to C: what is written lives in the owner.
+/// The item of something the other side sent, which the library read and
+/// C is given as an item again: written as it was received
+/// (`kmipkit::protocol::as_received`), so that C sees what Rust sees.
+pub(crate) fn as_received(
+    version: Version,
+    encode: impl Fn(Version) -> Result<Ttlv, kmipkit::protocol::Error>,
+) -> Result<Ttlv, Failure> {
+    Ok(kmipkit::protocol::as_received(|| encode(version))?)
+}
+
 pub(crate) mod put {
     use std::ptr;
 
@@ -519,7 +530,7 @@ pub(crate) mod put {
         owner: Owner<'_>,
         context: Context,
     ) -> Put<*const kmip_item> {
-        Ok(owner.keep(rust.encode(context.version)?))
+        Ok(owner.keep(as_received(context.version, |v| rust.encode(v))?))
     }
 
     pub(crate) fn optional_attribute(
@@ -538,7 +549,7 @@ pub(crate) mod put {
         owner: Owner<'_>,
         context: Context,
     ) -> Put<*const kmip_item> {
-        Ok(owner.keep(rust.encode(context.version)?))
+        Ok(owner.keep(as_received(context.version, |v| rust.encode(v))?))
     }
 
     pub(crate) fn optional_data(
@@ -582,7 +593,7 @@ pub(crate) mod put {
         owner: Owner<'_>,
         context: Context,
     ) -> Put<*const kmip_item> {
-        Ok(owner.keep(rust.encode(tag, context.version)?))
+        Ok(owner.keep(as_received(context.version, |v| rust.encode(tag, v))?))
     }
 
     pub(crate) fn optional_structure<T: Item>(

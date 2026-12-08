@@ -718,6 +718,35 @@ impl Client {
         self.send_one(request, None, &[])
     }
 
+    /// Sends a request built by hand as a call would: saying whether the
+    /// server may perform it asynchronously
+    /// ([`Call::asynchronous`]) and with fields of a vendor after those of
+    /// the request ([`Call::extension_field`]).
+    pub fn send_with<O: Operation>(
+        &mut self,
+        request: &O,
+        asynchronous: Option<AsynchronousIndicator>,
+        extensions: &[ttlv::Ttlv],
+    ) -> Result<O::Response, Error> {
+        self.send_one(request, asynchronous, extensions)
+    }
+
+    /// Checks a request built by hand without sending it: what
+    /// [`validate`](Call::validate) checks for a call.
+    pub fn validate_request<O: Operation>(&self, request: &O) -> Result<(), Error> {
+        self.core.prepared(request, None, &[]).map(drop)
+    }
+
+    /// The whole message [`send`](Client::send) would send for a request
+    /// built by hand, as readable text without the values that may be
+    /// secret, after the checks of
+    /// [`validate_request`](Client::validate_request). Nothing is
+    /// sent.
+    pub fn preview_request<O: Operation>(&self, request: &O) -> Result<String, Error> {
+        let tree = self.core.prepared(request, None, &[])?;
+        Ok(crate::codec::describe(&tree))
+    }
+
     /// Sends one request in a message of its own, with the client's
     /// credentials.
     fn send_one<O: Operation>(

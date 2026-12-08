@@ -1,0 +1,2807 @@
+/*
+ * One or more checks for every operation of KMIP 2.0 and 2.1, the ones the
+ * server says it does not support included.
+ *
+ * The counterpart of verifications/rust/src/checks/operations.rs: the same
+ * checks, in the same order, with the same rows, variants and texts.
+ */
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <openssl/obj_mac.h>
+#include <openssl/x509.h>
+
+#include "checks.h"
+
+#define OP AREA_OPERATION
+
+/* ---- What the checks of this file share ------------------------------------ */
+
+/* An identifier that is the text a server gave. */
+static kmip_id id_of(const char *text)
+{
+    kmip_id id = {text, KMIP_ID_TEXT, 0};
+    return id;
+}
+
+/* Data of a cryptographic operation that is these bytes. */
+static kmip_data data_of(kmip_bytes bytes)
+{
+    kmip_data data = {bytes.data, bytes.len, KMIP_DATA_BYTES, 0};
+    return data;
+}
+
+/* No bytes at all, which is not "absent": additional data that is empty. */
+static kmip_bytes no_bytes(void)
+{
+    return bytes_of("", 0);
+}
+
+/* The items of a list, with `separator` between them; kept by the session. */
+static const char *joined(session *s, const strings *list, const char *separator)
+{
+    return keep_memory(s, strings_join(list, separator));
+}
+
+/* A list of texts as Rust prints one for debugging: ["a", "b"]. */
+static const char *quoted(session *s, const strings *list)
+{
+    text line = {0};
+    text_add(&line, "[");
+    for (size_t i = 0; i < list->count; i++) {
+        text_addf(&line, "%s\"%s\"", i > 0 ? ", " : "", list->items[i]);
+    }
+    text_add(&line, "]");
+    return keep_memory(s, line.data);
+}
+
+/* The identifiers of a response as the Rust verifier prints them:
+ * [Id("a"), Id("b")]. */
+static const char *ids_line(session *s, kmip_id_list ids)
+{
+    text line = {0};
+    text_add(&line, "[");
+    for (size_t i = 0; i < ids.count; i++) {
+        text_addf(&line, "%sId(\"%s\")", i > 0 ? ", " : "",
+                  ids.items[i].text != NULL ? ids.items[i].text : "");
+    }
+    text_add(&line, "]");
+    return keep_memory(s, line.data);
+}
+
+/* Whether the identifiers are this one and no other. */
+static bool only_id(kmip_id_list ids, const char *id)
+{
+    return ids.count == 1 && ids.items[0].text != NULL && strcmp(ids.items[0].text, id) == 0;
+}
+
+/* An item that may be absent, as Rust prints an Option: Some(...) or None. */
+static const char *maybe_line(session *s, const kmip_item *item)
+{
+    return item == NULL ? "None" : keep_format(s, "Some(%s)", item_line(s, item));
+}
+
+/* An enumeration value that may be absent (0), the same way. */
+static const char *maybe_enum(session *s, uint32_t tag, uint32_t value)
+{
+    return value == 0 ? "None" : keep_format(s, "Some(%s)", enum_name(s, tag, value));
+}
+
+/* Whether the items are this one and no other. */
+static bool only_item(item_array items, const kmip_item *item)
+{
+    return items.count == 1 && item_equal(items.items[0], item);
+}
+
+/* The parameters of AES in GCM. */
+static kmip_item *gcm(session *s)
+{
+    return kit_mode(s, KMIP_CRYPTOGRAPHIC_ALGORITHM_AES, KMIP_BLOCK_CIPHER_MODE_GCM, 0);
+}
+
+/* Create: an AES key that Encrypts and Decrypts, with `name` (NULL: none)
+ * and one more attribute (NULL: none), which the request becomes the owner
+ * of. The attributes go in the order the Rust verifier sends them. */
+static bool create_aes(session *s, int32_t bits, const char *name, kmip_item *extra,
+                       const char **id)
+{
+    kmip_attributes *attributes = keep_attributes(s);
+    kmip_attributes_add_enumeration(attributes, KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM,
+                                    KMIP_CRYPTOGRAPHIC_ALGORITHM_AES);
+    kmip_attributes_add_integer(attributes, KMIP_TAG_CRYPTOGRAPHIC_LENGTH, bits);
+    if (name != NULL) {
+        kmip_attributes_add_name(attributes, name, 0);
+    }
+    kmip_attributes_add_mask(attributes, KMIP_TAG_CRYPTOGRAPHIC_USAGE_MASK, CIPHER_USAGE);
+    if (extra != NULL) {
+        kmip_attributes_add_item(attributes, extra);
+    }
+    kmip_create_request request = KMIP_CREATE_REQUEST_INIT;
+    request.object_type = KMIP_OBJECT_TYPE_SYMMETRIC_KEY;
+    request.attributes = attributes;
+    kmip_create_response created = {0};
+    if (!GO(s, "Create", kmip_create, &request, &created)) {
+        return false;
+    }
+    track(s, created.unique_identifier.text);
+    *id = created.unique_identifier.text;
+    return true;
+}
+
+/* Query with these functions. */
+static bool query(session *s, const char *step, const uint32_t *functions, size_t count,
+                  kmip_query_response *answer)
+{
+    kmip_query_request request = KMIP_QUERY_REQUEST_INIT;
+    request.query_functions.items = functions;
+    request.query_functions.count = count;
+    return GO(s, step, kmip_query, &request, answer);
+}
+
+/* ---- Discover Versions, Query, Ping, Log ---------------------------------------- */
+
+/* "2.1" for a Protocol Version structure; kept by the session. */
+static const char *protocol_version_label(session *s, const kmip_item *version)
+{
+    int32_t major = 0, minor = 0;
+    kmip_item_get_integer(kmip_item_child(version, KMIP_TAG_PROTOCOL_VERSION_MAJOR), &major);
+    kmip_item_get_integer(kmip_item_child(version, KMIP_TAG_PROTOCOL_VERSION_MINOR), &minor);
+    return keep_format(s, "%d.%d", (int)major, (int)minor);
+}
+
+static bool discover_without_list(session *s, const void *argument)
+{
+    (void)argument;
+    kmip_discover_versions_request request = KMIP_DISCOVER_VERSIONS_REQUEST_INIT;
+    kmip_discover_versions_response answer = {0};
+    if (!GO(s, "Discover Versions", kmip_discover_versions, &request, &answer)) {
+        return false;
+    }
+    const char *version = version_label(session_version(s));
+    strings listed = {0};
+    bool among = false;
+    for (size_t i = 0; i < answer.protocol_versions.count; i++) {
+        const char *label = protocol_version_label(s, answer.protocol_versions.items[i]);
+        strings_add(&listed, label);
+        among = among || strcmp(label, version) == 0;
+    }
+    const char *plain = joined(s, &listed, ", ");
+    const char *debug = quoted(s, &listed);
+    strings_free(&listed);
+    note(s, "versions: %s", plain);
+    return ensure(s, among, "%s is not among %s", version, debug);
+}
+
+static bool discover_with_list(session *s, const void *argument)
+{
+    (void)argument;
+    /* Every version the library speaks, the newest first. */
+    const kmip_item *versions[VERSION_COUNT];
+    for (size_t i = 0; i < VERSION_COUNT; i++) {
+        int major = 0, minor = 0;
+        sscanf(version_label(ALL_VERSIONS[VERSION_COUNT - 1 - i]), "%d.%d", &major, &minor);
+        kmip_item *version = keep_item(s, kmip_item_structure(KMIP_TAG_PROTOCOL_VERSION));
+        kmip_item_add(version, kmip_item_integer(KMIP_TAG_PROTOCOL_VERSION_MAJOR, major));
+        kmip_item_add(version, kmip_item_integer(KMIP_TAG_PROTOCOL_VERSION_MINOR, minor));
+        versions[i] = version;
+    }
+    kmip_discover_versions_request request = KMIP_DISCOVER_VERSIONS_REQUEST_INIT;
+    request.protocol_versions.items = versions;
+    request.protocol_versions.count = VERSION_COUNT;
+    kmip_discover_versions_response answer = {0};
+    if (!GO(s, "Discover Versions", kmip_discover_versions, &request, &answer)) {
+        return false;
+    }
+    /* As Rust prints a list of pairs: [(2, 1), (2, 0)]. */
+    text listed = {0};
+    text_add(&listed, "[");
+    for (size_t i = 0; i < answer.protocol_versions.count; i++) {
+        const kmip_item *version = answer.protocol_versions.items[i];
+        int32_t major = 0, minor = 0;
+        kmip_item_get_integer(kmip_item_child(version, KMIP_TAG_PROTOCOL_VERSION_MAJOR), &major);
+        kmip_item_get_integer(kmip_item_child(version, KMIP_TAG_PROTOCOL_VERSION_MINOR), &minor);
+        text_addf(&listed, "%s(%d, %d)", i > 0 ? ", " : "", (int)major, (int)minor);
+    }
+    text_add(&listed, "]");
+    keep_memory(s, listed.data);
+    return ensure(s, strcmp(listed.data, "[(2, 1), (2, 0)]") == 0,
+                  "the server answered %s, expected the versions shared: 2.1, 2.0", listed.data);
+}
+
+static bool query_main(session *s, const void *argument)
+{
+    (void)argument;
+    static const uint32_t functions[] = {
+        KMIP_QUERY_FUNCTION_QUERY_OPERATIONS,
+        KMIP_QUERY_FUNCTION_QUERY_OBJECTS,
+        KMIP_QUERY_FUNCTION_QUERY_SERVER_INFORMATION,
+    };
+    kmip_query_response answer = {0};
+    if (!query(s, "Query", functions, sizeof functions / sizeof functions[0], &answer)) {
+        return false;
+    }
+    strings names = {0};
+    for (size_t i = 0; i < answer.operations.count; i++) {
+        strings_add(&names, enum_name(s, KMIP_TAG_OPERATION, answer.operations.items[i]));
+    }
+    note(s, "operations: %s", joined(s, &names, ", "));
+    strings_free(&names);
+    for (size_t i = 0; i < answer.object_types.count; i++) {
+        strings_add(&names, enum_name(s, KMIP_TAG_OBJECT_TYPE, answer.object_types.items[i]));
+    }
+    note(s, "object types: %s", joined(s, &names, ", "));
+    strings_free(&names);
+    if (answer.vendor_identification != NULL) {
+        note(s, "vendor: Some(\"%s\")", answer.vendor_identification);
+    } else {
+        note(s, "vendor: None");
+    }
+    return ensure(s, answer.operations.count > 0, "no operations") &&
+           ensure(s, answer.object_types.count > 0, "no object types") &&
+           ensure(s, answer.server_information != NULL, "no Server Information");
+}
+
+/* One of the other things Query can be asked, and the base object its
+ * answer carries (NULL: none of the catalogue). */
+typedef struct query_function {
+    uint32_t function;
+    const char *label;
+    const char *base_object;
+} query_function;
+
+static const query_function OTHER_QUERIES[] = {
+    {KMIP_QUERY_FUNCTION_QUERY_APPLICATION_NAMESPACES, "Query Application Namespaces", NULL},
+    {KMIP_QUERY_FUNCTION_QUERY_EXTENSION_LIST, "Query Extension List", "Extension Information"},
+    {KMIP_QUERY_FUNCTION_QUERY_EXTENSION_MAP, "Query Extension Map", "Extension Information"},
+    {KMIP_QUERY_FUNCTION_QUERY_ATTESTATION_TYPES, "Query Attestation Types", NULL},
+    {KMIP_QUERY_FUNCTION_QUERY_RNGS, "Query RNGs", "RNG Parameters"},
+    {KMIP_QUERY_FUNCTION_QUERY_VALIDATIONS, "Query Validations", "Validation Information"},
+    {KMIP_QUERY_FUNCTION_QUERY_PROFILES, "Query Profiles", "Profile Information"},
+    {KMIP_QUERY_FUNCTION_QUERY_CAPABILITIES, "Query Capabilities", "Capability Information"},
+    {KMIP_QUERY_FUNCTION_QUERY_CLIENT_REGISTRATION_METHODS, "Query Client Registration Methods",
+     NULL},
+    {KMIP_QUERY_FUNCTION_QUERY_DEFAULTS_INFORMATION, "Query Defaults Information", NULL},
+    {KMIP_QUERY_FUNCTION_QUERY_STORAGE_PROTECTION_MASKS, "Query Storage Protection Masks", NULL},
+};
+
+static bool query_other(session *s, const void *argument)
+{
+    const query_function *asked = argument;
+    kmip_query_response answer = {0};
+    return query(s, "Query", &asked->function, 1, &answer);
+}
+
+static bool query_base_object(session *s, const void *argument)
+{
+    const query_function *asked = argument;
+    kmip_query_response answer = {0};
+    if (!query(s, "Query", &asked->function, 1, &answer)) {
+        return false;
+    }
+    size_t count;
+    switch (asked->function) {
+    case KMIP_QUERY_FUNCTION_QUERY_EXTENSION_LIST:
+    case KMIP_QUERY_FUNCTION_QUERY_EXTENSION_MAP:
+        count = answer.extension_information.count;
+        break;
+    case KMIP_QUERY_FUNCTION_QUERY_RNGS:
+        count = answer.rng_parameters.count;
+        break;
+    case KMIP_QUERY_FUNCTION_QUERY_VALIDATIONS:
+        count = answer.validation_information.count;
+        break;
+    case KMIP_QUERY_FUNCTION_QUERY_PROFILES:
+        count = answer.profile_information.count;
+        break;
+    default:
+        count = answer.capability_information.count;
+        break;
+    }
+    return ensure(s, count > 0, "the response has no %s", asked->base_object);
+}
+
+static bool ping_plain(session *s, const void *argument)
+{
+    (void)argument;
+    kmip_ping_request request = KMIP_PING_REQUEST_INIT;
+    kmip_ping_response answer = {0};
+    return GO(s, "Ping", kmip_ping, &request, &answer);
+}
+
+static bool log_message(session *s, const void *argument)
+{
+    (void)argument;
+    kmip_log_request request = KMIP_LOG_REQUEST_INIT;
+    request.log_message = "kmipkit-interop: a line for the server's log";
+    kmip_log_response answer = {0};
+    return GO(s, "Log", kmip_log, &request, &answer);
+}
+
+static void discovery(session *s)
+{
+    check(s, OP, "Discover Versions", "without a list",
+          "Discover Versions with no Protocol Version", discover_without_list, NULL);
+    check(s, OP, "Discover Versions", "with the client's list",
+          "Discover Versions with Protocol Version 3.0, 2.1, 2.0", discover_with_list, NULL);
+
+    check(s, OP, "Query", "operations, objects, server information",
+          "Query with Query Operations, Query Objects, Query Server Information", query_main,
+          NULL);
+    also(s, AREA_BASE_OBJECT, "Server Information");
+
+    for (size_t i = 0; i < sizeof OTHER_QUERIES / sizeof OTHER_QUERIES[0]; i++) {
+        const query_function *asked = &OTHER_QUERIES[i];
+        char *sent = format_text("Query with %s", asked->label);
+        /* The operation works when the server answers; the base object
+         * counts as supported only if the answer carries it. */
+        check(s, OP, "Query", asked->label, sent, query_other, asked);
+        if (asked->base_object != NULL) {
+            char *variant = format_text("returned by %s", asked->label);
+            check(s, AREA_BASE_OBJECT, asked->base_object, variant, sent, query_base_object,
+                  asked);
+            free(variant);
+        }
+        free(sent);
+    }
+
+    check(s, OP, "Ping", "plain", "Ping", ping_plain, NULL);
+    check(s, OP, "Log", "a message", "Log with a Log Message", log_message, NULL);
+}
+
+/* ---- Create, Activate, Revoke, Destroy, Locate, Check ---------------------------- */
+
+static bool create_aes_256(session *s, const void *argument)
+{
+    (void)argument;
+    const char *id = NULL;
+    kmip_bytes key;
+    if (!kit_create_aes(s, 256, CIPHER_USAGE, &id) || !kit_get_bytes(s, id, &key)) {
+        return false;
+    }
+    if (!ensure(s, key.len == 32, "the key has %zu bytes", key.len)) {
+        return false;
+    }
+    return kit_expect_state(s, id, KMIP_STATE_PRE_ACTIVE);
+}
+
+/* Get of a key that was revoked: `argument` says with which reason. */
+typedef struct revoked_get {
+    uint32_t reason;
+    uint32_t state;
+} revoked_get;
+
+static const revoked_get GET_DEACTIVATED = {KMIP_REVOCATION_REASON_CODE_CESSATION_OF_OPERATION,
+                                            KMIP_STATE_DEACTIVATED};
+static const revoked_get GET_COMPROMISED = {KMIP_REVOCATION_REASON_CODE_KEY_COMPROMISE,
+                                            KMIP_STATE_COMPROMISED};
+
+static bool get_revoked(session *s, const void *argument)
+{
+    const revoked_get *how = argument;
+    const char *id = NULL;
+    kmip_bytes key;
+    if (!kit_active_aes(s, 256, CIPHER_USAGE, &id) || !kit_revoke(s, id, how->reason) ||
+        !kit_expect_state(s, id, how->state) || !kit_get_bytes(s, id, &key)) {
+        return false;
+    }
+    return ensure(s, key.len == 32, "the key has %zu bytes", key.len);
+}
+
+static bool activate_pre_active(session *s, const void *argument)
+{
+    (void)argument;
+    const char *id = NULL;
+    return kit_create_aes(s, 256, CIPHER_USAGE, &id) && kit_activate(s, id) &&
+           kit_expect_state(s, id, KMIP_STATE_ACTIVE);
+}
+
+static bool revoke_cessation(session *s, const void *argument)
+{
+    (void)argument;
+    const char *id = NULL;
+    return kit_active_aes(s, 256, CIPHER_USAGE, &id) &&
+           kit_revoke(s, id, KMIP_REVOCATION_REASON_CODE_CESSATION_OF_OPERATION) &&
+           kit_expect_state(s, id, KMIP_STATE_DEACTIVATED);
+}
+
+static bool revoke_compromise_date(session *s, const void *argument)
+{
+    (void)argument;
+    const char *id = NULL;
+    if (!kit_active_aes(s, 256, CIPHER_USAGE, &id)) {
+        return false;
+    }
+    /* The reason alone, with no message. */
+    kmip_item *reason = keep_item(s, kmip_item_structure(KMIP_TAG_REVOCATION_REASON));
+    kmip_item_add(reason, kmip_item_enumeration(KMIP_TAG_REVOCATION_REASON_CODE,
+                                                KMIP_REVOCATION_REASON_CODE_KEY_COMPROMISE));
+    kmip_revoke_request request = KMIP_REVOKE_REQUEST_INIT;
+    request.unique_identifier.text = id;
+    request.revocation_reason = reason;
+    request.compromise_occurrence_date = &(int64_t){1700000000};
+    kmip_revoke_response revoked = {0};
+    if (!GO(s, "Revoke", kmip_revoke, &request, &revoked)) {
+        return false;
+    }
+    return kit_expect_state(s, id, KMIP_STATE_COMPROMISED);
+}
+
+/* Destroy. */
+static bool destroy(session *s, const char *id)
+{
+    kmip_destroy_request request = KMIP_DESTROY_REQUEST_INIT;
+    request.unique_identifier.text = id;
+    kmip_destroy_response destroyed = {0};
+    return GO(s, "Destroy", kmip_destroy, &request, &destroyed);
+}
+
+static bool destroy_pre_active(session *s, const void *argument)
+{
+    (void)argument;
+    const char *id = NULL;
+    if (!kit_create_aes(s, 256, CIPHER_USAGE, &id) || !destroy(s, id)) {
+        return false;
+    }
+    const kmip_item *object = NULL;
+    if (kit_get(s, id, &object)) {
+        return fail_wrong(s, "Get returns the key after Destroy");
+    }
+    if (!was_refused(s)) {
+        return false;
+    }
+    note(s, "Get after Destroy: %s", refusal_reason(s));
+    forgive(s);
+
+    uint32_t state = 0;
+    if (kit_state(s, id, &state)) {
+        return ensure(s, state == KMIP_STATE_DESTROYED, "the State after Destroy is %s",
+                      enum_name(s, KMIP_TAG_STATE, state));
+    }
+    /* A server may forget a destroyed object altogether. */
+    if (!was_refused(s)) {
+        return false;
+    }
+    note(s, "Get Attributes after Destroy: %s", refusal_reason(s));
+    forgive(s);
+    return true;
+}
+
+static bool destroy_active(session *s, const void *argument)
+{
+    (void)argument;
+    const char *id = NULL;
+    if (!kit_active_aes(s, 256, CIPHER_USAGE, &id)) {
+        return false;
+    }
+    if (destroy(s, id)) {
+        return fail_wrong(s, "an Active key was destroyed");
+    }
+    if (!was_refused(s)) {
+        return false;
+    }
+    note(s, "refused with %s", refusal_reason(s));
+    forgive(s);
+    return true;
+}
+
+/* Locate the objects that have these attributes. */
+static bool locate(session *s, const kmip_attributes *attributes, const int32_t *maximum_items,
+                   const int32_t *offset_items, kmip_locate_response *found)
+{
+    kmip_locate_request request = KMIP_LOCATE_REQUEST_INIT;
+    request.maximum_items = maximum_items;
+    request.offset_items = offset_items;
+    request.attributes = attributes;
+    return GO(s, "Locate", kmip_locate, &request, found);
+}
+
+/* A list of attributes that starts with this Name. */
+static kmip_attributes *named(session *s, const char *name)
+{
+    kmip_attributes *attributes = keep_attributes(s);
+    kmip_attributes_add_name(attributes, name, 0);
+    return attributes;
+}
+
+static bool locate_by_name(session *s, const void *argument)
+{
+    (void)argument;
+    const char *name = new_name(s);
+    const char *id = NULL;
+    kmip_locate_response found = {0};
+    if (!create_aes(s, 128, name, NULL, &id) || !locate(s, named(s, name), NULL, NULL, &found)) {
+        return false;
+    }
+    return ensure(s, only_id(found.unique_identifiers, id), "Locate found %s, expected [%s]",
+                  ids_line(s, found.unique_identifiers), id);
+}
+
+static bool locate_by_several(session *s, const void *argument)
+{
+    (void)argument;
+    const char *name = new_name(s);
+    const char *id = NULL;
+    if (!create_aes(s, 192, name, NULL, &id)) {
+        return false;
+    }
+    kmip_attributes *all = named(s, name);
+    kmip_attributes_add_enumeration(all, KMIP_TAG_OBJECT_TYPE, KMIP_OBJECT_TYPE_SYMMETRIC_KEY);
+    kmip_attributes_add_enumeration(all, KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM,
+                                    KMIP_CRYPTOGRAPHIC_ALGORITHM_AES);
+    kmip_attributes_add_integer(all, KMIP_TAG_CRYPTOGRAPHIC_LENGTH, 192);
+    kmip_locate_response found = {0};
+    if (!locate(s, all, NULL, NULL, &found)) {
+        return false;
+    }
+    if (!ensure(s, only_id(found.unique_identifiers, id), "Locate found %s, expected [%s]",
+                ids_line(s, found.unique_identifiers), id)) {
+        return false;
+    }
+    kmip_attributes *other_length = named(s, name);
+    kmip_attributes_add_integer(other_length, KMIP_TAG_CRYPTOGRAPHIC_LENGTH, 256);
+    kmip_locate_response none = {0};
+    if (!locate(s, other_length, NULL, NULL, &none)) {
+        return false;
+    }
+    return ensure(s, none.unique_identifiers.count == 0,
+                  "Locate with another Cryptographic Length still found %s",
+                  ids_line(s, none.unique_identifiers));
+}
+
+static bool locate_pages(session *s, const void *argument)
+{
+    (void)argument;
+    const char *group = new_name(s);
+    for (int i = 0; i < 3; i++) {
+        const char *id = NULL;
+        if (!create_aes(s, 128, NULL, kmip_item_text(KMIP_TAG_OBJECT_GROUP, group), &id)) {
+            return false;
+        }
+    }
+    kmip_attributes *by_group = keep_attributes(s);
+    kmip_attributes_add_text(by_group, KMIP_TAG_OBJECT_GROUP, group);
+
+    kmip_locate_response all = {0};
+    if (!locate(s, by_group, NULL, NULL, &all)) {
+        return false;
+    }
+    if (!ensure(s, all.unique_identifiers.count == 3, "Locate (Object Group) found %zu of 3",
+                all.unique_identifiers.count)) {
+        return false;
+    }
+    kmip_locate_response first = {0};
+    if (!locate(s, by_group, &(int32_t){2}, NULL, &first)) {
+        return false;
+    }
+    if (!ensure(s, first.unique_identifiers.count == 2, "Maximum Items 2 returned %zu",
+                first.unique_identifiers.count)) {
+        return false;
+    }
+    if (first.located_items != NULL) {
+        note(s, "Located Items: Some(%d)", (int)*first.located_items);
+    } else {
+        note(s, "Located Items: None");
+    }
+    kmip_locate_response rest = {0};
+    if (!locate(s, by_group, &(int32_t){2}, &(int32_t){2}, &rest)) {
+        return false;
+    }
+    if (!ensure(s, rest.unique_identifiers.count == 1, "Offset Items 2 returned %zu",
+                rest.unique_identifiers.count)) {
+        return false;
+    }
+    bool repeated = false;
+    for (size_t i = 0; i < first.unique_identifiers.count; i++) {
+        const char *one = first.unique_identifiers.items[i].text;
+        const char *last = rest.unique_identifiers.items[0].text;
+        repeated = repeated || (one != NULL && last != NULL && strcmp(one, last) == 0);
+    }
+    return ensure(s, !repeated, "Offset Items returned an identifier of the first page");
+}
+
+static bool locate_by_state(session *s, const void *argument)
+{
+    (void)argument;
+    const char *name = new_name(s);
+    const char *id = NULL;
+    if (!create_aes(s, 128, name, NULL, &id) || !kit_activate(s, id)) {
+        return false;
+    }
+    kmip_attributes *in_active = named(s, name);
+    kmip_attributes_add_enumeration(in_active, KMIP_TAG_STATE, KMIP_STATE_ACTIVE);
+    kmip_locate_response active = {0};
+    if (!locate(s, in_active, NULL, NULL, &active)) {
+        return false;
+    }
+    if (!ensure(s, only_id(active.unique_identifiers, id), "Locate (Active) found %s",
+                ids_line(s, active.unique_identifiers))) {
+        return false;
+    }
+    kmip_attributes *in_pre_active = named(s, name);
+    kmip_attributes_add_enumeration(in_pre_active, KMIP_TAG_STATE, KMIP_STATE_PRE_ACTIVE);
+    kmip_locate_response pre = {0};
+    if (!locate(s, in_pre_active, NULL, NULL, &pre)) {
+        return false;
+    }
+    return ensure(s, pre.unique_identifiers.count == 0, "Locate (Pre-Active) found %s",
+                  ids_line(s, pre.unique_identifiers));
+}
+
+static bool check_usage_mask(session *s, const void *argument)
+{
+    (void)argument;
+    const char *id = NULL;
+    if (!kit_active_aes(s, 256, CIPHER_USAGE, &id)) {
+        return false;
+    }
+    kmip_check_request request = KMIP_CHECK_REQUEST_INIT;
+    request.unique_identifier.text = id;
+    request.cryptographic_usage_mask = &(uint32_t){KMIP_CRYPTOGRAPHIC_USAGE_MASK_ENCRYPT};
+    kmip_check_response allowed = {0};
+    if (!GO(s, "Check", kmip_check, &request, &allowed)) {
+        return false;
+    }
+    const char *answered = allowed.unique_identifier.text;
+    if (!ensure(s, answered != NULL && strcmp(answered, id) == 0, "Check answered for %s",
+                answered != NULL ? answered : "")) {
+        return false;
+    }
+    /* KMIP: if the check fails, the response carries the value that
+     * would pass (2.1 §6.1.8). */
+    request.cryptographic_usage_mask = &(uint32_t){KMIP_CRYPTOGRAPHIC_USAGE_MASK_SIGN};
+    kmip_check_response answer = {0};
+    if (GO(s, "Check", kmip_check, &request, &answer)) {
+        /* ABI: the Rust verifier prints the mask with the names of its
+         * bits; the C ABI has no function that names a whole mask, so the
+         * number is printed. */
+        if (answer.cryptographic_usage_mask != NULL) {
+            note(s,
+                 "Check (Sign) on an Encrypt|Decrypt key succeeded, returning mask Some(0x%08X)",
+                 (unsigned)*answer.cryptographic_usage_mask);
+        } else {
+            note(s, "Check (Sign) on an Encrypt|Decrypt key succeeded, returning mask None");
+        }
+        return ensure(s, answer.cryptographic_usage_mask != NULL,
+                      "Check (Sign) passed on a key that cannot sign, returning no mask");
+    }
+    if (!was_refused(s)) {
+        return false;
+    }
+    note(s, "Check (Sign) refused with %s", refusal_reason(s));
+    forgive(s);
+    return true;
+}
+
+static void life_cycle(session *s)
+{
+    check(s, OP, "Create", "AES-256 symmetric key",
+          "Create (Symmetric Key, AES, 256, Encrypt|Decrypt, Name); Get; Get Attributes (State)",
+          create_aes_256, NULL);
+
+    check(s, OP, "Get", "a Deactivated key",
+          "Create; Activate; Revoke (Cessation of Operation); Get", get_revoked,
+          &GET_DEACTIVATED);
+    check(s, OP, "Get", "a Compromised key", "Create; Activate; Revoke (Key Compromise); Get",
+          get_revoked, &GET_COMPROMISED);
+
+    check(s, OP, "Activate", "a Pre-Active key", "Create; Activate; Get Attributes (State)",
+          activate_pre_active, NULL);
+
+    check(s, OP, "Revoke", "Cessation of Operation",
+          "Create; Activate; Revoke (Cessation of Operation); Get Attributes (State)",
+          revoke_cessation, NULL);
+    check(s, OP, "Revoke", "Key Compromise with a Compromise Occurrence Date",
+          "Create; Activate; Revoke (Key Compromise, Compromise Occurrence Date); Get Attributes "
+          "(State)",
+          revoke_compromise_date, NULL);
+
+    check(s, OP, "Destroy", "a Pre-Active key",
+          "Create; Destroy; Get (must fail); Get Attributes (State)", destroy_pre_active, NULL);
+    check(s, OP, "Destroy", "an Active key is refused", "Create; Activate; Destroy (must fail)",
+          destroy_active, NULL);
+
+    check(s, OP, "Locate", "by Name", "Create with a Name; Locate (Name)", locate_by_name, NULL);
+    check(s, OP, "Locate", "by several attributes",
+          "Create; Locate (Name, Object Type, Cryptographic Algorithm, Cryptographic Length)",
+          locate_by_several, NULL);
+    check(s, OP, "Locate", "Maximum Items and Offset Items",
+          "Create three keys in one Object Group; Locate (Object Group) with Maximum Items 2, "
+          "then Offset Items 2",
+          locate_pages, NULL);
+    check(s, OP, "Locate", "by State",
+          "Create; Activate; Locate (Name, State Active), then (Name, State Pre-Active)",
+          locate_by_state, NULL);
+
+    check(s, OP, "Check", "Cryptographic Usage Mask",
+          "Create (Encrypt|Decrypt); Activate; Check (Encrypt); Check (Sign, must fail or return "
+          "the allowed mask)",
+          check_usage_mask, NULL);
+}
+
+/* ---- Register, Get, Export, Import ------------------------------------------------ */
+
+static bool register_aes_256(session *s, const void *argument)
+{
+    (void)argument;
+    kmip_bytes material = kit_bytes(s, 1, 32);
+    const char *id = NULL;
+    kmip_bytes got;
+    if (!kit_register_symmetric(s, KMIP_CRYPTOGRAPHIC_ALGORITHM_AES, material, CIPHER_USAGE,
+                                &id) ||
+        !kit_get_bytes(s, id, &got)) {
+        return false;
+    }
+    return ensure(s, bytes_equal(got, material), "Get returned other key material");
+}
+
+/* Export of a symmetric key with its attributes: `argument` points to
+ * whether the response is read tolerantly. */
+static const bool AS_THE_LIBRARY_READS = false;
+static const bool TOLERANT = true;
+
+static bool export_symmetric(session *s, const void *argument)
+{
+    bool tolerant = *(const bool *)argument;
+    kmip_bytes material = kit_bytes(s, 2, 32);
+    const char *id = NULL;
+    if (!kit_register_symmetric(s, KMIP_CRYPTOGRAPHIC_ALGORITHM_AES, material, CIPHER_USAGE,
+                                &id)) {
+        return false;
+    }
+    kmip_export_request request = KMIP_EXPORT_REQUEST_INIT;
+    request.unique_identifier.text = id;
+    const kmip_item *object = NULL;
+    item_array attributes = {NULL, 0};
+    if (tolerant) {
+        exported out;
+        if (!kit_export(s, &request, &out)) {
+            return false;
+        }
+        object = out.object;
+        attributes = out.attributes;
+    } else {
+        kmip_export_response answer = {0};
+        if (!GO(s, "Export", kmip_export, &request, &answer)) {
+            return false;
+        }
+        object = answer.object;
+        attributes = kit_attribute_array(s, answer.attributes);
+    }
+    kmip_bytes key;
+    if (!ensure(s, kit_key_bytes(s, object, &key) && bytes_equal(key, material),
+                "Export returned %s", kit_describe(s, object))) {
+        return false;
+    }
+    static const uint32_t expected[] = {
+        KMIP_TAG_STATE,
+        KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM,
+        KMIP_TAG_CRYPTOGRAPHIC_LENGTH,
+        KMIP_TAG_CRYPTOGRAPHIC_USAGE_MASK,
+        KMIP_TAG_NAME,
+    };
+    strings missing = {0};
+    for (size_t i = 0; i < sizeof expected / sizeof expected[0]; i++) {
+        if (items_get(attributes, expected[i]) == NULL) {
+            strings_add(&missing, tag_label(s, expected[i]));
+        }
+    }
+    const char *lacking = joined(s, &missing, ", ");
+    bool complete = missing.count == 0;
+    strings_free(&missing);
+    return ensure(s, complete, "the exported attributes lack %s", lacking);
+}
+
+/* Import: stores `object` under the identifier `id`. */
+static bool import(session *s, const char *step, const char *id, const kmip_item *object,
+                   const kmip_attributes *attributes, const bool *replace_existing,
+                   kmip_import_response *imported)
+{
+    kmip_import_request request = KMIP_IMPORT_REQUEST_INIT;
+    request.unique_identifier.text = id;
+    request.object_type = kit_object_type(object);
+    request.replace_existing = replace_existing;
+    request.attributes = attributes;
+    request.object = object;
+    return GO(s, step, kmip_import, &request, imported);
+}
+
+static bool import_exported(session *s, const void *argument)
+{
+    (void)argument;
+    kmip_bytes material = kit_bytes(s, 3, 32);
+    const char *id = NULL;
+    if (!kit_register_symmetric(s, KMIP_CRYPTOGRAPHIC_ALGORITHM_AES, material, CIPHER_USAGE,
+                                &id)) {
+        return false;
+    }
+    kmip_export_request request = KMIP_EXPORT_REQUEST_INIT;
+    request.unique_identifier.text = id;
+    exported out;
+    if (!kit_export(s, &request, &out)) {
+        return false;
+    }
+    const char *new_id = new_name(s);
+    /* The attributes that describe the object, not the ones that
+     * identify the original. */
+    kmip_attributes *attributes = keep_attributes(s);
+    for (size_t i = 0; i < out.attributes.count; i++) {
+        switch (kmip_item_tag(out.attributes.items[i])) {
+        case KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM:
+        case KMIP_TAG_CRYPTOGRAPHIC_LENGTH:
+        case KMIP_TAG_CRYPTOGRAPHIC_USAGE_MASK:
+        case KMIP_TAG_STATE:
+        case KMIP_TAG_ACTIVATION_DATE:
+            kmip_attributes_add_item(attributes, kmip_item_clone(out.attributes.items[i]));
+            break;
+        default:
+            break;
+        }
+    }
+    kmip_import_response imported = {0};
+    if (!import(s, "Import", new_id, out.object, attributes, NULL, &imported)) {
+        return false;
+    }
+    const char *stored = imported.unique_identifier.text;
+    track(s, stored);
+    if (!ensure(s, stored != NULL && strcmp(stored, new_id) == 0,
+                "Import stored the object as %s instead of %s", stored != NULL ? stored : "",
+                new_id)) {
+        return false;
+    }
+    kmip_bytes got;
+    if (!kit_get_bytes(s, stored, &got)) {
+        return false;
+    }
+    if (!ensure(s, bytes_equal(got, material), "Get returned other key material")) {
+        return false;
+    }
+    return kit_expect_state(s, stored, KMIP_STATE_ACTIVE);
+}
+
+/* An AES-256 key whose bytes come from `seed`, and the attributes to import
+ * it with. */
+static const kmip_item *seeded_key(session *s, uint8_t seed)
+{
+    return kit_symmetric_key(s, kit_bytes(s, seed, 32), KMIP_CRYPTOGRAPHIC_ALGORITHM_AES, 256);
+}
+
+static kmip_attributes *aes_256_attributes(session *s)
+{
+    return kit_key_attributes(s, KMIP_CRYPTOGRAPHIC_ALGORITHM_AES, 256, CIPHER_USAGE);
+}
+
+static bool import_replace_existing(session *s, const void *argument)
+{
+    (void)argument;
+    const char *new_id = new_name(s);
+    kmip_import_response first = {0};
+    if (!import(s, "Import", new_id, seeded_key(s, 4), aes_256_attributes(s), NULL, &first)) {
+        return false;
+    }
+    track(s, first.unique_identifier.text);
+    kmip_import_response again = {0};
+    if (import(s, "Import again without Replace Existing", new_id, seeded_key(s, 5),
+               aes_256_attributes(s), NULL, &again)) {
+        return fail_wrong(
+            s, "Import over an existing identifier without Replace Existing succeeded");
+    }
+    if (!was_refused(s)) {
+        return false;
+    }
+    note(s, "a second Import without Replace Existing: %s", refusal_reason(s));
+    forgive(s);
+
+    kmip_import_response replaced = {0};
+    if (!import(s, "Import with Replace Existing", new_id, seeded_key(s, 5),
+                aes_256_attributes(s), &(bool){true}, &replaced)) {
+        return false;
+    }
+    kmip_bytes got;
+    if (!kit_get_bytes(s, first.unique_identifier.text, &got)) {
+        return false;
+    }
+    return ensure(s, bytes_equal(got, kit_bytes(s, 5, 32)),
+                  "Get returned the material of the first Import");
+}
+
+static void storing(session *s)
+{
+    check(s, OP, "Register", "AES-256 symmetric key",
+          "Register (Symmetric Key, Raw key block); Get", register_aes_256, NULL);
+    also(s, OP, "Get");
+    also(s, AREA_BASE_OBJECT, "Key Block");
+    also(s, AREA_BASE_OBJECT, "Key Value");
+
+    /* Cosmian KMS sends Short Unique Identifier as a Text String, which the
+     * library rejects; the second variant reads the response accepting it,
+     * to check the rest. */
+    check(s, OP, "Export", "a symmetric key with its attributes, as the library reads it",
+          "Register (AES-256); Activate; Export", export_symmetric, &AS_THE_LIBRARY_READS);
+    check(s, OP, "Export",
+          "a symmetric key with its attributes, accepting a Text String as Short Unique "
+          "Identifier",
+          "Register (AES-256); Activate; Export", export_symmetric, &TOLERANT);
+
+    check(s, OP, "Import", "what Export returned, under a new identifier",
+          "Register; Export (read accepting a Text String as Short Unique Identifier); Import "
+          "(new Unique Identifier, the exported object and attributes); Get; Get Attributes",
+          import_exported, NULL);
+    check(s, OP, "Import", "Replace Existing",
+          "Import (new identifier); Import again with Replace Existing and other material; Get",
+          import_replace_existing, NULL);
+}
+
+/* ---- Attribute operations ----------------------------------------------------------- */
+
+static bool get_named_attributes(session *s, const void *argument)
+{
+    (void)argument;
+    const char *name = new_name(s);
+    const char *id = NULL;
+    if (!create_aes(s, 256, name, NULL, &id)) {
+        return false;
+    }
+    static const uint32_t wanted[] = {
+        KMIP_TAG_STATE,
+        KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM,
+        KMIP_TAG_CRYPTOGRAPHIC_LENGTH,
+        KMIP_TAG_CRYPTOGRAPHIC_USAGE_MASK,
+        KMIP_TAG_NAME,
+        KMIP_TAG_OBJECT_TYPE,
+    };
+    enum { WANTED = sizeof wanted / sizeof wanted[0] };
+    item_array found;
+    if (!kit_attributes(s, id, wanted, WANTED, &found)) {
+        return false;
+    }
+    const kmip_item *expected[WANTED] = {
+        keep_item(s, kmip_item_enumeration(KMIP_TAG_STATE, KMIP_STATE_PRE_ACTIVE)),
+        keep_item(s, kmip_item_enumeration(KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM,
+                                           KMIP_CRYPTOGRAPHIC_ALGORITHM_AES)),
+        keep_item(s, kmip_item_integer(KMIP_TAG_CRYPTOGRAPHIC_LENGTH, 256)),
+        keep_item(s, kmip_item_mask(KMIP_TAG_CRYPTOGRAPHIC_USAGE_MASK, CIPHER_USAGE)),
+        keep_item(s, make_name(name)),
+        keep_item(s, kmip_item_enumeration(KMIP_TAG_OBJECT_TYPE, KMIP_OBJECT_TYPE_SYMMETRIC_KEY)),
+    };
+    for (size_t i = 0; i < WANTED; i++) {
+        if (!ensure(s, items_contain(found, expected[i]), "%s is not among %s",
+                    item_line(s, expected[i]), items_line(s, found))) {
+            return false;
+        }
+    }
+    return ensure(s, found.count == WANTED, "asked for %d attributes, received %zu: %s",
+                  (int)WANTED, found.count, items_line(s, found));
+}
+
+static bool get_all_attributes(session *s, const void *argument)
+{
+    bool tolerant = *(const bool *)argument;
+    const char *id = NULL;
+    if (!kit_create_aes(s, 256, CIPHER_USAGE, &id)) {
+        return false;
+    }
+    item_array found;
+    if (tolerant ? !kit_all_attributes(s, id, &found) : !kit_attributes(s, id, NULL, 0, &found)) {
+        return false;
+    }
+    /* What is not an attribute of KMIP is, here, what has no name in the
+     * specification: the ABI gives every attribute as an item, the ones the
+     * Rust library keeps as Attribute::Other included. */
+    strings names = {0}, others = {0};
+    for (size_t i = 0; i < found.count; i++) {
+        uint32_t tag = kmip_item_tag(found.items[i]);
+        strings_add(&names, tag_label(s, tag));
+        if (kmip_tag_name(tag) == NULL) {
+            strings_add(&others, tag_label(s, tag));
+        }
+    }
+    note(s, "attributes: %s", joined(s, &names, ", "));
+    if (others.count > 0) {
+        note(s, "not KMIP attributes: %s", joined(s, &others, ", "));
+    }
+    const char *debug = quoted(s, &names);
+    strings_free(&names);
+    strings_free(&others);
+    return ensure(s, items_get(found, KMIP_TAG_STATE) != NULL, "no State among %s", debug);
+}
+
+static bool get_attribute_list(session *s, const void *argument)
+{
+    (void)argument;
+    const char *id = NULL;
+    if (!kit_create_aes(s, 256, CIPHER_USAGE, &id)) {
+        return false;
+    }
+    kmip_get_attribute_list_request request = KMIP_GET_ATTRIBUTE_LIST_REQUEST_INIT;
+    request.unique_identifier.text = id;
+    kmip_get_attribute_list_response list = {0};
+    if (!GO(s, "Get Attribute List", kmip_get_attribute_list, &request, &list)) {
+        return false;
+    }
+    /* An Attribute Reference is the tag of a standard attribute, or a
+     * structure naming a vendor's. */
+    strings names = {0};
+    for (size_t i = 0; i < list.attribute_references.count; i++) {
+        const kmip_item *reference = list.attribute_references.items[i];
+        uint32_t tag = 0;
+        if (kmip_item_get_enumeration(reference, &tag)) {
+            strings_add(&names, tag_label(s, tag));
+        } else {
+            const char *vendor = child_text(s, reference, KMIP_TAG_VENDOR_IDENTIFICATION);
+            const char *attribute = child_text(s, reference, KMIP_TAG_ATTRIBUTE_NAME);
+            strings_add(&names, keep_format(s, "%s:%s", vendor != NULL ? vendor : "",
+                                            attribute != NULL ? attribute : ""));
+        }
+    }
+    note(s, "attributes: %s", joined(s, &names, ", "));
+    const char *debug = quoted(s, &names);
+    strings_free(&names);
+    static const uint32_t expected[] = {KMIP_TAG_STATE, KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM,
+                                        KMIP_TAG_NAME};
+    for (size_t i = 0; i < sizeof expected / sizeof expected[0]; i++) {
+        bool listed = false;
+        for (size_t j = 0; j < list.attribute_references.count; j++) {
+            uint32_t tag = 0;
+            listed = listed ||
+                     (kmip_item_get_enumeration(list.attribute_references.items[j], &tag) &&
+                      tag == expected[i]);
+        }
+        if (!ensure(s, listed, "%s is not in the list %s", tag_label(s, expected[i]), debug)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/* Add Attribute: `attribute` belongs to the caller. */
+static bool add_attribute(session *s, const char *id, const kmip_item *attribute)
+{
+    kmip_add_attribute_request request = KMIP_ADD_ATTRIBUTE_REQUEST_INIT;
+    request.unique_identifier.text = id;
+    request.new_attribute = attribute;
+    kmip_add_attribute_response added = {0};
+    return GO(s, "Add Attribute", kmip_add_attribute, &request, &added);
+}
+
+/* Set Attribute. */
+static bool set_attribute(session *s, const char *id, const kmip_item *attribute)
+{
+    kmip_set_attribute_request request = KMIP_SET_ATTRIBUTE_REQUEST_INIT;
+    request.unique_identifier.text = id;
+    request.new_attribute = attribute;
+    kmip_set_attribute_response set = {0};
+    return GO(s, "Set Attribute", kmip_set_attribute, &request, &set);
+}
+
+/* Modify Attribute; `current` is NULL when the attribute has one value. */
+static bool modify_attribute(session *s, const char *id, const kmip_item *current,
+                             const kmip_item *new_value)
+{
+    kmip_modify_attribute_request request = KMIP_MODIFY_ATTRIBUTE_REQUEST_INIT;
+    request.unique_identifier.text = id;
+    request.current_attribute = current;
+    request.new_attribute = new_value;
+    kmip_modify_attribute_response modified = {0};
+    return GO(s, "Modify Attribute", kmip_modify_attribute, &request, &modified);
+}
+
+/* Delete Attribute, by one of the two ways of naming it. */
+static bool delete_attribute(session *s, const char *id, const kmip_item *current,
+                             const kmip_item *reference)
+{
+    kmip_delete_attribute_request request = KMIP_DELETE_ATTRIBUTE_REQUEST_INIT;
+    request.unique_identifier.text = id;
+    request.current_attribute = current;
+    request.attribute_reference = reference;
+    kmip_delete_attribute_response deleted = {0};
+    return GO(s, "Delete Attribute", kmip_delete_attribute, &request, &deleted);
+}
+
+/* A text attribute (Comment, Description), kept by the session. */
+static const kmip_item *text_attribute(session *s, uint32_t tag, const char *value)
+{
+    return keep_item(s, kmip_item_text(tag, value));
+}
+
+static bool add_single_valued(session *s, const void *argument)
+{
+    (void)argument;
+    const char *id = NULL;
+    if (!kit_create_aes(s, 256, CIPHER_USAGE, &id)) {
+        return false;
+    }
+    const kmip_item *comment = text_attribute(s, KMIP_TAG_COMMENT, "added by kmipkit");
+    const kmip_item *found = NULL;
+    if (!add_attribute(s, id, comment) || !kit_attribute(s, id, KMIP_TAG_COMMENT, &found)) {
+        return false;
+    }
+    return ensure(s, item_equal(found, comment), "Get Attributes returned %s",
+                  maybe_line(s, found));
+}
+
+static bool add_multi_valued(session *s, const void *argument)
+{
+    (void)argument;
+    const char *first = new_name(s);
+    const char *id = NULL;
+    if (!create_aes(s, 256, first, NULL, &id)) {
+        return false;
+    }
+    const char *second = new_name(s);
+    item_array names;
+    if (!add_attribute(s, id, keep_item(s, make_name(second))) ||
+        !kit_attributes(s, id, &(uint32_t){KMIP_TAG_NAME}, 1, &names)) {
+        return false;
+    }
+    const char *both[] = {first, second};
+    for (size_t i = 0; i < 2; i++) {
+        if (!ensure(s, items_contain(names, keep_item(s, make_name(both[i]))),
+                    "the Name %s is not among %s", both[i], items_line(s, names))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool set_attribute_twice(session *s, const void *argument)
+{
+    (void)argument;
+    const char *id = NULL;
+    if (!kit_create_aes(s, 256, CIPHER_USAGE, &id) ||
+        !set_attribute(s, id, text_attribute(s, KMIP_TAG_DESCRIPTION, "first"))) {
+        return false;
+    }
+    const kmip_item *second = text_attribute(s, KMIP_TAG_DESCRIPTION, "second");
+    item_array found;
+    if (!set_attribute(s, id, second) ||
+        !kit_attributes(s, id, &(uint32_t){KMIP_TAG_DESCRIPTION}, 1, &found)) {
+        return false;
+    }
+    return ensure(s, only_item(found, second), "Get Attributes returned %s",
+                  items_line(s, found));
+}
+
+static bool modify_single_valued(session *s, const void *argument)
+{
+    (void)argument;
+    const char *id = NULL;
+    if (!kit_create_aes(s, 256, CIPHER_USAGE, &id) ||
+        !add_attribute(s, id, text_attribute(s, KMIP_TAG_COMMENT, "before"))) {
+        return false;
+    }
+    const kmip_item *after = text_attribute(s, KMIP_TAG_COMMENT, "after");
+    item_array found;
+    if (!modify_attribute(s, id, NULL, after) ||
+        !kit_attributes(s, id, &(uint32_t){KMIP_TAG_COMMENT}, 1, &found)) {
+        return false;
+    }
+    return ensure(s, only_item(found, after), "Get Attributes returned %s", items_line(s, found));
+}
+
+static bool modify_multi_valued(session *s, const void *argument)
+{
+    (void)argument;
+    const char *first = new_name(s);
+    const char *id = NULL;
+    if (!create_aes(s, 256, first, NULL, &id)) {
+        return false;
+    }
+    const kmip_item *second = keep_item(s, make_name(new_name(s)));
+    item_array found;
+    if (!modify_attribute(s, id, keep_item(s, make_name(first)), second) ||
+        !kit_attributes(s, id, &(uint32_t){KMIP_TAG_NAME}, 1, &found)) {
+        return false;
+    }
+    return ensure(s, only_item(found, second), "Get Attributes returned %s",
+                  items_line(s, found));
+}
+
+static bool delete_by_reference(session *s, const void *argument)
+{
+    (void)argument;
+    const char *id = NULL;
+    if (!kit_create_aes(s, 256, CIPHER_USAGE, &id) ||
+        !add_attribute(s, id, text_attribute(s, KMIP_TAG_COMMENT, "to delete"))) {
+        return false;
+    }
+    const kmip_item *found = NULL;
+    if (!delete_attribute(s, id, NULL, keep_item(s, make_reference(KMIP_TAG_COMMENT))) ||
+        !kit_attribute(s, id, KMIP_TAG_COMMENT, &found)) {
+        return false;
+    }
+    return ensure(s, found == NULL, "the Comment is still there: %s", maybe_line(s, found));
+}
+
+static bool delete_by_current(session *s, const void *argument)
+{
+    (void)argument;
+    const char *first = new_name(s);
+    const char *id = NULL;
+    if (!create_aes(s, 256, first, NULL, &id)) {
+        return false;
+    }
+    const kmip_item *second = keep_item(s, make_name(new_name(s)));
+    item_array found;
+    if (!add_attribute(s, id, second) || !delete_attribute(s, id, second, NULL) ||
+        !kit_attributes(s, id, &(uint32_t){KMIP_TAG_NAME}, 1, &found)) {
+        return false;
+    }
+    return ensure(s, only_item(found, keep_item(s, make_name(first))),
+                  "Get Attributes returned %s", items_line(s, found));
+}
+
+static bool adjust_interval(session *s, const void *argument)
+{
+    (void)argument;
+    const char *id = NULL;
+    if (!create_aes(s, 256, NULL, kmip_item_interval(KMIP_TAG_PROTECTION_PERIOD, 100), &id)) {
+        return false;
+    }
+    kmip_adjust_attribute_request request = KMIP_ADJUST_ATTRIBUTE_REQUEST_INIT;
+    request.unique_identifier.text = id;
+    request.attribute_reference = keep_item(s, make_reference(KMIP_TAG_PROTECTION_PERIOD));
+    request.adjustment_type = KMIP_ADJUSTMENT_TYPE_INCREMENT;
+    request.adjustment_value = keep_item(s, kmip_item_interval(KMIP_TAG_ADJUSTMENT_VALUE, 5));
+    kmip_adjust_attribute_response adjusted = {0};
+    const kmip_item *found = NULL;
+    if (!GO(s, "Adjust Attribute", kmip_adjust_attribute, &request, &adjusted) ||
+        !kit_attribute(s, id, KMIP_TAG_PROTECTION_PERIOD, &found)) {
+        return false;
+    }
+    const kmip_item *expected = keep_item(s, kmip_item_interval(KMIP_TAG_PROTECTION_PERIOD, 105));
+    return ensure(s, item_equal(found, expected), "Get Attributes returned %s",
+                  maybe_line(s, found));
+}
+
+static void attributes(session *s)
+{
+    check(s, OP, "Get Attributes", "named attributes",
+          "Create; Get Attributes (State, Cryptographic Algorithm, Cryptographic Length, "
+          "Cryptographic Usage Mask, Name, Object Type)",
+          get_named_attributes, NULL);
+    check(s, OP, "Get Attributes", "all attributes, as the library reads them",
+          "Create; Get Attributes with no Attribute Reference", get_all_attributes,
+          &AS_THE_LIBRARY_READS);
+    check(s, OP, "Get Attributes",
+          "all attributes, accepting a Text String as Short Unique Identifier",
+          "Create; Get Attributes with no Attribute Reference", get_all_attributes, &TOLERANT);
+
+    check(s, OP, "Get Attribute List", "a symmetric key", "Create; Get Attribute List",
+          get_attribute_list, NULL);
+
+    check(s, OP, "Add Attribute", "a single-valued attribute not yet set",
+          "Create; Add Attribute (Comment); Get Attributes (Comment)", add_single_valued, NULL);
+    check(s, OP, "Add Attribute", "another instance of a multi-valued attribute",
+          "Create with a Name; Add Attribute (a second Name); Get Attributes (Name)",
+          add_multi_valued, NULL);
+
+    check(s, OP, "Set Attribute", "replace the value of an attribute",
+          "Create; Set Attribute (Description) twice; Get Attributes (Description)",
+          set_attribute_twice, NULL);
+
+    check(s, OP, "Modify Attribute", "a single-valued attribute",
+          "Create; Add Attribute (Comment); Modify Attribute (New Attribute: Comment); Get "
+          "Attributes",
+          modify_single_valued, NULL);
+    check(s, OP, "Modify Attribute", "one instance of a multi-valued attribute",
+          "Create with a Name; Modify Attribute (Current Attribute: the Name, New Attribute: "
+          "another Name); Get Attributes",
+          modify_multi_valued, NULL);
+
+    check(s, OP, "Delete Attribute", "by Attribute Reference",
+          "Create; Add Attribute (Comment); Delete Attribute (Attribute Reference: Comment); Get "
+          "Attributes",
+          delete_by_reference, NULL);
+    check(s, OP, "Delete Attribute", "by Current Attribute",
+          "Create with two Names; Delete Attribute (Current Attribute: one Name); Get Attributes",
+          delete_by_current, NULL);
+
+    check(s, OP, "Adjust Attribute", "increment an Interval",
+          "Create (Protection Period 100); Adjust Attribute (Protection Period, Increment, 5); "
+          "Get Attributes",
+          adjust_interval, NULL);
+}
+
+/* ---- Encrypt, Decrypt, Sign, Signature Verify, MAC, MAC Verify, Hash, RNG -------- */
+
+static bool encrypt_gcm(session *s, const void *argument)
+{
+    (void)argument;
+    kmip_bytes material = kit_bytes(s, 6, 32);
+    const char *id = NULL;
+    if (!kit_register_symmetric(s, KMIP_CRYPTOGRAPHIC_ALGORITHM_AES, material, CIPHER_USAGE,
+                                &id)) {
+        return false;
+    }
+    kmip_bytes plaintext = text_bytes("interoperability with Cosmian KMS");
+    kmip_encrypt_request request = KMIP_ENCRYPT_REQUEST_INIT;
+    request.unique_identifier.text = id;
+    request.cryptographic_parameters = gcm(s);
+    request.data = data_of(plaintext);
+    kmip_encrypt_response encrypted = {0};
+    if (!GO(s, "Encrypt", kmip_encrypt, &request, &encrypted)) {
+        return false;
+    }
+    if (encrypted.data.data == NULL) {
+        return fail_wrong(s, "no Data");
+    }
+    if (encrypted.iv_counter_nonce.data == NULL) {
+        return fail_wrong(s, "no IV/Counter/Nonce in the response");
+    }
+    if (encrypted.authenticated_encryption_tag.data == NULL) {
+        return fail_wrong(s, "no Authenticated Encryption Tag in the response");
+    }
+    kmip_bytes opened = {NULL, 0};
+    bool same = local_open(s, local_aes_gcm(material), material, encrypted.iv_counter_nonce,
+                           no_bytes(), encrypted.data, encrypted.authenticated_encryption_tag,
+                           &opened) &&
+                bytes_equal(opened, plaintext);
+    return ensure(s, same, "OpenSSL cannot decrypt what the server encrypted");
+}
+
+static bool decrypt_gcm(session *s, const void *argument)
+{
+    (void)argument;
+    kmip_bytes material = kit_bytes(s, 7, 32);
+    const char *id = NULL;
+    if (!kit_register_symmetric(s, KMIP_CRYPTOGRAPHIC_ALGORITHM_AES, material, CIPHER_USAGE,
+                                &id)) {
+        return false;
+    }
+    kmip_bytes plaintext = text_bytes("interoperability with Cosmian KMS");
+    kmip_bytes iv = kit_bytes(s, 8, 12);
+    kmip_bytes ciphertext, tag;
+    if (!local_ok(s, local_seal(s, local_aes_gcm(material), material, iv, no_bytes(), plaintext,
+                                &ciphertext, &tag))) {
+        return false;
+    }
+    kmip_decrypt_request request = KMIP_DECRYPT_REQUEST_INIT;
+    request.unique_identifier.text = id;
+    request.cryptographic_parameters = gcm(s);
+    request.data = data_of(ciphertext);
+    request.iv_counter_nonce = iv;
+    request.authenticated_encryption_tag = tag;
+    kmip_decrypt_response decrypted = {0};
+    if (!GO(s, "Decrypt", kmip_decrypt, &request, &decrypted)) {
+        return false;
+    }
+    return ensure(s, decrypted.data.data != NULL && bytes_equal(decrypted.data, plaintext),
+                  "Decrypt returned other data");
+}
+
+/* The parameters of RSASSA-PSS with SHA-256. */
+static kmip_item *pss_sha256(session *s)
+{
+    return kit_padded(s, KMIP_CRYPTOGRAPHIC_ALGORITHM_RSA, KMIP_PADDING_METHOD_PSS,
+                      KMIP_HASHING_ALGORITHM_SHA_256);
+}
+
+static bool sign_pss(session *s, const void *argument)
+{
+    (void)argument;
+    const char *private_id = NULL, *public_id = NULL;
+    if (!kit_key_pair(s, KMIP_CRYPTOGRAPHIC_ALGORITHM_RSA, 2048, 0,
+                      KMIP_CRYPTOGRAPHIC_USAGE_MASK_SIGN, KMIP_CRYPTOGRAPHIC_USAGE_MASK_VERIFY,
+                      &private_id, &public_id)) {
+        return false;
+    }
+    kmip_bytes data = text_bytes("signed by the server");
+    kmip_sign_request request = KMIP_SIGN_REQUEST_INIT;
+    request.unique_identifier.text = private_id;
+    request.cryptographic_parameters = pss_sha256(s);
+    request.data = data_of(data);
+    kmip_sign_response signed_data = {0};
+    if (!GO(s, "Sign", kmip_sign, &request, &signed_data)) {
+        return false;
+    }
+    if (signed_data.signature_data.data == NULL) {
+        return fail_wrong(s, "no Signature Data");
+    }
+    const kmip_item *block = NULL;
+    kmip_bytes spki;
+    if (!kit_get_block(s, public_id, KMIP_KEY_FORMAT_TYPE_PKCS_8, &block) ||
+        !kit_block_bytes(s, block, &spki)) {
+        return false;
+    }
+    EVP_PKEY *key = local_public_key_from_der(s, spki);
+    if (!local_ok(s, key != NULL)) {
+        return false;
+    }
+    bool valid = false;
+    if (!local_ok(s, local_verify(s, key, KMIP_HASHING_ALGORITHM_SHA_256, LOCAL_RSA_PSS, data,
+                                  signed_data.signature_data, &valid))) {
+        return false;
+    }
+    return ensure(s, valid, "OpenSSL does not accept the server's signature");
+}
+
+/* Settles a verification that must not say Valid: the server may answer
+ * Invalid or refuse. `answered` is whether the request succeeded, and
+ * `indicator` the Validity Indicator of its response (0: none). */
+static bool expect_invalid(session *s, const char *what, bool answered, uint32_t indicator)
+{
+    if (answered) {
+        return ensure(s, indicator == KMIP_VALIDITY_INDICATOR_INVALID,
+                      "%s gives %s, expected Invalid", what,
+                      maybe_enum(s, KMIP_TAG_VALIDITY_INDICATOR, indicator));
+    }
+    if (!was_refused(s)) {
+        return false;
+    }
+    note(s, "%s: refused with %s instead of answering Invalid", what, refusal_reason(s));
+    forgive(s);
+    return true;
+}
+
+static bool signature_verify_pss(session *s, const void *argument)
+{
+    (void)argument;
+    EVP_PKEY *key = local_rsa();
+    kmip_bytes spki;
+    if (!local_ok(s, local_public_key_to_der(s, key, &spki))) {
+        return false;
+    }
+    const kmip_item *object =
+        keep_item(s, make_key(KMIP_TAG_PUBLIC_KEY,
+                              make_key_block(KMIP_KEY_FORMAT_TYPE_PKCS_8, spki,
+                                             KMIP_CRYPTOGRAPHIC_ALGORITHM_RSA, 2048)));
+    const char *public_id = NULL;
+    if (!kit_register(s, object,
+                      kit_key_attributes(s, KMIP_CRYPTOGRAPHIC_ALGORITHM_RSA, 2048,
+                                         KMIP_CRYPTOGRAPHIC_USAGE_MASK_VERIFY),
+                      &public_id) ||
+        !kit_activate(s, public_id)) {
+        return false;
+    }
+    kmip_bytes data = text_bytes("signed by the client");
+    kmip_bytes signature;
+    if (!local_ok(s, local_sign(s, key, KMIP_HASHING_ALGORITHM_SHA_256, LOCAL_RSA_PSS, data,
+                                &signature))) {
+        return false;
+    }
+    kmip_signature_verify_request request = KMIP_SIGNATURE_VERIFY_REQUEST_INIT;
+    request.unique_identifier.text = public_id;
+    request.cryptographic_parameters = pss_sha256(s);
+    request.data = data_of(data);
+    request.signature_data = signature;
+    kmip_signature_verify_response verified = {0};
+    if (!GO(s, "Signature Verify", kmip_signature_verify, &request, &verified)) {
+        return false;
+    }
+    if (!ensure(s, verified.validity_indicator == KMIP_VALIDITY_INDICATOR_VALID,
+                "a valid signature gives %s",
+                maybe_enum(s, KMIP_TAG_VALIDITY_INDICATOR, verified.validity_indicator))) {
+        return false;
+    }
+    request.cryptographic_parameters = pss_sha256(s);
+    request.data = data_of(text_bytes("signed by someone else"));
+    kmip_signature_verify_response altered = {0};
+    bool answered = GO(s, "Signature Verify of altered data", kmip_signature_verify, &request,
+                       &altered);
+    return expect_invalid(s, "Signature Verify of altered data", answered,
+                          altered.validity_indicator);
+}
+
+/* The parameters that name HMAC-SHA256 and nothing else. */
+static kmip_item *hmac_sha256(session *s)
+{
+    return kit_padded(s, KMIP_CRYPTOGRAPHIC_ALGORITHM_HMAC_SHA256, 0, 0);
+}
+
+static bool mac_hmac(session *s, const void *argument)
+{
+    (void)argument;
+    kmip_bytes material = kit_bytes(s, 9, 32);
+    const char *id = NULL;
+    if (!kit_register_symmetric(s, KMIP_CRYPTOGRAPHIC_ALGORITHM_HMAC_SHA256, material, MAC_USAGE,
+                                &id)) {
+        return false;
+    }
+    kmip_bytes data = text_bytes("authenticated by the server");
+    kmip_mac_request request = KMIP_MAC_REQUEST_INIT;
+    request.unique_identifier.text = id;
+    request.cryptographic_parameters = hmac_sha256(s);
+    request.data = data_of(data);
+    kmip_mac_response mac = {0};
+    if (!GO(s, "MAC", kmip_mac, &request, &mac)) {
+        return false;
+    }
+    /* Absent on one side and present on the other is different too. */
+    kmip_bytes expected = {NULL, 0};
+    if (!local_hmac(s, KMIP_HASHING_ALGORITHM_SHA_256, material, data, &expected)) {
+        expected = (kmip_bytes){NULL, 0};
+    }
+    return ensure(s, bytes_equal(mac.mac_data, expected), "MAC Data is %s, OpenSSL computes %s",
+                  kit_hex(s, mac.mac_data), kit_hex(s, expected));
+}
+
+static bool mac_verify_hmac(session *s, const void *argument)
+{
+    (void)argument;
+    kmip_bytes material = kit_bytes(s, 10, 32);
+    const char *id = NULL;
+    if (!kit_register_symmetric(s, KMIP_CRYPTOGRAPHIC_ALGORITHM_HMAC_SHA256, material, MAC_USAGE,
+                                &id)) {
+        return false;
+    }
+    kmip_bytes data = text_bytes("authenticated by the client");
+    kmip_bytes mac;
+    if (!local_ok(s, local_hmac(s, KMIP_HASHING_ALGORITHM_SHA_256, material, data, &mac))) {
+        return false;
+    }
+    kmip_mac_verify_request request = KMIP_MAC_VERIFY_REQUEST_INIT;
+    request.unique_identifier.text = id;
+    request.cryptographic_parameters = hmac_sha256(s);
+    request.data = data_of(data);
+    request.mac_data = mac;
+    kmip_mac_verify_response verified = {0};
+    if (!GO(s, "MAC Verify", kmip_mac_verify, &request, &verified)) {
+        return false;
+    }
+    if (!ensure(s, verified.validity_indicator == KMIP_VALIDITY_INDICATOR_VALID,
+                "a valid MAC gives %s",
+                maybe_enum(s, KMIP_TAG_VALIDITY_INDICATOR, verified.validity_indicator))) {
+        return false;
+    }
+    request.cryptographic_parameters = hmac_sha256(s);
+    request.data = data_of(text_bytes("something else"));
+    kmip_mac_verify_response altered = {0};
+    bool answered = GO(s, "MAC Verify of altered data", kmip_mac_verify, &request, &altered);
+    return expect_invalid(s, "MAC Verify of altered data", answered, altered.validity_indicator);
+}
+
+static bool hash_sha256(session *s, const void *argument)
+{
+    (void)argument;
+    kmip_bytes data = text_bytes("abc");
+    crypto_parameters parameters = {0};
+    parameters.hashing_algorithm = KMIP_HASHING_ALGORITHM_SHA_256;
+    kmip_hash_request request = KMIP_HASH_REQUEST_INIT;
+    request.cryptographic_parameters = kit_parameters(s, &parameters);
+    request.data = data_of(data);
+    kmip_hash_response hashed = {0};
+    if (!GO(s, "Hash", kmip_hash, &request, &hashed)) {
+        return false;
+    }
+    kmip_bytes expected;
+    if (!local_ok(s, local_hashed(s, KMIP_HASHING_ALGORITHM_SHA_256, data, &expected))) {
+        return false;
+    }
+    return ensure(s, hashed.data.data != NULL && bytes_equal(hashed.data, expected),
+                  "the digest is not SHA-256 of the data");
+}
+
+static bool rng_retrieve_twice(session *s, const void *argument)
+{
+    (void)argument;
+    kmip_rng_retrieve_request request = KMIP_RNG_RETRIEVE_REQUEST_INIT;
+    request.data_length = 32;
+    kmip_rng_retrieve_response first = {0}, second = {0};
+    if (!GO(s, "RNG Retrieve", kmip_rng_retrieve, &request, &first) ||
+        !GO(s, "RNG Retrieve", kmip_rng_retrieve, &request, &second)) {
+        return false;
+    }
+    if (!ensure(s, first.data.len == 32 && second.data.len == 32,
+                "the server returned %zu and %zu bytes", first.data.len, second.data.len)) {
+        return false;
+    }
+    return ensure(s, !bytes_equal(first.data, second.data),
+                  "two requests returned the same bytes");
+}
+
+static bool rng_seed_32(session *s, const void *argument)
+{
+    (void)argument;
+    kmip_rng_seed_request request = KMIP_RNG_SEED_REQUEST_INIT;
+    request.data = kit_bytes(s, 11, 32);
+    kmip_rng_seed_response seeded = {0};
+    if (!GO(s, "RNG Seed", kmip_rng_seed, &request, &seeded)) {
+        return false;
+    }
+    note(s, "Data Length in the response: %d", (int)seeded.data_length);
+    return ensure(s, seeded.data_length >= 0 && seeded.data_length <= 32,
+                  "the server says it used %d of 32 bytes", (int)seeded.data_length);
+}
+
+static void cryptography(session *s)
+{
+    check(s, OP, "Encrypt", "AES-256-GCM, IV from the server",
+          "Create; Activate; Encrypt (AES, GCM); decrypt here with OpenSSL", encrypt_gcm, NULL);
+    also(s, AREA_BASE_OBJECT, "Data");
+    also(s, AREA_BASE_OBJECT, "Authenticated Encryption Tag");
+    check(s, OP, "Decrypt", "AES-256-GCM, encrypted here",
+          "Register; Activate; encrypt here with OpenSSL; Decrypt (AES, GCM, IV, tag)",
+          decrypt_gcm, NULL);
+
+    check(s, OP, "Sign", "RSA-2048, RSASSA-PSS with SHA-256",
+          "Create Key Pair (RSA 2048); Activate; Sign (RSA, PSS, SHA-256); Get the public key; "
+          "verify here with OpenSSL",
+          sign_pss, NULL);
+    also(s, AREA_BASE_OBJECT, "Signature Data");
+    check(s, OP, "Signature Verify", "RSA-2048, RSASSA-PSS with SHA-256, signed here",
+          "Register an RSA public key (PKCS#8); Activate; sign here with OpenSSL; Signature "
+          "Verify (valid, then altered data)",
+          signature_verify_pss, NULL);
+
+    check(s, OP, "MAC", "HMAC-SHA256",
+          "Register (HMAC-SHA256 key); Activate; MAC; compare with OpenSSL", mac_hmac, NULL);
+    also(s, AREA_BASE_OBJECT, "MAC Data");
+    check(s, OP, "MAC Verify", "HMAC-SHA256, computed here",
+          "Register (HMAC-SHA256 key); Activate; MAC Verify (valid, then altered data)",
+          mac_verify_hmac, NULL);
+
+    check(s, OP, "Hash", "SHA-256", "Hash (SHA-256); compare with OpenSSL", hash_sha256, NULL);
+
+    check(s, OP, "RNG Retrieve", "32 bytes", "RNG Retrieve (Data Length 32), twice",
+          rng_retrieve_twice, NULL);
+    also(s, AREA_BASE_OBJECT, "Data Length");
+    check(s, OP, "RNG Seed", "32 bytes", "RNG Seed (Data: 32 bytes)", rng_seed_32, NULL);
+}
+
+/* ---- Derive Key, Re-key, Re-key Key Pair, Create Key Pair ------------------------- */
+
+static bool create_key_pair_rsa(session *s, const void *argument)
+{
+    (void)argument;
+    const char *private_id = NULL, *public_id = NULL;
+    if (!kit_create_key_pair(s, KMIP_CRYPTOGRAPHIC_ALGORITHM_RSA, 2048, 0,
+                             KMIP_CRYPTOGRAPHIC_USAGE_MASK_SIGN,
+                             KMIP_CRYPTOGRAPHIC_USAGE_MASK_VERIFY, &private_id, &public_id)) {
+        return false;
+    }
+    const kmip_item *private_object = NULL, *public_object = NULL;
+    if (!kit_get(s, private_id, &private_object)) {
+        return false;
+    }
+    if (!ensure(s, kit_object_type(private_object) == KMIP_OBJECT_TYPE_PRIVATE_KEY,
+                "the private key is a %s", kit_describe(s, private_object))) {
+        return false;
+    }
+    if (!kit_get(s, public_id, &public_object)) {
+        return false;
+    }
+    if (!ensure(s, kit_object_type(public_object) == KMIP_OBJECT_TYPE_PUBLIC_KEY,
+                "the public key is a %s", kit_describe(s, public_object))) {
+        return false;
+    }
+    return expect_link(s, private_id, KMIP_LINK_TYPE_PUBLIC_KEY_LINK, public_id) &&
+           expect_link(s, public_id, KMIP_LINK_TYPE_PRIVATE_KEY_LINK, private_id);
+}
+
+static bool derive_key_pbkdf2(session *s, const void *argument)
+{
+    (void)argument;
+    kmip_bytes password = text_bytes("correct horse battery staple");
+    const char *base = NULL;
+    if (!register_password(s, password, &base)) {
+        return false;
+    }
+    kmip_bytes salt = kit_bytes(s, 12, 16);
+    crypto_parameters hash = {0};
+    hash.hashing_algorithm = KMIP_HASHING_ALGORITHM_SHA_256;
+    kmip_item *parameters = keep_item(s, kmip_item_structure(KMIP_TAG_DERIVATION_PARAMETERS));
+    kmip_item_add(parameters, make_parameters(&hash));
+    kmip_item_add(parameters, kmip_item_bytes(KMIP_TAG_SALT, salt.data, salt.len));
+    kmip_item_add(parameters, kmip_item_integer(KMIP_TAG_ITERATION_COUNT, 1000));
+
+    kmip_id from = id_of(base);
+    kmip_derive_key_request request = KMIP_DERIVE_KEY_REQUEST_INIT;
+    request.object_type = KMIP_OBJECT_TYPE_SYMMETRIC_KEY;
+    request.unique_identifiers.items = &from;
+    request.unique_identifiers.count = 1;
+    request.derivation_method = KMIP_DERIVATION_METHOD_PBKDF2;
+    request.derivation_parameters = parameters;
+    request.attributes = aes_256_attributes(s);
+    kmip_derive_key_response derived = {0};
+    if (!GO(s, "Derive Key", kmip_derive_key, &request, &derived)) {
+        return false;
+    }
+    track(s, derived.unique_identifier.text);
+    kmip_bytes key;
+    if (!kit_get_bytes(s, derived.unique_identifier.text, &key)) {
+        return false;
+    }
+    kmip_bytes expected = {NULL, 0};
+    bool same = local_pbkdf2(s, KMIP_HASHING_ALGORITHM_SHA_256, password, salt, 1000, 32,
+                             &expected) &&
+                bytes_equal(key, expected);
+    return ensure(s, same, "the derived key is not PBKDF2-HMAC-SHA256 of the password");
+}
+
+/* Re-key, with an Offset or without (NULL). */
+static bool re_key(session *s, const char *old, const uint32_t *offset, const char **new_id)
+{
+    kmip_re_key_request request = KMIP_RE_KEY_REQUEST_INIT;
+    request.unique_identifier.text = old;
+    request.offset = offset;
+    kmip_re_key_response answer = {0};
+    if (!GO(s, "Re-key", kmip_re_key, &request, &answer)) {
+        return false;
+    }
+    *new_id = answer.unique_identifier.text;
+    track(s, *new_id);
+    return true;
+}
+
+static bool re_key_active(session *s, const void *argument)
+{
+    (void)argument;
+    const char *old = NULL, *new_id = NULL;
+    if (!kit_active_aes(s, 256, CIPHER_USAGE, &old) || !re_key(s, old, NULL, &new_id)) {
+        return false;
+    }
+    if (!ensure(s, strcmp(new_id, old) != 0, "Re-key returned the same Unique Identifier")) {
+        return false;
+    }
+    kmip_get_request get = KMIP_GET_REQUEST_INIT;
+    get.unique_identifier.text = new_id;
+    kmip_get_response got = {0};
+    if (!GO(s, "Get the new key", kmip_get, &get, &got)) {
+        return false;
+    }
+    kmip_bytes new_key = {NULL, 0};
+    if (!kit_key_bytes(s, got.object, &new_key)) {
+        new_key = (kmip_bytes){NULL, 0};
+    }
+    /* Cosmian KMS deactivates the old key, and does not let Get
+     * read a Deactivated key: see "Get / a Deactivated key". */
+    kmip_export_request export_old = KMIP_EXPORT_REQUEST_INIT;
+    export_old.unique_identifier.text = old;
+    exported out;
+    if (!kit_export(s, &export_old, &out)) {
+        return false;
+    }
+    kmip_bytes old_key = {NULL, 0};
+    if (!kit_key_bytes(s, out.object, &old_key)) {
+        old_key = (kmip_bytes){NULL, 0};
+    }
+    uint32_t state = 0;
+    if (!kit_state(s, old, &state)) {
+        return false;
+    }
+    note(s, "State of the old key: %s", enum_name(s, KMIP_TAG_STATE, state));
+    bool different = new_key.len != old_key.len ||
+                     (new_key.len > 0 && memcmp(new_key.data, old_key.data, new_key.len) != 0);
+    if (!ensure(s, new_key.len == 32 && different, "the new key is not a different 256-bit key")) {
+        return false;
+    }
+    return expect_link(s, new_id, KMIP_LINK_TYPE_REPLACED_OBJECT_LINK, old) &&
+           expect_link(s, old, KMIP_LINK_TYPE_REPLACEMENT_OBJECT_LINK, new_id);
+}
+
+static bool re_key_with_offset(session *s, const void *argument)
+{
+    (void)argument;
+    const char *old = NULL, *new_id = NULL;
+    if (!kit_active_aes(s, 256, CIPHER_USAGE, &old) ||
+        !re_key(s, old, &(uint32_t){3600}, &new_id)) {
+        return false;
+    }
+    if (!ensure(s, strcmp(new_id, old) != 0, "Re-key returned the same Unique Identifier")) {
+        return false;
+    }
+    uint32_t state = 0;
+    if (!kit_state(s, new_id, &state)) {
+        return false;
+    }
+    const char *state_name = enum_name(s, KMIP_TAG_STATE, state);
+    note(s, "State of the new key: %s", state_name);
+    /* Activation Date = Initial Date + Offset, so the key is not
+     * active yet (2.1 §6.1.40). */
+    return ensure(s, state == KMIP_STATE_PRE_ACTIVE,
+                  "the new key is %s; with an Offset in the future it must be Pre-Active",
+                  state_name);
+}
+
+static bool re_key_key_pair_rsa(session *s, const void *argument)
+{
+    (void)argument;
+    const char *private_id = NULL, *public_id = NULL;
+    if (!kit_key_pair(s, KMIP_CRYPTOGRAPHIC_ALGORITHM_RSA, 2048, 0,
+                      KMIP_CRYPTOGRAPHIC_USAGE_MASK_SIGN, KMIP_CRYPTOGRAPHIC_USAGE_MASK_VERIFY,
+                      &private_id, &public_id)) {
+        return false;
+    }
+    kmip_re_key_key_pair_request request = KMIP_RE_KEY_KEY_PAIR_REQUEST_INIT;
+    request.private_key_unique_identifier.text = private_id;
+    kmip_re_key_key_pair_response answer = {0};
+    if (!GO(s, "Re-key Key Pair", kmip_re_key_key_pair, &request, &answer)) {
+        return false;
+    }
+    const char *new_private = answer.private_key_unique_identifier.text;
+    const char *new_public = answer.public_key_unique_identifier.text;
+    track(s, new_public);
+    track(s, new_private);
+    if (!ensure(s, strcmp(new_private, private_id) != 0,
+                "Re-key Key Pair returned the same private key")) {
+        return false;
+    }
+    return expect_link(s, new_private, KMIP_LINK_TYPE_PUBLIC_KEY_LINK, new_public) &&
+           expect_link(s, new_private, KMIP_LINK_TYPE_REPLACED_OBJECT_LINK, private_id) &&
+           expect_link(s, private_id, KMIP_LINK_TYPE_REPLACEMENT_OBJECT_LINK, new_private);
+}
+
+static void key_derivation_and_rotation(session *s)
+{
+    check(s, OP, "Create Key Pair", "RSA-2048",
+          "Create Key Pair (RSA, 2048, Sign / Verify); Get both; Get Attributes (Link)",
+          create_key_pair_rsa, NULL);
+
+    check(s, OP, "Derive Key", "PBKDF2 with HMAC-SHA256",
+          "Register (Secret Data, Password, Derive Key); Activate; Derive Key (PBKDF2, SHA-256, "
+          "salt, 1000 iterations, AES-256); Get; compare with OpenSSL",
+          derive_key_pbkdf2, NULL);
+
+    check(s, OP, "Re-key", "an Active AES key",
+          "Create; Activate; Re-key; Get the new key; Export the old key; Get Attributes (Link) "
+          "of both",
+          re_key_active, NULL);
+    check(s, OP, "Re-key", "with an Offset",
+          "Create; Activate; Re-key (Offset 3600); Get Attributes (State, Activation Date)",
+          re_key_with_offset, NULL);
+
+    check(s, OP, "Re-key Key Pair", "an Active RSA-2048 pair",
+          "Create Key Pair; Activate; Re-key Key Pair; Get Attributes (Link) of the new and old "
+          "private keys",
+          re_key_key_pair_rsa, NULL);
+}
+
+bool register_password(session *s, kmip_bytes password, const char **id)
+{
+    /* A Raw key block with its length and no algorithm. */
+    int32_t bits = (int32_t)(password.len * 8);
+    kmip_item *secret = keep_item(s, kmip_item_structure(KMIP_TAG_SECRET_DATA));
+    kmip_item_add(secret, kmip_item_enumeration(KMIP_TAG_SECRET_DATA_TYPE,
+                                                KMIP_SECRET_DATA_TYPE_PASSWORD));
+    kmip_item_add(secret, make_key_block(KMIP_KEY_FORMAT_TYPE_RAW, password, 0, bits));
+    kmip_attributes *attributes = keep_attributes(s);
+    kmip_attributes_add_mask(attributes, KMIP_TAG_CRYPTOGRAPHIC_USAGE_MASK,
+                             KMIP_CRYPTOGRAPHIC_USAGE_MASK_DERIVE_KEY);
+    return kit_register(s, secret, attributes, id) && kit_activate(s, *id);
+}
+
+bool expect_link(session *s, const char *from, uint32_t link_type, const char *to)
+{
+    item_array links;
+    if (!kit_attributes(s, from, &(uint32_t){KMIP_TAG_LINK}, 1, &links)) {
+        return false;
+    }
+    const kmip_item *wanted = keep_item(s, make_link(s, link_type, to));
+    return ensure(s, items_contain(links, wanted), "%s has no %s to %s; its links: %s", from,
+                  enum_name(s, KMIP_TAG_LINK_TYPE, link_type), to, items_line(s, links));
+}
+
+/* ---- Certify, Re-certify, Validate -------------------------------------------------- */
+
+/* Adds the attributes of a certificate subject, as KMIP 2.x defines them:
+ * one attribute each. */
+static void add_subject_attributes(kmip_attributes *attributes, const char *common_name)
+{
+    kmip_attributes_add_text(attributes, KMIP_TAG_CERTIFICATE_SUBJECT_CN, common_name);
+    kmip_attributes_add_text(attributes, KMIP_TAG_CERTIFICATE_SUBJECT_O,
+                             "KMIPKit interoperability");
+    kmip_attributes_add_text(attributes, KMIP_TAG_CERTIFICATE_SUBJECT_C, "ES");
+}
+
+/* The same subject inside the structure Cosmian KMS reads: Certificate
+ * Attributes, with the first extension tag after the reserved one. Nobody
+ * owns the item; NULL if the library does not know the tag. */
+static kmip_item *cosmian_subject(const char *common_name)
+{
+    /* Cosmian KMS 5.30.0, `crate/kmip/src/kmip_2_1/kmip_types.rs`: its own
+     * tag for the structure, the second of the extension range. */
+    kmip_item *subject =
+        kmip_item_structure(kmip_vendor_tag("Cosmian KMS", "CertificateAttributes"));
+    if (subject == NULL) {
+        return NULL;
+    }
+    kmip_item_add(subject, kmip_item_text(KMIP_TAG_CERTIFICATE_SUBJECT_CN, common_name));
+    kmip_item_add(subject,
+                  kmip_item_text(KMIP_TAG_CERTIFICATE_SUBJECT_O, "KMIPKit interoperability"));
+    kmip_item_add(subject, kmip_item_text(KMIP_TAG_CERTIFICATE_SUBJECT_OU, ""));
+    kmip_item_add(subject, kmip_item_text(KMIP_TAG_CERTIFICATE_SUBJECT_EMAIL, ""));
+    kmip_item_add(subject, kmip_item_text(KMIP_TAG_CERTIFICATE_SUBJECT_C, "ES"));
+    static const uint32_t empty[] = {
+        KMIP_TAG_CERTIFICATE_SUBJECT_ST,
+        KMIP_TAG_CERTIFICATE_SUBJECT_L,
+        KMIP_TAG_CERTIFICATE_SUBJECT_UID,
+        KMIP_TAG_CERTIFICATE_SUBJECT_SERIAL_NUMBER,
+        KMIP_TAG_CERTIFICATE_SUBJECT_TITLE,
+        KMIP_TAG_CERTIFICATE_SUBJECT_DC,
+        KMIP_TAG_CERTIFICATE_SUBJECT_DN_QUALIFIER,
+        KMIP_TAG_CERTIFICATE_ISSUER_CN,
+        KMIP_TAG_CERTIFICATE_ISSUER_O,
+        KMIP_TAG_CERTIFICATE_ISSUER_OU,
+        KMIP_TAG_CERTIFICATE_ISSUER_EMAIL,
+        KMIP_TAG_CERTIFICATE_ISSUER_C,
+        KMIP_TAG_CERTIFICATE_ISSUER_ST,
+        KMIP_TAG_CERTIFICATE_ISSUER_L,
+        KMIP_TAG_CERTIFICATE_ISSUER_UID,
+        KMIP_TAG_CERTIFICATE_ISSUER_SERIAL_NUMBER,
+        KMIP_TAG_CERTIFICATE_ISSUER_TITLE,
+        KMIP_TAG_CERTIFICATE_ISSUER_DC,
+        KMIP_TAG_CERTIFICATE_ISSUER_DN_QUALIFIER,
+    };
+    for (size_t i = 0; i < sizeof empty / sizeof empty[0]; i++) {
+        kmip_item_add(subject, kmip_item_text(empty[i], ""));
+    }
+    return subject;
+}
+
+/* An RSA-2048 pair that can sign certificates, both keys Active. */
+static bool certifying_pair(session *s, const char **private_id, const char **public_id)
+{
+    return kit_key_pair(s, KMIP_CRYPTOGRAPHIC_ALGORITHM_RSA, 2048, 0,
+                        KMIP_CRYPTOGRAPHIC_USAGE_MASK_SIGN |
+                            KMIP_CRYPTOGRAPHIC_USAGE_MASK_CERTIFICATE_SIGN,
+                        KMIP_CRYPTOGRAPHIC_USAGE_MASK_VERIFY, private_id, public_id);
+}
+
+/* Certify the public key `public_id` (NULL: the request says which) with
+ * these attributes. */
+static bool certify(session *s, const char *step, const char *public_id,
+                    uint32_t certificate_request_type, kmip_bytes certificate_request,
+                    const kmip_attributes *attributes, const char **certificate)
+{
+    kmip_certify_request request = KMIP_CERTIFY_REQUEST_INIT;
+    request.unique_identifier.text = public_id;
+    request.certificate_request_type = certificate_request_type;
+    request.certificate_request_value = certificate_request;
+    request.attributes = attributes;
+    kmip_certify_response certified = {0};
+    if (!GO(s, step, kmip_certify, &request, &certified)) {
+        return false;
+    }
+    *certificate = certified.unique_identifier.text;
+    track(s, *certificate);
+    return true;
+}
+
+bool self_signed(session *s, const char *common_name, const char **certificate,
+                 const char **private_id, const char **public_id)
+{
+    if (!certifying_pair(s, private_id, public_id)) {
+        return false;
+    }
+    kmip_attributes *attributes = keep_attributes(s);
+    kmip_attributes_add_enumeration(attributes, KMIP_TAG_CERTIFICATE_TYPE,
+                                    KMIP_CERTIFICATE_TYPE_X_509);
+    if (server_is(s, "cosmian")) {
+        kmip_item *subject = cosmian_subject(common_name);
+        if (subject == NULL) {
+            return fail_wrong(s, "the library has no tag for Cosmian's Certificate Attributes");
+        }
+        kmip_attributes_add_item(attributes, subject);
+    } else {
+        add_subject_attributes(attributes, common_name);
+    }
+    return certify(s, "Certify", *public_id, 0, (kmip_bytes){NULL, 0}, attributes, certificate);
+}
+
+/* Get: the certificate `id`, parsed; kept by the session. */
+static bool get_certificate(session *s, const char *id, const kmip_item **object, X509 **parsed)
+{
+    if (!kit_get(s, id, object)) {
+        return false;
+    }
+    if (kmip_item_tag(*object) != KMIP_TAG_CERTIFICATE) {
+        *parsed = NULL;
+        return true;
+    }
+    *parsed = local_x509_from_der(s, child_bytes(*object, KMIP_TAG_CERTIFICATE_VALUE));
+    return local_ok(s, *parsed != NULL);
+}
+
+static bool expect_certificate(session *s, const char *id, const char *common_name)
+{
+    const kmip_item *object = NULL;
+    X509 *parsed = NULL;
+    if (!get_certificate(s, id, &object, &parsed)) {
+        return false;
+    }
+    if (parsed == NULL) {
+        return fail_wrong(s, "Get returned a %s", kit_describe(s, object));
+    }
+    const char *subject = local_subject(s, parsed);
+    note(s, "subject: %s", subject);
+    return ensure(s, strstr(subject, common_name) != NULL,
+                  "the subject %s does not have the common name %s", subject, common_name);
+}
+
+static bool certify_kmip_subject(session *s, const void *argument)
+{
+    (void)argument;
+    const char *private_id = NULL, *public_id = NULL, *certificate = NULL;
+    if (!certifying_pair(s, &private_id, &public_id)) {
+        return false;
+    }
+    const char *common_name = new_name(s);
+    kmip_attributes *attributes = keep_attributes(s);
+    kmip_attributes_add_enumeration(attributes, KMIP_TAG_CERTIFICATE_TYPE,
+                                    KMIP_CERTIFICATE_TYPE_X_509);
+    add_subject_attributes(attributes, common_name);
+    if (!certify(s, "Certify", public_id, 0, (kmip_bytes){NULL, 0}, attributes, &certificate)) {
+        return false;
+    }
+    return expect_certificate(s, certificate, common_name) &&
+           expect_link(s, certificate, KMIP_LINK_TYPE_PUBLIC_KEY_LINK, public_id) &&
+           expect_link(s, public_id, KMIP_LINK_TYPE_CERTIFICATE_LINK, certificate);
+}
+
+static bool certify_cosmian_subject(session *s, const void *argument)
+{
+    (void)argument;
+    const char *common_name = new_name(s);
+    const char *private_id = NULL, *public_id = NULL, *certificate = NULL;
+    if (!self_signed(s, common_name, &certificate, &private_id, &public_id)) {
+        return false;
+    }
+    return expect_certificate(s, certificate, common_name) &&
+           expect_link(s, certificate, KMIP_LINK_TYPE_PUBLIC_KEY_LINK, public_id) &&
+           expect_link(s, public_id, KMIP_LINK_TYPE_CERTIFICATE_LINK, certificate);
+}
+
+static bool certify_request(session *s, const void *argument)
+{
+    (void)argument;
+    const char *issuer_name = new_name(s);
+    const char *issuer_certificate = NULL, *issuer_private = NULL, *issuer_public = NULL;
+    if (!self_signed(s, issuer_name, &issuer_certificate, &issuer_private, &issuer_public)) {
+        return false;
+    }
+    const char *common_name = new_name(s);
+    kmip_bytes request;
+    if (!local_ok(s, local_certificate_request(s, local_rsa(), common_name, &request))) {
+        return false;
+    }
+    kmip_attributes *attributes = keep_attributes(s);
+    kmip_attributes_add_item(attributes,
+                             make_link(s, KMIP_LINK_TYPE_PRIVATE_KEY_LINK, issuer_private));
+    const char *certificate = NULL;
+    if (!certify(s, "Certify a certificate request", NULL, KMIP_CERTIFICATE_REQUEST_TYPE_PKCS_10,
+                 request, attributes, &certificate)) {
+        return false;
+    }
+    if (!expect_certificate(s, certificate, common_name)) {
+        return false;
+    }
+    const kmip_item *issued_object = NULL, *issuer_object = NULL;
+    X509 *issued = NULL, *issuer = NULL;
+    if (!get_certificate(s, certificate, &issued_object, &issued) ||
+        !get_certificate(s, issuer_certificate, &issuer_object, &issuer)) {
+        return false;
+    }
+    if (issued == NULL || issuer == NULL) {
+        return fail_wrong(s, "Get did not return certificates");
+    }
+    EVP_PKEY *issuer_key = X509_get0_pubkey(issuer);
+    if (!local_ok(s, issuer_key != NULL)) {
+        return false;
+    }
+    /* 1: the signature is the issuer's; 0: it is not; less: it could not
+     * be checked. */
+    int verified = X509_verify(issued, issuer_key);
+    if (!local_ok(s, verified >= 0)) {
+        return false;
+    }
+    return ensure(s, verified == 1, "the certificate is not signed by the issuer");
+}
+
+static bool re_certify_self_signed(session *s, const void *argument)
+{
+    (void)argument;
+    const char *common_name = new_name(s);
+    const char *certificate = NULL, *private_id = NULL, *public_id = NULL;
+    if (!self_signed(s, common_name, &certificate, &private_id, &public_id)) {
+        return false;
+    }
+    /* Whether the server activates certificates or not does not matter. */
+    if (!kit_activate(s, certificate)) {
+        forgive(s);
+    }
+    kmip_re_certify_request request = KMIP_RE_CERTIFY_REQUEST_INIT;
+    request.unique_identifier.text = certificate;
+    kmip_re_certify_response answer = {0};
+    if (!GO(s, "Re-certify", kmip_re_certify, &request, &answer)) {
+        return false;
+    }
+    const char *renewed = answer.unique_identifier.text;
+    track(s, renewed);
+    if (!ensure(s, strcmp(renewed, certificate) != 0,
+                "Re-certify returned the same Unique Identifier")) {
+        return false;
+    }
+    return expect_certificate(s, renewed, common_name) &&
+           expect_link(s, renewed, KMIP_LINK_TYPE_REPLACED_OBJECT_LINK, certificate) &&
+           expect_link(s, certificate, KMIP_LINK_TYPE_REPLACEMENT_OBJECT_LINK, renewed);
+}
+
+/* Validate, and what the server must say of a valid self-signed certificate. */
+static bool validate(session *s, const kmip_validate_request *request)
+{
+    kmip_validate_response answer = {0};
+    if (!GO(s, "Validate", kmip_validate, request, &answer)) {
+        return false;
+    }
+    const char *indicator = enum_name(s, KMIP_TAG_VALIDITY_INDICATOR, answer.validity_indicator);
+    note(s, "Validity Indicator: %s", indicator);
+    return ensure(s, answer.validity_indicator == KMIP_VALIDITY_INDICATOR_VALID,
+                  "a valid self-signed certificate is %s", indicator);
+}
+
+static bool validate_in_request(session *s, const void *argument)
+{
+    (void)argument;
+    kmip_bytes der;
+    if (!local_ok(s, local_certificate(s, local_ec(NID_X9_62_prime256v1),
+                                       "kmipkit-interop-validate", &der))) {
+        return false;
+    }
+    kmip_item *certificate = keep_item(s, kmip_item_structure(KMIP_TAG_CERTIFICATE));
+    kmip_item_add(certificate,
+                  kmip_item_enumeration(KMIP_TAG_CERTIFICATE_TYPE, KMIP_CERTIFICATE_TYPE_X_509));
+    kmip_item_add(certificate, kmip_item_bytes(KMIP_TAG_CERTIFICATE_VALUE, der.data, der.len));
+    const kmip_item *certificates[] = {certificate};
+    kmip_validate_request request = KMIP_VALIDATE_REQUEST_INIT;
+    request.certificates.items = certificates;
+    request.certificates.count = 1;
+    return validate(s, &request);
+}
+
+static bool validate_on_server(session *s, const void *argument)
+{
+    (void)argument;
+    const char *common_name = new_name(s);
+    const char *certificate = NULL, *private_id = NULL, *public_id = NULL;
+    if (!self_signed(s, common_name, &certificate, &private_id, &public_id)) {
+        return false;
+    }
+    kmip_id held = id_of(certificate);
+    kmip_validate_request request = KMIP_VALIDATE_REQUEST_INIT;
+    request.unique_identifiers.items = &held;
+    request.unique_identifiers.count = 1;
+    return validate(s, &request);
+}
+
+static void certificates(session *s)
+{
+    check(s, OP, "Certify", "a public key, subject as KMIP attributes",
+          "Create Key Pair (RSA 2048); Certify (public key; Certificate Type X.509; Certificate "
+          "Subject CN, O, C); Get; parse the certificate",
+          certify_kmip_subject, NULL);
+    /* What Cosmian KMS adds to KMIP: only against it (`--vendor cosmian`). */
+    if (server_is(s, "cosmian")) {
+        check(s, OP, "Certify",
+              "a public key, subject in Cosmian's Certificate Attributes structure",
+              "Create Key Pair (RSA 2048); Certify (public key; subject inside a structure with "
+              "Cosmian's extension tag); Get; parse the certificate",
+              certify_cosmian_subject, NULL);
+    }
+    check(s, OP, "Certify", "a PKCS#10 certificate request, signed by an issuer on the server",
+          "Certify a self-signed issuer; Certify (Certificate Request Type PKCS#10, Certificate "
+          "Request Value; Link to the issuer's private key); Get; verify the signature with the "
+          "issuer's certificate",
+          certify_request, NULL);
+
+    check(s, OP, "Re-certify", "a self-signed certificate",
+          "Certify (self-signed); Activate; Re-certify; Get; Get Attributes (Link)",
+          re_certify_self_signed, NULL);
+
+    check(s, OP, "Validate", "a certificate in the request",
+          "Validate (Certificate: self-signed, made here)", validate_in_request, NULL);
+    check(s, OP, "Validate", "a certificate on the server",
+          "Certify (self-signed); Validate (Unique Identifier)", validate_on_server, NULL);
+}
+
+/* ---- Create Split Key, Join Split Key ------------------------------------------------ */
+
+/* A way of splitting a key, and into how many parts the checks split. */
+typedef struct split_method {
+    uint32_t method;
+    const char *label;
+    int32_t parts;
+    int32_t threshold;
+} split_method;
+
+/* XOR needs every part. */
+static const split_method SPLIT_METHODS[] = {
+    {KMIP_SPLIT_KEY_METHOD_XOR, "XOR", 3, 3},
+    {KMIP_SPLIT_KEY_METHOD_POLYNOMIAL_SHARING_GF_2_8, "Polynomial Sharing GF(2^8)", 5, 3},
+    {KMIP_SPLIT_KEY_METHOD_POLYNOMIAL_SHARING_GF_2_16, "Polynomial Sharing GF(2^16)", 5, 3},
+    {KMIP_SPLIT_KEY_METHOD_POLYNOMIAL_SHARING_PRIME_FIELD, "Polynomial Sharing Prime Field", 5,
+     3},
+};
+
+/* Create Split Key: AES-256 parts of a new key, or of the key `of`. */
+static bool create_split_key(session *s, const split_method *how, const char *of,
+                             kmip_id_list *ids)
+{
+    kmip_attributes *attributes = aes_256_attributes(s);
+    kmip_attributes_add_name(attributes, new_name(s), 0);
+    kmip_create_split_key_request request = KMIP_CREATE_SPLIT_KEY_REQUEST_INIT;
+    request.object_type = KMIP_OBJECT_TYPE_SPLIT_KEY;
+    request.unique_identifier.text = of;
+    request.split_key_parts = how->parts;
+    request.split_key_threshold = how->threshold;
+    request.split_key_method = how->method;
+    request.attributes = attributes;
+    kmip_create_split_key_response created = {0};
+    if (!GO(s, "Create Split Key", kmip_create_split_key, &request, &created)) {
+        return false;
+    }
+    for (size_t i = 0; i < created.unique_identifiers.count; i++) {
+        track(s, created.unique_identifiers.items[i].text);
+    }
+    *ids = created.unique_identifiers;
+    return true;
+}
+
+static bool create_split_key_new(session *s, const void *argument)
+{
+    const split_method *how = argument;
+    kmip_id_list ids;
+    if (!create_split_key(s, how, NULL, &ids)) {
+        return false;
+    }
+    if (!ensure(s, ids.count == (size_t)how->parts,
+                "the server returned %zu identifiers for %d parts", ids.count,
+                (int)how->parts)) {
+        return false;
+    }
+    const kmip_item *split_key =
+        keep_item(s, kmip_item_enumeration(KMIP_TAG_OBJECT_TYPE, KMIP_OBJECT_TYPE_SPLIT_KEY));
+    for (size_t i = 0; i < ids.count; i++) {
+        const kmip_item *found = NULL;
+        if (!kit_attribute(s, ids.items[i].text, KMIP_TAG_OBJECT_TYPE, &found)) {
+            return false;
+        }
+        if (!ensure(s, item_equal(found, split_key), "the Object Type of part %zu is %s", i + 1,
+                    maybe_line(s, found))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool get_split_key_parts(session *s, const void *argument)
+{
+    const split_method *how = argument;
+    kmip_id_list ids;
+    if (!create_split_key(s, how, NULL, &ids)) {
+        return false;
+    }
+    for (size_t i = 0; i < ids.count; i++) {
+        const kmip_item *object = NULL;
+        if (!kit_get(s, ids.items[i].text, &object)) {
+            return false;
+        }
+        if (kmip_item_tag(object) != KMIP_TAG_SPLIT_KEY) {
+            return fail_wrong(s, "part %zu is a %s", i + 1, kit_describe(s, object));
+        }
+        int32_t parts = 0, threshold = 0;
+        kmip_item_get_integer(kmip_item_child(object, KMIP_TAG_SPLIT_KEY_PARTS), &parts);
+        kmip_item_get_integer(kmip_item_child(object, KMIP_TAG_SPLIT_KEY_THRESHOLD), &threshold);
+        if (!ensure(s, parts == how->parts && threshold == how->threshold,
+                    "part %zu says %d parts, threshold %d", i + 1, (int)parts, (int)threshold)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool join_split_key(session *s, const void *argument)
+{
+    const split_method *how = argument;
+    kmip_bytes material = kit_bytes(s, 13, 32);
+    const char *original = NULL;
+    kmip_id_list ids;
+    if (!kit_register_symmetric(s, KMIP_CRYPTOGRAPHIC_ALGORITHM_AES, material, CIPHER_USAGE,
+                                &original) ||
+        !create_split_key(s, how, original, &ids)) {
+        return false;
+    }
+    /* The last parts, the last one first: as many as the threshold. */
+    size_t count = (size_t)how->threshold < ids.count ? (size_t)how->threshold : ids.count;
+    kmip_id *chosen = keep_new(s, count * sizeof *chosen);
+    for (size_t i = 0; i < count; i++) {
+        chosen[i] = ids.items[ids.count - 1 - i];
+    }
+    kmip_join_split_key_request request = KMIP_JOIN_SPLIT_KEY_REQUEST_INIT;
+    request.object_type = KMIP_OBJECT_TYPE_SYMMETRIC_KEY;
+    request.unique_identifiers.items = chosen;
+    request.unique_identifiers.count = count;
+    request.attributes = aes_256_attributes(s);
+    kmip_join_split_key_response joined_key = {0};
+    if (!GO(s, "Join Split Key", kmip_join_split_key, &request, &joined_key)) {
+        return false;
+    }
+    track(s, joined_key.unique_identifier.text);
+    kmip_bytes key;
+    if (!kit_get_bytes(s, joined_key.unique_identifier.text, &key)) {
+        return false;
+    }
+    return ensure(s, bytes_equal(key, material), "the joined key is not the key that was split");
+}
+
+static void split_keys(session *s)
+{
+    for (size_t i = 0; i < sizeof SPLIT_METHODS / sizeof SPLIT_METHODS[0]; i++) {
+        const split_method *how = &SPLIT_METHODS[i];
+        char *variant = format_text("a new key, %s", how->label);
+        char *sent = format_text("Create Split Key (%d parts, threshold %d, %s, AES-256); Get "
+                                 "Attributes (Object Type) of each part",
+                                 (int)how->parts, (int)how->threshold, how->label);
+        check(s, OP, "Create Split Key", variant, sent, create_split_key_new, how);
+        free(variant);
+        free(sent);
+        if (how->method == KMIP_SPLIT_KEY_METHOD_XOR) {
+            check(s, AREA_OBJECT_TYPE, "Split Key", "Get a part that Create Split Key made",
+                  "Create Split Key (3 parts, XOR, AES-256); Get each part", get_split_key_parts,
+                  how);
+        }
+        variant = format_text("the threshold of the parts of an existing key, %s", how->label);
+        sent = format_text("Register (AES-256); Create Split Key (of that key, %d parts, "
+                           "threshold %d, %s); Join Split Key (%d parts); Get; compare",
+                           (int)how->parts, (int)how->threshold, how->label,
+                           (int)how->threshold);
+        check(s, OP, "Join Split Key", variant, sent, join_split_key, how);
+        free(variant);
+        free(sent);
+    }
+}
+
+/* ---- Login, Logout, constraints, defaults ------------------------------------------- */
+
+/* The Credential that is a Ticket; kept by the session. */
+static const kmip_item *ticket_credential(session *s, const kmip_item *ticket)
+{
+    kmip_item *value = kmip_item_structure(KMIP_TAG_CREDENTIAL_VALUE);
+    kmip_item_add(value, kmip_item_clone(ticket));
+    kmip_item *credential = keep_item(s, kmip_item_structure(KMIP_TAG_CREDENTIAL));
+    kmip_item_add(credential,
+                  kmip_item_enumeration(KMIP_TAG_CREDENTIAL_TYPE, KMIP_CREDENTIAL_TYPE_TICKET));
+    kmip_item_add(credential, value);
+    return credential;
+}
+
+/* Query (Query Server Information), under the step name the Rust verifier
+ * gives it once the ticket is the credential. */
+static bool query_with_ticket(session *s)
+{
+    kmip_query_response answer = {0};
+    return query(s, "Query with the ticket",
+                 &(uint32_t){KMIP_QUERY_FUNCTION_QUERY_SERVER_INFORMATION}, 1, &answer);
+}
+
+/* Logout. */
+static bool logout(session *s, const kmip_item *ticket)
+{
+    kmip_logout_request request = KMIP_LOGOUT_REQUEST_INIT;
+    request.ticket = ticket;
+    kmip_logout_response answer = {0};
+    return GO(s, "Logout", kmip_logout, &request, &answer);
+}
+
+static bool login_ticket(session *s, const void *argument)
+{
+    (void)argument;
+    kmip_login_request request = KMIP_LOGIN_REQUEST_INIT;
+    request.lease_time = keep_item(s, kmip_item_interval(KMIP_TAG_LEASE_TIME, 60));
+    request.request_count = &(int32_t){5};
+    kmip_login_response answer = {0};
+    if (!GO(s, "Login", kmip_login, &request, &answer)) {
+        return false;
+    }
+    /* A copy: the ticket outlives the connection it came on. */
+    const kmip_item *ticket = keep_item(s, kmip_item_clone(answer.ticket));
+    note(s, "ticket of %zu bytes", child_bytes(ticket, KMIP_TAG_TICKET_VALUE).len);
+    if (!session_with_credential(s, ticket_credential(s, ticket))) {
+        return false;
+    }
+    bool worked = query_with_ticket(s);
+    session_reconnect(s);
+    /* Whether Logout works is another check's business. */
+    if (!logout(s, ticket) && worked) {
+        forgive(s);
+    }
+    return worked;
+}
+
+static bool logout_ticket(session *s, const void *argument)
+{
+    (void)argument;
+    kmip_login_request request = KMIP_LOGIN_REQUEST_INIT;
+    kmip_login_response answer = {0};
+    if (!GO(s, "Login", kmip_login, &request, &answer)) {
+        return false;
+    }
+    const kmip_item *ticket = keep_item(s, kmip_item_clone(answer.ticket));
+    if (!logout(s, ticket) || !session_with_credential(s, ticket_credential(s, ticket))) {
+        return false;
+    }
+    bool worked = query_with_ticket(s);
+    session_reconnect(s);
+    if (worked) {
+        return fail_wrong(s, "the ticket still works after Logout");
+    }
+    if (!was_refused(s)) {
+        return false;
+    }
+    note(s, "after Logout the ticket is refused with %s", refusal_reason(s));
+    forgive(s);
+    return true;
+}
+
+static bool delegated_login(session *s, const void *argument)
+{
+    (void)argument;
+    /* Rights: one Right, over the operation Get. */
+    kmip_item *operations = kmip_item_structure(KMIP_TAG_OPERATIONS);
+    kmip_item_add(operations, kmip_item_enumeration(KMIP_TAG_OPERATION, KMIP_OPERATION_GET));
+    kmip_item *right = kmip_item_structure(KMIP_TAG_RIGHT);
+    kmip_item_add(right, operations);
+    kmip_item *rights = keep_item(s, kmip_item_structure(KMIP_TAG_RIGHTS));
+    kmip_item_add(rights, right);
+    kmip_delegated_login_request request = KMIP_DELEGATED_LOGIN_REQUEST_INIT;
+    request.rights = rights;
+    kmip_delegated_login_response answer = {0};
+    return GO(s, "Delegated Login", kmip_delegated_login, &request, &answer);
+}
+
+/* Set Constraints; NULL clears them. */
+static bool set_constraints(session *s, const char *step, const kmip_item *constraints)
+{
+    kmip_set_constraints_request request = KMIP_SET_CONSTRAINTS_REQUEST_INIT;
+    request.constraints = constraints;
+    kmip_set_constraints_response answer = {0};
+    return GO(s, step, kmip_set_constraints, &request, &answer);
+}
+
+/* Get Constraints. */
+static bool get_constraints(session *s, const kmip_item **constraints)
+{
+    kmip_get_constraints_request request = KMIP_GET_CONSTRAINTS_REQUEST_INIT;
+    kmip_get_constraints_response answer = {0};
+    if (!GO(s, "Get Constraints", kmip_get_constraints, &request, &answer)) {
+        return false;
+    }
+    *constraints = answer.constraints;
+    return true;
+}
+
+/* Whether a server with these Constraints has none. */
+static bool no_constraints(const kmip_item *constraints)
+{
+    return constraints == NULL || kmip_item_count(constraints) == 0;
+}
+
+static bool set_constraints_and_clear(session *s, const void *argument)
+{
+    (void)argument;
+    static const uint32_t object_types[] = {
+        KMIP_OBJECT_TYPE_CERTIFICATE,   KMIP_OBJECT_TYPE_SYMMETRIC_KEY,
+        KMIP_OBJECT_TYPE_PUBLIC_KEY,    KMIP_OBJECT_TYPE_PRIVATE_KEY,
+        KMIP_OBJECT_TYPE_SPLIT_KEY,     KMIP_OBJECT_TYPE_SECRET_DATA,
+        KMIP_OBJECT_TYPE_OPAQUE_OBJECT, KMIP_OBJECT_TYPE_PGP_KEY,
+        KMIP_OBJECT_TYPE_CERTIFICATE_REQUEST,
+    };
+    kmip_item *types = kmip_item_structure(KMIP_TAG_OBJECT_TYPES);
+    for (size_t i = 0; i < sizeof object_types / sizeof object_types[0]; i++) {
+        kmip_item_add(types, kmip_item_enumeration(KMIP_TAG_OBJECT_TYPE, object_types[i]));
+    }
+    kmip_item *constraint = kmip_item_structure(KMIP_TAG_CONSTRAINT);
+    kmip_item_add(constraint, types);
+    kmip_item *constraints = keep_item(s, kmip_item_structure(KMIP_TAG_CONSTRAINTS));
+    kmip_item_add(constraints, constraint);
+
+    if (!set_constraints(s, "Set Constraints", constraints)) {
+        return false;
+    }
+    const kmip_item *set = NULL;
+    bool got = get_constraints(s, &set);
+    /* Whatever happened, the server must not keep the constraints. */
+    bool cleared = set_constraints(s, "Set Constraints (none)", NULL);
+    if (!got || !cleared) {
+        /* The first of the two failures is the one the session recorded. */
+        return false;
+    }
+    if (!ensure(s, item_equal(set, constraints), "Get Constraints returned %s",
+                maybe_line(s, set))) {
+        return false;
+    }
+    const kmip_item *none = NULL;
+    if (!get_constraints(s, &none)) {
+        return false;
+    }
+    return ensure(s, no_constraints(none), "after clearing, Get Constraints returned %s",
+                  maybe_line(s, none));
+}
+
+static bool get_no_constraints(session *s, const void *argument)
+{
+    (void)argument;
+    const kmip_item *none = NULL;
+    if (!get_constraints(s, &none)) {
+        return false;
+    }
+    return ensure(s, no_constraints(none), "Get Constraints returned %s", maybe_line(s, none));
+}
+
+/* Set Defaults; NULL returns the server to its own. */
+static bool set_defaults(session *s, const char *step, const kmip_item *defaults)
+{
+    kmip_set_defaults_request request = KMIP_SET_DEFAULTS_REQUEST_INIT;
+    request.defaults_information = defaults;
+    kmip_set_defaults_response answer = {0};
+    return GO(s, step, kmip_set_defaults, &request, &answer);
+}
+
+static bool set_default_length(session *s, const void *argument)
+{
+    (void)argument;
+    kmip_item *attributes = kmip_item_structure(KMIP_TAG_ATTRIBUTES);
+    kmip_item_add(attributes, kmip_item_integer(KMIP_TAG_CRYPTOGRAPHIC_LENGTH, 256));
+    kmip_item *object_defaults = kmip_item_structure(KMIP_TAG_OBJECT_DEFAULTS);
+    kmip_item_add(object_defaults,
+                  kmip_item_enumeration(KMIP_TAG_OBJECT_TYPE, KMIP_OBJECT_TYPE_SYMMETRIC_KEY));
+    kmip_item_add(object_defaults, attributes);
+    kmip_item *defaults = keep_item(s, kmip_item_structure(KMIP_TAG_DEFAULTS_INFORMATION));
+    kmip_item_add(defaults, object_defaults);
+
+    if (!set_defaults(s, "Set Defaults", defaults)) {
+        return false;
+    }
+    /* Back to the server's own; if it cannot, the check still passed. */
+    if (!set_defaults(s, "Set Defaults (none)", NULL)) {
+        forgive(s);
+    }
+    return true;
+}
+
+static void sessions(session *s)
+{
+    check(s, OP, "Login", "a ticket that authenticates later requests",
+          "Login (Lease Time 60 s, Request Count 5); Query with the Ticket as a Credential",
+          login_ticket, NULL);
+    also(s, AREA_BASE_OBJECT, "Credential");
+    check(s, OP, "Logout", "the ticket stops working",
+          "Login; Logout (Ticket); Query with the Ticket as a Credential (must fail)",
+          logout_ticket, NULL);
+    check(s, OP, "Delegated Login", "rights over one operation",
+          "Delegated Login (Rights: Operations [Get])", delegated_login, NULL);
+
+    check(s, OP, "Set Constraints", "a constraint every object of this suite satisfies, then none",
+          "Set Constraints (Object Types: all eight); Get Constraints; Set Constraints (none); "
+          "Get Constraints",
+          set_constraints_and_clear, NULL);
+    check(s, OP, "Get Constraints", "with no constraints set", "Get Constraints",
+          get_no_constraints, NULL);
+
+    check(s, OP, "Set Defaults", "a default Cryptographic Length for symmetric keys",
+          "Set Defaults (Object Defaults: Symmetric Key, Cryptographic Length 256); Set Defaults "
+          "(none)",
+          set_default_length, NULL);
+}
+
+/* ---- Operations the server is expected to refuse -------------------------------------- */
+
+static bool archive_active(session *s, const void *argument)
+{
+    (void)argument;
+    const char *id = NULL;
+    if (!kit_create_aes(s, 256, CIPHER_USAGE, &id)) {
+        return false;
+    }
+    kmip_archive_request request = KMIP_ARCHIVE_REQUEST_INIT;
+    request.unique_identifier.text = id;
+    kmip_archive_response answer = {0};
+    return GO(s, "Archive", kmip_archive, &request, &answer);
+}
+
+static bool recover_key(session *s, const void *argument)
+{
+    (void)argument;
+    const char *id = NULL;
+    if (!kit_create_aes(s, 256, CIPHER_USAGE, &id)) {
+        return false;
+    }
+    kmip_recover_request request = KMIP_RECOVER_REQUEST_INIT;
+    request.unique_identifier.text = id;
+    kmip_recover_response answer = {0};
+    return GO(s, "Recover", kmip_recover, &request, &answer);
+}
+
+static bool obtain_lease(session *s, const void *argument)
+{
+    (void)argument;
+    const char *id = NULL;
+    if (!kit_create_aes(s, 256, CIPHER_USAGE, &id)) {
+        return false;
+    }
+    kmip_obtain_lease_request request = KMIP_OBTAIN_LEASE_REQUEST_INIT;
+    request.unique_identifier.text = id;
+    kmip_obtain_lease_response answer = {0};
+    return GO(s, "Obtain Lease", kmip_obtain_lease, &request, &answer);
+}
+
+static bool get_usage_allocation(session *s, const void *argument)
+{
+    (void)argument;
+    /* Usage Limits: 1000 objects in total, no count. */
+    kmip_item *limits = kmip_item_structure(KMIP_TAG_USAGE_LIMITS);
+    kmip_item_add(limits, kmip_item_long_integer(KMIP_TAG_USAGE_LIMITS_TOTAL, 1000));
+    kmip_item_add(limits, kmip_item_enumeration(KMIP_TAG_USAGE_LIMITS_UNIT,
+                                                KMIP_USAGE_LIMITS_UNIT_OBJECT));
+    const char *id = NULL;
+    if (!create_aes(s, 256, NULL, limits, &id)) {
+        return false;
+    }
+    kmip_get_usage_allocation_request request = KMIP_GET_USAGE_ALLOCATION_REQUEST_INIT;
+    request.unique_identifier.text = id;
+    request.usage_limits_count = 10;
+    kmip_get_usage_allocation_response answer = {0};
+    return GO(s, "Get Usage Allocation", kmip_get_usage_allocation, &request, &answer);
+}
+
+static bool cancel_unknown(session *s, const void *argument)
+{
+    (void)argument;
+    kmip_cancel_request request = KMIP_CANCEL_REQUEST_INIT;
+    request.asynchronous_correlation_value = kit_bytes(s, 14, 8);
+    kmip_cancel_response answer = {0};
+    return GO(s, "Cancel", kmip_cancel, &request, &answer);
+}
+
+static bool poll_unknown(session *s, const void *argument)
+{
+    (void)argument;
+    kmip_poll_request request = KMIP_POLL_REQUEST_INIT;
+    request.asynchronous_correlation_value = kit_bytes(s, 14, 8);
+    kmip_poll_response answer = {0};
+    return GO(s, "Poll", kmip_poll, &request, &answer);
+}
+
+static bool process_unknown(session *s, const void *argument)
+{
+    (void)argument;
+    kmip_process_request request = KMIP_PROCESS_REQUEST_INIT;
+    request.asynchronous_correlation_value = kit_bytes(s, 14, 8);
+    kmip_process_response answer = {0};
+    return GO(s, "Process", kmip_process, &request, &answer);
+}
+
+static bool query_asynchronous_requests(session *s, const void *argument)
+{
+    (void)argument;
+    kmip_query_asynchronous_requests_request request =
+        KMIP_QUERY_ASYNCHRONOUS_REQUESTS_REQUEST_INIT;
+    kmip_query_asynchronous_requests_response answer = {0};
+    return GO(s, "Query Asynchronous Requests", kmip_query_asynchronous_requests, &request,
+              &answer);
+}
+
+static bool notify_from_client(session *s, const void *argument)
+{
+    (void)argument;
+    kmip_attributes *attributes = keep_attributes(s);
+    kmip_attributes_add_enumeration(attributes, KMIP_TAG_STATE, KMIP_STATE_ACTIVE);
+    kmip_notify_request request = KMIP_NOTIFY_REQUEST_INIT;
+    request.unique_identifier.text = "kmipkit-interop-notify";
+    request.attributes = attributes;
+    kmip_notify_response answer = {0};
+    return GO(s, "Notify", kmip_notify, &request, &answer);
+}
+
+static bool put_from_client(session *s, const void *argument)
+{
+    (void)argument;
+    kmip_put_request request = KMIP_PUT_REQUEST_INIT;
+    request.unique_identifier.text = "kmipkit-interop-put";
+    request.put_function = KMIP_PUT_FUNCTION_NEW;
+    request.object =
+        kit_symmetric_key(s, kit_bytes(s, 15, 16), KMIP_CRYPTOGRAPHIC_ALGORITHM_AES, 128);
+    kmip_put_response answer = {0};
+    return GO(s, "Put", kmip_put, &request, &answer);
+}
+
+static bool set_endpoint_role(session *s, const void *argument)
+{
+    (void)argument;
+    kmip_set_endpoint_role_request request = KMIP_SET_ENDPOINT_ROLE_REQUEST_INIT;
+    request.endpoint_role = KMIP_ENDPOINT_ROLE_SERVER;
+    kmip_set_endpoint_role_response answer = {0};
+    bool agreed = GO(s, "Set Endpoint Role", kmip_set_endpoint_role, &request, &answer);
+    /* If the server agreed, the connection is now the other way
+     * round. */
+    session_reconnect(s);
+    return agreed;
+}
+
+static bool pkcs11_initialize(session *s, const void *argument)
+{
+    (void)argument;
+    /* The number the PKCS#11 profile gives C_Initialize: not a value of
+     * KMIP, so the header has no constant for it. */
+    enum { C_INITIALIZE = 1 };
+    kmip_pkcs11_request request = KMIP_PKCS11_REQUEST_INIT;
+    request.function = C_INITIALIZE;
+    kmip_pkcs11_response answer = {0};
+    return GO(s, "PKCS#11", kmip_pkcs11, &request, &answer);
+}
+
+static bool interop_begin(session *s, const void *argument)
+{
+    (void)argument;
+    kmip_interop_request request = KMIP_INTEROP_REQUEST_INIT;
+    request.interop_function = KMIP_INTEROP_FUNCTION_BEGIN;
+    request.interop_identifier = "kmipkit-interop";
+    kmip_interop_response answer = {0};
+    return GO(s, "Interop", kmip_interop, &request, &answer);
+}
+
+static bool re_provision(session *s, const void *argument)
+{
+    (void)argument;
+    kmip_bytes der;
+    if (!local_ok(s, local_certificate_request(s, local_rsa(), "kmipkit-interop-client", &der))) {
+        return false;
+    }
+    kmip_item *certificate_request =
+        keep_item(s, kmip_item_structure(KMIP_TAG_CERTIFICATE_REQUEST));
+    kmip_item_add(certificate_request,
+                  kmip_item_enumeration(KMIP_TAG_CERTIFICATE_REQUEST_TYPE,
+                                        KMIP_CERTIFICATE_REQUEST_TYPE_PKCS_10));
+    kmip_item_add(certificate_request,
+                  kmip_item_bytes(KMIP_TAG_CERTIFICATE_REQUEST_VALUE, der.data, der.len));
+    kmip_re_provision_request request = KMIP_RE_PROVISION_REQUEST_INIT;
+    request.certificate_request = certificate_request;
+    kmip_re_provision_response answer = {0};
+    return GO(s, "Re-Provision", kmip_re_provision, &request, &answer);
+}
+
+static void unsupported(session *s)
+{
+    check(s, OP, "Archive", "an Active key", "Create; Archive", archive_active, NULL);
+    check(s, OP, "Recover", "a key", "Create; Recover", recover_key, NULL);
+    check(s, OP, "Obtain Lease", "a key", "Create; Obtain Lease", obtain_lease, NULL);
+    check(s, OP, "Get Usage Allocation", "a key with Usage Limits",
+          "Create (Usage Limits: 1000 objects); Get Usage Allocation (10)", get_usage_allocation,
+          NULL);
+    check(s, OP, "Cancel", "an unknown Asynchronous Correlation Value",
+          "Cancel (Asynchronous Correlation Value: 8 bytes)", cancel_unknown, NULL);
+    check(s, OP, "Poll", "an unknown Asynchronous Correlation Value",
+          "Poll (Asynchronous Correlation Value: 8 bytes)", poll_unknown, NULL);
+    check(s, OP, "Process", "an unknown Asynchronous Correlation Value",
+          "Process (Asynchronous Correlation Value: 8 bytes)", process_unknown, NULL);
+    check(s, OP, "Query Asynchronous Requests", "all requests",
+          "Query Asynchronous Requests with no filter", query_asynchronous_requests, NULL);
+    check(s, OP, "Notify", "sent by the client",
+          "Notify (Unique Identifier, Attributes: State) as a client request", notify_from_client,
+          NULL);
+    check(s, OP, "Put", "sent by the client",
+          "Put (Unique Identifier, Put Function New, a Symmetric Key) as a client request",
+          put_from_client, NULL);
+    check(s, OP, "Set Endpoint Role", "the client asks to be the server",
+          "Set Endpoint Role (Server)", set_endpoint_role, NULL);
+    check(s, OP, "PKCS#11", "C_Initialize", "PKCS#11 (Function 1, C_Initialize)",
+          pkcs11_initialize, NULL);
+    check(s, OP, "Interop", "Begin", "Interop (Begin, an identifier)", interop_begin, NULL);
+    check(s, OP, "Re-Provision", "with a certificate request",
+          "Re-Provision (Certificate Request: PKCS#10)", re_provision, NULL);
+}
+
+void checks_operations(session *s)
+{
+    discovery(s);
+    life_cycle(s);
+    storing(s);
+    attributes(s);
+    cryptography(s);
+    key_derivation_and_rotation(s);
+    certificates(s);
+    split_keys(s);
+    sessions(s);
+    unsupported(s);
+}

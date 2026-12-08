@@ -143,6 +143,18 @@ impl Client {
         self.send_one(request, None, &[]).await
     }
 
+    /// Sends a request built by hand as a call would: what
+    /// [`Client::send_with`](crate::Client::send_with) of the synchronous
+    /// client does.
+    pub async fn send_with<O: Operation>(
+        &mut self,
+        request: &O,
+        asynchronous: Option<AsynchronousIndicator>,
+        extensions: &[ttlv::Ttlv],
+    ) -> Result<O::Response, Error> {
+        self.send_one(request, asynchronous, extensions).await
+    }
+
     /// Sends one request in a message of its own, with the client's
     /// credentials.
     async fn send_one<O: Operation>(

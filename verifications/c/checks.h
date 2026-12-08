@@ -1,0 +1,38 @@
+/*
+ * What the files of checks share with each other: the steps one of them has
+ * and another needs. Each is defined in the file named, as in the Rust
+ * verifier (checks/operations.rs, checks/objects.rs).
+ */
+
+#ifndef KMIPKIT_VERIFY_CHECKS_H
+#define KMIPKIT_VERIFY_CHECKS_H
+
+#include "kit.h"
+#include "local.h"
+
+/* ---- checks_operations.c ---------------------------------------------------- */
+
+/* Registers and activates a password as Secret Data to derive keys from. */
+bool register_password(session *s, kmip_bytes password, const char **id);
+/* Fails unless `from` has a Link of `link_type` to `to`. */
+bool expect_link(session *s, const char *from, uint32_t link_type, const char *to);
+/* Certify a new RSA public key, self-signed. The subject is given as the
+ * attributes KMIP defines, or, against Cosmian KMS (--vendor cosmian), the
+ * way it reads it. Gives the certificate, the private and the public key. */
+bool self_signed(session *s, const char *common_name, const char **certificate,
+                 const char **private_id, const char **public_id);
+
+/* ---- checks_objects.c ------------------------------------------------------- */
+
+/* The OpenSSL private key a key block holds, whatever its format; kept by
+ * the session. NULL, with the failure recorded, if it cannot be read. */
+EVP_PKEY *private_of(session *s, const kmip_item *block);
+/* The same for a public key. */
+EVP_PKEY *public_of(session *s, const kmip_item *block);
+/* Registers and activates the RSA key pair of the run (local_rsa). */
+bool register_rsa(session *s, const char **private_id, const char **public_id);
+/* Registers and activates the EC key pair of the run on `curve` (an
+ * OpenSSL NID, as local_ec takes). */
+bool register_ec(session *s, int curve, const char **private_id, const char **public_id);
+
+#endif /* KMIPKIT_VERIFY_CHECKS_H */

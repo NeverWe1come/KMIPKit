@@ -1,0 +1,220 @@
+/*
+ * Have the server issue an X.509 certificate for a key pair it holds, and
+ * write it as PEM.
+ *
+ *   ./certificate
+ *   KMIP_VENDOR=cosmian ./certificate
+ *
+ * The first form is KMIP and nothing else. The second is for Cosmian KMS,
+ * which reads the subject only from a structure of its own: it shows how a
+ * vendor's extension is used (kmip_vendor_tag) with the same functions as
+ * everything else.
+ */
+
+#include "common.h"
+
+static bool for_cosmian(void)
+{
+    const char *vendor = getenv("KMIP_VENDOR");
+    return vendor != NULL && strcmp(vendor, "cosmian") == 0;
+}
+
+/*
+ * The subject as Cosmian KMS 5.30.0 reads it: every field of its
+ * *Certificate Attributes* structure, the empty ones too. The tag of the
+ * structure is the vendor's: the library knows it by the name the vendor
+ * gives it. The caller frees the item, or gives it to a list.
+ */
+static kmip_item *cosmian_subject(const char *common_name)
+{
+    const struct {
+        uint32_t tag;
+        const char *value;
+    } fields[] = {
+        {KMIP_TAG_CERTIFICATE_SUBJECT_CN, common_name},
+        {KMIP_TAG_CERTIFICATE_SUBJECT_O, "Example"},
+        {KMIP_TAG_CERTIFICATE_SUBJECT_OU, ""},
+        {KMIP_TAG_CERTIFICATE_SUBJECT_EMAIL, ""},
+        {KMIP_TAG_CERTIFICATE_SUBJECT_C, "ES"},
+        {KMIP_TAG_CERTIFICATE_SUBJECT_ST, ""},
+        {KMIP_TAG_CERTIFICATE_SUBJECT_L, ""},
+        {KMIP_TAG_CERTIFICATE_SUBJECT_UID, ""},
+        {KMIP_TAG_CERTIFICATE_SUBJECT_SERIAL_NUMBER, ""},
+        {KMIP_TAG_CERTIFICATE_SUBJECT_TITLE, ""},
+        {KMIP_TAG_CERTIFICATE_SUBJECT_DC, ""},
+        {KMIP_TAG_CERTIFICATE_SUBJECT_DN_QUALIFIER, ""},
+        {KMIP_TAG_CERTIFICATE_ISSUER_CN, ""},
+        {KMIP_TAG_CERTIFICATE_ISSUER_O, ""},
+        {KMIP_TAG_CERTIFICATE_ISSUER_OU, ""},
+        {KMIP_TAG_CERTIFICATE_ISSUER_EMAIL, ""},
+        {KMIP_TAG_CERTIFICATE_ISSUER_C, ""},
+        {KMIP_TAG_CERTIFICATE_ISSUER_ST, ""},
+        {KMIP_TAG_CERTIFICATE_ISSUER_L, ""},
+        {KMIP_TAG_CERTIFICATE_ISSUER_UID, ""},
+        {KMIP_TAG_CERTIFICATE_ISSUER_SERIAL_NUMBER, ""},
+        {KMIP_TAG_CERTIFICATE_ISSUER_TITLE, ""},
+        {KMIP_TAG_CERTIFICATE_ISSUER_DC, ""},
+        {KMIP_TAG_CERTIFICATE_ISSUER_DN_QUALIFIER, ""},
+    };
+    kmip_item *subject =
+        kmip_item_structure(kmip_vendor_tag("Cosmian KMS", "CertificateAttributes"));
+    bool added = true;
+    for (size_t i = 0; i < sizeof fields / sizeof fields[0]; i++) {
+        added &= kmip_item_add(subject, kmip_item_text(fields[i].tag, fields[i].value));
+    }
+    if (!added) {
+        fprintf(stderr, "could not build the subject of the certificate\n");
+        exit(EXIT_FAILURE);
+    }
+    return subject;
+}
+
+/* Writes DER bytes as a PEM certificate. */
+static void print_pem(kmip_bytes der)
+{
+    static const char alphabet[] =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    printf("-----BEGIN CERTIFICATE-----\n");
+    size_t written = 0;
+    for (size_t i = 0; i < der.len; i += 3) {
+        size_t have = der.len - i < 3 ? der.len - i : 3;
+        uint32_t group = (uint32_t)der.data[i] << 16;
+        if (have > 1) {
+            group |= (uint32_t)der.data[i + 1] << 8;
+        }
+        if (have > 2) {
+            group |= der.data[i + 2];
+        }
+        for (size_t position = 0; position < 4; position++) {
+            char letter = position <= have ? alphabet[(group >> (18 - 6 * position)) & 0x3F] : '=';
+            putchar(letter);
+            if (++written % 64 == 0) {
+                putchar('\n');
+            }
+        }
+    }
+    if (written % 64 != 0) {
+        putchar('\n');
+    }
+    printf("-----END CERTIFICATE-----\n");
+}
+
+/* `certificate` receives the identifier of what was issued, to free with free(). */
+static kmip_status example(kmip_client *client, const char *private_key, const char *public_key,
+                           char **certificate, kmip_error **error)
+{
+    kmip_status status = common_activate(client, private_key, error);
+    if (status == KMIP_STATUS_OK) {
+        status = common_activate(client, public_key, error);
+    }
+    if (status != KMIP_STATUS_OK) {
+        return status;
+    }
+    char common_name[64];
+    common_unique_name(common_name, sizeof common_name, "certificate");
+
+    /*
+     * Certify the public key. Without an issuer, the certificate is signed
+     * with the private key of the same pair: self-signed.
+     */
+    kmip_attributes *attributes = kmip_attributes_new();
+    bool added = true;
+    if (for_cosmian()) {
+        /* A vendor's attribute goes in the list as the item it is. */
+        added &= kmip_attributes_add_item(attributes, cosmian_subject(common_name));
+    } else {
+        /* KMIP 2.x: the subject is one attribute per field. */
+        added &= kmip_attributes_add_enumeration(attributes, KMIP_TAG_CERTIFICATE_TYPE,
+                                                 KMIP_CERTIFICATE_TYPE_X_509);
+        added &= kmip_attributes_add_text(attributes, KMIP_TAG_CERTIFICATE_SUBJECT_CN,
+                                          common_name);
+        added &= kmip_attributes_add_text(attributes, KMIP_TAG_CERTIFICATE_SUBJECT_O, "Example");
+        added &= kmip_attributes_add_text(attributes, KMIP_TAG_CERTIFICATE_SUBJECT_C, "ES");
+    }
+    if (!added) {
+        fprintf(stderr, "could not build the attributes of the certificate\n");
+        exit(EXIT_FAILURE);
+    }
+    kmip_certify_request certify = KMIP_CERTIFY_REQUEST_INIT;
+    certify.unique_identifier.text = public_key;
+    certify.attributes = attributes;
+    kmip_certify_response certified = {0};
+    status = kmip_certify(client, &certify, &certified, error);
+    kmip_attributes_free(attributes);
+    if (status != KMIP_STATUS_OK) {
+        return status;
+    }
+    *certificate = common_copy(certified.unique_identifier.text);
+    kmip_response_free(&certified);
+    printf("issued certificate %s\n", *certificate);
+
+    /* A certificate is a managed object like a key: Get returns it, in DER. */
+    kmip_get_request get = KMIP_GET_REQUEST_INIT;
+    get.unique_identifier.text = *certificate;
+    kmip_get_response got = {0};
+    status = kmip_get(client, &get, &got, error);
+    if (status != KMIP_STATUS_OK) {
+        return status;
+    }
+    if (got.object_type != KMIP_OBJECT_TYPE_CERTIFICATE) {
+        fprintf(stderr, "%s is not a certificate\n", *certificate);
+        exit(EXIT_FAILURE);
+    }
+    print_pem(kmip_item_get_bytes(kmip_item_child(got.object, KMIP_TAG_CERTIFICATE_VALUE)));
+    kmip_response_free(&got);
+    return status;
+}
+
+static kmip_status with_key_pair(kmip_client *client, kmip_error **error)
+{
+    kmip_attributes *common = kmip_attributes_new();
+    kmip_attributes *for_private = kmip_attributes_new();
+    kmip_attributes *for_public = kmip_attributes_new();
+    bool added = true;
+    added &= kmip_attributes_add_enumeration(common, KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM,
+                                             KMIP_CRYPTOGRAPHIC_ALGORITHM_RSA);
+    added &= kmip_attributes_add_integer(common, KMIP_TAG_CRYPTOGRAPHIC_LENGTH, 2048);
+    added &= kmip_attributes_add_mask(
+        for_private, KMIP_TAG_CRYPTOGRAPHIC_USAGE_MASK,
+        KMIP_CRYPTOGRAPHIC_USAGE_MASK_SIGN | KMIP_CRYPTOGRAPHIC_USAGE_MASK_CERTIFICATE_SIGN);
+    added &= kmip_attributes_add_mask(for_public, KMIP_TAG_CRYPTOGRAPHIC_USAGE_MASK,
+                                         KMIP_CRYPTOGRAPHIC_USAGE_MASK_VERIFY);
+    if (!added) {
+        fprintf(stderr, "could not build the attributes of the key pair\n");
+        exit(EXIT_FAILURE);
+    }
+    kmip_create_key_pair_request request = KMIP_CREATE_KEY_PAIR_REQUEST_INIT;
+    request.common_attributes = common;
+    request.private_key_attributes = for_private;
+    request.public_key_attributes = for_public;
+    kmip_create_key_pair_response pair = {0};
+    kmip_status status = kmip_create_key_pair(client, &request, &pair, error);
+    kmip_attributes_free(common);
+    kmip_attributes_free(for_private);
+    kmip_attributes_free(for_public);
+    if (status != KMIP_STATUS_OK) {
+        return status;
+    }
+    /* The identifiers live in the response: it is freed after their last use. */
+    const char *private_key = pair.private_key_unique_identifier.text;
+    const char *public_key = pair.public_key_unique_identifier.text;
+
+    char *certificate = NULL;
+    status = example(client, private_key, public_key, &certificate, error);
+    common_retire(client, certificate);
+    common_retire(client, private_key);
+    common_retire(client, public_key);
+    free(certificate);
+    kmip_response_free(&pair);
+    return status;
+}
+
+int main(void)
+{
+    int code = common_run(with_key_pair);
+    if (code != EXIT_SUCCESS && getenv("KMIP_VENDOR") == NULL) {
+        fprintf(stderr, "note: Cosmian KMS reads the subject from a structure of its own: "
+                        "set KMIP_VENDOR=cosmian\n");
+    }
+    return code;
+}

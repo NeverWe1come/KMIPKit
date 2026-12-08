@@ -1,7 +1,8 @@
 /*
  * KMIPKit for C: a client of the Key Management Interoperability Protocol
  * (KMIP 2.0, 2.1 and 3.0), every operation, over TLS or HTTPS, in TTLV, JSON
- * or XML. The guide is docs/c-abi.md; the examples are in examples/c.
+ * or XML. The guide is docs/c-abi.md; the examples are in
+ * crates/kmipkit-ffi/examples.
  *
  * THE SHAPE
  *
@@ -85,13 +86,13 @@ extern "C" {
 /**
  * The connection could not be opened, or was lost while in use. The
  * server may or may not have received the request
- * (`ClientBuilder::retry`(super::ClientBuilder::retry)).
+ * (`kmip_options.retry`).
  */
 #define KMIP_STATUS_CONNECTION 2u
 
 /**
  * The server did not answer in the time allowed
- * (`ClientBuilder::timeout`(super::ClientBuilder::timeout)). It may
+ * (`kmip_options.timeout_ms`). It may
  * have received the request.
  */
 #define KMIP_STATUS_TIMEOUT 3u
@@ -118,20 +119,20 @@ extern "C" {
 
 /**
  * The server understood the request and refused or failed to do it:
- * `Error::Server` has its *Result Status*, *Result Reason* and
+ * the `kmip_error` has its *Result Status*, *Result Reason* and
  * *Result Message*.
  */
 #define KMIP_STATUS_SERVER 7u
 
 /**
  * The server accepted the request and is doing it asynchronously
- * (`Error::Pending`). Not a failure: ask for the result later.
+ * (`kmip_error_correlation_value`). Not a failure: ask for the result later.
  */
 #define KMIP_STATUS_PENDING 8u
 
 /**
  * The server did not perform this request of a batch because an
- * earlier one failed (`Error::NotPerformed`).
+ * earlier one failed.
  */
 #define KMIP_STATUS_NOT_PERFORMED 9u
 
@@ -365,6 +366,21 @@ bool kmip_error_nothing_was_sent(const kmip_error *error);
 bool kmip_error_is_connection_failure(const kmip_error *error);
 
 /**
+ * Whether the request was refused by the library because something it
+ * uses (a field, an attribute, a value) does not exist in the version of
+ * KMIP the connection speaks: a `KMIP_STATUS_INVALID_REQUEST` that another
+ * version of the protocol would not give.
+ */
+bool kmip_error_is_not_in_version(const kmip_error *error);
+
+/**
+ * A copy of an error, to keep one that is only lent (the one a completion
+ * function receives). For the caller to free with `kmip_error_free`. Null
+ * if `error` is null.
+ */
+kmip_error *kmip_error_clone(const kmip_error *error);
+
+/**
  * Frees an error. Null is accepted.
  */
 void kmip_error_free(kmip_error *error);
@@ -532,6 +548,22 @@ kmip_item *kmip_item_date_time_extended(uint32_t tag, int64_t microseconds);
 kmip_item *kmip_item_identifier(uint32_t tag, const char *text);
 
 /**
+ * The identifier of an object inside a structure built by hand (the
+ * *Unique Identifier* of an *Encryption Key Information*, for example),
+ * in the type the version of the connection gives it: a Text String in
+ * KMIP 2.x, an Identifier from 3.0. `version` is a `KMIP_VERSION_*`,
+ * usually `kmip_client_version(client)`. Null if `text` is null or not
+ * UTF-8, or `version` is not a version.
+ */
+kmip_item *kmip_item_unique_identifier(uint32_t tag, const char *text, uint32_t version);
+
+/**
+ * An Integer that is a bit mask, given unsigned as the constants of the
+ * header are (`KMIP_CRYPTOGRAPHIC_USAGE_MASK_*`...).
+ */
+kmip_item *kmip_item_mask(uint32_t tag, uint32_t bits);
+
+/**
  * A Reference (KMIP 3.0).
  */
 kmip_item *kmip_item_reference(uint32_t tag, const char *text);
@@ -692,6 +724,28 @@ kmip_status kmip_item_decode(
 const char *kmip_tag_name(uint32_t tag);
 
 /**
+ * Whether the specification of `version` (`KMIP_VERSION_*`) defines the
+ * tag. False if either is not one.
+ */
+bool kmip_tag_in_version(uint32_t tag, uint32_t version);
+
+/**
+ * The version of the library (`"0.1.0"`).
+ */
+const char *kmip_library_version(void);
+
+/**
+ * The name the specification gives to a value of the enumeration the tag
+ * holds (`"Symmetric Key"` for `KMIP_TAG_OBJECT_TYPE` and
+ * `KMIP_OBJECT_TYPE_SYMMETRIC_KEY`; `"Active"` for a *State*), or to one
+ * bit of the mask it holds. Null if the tag holds neither or the standard
+ * does not define the value. The tag says which enumeration: that of an
+ * operation is `KMIP_TAG_OPERATION`, that of a *Result Reason*
+ * `KMIP_TAG_RESULT_REASON`.
+ */
+const char *kmip_value_name(uint32_t tag, uint32_t value);
+
+/**
  * The key (or secret) of an object as bytes: what is inside the *Key
  * Material* of a Symmetric Key, a Secret Data, a key in PKCS #8... as long
  * as it is not wrapped. `object` is the item of a response (`object` of
@@ -718,11 +772,18 @@ kmip_attributes *kmip_attributes_new(void);
 void kmip_attributes_free(kmip_attributes *attributes);
 
 /**
- * Adds an attribute whose value is an Integer (or a bit mask: *Cryptographic
- * Usage Mask*, *Cryptographic Length*...). Like every `kmip_attributes_add_*`,
+ * Adds an attribute whose value is an Integer (*Cryptographic Length*...;
+ * for a bit mask, `kmip_attributes_add_mask`). Like every `kmip_attributes_add_*`,
  * returns false only if the list is null or `tag` is not a tag.
  */
 bool kmip_attributes_add_integer(kmip_attributes *attributes, uint32_t tag, int32_t value);
+
+/**
+ * Adds an attribute whose value is a bit mask (*Cryptographic Usage Mask*
+ * with `KMIP_CRYPTOGRAPHIC_USAGE_MASK_*`...): an Integer, given unsigned
+ * as the constants of the header are.
+ */
+bool kmip_attributes_add_mask(kmip_attributes *attributes, uint32_t tag, uint32_t bits);
 
 /**
  * Adds an attribute whose value is a Long Integer.
@@ -782,6 +843,17 @@ bool kmip_attributes_add_name(
  * used or freed afterwards, whatever the result.
  */
 bool kmip_attributes_add_item(kmip_attributes *attributes, kmip_item *item);
+
+/**
+ * Adds an attribute that is sent as it is: the library does not check it
+ * against the specification, as it does every other (its type, whether
+ * the version of KMIP in use has it, whether a value of an enumeration
+ * exists in that version). For what a server accepts and KMIP does not
+ * say, and for testing servers; the standard way is
+ * `kmip_attributes_add_item`. The list becomes the owner of `item`,
+ * whatever the result.
+ */
+bool kmip_attributes_add_raw(kmip_attributes *attributes, kmip_item *item);
 
 /**
  * How many attributes the list has.
@@ -1308,8 +1380,17 @@ kmip_status kmip_client_over(
     kmip_error **error);
 
 /**
- * The number of a tag of a vendor from its name (`"X-..."`, as the vendor
- * writes it in JSON and XML); 0 if the product or the name is not known.
+ * The full name of a product the library has the extensions of
+ * (`"Cosmian KMS"` for `"cosmian"`), or null if it knows none called so:
+ * what `kmip_vendor.product` accepts.
+ */
+const char *kmip_vendor_product(const char *name);
+
+/**
+ * The number of a tag of a vendor from the name of its product and the
+ * name the vendor writes the tag with in JSON and XML
+ * (`kmip_vendor_tag("Cosmian KMS", "CertificateAttributes")`); 0 if the
+ * product or the name is not known.
  */
 uint32_t kmip_vendor_tag(const char *product, const char *name);
 
@@ -1322,6 +1403,38 @@ uint32_t kmip_vendor_value(const char *product, uint32_t tag, const char *name);
 /* ---- operations ---- */
 
 /**
+ * What a request is sent with, besides its own fields.
+ */
+typedef struct kmip_call {
+    /**
+     * `sizeof(kmip_call)`: set by `KMIP_CALL_INIT`.
+     */
+    size_t size;
+    /**
+     * Whether the server may perform the request asynchronously
+     * (`KMIP_ASYNCHRONOUS_INDICATOR_*`): Optional lets it, Mandatory
+     * requires it, Prohibited forbids it. 0: nothing is said, which a
+     * server takes as Prohibited. A server that takes the request without
+     * performing it yet answers `KMIP_STATUS_PENDING`, with the value to
+     * give to Poll or Cancel in `kmip_error_correlation_value`.
+     */
+    uint32_t asynchronous;
+    /**
+     * Fields of a vendor to send after those of the request: items built
+     * from a tag of the vendor (`kmip_vendor_tag`). For a vendor's
+     * *attribute*, `kmip_attributes_add_item` instead.
+     */
+    kmip_item_list extensions;
+} kmip_call;
+
+/** A `kmip_call` with nothing set. */
+#ifdef __cplusplus
+#define KMIP_CALL_INIT { sizeof(kmip_call) }
+#else
+#define KMIP_CALL_INIT { .size = sizeof(kmip_call) }
+#endif
+
+/**
  * Sends the operation `operation` (`KMIP_OPERATION_*`) with the request
  * structure `request` and fills the response structure `response`, both
  * those of that operation. The typed `kmip_<operation>` functions of the
@@ -1332,6 +1445,47 @@ kmip_status kmip_send(
     uint32_t operation,
     const void *request,
     void *response,
+    kmip_error **error);
+
+/**
+ * `kmip_send` with what a request is sent with besides its own fields:
+ * the *Asynchronous Indicator* and fields of a vendor, in a `kmip_call`
+ * that starts as `KMIP_CALL_INIT`. `call` null is `kmip_send`.
+ */
+kmip_status kmip_send_with(
+    kmip_client *client,
+    uint32_t operation,
+    const void *request,
+    const kmip_call *call,
+    void *response,
+    kmip_error **error);
+
+/**
+ * Checks, without sending anything, everything about a request that needs
+ * no server: that it can be written in the KMIP version of the connection
+ * (every field, attribute and enumeration value exists in it), that it
+ * uses nothing of a vendor that the declared product does not have, and
+ * that it fits in a message. `operation` and `request` are as in
+ * `kmip_send`, which makes the same checks: calling this first is never
+ * necessary.
+ */
+kmip_status kmip_request_validate(
+    kmip_client *client,
+    uint32_t operation,
+    const void *request,
+    kmip_error **error);
+
+/**
+ * The whole message `kmip_send` would send for the request, as readable
+ * text without the values that may be secret, after the checks of
+ * `kmip_request_validate`. Nothing is sent. `text` receives it, for the caller to
+ * free with `kmip_string_free`.
+ */
+kmip_status kmip_request_preview(
+    kmip_client *client,
+    uint32_t operation,
+    const void *request,
+    char **text,
     kmip_error **error);
 
 /**
@@ -1463,6 +1617,16 @@ uint32_t kmip_async_pool_version(const kmip_async_pool *pool_pointer);
 size_t kmip_async_pool_in_flight(const kmip_async_pool *pool_pointer);
 
 /**
+ * How many connections the pool may have open at once.
+ */
+size_t kmip_async_pool_size(const kmip_async_pool *pool_pointer);
+
+/**
+ * How many connections are open and waiting to be used.
+ */
+size_t kmip_async_pool_idle(const kmip_async_pool *pool_pointer);
+
+/**
  * Waits until every request given has been answered and its function has
  * returned, closes the connections and stops the thread. Not to be called
  * from a completion function. Null is accepted.
@@ -1481,6 +1645,19 @@ kmip_status kmip_async_send(
     const kmip_async_pool *pool_pointer,
     uint32_t operation,
     const void *request,
+    kmip_completion completion,
+    void *user,
+    kmip_error **error);
+
+/**
+ * `kmip_async_send` with what a request is sent with besides its own
+ * fields (`kmip_send_with`). `call` null is `kmip_async_send`.
+ */
+kmip_status kmip_async_send_with(
+    const kmip_async_pool *pool_pointer,
+    uint32_t operation,
+    const void *request,
+    const kmip_call *call,
     kmip_completion completion,
     void *user,
     kmip_error **error);

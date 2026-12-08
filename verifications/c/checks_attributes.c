@@ -1,0 +1,1196 @@
+/*
+ * Attributes: for each one the server says it supports, whether a client
+ * can set it, read it back and find objects by it, or, for the ones only
+ * the server sets, whether the server sets it.
+ *
+ * The counterpart of verifications/rust/src/checks/attributes.rs.
+ *
+ * An attribute is an item here (a tag, a type and a value or other items
+ * inside), where the Rust library has a type for each: the tables below say
+ * how to build each item, and two attributes are the same if their items
+ * are.
+ */
+
+#include <stdlib.h>
+#include <string.h>
+
+#include "checks.h"
+
+#define AREA AREA_ATTRIBUTE
+
+/* A date far in the future: 1 January 2100. */
+#define LATER INT64_C(4102444800)
+/* A date in the past: 14 November 2023. */
+#define EARLIER INT64_C(1700000000)
+
+#define CERTIFICATE_NAME "kmipkit-interop-attributes"
+
+/* An extension value: the standard defines no Opaque Data Type. */
+#define OPAQUE_DATA_TYPE 0x80000001u
+
+/* ---- Reading attributes ---------------------------------------------------- */
+
+/* How to ask for an attribute: by its tag, or, for a vendor attribute, by
+ * the vendor and the name. Kept by the session. */
+static const kmip_item *reference_to(session *s, const kmip_item *attribute)
+{
+    if (kmip_item_tag(attribute) != KMIP_TAG_ATTRIBUTE) {
+        return keep_item(s, make_reference(kmip_item_tag(attribute)));
+    }
+    kmip_item *reference = keep_item(s, kmip_item_structure(KMIP_TAG_ATTRIBUTE_REFERENCE));
+    kmip_item_add(reference,
+                  kmip_item_clone(kmip_item_child(attribute, KMIP_TAG_VENDOR_IDENTIFICATION)));
+    kmip_item_add(reference, kmip_item_clone(kmip_item_child(attribute, KMIP_TAG_ATTRIBUTE_NAME)));
+    return reference;
+}
+
+/* The request of Get Attributes for one attribute. */
+static kmip_get_attributes_request request_for(session *s, const char *id,
+                                               const kmip_item *reference)
+{
+    const kmip_item **references = keep_new(s, sizeof *references);
+    references[0] = reference;
+    kmip_get_attributes_request request = KMIP_GET_ATTRIBUTES_REQUEST_INIT;
+    request.unique_identifier.text = id;
+    request.attribute_references.items = references;
+    request.attribute_references.count = 1;
+    return request;
+}
+
+/* Get Attributes: what the server returns for one reference. */
+static bool read_attribute(session *s, const char *id, const kmip_item *reference,
+                           item_array *found)
+{
+    kmip_get_attributes_request request = request_for(s, id, reference);
+    kmip_get_attributes_response answer = {0};
+    if (!GO(s, "Get Attributes", kmip_get_attributes, &request, &answer)) {
+        return false;
+    }
+    *found = kit_attribute_array(s, answer.attributes);
+    return true;
+}
+
+/* Whether the object has the attribute with the value the client gave it.
+ * The server may add what it computes (the count of Usage Limits). */
+static bool has(item_array found, const kmip_item *expected)
+{
+    if (kmip_item_tag(expected) != KMIP_TAG_USAGE_LIMITS) {
+        return items_contain(found, expected);
+    }
+    for (size_t i = 0; i < found.count; i++) {
+        const kmip_item *limits = found.items[i];
+        if (kmip_item_tag(limits) == KMIP_TAG_USAGE_LIMITS &&
+            item_equal(kmip_item_child(limits, KMIP_TAG_USAGE_LIMITS_TOTAL),
+                       kmip_item_child(expected, KMIP_TAG_USAGE_LIMITS_TOTAL)) &&
+            item_equal(kmip_item_child(limits, KMIP_TAG_USAGE_LIMITS_UNIT),
+                       kmip_item_child(expected, KMIP_TAG_USAGE_LIMITS_UNIT))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool expect_attribute(session *s, const char *id, const kmip_item *expected)
+{
+    const kmip_item *reference = reference_to(s, expected);
+    item_array found;
+    if (!read_attribute(s, id, reference, &found)) {
+        if (was_library_error(s)) {
+            /* The library cannot read the response: say whether the value
+             * is there, for the report, and keep the failure (the first
+             * failure of an attempt is the one that counts, so reading again
+             * does not change it). */
+            kmip_get_attributes_request request = request_for(s, id, reference);
+            const kmip_item *payload = NULL;
+            if (kit_send_tolerant(s, "Get Attributes", KMIP_OPERATION_GET_ATTRIBUTES, &request,
+                                  &payload)) {
+                const kmip_item *attributes = kmip_item_child(payload, KMIP_TAG_ATTRIBUTES);
+                item_array by_hand = {NULL, kmip_item_count(attributes)};
+                by_hand.items = keep_new(s, by_hand.count * sizeof *by_hand.items);
+                for (size_t i = 0; i < by_hand.count; i++) {
+                    by_hand.items[i] = kmip_item_at(attributes, i);
+                }
+                note(s, "read by hand, accepting the server's encoding, the value is %s",
+                     has(by_hand, expected) ? "the one that was set" : "another");
+            }
+        }
+        return false;
+    }
+    if (found.count == 0) {
+        return fail_wrong(s, "Get Attributes does not return the attribute");
+    }
+    return ensure(s, has(found, expected), "Get Attributes returns %s", items_line(s, found));
+}
+
+/* Create: an AES-256 key with this attribute. */
+static bool create_with(session *s, const kmip_item *attribute, const char **id)
+{
+    kmip_attributes *attributes = keep_attributes(s);
+    kmip_attributes_add_enumeration(attributes, KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM,
+                                    KMIP_CRYPTOGRAPHIC_ALGORITHM_AES);
+    kmip_attributes_add_integer(attributes, KMIP_TAG_CRYPTOGRAPHIC_LENGTH, 256);
+    kmip_attributes_add_item(attributes, kmip_item_clone(attribute));
+    /* A key has one Cryptographic Usage Mask: the one being tried, if that
+     * is the attribute. */
+    if (kmip_item_tag(attribute) != KMIP_TAG_CRYPTOGRAPHIC_USAGE_MASK) {
+        kmip_attributes_add_mask(attributes, KMIP_TAG_CRYPTOGRAPHIC_USAGE_MASK, CIPHER_USAGE);
+    }
+    kmip_create_request request = KMIP_CREATE_REQUEST_INIT;
+    request.object_type = KMIP_OBJECT_TYPE_SYMMETRIC_KEY;
+    request.attributes = attributes;
+    kmip_create_response created = {0};
+    if (!GO(s, "Create", kmip_create, &request, &created)) {
+        return false;
+    }
+    track(s, created.unique_identifier.text);
+    *id = created.unique_identifier.text;
+    return true;
+}
+
+/* "None" or "Some(...)": how the Rust verifier prints an attribute that may
+ * not be there. */
+static const char *optional_line(session *s, const kmip_item *attribute)
+{
+    return attribute == NULL ? "None" : keep_format(s, "Some(%s)", item_line(s, attribute));
+}
+
+/* ---- Attributes a client sets ------------------------------------------------ */
+
+/* What kind of value an attribute of the table has. */
+typedef enum value_kind {
+    VALUE_DATE,        /* `number`: seconds since 1970 */
+    VALUE_TEXT,        /* `text` */
+    VALUE_BOOLEAN,     /* `number`: 0 or 1 */
+    VALUE_ENUMERATION, /* `number` */
+    VALUE_INTERVAL,    /* `number`: seconds */
+    VALUE_MASK,        /* `number`: the bits */
+    VALUE_BUILT        /* a structure: `build` makes it */
+} value_kind;
+
+/* When a client may set an attribute. */
+typedef enum settable {
+    ALWAYS,     /* when the object is created and later */
+    AT_CREATION /* only when the object is created */
+} settable;
+
+typedef struct client_attribute {
+    const char *row;
+    /* The attribute as the Rust verifier prints it: the report lists what
+     * was sent with it, and both reports are to say the same. */
+    const char *printed;
+    uint32_t tag;
+    value_kind kind;
+    int64_t number;
+    const char *text;
+    /* Makes the item, which nobody owns yet (VALUE_BUILT). */
+    kmip_item *(*build)(session *s);
+    settable settable;
+} client_attribute;
+
+static kmip_item *build_alternative_name(session *s)
+{
+    (void)s;
+    kmip_item *name = kmip_item_structure(KMIP_TAG_ALTERNATIVE_NAME);
+    kmip_item_add(name,
+                  kmip_item_text(KMIP_TAG_ALTERNATIVE_NAME_VALUE, "kmipkit-interop-alternative"));
+    kmip_item_add(name,
+                  kmip_item_enumeration(KMIP_TAG_ALTERNATIVE_NAME_TYPE,
+                                        KMIP_ALTERNATIVE_NAME_TYPE_UNINTERPRETED_TEXT_STRING));
+    return name;
+}
+
+static kmip_item *build_application_information(session *s)
+{
+    (void)s;
+    kmip_item *information = kmip_item_structure(KMIP_TAG_APPLICATION_SPECIFIC_INFORMATION);
+    kmip_item_add(information, kmip_item_text(KMIP_TAG_APPLICATION_NAMESPACE, "kmipkit-interop"));
+    kmip_item_add(information, kmip_item_text(KMIP_TAG_APPLICATION_DATA, "application data"));
+    return information;
+}
+
+static kmip_item *build_parameters(session *s)
+{
+    (void)s;
+    crypto_parameters parameters = {0};
+    parameters.block_cipher_mode = KMIP_BLOCK_CIPHER_MODE_CBC;
+    parameters.padding_method = KMIP_PADDING_METHOD_PKCS5;
+    return make_parameters(&parameters);
+}
+
+static kmip_item *build_link(session *s)
+{
+    return make_link(s, KMIP_LINK_TYPE_PARENT_LINK, "kmipkit-interop-parent");
+}
+
+static kmip_item *build_name(session *s)
+{
+    (void)s;
+    return make_name("kmipkit-interop-named");
+}
+
+static kmip_item *build_rotate_name(session *s)
+{
+    /* A structure with a value and a type in KMIP 2.x, like Name; KMIP 3.0
+     * made it a Text String. */
+    if (session_version(s) == KMIP_VERSION_3_0) {
+        return kmip_item_text(KMIP_TAG_ROTATE_NAME, "kmipkit-interop-rotated");
+    }
+    kmip_item *name = kmip_item_structure(KMIP_TAG_ROTATE_NAME);
+    kmip_item_add(name, kmip_item_text(KMIP_TAG_ROTATE_NAME_VALUE, "kmipkit-interop-rotated"));
+    kmip_item_add(name, kmip_item_enumeration(KMIP_TAG_ROTATE_NAME_TYPE,
+                                              KMIP_ROTATE_NAME_TYPE_UNINTERPRETED_TEXT_STRING));
+    return name;
+}
+
+/* Usage Limits of `total` objects, with no count: the server keeps it. */
+static kmip_item *make_usage_limits(int64_t total)
+{
+    kmip_item *limits = kmip_item_structure(KMIP_TAG_USAGE_LIMITS);
+    kmip_item_add(limits, kmip_item_long_integer(KMIP_TAG_USAGE_LIMITS_TOTAL, total));
+    kmip_item_add(limits,
+                  kmip_item_enumeration(KMIP_TAG_USAGE_LIMITS_UNIT, KMIP_USAGE_LIMITS_UNIT_OBJECT));
+    return limits;
+}
+
+static kmip_item *build_usage_limits(session *s)
+{
+    (void)s;
+    return make_usage_limits(1000);
+}
+
+static kmip_item *build_vendor_attribute(session *s)
+{
+    (void)s;
+    kmip_item *attribute = kmip_item_structure(KMIP_TAG_ATTRIBUTE);
+    kmip_item_add(attribute, kmip_item_text(KMIP_TAG_VENDOR_IDENTIFICATION, "kmipkit"));
+    kmip_item_add(attribute, kmip_item_text(KMIP_TAG_ATTRIBUTE_NAME, "interop"));
+    kmip_item_add(attribute, kmip_item_text(KMIP_TAG_ATTRIBUTE_VALUE, "a vendor value"));
+    return attribute;
+}
+
+static const client_attribute CLIENT_ATTRIBUTES[] = {
+    {.row = "Activation Date",
+     .printed = "ActivationDate(4102444800)",
+     .tag = KMIP_TAG_ACTIVATION_DATE,
+     .kind = VALUE_DATE,
+     .number = LATER,
+     .settable = ALWAYS},
+    {.row = "Alternative Name",
+     .printed = "AlternativeName(AlternativeName { value: \"kmipkit-interop-alternative\", "
+                "name_type: Known(UninterpretedTextString) })",
+     .tag = KMIP_TAG_ALTERNATIVE_NAME,
+     .kind = VALUE_BUILT,
+     .build = build_alternative_name,
+     .settable = ALWAYS},
+    {.row = "Application Specific Information",
+     .printed = "ApplicationSpecificInformation(ApplicationSpecificInformation { namespace: "
+                "\"kmipkit-interop\", data: Some(\"application data\") })",
+     .tag = KMIP_TAG_APPLICATION_SPECIFIC_INFORMATION,
+     .kind = VALUE_BUILT,
+     .build = build_application_information,
+     .settable = ALWAYS},
+    {.row = "Comment",
+     .printed = "Comment(\"a comment by kmipkit-interop\")",
+     .tag = KMIP_TAG_COMMENT,
+     .kind = VALUE_TEXT,
+     .text = "a comment by kmipkit-interop",
+     .settable = ALWAYS},
+    {.row = "Contact Information",
+     .printed = "ContactInformation(\"kmipkit-interop@example.com\")",
+     .tag = KMIP_TAG_CONTACT_INFORMATION,
+     .kind = VALUE_TEXT,
+     .text = "kmipkit-interop@example.com",
+     .settable = ALWAYS},
+    {.row = "Cryptographic Parameters",
+     .printed =
+         "CryptographicParameters(CryptographicParameters { block_cipher_mode: Some(Known(Cbc)), "
+         "padding_method: Some(Known(Pkcs5)), hashing_algorithm: None, key_role_type: None, "
+         "digital_signature_algorithm: None, cryptographic_algorithm: None, random_iv: None, "
+         "iv_length: None, tag_length: None, fixed_field_length: None, "
+         "invocation_field_length: None, counter_length: None, initial_counter_value: None, "
+         "salt_length: None, mask_generator: None, mask_generator_hashing_algorithm: None, "
+         "p_source: None, trailer_field: None, kem_algorithm: None, deterministic: None, "
+         "context_string: None, input_key_material: None, internal: None, external_mu: None, "
+         "random: None })",
+     .tag = KMIP_TAG_CRYPTOGRAPHIC_PARAMETERS,
+     .kind = VALUE_BUILT,
+     .build = build_parameters,
+     .settable = ALWAYS},
+    {.row = "Cryptographic Usage Mask",
+     .printed = "CryptographicUsageMask(CryptographicUsageMask(20))",
+     .tag = KMIP_TAG_CRYPTOGRAPHIC_USAGE_MASK,
+     .kind = VALUE_MASK,
+     .number = KMIP_CRYPTOGRAPHIC_USAGE_MASK_ENCRYPT | KMIP_CRYPTOGRAPHIC_USAGE_MASK_WRAP_KEY,
+     .settable = AT_CREATION},
+    {.row = "Deactivation Date",
+     .printed = "DeactivationDate(4102531200)",
+     .tag = KMIP_TAG_DEACTIVATION_DATE,
+     .kind = VALUE_DATE,
+     .number = LATER + 86400,
+     .settable = ALWAYS},
+    {.row = "Description",
+     .printed = "Description(\"a description by kmipkit-interop\")",
+     .tag = KMIP_TAG_DESCRIPTION,
+     .kind = VALUE_TEXT,
+     .text = "a description by kmipkit-interop",
+     .settable = ALWAYS},
+    {.row = "Extractable",
+     .printed = "Extractable(false)",
+     .tag = KMIP_TAG_EXTRACTABLE,
+     .kind = VALUE_BOOLEAN,
+     .number = 0,
+     .settable = AT_CREATION},
+    {.row = "Link",
+     .printed = "Link(Link { link_type: Known(ParentLink), linked_object: "
+                "Id(\"kmipkit-interop-parent\") })",
+     .tag = KMIP_TAG_LINK,
+     .kind = VALUE_BUILT,
+     .build = build_link,
+     .settable = ALWAYS},
+    {.row = "Name",
+     .printed = "Name(Name { value: \"kmipkit-interop-named\", name_type: "
+                "Known(UninterpretedTextString) })",
+     .tag = KMIP_TAG_NAME,
+     .kind = VALUE_BUILT,
+     .build = build_name,
+     .settable = ALWAYS},
+    {.row = "NIST Key Type",
+     .printed = "NistKeyType(Known(SymmetricDataEncryptionKey))",
+     .tag = KMIP_TAG_NIST_KEY_TYPE,
+     .kind = VALUE_ENUMERATION,
+     .number = KMIP_NIST_KEY_TYPE_SYMMETRIC_DATA_ENCRYPTION_KEY,
+     .settable = ALWAYS},
+    {.row = "Object Group",
+     .printed = "ObjectGroup(\"kmipkit-interop-group\")",
+     .tag = KMIP_TAG_OBJECT_GROUP,
+     .kind = VALUE_TEXT,
+     .text = "kmipkit-interop-group",
+     .settable = ALWAYS},
+    {.row = "PKCS#12 Friendly Name",
+     .printed = "Pkcs12FriendlyName(\"kmipkit-interop-friendly\")",
+     .tag = KMIP_TAG_PKCS_12_FRIENDLY_NAME,
+     .kind = VALUE_TEXT,
+     .text = "kmipkit-interop-friendly",
+     .settable = ALWAYS},
+    {.row = "Process Start Date",
+     .printed = "ProcessStartDate(4102448400)",
+     .tag = KMIP_TAG_PROCESS_START_DATE,
+     .kind = VALUE_DATE,
+     .number = LATER + 3600,
+     .settable = ALWAYS},
+    {.row = "Protect Stop Date",
+     .printed = "ProtectStopDate(4102452000)",
+     .tag = KMIP_TAG_PROTECT_STOP_DATE,
+     .kind = VALUE_DATE,
+     .number = LATER + 7200,
+     .settable = ALWAYS},
+    {.row = "Protection Level",
+     .printed = "ProtectionLevel(Known(High))",
+     .tag = KMIP_TAG_PROTECTION_LEVEL,
+     .kind = VALUE_ENUMERATION,
+     .number = KMIP_PROTECTION_LEVEL_HIGH,
+     .settable = ALWAYS},
+    {.row = "Protection Period",
+     .printed = "ProtectionPeriod(86400)",
+     .tag = KMIP_TAG_PROTECTION_PERIOD,
+     .kind = VALUE_INTERVAL,
+     .number = 86400,
+     .settable = ALWAYS},
+    {.row = "Protection Storage Mask",
+     .printed = "ProtectionStorageMask(ProtectionStorageMask(9))",
+     .tag = KMIP_TAG_PROTECTION_STORAGE_MASK,
+     .kind = VALUE_MASK,
+     .number = KMIP_PROTECTION_STORAGE_MASK_SOFTWARE | KMIP_PROTECTION_STORAGE_MASK_ON_SYSTEM,
+     .settable = AT_CREATION},
+    {.row = "Quantum Safe",
+     .printed = "QuantumSafe(true)",
+     .tag = KMIP_TAG_QUANTUM_SAFE,
+     .kind = VALUE_BOOLEAN,
+     .number = 1,
+     .settable = ALWAYS},
+    {.row = "Rotate Automatic",
+     .printed = "RotateAutomatic(true)",
+     .tag = KMIP_TAG_ROTATE_AUTOMATIC,
+     .kind = VALUE_BOOLEAN,
+     .number = 1,
+     .settable = ALWAYS},
+    {.row = "Rotate Interval",
+     .printed = "RotateInterval(86400)",
+     .tag = KMIP_TAG_ROTATE_INTERVAL,
+     .kind = VALUE_INTERVAL,
+     .number = 86400,
+     .settable = ALWAYS},
+    {.row = "Rotate Name",
+     .printed = "RotateName(RotateName { value: \"kmipkit-interop-rotated\", name_type: "
+                "Known(UninterpretedTextString) })",
+     .tag = KMIP_TAG_ROTATE_NAME,
+     .kind = VALUE_BUILT,
+     .build = build_rotate_name,
+     .settable = ALWAYS},
+    {.row = "Rotate Offset",
+     .printed = "RotateOffset(3600)",
+     .tag = KMIP_TAG_ROTATE_OFFSET,
+     .kind = VALUE_INTERVAL,
+     .number = 3600,
+     .settable = ALWAYS},
+    {.row = "Sensitive",
+     .printed = "Sensitive(true)",
+     .tag = KMIP_TAG_SENSITIVE,
+     .kind = VALUE_BOOLEAN,
+     .number = 1,
+     .settable = ALWAYS},
+    {.row = "Usage Limits",
+     .printed = "UsageLimits(UsageLimits { total: 1000, count: None, unit: Known(Object) })",
+     .tag = KMIP_TAG_USAGE_LIMITS,
+     .kind = VALUE_BUILT,
+     .build = build_usage_limits,
+     .settable = AT_CREATION},
+    {.row = "Vendor Attribute",
+     .printed = "Vendor(VendorAttribute { vendor_identification: \"kmipkit\", attribute_name: "
+                "\"interop\", attribute_value: Some(TextString(\"a vendor value\")) })",
+     .tag = KMIP_TAG_ATTRIBUTE,
+     .kind = VALUE_BUILT,
+     .build = build_vendor_attribute,
+     .settable = ALWAYS},
+};
+
+/* The item of an attribute of the table, kept by the session. */
+static const kmip_item *attribute_of(session *s, const client_attribute *attribute)
+{
+    kmip_item *item = NULL;
+    switch (attribute->kind) {
+    case VALUE_DATE:
+        item = kmip_item_date_time(attribute->tag, attribute->number);
+        break;
+    case VALUE_TEXT:
+        item = kmip_item_text(attribute->tag, attribute->text);
+        break;
+    case VALUE_BOOLEAN:
+        item = kmip_item_boolean(attribute->tag, attribute->number != 0);
+        break;
+    case VALUE_ENUMERATION:
+        item = kmip_item_enumeration(attribute->tag, (uint32_t)attribute->number);
+        break;
+    case VALUE_INTERVAL:
+        item = kmip_item_interval(attribute->tag, (uint32_t)attribute->number);
+        break;
+    case VALUE_MASK:
+        item = kmip_item_mask(attribute->tag, (uint32_t)attribute->number);
+        break;
+    case VALUE_BUILT:
+        item = attribute->build(s);
+        break;
+    }
+    return keep_item(s, item);
+}
+
+static bool set_with_create(session *s, const void *argument)
+{
+    const kmip_item *attribute = attribute_of(s, argument);
+    const char *id = NULL;
+    return create_with(s, attribute, &id) && expect_attribute(s, id, attribute);
+}
+
+static bool set_on_an_existing_object(session *s, const void *argument)
+{
+    const kmip_item *attribute = attribute_of(s, argument);
+    const char *id = NULL;
+    if (!kit_create_aes(s, 256, CIPHER_USAGE, &id)) {
+        return false;
+    }
+    kmip_add_attribute_request request = KMIP_ADD_ATTRIBUTE_REQUEST_INIT;
+    request.unique_identifier.text = id;
+    request.new_attribute = attribute;
+    kmip_add_attribute_response added = {0};
+    if (!GO(s, "Add Attribute", kmip_add_attribute, &request, &added)) {
+        return false;
+    }
+    return expect_attribute(s, id, attribute);
+}
+
+static bool locate_by(session *s, const void *argument)
+{
+    const kmip_item *attribute = attribute_of(s, argument);
+    const char *with = NULL, *without = NULL;
+    if (!create_with(s, attribute, &with) || !kit_create_aes(s, 256, CIPHER_USAGE, &without)) {
+        return false;
+    }
+    kmip_attributes *wanted = keep_attributes(s);
+    kmip_attributes_add_item(wanted, kmip_item_clone(attribute));
+    kmip_locate_request request = KMIP_LOCATE_REQUEST_INIT;
+    request.attributes = wanted;
+    kmip_locate_response located = {0};
+    if (!GO(s, "Locate", kmip_locate, &request, &located)) {
+        return false;
+    }
+    bool finds_with = false, finds_without = false;
+    for (size_t i = 0; i < located.unique_identifiers.count; i++) {
+        const char *found = located.unique_identifiers.items[i].text;
+        if (found != NULL && strcmp(found, with) == 0) {
+            finds_with = true;
+        }
+        if (found != NULL && strcmp(found, without) == 0) {
+            finds_without = true;
+        }
+    }
+    if (!ensure(s, finds_with, "Locate does not find the object (%zu others found)",
+                located.unique_identifiers.count)) {
+        return false;
+    }
+    return ensure(s, !finds_without,
+                  "Locate also finds the object that does not have the attribute");
+}
+
+static void set_by_the_client(session *s)
+{
+    size_t count = sizeof CLIENT_ATTRIBUTES / sizeof CLIENT_ATTRIBUTES[0];
+    for (size_t i = 0; i < count; i++) {
+        const client_attribute *attribute = &CLIENT_ATTRIBUTES[i];
+        char *sent = format_text(
+            "Create (AES-256, the attribute %s); Get Attributes (the attribute)",
+            attribute->printed);
+        check(s, AREA, attribute->row, "set with Create and read back", sent, set_with_create,
+              attribute);
+        free(sent);
+
+        if (attribute->settable == ALWAYS) {
+            sent = format_text(
+                "Create (AES-256); Add Attribute (%s); Get Attributes (the attribute)",
+                attribute->printed);
+            check(s, AREA, attribute->row, "set on an existing object and read back", sent,
+                  set_on_an_existing_object, attribute);
+            free(sent);
+        }
+
+        char *variant = format_text("by %s", attribute->row);
+        sent = format_text("Create (AES-256, the attribute %s); Create another without it; "
+                           "Locate (the attribute)",
+                           attribute->printed);
+        check(s, AREA_OPERATION, "Locate", variant, sent, locate_by, attribute);
+        free(sent);
+        free(variant);
+    }
+}
+
+/* ---- Attributes the server sets ---------------------------------------------- */
+
+/* The object on which an attribute the server sets is read. */
+typedef enum fixture {
+    NEW_KEY,            /* a key just created */
+    ACTIVE_KEY,         /* a key created and activated */
+    COMPROMISED_KEY,    /* a key revoked as compromised, with a Compromise
+                         * Occurrence Date */
+    DESTROYED_KEY,      /* a key revoked and destroyed */
+    REPLACEMENT_KEY,    /* the key that replaced another in Re-key */
+    EC_PRIVATE_KEY,     /* the private key of an EC P-256 pair the server
+                         * generated */
+    CERTIFICATE,        /* a registered X.509 certificate */
+    ISSUED_CERTIFICATE, /* a certificate the server issued with Certify */
+    OPAQUE_OBJECT       /* a registered opaque object */
+} fixture;
+
+static const char *fixture_sent(fixture f)
+{
+    switch (f) {
+    case NEW_KEY:
+        return "Create (AES-256)";
+    case ACTIVE_KEY:
+        return "Create (AES-256); Activate";
+    case COMPROMISED_KEY:
+        return "Create (AES-256); Activate; Revoke (Key Compromise, Compromise Occurrence Date)";
+    case DESTROYED_KEY:
+        return "Create (AES-256); Activate; Revoke; Destroy";
+    case REPLACEMENT_KEY:
+        return "Create (AES-256); Activate; Re-key";
+    case EC_PRIVATE_KEY:
+        return "Create Key Pair (EC, P-256)";
+    case CERTIFICATE:
+        return "Register (Certificate, X.509, self-signed here)";
+    case ISSUED_CERTIFICATE:
+        return "Create Key Pair (RSA-2048); Certify (self-signed)";
+    case OPAQUE_OBJECT:
+        return "Register (Opaque Object)";
+    }
+    return "";
+}
+
+/* Revoke: the key was compromised, at a date the server is told. */
+static bool revoke_as_compromised(session *s, const char *id)
+{
+    kmip_item *reason = keep_item(s, kmip_item_structure(KMIP_TAG_REVOCATION_REASON));
+    kmip_item_add(reason, kmip_item_enumeration(KMIP_TAG_REVOCATION_REASON_CODE,
+                                                KMIP_REVOCATION_REASON_CODE_KEY_COMPROMISE));
+    kmip_item_add(reason,
+                  kmip_item_text(KMIP_TAG_REVOCATION_MESSAGE, "kmipkit interoperability test"));
+    int64_t compromised_at = EARLIER;
+    kmip_revoke_request request = KMIP_REVOKE_REQUEST_INIT;
+    request.unique_identifier.text = id;
+    request.revocation_reason = reason;
+    request.compromise_occurrence_date = &compromised_at;
+    kmip_revoke_response revoked = {0};
+    return GO(s, "Revoke", kmip_revoke, &request, &revoked);
+}
+
+/* Makes the object of a fixture on the server. */
+static bool fixture_make(session *s, fixture f, const char **id)
+{
+    switch (f) {
+    case NEW_KEY:
+        return kit_create_aes(s, 256, CIPHER_USAGE, id);
+    case ACTIVE_KEY:
+        return kit_active_aes(s, 256, CIPHER_USAGE, id);
+    case COMPROMISED_KEY:
+        return kit_active_aes(s, 256, CIPHER_USAGE, id) && revoke_as_compromised(s, *id);
+    case DESTROYED_KEY: {
+        if (!kit_active_aes(s, 256, CIPHER_USAGE, id) ||
+            !kit_revoke(s, *id, KMIP_REVOCATION_REASON_CODE_CESSATION_OF_OPERATION)) {
+            return false;
+        }
+        kmip_destroy_request request = KMIP_DESTROY_REQUEST_INIT;
+        request.unique_identifier.text = *id;
+        kmip_destroy_response destroyed = {0};
+        return GO(s, "Destroy", kmip_destroy, &request, &destroyed);
+    }
+    case REPLACEMENT_KEY: {
+        const char *old = NULL;
+        if (!kit_active_aes(s, 256, CIPHER_USAGE, &old)) {
+            return false;
+        }
+        kmip_re_key_request request = KMIP_RE_KEY_REQUEST_INIT;
+        request.unique_identifier.text = old;
+        kmip_re_key_response replaced = {0};
+        if (!GO(s, "Re-key", kmip_re_key, &request, &replaced)) {
+            return false;
+        }
+        track(s, replaced.unique_identifier.text);
+        *id = replaced.unique_identifier.text;
+        return true;
+    }
+    case EC_PRIVATE_KEY: {
+        const char *public_id = NULL;
+        return kit_create_key_pair(s, KMIP_CRYPTOGRAPHIC_ALGORITHM_EC, 256,
+                                   KMIP_RECOMMENDED_CURVE_P_256,
+                                   KMIP_CRYPTOGRAPHIC_USAGE_MASK_SIGN,
+                                   KMIP_CRYPTOGRAPHIC_USAGE_MASK_VERIFY, id, &public_id);
+    }
+    case CERTIFICATE: {
+        kmip_bytes der;
+        if (!local_ok(s, local_certificate(s, local_rsa(), CERTIFICATE_NAME, &der))) {
+            return false;
+        }
+        kmip_item *certificate = keep_item(s, kmip_item_structure(KMIP_TAG_CERTIFICATE));
+        kmip_item_add(certificate, kmip_item_enumeration(KMIP_TAG_CERTIFICATE_TYPE,
+                                                         KMIP_CERTIFICATE_TYPE_X_509));
+        kmip_item_add(certificate, kmip_item_bytes(KMIP_TAG_CERTIFICATE_VALUE, der.data, der.len));
+        return kit_register(s, certificate, NULL, id);
+    }
+    case ISSUED_CERTIFICATE: {
+        const char *private_id = NULL, *public_id = NULL;
+        return self_signed(s, CERTIFICATE_NAME, id, &private_id, &public_id);
+    }
+    case OPAQUE_OBJECT: {
+        kmip_bytes data = kit_bytes(s, 95, 64);
+        kmip_item *opaque = keep_item(s, kmip_item_structure(KMIP_TAG_OPAQUE_OBJECT));
+        kmip_item_add(opaque, kmip_item_enumeration(KMIP_TAG_OPAQUE_DATA_TYPE, OPAQUE_DATA_TYPE));
+        kmip_item_add(opaque, kmip_item_bytes(KMIP_TAG_OPAQUE_DATA_VALUE, data.data, data.len));
+        return kit_register(s, opaque, NULL, id);
+    }
+    }
+    return false;
+}
+
+/* Whether the value the server set is the one it must be. Each function is
+ * given an attribute that already has the tag asked for. */
+typedef bool expectation(const kmip_item *attribute);
+
+static bool is_boolean(const kmip_item *attribute, bool expected)
+{
+    bool value = false;
+    return kmip_item_get_boolean(attribute, &value) && value == expected;
+}
+
+static bool is_enumeration(const kmip_item *attribute, uint32_t expected)
+{
+    uint32_t value = 0;
+    return kmip_item_get_enumeration(attribute, &value) && value == expected;
+}
+
+static bool is_true(const kmip_item *attribute)
+{
+    return is_boolean(attribute, true);
+}
+
+static bool is_false(const kmip_item *attribute)
+{
+    return is_boolean(attribute, false);
+}
+
+static bool is_the_certificate_name(const kmip_item *attribute)
+{
+    return kmip_item_type(attribute) == KMIP_ITEM_TYPE_TEXT_STRING &&
+           bytes_equal(kmip_item_get_text(attribute), text_bytes(CERTIFICATE_NAME));
+}
+
+/* A certificate of an RSA-2048 key is longer than this. */
+static bool is_over_500(const kmip_item *attribute)
+{
+    int32_t length = 0;
+    return kmip_item_get_integer(attribute, &length) && length > 500;
+}
+
+static bool is_x509(const kmip_item *attribute)
+{
+    return is_enumeration(attribute, KMIP_CERTIFICATE_TYPE_X_509);
+}
+
+static bool is_the_date_given(const kmip_item *attribute)
+{
+    int64_t date = 0;
+    return kmip_item_get_date_time(attribute, &date) && date == EARLIER;
+}
+
+static bool is_aes(const kmip_item *attribute)
+{
+    return is_enumeration(attribute, KMIP_CRYPTOGRAPHIC_ALGORITHM_AES);
+}
+
+static bool is_on_p256(const kmip_item *attribute)
+{
+    return child_enumeration(attribute, KMIP_TAG_RECOMMENDED_CURVE) ==
+           KMIP_RECOMMENDED_CURVE_P_256;
+}
+
+static bool is_256(const kmip_item *attribute)
+{
+    int32_t length = 0;
+    return kmip_item_get_integer(attribute, &length) && length == 256;
+}
+
+static bool has_a_digest_value(const kmip_item *attribute)
+{
+    return child_bytes(attribute, KMIP_TAG_DIGEST_VALUE).len > 0;
+}
+
+static bool is_a_symmetric_key_format(const kmip_item *attribute)
+{
+    return is_enumeration(attribute, KMIP_KEY_FORMAT_TYPE_RAW) ||
+           is_enumeration(attribute, KMIP_KEY_FORMAT_TYPE_TRANSPARENT_SYMMETRIC_KEY);
+}
+
+static bool is_a_public_key_link(const kmip_item *attribute)
+{
+    return child_enumeration(attribute, KMIP_TAG_LINK_TYPE) == KMIP_LINK_TYPE_PUBLIC_KEY_LINK;
+}
+
+static bool is_symmetric_key(const kmip_item *attribute)
+{
+    return is_enumeration(attribute, KMIP_OBJECT_TYPE_SYMMETRIC_KEY);
+}
+
+static bool is_the_opaque_data_type(const kmip_item *attribute)
+{
+    return is_enumeration(attribute, OPAQUE_DATA_TYPE);
+}
+
+static bool is_key_compromise(const kmip_item *attribute)
+{
+    return child_enumeration(attribute, KMIP_TAG_REVOCATION_REASON_CODE) ==
+           KMIP_REVOCATION_REASON_CODE_KEY_COMPROMISE;
+}
+
+static bool is_at_least_one(const kmip_item *attribute)
+{
+    int32_t generation = 0;
+    return kmip_item_get_integer(attribute, &generation) && generation >= 1;
+}
+
+static bool is_active(const kmip_item *attribute)
+{
+    return is_enumeration(attribute, KMIP_STATE_ACTIVE);
+}
+
+static bool is_destroyed(const kmip_item *attribute)
+{
+    return is_enumeration(attribute, KMIP_STATE_DESTROYED);
+}
+
+typedef struct server_attribute {
+    const char *row;
+    uint32_t tag;
+    fixture fixture;
+    /* NULL when any value will do. */
+    expectation *expected;
+} server_attribute;
+
+static const server_attribute SERVER_ATTRIBUTES[] = {
+    {"Activation Date", KMIP_TAG_ACTIVATION_DATE, ACTIVE_KEY, NULL},
+    {"Always Sensitive", KMIP_TAG_ALWAYS_SENSITIVE, NEW_KEY, is_false},
+    {"Certificate Attributes", KMIP_TAG_CERTIFICATE_SUBJECT_CN, CERTIFICATE,
+     is_the_certificate_name},
+    {"Certificate Attributes", KMIP_TAG_CERTIFICATE_ISSUER_CN, CERTIFICATE,
+     is_the_certificate_name},
+    {"Certificate Attributes", KMIP_TAG_CERTIFICATE_SUBJECT_CN, ISSUED_CERTIFICATE,
+     is_the_certificate_name},
+    {"Certificate Length", KMIP_TAG_CERTIFICATE_LENGTH, CERTIFICATE, is_over_500},
+    {"Certificate Length", KMIP_TAG_CERTIFICATE_LENGTH, ISSUED_CERTIFICATE, NULL},
+    {"Certificate Type", KMIP_TAG_CERTIFICATE_TYPE, ISSUED_CERTIFICATE, is_x509},
+    {"Digital Signature Algorithm", KMIP_TAG_DIGITAL_SIGNATURE_ALGORITHM, ISSUED_CERTIFICATE,
+     NULL},
+    {"X.509 Certificate Identifier", KMIP_TAG_X_509_CERTIFICATE_IDENTIFIER, ISSUED_CERTIFICATE,
+     NULL},
+    {"X.509 Certificate Issuer", KMIP_TAG_X_509_CERTIFICATE_ISSUER, ISSUED_CERTIFICATE, NULL},
+    {"X.509 Certificate Subject", KMIP_TAG_X_509_CERTIFICATE_SUBJECT, ISSUED_CERTIFICATE, NULL},
+    {"Link", KMIP_TAG_LINK, ISSUED_CERTIFICATE, NULL},
+    {"Certificate Type", KMIP_TAG_CERTIFICATE_TYPE, CERTIFICATE, is_x509},
+    {"Compromise Date", KMIP_TAG_COMPROMISE_DATE, COMPROMISED_KEY, NULL},
+    {"Compromise Occurrence Date", KMIP_TAG_COMPROMISE_OCCURRENCE_DATE, COMPROMISED_KEY,
+     is_the_date_given},
+    {"Cryptographic Algorithm", KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM, NEW_KEY, is_aes},
+    {"Cryptographic Domain Parameters", KMIP_TAG_CRYPTOGRAPHIC_DOMAIN_PARAMETERS, EC_PRIVATE_KEY,
+     is_on_p256},
+    {"Cryptographic Length", KMIP_TAG_CRYPTOGRAPHIC_LENGTH, NEW_KEY, is_256},
+    {"Deactivation Date", KMIP_TAG_DEACTIVATION_DATE, DESTROYED_KEY, NULL},
+    {"Destroy Date", KMIP_TAG_DESTROY_DATE, DESTROYED_KEY, NULL},
+    {"Digest", KMIP_TAG_DIGEST, NEW_KEY, has_a_digest_value},
+    {"Digital Signature Algorithm", KMIP_TAG_DIGITAL_SIGNATURE_ALGORITHM, CERTIFICATE, NULL},
+    {"Extractable", KMIP_TAG_EXTRACTABLE, NEW_KEY, is_true},
+    {"Fresh", KMIP_TAG_FRESH, NEW_KEY, is_true},
+    {"Initial Date", KMIP_TAG_INITIAL_DATE, NEW_KEY, NULL},
+    {"Key Format Type", KMIP_TAG_KEY_FORMAT_TYPE, NEW_KEY, is_a_symmetric_key_format},
+    {"Key Value Location", KMIP_TAG_KEY_VALUE_LOCATION, NEW_KEY, NULL},
+    {"Key Value Present", KMIP_TAG_KEY_VALUE_PRESENT, NEW_KEY, is_true},
+    {"Last Change Date", KMIP_TAG_LAST_CHANGE_DATE, NEW_KEY, NULL},
+    {"Lease Time", KMIP_TAG_LEASE_TIME, NEW_KEY, NULL},
+    {"Link", KMIP_TAG_LINK, EC_PRIVATE_KEY, is_a_public_key_link},
+    {"Never Extractable", KMIP_TAG_NEVER_EXTRACTABLE, NEW_KEY, is_false},
+    {"Object Type", KMIP_TAG_OBJECT_TYPE, NEW_KEY, is_symmetric_key},
+    {"Opaque Data Type", KMIP_TAG_OPAQUE_DATA_TYPE, OPAQUE_OBJECT, is_the_opaque_data_type},
+    {"Original Creation Date", KMIP_TAG_ORIGINAL_CREATION_DATE, NEW_KEY, NULL},
+    {"Random Number Generator", KMIP_TAG_RANDOM_NUMBER_GENERATOR, NEW_KEY, NULL},
+    {"Revocation Reason", KMIP_TAG_REVOCATION_REASON, COMPROMISED_KEY, is_key_compromise},
+    {"Rotate Date", KMIP_TAG_ROTATE_DATE, REPLACEMENT_KEY, NULL},
+    {"Rotate Generation", KMIP_TAG_ROTATE_GENERATION, REPLACEMENT_KEY, is_at_least_one},
+    {"Rotate Latest", KMIP_TAG_ROTATE_LATEST, REPLACEMENT_KEY, is_true},
+    {"Sensitive", KMIP_TAG_SENSITIVE, NEW_KEY, is_false},
+    {"State", KMIP_TAG_STATE, ACTIVE_KEY, is_active},
+    {"State", KMIP_TAG_STATE, DESTROYED_KEY, is_destroyed},
+    {"Unique Identifier", KMIP_TAG_UNIQUE_IDENTIFIER, NEW_KEY, NULL},
+    {"X.509 Certificate Identifier", KMIP_TAG_X_509_CERTIFICATE_IDENTIFIER, CERTIFICATE, NULL},
+    {"X.509 Certificate Issuer", KMIP_TAG_X_509_CERTIFICATE_ISSUER, CERTIFICATE, NULL},
+    {"X.509 Certificate Subject", KMIP_TAG_X_509_CERTIFICATE_SUBJECT, CERTIFICATE, NULL},
+};
+
+static bool set_by_the_server_body(session *s, const void *argument)
+{
+    const server_attribute *wanted = argument;
+    const char *id = NULL;
+    if (!fixture_make(s, wanted->fixture, &id)) {
+        return false;
+    }
+    item_array found;
+    if (!read_attribute(s, id, keep_item(s, make_reference(wanted->tag)), &found)) {
+        return false;
+    }
+    const kmip_item *attribute = items_get(found, wanted->tag);
+    if (attribute == NULL) {
+        return fail_wrong(s, "Get Attributes does not return the attribute");
+    }
+    note(s, "the server's value: %s", item_line(s, attribute));
+    if (wanted->tag == KMIP_TAG_UNIQUE_IDENTIFIER) {
+        const char *text = item_text(s, attribute);
+        if (!ensure(s, text != NULL && strcmp(text, id) == 0, "the attribute is %s",
+                    item_line(s, attribute))) {
+            return false;
+        }
+    }
+    if (wanted->expected == NULL) {
+        return true;
+    }
+    return ensure(s, wanted->expected(attribute), "the attribute is %s", item_line(s, attribute));
+}
+
+static void set_by_the_server(session *s)
+{
+    size_t count = sizeof SERVER_ATTRIBUTES / sizeof SERVER_ATTRIBUTES[0];
+    for (size_t i = 0; i < count; i++) {
+        const server_attribute *attribute = &SERVER_ATTRIBUTES[i];
+        /* The name of a standard tag is always known. */
+        const char *name = kmip_tag_name(attribute->tag);
+        const char *made = fixture_sent(attribute->fixture);
+        char *variant = format_text("set by the server: %s after %s", name, made);
+        char *sent = format_text("%s; Get Attributes (%s)", made, name);
+        check(s, AREA, attribute->row, variant, sent, set_by_the_server_body, attribute);
+        free(sent);
+        free(variant);
+    }
+}
+
+/* ---- Special cases ------------------------------------------------------------- */
+
+/* The attribute goes as an item the library does not check
+ * (kmip_attributes_add_raw): a Rotate Name written as KMIP 3.0 writes it, a
+ * Text String, in a message of a version where it is a structure or does
+ * not exist. */
+static bool rotate_name_as_text(session *s, const void *argument)
+{
+    (void)argument;
+    const char *value = "kmipkit-interop-rotated";
+    kmip_attributes *attributes = keep_attributes(s);
+    kmip_attributes_add_enumeration(attributes, KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM,
+                                    KMIP_CRYPTOGRAPHIC_ALGORITHM_AES);
+    kmip_attributes_add_integer(attributes, KMIP_TAG_CRYPTOGRAPHIC_LENGTH, 256);
+    kmip_attributes_add_raw(attributes, kmip_item_text(KMIP_TAG_ROTATE_NAME, value));
+    kmip_attributes_add_mask(attributes, KMIP_TAG_CRYPTOGRAPHIC_USAGE_MASK, CIPHER_USAGE);
+    kmip_create_request create = KMIP_CREATE_REQUEST_INIT;
+    create.object_type = KMIP_OBJECT_TYPE_SYMMETRIC_KEY;
+    create.attributes = attributes;
+    kmip_create_response created = {0};
+    if (!GO(s, "Create", kmip_create, &create, &created)) {
+        return false;
+    }
+    track(s, created.unique_identifier.text);
+    const char *id = created.unique_identifier.text;
+    /* Read by hand: the library would refuse the answer for the same reason. */
+    kmip_get_attributes_request request =
+        request_for(s, id, keep_item(s, make_reference(KMIP_TAG_ROTATE_NAME)));
+    const kmip_item *payload = NULL;
+    if (!kit_send_tolerant(s, "Get Attributes", KMIP_OPERATION_GET_ATTRIBUTES, &request,
+                           &payload)) {
+        return false;
+    }
+    bool found = false;
+    for (size_t i = 0; i < kmip_item_count(payload); i++) {
+        const kmip_item *name = kmip_item_child(kmip_item_at(payload, i), KMIP_TAG_ROTATE_NAME);
+        if (kmip_item_type(name) == KMIP_ITEM_TYPE_TEXT_STRING &&
+            bytes_equal(kmip_item_get_text(name), text_bytes(value))) {
+            found = true;
+        }
+    }
+    return ensure(s, found, "Get Attributes returns %s", item_line(s, payload));
+}
+
+static bool archive_date(session *s, const void *argument)
+{
+    (void)argument;
+    const char *id = NULL;
+    if (!kit_create_aes(s, 256, CIPHER_USAGE, &id)) {
+        return false;
+    }
+    kmip_archive_request request = KMIP_ARCHIVE_REQUEST_INIT;
+    request.unique_identifier.text = id;
+    kmip_archive_response archived = {0};
+    if (!GO(s, "Archive", kmip_archive, &request, &archived)) {
+        return false;
+    }
+    const kmip_item *found = NULL;
+    if (!kit_attribute(s, id, KMIP_TAG_ARCHIVE_DATE, &found)) {
+        return false;
+    }
+    return ensure(s, found != NULL, "Get Attributes does not return the attribute");
+}
+
+static bool short_identifier_as_read(session *s, const void *argument)
+{
+    (void)argument;
+    const char *id = NULL;
+    const kmip_item *found = NULL;
+    if (!kit_create_aes(s, 256, CIPHER_USAGE, &id) ||
+        !kit_attribute(s, id, KMIP_TAG_SHORT_UNIQUE_IDENTIFIER, &found)) {
+        return false;
+    }
+    return ensure(s,
+                  kmip_item_type(found) == KMIP_ITEM_TYPE_BYTE_STRING &&
+                      kmip_item_get_bytes(found).len > 0,
+                  "Get Attributes returns %s", optional_line(s, found));
+}
+
+/* Bytes as text between quotes, for a note; what is not printable ASCII is
+ * written as \xNN. */
+static const char *quoted(session *s, kmip_bytes bytes)
+{
+    text out = {0};
+    text_add(&out, "\"");
+    for (size_t i = 0; i < bytes.len; i++) {
+        uint8_t byte = bytes.data[i];
+        if (byte == '"' || byte == '\\') {
+            text_addf(&out, "\\%c", byte);
+        } else if (byte >= 0x20 && byte < 0x7F) {
+            text_addf(&out, "%c", byte);
+        } else {
+            text_addf(&out, "\\x%02x", (unsigned)byte);
+        }
+    }
+    text_add(&out, "\"");
+    return keep_memory(s, out.data);
+}
+
+static bool short_identifier_by_hand(session *s, const void *argument)
+{
+    (void)argument;
+    const char *id = NULL;
+    if (!kit_create_aes(s, 256, CIPHER_USAGE, &id)) {
+        return false;
+    }
+    kmip_get_attributes_request request =
+        request_for(s, id, keep_item(s, make_reference(KMIP_TAG_SHORT_UNIQUE_IDENTIFIER)));
+    const kmip_item *payload = NULL;
+    if (!kit_send_tolerant(s, "Get Attributes", KMIP_OPERATION_GET_ATTRIBUTES, &request,
+                           &payload)) {
+        return false;
+    }
+    const kmip_item *attributes = kmip_item_child(payload, KMIP_TAG_ATTRIBUTES);
+    const kmip_item *first = kmip_item_at(attributes, 0);
+    if (kmip_item_tag(first) != KMIP_TAG_SHORT_UNIQUE_IDENTIFIER ||
+        kmip_item_type(first) != KMIP_ITEM_TYPE_BYTE_STRING) {
+        return fail_wrong(s, "Get Attributes returns %s", item_line(s, attributes));
+    }
+    kmip_bytes identifier = kmip_item_get_bytes(first);
+    note(s, "%zu bytes: %s", identifier.len, quoted(s, identifier));
+    return ensure(s, identifier.len > 0, "the Short Unique Identifier is empty");
+}
+
+/* Get must not return the key value in the clear. */
+static bool refused_in_the_clear(session *s, const char *id)
+{
+    kmip_get_request request = KMIP_GET_REQUEST_INIT;
+    request.unique_identifier.text = id;
+    kmip_get_response got = {0};
+    if (GO(s, "Get", kmip_get, &request, &got)) {
+        return fail_wrong(s, "Get returns %s", kit_describe(s, got.object));
+    }
+    if (!was_refused(s)) {
+        return false;
+    }
+    note(s, "Get is refused with %s", refusal_reason(s));
+    forgive(s);
+    return true;
+}
+
+/* Create with one Boolean attribute; then either Get must be refused
+ * (`then_read` 0) or the attribute `then_read` must be true. */
+typedef struct protected_key {
+    uint32_t created_with;
+    bool value;
+    uint32_t then_read;
+} protected_key;
+
+static bool protected_key_body(session *s, const void *argument)
+{
+    const protected_key *key = argument;
+    const kmip_item *attribute = keep_item(s, kmip_item_boolean(key->created_with, key->value));
+    const char *id = NULL;
+    if (!create_with(s, attribute, &id)) {
+        return false;
+    }
+    if (key->then_read == 0) {
+        return refused_in_the_clear(s, id);
+    }
+    const kmip_item *found = NULL;
+    if (!kit_attribute(s, id, key->then_read, &found)) {
+        return false;
+    }
+    return ensure(s, is_true(found), "Get Attributes returns %s", optional_line(s, found));
+}
+
+static bool fresh_after_get(session *s, const void *argument)
+{
+    (void)argument;
+    const char *id = NULL;
+    const kmip_item *object = NULL, *found = NULL;
+    if (!kit_create_aes(s, 256, CIPHER_USAGE, &id) || !kit_get(s, id, &object) ||
+        !kit_attribute(s, id, KMIP_TAG_FRESH, &found)) {
+        return false;
+    }
+    return ensure(s, is_false(found), "Get Attributes returns %s", optional_line(s, found));
+}
+
+static bool usage_limits_count(session *s, const void *argument)
+{
+    (void)argument;
+    const kmip_item *limits = keep_item(s, make_usage_limits(2));
+    const char *id = NULL;
+    if (!create_with(s, limits, &id) || !kit_activate(s, id)) {
+        return false;
+    }
+    /* Whether the last of three uses failed, whatever the reason. */
+    bool refused = false;
+    for (int use = 0; use < 3; use++) {
+        kmip_bytes data = kit_bytes(s, 96, 16);
+        kmip_encrypt_request request = KMIP_ENCRYPT_REQUEST_INIT;
+        request.unique_identifier.text = id;
+        request.data.data = data.data;
+        request.data.len = data.len;
+        kmip_encrypt_response encrypted = {0};
+        refused = !GO(s, "Encrypt", kmip_encrypt, &request, &encrypted);
+        /* That failure is what the check looks for, not its own. */
+        forgive(s);
+    }
+    const kmip_item *found = NULL;
+    if (!kit_attribute(s, id, KMIP_TAG_USAGE_LIMITS, &found)) {
+        return false;
+    }
+    note(s, "after three uses: %s", optional_line(s, found));
+    return ensure(s, refused, "a key limited to two uses encrypted three times");
+}
+
+static bool activation_date_in_the_past(session *s, const void *argument)
+{
+    (void)argument;
+    const kmip_item *date = keep_item(s, kmip_item_date_time(KMIP_TAG_ACTIVATION_DATE, EARLIER));
+    const char *id = NULL;
+    return create_with(s, date, &id) && kit_expect_state(s, id, KMIP_STATE_ACTIVE);
+}
+
+static void special_cases(session *s)
+{
+    check(s, AREA, "Rotate Name", "written as a Text String, as KMIP 3.0 writes it",
+          "Create (AES-256, Rotate Name as a Text String); Get Attributes (Rotate Name), read "
+          "by hand",
+          rotate_name_as_text, NULL);
+
+    check(s, AREA, "Archive Date", "set by the server: Archive Date after Archive",
+          "Create (AES-256); Archive; Get Attributes (Archive Date)", archive_date, NULL);
+
+    check(s, AREA, "Short Unique Identifier", "set by the server, as the library reads it",
+          "Create (AES-256); Get Attributes (Short Unique Identifier)", short_identifier_as_read,
+          NULL);
+    check(s, AREA, "Short Unique Identifier",
+          "set by the server, accepting a Text String where the standard has a Byte String",
+          "Create (AES-256); Get Attributes (Short Unique Identifier); the response is read by "
+          "hand",
+          short_identifier_by_hand, NULL);
+
+    static const protected_key sensitive = {KMIP_TAG_SENSITIVE, true, 0};
+    static const protected_key always_sensitive = {KMIP_TAG_SENSITIVE, true,
+                                                   KMIP_TAG_ALWAYS_SENSITIVE};
+    static const protected_key not_extractable = {KMIP_TAG_EXTRACTABLE, false, 0};
+    static const protected_key never_extractable = {KMIP_TAG_EXTRACTABLE, false,
+                                                    KMIP_TAG_NEVER_EXTRACTABLE};
+    check(s, AREA, "Sensitive", "a sensitive key is not returned in the clear",
+          "Create (AES-256, Sensitive true); Get", protected_key_body, &sensitive);
+    check(s, AREA, "Always Sensitive", "true for a key created sensitive",
+          "Create (AES-256, Sensitive true); Get Attributes (Always Sensitive)",
+          protected_key_body, &always_sensitive);
+    check(s, AREA, "Extractable", "a key that is not extractable is not returned",
+          "Create (AES-256, Extractable false); Get", protected_key_body, &not_extractable);
+    check(s, AREA, "Never Extractable", "true for a key created not extractable",
+          "Create (AES-256, Extractable false); Get Attributes (Never Extractable)",
+          protected_key_body, &never_extractable);
+
+    check(s, AREA, "Fresh", "false once the key has been returned",
+          "Create (AES-256); Get; Get Attributes (Fresh)", fresh_after_get, NULL);
+    check(s, AREA, "Usage Limits", "the count goes down with use",
+          "Create (AES-256, Usage Limits: 2 objects); Activate; Encrypt three times; Get "
+          "Attributes (Usage Limits)",
+          usage_limits_count, NULL);
+    check(s, AREA, "Activation Date", "a date in the past at Create makes the key Active",
+          "Create (AES-256, Activation Date in the past); Get Attributes (State)",
+          activation_date_in_the_past, NULL);
+}
+
+void checks_attributes(session *s)
+{
+    set_by_the_client(s);
+    set_by_the_server(s);
+    special_cases(s);
+}

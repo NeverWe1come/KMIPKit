@@ -116,6 +116,24 @@ pub fn generate(root: &Path) -> Result<String, String> {
     Ok(out)
 }
 
+/// What the documentation of the kinds of error calls by its Rust name, and
+/// what the header calls it.
+const STATUS_NAMES_IN_C: [(&str, &str); 7] = [
+    (
+        "[`ClientBuilder::retry`](super::ClientBuilder::retry)",
+        "`kmip_options.retry`",
+    ),
+    (
+        "[`ClientBuilder::timeout`](super::ClientBuilder::timeout)",
+        "`kmip_options.timeout_ms`",
+    ),
+    ("[`Error::Server`]", "the `kmip_error`"),
+    ("`Error::Server`", "the `kmip_error`"),
+    ("`Error::Pending`", "`kmip_error_correlation_value`"),
+    (" (`Error::NotPerformed`)", ""),
+    (" ([`Error::NotPerformed`])", ""),
+];
+
 /// The statuses that are the kinds of error of the library: the numbers of
 /// `kmipkit::ErrorKind`, read from where they are declared.
 fn statuses(out: &mut String, root: &Path) -> Result<(), String> {
@@ -130,7 +148,11 @@ fn statuses(out: &mut String, root: &Path) -> Result<(), String> {
     let mut docs = Vec::new();
     for line in body.lines().map(str::trim) {
         if let Some(doc) = line.strip_prefix("///") {
-            docs.push(doc.trim_start().to_string());
+            let mut doc = doc.trim_start().to_string();
+            for (rust, c) in STATUS_NAMES_IN_C {
+                doc = doc.replace(rust, c);
+            }
+            docs.push(doc);
         } else if let Some((name, value)) = line.trim_end_matches(',').split_once(" = ") {
             comment(out, "", &std::mem::take(&mut docs));
             let mut constant = String::new();
@@ -433,10 +455,14 @@ fn comment(out: &mut String, indent: &str, docs: &[String]) {
     let _ = writeln!(out, "{indent}/**");
     for doc in docs {
         // Links of rustdoc mean nothing in a header.
-        let doc = doc
-            .replace("*/", "* /")
-            .replace("[`", "`")
-            .replace("`]", "`");
+        let mut doc = doc.replace("*/", "* /").replace("[`", "`");
+        while let Some(start) = doc.find("`](") {
+            let end = doc[start..]
+                .find(')')
+                .map_or(doc.len(), |end| start + end + 1);
+            doc.replace_range(start + 1..end, "");
+        }
+        let doc = doc.replace("`]", "`");
         let _ = writeln!(out, "{indent} * {doc}");
     }
     let _ = writeln!(out, "{indent} */");

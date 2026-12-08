@@ -105,6 +105,22 @@ static void test_names_and_statuses(void)
     CHECK(kmip_status_name(999) == NULL);
     CHECK(strcmp(kmip_tag_name(KMIP_TAG_UNIQUE_IDENTIFIER), "Unique Identifier") == 0);
     CHECK(kmip_tag_name(0x123456) == NULL);
+    CHECK(strcmp(kmip_value_name(KMIP_TAG_OBJECT_TYPE, KMIP_OBJECT_TYPE_SYMMETRIC_KEY),
+                 "Symmetric Key") == 0);
+    CHECK(strcmp(kmip_value_name(KMIP_TAG_OPERATION, KMIP_OPERATION_RE_KEY), "Re-key") == 0);
+    CHECK(strcmp(kmip_value_name(KMIP_TAG_CRYPTOGRAPHIC_USAGE_MASK,
+                                 KMIP_CRYPTOGRAPHIC_USAGE_MASK_ENCRYPT),
+                 "Encrypt") == 0);
+    CHECK(kmip_value_name(KMIP_TAG_OBJECT_TYPE, 0x7777) == NULL);
+    CHECK(kmip_tag_in_version(KMIP_TAG_UNIQUE_IDENTIFIER, KMIP_VERSION_2_0));
+    CHECK(kmip_tag_in_version(KMIP_TAG_ROTATE_NAME, KMIP_VERSION_2_1));
+    CHECK(!kmip_tag_in_version(KMIP_TAG_ROTATE_NAME, KMIP_VERSION_2_0));
+    CHECK(!kmip_tag_in_version(0x123456, KMIP_VERSION_2_0));
+    CHECK(!kmip_tag_in_version(KMIP_TAG_UNIQUE_IDENTIFIER, 7));
+    CHECK(strlen(kmip_library_version()) >= 5);
+    CHECK(strcmp(kmip_vendor_product("cosmian"), "Cosmian KMS") == 0);
+    CHECK(kmip_vendor_product("no such product") == NULL);
+    CHECK(kmip_value_name(KMIP_TAG_NAME_VALUE, 1) == NULL);
 }
 
 static void test_items(void)
@@ -119,6 +135,24 @@ static void test_items(void)
     CHECK(!kmip_item_add(parameters, NULL));
     CHECK(!kmip_item_add(NULL, kmip_item_integer(KMIP_TAG_TAG_LENGTH, 1)));
     CHECK(kmip_item_structure(0x12) == NULL);
+
+    /* The identifier of an object has the type its version gives it. */
+    kmip_item *before = kmip_item_unique_identifier(KMIP_TAG_UNIQUE_IDENTIFIER, "a-key",
+                                                    KMIP_VERSION_2_1);
+    kmip_item *since = kmip_item_unique_identifier(KMIP_TAG_UNIQUE_IDENTIFIER, "a-key",
+                                                   KMIP_VERSION_3_0);
+    CHECK(kmip_item_type(before) == KMIP_ITEM_TYPE_TEXT_STRING);
+    CHECK(kmip_item_type(since) == KMIP_ITEM_TYPE_IDENTIFIER);
+    CHECK(kmip_item_unique_identifier(KMIP_TAG_UNIQUE_IDENTIFIER, "a-key", 7) == NULL);
+    kmip_item_free(before);
+    kmip_item_free(since);
+    kmip_item *mask = kmip_item_mask(KMIP_TAG_CRYPTOGRAPHIC_USAGE_MASK,
+                                     KMIP_CRYPTOGRAPHIC_USAGE_MASK_ENCRYPT |
+                                         KMIP_CRYPTOGRAPHIC_USAGE_MASK_DECRYPT);
+    int32_t bits = 0;
+    CHECK(kmip_item_type(mask) == KMIP_ITEM_TYPE_INTEGER);
+    CHECK(kmip_item_get_integer(mask, &bits) && bits == 12);
+    kmip_item_free(mask);
 
     CHECK(kmip_item_tag(parameters) == KMIP_TAG_CRYPTOGRAPHIC_PARAMETERS);
     CHECK(kmip_item_type(parameters) == KMIP_ITEM_TYPE_STRUCTURE);
@@ -194,6 +228,8 @@ struct trace {
     int requests;
     int responses;
     int failed;
+    int asynchronous;
+    int vendor_fields;
 };
 
 static void on_event(void *user, const kmip_event *event)
@@ -203,6 +239,10 @@ static void on_event(void *user, const kmip_event *event)
     if (event->kind == KMIP_EVENT_REQUEST) {
         CHECK(event->message != NULL && strstr(event->message, "RequestMessage") != NULL);
         trace->requests++;
+        if (event->message != NULL) {
+            trace->asynchronous += strstr(event->message, "AsynchronousIndicator") != NULL;
+            trace->vendor_fields += strstr(event->message, "a vendor's field") != NULL;
+        }
     } else if (event->kind == KMIP_EVENT_RESPONSE) {
         trace->responses++;
     } else if (event->kind == KMIP_EVENT_FAILED) {
@@ -267,6 +307,90 @@ static void test_key_lifecycle(void)
     CHECK(!kmip_error_is_connection_failure(error));
     kmip_error_free(error);
     error = NULL;
+
+    /* A request can be checked and read before it is sent. */
+    char *preview = NULL;
+    OK(kmip_request_validate(client, KMIP_OPERATION_GET, &get, &error));
+    OK(kmip_request_preview(client, KMIP_OPERATION_GET, &get, &preview, &error));
+    CHECK(preview != NULL && strstr(preview, "Get") != NULL);
+    CHECK(preview != NULL && strstr(preview, id) != NULL);
+    kmip_string_free(preview);
+    preview = NULL;
+    kmip_get_request by_name = KMIP_GET_REQUEST_INIT;
+    by_name.unique_identifier.kind = KMIP_ID_NAME;
+    by_name.unique_identifier.text = "a-name";
+    CHECK(kmip_request_validate(client, KMIP_OPERATION_GET, &by_name, &error) ==
+          KMIP_STATUS_INVALID_REQUEST);
+    CHECK(kmip_error_nothing_was_sent(error));
+    /* The hint speaks of the header, not of the Rust behind it. */
+    CHECK(kmip_error_hint(error) != NULL && strstr(kmip_error_hint(error), "::") == NULL);
+    CHECK(strstr(kmip_error_hint(error), "kmip_client_version") != NULL);
+    CHECK(kmip_error_is_not_in_version(error));
+    /* An error can be copied, to keep one that is only lent. */
+    kmip_error *copy = kmip_error_clone(error);
+    kmip_error_free(error);
+    error = NULL;
+    CHECK(copy != NULL && kmip_error_status(copy) == KMIP_STATUS_INVALID_REQUEST);
+    CHECK(copy != NULL && kmip_error_message(copy) != NULL && kmip_error_hint(copy) != NULL);
+    kmip_error_free(copy);
+    CHECK(kmip_error_clone(NULL) == NULL);
+    CHECK(kmip_request_preview(client, KMIP_OPERATION_GET, &by_name, &preview, &error) ==
+          KMIP_STATUS_INVALID_REQUEST);
+    CHECK(preview == NULL);
+    kmip_error_free(error);
+    error = NULL;
+    CHECK(kmip_request_validate(client, 0x7777, &get, NULL) == KMIP_STATUS_INVALID_ARGUMENT);
+
+    /* A request is sent with more than its fields: an Asynchronous Indicator
+     * and fields of a vendor, which the server must find in the message. */
+    kmip_call call = KMIP_CALL_INIT;
+    call.asynchronous = KMIP_ASYNCHRONOUS_INDICATOR_PROHIBITED;
+    const kmip_item *fields[] = {kmip_item_text(0x540002, "a vendor's field")};
+    call.extensions.items = fields;
+    call.extensions.count = 1;
+    int before = trace.asynchronous + trace.vendor_fields;
+    /* The server of the test knows no vendor, and says what it found. */
+    CHECK(kmip_send_with(client, KMIP_OPERATION_GET, &get, &call, &got, &error) ==
+          KMIP_STATUS_SERVER);
+    CHECK(error != NULL && strstr(kmip_error_result_message(error), "0x540002") != NULL);
+    CHECK(!kmip_error_is_not_in_version(error));
+    kmip_error_free(error);
+    error = NULL;
+    CHECK(trace.asynchronous + trace.vendor_fields == before + 2);
+    call.extensions.count = 0;
+    OK(kmip_send_with(client, KMIP_OPERATION_GET, &get, &call, &got, &error));
+    CHECK(got.object_type == KMIP_OBJECT_TYPE_SYMMETRIC_KEY);
+    kmip_response_free(&got);
+    CHECK(trace.asynchronous + trace.vendor_fields == before + 3);
+    OK(kmip_send_with(client, KMIP_OPERATION_GET, &get, NULL, &got, &error));
+    kmip_response_free(&got);
+    CHECK(trace.asynchronous + trace.vendor_fields == before + 3);
+    call.asynchronous = 77;
+    CHECK(kmip_send_with(client, KMIP_OPERATION_GET, &get, &call, &got, &error) ==
+          KMIP_STATUS_INVALID_ARGUMENT);
+    kmip_error_free(error);
+    error = NULL;
+    kmip_item_free((kmip_item *)fields[0]);
+
+    /* An attribute of a later version is refused by the library, unless it
+     * is given to be sent as it is. */
+    kmip_create_request later = KMIP_CREATE_REQUEST_INIT;
+    later.object_type = KMIP_OBJECT_TYPE_SYMMETRIC_KEY;
+    kmip_attributes *checked = kmip_attributes_new();
+    kmip_attributes *raw = kmip_attributes_new();
+    CHECK(kmip_attributes_add_item(checked, kmip_item_text(KMIP_TAG_ROTATE_NAME, "next")));
+    CHECK(kmip_attributes_add_raw(raw, kmip_item_text(KMIP_TAG_ROTATE_NAME, "next")));
+    CHECK(!kmip_attributes_add_raw(raw, NULL));
+    CHECK(kmip_attributes_count(raw) == 1);
+    later.attributes = checked;
+    CHECK(kmip_request_validate(client, KMIP_OPERATION_CREATE, &later, &error) ==
+          KMIP_STATUS_INVALID_REQUEST);
+    kmip_error_free(error);
+    error = NULL;
+    later.attributes = raw;
+    OK(kmip_request_validate(client, KMIP_OPERATION_CREATE, &later, &error));
+    kmip_attributes_free(checked);
+    kmip_attributes_free(raw);
 
     /* An operation the server does not have. */
     kmip_activate_request activate = KMIP_ACTIVATE_REQUEST_INIT;
@@ -749,6 +873,9 @@ static void test_async(void)
         return;
     }
     CHECK(kmip_async_pool_version(pool) == KMIP_VERSION_2_1);
+    CHECK(kmip_async_pool_size(pool) == 3);
+    CHECK(kmip_async_pool_idle(pool) == 1);
+    CHECK(kmip_async_pool_size(NULL) == 0 && kmip_async_pool_idle(NULL) == 0);
     struct async_state state = {.pool = pool};
     pthread_mutex_init(&state.lock, NULL);
 

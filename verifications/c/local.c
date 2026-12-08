@@ -1,0 +1,762 @@
+/*
+ * Cryptography done on this side with OpenSSL: see local.h.
+ */
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <openssl/bn.h>
+#include <openssl/core_names.h>
+#include <openssl/ec.h>
+#include <openssl/err.h>
+#include <openssl/kdf.h>
+#include <openssl/objects.h>
+#include <openssl/param_build.h>
+#include <openssl/pkcs12.h>
+#include <openssl/rsa.h>
+
+#include "local.h"
+
+bool local_ok(session *s, bool worked)
+{
+    if (!worked) {
+        char reason[256] = "no error was recorded";
+        unsigned long code = ERR_get_error();
+        if (code != 0) {
+            ERR_error_string_n(code, reason, sizeof reason);
+        }
+        fail_wrong(s, "the local OpenSSL computation failed: %s", reason);
+    }
+    ERR_clear_error();
+    return worked;
+}
+
+/* Copies `length` bytes of `data` into bytes the session keeps. */
+static kmip_bytes kept_copy(session *s, const unsigned char *data, size_t length)
+{
+    return keep_bytes(s, data, length);
+}
+
+const EVP_MD *local_digest(uint32_t hashing_algorithm)
+{
+    const char *name;
+    switch (hashing_algorithm) {
+    case KMIP_HASHING_ALGORITHM_MD5:
+        name = "MD5";
+        break;
+    case KMIP_HASHING_ALGORITHM_SHA_1:
+        name = "SHA1";
+        break;
+    case KMIP_HASHING_ALGORITHM_SHA_224:
+        name = "SHA224";
+        break;
+    case KMIP_HASHING_ALGORITHM_SHA_256:
+        name = "SHA256";
+        break;
+    case KMIP_HASHING_ALGORITHM_SHA_384:
+        name = "SHA384";
+        break;
+    case KMIP_HASHING_ALGORITHM_SHA_512:
+        name = "SHA512";
+        break;
+    case KMIP_HASHING_ALGORITHM_SHA_512_224:
+        name = "SHA512-224";
+        break;
+    case KMIP_HASHING_ALGORITHM_SHA_512_256:
+        name = "SHA512-256";
+        break;
+    case KMIP_HASHING_ALGORITHM_SHA3_224:
+        name = "SHA3-224";
+        break;
+    case KMIP_HASHING_ALGORITHM_SHA3_256:
+        name = "SHA3-256";
+        break;
+    case KMIP_HASHING_ALGORITHM_SHA3_384:
+        name = "SHA3-384";
+        break;
+    case KMIP_HASHING_ALGORITHM_SHA3_512:
+        name = "SHA3-512";
+        break;
+    case KMIP_HASHING_ALGORITHM_RIPEMD_160:
+        name = "RIPEMD160";
+        break;
+    default:
+        return NULL;
+    }
+    return EVP_get_digestbyname(name);
+}
+
+bool local_hashed(session *s, uint32_t hashing_algorithm, kmip_bytes data, kmip_bytes *out)
+{
+    const EVP_MD *md = local_digest(hashing_algorithm);
+    unsigned char digest[EVP_MAX_MD_SIZE];
+    unsigned int length = 0;
+    if (md == NULL || EVP_Digest(data.data, data.len, digest, &length, md, NULL) != 1) {
+        ERR_clear_error();
+        return false;
+    }
+    *out = kept_copy(s, digest, length);
+    return true;
+}
+
+/* A MAC of `data` with the algorithm `name` ("HMAC", "CMAC") and the digest
+ * or cipher `detail` names. */
+static bool mac(session *s, const char *name, const char *detail_key, const char *detail,
+                kmip_bytes key, kmip_bytes data, kmip_bytes *out)
+{
+    bool done = false;
+    EVP_MAC *algorithm = EVP_MAC_fetch(NULL, name, NULL);
+    EVP_MAC_CTX *ctx = algorithm != NULL ? EVP_MAC_CTX_new(algorithm) : NULL;
+    char detail_copy[64];
+    snprintf(detail_copy, sizeof detail_copy, "%s", detail);
+    OSSL_PARAM parameters[] = {
+        OSSL_PARAM_construct_utf8_string(detail_key, detail_copy, 0),
+        OSSL_PARAM_construct_end(),
+    };
+    unsigned char result[EVP_MAX_MD_SIZE];
+    size_t length = 0;
+    if (ctx != NULL && EVP_MAC_init(ctx, key.data, key.len, parameters) == 1 &&
+        EVP_MAC_update(ctx, data.data, data.len) == 1 &&
+        EVP_MAC_final(ctx, result, &length, sizeof result) == 1) {
+        *out = kept_copy(s, result, length);
+        done = true;
+    }
+    EVP_MAC_CTX_free(ctx);
+    EVP_MAC_free(algorithm);
+    return done;
+}
+
+bool local_hmac(session *s, uint32_t hashing_algorithm, kmip_bytes key, kmip_bytes data,
+                kmip_bytes *out)
+{
+    const EVP_MD *md = local_digest(hashing_algorithm);
+    bool done = md != NULL &&
+                mac(s, "HMAC", OSSL_MAC_PARAM_DIGEST, EVP_MD_get0_name(md), key, data, out);
+    if (!done) {
+        ERR_clear_error();
+    }
+    return done;
+}
+
+bool local_cmac(session *s, kmip_bytes key, kmip_bytes data, kmip_bytes *out)
+{
+    const char *cipher =
+        key.len == 16 ? "AES-128-CBC" : key.len == 24 ? "AES-192-CBC" : "AES-256-CBC";
+    return mac(s, "CMAC", OSSL_MAC_PARAM_CIPHER, cipher, key, data, out);
+}
+
+bool local_crypt(session *s, const EVP_CIPHER *cipher, bool encrypt, kmip_bytes key,
+                 kmip_bytes iv, kmip_bytes data, bool padding, kmip_bytes *out)
+{
+    bool done = false;
+    EVP_CIPHER_CTX *ctx = EVP_CIPHER_CTX_new();
+    unsigned char *buffer = allocate(data.len + EVP_MAX_BLOCK_LENGTH + 16);
+    int written = 0, more = 0;
+    if (ctx != NULL && cipher != NULL && (size_t)EVP_CIPHER_get_key_length(cipher) == key.len &&
+        EVP_CipherInit_ex(ctx, cipher, NULL, key.data, iv.data, encrypt ? 1 : 0) == 1 &&
+        EVP_CIPHER_CTX_set_padding(ctx, padding ? 1 : 0) == 1 &&
+        EVP_CipherUpdate(ctx, buffer, &written, data.data, (int)data.len) == 1 &&
+        EVP_CipherFinal_ex(ctx, buffer + written, &more) == 1) {
+        *out = kept_copy(s, buffer, (size_t)(written + more));
+        done = true;
+    }
+    EVP_CIPHER_CTX_free(ctx);
+    free(buffer);
+    return done;
+}
+
+bool local_open(session *s, const EVP_CIPHER *cipher, kmip_bytes key, kmip_bytes iv,
+                kmip_bytes aad, kmip_bytes ciphertext, kmip_bytes tag, kmip_bytes *out)
+{
+    bool done = false;
+    EVP_CIPHER_CTX *ctx = EVP_CIPHER_CTX_new();
+    unsigned char *buffer = allocate(ciphertext.len + EVP_MAX_BLOCK_LENGTH);
+    int written = 0, more = 0, ignored = 0;
+    /* The tag is copied because OpenSSL wants it writable. */
+    unsigned char tag_copy[64];
+    if (ctx != NULL && cipher != NULL && tag.len <= sizeof tag_copy) {
+        if (tag.len > 0) {
+            memcpy(tag_copy, tag.data, tag.len);
+        }
+        /* CCM has rules of its own in OpenSSL: the tag goes in before the
+         * key, the length of the text is announced before the associated
+         * data, and the one update both decrypts and verifies (there is no
+         * final step). */
+        bool ccm = EVP_CIPHER_get_mode(cipher) == EVP_CIPH_CCM_MODE;
+        done = EVP_DecryptInit_ex(ctx, cipher, NULL, NULL, NULL) == 1 &&
+               EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_AEAD_SET_IVLEN, (int)iv.len, NULL) == 1 &&
+               (!ccm ||
+                EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_AEAD_SET_TAG, (int)tag.len, tag_copy) == 1) &&
+               EVP_DecryptInit_ex(ctx, NULL, NULL, key.data, iv.data) == 1 &&
+               (ccm ||
+                EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_AEAD_SET_TAG, (int)tag.len, tag_copy) == 1) &&
+               (!ccm ||
+                EVP_DecryptUpdate(ctx, NULL, &ignored, NULL, (int)ciphertext.len) == 1) &&
+               (aad.len == 0 ||
+                EVP_DecryptUpdate(ctx, NULL, &ignored, aad.data, (int)aad.len) == 1) &&
+               EVP_DecryptUpdate(ctx, buffer, &written, ciphertext.data, (int)ciphertext.len) ==
+                   1 &&
+               (ccm || EVP_DecryptFinal_ex(ctx, buffer + written, &more) == 1);
+    }
+    if (done) {
+        *out = kept_copy(s, buffer, (size_t)(written + more));
+    }
+    EVP_CIPHER_CTX_free(ctx);
+    free(buffer);
+    return done;
+}
+
+bool local_seal(session *s, const EVP_CIPHER *cipher, kmip_bytes key, kmip_bytes iv,
+                kmip_bytes aad, kmip_bytes plaintext, kmip_bytes *ciphertext, kmip_bytes *tag)
+{
+    EVP_CIPHER_CTX *ctx = EVP_CIPHER_CTX_new();
+    unsigned char *buffer = allocate(plaintext.len + EVP_MAX_BLOCK_LENGTH);
+    unsigned char tag_bytes[16];
+    int written = 0, more = 0, ignored = 0;
+    /* CCM wants the length of the tag before the key and the length of the
+     * text before the associated data; the other modes want neither. */
+    bool ccm = cipher != NULL && EVP_CIPHER_get_mode(cipher) == EVP_CIPH_CCM_MODE;
+    bool done =
+        ctx != NULL && cipher != NULL && EVP_EncryptInit_ex(ctx, cipher, NULL, NULL, NULL) == 1 &&
+        EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_AEAD_SET_IVLEN, (int)iv.len, NULL) == 1 &&
+        (!ccm ||
+         EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_AEAD_SET_TAG, (int)sizeof tag_bytes, NULL) == 1) &&
+        EVP_EncryptInit_ex(ctx, NULL, NULL, key.data, iv.data) == 1 &&
+        (!ccm || EVP_EncryptUpdate(ctx, NULL, &ignored, NULL, (int)plaintext.len) == 1) &&
+        (aad.len == 0 || EVP_EncryptUpdate(ctx, NULL, &ignored, aad.data, (int)aad.len) == 1) &&
+        EVP_EncryptUpdate(ctx, buffer, &written, plaintext.data, (int)plaintext.len) == 1 &&
+        EVP_EncryptFinal_ex(ctx, buffer + written, &more) == 1 &&
+        EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_AEAD_GET_TAG, (int)sizeof tag_bytes, tag_bytes) == 1;
+    if (done) {
+        *ciphertext = kept_copy(s, buffer, (size_t)(written + more));
+        *tag = kept_copy(s, tag_bytes, sizeof tag_bytes);
+    }
+    EVP_CIPHER_CTX_free(ctx);
+    free(buffer);
+    return done;
+}
+
+const EVP_CIPHER *local_aes_gcm(kmip_bytes key)
+{
+    return key.len == 16 ? EVP_aes_128_gcm() : key.len == 24 ? EVP_aes_192_gcm()
+                                                              : EVP_aes_256_gcm();
+}
+
+static const EVP_CIPHER *aes_key_wrap(kmip_bytes kek, bool padded)
+{
+    if (padded) {
+        return kek.len == 16   ? EVP_aes_128_wrap_pad()
+               : kek.len == 24 ? EVP_aes_192_wrap_pad()
+                               : EVP_aes_256_wrap_pad();
+    }
+    return kek.len == 16 ? EVP_aes_128_wrap() : kek.len == 24 ? EVP_aes_192_wrap()
+                                                               : EVP_aes_256_wrap();
+}
+
+static bool key_wrap(session *s, bool wrap, kmip_bytes kek, kmip_bytes input, bool padded,
+                     kmip_bytes *out)
+{
+    bool done = false;
+    EVP_CIPHER_CTX *ctx = EVP_CIPHER_CTX_new();
+    unsigned char *buffer = allocate(input.len + 32);
+    int written = 0, more = 0;
+    if (ctx != NULL) {
+        /* OpenSSL refuses these modes unless it is told they are wanted. */
+        EVP_CIPHER_CTX_set_flags(ctx, EVP_CIPHER_CTX_FLAG_WRAP_ALLOW);
+        if (EVP_CipherInit_ex(ctx, aes_key_wrap(kek, padded), NULL, kek.data, NULL,
+                              wrap ? 1 : 0) == 1 &&
+            EVP_CipherUpdate(ctx, buffer, &written, input.data, (int)input.len) == 1 &&
+            EVP_CipherFinal_ex(ctx, buffer + written, &more) == 1) {
+            *out = kept_copy(s, buffer, (size_t)(written + more));
+            done = true;
+        }
+    }
+    EVP_CIPHER_CTX_free(ctx);
+    free(buffer);
+    return done;
+}
+
+bool local_aes_unwrap(session *s, kmip_bytes kek, kmip_bytes wrapped, bool padded,
+                      kmip_bytes *out)
+{
+    return key_wrap(s, false, kek, wrapped, padded, out);
+}
+
+bool local_aes_wrap(session *s, kmip_bytes kek, kmip_bytes key, bool padded, kmip_bytes *out)
+{
+    return key_wrap(s, true, kek, key, padded, out);
+}
+
+bool local_pbkdf2(session *s, uint32_t hashing_algorithm, kmip_bytes password, kmip_bytes salt,
+                  int iterations, size_t length, kmip_bytes *out)
+{
+    const EVP_MD *md = local_digest(hashing_algorithm);
+    unsigned char *derived = keep_new(s, length);
+    if (md == NULL || PKCS5_PBKDF2_HMAC((const char *)password.data, (int)password.len, salt.data,
+                                        (int)salt.len, iterations, md, (int)length,
+                                        derived) != 1) {
+        ERR_clear_error();
+        return false;
+    }
+    out->data = derived;
+    out->len = length;
+    return true;
+}
+
+bool local_hkdf(session *s, uint32_t hashing_algorithm, kmip_bytes key, kmip_bytes salt,
+                kmip_bytes info, size_t length, kmip_bytes *out)
+{
+    const EVP_MD *md;
+    switch (hashing_algorithm) {
+    case KMIP_HASHING_ALGORITHM_SHA_1:
+        md = EVP_sha1();
+        break;
+    case KMIP_HASHING_ALGORITHM_SHA_384:
+        md = EVP_sha384();
+        break;
+    case KMIP_HASHING_ALGORITHM_SHA_512:
+        md = EVP_sha512();
+        break;
+    default:
+        md = EVP_sha256();
+        break;
+    }
+    unsigned char *derived = keep_new(s, length);
+    size_t derived_length = length;
+    EVP_PKEY_CTX *ctx = EVP_PKEY_CTX_new_id(EVP_PKEY_HKDF, NULL);
+    bool done = ctx != NULL && EVP_PKEY_derive_init(ctx) == 1 &&
+                EVP_PKEY_CTX_set_hkdf_md(ctx, md) == 1 &&
+                EVP_PKEY_CTX_set1_hkdf_key(ctx, key.data, (int)key.len) == 1 &&
+                (salt.len == 0 || EVP_PKEY_CTX_set1_hkdf_salt(ctx, salt.data, (int)salt.len) == 1) &&
+                (info.len == 0 || EVP_PKEY_CTX_add1_hkdf_info(ctx, info.data, (int)info.len) == 1) &&
+                EVP_PKEY_derive(ctx, derived, &derived_length) == 1;
+    EVP_PKEY_CTX_free(ctx);
+    out->data = derived;
+    out->len = derived_length;
+    return done;
+}
+
+/* ---- Keys made once for the whole run -------------------------------------- */
+
+static EVP_PKEY *run_keys[8];
+static size_t run_key_count = 0;
+
+static void free_run_keys(void)
+{
+    for (size_t i = 0; i < run_key_count; i++) {
+        EVP_PKEY_free(run_keys[i]);
+    }
+    run_key_count = 0;
+}
+
+/* Remembers a key made for the whole run, to free it when the program ends.
+ * A key that could not be made ends the program: this OpenSSL cannot do
+ * what the verification needs. */
+static EVP_PKEY *for_the_run(EVP_PKEY *key, const char *what)
+{
+    if (key == NULL) {
+        fprintf(stderr, "kmipkit-verify-c: OpenSSL cannot make %s\n", what);
+        exit(1);
+    }
+    if (run_key_count == 0) {
+        atexit(free_run_keys);
+    }
+    run_keys[run_key_count++] = key;
+    return key;
+}
+
+EVP_PKEY *local_rsa(void)
+{
+    static EVP_PKEY *key = NULL;
+    if (key == NULL) {
+        key = for_the_run(EVP_RSA_gen(2048), "an RSA key");
+    }
+    return key;
+}
+
+EVP_PKEY *local_ec(int curve)
+{
+    static EVP_PKEY *p256 = NULL, *p384 = NULL, *p521 = NULL, *k256 = NULL;
+    EVP_PKEY **cell = curve == NID_X9_62_prime256v1 ? &p256
+                      : curve == NID_secp384r1      ? &p384
+                      : curve == NID_secp521r1      ? &p521
+                                                    : &k256;
+    if (*cell == NULL) {
+        *cell = for_the_run(EVP_EC_gen(OBJ_nid2sn(curve)), "an EC key");
+    }
+    return *cell;
+}
+
+EVP_PKEY *local_dsa(void)
+{
+    static EVP_PKEY *key = NULL;
+    if (key == NULL) {
+        EVP_PKEY *parameters = NULL, *made = NULL;
+        EVP_PKEY_CTX *ctx = EVP_PKEY_CTX_new_from_name(NULL, "DSA", NULL);
+        if (ctx != NULL && EVP_PKEY_paramgen_init(ctx) == 1 &&
+            EVP_PKEY_CTX_set_dsa_paramgen_bits(ctx, 2048) == 1) {
+            EVP_PKEY_paramgen(ctx, &parameters);
+        }
+        EVP_PKEY_CTX_free(ctx);
+        ctx = parameters != NULL ? EVP_PKEY_CTX_new_from_pkey(NULL, parameters, NULL) : NULL;
+        if (ctx != NULL && EVP_PKEY_keygen_init(ctx) == 1) {
+            EVP_PKEY_keygen(ctx, &made);
+        }
+        EVP_PKEY_CTX_free(ctx);
+        EVP_PKEY_free(parameters);
+        key = for_the_run(made, "a DSA key");
+    }
+    return key;
+}
+
+static void free_key(void *key)
+{
+    EVP_PKEY_free(key);
+}
+
+EVP_PKEY *local_keep_key(session *s, EVP_PKEY *key)
+{
+    if (key != NULL) {
+        keep_other(s, key, free_key);
+    }
+    return key;
+}
+
+bool local_ec_point(session *s, EVP_PKEY *key, kmip_bytes *out)
+{
+    unsigned char *point = NULL;
+    size_t length = EVP_PKEY_get1_encoded_public_key(key, &point);
+    if (length == 0) {
+        return false;
+    }
+    *out = kept_copy(s, point, length);
+    OPENSSL_free(point);
+    return true;
+}
+
+EVP_PKEY *local_ec_public(session *s, int curve, kmip_bytes point)
+{
+    EVP_PKEY *key = NULL;
+    char group[64];
+    snprintf(group, sizeof group, "%s", OBJ_nid2sn(curve));
+    OSSL_PARAM parameters[] = {
+        OSSL_PARAM_construct_utf8_string(OSSL_PKEY_PARAM_GROUP_NAME, group, 0),
+        OSSL_PARAM_construct_octet_string(OSSL_PKEY_PARAM_PUB_KEY, (void *)(uintptr_t)point.data,
+                                          point.len),
+        OSSL_PARAM_construct_end(),
+    };
+    EVP_PKEY_CTX *ctx = EVP_PKEY_CTX_new_from_name(NULL, "EC", NULL);
+    if (ctx == NULL || EVP_PKEY_fromdata_init(ctx) != 1 ||
+        EVP_PKEY_fromdata(ctx, &key, EVP_PKEY_PUBLIC_KEY, parameters) != 1) {
+        key = NULL;
+    }
+    EVP_PKEY_CTX_free(ctx);
+    return local_keep_key(s, key);
+}
+
+EVP_PKEY *local_rsa_public(session *s, kmip_bytes modulus, kmip_bytes exponent)
+{
+    EVP_PKEY *key = NULL;
+    BIGNUM *n = BN_bin2bn(modulus.data, (int)modulus.len, NULL);
+    BIGNUM *e = BN_bin2bn(exponent.data, (int)exponent.len, NULL);
+    OSSL_PARAM_BLD *builder = OSSL_PARAM_BLD_new();
+    OSSL_PARAM *parameters = NULL;
+    if (n != NULL && e != NULL && builder != NULL &&
+        OSSL_PARAM_BLD_push_BN(builder, OSSL_PKEY_PARAM_RSA_N, n) == 1 &&
+        OSSL_PARAM_BLD_push_BN(builder, OSSL_PKEY_PARAM_RSA_E, e) == 1) {
+        parameters = OSSL_PARAM_BLD_to_param(builder);
+    }
+    EVP_PKEY_CTX *ctx = EVP_PKEY_CTX_new_from_name(NULL, "RSA", NULL);
+    if (parameters == NULL || ctx == NULL || EVP_PKEY_fromdata_init(ctx) != 1 ||
+        EVP_PKEY_fromdata(ctx, &key, EVP_PKEY_PUBLIC_KEY, parameters) != 1) {
+        key = NULL;
+    }
+    EVP_PKEY_CTX_free(ctx);
+    OSSL_PARAM_free(parameters);
+    OSSL_PARAM_BLD_free(builder);
+    BN_free(n);
+    BN_free(e);
+    return local_keep_key(s, key);
+}
+
+EVP_PKEY *local_public_key_from_der(session *s, kmip_bytes der)
+{
+    const unsigned char *cursor = der.data;
+    return local_keep_key(s, d2i_PUBKEY(NULL, &cursor, (long)der.len));
+}
+
+bool local_public_key_to_der(session *s, EVP_PKEY *key, kmip_bytes *out)
+{
+    unsigned char *der = NULL;
+    int length = i2d_PUBKEY(key, &der);
+    if (length <= 0) {
+        return false;
+    }
+    *out = kept_copy(s, der, (size_t)length);
+    OPENSSL_free(der);
+    return true;
+}
+
+bool local_private_key_to_pkcs8(session *s, EVP_PKEY *key, kmip_bytes *out)
+{
+    unsigned char *der = NULL;
+    PKCS8_PRIV_KEY_INFO *info = EVP_PKEY2PKCS8(key);
+    int length = info != NULL ? i2d_PKCS8_PRIV_KEY_INFO(info, &der) : 0;
+    PKCS8_PRIV_KEY_INFO_free(info);
+    if (length <= 0) {
+        return false;
+    }
+    *out = kept_copy(s, der, (size_t)length);
+    OPENSSL_clear_free(der, (size_t)length);
+    return true;
+}
+
+bool local_key_number(session *s, EVP_PKEY *key, const char *parameter, kmip_bytes *out)
+{
+    BIGNUM *number = NULL;
+    if (EVP_PKEY_get_bn_param(key, parameter, &number) != 1) {
+        return false;
+    }
+    size_t length = (size_t)BN_num_bytes(number);
+    unsigned char *bytes = keep_new(s, length);
+    BN_bn2bin(number, bytes);
+    BN_clear_free(number);
+    out->data = bytes;
+    out->len = length;
+    return true;
+}
+
+/* ---- Signatures and RSA encryption ----------------------------------------- */
+
+/* Sets the padding of an RSA signature; `salt_length` is what PSS uses. */
+static bool set_scheme(EVP_PKEY_CTX *ctx, local_rsa_scheme scheme, int salt_length)
+{
+    switch (scheme) {
+    case LOCAL_RSA_PKCS1:
+        return EVP_PKEY_CTX_set_rsa_padding(ctx, RSA_PKCS1_PADDING) == 1;
+    case LOCAL_RSA_PSS:
+        return EVP_PKEY_CTX_set_rsa_padding(ctx, RSA_PKCS1_PSS_PADDING) == 1 &&
+               EVP_PKEY_CTX_set_rsa_pss_saltlen(ctx, salt_length) == 1;
+    default:
+        return true;
+    }
+}
+
+bool local_verify(session *s, EVP_PKEY *key, uint32_t hashing_algorithm, local_rsa_scheme scheme,
+                  kmip_bytes data, kmip_bytes signature, bool *valid)
+{
+    (void)s;
+    EVP_MD_CTX *ctx = EVP_MD_CTX_new();
+    EVP_PKEY_CTX *key_ctx = NULL;
+    const EVP_MD *md = hashing_algorithm != 0 ? local_digest(hashing_algorithm) : NULL;
+    /* Any salt length is accepted: the server chooses it. */
+    bool ready = ctx != NULL && key != NULL &&
+                 EVP_DigestVerifyInit(ctx, &key_ctx, md, NULL, key) == 1 &&
+                 set_scheme(key_ctx, scheme, RSA_PSS_SALTLEN_AUTO);
+    if (ready) {
+        int result = EVP_DigestVerify(ctx, signature.data, signature.len, data.data, data.len);
+        *valid = result == 1;
+        /* A signature that does not verify is an answer, not a failure. */
+        ERR_clear_error();
+    }
+    EVP_MD_CTX_free(ctx);
+    return ready;
+}
+
+bool local_sign(session *s, EVP_PKEY *key, uint32_t hashing_algorithm, local_rsa_scheme scheme,
+                kmip_bytes data, kmip_bytes *out)
+{
+    EVP_MD_CTX *ctx = EVP_MD_CTX_new();
+    EVP_PKEY_CTX *key_ctx = NULL;
+    const EVP_MD *md = hashing_algorithm != 0 ? local_digest(hashing_algorithm) : NULL;
+    size_t length = 0;
+    unsigned char *signature = NULL;
+    bool done = ctx != NULL && key != NULL &&
+                EVP_DigestSignInit(ctx, &key_ctx, md, NULL, key) == 1 &&
+                set_scheme(key_ctx, scheme, RSA_PSS_SALTLEN_DIGEST) &&
+                EVP_DigestSign(ctx, NULL, &length, data.data, data.len) == 1;
+    if (done) {
+        signature = allocate(length);
+        done = EVP_DigestSign(ctx, signature, &length, data.data, data.len) == 1;
+    }
+    if (done) {
+        *out = kept_copy(s, signature, length);
+    }
+    free(signature);
+    EVP_MD_CTX_free(ctx);
+    return done;
+}
+
+static bool rsa_crypt(session *s, bool encrypt, EVP_PKEY *key, uint32_t hashing_algorithm,
+                      kmip_bytes data, kmip_bytes *out)
+{
+    const EVP_MD *md = hashing_algorithm != 0 ? local_digest(hashing_algorithm) : NULL;
+    EVP_PKEY_CTX *ctx = key != NULL ? EVP_PKEY_CTX_new(key, NULL) : NULL;
+    bool done = ctx != NULL &&
+                (encrypt ? EVP_PKEY_encrypt_init(ctx) : EVP_PKEY_decrypt_init(ctx)) == 1;
+    if (done && md != NULL) {
+        done = EVP_PKEY_CTX_set_rsa_padding(ctx, RSA_PKCS1_OAEP_PADDING) == 1 &&
+               EVP_PKEY_CTX_set_rsa_oaep_md(ctx, md) == 1 &&
+               EVP_PKEY_CTX_set_rsa_mgf1_md(ctx, md) == 1;
+    } else if (done) {
+        done = EVP_PKEY_CTX_set_rsa_padding(ctx, RSA_PKCS1_PADDING) == 1;
+    }
+    size_t length = 0;
+    unsigned char *result = NULL;
+    if (done) {
+        done = (encrypt ? EVP_PKEY_encrypt(ctx, NULL, &length, data.data, data.len)
+                        : EVP_PKEY_decrypt(ctx, NULL, &length, data.data, data.len)) == 1;
+    }
+    if (done) {
+        result = allocate(length);
+        done = (encrypt ? EVP_PKEY_encrypt(ctx, result, &length, data.data, data.len)
+                        : EVP_PKEY_decrypt(ctx, result, &length, data.data, data.len)) == 1;
+    }
+    if (done) {
+        *out = kept_copy(s, result, length);
+    }
+    free(result);
+    EVP_PKEY_CTX_free(ctx);
+    return done;
+}
+
+bool local_rsa_encrypt(session *s, EVP_PKEY *key, uint32_t hashing_algorithm, kmip_bytes data,
+                       kmip_bytes *out)
+{
+    return rsa_crypt(s, true, key, hashing_algorithm, data, out);
+}
+
+bool local_rsa_decrypt(session *s, EVP_PKEY *key, uint32_t hashing_algorithm, kmip_bytes data,
+                       kmip_bytes *out)
+{
+    return rsa_crypt(s, false, key, hashing_algorithm, data, out);
+}
+
+/* ---- Certificates ------------------------------------------------------------ */
+
+static bool add_entry(X509_NAME *name, const char *field, const char *value)
+{
+    return X509_NAME_add_entry_by_txt(name, field, MBSTRING_UTF8, (const unsigned char *)value,
+                                      -1, -1, 0) == 1;
+}
+
+/* C=ES, O=KMIPKit interoperability, CN=<common name>. */
+static X509_NAME *subject(const char *common_name)
+{
+    X509_NAME *name = X509_NAME_new();
+    if (name != NULL && add_entry(name, "C", "ES") &&
+        add_entry(name, "O", "KMIPKit interoperability") && add_entry(name, "CN", common_name)) {
+        return name;
+    }
+    X509_NAME_free(name);
+    return NULL;
+}
+
+/* A self-signed certificate for `key`, valid for 30 days from now. */
+static X509 *self_signed(EVP_PKEY *key, const char *common_name)
+{
+    X509 *certificate = X509_new();
+    X509_NAME *name = subject(common_name);
+    bool done = certificate != NULL && name != NULL && X509_set_version(certificate, 2) == 1 &&
+                ASN1_INTEGER_set(X509_get_serialNumber(certificate), 0x12345678) == 1 &&
+                X509_set_subject_name(certificate, name) == 1 &&
+                X509_set_issuer_name(certificate, name) == 1 &&
+                X509_set_pubkey(certificate, key) == 1 &&
+                X509_gmtime_adj(X509_getm_notBefore(certificate), 0) != NULL &&
+                X509_gmtime_adj(X509_getm_notAfter(certificate), 30L * 24 * 3600) != NULL &&
+                X509_sign(certificate, key, EVP_sha256()) > 0;
+    X509_NAME_free(name);
+    if (!done) {
+        X509_free(certificate);
+        return NULL;
+    }
+    return certificate;
+}
+
+bool local_certificate(session *s, EVP_PKEY *key, const char *common_name, kmip_bytes *out)
+{
+    X509 *certificate = self_signed(key, common_name);
+    unsigned char *der = NULL;
+    int length = certificate != NULL ? i2d_X509(certificate, &der) : 0;
+    X509_free(certificate);
+    if (length <= 0) {
+        return false;
+    }
+    *out = kept_copy(s, der, (size_t)length);
+    OPENSSL_free(der);
+    return true;
+}
+
+bool local_certificate_request(session *s, EVP_PKEY *key, const char *common_name,
+                               kmip_bytes *out)
+{
+    X509_REQ *request = X509_REQ_new();
+    X509_NAME *name = subject(common_name);
+    unsigned char *der = NULL;
+    int length = 0;
+    if (request != NULL && name != NULL && X509_REQ_set_version(request, 0) == 1 &&
+        X509_REQ_set_subject_name(request, name) == 1 && X509_REQ_set_pubkey(request, key) == 1 &&
+        X509_REQ_sign(request, key, EVP_sha256()) > 0) {
+        length = i2d_X509_REQ(request, &der);
+    }
+    X509_NAME_free(name);
+    X509_REQ_free(request);
+    if (length <= 0) {
+        return false;
+    }
+    *out = kept_copy(s, der, (size_t)length);
+    OPENSSL_free(der);
+    return true;
+}
+
+bool local_pkcs12(session *s, EVP_PKEY *key, const char *password, kmip_bytes *out)
+{
+    X509 *certificate = self_signed(key, "kmipkit-interop-pkcs12");
+    PKCS12 *archive = certificate != NULL ? PKCS12_create(password, "kmipkit-interop", key,
+                                                          certificate, NULL, 0, 0, 0, 0, 0)
+                                          : NULL;
+    unsigned char *der = NULL;
+    int length = archive != NULL ? i2d_PKCS12(archive, &der) : 0;
+    PKCS12_free(archive);
+    X509_free(certificate);
+    if (length <= 0) {
+        return false;
+    }
+    *out = kept_copy(s, der, (size_t)length);
+    OPENSSL_free(der);
+    return true;
+}
+
+static void free_certificate(void *certificate)
+{
+    X509_free(certificate);
+}
+
+X509 *local_x509_from_der(session *s, kmip_bytes der)
+{
+    const unsigned char *cursor = der.data;
+    X509 *certificate = d2i_X509(NULL, &cursor, (long)der.len);
+    if (certificate != NULL) {
+        keep_other(s, certificate, free_certificate);
+    }
+    return certificate;
+}
+
+const char *local_subject(session *s, X509 *certificate)
+{
+    X509_NAME *name = X509_get_subject_name(certificate);
+    text printed = {0};
+    text_add(&printed, "[");
+    for (int i = 0; i < X509_NAME_entry_count(name); i++) {
+        X509_NAME_ENTRY *entry = X509_NAME_get_entry(name, i);
+        const char *field = OBJ_nid2ln(OBJ_obj2nid(X509_NAME_ENTRY_get_object(entry)));
+        unsigned char *value = NULL;
+        int length = ASN1_STRING_to_UTF8(&value, X509_NAME_ENTRY_get_data(entry));
+        text_addf(&printed, "%s%s = \"%.*s\"", i > 0 ? ", " : "", field != NULL ? field : "?",
+                  length > 0 ? length : 0, value != NULL ? (const char *)value : "");
+        OPENSSL_free(value);
+    }
+    text_add(&printed, "]");
+    return keep_memory(s, printed.data);
+}

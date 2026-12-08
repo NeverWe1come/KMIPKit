@@ -1,0 +1,151 @@
+/*
+ * Use the server from several threads with a pool of connections.
+ *
+ * A client is one connection and serves one request at a time. A pool
+ * opens connections as they are needed, up to a limit, and lends them to
+ * whichever thread asks. This is what a web service does: one pool for the
+ * process, a client per request being handled.
+ *
+ *   ./pool
+ */
+
+#include "common.h"
+
+#include <pthread.h>
+
+#define THREADS 8
+#define CONNECTIONS 3
+#define MESSAGES 10
+
+/* What a thread is given, and where it leaves how it went. */
+struct worker {
+    pthread_t thread;
+    int number;
+    /* The pool is the one thing of the library threads may share. */
+    const kmip_pool *pool;
+    const char *key;
+    kmip_status status;
+    kmip_error *error;
+};
+
+static void *work(void *argument)
+{
+    struct worker *worker = argument;
+
+    kmip_item *parameters = kmip_item_structure(KMIP_TAG_CRYPTOGRAPHIC_PARAMETERS);
+    kmip_item_add(parameters, kmip_item_enumeration(KMIP_TAG_BLOCK_CIPHER_MODE,
+                                                    KMIP_BLOCK_CIPHER_MODE_GCM));
+    kmip_item_add(parameters, kmip_item_enumeration(KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM,
+                                                    KMIP_CRYPTOGRAPHIC_ALGORITHM_AES));
+
+    for (int message = 0; message < MESSAGES && worker->status == KMIP_STATUS_OK; message++) {
+        /* Waits here if the three connections are in use. */
+        kmip_client *client = NULL;
+        worker->status = kmip_pool_get(worker->pool, &client, &worker->error);
+        if (worker->status != KMIP_STATUS_OK) {
+            break;
+        }
+        char text[64];
+        int length = snprintf(text, sizeof text, "message %d of worker %d", message,
+                              worker->number);
+        kmip_encrypt_request encrypt = KMIP_ENCRYPT_REQUEST_INIT;
+        encrypt.unique_identifier.text = worker->key;
+        encrypt.cryptographic_parameters = parameters;
+        encrypt.data.data = (const uint8_t *)text;
+        encrypt.data.len = (size_t)length;
+        kmip_encrypt_response encrypted = {0};
+        worker->status = kmip_encrypt(client, &encrypt, &encrypted, &worker->error);
+        kmip_response_free(&encrypted);
+        /* Freeing a client of a pool gives its connection back. */
+        kmip_client_free(client);
+    }
+    kmip_item_free(parameters);
+    return NULL;
+}
+
+static kmip_status example(kmip_error **error)
+{
+    /*
+     * Nothing is opened yet: connections are made when first needed.
+     *
+     * How the program reaches the server is said here, once, in the
+     * options: retries, the pool, and
+     * `options.connection = KMIP_CONNECTION_PER_REQUEST` to open and close
+     * a connection for each request instead of keeping them open.
+     *
+     * Every client of the pool opens a new connection by itself if its own
+     * is lost, and sends again a request that only reads. `retry` says how
+     * many times and how long to wait: here three, after 100, 200 and 400
+     * milliseconds.
+     */
+    kmip_retry retry = {.attempts = 3, .delay_ms = 100};
+    kmip_options options = common_options();
+    options.retry = &retry;
+    kmip_pool *pool = NULL;
+    kmip_status status = kmip_pool_new(&options, CONNECTIONS, &pool, error);
+    if (status != KMIP_STATUS_OK) {
+        return status;
+    }
+
+    char name[64];
+    common_unique_name(name, sizeof name, "pool");
+    char *key = NULL;
+    kmip_client *client = NULL;
+    status = kmip_pool_get(pool, &client, error);
+    if (status != KMIP_STATUS_OK) {
+        goto done;
+    }
+    status = common_create_aes_key(
+        client, name, KMIP_CRYPTOGRAPHIC_USAGE_MASK_ENCRYPT | KMIP_CRYPTOGRAPHIC_USAGE_MASK_DECRYPT,
+        &key, error);
+    if (status == KMIP_STATUS_OK) {
+        status = common_activate(client, key, error);
+    }
+    /* The client goes back to the pool here, when it is freed. */
+    kmip_client_free(client);
+    client = NULL;
+
+    if (status == KMIP_STATUS_OK) {
+        double started = common_milliseconds();
+        struct worker workers[THREADS];
+        for (int i = 0; i < THREADS; i++) {
+            workers[i] = (struct worker){.number = i, .pool = pool, .key = key};
+            if (pthread_create(&workers[i].thread, NULL, work, &workers[i]) != 0) {
+                fprintf(stderr, "could not start a thread\n");
+                exit(EXIT_FAILURE);
+            }
+        }
+        for (int i = 0; i < THREADS; i++) {
+            pthread_join(workers[i].thread, NULL);
+            /* The first failure is the one reported. */
+            if (workers[i].status != KMIP_STATUS_OK && status == KMIP_STATUS_OK) {
+                status = workers[i].status;
+                *error = workers[i].error;
+            } else {
+                kmip_error_free(workers[i].error);
+            }
+        }
+        printf("%d messages encrypted by %d threads over %zu connections in %.3f ms\n",
+               THREADS * MESSAGES, THREADS, kmip_pool_idle(pool),
+               common_milliseconds() - started);
+    }
+
+    /* Remove the key, whatever happened. */
+    if (key != NULL && kmip_pool_get(pool, &client, NULL) == KMIP_STATUS_OK) {
+        common_retire(client, key);
+        kmip_client_free(client);
+    }
+
+done:
+    free(key);
+    /* The clients a pool lent are freed before it. */
+    kmip_pool_free(pool);
+    return status;
+}
+
+int main(void)
+{
+    kmip_error *error = NULL;
+    kmip_status status = example(&error);
+    return status == KMIP_STATUS_OK ? EXIT_SUCCESS : common_report(status, error);
+}

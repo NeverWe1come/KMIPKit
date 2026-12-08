@@ -22,14 +22,22 @@ use crate::status::{Failure, guard_pointer};
 #[derive(Debug, Default, Clone)]
 pub struct kmip_attributes {
     pub(crate) items: Vec<Ttlv>,
+    /// Which of them (by position) are sent as they are.
+    as_they_are: Vec<usize>,
 }
 
 impl kmip_attributes {
     /// What the Rust API calls the list, in `version`.
     pub(crate) fn read(&self, version: Version) -> Result<Vec<Attribute>, Failure> {
-        let attributes = self.items.iter();
+        let attributes = self.items.iter().enumerate();
         Ok(attributes
-            .map(|item| Attribute::decode(item, version))
+            .map(|(position, item)| {
+                if self.as_they_are.contains(&position) {
+                    Ok(Attribute::Other(item.clone()))
+                } else {
+                    Attribute::decode(item, version)
+                }
+            })
             .collect::<Result<_, _>>()?)
     }
 
@@ -38,8 +46,9 @@ impl kmip_attributes {
         let attributes = attributes.iter();
         Ok(kmip_attributes {
             items: attributes
-                .map(|attribute| attribute.encode(version))
+                .map(|attribute| crate::convert::as_received(version, |v| attribute.encode(v)))
                 .collect::<Result<_, _>>()?,
+            as_they_are: Vec::new(),
         })
     }
 }
@@ -76,8 +85,8 @@ pub unsafe extern "C" fn kmip_attributes_free(attributes: *mut kmip_attributes) 
     }
 }
 
-/// Adds an attribute whose value is an Integer (or a bit mask: *Cryptographic
-/// Usage Mask*, *Cryptographic Length*...). Like every `kmip_attributes_add_*`,
+/// Adds an attribute whose value is an Integer (*Cryptographic Length*...;
+/// for a bit mask, `kmip_attributes_add_mask`). Like every `kmip_attributes_add_*`,
 /// returns false only if the list is null or `tag` is not a tag.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_attributes_add_integer(
@@ -86,6 +95,18 @@ pub unsafe extern "C" fn kmip_attributes_add_integer(
     value: i32,
 ) -> bool {
     add(attributes, tag, Value::Integer(value))
+}
+
+/// Adds an attribute whose value is a bit mask (*Cryptographic Usage Mask*
+/// with `KMIP_CRYPTOGRAPHIC_USAGE_MASK_*`...): an Integer, given unsigned
+/// as the constants of the header are.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_attributes_add_mask(
+    attributes: *mut kmip_attributes,
+    tag: u32,
+    bits: u32,
+) -> bool {
+    add(attributes, tag, Value::Integer(bits.cast_signed()))
 }
 
 /// Adds an attribute whose value is a Long Integer.
@@ -227,6 +248,30 @@ pub unsafe extern "C" fn kmip_attributes_add_item(
         }
         None => false,
     }
+}
+
+/// Adds an attribute that is sent as it is: the library does not check it
+/// against the specification, as it does every other (its type, whether
+/// the version of KMIP in use has it, whether a value of an enumeration
+/// exists in that version). For what a server accepts and KMIP does not
+/// say, and for testing servers; the standard way is
+/// `kmip_attributes_add_item`. The list becomes the owner of `item`,
+/// whatever the result.
+///
+/// # Safety
+/// `item` is null or an item the caller owns and gives away.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_attributes_add_raw(
+    attributes: *mut kmip_attributes,
+    item: *mut kmip_item,
+) -> bool {
+    // SAFETY: the caller's promises, passed on.
+    let added = unsafe { kmip_attributes_add_item(attributes, item) };
+    // SAFETY: a list the caller owns, since the item was added to it.
+    if let (true, Some(attributes)) = (added, unsafe { attributes.as_mut() }) {
+        attributes.as_they_are.push(attributes.items.len() - 1);
+    }
+    added
 }
 
 /// How many attributes the list has.

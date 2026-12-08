@@ -23,6 +23,7 @@ pub const KMIP_STATUS_INVALID_ARGUMENT: u32 = 100;
 pub const KMIP_STATUS_INTERNAL: u32 = 101;
 
 /// The details of a failure. Freed with `kmip_error_free`.
+#[derive(Clone)]
 pub struct kmip_error {
     status: kmip_status,
     message: CString,
@@ -33,6 +34,7 @@ pub struct kmip_error {
     correlation_value: Vec<u8>,
     nothing_was_sent: bool,
     connection_failure: bool,
+    not_in_version: bool,
 }
 
 /// Why a call of the ABI failed, before it is given to C.
@@ -96,15 +98,20 @@ impl kmip_error {
             correlation_value: Vec::new(),
             nothing_was_sent: status == KMIP_STATUS_INVALID_ARGUMENT,
             connection_failure: false,
+            not_in_version: false,
         }
     }
 
     pub(crate) fn of(error: &Error) -> kmip_error {
         let kind = error.kind();
         let mut details = kmip_error::plain(kind.code(), &error.to_string());
-        details.hint = error.hint().map(|hint| memory::c_string(&hint));
+        details.hint = error.hint().map(|hint| memory::c_string(&in_c(&hint)));
         details.nothing_was_sent = kind.nothing_was_sent();
         details.connection_failure = error.is_connection_failure();
+        details.not_in_version = matches!(
+            error,
+            Error::InvalidRequest(protocol::Error::NotInVersion { .. })
+        );
         match error {
             Error::Server {
                 status,
@@ -122,6 +129,59 @@ impl kmip_error {
         }
         details
     }
+}
+
+/// What the library's hints call by its Rust name, and what the header
+/// calls it. The longer names come first: one may contain another.
+const NAMES_IN_C: [(&str, &str); 24] = [
+    (
+        "`.unreadable_attributes(UnreadableAttributes::Keep)`",
+        "`unreadable_attributes = KMIP_UNREADABLE_ATTRIBUTES_KEEP` in `kmip_options`",
+    ),
+    (
+        "`.enumeration_names(EnumerationNames::Hexadecimal)`",
+        "`enumeration_names = KMIP_ENUMERATION_NAMES_HEXADECIMAL` in `kmip_options`",
+    ),
+    (
+        "`client.query([QueryFunction::QueryOperations])`",
+        "`kmip_query` with `KMIP_QUERY_FUNCTION_QUERY_OPERATIONS`",
+    ),
+    ("`client.locate()`", "`kmip_locate`"),
+    ("`Client::version`", "`kmip_client_version`"),
+    ("`Client::poll`", "`kmip_poll`"),
+    (
+        "`ClientBuilder::credential`",
+        "`kmip_client_add_credential`",
+    ),
+    ("`ClientBuilder::encoding`", "`kmip_options.encoding`"),
+    ("`ClientBuilder::https_path`", "`kmip_options.https_path`"),
+    ("`ClientBuilder::https`", "`kmip_options.https`"),
+    ("`ClientBuilder::pool_wait`", "`kmip_options.pool_wait_ms`"),
+    ("`ClientBuilder::retry`", "`kmip_options.retry`"),
+    ("`ClientBuilder::trace`", "`kmip_options.trace`"),
+    ("`ClientBuilder::vendor`", "`kmip_options.vendors`"),
+    ("`ClientBuilder::versions`", "`kmip_options.versions`"),
+    ("`ClientBuilder::version`", "`kmip_options.versions`"),
+    (
+        "`TlsConfig::identity_files`",
+        "`certificate_file` and `key_file` of `kmip_options`",
+    ),
+    ("`TlsConfig::timeout`", "`kmip_options.timeout_ms`"),
+    ("`TlsConfig`", "`kmip_options`"),
+    ("`identity_files`", "`certificate_file` and `key_file`"),
+    ("`max_delay`", "`max_delay_ms`"),
+    ("`kmipkit::vendors`", "`kmip_options.vendors`"),
+    ("`unread_attributes`", "`unread_attributes`"),
+    ("`locate`", "`kmip_locate`"),
+];
+
+/// A hint of the library with the names a C program knows.
+fn in_c(hint: &str) -> String {
+    let mut hint = hint.to_string();
+    for (rust, c) in NAMES_IN_C {
+        hint = hint.replace(rust, c);
+    }
+    hint
 }
 
 /// Runs the body of a function of the ABI: turns its failure into a status
@@ -223,6 +283,23 @@ pub unsafe extern "C" fn kmip_error_is_connection_failure(error: *const kmip_err
     details(error).is_some_and(|error| error.connection_failure)
 }
 
+/// Whether the request was refused by the library because something it
+/// uses (a field, an attribute, a value) does not exist in the version of
+/// KMIP the connection speaks: a `KMIP_STATUS_INVALID_REQUEST` that another
+/// version of the protocol would not give.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_error_is_not_in_version(error: *const kmip_error) -> bool {
+    details(error).is_some_and(|details| details.not_in_version)
+}
+
+/// A copy of an error, to keep one that is only lent (the one a completion
+/// function receives). For the caller to free with `kmip_error_free`. Null
+/// if `error` is null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_error_clone(error: *const kmip_error) -> *mut kmip_error {
+    guard_pointer(|| Some(Box::into_raw(Box::new(details(error)?.clone()))))
+}
+
 /// Frees an error. Null is accepted.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_error_free(error: *mut kmip_error) {
@@ -246,4 +323,54 @@ pub unsafe extern "C" fn kmip_status_name(status: kmip_status) -> *const c_char 
         },
     };
     name.as_ptr()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io;
+    use std::time::Duration;
+
+    use kmipkit::spec::{ResultReason, ResultStatus};
+
+    use super::*;
+
+    /// What a C program reads names the header, not the Rust behind it.
+    #[test]
+    fn hints_name_what_the_header_has() {
+        let refused = |reason: ResultReason| Error::Server {
+            status: ResultStatus::OperationFailed.into(),
+            reason: Some(reason.into()),
+            message: None,
+        };
+        let failures = [
+            refused(ResultReason::OperationNotSupported),
+            refused(ResultReason::ItemNotFound),
+            refused(ResultReason::AuthenticationNotSuccessful),
+            refused(ResultReason::PermissionDenied),
+            refused(ResultReason::InvalidMessage),
+            refused(ResultReason::GeneralFailure),
+            Error::Pending(vec![1]),
+            Error::PoolTimeout {
+                waited: Duration::from_secs(1),
+            },
+            Error::Transport(transport::Error::Configuration("no file".into())),
+            Error::Transport(transport::Error::Io(io::ErrorKind::TimedOut.into())),
+            Error::Transport(transport::Error::Io(io::ErrorKind::UnexpectedEof.into())),
+            Error::Transport(transport::Error::Io(
+                io::ErrorKind::ConnectionRefused.into(),
+            )),
+        ];
+        let mut hints = 0;
+        for failure in failures {
+            let Some(hint) = kmip_error::of(&failure).hint else {
+                continue;
+            };
+            let hint = hint.to_string_lossy().into_owned();
+            hints += 1;
+            for rust in ["::", "client.", "ClientBuilder", "TlsConfig", "kmipkit"] {
+                assert!(!hint.contains(rust), "{rust} in: {hint}");
+            }
+        }
+        assert!(hints >= 8, "{hints} hints");
+    }
 }

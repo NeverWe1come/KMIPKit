@@ -3,7 +3,7 @@
 This folder is written for people who work **on** KMIPKit. User-facing
 documentation lives in the crate's rustdoc and in the runnable examples of
 [`crates/kmipkit/examples/`](../crates/kmipkit/examples/README.md), one per
-task.
+task (in C, [`crates/kmipkit-ffi/examples/`](../crates/kmipkit-ffi/examples/README.md)).
 
 | Document | Read it when |
 |---|---|

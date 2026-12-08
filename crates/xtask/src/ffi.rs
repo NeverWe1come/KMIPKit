@@ -583,7 +583,8 @@ fn c_comment(out: &mut String, indent: &str, lines: &[String]) {
     }
     let _ = writeln!(out, "{indent}/**");
     for line in lines {
-        let line = line.replace("*/", "* /");
+        // What Rust calls `None`, a C structure calls absent.
+        let line = line.replace("*/", "* /").replace("`None`", "Absent");
         let _ = writeln!(out, "{indent} * {line}").map(|()| ());
     }
     let _ = writeln!(out, "{indent} */");

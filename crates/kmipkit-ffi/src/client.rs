@@ -867,8 +867,18 @@ fn vendor(product_name: *const c_char) -> Option<&'static Vendor> {
     product(&vendor).ok().map(|product| product.vendor)
 }
 
-/// The number of a tag of a vendor from its name (`"X-..."`, as the vendor
-/// writes it in JSON and XML); 0 if the product or the name is not known.
+/// The full name of a product the library has the extensions of
+/// (`"Cosmian KMS"` for `"cosmian"`), or null if it knows none called so:
+/// what `kmip_vendor.product` accepts.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_vendor_product(name: *const c_char) -> *const c_char {
+    vendor(name).map_or(ptr::null(), |vendor| memory::static_text(vendor.product))
+}
+
+/// The number of a tag of a vendor from the name of its product and the
+/// name the vendor writes the tag with in JSON and XML
+/// (`kmip_vendor_tag("Cosmian KMS", "CertificateAttributes")`); 0 if the
+/// product or the name is not known.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_vendor_tag(product: *const c_char, name: *const c_char) -> u32 {
     // SAFETY: C text (kmipkit.h).

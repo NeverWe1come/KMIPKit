@@ -186,6 +186,8 @@ pub(crate) enum TagValues {
 pub(crate) struct ValueNames {
     /// The wire name of a value (of a single bit, for masks).
     pub(crate) name_of: fn(u32) -> Option<&'static str>,
+    /// Its name as the specification writes it.
+    pub(crate) spec_name_of: fn(u32) -> Option<&'static str>,
     /// The value with a wire name.
     pub(crate) value_of: fn(&str) -> Option<u32>,
 }
@@ -193,6 +195,7 @@ pub(crate) struct ValueNames {
 pub(crate) const fn enumeration_names<T: Enumeration>() -> TagValues {
     TagValues::Enumeration(ValueNames {
         name_of: |v| T::from_value(v).map(Enumeration::wire_name),
+        spec_name_of: |v| T::from_value(v).map(Enumeration::name),
         // INTEROP
         // Date:     2026-12-07
         // Server:   Cosmian KMS 5.30.0
@@ -222,9 +225,28 @@ pub(crate) const fn enumeration_names<T: Enumeration>() -> TagValues {
     })
 }
 
+/// The name the specification gives to a value of the enumeration a tag
+/// holds (`"Symmetric Key"` for 2 in *Object Type*), or to one bit of the
+/// mask it holds (`"Encrypt"` for 4 in *Cryptographic Usage Mask*). `None`
+/// if the tag holds neither or the standard does not define the value.
+///
+/// ```
+/// use kmipkit::spec::{Tag, value_name};
+///
+/// assert_eq!(value_name(Tag::ObjectType, 2), Some("Symmetric Key"));
+/// assert_eq!(value_name(Tag::CryptographicUsageMask, 4), Some("Encrypt"));
+/// assert_eq!(value_name(Tag::NameValue, 2), None);
+/// ```
+pub fn value_name(tag: Tag, value: u32) -> Option<&'static str> {
+    match generated::tag_values::tag_values(tag)? {
+        TagValues::Enumeration(names) | TagValues::Mask(names) => (names.spec_name_of)(value),
+    }
+}
+
 pub(crate) const fn mask_names<T: Mask>() -> TagValues {
     TagValues::Mask(ValueNames {
         name_of: |v| T::FLAGS.iter().find(|f| f.value == v).map(|f| f.wire_name),
+        spec_name_of: |v| T::FLAGS.iter().find(|f| f.value == v).map(|f| f.name),
         value_of: |n| T::FLAGS.iter().find(|f| f.wire_name == n).map(|f| f.value),
     })
 }

@@ -186,6 +186,9 @@ kmip_attributes_add_name(attributes, "payments-2026", 0);
 kmip_attributes_add_enumeration(attributes, KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM,
                                 KMIP_CRYPTOGRAPHIC_ALGORITHM_AES);
 kmip_attributes_add_integer(attributes, KMIP_TAG_CRYPTOGRAPHIC_LENGTH, 256);
+kmip_attributes_add_mask(attributes, KMIP_TAG_CRYPTOGRAPHIC_USAGE_MASK,
+                         KMIP_CRYPTOGRAPHIC_USAGE_MASK_ENCRYPT |
+                             KMIP_CRYPTOGRAPHIC_USAGE_MASK_DECRYPT);
 kmip_attributes_add_boolean(attributes, KMIP_TAG_SENSITIVE, true);
 kmip_attributes_add_date_time(attributes, KMIP_TAG_ACTIVATION_DATE, 1798761600);
 ```
@@ -194,6 +197,15 @@ The library checks each attribute against the specification (its type, and
 whether the version of KMIP in use has it) when the request that carries the
 list is read, before anything is sent: a mistake is
 `KMIP_STATUS_INVALID_REQUEST` with a message that names the attribute.
+
+An attribute given with `kmip_attributes_add_raw` is the exception: it is
+sent as it is, unchecked. It is for what a server accepts and KMIP does not
+say (an attribute written as another version writes it, a value of an
+enumeration the version in use does not have), and for testing servers.
+
+A vendor's attribute is an *Attribute* structure, given with
+`kmip_attributes_add_item`: its *Vendor Identification*, its *Attribute
+Name* and its *Attribute Value*.
 
 A list in a response is read with `kmip_attributes_get` (by tag),
 `kmip_attributes_count` and `kmip_attributes_at`, which return items:
@@ -250,11 +262,30 @@ An item is read with `kmip_item_tag`, `kmip_item_type`, `kmip_item_child`
 person, and `kmip_item_encode` / `kmip_item_decode` convert between an item
 and TTLV, JSON or XML.
 
+The items inside a structure can be added in any order: the library writes
+them in the order of the specification.
+
 The item of a structure must be the one the version of KMIP in use
 expects. It is only different between versions for the few fields whose
-type changed in KMIP 3.0 (an identifier inside a structure is a Text String
-in 2.x and an Identifier in 3.0); `kmip_client_version` says which is in
-use.
+type changed in KMIP 3.0: an identifier inside a structure is a Text String
+in 2.x and an Identifier in 3.0, and `kmip_item_unique_identifier` builds
+the right one from the version `kmip_client_version` says.
+
+Some items that are often needed:
+
+| What | How |
+|---|---|
+| An *Attribute Reference* (the fields of Get Attributes, Delete Attribute...) | `kmip_item_enumeration(KMIP_TAG_ATTRIBUTE_REFERENCE, KMIP_TAG_STATE)`: an enumeration whose value is the tag of the attribute |
+| A bit mask | `kmip_item_mask(KMIP_TAG_CRYPTOGRAPHIC_USAGE_MASK, KMIP_CRYPTOGRAPHIC_USAGE_MASK_SIGN)` |
+| The identifier of a key inside *Encryption Key Information* | `kmip_item_unique_identifier(KMIP_TAG_UNIQUE_IDENTIFIER, id, kmip_client_version(client))` |
+
+`kmip_tag_name` and `kmip_value_name` give the names the specification
+uses, for messages to a person: `kmip_value_name(KMIP_TAG_STATE,
+KMIP_STATE_ACTIVE)` is `"Active"`. (A trace, a preview and
+`kmip_item_describe` write the names of the JSON and XML encodings instead:
+`SymmetricKey`.) `kmip_tag_in_version` says whether a version of KMIP has a
+tag, `kmip_vendor_product` the full name of a product the library has the
+extensions of, and `kmip_library_version` the version of the library.
 
 ## Errors
 
@@ -306,7 +337,59 @@ kmip_error_free(error);
 error = NULL;
 ```
 
-When a call fails nothing is written to its other outputs.
+When a call fails nothing is written to its other outputs. An error that
+is only lent (the one a completion function receives) is kept with
+`kmip_error_clone`.
+
+`kmip_error_is_not_in_version` says whether a
+`KMIP_STATUS_INVALID_REQUEST` is about something the version of KMIP in use
+does not have. A server that undid an operation (*Operation Undone*) is a
+`KMIP_STATUS_SERVER` whose `kmip_error_result_status` says so.
+
+A request can be checked, or read as the message it would be, without
+sending it: `kmip_request_validate` makes every check that needs no server
+(the same ones sending makes first), and `kmip_request_preview` gives the
+whole message as text, with the values that may be secret masked.
+
+```c
+kmip_get_request request = KMIP_GET_REQUEST_INIT;
+request.unique_identifier.text = id;
+char *text = NULL;
+if (kmip_request_preview(client, KMIP_OPERATION_GET, &request, &text, &error) ==
+    KMIP_STATUS_OK) {
+    puts(text);
+    kmip_string_free(text);
+}
+kmip_error_free(error);
+error = NULL;
+```
+
+## More than the fields of a request
+
+Two things travel with a request that are not fields of its payload:
+whether the server may perform it asynchronously, and fields of a vendor
+after those of KMIP. They are given in a `kmip_call`, to `kmip_send_with`
+(and `kmip_async_send_with`), which is `kmip_send` with one parameter more:
+
+```c
+kmip_create_request request = KMIP_CREATE_REQUEST_INIT;
+request.object_type = KMIP_OBJECT_TYPE_SYMMETRIC_KEY;
+kmip_create_response response;
+
+kmip_call call = KMIP_CALL_INIT;
+call.asynchronous = KMIP_ASYNCHRONOUS_INDICATOR_OPTIONAL;
+kmip_status status =
+    kmip_send_with(client, KMIP_OPERATION_CREATE, &request, &call, &response, &error);
+if (status == KMIP_STATUS_PENDING) {
+    /* Not done yet: the value to give to Poll later. */
+    kmip_bytes correlation = kmip_error_correlation_value(error);
+    printf("pending, %zu bytes to ask with\n", correlation.len);
+} else if (status == KMIP_STATUS_OK) {
+    kmip_response_free(&response);
+}
+kmip_error_free(error);
+error = NULL;
+```
 
 ## Settings
 
@@ -454,6 +537,8 @@ static void create_without_waiting(const kmip_options *options,
 
 A completion function may start more requests. It must not block for long
 (every other answer waits for it) and must not free the pool.
+`kmip_async_pool_size`, `kmip_async_pool_idle` and
+`kmip_async_pool_in_flight` say how the pool is doing.
 
 ## What a server sends to the client
 
@@ -506,7 +591,7 @@ names to what the product adds to KMIP ([vendors.md](vendors.md)). Its tags
 and values are numbers like the standard ones, looked up by name:
 
 ```c
-uint32_t tag = kmip_vendor_tag("Cosmian KMS", "X-Example");
+uint32_t tag = kmip_vendor_tag("Cosmian KMS", "CertificateAttributes");
 if (tag != 0) {
     kmip_attributes *attributes = kmip_attributes_new();
     kmip_attributes_add_text(attributes, tag, "value");

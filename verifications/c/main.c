@@ -1,0 +1,469 @@
+/*
+ * Verifies what a KMIP server does: tries everything KMIP defines against it
+ * with KMIPKit, through its C ABI, check by check, and writes what it found
+ * as a report.
+ *
+ *     kmipkit-verify-c --host kms.example.com \
+ *         --ca ca.crt --cert client.crt --key client.key
+ *
+ * --help lists the options (in options.c); every one can be given in the
+ * environment too. One run tries every check in each KMIP version
+ * (--versions; those the server offers by default) over each transport
+ * (--transports; TTLV over TLS by default).
+ *
+ * Every check is tried two ways. First the standard way: the library as it
+ * is by default, which is what KMIP says and nothing else. If that does not
+ * pass, the flexible way: with the options the library has to adapt to a
+ * server (enumerations in hexadecimal in JSON and XML, unreadable attributes
+ * kept instead of failing, the items of the product --vendor names by name).
+ * A check that passes either way passes, and the report says which; only one
+ * that fails both ways fails.
+ *
+ * A check never stops the run: its outcome is recorded (pass, the server
+ * refuses, the library fails, the result is wrong) and the next one starts.
+ * Every object a check creates has a name starting with `kmipkit-interop-`
+ * and is destroyed when the check ends.
+ *
+ * The report is `<name>-results.md` in --output. With --claims, it compares
+ * the outcomes with what the server's documentation says, which a file in
+ * verifications/claims holds as data.
+ *
+ * The process ends with 0 when the verification was done, whatever the
+ * server supports; with 1 when it could not be done (the server cannot be
+ * reached, an option is wrong) or left objects on the server.
+ *
+ * This is the C counterpart of verifications/rust: the same options, the
+ * same checks and the same report, so that the two can be compared.
+ */
+
+/* mkdir */
+#define _POSIX_C_SOURCE 200809L
+
+#include <ctype.h>
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+
+#include "verify.h"
+
+/* The transports --transports names; TTLV over TLS, which every KMIP server
+ * has, when it is not set. Returns NULL, or what is wrong (to free). */
+static char *selected_transports(transport *selected, size_t *count)
+{
+    strings keys;
+    *count = 0;
+    if (!option_list("transports", &keys)) {
+        selected[(*count)++] = TRANSPORT_TTLV_TLS;
+        return NULL;
+    }
+    char *problem = NULL;
+    for (size_t i = 0; i < keys.count && problem == NULL; i++) {
+        int found = -1;
+        for (int t = 0; t < TRANSPORT_COUNT; t++) {
+            if (strcmp(transport_key((transport)t), keys.items[i]) == 0) {
+                found = t;
+            }
+        }
+        if (found < 0) {
+            problem = format_text("--transports %s: it is one of ttlv-tls, ttlv-https, "
+                                  "json-https, xml-https",
+                                  keys.items[i]);
+            break;
+        }
+        bool already = false;
+        for (size_t j = 0; j < *count; j++) {
+            already = already || selected[j] == (transport)found;
+        }
+        if (!already) {
+            selected[(*count)++] = (transport)found;
+        }
+    }
+    strings_free(&keys);
+    return problem;
+}
+
+/* The versions --versions names; `count` 0 if it is not set. Returns NULL,
+ * or what is wrong (to free). */
+static char *asked_versions(uint32_t *versions, size_t *count)
+{
+    strings names;
+    *count = 0;
+    if (!option_list("versions", &names)) {
+        return NULL;
+    }
+    char *problem = NULL;
+    for (size_t i = 0; i < names.count; i++) {
+        uint32_t version = version_from_label(names.items[i]);
+        if (version == 0) {
+            problem =
+                format_text("--versions %s: KMIPKit speaks 2.0, 2.1 and 3.0", names.items[i]);
+            break;
+        }
+        bool already = false;
+        for (size_t j = 0; j < *count; j++) {
+            already = already || versions[j] == version;
+        }
+        if (!already) {
+            versions[(*count)++] = version;
+        }
+    }
+    strings_free(&names);
+    return problem;
+}
+
+static void identity_free(server_identity *server)
+{
+    free(server->name);
+    free(server->version);
+    free(server->vendor);
+    free(server->versions);
+}
+
+/* Asks the server who it is and which versions it has. Returns NULL, or why
+ * it could not (to free). */
+static char *identify(transport t, uint32_t version, server_identity *server)
+{
+    server->name = copy_text("");
+    server->version = copy_text("");
+    server->vendor = copy_text("");
+    server->versions = copy_text("");
+    kmip_client *client = NULL;
+    kmip_error *error = NULL;
+    if (transport_connect(t, version, WAY_STANDARD, &client, &error) != KMIP_STATUS_OK) {
+        const char *message = error != NULL ? kmip_error_message(error) : "no details";
+        const char *hint = kmip_error_hint(error);
+        char *problem = hint != NULL ? format_text("cannot connect over %s: %s. %s",
+                                                   transport_label(t), message, hint)
+                                     : format_text("cannot connect over %s: %s",
+                                                   transport_label(t), message);
+        kmip_error_free(error);
+        return problem;
+    }
+
+    kmip_discover_versions_request discover = KMIP_DISCOVER_VERSIONS_REQUEST_INIT;
+    kmip_discover_versions_response discovered = {0};
+    if (kmip_discover_versions(client, &discover, &discovered, NULL) == KMIP_STATUS_OK) {
+        text listed = {0};
+        text_add(&listed, "");
+        for (size_t i = 0; i < discovered.protocol_versions.count; i++) {
+            const kmip_item *item = discovered.protocol_versions.items[i];
+            int32_t major = 0, minor = 0;
+            kmip_item_get_integer(kmip_item_child(item, KMIP_TAG_PROTOCOL_VERSION_MAJOR), &major);
+            kmip_item_get_integer(kmip_item_child(item, KMIP_TAG_PROTOCOL_VERSION_MINOR), &minor);
+            text_addf(&listed, "%s%d.%d", i > 0 ? ", " : "", (int)major, (int)minor);
+        }
+        free(server->versions);
+        server->versions = listed.data;
+        kmip_response_free(&discovered);
+    }
+
+    const uint32_t functions[] = {KMIP_QUERY_FUNCTION_QUERY_SERVER_INFORMATION};
+    kmip_query_request query = KMIP_QUERY_REQUEST_INIT;
+    query.query_functions.items = functions;
+    query.query_functions.count = 1;
+    kmip_query_response answer = {0};
+    if (kmip_query(client, &query, &answer, NULL) == KMIP_STATUS_OK) {
+        if (answer.vendor_identification != NULL) {
+            free(server->vendor);
+            server->vendor = copy_text(answer.vendor_identification);
+        }
+        char *name = kmip_item_copy_text(
+            kmip_item_child(answer.server_information, KMIP_TAG_SERVER_NAME));
+        char *version_text = kmip_item_copy_text(
+            kmip_item_child(answer.server_information, KMIP_TAG_SERVER_VERSION));
+        if (name != NULL) {
+            free(server->name);
+            server->name = copy_text(name);
+        }
+        if (version_text != NULL) {
+            free(server->version);
+            server->version = copy_text(version_text);
+        }
+        kmip_string_free(name);
+        kmip_string_free(version_text);
+        kmip_response_free(&answer);
+    }
+    kmip_client_free(client);
+    return NULL;
+}
+
+/* The name of the report file: letters, digits, dots and hyphens. To free. */
+static char *file_name(const server_identity *server)
+{
+    char *name = option("name") != NULL ? copy_text(option("name"))
+                                        : format_text("%s %s", server->name, server->version);
+    text slug = {0};
+    text_add(&slug, "");
+    for (const char *c = name; *c != '\0'; c++) {
+        if (isalnum((unsigned char)*c) || *c == '.') {
+            char lower = (char)tolower((unsigned char)*c);
+            text_add_bytes(&slug, &lower, 1);
+        } else if (slug.length > 0 && slug.data[slug.length - 1] != '-') {
+            text_add(&slug, "-");
+        }
+    }
+    free(name);
+    while (slug.length > 0 && slug.data[slug.length - 1] == '-') {
+        slug.data[--slug.length] = '\0';
+    }
+    if (slug.length == 0) {
+        free(slug.data);
+        return copy_text("kmip-server");
+    }
+    return slug.data;
+}
+
+/* The options that say what was verified, as a command line: no files and
+ * no secrets, so that the report can show it. To free. */
+static char *command(void)
+{
+    static const char *const shown[] = {"host",       "transports", "versions", "tls-port",
+                                        "https-port", "https-path", "vendor",   "name"};
+    text parts = {0};
+    text_add(&parts, "");
+    for (size_t i = 0; i < sizeof shown / sizeof shown[0]; i++) {
+        if (option(shown[i]) != NULL) {
+            text_addf(&parts, "%s--%s %s", parts.length > 0 ? " " : "", shown[i],
+                      option(shown[i]));
+        }
+    }
+    const char *claims_path = option("claims");
+    if (claims_path != NULL) {
+        /* An absolute path says where the files of whoever ran it are. */
+        const char *slash = strrchr(claims_path, '/');
+        const char *file = claims_path[0] == '/' && slash != NULL && slash[1] != '\0'
+                               ? slash + 1
+                               : claims_path;
+        text_addf(&parts, "%s--claims %s", parts.length > 0 ? " " : "", file);
+    }
+    return parts.data;
+}
+
+/* The text of a file, to free; NULL, with `problem` set, if it cannot be
+ * read. */
+static char *read_text(const char *path, char **problem)
+{
+    FILE *file = fopen(path, "rb");
+    if (file == NULL) {
+        *problem = format_text("%s: %s", path, strerror(errno));
+        return NULL;
+    }
+    text content = {0};
+    text_add(&content, "");
+    char chunk[4096];
+    size_t got;
+    while ((got = fread(chunk, 1, sizeof chunk, file)) > 0) {
+        text_add_bytes(&content, chunk, got);
+    }
+    fclose(file);
+    return content.data;
+}
+
+/* Creates a directory and the ones above it. */
+static bool create_directories(const char *path)
+{
+    char *copy = copy_text(path);
+    for (char *c = copy + 1; *c != '\0'; c++) {
+        if (*c == '/') {
+            *c = '\0';
+            mkdir(copy, 0777);
+            *c = '/';
+        }
+    }
+    bool made = mkdir(copy, 0777) == 0 || errno == EEXIST;
+    free(copy);
+    return made;
+}
+
+/* The run. Returns 0 if the verification was done, 1 if it left something
+ * undone; `problem` (to free) is set if it could not be done at all. */
+static int run_verification(char **problem)
+{
+    if (option("help") != NULL) {
+        char *usage = options_usage();
+        fputs(usage, stdout);
+        free(usage);
+        return 0;
+    }
+    if (option("host") == NULL) {
+        *problem = copy_text("--host is required (--help lists the options)");
+        return 1;
+    }
+    /* The product --vendor names, among those KMIPKit has tables for. */
+    const char *product = NULL;
+    if (option("vendor") != NULL) {
+        product = kmip_vendor_product(option("vendor"));
+        if (product == NULL) {
+            *problem = format_text("--vendor %s: KMIPKit has no tables for a product called so",
+                                   option("vendor"));
+            return 1;
+        }
+    }
+    claims *documented = NULL;
+    if (option("claims") != NULL) {
+        char *file_text = read_text(option("claims"), problem);
+        if (file_text == NULL) {
+            return 1;
+        }
+        char *wrong = NULL;
+        documented = claims_parse(file_text, &wrong);
+        free(file_text);
+        if (documented == NULL) {
+            *problem = format_text("%s: %s", option("claims"), wrong);
+            free(wrong);
+            return 1;
+        }
+    }
+    transport transports[TRANSPORT_COUNT];
+    size_t transport_count = 0;
+    uint32_t versions[VERSION_COUNT];
+    size_t version_count = 0;
+    server_identity server = {NULL, NULL, NULL, NULL};
+    records all = {NULL, 0};
+    strings left_behind = {NULL, 0};
+    int result = 1;
+
+    *problem = selected_transports(transports, &transport_count);
+    if (*problem == NULL) {
+        *problem = asked_versions(versions, &version_count);
+    }
+    if (*problem == NULL) {
+        *problem = identify(transports[0], version_count > 0 ? versions[0] : 0, &server);
+    }
+    if (*problem != NULL) {
+        goto done;
+    }
+    printf("server: %s %s\n", server.name, server.version);
+    if (version_count == 0) {
+        /* Those of the versions KMIPKit speaks that the server offers. */
+        for (size_t i = 0; i < VERSION_COUNT; i++) {
+            char *wanted = format_text(", %s,", version_label(ALL_VERSIONS[i]));
+            char *offered = format_text(", %s,", server.versions);
+            if (strstr(offered, wanted) != NULL) {
+                versions[version_count++] = ALL_VERSIONS[i];
+            }
+            free(wanted);
+            free(offered);
+        }
+        if (version_count == 0) {
+            *problem = format_text(
+                "the server offers no KMIP version KMIPKit speaks (Discover Versions: %s); "
+                "--versions says which to try anyway",
+                server.versions);
+            goto done;
+        }
+    }
+
+    /* Every version over every transport, in the order of the report. */
+    config configs[VERSION_COUNT * TRANSPORT_COUNT];
+    size_t config_count = 0;
+    for (size_t v = 0; v < version_count; v++) {
+        for (size_t t = 0; t < transport_count; t++) {
+            configs[config_count].version = versions[v];
+            configs[config_count].transport = transports[t];
+            config_count++;
+        }
+    }
+
+    for (size_t c = 0; c < config_count; c++) {
+        char *label = config_label(configs[c]);
+        printf("--- KMIP %s ---\n", label);
+        fflush(stdout);
+        session s;
+        session_init(&s, configs[c]);
+        checks_operations(&s);
+        checks_messages(&s);
+        checks_objects(&s);
+        checks_algorithms(&s);
+        checks_attributes(&s);
+        size_t passed = 0, flexible = 0;
+        for (size_t i = 0; i < s.records.count; i++) {
+            const outcome *o = &s.records.items[i].outcome;
+            passed += outcome_is_pass(o) ? 1 : 0;
+            flexible += outcome_is_pass(o) && !outcome_is_standard_pass(o) ? 1 : 0;
+        }
+        printf("%s: %zu of %zu checks pass, %zu of them only the flexible way\n", label, passed,
+               s.records.count, flexible);
+        free(label);
+        /* The records and what was left behind go to the run. */
+        all.items = reallocate(all.items, (all.count + s.records.count) * sizeof *all.items);
+        if (s.records.count > 0) {
+            memcpy(all.items + all.count, s.records.items, s.records.count * sizeof *all.items);
+        }
+        all.count += s.records.count;
+        free(s.records.items);
+        for (size_t i = 0; i < s.left_behind.count; i++) {
+            strings_add(&left_behind, s.left_behind.items[i]);
+        }
+        strings_free(&s.left_behind);
+        session_close(&s);
+    }
+
+    char *command_line = command();
+    run r = {&all, configs, config_count, &server, &left_behind, documented, product,
+             command_line};
+    char *document = report_render(&r);
+    free(command_line);
+    if (option("only") != NULL) {
+        printf("partial run (--only): the report is not written\n");
+    } else {
+        const char *directory = option("output") != NULL ? option("output") : ".";
+        char *name = file_name(&server);
+        char *path = format_text("%s/%s-results.md", directory, name);
+        free(name);
+        FILE *file = create_directories(directory) ? fopen(path, "wb") : NULL;
+        if (file == NULL || fputs(document, file) == EOF || fclose(file) != 0) {
+            *problem = format_text("%s: %s", path, strerror(errno));
+            free(path);
+            free(document);
+            goto done;
+        }
+        printf("report written to %s\n", path);
+        free(path);
+    }
+    free(document);
+
+    result = 0;
+    if (left_behind.count > 0) {
+        char *left = strings_join(&left_behind, ", ");
+        fprintf(stderr, "objects left on the server: %s\n", left);
+        free(left);
+        result = 1;
+    }
+    /* A check that could not even reach the server says nothing about it. */
+    size_t unreachable = 0;
+    for (size_t i = 0; i < all.count; i++) {
+        const outcome *o = &all.items[i].outcome;
+        if (o->kind == OUTCOME_TRANSPORT && strcmp(o->step, "connect") == 0) {
+            unreachable++;
+        }
+    }
+    if (unreachable > 0) {
+        fprintf(stderr, "%zu checks could not connect\n", unreachable);
+        result = 1;
+    }
+
+done:
+    records_free(&all);
+    strings_free(&left_behind);
+    identity_free(&server);
+    claims_free(documented);
+    return result;
+}
+
+int main(int count, char **arguments)
+{
+    char *problem = options_parse(count, arguments);
+    int result = 1;
+    if (problem == NULL) {
+        result = run_verification(&problem);
+    }
+    if (problem != NULL) {
+        fprintf(stderr, "kmipkit-verify-c: %s\n", problem);
+        free(problem);
+        result = 1;
+    }
+    return result;
+}

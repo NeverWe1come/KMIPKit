@@ -146,6 +146,37 @@ pub unsafe extern "C" fn kmip_item_identifier(tag: u32, text: *const c_char) -> 
     unsafe { textual(tag, text, Value::Identifier) }
 }
 
+/// The identifier of an object inside a structure built by hand (the
+/// *Unique Identifier* of an *Encryption Key Information*, for example),
+/// in the type the version of the connection gives it: a Text String in
+/// KMIP 2.x, an Identifier from 3.0. `version` is a `KMIP_VERSION_*`,
+/// usually `kmip_client_version(client)`. Null if `text` is null or not
+/// UTF-8, or `version` is not a version.
+///
+/// # Safety
+/// `text` is C text.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_item_unique_identifier(
+    tag: u32,
+    text: *const c_char,
+    version: u32,
+) -> *mut kmip_item {
+    let value = match crate::client::version(version) {
+        Ok(version) if version >= kmipkit::Version::V3_0 => Value::Identifier,
+        Ok(_) => Value::TextString,
+        Err(_) => return ptr::null_mut(),
+    };
+    // SAFETY: the caller's promise.
+    unsafe { textual(tag, text, value) }
+}
+
+/// An Integer that is a bit mask, given unsigned as the constants of the
+/// header are (`KMIP_CRYPTOGRAPHIC_USAGE_MASK_*`...).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_item_mask(tag: u32, bits: u32) -> *mut kmip_item {
+    new(tag, Value::Integer(bits.cast_signed()))
+}
+
 /// A Reference (KMIP 3.0).
 ///
 /// # Safety
@@ -488,6 +519,36 @@ pub unsafe extern "C" fn kmip_item_decode(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_tag_name(tag: u32) -> *const c_char {
     Tag::from_value(tag).map_or(ptr::null(), |tag| memory::static_text(tag.name()))
+}
+
+/// Whether the specification of `version` (`KMIP_VERSION_*`) defines the
+/// tag. False if either is not one.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_tag_in_version(tag: u32, version: u32) -> bool {
+    match (Tag::from_value(tag), crate::client::version(version)) {
+        (Some(tag), Ok(version)) => tag.is_defined_in(version),
+        _ => false,
+    }
+}
+
+/// The version of the library (`"0.1.0"`).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_library_version() -> *const c_char {
+    memory::static_text(env!("CARGO_PKG_VERSION"))
+}
+
+/// The name the specification gives to a value of the enumeration the tag
+/// holds (`"Symmetric Key"` for `KMIP_TAG_OBJECT_TYPE` and
+/// `KMIP_OBJECT_TYPE_SYMMETRIC_KEY`; `"Active"` for a *State*), or to one
+/// bit of the mask it holds. Null if the tag holds neither or the standard
+/// does not define the value. The tag says which enumeration: that of an
+/// operation is `KMIP_TAG_OPERATION`, that of a *Result Reason*
+/// `KMIP_TAG_RESULT_REASON`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_value_name(tag: u32, value: u32) -> *const c_char {
+    Tag::from_value(tag)
+        .and_then(|tag| kmipkit::spec::value_name(tag, value))
+        .map_or(ptr::null(), memory::static_text)
 }
 
 /// The key (or secret) of an object as bytes: what is inside the *Key

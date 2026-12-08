@@ -105,3 +105,14 @@ Three shapes were considered:
   stops the generation with an error instead of guessing.
 - The layout of the structures is part of the interface from the first
   release: fields are only added at the end. Until then it can change.
+- A response is read by the library and written again as items for C. What
+  the library accepts when reading and refuses when writing (a value of an
+  enumeration that the version of the connection does not define) is written
+  as it was received (`protocol::as_received`), so that C sees every
+  response Rust sees. What C gives is checked as always.
+- What a call of Rust adds to a request (the *Asynchronous Indicator*,
+  fields of a vendor) is a `kmip_call` given to `kmip_send_with`; an
+  attribute the library must not check (`Attribute::Other`) is given with
+  `kmip_attributes_add_raw`. Both were found missing by writing the
+  verification of a server in C (`verifications/c`), which is what keeps
+  the two interfaces equal.

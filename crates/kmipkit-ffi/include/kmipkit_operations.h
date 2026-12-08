@@ -29,7 +29,7 @@ typedef struct kmip_activate_request {
     /** sizeof this structure: set by the _INIT macro. */
     size_t size;
     /**
-     * *Unique Identifier* of the object to activate. `None`, only in KMIP
+     * *Unique Identifier* of the object to activate. Absent, only in KMIP
      * 2.x, means the ID Placeholder.
      * `text` null if absent.
      */
@@ -105,7 +105,7 @@ typedef struct kmip_add_attribute_request {
     /** sizeof this structure: set by the _INIT macro. */
     size_t size;
     /**
-     * *Unique Identifier* of the object to add the attribute to. `None`, only in KMIP
+     * *Unique Identifier* of the object to add the attribute to. Absent, only in KMIP
      * 2.x, means the ID Placeholder.
      * `text` null if absent.
      */
@@ -186,7 +186,7 @@ typedef struct kmip_adjust_attribute_request {
     /** sizeof this structure: set by the _INIT macro. */
     size_t size;
     /**
-     * *Unique Identifier* of the object to adjust. `None`, only in KMIP
+     * *Unique Identifier* of the object to adjust. Absent, only in KMIP
      * 2.x, means the ID Placeholder.
      * `text` null if absent.
      */
@@ -277,7 +277,7 @@ typedef struct kmip_archive_request {
     /** sizeof this structure: set by the _INIT macro. */
     size_t size;
     /**
-     * *Unique Identifier* of the object to archive. `None`, only in KMIP
+     * *Unique Identifier* of the object to archive. Absent, only in KMIP
      * 2.x, means the ID Placeholder.
      * `text` null if absent.
      */
@@ -530,7 +530,7 @@ typedef struct kmip_check_request {
     /** sizeof this structure: set by the _INIT macro. */
     size_t size;
     /**
-     * *Unique Identifier* of the object to check. `None`, only in KMIP
+     * *Unique Identifier* of the object to check. Absent, only in KMIP
      * 2.x, means the ID Placeholder.
      * `text` null if absent.
      */
@@ -1355,7 +1355,7 @@ typedef struct kmip_decrypt_request {
     /** sizeof this structure: set by the _INIT macro. */
     size_t size;
     /**
-     * *Unique Identifier* of the key. `None`, only in KMIP 2.x, means the
+     * *Unique Identifier* of the key. Absent, only in KMIP 2.x, means the
      * ID Placeholder.
      * `text` null if absent.
      */
@@ -1581,7 +1581,7 @@ typedef struct kmip_delete_attribute_request {
     /** sizeof this structure: set by the _INIT macro. */
     size_t size;
     /**
-     * *Unique Identifier* of the object to delete the attribute from. `None`, only in KMIP
+     * *Unique Identifier* of the object to delete the attribute from. Absent, only in KMIP
      * 2.x, means the ID Placeholder.
      * `text` null if absent.
      */
@@ -1761,7 +1761,7 @@ typedef struct kmip_destroy_request {
     /** sizeof this structure: set by the _INIT macro. */
     size_t size;
     /**
-     * *Unique Identifier* of the object to destroy. `None`, only in KMIP
+     * *Unique Identifier* of the object to destroy. Absent, only in KMIP
      * 2.x, means the ID Placeholder.
      * `text` null if absent.
      */
@@ -2005,7 +2005,7 @@ typedef struct kmip_encrypt_request {
     /** sizeof this structure: set by the _INIT macro. */
     size_t size;
     /**
-     * *Unique Identifier* of the key. `None`, only in KMIP 2.x, means the
+     * *Unique Identifier* of the key. Absent, only in KMIP 2.x, means the
      * ID Placeholder.
      * `text` null if absent.
      */
@@ -2145,7 +2145,7 @@ typedef struct kmip_export_request {
     /** sizeof this structure: set by the _INIT macro. */
     size_t size;
     /**
-     * *Unique Identifier* of the object to export. `None`, only in KMIP
+     * *Unique Identifier* of the object to export. Absent, only in KMIP
      * 2.x, means the ID Placeholder.
      * `text` null if absent.
      */
@@ -2256,7 +2256,7 @@ typedef struct kmip_get_request {
     /** sizeof this structure: set by the _INIT macro. */
     size_t size;
     /**
-     * *Unique Identifier* of the object to return. `None`, only in KMIP
+     * *Unique Identifier* of the object to return. Absent, only in KMIP
      * 2.x, means the ID Placeholder.
      * `text` null if absent.
      */
@@ -2363,7 +2363,7 @@ typedef struct kmip_get_attribute_list_request {
     /** sizeof this structure: set by the _INIT macro. */
     size_t size;
     /**
-     * *Unique Identifier* of the object whose attributes are listed. `None`, only in KMIP
+     * *Unique Identifier* of the object whose attributes are listed. Absent, only in KMIP
      * 2.x, means the ID Placeholder.
      * `text` null if absent.
      */
@@ -2444,7 +2444,7 @@ typedef struct kmip_get_attributes_request {
     /** sizeof this structure: set by the _INIT macro. */
     size_t size;
     /**
-     * *Unique Identifier* of the object whose attributes are wanted. `None`, only in KMIP
+     * *Unique Identifier* of the object whose attributes are wanted. Absent, only in KMIP
      * 2.x, means the ID Placeholder.
      * `text` null if absent.
      */
@@ -2602,7 +2602,7 @@ typedef struct kmip_get_usage_allocation_request {
     /** sizeof this structure: set by the _INIT macro. */
     size_t size;
     /**
-     * *Unique Identifier* of the object whose usage is reserved. `None`, only in KMIP
+     * *Unique Identifier* of the object whose usage is reserved. Absent, only in KMIP
      * 2.x, means the ID Placeholder.
      * `text` null if absent.
      */
@@ -3394,7 +3394,7 @@ typedef struct kmip_mac_request {
     /** sizeof this structure: set by the _INIT macro. */
     size_t size;
     /**
-     * *Unique Identifier* of the key. `None`, only in KMIP 2.x, means the
+     * *Unique Identifier* of the key. Absent, only in KMIP 2.x, means the
      * ID Placeholder.
      * `text` null if absent.
      */
@@ -3512,7 +3512,7 @@ typedef struct kmip_mac_verify_request {
     /** sizeof this structure: set by the _INIT macro. */
     size_t size;
     /**
-     * *Unique Identifier* of the key. `None`, only in KMIP 2.x, means the
+     * *Unique Identifier* of the key. Absent, only in KMIP 2.x, means the
      * ID Placeholder.
      * `text` null if absent.
      */
@@ -3635,7 +3635,7 @@ typedef struct kmip_modify_attribute_request {
     /** sizeof this structure: set by the _INIT macro. */
     size_t size;
     /**
-     * *Unique Identifier* of the object to modify. `None`, only in KMIP
+     * *Unique Identifier* of the object to modify. Absent, only in KMIP
      * 2.x, means the ID Placeholder.
      * `text` null if absent.
      */
@@ -3873,7 +3873,7 @@ typedef struct kmip_obtain_lease_request {
     /** sizeof this structure: set by the _INIT macro. */
     size_t size;
     /**
-     * *Unique Identifier* of the object to lease. `None`, only in KMIP
+     * *Unique Identifier* of the object to lease. Absent, only in KMIP
      * 2.x, means the ID Placeholder.
      * `text` null if absent.
      */
@@ -4613,7 +4613,7 @@ typedef struct kmip_re_certify_request {
     /** sizeof this structure: set by the _INIT macro. */
     size_t size;
     /**
-     * *Unique Identifier* of the certificate to renew. `None`, only in
+     * *Unique Identifier* of the certificate to renew. Absent, only in
      * KMIP 2.x, means the ID Placeholder.
      * `text` null if absent.
      */
@@ -4723,7 +4723,7 @@ typedef struct kmip_re_key_request {
     /** sizeof this structure: set by the _INIT macro. */
     size_t size;
     /**
-     * *Unique Identifier* of the key to replace. `None`, only in KMIP
+     * *Unique Identifier* of the key to replace. Absent, only in KMIP
      * 2.x, means the ID Placeholder.
      * `text` null if absent.
      */
@@ -4816,7 +4816,7 @@ typedef struct kmip_re_key_key_pair_request {
     /** sizeof this structure: set by the _INIT macro. */
     size_t size;
     /**
-     * The identifier of the private key of the pair to replace. `None`,
+     * The identifier of the private key of the pair to replace. Absent,
      * only in KMIP 2.x, means the ID Placeholder.
      * `text` null if absent.
      */
@@ -5014,7 +5014,7 @@ typedef struct kmip_recover_request {
     /** sizeof this structure: set by the _INIT macro. */
     size_t size;
     /**
-     * *Unique Identifier* of the object to recover. `None`, only in KMIP
+     * *Unique Identifier* of the object to recover. Absent, only in KMIP
      * 2.x, means the ID Placeholder.
      * `text` null if absent.
      */
@@ -5180,7 +5180,7 @@ typedef struct kmip_revoke_request {
     /** sizeof this structure: set by the _INIT macro. */
     size_t size;
     /**
-     * *Unique Identifier* of the object to revoke. `None`, only in KMIP
+     * *Unique Identifier* of the object to revoke. Absent, only in KMIP
      * 2.x, means the ID Placeholder.
      * `text` null if absent.
      */
@@ -5416,7 +5416,7 @@ typedef struct kmip_set_attribute_request {
     /** sizeof this structure: set by the _INIT macro. */
     size_t size;
     /**
-     * *Unique Identifier* of the object to set the attribute of. `None`, only in KMIP
+     * *Unique Identifier* of the object to set the attribute of. Absent, only in KMIP
      * 2.x, means the ID Placeholder.
      * `text` null if absent.
      */
@@ -5716,7 +5716,7 @@ typedef struct kmip_sign_request {
     /** sizeof this structure: set by the _INIT macro. */
     size_t size;
     /**
-     * *Unique Identifier* of the key. `None`, only in KMIP 2.x, means the
+     * *Unique Identifier* of the key. Absent, only in KMIP 2.x, means the
      * ID Placeholder.
      * `text` null if absent.
      */
@@ -5839,7 +5839,7 @@ typedef struct kmip_signature_verify_request {
     /** sizeof this structure: set by the _INIT macro. */
     size_t size;
     /**
-     * *Unique Identifier* of the key. `None`, only in KMIP 2.x, means the
+     * *Unique Identifier* of the key. Absent, only in KMIP 2.x, means the
      * ID Placeholder.
      * `text` null if absent.
      */

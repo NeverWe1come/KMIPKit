@@ -1,0 +1,869 @@
+/*
+ * The machinery of the suite: connecting, running one check without letting
+ * it stop the run, recording what happened, and cleaning up.
+ */
+
+/* getpid */
+#define _POSIX_C_SOURCE 200809L
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include "verify.h"
+
+/* ---- Transports ---------------------------------------------------------- */
+
+const char *transport_label(transport t)
+{
+    switch (t) {
+    case TRANSPORT_TTLV_TLS:
+        return "TTLV/TLS";
+    case TRANSPORT_TTLV_HTTPS:
+        return "TTLV/HTTPS";
+    case TRANSPORT_JSON_HTTPS:
+        return "JSON/HTTPS";
+    default:
+        return "XML/HTTPS";
+    }
+}
+
+const char *transport_key(transport t)
+{
+    switch (t) {
+    case TRANSPORT_TTLV_TLS:
+        return "ttlv-tls";
+    case TRANSPORT_TTLV_HTTPS:
+        return "ttlv-https";
+    case TRANSPORT_JSON_HTTPS:
+        return "json-https";
+    default:
+        return "xml-https";
+    }
+}
+
+/* The number an option holds, or `fallback` if it is not set. A value that
+ * is not a number from 0 to `maximum` ends the program: the run cannot say
+ * anything true about a server it did not reach as asked. */
+static long number_option(const char *name, long fallback, long maximum, const char *what)
+{
+    const char *value = option(name);
+    if (value == NULL) {
+        return fallback;
+    }
+    char *end = NULL;
+    long number = strtol(value, &end, 10);
+    if (end == value || *end != '\0' || number < 0 || number > maximum) {
+        fprintf(stderr, "kmipkit-verify-c: --%s %s: %s\n", name, value, what);
+        exit(1);
+    }
+    return number;
+}
+
+static uint16_t port_option(const char *name, uint16_t fallback)
+{
+    return (uint16_t)number_option(name, fallback, 65535, "a port is a number");
+}
+
+static const char *https_path(void)
+{
+    const char *path = option("https-path");
+    return path != NULL ? path : "/kmip";
+}
+
+char *transport_address(transport t)
+{
+    if (t == TRANSPORT_TTLV_TLS) {
+        return format_text("port %u", (unsigned)port_option("tls-port", 5696));
+    }
+    return format_text("port %u, path `%s`", (unsigned)port_option("https-port", 9998),
+                       https_path());
+}
+
+/* The whole of a file, for the caller to free(); ends the program if it
+ * cannot be read. */
+static uint8_t *read_file(const char *path, size_t *length)
+{
+    FILE *file = fopen(path, "rb");
+    if (file == NULL) {
+        fprintf(stderr, "kmipkit-verify-c: %s cannot be read\n", path);
+        exit(1);
+    }
+    uint8_t *data = NULL;
+    size_t size = 0;
+    for (;;) {
+        data = reallocate(data, size + 4096);
+        size_t got = fread(data + size, 1, 4096, file);
+        size += got;
+        if (got < 4096) {
+            break;
+        }
+    }
+    fclose(file);
+    *length = size;
+    return data;
+}
+
+kmip_status transport_connect(transport t, uint32_t version, way w, kmip_client **client,
+                              kmip_error **error)
+{
+    kmip_options options = KMIP_OPTIONS_INIT;
+    options.host = option("host");
+    options.ca_file = option("ca");
+    if (option("cert") != NULL && option("key") != NULL) {
+        options.certificate_file = option("cert");
+        options.key_file = option("key");
+    }
+    uint8_t *archive = NULL;
+    if (option("pkcs12") != NULL) {
+        size_t length = 0;
+        archive = read_file(option("pkcs12"), &length);
+        options.pkcs12.data = archive;
+        options.pkcs12.len = length;
+        const char *password = option("pkcs12-password");
+        options.pkcs12_password = password != NULL ? password : "";
+    }
+    options.server_name = option("server-name");
+    options.cipher_list = option("cipher-list");
+    options.insecure_skip_verification = option("insecure") != NULL;
+    if (option("timeout") != NULL) {
+        options.timeout_ms =
+            1000 * (int64_t)number_option("timeout", 30, 86400, "a number of seconds");
+    }
+    if (version != 0) {
+        options.versions.items = &version;
+        options.versions.count = 1;
+    }
+    if (t == TRANSPORT_TTLV_TLS) {
+        options.port = port_option("tls-port", 5696);
+    } else {
+        options.port = port_option("https-port", 9998);
+        options.https = true;
+        options.https_path = https_path();
+    }
+    if (t == TRANSPORT_JSON_HTTPS) {
+        options.encoding = KMIP_ENCODING_JSON;
+    } else if (t == TRANSPORT_XML_HTTPS) {
+        options.encoding = KMIP_ENCODING_XML;
+    }
+    kmip_vendor vendor = {0};
+    if (w == WAY_FLEXIBLE) {
+        options.enumeration_names = KMIP_ENUMERATION_NAMES_HEXADECIMAL;
+        options.unreadable_attributes = KMIP_UNREADABLE_ATTRIBUTES_KEEP;
+        if (option("vendor") != NULL) {
+            vendor.product = option("vendor");
+            options.vendors.items = &vendor;
+            options.vendors.count = 1;
+            options.extension_names = KMIP_EXTENSION_NAMES_BY_NAME;
+        }
+    }
+    if (option("username") != NULL) {
+        options.username = option("username");
+        options.password = option("password");
+    }
+    kmip_status status = kmip_connect(&options, client, error);
+    free(archive);
+    return status;
+}
+
+char *config_label(config c)
+{
+    return format_text("%s %s", version_label(c.version), transport_label(c.transport));
+}
+
+bool config_equal(config a, config b)
+{
+    return a.version == b.version && a.transport == b.transport;
+}
+
+/* ---- Outcomes ------------------------------------------------------------- */
+
+bool outcome_is_pass(const outcome *o)
+{
+    return o->kind == OUTCOME_PASS || o->kind == OUTCOME_FLEXIBLE;
+}
+
+bool outcome_is_standard_pass(const outcome *o)
+{
+    return o->kind == OUTCOME_PASS;
+}
+
+const char *outcome_kind_name(outcome_kind kind)
+{
+    switch (kind) {
+    case OUTCOME_PASS:
+        return "pass";
+    case OUTCOME_REFUSED:
+        return "server refuses";
+    case OUTCOME_LIBRARY:
+        return "library error";
+    case OUTCOME_WRONG:
+        return "wrong result";
+    case OUTCOME_NOT_IN_VERSION:
+        return "not in this version";
+    case OUTCOME_TRANSPORT:
+        return "transport error";
+    default:
+        return "pass, flexible only";
+    }
+}
+
+static void outcome_free(outcome *o)
+{
+    free(o->step);
+    free(o->reason);
+    free(o->text);
+    memset(o, 0, sizeof *o);
+}
+
+static outcome outcome_copy(const outcome *o)
+{
+    outcome copy = {o->kind, NULL, NULL, copy_text(o->text)};
+    if (o->step != NULL) {
+        copy.step = copy_text(o->step);
+    }
+    if (o->reason != NULL) {
+        copy.reason = copy_text(o->reason);
+    }
+    return copy;
+}
+
+static bool outcome_equal(const outcome *a, const outcome *b)
+{
+    return a->kind == b->kind && strcmp(a->text, b->text) == 0;
+}
+
+static outcome outcome_pass(void)
+{
+    outcome o = {OUTCOME_PASS, NULL, NULL, copy_text("pass")};
+    return o;
+}
+
+static outcome outcome_wrong(char *what)
+{
+    outcome o = {OUTCOME_WRONG, NULL, NULL, format_text("wrong result: %s", what)};
+    free(what);
+    return o;
+}
+
+static outcome outcome_at(outcome_kind kind, const char *step, const char *what,
+                          const char *error)
+{
+    outcome o = {kind, copy_text(step), NULL,
+                 format_text("%s at %s: %s", what, step, error)};
+    return o;
+}
+
+/* The server refused `step`: `reason` is its Result Reason (0: none) and
+ * `said` its Result Message (may be NULL). */
+static outcome outcome_refused(const char *step, uint32_t reason, const char *said)
+{
+    const char *name = kmip_value_name(KMIP_TAG_RESULT_REASON, reason);
+    outcome o = {OUTCOME_REFUSED, copy_text(step), NULL, NULL};
+    if (reason == 0) {
+        o.reason = copy_text("no Result Reason");
+    } else if (name != NULL) {
+        o.reason = copy_text(name);
+    } else {
+        o.reason = format_text("0x%08X", (unsigned)reason);
+    }
+    o.text = format_text("server refuses %s: %s: %s", step, o.reason, said != NULL ? said : "");
+    return o;
+}
+
+/* Whether `status` is a failure of the transport: the message could not be
+ * exchanged. */
+static bool is_transport_failure(kmip_status status)
+{
+    return status == KMIP_STATUS_CONFIGURATION || status == KMIP_STATUS_CONNECTION ||
+           status == KMIP_STATUS_TIMEOUT || status == KMIP_STATUS_TLS ||
+           status == KMIP_STATUS_HTTP;
+}
+
+/* What a failed call means for the check that made it. */
+static outcome classify(const char *step, kmip_status status, const kmip_error *error)
+{
+    const char *message = error != NULL ? kmip_error_message(error) : NULL;
+    if (message == NULL) {
+        message = kmip_status_name(status) != NULL ? kmip_status_name(status) : "no details";
+    }
+    if (status == KMIP_STATUS_SERVER) {
+        return outcome_refused(step, kmip_error_result_reason(error),
+                               kmip_error_result_message(error));
+    }
+    if (status == KMIP_STATUS_INVALID_REQUEST) {
+        if (kmip_error_is_not_in_version(error)) {
+            outcome o = {OUTCOME_NOT_IN_VERSION, NULL, NULL,
+                         format_text("not in this version: %s", message)};
+            return o;
+        }
+    }
+    if (is_transport_failure(status)) {
+        return outcome_at(OUTCOME_TRANSPORT, step, "transport error", message);
+    }
+    char *what;
+    if (status == KMIP_STATUS_INVALID_REQUEST || status == KMIP_STATUS_INVALID_ARGUMENT) {
+        /* Nothing was sent. */
+        what = format_text("the request cannot be encoded: %s", message);
+    } else {
+        what = format_text("the response cannot be read: %s", message);
+    }
+    outcome o = outcome_at(OUTCOME_LIBRARY, step, "library error", what);
+    free(what);
+    return o;
+}
+
+void records_free(records *list)
+{
+    for (size_t i = 0; i < list->count; i++) {
+        record *r = &list->items[i];
+        free(r->row);
+        free(r->variant);
+        free(r->sent);
+        outcome_free(&r->outcome);
+        strings_free(&r->notes);
+    }
+    free(list->items);
+    list->items = NULL;
+    list->count = 0;
+}
+
+/* ---- What the session keeps for an attempt ------------------------------- */
+
+static void keep(session *s, kept entry)
+{
+    s->kept = reallocate(s->kept, (s->kept_count + 1) * sizeof *s->kept);
+    s->kept[s->kept_count++] = entry;
+}
+
+/* Frees what the attempt that just ended handed to the session, the last
+ * thing first. */
+static void release_kept(session *s)
+{
+    while (s->kept_count > 0) {
+        kept entry = s->kept[--s->kept_count];
+        switch (entry.kind) {
+        case KEPT_MEMORY:
+            free(entry.pointer);
+            break;
+        case KEPT_STRING:
+            kmip_string_free(entry.pointer);
+            break;
+        case KEPT_ITEM:
+            kmip_item_free(entry.pointer);
+            break;
+        case KEPT_ATTRIBUTES:
+            kmip_attributes_free(entry.pointer);
+            break;
+        case KEPT_RESPONSE: {
+            /* Every kmip_*_response starts with its owner, which is all
+             * kmip_response_free reads: this stands for any of them. */
+            struct {
+                kmip_owner *owner;
+            } response = {entry.pointer};
+            kmip_response_free(&response);
+            break;
+        }
+        case KEPT_BUFFER: {
+            kmip_buffer buffer = {entry.pointer, entry.length};
+            kmip_buffer_free(&buffer);
+            break;
+        }
+        case KEPT_BATCH:
+            kmip_batch_free(entry.pointer);
+            break;
+        case KEPT_RESULTS:
+            kmip_batch_results_free(entry.pointer);
+            break;
+        case KEPT_OTHER:
+            entry.release(entry.pointer);
+            break;
+        }
+    }
+    free(s->kept);
+    s->kept = NULL;
+}
+
+void *keep_memory(session *s, void *allocated)
+{
+    kept entry = {KEPT_MEMORY, allocated, 0, NULL};
+    keep(s, entry);
+    return allocated;
+}
+
+void *keep_new(session *s, size_t size)
+{
+    return keep_memory(s, allocate(size));
+}
+
+char *keep_text(session *s, const char *source)
+{
+    return keep_memory(s, copy_text(source));
+}
+
+char *keep_format(session *s, const char *format, ...)
+{
+    va_list arguments;
+    va_start(arguments, format);
+    char *result = format_text_v(format, arguments);
+    va_end(arguments);
+    return keep_memory(s, result);
+}
+
+kmip_bytes keep_bytes(session *s, const uint8_t *data, size_t length)
+{
+    uint8_t *copy = keep_new(s, length);
+    if (length > 0) {
+        memcpy(copy, data, length);
+    }
+    kmip_bytes bytes = {copy, length};
+    return bytes;
+}
+
+char *keep_string(session *s, char *from_library)
+{
+    kept entry = {KEPT_STRING, from_library, 0, NULL};
+    keep(s, entry);
+    return from_library;
+}
+
+kmip_item *keep_item(session *s, kmip_item *root)
+{
+    kept entry = {KEPT_ITEM, root, 0, NULL};
+    keep(s, entry);
+    return root;
+}
+
+kmip_attributes *keep_attributes(session *s)
+{
+    kept entry = {KEPT_ATTRIBUTES, kmip_attributes_new(), 0, NULL};
+    keep(s, entry);
+    return entry.pointer;
+}
+
+kmip_bytes keep_buffer(session *s, kmip_buffer buffer)
+{
+    kept entry = {KEPT_BUFFER, buffer.data, buffer.len, NULL};
+    keep(s, entry);
+    kmip_bytes bytes = {buffer.data, buffer.len};
+    return bytes;
+}
+
+kmip_batch *keep_batch(session *s, kmip_batch *batch)
+{
+    kept entry = {KEPT_BATCH, batch, 0, NULL};
+    keep(s, entry);
+    return batch;
+}
+
+kmip_batch_results *keep_results(session *s, kmip_batch_results *results)
+{
+    kept entry = {KEPT_RESULTS, results, 0, NULL};
+    keep(s, entry);
+    return results;
+}
+
+void keep_response(session *s, void *response)
+{
+    /* The owner is the first field of every response structure. */
+    kmip_owner *owner = *(kmip_owner **)response;
+    if (owner != NULL) {
+        kept entry = {KEPT_RESPONSE, owner, 0, NULL};
+        keep(s, entry);
+    }
+}
+
+void keep_other(session *s, void *pointer, void (*release)(void *))
+{
+    kept entry = {KEPT_OTHER, pointer, 0, release};
+    keep(s, entry);
+}
+
+/* ---- The session ----------------------------------------------------------- */
+
+void session_init(session *s, config c)
+{
+    memset(s, 0, sizeof *s);
+    s->config = c;
+    s->way = WAY_STANDARD;
+}
+
+static void drop_client(session *s)
+{
+    kmip_client_free(s->client);
+    s->client = NULL;
+}
+
+void session_close(session *s)
+{
+    release_kept(s);
+    drop_client(s);
+    strings_free(&s->created);
+    strings_free(&s->notes);
+    if (s->failed) {
+        outcome_free(&s->failure);
+        s->failed = false;
+    }
+}
+
+uint32_t session_version(const session *s)
+{
+    return s->config.version;
+}
+
+bool server_is(const session *s, const char *product)
+{
+    (void)s;
+    const char *vendor = option("vendor");
+    if (vendor == NULL || strlen(vendor) != strlen(product)) {
+        return false;
+    }
+    for (size_t i = 0; product[i] != '\0'; i++) {
+        char a = vendor[i], b = product[i];
+        a = a >= 'A' && a <= 'Z' ? (char)(a - 'A' + 'a') : a;
+        b = b >= 'A' && b <= 'Z' ? (char)(b - 'A' + 'a') : b;
+        if (a != b) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/* Records the failure of the running attempt. Only the first one counts:
+ * what comes after it is its consequence. Takes ownership of `failure`. */
+static void set_failure(session *s, outcome failure)
+{
+    if (s->failed) {
+        outcome_free(&failure);
+        return;
+    }
+    s->failed = true;
+    s->failure = failure;
+}
+
+kmip_client *session_client(session *s)
+{
+    if (s->client == NULL) {
+        kmip_error *error = NULL;
+        kmip_status status =
+            transport_connect(s->config.transport, s->config.version, s->way, &s->client, &error);
+        if (status != KMIP_STATUS_OK) {
+            const char *message = error != NULL ? kmip_error_message(error) : "no details";
+            set_failure(s, outcome_at(OUTCOME_TRANSPORT, "connect", "transport error", message));
+            kmip_error_free(error);
+            s->client = NULL;
+        }
+    }
+    return s->client;
+}
+
+void session_reconnect(session *s)
+{
+    drop_client(s);
+}
+
+bool session_with_credential(session *s, const kmip_item *credential)
+{
+    drop_client(s);
+    if (session_client(s) == NULL) {
+        return false;
+    }
+    kmip_error *error = NULL;
+    kmip_status status = kmip_client_add_credential(s->client, credential, &error);
+    if (status != KMIP_STATUS_OK) {
+        return fail_step(s, "Credential", status, error);
+    }
+    return true;
+}
+
+bool fail_step(session *s, const char *step, kmip_status status, kmip_error *error)
+{
+    set_failure(s, classify(step, status, error));
+    kmip_error_free(error);
+    return false;
+}
+
+bool fail_refused(session *s, const char *step, uint32_t reason, const char *message)
+{
+    set_failure(s, outcome_refused(step, reason, message));
+    return false;
+}
+
+bool session_settle(session *s, const char *step, kmip_status status, void *response)
+{
+    if (status == KMIP_STATUS_OK) {
+        if (response != NULL) {
+            keep_response(s, response);
+        }
+        return true;
+    }
+    kmip_error *error = s->error;
+    s->error = NULL;
+    if (is_transport_failure(status)) {
+        /* The connection may be unusable: the next request opens another. */
+        drop_client(s);
+    }
+    return fail_step(s, step, status, error);
+}
+
+bool fail_wrong(session *s, const char *format, ...)
+{
+    va_list arguments;
+    va_start(arguments, format);
+    char *what = format_text_v(format, arguments);
+    va_end(arguments);
+    set_failure(s, outcome_wrong(what));
+    return false;
+}
+
+bool ensure(session *s, bool condition, const char *format, ...)
+{
+    if (!condition) {
+        va_list arguments;
+        va_start(arguments, format);
+        char *what = format_text_v(format, arguments);
+        va_end(arguments);
+        set_failure(s, outcome_wrong(what));
+    }
+    return condition;
+}
+
+bool was_refused(const session *s)
+{
+    return s->failed && s->failure.kind == OUTCOME_REFUSED;
+}
+
+const char *refusal_reason(session *s)
+{
+    return was_refused(s) ? keep_text(s, s->failure.reason) : "";
+}
+
+const char *refusal_message(session *s)
+{
+    if (!was_refused(s)) {
+        return "";
+    }
+    /* The text of a refusal is "server refuses <step>: <reason>: <message>". */
+    size_t before = strlen("server refuses ") + strlen(s->failure.step) + strlen(": ") +
+                    strlen(s->failure.reason) + strlen(": ");
+    return strlen(s->failure.text) >= before ? keep_text(s, s->failure.text + before) : "";
+}
+
+bool was_library_error(const session *s)
+{
+    return s->failed && s->failure.kind == OUTCOME_LIBRARY;
+}
+
+void forgive(session *s)
+{
+    if (s->failed) {
+        outcome_free(&s->failure);
+        s->failed = false;
+    }
+}
+
+const char *new_name(session *s)
+{
+    char *label = config_label(s->config);
+    /* The label without what a name is better without: "21TTLVTLS". */
+    size_t kept_characters = 0;
+    for (size_t i = 0; label[i] != '\0'; i++) {
+        if (label[i] != ' ' && label[i] != '/' && label[i] != '.') {
+            label[kept_characters++] = label[i];
+        }
+    }
+    label[kept_characters] = '\0';
+    s->counter++;
+    char *name = keep_format(s, "kmipkit-interop-%ld-%s-%u", (long)getpid(), label, s->counter);
+    free(label);
+    return name;
+}
+
+const char *enum_name(session *s, uint32_t tag, uint32_t value)
+{
+    const char *name = kmip_value_name(tag, value);
+    return name != NULL ? name : keep_format(s, "0x%08X", (unsigned)value);
+}
+
+const char *tag_label(session *s, uint32_t tag)
+{
+    const char *name = kmip_tag_name(tag);
+    return name != NULL ? name : keep_format(s, "0x%06X", (unsigned)tag);
+}
+
+void track(session *s, const char *id)
+{
+    if (id != NULL) {
+        strings_add(&s->created, id);
+    }
+}
+
+void note(session *s, const char *format, ...)
+{
+    va_list arguments;
+    va_start(arguments, format);
+    char *text = format_text_v(format, arguments);
+    va_end(arguments);
+    strings_add(&s->notes, text);
+    free(text);
+}
+
+/* Destroys the objects of the check that just ended, whatever state they
+ * are in. */
+static void clean_up(session *s)
+{
+    strings created = s->created;
+    s->created.items = NULL;
+    s->created.count = 0;
+    if (created.count == 0) {
+        return;
+    }
+    /* A check may have left credentials on the connection, or broken it. */
+    if (s->client == NULL) {
+        kmip_error *error = NULL;
+        if (transport_connect(s->config.transport, s->config.version, s->way, &s->client,
+                              &error) != KMIP_STATUS_OK) {
+            kmip_error_free(error);
+            s->client = NULL;
+            for (size_t i = 0; i < created.count; i++) {
+                strings_add(&s->left_behind, created.items[i]);
+            }
+            strings_free(&created);
+            return;
+        }
+    }
+    kmip_item *reason = kmip_item_structure(KMIP_TAG_REVOCATION_REASON);
+    kmip_item_add(reason, kmip_item_enumeration(KMIP_TAG_REVOCATION_REASON_CODE,
+                                                KMIP_REVOCATION_REASON_CODE_CESSATION_OF_OPERATION));
+    for (size_t i = created.count; i > 0; i--) {
+        const char *id = created.items[i - 1];
+        /* Only an active object needs revoking; the result does not matter. */
+        kmip_revoke_request revoke = KMIP_REVOKE_REQUEST_INIT;
+        revoke.unique_identifier.text = id;
+        revoke.revocation_reason = reason;
+        kmip_revoke_response revoked = {0};
+        if (kmip_revoke(s->client, &revoke, &revoked, NULL) == KMIP_STATUS_OK) {
+            kmip_response_free(&revoked);
+        }
+        kmip_destroy_request destroy = KMIP_DESTROY_REQUEST_INIT;
+        destroy.unique_identifier.text = id;
+        kmip_destroy_response destroyed = {0};
+        kmip_status status = kmip_destroy(s->client, &destroy, &destroyed, NULL);
+        if (status == KMIP_STATUS_OK) {
+            kmip_response_free(&destroyed);
+        } else if (status != KMIP_STATUS_SERVER) {
+            /* A refusal means destroyed already, with its key pair or by
+             * the check; anything else, that the object may still be there. */
+            strings_add(&s->left_behind, id);
+            drop_client(s);
+            break;
+        }
+    }
+    kmip_item_free(reason);
+    strings_free(&created);
+}
+
+/* Runs the body once and says how it went; frees what it kept. */
+static outcome attempt(session *s, check_body *body, const void *argument)
+{
+    forgive(s);
+    bool passed = body(s, argument);
+    outcome result;
+    if (passed) {
+        result = outcome_pass();
+        forgive(s);
+    } else if (s->failed) {
+        result = s->failure;
+        s->failed = false;
+        memset(&s->failure, 0, sizeof s->failure);
+    } else {
+        result = outcome_wrong(copy_text("the check failed without saying why"));
+    }
+    kmip_error_free(s->error);
+    s->error = NULL;
+    release_kept(s);
+    return result;
+}
+
+void check(session *s, area a, const char *row, const char *variant, const char *sent,
+           check_body *body, const void *argument)
+{
+    const char *only = option("only");
+    s->ran = only == NULL || strstr(row, only) != NULL;
+    if (!s->ran) {
+        return;
+    }
+    strings_free(&s->notes);
+    outcome result = attempt(s, body, argument);
+    /* What the standard does not have in this version, no option adds. */
+    if (!outcome_is_pass(&result) && result.kind != OUTCOME_NOT_IN_VERSION) {
+        clean_up(s);
+        strings standard_notes = s->notes;
+        s->notes.items = NULL;
+        s->notes.count = 0;
+        s->way = WAY_FLEXIBLE;
+        drop_client(s);
+        outcome flexible = attempt(s, body, argument);
+        if (outcome_is_pass(&flexible)) {
+            outcome passed = {OUTCOME_FLEXIBLE, NULL, NULL,
+                              format_text("pass only the flexible way; the standard way: %s",
+                                          result.text)};
+            outcome_free(&result);
+            result = passed;
+            strings_free(&standard_notes);
+        } else {
+            strings_free(&s->notes);
+            s->notes = standard_notes;
+            if (!outcome_equal(&flexible, &result)) {
+                note(s, "the flexible way: %s", flexible.text);
+            }
+        }
+        outcome_free(&flexible);
+        clean_up(s);
+        s->way = WAY_STANDARD;
+        drop_client(s);
+    }
+    if (option("verbose") != NULL || !outcome_is_pass(&result)) {
+        char *label = config_label(s->config);
+        printf("[%s] %s / %s: %s\n", label, row, variant, result.text);
+        fflush(stdout);
+        free(label);
+    }
+    s->records.items =
+        reallocate(s->records.items, (s->records.count + 1) * sizeof *s->records.items);
+    record *r = &s->records.items[s->records.count++];
+    r->area = a;
+    r->row = copy_text(row);
+    r->variant = copy_text(variant);
+    r->sent = copy_text(sent);
+    r->config = s->config;
+    r->outcome = result;
+    r->notes = s->notes;
+    s->notes.items = NULL;
+    s->notes.count = 0;
+    clean_up(s);
+}
+
+void also(session *s, area a, const char *row)
+{
+    if (!s->ran || s->records.count == 0) {
+        return;
+    }
+    s->records.items =
+        reallocate(s->records.items, (s->records.count + 1) * sizeof *s->records.items);
+    const record *last = &s->records.items[s->records.count - 1];
+    record *r = &s->records.items[s->records.count];
+    r->area = a;
+    r->row = copy_text(row);
+    r->variant = copy_text(last->variant);
+    r->sent = copy_text(last->sent);
+    r->config = last->config;
+    r->outcome = outcome_copy(&last->outcome);
+    r->notes.items = NULL;
+    r->notes.count = 0;
+    for (size_t i = 0; i < last->notes.count; i++) {
+        strings_add(&r->notes, last->notes.items[i]);
+    }
+    s->records.count++;
+}

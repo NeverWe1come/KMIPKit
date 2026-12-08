@@ -97,6 +97,10 @@ prose (which fields go together). Those are the server's to enforce.
 `preview` returns the whole message as text, credentials included, without
 its secrets.
 
+For a request built by hand, the one given to `Client::send`, the same two
+are `Client::validate_request` and `Client::preview_request`; in C,
+`kmip_request_validate` and `kmip_request_preview` ([c-abi.md](c-abi.md)).
+
 ## 3. A trace of every exchange
 
 ```rust

@@ -5,6 +5,8 @@
 //! checked against the KMIP version, using the generated `VersionSet` of its
 //! tag, so the types built on them contain no version comparisons for that.
 
+use std::cell::Cell;
+
 use super::{Enumerated, Error};
 use crate::Version;
 use crate::spec::{Enumeration, ItemType, Tag};
@@ -22,6 +24,46 @@ pub trait Item: Sized {
     fn encode(&self, tag: Tag, version: Version) -> std::result::Result<Ttlv, Error>;
     /// Reads the value from `item`, whose tag must be `tag`.
     fn decode(item: &Ttlv, tag: Tag, version: Version) -> std::result::Result<Self, Error>;
+}
+
+thread_local! {
+    /// Whether what is being written was received ([`as_received`]).
+    static RECEIVED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Writes, with `write`, something that was read from a message of the
+/// other side, as it was received.
+///
+/// Reading accepts a value of an enumeration that the version of the
+/// message does not define (a server that answers with a *Cryptographic
+/// Algorithm* of KMIP 3.0 on a 2.1 connection), and writing refuses it,
+/// because writing is what a request is made by. A program that reads a
+/// structure and has to write it again as an item (the C ABI, to give a
+/// response to C) would then fail on what the library itself accepted.
+/// Inside `write`, on this thread, such values are written as their
+/// numbers, which is what was received. Everything else is checked as
+/// always.
+///
+/// ```
+/// use kmipkit::Version;
+/// use kmipkit::protocol::as_received;
+/// use kmipkit::protocol::attributes::Attribute;
+/// use kmipkit::spec::CryptographicAlgorithm;
+///
+/// let later = Attribute::CryptographicAlgorithm(CryptographicAlgorithm::MlKem768.into());
+/// assert!(later.encode(Version::V2_1).is_err());
+/// assert!(as_received(|| later.encode(Version::V2_1)).is_ok());
+/// ```
+pub fn as_received<T>(write: impl FnOnce() -> T) -> T {
+    /// Puts back what was there, also if `write` panics.
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            RECEIVED.with(|received| received.set(self.0));
+        }
+    }
+    let _restore = Restore(RECEIVED.with(|received| received.replace(true)));
+    write()
 }
 
 /// Takes the fields of a structure one by one; [`Reader::finish`] fails if any
@@ -217,6 +259,7 @@ pub(crate) fn enumeration_item<T: Enumeration>(
 ) -> Result<Ttlv> {
     if let Enumerated::Known(known) = value
         && !known.is_defined_in(version)
+        && !RECEIVED.with(Cell::get)
     {
         return Err(Error::NotInVersion {
             what: format!("{} {}", T::SPEC_NAME, known.name()),

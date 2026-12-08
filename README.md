@@ -59,7 +59,8 @@ Complete programs, one per task, in
 with mutual TLS, the life of a key (create, activate, rotate, destroy),
 encrypting and signing with keys that never leave the server, exporting a
 wrapped key, issuing a certificate, a pool of connections for several
-threads, and finding out why something fails.
+threads, and finding out why something fails. The same programs in C are in
+[`crates/kmipkit-ffi/examples/`](crates/kmipkit-ffi/examples/README.md).
 
 ```bash
 export KMIP_HOST=kms.example.com KMIP_CA=ca.pem KMIP_CERT=client.pem KMIP_KEY=client.key

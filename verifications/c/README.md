@@ -1,0 +1,88 @@
+# kmipkit-verify-c
+
+The verification battery of KMIPKit, written in C on the C ABI
+(`crates/kmipkit-ffi`). It is the counterpart of `verifications/rust`: the same
+command line, the same claims files (`verifications/claims`), the same
+catalogue of checks and the same report, so that the two reports of one server
+can be compared line by line. What the battery is and how to read its report
+is in [`../README.md`](../README.md).
+
+Its second purpose is to prove the C ABI: every check the Rust battery makes
+with the Rust API is made here with the functions of `kmipkit.h`.
+
+## Building
+
+```sh
+cargo build -p kmipkit-ffi          # the library, in target/debug
+make -C verifications/c             # ./kmipkit-verify-c
+make -C verifications/c SANITIZE=1  # the same, with ASan and UBSan
+make -C verifications/c KMIPKIT_LIB=/another/dir   # another build of the library
+```
+
+It needs a C11 compiler, the KMIPKit library and its headers, and OpenSSL 3
+(`libcrypto` and its headers). OpenSSL is what the battery computes with on
+its own side, to compare with what the server answers (a signature the server
+makes is verified here, a key the server wraps is unwrapped here); the Rust
+battery uses the `openssl` crate for the same. The KMIP client itself is only
+the C ABI.
+
+## Running
+
+```sh
+C=/path/to/certs
+verifications/c/kmipkit-verify-c \
+    --host localhost --ca $C/ca.crt --cert $C/client.crt --key $C/client.key \
+    --transports ttlv-tls,ttlv-https,json-https --versions 2.0,2.1 \
+    --vendor cosmian \
+    --claims verifications/claims/cosmian-kms-5.30.0.claims \
+    --name cosmian-kms-5.30.0 --output reports
+```
+
+`--help` lists every option; they are those of the Rust battery, and each one
+can also come from the environment (`KMIPKIT_INTEROP_<OPTION>`). The report is
+written to `<output>/<name>-results.md`. The program ends with 0 when the
+battery ran, whatever the server answered, and with an error when it could not
+run (wrong options, no connection).
+
+With `SANITIZE=1`, run it with `ASAN_OPTIONS=detect_leaks=1` to have leaks
+reported at the end.
+
+## The sources
+
+| File | What it holds | In Rust |
+|---|---|---|
+| `main.c` | The run: configurations, identification of the server, the report file | `main.rs` |
+| `options.c` | The command line and its environment variables | `options.rs` |
+| `claims.c` | The claims file of a server | `claims.rs` |
+| `catalogue.c` | The tables of the report and their rows | `catalogue.rs` |
+| `harness.c` | Connections, the standard and the flexible way, outcomes, clean-up | `harness.rs` |
+| `kit.c`, `kit.h` | Steps many checks share: create, register, read, compare | `kit.rs` |
+| `local.c`, `local.h` | Cryptography on this side, with OpenSSL | `local.rs` |
+| `report.c` | The report | `report.rs` |
+| `checks_operations.c` | One check or more for every operation | `checks/operations.rs` |
+| `checks_messages.c` | Batches and the Asynchronous Indicator | `checks/messages.rs` |
+| `checks_objects.c` | Object types, key formats, transparent keys | `checks/objects.rs` |
+| `checks_algorithms.c` | Algorithms: generation, encryption, signature, MAC, hash, derivation, wrapping | `checks/algorithms.rs` |
+| `checks_attributes.c` | Every attribute, set by the client and by the server | `checks/attributes.rs` |
+| `util.c`, `verify.h`, `checks.h` | Text, lists, and what the files share | |
+
+A check is a function `bool body(session *s, const void *argument)` given to
+`check()`. It never frees anything: what it asks the library or the session
+for is kept by the session until the attempt ends. A step that fails records
+why and returns false, and the body returns false in turn.
+
+## Where it differs from the Rust battery
+
+The catalogue is the same, check for check, and so are the outcomes: against
+Cosmian KMS 5.30.0 the two reports have the same numbers in every
+configuration ([`docs/interop.md`](../../docs/interop.md)). What differs is
+how a few things are said, because the C ABI gives them differently; each
+place carries a comment that starts with `ABI:` in the source.
+
+- **A response the library rejects** is read through a batch of one request,
+  whose raw message the ABI does give.
+- **A message that is not KMIP** (an enumeration name the library does not
+  know, over JSON) is reported as a library error; the Rust battery calls it a
+  transport error. The ABI gives it the status of an unreadable response.
+- **Notes that print a value** show it as the ABI describes it
+  (`State: Active`), not as Rust's `Debug` does (`State(Known(Active))`).
