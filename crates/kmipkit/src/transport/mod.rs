@@ -31,7 +31,11 @@ use std::io;
 use crate::ttlv;
 
 /// A way of exchanging messages with one server.
-pub trait Transport {
+///
+/// A transport can be moved to another thread (`Send`), so that a
+/// [`Client`](crate::Client) can: that is what lets a
+/// [`Pool`](crate::client::Pool) share connections between threads.
+pub trait Transport: Send {
     /// Sends `request` and returns the response to it.
     ///
     /// After an error the connection is in an unknown state and must not be

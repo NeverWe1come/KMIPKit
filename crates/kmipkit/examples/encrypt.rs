@@ -1,0 +1,98 @@
+//! Encrypt and decrypt with a key that never leaves the server.
+//!
+//! The program sends the data and gets the ciphertext back; it never sees
+//! the key. This is what a KMS is for: nothing that runs the program can
+//! leak the key, and the server decides who may use it.
+//!
+//! ```text
+//! cargo run --example encrypt
+//! ```
+
+mod common;
+
+use std::process::ExitCode;
+
+use kmipkit::protocol::attributes::CryptographicParameters;
+use kmipkit::spec::{BlockCipherMode, CryptographicAlgorithm, CryptographicUsageMask};
+use kmipkit::{Client, Error};
+
+fn main() -> ExitCode {
+    common::run(|client| {
+        let created = client
+            .create_aes_key(256)
+            .name(common::unique_name("encrypt"))
+            .usage(CryptographicUsageMask::ENCRYPT | CryptographicUsageMask::DECRYPT)
+            .send()?;
+        let key = created.unique_identifier;
+        client.activate(&key).send()?;
+
+        let result = example(client, &key);
+        common::retire(client, &key);
+        result
+    })
+}
+
+fn example(client: &mut Client, key: &kmipkit::protocol::Identifier) -> Result<(), Error> {
+    // How to encrypt: AES in GCM mode, which also authenticates the data.
+    let gcm = || CryptographicParameters {
+        cryptographic_algorithm: Some(CryptographicAlgorithm::Aes.into()),
+        block_cipher_mode: Some(BlockCipherMode::Gcm.into()),
+        ..CryptographicParameters::default()
+    };
+    let plaintext = b"the invoice of March";
+    // Data that is authenticated but not encrypted: decrypting with other
+    // additional data fails.
+    let context = b"customer 42";
+
+    let encrypted = client
+        .encrypt(key, &plaintext[..])
+        .parameters(gcm())
+        .additional_data(&context[..])
+        .send()?;
+    // Three things come back, and all three are needed to decrypt: store
+    // them together. None of them is secret.
+    let ciphertext = encrypted.data.expect("the server returns the ciphertext");
+    let iv = encrypted.iv_counter_nonce.expect("the server chose an IV");
+    let tag = encrypted
+        .authenticated_encryption_tag
+        .expect("GCM gives an authentication tag");
+    println!(
+        "{} bytes encrypted to {} (IV {} bytes, tag {} bytes)",
+        plaintext.len(),
+        ciphertext.len(),
+        iv.len(),
+        tag.len()
+    );
+
+    let decrypted = client
+        .decrypt(key, ciphertext.to_vec())
+        .parameters(gcm())
+        .iv(iv.clone())
+        .tag(tag.clone())
+        .additional_data(&context[..])
+        .send()?;
+    // The plaintext is a `Secret`: erased from memory when dropped, and
+    // never printed by `{:?}`.
+    let data = decrypted.data.expect("the server returns the plaintext");
+    assert_eq!(&data[..], plaintext);
+    println!("decrypted: {}", String::from_utf8_lossy(&data));
+
+    // With another context the server refuses: the data was tampered with.
+    let tampered = client
+        .decrypt(key, ciphertext.to_vec())
+        .parameters(gcm())
+        .iv(iv)
+        .tag(tag)
+        .additional_data(&b"customer 43"[..])
+        .send();
+    println!("with another context: {}", outcome(&tampered));
+    assert!(tampered.is_err());
+    Ok(())
+}
+
+fn outcome<T>(result: &Result<T, Error>) -> String {
+    match result {
+        Ok(_) => "accepted".into(),
+        Err(error) => format!("refused ({error})"),
+    }
+}

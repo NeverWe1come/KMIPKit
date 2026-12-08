@@ -8,17 +8,19 @@ use std::collections::BTreeSet;
 use fake::Shared;
 use kmipkit::client::UnreadableAttributes;
 use kmipkit::protocol::attributes::{Attribute, CryptographicParameters, RevocationReason};
-use kmipkit::protocol::credential::Ticket;
+use kmipkit::protocol::credential::{Credential, Ticket};
 use kmipkit::protocol::message::{ResponseBatchItem, ResponseHeader, ResponseMessage};
 use kmipkit::protocol::objects::{KeyBlock, ManagedObject};
 use kmipkit::protocol::operations::{
     AdjustmentValue, CreateResponse, DerivationParameters, GetAttributesRequest, LeaseTime,
     Payload, Response, Rights,
 };
+use kmipkit::protocol::{self, Identifier};
 use kmipkit::spec::{
     AdjustmentType, CredentialType, CryptographicAlgorithm, CryptographicUsageMask,
     DerivationMethod, EndpointRole, Enumeration, InteropFunction, ObjectType, Operation,
-    QueryFunction, ResultStatus, RevocationReasonCode, SplitKeyMethod, Tag, TicketType,
+    QueryFunction, ResultReason, ResultStatus, RevocationReasonCode, SplitKeyMethod, Tag,
+    TicketType,
 };
 use kmipkit::transport::{self, Transport};
 use kmipkit::ttlv::{Ttlv, Value};
@@ -175,7 +177,7 @@ fn every_client_to_server_operation_has_a_call() {
 
         // What reached the server: the calls of operations the version lacks
         // fail before sending.
-        let server = shared.0.borrow();
+        let server = shared.0.lock().unwrap();
         let sent: BTreeSet<u32> = server
             .received
             .iter()
@@ -277,8 +279,16 @@ fn unreadable_attributes_fail_unless_kept() {
 
     // By default the response is not valid KMIP, and reading it fails.
     let mut client = Client::over(Canned(bytes.clone()), version);
+    // The error says which attributes, and its hint what to do.
     match client.get_attributes("id-1").send() {
-        Err(Error::Protocol(_)) => {}
+        Err(error @ Error::UnreadableAttributes { .. }) => {
+            let text = error.to_string();
+            assert!(
+                text.contains("Short Unique Identifier, Rotate Generation"),
+                "{text}"
+            );
+            assert!(error.hint().unwrap().contains("UnreadableAttributes::Keep"));
+        }
         other => panic!("{other:?}"),
     }
 
@@ -300,6 +310,85 @@ fn unreadable_attributes_fail_unless_kept() {
     let read = results.get(&receipt).unwrap();
     assert_eq!(read.attributes, [good]);
     assert_eq!(read.unread_attributes, [short_id, later]);
+}
+
+#[test]
+fn a_call_can_be_checked_and_seen_without_sending_it() {
+    let shared = Shared::new(&[Version::V2_1]);
+    let mut client = Client::over(shared.clone(), Version::V2_1);
+    client.add_credential(Credential::UsernameAndPassword {
+        username: "ana".into(),
+        password: Some("hunter2".into()),
+    });
+
+    let key = KeyBlock::raw(vec![0xAB; 32], CryptographicAlgorithm::Aes, 256);
+    let call = client
+        .register(ManagedObject::SymmetricKey(key))
+        .name("backups");
+    call.validate().unwrap();
+    let preview = call.preview().unwrap();
+    for shown in [
+        "RequestMessage",
+        "ProtocolVersionMinor: 1",
+        "Username: ana",
+        "Password: (hidden)",
+        "Operation: Register",
+        "ObjectType: SymmetricKey",
+        "backups",
+        "KeyMaterial: (32 bytes, hidden)",
+    ] {
+        assert!(preview.contains(shown), "{shown} is not in:\n{preview}");
+    }
+    assert!(!preview.contains("hunter2"));
+    assert!(!preview.to_uppercase().contains("ABAB"));
+
+    // What KMIP 2.1 does not have is found without a server: finding an
+    // object by name is KMIP 3.0.
+    let call = client.get(Identifier::Name("backups".into()));
+    assert!(matches!(
+        call.validate(),
+        Err(Error::Protocol(protocol::Error::NotInVersion { .. }))
+    ));
+    assert!(call.preview().is_err());
+    assert!(
+        shared.0.lock().unwrap().received.is_empty(),
+        "nothing was sent"
+    );
+}
+
+#[test]
+fn errors_say_what_may_fix_them() {
+    let server = |reason: ResultReason, message: &str| Error::Server {
+        status: ResultStatus::OperationFailed.into(),
+        reason: Some(reason.into()),
+        message: Some(message.into()),
+    };
+    // As Cosmian KMS answers a name it does not read, over JSON.
+    let names = server(
+        ResultReason::InvalidField,
+        "Unknown enumeration value: \"X_509\" for CertificateType",
+    );
+    assert!(
+        names
+            .hint()
+            .unwrap()
+            .contains("EnumerationNames::Hexadecimal")
+    );
+    let denied = server(ResultReason::PermissionDenied, "no");
+    assert!(denied.hint().unwrap().contains("identity_files"));
+    // Nothing to add to an error that says it all.
+    assert_eq!(
+        server(ResultReason::InvalidField, "bad length").hint(),
+        None
+    );
+    assert_eq!(Error::NotPerformed.hint(), None);
+
+    let handshake = Error::Transport(transport::Error::Handshake("unknown ca".into()));
+    assert!(handshake.hint().unwrap().contains("ca_file"));
+    let http = Error::Transport(transport::Error::Http("404".into()));
+    assert!(http.hint().unwrap().contains("https_path"));
+    // A hint is not part of the error's text.
+    assert!(!handshake.to_string().contains("ca_file"));
 }
 
 #[test]

@@ -4,8 +4,7 @@
 
 mod fake;
 
-use std::cell::RefCell;
-use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 
 use fake::Shared;
 use kmipkit::client::WithAttributes;
@@ -29,27 +28,30 @@ const VERSION: Version = Version::V2_1;
 /// what it was sent.
 struct Canned {
     answer: Vec<u8>,
-    sent: Rc<RefCell<Vec<Ttlv>>>,
+    sent: Arc<Mutex<Vec<Ttlv>>>,
 }
 
 impl Transport for Canned {
     fn exchange(&mut self, request: &[u8]) -> Result<Vec<u8>, transport::Error> {
-        self.sent.borrow_mut().push(ttlv::decode(request).unwrap());
+        self.sent
+            .lock()
+            .unwrap()
+            .push(ttlv::decode(request).unwrap());
         Ok(self.answer.clone())
     }
 }
 
 /// A client whose server answers a Create with these payload fields, and
 /// the messages it sends.
-fn client_answered(payload: Vec<Ttlv>) -> (Client, Rc<RefCell<Vec<Ttlv>>>) {
+fn client_answered(payload: Vec<Ttlv>) -> (Client, Arc<Mutex<Vec<Ttlv>>>) {
     let message = ResponseMessage {
         header: ResponseHeader::new(VERSION, 0),
         batch_items: vec![ResponseBatchItem::success(Operation::Create, payload)],
     };
-    let sent = Rc::new(RefCell::new(Vec::new()));
+    let sent = Arc::new(Mutex::new(Vec::new()));
     let transport = Canned {
         answer: ttlv::encode(&message.encode().unwrap()).unwrap(),
-        sent: Rc::clone(&sent),
+        sent: Arc::clone(&sent),
     };
     (Client::over(transport, VERSION), sent)
 }
@@ -182,7 +184,7 @@ fn vendor_items_are_sent_where_the_call_puts_them() {
         .send()
         .unwrap();
 
-    let message = RequestMessage::decode(&sent.borrow()[0]).unwrap();
+    let message = RequestMessage::decode(&sent.lock().unwrap()[0]).unwrap();
     let payload = &message.batch_items[0].payload;
     assert_eq!(payload.last(), Some(&field));
     let attributes = payload
@@ -218,7 +220,7 @@ fn what_the_product_does_not_have_is_not_sent() {
         }
         other => panic!("{other:?}"),
     }
-    assert!(sent.borrow().is_empty(), "nothing was sent");
+    assert!(sent.lock().unwrap().is_empty(), "nothing was sent");
     // As an attribute, too; and everything else goes on working.
     assert!(matches!(
         client
@@ -235,7 +237,7 @@ fn what_the_product_does_not_have_is_not_sent() {
         client.add_vendor(product);
         let call = client.create_aes_key(256).extension_field(tenant());
         call.send().unwrap();
-        assert_eq!(sent.borrow().len(), 1);
+        assert_eq!(sent.lock().unwrap().len(), 1);
     }
 
     // Cosmian's tag has the same number: its tables decide for its server.
@@ -243,7 +245,7 @@ fn what_the_product_does_not_have_is_not_sent() {
     client.add_vendor(cosmian::version(5, 30, 0));
     let call = client.create_aes_key(256).extension_field(tenant());
     call.send().unwrap();
-    assert_eq!(sent.borrow().len(), 1);
+    assert_eq!(sent.lock().unwrap().len(), 1);
 }
 
 #[test]

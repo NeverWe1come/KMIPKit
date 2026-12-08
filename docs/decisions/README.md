@@ -19,6 +19,8 @@ supersedes the old one and both stay.
 | [0011](0011-erase-secrets-with-zeroize.md) | Secrets are erased from memory with `zeroize` | Accepted |
 | [0012](0012-vendor-extensions.md) | Vendor extensions are tables per vendor, named by type | Accepted |
 | [0013](0013-standard-first-flexible-on-request.md) | The standard is the default; flexibility is an option | Accepted |
+| [0014](0014-connections-reconnect-retry-pool.md) | The client reconnects; it repeats only what only reads | Accepted |
+| [0015](0015-async-is-a-second-client.md) | Async will be a second client over the same core | Accepted (design) |
 
 To add a record, copy the structure of an existing one, take the next number,
 and add it to this table.

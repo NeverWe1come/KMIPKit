@@ -1,7 +1,9 @@
 # KMIPKit developer documentation
 
 This folder is written for people who work **on** KMIPKit. User-facing
-documentation will live in the crate's rustdoc.
+documentation lives in the crate's rustdoc and in the runnable examples of
+[`crates/kmipkit/examples/`](../crates/kmipkit/examples/README.md), one per
+task.
 
 | Document | Read it when |
 |---|---|
@@ -10,6 +12,8 @@ documentation will live in the crate's rustdoc.
 | [codegen.md](codegen.md) | You need a tag, enumeration or mask, or the spec tables change. |
 | [adding-an-operation.md](adding-an-operation.md) | You implement a KMIP operation. |
 | [vendors.md](vendors.md) | You use or add what a vendor's product adds to KMIP (tags and enumeration values of its own). |
+| [connections.md](connections.md) | You want to know what happens when a connection drops, what is retried, or how to use the client from several threads or from async code. |
+| [diagnostics.md](diagnostics.md) | Something does not work against a server: hints, `validate`, `preview`, traces. |
 | [secrets.md](secrets.md) | You add a field that can hold a key, a password or plaintext, or want to know what is erased from memory. |
 | [testing.md](testing.md) | You write or run tests. |
 | [interop.md](interop.md) | You test against a real KMIP server. |

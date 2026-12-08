@@ -38,7 +38,7 @@ fn a_batch_travels_in_one_message_and_each_request_has_its_answer() {
         assert_eq!(key.object.key_bytes().map(<[u8]>::len), Some(32));
         assert_eq!(results.get(&destroyed).unwrap().unique_identifier, id);
 
-        let server = shared.0.borrow();
+        let server = shared.0.lock().unwrap();
         assert_eq!(server.received.len(), 1, "one message in {version}");
         assert_eq!(server.received[0].batch_items.len(), 3);
         assert_eq!(server.stored(), 0);
@@ -66,7 +66,7 @@ fn a_failed_request_stops_the_batch_unless_told_to_continue() {
         other => panic!("{other:?}"),
     }
     assert!(matches!(results.get(&never), Err(Error::NotPerformed)));
-    assert_eq!(shared.0.borrow().stored(), 1);
+    assert_eq!(shared.0.lock().unwrap().stored(), 1);
 
     // Told to continue, it performs the rest.
     let mut batch = client
@@ -77,7 +77,7 @@ fn a_failed_request_stops_the_batch_unless_told_to_continue() {
     let results = batch.send().unwrap();
     assert!(matches!(results.get(&failed), Err(Error::Server { .. })));
     assert!(results.get(&after).is_ok());
-    let server = shared.0.borrow();
+    let server = shared.0.lock().unwrap();
     assert_eq!(server.stored(), 2);
     let header = &server.received[1].header;
     assert_eq!(
@@ -102,7 +102,7 @@ fn a_batch_carries_the_credentials_and_leaves_them_with_the_client() {
     batch.send().unwrap();
     client.create_aes_key(128).send().unwrap();
 
-    let server = shared.0.borrow();
+    let server = shared.0.lock().unwrap();
     for message in &server.received {
         assert_eq!(
             message.header.credentials,
@@ -128,7 +128,7 @@ fn what_cannot_be_sent_is_an_error_before_anything_travels() {
         client.batch().add(&by_name),
         Err(Error::Protocol(_))
     ));
-    assert!(shared.0.borrow().received.is_empty());
+    assert!(shared.0.lock().unwrap().received.is_empty());
 }
 
 /// A transport that answers every request with the same message.
@@ -187,7 +187,7 @@ fn the_asynchronous_indicator_goes_in_the_header_and_pending_is_reported() {
         .send()
         .unwrap();
     {
-        let server = shared.0.borrow();
+        let server = shared.0.lock().unwrap();
         assert_eq!(server.received[0].header.asynchronous_indicator, None);
         assert_eq!(
             server.received[1].header.asynchronous_indicator,

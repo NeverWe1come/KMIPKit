@@ -33,8 +33,11 @@
 //! ```
 
 mod datetime;
+mod describe;
 pub mod json;
 pub mod xml;
+
+pub use describe::describe;
 
 use std::fmt;
 

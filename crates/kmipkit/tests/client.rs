@@ -30,7 +30,7 @@ fn negotiation_picks_the_newest_shared_version() {
         assert_eq!(client.version(), expected);
         // Refused requests are not recorded by the server; the accepted one
         // was written in the first version the server speaks.
-        let server = shared.0.borrow();
+        let server = shared.0.lock().unwrap();
         assert_eq!(server.received.len(), 1);
         let asked_in = server.received[0].header.version;
         assert_eq!(asked_in, Version::ALL[Version::ALL.len() - attempts]);
@@ -41,7 +41,7 @@ fn negotiation_picks_the_newest_shared_version() {
 fn negotiation_fails_without_a_common_version() {
     let shared = Shared::new(&[Version::V3_0]);
     let old = vec![ProtocolVersion { major: 1, minor: 4 }];
-    shared.0.borrow_mut().advertised = Some(old.clone());
+    shared.0.lock().unwrap().advertised = Some(old.clone());
     match Client::negotiate(shared) {
         Err(Error::NoCommonVersion { server }) => assert_eq!(server, old),
         other => panic!("{other:?}"),
@@ -126,7 +126,7 @@ fn create_get_destroy_in_every_version() {
 
         let destroyed = client.destroy(id).send().unwrap();
         assert_eq!(&destroyed.unique_identifier, id);
-        assert_eq!(shared.0.borrow().stored(), 0);
+        assert_eq!(shared.0.lock().unwrap().stored(), 0);
 
         match client.get(id).send() {
             Err(Error::Server {
@@ -140,7 +140,7 @@ fn create_get_destroy_in_every_version() {
             }
             other => panic!("{other:?}"),
         }
-        let server = shared.0.borrow();
+        let server = shared.0.lock().unwrap();
         assert!(server.received.iter().all(|m| m.header.version == version));
         assert_eq!(server.received.len(), 4);
     }
@@ -187,7 +187,7 @@ fn credentials_go_with_requests_but_not_with_negotiation() {
     client.create_aes_key(128).send().unwrap();
     client.create_aes_key(128).send().unwrap();
 
-    let server = shared.0.borrow();
+    let server = shared.0.lock().unwrap();
     let credentials: Vec<_> = server
         .received
         .iter()
@@ -210,7 +210,7 @@ fn a_request_the_version_cannot_express_is_not_sent() {
         result,
         Err(Error::Protocol(protocol::Error::NotInVersion { .. }))
     ));
-    assert!(shared.0.borrow().received.is_empty());
+    assert!(shared.0.lock().unwrap().received.is_empty());
 }
 
 /// A transport that answers every request with the same bytes.

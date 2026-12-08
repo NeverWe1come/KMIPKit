@@ -145,7 +145,7 @@ impl Batch<'_> {
         message.header.credentials = credentials;
         let response = self.client.round_trip(&message);
         self.client.credentials = std::mem::take(&mut message.header.credentials);
-        let (response, raw) = response?;
+        let (response, raw) = self.client.traced(response)?;
 
         if response.batch_items.len() > requests {
             return Err(Error::UnexpectedResponse(format!(

@@ -1,0 +1,236 @@
+//! Several connections to one server, shared between threads.
+
+use std::fmt;
+use std::ops::{Deref, DerefMut};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+
+use super::{Client, ClientBuilder, Error};
+use crate::Version;
+
+/// Up to a number of connections to one server, opened when they are first
+/// needed and shared between threads.
+///
+/// A [`Client`] is one connection and serves one request at a time. A
+/// program that talks to the server from several threads gives each of
+/// them a clone of the pool (clones share the connections) and takes a
+/// client for as long as it needs one:
+///
+/// ```no_run
+/// use kmipkit::Client;
+///
+/// let pool = Client::builder("kms.example.com").pool(4);
+/// let workers: Vec<_> = (0..8)
+///     .map(|_| {
+///         let pool = pool.clone();
+///         std::thread::spawn(move || -> Result<(), kmipkit::Error> {
+///             let mut client = pool.get()?; // waits if the four are in use
+///             client.create_aes_key(256).send()?;
+///             Ok(()) // the connection goes back to the pool here
+///         })
+///     })
+///     .collect();
+/// for worker in workers {
+///     worker.join().expect("the thread ran")?;
+/// }
+/// # Ok::<(), kmipkit::Error>(())
+/// ```
+///
+/// The KMIP version is agreed with the server by the first connection, and
+/// the others speak it without asking. A connection that fails is not
+/// thrown away: its client opens another when it is next used
+/// ([`ClientBuilder::retry`]).
+#[derive(Clone)]
+pub struct Pool {
+    shared: Arc<Shared>,
+}
+
+struct Shared {
+    builder: ClientBuilder,
+    size: usize,
+    state: Mutex<State>,
+    returned: Condvar,
+}
+
+struct State {
+    /// The clients nobody is using.
+    idle: Vec<Client>,
+    /// How many clients exist, in use or not.
+    open: usize,
+    /// The version the first connection agreed on.
+    version: Option<Version>,
+}
+
+impl Pool {
+    /// A pool of at most `size` connections (at least one) made as
+    /// `builder` says. None is opened yet.
+    pub fn new(builder: ClientBuilder, size: usize) -> Pool {
+        Pool {
+            shared: Arc::new(Shared {
+                builder,
+                size: size.max(1),
+                state: Mutex::new(State {
+                    idle: Vec::new(),
+                    open: 0,
+                    version: None,
+                }),
+                returned: Condvar::new(),
+            }),
+        }
+    }
+
+    /// A client of the pool, for this thread alone until it is dropped.
+    ///
+    /// If every connection is in use and the pool is at its size, waits for
+    /// one to come back. Fails only if a new connection cannot be opened.
+    pub fn get(&self) -> Result<PooledClient, Error> {
+        let mut state = self.lock();
+        let builder = loop {
+            match self.next(&mut state) {
+                Next::Idle(client) => return Ok(self.lend(client)),
+                Next::Open(builder) => break *builder,
+                Next::Full => {
+                    state = self
+                        .shared
+                        .returned
+                        .wait(state)
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                }
+            }
+        };
+        drop(state);
+        self.open(builder)
+    }
+
+    /// Like [`get`](Pool::get), without waiting: `None` if every connection
+    /// is in use and the pool is at its size.
+    pub fn try_get(&self) -> Option<Result<PooledClient, Error>> {
+        let mut state = self.lock();
+        match self.next(&mut state) {
+            Next::Idle(client) => Some(Ok(self.lend(client))),
+            Next::Open(builder) => {
+                drop(state);
+                Some(self.open(*builder))
+            }
+            Next::Full => None,
+        }
+    }
+
+    /// The most connections the pool opens.
+    pub fn size(&self) -> usize {
+        self.shared.size
+    }
+
+    /// How many connections the pool has opened and nobody is using now.
+    pub fn idle(&self) -> usize {
+        self.lock().idle.len()
+    }
+
+    fn lock(&self) -> MutexGuard<'_, State> {
+        // The state is counters and a list: it is consistent even if a
+        // thread panicked while holding it.
+        self.shared
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// What a thread that wants a client does next. `Open` has already
+    /// counted the connection it is about to open.
+    fn next(&self, state: &mut State) -> Next {
+        if let Some(client) = state.idle.pop() {
+            return Next::Idle(client);
+        }
+        if state.open >= self.shared.size {
+            return Next::Full;
+        }
+        state.open += 1;
+        let builder = self.shared.builder.clone();
+        Next::Open(Box::new(match state.version {
+            Some(version) => builder.version(version),
+            None => builder,
+        }))
+    }
+
+    /// Opens a connection already counted. Called without the lock, so
+    /// that the other threads do not wait for the handshake.
+    fn open(&self, builder: ClientBuilder) -> Result<PooledClient, Error> {
+        match builder.connect() {
+            Ok(client) => {
+                self.lock().version.get_or_insert(client.version());
+                Ok(self.lend(client))
+            }
+            Err(error) => {
+                self.lock().open -= 1;
+                // Whoever waits may open the connection this one could not.
+                self.shared.returned.notify_one();
+                Err(error)
+            }
+        }
+    }
+
+    fn lend(&self, client: Client) -> PooledClient {
+        PooledClient {
+            client: Some(client),
+            shared: Arc::clone(&self.shared),
+        }
+    }
+}
+
+enum Next {
+    Idle(Client),
+    Open(Box<ClientBuilder>),
+    Full,
+}
+
+impl fmt::Debug for Pool {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let state = self.lock();
+        f.debug_struct("Pool")
+            .field("size", &self.shared.size)
+            .field("open", &state.open)
+            .field("idle", &state.idle.len())
+            .finish()
+    }
+}
+
+/// A [`Client`] taken from a [`Pool`]: use it like one. It goes back to
+/// the pool when dropped.
+pub struct PooledClient {
+    client: Option<Client>,
+    shared: Arc<Shared>,
+}
+
+impl Deref for PooledClient {
+    type Target = Client;
+
+    fn deref(&self) -> &Client {
+        self.client.as_ref().expect("present until dropped")
+    }
+}
+
+impl DerefMut for PooledClient {
+    fn deref_mut(&mut self) -> &mut Client {
+        self.client.as_mut().expect("present until dropped")
+    }
+}
+
+impl Drop for PooledClient {
+    fn drop(&mut self) {
+        if let Some(client) = self.client.take() {
+            let mut state = self
+                .shared
+                .state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            state.idle.push(client);
+            drop(state);
+            self.shared.returned.notify_one();
+        }
+    }
+}
+
+impl fmt::Debug for PooledClient {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.deref().fmt(f)
+    }
+}

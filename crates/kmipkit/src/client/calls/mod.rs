@@ -70,6 +70,42 @@ impl<O: Operation> Call<'_, O> {
             .send_one(&self.request, self.asynchronous, &self.extensions)
     }
 
+    /// Checks, without sending anything, everything about the request that
+    /// needs no server: that it can be written in the KMIP version of the
+    /// connection (every field, attribute and enumeration value exists in
+    /// it), that it uses nothing of a vendor that the declared product does
+    /// not have, and that it fits in a message.
+    ///
+    /// [`send`](Call::send) makes the same checks, so calling this first is
+    /// never necessary: it is for tests and for programs that want to know
+    /// before they are connected to the server that matters. It does not
+    /// know what a particular server supports or requires.
+    ///
+    /// ```no_run
+    /// # fn example(client: &mut kmipkit::Client) -> Result<(), kmipkit::Error> {
+    /// let call = client.create_aes_key(256).name("backups");
+    /// call.validate()?;
+    /// call.send()?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn validate(&self) -> Result<(), Error> {
+        self.client
+            .prepared(&self.request, self.asynchronous, &self.extensions)
+            .map(drop)
+    }
+
+    /// The whole message [`send`](Call::send) would send, as readable text
+    /// without the values that may be secret
+    /// ([`codec::describe`](crate::codec::describe)), after the checks of
+    /// [`validate`](Call::validate). Nothing is sent.
+    pub fn preview(&self) -> Result<String, Error> {
+        let tree = self
+            .client
+            .prepared(&self.request, self.asynchronous, &self.extensions)?;
+        Ok(crate::codec::describe(&tree))
+    }
+
     /// The request as it would be sent.
     pub fn request(&self) -> &O {
         &self.request

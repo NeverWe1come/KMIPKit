@@ -48,6 +48,33 @@ let bytes = kms.get(&key.unique_identifier).send()?;
 kms.destroy(&key.unique_identifier).send()?;
 ```
 
+## Examples
+
+Complete programs, one per task, in
+[`crates/kmipkit/examples/`](crates/kmipkit/examples/README.md): connecting
+with mutual TLS, the life of a key (create, activate, rotate, destroy),
+encrypting and signing with keys that never leave the server, exporting a
+wrapped key, issuing a certificate, a pool of connections for several
+threads, and finding out why something fails.
+
+```bash
+export KMIP_HOST=kms.example.com KMIP_CA=ca.pem KMIP_CERT=client.pem KMIP_KEY=client.key
+cargo run --example connect
+```
+
+## Built for production
+
+- **Connections take care of themselves.** A lost connection is opened
+  again; requests that only read are sent again, and nothing that could be
+  performed twice ever is. `Client::builder(...).pool(8)` shares
+  connections between threads. See [`docs/connections.md`](docs/connections.md).
+- **Failures explain themselves.** `error.hint()` says what to check;
+  `.trace(|event| ...)` shows every message without its secrets;
+  `call.preview()` and `call.validate()` work before anything is sent. See
+  [`docs/diagnostics.md`](docs/diagnostics.md).
+- **Standard by default.** What a particular server needs beyond KMIP is an
+  option, off unless asked for.
+
 ## Repository layout
 
 | Path | Contents |

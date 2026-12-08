@@ -6,9 +6,8 @@
 //! network), and `tls.rs` puts it behind a real TLS listener.
 #![allow(dead_code)] // each test binary uses a different part
 
-use std::cell::RefCell;
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 
 use kmipkit::Version;
 use kmipkit::protocol::attributes::Attribute;
@@ -259,16 +258,16 @@ impl Transport for FakeServer {
 
 /// A fake server that a test can still look at after giving it to a client.
 #[derive(Clone)]
-pub struct Shared(pub Rc<RefCell<FakeServer>>);
+pub struct Shared(pub Arc<Mutex<FakeServer>>);
 
 impl Shared {
     pub fn new(versions: &[Version]) -> Shared {
-        Shared(Rc::new(RefCell::new(FakeServer::new(versions))))
+        Shared(Arc::new(Mutex::new(FakeServer::new(versions))))
     }
 }
 
 impl Transport for Shared {
     fn exchange(&mut self, request: &[u8]) -> Result<Vec<u8>, transport::Error> {
-        Ok(self.0.borrow_mut().handle(request))
+        Ok(self.0.lock().unwrap().handle(request))
     }
 }

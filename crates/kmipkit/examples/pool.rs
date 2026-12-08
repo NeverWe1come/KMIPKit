@@ -1,0 +1,94 @@
+//! Use the server from several threads with a pool of connections.
+//!
+//! A `Client` is one connection and serves one request at a time. A pool
+//! opens connections as they are needed, up to a limit, and lends them to
+//! whichever thread asks. This is what a web service does: one pool for the
+//! process, a client per request being handled.
+//!
+//! ```text
+//! cargo run --example pool
+//! ```
+
+mod common;
+
+use std::process::ExitCode;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use kmipkit::Error;
+use kmipkit::client::{Pool, Retry};
+use kmipkit::protocol::attributes::CryptographicParameters;
+use kmipkit::spec::{BlockCipherMode, CryptographicAlgorithm, CryptographicUsageMask};
+
+const THREADS: usize = 8;
+const CONNECTIONS: usize = 3;
+const MESSAGES: usize = 10;
+
+fn main() -> ExitCode {
+    match example() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => common::report(&error),
+    }
+}
+
+fn example() -> Result<(), Error> {
+    // Nothing is opened yet: connections are made when first needed.
+    //
+    // Every client of the pool opens a new connection by itself if its own
+    // is lost, and sends again a request that only reads. `retry` says how
+    // many times and how long to wait: here three, after 100, 200 and 400
+    // milliseconds.
+    let pool: Pool = common::builder()
+        .retry(Retry::times(3).delay(Duration::from_millis(100)))
+        .pool(CONNECTIONS);
+
+    let key = {
+        let mut client = pool.get()?;
+        let created = client
+            .create_aes_key(256)
+            .name(common::unique_name("pool"))
+            .usage(CryptographicUsageMask::ENCRYPT | CryptographicUsageMask::DECRYPT)
+            .send()?;
+        client.activate(&created.unique_identifier).send()?;
+        created.unique_identifier
+        // The client goes back to the pool here, when it is dropped.
+    };
+
+    let started = Instant::now();
+    let workers: Vec<_> = (0..THREADS)
+        .map(|worker| {
+            // A clone of the pool is the same pool.
+            let (pool, key) = (pool.clone(), key.clone());
+            thread::spawn(move || -> Result<(), Error> {
+                for message in 0..MESSAGES {
+                    // Waits here if the three connections are in use.
+                    let mut client = pool.get()?;
+                    let text = format!("message {message} of worker {worker}");
+                    client
+                        .encrypt(&key, text.into_bytes())
+                        .parameters(CryptographicParameters {
+                            cryptographic_algorithm: Some(CryptographicAlgorithm::Aes.into()),
+                            block_cipher_mode: Some(BlockCipherMode::Gcm.into()),
+                            ..CryptographicParameters::default()
+                        })
+                        .send()?;
+                }
+                Ok(())
+            })
+        })
+        .collect();
+    let mut result = Ok(());
+    for worker in workers {
+        result = result.and(worker.join().expect("the thread ran"));
+    }
+    println!(
+        "{} messages encrypted by {THREADS} threads over {} connections in {:?}",
+        THREADS * MESSAGES,
+        pool.idle(),
+        started.elapsed()
+    );
+
+    let mut client = pool.get()?;
+    common::retire(&mut client, &key);
+    result
+}

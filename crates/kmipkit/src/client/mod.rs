@@ -32,6 +32,13 @@
 //! [`Call::asynchronous`] lets the server answer later, and
 //! [`Client::batch`] sends several requests in one message ([`Batch`]).
 //!
+//! A client made by the builder looks after its connection: it opens a new
+//! one when the old one is lost, and sends again the requests that only
+//! read ([`ClientBuilder::retry`]). A [`Pool`] shares connections between
+//! threads. When something fails, [`Error::hint`] says what to check,
+//! [`ClientBuilder::trace`] shows every message without its secrets, and
+//! [`Call::preview`] and [`Call::validate`] work before anything is sent.
+//!
 //! The KMIP version is agreed with the server when connecting (*Discover
 //! Versions*), unless [`ClientBuilder::version`] fixes it. Requests are
 //! written, and responses read, for that version; the calls are the same for
@@ -39,17 +46,24 @@
 
 mod batch;
 mod calls;
+mod pool;
+mod trace;
 
 pub use batch::{Batch, BatchResults, Receipt};
 pub use calls::Call;
+pub use pool::{Pool, PooledClient};
+pub use trace::Event;
 
 pub use crate::protocol::attributes::WithAttributes;
 
 use std::fmt;
+use std::io;
+use std::time::{Duration, Instant};
 
+use trace::Tracer;
 use zeroize::Zeroizing;
 
-use crate::codec::Naming;
+use crate::codec::{self, Naming};
 use crate::protocol::attributes::Attribute;
 use crate::protocol::credential::Credential;
 use crate::protocol::message::{
@@ -64,12 +78,13 @@ use crate::spec::{self, AsynchronousIndicator, EndpointRole, ResultReason, Resul
 use crate::transport::https::{DEFAULT_PATH, HttpsTransport};
 use crate::transport::tls::{DEFAULT_PORT, TlsConfig, TlsTransport};
 use crate::transport::{self, Encoding, Transport};
-use crate::ttlv::{self, Limits};
+use crate::ttlv::{self, Limits, TagId};
 use crate::vendors::{Product, ProductVersion};
 use crate::{Secret, Version};
 
-/// Why a call to the server failed.
+/// Why a call to the server failed. [`Error::hint`] says what may fix it.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum Error {
     /// The message could not be exchanged: no connection, a TLS failure, a
     /// timeout.
@@ -78,6 +93,15 @@ pub enum Error {
     /// example, it uses something that version does not have), or the
     /// server's response is not valid KMIP.
     Protocol(protocol::Error),
+    /// The server's response has attributes that are not as KMIP defines
+    /// them, and would be read without them: see
+    /// [`ClientBuilder::unreadable_attributes`].
+    UnreadableAttributes {
+        /// The tags of those attributes.
+        attributes: Vec<TagId>,
+        /// What is wrong with the first of them.
+        error: protocol::Error,
+    },
     /// The request is too large or too deeply nested to encode.
     Encode(ttlv::EncodeError),
     /// The server's response is not valid TTLV.
@@ -124,6 +148,14 @@ impl fmt::Display for Error {
         match self {
             Error::Transport(error) => error.fmt(f),
             Error::Protocol(error) => error.fmt(f),
+            Error::UnreadableAttributes { attributes, error } => {
+                f.write_str("the response has attributes that are not as KMIP defines them (")?;
+                for (index, tag) in attributes.iter().enumerate() {
+                    let separator = if index == 0 { "" } else { ", " };
+                    write!(f, "{separator}{tag}")?;
+                }
+                write!(f, "): {error}")
+            }
             Error::Encode(error) => write!(f, "cannot encode the request: {error}"),
             Error::Decode(error) => write!(f, "the response is not valid TTLV: {error}"),
             Error::Server {
@@ -164,11 +196,234 @@ impl fmt::Display for Error {
     }
 }
 
+impl Error {
+    /// What may fix the error, when the library can tell: a setting to
+    /// check, an option to turn on, a question to ask the server. `None`
+    /// when it has nothing useful to add to the error itself.
+    ///
+    /// A hint is advice for whoever is writing the program, not part of
+    /// the error: `Display` does not include it.
+    ///
+    /// ```
+    /// use kmipkit::Error;
+    /// use kmipkit::spec::{ResultReason, ResultStatus};
+    ///
+    /// let refused = Error::Server {
+    ///     status: ResultStatus::OperationFailed.into(),
+    ///     reason: Some(ResultReason::OperationNotSupported.into()),
+    ///     message: None,
+    /// };
+    /// assert!(refused.hint().unwrap().contains("QueryOperations"));
+    /// ```
+    pub fn hint(&self) -> Option<String> {
+        let hint = match self {
+            Error::Transport(error) => return transport_hint(error),
+            Error::UnreadableAttributes { .. } => {
+                "the server does not follow KMIP here. To read the rest of the response, build \
+                 the client with `.unreadable_attributes(UnreadableAttributes::Keep)`: those \
+                 attributes are then in the response's `unread_attributes`, as they arrived."
+            }
+            Error::Protocol(protocol::Error::NotInVersion { .. }) => {
+                "the connection speaks the KMIP version `Client::version` says, agreed with the \
+                 server when connecting; what the request uses belongs to another."
+            }
+            Error::Protocol(_) | Error::Decode(_) => {
+                "if this is the response, the server sent something KMIP does not define. A \
+                 trace (`ClientBuilder::trace`) shows the message; if the server is a product \
+                 with extensions of its own, see `kmipkit::vendors`."
+            }
+            Error::Server {
+                reason, message, ..
+            } => return server_hint(reason.as_ref(), message.as_deref()),
+            Error::Pending(_) => {
+                "ask for the result later with `Client::poll` and the value in this error."
+            }
+            Error::NoCommonVersion { .. } => {
+                "this library speaks KMIP 2.0, 2.1 and 3.0; the server offers none of them."
+            }
+            Error::NotInProduct { .. } => {
+                "the client was told the product and version of the server \
+                 (`ClientBuilder::vendor`); if the server is newer, say so there."
+            }
+            Error::Encode(_) | Error::UnexpectedResponse(_) | Error::NotPerformed => return None,
+        };
+        Some(hint.to_string())
+    }
+
+    /// Whether the connection failed or timed out: the kind of error a
+    /// client repeats a request after ([`ClientBuilder::retry`]).
+    pub fn is_connection_failure(&self) -> bool {
+        matches!(self, Error::Transport(transport::Error::Io(_)))
+    }
+}
+
+fn transport_hint(error: &transport::Error) -> Option<String> {
+    let hint = match error {
+        transport::Error::Configuration(_) => {
+            "check the files given to `TlsConfig`: PEM certificates and keys, or a PKCS#12 \
+             archive with its password."
+        }
+        transport::Error::Io(error) => match error.kind() {
+            io::ErrorKind::ConnectionRefused => {
+                "nothing listens there: check the host and the port (5696 is KMIP over TLS; \
+                 HTTPS usually has another)."
+            }
+            io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => {
+                "the server did not answer in time: `TlsConfig::timeout` sets how long to \
+                 wait (30 seconds unless told otherwise)."
+            }
+            io::ErrorKind::UnexpectedEof
+            | io::ErrorKind::ConnectionReset
+            | io::ErrorKind::ConnectionAborted
+            | io::ErrorKind::BrokenPipe => {
+                "the server closed the connection. If it happens on the first request, it may \
+                 not speak this transport or encoding on this port (`ClientBuilder::https`, \
+                 `ClientBuilder::encoding`), or it may want a client certificate \
+                 (`TlsConfig::identity_files`)."
+            }
+            // TLS 1.3 tells the client that its certificate was not
+            // accepted after the handshake, when it first reads.
+            _ if error.to_string().contains("certificate") => {
+                "the server did not accept the client's certificate, or wants one: \
+                 `TlsConfig::identity_files`."
+            }
+            _ => return None,
+        },
+        transport::Error::Handshake(_) => {
+            "check `TlsConfig`: `ca_file` must be the authority that signed the server's \
+             certificate, `server_name` the name in it if that is not the host, and \
+             `identity_files` the certificate the server expects from this client."
+        }
+        transport::Error::Framing(_) => {
+            "the server answered something that is not KMIP: the port may be the HTTPS one \
+             (`ClientBuilder::https`), or not a KMIP port at all."
+        }
+        transport::Error::Encoding(_) => {
+            "the server may not offer this encoding (`ClientBuilder::encoding`), or may have \
+             answered in a KMIP version other than the one asked (`ClientBuilder::version`)."
+        }
+        transport::Error::Http(_) => {
+            "check the path (`ClientBuilder::https_path`) and that the server takes this \
+             encoding over HTTPS (`ClientBuilder::encoding`)."
+        }
+    };
+    Some(hint.to_string())
+}
+
+fn server_hint(reason: Option<&Enumerated<ResultReason>>, message: Option<&str>) -> Option<String> {
+    // A server that cannot read a name says so in words of its own.
+    let about_names = message.is_some_and(|message| {
+        let message = message.to_ascii_lowercase();
+        message.contains("enumeration") || message.contains("unknown variant")
+    });
+    if about_names {
+        return Some(
+            "if this connection uses JSON or XML, the server may not read the names KMIP \
+             gives to enumeration values: `.enumeration_names(EnumerationNames::Hexadecimal)` \
+             writes their numbers instead, which is KMIP too."
+                .to_string(),
+        );
+    }
+    let Some(Enumerated::Known(reason)) = reason else {
+        return None;
+    };
+    let hint = match reason {
+        ResultReason::OperationNotSupported | ResultReason::FeatureNotSupported => {
+            "`client.query([QueryFunction::QueryOperations])` lists what the server supports."
+        }
+        ResultReason::AuthenticationNotSuccessful | ResultReason::PermissionDenied => {
+            "the server identifies the client by its TLS certificate \
+             (`TlsConfig::identity_files`), a credential (`ClientBuilder::credential`) or \
+             both; the object may also belong to another user."
+        }
+        ResultReason::ItemNotFound | ResultReason::ObjectNotFound => {
+            "no object has that identifier for this client: `client.locate()` finds objects \
+             by name or other attributes."
+        }
+        ResultReason::NotExtractable | ResultReason::Sensitive => {
+            "the key cannot leave the server as it is: use it there (`encrypt`, `sign`...) \
+             or ask for it wrapped with another key."
+        }
+        ResultReason::ResponseTooLarge => {
+            "ask for less at a time (for `locate`, `maximum_items` and `offset_items`)."
+        }
+        _ => return None,
+    };
+    Some(hint.to_string())
+}
+
+/// How many times a client sends a request again when the connection fails,
+/// and how long it waits before each ([`ClientBuilder::retry`]).
+///
+/// The default is once, at once: enough for the usual case, a connection
+/// the server closed while it was idle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Retry {
+    attempts: u32,
+    delay: Duration,
+}
+
+impl Retry {
+    /// Never: a failed exchange is an error.
+    pub const fn never() -> Retry {
+        Retry::times(0)
+    }
+
+    /// At most `attempts` more times after the first, without waiting.
+    pub const fn times(attempts: u32) -> Retry {
+        Retry {
+            attempts,
+            delay: Duration::ZERO,
+        }
+    }
+
+    /// Waits `delay` before the first repetition and twice as long before
+    /// each one after it.
+    pub const fn delay(mut self, delay: Duration) -> Retry {
+        self.delay = delay;
+        self
+    }
+
+    /// How long to wait before repetition number `attempt`, from 1.
+    fn pause(self, attempt: u32) -> Duration {
+        self.delay
+            .saturating_mul(1 << attempt.saturating_sub(1).min(16))
+    }
+}
+
+impl Default for Retry {
+    fn default() -> Retry {
+        Retry::times(1)
+    }
+}
+
+/// Whether performing the operation twice leaves the server as performing
+/// it once: the operations that only read.
+///
+/// The cryptographic operations are not here although they change no
+/// object: each use counts against the *Usage Limits* of the key, and one
+/// that is part of a stream (*Correlation Value*) cannot be repeated.
+fn is_repeatable(operation: &Enumerated<spec::Operation>) -> bool {
+    use spec::Operation::*;
+    matches!(
+        operation,
+        Enumerated::Known(
+            Get | GetAttributes
+                | GetAttributeList
+                | Locate
+                | Check
+                | Validate
+                | Query
+                | DiscoverVersions
+        )
+    )
+}
+
 impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Error::Transport(error) => Some(error),
-            Error::Protocol(error) => Some(error),
+            Error::Protocol(error) | Error::UnreadableAttributes { error, .. } => Some(error),
             Error::Encode(error) => Some(error),
             Error::Decode(error) => Some(error),
             Error::Server { .. }
@@ -209,7 +464,13 @@ impl From<ttlv::DecodeError> for Error {
 ///
 /// See the [module documentation](self).
 pub struct Client {
-    transport: Box<dyn Transport>,
+    /// `None` after the connection failed, until the next request opens
+    /// another: only for a client that knows how (`connector`).
+    transport: Option<Box<dyn Transport>>,
+    /// How the connection was opened, if the client did it.
+    connector: Option<Box<ClientBuilder>>,
+    retry: Retry,
+    tracer: Option<Tracer>,
     version: Version,
     credentials: Vec<Credential>,
     products: Vec<Product>,
@@ -233,14 +494,23 @@ impl Client {
             extension_names: ExtensionNames::Hexadecimal,
             enumeration_names: EnumerationNames::ByName,
             unreadable_attributes: UnreadableAttributes::Fail,
+            retry: Retry::default(),
+            tracer: None,
         }
     }
 
     /// A client that speaks KMIP `version` over an open transport, without
     /// asking the server whether it supports it.
+    ///
+    /// The client cannot open the transport again: if the connection fails
+    /// it reconnects nothing and repeats nothing. A client made by
+    /// [`Client::builder`] does both.
     pub fn over(transport: impl Transport + 'static, version: Version) -> Client {
         Client {
-            transport: Box::new(transport),
+            transport: Some(Box::new(transport)),
+            connector: None,
+            retry: Retry::never(),
+            tracer: None,
             version,
             credentials: Vec::new(),
             products: Vec::new(),
@@ -328,6 +598,12 @@ impl Client {
         self.unreadable_attributes = unreadable;
     }
 
+    /// Gives every exchange from now on to `function`, as it happens: see
+    /// [`ClientBuilder::trace`].
+    pub fn set_trace(&mut self, function: impl Fn(&Event) + Send + Sync + 'static) {
+        self.tracer = Some(Tracer::new(function));
+    }
+
     /// The KMIP version this client speaks.
     pub fn version(&self) -> Version {
         self.version
@@ -346,7 +622,7 @@ impl Client {
             let reason = "this transport cannot receive requests from the server";
             Error::Transport(transport::Error::Configuration(reason.into()))
         };
-        if self.transport.responder().is_none() {
+        if self.responder().is_none() {
             return Err(one_way());
         }
         let role = EndpointRole::Server;
@@ -356,7 +632,7 @@ impl Client {
                 "the server took the role {accepted} instead of exchanging roles"
             )));
         }
-        let connection = self.transport.responder().ok_or_else(one_way)?;
+        let connection = self.responder().ok_or_else(one_way)?;
         Ok(s2c::serve(connection, handler)?)
     }
 
@@ -380,7 +656,75 @@ impl Client {
         let credentials = std::mem::take(&mut self.credentials);
         let result = self.exchange(request, &credentials, asynchronous, extensions);
         self.credentials = credentials;
+        self.traced(result)
+    }
+
+    /// Tells the trace about the error of a call, if it failed.
+    fn traced<T>(&self, result: Result<T, Error>) -> Result<T, Error> {
+        if let Err(error) = &result {
+            self.emit(|| Event::Failed {
+                error: error.to_string(),
+                hint: error.hint(),
+            });
+        }
         result
+    }
+
+    /// Gives an event to the trace, if there is one. The event is only
+    /// made if somebody listens.
+    fn emit(&self, event: impl FnOnce() -> Event) {
+        if let Some(tracer) = &self.tracer {
+            tracer.emit(&event());
+        }
+    }
+
+    /// The message that asks for one request.
+    fn message<O: Operation>(
+        &self,
+        request: &O,
+        credentials: &[Credential],
+        asynchronous: Option<AsynchronousIndicator>,
+        extensions: &[ttlv::Ttlv],
+    ) -> Result<RequestMessage, Error> {
+        let mut fields = request.encode(self.version)?;
+        fields.extend_from_slice(extensions);
+        let item = RequestBatchItem::new(O::OPERATION, fields);
+        let mut message = RequestMessage::new(self.version, vec![item]);
+        message.header.credentials = credentials.to_vec();
+        message.header.asynchronous_indicator = asynchronous.map(Into::into);
+        Ok(message)
+    }
+
+    /// A message as the tree that would be sent, after every check that
+    /// needs no server: it can be written in the connection's KMIP version
+    /// and uses nothing the declared products do not have.
+    fn checked(&self, message: &RequestMessage) -> Result<ttlv::Ttlv, Error> {
+        let tree = message.encode()?;
+        for product in &self.products {
+            if let (Some(what), Some(version)) = (product.missing_in(&tree), product.version) {
+                return Err(Error::NotInProduct {
+                    what,
+                    product: product.vendor.product,
+                    version,
+                });
+            }
+        }
+        Ok(tree)
+    }
+
+    /// What [`Call::preview`] and [`Call::validate`] do: the message of one
+    /// request, checked and encoded, without sending it.
+    fn prepared<O: Operation>(
+        &self,
+        request: &O,
+        asynchronous: Option<AsynchronousIndicator>,
+        extensions: &[ttlv::Ttlv],
+    ) -> Result<ttlv::Ttlv, Error> {
+        let message = self.message(request, &self.credentials, asynchronous, extensions)?;
+        let tree = self.checked(&message)?;
+        // The size and depth limits of TTLV are checked by encoding.
+        drop(Zeroizing::new(ttlv::encode(&tree)?));
+        Ok(tree)
     }
 
     fn exchange<O: Operation>(
@@ -390,12 +734,7 @@ impl Client {
         asynchronous: Option<AsynchronousIndicator>,
         extensions: &[ttlv::Ttlv],
     ) -> Result<O::Response, Error> {
-        let mut fields = request.encode(self.version)?;
-        fields.extend_from_slice(extensions);
-        let item = RequestBatchItem::new(O::OPERATION, fields);
-        let mut message = RequestMessage::new(self.version, vec![item]);
-        message.header.credentials = credentials.to_vec();
-        message.header.asynchronous_indicator = asynchronous.map(Into::into);
+        let message = self.message(request, credentials, asynchronous, extensions)?;
         let (response, raw) = self.round_trip(&message)?;
         let [item] = response.batch_items.as_slice() else {
             return Err(Error::UnexpectedResponse(format!(
@@ -420,23 +759,26 @@ impl Client {
     ) -> Result<(ResponseMessage, RawMessages), Error> {
         // Both encoded messages are erased when dropped, like the trees they
         // are converted from and to: a request or a response can carry a key.
-        let tree = message.encode()?;
-        for product in &self.products {
-            if let (Some(what), Some(version)) = (product.missing_in(&tree), product.version) {
-                return Err(Error::NotInProduct {
-                    what,
-                    product: product.vendor.product,
-                    version,
-                });
-            }
-        }
+        let tree = self.checked(message)?;
         let bytes = Zeroizing::new(ttlv::encode(&tree)?);
-        let received = self.transport.exchange_keeping_text(&bytes)?;
+        self.emit(|| Event::Request {
+            message: codec::describe(&tree),
+        });
+        let started = Instant::now();
+        let repeatable = message
+            .batch_items
+            .iter()
+            .all(|item| is_repeatable(&item.operation));
+        let received = self.carry(&bytes, repeatable)?;
         let ttlv = Secret::new(received.ttlv);
         let text = received
             .text
             .map(|(encoding, text)| (encoding, Raw::new(text)));
         let tree = ttlv::decode_with(&ttlv, &self.limits)?;
+        self.emit(|| Event::Response {
+            message: codec::describe(&tree),
+            elapsed: started.elapsed(),
+        });
         let response = ResponseMessage::decode(&tree)?;
 
         // The response as it arrived: in the encoding of the connection,
@@ -448,6 +790,67 @@ impl Client {
             Some((Encoding::Xml, text)) => raw.xml = text,
         }
         Ok((response, raw))
+    }
+
+    /// Takes an encoded request to the server and brings the response,
+    /// opening the connection again if it was lost and repeating the
+    /// exchange as [`Retry`] says.
+    ///
+    /// A request is sent again only if that cannot do twice what was asked
+    /// once: it is `repeatable` (it only reads), or the failure was in
+    /// opening the connection, before anything was sent.
+    fn carry(&mut self, request: &[u8], repeatable: bool) -> Result<transport::Received, Error> {
+        let mut failures = 0;
+        loop {
+            let (error, sent) = match self.carry_once(request) {
+                Ok(received) => return Ok(received),
+                Err(failure) => failure,
+            };
+            let lost = matches!(error, transport::Error::Io(_));
+            let may_repeat = self.connector.is_some() && (repeatable || !sent);
+            if !(lost && may_repeat && failures < self.retry.attempts) {
+                return Err(error.into());
+            }
+            failures += 1;
+            self.emit(|| Event::Retrying {
+                attempt: failures,
+                attempts: self.retry.attempts,
+                error: error.to_string(),
+            });
+            std::thread::sleep(self.retry.pause(failures));
+        }
+    }
+
+    /// One exchange. With the error, whether the request may have reached
+    /// the server.
+    fn carry_once(
+        &mut self,
+        request: &[u8],
+    ) -> Result<transport::Received, (transport::Error, bool)> {
+        if self.transport.is_none() {
+            let connector = self.connector.as_ref().expect("only a connector closes it");
+            self.emit(|| Event::Reconnecting {
+                host: connector.host.clone(),
+                port: connector.port,
+            });
+            let transport = connector.open().map_err(|error| (error, false))?;
+            self.transport = Some(transport);
+        }
+        let transport = self.transport.as_mut().expect("just opened");
+        transport.exchange_keeping_text(request).map_err(|error| {
+            // After an error a connection must not be used again. A setting
+            // that cannot be used says nothing about the connection.
+            let broken = !matches!(error, transport::Error::Configuration(_));
+            if broken && self.connector.is_some() {
+                self.transport = None;
+            }
+            (error, true)
+        })
+    }
+
+    /// The connection as the end that answers, if it can be.
+    fn responder(&mut self) -> Option<&mut dyn transport::Responder> {
+        self.transport.as_mut()?.responder()
     }
 }
 
@@ -484,7 +887,22 @@ fn result<O: Operation>(
     // The server says which version it wrote the response in.
     let fields = item.payload.as_deref().unwrap_or_default();
     let mut response = match unreadable {
-        UnreadableAttributes::Fail => O::Response::decode(fields, version)?,
+        UnreadableAttributes::Fail => match O::Response::decode(fields, version) {
+            Ok(response) => response,
+            // Would it be read without the attributes that cannot be? Then
+            // the error says so, and which.
+            Err(error) => {
+                let mut rest = fields.to_vec();
+                let unread = Attribute::take_unreadable(&mut rest, version);
+                if !unread.is_empty() && O::Response::decode(&rest, version).is_ok() {
+                    return Err(Error::UnreadableAttributes {
+                        attributes: unread.iter().map(|attribute| attribute.tag).collect(),
+                        error,
+                    });
+                }
+                return Err(error.into());
+            }
+        },
         // INTEROP
         // Date:     2026-12-08
         // Server:   Cosmian KMS 5.30.0
@@ -541,6 +959,8 @@ pub struct ClientBuilder {
     extension_names: ExtensionNames,
     enumeration_names: EnumerationNames,
     unreadable_attributes: UnreadableAttributes,
+    retry: Retry,
+    tracer: Option<Tracer>,
 }
 
 /// How the values of KMIP's enumerations are written in JSON and XML
@@ -673,18 +1093,70 @@ impl ClientBuilder {
         self
     }
 
-    /// Connects, and agrees on the KMIP version unless one was fixed.
-    pub fn connect(self) -> Result<Client, Error> {
+    /// What to do when the connection fails while a request is being
+    /// exchanged: by default, send it again once ([`Retry`]).
+    ///
+    /// A client made by this builder always opens a new connection when it
+    /// needs one, so a lost connection never leaves it unusable. Whether
+    /// the request that found it lost is sent again depends on the
+    /// operation:
+    ///
+    /// - the operations that only read (*Get*, *Get Attributes*, *Get
+    ///   Attribute List*, *Locate*, *Check*, *Validate*, *Query*, *Discover
+    ///   Versions*) are, as many times as `retry` says, and a batch if all
+    ///   its requests are of those;
+    /// - any request is, if the failure was in opening the connection:
+    ///   nothing had been sent;
+    /// - any other is not: the server may have performed it (a second
+    ///   *Create* would make a second key). The call returns the error
+    ///   ([`Error::is_connection_failure`]) and the program decides.
+    ///
+    /// Only a failed or timed out connection is retried, never an answer of
+    /// the server.
+    pub fn retry(mut self, retry: Retry) -> ClientBuilder {
+        self.retry = retry;
+        self
+    }
+
+    /// Gives every exchange to `function` as it happens: the request, the
+    /// response, reconnections, retries and errors ([`Event`]). The
+    /// messages are text without the values that may be secret, so the
+    /// simplest trace is
+    ///
+    /// ```no_run
+    /// # use kmipkit::Client;
+    /// let client = Client::builder("kms.example.com")
+    ///     .trace(|event| eprintln!("{event}"))
+    ///     .connect()?;
+    /// # Ok::<(), kmipkit::Error>(())
+    /// ```
+    ///
+    /// The function is called on the thread that makes the call, and by
+    /// every client of a [`Pool`].
+    pub fn trace(mut self, function: impl Fn(&Event) + Send + Sync + 'static) -> ClientBuilder {
+        self.tracer = Some(Tracer::new(function));
+        self
+    }
+
+    /// A pool of at most `size` connections made as this builder says, for
+    /// a program that talks to the server from several threads ([`Pool`]).
+    /// Nothing is opened until a client is asked for.
+    pub fn pool(self, size: usize) -> Pool {
+        Pool::new(self, size)
+    }
+
+    /// Opens the connection, without sending anything.
+    fn open(&self) -> Result<Box<dyn Transport>, transport::Error> {
         let (host, port) = (self.host.as_str(), self.port);
         let names = Naming {
             vendors: self.products.iter().map(|product| product.vendor).collect(),
             vendor_names: self.extension_names == ExtensionNames::ByName,
             hexadecimal_enumerations: self.enumeration_names == EnumerationNames::Hexadecimal,
         };
-        let transport: Box<dyn Transport> = match self.http_path {
+        Ok(match &self.http_path {
             Some(path) => Box::new(
                 HttpsTransport::connect(host, port, &self.tls)?
-                    .with_path(path)
+                    .with_path(path.clone())
                     .with_encoding(self.encoding)
                     .with_naming(names),
             ),
@@ -693,14 +1165,24 @@ impl ClientBuilder {
                     .with_encoding(self.encoding)
                     .with_naming(names),
             ),
-        };
+        })
+    }
+
+    /// Connects, and agrees on the KMIP version unless one was fixed.
+    pub fn connect(mut self) -> Result<Client, Error> {
+        let transport = self.open()?;
         let mut client = match self.version {
             Some(version) => Client::over(transport, version),
             None => Client::negotiate(transport)?,
         };
-        client.credentials = self.credentials;
-        client.products = self.products;
+        // A connection opened later speaks the version agreed now.
+        self.version = Some(client.version);
+        client.credentials = std::mem::take(&mut self.credentials);
+        client.products = self.products.clone();
         client.unreadable_attributes = self.unreadable_attributes;
+        client.retry = self.retry;
+        client.tracer = self.tracer.clone();
+        client.connector = Some(Box::new(self));
         Ok(client)
     }
 }
