@@ -147,8 +147,11 @@ jobs:
           CGO_ENABLED: '1'
         run: |
           export PATH="$GITHUB_WORKSPACE/target/debug:/c/Program Files/OpenSSL/bin:$PATH"
+          # In GOFLAGS, not on the command line: the test that builds the
+          # guide's Go runs the go command again, which must use it too.
+          export GOFLAGS=-tags=kmipkit_manual
           cd bindings/go
-          go test -tags kmipkit_manual ./...
+          go test ./...
 
   verifier:
     name: battery / ${{ matrix.os }}

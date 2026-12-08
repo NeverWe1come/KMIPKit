@@ -85,7 +85,9 @@ func TestDocumentationCompiles(t *testing.T) {
 	write("docs.go", source.String())
 	vet := exec.Command(goTool, "vet", ".")
 	vet.Dir = dir
-	vet.Env = append(os.Environ(), "GOFLAGS=-mod=mod")
+	// The flags of the go command that runs the tests (a build tag such as
+	// kmipkit_manual, on Windows) hold for the documentation too.
+	vet.Env = append(os.Environ(), "GOFLAGS="+strings.TrimSpace(os.Getenv("GOFLAGS")+" -mod=mod"))
 	if out, err := vet.CombinedOutput(); err != nil {
 		t.Fatalf("the documentation's Go does not build (%d blocks):\n%s", blocks, out)
 	}
