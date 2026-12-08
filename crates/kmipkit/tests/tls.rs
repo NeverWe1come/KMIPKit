@@ -166,10 +166,10 @@ fn the_server_certificate_must_be_trusted_and_match_the_name() {
             certificates.client.certificate_pem(),
             certificates.client.key_pem(),
         );
-    assert!(
-        connect("localhost", untrusting).is_ok(),
-        "any of the authorities given"
-    );
+    let trusted = connect("localhost", untrusting);
+    assert!(trusted.is_ok(), "any of the authorities given: {trusted:?}");
+    // The server takes one connection at a time.
+    drop(trusted);
     assert!(handshake_failed(connect("localhost", only_other)));
     let system = TlsConfig::new().identity_pem(
         certificates.client.certificate_pem(),

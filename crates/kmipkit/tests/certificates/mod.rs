@@ -13,7 +13,9 @@ use openssl::hash::MessageDigest;
 use openssl::nid::Nid;
 use openssl::pkey::{PKey, Private};
 use openssl::ssl::{SslAcceptor, SslAcceptorBuilder, SslMethod, SslVerifyMode, SslVersion};
-use openssl::x509::extension::{BasicConstraints, SubjectAlternativeName};
+use openssl::x509::extension::{
+    AuthorityKeyIdentifier, BasicConstraints, SubjectAlternativeName, SubjectKeyIdentifier,
+};
 use openssl::x509::{X509, X509NameBuilder};
 
 /// A certificate and its private key.
@@ -68,12 +70,24 @@ pub fn identity(name: &str, issuer: Option<&Identity>, dns: Option<&str>) -> Ide
                     .unwrap();
                 builder.append_extension(names).unwrap();
             }
+            // Which authority signed it, by its key: the authorities of two
+            // tests have the same name, and one that trusts both must not
+            // have to guess (OpenSSL on Windows guessed the other).
+            let context = builder.x509v3_context(Some(&issuer.certificate), None);
+            let signer = AuthorityKeyIdentifier::new()
+                .keyid(true)
+                .build(&context)
+                .unwrap();
+            builder.append_extension(signer).unwrap();
             builder.sign(&issuer.key, MessageDigest::sha256()).unwrap();
         }
         None => {
             builder.set_issuer_name(&subject).unwrap();
             let authority = BasicConstraints::new().critical().ca().build().unwrap();
             builder.append_extension(authority).unwrap();
+            let context = builder.x509v3_context(None, None);
+            let own_key = SubjectKeyIdentifier::new().build(&context).unwrap();
+            builder.append_extension(own_key).unwrap();
             builder.sign(&key, MessageDigest::sha256()).unwrap();
         }
     }
