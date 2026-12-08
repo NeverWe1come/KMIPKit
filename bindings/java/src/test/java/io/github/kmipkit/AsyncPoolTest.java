@@ -13,7 +13,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 
@@ -95,18 +97,26 @@ class AsyncPoolTest {
 
     @Test
     void closingFromTheLibrarysThreadIsRefused() throws Exception {
-        AsyncPool pool = AsyncPool.open(TestServer.get().options(), 1, Runnable::run);
+        // The attempt is made by the executor, which the pool calls on its
+        // own thread to complete each future. A stage added to the future
+        // would not do: if the answer came first, it would run on this
+        // thread instead.
+        AtomicReference<AsyncPool> opened = new AtomicReference<>();
+        CompletableFuture<Throwable> refused = new CompletableFuture<>();
+        Executor closing = completion -> {
+            try {
+                opened.get().close();
+                refused.complete(null);
+            } catch (IllegalStateException expected) {
+                refused.complete(expected);
+            }
+            completion.run();
+        };
+        AsyncPool pool = AsyncPool.open(TestServer.get().options(), 1, closing);
+        opened.set(pool);
         try {
-            CompletableFuture<Throwable> closing = pool.get(new GetRequest().uniqueIdentifier("no-such-object"))
-                .handle((response, error) -> {
-                    try {
-                        pool.close();
-                        return null;
-                    } catch (IllegalStateException refused) {
-                        return refused;
-                    }
-                });
-            assertInstanceOf(IllegalStateException.class, closing.get(30, TimeUnit.SECONDS));
+            pool.get(new GetRequest().uniqueIdentifier("no-such-object"));
+            assertInstanceOf(IllegalStateException.class, refused.get(30, TimeUnit.SECONDS));
         } finally {
             pool.close();
         }
