@@ -1,0 +1,342 @@
+# What Cosmian KMS 5.30.0 says it supports, for kmipkit-verify to compare
+# with what it measures (--claims).
+#
+# Transcribed on 2026-12-07 from the tag 5.30.0 of
+# https://github.com/Cosmian/kms:
+#
+# - README.md, section "KMIP support" (generated there from
+#   documentation/docs/kmip_support/support.md): operations, managed objects,
+#   base objects, transparent key structures and attributes, by KMIP version.
+#   Only the 2.0 and 2.1 columns are kept.
+# - documentation/docs/kmip_support/formats.md: key format types.
+# - documentation/docs/kmip_support/objects.md: object types and their
+#   primitives.
+# - documentation/docs/certifications_and_compliance/cryptographic_algorithms/algorithms.md
+#   and documentation/docs/kmip_support/_mac.md, _hash.md, _signature.md:
+#   algorithms. These pages make no difference between KMIP versions, so
+#   their claims count for 2.0 and 2.1 alike. The server under test is the
+#   non-FIPS build, so "non-FIPS only" counts as supported.
+#
+# The format: "versions:" names the columns; a table starts with its key in
+# brackets (the keys are in rust/src/catalogue.rs) and may give the "source:" of
+# its claims; a row is "Name = claim claim", one claim per version (or one
+# for all of them): yes, no, n/a (not defined in that KMIP version) or -
+# (not mentioned). A remark shown under the table may follow after " | ".
+# Rows that are not here count as not mentioned.
+
+product: Cosmian KMS 5.30.0
+source: `README.md` and `documentation/docs` of <https://github.com/Cosmian/kms> at tag `5.30.0`, read on 2026-12-07
+versions: 2.0 2.1
+
+[operations]
+source: README, "Operations by KMIP Version"
+Activate = yes yes
+Add Attribute = yes yes
+Archive = no no
+Cancel = no no
+Certify = yes yes
+Check = yes yes
+Create = yes yes
+Create Key Pair = yes yes
+Create Split Key = yes yes
+Decrypt = yes yes
+Delegated Login = no no
+Delete Attribute = yes yes
+Derive Key = yes yes
+Destroy = yes yes
+Discover Versions = yes yes
+Encrypt = yes yes
+Export = yes yes
+Get = yes yes
+Get Attribute List = yes yes
+Get Attributes = yes yes
+Get Constraints = n/a yes
+Get Usage Allocation = no no
+Hash = yes yes
+Import = yes yes
+Join Split Key = yes yes
+Locate = yes yes
+Login = yes yes
+Logout = yes yes
+MAC = yes yes
+MAC Verify = yes yes
+Modify Attribute = yes yes | The README has one row, "Set Attribute (Modify)", for *Set Attribute* and *Modify Attribute*.
+Notify = no no
+Obtain Lease = no no
+PKCS#11 = - - | Not in the README table; the text under it says PKCS#11 needs an HSM and a Crypto Officer, which this server does not have.
+Poll = no no
+Put = no no
+Query = yes yes
+RNG Retrieve = yes yes
+RNG Seed = yes yes
+Re-certify = yes yes
+Re-key = yes yes
+Re-key Key Pair = yes yes
+Recover = no no
+Register = yes yes
+Revoke = yes yes
+Set Attribute = yes yes
+Set Constraints = n/a yes
+Sign = yes yes
+Signature Verify = yes yes
+Validate = yes yes
+
+[messages]
+source: `messages.md`, "Batch semantics"
+Batch: several operations in one message = yes yes
+Batch: ID Placeholder = yes yes
+Batch Error Continuation Option: Stop (and the default) = yes yes
+Batch Error Continuation Option: Continue = yes yes
+Batch Error Continuation Option: Undo = yes yes
+Asynchronous Indicator: Mandatory = - - | A server without asynchronous operations cannot honour it; the check passes only if the answer is *Operation Pending*.
+
+[managed-objects]
+source: README, "Managed Objects"; `objects.md`
+Certificate = yes yes
+Certificate Request = yes yes | Not in the README table; listed in `objects.md` and `formats.md`.
+Symmetric Key = yes yes
+Public Key = yes yes
+Private Key = yes yes
+Split Key = yes yes
+Secret Data = yes yes
+Opaque Object = yes yes | "Opaque Data" in the README.
+PGP Key = yes yes
+
+[base-objects]
+source: README, "Base Objects"
+Attribute = no no | The README marks the *Attribute* structure ❌ and *Vendor Attribute* (which travels in it) ✅.
+Credential = no no
+Key Block = yes yes
+Key Value = no no
+Key Wrapping Data = yes yes
+Key Wrapping Specification = yes yes
+Server Information = yes yes
+Extension Information = yes yes
+Data = yes yes
+Data Length = yes yes
+Signature Data = yes yes
+MAC Data = yes yes
+Nonce = yes yes | The README note says the nonce is "used by symmetric encryption paths": measured as *IV/Counter/Nonce*.
+Correlation Value = yes yes
+Init Indicator = yes yes
+Final Indicator = yes yes
+RNG Parameters = yes yes
+Profile Information = no no
+Validation Information = no no
+Capability Information = no no
+Authenticated Encryption Additional Data = yes yes
+Authenticated Encryption Tag = yes yes
+
+[transparent-keys]
+source: README, "Transparent Key Structures"
+Symmetric Key = yes yes
+DSA Private Key = yes yes
+DSA Public Key = no no
+RSA Private Key = yes yes
+RSA Public Key = yes yes
+DH Private Key = no no
+DH Public Key = no no
+EC Private Key = yes yes
+EC Public Key = yes yes
+
+[key-formats]
+source: `formats.md`
+Symmetric Key: Raw = yes yes
+Symmetric Key: Transparent Symmetric Key = yes yes | `formats.md` lists only Raw for import and export; the README lists the transparent structure as supported.
+Secret Data: Raw = yes yes
+RSA Private Key: PKCS#1 = yes yes
+RSA Private Key: PKCS#8 = yes yes
+RSA Private Key: Transparent RSA Private Key = yes yes
+RSA Public Key: PKCS#1 = yes yes
+RSA Public Key: PKCS#8 = yes yes | `formats.md`: SubjectPublicKeyInfo is called PKCS#8 for public keys.
+RSA Public Key: Transparent RSA Public Key = yes yes
+EC Private Key: Transparent EC Private Key = yes yes
+EC Private Key: PKCS#8 = yes yes
+EC Private Key: ECPrivateKey = yes yes
+EC Public Key: Transparent EC Public Key = yes yes
+EC Public Key: PKCS#8 = yes yes
+DSA Private Key: Transparent DSA Private Key = yes yes
+DSA Public Key: Transparent DSA Public Key = no no | `formats.md` names it as the default format; the README marks the structure ❌.
+Certificate: X.509 = yes yes
+Certificate Request: PKCS#10 = yes yes
+Private Key: PKCS#12 = yes yes | `objects.md` and `_import.md`: a PKCS#12 file can be imported.
+Key Compression Type: EC Public Key Type Uncompressed = yes yes
+Key Compression Type: EC Public Key Type X9.62 Compressed Prime = no no | `formats.md`: any other compression gives *Key Compression Type Not Supported*.
+
+[key-generation]
+source: `objects.md`, `algorithms.md`, `_mac.md`
+AES-128 = yes yes
+AES-192 = yes yes
+AES-256 = yes yes
+AES-512 (for XTS) = yes yes | `algorithms.md`: AES-XTS "requires 2 keys (e.g. a double-sized key)".
+ChaCha20-256 = yes yes
+HMAC-SHA256 = yes yes
+HMAC-SHA384 = yes yes
+HMAC-SHA512 = yes yes
+HMAC-SHA3-256 = yes yes | `_mac.md`: "keys of algorithm HMACSHA3224 to HMACSHA3512 can be created".
+HMAC-SHA3-512 = yes yes
+Secret Data (Create) = yes yes
+
+[key-pairs]
+source: `objects.md`, `algorithms.md`
+RSA-2048 = yes yes
+RSA-3072 = yes yes
+RSA-4096 = yes yes
+EC P-256 = yes yes
+EC P-384 = yes yes
+EC P-521 = yes yes
+EC secp256k1 = yes yes
+X25519 = yes yes
+X448 = yes yes
+Ed25519 = yes yes
+Ed448 = yes yes
+ML-KEM-768 = yes yes | A KMIP 3.0 algorithm value: in a 2.x message it is outside the standard.
+ML-DSA-65 = yes yes | As ML-KEM.
+SLH-DSA-SHA2-128s = yes yes | As ML-KEM.
+
+[encryption]
+source: `algorithms.md`, "Encryption schemes"
+AES-GCM = yes yes
+AES-XTS = yes yes
+AES-GCM-SIV = yes yes | Not a KMIP block cipher mode: sent as Cosmian's extension value.
+ChaCha20-Poly1305 = yes yes
+RSA-OAEP = yes yes
+RSA PKCS#1 v1.5 = yes yes
+RSA-OAEP with AES-128-GCM (hybrid) = yes yes | `algorithms.md`, "RSA OAEP AES 128 GCM": selected with an RSA key and *Cryptographic Algorithm* AES.
+ECIES (NIST curves) = yes yes
+Salsa sealed box (X25519) = yes yes
+
+[signatures]
+source: `algorithms.md`, "Signature schemes"; `_signature.md`
+RSASSA-PSS, SHA-256 = yes yes
+RSASSA-PSS, SHA-384 = yes yes
+RSASSA-PSS, SHA-512 = yes yes
+RSA PKCS#1 v1.5, SHA-256 = yes yes
+RSA PKCS#1 v1.5, SHA-384 = yes yes
+RSA PKCS#1 v1.5, SHA-512 = yes yes
+ECDSA P-256, SHA-256 = yes yes
+ECDSA P-384, SHA-384 = yes yes
+ECDSA P-521, SHA-512 = yes yes
+ECDSA secp256k1, SHA-256 = yes yes
+Ed25519 = yes yes
+Ed448 = yes yes
+Digested Data (RSASSA-PSS, SHA-256) = yes yes
+Digested Data (ECDSA P-256, SHA-256) = yes yes
+ML-DSA-65 = yes yes | A KMIP 3.0 algorithm value: in a 2.x message it is outside the standard.
+
+[macs]
+source: `algorithms.md`, "Message authentication codes"; `_mac.md`
+HMAC-SHA1 = yes yes
+HMAC-SHA224 = yes yes
+HMAC-SHA256 = yes yes
+HMAC-SHA384 = yes yes
+HMAC-SHA512 = yes yes
+HMAC-SHA3-224 = yes yes
+HMAC-SHA3-256 = yes yes
+HMAC-SHA3-384 = yes yes
+HMAC-SHA3-512 = yes yes
+AES-CMAC = yes yes
+AES-GMAC = yes yes
+
+[hashes]
+source: `algorithms.md`, "Hash functions"; `_hash.md`
+MD5 = no no
+SHA-1 = no no
+SHA-224 = yes yes
+SHA-256 = yes yes
+SHA-384 = yes yes
+SHA-512 = yes yes
+SHA-512/224 = no no
+SHA-512/256 = no no
+SHA3-224 = yes yes
+SHA3-256 = yes yes
+SHA3-384 = yes yes
+SHA3-512 = yes yes
+RIPEMD-160 = no no
+
+[derivations]
+source: `algorithms.md`, "Key derivation"
+PBKDF2, SHA-1 = yes yes
+PBKDF2, SHA-256 = yes yes
+PBKDF2, SHA-512 = yes yes
+HKDF, SHA-256 = yes yes
+HKDF, SHA-512 = yes yes
+HASH, SHA-256 = yes yes
+HMAC, SHA-256 = yes yes
+
+[wrapping]
+source: `algorithms.md`, "Key-wrapping schemes"
+AES Key Wrap (RFC 3394) = yes yes
+AES Key Wrap with Padding (RFC 5649) = yes yes
+AES-GCM = yes yes
+RSA-OAEP = yes yes
+RSA PKCS#1 v1.5 = yes yes
+RSA-AES Key Wrap (CKM_RSA_AES_KEY_WRAP) = yes yes | `algorithms.md`: selected with an RSA key and *Padding Method* None.
+ECIES (NIST curves) = yes yes
+Salsa sealed box (X25519) = yes yes
+
+[attributes]
+source: README, "Attributes"
+Activation Date = yes yes
+Alternative Name = yes yes
+Always Sensitive = yes yes
+Application Specific Information = yes yes
+Archive Date = yes yes
+Certificate Attributes = yes yes
+Certificate Length = yes yes
+Certificate Type = yes yes
+Comment = yes yes
+Compromise Date = yes yes
+Compromise Occurrence Date = yes yes
+Contact Information = yes yes
+Cryptographic Algorithm = yes yes
+Cryptographic Domain Parameters = yes yes
+Cryptographic Length = yes yes
+Cryptographic Parameters = yes yes
+Cryptographic Usage Mask = yes yes
+Deactivation Date = yes yes
+Description = yes yes
+Destroy Date = yes yes
+Digest = yes yes
+Digital Signature Algorithm = yes yes
+Extractable = yes yes
+Fresh = yes yes
+Initial Date = yes yes
+Key Format Type = yes yes
+Key Value Location = yes yes
+Key Value Present = yes yes
+Last Change Date = yes yes
+Lease Time = yes yes
+Link = yes yes
+Name = yes yes
+Never Extractable = yes yes
+NIST Key Type = yes yes
+Object Group = yes yes
+Object Type = yes yes
+Opaque Data Type = yes yes
+Original Creation Date = yes yes
+PKCS#12 Friendly Name = yes yes
+Process Start Date = yes yes
+Protect Stop Date = yes yes
+Protection Level = yes yes
+Protection Period = yes yes
+Protection Storage Mask = yes yes
+Quantum Safe = yes yes
+Random Number Generator = yes yes
+Revocation Reason = yes yes
+Rotate Automatic = n/a yes
+Rotate Date = n/a yes
+Rotate Generation = n/a yes
+Rotate Interval = n/a yes
+Rotate Latest = n/a yes
+Rotate Name = n/a yes
+Rotate Offset = n/a yes
+Sensitive = yes yes
+Short Unique Identifier = yes yes
+State = yes yes
+Unique Identifier = yes yes
+Usage Limits = yes yes
+Vendor Attribute = yes yes
+X.509 Certificate Identifier = yes yes
+X.509 Certificate Issuer = yes yes
+X.509 Certificate Subject = yes yes

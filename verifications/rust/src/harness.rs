@@ -1,7 +1,6 @@
 //! The machinery of the suite: connecting, running one check without letting
 //! it stop the run, recording what happened, and cleaning up.
 
-use std::env;
 use std::fmt;
 
 use kmipkit::client::Call;
@@ -14,25 +13,21 @@ use kmipkit::spec::{ResultReason, RevocationReasonCode};
 use kmipkit::transport::Encoding;
 use kmipkit::transport::tls::TlsConfig;
 use kmipkit::ttlv::Ttlv;
-use kmipkit::vendors::cosmian;
 use kmipkit::{Client, Error, Version};
 
-/// The value of `KMIPKIT_INTEROP_<name>`, if set and not empty.
-pub fn variable(name: &str) -> Option<String> {
-    env::var(format!("KMIPKIT_INTEROP_{name}"))
-        .ok()
-        .filter(|value| !value.is_empty())
-}
+use crate::options::{self, option};
 
 /// How messages travel to the server.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Transport {
-    /// TTLV straight over TLS (`KMIPKIT_INTEROP_PORT`, 5696).
+    /// TTLV straight over TLS (`--tls-port`, 5696).
     TtlvTls,
-    /// TTLV in HTTPS requests (`KMIPKIT_INTEROP_HTTPS_PORT`, 9998).
+    /// TTLV in HTTPS requests (`--https-port`, 9998, at `--https-path`).
     TtlvHttps,
-    /// JSON in HTTPS requests (the same port).
+    /// JSON in HTTPS requests (the same port and path).
     JsonHttps,
+    /// XML in HTTPS requests (the same port and path).
+    XmlHttps,
 }
 
 /// How the library behaves in a check. Every check is tried the standard
@@ -42,16 +37,18 @@ pub enum Way {
     /// The library as it is by default: what KMIP says and nothing else.
     Standard,
     /// With the options it has to adapt to a server turned on: enumerations
-    /// in hexadecimal in JSON, the attributes of a response that cannot be
-    /// read kept instead of failing, and Cosmian's own items by name.
+    /// in hexadecimal in JSON and XML, the attributes of a response that
+    /// cannot be read kept instead of failing, and the items of the product
+    /// `--vendor` names, by name.
     Flexible,
 }
 
 impl Transport {
-    pub const ALL: [Transport; 3] = [
+    pub const ALL: [Transport; 4] = [
         Transport::TtlvTls,
         Transport::TtlvHttps,
         Transport::JsonHttps,
+        Transport::XmlHttps,
     ];
 
     pub fn label(self) -> &'static str {
@@ -59,8 +56,120 @@ impl Transport {
             Transport::TtlvTls => "TTLV/TLS",
             Transport::TtlvHttps => "TTLV/HTTPS",
             Transport::JsonHttps => "JSON/HTTPS",
+            Transport::XmlHttps => "XML/HTTPS",
         }
     }
+
+    /// The name of the transport in `--transports`.
+    pub fn key(self) -> &'static str {
+        match self {
+            Transport::TtlvTls => "ttlv-tls",
+            Transport::TtlvHttps => "ttlv-https",
+            Transport::JsonHttps => "json-https",
+            Transport::XmlHttps => "xml-https",
+        }
+    }
+
+    /// The transports `--transports` names; TTLV over TLS, which every KMIP
+    /// server has, when it is not set.
+    pub fn selected() -> Result<Vec<Transport>, String> {
+        let Some(keys) = options::list("transports") else {
+            return Ok(vec![Transport::TtlvTls]);
+        };
+        let mut selected = Vec::new();
+        for key in keys {
+            let transport = Transport::ALL
+                .into_iter()
+                .find(|transport| transport.key() == key)
+                .ok_or_else(|| {
+                    let known: Vec<_> = Transport::ALL.iter().map(|t| t.key()).collect();
+                    format!("--transports {key}: it is one of {}", known.join(", "))
+                })?;
+            if !selected.contains(&transport) {
+                selected.push(transport);
+            }
+        }
+        Ok(selected)
+    }
+
+    /// The port and, over HTTPS, the path this transport uses in this run.
+    pub fn address(self) -> String {
+        match self {
+            Transport::TtlvTls => format!("port {}", port("tls-port", 5696)),
+            _ => format!("port {}, path `{}`", port("https-port", 9998), https_path()),
+        }
+    }
+
+    /// Connects as the options say, over this transport, in `version` (the
+    /// one the library negotiates if `None`) and with the library behaving
+    /// the `way` asked.
+    pub fn connect(self, version: Option<Version>, way: Way) -> Result<Client, Error> {
+        let host = option("host").expect("--host was checked when the run started");
+        let mut tls = TlsConfig::new();
+        if let Some(ca) = option("ca") {
+            tls = tls.ca_file(ca);
+        }
+        if let (Some(certificate), Some(key)) = (option("cert"), option("key")) {
+            tls = tls.identity_files(certificate, key);
+        }
+        if let Some(archive) = option("pkcs12") {
+            let archive = std::fs::read(archive).expect("the PKCS#12 file can be read");
+            tls = tls.identity_pkcs12(archive, option("pkcs12-password").unwrap_or_default());
+        }
+        if let Some(name) = option("server-name") {
+            tls = tls.server_name(name);
+        }
+        if let Some(ciphers) = option("cipher-list") {
+            tls = tls.cipher_list(ciphers);
+        }
+        if option("insecure").is_some() {
+            tls = tls.insecure_skip_verification();
+        }
+
+        let mut builder = Client::builder(host).tls(tls);
+        if let Some(version) = version {
+            builder = builder.version(version);
+        }
+        builder = match self {
+            Transport::TtlvTls => builder.port(port("tls-port", 5696)),
+            _ => builder
+                .port(port("https-port", 9998))
+                .https_path(https_path()),
+        };
+        builder = match self {
+            Transport::JsonHttps => builder.encoding(Encoding::Json),
+            Transport::XmlHttps => builder.encoding(Encoding::Xml),
+            _ => builder,
+        };
+        if way == Way::Flexible {
+            builder = builder
+                .enumeration_names(EnumerationNames::Hexadecimal)
+                .unreadable_attributes(UnreadableAttributes::Keep);
+            if let Ok(Some(vendor)) = options::vendor() {
+                builder = builder
+                    .vendor(vendor)
+                    .extension_names(ExtensionNames::ByName);
+            }
+        }
+        if let Some(username) = option("username") {
+            builder = builder.credential(Credential::UsernameAndPassword {
+                username,
+                password: option("password").map(|password| password.as_str().into()),
+            });
+        }
+        builder.connect()
+    }
+}
+
+fn port(name: &str, default: u16) -> u16 {
+    option(name).map_or(default, |port| {
+        port.parse()
+            .unwrap_or_else(|_| panic!("--{name} {port}: a port is a number"))
+    })
+}
+
+fn https_path() -> String {
+    option("https-path").unwrap_or_else(|| "/kmip".into())
 }
 
 /// One way of talking to the server: every check runs once per
@@ -72,97 +181,27 @@ pub struct Config {
 }
 
 impl Config {
-    /// KMIP 2.0 and 2.1 over the three transports, in the order of the
-    /// report.
-    pub fn all() -> Vec<Config> {
+    /// Every version over every transport, in the order of the report.
+    pub fn all(versions: &[Version], transports: &[Transport]) -> Vec<Config> {
         let mut all = Vec::new();
-        for version in [Version::V2_0, Version::V2_1] {
-            for transport in Transport::ALL {
-                all.push(Config { version, transport });
+        for version in versions {
+            for transport in transports {
+                all.push(Config {
+                    version: *version,
+                    transport: *transport,
+                });
             }
         }
         all
-    }
-
-    /// The configurations chosen with `KMIPKIT_INTEROP_VERSION` and
-    /// `KMIPKIT_INTEROP_ENCODING`/`KMIPKIT_INTEROP_HTTPS_PATH`; all of them
-    /// when none is set.
-    pub fn selected() -> Vec<Config> {
-        let version = variable("VERSION");
-        let transport = match (variable("ENCODING").as_deref(), variable("HTTPS_PATH")) {
-            (Some("json"), _) => Some(Transport::JsonHttps),
-            (Some("ttlv"), Some(_)) | (None, Some(_)) => Some(Transport::TtlvHttps),
-            (Some("ttlv"), None) => Some(Transport::TtlvTls),
-            (None, None) => None,
-            (Some(other), _) => panic!("KMIPKIT_INTEROP_ENCODING is ttlv or json, not {other}"),
-        };
-        Config::all()
-            .into_iter()
-            .filter(|config| {
-                version
-                    .as_ref()
-                    .is_none_or(|v| *v == config.version.to_string())
-            })
-            .filter(|config| transport.is_none_or(|t| t == config.transport))
-            .collect()
     }
 
     pub fn label(self) -> String {
         format!("{} {}", self.version, self.transport.label())
     }
 
-    /// Connects as the `KMIPKIT_INTEROP_*` variables say, with this
-    /// configuration's transport, encoding and version, and the library
-    /// behaving the `way` asked.
+    /// Connects with this configuration's transport and version.
     pub fn connect(self, way: Way) -> Result<Client, Error> {
-        let host = variable("HOST").expect("set KMIPKIT_INTEROP_HOST (see docs/interop.md)");
-        let mut tls = TlsConfig::new();
-        if let Some(ca) = variable("CA") {
-            tls = tls.ca_file(ca);
-        }
-        if let (Some(certificate), Some(key)) = (variable("CERT"), variable("KEY")) {
-            tls = tls.identity_files(certificate, key);
-        }
-        if let Some(archive) = variable("PKCS12") {
-            let archive = std::fs::read(archive).expect("the PKCS#12 file can be read");
-            tls = tls.identity_pkcs12(archive, variable("PKCS12_PASSWORD").unwrap_or_default());
-        }
-        if let Some(name) = variable("SERVER_NAME") {
-            tls = tls.server_name(name);
-        }
-        if let Some(ciphers) = variable("CIPHER_LIST") {
-            tls = tls.cipher_list(ciphers);
-        }
-        if variable("INSECURE").is_some() {
-            tls = tls.insecure_skip_verification();
-        }
-
-        let port = |name: &str, default: u16| {
-            variable(name).map_or(default, |port| port.parse().expect("a port is a number"))
-        };
-        let path = variable("HTTPS_PATH").unwrap_or_else(|| "/kmip".into());
-        let mut builder = Client::builder(host).tls(tls).version(self.version);
-        builder = match self.transport {
-            Transport::TtlvTls => builder.port(port("TLS_PORT", 5696)),
-            _ => builder.port(port("HTTPS_PORT", 9998)).https_path(path),
-        };
-        if self.transport == Transport::JsonHttps {
-            builder = builder.encoding(Encoding::Json);
-        }
-        if way == Way::Flexible {
-            builder = builder
-                .enumeration_names(EnumerationNames::Hexadecimal)
-                .unreadable_attributes(UnreadableAttributes::Keep)
-                .vendor(&cosmian::VENDOR)
-                .extension_names(ExtensionNames::ByName);
-        }
-        if let Some(username) = variable("USERNAME") {
-            builder = builder.credential(Credential::UsernameAndPassword {
-                username,
-                password: variable("PASSWORD").map(|password| password.as_str().into()),
-            });
-        }
-        builder.connect()
+        self.transport.connect(Some(self.version), way)
     }
 }
 
@@ -349,7 +388,7 @@ pub struct Session {
     created: Vec<Identifier>,
     notes: Vec<String>,
     counter: u32,
-    /// Whether the last check ran (`KMIPKIT_INTEROP_ONLY` skips some).
+    /// Whether the last check ran (`--only` skips some).
     ran: bool,
     /// Objects that could not be destroyed.
     pub left_behind: Vec<String>,
@@ -372,6 +411,12 @@ impl Session {
 
     pub fn version(&self) -> Version {
         self.config.version
+    }
+
+    /// Whether `--vendor` says the server is this product (`"cosmian"`):
+    /// the checks of what a product adds to KMIP run only against it.
+    pub fn server_is(&self, product: &str) -> bool {
+        option("vendor").is_some_and(|vendor| vendor.eq_ignore_ascii_case(product))
     }
 
     /// The client, connecting first if there is no connection.
@@ -483,7 +528,7 @@ impl Session {
         sent: &str,
         body: impl Fn(&mut Session) -> Checked,
     ) {
-        self.ran = variable("ONLY").is_none_or(|only| row.contains(&only));
+        self.ran = option("only").is_none_or(|only| row.contains(&only));
         if !self.ran {
             return;
         }
@@ -511,7 +556,7 @@ impl Session {
             self.way = Way::Standard;
             self.client = None;
         }
-        if env::var_os("KMIPKIT_INTEROP_VERBOSE").is_some() || !outcome.is_pass() {
+        if option("verbose").is_some() || !outcome.is_pass() {
             println!("[{}] {row} / {variant}: {outcome}", self.config.label());
         }
         self.records.push(Record {

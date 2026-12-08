@@ -82,6 +82,7 @@ cargo run --example connect
 | `crates/kmipkit` | The Rust library. |
 | `crates/xtask` | Repository tooling: spec extraction, code generation, checks. |
 | `bindings/` | Bindings for other languages (planned). |
+| `verifications/` | Verifies what a KMIP server does and writes it as a report: one project per language, the same checks. |
 | `spec/` | Tables extracted from the OASIS specification; the single source for generated code. |
 | `vendors/` | Tables of what each vendor's product adds to KMIP, one directory per vendor. |
 | `docs/` | Developer documentation and architecture decision records. |

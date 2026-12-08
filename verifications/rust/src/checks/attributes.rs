@@ -18,10 +18,10 @@ use kmipkit::spec::{
 };
 use kmipkit::ttlv::{Ttlv, Value};
 
-use super::harness::{Area, Checked, Fail, Outcome, Raw, Session, ensure};
-use super::kit::{self, cipher_usage};
-use super::local;
 use super::operations::self_signed;
+use crate::harness::{Area, Checked, Fail, Outcome, Raw, Session, ensure};
+use crate::kit::{self, cipher_usage};
+use crate::local;
 
 const AREA: Area = Area::Attribute;
 

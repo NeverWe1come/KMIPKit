@@ -1,0 +1,94 @@
+# Verifications
+
+Programs that verify what a KMIP server does: they try everything KMIP
+defines against it, check by check, and write what they found as a document.
+The same checks for every server, so that the documents can be compared.
+
+| | |
+|---|---|
+| `rust/` | `kmipkit-verify`, built on the Rust library. |
+| `claims/` | What each server's documentation says it supports, as data, to compare with what is measured. Shared by every language. |
+
+One project per language: when the library exists in another one, its
+verification goes in a folder next to `rust/`, with the same checks, the same
+options and the same report.
+
+## Running it
+
+```bash
+cargo run -p kmipkit-verify -- --host kms.example.com \
+    --ca ca.pem --cert client-cert.pem --key client-key.pem
+```
+
+That verifies every KMIP version the server offers (of 2.0, 2.1 and 3.0)
+over TTLV on TLS, port 5696, and writes `<server name and version>-results.md`
+in the current directory. The options, which `--help` lists:
+
+| Option | |
+|---|---|
+| `--host HOST` | The server. The only one required. |
+| `--transports LIST` | `ttlv-tls`, `ttlv-https`, `json-https`, `xml-https`, separated by commas. Every check runs once over each. Default: `ttlv-tls`. |
+| `--versions LIST` | `2.0`, `2.1`, `3.0`. Default: those of them the server lists in *Discover Versions*. |
+| `--tls-port`, `--https-port`, `--https-path` | Default: 5696, 9998 and `/kmip`. |
+| `--ca`, `--cert`, `--key`, `--pkcs12`, `--pkcs12-password`, `--server-name`, `--cipher-list`, `--insecure` | TLS: how the server is verified and who the client is. |
+| `--username`, `--password` | A *Username and Password* credential in every request. |
+| `--vendor NAME` | The product, if KMIPKit has its tables (`cosmian`). Its own items are written by name in the flexible way, and the checks of what it adds to KMIP run. |
+| `--claims FILE` | What the server's documentation says, to compare with what is measured. |
+| `--name NAME`, `--output DIR` | The name of the report and where it is written. |
+| `--only TEXT` | Only the rows whose name contains the text; no report is written. |
+| `--verbose` | Print the checks that pass too. |
+
+Every option can be given in the environment instead: `--tls-port` is
+`KMIPKIT_INTEROP_TLS_PORT`. That is the place for a password.
+
+The program ends with 0 when the verification was done, whatever the server
+supports, and with 1 when it could not be done (the server cannot be
+reached, an option is wrong) or it left objects on the server.
+
+## What a run does
+
+Every check is one thing tried in one configuration (a KMIP version over a
+transport): an operation, an object type, a key format, an algorithm, an
+attribute. It is tried **the standard way** first, with the library as it is
+by default, which is strictly what KMIP says. Only if that does not pass, it
+is tried again **the flexible way**, with the options the library has to
+adapt to a server. Passing either way counts as compatible, and the report
+says which.
+
+A check never stops the run. The objects it creates have a name that starts
+with `kmipkit-interop-` and are destroyed when it ends; the report lists any
+that could not be. **Run it against a test server**: the checks create,
+revoke and destroy objects, and try operations such as *Archive* and
+*Re-key*.
+
+## The report
+
+- A summary: checks by outcome, in each configuration.
+- One table for each part of KMIP: what was measured in each version, and,
+  with `--claims`, what the documentation says and where the two differ.
+- For every check that did not pass the standard way, what was sent and what
+  came back.
+- Every check, one line each.
+
+The reports of the servers verified so far are in
+[`docs/interop/`](../docs/interop.md#verifying-a-server-completely).
+
+## Claims
+
+A claims file says, row by row, what a server's documentation claims. The
+format is described at the top of
+[`claims/cosmian-kms-5.30.0.claims`](claims/cosmian-kms-5.30.0.claims); the
+tables and rows are those of [`rust/src/catalogue.rs`](rust/src/catalogue.rs).
+A row that is not in the file counts as not mentioned.
+
+## Adding a check
+
+A check goes in the file of `rust/src/checks/` for its part of KMIP, and its
+row in `rust/src/catalogue.rs` if it is new. It is about KMIP, not about a
+server: what only one product does is tried only when `--vendor` names it
+(`Session::server_is`).
+
+## Status
+
+Verified against Cosmian KMS 5.30.0, in KMIP 2.0 and 2.1, over TTLV and
+JSON. KMIP 3.0 and XML are accepted and have not met a server yet.

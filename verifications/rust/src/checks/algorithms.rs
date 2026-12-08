@@ -20,11 +20,11 @@ use openssl::nid::Nid;
 use openssl::pkey::{Id, PKey, Private};
 use openssl::symm::{Cipher, Mode};
 
-use super::harness::{Area, Checked, Fail, Outcome, Session, ensure};
-use super::kit::{self, cipher_usage, mac_usage, wrap_usage};
-use super::local::{self, RsaScheme};
 use super::objects::{register_ec, register_rsa};
 use super::operations::{expect_link, register_password};
+use crate::harness::{Area, Checked, Fail, Outcome, Session, ensure};
+use crate::kit::{self, cipher_usage, mac_usage, wrap_usage};
+use crate::local::{self, RsaScheme};
 
 pub fn run(s: &mut Session) {
     key_generation(s);
@@ -694,6 +694,11 @@ fn symmetric_encryption(s: &mut Session) {
         },
     ];
     for cipher in ciphers {
+        // KMIP has no Block Cipher Mode for GCM-SIV: the value is one Cosmian
+        // KMS adds, tried only against it (`--vendor cosmian`).
+        if cipher.row == "AES-GCM-SIV" && !s.server_is("cosmian") {
+            continue;
+        }
         symmetric(s, &cipher);
     }
 }

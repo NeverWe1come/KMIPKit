@@ -22,9 +22,9 @@ use kmipkit::spec::{
 use kmipkit::ttlv::{TagId, Ttlv, Value};
 use openssl::nid::Nid;
 
-use super::harness::{Area, Checked, Fail, Outcome, Session, ensure};
-use super::kit::{self, cipher_usage, mac_usage};
-use super::local;
+use crate::harness::{Area, Checked, Fail, Outcome, Session, ensure};
+use crate::kit::{self, cipher_usage, mac_usage};
+use crate::local;
 
 const OP: Area = Area::Operation;
 
@@ -1529,9 +1529,9 @@ fn cosmian_subject(common_name: &str) -> Attribute {
     Attribute::Other(Ttlv::structure(tag, fields))
 }
 
-/// *Certify* a new RSA public key, self-signed, with the subject given the
-/// way Cosmian reads it. Returns the certificate, the private and the public
-/// key.
+/// *Certify* a new RSA public key, self-signed. The subject is given as the
+/// attributes KMIP defines, or, against Cosmian KMS (`--vendor cosmian`), the
+/// way it reads it. Returns the certificate, the private and the public key.
 pub fn self_signed(
     s: &mut Session,
     common_name: &str,
@@ -1544,11 +1544,20 @@ pub fn self_signed(
         CryptographicUsageMask::SIGN | CryptographicUsageMask::CERTIFICATE_SIGN,
         CryptographicUsageMask::VERIFY,
     )?;
+    let subject = if s.server_is("cosmian") {
+        vec![cosmian_subject(common_name)]
+    } else {
+        subject_attributes(common_name)
+    };
     let certificate = s
         .go("Certify", |c| {
-            c.certify(&public)
-                .attribute(Attribute::CertificateType(CertificateType::X509.into()))
-                .attribute(cosmian_subject(common_name))
+            let mut call = c
+                .certify(&public)
+                .attribute(Attribute::CertificateType(CertificateType::X509.into()));
+            for attribute in subject {
+                call = call.attribute(attribute);
+            }
+            call
         })?
         .unique_identifier;
     s.track(&certificate);
@@ -1606,7 +1615,9 @@ fn certificates(s: &mut Session) {
             expect_link(s, &public, LinkType::CertificateLink, &certificate)
         },
     );
-    s.check(
+    // What Cosmian KMS adds to KMIP: only against it (`--vendor cosmian`).
+    if s.server_is("cosmian") {
+        s.check(
         OP,
         "Certify",
         "a public key, subject in Cosmian's Certificate Attributes structure",
@@ -1619,6 +1630,7 @@ fn certificates(s: &mut Session) {
             expect_link(s, &public, LinkType::CertificateLink, &certificate)
         },
     );
+    }
     s.check(
         OP,
         "Certify",

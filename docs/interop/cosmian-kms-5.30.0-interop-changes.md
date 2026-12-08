@@ -300,7 +300,7 @@ String (kept as the bytes of the text, or in a new variant). Smallest change;
 needs a twin for D7 and another for D9.
 
 **Option C: nothing.** Users ask for named attributes and use `get` instead
-of `export`. The suite's `tolerable` helper (`tests/cosmian/kit.rs`) shows the
+of `export`. The suite's `tolerable` helper (`verifications/rust/src/kit.rs`) shows the
 rewriting a caller would otherwise need.
 
 **Upstream issue (draft).**
@@ -460,7 +460,7 @@ Information*, *State*, type, algorithm and length.
 Cosmian extension tag; the standard attributes *Certificate Subject CN*, *O*,
 *C* (Spec 2.1 §4.6, Table 39) are refused. The library has no type for that
 structure, but it can carry any item as an attribute, and the suite builds it
-that way (`cosmian_subject` in `tests/cosmian/operations.rs`), over TTLV.
+that way (`cosmian_subject` in `verifications/rust/src/checks/operations.rs`), over TTLV.
 
 **Library change (optional): a vendor helper.** Nothing is needed to send the
 structure, as the suite shows. A named helper for it would live outside the

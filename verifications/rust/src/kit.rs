@@ -16,7 +16,7 @@ use kmipkit::spec::{
 };
 use kmipkit::ttlv::{Ttlv, Value};
 
-use super::harness::{Checked, Fail, Outcome, Raw, Session, ensure};
+use crate::harness::{Checked, Fail, Outcome, Raw, Session, ensure};
 
 /// Encrypt and Decrypt.
 pub fn cipher_usage() -> CryptographicUsageMask {

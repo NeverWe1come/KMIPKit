@@ -23,7 +23,7 @@ use openssl::x509::{X509, X509Name, X509Req};
 
 use kmipkit::spec::HashingAlgorithm;
 
-use super::harness::{Checked, Fail};
+use crate::harness::{Checked, Fail};
 
 /// Turns an OpenSSL failure on this side into the failure of the check.
 pub fn ok<T>(result: Result<T, ErrorStack>) -> Checked<T> {

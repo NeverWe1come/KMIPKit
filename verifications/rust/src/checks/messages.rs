@@ -8,8 +8,8 @@ use kmipkit::spec::{
 };
 use kmipkit::{Error, codec};
 
-use super::harness::{Area, Fail, Session, ensure};
-use super::kit::{self, cipher_usage};
+use crate::harness::{Area, Fail, Session, ensure};
+use crate::kit::{self, cipher_usage};
 
 const AREA: Area = Area::Message;
 

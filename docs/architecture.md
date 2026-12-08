@@ -265,6 +265,7 @@ client.encrypt(&key, data).send()
 |---|---|
 | `crates/xtask` | `cargo xtask check`, `extract-spec` and `codegen`. |
 | `spec/` | Tables extracted from the specification (input to code generation). |
+| `verifications/` | The verification of a server ([interop.md](interop.md#verifying-a-server-completely)): `rust/` is `kmipkit-verify`, built on the library like any other program; `claims/` is what each server's documentation says, as data. One project per language, as in `bindings/`. |
 | `bindings/` | Future C ABI (`crates/kmipkit-ffi`) and Java and Python bindings. Their generated enums will come from the same `spec/` tables. |
 
 ## Build order
@@ -280,5 +281,6 @@ client.encrypt(&key, data).send()
 7. The remaining operations, by group. *(done)*
 8. HTTPS, and JSON and XML on both transports. *(done)*
 9. Server-to-client operations. *(done)*
-10. Interoperability testing against real servers. *(the tests exist, see
-    [interop.md](interop.md); no server tested yet)*
+10. Interoperability testing against real servers. *(done for Cosmian KMS
+    5.30.0, see [interop.md](interop.md); `verifications/` verifies any
+    other server)*

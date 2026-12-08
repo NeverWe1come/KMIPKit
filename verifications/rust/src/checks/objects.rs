@@ -22,9 +22,9 @@ use openssl::nid::Nid;
 use openssl::pkey::{HasPublic, PKey, Private, Public};
 use openssl::rsa::Rsa;
 
-use super::harness::{Area, Checked, Fail, Outcome, Session, ensure};
-use super::kit::{self, cipher_usage, mac_usage};
-use super::local;
+use crate::harness::{Area, Checked, Fail, Outcome, Session, ensure};
+use crate::kit::{self, cipher_usage, mac_usage};
+use crate::local;
 
 pub fn run(s: &mut Session) {
     object_types(s);
@@ -1793,9 +1793,11 @@ fn other_formats(s: &mut Session) {
                 }))
             })?;
             s.track(&imported.unique_identifier);
-            // The server also makes a public key, which no Link of the
+            // Cosmian KMS also makes a public key, which no Link of the
             // private key names: "<identifier>_pk".
-            s.track(&format!("{new_id}_pk").as_str().into());
+            if s.server_is("cosmian") {
+                s.track(&format!("{new_id}_pk").as_str().into());
+            }
             let block = kit::get_block(s, &imported.unique_identifier, Some(KeyFormatType::Pkcs8))?;
             same_key(&private_of(&block)?, key)?;
             let links = kit::attributes(s, &imported.unique_identifier, &[Tag::Link])?;
@@ -1815,7 +1817,9 @@ fn other_formats(s: &mut Session) {
             )
         },
     );
-    s.check(
+    // The way Cosmian KMS documents: only against it (`--vendor cosmian`).
+    if s.server_is("cosmian") {
+        s.check(
         AREA,
         "Private Key: PKCS#12",
         "Import with the password in the link, as Cosmian documents",
@@ -1849,6 +1853,7 @@ fn other_formats(s: &mut Session) {
             same_key(&private_of(&block)?, key)
         },
     );
+    }
 
     // Verifying with the registered certificate shows the server reads the
     // key inside an X.509 certificate.

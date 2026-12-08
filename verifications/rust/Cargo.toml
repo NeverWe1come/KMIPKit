@@ -1,0 +1,19 @@
+[package]
+name = "kmipkit-verify"
+description = "Verifies what a KMIP server does, check by check, and writes the result as a report."
+readme = "README.md"
+keywords = ["kmip", "key-management", "kms", "interoperability"]
+categories = ["cryptography", "command-line-utilities"]
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+kmipkit = { path = "../../crates/kmipkit" }
+openssl = "0.10"
+
+[lints]
+workspace = true

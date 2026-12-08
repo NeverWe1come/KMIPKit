@@ -7,8 +7,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use kmipkit::Version;
 
-use super::claims::{Claim, Row, TABLES};
-use super::harness::{Area, Config, Outcome, Record, Transport};
+use crate::catalogue::TABLES;
+use crate::claims::{Claim, Claims};
+use crate::harness::{Area, Config, Outcome, Record, Transport};
 
 /// What the server said about itself, for the header.
 #[derive(Debug, Default)]
@@ -19,7 +20,33 @@ pub struct Server {
     pub versions: String,
 }
 
-const VERSIONS: [Version; 2] = [Version::V2_0, Version::V2_1];
+/// A run, as the report tells it.
+pub struct Run<'a> {
+    pub records: &'a [Record],
+    /// The configurations the checks ran in.
+    pub configs: &'a [Config],
+    pub server: &'a Server,
+    /// Objects the suite could not destroy.
+    pub left_behind: &'a [String],
+    /// What the server's documentation says, if `--claims` gave it.
+    pub claims: Option<&'a Claims>,
+    /// The product `--vendor` named.
+    pub vendor: Option<&'a str>,
+    /// The options of the run that are neither files nor secrets, to run it
+    /// again.
+    pub command: &'a str,
+}
+
+/// The versions of the configurations, in their order, each once.
+fn versions(configs: &[Config]) -> Vec<Version> {
+    let mut versions = Vec::new();
+    for config in configs {
+        if !versions.contains(&config.version) {
+            versions.push(config.version);
+        }
+    }
+    versions
+}
 
 /// The mark of a table cell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -112,7 +139,8 @@ fn stable(text: &str) -> String {
         if is_uuid(i) {
             out.push_str("<id>");
             i += 36;
-            // Cosmian names the public key of a pair after the private one.
+            // Cosmian KMS names the public key of a pair after the private
+            // one.
             if text[i..].starts_with("_pk") {
                 i += 3;
             }
@@ -235,7 +263,7 @@ fn configurations(configs: &[Config], all: &[Config]) -> String {
         return "every configuration".into();
     }
     let mut parts = Vec::new();
-    for version in VERSIONS {
+    for version in versions(all) {
         let of_version: Vec<_> = configs.iter().filter(|c| c.version == version).collect();
         let total = all.iter().filter(|c| c.version == version).count();
         if of_version.is_empty() {
@@ -268,24 +296,34 @@ fn grouped(list: &[&Record], all: &[Config]) -> Vec<(String, String)> {
 }
 
 /// Builds the whole results document.
-pub fn render(
-    records: &[Record],
-    configs: &[Config],
-    server: &Server,
-    left_behind: &[String],
-) -> String {
+pub fn render(run: &Run<'_>) -> String {
+    let Run {
+        records,
+        configs,
+        server,
+        left_behind,
+        claims,
+        ..
+    } = *run;
     let mut out = String::new();
     let w = &mut out;
+    let versions = versions(configs);
     let transports: Vec<Transport> = Transport::ALL
         .into_iter()
         .filter(|t| configs.iter().any(|c| c.transport == *t))
         .collect();
 
-    writeln!(w, "# Cosmian KMS 5.30.0: interoperability results\n").unwrap();
+    let title = match (server.name.is_empty(), server.version.is_empty()) {
+        (true, _) => "KMIP server".to_string(),
+        (false, true) => server.name.clone(),
+        (false, false) => format!("{} {}", server.name, server.version),
+    };
+    writeln!(w, "# {}: KMIP interoperability results\n", cell(&title)).unwrap();
     writeln!(
         w,
-        "> **Generated file.** Written by the test suite `crates/kmipkit/tests/cosmian.rs` on {}. \
-         Do not edit it: run the suite again.\n",
+        "> **Generated file.** Written by `kmipkit-verify` (`verifications/rust`), with KMIPKit {}, \
+         on {}. Do not edit it: run the verification again.\n",
+        env!("CARGO_PKG_VERSION"),
         now()
     )
     .unwrap();
@@ -306,22 +344,32 @@ pub fn render(
     .unwrap();
     let labels: Vec<String> = configs.iter().map(|c| c.label()).collect();
     writeln!(w, "| Configurations run | {} |", labels.join("; ")).unwrap();
-    writeln!(
-        w,
-        "| Claims compared against | `README.md` and `documentation/docs` of <https://github.com/Cosmian/kms> at tag `5.30.0`, read on 2026-12-07 (see `tests/cosmian/claims.rs`) |"
-    )
+    let addresses: Vec<String> = transports
+        .iter()
+        .map(|t| format!("{} ({})", t.label(), t.address()))
+        .collect();
+    writeln!(w, "| Transports | {} |", addresses.join("; ")).unwrap();
+    match claims {
+        Some(claims) => writeln!(
+            w,
+            "| Claims compared against | {}: {} |",
+            cell(&claims.product),
+            cell(&claims.source)
+        ),
+        None => writeln!(
+            w,
+            "| Claims compared against | None: the tables show only what was measured |"
+        ),
+    }
     .unwrap();
     writeln!(
         w,
-        "\nTo regenerate (the server of `docs/interop.md`, with its TLS port 5696 and HTTPS port 9998):\n\n\
+        "\nTo run it again (plus the options that say how to authenticate: `--ca`, `--cert`, \
+         `--key`...):\n\n\
          ```bash\n\
-         C=/path/to/cosmian-kms/certs\n\
-         KMIPKIT_INTEROP_HOST=localhost KMIPKIT_INTEROP_CA=$C/ca.crt \\\n\
-         KMIPKIT_INTEROP_CERT=$C/client.crt KMIPKIT_INTEROP_KEY=$C/client.key \\\n\
-         cargo test -p kmipkit --test cosmian -- --ignored --nocapture\n\
-         ```\n\n\
-         The analysis of these results is in `cosmian-kms-5.30.0-discrepancies.md`, and what to do \
-         about them in `cosmian-kms-5.30.0-interop-changes.md`.\n"
+         cargo run -p kmipkit-verify -- {}\n\
+         ```\n",
+        run.command
     )
     .unwrap();
 
@@ -339,17 +387,22 @@ pub fn render(
          the request does not exist in that KMIP version, so nothing was sent); **transport error**.\n"
     )
     .unwrap();
+    let vendor = match run.vendor {
+        Some(product) => {
+            format!(", and the tags and values {product} adds to KMIP declared and written by name")
+        }
+        None => String::new(),
+    };
     writeln!(
         w,
-        "The transports: **TTLV/TLS** (port 5696), **TTLV/HTTPS** and **JSON/HTTPS** (port 9998).\n\n\
-         Every check is tried **the standard way** first. If it does not pass, it is tried again, \
+        "Every check is tried **the standard way** first. If it does not pass, it is tried again, \
          from the start, **the flexible way**: `EnumerationNames::Hexadecimal` (enumeration values \
-         written as numbers in JSON, the other form the KMIP Profiles define), \
+         written as numbers in JSON and XML, the other form the KMIP Profiles define), \
          `UnreadableAttributes::Keep` (a response is read without the attributes that are not as \
-         KMIP defines them, which are kept apart), and Cosmian's own tags and values declared and \
-         written by name. Passing either way counts as compatible, and the outcome says which; a \
-         check fails only if both ways fail, and then the outcome shown is that of the standard \
-         way (with a note if the flexible way failed differently).\n"
+         KMIP defines them, which are kept apart){vendor}. Passing either way counts as \
+         compatible, and the outcome says which; a check fails only if both ways fail, and then \
+         the outcome shown is that of the standard way (with a note if the flexible way failed \
+         differently).\n"
     )
     .unwrap();
     writeln!(
@@ -395,79 +448,123 @@ pub fn render(
     if !left_behind.is_empty() {
         writeln!(
             w,
-            "**Objects the suite could not destroy:** {}\n",
+            "**Objects the verification could not destroy:** {}\n",
             left_behind.join(", ")
         )
         .unwrap();
     }
 
+    writeln!(w, "### How to read the tables\n").unwrap();
+    if claims.is_some() {
+        writeln!(
+            w,
+            "- **Claimed**: what the server's documentation says. ✅ supported, ❌ not implemented, \
+             N/A not defined in that KMIP version, — not mentioned."
+        )
+        .unwrap();
+    }
     writeln!(
         w,
-        "### How to read the tables\n\n\
-         - **Claimed**: what Cosmian's documentation says. ✅ supported, ❌ not implemented, N/A not \
-         defined in that KMIP version, — not mentioned.\n\
-         - **Measured**: ✅ every check of the row passed the standard way; 🔧 every check passed, \
+        "- **Measured**: ✅ every check of the row passed the standard way; 🔧 every check passed, \
          some of them only the flexible way; ❌ none passed either way; ⚠️ some passed and some did \
          not; N/A KMIPKit does not send it in that version because the standard does not define it \
          there; · nothing was tried. When the transports disagree the cell lists them.\n\
-         - **Passed**: checks passed / checks run for that version, over the three transports; in \
-         brackets, how many of them only the flexible way.\n\
-         - **≠**: what was measured is not what is claimed (or works without being documented). \
-         Every ≠, 🔧 and ⚠️ is explained in the detail list at the end.\n"
+         - **Passed**: checks passed / checks run for that version, over every transport; in \
+         brackets, how many of them only the flexible way."
     )
     .unwrap();
+    if claims.is_some() {
+        writeln!(
+            w,
+            "- **≠**: what was measured is not what is claimed (or works without being \
+             documented). Every ≠, 🔧 and ⚠️ is explained in the detail list at the end."
+        )
+        .unwrap();
+    } else {
+        writeln!(
+            w,
+            "- **≠**: the transports disagree. Every ≠, 🔧, ❌ and ⚠️ is explained in the detail \
+             list at the end."
+        )
+        .unwrap();
+    }
+    writeln!(w).unwrap();
 
     // --- Tables --------------------------------------------------------------
     let mut number = 0;
     let mut mismatches: Vec<(Area, &str)> = Vec::new();
-    for (area, title, heading, source, rows) in TABLES {
+    let columns = |name: &str| -> String {
+        versions
+            .iter()
+            .map(|version| format!(" {name} {version} |"))
+            .collect()
+    };
+    for table in TABLES {
         number += 1;
-        writeln!(w, "## {number}. {title}\n").unwrap();
-        writeln!(w, "Claims from: {source}.\n").unwrap();
+        writeln!(w, "## {number}. {}\n", table.title).unwrap();
+        if let Some(source) = claims.and_then(|claims| claims.source_of(table.area)) {
+            writeln!(w, "Claims from: {source}.\n").unwrap();
+        }
+        let claimed = if claims.is_some() {
+            columns("Claimed")
+        } else {
+            String::new()
+        };
+        let count = versions.len() * if claims.is_some() { 3 } else { 2 } + 1;
         writeln!(
             w,
-            "| {heading} | Claimed 2.0 | Claimed 2.1 | Measured 2.0 | Measured 2.1 | Passed 2.0 | Passed 2.1 | |\n|---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|"
+            "| {} |{claimed}{}{} |\n|---|{}",
+            table.heading,
+            columns("Measured"),
+            columns("Passed"),
+            ":---:|".repeat(count)
         )
         .unwrap();
         let mut remarks = Vec::new();
-        for row in *rows {
-            let found = RowRecords::collect(records, *area, row.name);
+        for row in table.rows {
+            let found = RowRecords::collect(records, table.area, row);
             let mut cells = Vec::new();
             let mut differs = false;
-            for (index, version) in VERSIONS.into_iter().enumerate() {
-                let (mark, breakdown) = found.measured(version, &transports);
-                if agrees(row.claims[index], mark) == Some(false) || breakdown.is_some() {
+            for version in &versions {
+                let (mark, breakdown) = found.measured(*version, &transports);
+                let claim = claims.map(|claims| claims.claim(table.area, row, *version));
+                let disagrees = claim.is_some_and(|claim| agrees(claim, mark) == Some(false));
+                if disagrees || breakdown.is_some() {
                     differs = true;
                 }
+                if let Some(claim) = claim {
+                    cells.push(claim_symbol(claim).to_string());
+                }
+            }
+            for version in &versions {
+                let (mark, breakdown) = found.measured(*version, &transports);
                 cells.push(match breakdown {
                     Some(breakdown) => format!("{} ({breakdown})", mark.symbol()),
                     None => mark.symbol().to_string(),
                 });
             }
+            for version in &versions {
+                cells.push(found.passed(*version));
+            }
             if differs {
-                mismatches.push((*area, row.name));
+                mismatches.push((table.area, row));
             }
             writeln!(
                 w,
-                "| {} | {} | {} | {} | {} | {} | {} | {} |",
-                row.name,
-                claim_symbol(row.claims[0]),
-                claim_symbol(row.claims[1]),
-                cells[0],
-                cells[1],
-                found.passed(Version::V2_0),
-                found.passed(Version::V2_1),
+                "| {row} | {} | {} |",
+                cells.join(" | "),
                 if differs { "≠" } else { "" }
             )
             .unwrap();
-            if !row.remark.is_empty() {
-                remarks.push(row);
+            let remark = claims.map_or("", |claims| claims.remark(table.area, row));
+            if !remark.is_empty() {
+                remarks.push((row, remark));
             }
         }
         if !remarks.is_empty() {
             writeln!(w).unwrap();
-            for row in remarks {
-                writeln!(w, "- **{}**: {}", row.name, row.remark).unwrap();
+            for (row, remark) in remarks {
+                writeln!(w, "- **{row}**: {remark}").unwrap();
             }
         }
         writeln!(w).unwrap();
@@ -475,53 +572,74 @@ pub fn render(
 
     // --- Detail --------------------------------------------------------------
     number += 1;
-    writeln!(w, "## {number}. Rows where measured and claimed differ\n").unwrap();
+    if claims.is_some() {
+        writeln!(w, "## {number}. Rows where measured and claimed differ\n").unwrap();
+    } else {
+        writeln!(w, "## {number}. Rows where the transports disagree\n").unwrap();
+    }
     if mismatches.is_empty() {
         writeln!(w, "None.\n").unwrap();
     }
-    for (area, title, _, _, rows) in TABLES {
-        let of_area: Vec<&Row> = rows
+    let fails = |area: Area, row: &str| {
+        records
             .iter()
-            .filter(|row| mismatches.contains(&(*area, row.name)))
+            .any(|r| r.area == area && r.row == row && !r.outcome.is_standard_pass())
+    };
+    for table in TABLES {
+        let of_area: Vec<&str> = table
+            .rows
+            .iter()
+            .copied()
+            .filter(|row| mismatches.contains(&(table.area, row)))
             .collect();
         if of_area.is_empty() {
             continue;
         }
-        writeln!(w, "### {title}\n").unwrap();
+        writeln!(w, "### {}\n", table.title).unwrap();
         for row in of_area {
             // A row that works against the documentation has no failure to
             // show: its passing checks are the evidence.
-            let fails = records
-                .iter()
-                .any(|r| r.area == *area && r.row == row.name && !r.outcome.is_standard_pass());
-            detail(w, records, configs, *area, row, !fails);
+            detail(
+                w,
+                records,
+                configs,
+                table.area,
+                row,
+                !fails(table.area, row),
+            );
         }
     }
 
     number += 1;
     writeln!(
         w,
-        "## {number}. Other checks that did not pass the standard way\n\n\
-         Rows where the outcome is what the documentation says (not implemented, or not \
-         mentioned and refused), for the record of what was sent and what came back.\n"
+        "## {number}. Other checks that did not pass the standard way\n"
     )
     .unwrap();
-    for (area, title, _, _, rows) in TABLES {
-        let of_area: Vec<&Row> = rows
+    if claims.is_some() {
+        writeln!(
+            w,
+            "Rows where the outcome is what the documentation says (not implemented, or not \
+             mentioned and refused), for the record of what was sent and what came back.\n"
+        )
+        .unwrap();
+    } else {
+        writeln!(w, "What was sent and what came back.\n").unwrap();
+    }
+    for table in TABLES {
+        let of_area: Vec<&str> = table
+            .rows
             .iter()
-            .filter(|row| !mismatches.contains(&(*area, row.name)))
-            .filter(|row| {
-                records
-                    .iter()
-                    .any(|r| r.area == *area && r.row == row.name && !r.outcome.is_standard_pass())
-            })
+            .copied()
+            .filter(|row| !mismatches.contains(&(table.area, row)))
+            .filter(|row| fails(table.area, row))
             .collect();
         if of_area.is_empty() {
             continue;
         }
-        writeln!(w, "### {title}\n").unwrap();
+        writeln!(w, "### {}\n", table.title).unwrap();
         for row in of_area {
-            detail(w, records, configs, *area, row, false);
+            detail(w, records, configs, table.area, row, false);
         }
     }
 
@@ -533,19 +651,19 @@ pub fn render(
          answered. \"pass\" without more means every configuration passed the standard way.\n"
     )
     .unwrap();
-    for (area, title, _, _, rows) in TABLES {
-        writeln!(w, "### {title}\n").unwrap();
-        for row in *rows {
-            detail(w, records, configs, *area, row, true);
+    for table in TABLES {
+        writeln!(w, "### {}\n", table.title).unwrap();
+        for row in table.rows {
+            detail(w, records, configs, table.area, row, true);
         }
     }
 
     // Rows the checks name that no table has are a mistake in the suite.
     let mut orphans: BTreeMap<String, usize> = BTreeMap::new();
     for record in records {
-        let known = TABLES.iter().any(|(area, _, _, _, rows)| {
-            *area == record.area && rows.iter().any(|r| r.name == record.row)
-        });
+        let known = TABLES
+            .iter()
+            .any(|table| table.area == record.area && table.rows.contains(&record.row.as_str()));
         if !known {
             *orphans
                 .entry(format!("{:?}: {}", record.area, record.row))
@@ -565,17 +683,17 @@ fn detail(
     records: &[Record],
     configs: &[Config],
     area: Area,
-    row: &Row,
+    row: &str,
     everything: bool,
 ) {
-    let found = RowRecords::collect(records, area, row.name);
+    let found = RowRecords::collect(records, area, row);
     if found.variants.is_empty() {
         if everything {
-            writeln!(w, "- **{}**: nothing tried.", row.name).unwrap();
+            writeln!(w, "- **{row}**: nothing tried.").unwrap();
         }
         return;
     }
-    writeln!(w, "- **{}**", row.name).unwrap();
+    writeln!(w, "- **{row}**").unwrap();
     for (variant, list) in &found.variants {
         let all_pass = list.iter().all(|r| r.outcome.is_standard_pass());
         if all_pass && !everything {
@@ -604,5 +722,99 @@ fn detail(
                 writeln!(w, "        - noted: {}", cell(&note)).unwrap();
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn record(row: &str, version: Version, transport: Transport, outcome: Outcome) -> Record {
+        Record {
+            area: Area::Operation,
+            row: row.into(),
+            variant: "a variant".into(),
+            sent: "what was sent".into(),
+            config: Config { version, transport },
+            outcome,
+            notes: Vec::new(),
+        }
+    }
+
+    fn refused() -> Outcome {
+        Outcome::Refused {
+            step: "Archive".into(),
+            reason: "Operation Not Supported".into(),
+            message: String::new(),
+        }
+    }
+
+    fn rendered(versions: &[Version], claims: Option<&Claims>) -> String {
+        let transports = [Transport::TtlvTls, Transport::XmlHttps];
+        let configs = Config::all(versions, &transports);
+        let mut records = Vec::new();
+        for config in &configs {
+            let (version, transport) = (config.version, config.transport);
+            records.push(record("Get", version, transport, Outcome::Pass));
+            records.push(record("Archive", version, transport, refused()));
+            // Only the flexible way over XML.
+            let locate = match transport {
+                Transport::XmlHttps => Outcome::Flexible(Box::new(refused())),
+                _ => Outcome::Pass,
+            };
+            records.push(record("Locate", version, transport, locate));
+        }
+        let server = Server {
+            name: "Some KMS".into(),
+            version: "1.2".into(),
+            vendor: "someone".into(),
+            versions: "3.0, 2.1".into(),
+        };
+        render(&Run {
+            records: &records,
+            configs: &configs,
+            server: &server,
+            left_behind: &[],
+            claims,
+            vendor: None,
+            command: "--host kms.example.com",
+        })
+    }
+
+    #[test]
+    fn a_server_without_claims_gets_what_was_measured() {
+        let report = rendered(&[Version::V2_1, Version::V3_0], None);
+        assert!(report.starts_with("# Some KMS 1.2: KMIP interoperability results"));
+        assert!(
+            report.contains(
+                "| Operation | Measured 2.1 | Measured 3.0 | Passed 2.1 | Passed 3.0 | |"
+            )
+        );
+        assert!(report.contains("| Get | ✅ | ✅ | 2/2 | 2/2 |  |"));
+        assert!(report.contains("| Archive | ❌ | ❌ | 0/2 | 0/2 |  |"));
+        assert!(report.contains(
+            "| Locate | 🔧 (TTLV/TLS ✅, XML/HTTPS 🔧) | 🔧 (TTLV/TLS ✅, XML/HTTPS 🔧) | 2/2 (1 🔧) | 2/2 (1 🔧) | ≠ |"
+        ));
+        assert!(!report.contains("Claimed"));
+        assert!(report.contains("Rows where the transports disagree"));
+        assert!(report.contains("cargo run -p kmipkit-verify -- --host kms.example.com"));
+    }
+
+    #[test]
+    fn claims_are_compared_with_what_was_measured() {
+        let claims = Claims::parse(
+            "product: Some KMS 1.2\nsource: its manual\nversions: 2.1\n\
+             [operations]\nsource: chapter 3\nGet = yes\nArchive = yes | Since 1.1.\n",
+        )
+        .expect("well formed");
+        let report = rendered(&[Version::V2_1], Some(&claims));
+        assert!(report.contains("| Claims compared against | Some KMS 1.2: its manual |"));
+        assert!(report.contains("Claims from: chapter 3."));
+        assert!(report.contains("| Operation | Claimed 2.1 | Measured 2.1 | Passed 2.1 | |"));
+        assert!(report.contains("| Get | ✅ | ✅ | 2/2 |  |"));
+        // Claimed and refused.
+        assert!(report.contains("| Archive | ✅ | ❌ | 0/2 | ≠ |"));
+        assert!(report.contains("- **Archive**: Since 1.1."));
+        assert!(report.contains("Rows where measured and claimed differ"));
     }
 }

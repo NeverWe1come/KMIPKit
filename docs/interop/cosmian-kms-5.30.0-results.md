@@ -1,32 +1,26 @@
-# Cosmian KMS 5.30.0: interoperability results
+# Cosmian KMS 5.30.0: KMIP interoperability results
 
-> **Generated file.** Written by the test suite `crates/kmipkit/tests/cosmian.rs` on 2026-12-08 00:58 UTC. Do not edit it: run the suite again.
+> **Generated file.** Written by `kmipkit-verify` (`verifications/rust`), with KMIPKit 0.1.0, on 2026-12-08 06:14 UTC. Do not edit it: run the verification again.
 
 | | |
 |---|---|
 | Server (from *Query*) | Cosmian KMS 5.30.0, vendor identification `cosmian` |
 | KMIP versions the server offers (*Discover Versions*) | 2.1, 2.0, 1.4, 1.3, 1.2, 1.1, 1.0 |
 | Configurations run | 2.0 TTLV/TLS; 2.0 TTLV/HTTPS; 2.0 JSON/HTTPS; 2.1 TTLV/TLS; 2.1 TTLV/HTTPS; 2.1 JSON/HTTPS |
-| Claims compared against | `README.md` and `documentation/docs` of <https://github.com/Cosmian/kms> at tag `5.30.0`, read on 2026-12-07 (see `tests/cosmian/claims.rs`) |
+| Transports | TTLV/TLS (port 5696); TTLV/HTTPS (port 9998, path `/kmip`); JSON/HTTPS (port 9998, path `/kmip`) |
+| Claims compared against | Cosmian KMS 5.30.0: `README.md` and `documentation/docs` of <https://github.com/Cosmian/kms> at tag `5.30.0`, read on 2026-12-07 |
 
-To regenerate (the server of `docs/interop.md`, with its TLS port 5696 and HTTPS port 9998):
+To run it again (plus the options that say how to authenticate: `--ca`, `--cert`, `--key`...):
 
 ```bash
-C=/path/to/cosmian-kms/certs
-KMIPKIT_INTEROP_HOST=localhost KMIPKIT_INTEROP_CA=$C/ca.crt \
-KMIPKIT_INTEROP_CERT=$C/client.crt KMIPKIT_INTEROP_KEY=$C/client.key \
-cargo test -p kmipkit --test cosmian -- --ignored --nocapture
+cargo run -p kmipkit-verify -- --host localhost --transports ttlv-tls,ttlv-https,json-https --versions 2.0,2.1 --vendor cosmian --name cosmian-kms-5.30.0 --claims verifications/claims/cosmian-kms-5.30.0.claims
 ```
-
-The analysis of these results is in `cosmian-kms-5.30.0-discrepancies.md`, and what to do about them in `cosmian-kms-5.30.0-interop-changes.md`.
 
 ## Summary
 
 A *check* is one thing tried in one configuration (KMIP version, transport and encoding). Its outcome is one of: **pass** (the server did it and the result was verified, with KMIPKit as it is by default: strictly what KMIP says); **pass, flexible only** (it did not pass that way, and passed with KMIPKit's options to adapt to a server turned on); **server refuses** (a *Result Status* other than *Success*); **library error** (KMIPKit could not write the request or read the response); **wrong result** (everything was exchanged, and the result is not what it must be); **not in this version** (KMIPKit says the request does not exist in that KMIP version, so nothing was sent); **transport error**.
 
-The transports: **TTLV/TLS** (port 5696), **TTLV/HTTPS** and **JSON/HTTPS** (port 9998).
-
-Every check is tried **the standard way** first. If it does not pass, it is tried again, from the start, **the flexible way**: `EnumerationNames::Hexadecimal` (enumeration values written as numbers in JSON, the other form the KMIP Profiles define), `UnreadableAttributes::Keep` (a response is read without the attributes that are not as KMIP defines them, which are kept apart), and Cosmian's own tags and values declared and written by name. Passing either way counts as compatible, and the outcome says which; a check fails only if both ways fail, and then the outcome shown is that of the standard way (with a note if the flexible way failed differently).
+Every check is tried **the standard way** first. If it does not pass, it is tried again, from the start, **the flexible way**: `EnumerationNames::Hexadecimal` (enumeration values written as numbers in JSON and XML, the other form the KMIP Profiles define), `UnreadableAttributes::Keep` (a response is read without the attributes that are not as KMIP defines them, which are kept apart), and the tags and values Cosmian KMS adds to KMIP declared and written by name. Passing either way counts as compatible, and the outcome says which; a check fails only if both ways fail, and then the outcome shown is that of the standard way (with a note if the flexible way failed differently).
 
 | Configuration | Checks | Pass | Pass, flexible only | Server refuses | Library error | Wrong result | Not in this version | Transport error |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -42,9 +36,9 @@ A check that is the evidence for two tables (for example, *Query Server Informat
 
 ### How to read the tables
 
-- **Claimed**: what Cosmian's documentation says. ✅ supported, ❌ not implemented, N/A not defined in that KMIP version, — not mentioned.
+- **Claimed**: what the server's documentation says. ✅ supported, ❌ not implemented, N/A not defined in that KMIP version, — not mentioned.
 - **Measured**: ✅ every check of the row passed the standard way; 🔧 every check passed, some of them only the flexible way; ❌ none passed either way; ⚠️ some passed and some did not; N/A KMIPKit does not send it in that version because the standard does not define it there; · nothing was tried. When the transports disagree the cell lists them.
-- **Passed**: checks passed / checks run for that version, over the three transports; in brackets, how many of them only the flexible way.
+- **Passed**: checks passed / checks run for that version, over every transport; in brackets, how many of them only the flexible way.
 - **≠**: what was measured is not what is claimed (or works without being documented). Every ≠, 🔧 and ⚠️ is explained in the detail list at the end.
 
 ## 1. Operations by KMIP version
@@ -3003,12 +2997,12 @@ One line per check: what was sent and, when the check noted something, what the 
     - *set with Create and read back*: pass. Sent: Create (AES-256, the attribute ActivationDate(4102444800)); Get Attributes (the attribute).
     - *set on an existing object and read back*: pass. Sent: Create (AES-256); Add Attribute (ActivationDate(4102444800)); Get Attributes (the attribute).
     - *set by the server: Activation Date after Create (AES-256); Activate*: pass. Sent: Create (AES-256); Activate; Get Attributes (Activation Date).
-        - noted: the server's value: ActivationDate(1796691440)
-        - noted: the server's value: ActivationDate(1796691448)
-        - noted: the server's value: ActivationDate(1796691460)
-        - noted: the server's value: ActivationDate(1796691469)
-        - noted: the server's value: ActivationDate(1796691477)
-        - noted: the server's value: ActivationDate(1796691490)
+        - noted: the server's value: ActivationDate(1796710410)
+        - noted: the server's value: ActivationDate(1796710418)
+        - noted: the server's value: ActivationDate(1796710429)
+        - noted: the server's value: ActivationDate(1796710438)
+        - noted: the server's value: ActivationDate(1796710446)
+        - noted: the server's value: ActivationDate(1796710459)
     - *a date in the past at Create makes the key Active*: pass. Sent: Create (AES-256, Activation Date in the past); Get Attributes (State).
 - **Alternative Name**
     - *set with Create and read back*: pass. Sent: Create (AES-256, the attribute AlternativeName(AlternativeName { value: "kmipkit-interop-alternative", name_type: Known(UninterpretedTextString) })); Get Attributes (the attribute).
@@ -3059,12 +3053,12 @@ One line per check: what was sent and, when the check noted something, what the 
     - *set on an existing object and read back*: pass. Sent: Create (AES-256); Add Attribute (Comment("a comment by kmipkit-interop")); Get Attributes (the attribute).
 - **Compromise Date**
     - *set by the server: Compromise Date after Create (AES-256); Activate; Revoke (Key Compromise, Compromise Occurrence Date)*: pass. Sent: Create (AES-256); Activate; Revoke (Key Compromise, Compromise Occurrence Date); Get Attributes (Compromise Date).
-        - noted: the server's value: CompromiseDate(1796691441)
-        - noted: the server's value: CompromiseDate(1796691450)
-        - noted: the server's value: CompromiseDate(1796691461)
-        - noted: the server's value: CompromiseDate(1796691470)
-        - noted: the server's value: CompromiseDate(1796691478)
-        - noted: the server's value: CompromiseDate(1796691491)
+        - noted: the server's value: CompromiseDate(1796710411)
+        - noted: the server's value: CompromiseDate(1796710419)
+        - noted: the server's value: CompromiseDate(1796710430)
+        - noted: the server's value: CompromiseDate(1796710439)
+        - noted: the server's value: CompromiseDate(1796710448)
+        - noted: the server's value: CompromiseDate(1796710460)
 - **Compromise Occurrence Date**
     - *set by the server: Compromise Occurrence Date after Create (AES-256); Activate; Revoke (Key Compromise, Compromise Occurrence Date)*: pass. Sent: Create (AES-256); Activate; Revoke (Key Compromise, Compromise Occurrence Date); Get Attributes (Compromise Occurrence Date).
         - noted: the server's value: CompromiseOccurrenceDate(1700000000)
@@ -3091,31 +3085,31 @@ One line per check: what was sent and, when the check noted something, what the 
     - *set with Create and read back*: pass. Sent: Create (AES-256, the attribute DeactivationDate(4102531200)); Get Attributes (the attribute).
     - *set on an existing object and read back*: pass. Sent: Create (AES-256); Add Attribute (DeactivationDate(4102531200)); Get Attributes (the attribute).
     - *set by the server: Deactivation Date after Create (AES-256); Activate; Revoke; Destroy*: pass. Sent: Create (AES-256); Activate; Revoke; Destroy; Get Attributes (Deactivation Date).
-        - noted: the server's value: DeactivationDate(1796691441)
-        - noted: the server's value: DeactivationDate(1796691450)
-        - noted: the server's value: DeactivationDate(1796691461)
-        - noted: the server's value: DeactivationDate(1796691470)
-        - noted: the server's value: DeactivationDate(1796691478)
-        - noted: the server's value: DeactivationDate(1796691492)
+        - noted: the server's value: DeactivationDate(1796710411)
+        - noted: the server's value: DeactivationDate(1796710419)
+        - noted: the server's value: DeactivationDate(1796710430)
+        - noted: the server's value: DeactivationDate(1796710439)
+        - noted: the server's value: DeactivationDate(1796710448)
+        - noted: the server's value: DeactivationDate(1796710460)
 - **Description**
     - *set with Create and read back*: pass. Sent: Create (AES-256, the attribute Description("a description by kmipkit-interop")); Get Attributes (the attribute).
     - *set on an existing object and read back*: pass. Sent: Create (AES-256); Add Attribute (Description("a description by kmipkit-interop")); Get Attributes (the attribute).
 - **Destroy Date**
     - *set by the server: Destroy Date after Create (AES-256); Activate; Revoke; Destroy*: pass. Sent: Create (AES-256); Activate; Revoke; Destroy; Get Attributes (Destroy Date).
-        - noted: the server's value: DestroyDate(1796691441)
-        - noted: the server's value: DestroyDate(1796691450)
-        - noted: the server's value: DestroyDate(1796691461)
-        - noted: the server's value: DestroyDate(1796691470)
-        - noted: the server's value: DestroyDate(1796691478)
-        - noted: the server's value: DestroyDate(1796691492)
+        - noted: the server's value: DestroyDate(1796710411)
+        - noted: the server's value: DestroyDate(1796710419)
+        - noted: the server's value: DestroyDate(1796710430)
+        - noted: the server's value: DestroyDate(1796710439)
+        - noted: the server's value: DestroyDate(1796710448)
+        - noted: the server's value: DestroyDate(1796710460)
 - **Digest**
     - *set by the server: Digest after Create (AES-256)*: pass. Sent: Create (AES-256); Get Attributes (Digest).
-        - noted: the server's value: Digest(Digest { hashing_algorithm: Known(Sha256), digest_value: Some([22, 101, 106, 242, 229, 48, 41, 71, 160, 150, 152, 51, 126, 103, 71, 28, 36, 166, 9, 26, 138, 14, 62, 107, 41, 100, 98, 229, 44, 76, 95, 155]), key_format_type: Some(Known(Raw)) })
-        - noted: the server's value: Digest(Digest { hashing_algorithm: Known(Sha256), digest_value: Some([68, 246, 155, 16, 160, 78, 164, 160, 20, 112, 171, 77, 76, 75, 15, 147, 41, 28, 174, 76, 75, 122, 107, 238, 176, 33, 127, 110, 16, 121, 82, 17]), key_format_type: Some(Known(Raw)) })
-        - noted: the server's value: Digest(Digest { hashing_algorithm: Known(Sha256), digest_value: Some([118, 144, 101, 135, 198, 103, 125, 176, 239, 64, 145, 2, 56, 93, 175, 169, 42, 118, 75, 50, 140, 124, 214, 90, 60, 130, 241, 212, 79, 212, 40, 255]), key_format_type: Some(Known(Raw)) })
-        - noted: the server's value: Digest(Digest { hashing_algorithm: Known(Sha256), digest_value: Some([168, 251, 106, 67, 97, 9, 166, 46, 251, 62, 12, 212, 63, 8, 232, 126, 202, 57, 55, 48, 205, 109, 204, 98, 34, 220, 68, 30, 167, 60, 211, 217]), key_format_type: Some(Known(Raw)) })
-        - noted: the server's value: Digest(Digest { hashing_algorithm: Known(Sha256), digest_value: Some([185, 94, 50, 4, 2, 202, 185, 167, 124, 14, 24, 182, 160, 65, 114, 135, 148, 170, 36, 35, 43, 138, 2, 133, 152, 91, 10, 104, 237, 100, 207, 217]), key_format_type: Some(Known(Raw)) })
-        - noted: the server's value: Digest(Digest { hashing_algorithm: Known(Sha256), digest_value: Some([228, 101, 129, 246, 217, 217, 34, 252, 5, 122, 110, 9, 113, 69, 7, 227, 58, 218, 204, 146, 7, 20, 64, 164, 140, 178, 216, 180, 67, 73, 54, 150]), key_format_type: Some(Known(Raw)) })
+        - noted: the server's value: Digest(Digest { hashing_algorithm: Known(Sha256), digest_value: Some([106, 81, 81, 65, 244, 102, 8, 12, 197, 4, 202, 96, 141, 253, 58, 15, 174, 136, 27, 242, 50, 5, 49, 15, 82, 32, 114, 145, 58, 152, 130, 194]), key_format_type: Some(Known(Raw)) })
+        - noted: the server's value: Digest(Digest { hashing_algorithm: Known(Sha256), digest_value: Some([48, 223, 19, 144, 148, 111, 13, 42, 116, 152, 9, 53, 189, 36, 111, 235, 7, 131, 184, 218, 126, 134, 247, 210, 14, 95, 62, 28, 134, 100, 126, 7]), key_format_type: Some(Known(Raw)) })
+        - noted: the server's value: Digest(Digest { hashing_algorithm: Known(Sha256), digest_value: Some([85, 52, 219, 228, 148, 211, 24, 205, 173, 182, 109, 9, 163, 180, 209, 43, 144, 91, 60, 172, 70, 211, 246, 165, 246, 85, 8, 194, 140, 33, 90, 41]), key_format_type: Some(Known(Raw)) })
+        - noted: the server's value: Digest(Digest { hashing_algorithm: Known(Sha256), digest_value: Some([116, 111, 82, 218, 170, 242, 66, 99, 190, 147, 237, 134, 123, 145, 104, 156, 93, 211, 195, 188, 139, 18, 25, 66, 84, 68, 135, 34, 220, 14, 72, 27]), key_format_type: Some(Known(Raw)) })
+        - noted: the server's value: Digest(Digest { hashing_algorithm: Known(Sha256), digest_value: Some([115, 47, 251, 112, 99, 204, 225, 139, 74, 42, 137, 138, 6, 54, 225, 232, 222, 253, 83, 92, 140, 76, 97, 78, 6, 133, 193, 53, 63, 54, 175, 120]), key_format_type: Some(Known(Raw)) })
+        - noted: the server's value: Digest(Digest { hashing_algorithm: Known(Sha256), digest_value: Some([104, 24, 76, 205, 139, 88, 23, 45, 34, 204, 151, 59, 16, 143, 223, 144, 18, 195, 125, 21, 238, 233, 42, 134, 232, 25, 177, 208, 55, 181, 249, 252]), key_format_type: Some(Known(Raw)) })
 - **Digital Signature Algorithm**
     - *set by the server: Digital Signature Algorithm after Create Key Pair (RSA-2048); Certify (self-signed)*. Sent: Create Key Pair (RSA-2048); Certify (self-signed); Get Attributes (Digital Signature Algorithm).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: wrong result: Get Attributes does not return the attribute
@@ -3137,12 +3131,12 @@ One line per check: what was sent and, when the check noted something, what the 
     - *false once the key has been returned*: pass. Sent: Create (AES-256); Get; Get Attributes (Fresh).
 - **Initial Date**
     - *set by the server: Initial Date after Create (AES-256)*: pass. Sent: Create (AES-256); Get Attributes (Initial Date).
-        - noted: the server's value: InitialDate(1796691441)
-        - noted: the server's value: InitialDate(1796691450)
-        - noted: the server's value: InitialDate(1796691461)
-        - noted: the server's value: InitialDate(1796691470)
-        - noted: the server's value: InitialDate(1796691478)
-        - noted: the server's value: InitialDate(1796691492)
+        - noted: the server's value: InitialDate(1796710411)
+        - noted: the server's value: InitialDate(1796710419)
+        - noted: the server's value: InitialDate(1796710430)
+        - noted: the server's value: InitialDate(1796710439)
+        - noted: the server's value: InitialDate(1796710448)
+        - noted: the server's value: InitialDate(1796710460)
 - **Key Format Type**
     - *set by the server: Key Format Type after Create (AES-256)*: pass. Sent: Create (AES-256); Get Attributes (Key Format Type).
         - noted: the server's value: KeyFormatType(Known(Raw))
@@ -3154,12 +3148,12 @@ One line per check: what was sent and, when the check noted something, what the 
         - every configuration: wrong result: Get Attributes does not return the attribute
 - **Last Change Date**
     - *set by the server: Last Change Date after Create (AES-256)*: pass. Sent: Create (AES-256); Get Attributes (Last Change Date).
-        - noted: the server's value: LastChangeDate(1796691441)
-        - noted: the server's value: LastChangeDate(1796691450)
-        - noted: the server's value: LastChangeDate(1796691461)
-        - noted: the server's value: LastChangeDate(1796691470)
-        - noted: the server's value: LastChangeDate(1796691478)
-        - noted: the server's value: LastChangeDate(1796691492)
+        - noted: the server's value: LastChangeDate(1796710411)
+        - noted: the server's value: LastChangeDate(1796710419)
+        - noted: the server's value: LastChangeDate(1796710430)
+        - noted: the server's value: LastChangeDate(1796710439)
+        - noted: the server's value: LastChangeDate(1796710448)
+        - noted: the server's value: LastChangeDate(1796710460)
 - **Lease Time**
     - *set by the server: Lease Time after Create (AES-256)*. Sent: Create (AES-256); Get Attributes (Lease Time).
         - every configuration: wrong result: Get Attributes does not return the attribute
@@ -3196,12 +3190,12 @@ One line per check: what was sent and, when the check noted something, what the 
         - every configuration: wrong result: Get Attributes does not return the attribute
 - **Original Creation Date**
     - *set by the server: Original Creation Date after Create (AES-256)*: pass. Sent: Create (AES-256); Get Attributes (Original Creation Date).
-        - noted: the server's value: OriginalCreationDate(1796691441)
-        - noted: the server's value: OriginalCreationDate(1796691450)
-        - noted: the server's value: OriginalCreationDate(1796691461)
-        - noted: the server's value: OriginalCreationDate(1796691470)
-        - noted: the server's value: OriginalCreationDate(1796691478)
-        - noted: the server's value: OriginalCreationDate(1796691492)
+        - noted: the server's value: OriginalCreationDate(1796710411)
+        - noted: the server's value: OriginalCreationDate(1796710419)
+        - noted: the server's value: OriginalCreationDate(1796710430)
+        - noted: the server's value: OriginalCreationDate(1796710439)
+        - noted: the server's value: OriginalCreationDate(1796710448)
+        - noted: the server's value: OriginalCreationDate(1796710460)
 - **PKCS#12 Friendly Name**
     - *set with Create and read back*. Sent: Create (AES-256, the attribute Pkcs12FriendlyName("kmipkit-interop-friendly")); Get Attributes (the attribute).
         - KMIP 2.0 over TTLV/TLS and TTLV/HTTPS; KMIP 2.1 over TTLV/TLS and TTLV/HTTPS: pass
@@ -3250,9 +3244,9 @@ One line per check: what was sent and, when the check noted something, what the 
     - *set by the server: Rotate Date after Create (AES-256); Activate; Re-key*. Sent: Create (AES-256); Activate; Re-key; Get Attributes (Rotate Date).
         - KMIP 2.0, every transport: not in this version: Rotate Date does not exist in KMIP 2.0
         - KMIP 2.1, every transport: pass
-        - noted: the server's value: RotateDate(1796691470)
-        - noted: the server's value: RotateDate(1796691478)
-        - noted: the server's value: RotateDate(1796691492)
+        - noted: the server's value: RotateDate(1796710439)
+        - noted: the server's value: RotateDate(1796710448)
+        - noted: the server's value: RotateDate(1796710460)
 - **Rotate Generation**
     - *set by the server: Rotate Generation after Create (AES-256); Activate; Re-key*. Sent: Create (AES-256); Activate; Re-key; Get Attributes (Rotate Generation).
         - KMIP 2.0, every transport: not in this version: Rotate Generation does not exist in KMIP 2.0
@@ -3309,12 +3303,12 @@ One line per check: what was sent and, when the check noted something, what the 
         - every configuration: library error at Get Attributes: the response cannot be read: the response has attributes that are not as KMIP defines them (Short Unique Identifier): Short Unique Identifier must be a Byte String, found a Text String
         - noted: the flexible way: wrong result: Get Attributes returns None
     - *set by the server, accepting a Text String where the standard has a Byte String*: pass. Sent: Create (AES-256); Get Attributes (Short Unique Identifier); the response is read by hand.
-        - noted: 64 bytes: "da1736f8ed72893b7a2d2344f1430fbd338123763cc3ecc89625e40754abed02"
-        - noted: 64 bytes: "19ba5fb3fbed9c957250c808f2ed848a801c1b9ff849ac972916d56d87981fe4"
-        - noted: 64 bytes: "af3a31bcb9c5157788ab2596e0790e49cf2ee78902bfe3be5c92a1ffd9ad59d2"
-        - noted: 64 bytes: "6ffaeafa490e7e48e015e55401ded7ba8663b85920477823ad66a034a52ff25f"
-        - noted: 64 bytes: "3bf7fc2ea6c9e2bde18870aeadcd360f93521d1e54d5709a148950df07e21e1a"
-        - noted: 64 bytes: "53403e589221fd5be4e76e7669f5232aa21481b549d70971b49a17f769606d5b"
+        - noted: 64 bytes: "431018bf6f1977070008c8649f61f9da0bdc95bbe818b2a889ba159610583a1a"
+        - noted: 64 bytes: "68de58a8aa32b40908c432775d3a84a3b6b17c6c9c602588747aa65c7edc0a38"
+        - noted: 64 bytes: "e11b689ed507d75ddfa2fc8f3cc01e68cf7b1757e8e86991bfde9cf03842e0cb"
+        - noted: 64 bytes: "b35d90babc366e6b8e4c79dccca7cfe3f9a615022c570e286b83ed69ec3b704d"
+        - noted: 64 bytes: "9552c80a95970cec63708ece1958bf2b84332147a3794c35f4f479ff53fd4a19"
+        - noted: 64 bytes: "b427c68304cf1b1b5d7dfe40e08034ce602f18ec35fc09035352865eb4abb15e"
 - **State**
     - *set by the server: State after Create (AES-256); Activate*: pass. Sent: Create (AES-256); Activate; Get Attributes (State).
         - noted: the server's value: State(Known(Active))

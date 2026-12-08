@@ -1,7 +1,7 @@
 # Cosmian KMS 5.30.0: discrepancies
 
 Analysis of the results in [`cosmian-kms-5.30.0-results.md`](cosmian-kms-5.30.0-results.md),
-which the test suite `crates/kmipkit/tests/cosmian.rs` generates. What to do
+which `kmipkit-verify` (`verifications/rust`) generates. What to do
 about each discrepancy is in
 [`cosmian-kms-5.30.0-interop-changes.md`](cosmian-kms-5.30.0-interop-changes.md).
 
@@ -374,7 +374,7 @@ return attributes that only exist from 2.1 (*Rotate Generation* among them).
 
 **Reproduction.** The tolerant twin checks of D6 in the KMIP 2.0
 configurations: they pass only because the suite drops attributes that the
-message's version does not define (`tolerable` in `tests/cosmian/kit.rs`).
+message's version does not define (`tolerable` in `verifications/rust/src/kit.rs`).
 
 **Standard.** Spec 2.0 §4 does not define *Rotate Generation*; it appears in
 Spec 2.1 §4.50.
@@ -485,7 +485,7 @@ the certificate fields are individual attributes (*Certificate Subject CN*,
 
 **Verdict: Cosmian KMS.** The suite works around it by building the vendor
 structure by hand and passing it as an attribute (`cosmian_subject` in
-`tests/cosmian/operations.rs`); the library has no type for it, nor should it.
+`verifications/rust/src/checks/operations.rs`); the library has no type for it, nor should it.
 
 ### D14. Certificate attributes the server must set are missing
 

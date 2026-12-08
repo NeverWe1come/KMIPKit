@@ -55,19 +55,22 @@ what failed. A difference between a server and the specification is recorded
 as a row first; whether and where the code accommodates it is decided
 afterwards.
 
-## The complete Cosmian KMS suite
+## Verifying a server completely
 
-`crates/kmipkit/tests/cosmian.rs` exercises everything Cosmian KMS 5.30.0
-documents, in every version, transport and encoding the server offers (538
-checks in each of six configurations), and writes the first of three
-documents in `docs/interop/`:
+The tests above are a quick look. The complete verification is a project of
+its own, [`verifications/`](../verifications/README.md), so that the same
+checks run against any KMIP server and return the same document:
 
-- [`cosmian-kms-5.30.0-results.md`](interop/cosmian-kms-5.30.0-results.md):
-  what was measured, next to what Cosmian's README claims. Generated.
-- [`cosmian-kms-5.30.0-discrepancies.md`](interop/cosmian-kms-5.30.0-discrepancies.md):
-  each difference, the evidence, what the standard says and whose it is.
-- [`cosmian-kms-5.30.0-interop-changes.md`](interop/cosmian-kms-5.30.0-interop-changes.md):
-  what the library could change for this server, and what to report instead.
+```bash
+cargo run -p kmipkit-verify -- --host kms.example.com \
+    --ca ca.pem --cert client-cert.pem --key client-key.pem
+```
+
+It tries everything KMIP defines (operations, messages, object types, key
+formats, algorithms, attributes: some 540 checks) in every KMIP version the
+server offers and over every transport asked for, and writes
+`<server>-results.md`: table by table, what the server does, and for every
+check that did not pass, what was sent and what came back.
 
 Every check is tried two ways: first **the standard way** (the library as it
 is by default, strictly what KMIP says), and, only if that does not pass,
@@ -75,9 +78,29 @@ is by default, strictly what KMIP says), and, only if that does not pass,
 either way counts as compatible, and the report says which; it fails only if
 both ways fail.
 
-It runs with the same variables as `tests/interop.rs`:
-`cargo test -p kmipkit --test cosmian -- --ignored --nocapture` (about five
-minutes; it rewrites the results document).
+### Cosmian KMS 5.30.0
+
+The documents of a verified server are kept in `docs/interop/`:
+
+- [`cosmian-kms-5.30.0-results.md`](interop/cosmian-kms-5.30.0-results.md):
+  what was measured, next to what Cosmian's documentation claims
+  (`verifications/claims/cosmian-kms-5.30.0.claims`). Generated.
+- [`cosmian-kms-5.30.0-discrepancies.md`](interop/cosmian-kms-5.30.0-discrepancies.md):
+  each difference, the evidence, what the standard says and whose it is.
+- [`cosmian-kms-5.30.0-interop-changes.md`](interop/cosmian-kms-5.30.0-interop-changes.md):
+  what the library could change for this server, and what to report instead.
+
+To generate the first again (about a minute; 538 checks in each of six
+configurations):
+
+```bash
+C=/path/to/cosmian-kms/certs
+cargo run -p kmipkit-verify -- --host localhost \
+    --ca $C/ca.crt --cert $C/client.crt --key $C/client.key \
+    --transports ttlv-tls,ttlv-https,json-https --versions 2.0,2.1 \
+    --vendor cosmian --claims verifications/claims/cosmian-kms-5.30.0.claims \
+    --name cosmian-kms-5.30.0 --output docs/interop
+```
 
 ## Standard first, flexible on request
 
