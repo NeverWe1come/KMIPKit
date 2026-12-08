@@ -175,17 +175,21 @@ class ReentryTest {
         Listener listener = Listener.bind(listenerOptions(test));
         int port = listener.port();
         AtomicReference<Object> accepted = new AtomicReference<>();
-        // The connection stays open until the server that connected is done:
-        // closed at once, its end may see the handshake cut short.
+        // Each end stays open until the other is done: a connection closed
+        // while the other end is still in the handshake cuts it short.
         CountDownLatch connected = new CountDownLatch(1);
+        CountDownLatch answered = new CountDownLatch(1);
         Thread accepting = new Thread(() -> {
             try (Connection connection = listener.accept()) {
                 accepted.set(connection.toString());
+                answered.countDown();
                 connected.await(10, TimeUnit.SECONDS);
             } catch (InterruptedException failure) {
                 Thread.currentThread().interrupt();
             } catch (RuntimeException failure) {
                 accepted.set(failure);
+            } finally {
+                answered.countDown();
             }
         }, "accepting");
         accepting.setDaemon(true);
@@ -199,6 +203,7 @@ class ReentryTest {
         // A server connects: the accept returns, then the close.
         try (Client server = Client.connect(test.options().port(port).versions(KmipVersion.V2_1))) {
             assertEquals(KmipVersion.V2_1, server.version());
+            assertTrue(answered.await(10, TimeUnit.SECONDS), "accept() did not return");
         } finally {
             connected.countDown();
         }
