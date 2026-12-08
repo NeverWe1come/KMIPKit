@@ -10,6 +10,7 @@ import io.github.kmipkit.spec.QueryFunction;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
@@ -174,9 +175,15 @@ class ReentryTest {
         Listener listener = Listener.bind(listenerOptions(test));
         int port = listener.port();
         AtomicReference<Object> accepted = new AtomicReference<>();
+        // The connection stays open until the server that connected is done:
+        // closed at once, its end may see the handshake cut short.
+        CountDownLatch connected = new CountDownLatch(1);
         Thread accepting = new Thread(() -> {
             try (Connection connection = listener.accept()) {
                 accepted.set(connection.toString());
+                connected.await(10, TimeUnit.SECONDS);
+            } catch (InterruptedException failure) {
+                Thread.currentThread().interrupt();
             } catch (RuntimeException failure) {
                 accepted.set(failure);
             }
@@ -192,6 +199,8 @@ class ReentryTest {
         // A server connects: the accept returns, then the close.
         try (Client server = Client.connect(test.options().port(port).versions(KmipVersion.V2_1))) {
             assertEquals(KmipVersion.V2_1, server.version());
+        } finally {
+            connected.countDown();
         }
         accepting.join(10_000);
         closer.join(10_000);
