@@ -86,10 +86,14 @@ pub(crate) fn parse(text: &str) -> Option<i64> {
         }
     };
 
-    let days = days_from_civil(year, month, day);
-    days.checked_mul(SECONDS_PER_DAY)?
-        .checked_add(hour * 3600 + minute * 60 + second)?
-        .checked_sub(offset)
+    // In a wider integer: the first day an i64 of seconds reaches starts
+    // before the i64 does, so the day alone does not fit though the instant
+    // does.
+    let days = i128::from(days_from_civil(year, month, day));
+    let seconds = days * i128::from(SECONDS_PER_DAY)
+        + i128::from(hour * 3600 + minute * 60 + second)
+        - i128::from(offset);
+    i64::try_from(seconds).ok()
 }
 
 /// Parses an unsigned decimal of ASCII digits only.
@@ -178,6 +182,16 @@ mod tests {
         ] {
             assert_eq!(parse(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn round_trips_at_the_ends_of_what_a_date_time_holds() {
+        for s in [i64::MIN, i64::MIN + 1, i64::MAX - 1, i64::MAX] {
+            assert_eq!(parse(&format(s)), Some(s), "{}", format(s));
+        }
+        // One second past either end is not a Date-Time.
+        assert_eq!(parse("292277026596-12-04T15:30:08+00:00"), None);
+        assert_eq!(parse("-292277022657-01-27T08:29:51+00:00"), None);
     }
 
     #[test]
