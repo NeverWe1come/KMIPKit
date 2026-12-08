@@ -29,6 +29,7 @@ cargo test -p kmipkit --test interop -- --ignored --nocapture --test-threads 1
 | `VENDOR` | `cosmian`: tells the client the server is Cosmian KMS 5.30.0 ([vendors.md](vendors.md)) and runs the test of its extensions. | no vendor |
 | `EXTENSION_NAMES` | `hexadecimal` or `names`: how vendor items are written in JSON and XML. | `hexadecimal` |
 | `ENUMERATION_NAMES` | `names` or `hexadecimal`: how KMIP's enumeration values are written in JSON and XML (`EnumerationNames`). | `names` |
+| `CONNECTION` | `persistent` or `per-request`: whether the connection stays open between requests or one is opened and closed for each (`Connection`). | `persistent` |
 | `UNREADABLE_ATTRIBUTES` | `fail` or `keep`: what to do with an attribute of a response that is not as KMIP defines it (`UnreadableAttributes`). | `fail` |
 
 ## What the tests do
@@ -140,6 +141,7 @@ Rules:
 | 2026-12-08 | Cosmian KMS 5.30.0, its extensions | 2.1 | JSON over HTTPS, `EXTENSION_NAMES=names` | Passes: the server takes its structure by name and its curve name is read. |
 | 2026-12-08 | Cosmian KMS 5.30.0, its extensions | 2.1 | JSON over HTTPS, vendor items in hexadecimal | *Certify* refused ("the subject name is not found in the attributes"): the server does not read its own tag written `0x540001`. |
 | 2026-12-08 | Cosmian KMS 5.30.0 | 2.1 | JSON over HTTPS, `ENUMERATION_NAMES=hexadecimal`, `UNREADABLE_ATTRIBUTES=keep`, `VENDOR=cosmian`, `EXTENSION_NAMES=names` | All six tests pass, the batch with the ID Placeholder included. |
+| 2026-12-08 | Cosmian KMS 5.30.0, `CONNECTION=per-request` | 2.1 | TTLV over TLS; TTLV and JSON over HTTPS (JSON with `ENUMERATION_NAMES=hexadecimal`, `EXTENSION_NAMES=names`) | All six tests pass. |
 | | Utimaco ESKM | | | not tested yet |
 
 ### Cosmian KMS 5.30.0

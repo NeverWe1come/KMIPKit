@@ -11,7 +11,9 @@
 
 use std::env;
 
-use kmipkit::client::{EnumerationNames, ExtensionNames, UnreadableAttributes, WithAttributes};
+use kmipkit::client::{
+    Connection, EnumerationNames, ExtensionNames, UnreadableAttributes, WithAttributes,
+};
 use kmipkit::protocol::attributes::{Attribute, CryptographicParameters, RevocationReason};
 use kmipkit::protocol::credential::Credential;
 use kmipkit::protocol::objects::{KeyBlock, ManagedObject};
@@ -94,6 +96,13 @@ fn connect() -> Client {
         Some("hexadecimal") => builder.enumeration_names(EnumerationNames::Hexadecimal),
         Some(other) => {
             panic!("KMIPKIT_INTEROP_ENUMERATION_NAMES is names or hexadecimal, not {other}")
+        }
+    };
+    builder = match variable("CONNECTION").as_deref() {
+        None | Some("persistent") => builder,
+        Some("per-request") => builder.connection(Connection::PerRequest),
+        Some(other) => {
+            panic!("KMIPKIT_INTEROP_CONNECTION is persistent or per-request, not {other}")
         }
     };
     builder = match variable("UNREADABLE_ATTRIBUTES").as_deref() {
