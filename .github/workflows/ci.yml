@@ -6,6 +6,8 @@ on:
   push:
     branches: [master]
   pull_request:
+  # By hand, on any branch: to try a change on the three systems.
+  workflow_dispatch:
   schedule:
     # Mondays: a new stable Rust or a new OpenSSL on the runners can break
     # what no commit touched.
