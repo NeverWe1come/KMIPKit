@@ -3,6 +3,7 @@ package kmipkit_test
 import (
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -60,4 +61,55 @@ func TestPoolTimeoutHintSaysGoNames(t *testing.T) {
 	expect(t, errors.As(err, &failure) && errors.Is(err, kmipkit.StatusPoolTimeout), "pool timeout")
 	expect(t, strings.Contains(failure.Hint, "`Options.PoolWait`"), "pool hint: "+failure.Hint)
 	expect(t, !strings.Contains(failure.Hint, "kmip_"), "no C name left: "+failure.Hint)
+}
+
+// A path for HTTPS is only used with HTTPS: without it the client speaks
+// TTLV over TLS.
+func TestHTTPSPathWithoutHTTPS(t *testing.T) {
+	s := needServer(t)
+	options := s.options()
+	options.HTTPS = false
+	options.HTTPSPath = "/kmip"
+	client := s.connect(t, options)
+	if _, err := client.DiscoverVersions(ctx, &kmipkit.DiscoverVersionsRequest{}); err != nil {
+		t.Fatalf("TTLV over TLS with an HTTPS path set: %v", err)
+	}
+}
+
+// The trace's events say the Go names too.
+func TestFailedTraceEventSaysGoNames(t *testing.T) {
+	s := needServer(t)
+	var mu sync.Mutex
+	var failed []kmipkit.Event
+	options := s.options()
+	// TTLV over TLS to the HTTPS port: the server cannot read it.
+	options.Port = s.httpsPort
+	options.Versions = []kmipkit.Version{kmipkit.Version21}
+	options.Timeout = time.Second
+	options.Trace = func(event kmipkit.Event) {
+		if event.Kind == kmipkit.EventFailed {
+			mu.Lock()
+			failed = append(failed, event)
+			mu.Unlock()
+		}
+	}
+	client, err := kmipkit.Connect(options)
+	if err == nil {
+		defer client.Close()
+		_, err = client.Query(ctx, &kmipkit.QueryRequest{})
+	}
+	expect(t, err != nil, "TTLV to the HTTPS port fails")
+	mu.Lock()
+	defer mu.Unlock()
+	if len(failed) == 0 {
+		t.Fatalf("no failed event traced (error: %v)", err)
+	}
+	for _, event := range failed {
+		for _, text := range []string{event.Hint, event.Text, event.Error} {
+			expect(t, !strings.Contains(text, "kmip_") && !strings.Contains(text, "ClientBuilder"),
+				"a C or Rust name in a trace event: "+text)
+		}
+	}
+	expect(t, failed[0].Hint != "", "the failed event has a hint")
+	t.Logf("hint: %s", failed[0].Hint)
 }

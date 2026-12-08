@@ -61,7 +61,7 @@ func TestDocumentationCompiles(t *testing.T) {
 	source.WriteString(docHeader)
 	blocks := 0
 	for _, page := range docPages {
-		text, err := os.ReadFile(page)
+		text, err := readText(page)
 		if err != nil {
 			t.Fatal(err)
 		}

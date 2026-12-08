@@ -46,7 +46,8 @@ class GuideTest {
 
     @Test
     void theJavaOfTheGuideCompiles() throws IOException {
-        String guide = Files.readString(TestServer.repository().resolve("docs/java.md"));
+        // git on Windows may check the guide out with CRLF line ends.
+        String guide = Files.readString(TestServer.repository().resolve("docs/java.md")).replace("\r\n", "\n");
         Matcher blocks = Pattern.compile("```java\\n(.*?)```", Pattern.DOTALL).matcher(guide);
         Path directory = Files.createTempDirectory("kmipkit-guide");
         List<Path> sources = new ArrayList<>();

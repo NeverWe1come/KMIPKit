@@ -27,18 +27,6 @@ uint32_t kmipkit_go_on_notify(void *user, const kmip_notify_request *request,
 uint32_t kmipkit_go_on_query(void *user, const kmip_query_request *request, uint32_t version,
                              kmip_query_response *response, kmip_refusal *refusal);
 
-/*
- * The functions of the ABI that give the bytes of a Rust value that may be
- * empty, with what Go can hold. For empty bytes Rust's pointer is not null
- * but not an address either (0x1); Go's runtime finds such a pointer in a
- * variable on its stack and stops the program ("invalid pointer found on
- * stack"). These give null when the ABI gives null, and else, for no bytes,
- * the address of a byte of their own.
- */
-kmip_bytes kmipkit_go_correlation_value(const kmip_error *error);
-kmip_bytes kmipkit_go_item_text(const kmip_item *item);
-kmip_bytes kmipkit_go_item_bytes(const kmip_item *item);
-
 #ifndef KMIP_NO_ASYNC
 void kmipkit_go_completion(void *user, kmip_status status, const void *response,
                            const kmip_error *error);

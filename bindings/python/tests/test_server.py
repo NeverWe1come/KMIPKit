@@ -465,3 +465,32 @@ def test_async_loop_closed_with_requests_in_flight(servers: Servers) -> None:
     gc.collect()
     # Nothing else went wrong: only the unfinished tasks are reported, once each.
     assert reported == ["Task was destroyed but it is pending!"] * 8
+
+
+def test_https_path_alone_keeps_tls(servers: Servers) -> None:
+    """The path of HTTPS requests does not turn HTTPS on: TTLV over TLS it stays."""
+    with Client(options(servers, https=False, https_path="/elsewhere")) as client:
+        assert client.discover_versions().protocol_versions
+
+
+def test_trace_events_name_what_python_has(servers: Servers) -> None:
+    """A failure told to the trace function says the Python names, as errors do."""
+    events: list[kmipkit.Event] = []
+    # TTLV over TLS to the HTTPS port: the server waits for an HTTP request.
+    wrong = options(
+        servers,
+        port=servers.https_port,
+        versions=(Version.V2_1,),
+        trace=events.append,
+        timeout_ms=500,
+        retry=kmipkit.Retry(),
+    )
+    with pytest.raises(kmipkit.KmipError) as failed:
+        Client(wrong).discover_versions()
+    failures = [event for event in events if event.kind == EventKind.FAILED]
+    assert failures
+    for event in failures:
+        said = " ".join(filter(None, (event.text, event.error, event.hint)))
+        assert "kmip_" not in said and "ClientBuilder" not in said, said
+    assert any(event.hint and "`Options." in event.hint for event in failures)
+    assert failed.value.hint is not None and "ClientBuilder" not in failed.value.hint

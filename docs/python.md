@@ -357,7 +357,9 @@ A client's settings can change after it connected: `add_credential`,
 
 `trace` is a function given every `Event`: a request or a response (with the
 message as text, without its secrets), a reconnection, a retry, a failure. It
-runs on the thread that uses the client (or the pool's thread):
+runs on the thread that uses the client (or the pool's thread). Its `text`,
+`error` and `hint` name things as Python does, like the errors (see
+[Errors](#errors)):
 
 ```python
 import logging

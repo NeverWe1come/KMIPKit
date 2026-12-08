@@ -300,6 +300,18 @@ class ClientTest {
         assertThrows(IllegalStateException.class, () -> client.get(new GetRequest().uniqueIdentifier("x")));
     }
 
+    /** A path for HTTPS does not turn HTTPS on: without https(true) it is TTLV over TLS. */
+    @Test
+    void httpsPathWithoutHttps() {
+        TestServer server = TestServer.get();
+        try (Client client = Client.connect(server.options().https(false).httpsPath("/kmip"))) {
+            assertEquals(KmipVersion.V2_1, client.version());
+            String id = createKey(client, "java-https-path-key");
+            assertNotNull(client.get(new GetRequest().uniqueIdentifier(id)).rawTtlv());
+            destroy(client, id);
+        }
+    }
+
     @Test
     void optionsDoNotShowSecrets() {
         ClientOptions options = new ClientOptions().host("h").credential("user", "hunter2")

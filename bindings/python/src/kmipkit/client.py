@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Any, Protocol, TypeVar
 from . import _convert, _ffi, _library
 from ._core import Call, Request, Response
 from .constants import EventKind, ServeEnd
-from .errors import check
+from .errors import check, in_python
 from .item import Item, _take_string, _text
 from .operations import Operations
 
@@ -135,7 +135,8 @@ class Options:
         cipher_suites: The TLS 1.3 cipher suites, in OpenSSL's syntax.
         minimum_tls_version: `TlsVersion.TLS_1_2` or `TLS_1_3`. 0: TLS 1.2.
         https: Send the messages in HTTPS POST requests instead of over TLS.
-        https_path: The path of those requests. None: `/kmip`.
+        https_path: The path of those requests. None: `/kmip`. Only used
+            when `https` is True.
         encoding: `Encoding.TTLV`, `JSON` or `XML`. 0: TTLV.
         versions: The KMIP versions to accept (`Version`). One: that one,
             without asking the server. None: the newest both have.
@@ -223,6 +224,10 @@ def _trace_function(trace: Trace | None) -> Any:
         def text(value: bytes | None) -> str | None:
             return None if value is None else value.decode("utf-8", "replace")
 
+        def said(value: bytes | None) -> str | None:
+            # The library's words, written for C: with the Python names.
+            return None if value is None else in_python(value.decode("utf-8", "replace"))
+
         try:
             kind: EventKind | int = EventKind(e.kind)
         except ValueError:
@@ -232,15 +237,15 @@ def _trace_function(trace: Trace | None) -> Any:
         trace(
             Event(
                 kind=kind,  # type: ignore[arg-type]
-                text=text(e.text) or "",
+                text=said(e.text) or "",
                 message=text(e.message),
                 elapsed_us=e.elapsed_us,
                 host=text(e.host),
                 port=e.port,
                 attempt=e.attempt,
                 attempts=e.attempts,
-                error=text(e.error),
-                hint=text(e.hint),
+                error=said(e.error),
+                hint=said(e.hint),
             )
         )
 

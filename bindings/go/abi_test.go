@@ -1,6 +1,7 @@
 package kmipkit
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -44,10 +45,17 @@ var noWrapper = map[string]string{
 	"kmip_batch_results_count":         "the binding knows how many requests it added: one receipt each",
 }
 
+// readText reads a text file of the repository with its line ends as \n:
+// git on Windows may check files out with \r\n.
+func readText(name string) ([]byte, error) {
+	data, err := os.ReadFile(name)
+	return bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n")), err
+}
+
 // TestEveryABIFunctionIsUsed reads kmipkit.h and checks that each function
 // it declares is called by the binding or listed in noWrapper.
 func TestEveryABIFunctionIsUsed(t *testing.T) {
-	header, err := os.ReadFile(filepath.Join("..", "..", "crates", "kmipkit-ffi", "include", "kmipkit.h"))
+	header, err := readText(filepath.Join("..", "..", "crates", "kmipkit-ffi", "include", "kmipkit.h"))
 	if err != nil {
 		t.Skipf("the header is not here: %v", err)
 	}
@@ -58,7 +66,7 @@ func TestEveryABIFunctionIsUsed(t *testing.T) {
 		if strings.HasSuffix(name, "_test.go") {
 			continue
 		}
-		data, err := os.ReadFile(name)
+		data, err := readText(name)
 		if err != nil {
 			t.Fatal(err)
 		}

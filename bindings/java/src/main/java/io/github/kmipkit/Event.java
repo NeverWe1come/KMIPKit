@@ -52,7 +52,7 @@ public record Event(
         MemorySegment event = pointer.reinterpret(Structs.KMIP_EVENT.byteSize());
         return new Event(
             EventKind.of(event.get(JAVA_INT, KIND)),
-            Read.cText(event.get(ADDRESS, TEXT)),
+            CNames.translate(Read.cText(event.get(ADDRESS, TEXT))),
             Read.cText(event.get(ADDRESS, MESSAGE)),
             event.get(JAVA_LONG, ELAPSED),
             Read.cText(event.get(ADDRESS, HOST)),

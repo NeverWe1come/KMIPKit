@@ -80,8 +80,16 @@ final class CNames {
             found.appendReplacement(out, Matcher.quoteReplacement(java != null ? java : whole));
         }
         found.appendTail(out);
-        return fields(out.toString());
+        return REDUNDANT.matcher(fields(out.toString())).replaceAll("$1");
     }
+
+    /**
+     * "`X.a` and `X.b` of `X`": C writes the structure after its fields
+     * ("`key_file` of `kmip_options`"); once the fields carry the class's
+     * name, the class after them only repeats it.
+     */
+    private static final Pattern REDUNDANT = Pattern.compile(
+        "(`(\\w+)\\.[^`]*`(?:(?:,? (?:and|or) |, )`\\2\\.[^`]*`)*) (?:of|in) `\\2`");
 
     /** The fields named alone, only where the text writes code. */
     private static String fields(String text) {

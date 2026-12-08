@@ -59,29 +59,3 @@ void kmipkit_go_batch_completion(void *user, kmip_status status,
                       (kmip_error *)error);
 }
 #endif
-
-/* What an empty value points to, for Go (shim.h). */
-static const uint8_t no_bytes;
-
-static kmip_bytes for_go(kmip_bytes bytes)
-{
-    if (bytes.data != NULL && bytes.len == 0) {
-        bytes.data = &no_bytes;
-    }
-    return bytes;
-}
-
-kmip_bytes kmipkit_go_correlation_value(const kmip_error *error)
-{
-    return for_go(kmip_error_correlation_value(error));
-}
-
-kmip_bytes kmipkit_go_item_text(const kmip_item *item)
-{
-    return for_go(kmip_item_get_text(item));
-}
-
-kmip_bytes kmipkit_go_item_bytes(const kmip_item *item)
-{
-    return for_go(kmip_item_get_bytes(item));
-}

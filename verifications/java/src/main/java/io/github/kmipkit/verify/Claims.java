@@ -58,7 +58,8 @@ public final class Claims {
     public static Claims parse(String fileText) {
         Claims c = new Claims();
         Catalogue.Table current = null;
-        String[] lines = fileText.split("\n", -1);
+        // A file checked out on Windows may end its lines with CRLF.
+        String[] lines = fileText.replace("\r\n", "\n").split("\n", -1);
         int count = lines.length;
         // A last line ended by its newline is not one more line.
         if (count > 0 && lines[count - 1].isEmpty()) {
