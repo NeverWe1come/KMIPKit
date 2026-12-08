@@ -34,6 +34,7 @@ pub mod secret;
 pub mod spec;
 pub mod transport;
 pub mod ttlv;
+pub mod vendors;
 pub mod version;
 
 pub use client::{Client, Error};

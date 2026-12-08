@@ -56,6 +56,7 @@ kms.destroy(&key.unique_identifier).send()?;
 | `crates/xtask` | Repository tooling: spec extraction, code generation, checks. |
 | `bindings/` | Bindings for other languages (planned). |
 | `spec/` | Tables extracted from the OASIS specification; the single source for generated code. |
+| `vendors/` | Tables of what each vendor's product adds to KMIP, one directory per vendor. |
 | `docs/` | Developer documentation and architecture decision records. |
 
 ## Building

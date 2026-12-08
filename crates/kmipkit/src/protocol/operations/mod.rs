@@ -199,6 +199,11 @@ pub trait Response: Payload {
     /// Sets the three raw fields. The client does, when the response
     /// arrives.
     fn set_raw(&mut self, raw: RawMessages);
+
+    /// The fields of the payload whose tag is in the range KMIP reserves
+    /// for vendors, as they arrived: the `extensions` field. The traits of
+    /// [`vendors`](crate::vendors) read them.
+    fn extensions(&self) -> &[Ttlv];
 }
 
 /// A request payload: it knows which operation it asks for and what the

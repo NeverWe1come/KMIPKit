@@ -46,22 +46,27 @@ pub fn run(root: &Path, check: bool) -> Result<(), String> {
         ("masks.rs", generate_masks(&spec.masks)?),
         ("tag_values.rs", generate_tag_values(&spec)?),
     ];
+    let mut files: Vec<(String, String)> = files
+        .into_iter()
+        .map(|(name, source)| (format!("{GENERATED_DIR}/{name}"), source))
+        .collect();
+    files.extend(crate::vendors::generate(root, &spec)?);
 
-    let dir = root.join(GENERATED_DIR);
     let mut stale = Vec::new();
     for (name, source) in files {
         let formatted = rustfmt(root, &source)?;
-        let path = dir.join(name);
+        let path = root.join(&name);
         let current = fs::read_to_string(&path).unwrap_or_default();
         if current == formatted {
             continue;
         }
         if check {
-            stale.push(format!("{GENERATED_DIR}/{name}"));
+            stale.push(name);
         } else {
-            fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            let dir = path.parent().expect("a generated file is in a directory");
+            fs::create_dir_all(dir).map_err(|e| e.to_string())?;
             fs::write(&path, formatted).map_err(|e| format!("{}: {e}", path.display()))?;
-            println!("wrote {GENERATED_DIR}/{name}");
+            println!("wrote {name}");
         }
     }
     if !stale.is_empty() {
@@ -81,25 +86,25 @@ pub fn run(root: &Path, check: bool) -> Result<(), String> {
 // ---------------------------------------------------------------------------
 
 #[derive(Default)]
-struct Table {
+pub(crate) struct Table {
     /// Name of the table in the specification, e.g. "Object Type".
     spec_name: String,
     /// Entries by numeric value.
-    entries: BTreeMap<u32, MergedEntry>,
+    pub(crate) entries: BTreeMap<u32, MergedEntry>,
 }
 
-struct MergedEntry {
-    name: String,
+pub(crate) struct MergedEntry {
+    pub(crate) name: String,
     /// Presence in each of [`VERSIONS`].
     versions: [bool; VERSIONS.len()],
 }
 
-struct Spec {
-    tags: Table,
-    extension_tags: (u32, u32),
+pub(crate) struct Spec {
+    pub(crate) tags: Table,
+    pub(crate) extension_tags: (u32, u32),
     /// Ranges of the `(Unused)` rows of the Tag table.
     unused_tags: Vec<(u32, u32)>,
-    enumerations: BTreeMap<String, Table>,
+    pub(crate) enumerations: BTreeMap<String, Table>,
     masks: BTreeMap<String, Table>,
 }
 
@@ -113,7 +118,7 @@ struct Correction {
 }
 
 impl Spec {
-    fn load(spec_dir: &Path) -> Result<Spec, String> {
+    pub(crate) fn load(spec_dir: &Path) -> Result<Spec, String> {
         let mut corrections = load_corrections(&spec_dir.join("corrections.csv"))?;
         let mut tags = Table {
             spec_name: "Tag".into(),
@@ -526,7 +531,7 @@ fn generate_masks(tables: &BTreeMap<String, Table>) -> Result<String, String> {
 /// Tags whose Enumeration values are named by a table with a different name.
 /// `(tag, table)`.
 /// Each row cites where the specification gives the type of the tag.
-const TAG_VALUE_OVERRIDES: &[(&str, &str)] = &[
+pub(crate) const TAG_VALUE_OVERRIDES: &[(&str, &str)] = &[
     // 2.0, 2.1, 3.0 *Attribute Reference*: "Enumeration (Tag)".
     ("Attribute Reference", "Tag"),
     // 2.0, 2.1, 3.0 *Extension Information*, Extension Type: "Enumeration
@@ -659,7 +664,7 @@ fn table_versions(table: &Table) -> [bool; VERSIONS.len()] {
 }
 
 /// `0x0042_0001`
-fn hex(value: u32) -> String {
+pub(crate) fn hex(value: u32) -> String {
     format!("0x{:04X}_{:04X}", value >> 16, value & 0xFFFF)
 }
 
@@ -697,7 +702,7 @@ fn version_set(versions: &[bool]) -> String {
     }
 }
 
-fn rustfmt(root: &Path, source: &str) -> Result<String, String> {
+pub(crate) fn rustfmt(root: &Path, source: &str) -> Result<String, String> {
     let mut child = Command::new("rustfmt")
         .args(["--edition", "2024"])
         .current_dir(root)

@@ -244,6 +244,7 @@ fn answer(
                     raw_ttlv: Default::default(),
                     raw_json: Default::default(),
                     raw_xml: Default::default(),
+                    extensions: Vec::new(),
                 };
                 Ok(response.encode(version))
             }),
@@ -291,6 +292,7 @@ fn discover_versions(request: &DiscoverVersionsRequest) -> DiscoverVersionsRespo
         raw_ttlv: Default::default(),
         raw_json: Default::default(),
         raw_xml: Default::default(),
+        extensions: Vec::new(),
     }
 }
 

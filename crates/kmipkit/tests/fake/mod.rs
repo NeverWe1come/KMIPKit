@@ -152,6 +152,7 @@ impl FakeServer {
             raw_ttlv: Default::default(),
             raw_json: Default::default(),
             raw_xml: Default::default(),
+            extensions: Vec::new(),
         };
         response.encode(version).map_err(invalid)
     }
@@ -167,6 +168,7 @@ impl FakeServer {
             raw_ttlv: Default::default(),
             raw_json: Default::default(),
             raw_xml: Default::default(),
+            extensions: Vec::new(),
         };
         response.encode(version).map_err(invalid)
     }
@@ -180,6 +182,7 @@ impl FakeServer {
             raw_ttlv: Default::default(),
             raw_json: Default::default(),
             raw_xml: Default::default(),
+            extensions: Vec::new(),
         };
         response.encode(version).map_err(invalid)
     }
@@ -217,6 +220,7 @@ impl FakeServer {
             raw_ttlv: Default::default(),
             raw_json: Default::default(),
             raw_xml: Default::default(),
+            extensions: Vec::new(),
         };
         response.encode(version).map_err(invalid)
     }

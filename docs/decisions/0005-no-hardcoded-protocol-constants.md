@@ -24,5 +24,7 @@ than 2,000 of them.
 
 - Every protocol number can be traced to a row in `spec/` and from there to the
   specification.
-- Vendor extension tags used by applications are passed in at runtime, not
-  hard-coded in the library.
+- Vendor extension tags are not written by hand either: those of the
+  vendors in `vendors/` are generated from their tables
+  ([decision 0012](0012-vendor-extensions.md)), and an application passes
+  in any other at run time.

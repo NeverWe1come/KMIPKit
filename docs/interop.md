@@ -26,6 +26,8 @@ cargo test -p kmipkit --test interop -- --ignored --nocapture --test-threads 1
 | `ENCODING` | `ttlv`, `json` or `xml`. | `ttlv` |
 | `VERSION` | `2.0`, `2.1` or `3.0`. | negotiated with *Discover Versions* |
 | `USERNAME`, `PASSWORD` | A *Username and Password* credential sent with every request. | none |
+| `VENDOR` | `cosmian`: tells the client the server is Cosmian KMS 5.30.0 ([vendors.md](vendors.md)) and runs the test of its extensions. | no vendor |
+| `EXTENSION_NAMES` | `hexadecimal` or `names`: how vendor items are written in JSON and XML. | `hexadecimal` |
 
 ## What the tests do
 
@@ -36,6 +38,7 @@ cargo test -p kmipkit --test interop -- --ignored --nocapture --test-threads 1
 | `a_registered_key_comes_back_the_same` | Register, Get, Destroy. |
 | `a_batch_creates_activates_and_reads_a_key` | Create, Activate and Get in one message, the last two on the ID Placeholder. |
 | `the_server_encrypts_and_decrypts` | Create, Activate, Encrypt, Decrypt (AES-GCM), Revoke, Destroy. |
+| `cosmian_takes_and_gives_its_own_items` | Only with `VENDOR=cosmian`: Create Key Pair, Activate, Certify with the subject in Cosmian's own structure, Get; Create Key Pair (Ed25519), Get Attributes, whose curve is a value of Cosmian's. In JSON it needs `EXTENSION_NAMES=names` (see below). |
 
 Each test creates the objects it uses, with names starting with
 `kmipkit-interop-`, and destroys them at the end. A test that fails halfway
@@ -111,6 +114,9 @@ Rules:
 | 2026-12-07 | Cosmian KMS 5.30.0 | 2.1 (negotiated), 2.0 | TTLV over HTTPS, port 9998, `/kmip` | All four tests pass. |
 | 2026-12-07 | Cosmian KMS 5.30.0 | 2.1 (negotiated), 2.0 | JSON over HTTPS, port 9998, `/kmip` | All four tests pass. |
 | 2026-12-07 | Cosmian KMS 5.30.0 | 2.1 | XML over HTTPS; JSON over TLS | Not offered by the server (HTTP 422; connection closed). |
+| 2026-12-08 | Cosmian KMS 5.30.0, its extensions (`VENDOR=cosmian`) | 2.1 | TTLV over TLS and over HTTPS | `cosmian_takes_and_gives_its_own_items` passes. |
+| 2026-12-08 | Cosmian KMS 5.30.0, its extensions | 2.1 | JSON over HTTPS, `EXTENSION_NAMES=names` | Passes: the server takes its structure by name and its curve name is read. |
+| 2026-12-08 | Cosmian KMS 5.30.0, its extensions | 2.1 | JSON over HTTPS, vendor items in hexadecimal | *Certify* refused ("the subject name is not found in the attributes"): the server does not read its own tag written `0x540001`. |
 | | Utimaco ESKM | | | not tested yet |
 
 ### Cosmian KMS 5.30.0
@@ -123,6 +129,7 @@ the specification, and what the library does about it:
 | A request in KMIP 3.0 is answered with a message that says 3.0 in its header but has the 2.x layout (*Batch Count*); in JSON, with an unknown *Result Reason* name. | `Client::negotiate` treats an answer it cannot read as a refusal of that version and tries the next one. | `client/mod.rs` |
 | In JSON, mask values written as bit names (`"Encrypt\|Decrypt"`) are rejected; numbers are required. | The JSON encoder writes every Integer as a number, masks included; the Profiles make names optional. The decoder still reads names. | `codec/json.rs` |
 | In JSON, enumeration names do not follow the Profiles' normalization: `Invalid_Message`, `SHA256` (normalized: `InvalidMessage`, `SHA_256`). | The XML and JSON decoders accept a name that differs from one value's only in underscores. The encoders write the normalized name. **The server rejects every normalized name that has an underscore** (`SHA_256`, `PKCS_8`, `X_509`, `P_256`): discrepancy D1 of the [full report](interop/cosmian-kms-5.30.0-discrepancies.md), open. | `spec/mod.rs` |
+| *Certify* reads the subject only from a structure with a tag of its own (`540001`, *Certificate Attributes*); in JSON, only when that tag is written by name, not in hexadecimal as the Profiles say. Its JSON responses name its own enumeration values (`CURVEED25519`). | Not an accommodation of the standard code: the items are in `vendors/cosmian/`, used through `vendors::cosmian` ([vendors.md](vendors.md)). In JSON, `.vendor(cosmian::version(5, 30, 0))` reads the names and `.extension_names(ExtensionNames::ByName)` writes them. | none needed |
 | The TLS port keeps the connection open after a response. | Nothing: the client reuses it. | none needed |
 | In JSON, a *Unique Identifier* written as the Enumeration `IDPlaceholder` is taken for the text of an identifier ("object not found for identifier IDPlaceholder"). In TTLV the same request works, and in JSON so does leaving the identifier out (valid in KMIP 2.x only). | **Open: nothing yet.** `a_batch_creates_activates_and_reads_a_key` fails over JSON for this reason. To be decided with the full report: discrepancy D2 of [the discrepancies](interop/cosmian-kms-5.30.0-discrepancies.md), options in [the changes document](interop/cosmian-kms-5.30.0-interop-changes.md). | none |
 

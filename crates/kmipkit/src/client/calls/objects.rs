@@ -65,7 +65,7 @@ impl Client {
     /// `algorithm`, `length` bits long.
     pub fn create_key_pair(
         &mut self,
-        algorithm: CryptographicAlgorithm,
+        algorithm: impl Into<Enumerated<CryptographicAlgorithm>>,
         length: i32,
     ) -> Call<'_, CreateKeyPairRequest> {
         self.call(CreateKeyPairRequest::default())

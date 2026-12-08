@@ -79,6 +79,9 @@ structures; `register.rs` shows a payload written by hand.
    `pub raw_json` and `pub raw_xml`, all `Raw` (the message it was read
    from; `payload!` adds them to the others), sets them to `Raw::default()`
    when decoding, and implements `Response` to give them (see `get.rs`).
+   It declares `pub extensions: Vec<Ttlv>` too: the fields with a vendor's
+   tag, taken with `Reader::extensions` before `finish` and written back
+   last ([vendors.md](vendors.md)).
 7. **Add the fluent call** in the file of `client/calls/` for its group: a
    method of `Client` that takes what the operation always needs, and methods
    of `Call<'_, XxxRequest>` for what is asked most often. Every other field

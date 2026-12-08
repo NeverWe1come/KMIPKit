@@ -105,6 +105,14 @@ macro_rules! attributes {
             /// Adds an attribute.
             fn attribute(self, attribute: Attribute) -> Self;
 
+            /// Adds an item of a vendor as an attribute: one built from a
+            /// tag of [`vendors`](crate::vendors), or by hand. The same as
+            /// [`attribute`](WithAttributes::attribute) with
+            /// [`Attribute::Other`].
+            fn extension_attribute(self, item: Ttlv) -> Self {
+                self.attribute(Attribute::Other(item))
+            }
+
             $(
                 $(#[$doc])*
                 fn $method(self, value: impl Into<$value>) -> Self {

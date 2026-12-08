@@ -147,6 +147,7 @@ fn created(id: &str) -> ResponseBatchItem {
         raw_ttlv: Default::default(),
         raw_json: Default::default(),
         raw_xml: Default::default(),
+        extensions: Vec::new(),
     };
     let payload = payload.encode(Version::V3_0).unwrap();
     ResponseBatchItem::success(Operation::Create, payload)
@@ -263,6 +264,7 @@ fn every_response_keeps_the_message_it_came_in() {
         raw_ttlv: Default::default(),
         raw_json: Default::default(),
         raw_xml: Default::default(),
+        extensions: Vec::new(),
     };
     assert!(built.raw_ttlv.is_empty());
     assert_eq!(first, built);

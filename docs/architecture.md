@@ -17,6 +17,7 @@ only depends on the layers below it.
             │ ttlv          TTLV values, binary encode/decode  │
             ├────────────────────────────────────────────────┤
             │ spec          GENERATED tags, enums, masks       │
+            │ vendors       GENERATED, one module per vendor   │
             │ version       Version, VersionSet                │
             └────────────────────────────────────────────────┘
 ```
@@ -39,6 +40,14 @@ One Rust enum per KMIP concept: `Tag` (414 tags), 66 enumerations such as
 it is defined. This is the **only** place where protocol numbers appear.
 Shared behaviour lives in the hand-written traits `Enumeration` and `Mask`
 (`spec/mod.rs`). See [codegen.md](codegen.md).
+
+### `vendors` (generated)
+What each vendor's product adds to KMIP: its tags and the values it adds to
+enumerations, one module per vendor (`vendors::cosmian`), generated from
+`vendors/<vendor>/`. Apart from `spec` because two vendors may use one number
+for two things: the code names the vendor by the type it uses. The traits and
+data types the modules share are hand-written (`vendors/mod.rs`). See
+[vendors.md](vendors.md).
 
 ### `ttlv`
 A tree of items (`Ttlv` = tag + `Value`) and the binary `encode` / `decode`

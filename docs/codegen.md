@@ -137,6 +137,12 @@ on them; they are recorded for the encoding work:
   *Derivation Object Link*, while its §4.35.5 says *Derivation Base Object
   Link*. The table name is used.
 
+## Vendor tables
+
+The same command generates one module per directory of `vendors/`, from
+tables of the same kind with the version of the product in every row. The
+format, the checks and how to add a vendor are in [vendors.md](vendors.md).
+
 ## Rules
 
 - Do not edit files under `generated/`. Change `spec/` or the generator.

@@ -9,6 +9,7 @@ documentation will live in the crate's rustdoc.
 | [versioning.md](versioning.md) | You touch anything that differs between KMIP 2.0, 2.1 and 3.0 (almost everything). |
 | [codegen.md](codegen.md) | You need a tag, enumeration or mask, or the spec tables change. |
 | [adding-an-operation.md](adding-an-operation.md) | You implement a KMIP operation. |
+| [vendors.md](vendors.md) | You use or add what a vendor's product adds to KMIP (tags and enumeration values of its own). |
 | [secrets.md](secrets.md) | You add a field that can hold a key, a password or plaintext, or want to know what is erased from memory. |
 | [testing.md](testing.md) | You write or run tests. |
 | [interop.md](interop.md) | You test against a real KMIP server. |

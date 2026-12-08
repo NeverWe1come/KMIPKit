@@ -30,8 +30,8 @@
 use serde_json::Value as Json;
 
 use super::{
-    Error, Syntax, parse_item_type, parse_tag, tag_hex, tag_label, tag_name, value_from_text,
-    value_text,
+    Error, Syntax, VendorNames, parse_item_type, parse_tag, tag_hex, tag_label, tag_name,
+    value_from_text, value_text,
 };
 use crate::spec::{Enumeration, ItemType, Tag};
 use crate::ttlv::{Limits, TagId, Ttlv, Value};
@@ -44,8 +44,13 @@ const EXACT_LIMIT: i64 = 1 << 52;
 ///
 /// Fails only if the tree is deeper than [`Limits::default`] allows.
 pub fn encode(item: &Ttlv) -> Result<String, Error> {
+    encode_naming(item, &VendorNames::default())
+}
+
+/// Like [`encode`], writing the items of vendors as `names` says.
+pub fn encode_naming(item: &Ttlv, names: &VendorNames) -> Result<String, Error> {
     let mut out = String::new();
-    write_item(&mut out, item, 1, Limits::default().max_depth, "")?;
+    write_item(&mut out, item, 1, Limits::default().max_depth, "", names)?;
     Ok(out)
 }
 
@@ -59,6 +64,11 @@ pub fn decode(text: &str) -> Result<Ttlv, Error> {
 ///
 /// `limits.max_message_size` applies to the length of `text`, in bytes.
 pub fn decode_with(text: &str, limits: &Limits) -> Result<Ttlv, Error> {
+    decode_naming(text, limits, &VendorNames::default())
+}
+
+/// Like [`decode_with`], also reading the names of the vendors in `names`.
+pub fn decode_naming(text: &str, limits: &Limits, names: &VendorNames) -> Result<Ttlv, Error> {
     if text.len() > limits.max_message_size {
         return Err(Error::new(
             "",
@@ -67,7 +77,7 @@ pub fn decode_with(text: &str, limits: &Limits) -> Result<Ttlv, Error> {
     }
     let json: Json =
         serde_json::from_str(text).map_err(|e| Error::new("", format!("invalid JSON: {e}")))?;
-    read_item(&json, 1, limits.max_depth, "")
+    read_item(&json, 1, limits.max_depth, "", names)
 }
 
 // --- Encoding -------------------------------------------------------------------
@@ -78,6 +88,7 @@ fn write_item(
     depth: usize,
     max_depth: usize,
     parent: &str,
+    names: &VendorNames,
 ) -> Result<(), Error> {
     let path = join(parent, &tag_label(item.tag));
     if depth > max_depth {
@@ -86,7 +97,7 @@ fn write_item(
             format!("structures are nested deeper than {max_depth} levels"),
         ));
     }
-    let tag = tag_name(item.tag).map_or_else(|| tag_hex(item.tag), str::to_string);
+    let tag = tag_name(item.tag, names).map_or_else(|| tag_hex(item.tag), str::to_string);
     out.push_str("{\"tag\":");
     out.push_str(&string(&tag));
     match &item.value {
@@ -96,7 +107,7 @@ fn write_item(
                 if i > 0 {
                     out.push(',');
                 }
-                write_item(out, child, depth + 1, max_depth, &path)?;
+                write_item(out, child, depth + 1, max_depth, &path, names)?;
             }
             out.push(']');
         }
@@ -104,7 +115,7 @@ fn write_item(
             out.push_str(",\"type\":");
             out.push_str(&string(value.item_type().wire_name()));
             out.push_str(",\"value\":");
-            out.push_str(&value_json(item.tag, value));
+            out.push_str(&value_json(item.tag, value, names));
         }
     }
     out.push('}');
@@ -112,7 +123,7 @@ fn write_item(
 }
 
 /// The JSON text of a value that is not a structure.
-fn value_json(tag: TagId, value: &Value) -> String {
+fn value_json(tag: TagId, value: &Value, names: &VendorNames) -> String {
     match value {
         // INTEROP
         // Date:     2026-12-07
@@ -136,7 +147,7 @@ fn value_json(tag: TagId, value: &Value) -> String {
         }
         Value::Boolean(v) => v.to_string(),
         Value::Interval(v) => v.to_string(),
-        value => string(&value_text(tag, value, Syntax::Json)),
+        value => string(&value_text(tag, value, Syntax::Json, names)),
     }
 }
 
@@ -146,7 +157,13 @@ fn string(text: &str) -> String {
 
 // --- Decoding -------------------------------------------------------------------
 
-fn read_item(json: &Json, depth: usize, max_depth: usize, parent: &str) -> Result<Ttlv, Error> {
+fn read_item(
+    json: &Json,
+    depth: usize,
+    max_depth: usize,
+    parent: &str,
+    names: &VendorNames,
+) -> Result<Ttlv, Error> {
     let Json::Object(members) = json else {
         return Err(Error::new(parent, "an item must be a JSON object"));
     };
@@ -160,7 +177,7 @@ fn read_item(json: &Json, depth: usize, max_depth: usize, parent: &str) -> Resul
     let tag_text = text_member("tag")
         .map_err(here)?
         .ok_or_else(|| here("missing \"tag\"".into()))?;
-    let tag = parse_tag(tag_text).map_err(here)?;
+    let tag = parse_tag(tag_text, names).map_err(here)?;
     let path = join(parent, &tag_label(tag));
     let at = |m: String| Error::new(&path, m);
     if depth > max_depth {
@@ -190,7 +207,7 @@ fn read_item(json: &Json, depth: usize, max_depth: usize, parent: &str) -> Resul
             None | Some(Json::Null) => Vec::new(),
             Some(Json::Array(items)) => items
                 .iter()
-                .map(|child| read_item(child, depth + 1, max_depth, &path))
+                .map(|child| read_item(child, depth + 1, max_depth, &path, names))
                 .collect::<Result<_, _>>()?,
             Some(_) => return Err(at("a structure's value must be an array".into())),
         };
@@ -200,7 +217,7 @@ fn read_item(json: &Json, depth: usize, max_depth: usize, parent: &str) -> Resul
     let value = match value {
         None => return Err(at("missing \"value\"".into())),
         Some(Json::String(text)) => {
-            value_from_text(tag, item_type, text, Syntax::Json).map_err(at)?
+            value_from_text(tag, item_type, text, Syntax::Json, names).map_err(at)?
         }
         Some(Json::Number(n)) => number_value(item_type, n).map_err(at)?,
         Some(Json::Bool(b)) if item_type == ItemType::Boolean => Value::Boolean(*b),

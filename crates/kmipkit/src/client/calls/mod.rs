@@ -49,6 +49,7 @@ use super::{Client, Error};
 use crate::protocol::attributes::WithAttributes;
 use crate::protocol::operations::Operation;
 use crate::spec::AsynchronousIndicator;
+use crate::ttlv::Ttlv;
 
 /// A request that is being prepared: refine it with the methods available
 /// for its operation, then [`send`](Call::send) it.
@@ -58,12 +59,15 @@ pub struct Call<'c, O: Operation> {
     client: &'c mut Client,
     request: O,
     asynchronous: Option<AsynchronousIndicator>,
+    /// Fields of a vendor to send after those of the request.
+    extensions: Vec<Ttlv>,
 }
 
 impl<O: Operation> Call<'_, O> {
     /// Sends the request and returns the server's response.
     pub fn send(self) -> Result<O::Response, Error> {
-        self.client.send_one(&self.request, self.asynchronous)
+        self.client
+            .send_one(&self.request, self.asynchronous, &self.extensions)
     }
 
     /// The request as it would be sent.
@@ -115,6 +119,19 @@ impl<O: Operation> Call<'_, O> {
         self
     }
 
+    /// Adds a field of a vendor to the request payload, after the fields of
+    /// KMIP: an item built from a tag of [`vendors`](crate::vendors), or by
+    /// hand. For a vendor's *attribute*, use
+    /// [`extension_attribute`](crate::client::WithAttributes::extension_attribute)
+    /// instead.
+    ///
+    /// The field belongs to this call: [`request`](Call::request) and
+    /// [`into_request`](Call::into_request) do not have it.
+    pub fn extension_field(mut self, item: Ttlv) -> Self {
+        self.extensions.push(item);
+        self
+    }
+
     /// Changes any field of the request, for what no method of the call
     /// covers:
     ///
@@ -139,6 +156,7 @@ impl Client {
             client: self,
             request,
             asynchronous: None,
+            extensions: Vec::new(),
         }
     }
 }

@@ -101,6 +101,18 @@ impl<'a> Reader<'a> {
         self.items.iter_mut().filter_map(Option::take).collect()
     }
 
+    /// Every remaining field whose tag is in the range KMIP reserves for
+    /// vendors, in order: what a response keeps in its `extensions` field
+    /// instead of failing for it.
+    pub(crate) fn extensions(&mut self) -> Vec<Ttlv> {
+        self.items
+            .iter_mut()
+            .filter(|slot| slot.is_some_and(|item| item.tag.is_extension()))
+            .filter_map(Option::take)
+            .cloned()
+            .collect()
+    }
+
     /// Fails if a field was left: one that does not exist in this version, one
     /// that does not belong in this structure, or an extra copy.
     pub(crate) fn finish(self) -> Result<()> {

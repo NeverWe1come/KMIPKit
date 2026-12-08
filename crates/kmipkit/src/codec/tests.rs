@@ -3,25 +3,33 @@
 
 mod values {
     use crate::codec::*;
+
+    const NONE: VendorNames = VendorNames {
+        vendors: Vec::new(),
+        write: false,
+    };
     use crate::spec::{ItemType, Tag};
     use crate::ttlv::{TagId, Value};
 
     #[test]
     fn tags_parse_from_names_and_hex() {
-        assert_eq!(parse_tag("ActivationDate"), Ok(Tag::ActivationDate.into()));
-        assert_eq!(parse_tag("0x420001"), Ok(Tag::ActivationDate.into()));
-        assert_eq!(parse_tag("0x540001").map(TagId::raw), Ok(0x54_0001));
-        assert!(parse_tag("0x000001").is_err(), "unused range");
-        assert!(parse_tag("0x4200011").is_err(), "seven digits");
-        assert!(parse_tag("NoSuchTag").is_err());
+        assert_eq!(
+            parse_tag("ActivationDate", &NONE),
+            Ok(Tag::ActivationDate.into())
+        );
+        assert_eq!(parse_tag("0x420001", &NONE), Ok(Tag::ActivationDate.into()));
+        assert_eq!(parse_tag("0x540001", &NONE).map(TagId::raw), Ok(0x54_0001));
+        assert!(parse_tag("0x000001", &NONE).is_err(), "unused range");
+        assert!(parse_tag("0x4200011", &NONE).is_err(), "seven digits");
+        assert!(parse_tag("NoSuchTag", &NONE).is_err());
     }
 
     #[test]
     fn enumeration_names_are_read_with_or_without_underscores() {
         let tag = TagId::from(Tag::HashingAlgorithm);
-        let read = |text| value_from_text(tag, ItemType::Enumeration, text, Syntax::Json);
+        let read = |text| value_from_text(tag, ItemType::Enumeration, text, Syntax::Json, &NONE);
         let sha256 = read("SHA_256").unwrap();
-        assert_eq!(value_text(tag, &sha256, Syntax::Json), "SHA_256");
+        assert_eq!(value_text(tag, &sha256, Syntax::Json, &NONE), "SHA_256");
         // As Cosmian KMS writes it.
         assert_eq!(read("SHA256"), Ok(sha256.clone()));
         assert_eq!(read("S_H_A256"), Ok(sha256));
@@ -32,35 +40,60 @@ mod values {
     #[test]
     fn masks_use_names_and_keep_unknown_bits() {
         let tag = TagId::from(Tag::CryptographicUsageMask);
-        let value =
-            value_from_text(tag, ItemType::Integer, "Encrypt Decrypt", Syntax::Xml).unwrap();
+        let value = value_from_text(
+            tag,
+            ItemType::Integer,
+            "Encrypt Decrypt",
+            Syntax::Xml,
+            &NONE,
+        )
+        .unwrap();
         assert_eq!(value, Value::Integer(0x0C));
-        assert_eq!(value_text(tag, &value, Syntax::Xml), "Encrypt Decrypt");
-        assert_eq!(value_text(tag, &value, Syntax::Json), "Encrypt|Decrypt");
+        assert_eq!(
+            value_text(tag, &value, Syntax::Xml, &NONE),
+            "Encrypt Decrypt"
+        );
+        assert_eq!(
+            value_text(tag, &value, Syntax::Json, &NONE),
+            "Encrypt|Decrypt"
+        );
 
         let odd = Value::Integer(0x8000_0004u32 as i32);
-        let text = value_text(tag, &odd, Syntax::Json);
+        let text = value_text(tag, &odd, Syntax::Json, &NONE);
         assert_eq!(text, "Encrypt|0x80000000");
         assert_eq!(
-            value_from_text(tag, ItemType::Integer, &text, Syntax::Json),
+            value_from_text(tag, ItemType::Integer, &text, Syntax::Json, &NONE),
             Ok(odd)
         );
 
-        assert_eq!(value_text(tag, &Value::Integer(0), Syntax::Xml), "0");
+        assert_eq!(value_text(tag, &Value::Integer(0), Syntax::Xml, &NONE), "0");
     }
 
     #[test]
     fn enumerations_fall_back_to_hex() {
         let tag = TagId::from(Tag::ObjectType);
-        assert_eq!(enumeration_text(tag, 2), "SymmetricKey");
-        assert_eq!(enumeration_text(tag, 0x8000_0001), "0x80000001");
+        assert_eq!(enumeration_text(tag, 2, &NONE), "SymmetricKey");
+        assert_eq!(enumeration_text(tag, 0x8000_0001, &NONE), "0x80000001");
         let vendor = TagId::new(0x54_0001).unwrap();
-        assert_eq!(enumeration_text(vendor, 2), "0x00000002");
+        assert_eq!(enumeration_text(vendor, 2, &NONE), "0x00000002");
         assert!(
-            value_from_text(vendor, ItemType::Enumeration, "SymmetricKey", Syntax::Xml).is_err()
+            value_from_text(
+                vendor,
+                ItemType::Enumeration,
+                "SymmetricKey",
+                Syntax::Xml,
+                &NONE
+            )
+            .is_err()
         );
         assert_eq!(
-            value_from_text(vendor, ItemType::Enumeration, "0x00000002", Syntax::Xml),
+            value_from_text(
+                vendor,
+                ItemType::Enumeration,
+                "0x00000002",
+                Syntax::Xml,
+                &NONE
+            ),
             Ok(Value::Enumeration(2))
         );
     }
@@ -91,7 +124,7 @@ mod values {
             (ItemType::Structure, ""),
         ] {
             assert!(
-                value_from_text(tag, ty, text, Syntax::Xml).is_err(),
+                value_from_text(tag, ty, text, Syntax::Xml, &NONE).is_err(),
                 "{ty:?} {text:?}"
             );
         }

@@ -11,7 +11,9 @@
 //! normalized names generated from the specification (`SymmetricKey`,
 //! `ActivationDate`; see [`crate::spec::Enumeration::wire_name`]). Tags and
 //! values this library does not know are written in hexadecimal, as the
-//! Profiles allow, so every tree can be converted and nothing is lost.
+//! Profiles allow, so every tree can be converted and nothing is lost. That
+//! includes the items of vendors, unless [`VendorNames`] says that a product
+//! names its own.
 //!
 //! Decoding a document and decoding the TTLV bytes of the same message give
 //! equal [`Ttlv`](crate::ttlv::Ttlv) trees.
@@ -37,6 +39,69 @@ use std::fmt;
 
 use crate::spec::{Enumeration, ItemType, Tag, TagValues, tag_values};
 use crate::ttlv::{TagId, Value};
+use crate::vendors::Vendor;
+
+/// The names vendors give to their tags and enumeration values in XML and
+/// JSON (see [`vendors`](crate::vendors)).
+///
+/// The Profiles give no name to a vendor's items: they are written in
+/// hexadecimal, which every server must read, and that is what this library
+/// does unless told otherwise. A product may still write its own by name;
+/// to talk to it:
+///
+/// - reading, the names of every vendor in `vendors` are understood, after
+///   those of KMIP and, between vendors, in the order of the list;
+/// - writing, the items of those vendors go by name only if `write` is set.
+///
+/// ```
+/// use kmipkit::codec::{VendorNames, json};
+/// use kmipkit::ttlv::Limits;
+/// use kmipkit::vendors::cosmian;
+///
+/// let item = cosmian::Tag::CertificateAttributes.structure(Vec::new());
+/// assert_eq!(json::encode(&item)?, r#"{"tag":"0x540001","value":[]}"#);
+///
+/// let names = VendorNames { vendors: vec![&cosmian::VENDOR], write: true };
+/// let text = json::encode_naming(&item, &names)?;
+/// assert_eq!(text, r#"{"tag":"CertificateAttributes","value":[]}"#);
+/// assert_eq!(json::decode_naming(&text, &Limits::default(), &names)?, item);
+/// # Ok::<(), kmipkit::codec::Error>(())
+/// ```
+#[derive(Debug, Clone, Default)]
+pub struct VendorNames {
+    /// The vendors whose names are read.
+    pub vendors: Vec<&'static Vendor>,
+    /// Whether their items are written by name instead of in hexadecimal.
+    pub write: bool,
+}
+
+impl VendorNames {
+    /// The vendor tag with this name.
+    fn tag_named(&self, name: &str) -> Option<TagId> {
+        let entry = self.vendors.iter().find_map(|v| v.tag_named(name))?;
+        TagId::new(entry.value).ok()
+    }
+
+    /// The name to write a vendor tag with, if it is written by name.
+    fn tag_name(&self, tag: TagId) -> Option<&'static str> {
+        let entry = self.vendors.iter().find_map(|v| v.tag(tag))?;
+        (self.write && !entry.wire_name.is_empty()).then_some(entry.wire_name)
+    }
+
+    /// The vendor value with this name, of the enumeration `tag` holds.
+    fn value_named(&self, tag: TagId, name: &str) -> Option<u32> {
+        let tag = tag.known()?;
+        let entry = self.vendors.iter().find_map(|v| v.value_named(tag, name))?;
+        Some(entry.value)
+    }
+
+    /// The name to write a vendor value with, if it is written by name.
+    fn value_name(&self, tag: TagId, value: u32) -> Option<&'static str> {
+        let tag = tag.known()?;
+        let entry = self.vendors.iter().find_map(|v| v.value(tag, value))?;
+        (self.write && !entry.wire_name.is_empty()).then_some(entry.wire_name)
+    }
+}
 
 /// An XML or JSON document that is not a valid KMIP encoding, or a tree that
 /// cannot be written in one.
@@ -90,23 +155,26 @@ impl Syntax {
 
 // --- Tags and item types ------------------------------------------------------
 
-/// Parses a tag written as `0x` and six hexadecimal digits, or as a
-/// normalized name.
-fn parse_tag(text: &str) -> Result<TagId, String> {
+/// Parses a tag written as `0x` and six hexadecimal digits, as a
+/// normalized name or as the name a vendor in `names` gives it.
+fn parse_tag(text: &str, names: &VendorNames) -> Result<TagId, String> {
     if let Some(raw) = parse_hex_number(text, 6) {
         let raw = u32::try_from(raw).expect("six hex digits fit in u32");
         return TagId::new(raw).map_err(|e| e.to_string());
     }
-    Tag::from_wire_name(text).map(TagId::from).ok_or_else(|| {
+    let known = Tag::from_wire_name(text).map(TagId::from);
+    known.or_else(|| names.tag_named(text)).ok_or_else(|| {
         format!(
             "unknown tag {text:?}; tags this library does not know must be written in hexadecimal"
         )
     })
 }
 
-/// The normalized name of a known tag.
-fn tag_name(tag: TagId) -> Option<&'static str> {
-    tag.known().map(Enumeration::wire_name)
+/// The name to write a tag with: the normalized name of a tag of KMIP, or
+/// a vendor's, if `names` says to write those. `None`: in hexadecimal.
+fn tag_name(tag: TagId, names: &VendorNames) -> Option<&'static str> {
+    let known = tag.known().map(Enumeration::wire_name);
+    known.or_else(|| names.tag_name(tag))
 }
 
 /// `0x420001`
@@ -116,7 +184,8 @@ fn tag_hex(tag: TagId) -> String {
 
 /// How a tag appears in error paths.
 fn tag_label(tag: TagId) -> String {
-    tag_name(tag).map_or_else(|| tag_hex(tag), str::to_string)
+    let known = tag.known().map(Enumeration::wire_name);
+    known.map_or_else(|| tag_hex(tag), str::to_string)
 }
 
 fn parse_item_type(text: &str) -> Result<ItemType, String> {
@@ -187,6 +256,7 @@ fn value_from_text(
     item_type: ItemType,
     text: &str,
     syntax: Syntax,
+    vendors: &VendorNames,
 ) -> Result<Value, String> {
     let invalid = || format!("invalid {} value {text:?}", item_type.wire_name());
     let names = tag.known().and_then(tag_values);
@@ -235,8 +305,11 @@ fn value_from_text(
             if let Some(v) = parse_hex_number(text, 8) {
                 Value::Enumeration(v as u32)
             } else if let Some(TagValues::Enumeration(e)) = names {
-                let value = (e.value_of)(text);
+                let value = (e.value_of)(text).or_else(|| vendors.value_named(tag, text));
                 Value::Enumeration(value.ok_or_else(|| format!("unknown value {text:?}"))?)
+            } else if let Some(value) = vendors.value_named(tag, text) {
+                // An enumeration for which KMIP defines no values.
+                Value::Enumeration(value)
             } else {
                 return Err(format!(
                     "no enumeration names are known for this tag; write {text:?} in hexadecimal"
@@ -282,7 +355,7 @@ fn value_from_text(
 ///
 /// JSON writes some types as JSON numbers or booleans instead; it uses this
 /// function for the rest.
-fn value_text(tag: TagId, value: &Value, syntax: Syntax) -> String {
+fn value_text(tag: TagId, value: &Value, syntax: Syntax, vendors: &VendorNames) -> String {
     match value {
         Value::Structure(_) => unreachable!("structures have no text value"),
         Value::Integer(v) => mask_text(tag, *v, syntax).unwrap_or_else(|| v.to_string()),
@@ -294,7 +367,7 @@ fn value_text(tag: TagId, value: &Value, syntax: Syntax) -> String {
                 Syntax::Json => format!("0x{digits}"),
             }
         }
-        Value::Enumeration(v) => enumeration_text(tag, *v),
+        Value::Enumeration(v) => enumeration_text(tag, *v, vendors),
         Value::Boolean(v) => v.to_string(),
         Value::ByteString(bytes) => hex_bytes(bytes),
         Value::DateTime(seconds) => datetime::format(*seconds),
@@ -307,13 +380,15 @@ fn value_text(tag: TagId, value: &Value, syntax: Syntax) -> String {
     }
 }
 
-/// The name of an enumeration value, or `0x` and eight hexadecimal digits.
-fn enumeration_text(tag: TagId, value: u32) -> String {
+/// The name of an enumeration value (a vendor's, if `vendors` says to write
+/// those), or `0x` and eight hexadecimal digits.
+fn enumeration_text(tag: TagId, value: u32, vendors: &VendorNames) -> String {
     match tag.known().and_then(tag_values) {
-        Some(TagValues::Enumeration(e)) => (e.name_of)(value).map(str::to_string),
+        Some(TagValues::Enumeration(e)) => (e.name_of)(value),
         _ => None,
     }
-    .unwrap_or_else(|| format!("0x{value:08X}"))
+    .or_else(|| vendors.value_name(tag, value))
+    .map_or_else(|| format!("0x{value:08X}"), str::to_string)
 }
 
 /// A mask value as the names of its bits, then any bits without a name in

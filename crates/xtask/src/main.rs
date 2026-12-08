@@ -7,7 +7,8 @@
 //!   (see `docs/decisions/0005-no-hardcoded-protocol-constants.md`).
 //!
 //! - `extract-spec <docs-dir>`: copies the specification tables into `spec/`.
-//! - `codegen [--check]`: generates Rust from `spec/` (see `docs/codegen.md`).
+//! - `codegen [--check]`: generates Rust from `spec/` and `vendors/` (see
+//!   `docs/codegen.md` and `docs/vendors.md`).
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -19,6 +20,7 @@ mod docx;
 mod extract;
 mod hardcoded_tags;
 mod ident;
+mod vendors;
 
 /// The KMIP versions whose specifications are extracted, oldest first. Must
 /// match `kmipkit::Version::ALL`.
@@ -57,7 +59,7 @@ fn print_help() {
          commands:\n  \
          check                    run repository rules (no hand-written KMIP tags)\n  \
          extract-spec <docs-dir>  copy the spec tables from the OASIS .docx files into spec/\n  \
-         codegen [--check]        generate Rust from spec/ (--check: fail if out of date)\n  \
+         codegen [--check]        generate Rust from spec/ and vendors/ (--check: fail if out of date)\n  \
          help                     show this message"
     );
 }

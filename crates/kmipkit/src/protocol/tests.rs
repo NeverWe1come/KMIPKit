@@ -1533,6 +1533,7 @@ mod operations {
             raw_ttlv: Default::default(),
             raw_json: Default::default(),
             raw_xml: Default::default(),
+            extensions: Vec::new(),
         };
         for version in Version::ALL {
             let fields = round_trip(&request, version);
@@ -1683,6 +1684,7 @@ mod operations {
                 raw_ttlv: Default::default(),
                 raw_json: Default::default(),
                 raw_xml: Default::default(),
+                extensions: Vec::new(),
             };
             let fields = round_trip(&response, Version::V2_1);
             assert_eq!(fields[2].tag, response.object.tag());
@@ -1713,6 +1715,7 @@ mod operations {
                 raw_ttlv: Default::default(),
                 raw_json: Default::default(),
                 raw_xml: Default::default(),
+                extensions: Vec::new(),
             };
             assert_eq!(round_trip(&response, version), fields);
             assert!(round_trip(&DiscoverVersionsRequest::default(), version).is_empty());

@@ -542,6 +542,11 @@ pub struct Fields(pub Vec<Ttlv>);
 
 impl Response for Fields {
     fn set_raw(&mut self, _raw: RawMessages) {}
+
+    // Every field is in the list, those of vendors too.
+    fn extensions(&self) -> &[Ttlv] {
+        &[]
+    }
 }
 
 impl<O: Operation> Payload for Raw<O> {

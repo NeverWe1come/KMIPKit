@@ -241,6 +241,7 @@ fn poll_returns_the_response_of_the_operation_polled() {
         raw_ttlv: Default::default(),
         raw_json: Default::default(),
         raw_xml: Default::default(),
+        extensions: Vec::new(),
     };
     // The server answers a Poll with the batch item of the Create.
     let item = ResponseBatchItem::success(Operation::Create, created.encode(version).unwrap());

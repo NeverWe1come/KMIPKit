@@ -11,6 +11,7 @@
 
 use std::env;
 
+use kmipkit::client::{ExtensionNames, WithAttributes};
 use kmipkit::protocol::attributes::{Attribute, CryptographicParameters, RevocationReason};
 use kmipkit::protocol::credential::Credential;
 use kmipkit::protocol::objects::{KeyBlock, ManagedObject};
@@ -20,6 +21,8 @@ use kmipkit::spec::{
 };
 use kmipkit::transport::Encoding;
 use kmipkit::transport::tls::TlsConfig;
+use kmipkit::ttlv::{Ttlv, Value};
+use kmipkit::vendors::cosmian;
 use kmipkit::{Client, Error, Version};
 
 fn variable(name: &str) -> Option<String> {
@@ -75,6 +78,17 @@ fn connect() -> Client {
             password: variable("PASSWORD").map(Into::into),
         });
     }
+    if let Some(vendor) = variable("VENDOR") {
+        assert_eq!(vendor, "cosmian", "KMIPKIT_INTEROP_VENDOR is cosmian");
+        builder = builder.vendor(cosmian::version(5, 30, 0));
+    }
+    builder = match variable("EXTENSION_NAMES").as_deref() {
+        None | Some("hexadecimal") => builder,
+        Some("names") => builder.extension_names(ExtensionNames::ByName),
+        Some(other) => {
+            panic!("KMIPKIT_INTEROP_EXTENSION_NAMES is hexadecimal or names, not {other}")
+        }
+    };
     let client = builder
         .connect()
         .expect("the server accepts the connection");
@@ -272,4 +286,124 @@ fn the_server_encrypts_and_decrypts() {
     let decrypted = decrypt.send().expect("Decrypt");
     assert_eq!(decrypted.data, Some(plaintext.into()));
     clean_up(&mut client, &id);
+}
+
+/// What Cosmian KMS adds to KMIP, with the types of `vendors::cosmian`: its
+/// structure for the subject of a certificate, and the curve it gives to an
+/// Ed25519 key. Only with `KMIPKIT_INTEROP_VENDOR=cosmian`.
+#[test]
+#[ignore = "needs a Cosmian KMS: see docs/interop.md"]
+fn cosmian_takes_and_gives_its_own_items() {
+    if variable("VENDOR").as_deref() != Some("cosmian") {
+        println!("skipped: KMIPKIT_INTEROP_VENDOR is not cosmian");
+        return;
+    }
+    let mut client = connect();
+    let name = format!("kmipkit-interop-vendor-{}", std::process::id());
+
+    // Certify: the server only reads the subject from its own structure.
+    let pair = client
+        .create_key_pair(CryptographicAlgorithm::Rsa, 2048)
+        .usage(
+            CryptographicUsageMask::SIGN | CryptographicUsageMask::CERTIFICATE_SIGN,
+            CryptographicUsageMask::VERIFY,
+        )
+        .send()
+        .expect("Create Key Pair (RSA)");
+    let (private, public) = (
+        pair.private_key_unique_identifier,
+        pair.public_key_unique_identifier,
+    );
+    // The server only signs with an Active key.
+    let activated = [&private, &public].map(|key| client.activate(key).send());
+    let subject = |tag: Tag, value: &str| Ttlv::new(tag, Value::TextString(value.into()));
+    let mut fields = vec![
+        subject(Tag::CertificateSubjectCn, &name),
+        subject(Tag::CertificateSubjectO, "KMIPKit interoperability"),
+        subject(Tag::CertificateSubjectOu, ""),
+        subject(Tag::CertificateSubjectEmail, ""),
+        subject(Tag::CertificateSubjectC, "ES"),
+        subject(Tag::CertificateSubjectSt, ""),
+        subject(Tag::CertificateSubjectL, ""),
+        subject(Tag::CertificateSubjectUid, ""),
+        subject(Tag::CertificateSubjectSerialNumber, ""),
+        subject(Tag::CertificateSubjectTitle, ""),
+        subject(Tag::CertificateSubjectDc, ""),
+        subject(Tag::CertificateSubjectDnQualifier, ""),
+    ];
+    fields.extend(
+        [
+            Tag::CertificateIssuerCn,
+            Tag::CertificateIssuerO,
+            Tag::CertificateIssuerOu,
+            Tag::CertificateIssuerEmail,
+            Tag::CertificateIssuerC,
+            Tag::CertificateIssuerSt,
+            Tag::CertificateIssuerL,
+            Tag::CertificateIssuerUid,
+            Tag::CertificateIssuerSerialNumber,
+            Tag::CertificateIssuerTitle,
+            Tag::CertificateIssuerDc,
+            Tag::CertificateIssuerDnQualifier,
+        ]
+        .map(|tag| subject(tag, "")),
+    );
+    let certified = client
+        .certify(&public)
+        .extension_attribute(cosmian::Tag::CertificateAttributes.structure(fields))
+        .send();
+    let certificate = certified.as_ref().map(|c| c.unique_identifier.clone());
+    let read = certificate
+        .as_ref()
+        .ok()
+        .map(|certificate| client.get(certificate).send());
+
+    // An Ed25519 key: the server says its curve with a value of its own.
+    let edwards = client
+        .create_key_pair(CryptographicAlgorithm::Ed25519, 256)
+        .usage(CryptographicUsageMask::SIGN, CryptographicUsageMask::VERIFY)
+        .send();
+    let edwards_public = edwards.as_ref().ok().map(|pair| {
+        client
+            .get_attributes(&pair.public_key_unique_identifier)
+            .attribute(Tag::CryptographicDomainParameters)
+            .send()
+    });
+
+    if let Ok(pair) = &edwards {
+        clean_up(&mut client, &pair.private_key_unique_identifier);
+        clean_up(&mut client, &pair.public_key_unique_identifier);
+    }
+    if let Ok(certificate) = &certificate {
+        clean_up(&mut client, certificate);
+    }
+    clean_up(&mut client, &private);
+    clean_up(&mut client, &public);
+
+    for activation in activated {
+        activation.expect("Activate");
+    }
+    certified.expect("Certify, with the subject in Cosmian's structure");
+    let read = read.expect("there is a certificate").expect("Get");
+    let ManagedObject::Certificate(read) = read.object else {
+        panic!("Get returned {:?}", read.object_type);
+    };
+    let parsed = openssl::x509::X509::from_der(&read.certificate_value).expect("X.509");
+    let subject = format!("{:?}", parsed.subject_name());
+    assert!(subject.contains(&name), "{subject}");
+
+    edwards.expect("Create Key Pair (Ed25519)");
+    let attributes = edwards_public
+        .expect("there is a key")
+        .expect("Get Attributes")
+        .attributes;
+    let curve = attributes.iter().find_map(|attribute| match attribute {
+        Attribute::CryptographicDomainParameters(parameters) => parameters.recommended_curve,
+        _ => None,
+    });
+    println!("recommended curve of the Ed25519 key: {curve:?}");
+    assert_eq!(
+        curve.and_then(cosmian::RecommendedCurve::read),
+        Some(cosmian::RecommendedCurve::CurveEd25519)
+    );
 }

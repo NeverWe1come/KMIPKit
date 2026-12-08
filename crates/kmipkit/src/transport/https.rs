@@ -30,6 +30,7 @@ use zeroize::Zeroizing;
 
 use super::tls::TlsConfig;
 use super::{Encoding, Error, Received, Transport};
+use crate::codec::VendorNames;
 use crate::ttlv::Limits;
 
 /// The path KMIP servers receive requests on.
@@ -46,6 +47,7 @@ pub struct HttpsTransport {
     config: TlsConfig,
     path: String,
     encoding: Encoding,
+    names: VendorNames,
     /// `None` after the server closed the connection.
     stream: Option<SslStream<TcpStream>>,
 }
@@ -61,6 +63,7 @@ impl HttpsTransport {
             config: config.clone(),
             path: DEFAULT_PATH.to_string(),
             encoding: Encoding::Ttlv,
+            names: VendorNames::default(),
         })
     }
 
@@ -73,6 +76,14 @@ impl HttpsTransport {
     /// Writes and reads messages in `encoding` instead of TTLV.
     pub fn with_encoding(mut self, encoding: Encoding) -> HttpsTransport {
         self.encoding = encoding;
+        self
+    }
+
+    /// Says which vendors' names are read in JSON and XML messages, and
+    /// whether their items are written by name instead of in hexadecimal
+    /// (see [`VendorNames`]). Nothing changes in TTLV.
+    pub fn with_vendor_names(mut self, names: VendorNames) -> HttpsTransport {
+        self.names = names;
         self
     }
 
@@ -112,7 +123,7 @@ impl Transport for HttpsTransport {
 
     fn exchange_keeping_text(&mut self, request: &[u8]) -> Result<Received, Error> {
         let limits = self.config.response_limits();
-        let body = self.encoding.write(request, &limits)?;
+        let body = self.encoding.write(request, &limits, &self.names)?;
         let head = self.head(body.len())?;
         let mut stream = match self.stream.take() {
             Some(stream) => stream,
@@ -133,7 +144,8 @@ impl Transport for HttpsTransport {
         if response.keep_alive {
             self.stream = Some(stream);
         }
-        self.encoding.read_keeping_text(response.body, &limits)
+        self.encoding
+            .read_keeping_text(response.body, &limits, &self.names)
     }
 }
 

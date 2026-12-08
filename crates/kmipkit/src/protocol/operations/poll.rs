@@ -26,7 +26,7 @@ operation!(PollRequest, Poll, PollResponse);
 /// polled, not yet read.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct PollResponse {
-    /// The fields of the payload.
+    /// The fields of the payload, except those with a vendor's tag.
     pub fields: Vec<Ttlv>,
     /// The response message as it arrived, if it was TTLV.
     pub raw_ttlv: Raw,
@@ -34,6 +34,9 @@ pub struct PollResponse {
     pub raw_json: Raw,
     /// The response message as it arrived, if it was XML.
     pub raw_xml: Raw,
+    /// The fields of the payload with a vendor's tag, as they arrived (see
+    /// [`vendors`](crate::vendors)).
+    pub extensions: Vec<Ttlv>,
 }
 
 impl PollResponse {
@@ -52,19 +55,33 @@ impl Response for PollResponse {
         self.raw_json = raw.json;
         self.raw_xml = raw.xml;
     }
+
+    fn extensions(&self) -> &[Ttlv] {
+        &self.extensions
+    }
 }
 
 impl Payload for PollResponse {
     fn encode(&self, _version: Version) -> Result<Vec<Ttlv>> {
-        Ok(self.fields.clone())
+        Ok(self
+            .fields
+            .iter()
+            .chain(&self.extensions)
+            .cloned()
+            .collect())
     }
 
     fn decode(fields: &[Ttlv], _version: Version) -> Result<PollResponse> {
+        let (extensions, fields) = fields
+            .iter()
+            .cloned()
+            .partition(|field| field.tag.is_extension());
         Ok(PollResponse {
-            fields: fields.to_vec(),
+            fields,
             raw_ttlv: Raw::default(),
             raw_json: Raw::default(),
             raw_xml: Raw::default(),
+            extensions,
         })
     }
 }

@@ -38,6 +38,7 @@ use openssl::x509::store::{X509Store, X509StoreBuilder};
 use zeroize::Zeroizing;
 
 use super::{Encoding, Error, Received, Responder, Transport};
+use crate::codec::VendorNames;
 use crate::ttlv::Limits;
 
 /// The port KMIP servers listen on.
@@ -366,6 +367,7 @@ impl fmt::Debug for TlsConfig {
 pub struct TlsTransport {
     stream: SslStream<TcpStream>,
     encoding: Encoding,
+    names: VendorNames,
     limits: Limits,
 }
 
@@ -375,6 +377,7 @@ impl TlsTransport {
         Ok(TlsTransport {
             stream: config.open(host, port)?,
             encoding: Encoding::Ttlv,
+            names: VendorNames::default(),
             limits: config.limits,
         })
     }
@@ -383,6 +386,14 @@ impl TlsTransport {
     /// that offer the JSON or XML profile on this port.
     pub fn with_encoding(mut self, encoding: Encoding) -> TlsTransport {
         self.encoding = encoding;
+        self
+    }
+
+    /// Says which vendors' names are read in JSON and XML messages, and
+    /// whether their items are written by name instead of in hexadecimal
+    /// (see [`VendorNames`]). Nothing changes in TTLV.
+    pub fn with_vendor_names(mut self, names: VendorNames) -> TlsTransport {
+        self.names = names;
         self
     }
 
@@ -429,11 +440,12 @@ impl Transport for TlsTransport {
     }
 
     fn exchange_keeping_text(&mut self, request: &[u8]) -> Result<Received, Error> {
-        let request = self.encoding.write(request, &self.limits)?;
+        let request = self.encoding.write(request, &self.limits, &self.names)?;
         self.stream.write_all(&request)?;
         self.stream.flush()?;
         let response = self.encoding.read_from(&mut self.stream, &self.limits)?;
-        self.encoding.read_keeping_text(response, &self.limits)
+        self.encoding
+            .read_keeping_text(response, &self.limits, &self.names)
     }
 
     fn responder(&mut self) -> Option<&mut dyn Responder> {
@@ -447,12 +459,12 @@ impl Responder for TlsTransport {
             .encoding
             .read_from_or_end(&mut self.stream, &self.limits)?;
         request
-            .map(|request| self.encoding.read(request, &self.limits))
+            .map(|request| self.encoding.read(request, &self.limits, &self.names))
             .transpose()
     }
 
     fn reply(&mut self, response: &[u8]) -> Result<(), Error> {
-        let response = self.encoding.write(response, &self.limits)?;
+        let response = self.encoding.write(response, &self.limits, &self.names)?;
         self.stream.write_all(&response)?;
         Ok(self.stream.flush()?)
     }

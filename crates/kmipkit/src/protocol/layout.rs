@@ -412,8 +412,9 @@ macro_rules! structure {
 /// Declares a request or response payload and its `Payload` implementation
 /// from a table of fields. `in RequestPayload` or `in ResponsePayload` says
 /// which of the two it is; a response also gets the `raw_ttlv`, `raw_json`
-/// and `raw_xml` fields ([`Raw`](super::operations::Raw)) and implements
-/// `Response`. See the [module documentation](self).
+/// and `raw_xml` fields ([`Raw`](super::operations::Raw)) and `extensions`
+/// (the fields with a vendor's tag, which it keeps instead of failing), and
+/// implements `Response`. See the [module documentation](self).
 macro_rules! payload {
     // A response also has the raw fields and implements `Response`.
     (
@@ -429,8 +430,12 @@ macro_rules! payload {
                 pub raw_json: $crate::protocol::operations::Raw,
                 /// The response message as it arrived, if it was XML.
                 pub raw_xml: $crate::protocol::operations::Raw,
+                /// The fields of the payload with a vendor's tag, as they
+                /// arrived (see [`vendors`](crate::vendors)).
+                pub extensions: Vec<$crate::ttlv::Ttlv>,
             ]
             [
+                extensions: Vec::new(),
                 raw_ttlv: $crate::protocol::operations::Raw::default(),
                 raw_json: $crate::protocol::operations::Raw::default(),
                 raw_xml: $crate::protocol::operations::Raw::default(),
@@ -444,8 +449,24 @@ macro_rules! payload {
                 self.raw_json = raw.json;
                 self.raw_xml = raw.xml;
             }
+
+            fn extensions(&self) -> &[$crate::ttlv::Ttlv] {
+                &self.extensions
+            }
         }
     };
+    // The vendor fields of a payload: a response keeps them, a request has
+    // none.
+    (@put_extensions ResponsePayload $this:tt $payload:ident) => {
+        for extension in &$this.extensions {
+            $payload.put_item(extension.clone());
+        }
+    };
+    (@put_extensions RequestPayload $this:tt $payload:ident) => {};
+    (@take_extensions ResponsePayload $decoded:ident $payload:ident) => {
+        $decoded.extensions = $payload.extensions();
+    };
+    (@take_extensions RequestPayload $decoded:ident $payload:ident) => {};
     (
         $(#[$meta:meta])*
         pub struct $name:ident in RequestPayload { $($fields:tt)* }
@@ -481,6 +502,7 @@ macro_rules! payload {
                     $crate::spec::Tag::$tag,
                     &self.$field,
                 )?; )*
+                payload! { @put_extensions $payload self payload }
                 Ok(payload.into_fields())
             }
 
@@ -494,13 +516,15 @@ macro_rules! payload {
                     fields,
                     version,
                 );
-                let decoded = $name {
+                #[allow(unused_mut)]
+                let mut decoded = $name {
                     $( $field: <$kind as $crate::protocol::layout::Field>::take(
                         &mut payload,
                         $crate::spec::Tag::$tag,
                     )?, )*
                     $($extra_value)*
                 };
+                payload! { @take_extensions $payload decoded payload }
                 payload.finish()?;
                 Ok(decoded)
             }

@@ -49,6 +49,7 @@ use std::fmt;
 
 use zeroize::Zeroizing;
 
+use crate::codec::VendorNames;
 use crate::protocol::credential::Credential;
 use crate::protocol::message::{
     RequestBatchItem, RequestMessage, ResponseBatchItem, ResponseMessage,
@@ -63,6 +64,7 @@ use crate::transport::https::{DEFAULT_PATH, HttpsTransport};
 use crate::transport::tls::{DEFAULT_PORT, TlsConfig, TlsTransport};
 use crate::transport::{self, Encoding, Transport};
 use crate::ttlv::{self, Limits};
+use crate::vendors::{Product, ProductVersion};
 use crate::{Secret, Version};
 
 /// Why a call to the server failed.
@@ -103,6 +105,17 @@ pub enum Error {
         /// The versions the server offered.
         server: Vec<ProtocolVersion>,
     },
+    /// The request uses something of a vendor that the version of its
+    /// product the client was told it talks to does not have (see
+    /// [`ClientBuilder::vendor`]). Nothing was sent.
+    NotInProduct {
+        /// The name of the vendor's tag or value.
+        what: &'static str,
+        /// The product.
+        product: &'static str,
+        /// Its version.
+        version: ProductVersion,
+    },
 }
 
 impl fmt::Display for Error {
@@ -134,6 +147,11 @@ impl fmt::Display for Error {
                     "the server did not perform the request: an earlier one of the batch failed"
                 )
             }
+            Error::NotInProduct {
+                what,
+                product,
+                version,
+            } => write!(f, "{what} does not exist in {product} {version}"),
             Error::NoCommonVersion { server } => {
                 f.write_str("the server supports no KMIP version this library does; it offers")?;
                 for version in server {
@@ -156,6 +174,7 @@ impl std::error::Error for Error {
             | Error::UnexpectedResponse(_)
             | Error::Pending(_)
             | Error::NotPerformed
+            | Error::NotInProduct { .. }
             | Error::NoCommonVersion { .. } => None,
         }
     }
@@ -192,6 +211,7 @@ pub struct Client {
     transport: Box<dyn Transport>,
     version: Version,
     credentials: Vec<Credential>,
+    products: Vec<Product>,
     limits: Limits,
 }
 
@@ -207,6 +227,8 @@ impl Client {
             encoding: Encoding::Ttlv,
             version: None,
             credentials: Vec::new(),
+            products: Vec::new(),
+            extension_names: ExtensionNames::Hexadecimal,
         }
     }
 
@@ -217,6 +239,7 @@ impl Client {
             transport: Box::new(transport),
             version,
             credentials: Vec::new(),
+            products: Vec::new(),
             limits: Limits::default(),
         }
     }
@@ -237,7 +260,7 @@ impl Client {
         for version in newest_first() {
             client.version = version;
             // Discover Versions needs no authentication, so no credentials.
-            match client.exchange(&request, &[], None) {
+            match client.exchange(&request, &[], None, &[]) {
                 Ok(response) => {
                     let server = response.protocol_versions;
                     let Some(shared) = server.iter().find_map(|listed| listed.supported()) else {
@@ -283,6 +306,17 @@ impl Client {
         self.credentials.push(credential);
     }
 
+    /// Says which product the server is, so that a request using something
+    /// its version does not have fails with [`Error::NotInProduct`] instead
+    /// of being sent. May be called several times; a product without a
+    /// version checks nothing.
+    ///
+    /// The names the product uses in JSON and XML are the transport's to
+    /// know: [`ClientBuilder::vendor`] tells both.
+    pub fn add_vendor(&mut self, product: impl Into<Product>) {
+        self.products.push(product.into());
+    }
+
     /// The KMIP version this client speaks.
     pub fn version(&self) -> Version {
         self.version
@@ -321,7 +355,7 @@ impl Client {
     /// The methods for each operation (`create_aes_key`, `get`, ...) end
     /// here; use it directly for a request built by hand.
     pub fn send<O: Operation>(&mut self, request: &O) -> Result<O::Response, Error> {
-        self.send_one(request, None)
+        self.send_one(request, None, &[])
     }
 
     /// Sends one request in a message of its own, with the client's
@@ -330,9 +364,10 @@ impl Client {
         &mut self,
         request: &O,
         asynchronous: Option<AsynchronousIndicator>,
+        extensions: &[ttlv::Ttlv],
     ) -> Result<O::Response, Error> {
         let credentials = std::mem::take(&mut self.credentials);
-        let result = self.exchange(request, &credentials, asynchronous);
+        let result = self.exchange(request, &credentials, asynchronous, extensions);
         self.credentials = credentials;
         result
     }
@@ -342,8 +377,11 @@ impl Client {
         request: &O,
         credentials: &[Credential],
         asynchronous: Option<AsynchronousIndicator>,
+        extensions: &[ttlv::Ttlv],
     ) -> Result<O::Response, Error> {
-        let item = RequestBatchItem::new(O::OPERATION, request.encode(self.version)?);
+        let mut fields = request.encode(self.version)?;
+        fields.extend_from_slice(extensions);
+        let item = RequestBatchItem::new(O::OPERATION, fields);
         let mut message = RequestMessage::new(self.version, vec![item]);
         message.header.credentials = credentials.to_vec();
         message.header.asynchronous_indicator = asynchronous.map(Into::into);
@@ -366,7 +404,17 @@ impl Client {
     ) -> Result<(ResponseMessage, RawMessages), Error> {
         // Both encoded messages are erased when dropped, like the trees they
         // are converted from and to: a request or a response can carry a key.
-        let bytes = Zeroizing::new(ttlv::encode(&message.encode()?)?);
+        let tree = message.encode()?;
+        for product in &self.products {
+            if let (Some(what), Some(version)) = (product.missing_in(&tree), product.version) {
+                return Err(Error::NotInProduct {
+                    what,
+                    product: product.vendor.product,
+                    version,
+                });
+            }
+        }
+        let bytes = Zeroizing::new(ttlv::encode(&tree)?);
         let received = self.transport.exchange_keeping_text(&bytes)?;
         let ttlv = Secret::new(received.ttlv);
         let text = received
@@ -443,6 +491,22 @@ pub struct ClientBuilder {
     encoding: Encoding,
     version: Option<Version>,
     credentials: Vec<Credential>,
+    products: Vec<Product>,
+    extension_names: ExtensionNames,
+}
+
+/// How the items of vendors are written in JSON and XML
+/// ([`ClientBuilder::extension_names`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ExtensionNames {
+    /// In hexadecimal, as the KMIP Profiles say for what they give no name
+    /// to. Every server must read it.
+    #[default]
+    Hexadecimal,
+    /// By the name each product gives them, for a product that only reads
+    /// its own items that way. Only the items of the vendors the builder
+    /// was told about ([`ClientBuilder::vendor`]) have a name.
+    ByName,
 }
 
 impl ClientBuilder {
@@ -492,24 +556,59 @@ impl ClientBuilder {
         self
     }
 
+    /// Says which product the server is: a vendor of
+    /// [`vendors`](crate::vendors), at a version
+    /// (`vendors::cosmian::version(5, 30, 0)`) or at any
+    /// (`&vendors::cosmian::VENDOR`). It is optional and changes nothing in
+    /// what a request means; with it,
+    ///
+    /// - a request that uses something of that vendor which the version
+    ///   does not have fails with [`Error::NotInProduct`] before it is
+    ///   sent;
+    /// - in JSON and XML, the names the product gives to its items are
+    ///   read.
+    ///
+    /// May be called several times, for a server that takes the extensions
+    /// of more than one vendor; a name two of them use is read as the first
+    /// one's.
+    pub fn vendor(mut self, product: impl Into<Product>) -> ClientBuilder {
+        self.products.push(product.into());
+        self
+    }
+
+    /// How the items of vendors are written in JSON and XML: in hexadecimal
+    /// unless told otherwise. Reading accepts both.
+    pub fn extension_names(mut self, names: ExtensionNames) -> ClientBuilder {
+        self.extension_names = names;
+        self
+    }
+
     /// Connects, and agrees on the KMIP version unless one was fixed.
     pub fn connect(self) -> Result<Client, Error> {
         let (host, port) = (self.host.as_str(), self.port);
+        let names = VendorNames {
+            vendors: self.products.iter().map(|product| product.vendor).collect(),
+            write: self.extension_names == ExtensionNames::ByName,
+        };
         let transport: Box<dyn Transport> = match self.http_path {
             Some(path) => Box::new(
                 HttpsTransport::connect(host, port, &self.tls)?
                     .with_path(path)
-                    .with_encoding(self.encoding),
+                    .with_encoding(self.encoding)
+                    .with_vendor_names(names),
             ),
-            None => {
-                Box::new(TlsTransport::connect(host, port, &self.tls)?.with_encoding(self.encoding))
-            }
+            None => Box::new(
+                TlsTransport::connect(host, port, &self.tls)?
+                    .with_encoding(self.encoding)
+                    .with_vendor_names(names),
+            ),
         };
         let mut client = match self.version {
             Some(version) => Client::over(transport, version),
             None => Client::negotiate(transport)?,
         };
         client.credentials = self.credentials;
+        client.products = self.products;
         Ok(client)
     }
 }

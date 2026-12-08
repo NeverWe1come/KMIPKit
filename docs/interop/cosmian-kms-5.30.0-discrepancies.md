@@ -75,7 +75,7 @@ object of the suite left on the server.
 | D2 | JSON requests: *Unique Identifier* enumeration `IDPlaceholder` taken as an identifier text | JSON | **Cosmian KMS** |
 | D3 | JSON responses: enumeration names the library cannot read (`PKCS1v15`, `CURVEED25519`, `OpenPgpSecretKey`, *Opaque Data Type*) | JSON | **Cosmian KMS** (one part: **KMIPKit**, minor) |
 | D4 | JSON requests: tag name `PKCS_12FriendlyName` not recognised | JSON | **Cosmian KMS** |
-| D5 | JSON requests: Cosmian's extension structure for *Certify* not recognised by its hexadecimal tag | JSON | **Undetermined** (inferred) |
+| D5 | JSON requests: Cosmian's extension structure for *Certify* not recognised by its hexadecimal tag | JSON | **Cosmian KMS** (determined on 2026-12-08, see D5) |
 | D6 | *Short Unique Identifier* returned as a Text String | all | **Cosmian KMS** |
 | D7 | *Protection Period*, *Rotate Interval*, *Rotate Offset* returned as Long Integer | all | **Cosmian KMS** |
 | D8 | *Rotate Name* must be a Text String, and equal to the key's identifier | all | **Cosmian KMS** |
@@ -269,6 +269,17 @@ JSON reader does not match the hexadecimal tag with its own extension. No check
 sends the name instead, because the library has no name for a vendor tag and
 the suite does not write tags by hand. Since the structure is itself outside
 the standard (D13), the standard does not decide it.
+
+
+**Update, 2026-12-08: determined. Verdict: Cosmian KMS.** With the tables of
+`vendors/cosmian/` the library can write the tag by name
+(`ExtensionNames::ByName`), and the test
+`cosmian_takes_and_gives_its_own_items` of `tests/interop.rs` sends the same
+*Certify* both ways over JSON/HTTPS: with `"tag":"CertificateAttributes"` it
+is performed, with `"tag":"0x540001"` it is refused with the message above.
+The server does not match the hexadecimal form of its own tag, which is the
+form Profiles 2.1 §5.5.1.6 gives for a tag without a normalized name. The
+check of this suite still sends hexadecimal, so its row is unchanged.
 
 ---
 
@@ -720,5 +731,5 @@ the maintainers:
 | *Set Constraints* with a Crypto Officer; *PKCS#11* with an HSM; *Interop* enabled | Need a different server configuration. |
 | FIPS build of the server | Only the non-FIPS image is installed; algorithm availability differs there. |
 | Covercrypt, and Cosmian's non-KMIP REST endpoints | Not KMIP. |
-| The vendor structure of *Certify* written by name in JSON (D5) | The library has no name for vendor tags. |
+| The vendor structure of *Certify* written by name in JSON (D5) | Not by this suite. Tested on 2026-12-08 by `tests/interop.rs`, once the library had names for vendor tags: see the update in D5. |
 | Authentication other than the client certificate (plus the *Login* ticket and a Username/Password credential in the header, which were tested) | Not configured on this server. |

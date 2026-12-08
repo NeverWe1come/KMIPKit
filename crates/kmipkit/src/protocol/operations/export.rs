@@ -53,6 +53,9 @@ pub struct ExportResponse {
     pub raw_json: Raw,
     /// The response message as it arrived, if it was XML.
     pub raw_xml: Raw,
+    /// The fields of the payload with a vendor's tag, as they arrived (see
+    /// [`vendors`](crate::vendors)).
+    pub extensions: Vec<Ttlv>,
 }
 
 // Written by hand: the object is a field whose tag depends on its type.
@@ -61,6 +64,10 @@ impl Response for ExportResponse {
         self.raw_ttlv = raw.ttlv;
         self.raw_json = raw.json;
         self.raw_xml = raw.xml;
+    }
+
+    fn extensions(&self) -> &[Ttlv] {
+        &self.extensions
     }
 }
 
@@ -75,6 +82,9 @@ impl Payload for ExportResponse {
         )?;
         <Required<Attributes>>::put(&mut response, Tag::Attributes, &self.attributes)?;
         response.put_item(self.object.encode(version)?);
+        for extension in &self.extensions {
+            response.put_item(extension.clone());
+        }
         Ok(response.into_fields())
     }
 
@@ -91,6 +101,7 @@ impl Payload for ExportResponse {
             raw_ttlv: Raw::default(),
             raw_json: Raw::default(),
             raw_xml: Raw::default(),
+            extensions: response.extensions(),
         };
         response.finish()?;
         Ok(decoded)

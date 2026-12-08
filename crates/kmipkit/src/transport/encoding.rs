@@ -10,7 +10,7 @@ use std::io::Read;
 use zeroize::Zeroizing;
 
 use super::{Error, Received};
-use crate::codec;
+use crate::codec::{self, VendorNames};
 use crate::ttlv::{self, Limits};
 
 /// How messages are written on the connection. Every KMIP server speaks TTLV;
@@ -41,28 +41,36 @@ impl Encoding {
     ///
     /// The result is erased when dropped: it holds whatever secrets the
     /// message does.
+    ///
+    /// `names` says how the items of vendors are written in JSON and XML.
     pub(super) fn write(
         self,
         message: &[u8],
         limits: &Limits,
+        names: &VendorNames,
     ) -> Result<Zeroizing<Vec<u8>>, Error> {
-        let text = |encode: fn(&ttlv::Ttlv) -> Result<String, codec::Error>| {
+        let text = |encode: fn(&ttlv::Ttlv, &VendorNames) -> Result<String, codec::Error>| {
             let tree = ttlv::decode_with(message, limits).map_err(Error::Framing)?;
-            let text = encode(&tree).map_err(|e| Error::Encoding(e.to_string()))?;
+            let text = encode(&tree, names).map_err(|e| Error::Encoding(e.to_string()))?;
             Ok(Zeroizing::new(text.into_bytes()))
         };
         match self {
             Encoding::Ttlv => Ok(Zeroizing::new(message.to_vec())),
-            Encoding::Json => text(codec::json::encode),
-            Encoding::Xml => text(codec::xml::encode),
+            Encoding::Json => text(codec::json::encode_naming),
+            Encoding::Xml => text(codec::xml::encode_naming),
         }
     }
 
     /// Reads a message in this encoding and returns it in TTLV.
     /// The text of a JSON or XML message is erased here; the TTLV returned
     /// is the caller's to erase.
-    pub(super) fn read(self, message: Vec<u8>, limits: &Limits) -> Result<Vec<u8>, Error> {
-        let received = self.read_keeping_text(message, limits)?;
+    pub(super) fn read(
+        self,
+        message: Vec<u8>,
+        limits: &Limits,
+        names: &VendorNames,
+    ) -> Result<Vec<u8>, Error> {
+        let received = self.read_keeping_text(message, limits, names)?;
         drop(received.text.map(|(_, text)| Zeroizing::new(text)));
         Ok(received.ttlv)
     }
@@ -73,21 +81,23 @@ impl Encoding {
         self,
         message: Vec<u8>,
         limits: &Limits,
+        names: &VendorNames,
     ) -> Result<Received, Error> {
-        let decode: fn(&str, &Limits) -> Result<ttlv::Ttlv, codec::Error> = match self {
+        type Decode = fn(&str, &Limits, &VendorNames) -> Result<ttlv::Ttlv, codec::Error>;
+        let decode: Decode = match self {
             Encoding::Ttlv => {
                 return Ok(Received {
                     ttlv: message,
                     text: None,
                 });
             }
-            Encoding::Json => codec::json::decode_with,
-            Encoding::Xml => codec::xml::decode_with,
+            Encoding::Json => codec::json::decode_naming,
+            Encoding::Xml => codec::xml::decode_naming,
         };
         let mut message = Zeroizing::new(message);
         let invalid = |why: String| Error::Encoding(why);
         let text = std::str::from_utf8(&message).map_err(|e| invalid(e.to_string()))?;
-        let tree = decode(text, limits).map_err(|e| invalid(e.to_string()))?;
+        let tree = decode(text, limits, names).map_err(|e| invalid(e.to_string()))?;
         let ttlv = ttlv::encode(&tree).map_err(|e| invalid(e.to_string()))?;
         Ok(Received {
             ttlv,
