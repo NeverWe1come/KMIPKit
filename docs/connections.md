@@ -123,9 +123,47 @@ client.encrypt(&key, data).send()?;
 
 ## From asynchronous code
 
-The client is synchronous; an asynchronous one is planned
-([decision 0015](decisions/0015-async-is-a-second-client.md)). Until then, a
-pool and the runtime's thread pool for blocking work do the job. With tokio:
+On tokio, with the feature `tokio`, there is a second client that does not
+block a thread while a request is in flight, `kmipkit::aio::Client`
+([decision 0015](decisions/0015-async-is-a-second-client.md)):
+
+```toml
+kmipkit = { version = "0.1", features = ["tokio"] }
+```
+
+```rust
+let mut client = Client::builder("kms.example.com")
+    .tls(tls)
+    .connect_async()            // instead of connect()
+    .await?;
+let created = client.create_aes_key(256).name("backups").send().await?;
+```
+
+It is the same client with `.await` after `send()`. Everything on this page
+holds for it, because it is the same code: the builder and its options,
+reconnection, what `Retry` repeats and what it never does, connections per
+request, the trace. What differs:
+
+| | Synchronous | Asynchronous |
+|---|---|---|
+| Connecting | `.connect()` | `.connect_async().await` |
+| Pool | `.pool(n)`, `pool.get()` | `.pool_async(n)`, `pool.get().await`: waiting for a connection does not block a thread |
+| Waiting before a retry | sleeps the thread | sleeps the task |
+| Timeout (`TlsConfig::timeout`) | of each read and write on the socket | of each step: connecting, the handshake, writing a request, each part of reading its response |
+| A transport of your own | `Transport`, `Client::over` | `aio::AsyncTransport`, `aio::Client::over` |
+| Answering the server's requests (`serve`, `s2c`) | yes | not yet |
+
+A client serves one request at a time; tasks that talk to the server at once
+share an `aio::Pool`. Dropping the future of a call before it ends (in a
+`select!`, or with a timeout around it) abandons the exchange half way: the
+client opens another connection for its next call, and whether the server
+performed the abandoned request is not known, as with any lost connection.
+
+`crates/kmipkit/examples/async_pool.rs` is a complete program.
+
+On another runtime, or without the feature, the synchronous client works
+from asynchronous code on the runtime's threads for blocking work, with a
+`Pool` sized for the requests in flight:
 
 ```rust
 let pool = pool.clone();
@@ -137,10 +175,8 @@ let created = tokio::task::spawn_blocking(move || {
 .expect("the task ran")?;
 ```
 
-Size the pool for the number of requests in flight; `spawn_blocking` threads
-that find it empty wait there, without blocking the runtime.
-
 ## Tests
 
 `crates/kmipkit/tests/connection.rs` runs all of this over real TLS on the
-loopback interface, against a server that closes its connections.
+loopback interface, against a server that closes its connections, and
+`crates/kmipkit/tests/aio.rs` does the same with the asynchronous client.

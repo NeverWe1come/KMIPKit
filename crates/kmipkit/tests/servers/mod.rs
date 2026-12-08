@@ -1,0 +1,255 @@
+//! Servers on the loopback interface in front of the fake server
+//! (`fake/mod.rs`), for the tests of the synchronous client and of the
+//! asynchronous one: KMIP over TLS, over HTTPS, and in JSON or XML straight
+//! over TLS. They run on threads of their own until the test process ends.
+//!
+//! The HTTP server is as small as the client's side of it, but written
+//! separately: it checks that requests are what the *HTTPS Profiles* of the
+//! KMIP profiles ask for and answers in the ways a real server may (keeping
+//! the connection, closing it, in chunks).
+
+#![allow(dead_code)]
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
+
+use kmipkit::transport::Encoding;
+use kmipkit::{Version, codec, ttlv};
+use openssl::ssl::{SslStream, SslVersion};
+
+use crate::certificates::Certificates;
+use crate::fake::FakeServer;
+
+/// A server on a loopback port, whose state the test can look at.
+pub struct Server {
+    pub port: u16,
+    pub state: Arc<Mutex<FakeServer>>,
+    /// How many connections it has accepted.
+    pub connections: Arc<AtomicUsize>,
+}
+
+/// Starts a server that serves every connection on a thread of its own and
+/// closes each after `requests_per_connection` requests, as a server does
+/// with a connection it considers idle. Zero means it never closes one.
+pub fn serve(certificates: &Certificates, requests_per_connection: usize) -> Server {
+    let acceptor = certificates.acceptor(SslVersion::TLS1_3).build();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let state = Arc::new(Mutex::new(FakeServer::new(&[Version::V2_1])));
+    let connections = Arc::new(AtomicUsize::new(0));
+    let (shared, counter) = (Arc::clone(&state), Arc::clone(&connections));
+    thread::spawn(move || {
+        for connection in listener.incoming() {
+            let Ok(mut stream) = acceptor.accept(connection.unwrap()) else {
+                continue;
+            };
+            counter.fetch_add(1, Ordering::SeqCst);
+            let state = Arc::clone(&shared);
+            thread::spawn(move || {
+                let mut served = 0;
+                while let Some(request) = read_message(&mut stream) {
+                    let response = state.lock().unwrap().handle(&request);
+                    stream.write_all(&response).unwrap();
+                    served += 1;
+                    if served == requests_per_connection {
+                        break;
+                    }
+                }
+                let _ = stream.shutdown();
+            });
+        }
+    });
+    Server {
+        port,
+        state,
+        connections,
+    }
+}
+
+pub fn read_message(stream: &mut SslStream<TcpStream>) -> Option<Vec<u8>> {
+    let mut header = [0; ttlv::HEADER_LEN];
+    stream.read_exact(&mut header).ok()?;
+    let length = ttlv::message_length(&header, &ttlv::Limits::default()).ok()?;
+    let mut message = vec![0; length];
+    message[..ttlv::HEADER_LEN].copy_from_slice(&header);
+    stream.read_exact(&mut message[ttlv::HEADER_LEN..]).ok()?;
+    Some(message)
+}
+
+/// How the test server ends its responses.
+#[derive(Clone, Copy)]
+pub enum Reply {
+    /// With a `Content-Length`, keeping the connection open.
+    KeepAlive,
+    /// With a `Content-Length`, closing the connection after each one.
+    Close,
+    /// In chunks.
+    Chunked,
+}
+
+/// What the server saw: the connection and `Content-Type` of each request.
+pub type Seen = Arc<Mutex<Vec<(usize, String)>>>;
+
+/// Translates a message between an encoding and TTLV.
+pub fn to_ttlv(encoding: Encoding, message: &[u8]) -> Option<Vec<u8>> {
+    let text = || std::str::from_utf8(message).ok();
+    let tree = match encoding {
+        Encoding::Ttlv => return Some(message.to_vec()),
+        Encoding::Json => codec::json::decode(text()?).ok()?,
+        Encoding::Xml => codec::xml::decode(text()?).ok()?,
+    };
+    ttlv::encode(&tree).ok()
+}
+
+pub fn from_ttlv(encoding: Encoding, message: Vec<u8>) -> Vec<u8> {
+    let tree = || ttlv::decode(&message).unwrap();
+    match encoding {
+        Encoding::Ttlv => message,
+        Encoding::Json => codec::json::encode(&tree()).unwrap().into_bytes(),
+        Encoding::Xml => codec::xml::encode(&tree()).unwrap().into_bytes(),
+    }
+}
+
+/// Starts an HTTPS KMIP server on a free loopback port. It serves
+/// connections one after another until the test process ends.
+pub fn serve_https(certificates: &Certificates, reply: Reply) -> (u16, Seen) {
+    let acceptor = certificates.acceptor(SslVersion::TLS1_3).build();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let seen = Seen::default();
+    let log = seen.clone();
+    thread::spawn(move || {
+        let mut server = FakeServer::new(&[Version::V3_0, Version::V2_1]);
+        for (connection, tcp) in listener.incoming().enumerate() {
+            let Ok(stream) = acceptor.accept(tcp.unwrap()) else {
+                continue;
+            };
+            let mut stream = BufReader::new(stream);
+            while let Some(request) = read_request(&mut stream) {
+                let (status, body) = match answer(&mut server, &request) {
+                    Ok(body) => ("200 OK", body),
+                    Err(status) => (status, Vec::new()),
+                };
+                log.lock()
+                    .unwrap()
+                    .push((connection, request.content_type.clone()));
+                let head = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: {}\r\nCache-Control: no-cache\r\n",
+                    request.content_type
+                );
+                let stream = stream.get_mut();
+                stream.write_all(head.as_bytes()).unwrap();
+                match reply {
+                    Reply::KeepAlive | Reply::Close => {
+                        let close = matches!(reply, Reply::Close);
+                        let connection = if close { "Connection: close\r\n" } else { "" };
+                        let head = format!("Content-Length: {}\r\n{connection}\r\n", body.len());
+                        stream.write_all(head.as_bytes()).unwrap();
+                        stream.write_all(&body).unwrap();
+                    }
+                    Reply::Chunked => {
+                        stream
+                            .write_all(b"Transfer-Encoding: chunked\r\n\r\n")
+                            .unwrap();
+                        for chunk in body.chunks(100) {
+                            write!(stream, "{:x}\r\n", chunk.len()).unwrap();
+                            stream.write_all(chunk).unwrap();
+                            stream.write_all(b"\r\n").unwrap();
+                        }
+                        stream.write_all(b"0\r\n\r\n").unwrap();
+                    }
+                }
+                if matches!(reply, Reply::Close) {
+                    break;
+                }
+            }
+        }
+    });
+    (port, seen)
+}
+
+/// An HTTP request, as far as this server cares.
+pub struct Request {
+    pub line: String,
+    pub content_type: String,
+    pub cache_control: String,
+    pub body: Vec<u8>,
+}
+
+pub fn read_request(stream: &mut impl BufRead) -> Option<Request> {
+    let mut line = || {
+        let mut line = String::new();
+        let read = stream.read_line(&mut line).ok()?;
+        (read > 0).then(|| line.trim_end().to_string())
+    };
+    let mut request = Request {
+        line: line()?,
+        content_type: String::new(),
+        cache_control: String::new(),
+        body: Vec::new(),
+    };
+    loop {
+        let header = line()?;
+        if header.is_empty() {
+            break;
+        }
+        let (name, value) = header.split_once(": ")?;
+        match name {
+            "Content-Type" => request.content_type = value.to_string(),
+            "Cache-Control" => request.cache_control = value.to_string(),
+            "Content-Length" => request.body = vec![0; value.parse().ok()?],
+            _ => {}
+        }
+    }
+    stream.read_exact(&mut request.body).ok()?;
+    Some(request)
+}
+
+/// The body of the response to `request`, or the HTTP status that refuses
+/// it.
+pub fn answer(server: &mut FakeServer, request: &Request) -> Result<Vec<u8>, &'static str> {
+    if request.line != "POST /kmip HTTP/1.1" {
+        return Err("404 Not Found");
+    }
+    let encoding = [Encoding::Ttlv, Encoding::Json, Encoding::Xml]
+        .into_iter()
+        .find(|encoding| encoding.content_type() == request.content_type)
+        .ok_or("415 Unsupported Media Type")?;
+    if request.cache_control != "no-cache" {
+        return Err("400 Bad Request");
+    }
+    let message = to_ttlv(encoding, &request.body).ok_or("400 Bad Request")?;
+    Ok(from_ttlv(encoding, server.handle(&message)))
+}
+
+/// Starts a server that speaks `encoding` straight over TLS: a message ends
+/// where its document does.
+pub fn serve_text(certificates: &Certificates, encoding: Encoding) -> u16 {
+    let acceptor = certificates.acceptor(SslVersion::TLS1_3).build();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    thread::spawn(move || {
+        let mut server = FakeServer::new(&[Version::V2_1]);
+        for tcp in listener.incoming() {
+            let Ok(mut stream) = acceptor.accept(tcp.unwrap()) else {
+                continue;
+            };
+            let mut received = Vec::new();
+            let mut chunk = [0; 4096];
+            while let Ok(read @ 1..) = stream.read(&mut chunk) {
+                received.extend_from_slice(&chunk[..read]);
+                // A document that is not complete does not decode.
+                if let Some(request) = to_ttlv(encoding, &received) {
+                    let mut response = from_ttlv(encoding, server.handle(&request));
+                    response.push(b'\n');
+                    stream.write_all(&response).unwrap();
+                    received.clear();
+                }
+            }
+        }
+    });
+    port
+}

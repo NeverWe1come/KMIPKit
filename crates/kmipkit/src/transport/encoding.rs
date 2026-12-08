@@ -147,8 +147,22 @@ impl Encoding {
     }
 }
 
+impl Encoding {
+    /// What finds the end of a document in this encoding on a stream that
+    /// says nothing else about it; `None` for TTLV, which carries its
+    /// length.
+    #[cfg(feature = "tokio")]
+    pub(super) fn document_end(self) -> Option<Box<dyn DocumentEnd + Send>> {
+        match self {
+            Encoding::Ttlv => None,
+            Encoding::Json => Some(Box::new(JsonEnd::default())),
+            Encoding::Xml => Some(Box::new(XmlEnd::default())),
+        }
+    }
+}
+
 /// Finds the end of a document as its bytes arrive.
-trait DocumentEnd {
+pub(super) trait DocumentEnd {
     /// Takes the next byte; true if it is the last one of the document.
     fn ends_with(&mut self, byte: u8) -> bool;
 }
@@ -163,24 +177,39 @@ fn read_document(
     let mut chunk = [0; 8192];
     loop {
         let read = stream.read(&mut chunk)?;
-        if read == 0 {
-            return Err(Error::Io(std::io::ErrorKind::UnexpectedEof.into()));
-        }
-        for (index, byte) in chunk[..read].iter().enumerate() {
-            if end.ends_with(*byte) {
-                // Nothing follows a response but, at most, a line break.
-                document.extend_from_slice(&chunk[..=index]);
-                return Ok(document);
-            }
-        }
-        document.extend_from_slice(&chunk[..read]);
-        if document.len() > limits.max_message_size {
-            return Err(Error::Encoding(format!(
-                "the message is larger than {} bytes",
-                limits.max_message_size
-            )));
+        if document_ends(&mut document, &chunk[..read], &mut end, limits)? {
+            return Ok(document);
         }
     }
+}
+
+/// Adds to `document` the bytes just read from a stream, up to the last one
+/// of the document if it is among them: true then. Reading nothing means
+/// the stream ended before the document did.
+pub(super) fn document_ends(
+    document: &mut Vec<u8>,
+    read: &[u8],
+    end: &mut (impl DocumentEnd + ?Sized),
+    limits: &Limits,
+) -> Result<bool, Error> {
+    if read.is_empty() {
+        return Err(Error::Io(std::io::ErrorKind::UnexpectedEof.into()));
+    }
+    for (index, byte) in read.iter().enumerate() {
+        if end.ends_with(*byte) {
+            // Nothing follows a response but, at most, a line break.
+            document.extend_from_slice(&read[..=index]);
+            return Ok(true);
+        }
+    }
+    document.extend_from_slice(read);
+    if document.len() > limits.max_message_size {
+        return Err(Error::Encoding(format!(
+            "the message is larger than {} bytes",
+            limits.max_message_size
+        )));
+    }
+    Ok(false)
 }
 
 /// The end of a JSON document: the bracket that closes the first one opened,

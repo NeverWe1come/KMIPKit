@@ -20,7 +20,7 @@ supersedes the old one and both stay.
 | [0012](0012-vendor-extensions.md) | Vendor extensions are tables per vendor, named by type | Accepted |
 | [0013](0013-standard-first-flexible-on-request.md) | The standard is the default; flexibility is an option | Accepted |
 | [0014](0014-connections-reconnect-retry-pool.md) | The client reconnects; it repeats only what only reads | Accepted |
-| [0015](0015-async-is-a-second-client.md) | Async will be a second client over the same core | Accepted (design) |
+| [0015](0015-async-is-a-second-client.md) | Async is a second client over the same core | Accepted, implemented |
 | [0016](0016-verification-is-its-own-project.md) | Verifying a server is a project of its own, for any server | Accepted |
 
 To add a record, copy the structure of an existing one, take the next number,

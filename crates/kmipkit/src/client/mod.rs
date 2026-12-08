@@ -44,8 +44,11 @@
 //! written, and responses read, for that version; the calls are the same for
 //! every version.
 
+#[cfg(feature = "tokio")]
+pub(crate) mod aio;
 mod batch;
 mod calls;
+mod core;
 mod pool;
 mod trace;
 
@@ -58,29 +61,25 @@ pub use crate::protocol::attributes::WithAttributes;
 
 use std::fmt;
 use std::io;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
+use self::core::Core;
 use trace::Tracer;
-use zeroize::Zeroizing;
 
-use crate::codec::{self, Naming};
+use crate::Version;
+use crate::codec::Naming;
 use crate::protocol::attributes::Attribute;
 use crate::protocol::credential::Credential;
-use crate::protocol::message::{
-    RequestBatchItem, RequestMessage, ResponseBatchItem, ResponseMessage,
-};
-use crate::protocol::operations::{
-    DiscoverVersionsRequest, Operation, Payload, ProtocolVersion, Raw, RawMessages, Response,
-};
+use crate::protocol::message::{RequestMessage, ResponseBatchItem, ResponseMessage};
+use crate::protocol::operations::{Operation, Payload, ProtocolVersion, RawMessages, Response};
 use crate::protocol::{self, Enumerated};
 use crate::s2c;
 use crate::spec::{self, AsynchronousIndicator, EndpointRole, ResultReason, ResultStatus};
 use crate::transport::https::{DEFAULT_PATH, HttpsTransport};
 use crate::transport::tls::{DEFAULT_PORT, TlsConfig, TlsTransport};
 use crate::transport::{self, Encoding, Transport};
-use crate::ttlv::{self, Limits, TagId};
+use crate::ttlv::{self, TagId};
 use crate::vendors::{Product, ProductVersion};
-use crate::{Secret, Version};
 
 /// Why a call to the server failed. [`Error::hint`] says what may fix it.
 #[derive(Debug)]
@@ -483,14 +482,8 @@ pub struct Client {
     transport: Option<Box<dyn Transport>>,
     /// How the connection was opened, if the client did it.
     connector: Option<Box<ClientBuilder>>,
-    retry: Retry,
-    connection: Connection,
-    tracer: Option<Tracer>,
-    version: Version,
-    credentials: Vec<Credential>,
-    products: Vec<Product>,
-    unreadable_attributes: UnreadableAttributes,
-    limits: Limits,
+    /// Everything that is not the connection.
+    core: Core,
 }
 
 impl Client {
@@ -525,14 +518,7 @@ impl Client {
         Client {
             transport: Some(Box::new(transport)),
             connector: None,
-            retry: Retry::never(),
-            connection: Connection::Persistent,
-            tracer: None,
-            version,
-            credentials: Vec::new(),
-            products: Vec::new(),
-            unreadable_attributes: UnreadableAttributes::Fail,
-            limits: Limits::default(),
+            core: Core::new(version),
         }
     }
 
@@ -544,49 +530,17 @@ impl Client {
     /// 2.0.
     pub fn negotiate(transport: impl Transport + 'static) -> Result<Client, Error> {
         let mut client = Client::over(transport, Version::LATEST);
-        let newest_first = || Version::ALL.into_iter().rev();
-        let request = DiscoverVersionsRequest {
-            protocol_versions: newest_first().map(ProtocolVersion::from).collect(),
-        };
         let mut refusal = None;
-        for version in newest_first() {
-            client.version = version;
+        for version in core::newest_first() {
+            client.core.version = version;
             // Discover Versions needs no authentication, so no credentials.
-            match client.exchange(&request, &[], None, &[]) {
-                Ok(response) => {
-                    let server = response.protocol_versions;
-                    let Some(shared) = server.iter().find_map(|listed| listed.supported()) else {
-                        return Err(Error::NoCommonVersion { server });
-                    };
-                    client.version = shared;
+            let answer = client.exchange(&core::discover(), false, None, &[]);
+            match core::agreed(answer)? {
+                Ok(shared) => {
+                    client.core.version = shared;
                     return Ok(client);
                 }
-                // A server that does not speak this version refuses the
-                // request (`Error::Server`).
-                //
-                // INTEROP
-                // Date:     2026-12-07
-                // Server:   Cosmian KMS 5.30.0
-                // Change:   an answer that cannot be read (`Protocol`,
-                //           `Decode`, `Transport(Encoding)`) also counts as a
-                //           refusal of this version, and the next one is tried.
-                // Reason:   the server answers a KMIP 3.0 request with a
-                //           message whose header says 3.0 but has the 2.x
-                //           layout (Batch Count) and, in JSON, the Result
-                //           Reason "Unsupported_Protocol_Version".
-                // Standard: a message has the layout of the version in its
-                //           header (KMIP 2.1 §9.16 and 3.0 §9.14, Protocol
-                //           Version), and the names of the Profiles
-                //           ("UnsupportedProtocolVersion").
-                // Tested:   `negotiation_goes_on_after_an_unreadable_answer`
-                //           (tests/client.rs); docs/interop.md.
-                Err(
-                    error @ (Error::Server { .. }
-                    | Error::Protocol(_)
-                    | Error::Decode(_)
-                    | Error::Transport(transport::Error::Encoding(_))),
-                ) => refusal = Some(error),
-                Err(error) => return Err(error),
+                Err(error) => refusal = Some(error),
             }
         }
         Err(refusal.expect("there is at least one version"))
@@ -595,7 +549,7 @@ impl Client {
     /// Sends `credential` with every request from now on. May be called
     /// several times; the credentials are sent in that order.
     pub fn add_credential(&mut self, credential: Credential) {
-        self.credentials.push(credential);
+        self.core.credentials.push(credential);
     }
 
     /// Says which product the server is, so that a request using something
@@ -606,24 +560,24 @@ impl Client {
     /// The names the product uses in JSON and XML are the transport's to
     /// know: [`ClientBuilder::vendor`] tells both.
     pub fn add_vendor(&mut self, product: impl Into<Product>) {
-        self.products.push(product.into());
+        self.core.products.push(product.into());
     }
 
     /// What to do with an attribute of a response that cannot be read: see
     /// [`ClientBuilder::unreadable_attributes`].
     pub fn set_unreadable_attributes(&mut self, unreadable: UnreadableAttributes) {
-        self.unreadable_attributes = unreadable;
+        self.core.unreadable_attributes = unreadable;
     }
 
     /// Gives every exchange from now on to `function`, as it happens: see
     /// [`ClientBuilder::trace`].
     pub fn set_trace(&mut self, function: impl Fn(&Event) + Send + Sync + 'static) {
-        self.tracer = Some(Tracer::new(function));
+        self.core.tracer = Some(Tracer::new(function));
     }
 
     /// The KMIP version this client speaks.
     pub fn version(&self) -> Version {
-        self.version
+        self.core.version
     }
 
     /// Exchanges roles with the server (*Set Endpoint Role*) and answers the
@@ -670,143 +624,33 @@ impl Client {
         asynchronous: Option<AsynchronousIndicator>,
         extensions: &[ttlv::Ttlv],
     ) -> Result<O::Response, Error> {
-        let credentials = std::mem::take(&mut self.credentials);
-        let result = self.exchange(request, &credentials, asynchronous, extensions);
-        self.credentials = credentials;
-        self.traced(result)
-    }
-
-    /// Tells the trace about the error of a call, if it failed.
-    fn traced<T>(&self, result: Result<T, Error>) -> Result<T, Error> {
-        if let Err(error) = &result {
-            self.emit(|| Event::Failed {
-                error: error.to_string(),
-                hint: error.hint(),
-            });
-        }
-        result
-    }
-
-    /// Gives an event to the trace, if there is one. The event is only
-    /// made if somebody listens.
-    fn emit(&self, event: impl FnOnce() -> Event) {
-        if let Some(tracer) = &self.tracer {
-            tracer.emit(&event());
-        }
-    }
-
-    /// The message that asks for one request.
-    fn message<O: Operation>(
-        &self,
-        request: &O,
-        credentials: &[Credential],
-        asynchronous: Option<AsynchronousIndicator>,
-        extensions: &[ttlv::Ttlv],
-    ) -> Result<RequestMessage, Error> {
-        let mut fields = request.encode(self.version)?;
-        fields.extend_from_slice(extensions);
-        let item = RequestBatchItem::new(O::OPERATION, fields);
-        let mut message = RequestMessage::new(self.version, vec![item]);
-        message.header.credentials = credentials.to_vec();
-        message.header.asynchronous_indicator = asynchronous.map(Into::into);
-        Ok(message)
-    }
-
-    /// A message as the tree that would be sent, after every check that
-    /// needs no server: it can be written in the connection's KMIP version
-    /// and uses nothing the declared products do not have.
-    fn checked(&self, message: &RequestMessage) -> Result<ttlv::Ttlv, Error> {
-        let tree = message.encode()?;
-        for product in &self.products {
-            if let (Some(what), Some(version)) = (product.missing_in(&tree), product.version) {
-                return Err(Error::NotInProduct {
-                    what,
-                    product: product.vendor.product,
-                    version,
-                });
-            }
-        }
-        Ok(tree)
-    }
-
-    /// What [`Call::preview`] and [`Call::validate`] do: the message of one
-    /// request, checked and encoded, without sending it.
-    fn prepared<O: Operation>(
-        &self,
-        request: &O,
-        asynchronous: Option<AsynchronousIndicator>,
-        extensions: &[ttlv::Ttlv],
-    ) -> Result<ttlv::Ttlv, Error> {
-        let message = self.message(request, &self.credentials, asynchronous, extensions)?;
-        let tree = self.checked(&message)?;
-        // The size and depth limits of TTLV are checked by encoding.
-        drop(Zeroizing::new(ttlv::encode(&tree)?));
-        Ok(tree)
+        let result = self.exchange(request, true, asynchronous, extensions);
+        self.core.traced(result)
     }
 
     fn exchange<O: Operation>(
         &mut self,
         request: &O,
-        credentials: &[Credential],
+        authenticated: bool,
         asynchronous: Option<AsynchronousIndicator>,
         extensions: &[ttlv::Ttlv],
     ) -> Result<O::Response, Error> {
-        let message = self.message(request, credentials, asynchronous, extensions)?;
+        let message = self
+            .core
+            .message(request, authenticated, asynchronous, extensions)?;
         let (response, raw) = self.round_trip(&message)?;
-        let [item] = response.batch_items.as_slice() else {
-            return Err(Error::UnexpectedResponse(format!(
-                "{} batch items for one request",
-                response.batch_items.len()
-            )));
-        };
-        result::<O>(
-            item,
-            response.header.version,
-            &raw,
-            self.unreadable_attributes,
-        )
+        self.core.answer::<O>(&response, &raw)
     }
 
     /// Sends a message and returns the server's, whatever it says, read and
-    /// as it arrived: the one place where messages are encoded, travel and
-    /// are decoded.
+    /// as it arrived. Everything but carrying the bytes is the [`Core`]'s.
     fn round_trip(
         &mut self,
         message: &RequestMessage,
     ) -> Result<(ResponseMessage, RawMessages), Error> {
-        // Both encoded messages are erased when dropped, like the trees they
-        // are converted from and to: a request or a response can carry a key.
-        let tree = self.checked(message)?;
-        let bytes = Zeroizing::new(ttlv::encode(&tree)?);
-        self.emit(|| Event::Request {
-            message: codec::describe(&tree),
-        });
-        let started = Instant::now();
-        let repeatable = message
-            .batch_items
-            .iter()
-            .all(|item| is_repeatable(&item.operation));
-        let received = self.carry(&bytes, repeatable)?;
-        let ttlv = Secret::new(received.ttlv);
-        let text = received
-            .text
-            .map(|(encoding, text)| (encoding, Raw::new(text)));
-        let tree = ttlv::decode_with(&ttlv, &self.limits)?;
-        self.emit(|| Event::Response {
-            message: codec::describe(&tree),
-            elapsed: started.elapsed(),
-        });
-        let response = ResponseMessage::decode(&tree)?;
-
-        // The response as it arrived: in the encoding of the connection,
-        // and only in that one.
-        let mut raw = RawMessages::default();
-        match text {
-            None | Some((Encoding::Ttlv, _)) => raw.ttlv = Raw::new(ttlv),
-            Some((Encoding::Json, text)) => raw.json = text,
-            Some((Encoding::Xml, text)) => raw.xml = text,
-        }
-        Ok((response, raw))
+        let outgoing = self.core.outgoing(message)?;
+        let received = self.carry(&outgoing.bytes, outgoing.repeatable)?;
+        self.core.incoming(received, outgoing.started)
     }
 
     /// Takes an encoded request to the server and brings the response,
@@ -822,25 +666,18 @@ impl Client {
             let (error, sent) = match self.carry_once(request) {
                 Ok(received) => {
                     // Dropping the transport closes the connection.
-                    if self.connection == Connection::PerRequest && self.connector.is_some() {
+                    if self.core.connection == Connection::PerRequest && self.connector.is_some() {
                         self.transport = None;
                     }
                     return Ok(received);
                 }
                 Err(failure) => failure,
             };
-            let lost = matches!(error, transport::Error::Io(_));
             let may_repeat = self.connector.is_some() && (repeatable || !sent);
-            if !(lost && may_repeat && failures < self.retry.attempts) {
-                return Err(error.into());
+            match self.core.repeat_after(&error, may_repeat, &mut failures) {
+                Some(pause) => std::thread::sleep(pause),
+                None => return Err(error.into()),
             }
-            failures += 1;
-            self.emit(|| Event::Retrying {
-                attempt: failures,
-                attempts: self.retry.attempts,
-                error: error.to_string(),
-            });
-            std::thread::sleep(self.retry.pause(failures));
         }
     }
 
@@ -852,13 +689,7 @@ impl Client {
     ) -> Result<transport::Received, (transport::Error, bool)> {
         if self.transport.is_none() {
             let connector = self.connector.as_ref().expect("only a connector closes it");
-            // Opening one for each request is not news.
-            if self.connection == Connection::Persistent {
-                self.emit(|| Event::Reconnecting {
-                    host: connector.host.clone(),
-                    port: connector.port,
-                });
-            }
+            connector.reopening(&self.core);
             let transport = connector.open().map_err(|error| (error, false))?;
             self.transport = Some(transport);
         }
@@ -964,8 +795,8 @@ fn result<O: Operation>(
 impl fmt::Debug for Client {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Client")
-            .field("version", &self.version)
-            .field("credentials", &self.credentials.len())
+            .field("version", &self.core.version)
+            .field("credentials", &self.core.credentials.len())
             .finish_non_exhaustive()
     }
 }
@@ -1186,14 +1017,31 @@ impl ClientBuilder {
         Pool::new(self, size)
     }
 
-    /// Opens the connection, without sending anything.
-    fn open(&self) -> Result<Box<dyn Transport>, transport::Error> {
-        let (host, port) = (self.host.as_str(), self.port);
-        let names = Naming {
+    /// Tells the trace of a client that it opens its connection again.
+    /// Opening one for each request is not news.
+    pub(crate) fn reopening(&self, core: &Core) {
+        if core.connection == Connection::Persistent {
+            core.emit(|| Event::Reconnecting {
+                host: self.host.clone(),
+                port: self.port,
+            });
+        }
+    }
+
+    /// How the items of vendors and the enumerations are written in JSON
+    /// and XML on the connections of this builder.
+    pub(crate) fn naming(&self) -> Naming {
+        Naming {
             vendors: self.products.iter().map(|product| product.vendor).collect(),
             vendor_names: self.extension_names == ExtensionNames::ByName,
             hexadecimal_enumerations: self.enumeration_names == EnumerationNames::Hexadecimal,
-        };
+        }
+    }
+
+    /// Opens the connection, without sending anything.
+    fn open(&self) -> Result<Box<dyn Transport>, transport::Error> {
+        let (host, port) = (self.host.as_str(), self.port);
+        let names = self.naming();
         Ok(match &self.http_path {
             Some(path) => Box::new(
                 HttpsTransport::connect(host, port, &self.tls)?
@@ -1217,13 +1065,8 @@ impl ClientBuilder {
             None => Client::negotiate(transport)?,
         };
         // A connection opened later speaks the version agreed now.
-        self.version = Some(client.version);
-        client.credentials = std::mem::take(&mut self.credentials);
-        client.products = self.products.clone();
-        client.unreadable_attributes = self.unreadable_attributes;
-        client.retry = self.retry;
-        client.connection = self.connection;
-        client.tracer = self.tracer.clone();
+        self.version = Some(client.core.version);
+        client.core.configure(&mut self);
         if self.connection == Connection::PerRequest {
             client.transport = None;
         }

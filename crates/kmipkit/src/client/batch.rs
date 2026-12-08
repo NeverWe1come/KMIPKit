@@ -37,7 +37,9 @@ use super::{Client, Error, UnreadableAttributes, result};
 use crate::Version;
 #[cfg(doc)]
 use crate::protocol::Identifier;
-use crate::protocol::message::{RequestBatchItem, RequestMessage, ResponseBatchItem};
+use crate::protocol::message::{
+    RequestBatchItem, RequestMessage, ResponseBatchItem, ResponseMessage,
+};
 use crate::protocol::operations::{Operation, Raw, RawMessages};
 use crate::spec::{AsynchronousIndicator, BatchErrorContinuationOption, Enumeration, Tag};
 
@@ -45,8 +47,10 @@ use crate::spec::{AsynchronousIndicator, BatchErrorContinuationOption, Enumerati
 /// [`send`](Batch::send). Made by [`Client::batch`].
 #[derive(Debug)]
 #[must_use = "a batch does nothing until it is sent"]
-pub struct Batch<'c> {
-    client: &'c mut Client,
+pub struct Batch<'c, C = Client> {
+    pub(crate) client: &'c mut C,
+    /// The KMIP version of the client.
+    version: Version,
     items: Vec<RequestBatchItem>,
     on_error: Option<BatchErrorContinuationOption>,
     asynchronous: Option<AsynchronousIndicator>,
@@ -78,23 +82,38 @@ impl Client {
     /// Starts a batch: several requests sent in one message and performed
     /// in order. See [`Batch`].
     pub fn batch(&mut self) -> Batch<'_> {
+        let version = self.core.version;
+        Batch::new(self, version)
+    }
+}
+
+/// A batch as a message, and what is needed to read the answer to it.
+pub(crate) struct Sealed {
+    pub(crate) message: RequestMessage,
+    requests: usize,
+    /// Whether each request carries an identifier the answer returns.
+    identified: bool,
+}
+
+impl<'c, C> Batch<'c, C> {
+    /// An empty batch of `client`, which speaks KMIP `version`.
+    pub(crate) fn new(client: &'c mut C, version: Version) -> Batch<'c, C> {
         Batch {
-            client: self,
+            client,
+            version,
             items: Vec::new(),
             on_error: None,
             asynchronous: None,
         }
     }
-}
 
-impl Batch<'_> {
     /// Adds a request, to be performed after those already added. Fails if
     /// the request cannot be written for the connection's KMIP version.
     ///
     /// The fluent calls build requests too: finish them with
     /// [`Call::into_request`](super::Call::into_request) instead of `send`.
     pub fn add<O: Operation>(&mut self, request: &O) -> Result<Receipt<O>, Error> {
-        let payload = request.encode(self.client.version)?;
+        let payload = request.encode(self.version)?;
         self.items
             .push(RequestBatchItem::new(O::OPERATION, payload));
         Ok(Receipt {
@@ -120,33 +139,56 @@ impl Batch<'_> {
         self
     }
 
+    /// The message of the batch, to which the client adds its credentials,
+    /// and the client that sends it.
+    pub(crate) fn seal(self) -> (&'c mut C, Sealed) {
+        // Where a message has them (KMIP 2.0 and 2.1), the server returns
+        // the identifier of each request with its answer.
+        let identified = Tag::UniqueBatchItemId.is_defined_in(self.version);
+        let mut items = self.items;
+        if identified {
+            for (index, item) in items.iter_mut().enumerate() {
+                item.unique_batch_item_id = Some(identifier(index));
+            }
+        }
+        let requests = items.len();
+        let mut message = RequestMessage::new(self.version, items);
+        message.header.batch_error_continuation_option = self.on_error.map(Into::into);
+        message.header.asynchronous_indicator = self.asynchronous.map(Into::into);
+        let sealed = Sealed {
+            message,
+            requests,
+            identified,
+        };
+        (self.client, sealed)
+    }
+}
+
+impl Batch<'_> {
     /// Sends the batch, with the client's credentials, and returns the
     /// answer to each request.
     ///
     /// Fails if the batch is empty, cannot be sent, or the answer is not
     /// valid KMIP. A request the server refuses is not a failure here: its
     /// error is what [`BatchResults::get`] returns for it.
-    pub fn send(mut self) -> Result<BatchResults, Error> {
-        let version = self.client.version;
-        // Where a message has them (KMIP 2.0 and 2.1), the server returns
-        // the identifier of each request with its answer.
-        let identified = Tag::UniqueBatchItemId.is_defined_in(version);
-        if identified {
-            for (index, item) in self.items.iter_mut().enumerate() {
-                item.unique_batch_item_id = Some(identifier(index));
-            }
-        }
-        let requests = self.items.len();
-        let mut message = RequestMessage::new(version, self.items);
-        message.header.batch_error_continuation_option = self.on_error.map(Into::into);
-        message.header.asynchronous_indicator = self.asynchronous.map(Into::into);
+    pub fn send(self) -> Result<BatchResults, Error> {
+        let (client, mut sealed) = self.seal();
+        sealed.message.header.credentials = client.core.credentials.clone();
+        let response = client.round_trip(&sealed.message);
+        let (response, raw) = client.core.traced(response)?;
+        sealed.results(response, raw, client.core.unreadable_attributes)
+    }
+}
 
-        let credentials = std::mem::take(&mut self.client.credentials);
-        message.header.credentials = credentials;
-        let response = self.client.round_trip(&message);
-        self.client.credentials = std::mem::take(&mut message.header.credentials);
-        let (response, raw) = self.client.traced(response)?;
-
+impl Sealed {
+    /// The answers of the server's message, each with its request.
+    pub(crate) fn results(
+        &self,
+        response: ResponseMessage,
+        raw: RawMessages,
+        unreadable_attributes: UnreadableAttributes,
+    ) -> Result<BatchResults, Error> {
+        let (requests, identified) = (self.requests, self.identified);
         if response.batch_items.len() > requests {
             return Err(Error::UnexpectedResponse(format!(
                 "{} batch items for {requests} requests",
@@ -176,7 +218,7 @@ impl Batch<'_> {
             version: response.header.version,
             items,
             raw,
-            unreadable_attributes: self.client.unreadable_attributes,
+            unreadable_attributes,
         })
     }
 }

@@ -1,6 +1,6 @@
 //! Calls that create, store, fetch and retire managed objects.
 
-use super::{Call, calls_on_one_object, calls_with_attributes};
+use super::{Call, calls_on_one_object, calls_with_attributes, for_both_clients};
 use crate::client::Client;
 use crate::protocol::attributes::{Attribute, Name, RevocationReason, WithAttributes};
 use crate::protocol::objects::ManagedObject;
@@ -33,11 +33,11 @@ calls_on_one_object! {
     obtain_lease => ObtainLeaseRequest,
 }
 
-impl Client {
+for_both_clients! {
     /// *Create*: generates an object of `object_type` on the server. Give
     /// its attributes with the methods of the call.
-    pub fn create(&mut self, object_type: ObjectType) -> Call<'_, CreateRequest> {
-        self.call(CreateRequest {
+    pub fn create(&mut self, object_type: ObjectType) -> Call<'_, CreateRequest, Self> {
+        Call::new(self, CreateRequest {
             object_type: object_type.into(),
             attributes: Vec::new(),
             protection_storage_masks: None,
@@ -50,14 +50,14 @@ impl Client {
         &mut self,
         algorithm: CryptographicAlgorithm,
         length: i32,
-    ) -> Call<'_, CreateRequest> {
+    ) -> Call<'_, CreateRequest, Self> {
         self.create(ObjectType::SymmetricKey)
             .attribute(Attribute::CryptographicAlgorithm(algorithm.into()))
             .attribute(Attribute::CryptographicLength(length))
     }
 
     /// *Create*: generates an AES key of 128, 192 or 256 bits.
-    pub fn create_aes_key(&mut self, length: i32) -> Call<'_, CreateRequest> {
+    pub fn create_aes_key(&mut self, length: i32) -> Call<'_, CreateRequest, Self> {
         self.create_symmetric_key(CryptographicAlgorithm::Aes, length)
     }
 
@@ -67,15 +67,15 @@ impl Client {
         &mut self,
         algorithm: impl Into<Enumerated<CryptographicAlgorithm>>,
         length: i32,
-    ) -> Call<'_, CreateKeyPairRequest> {
-        self.call(CreateKeyPairRequest::default())
+    ) -> Call<'_, CreateKeyPairRequest, Self> {
+        Call::new(self, CreateKeyPairRequest::default())
             .attribute(Attribute::CryptographicAlgorithm(algorithm.into()))
             .attribute(Attribute::CryptographicLength(length))
     }
 
     /// *Register*: stores on the server an object the client has.
-    pub fn register(&mut self, object: ManagedObject) -> Call<'_, RegisterRequest> {
-        self.call(RegisterRequest {
+    pub fn register(&mut self, object: ManagedObject) -> Call<'_, RegisterRequest, Self> {
+        Call::new(self, RegisterRequest {
             object_type: object.object_type().into(),
             attributes: Vec::new(),
             object,
@@ -89,8 +89,8 @@ impl Client {
         &mut self,
         unique_identifier: impl Into<Identifier>,
         object: ManagedObject,
-    ) -> Call<'_, ImportRequest> {
-        self.call(ImportRequest {
+    ) -> Call<'_, ImportRequest, Self> {
+        Call::new(self, ImportRequest {
             unique_identifier: unique_identifier.into(),
             object_type: object.object_type().into(),
             replace_existing: None,
@@ -101,8 +101,8 @@ impl Client {
     }
 
     /// *Get*: returns an object.
-    pub fn get(&mut self, unique_identifier: impl Into<Identifier>) -> Call<'_, GetRequest> {
-        self.call(GetRequest {
+    pub fn get(&mut self, unique_identifier: impl Into<Identifier>) -> Call<'_, GetRequest, Self> {
+        Call::new(self, GetRequest {
             unique_identifier: Some(unique_identifier.into()),
             ..GetRequest::default()
         })
@@ -110,8 +110,8 @@ impl Client {
 
     /// *Export*: returns an object with all its attributes, to import it
     /// into another server.
-    pub fn export(&mut self, unique_identifier: impl Into<Identifier>) -> Call<'_, ExportRequest> {
-        self.call(ExportRequest {
+    pub fn export(&mut self, unique_identifier: impl Into<Identifier>) -> Call<'_, ExportRequest, Self> {
+        Call::new(self, ExportRequest {
             unique_identifier: Some(unique_identifier.into()),
             ..ExportRequest::default()
         })
@@ -119,8 +119,8 @@ impl Client {
 
     /// *Locate*: finds the objects that have the attributes given with the
     /// methods of the call; all objects, if none is given.
-    pub fn locate(&mut self) -> Call<'_, LocateRequest> {
-        self.call(LocateRequest {
+    pub fn locate(&mut self) -> Call<'_, LocateRequest, Self> {
+        Call::new(self, LocateRequest {
             maximum_items: None,
             offset_items: None,
             storage_status_mask: None,
@@ -132,8 +132,8 @@ impl Client {
 
     /// *Check*: asks whether an object may be used as the methods of the
     /// call describe, without using it.
-    pub fn check(&mut self, unique_identifier: impl Into<Identifier>) -> Call<'_, CheckRequest> {
-        self.call(CheckRequest {
+    pub fn check(&mut self, unique_identifier: impl Into<Identifier>) -> Call<'_, CheckRequest, Self> {
+        Call::new(self, CheckRequest {
             unique_identifier: Some(unique_identifier.into()),
             usage_limits_count: None,
             cryptographic_usage_mask: None,
@@ -147,8 +147,8 @@ impl Client {
         &mut self,
         unique_identifier: impl Into<Identifier>,
         count: i64,
-    ) -> Call<'_, GetUsageAllocationRequest> {
-        self.call(GetUsageAllocationRequest {
+    ) -> Call<'_, GetUsageAllocationRequest, Self> {
+        Call::new(self, GetUsageAllocationRequest {
             unique_identifier: Some(unique_identifier.into()),
             usage_limits_count: count,
         })
@@ -159,8 +159,8 @@ impl Client {
         &mut self,
         unique_identifier: impl Into<Identifier>,
         reason: RevocationReason,
-    ) -> Call<'_, RevokeRequest> {
-        self.call(RevokeRequest {
+    ) -> Call<'_, RevokeRequest, Self> {
+        Call::new(self, RevokeRequest {
             unique_identifier: Some(unique_identifier.into()),
             revocation_reason: Some(reason),
             compromise_occurrence_date: None,
@@ -171,8 +171,8 @@ impl Client {
     pub fn deactivate(
         &mut self,
         unique_identifier: impl Into<Identifier>,
-    ) -> Call<'_, DeactivateRequest> {
-        self.call(DeactivateRequest {
+    ) -> Call<'_, DeactivateRequest, Self> {
+        Call::new(self, DeactivateRequest {
             unique_identifier: unique_identifier.into(),
             deactivation_reason: None,
             deactivation_date: None,
@@ -183,16 +183,16 @@ impl Client {
     pub fn obliterate(
         &mut self,
         unique_identifier: impl Into<Identifier>,
-    ) -> Call<'_, ObliterateRequest> {
-        self.call(ObliterateRequest {
+    ) -> Call<'_, ObliterateRequest, Self> {
+        Call::new(self, ObliterateRequest {
             unique_identifier: unique_identifier.into(),
         })
     }
 
     /// *Re-key*: replaces a symmetric key with a new one that has the same
     /// attributes.
-    pub fn re_key(&mut self, unique_identifier: impl Into<Identifier>) -> Call<'_, ReKeyRequest> {
-        self.call(ReKeyRequest {
+    pub fn re_key(&mut self, unique_identifier: impl Into<Identifier>) -> Call<'_, ReKeyRequest, Self> {
+        Call::new(self, ReKeyRequest {
             unique_identifier: Some(unique_identifier.into()),
             ..ReKeyRequest::default()
         })
@@ -203,8 +203,8 @@ impl Client {
     pub fn re_key_key_pair(
         &mut self,
         private_key_unique_identifier: impl Into<Identifier>,
-    ) -> Call<'_, ReKeyKeyPairRequest> {
-        self.call(ReKeyKeyPairRequest {
+    ) -> Call<'_, ReKeyKeyPairRequest, Self> {
+        Call::new(self, ReKeyKeyPairRequest {
             private_key_unique_identifier: Some(private_key_unique_identifier.into()),
             ..ReKeyKeyPairRequest::default()
         })
@@ -215,8 +215,8 @@ impl Client {
     pub fn certify(
         &mut self,
         unique_identifier: impl Into<Identifier>,
-    ) -> Call<'_, CertifyRequest> {
-        self.call(CertifyRequest {
+    ) -> Call<'_, CertifyRequest, Self> {
+        Call::new(self, CertifyRequest {
             unique_identifier: Some(unique_identifier.into()),
             ..CertifyRequest::default()
         })
@@ -226,8 +226,8 @@ impl Client {
     pub fn re_certify(
         &mut self,
         unique_identifier: impl Into<Identifier>,
-    ) -> Call<'_, ReCertifyRequest> {
-        self.call(ReCertifyRequest {
+    ) -> Call<'_, ReCertifyRequest, Self> {
+        Call::new(self, ReCertifyRequest {
             unique_identifier: Some(unique_identifier.into()),
             ..ReCertifyRequest::default()
         })
@@ -242,8 +242,8 @@ impl Client {
         unique_identifier: impl Into<Identifier>,
         method: DerivationMethod,
         parameters: DerivationParameters,
-    ) -> Call<'_, DeriveKeyRequest> {
-        self.call(DeriveKeyRequest {
+    ) -> Call<'_, DeriveKeyRequest, Self> {
+        Call::new(self, DeriveKeyRequest {
             object_type: object_type.into(),
             unique_identifiers: vec![unique_identifier.into()],
             derivation_method: method.into(),
@@ -259,8 +259,8 @@ impl Client {
         parts: i32,
         threshold: i32,
         method: SplitKeyMethod,
-    ) -> Call<'_, CreateSplitKeyRequest> {
-        self.call(CreateSplitKeyRequest {
+    ) -> Call<'_, CreateSplitKeyRequest, Self> {
+        Call::new(self, CreateSplitKeyRequest {
             object_type: ObjectType::SplitKey.into(),
             unique_identifier: None,
             split_key_parts: parts,
@@ -278,11 +278,11 @@ impl Client {
         &mut self,
         object_type: ObjectType,
         parts: impl IntoIterator<Item = I>,
-    ) -> Call<'_, JoinSplitKeyRequest>
+    ) -> Call<'_, JoinSplitKeyRequest, Self>
     where
         I: Into<Identifier>,
     {
-        self.call(JoinSplitKeyRequest {
+        Call::new(self, JoinSplitKeyRequest {
             object_type: object_type.into(),
             unique_identifiers: parts.into_iter().map(Into::into).collect(),
             secret_data_type: None,
@@ -294,26 +294,26 @@ impl Client {
     /// *Validate*: asks the server to validate a certificate chain, given
     /// with [`Call::with`] as certificates or as the identifiers of
     /// certificate objects.
-    pub fn validate(&mut self) -> Call<'_, ValidateRequest> {
-        self.call(ValidateRequest::default())
+    pub fn validate(&mut self) -> Call<'_, ValidateRequest, Self> {
+        Call::new(self, ValidateRequest::default())
     }
 
     /// *Re-provision*: replaces the client's own credential, given with
     /// [`Call::with`] as a certificate request or a certificate.
-    pub fn re_provision(&mut self) -> Call<'_, ReProvisionRequest> {
-        self.call(ReProvisionRequest::default())
+    pub fn re_provision(&mut self) -> Call<'_, ReProvisionRequest, Self> {
+        Call::new(self, ReProvisionRequest::default())
     }
 
     /// *Create User*: creates a user. KMIP 3.0.
-    pub fn create_user(&mut self) -> Call<'_, CreateUserRequest> {
-        self.call(CreateUserRequest {
+    pub fn create_user(&mut self) -> Call<'_, CreateUserRequest, Self> {
+        Call::new(self, CreateUserRequest {
             attributes: Vec::new(),
         })
     }
 
     /// *Create Group*: creates a group of users. KMIP 3.0.
-    pub fn create_group(&mut self) -> Call<'_, CreateGroupRequest> {
-        self.call(CreateGroupRequest {
+    pub fn create_group(&mut self) -> Call<'_, CreateGroupRequest, Self> {
+        Call::new(self, CreateGroupRequest {
             attributes: Vec::new(),
         })
     }
@@ -325,8 +325,8 @@ impl Client {
         &mut self,
         credential_type: CredentialType,
         credential: ManagedObject,
-    ) -> Call<'_, CreateCredentialRequest> {
-        self.call(CreateCredentialRequest {
+    ) -> Call<'_, CreateCredentialRequest, Self> {
+        Call::new(self, CreateCredentialRequest {
             credential_type: credential_type.into(),
             attributes: Vec::new(),
             credential,
@@ -346,7 +346,7 @@ calls_with_attributes!(optional:
 macro_rules! calls_with_usage {
     ($($request:ident),*) => {
         $(
-            impl Call<'_, $request> {
+            impl<C> Call<'_, $request, C> {
                 /// Says what the new object may be used for, for example
                 /// `CryptographicUsageMask::ENCRYPT | CryptographicUsageMask::DECRYPT`.
                 pub fn usage(self, usage: CryptographicUsageMask) -> Self {
@@ -360,13 +360,13 @@ macro_rules! calls_with_usage {
 calls_with_usage!(CreateRequest, RegisterRequest, DeriveKeyRequest);
 
 /// A method for each attribute, for both keys: see `calls_with_attributes`.
-impl WithAttributes for Call<'_, CreateKeyPairRequest> {
+impl<C> WithAttributes for Call<'_, CreateKeyPairRequest, C> {
     fn attribute(self, attribute: Attribute) -> Self {
-        Call::<'_, CreateKeyPairRequest>::attribute(self, attribute)
+        Call::<'_, CreateKeyPairRequest, C>::attribute(self, attribute)
     }
 }
 
-impl Call<'_, CreateKeyPairRequest> {
+impl<C> Call<'_, CreateKeyPairRequest, C> {
     /// Adds an attribute for both keys.
     pub fn attribute(mut self, attribute: Attribute) -> Self {
         let attributes = &mut self.request.common_attributes;
@@ -400,7 +400,7 @@ impl Call<'_, CreateKeyPairRequest> {
 macro_rules! calls_that_return_keys {
     ($($request:ident),*) => {
         $(
-            impl Call<'_, $request> {
+            impl<C> Call<'_, $request, C> {
                 /// Asks for the key in this format.
                 pub fn key_format(mut self, format: impl Into<Enumerated<KeyFormatType>>) -> Self {
                     self.request.key_format_type = Some(format.into());
@@ -439,7 +439,7 @@ macro_rules! calls_that_return_keys {
 
 calls_that_return_keys!(GetRequest, ExportRequest);
 
-impl Call<'_, ImportRequest> {
+impl<C> Call<'_, ImportRequest, C> {
     /// Replaces the object that already has this unique identifier, if any.
     pub fn replace_existing(mut self) -> Self {
         self.request.replace_existing = Some(true);
@@ -447,7 +447,7 @@ impl Call<'_, ImportRequest> {
     }
 }
 
-impl Call<'_, LocateRequest> {
+impl<C> Call<'_, LocateRequest, C> {
     /// Returns at most this many identifiers.
     pub fn maximum_items(mut self, maximum: i32) -> Self {
         self.request.maximum_items = Some(maximum);
@@ -461,7 +461,7 @@ impl Call<'_, LocateRequest> {
     }
 }
 
-impl Call<'_, CheckRequest> {
+impl<C> Call<'_, CheckRequest, C> {
     /// Asks whether the object may be used for all of `usage`.
     pub fn usage(mut self, usage: CryptographicUsageMask) -> Self {
         self.request.cryptographic_usage_mask = Some(usage);
@@ -469,7 +469,7 @@ impl Call<'_, CheckRequest> {
     }
 }
 
-impl Call<'_, RevokeRequest> {
+impl<C> Call<'_, RevokeRequest, C> {
     /// Says when the object was compromised, in seconds since the Unix
     /// epoch.
     pub fn compromised_at(mut self, date: i64) -> Self {
@@ -478,7 +478,7 @@ impl Call<'_, RevokeRequest> {
     }
 }
 
-impl Call<'_, CreateSplitKeyRequest> {
+impl<C> Call<'_, CreateSplitKeyRequest, C> {
     /// Splits this existing key instead of generating a new one.
     pub fn of(mut self, unique_identifier: impl Into<Identifier>) -> Self {
         self.request.unique_identifier = Some(unique_identifier.into());

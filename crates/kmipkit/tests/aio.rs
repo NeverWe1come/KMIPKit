@@ -1,0 +1,476 @@
+//! The asynchronous client (`kmipkit::aio`, feature `tokio`), against the
+//! same loopback servers as the synchronous one (`servers/mod.rs`): what it
+//! shares with it must behave the same, and what is its own (carrying the
+//! bytes, waiting) must work over real TLS and HTTPS.
+#![cfg(feature = "tokio")]
+
+mod certificates;
+mod fake;
+mod servers;
+
+use std::net::TcpListener;
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use certificates::Certificates;
+use kmipkit::aio::{AsyncHttpsTransport, AsyncTlsTransport, Client};
+use kmipkit::client::{ClientBuilder, Connection, Event, Retry};
+use kmipkit::protocol::Identifier;
+use kmipkit::protocol::credential::Credential;
+use kmipkit::transport::Encoding;
+use kmipkit::{Error, Version};
+use servers::{Reply, Server, serve, serve_https, serve_text};
+
+fn builder(certificates: &Certificates, server: &Server) -> ClientBuilder {
+    Client::builder("localhost")
+        .port(server.port)
+        .tls(certificates.config())
+        .version(Version::V2_1)
+}
+
+/// A port nothing listens on.
+fn free_port() -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.local_addr().unwrap().port()
+}
+
+/// Creates, fetches and destroys a key.
+async fn use_a_key(client: &mut Client) {
+    let created = client
+        .create_aes_key(256)
+        .name("a key")
+        .send()
+        .await
+        .unwrap();
+    let key = client.get(&created.unique_identifier).send().await.unwrap();
+    assert_eq!(key.object.key_bytes().map(<[u8]>::len), Some(32));
+    client
+        .destroy(&created.unique_identifier)
+        .send()
+        .await
+        .unwrap();
+    assert!(matches!(
+        client.get(&created.unique_identifier).send().await,
+        Err(Error::Server { .. })
+    ));
+}
+
+#[tokio::test]
+async fn the_calls_are_those_of_the_synchronous_client() {
+    let certificates = Certificates::new();
+    let server = serve(&certificates, 0);
+    // Without a version, it is agreed with the server.
+    let mut client = Client::builder("localhost")
+        .port(server.port)
+        .tls(certificates.config())
+        .connect_async()
+        .await
+        .unwrap();
+    assert_eq!(client.version(), Version::V2_1);
+    use_a_key(&mut client).await;
+    assert_eq!(server.connections.load(Ordering::SeqCst), 1);
+
+    // What needs no server works without one, as in the synchronous client.
+    let call = client.create_aes_key(256).name("backups");
+    call.validate().unwrap();
+    let preview = call.preview().unwrap();
+    assert!(preview.contains("Operation: Create"), "{preview}");
+    assert!(preview.contains("backups"), "{preview}");
+    assert_eq!(server.state.lock().unwrap().stored(), 0);
+}
+
+#[tokio::test]
+async fn a_batch_travels_in_one_message() {
+    let certificates = Certificates::new();
+    let server = serve(&certificates, 0);
+    let mut client = builder(&certificates, &server)
+        .connect_async()
+        .await
+        .unwrap();
+
+    let first = client.create_aes_key(256).into_request();
+    let second = client.create_aes_key(128).into_request();
+    let missing = client.get("no such object").into_request();
+    let mut batch = client.batch();
+    let first = batch.add(&first).unwrap();
+    let second = batch.add(&second).unwrap();
+    let missing = batch.add(&missing).unwrap();
+    let results = batch
+        .on_error(kmipkit::spec::BatchErrorContinuationOption::Continue)
+        .send()
+        .await
+        .unwrap();
+
+    assert_eq!(results.len(), 3);
+    let first = results.get(&first).unwrap().unique_identifier;
+    let second = results.get(&second).unwrap().unique_identifier;
+    assert_ne!(first, second);
+    assert!(matches!(results.get(&missing), Err(Error::Server { .. })));
+    assert_eq!(server.state.lock().unwrap().stored(), 2);
+}
+
+#[tokio::test]
+async fn a_lost_connection_is_opened_again_and_reads_are_repeated() {
+    let certificates = Certificates::new();
+    // Every connection serves one request and is closed.
+    let server = serve(&certificates, 1);
+    let mut client = builder(&certificates, &server)
+        .connect_async()
+        .await
+        .unwrap();
+
+    let created = client.create_aes_key(256).send().await.unwrap();
+    assert_eq!(server.connections.load(Ordering::SeqCst), 1);
+    // A Get only reads: it is sent again on a new connection.
+    for _ in 0..3 {
+        let key = client.get(&created.unique_identifier).send().await.unwrap();
+        assert_eq!(key.object.key_bytes().map(<[u8]>::len), Some(32));
+    }
+    assert_eq!(server.connections.load(Ordering::SeqCst), 4);
+}
+
+#[tokio::test]
+async fn a_request_that_changes_the_server_is_not_repeated() {
+    let certificates = Certificates::new();
+    let server = serve(&certificates, 1);
+    let mut client = builder(&certificates, &server)
+        .connect_async()
+        .await
+        .unwrap();
+    client.create_aes_key(256).send().await.unwrap();
+
+    // The server may have performed a Create whose answer was lost.
+    let lost = client.create_aes_key(256).send().await.unwrap_err();
+    assert!(lost.is_connection_failure(), "{lost:?}");
+    assert!(lost.hint().is_some());
+    assert_eq!(server.state.lock().unwrap().stored(), 1);
+
+    // It is not left unusable: the next call opens a connection.
+    client.create_aes_key(256).send().await.unwrap();
+    assert_eq!(server.state.lock().unwrap().stored(), 2);
+}
+
+#[tokio::test]
+async fn retries_can_be_turned_off_and_a_client_over_a_transport_never_retries() {
+    let certificates = Certificates::new();
+    let server = serve(&certificates, 1);
+    let mut client = builder(&certificates, &server)
+        .retry(Retry::never())
+        .connect_async()
+        .await
+        .unwrap();
+    let created = client.create_aes_key(256).send().await.unwrap();
+    let id = &created.unique_identifier;
+    let lost = client.get(id).send().await.unwrap_err();
+    assert!(lost.is_connection_failure());
+    // Reconnecting does not depend on retrying.
+    client.get(id).send().await.unwrap();
+
+    let transport = AsyncTlsTransport::connect("localhost", server.port, &certificates.config())
+        .await
+        .unwrap();
+    assert_eq!(transport.tls_version(), "TLSv1.3");
+    let mut client = Client::over(transport, Version::V2_1);
+    client.get(id).send().await.unwrap();
+    assert!(client.get(id).send().await.is_err());
+    assert!(
+        client.get(id).send().await.is_err(),
+        "it cannot connect again"
+    );
+}
+
+#[tokio::test]
+async fn retrying_waits_without_blocking() {
+    let certificates = Certificates::new();
+    let server = serve(&certificates, 1);
+    let mut client = builder(&certificates, &server)
+        .retry(Retry::times(1).delay(Duration::from_millis(150)))
+        .connect_async()
+        .await
+        .unwrap();
+    let created = client.create_aes_key(256).send().await.unwrap();
+
+    // While the Get waits to be repeated, the only thread of this runtime
+    // runs another task.
+    let started = Instant::now();
+    let other = tokio::spawn(async move { started.elapsed() });
+    client.get(&created.unique_identifier).send().await.unwrap();
+    assert!(started.elapsed() >= Duration::from_millis(150));
+    assert!(other.await.unwrap() < Duration::from_millis(150));
+}
+
+#[tokio::test]
+async fn nothing_is_repeated_when_the_server_is_gone() {
+    let certificates = Certificates::new();
+    let error = Client::builder("localhost")
+        .port(free_port())
+        .tls(certificates.config())
+        .connect_async()
+        .await
+        .unwrap_err();
+    assert!(error.is_connection_failure(), "{error:?}");
+    assert!(error.hint().unwrap().contains("port"));
+}
+
+#[tokio::test]
+async fn a_server_that_does_not_answer_is_a_timeout() {
+    let certificates = Certificates::new();
+    // It accepts the connection and says nothing: not even the handshake.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let tls = certificates
+        .config()
+        .timeout(Some(Duration::from_millis(200)));
+    let started = Instant::now();
+    let error = Client::builder("localhost")
+        .port(port)
+        .tls(tls)
+        .version(Version::V2_1)
+        .retry(Retry::never())
+        .connect_async()
+        .await
+        .unwrap_err();
+    assert!(error.is_connection_failure(), "{error:?}");
+    assert!(error.to_string().contains("timed out"), "{error}");
+    assert!(started.elapsed() < Duration::from_secs(5));
+    drop(listener);
+}
+
+#[tokio::test]
+async fn a_connection_can_be_opened_and_closed_for_each_request() {
+    let certificates = Certificates::new();
+    let server = serve(&certificates, 0);
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let log = Arc::clone(&events);
+    let mut client = builder(&certificates, &server)
+        .connection(Connection::PerRequest)
+        .trace(move |event| log.lock().unwrap().push(event.clone()))
+        .connect_async()
+        .await
+        .unwrap();
+
+    let created = client.create_aes_key(256).send().await.unwrap();
+    client.get(&created.unique_identifier).send().await.unwrap();
+    client
+        .destroy(&created.unique_identifier)
+        .send()
+        .await
+        .unwrap();
+    // One connection each, and the one that checked the server is there.
+    assert_eq!(server.connections.load(Ordering::SeqCst), 4);
+    // Nothing was lost, so nothing is reported as reconnecting.
+    let events = events.lock().unwrap();
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, Event::Reconnecting { .. }))
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_pool_shares_its_connections_between_tasks() {
+    let certificates = Certificates::new();
+    let server = serve(&certificates, 0);
+    let pool = builder(&certificates, &server).pool_async(2);
+    assert_eq!((pool.size(), pool.idle()), (2, 0));
+
+    // Spawning them needs the futures of the calls to be `Send`.
+    let mut tasks = Vec::new();
+    for _ in 0..8 {
+        let pool = pool.clone();
+        tasks.push(tokio::spawn(async move {
+            for _ in 0..5 {
+                let mut client = pool.get().await.unwrap();
+                let created = client.create_aes_key(256).send().await.unwrap();
+                client.get(&created.unique_identifier).send().await.unwrap();
+            }
+        }));
+    }
+    for task in tasks {
+        task.await.unwrap();
+    }
+    assert_eq!(server.state.lock().unwrap().stored(), 40);
+    // Forty keys over at most two connections, both back in the pool.
+    let opened = server.connections.load(Ordering::SeqCst);
+    assert!((1..=2).contains(&opened), "{opened} connections");
+    assert_eq!(pool.idle(), opened);
+
+    // A pool that is full makes the next one wait, without blocking, until
+    // a client comes back.
+    let first = pool.get().await.unwrap();
+    let second = pool.get().await.unwrap();
+    let waiting = tokio::time::timeout(Duration::from_millis(100), pool.get()).await;
+    assert!(waiting.is_err(), "a third client of a pool of two");
+    drop(first);
+    let third = tokio::time::timeout(Duration::from_secs(5), pool.get()).await;
+    assert!(third.unwrap().is_ok());
+    drop(second);
+}
+
+#[tokio::test]
+async fn a_pool_that_cannot_connect_says_so_and_recovers() {
+    let certificates = Certificates::new();
+    let pool = Client::builder("localhost")
+        .port(free_port())
+        .tls(certificates.config())
+        .version(Version::V2_1)
+        .pool_async(1);
+    // Each failure gives its place back: the pool never fills with nothing.
+    for _ in 0..3 {
+        assert!(matches!(pool.get().await, Err(Error::Transport(_))));
+    }
+}
+
+#[tokio::test]
+async fn a_trace_shows_every_exchange_without_its_secrets() {
+    let certificates = Certificates::new();
+    let server = serve(&certificates, 2);
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let log = Arc::clone(&events);
+    let mut client = builder(&certificates, &server)
+        .credential(Credential::UsernameAndPassword {
+            username: "ana".into(),
+            password: Some("hunter2".into()),
+        })
+        .trace(move |event| log.lock().unwrap().push(event.clone()))
+        .connect_async()
+        .await
+        .unwrap();
+
+    let created = client
+        .create_aes_key(256)
+        .name("traced")
+        .send()
+        .await
+        .unwrap();
+    let id: &Identifier = &created.unique_identifier;
+    client.get(id).send().await.unwrap();
+    // The server closed the connection after two requests.
+    client.get(id).send().await.unwrap();
+    client.get("no such object").send().await.unwrap_err();
+
+    let events = events.lock().unwrap();
+    let kinds: Vec<&str> = events
+        .iter()
+        .map(|event| match event {
+            Event::Request { .. } => "request",
+            Event::Response { .. } => "response",
+            Event::Reconnecting { .. } => "reconnecting",
+            Event::Retrying { .. } => "retrying",
+            Event::Failed { .. } => "failed",
+            _ => "other",
+        })
+        .collect();
+    // The same events, in the same order, as the synchronous client.
+    assert_eq!(
+        kinds,
+        [
+            "request",
+            "response", // Create
+            "request",
+            "response", // Get
+            "request",
+            "retrying",
+            "reconnecting",
+            "response", // Get, on a lost connection
+            "request",
+            "response",
+            "failed", // Get of nothing
+        ]
+    );
+    let text: String = events.iter().map(|event| format!("{event}\n")).collect();
+    assert!(text.contains("Password: (hidden)"), "{text}");
+    assert!(!text.contains("hunter2"));
+    assert!(text.contains("KeyMaterial: (32 bytes, hidden)"), "{text}");
+}
+
+#[tokio::test]
+async fn create_get_destroy_over_https_in_every_encoding() {
+    let certificates = Certificates::new();
+    let (port, seen) = serve_https(&certificates, Reply::KeepAlive);
+    for (connection, encoding) in [Encoding::Ttlv, Encoding::Json, Encoding::Xml]
+        .into_iter()
+        .enumerate()
+    {
+        let mut client = Client::builder("localhost")
+            .port(port)
+            .tls(certificates.config())
+            .https()
+            .encoding(encoding)
+            .connect_async()
+            .await
+            .unwrap();
+        assert_eq!(client.version(), Version::V3_0);
+        use_a_key(&mut client).await;
+
+        // Discover Versions and four requests, all on one connection and
+        // with the Content-Type of the encoding.
+        let seen: Vec<_> = std::mem::take(&mut *seen.lock().unwrap());
+        assert_eq!(seen.len(), 5);
+        for request in seen {
+            assert_eq!(request, (connection, encoding.content_type().to_string()));
+        }
+    }
+}
+
+#[tokio::test]
+async fn https_connections_the_server_closes_and_chunked_responses() {
+    let certificates = Certificates::new();
+    let (port, seen) = serve_https(&certificates, Reply::Close);
+    let mut client = Client::builder("localhost")
+        .port(port)
+        .tls(certificates.config())
+        .https()
+        .connect_async()
+        .await
+        .unwrap();
+    use_a_key(&mut client).await;
+    let connections: Vec<_> = seen.lock().unwrap().iter().map(|(c, _)| *c).collect();
+    assert_eq!(connections, [0, 1, 2, 3, 4]);
+
+    let (port, seen) = serve_https(&certificates, Reply::Chunked);
+    let transport = AsyncHttpsTransport::connect("localhost", port, &certificates.config())
+        .await
+        .unwrap();
+    let mut client = Client::over(transport, Version::V3_0);
+    use_a_key(&mut client).await;
+    assert_eq!(seen.lock().unwrap().len(), 4);
+    // The server serves one connection at a time.
+    drop(client);
+
+    // An answer that is not a KMIP message is a transport error.
+    let transport = AsyncHttpsTransport::connect("localhost", port, &certificates.config())
+        .await
+        .unwrap()
+        .with_path("/elsewhere");
+    let mut client = Client::over(transport, Version::V3_0);
+    let refused = client.create_aes_key(256).send().await.unwrap_err();
+    assert!(refused.to_string().contains("404"), "{refused}");
+}
+
+#[tokio::test]
+async fn json_and_xml_straight_over_tls() {
+    let certificates = Certificates::new();
+    for encoding in [Encoding::Json, Encoding::Xml] {
+        let port = serve_text(&certificates, encoding);
+        let mut client = Client::builder("localhost")
+            .port(port)
+            .tls(certificates.config())
+            .encoding(encoding)
+            .connect_async()
+            .await
+            .unwrap();
+        assert_eq!(client.version(), Version::V2_1);
+        use_a_key(&mut client).await;
+        // The response is kept as it arrived, in the connection's encoding.
+        let created = client.create_aes_key(256).send().await.unwrap();
+        let key = client.get(&created.unique_identifier).send().await.unwrap();
+        let filled = (key.raw_json.is_empty(), key.raw_xml.is_empty());
+        assert_eq!(
+            filled,
+            (encoding != Encoding::Json, encoding != Encoding::Xml)
+        );
+        assert!(key.raw_ttlv.is_empty());
+    }
+}

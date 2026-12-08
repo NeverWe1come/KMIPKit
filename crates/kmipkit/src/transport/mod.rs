@@ -11,6 +11,9 @@
 //! - [`listener`]: accepting the connections a server opens to send its own
 //!   requests (see [`s2c`](crate::s2c)), over TLS or HTTPS.
 //!
+//! With the feature `tokio`, `transport::aio` has the same two transports for the
+//! asynchronous client.
+//!
 //! All write messages in TTLV unless set to another [`Encoding`] (JSON or
 //! XML); whichever they use on the connection, they take and return TTLV.
 //!
@@ -18,6 +21,8 @@
 //! [`Client::over`](crate::Client::over): a test double, a tunnel, a
 //! transport this library does not have.
 
+#[cfg(feature = "tokio")]
+pub mod aio;
 mod encoding;
 pub mod https;
 pub mod listener;

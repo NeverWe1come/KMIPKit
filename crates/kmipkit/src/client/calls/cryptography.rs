@@ -4,7 +4,7 @@
 //! batch ([`Data`]); the bytes are the common case, so a `Vec<u8>` or a
 //! `&[u8]` is accepted wherever a [`Data`] is.
 
-use super::Call;
+use super::{Call, for_both_clients};
 use crate::Secret;
 use crate::client::Client;
 use crate::protocol::Identifier;
@@ -15,14 +15,14 @@ use crate::protocol::operations::{
     SignatureVerifyRequest,
 };
 
-impl Client {
+for_both_clients! {
     /// *Encrypt*: encrypts `data` with a key on the server.
     pub fn encrypt(
         &mut self,
         unique_identifier: impl Into<Identifier>,
         data: impl Into<Data>,
-    ) -> Call<'_, EncryptRequest> {
-        self.call(EncryptRequest {
+    ) -> Call<'_, EncryptRequest, Self> {
+        Call::new(self, EncryptRequest {
             unique_identifier: Some(unique_identifier.into()),
             data: Some(data.into()),
             ..EncryptRequest::default()
@@ -34,8 +34,8 @@ impl Client {
         &mut self,
         unique_identifier: impl Into<Identifier>,
         data: impl Into<Data>,
-    ) -> Call<'_, DecryptRequest> {
-        self.call(DecryptRequest {
+    ) -> Call<'_, DecryptRequest, Self> {
+        Call::new(self, DecryptRequest {
             unique_identifier: Some(unique_identifier.into()),
             data: Some(data.into()),
             ..DecryptRequest::default()
@@ -47,8 +47,8 @@ impl Client {
         &mut self,
         unique_identifier: impl Into<Identifier>,
         data: impl Into<Data>,
-    ) -> Call<'_, SignRequest> {
-        self.call(SignRequest {
+    ) -> Call<'_, SignRequest, Self> {
+        Call::new(self, SignRequest {
             unique_identifier: Some(unique_identifier.into()),
             data: Some(data.into()),
             ..SignRequest::default()
@@ -62,8 +62,8 @@ impl Client {
         unique_identifier: impl Into<Identifier>,
         data: impl Into<Data>,
         signature: impl Into<Vec<u8>>,
-    ) -> Call<'_, SignatureVerifyRequest> {
-        self.call(SignatureVerifyRequest {
+    ) -> Call<'_, SignatureVerifyRequest, Self> {
+        Call::new(self, SignatureVerifyRequest {
             unique_identifier: Some(unique_identifier.into()),
             data: Some(data.into()),
             signature_data: Some(signature.into()),
@@ -77,8 +77,8 @@ impl Client {
         &mut self,
         unique_identifier: impl Into<Identifier>,
         data: impl Into<Data>,
-    ) -> Call<'_, MacRequest> {
-        self.call(MacRequest {
+    ) -> Call<'_, MacRequest, Self> {
+        Call::new(self, MacRequest {
             unique_identifier: Some(unique_identifier.into()),
             data: Some(data.into()),
             ..MacRequest::default()
@@ -92,8 +92,8 @@ impl Client {
         unique_identifier: impl Into<Identifier>,
         data: impl Into<Data>,
         mac: impl Into<Vec<u8>>,
-    ) -> Call<'_, MacVerifyRequest> {
-        self.call(MacVerifyRequest {
+    ) -> Call<'_, MacVerifyRequest, Self> {
+        Call::new(self, MacVerifyRequest {
             unique_identifier: Some(unique_identifier.into()),
             data: Some(data.into()),
             mac_data: Some(mac.into()),
@@ -107,8 +107,8 @@ impl Client {
         &mut self,
         parameters: CryptographicParameters,
         data: impl Into<Data>,
-    ) -> Call<'_, HashRequest> {
-        self.call(HashRequest {
+    ) -> Call<'_, HashRequest, Self> {
+        Call::new(self, HashRequest {
             cryptographic_parameters: parameters,
             data: Some(data.into()),
             correlation_value: None,
@@ -118,16 +118,16 @@ impl Client {
     }
 
     /// *RNG Retrieve*: asks the server for `length` random bytes.
-    pub fn rng_retrieve(&mut self, length: i32) -> Call<'_, RngRetrieveRequest> {
-        self.call(RngRetrieveRequest {
+    pub fn rng_retrieve(&mut self, length: i32) -> Call<'_, RngRetrieveRequest, Self> {
+        Call::new(self, RngRetrieveRequest {
             data_length: length,
         })
     }
 
     /// *RNG Seed*: gives the server's random number generator more seed
     /// material.
-    pub fn rng_seed(&mut self, seed: impl Into<Secret<Vec<u8>>>) -> Call<'_, RngSeedRequest> {
-        self.call(RngSeedRequest { data: seed.into() })
+    pub fn rng_seed(&mut self, seed: impl Into<Secret<Vec<u8>>>) -> Call<'_, RngSeedRequest, Self> {
+        Call::new(self, RngSeedRequest { data: seed.into() })
     }
 
     /// *Encapsulate*: generates a shared secret and encapsulates it for the
@@ -135,8 +135,8 @@ impl Client {
     pub fn encapsulate(
         &mut self,
         unique_identifier: impl Into<Identifier>,
-    ) -> Call<'_, EncapsulateRequest> {
-        self.call(EncapsulateRequest {
+    ) -> Call<'_, EncapsulateRequest, Self> {
+        Call::new(self, EncapsulateRequest {
             unique_identifier: unique_identifier.into(),
             cryptographic_parameters: None,
             attributes: None,
@@ -149,8 +149,8 @@ impl Client {
         &mut self,
         unique_identifier: impl Into<Identifier>,
         encapsulated: impl Into<Secret<Vec<u8>>>,
-    ) -> Call<'_, DecapsulateRequest> {
-        self.call(DecapsulateRequest {
+    ) -> Call<'_, DecapsulateRequest, Self> {
+        Call::new(self, DecapsulateRequest {
             unique_identifier: unique_identifier.into(),
             cryptographic_parameters: None,
             data: encapsulated.into(),
@@ -164,7 +164,7 @@ impl Client {
 macro_rules! calls_with_parameters {
     ($($request:ident),*) => {
         $(
-            impl Call<'_, $request> {
+            impl<C> Call<'_, $request, C> {
                 /// Gives the *Cryptographic Parameters* (mode, padding,
                 /// hashing algorithm...); without them, the server uses
                 /// those of the key.
@@ -193,7 +193,7 @@ calls_with_parameters!(
 macro_rules! calls_in_several_parts {
     ($($request:ident),*) => {
         $(
-            impl Call<'_, $request> {
+            impl<C> Call<'_, $request, C> {
                 /// Marks this request as the first of several that carry
                 /// the data in parts.
                 pub fn first_part(mut self) -> Self {
@@ -229,7 +229,7 @@ calls_in_several_parts!(
     HashRequest
 );
 
-impl Call<'_, EncryptRequest> {
+impl<C> Call<'_, EncryptRequest, C> {
     /// Gives the IV, counter or nonce, if the mode needs one and the server
     /// should not generate it.
     pub fn iv(mut self, iv: impl Into<Vec<u8>>) -> Self {
@@ -244,7 +244,7 @@ impl Call<'_, EncryptRequest> {
     }
 }
 
-impl Call<'_, DecryptRequest> {
+impl<C> Call<'_, DecryptRequest, C> {
     /// Gives the IV, counter or nonce the data was encrypted with.
     pub fn iv(mut self, iv: impl Into<Vec<u8>>) -> Self {
         self.request.iv_counter_nonce = Some(iv.into());

@@ -1,7 +1,7 @@
 //! Calls about the server itself: what it supports, how it behaves, sessions
 //! and asynchronous requests.
 
-use super::Call;
+use super::{Call, for_both_clients};
 use crate::Secret;
 use crate::client::Client;
 use crate::protocol::credential::Ticket;
@@ -14,11 +14,11 @@ use crate::protocol::operations::{
 };
 use crate::spec::{EndpointRole, InteropFunction, QueryFunction};
 
-impl Client {
+for_both_clients! {
     /// *Discover Versions*: asks which KMIP versions the server supports,
     /// its preferred one first.
-    pub fn discover_versions(&mut self) -> Call<'_, DiscoverVersionsRequest> {
-        self.call(DiscoverVersionsRequest::default())
+    pub fn discover_versions(&mut self) -> Call<'_, DiscoverVersionsRequest, Self> {
+        Call::new(self, DiscoverVersionsRequest::default())
     }
 
     /// *Query*: asks what the server supports and who it is; each function
@@ -26,42 +26,42 @@ impl Client {
     pub fn query(
         &mut self,
         functions: impl IntoIterator<Item = QueryFunction>,
-    ) -> Call<'_, QueryRequest> {
-        self.call(QueryRequest {
+    ) -> Call<'_, QueryRequest, Self> {
+        Call::new(self, QueryRequest {
             query_functions: functions.into_iter().map(Into::into).collect(),
             object_groups: None,
         })
     }
 
     /// *Ping*: checks that the server answers. KMIP 2.1 and 3.0.
-    pub fn ping(&mut self) -> Call<'_, PingRequest> {
-        self.call(PingRequest::default())
+    pub fn ping(&mut self) -> Call<'_, PingRequest, Self> {
+        Call::new(self, PingRequest::default())
     }
 
     /// *Log*: asks the server to write a message in its log.
-    pub fn log(&mut self, message: impl Into<String>) -> Call<'_, LogRequest> {
-        self.call(LogRequest {
+    pub fn log(&mut self, message: impl Into<String>) -> Call<'_, LogRequest, Self> {
+        Call::new(self, LogRequest {
             log_message: message.into(),
         })
     }
 
     /// *Login*: asks for a ticket to authenticate later requests with.
-    pub fn login(&mut self) -> Call<'_, LoginRequest> {
-        self.call(LoginRequest::default())
+    pub fn login(&mut self) -> Call<'_, LoginRequest, Self> {
+        Call::new(self, LoginRequest::default())
     }
 
     /// *Delegated Login*: asks for a ticket to give to someone else, which
     /// lets its holder do only what `rights` lists.
-    pub fn delegated_login(&mut self, rights: Rights) -> Call<'_, DelegatedLoginRequest> {
-        self.call(DelegatedLoginRequest {
+    pub fn delegated_login(&mut self, rights: Rights) -> Call<'_, DelegatedLoginRequest, Self> {
+        Call::new(self, DelegatedLoginRequest {
             rights,
             ..DelegatedLoginRequest::default()
         })
     }
 
     /// *Logout*: ends the life of a ticket.
-    pub fn logout(&mut self, ticket: Ticket) -> Call<'_, LogoutRequest> {
-        self.call(LogoutRequest { ticket })
+    pub fn logout(&mut self, ticket: Ticket) -> Call<'_, LogoutRequest, Self> {
+        Call::new(self, LogoutRequest { ticket })
     }
 
     /// *Set Defaults*: replaces the attributes the server gives to new
@@ -70,8 +70,8 @@ impl Client {
     pub fn set_defaults(
         &mut self,
         defaults: Option<DefaultsInformation>,
-    ) -> Call<'_, SetDefaultsRequest> {
-        self.call(SetDefaultsRequest {
+    ) -> Call<'_, SetDefaultsRequest, Self> {
+        Call::new(self, SetDefaultsRequest {
             defaults_information: defaults,
         })
     }
@@ -82,28 +82,28 @@ impl Client {
     pub fn set_constraints(
         &mut self,
         constraints: Option<Constraints>,
-    ) -> Call<'_, SetConstraintsRequest> {
-        self.call(SetConstraintsRequest { constraints })
+    ) -> Call<'_, SetConstraintsRequest, Self> {
+        Call::new(self, SetConstraintsRequest { constraints })
     }
 
     /// *Get Constraints*: asks which constraints the server applies to the
     /// attributes of objects. KMIP 2.1 and 3.0.
-    pub fn get_constraints(&mut self) -> Call<'_, GetConstraintsRequest> {
-        self.call(GetConstraintsRequest::default())
+    pub fn get_constraints(&mut self) -> Call<'_, GetConstraintsRequest, Self> {
+        Call::new(self, GetConstraintsRequest::default())
     }
 
     /// *Set Endpoint Role*: asks to exchange the roles of client and server
     /// on this connection, so that the server can send requests.
-    pub fn set_endpoint_role(&mut self, role: EndpointRole) -> Call<'_, SetEndpointRoleRequest> {
-        self.call(SetEndpointRoleRequest {
+    pub fn set_endpoint_role(&mut self, role: EndpointRole) -> Call<'_, SetEndpointRoleRequest, Self> {
+        Call::new(self, SetEndpointRoleRequest {
             endpoint_role: role.into(),
         })
     }
 
     /// *PKCS#11*: calls a function of the PKCS#11 API on the server.
     /// `function` is its number in the PKCS#11 profile.
-    pub fn pkcs11(&mut self, function: u32) -> Call<'_, Pkcs11Request> {
-        self.call(Pkcs11Request {
+    pub fn pkcs11(&mut self, function: u32) -> Call<'_, Pkcs11Request, Self> {
+        Call::new(self, Pkcs11Request {
             interface: None,
             function,
             correlation_value: None,
@@ -117,8 +117,8 @@ impl Client {
         &mut self,
         function: InteropFunction,
         identifier: impl Into<String>,
-    ) -> Call<'_, InteropRequest> {
-        self.call(InteropRequest {
+    ) -> Call<'_, InteropRequest, Self> {
+        Call::new(self, InteropRequest {
             interop_function: function.into(),
             interop_identifier: identifier.into(),
         })
@@ -128,31 +128,31 @@ impl Client {
     /// asynchronously ([`Error::Pending`](crate::Error::Pending) gave its
     /// correlation value). The response is that of the operation polled:
     /// read it with `PollResponse::payload`.
-    pub fn poll(&mut self, correlation_value: impl Into<Vec<u8>>) -> Call<'_, PollRequest> {
-        self.call(PollRequest {
+    pub fn poll(&mut self, correlation_value: impl Into<Vec<u8>>) -> Call<'_, PollRequest, Self> {
+        Call::new(self, PollRequest {
             asynchronous_correlation_value: correlation_value.into(),
         })
     }
 
     /// *Cancel*: asks the server to stop performing an asynchronous request.
-    pub fn cancel(&mut self, correlation_value: impl Into<Vec<u8>>) -> Call<'_, CancelRequest> {
-        self.call(CancelRequest {
+    pub fn cancel(&mut self, correlation_value: impl Into<Vec<u8>>) -> Call<'_, CancelRequest, Self> {
+        Call::new(self, CancelRequest {
             asynchronous_correlation_value: correlation_value.into(),
         })
     }
 
     /// *Process*: asks the server to start performing an asynchronous
     /// request without waiting for its result. KMIP 2.1 and 3.0.
-    pub fn process(&mut self, correlation_value: impl Into<Vec<u8>>) -> Call<'_, ProcessRequest> {
-        self.call(ProcessRequest {
+    pub fn process(&mut self, correlation_value: impl Into<Vec<u8>>) -> Call<'_, ProcessRequest, Self> {
+        Call::new(self, ProcessRequest {
             asynchronous_correlation_value: correlation_value.into(),
         })
     }
 
     /// *Query Asynchronous Requests*: asks which requests the server is
     /// performing asynchronously and how far each one is. KMIP 2.1 and 3.0.
-    pub fn query_asynchronous_requests(&mut self) -> Call<'_, QueryAsynchronousRequestsRequest> {
-        self.call(QueryAsynchronousRequestsRequest::default())
+    pub fn query_asynchronous_requests(&mut self) -> Call<'_, QueryAsynchronousRequestsRequest, Self> {
+        Call::new(self, QueryAsynchronousRequestsRequest::default())
     }
 }
 
@@ -160,7 +160,7 @@ impl Client {
 macro_rules! calls_for_tickets {
     ($($request:ident),*) => {
         $(
-            impl Call<'_, $request> {
+            impl<C> Call<'_, $request, C> {
                 /// Asks for a ticket that lasts this long.
                 pub fn lease_time(mut self, lease_time: LeaseTime) -> Self {
                     self.request.lease_time = Some(lease_time);
@@ -179,7 +179,7 @@ macro_rules! calls_for_tickets {
 
 calls_for_tickets!(LoginRequest, DelegatedLoginRequest);
 
-impl Call<'_, Pkcs11Request> {
+impl<C> Call<'_, Pkcs11Request, C> {
     /// Gives the input parameters of the function, encoded as the PKCS#11
     /// profile says.
     pub fn input(mut self, parameters: impl Into<Secret<Vec<u8>>>) -> Self {

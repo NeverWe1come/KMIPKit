@@ -4,75 +4,18 @@
 
 mod certificates;
 mod fake;
+mod servers;
 
-use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::net::TcpListener;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::thread;
 
 use certificates::Certificates;
-use fake::FakeServer;
 use kmipkit::client::{ClientBuilder, Connection, Event, Retry};
 use kmipkit::protocol::credential::Credential;
-use kmipkit::{Client, Error, Version, ttlv};
-use openssl::ssl::{SslStream, SslVersion};
-
-/// A server on a loopback port, whose state the test can look at.
-struct Server {
-    port: u16,
-    state: Arc<Mutex<FakeServer>>,
-    /// How many connections it has accepted.
-    connections: Arc<AtomicUsize>,
-}
-
-/// Starts a server that serves every connection on a thread of its own and
-/// closes each after `requests_per_connection` requests, as a server does
-/// with a connection it considers idle. Zero means it never closes one.
-fn serve(certificates: &Certificates, requests_per_connection: usize) -> Server {
-    let acceptor = certificates.acceptor(SslVersion::TLS1_3).build();
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let state = Arc::new(Mutex::new(FakeServer::new(&[Version::V2_1])));
-    let connections = Arc::new(AtomicUsize::new(0));
-    let (shared, counter) = (Arc::clone(&state), Arc::clone(&connections));
-    thread::spawn(move || {
-        for connection in listener.incoming() {
-            let Ok(mut stream) = acceptor.accept(connection.unwrap()) else {
-                continue;
-            };
-            counter.fetch_add(1, Ordering::SeqCst);
-            let state = Arc::clone(&shared);
-            thread::spawn(move || {
-                let mut served = 0;
-                while let Some(request) = read_message(&mut stream) {
-                    let response = state.lock().unwrap().handle(&request);
-                    stream.write_all(&response).unwrap();
-                    served += 1;
-                    if served == requests_per_connection {
-                        break;
-                    }
-                }
-                let _ = stream.shutdown();
-            });
-        }
-    });
-    Server {
-        port,
-        state,
-        connections,
-    }
-}
-
-fn read_message(stream: &mut SslStream<TcpStream>) -> Option<Vec<u8>> {
-    let mut header = [0; ttlv::HEADER_LEN];
-    stream.read_exact(&mut header).ok()?;
-    let length = ttlv::message_length(&header, &ttlv::Limits::default()).ok()?;
-    let mut message = vec![0; length];
-    message[..ttlv::HEADER_LEN].copy_from_slice(&header);
-    stream.read_exact(&mut message[ttlv::HEADER_LEN..]).ok()?;
-    Some(message)
-}
+use kmipkit::{Client, Error, Version};
+use servers::{Server, serve};
 
 fn builder(certificates: &Certificates, server: &Server) -> ClientBuilder {
     Client::builder("localhost")

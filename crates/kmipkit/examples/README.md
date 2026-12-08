@@ -13,6 +13,7 @@ any knowledge of the protocol.
 | [`wrap_export.rs`](wrap_export.rs) | Take a key out of the server wrapped with another key (AES Key Wrap). |
 | [`certificate.rs`](certificate.rs) | Have the server issue an X.509 certificate for a key pair; write it as PEM. Also how a vendor's extension is used. |
 | [`pool.rs`](pool.rs) | Share a pool of connections between threads; retries. |
+| [`async_pool.rs`](async_pool.rs) | The asynchronous client (tokio): tasks that share a pool of connections. Run it with `--features tokio`. |
 | [`diagnostics.rs`](diagnostics.rs) | Trace the messages, preview and validate a request before sending it, read the hint of an error. |
 
 ## Running them
@@ -47,4 +48,4 @@ variables, reporting an error, removing an object); it is not an example.
 
 | Date | Server | Result |
 |---|---|---|
-| 2026-12-08 | Cosmian KMS 5.30.0, TTLV over TLS, KMIP 2.1 | All pass; `certificate` needs `KMIP_VENDOR=cosmian` (the server reads the subject only from a structure of its own: discrepancy D13 of `docs/interop/`). |
+| 2026-12-08 | Cosmian KMS 5.30.0, TTLV over TLS, KMIP 2.1 | All pass, `async_pool` included; `certificate` needs `KMIP_VENDOR=cosmian` (the server reads the subject only from a structure of its own: discrepancy D13 of `docs/interop/`). |

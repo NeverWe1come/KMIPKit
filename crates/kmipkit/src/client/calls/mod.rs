@@ -55,12 +55,12 @@ use crate::ttlv::Ttlv;
 /// for its operation, then [`send`](Call::send) it.
 #[derive(Debug)]
 #[must_use = "a call does nothing until it is sent"]
-pub struct Call<'c, O: Operation> {
-    client: &'c mut Client,
-    request: O,
-    asynchronous: Option<AsynchronousIndicator>,
+pub struct Call<'c, O: Operation, C = Client> {
+    pub(crate) client: &'c mut C,
+    pub(crate) request: O,
+    pub(crate) asynchronous: Option<AsynchronousIndicator>,
     /// Fields of a vendor to send after those of the request.
-    extensions: Vec<Ttlv>,
+    pub(crate) extensions: Vec<Ttlv>,
 }
 
 impl<O: Operation> Call<'_, O> {
@@ -91,6 +91,7 @@ impl<O: Operation> Call<'_, O> {
     /// ```
     pub fn validate(&self) -> Result<(), Error> {
         self.client
+            .core
             .prepared(&self.request, self.asynchronous, &self.extensions)
             .map(drop)
     }
@@ -102,10 +103,13 @@ impl<O: Operation> Call<'_, O> {
     pub fn preview(&self) -> Result<String, Error> {
         let tree = self
             .client
+            .core
             .prepared(&self.request, self.asynchronous, &self.extensions)?;
         Ok(crate::codec::describe(&tree))
     }
+}
 
+impl<O: Operation, C> Call<'_, O, C> {
     /// The request as it would be sent.
     pub fn request(&self) -> &O {
         &self.request
@@ -186,10 +190,11 @@ impl<O: Operation> Call<'_, O> {
     }
 }
 
-impl Client {
-    fn call<O: Operation>(&mut self, request: O) -> Call<'_, O> {
+impl<'c, O: Operation, C> Call<'c, O, C> {
+    /// A call of `client` that asks for `request` and nothing else.
+    pub(crate) fn new(client: &'c mut C, request: O) -> Call<'c, O, C> {
         Call {
-            client: self,
+            client,
             request,
             asynchronous: None,
             extensions: Vec::new(),
@@ -197,18 +202,35 @@ impl Client {
     }
 }
 
+/// Declares the methods that start a call once, for the synchronous client
+/// and, with the feature `tokio`, for the asynchronous one
+/// ([`aio::Client`](crate::aio::Client)): they only fill a request, so they
+/// are the same.
+macro_rules! for_both_clients {
+    ($($methods:tt)*) => {
+        impl Client {
+            $($methods)*
+        }
+
+        #[cfg(feature = "tokio")]
+        impl crate::aio::Client {
+            $($methods)*
+        }
+    };
+}
+
 /// Declares, for each operation listed, the method of [`Client`] that names
 /// the one object it acts on and nothing else.
 macro_rules! calls_on_one_object {
     ($( $(#[$doc:meta])* $method:ident => $request:ident, )*) => {
-        impl Client {
+        for_both_clients! {
             $(
                 $(#[$doc])*
                 pub fn $method(
                     &mut self,
                     unique_identifier: impl Into<Identifier>,
-                ) -> Call<'_, $request> {
-                    self.call($request {
+                ) -> Call<'_, $request, Self> {
+                    Call::new(self, $request {
                         unique_identifier: Some(unique_identifier.into()),
                     })
                 }
@@ -224,7 +246,7 @@ macro_rules! calls_on_one_object {
 macro_rules! calls_with_attributes {
     (required: $($request:ident),*) => {
         $(
-            impl Call<'_, $request> {
+            impl<C> Call<'_, $request, C> {
                 /// Adds an attribute for the new object.
                 pub fn attribute(mut self, attribute: Attribute) -> Self {
                     self.request.attributes.push(attribute);
@@ -239,16 +261,16 @@ macro_rules! calls_with_attributes {
 
             // A method for each attribute (`.extractable(false)`...), on top
             // of the inherent `attribute`, which this calls.
-            impl WithAttributes for Call<'_, $request> {
+            impl<C> WithAttributes for Call<'_, $request, C> {
                 fn attribute(self, attribute: Attribute) -> Self {
-                    Call::<'_, $request>::attribute(self, attribute)
+                    Call::<'_, $request, C>::attribute(self, attribute)
                 }
             }
         )*
     };
     (optional: $($request:ident),*) => {
         $(
-            impl Call<'_, $request> {
+            impl<C> Call<'_, $request, C> {
                 /// Adds an attribute for the new object.
                 pub fn attribute(mut self, attribute: Attribute) -> Self {
                     self.request.attributes.get_or_insert_default().push(attribute);
@@ -263,13 +285,13 @@ macro_rules! calls_with_attributes {
 
             // A method for each attribute (`.extractable(false)`...), on top
             // of the inherent `attribute`, which this calls.
-            impl WithAttributes for Call<'_, $request> {
+            impl<C> WithAttributes for Call<'_, $request, C> {
                 fn attribute(self, attribute: Attribute) -> Self {
-                    Call::<'_, $request>::attribute(self, attribute)
+                    Call::<'_, $request, C>::attribute(self, attribute)
                 }
             }
         )*
     };
 }
 
-use {calls_on_one_object, calls_with_attributes};
+use {calls_on_one_object, calls_with_attributes, for_both_clients};

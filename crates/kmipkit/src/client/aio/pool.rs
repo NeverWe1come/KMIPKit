@@ -1,0 +1,189 @@
+//! Several asynchronous connections to one server, shared between tasks.
+
+use std::fmt;
+use std::ops::{Deref, DerefMut};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+
+use super::Client;
+use crate::Version;
+use crate::client::{ClientBuilder, Error};
+
+/// Up to a number of asynchronous connections to one server, opened when
+/// they are first needed and shared between tasks: what
+/// [`Pool`](crate::client::Pool) is for threads.
+///
+/// An [`aio::Client`](Client) is one connection and serves one request at a
+/// time. A program that talks to the server from several tasks gives each
+/// of them a clone of the pool (clones share the connections) and takes a
+/// client for as long as it needs one:
+///
+/// ```no_run
+/// # async fn example() -> Result<(), kmipkit::Error> {
+/// use kmipkit::Client;
+///
+/// let pool = Client::builder("kms.example.com").pool_async(4);
+/// let mut tasks = Vec::new();
+/// for _ in 0..8 {
+///     let pool = pool.clone();
+///     tasks.push(tokio::spawn(async move {
+///         let mut client = pool.get().await?; // waits if the four are in use
+///         client.create_aes_key(256).send().await?;
+///         Ok::<(), kmipkit::Error>(()) // the connection goes back here
+///     }));
+/// }
+/// for task in tasks {
+///     task.await.expect("the task ran")?;
+/// }
+/// # Ok(())
+/// # }
+/// ```
+///
+/// Waiting for a connection does not block a thread. The KMIP version is
+/// agreed with the server by the first connection, and the others speak it
+/// without asking. A connection that fails is not thrown away: its client
+/// opens another when it is next used.
+#[derive(Clone)]
+pub struct Pool {
+    shared: Arc<Shared>,
+}
+
+struct Shared {
+    builder: ClientBuilder,
+    size: usize,
+    /// One permit for each client that may be in use at once.
+    permits: Arc<Semaphore>,
+    state: Mutex<State>,
+}
+
+struct State {
+    /// The clients nobody is using.
+    idle: Vec<Client>,
+    /// The version the first connection agreed on.
+    version: Option<Version>,
+}
+
+impl Shared {
+    fn state(&self) -> MutexGuard<'_, State> {
+        // The state is a list and a version: it is consistent even if a
+        // task panicked while holding it. It is never held across an await.
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
+
+impl Pool {
+    /// A pool of at most `size` connections (at least one) made as
+    /// `builder` says. None is opened yet.
+    pub fn new(builder: ClientBuilder, size: usize) -> Pool {
+        let size = size.max(1);
+        Pool {
+            shared: Arc::new(Shared {
+                builder,
+                size,
+                permits: Arc::new(Semaphore::new(size)),
+                state: Mutex::new(State {
+                    idle: Vec::new(),
+                    version: None,
+                }),
+            }),
+        }
+    }
+
+    /// A client of the pool, for this task alone until it is dropped.
+    ///
+    /// If every connection is in use and the pool is at its size, waits for
+    /// one to come back. Fails only if a new connection cannot be opened.
+    pub async fn get(&self) -> Result<PooledClient, Error> {
+        let permit = Arc::clone(&self.shared.permits)
+            .acquire_owned()
+            .await
+            .expect("the pool never closes its semaphore");
+        let (idle, version) = {
+            let mut state = self.shared.state();
+            (state.idle.pop(), state.version)
+        };
+        let client = match idle {
+            Some(client) => client,
+            None => {
+                let builder = self.shared.builder.clone();
+                let builder = match version {
+                    Some(version) => builder.version(version),
+                    None => builder,
+                };
+                // If this fails the permit is dropped, and whoever waits
+                // may open the connection this one could not.
+                let client = builder.connect_async().await?;
+                self.shared.state().version.get_or_insert(client.version());
+                client
+            }
+        };
+        Ok(PooledClient {
+            client: Some(client),
+            shared: Arc::clone(&self.shared),
+            _permit: permit,
+        })
+    }
+
+    /// The most connections the pool opens.
+    pub fn size(&self) -> usize {
+        self.shared.size
+    }
+
+    /// How many connections the pool has opened and nobody is using now.
+    pub fn idle(&self) -> usize {
+        self.shared.state().idle.len()
+    }
+}
+
+impl fmt::Debug for Pool {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("aio::Pool")
+            .field("size", &self.shared.size)
+            .field(
+                "in_use",
+                &(self.shared.size - self.shared.permits.available_permits()),
+            )
+            .field("idle", &self.idle())
+            .finish()
+    }
+}
+
+/// An [`aio::Client`](Client) taken from a [`Pool`]: use it like one. It
+/// goes back to the pool when dropped.
+pub struct PooledClient {
+    client: Option<Client>,
+    shared: Arc<Shared>,
+    /// Given back after the client is: fields drop in this order.
+    _permit: OwnedSemaphorePermit,
+}
+
+impl Deref for PooledClient {
+    type Target = Client;
+
+    fn deref(&self) -> &Client {
+        self.client.as_ref().expect("present until dropped")
+    }
+}
+
+impl DerefMut for PooledClient {
+    fn deref_mut(&mut self) -> &mut Client {
+        self.client.as_mut().expect("present until dropped")
+    }
+}
+
+impl Drop for PooledClient {
+    fn drop(&mut self) {
+        if let Some(client) = self.client.take() {
+            self.shared.state().idle.push(client);
+        }
+    }
+}
+
+impl fmt::Debug for PooledClient {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.deref().fmt(f)
+    }
+}

@@ -1,6 +1,6 @@
-# 0015. Async will be a second client over the same core
+# 0015. Async is a second client over the same core
 
-**Status:** Accepted · 2026-12-08 (design only; nothing is implemented)
+**Status:** Accepted · 2026-12-08 · Implemented the same day (see the end)
 
 ## Context
 
@@ -63,3 +63,27 @@ the answer (pure).
   pieces made public; a feature keeps them private.
 - **Generating both from one source (`maybe-async`).** One more macro
   between the reader and the code, in a library meant to be auditable.
+
+## As implemented
+
+- `kmipkit::aio::{Client, Pool, PooledClient}` and the transports
+  `AsyncTlsTransport` and `AsyncHttpsTransport`, behind the feature `tokio`
+  (`tokio` and `tokio-openssl`). `ClientBuilder::connect_async` and
+  `pool_async` start them from the same builder.
+- What a client is apart from its connection moved to `client::core::Core`,
+  which both clients own: the message of a request, the checks before
+  sending, encoding and decoding, what an answer means, when a failed
+  exchange is repeated, and the negotiation of the version. The two clients
+  differ in `carry` (the exchange with retries) and nothing else.
+- `Call<'c, O, C = Client>` and `Batch<'c, C = Client>`. The methods that
+  start a call are declared once, by the macro `for_both_clients!`; the
+  methods that refine one are generic in the client.
+- The transports share with the synchronous ones everything but reading and
+  writing: the TLS session (`TlsConfig`), the encodings, where a JSON or XML
+  document ends, the head of the HTTP request and the meaning of the
+  response's headers.
+- Not done: answering the server's requests (`serve`, `s2c`) from the
+  asynchronous client.
+- `AsyncTransport::exchange_keeping_text` returns a boxed future, so that a
+  client can own any transport (`Box<dyn AsyncTransport>`) as the
+  synchronous one does: one small allocation per exchange.

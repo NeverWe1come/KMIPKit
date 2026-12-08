@@ -165,6 +165,7 @@ Rules:
 | 2026-12-08 | Cosmian KMS 5.30.0, its extensions | 2.1 | JSON over HTTPS, vendor items in hexadecimal | *Certify* refused ("the subject name is not found in the attributes"): the server does not read its own tag written `0x540001`. |
 | 2026-12-08 | Cosmian KMS 5.30.0 | 2.1 | JSON over HTTPS, `ENUMERATION_NAMES=hexadecimal`, `UNREADABLE_ATTRIBUTES=keep`, `VENDOR=cosmian`, `EXTENSION_NAMES=names` | All six tests pass, the batch with the ID Placeholder included. |
 | 2026-12-08 | Cosmian KMS 5.30.0, `CONNECTION=per-request` | 2.1 | TTLV over TLS; TTLV and JSON over HTTPS (JSON with `ENUMERATION_NAMES=hexadecimal`, `EXTENSION_NAMES=names`) | All six tests pass. |
+| 2026-12-08 | Cosmian KMS 5.30.0, the asynchronous client (`--features tokio`) | 2.0, 2.1 | TTLV over TLS (also with `CONNECTION=per-request`); TTLV and JSON over HTTPS (JSON with the flexible options) | `the_asynchronous_client_does_the_same` passes: the life of a key, a batch, and six tasks encrypting over a pool of three connections. |
 | | Utimaco ESKM | | | not tested yet |
 
 ### Cosmian KMS 5.30.0

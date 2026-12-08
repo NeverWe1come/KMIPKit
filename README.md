@@ -19,6 +19,8 @@ versions **2.0**, **2.1** and **3.0** (draft).
   never typed by hand.
 - **All encodings and transports.** TTLV, JSON and XML, over TLS (port 5696) and
   HTTPS, with TLS provided by OpenSSL.
+- **Synchronous and asynchronous.** The same calls with or without `.await`:
+  `kmipkit::aio`, on tokio, is an optional feature.
 - **Multi-language.** Rust first; a C ABI and Java and Python bindings will
   follow, built on the same Rust core.
 
@@ -67,7 +69,8 @@ cargo run --example connect
 - **Connections take care of themselves.** A lost connection is opened
   again; requests that only read are sent again, and nothing that could be
   performed twice ever is. `Client::builder(...).pool(8)` shares
-  connections between threads. See [`docs/connections.md`](docs/connections.md).
+  connections between threads, and `.pool_async(8)` between tokio tasks.
+  See [`docs/connections.md`](docs/connections.md).
 - **Failures explain themselves.** `error.hint()` says what to check;
   `.trace(|event| ...)` shows every message without its secrets;
   `call.preview()` and `call.validate()` work before anything is sent. See

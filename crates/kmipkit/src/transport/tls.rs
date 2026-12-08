@@ -238,6 +238,28 @@ impl TlsConfig {
             .map_err(|e| Error::Handshake(e.to_string()))
     }
 
+    /// The TLS session of a connection to `host` that is not open yet, with
+    /// everything this configuration says: for the asynchronous transports,
+    /// which do the handshake themselves.
+    #[cfg(feature = "tokio")]
+    pub(super) fn session(&self, host: &str) -> Result<openssl::ssl::Ssl, Error> {
+        let mut settings = self
+            .connector()?
+            .configure()
+            .map_err(|e| Error::Configuration(e.to_string()))?;
+        settings.set_verify_hostname(self.verify);
+        let name = self.server_name.as_deref().unwrap_or(host);
+        settings
+            .into_ssl(name)
+            .map_err(|e| Error::Configuration(e.to_string()))
+    }
+
+    /// How long an operation on the connection may take.
+    #[cfg(feature = "tokio")]
+    pub(super) fn time_allowed(&self) -> Option<Duration> {
+        self.timeout
+    }
+
     fn connector(&self) -> Result<SslConnector, Error> {
         let mut builder = SslConnector::builder(SslMethod::tls_client())
             .map_err(invalid("cannot initialise OpenSSL"))?;

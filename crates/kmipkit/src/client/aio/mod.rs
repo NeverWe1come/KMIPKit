@@ -1,0 +1,320 @@
+//! The asynchronous client: see [`crate::aio`].
+
+mod pool;
+
+pub use pool::{Pool, PooledClient};
+
+use std::fmt;
+
+#[cfg(doc)]
+use super::Retry;
+use super::UnreadableAttributes;
+use super::core::{self, Core};
+use super::trace::Tracer;
+use super::{Batch, BatchResults, Call, ClientBuilder, Connection, Error, Event};
+use crate::Version;
+use crate::protocol::credential::Credential;
+use crate::protocol::message::{RequestMessage, ResponseMessage};
+use crate::protocol::operations::{Operation, RawMessages};
+use crate::spec::AsynchronousIndicator;
+use crate::transport::aio::{AsyncHttpsTransport, AsyncTlsTransport, AsyncTransport};
+use crate::transport::{self, Received};
+use crate::ttlv;
+use crate::vendors::Product;
+
+/// A connection to a KMIP server that does not block a thread while it
+/// waits: the asynchronous [`Client`](crate::Client).
+///
+/// See the [module documentation](crate::aio).
+pub struct Client {
+    /// `None` after the connection failed, until the next request opens
+    /// another: only for a client that knows how (`connector`).
+    transport: Option<Box<dyn AsyncTransport>>,
+    /// How the connection was opened, if the client did it.
+    connector: Option<Box<ClientBuilder>>,
+    /// Everything that is not the connection: the same as the synchronous
+    /// client's.
+    pub(crate) core: Core,
+}
+
+impl Client {
+    /// Starts configuring a connection to `host`: the builder of the
+    /// synchronous client ([`Client::builder`](crate::Client::builder)),
+    /// to finish with [`ClientBuilder::connect_async`].
+    pub fn builder(host: impl Into<String>) -> ClientBuilder {
+        super::Client::builder(host)
+    }
+
+    /// A client that speaks KMIP `version` over an open transport, without
+    /// asking the server whether it supports it.
+    ///
+    /// The client cannot open the transport again: if the connection fails
+    /// it reconnects nothing and repeats nothing. A client made by the
+    /// builder does both.
+    pub fn over(transport: impl AsyncTransport + 'static, version: Version) -> Client {
+        Client {
+            transport: Some(Box::new(transport)),
+            connector: None,
+            core: Core::new(version),
+        }
+    }
+
+    /// A client over an open transport that speaks the newest KMIP version
+    /// the server and this library share: what
+    /// [`Client::negotiate`](crate::Client::negotiate) does.
+    pub async fn negotiate(transport: impl AsyncTransport + 'static) -> Result<Client, Error> {
+        let mut client = Client::over(transport, Version::LATEST);
+        let mut refusal = None;
+        for version in core::newest_first() {
+            client.core.version = version;
+            // Discover Versions needs no authentication, so no credentials.
+            let answer = client.exchange(&core::discover(), false, None, &[]).await;
+            match core::agreed(answer)? {
+                Ok(shared) => {
+                    client.core.version = shared;
+                    return Ok(client);
+                }
+                Err(error) => refusal = Some(error),
+            }
+        }
+        Err(refusal.expect("there is at least one version"))
+    }
+
+    /// Sends `credential` with every request from now on. May be called
+    /// several times; the credentials are sent in that order.
+    pub fn add_credential(&mut self, credential: Credential) {
+        self.core.credentials.push(credential);
+    }
+
+    /// Says which product the server is: see
+    /// [`Client::add_vendor`](crate::Client::add_vendor).
+    pub fn add_vendor(&mut self, product: impl Into<Product>) {
+        self.core.products.push(product.into());
+    }
+
+    /// What to do with an attribute of a response that cannot be read: see
+    /// [`ClientBuilder::unreadable_attributes`].
+    pub fn set_unreadable_attributes(&mut self, unreadable: UnreadableAttributes) {
+        self.core.unreadable_attributes = unreadable;
+    }
+
+    /// Gives every exchange from now on to `function`, as it happens: see
+    /// [`ClientBuilder::trace`]. The function is called from the task that
+    /// makes the call and must not block.
+    pub fn set_trace(&mut self, function: impl Fn(&Event) + Send + Sync + 'static) {
+        self.core.tracer = Some(Tracer::new(function));
+    }
+
+    /// The KMIP version this client speaks.
+    pub fn version(&self) -> Version {
+        self.core.version
+    }
+
+    /// Starts a batch: several requests sent in one message and performed
+    /// in order. See [`Batch`].
+    pub fn batch(&mut self) -> Batch<'_, Client> {
+        let version = self.core.version;
+        Batch::new(self, version)
+    }
+
+    /// Sends one request and returns its response, or the server's refusal
+    /// as [`Error::Server`].
+    ///
+    /// The methods for each operation (`create_aes_key`, `get`, ...) end
+    /// here; use it directly for a request built by hand.
+    pub async fn send<O: Operation>(&mut self, request: &O) -> Result<O::Response, Error> {
+        self.send_one(request, None, &[]).await
+    }
+
+    /// Sends one request in a message of its own, with the client's
+    /// credentials.
+    async fn send_one<O: Operation>(
+        &mut self,
+        request: &O,
+        asynchronous: Option<AsynchronousIndicator>,
+        extensions: &[ttlv::Ttlv],
+    ) -> Result<O::Response, Error> {
+        let result = self.exchange(request, true, asynchronous, extensions).await;
+        self.core.traced(result)
+    }
+
+    async fn exchange<O: Operation>(
+        &mut self,
+        request: &O,
+        authenticated: bool,
+        asynchronous: Option<AsynchronousIndicator>,
+        extensions: &[ttlv::Ttlv],
+    ) -> Result<O::Response, Error> {
+        let message = self
+            .core
+            .message(request, authenticated, asynchronous, extensions)?;
+        let (response, raw) = self.round_trip(&message).await?;
+        self.core.answer::<O>(&response, &raw)
+    }
+
+    /// Sends a message and returns the server's, whatever it says, read and
+    /// as it arrived. Everything but carrying the bytes is the [`Core`]'s.
+    async fn round_trip(
+        &mut self,
+        message: &RequestMessage,
+    ) -> Result<(ResponseMessage, RawMessages), Error> {
+        let outgoing = self.core.outgoing(message)?;
+        let received = self.carry(&outgoing.bytes, outgoing.repeatable).await?;
+        self.core.incoming(received, outgoing.started)
+    }
+
+    /// Takes an encoded request to the server and brings the response,
+    /// opening the connection again if it was lost and repeating the
+    /// exchange as [`Retry`] says: the rules are those of the synchronous
+    /// client ([`ClientBuilder::retry`]), and the waiting does not block.
+    async fn carry(&mut self, request: &[u8], repeatable: bool) -> Result<Received, Error> {
+        let mut failures = 0;
+        loop {
+            let (error, sent) = match self.carry_once(request).await {
+                Ok(received) => {
+                    // Dropping the transport closes the connection.
+                    if self.core.connection == Connection::PerRequest && self.connector.is_some() {
+                        self.transport = None;
+                    }
+                    return Ok(received);
+                }
+                Err(failure) => failure,
+            };
+            let may_repeat = self.connector.is_some() && (repeatable || !sent);
+            match self.core.repeat_after(&error, may_repeat, &mut failures) {
+                Some(pause) => tokio::time::sleep(pause).await,
+                None => return Err(error.into()),
+            }
+        }
+    }
+
+    /// One exchange. With the error, whether the request may have reached
+    /// the server.
+    async fn carry_once(&mut self, request: &[u8]) -> Result<Received, (transport::Error, bool)> {
+        if self.transport.is_none() {
+            let connector = self.connector.as_ref().expect("only a connector closes it");
+            connector.reopening(&self.core);
+            let transport = connector
+                .open_async()
+                .await
+                .map_err(|error| (error, false))?;
+            self.transport = Some(transport);
+        }
+        let transport = self.transport.as_mut().expect("just opened");
+        let exchanged = transport.exchange_keeping_text(request).await;
+        exchanged.map_err(|error| {
+            // After an error a connection must not be used again. A setting
+            // that cannot be used says nothing about the connection.
+            let broken = !matches!(error, transport::Error::Configuration(_));
+            if broken && self.connector.is_some() {
+                self.transport = None;
+            }
+            (error, true)
+        })
+    }
+}
+
+impl fmt::Debug for Client {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("aio::Client")
+            .field("version", &self.core.version)
+            .field("credentials", &self.core.credentials.len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl<O: Operation> Call<'_, O, Client> {
+    /// Sends the request and returns the server's response.
+    pub async fn send(self) -> Result<O::Response, Error> {
+        self.client
+            .send_one(&self.request, self.asynchronous, &self.extensions)
+            .await
+    }
+
+    /// Checks, without sending anything, everything about the request that
+    /// needs no server: what [`Call::validate`](Call#method.validate) of
+    /// the synchronous client does.
+    pub fn validate(&self) -> Result<(), Error> {
+        self.client
+            .core
+            .prepared(&self.request, self.asynchronous, &self.extensions)
+            .map(drop)
+    }
+
+    /// The whole message [`send`](Call#method.send-1) would send, as
+    /// readable text without the values that may be secret, after the
+    /// checks of `validate`. Nothing is sent.
+    pub fn preview(&self) -> Result<String, Error> {
+        let tree = self
+            .client
+            .core
+            .prepared(&self.request, self.asynchronous, &self.extensions)?;
+        Ok(crate::codec::describe(&tree))
+    }
+}
+
+impl Batch<'_, Client> {
+    /// Sends the batch, with the client's credentials, and returns the
+    /// answer to each request: what [`Batch::send`](Batch#method.send) of
+    /// the synchronous client does.
+    pub async fn send(self) -> Result<BatchResults, Error> {
+        let (client, mut sealed) = self.seal();
+        sealed.message.header.credentials = client.core.credentials.clone();
+        let response = client.round_trip(&sealed.message).await;
+        let (response, raw) = client.core.traced(response)?;
+        sealed.results(response, raw, client.core.unreadable_attributes)
+    }
+}
+
+impl ClientBuilder {
+    /// Opens the connection for an asynchronous client, without sending
+    /// anything.
+    async fn open_async(&self) -> Result<Box<dyn AsyncTransport>, transport::Error> {
+        let (host, port) = (self.host.as_str(), self.port);
+        let names = self.naming();
+        Ok(match &self.http_path {
+            Some(path) => Box::new(
+                AsyncHttpsTransport::connect(host, port, &self.tls)
+                    .await?
+                    .with_path(path.clone())
+                    .with_encoding(self.encoding)
+                    .with_naming(names),
+            ),
+            None => Box::new(
+                AsyncTlsTransport::connect(host, port, &self.tls)
+                    .await?
+                    .with_encoding(self.encoding)
+                    .with_naming(names),
+            ),
+        })
+    }
+
+    /// Connects an asynchronous client ([`aio::Client`](Client)), and
+    /// agrees on the KMIP version unless one was fixed: what
+    /// [`connect`](ClientBuilder::connect) does for the synchronous one,
+    /// with every option of the builder meaning the same. Needs the tokio
+    /// runtime.
+    pub async fn connect_async(mut self) -> Result<Client, Error> {
+        let transport = self.open_async().await?;
+        let mut client = match self.version {
+            Some(version) => Client::over(transport, version),
+            None => Client::negotiate(transport).await?,
+        };
+        // A connection opened later speaks the version agreed now.
+        self.version = Some(client.core.version);
+        client.core.configure(&mut self);
+        if self.connection == Connection::PerRequest {
+            client.transport = None;
+        }
+        client.connector = Some(Box::new(self));
+        Ok(client)
+    }
+
+    /// A pool of at most `size` asynchronous connections made as this
+    /// builder says, for a program that talks to the server from several
+    /// tasks ([`aio::Pool`](Pool)). Nothing is opened until a client is
+    /// asked for.
+    pub fn pool_async(self, size: usize) -> Pool {
+        Pool::new(self, size)
+    }
+}

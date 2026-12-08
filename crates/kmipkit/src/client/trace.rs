@@ -84,7 +84,7 @@ impl fmt::Display for Event {
 
 /// The function events are given to. Shared by the clients of a pool.
 #[derive(Clone)]
-pub(super) struct Tracer(Arc<dyn Fn(&Event) + Send + Sync>);
+pub(crate) struct Tracer(Arc<dyn Fn(&Event) + Send + Sync>);
 
 impl Tracer {
     pub(super) fn new(function: impl Fn(&Event) + Send + Sync + 'static) -> Tracer {

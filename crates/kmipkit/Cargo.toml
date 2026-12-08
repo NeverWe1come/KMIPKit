@@ -14,7 +14,24 @@ repository.workspace = true
 openssl = "0.10"
 roxmltree = "0.21"
 serde_json = "1"
+tokio = { version = "1", default-features = false, features = ["net", "time", "io-util", "sync"], optional = true }
+tokio-openssl = { version = "0.6", optional = true }
 zeroize = { version = "1", default-features = false, features = ["alloc"] }
 
 [lints]
 workspace = true
+
+[features]
+# The asynchronous client, `kmipkit::aio`, on the tokio runtime. Off by
+# default: without it the crate has no asynchronous dependency.
+tokio = ["dep:tokio", "dep:tokio-openssl"]
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "time", "io-util", "sync"] }
+
+[[example]]
+name = "async_pool"
+required-features = ["tokio"]
+
+[package.metadata.docs.rs]
+all-features = true

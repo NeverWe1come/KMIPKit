@@ -12,7 +12,8 @@
 use std::env;
 
 use kmipkit::client::{
-    Connection, EnumerationNames, ExtensionNames, UnreadableAttributes, WithAttributes,
+    ClientBuilder, Connection, EnumerationNames, ExtensionNames, UnreadableAttributes,
+    WithAttributes,
 };
 use kmipkit::protocol::attributes::{Attribute, CryptographicParameters, RevocationReason};
 use kmipkit::protocol::credential::Credential;
@@ -33,8 +34,8 @@ fn variable(name: &str) -> Option<String> {
         .filter(|value| !value.is_empty())
 }
 
-/// Connects as the `KMIPKIT_INTEROP_*` variables say.
-fn connect() -> Client {
+/// The connection the `KMIPKIT_INTEROP_*` variables describe.
+fn builder() -> ClientBuilder {
     let host = variable("HOST").expect("set KMIPKIT_INTEROP_HOST (see docs/interop.md)");
     let mut tls = TlsConfig::new();
     if let Some(ca) = variable("CA") {
@@ -110,7 +111,12 @@ fn connect() -> Client {
         Some("keep") => builder.unreadable_attributes(UnreadableAttributes::Keep),
         Some(other) => panic!("KMIPKIT_INTEROP_UNREADABLE_ATTRIBUTES is fail or keep, not {other}"),
     };
-    let client = builder
+    builder
+}
+
+/// Connects as the `KMIPKIT_INTEROP_*` variables say.
+fn connect() -> Client {
+    let client = builder()
         .connect()
         .expect("the server accepts the connection");
     println!("connected, speaking KMIP {}", client.version());
@@ -427,4 +433,93 @@ fn cosmian_takes_and_gives_its_own_items() {
         curve.and_then(cosmian::RecommendedCurve::read),
         Some(cosmian::RecommendedCurve::CurveEd25519)
     );
+}
+
+/// The asynchronous client against the same server, as the same variables
+/// say: the life of a key, the server's cryptography with it from several
+/// tasks that share a pool, and a batch. Needs the feature `tokio`.
+#[cfg(feature = "tokio")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs a KMIP server: see docs/interop.md"]
+async fn the_asynchronous_client_does_the_same() {
+    let pool = builder().pool_async(3);
+    let mut client = pool.get().await.expect("the server accepts the connection");
+    println!("connected, speaking KMIP {}", client.version());
+
+    let name = format!("kmipkit-interop-async-{}", std::process::id());
+    let created = client
+        .create_aes_key(256)
+        .name(&name)
+        .usage(CryptographicUsageMask::ENCRYPT | CryptographicUsageMask::DECRYPT)
+        .send()
+        .await
+        .expect("Create");
+    let id = created.unique_identifier;
+    println!("created {id}");
+    let got = client.get(&id).send().await.expect("Get");
+    assert_eq!(got.object.key_bytes().map(<[u8]>::len), Some(32));
+    let found = client.locate().name(&name).send().await.expect("Locate");
+    assert!(found.unique_identifiers.contains(&id), "{found:?}");
+    client.activate(&id).send().await.expect("Activate");
+
+    // A batch: two requests in one message.
+    let attributes = client
+        .get_attributes(&id)
+        .attribute(Tag::State)
+        .into_request();
+    let list = client.get_attribute_list(&id).into_request();
+    let mut batch = client.batch();
+    let state = batch.add(&attributes).expect("Get Attributes is valid");
+    let listed = batch.add(&list).expect("Get Attribute List is valid");
+    let results = batch.send().await.expect("the batch is answered");
+    let state = results.get(&state).expect("Get Attributes").attributes;
+    assert!(state.contains(&Attribute::State(State::Active.into())));
+    results.get(&listed).expect("Get Attribute List");
+    drop(client);
+
+    // Six tasks encrypt and decrypt at once over three connections.
+    let mut tasks = Vec::new();
+    for task in 0..6 {
+        let (pool, id) = (pool.clone(), id.clone());
+        tasks.push(tokio::spawn(async move {
+            let gcm = || CryptographicParameters {
+                block_cipher_mode: Some(BlockCipherMode::Gcm.into()),
+                cryptographic_algorithm: Some(CryptographicAlgorithm::Aes.into()),
+                ..CryptographicParameters::default()
+            };
+            let plaintext = format!("interoperability, task {task}").into_bytes();
+            let mut client = pool.get().await.expect("a client of the pool");
+            let encrypted = client
+                .encrypt(&id, plaintext.clone())
+                .parameters(gcm())
+                .send()
+                .await
+                .expect("Encrypt");
+            let mut decrypt = client
+                .decrypt(&id, encrypted.data.expect("ciphertext"))
+                .parameters(gcm());
+            if let Some(iv) = encrypted.iv_counter_nonce {
+                decrypt = decrypt.iv(iv);
+            }
+            if let Some(tag) = encrypted.authenticated_encryption_tag {
+                decrypt = decrypt.tag(tag);
+            }
+            let decrypted = decrypt.send().await.expect("Decrypt");
+            assert_eq!(decrypted.data, Some(plaintext.into()));
+        }));
+    }
+    for task in tasks {
+        task.await.expect("the task ran");
+    }
+    assert!(pool.idle() <= 3);
+
+    let mut client = pool.get().await.expect("a client of the pool");
+    let reason = RevocationReason {
+        code: RevocationReasonCode::CessationOfOperation.into(),
+        message: None,
+    };
+    client.revoke(&id, reason).send().await.expect("Revoke");
+    client.destroy(&id).send().await.expect("Destroy");
+    let gone = client.get(&id).send().await;
+    assert!(matches!(gone, Err(Error::Server { .. })), "{gone:?}");
 }

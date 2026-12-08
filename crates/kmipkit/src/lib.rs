@@ -23,9 +23,12 @@
 //!   operations.
 //! - [`transport`]: moving encoded messages to a server (TLS and HTTPS).
 //! - [`client`]: the fluent client applications use.
+//! - `aio`: the same client without blocking, on tokio (feature `tokio`).
 //! - [`s2c`]: answering the requests a server sends to a client.
 //! - [`secret`]: values that are erased from memory when dropped.
 
+#[cfg(feature = "tokio")]
+pub mod aio;
 pub mod client;
 pub mod codec;
 pub mod protocol;

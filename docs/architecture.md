@@ -155,8 +155,11 @@ Moves bytes: the `Transport` trait has one method, `exchange(request bytes) ->
 response bytes`, both in TTLV (and `Responder` is its reverse, for
 [`s2c`](#s2c)). Straight over TLS on port 5696
 (`transport::tls`) and HTTPS (`transport::https`: HTTP/1.1 `POST` to `/kmip`),
-both on OpenSSL *(exist)*. Synchronous; an asynchronous variant can be added
-later without changing the layers below, because they never do I/O.
+both on OpenSSL *(exist)*. `transport::aio` has the same two for the
+asynchronous client (feature `tokio`): only reading and writing are written
+again; what a message is, where it ends and what an HTTP response means is
+the code of the synchronous ones. The layers below never do I/O, so nothing
+in them changed.
 
 Either transport can write messages in JSON or XML instead of TTLV
 (`Encoding`): it translates with `codec` on the way out and back, so the
