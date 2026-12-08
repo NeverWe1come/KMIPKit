@@ -32,8 +32,17 @@ impl kmip_bytes {
         len: 0,
     };
 
+    /// No bytes, which is not "none": a pointer to something real. Rust's
+    /// own pointer for an empty slice is an address nothing lives at, which
+    /// a language whose collector looks at every pointer (Go) takes for a
+    /// corrupted one.
+    pub(crate) const EMPTY: kmip_bytes = kmip_bytes { data: &0, len: 0 };
+
     /// The bytes of `bytes`, which must outlive the use of the result.
     pub(crate) fn of(bytes: &[u8]) -> kmip_bytes {
+        if bytes.is_empty() {
+            return kmip_bytes::EMPTY;
+        }
         kmip_bytes {
             data: bytes.as_ptr(),
             len: bytes.len(),

@@ -413,12 +413,6 @@ pub unsafe extern "C" fn kmip_item_copy_text(item: *const kmip_item) -> *mut c_c
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_item_get_bytes(item: *const kmip_item) -> kmip_bytes {
     match borrowed(item).map(|item| &item.value) {
-        Some(Value::ByteString(bytes) | Value::BigInteger(bytes)) if bytes.is_empty() => {
-            kmip_bytes {
-                data: ptr::NonNull::dangling().as_ptr(),
-                len: 0,
-            }
-        }
         Some(Value::ByteString(bytes) | Value::BigInteger(bytes)) => kmip_bytes::of(bytes),
         _ => kmip_bytes::NONE,
     }
