@@ -849,13 +849,16 @@ fn python_type(field: &PayloadField, response: bool) -> Result<(String, &'static
             format!("{t} | None")
         }
     };
+    // Bytes are given as `bytes`, `bytearray` or `memoryview`, and read as
+    // `bytes`.
+    let bytes = if response { "bytes" } else { "Bytes" };
     Ok(match field.crossing.as_str() {
         "id" => (required("str | Id"), "None"),
         "optional_id" => ("str | Id | None".into(), "None"),
         "ids" => (format!("{} | None", sequence("str | Id")), "None"),
-        "bytes" | "secret" => (required("bytes"), "None"),
-        "optional_bytes" | "optional_secret" => ("bytes | None".into(), "None"),
-        "bytes_list" | "secrets" => (format!("{} | None", sequence("bytes")), "None"),
+        "bytes" | "secret" => (required(bytes), "None"),
+        "optional_bytes" | "optional_secret" => (format!("{bytes} | None"), "None"),
+        "bytes_list" | "secrets" => (format!("{} | None", sequence(bytes)), "None"),
         "text" => (required("str"), "None"),
         "optional_text" => ("str | None".into(), "None"),
         "texts" => (format!("{} | None", sequence("str")), "None"),
@@ -864,7 +867,7 @@ fn python_type(field: &PayloadField, response: bool) -> Result<(String, &'static
         "attribute" | "object" | "structure" => (required("Item"), "None"),
         "optional_attribute" | "optional_structure" => ("Item | None".into(), "None"),
         "items" | "structures" => (format!("{} | None", sequence("Item")), "None"),
-        "optional_data" => ("bytes | DataSource | None".into(), "None"),
+        "optional_data" => (format!("{bytes} | DataSource | None"), "None"),
         "enumeration" | "optional_enumeration" => ("int".into(), "0"),
         "enumerations" | "optional_masks" => (format!("{} | None", sequence("int")), "None"),
         "value" if number == "bool" => ("bool".into(), "False"),
@@ -917,7 +920,7 @@ fn operations_module(operations: &[Operation]) -> Result<String, String> {
          from dataclasses import dataclass, field\n\
          from typing import Any, ClassVar, TypeVar\n\n\
          from . import _ffi\n\
-         from ._core import Call, DataSource, Id, Receipt, Request, Response\n\
+         from ._core import Bytes, Call, DataSource, Id, Receipt, Request, Response\n\
          from .attributes import Attributes\n\
          from .constants import Operation\n\
          from .item import Item\n\n\

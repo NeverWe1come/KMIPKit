@@ -108,11 +108,15 @@ def test_items_are_built_and_read() -> None:
     assert "TagLength: 16" in parameters.describe()
     assert "16" not in repr(parameters)
 
-    # A child belongs to its parent: it keeps it alive and cannot change it.
+    # A child is a copy: changing it does not change its parent, and it
+    # outlives it.
     child = parameters[0]
-    with pytest.raises(TypeError):
-        child.add(Item.integer(Tag.TAG_LENGTH, 1))
-    del parameters
+    outer = Item.structure(Tag.KEY_WRAPPING_SPECIFICATION, parameters)
+    inner = outer[0]
+    inner.add(Item.integer(Tag.IV_LENGTH, 96))
+    assert len(inner) == len(parameters) + 1
+    assert len(outer[0]) == len(parameters)
+    del parameters, outer
     gc.collect()
     assert child.get_enumeration() == BlockCipherMode.GCM
 

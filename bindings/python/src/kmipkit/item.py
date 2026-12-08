@@ -13,36 +13,46 @@ cannot be written this way.
         Item.integer(Tag.TAG_LENGTH, 16),
     )
 
-An item made here belongs to Python and is freed (its secrets erased) when
-it is no longer used. One read from a response or from another item belongs
-to it: it keeps it alive, and cannot be changed (`clone()` gives one that
-can).
+An item belongs to Python and is freed (its secrets erased) when it is no
+longer used. What is read from another item (`item[0]`, `child`, `find`,
+iterating) is a copy of that part of it: changing the copy does not change
+the item, and changing the item does not change the copy.
 """
 
 from __future__ import annotations
 
 import weakref
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from ctypes import byref, c_bool, c_char_p, c_int32, c_int64, c_uint32, c_void_p, string_at
 from dataclasses import dataclass, field
 from typing import Any
 
 from . import _ffi, _library
+from ._values import buffer, flag, number, text, wipe
 from .constants import Encoding, ItemType, Tag
 from .errors import KmipError, check
-
-_EMPTY = b""
 
 
 def _lib() -> Any:
     return _library.lib()
 
 
-def _text(text: str) -> bytes:
-    encoded = text.encode("utf-8")
-    if b"\0" in encoded:
-        raise ValueError("a text of KMIP cannot hold a zero byte")
-    return encoded
+def _text(value: str, what: str = "a text of KMIP") -> bytes:
+    return text(value, what)
+
+
+def _tag(tag: int) -> int:
+    return number(tag, c_uint32, "the tag")
+
+
+def _call_with_bytes(value: object, what: str, call: Callable[[Any, int], Any]) -> Any:
+    """Calls `call` with a C copy of the bytes `value` and their length, and
+    erases the copy after: the library keeps its own."""
+    array, length = buffer(value, what)
+    try:
+        return call(array, length)
+    finally:
+        wipe(array)
 
 
 def _take_string(pointer: int | None) -> str | None:
@@ -105,10 +115,9 @@ class Item:
     items. Built with the class methods (`Item.structure`, `Item.integer`...)
     and read with the properties and `get_*` methods."""
 
-    __slots__ = ("__weakref__", "_finalizer", "_handle", "_owner")
+    __slots__ = ("__weakref__", "_finalizer", "_handle")
 
     _handle: int
-    _owner: object | None
     _finalizer: weakref.finalize[Any, Any] | None
 
     def __init__(self) -> None:
@@ -121,19 +130,7 @@ class Item:
             raise ValueError(f"the {what} could not be made")
         item = object.__new__(cls)
         item._handle = handle
-        item._owner = None
         item._finalizer = weakref.finalize(item, _lib().kmip_item_free, handle)
-        return item
-
-    @classmethod
-    def _borrow(cls, handle: int | None, owner: object) -> Item | None:
-        """An item that belongs to `owner`, which it keeps alive."""
-        if not handle:
-            return None
-        item = object.__new__(cls)
-        item._handle = handle
-        item._owner = owner
-        item._finalizer = None
         return item
 
     @classmethod
@@ -148,92 +145,108 @@ class Item:
     @classmethod
     def structure(cls, tag: int, *children: Item) -> Item:
         """A structure, with the items given inside it (copies of them)."""
-        item = cls._own(_lib().kmip_item_structure(tag), f"structure {tag:#08x}")
+        item = cls._own(_lib().kmip_item_structure(_tag(tag)), f"structure {tag:#08x}")
         item.add(*children)
         return item
 
     @classmethod
     def integer(cls, tag: int, value: int) -> Item:
         """An Integer."""
-        return cls._own(_lib().kmip_item_integer(tag, value))
+        return cls._own(_lib().kmip_item_integer(_tag(tag), number(value, c_int32, "an Integer")))
 
     @classmethod
     def long_integer(cls, tag: int, value: int) -> Item:
         """A Long Integer."""
-        return cls._own(_lib().kmip_item_long_integer(tag, value))
+        value = number(value, c_int64, "a Long Integer")
+        return cls._own(_lib().kmip_item_long_integer(_tag(tag), value))
 
     @classmethod
     def big_integer(cls, tag: int, value: bytes | int) -> Item:
         """A Big Integer: the bytes of its two's complement, big endian, or an
         `int`."""
-        if isinstance(value, int):
+        if isinstance(value, int) and not isinstance(value, bool):
             length = max(1, (value.bit_length() + 8) // 8)
             value = value.to_bytes(length, "big", signed=True)
-        data = bytes(value)
-        return cls._own(_lib().kmip_item_big_integer(tag, data or _EMPTY, len(data)))
+        tag = _tag(tag)
+        return cls._own(
+            _call_with_bytes(
+                value, "a Big Integer", lambda data, n: _lib().kmip_item_big_integer(tag, data, n)
+            )
+        )
 
     @classmethod
     def enumeration(cls, tag: int, value: int) -> Item:
         """An Enumeration."""
-        return cls._own(_lib().kmip_item_enumeration(tag, value))
+        value = number(value, c_uint32, "an Enumeration")
+        return cls._own(_lib().kmip_item_enumeration(_tag(tag), value))
 
     @classmethod
     def boolean(cls, tag: int, value: bool) -> Item:
         """A Boolean."""
-        return cls._own(_lib().kmip_item_boolean(tag, value))
+        return cls._own(_lib().kmip_item_boolean(_tag(tag), flag(value, "a Boolean")))
 
     @classmethod
     def text(cls, tag: int, value: str) -> Item:
         """A Text String."""
-        return cls._own(_lib().kmip_item_text(tag, _text(value)))
+        return cls._own(_lib().kmip_item_text(_tag(tag), _text(value, "a Text String")))
 
     @classmethod
     def byte_string(cls, tag: int, value: bytes | bytearray | memoryview) -> Item:
         """A Byte String."""
-        data = bytes(value)
-        return cls._own(_lib().kmip_item_bytes(tag, data, len(data)))
+        tag = _tag(tag)
+        return cls._own(
+            _call_with_bytes(
+                value, "a Byte String", lambda data, n: _lib().kmip_item_bytes(tag, data, n)
+            )
+        )
 
     @classmethod
     def date_time(cls, tag: int, seconds: int) -> Item:
         """A Date Time: seconds since 1970-01-01 UTC."""
-        return cls._own(_lib().kmip_item_date_time(tag, seconds))
+        seconds = number(seconds, c_int64, "a Date Time")
+        return cls._own(_lib().kmip_item_date_time(_tag(tag), seconds))
 
     @classmethod
     def interval(cls, tag: int, seconds: int) -> Item:
         """An Interval: seconds."""
-        return cls._own(_lib().kmip_item_interval(tag, seconds))
+        seconds = number(seconds, c_uint32, "an Interval")
+        return cls._own(_lib().kmip_item_interval(_tag(tag), seconds))
 
     @classmethod
     def date_time_extended(cls, tag: int, microseconds: int) -> Item:
         """A Date Time Extended: microseconds since 1970-01-01 UTC."""
-        return cls._own(_lib().kmip_item_date_time_extended(tag, microseconds))
+        microseconds = number(microseconds, c_int64, "a Date Time Extended")
+        return cls._own(_lib().kmip_item_date_time_extended(_tag(tag), microseconds))
 
     @classmethod
     def identifier(cls, tag: int, value: str) -> Item:
         """An Identifier (KMIP 3.0)."""
-        return cls._own(_lib().kmip_item_identifier(tag, _text(value)))
+        return cls._own(_lib().kmip_item_identifier(_tag(tag), _text(value, "an Identifier")))
 
     @classmethod
     def unique_identifier(cls, tag: int, value: str, version: int) -> Item:
         """The identifier of an object inside a structure built by hand, in the
         type the KMIP `version` gives it (`client.version`): a Text String
         in 2.x, an Identifier from 3.0."""
-        return cls._own(_lib().kmip_item_unique_identifier(tag, _text(value), version))
+        version = number(version, c_uint32, "the version")
+        identifier = _text(value, "a Unique Identifier")
+        return cls._own(_lib().kmip_item_unique_identifier(_tag(tag), identifier, version))
 
     @classmethod
     def mask(cls, tag: int, bits: int) -> Item:
         """An Integer that is a bit mask (`CryptographicUsageMask`...)."""
-        return cls._own(_lib().kmip_item_mask(tag, int(bits) & 0xFFFFFFFF))
+        return cls._own(_lib().kmip_item_mask(_tag(tag), number(bits, c_uint32, "a mask")))
 
     @classmethod
     def reference(cls, tag: int, value: str) -> Item:
         """A Reference (KMIP 3.0)."""
-        return cls._own(_lib().kmip_item_reference(tag, _text(value)))
+        return cls._own(_lib().kmip_item_reference(_tag(tag), _text(value, "a Reference")))
 
     @classmethod
     def name_reference(cls, tag: int, value: str) -> Item:
         """A Name Reference (KMIP 3.0)."""
-        return cls._own(_lib().kmip_item_name_reference(tag, _text(value)))
+        value_bytes = _text(value, "a Name Reference")
+        return cls._own(_lib().kmip_item_name_reference(_tag(tag), value_bytes))
 
     @classmethod
     def decode(
@@ -243,25 +256,30 @@ class Item:
         naming: Naming | None = None,
     ) -> Item:
         """Reads an item from TTLV, or from the text of JSON or XML."""
-        data = bytes(data)
+        encoding = number(encoding, c_uint32, "the encoding")
         out = c_void_p()
         error = c_void_p()
-        if naming is None:
-            status = _lib().kmip_item_decode(encoding, data, len(data), byref(out), byref(error))
-        else:
-            keep: list[Any] = []
-            names = naming._c(keep)
-            status = _lib().kmip_item_decode_naming(
-                encoding, data, len(data), byref(names), byref(out), byref(error)
-            )
+        keep: list[Any] = []
+        names = None if naming is None else naming._c(keep)
+
+        def decode(given: Any, length: int) -> int:
+            if names is None:
+                status: int = _lib().kmip_item_decode(
+                    encoding, given, length, byref(out), byref(error)
+                )
+            else:
+                status = _lib().kmip_item_decode_naming(
+                    encoding, given, length, byref(names), byref(out), byref(error)
+                )
+            return status
+
+        status = _call_with_bytes(data, "the data", decode)
         check(status, error)
         return cls._own(out.value)
 
     def add(self, *children: Item) -> Item:
         """Adds copies of `children` at the end of this structure; returns it,
         so that calls can be chained."""
-        if self._owner is not None:
-            raise TypeError("this item belongs to another; change a clone() of it")
         for child in children:
             if not isinstance(child, Item):
                 raise TypeError(f"a structure holds items, not {type(child).__name__}")
@@ -306,12 +324,15 @@ class Item:
         return count
 
     def __getitem__(self, index: int) -> Item:
+        """A copy of the item at `index` of this structure."""
+        if isinstance(index, bool) or not isinstance(index, int):
+            raise TypeError(f"an index is a whole number, not {type(index).__name__}")
         count = len(self)
         if index < 0:
             index += count
         if not 0 <= index < count:
             raise IndexError("no item at that index")
-        child = Item._borrow(_lib().kmip_item_at(self._handle, index), self)
+        child = Item._copy_of(_lib().kmip_item_at(self._handle, index))
         assert child is not None
         return child
 
@@ -320,8 +341,9 @@ class Item:
             yield self[index]
 
     def child(self, tag: int) -> Item | None:
-        """The first item with tag `tag` directly inside this structure."""
-        return Item._borrow(_lib().kmip_item_child(self._handle, tag), self)
+        """A copy of the first item with tag `tag` directly inside this
+        structure."""
+        return Item._copy_of(_lib().kmip_item_child(self._handle, _tag(tag)))
 
     def children(self, tag: int) -> list[Item]:
         """Every item with tag `tag` directly inside this structure."""
@@ -329,8 +351,8 @@ class Item:
 
     def find(self, tag: int) -> Item | None:
         """The first item with tag `tag` anywhere inside this one (or itself),
-        in depth and in order."""
-        return Item._borrow(_lib().kmip_item_find(self._handle, tag), self)
+        in depth and in order: a copy of it."""
+        return Item._copy_of(_lib().kmip_item_find(self._handle, _tag(tag)))
 
     def get_integer(self) -> int | None:
         """The value of an Integer, or None if it is not one."""
@@ -401,7 +423,9 @@ class Item:
 
     def describe(self) -> str:
         """The item as text for a person: names instead of numbers, one item
-        per line. The bytes it holds are written too: not for a log."""
+        per line. What may be a secret is replaced by its size: every Byte
+        String and Big Integer, and the Password and One Time Password of a
+        credential."""
         return _take_string(_lib().kmip_item_describe(self._handle)) or ""
 
     def encode(self, encoding: int = Encoding.TTLV, naming: Naming | None = None) -> bytes:
@@ -471,7 +495,7 @@ def value_name(tag: int, value: int) -> str | None:
 def mask_describe(tag: int, bits: int) -> str | None:
     """The bits of a mask by their names, joined with `" | "`; None if the tag
     does not hold a mask."""
-    return _take_string(_lib().kmip_mask_describe(tag, int(bits) & 0xFFFFFFFF))
+    return _take_string(_lib().kmip_mask_describe(_tag(tag), number(bits, c_uint32, "the mask")))
 
 
 def tag_in_version(tag: int, version: int) -> bool:

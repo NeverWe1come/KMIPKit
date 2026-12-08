@@ -16,7 +16,6 @@ from collections.abc import Sequence
 from ctypes import (
     POINTER,
     Array,
-    addressof,
     byref,
     c_bool,
     c_char_p,
@@ -26,7 +25,6 @@ from ctypes import (
     c_uint32,
     c_void_p,
     cast,
-    memset,
     pointer,
     sizeof,
     string_at,
@@ -35,9 +33,10 @@ from typing import Any, TypeVar
 
 from . import _ffi
 from ._core import Call, DataSource, Id, Request, Response
+from ._values import buffer, flag, number, set_field, text, wipe
 from .attributes import Attributes
 from .constants import DataKind, IdKind
-from .item import Item, _text
+from .item import Item
 
 _NUMBERS: dict[str, Any] = {
     "bool": c_bool,
@@ -51,23 +50,25 @@ _SECRET = frozenset({"secret", "optional_secret", "secrets"})
 
 class Keep:
     """What a C structure given to the library points to, alive until the
-    call returns; the secrets among it are erased then."""
+    call returns (the items and lists too, whose handles it holds); the
+    secrets among it are erased then."""
 
     def __init__(self) -> None:
         self.alive: list[Any] = []
         self.secrets: list[Array[c_uint8]] = []
 
-    def data(self, value: bytes | bytearray | memoryview, secret: bool) -> _ffi.kmip_bytes:
-        data = bytes(value)
+    def data(
+        self, value: bytes | bytearray | memoryview, secret: bool, what: str = "bytes"
+    ) -> _ffi.kmip_bytes:
         # A buffer of at least one byte: empty is not the same as absent.
-        buffer = (c_uint8 * max(len(data), 1)).from_buffer_copy(data or b"\0")
-        self.alive.append(buffer)
+        array, length = buffer(value, what)
+        self.alive.append(array)
         if secret:
-            self.secrets.append(buffer)
-        return _ffi.kmip_bytes(cast(buffer, POINTER(c_uint8)), len(data))
+            self.secrets.append(array)
+        return _ffi.kmip_bytes(cast(array, POINTER(c_uint8)), length)
 
-    def text(self, value: str) -> bytes:
-        encoded = _text(value)
+    def text(self, value: str, what: str = "a text") -> bytes:
+        encoded = text(value, what)
         self.alive.append(encoded)
         return encoded
 
@@ -77,8 +78,8 @@ class Keep:
         return array
 
     def wipe(self) -> None:
-        for buffer in self.secrets:
-            memset(addressof(buffer), 0, sizeof(buffer))
+        for array in self.secrets:
+            wipe(array)
         self.secrets.clear()
         self.alive.clear()
 
@@ -88,28 +89,30 @@ class Keep:
 # ---------------------------------------------------------------------------
 
 
-def _id(value: str | Id | None, keep: Keep) -> _ffi.kmip_id:
+def _id(value: str | Id | None, keep: Keep, what: str) -> _ffi.kmip_id:
     out = _ffi.kmip_id()
     if value is None:
         return out
     if isinstance(value, str):
-        out.text = keep.text(value)
+        out.text = keep.text(value, what)
         out.kind = IdKind.TEXT
         return out
     if not isinstance(value, Id):
-        raise TypeError(f"an identifier is a str or an Id, not {type(value).__name__}")
-    out.kind = value.kind
-    out.number = value.number
+        raise TypeError(f"{what} is a str or an Id, not {type(value).__name__}")
+    set_field(out, "kind", value.kind, what)
+    set_field(out, "number", value.number, what)
     if value.text is not None:
-        out.text = keep.text(value.text)
+        out.text = keep.text(value.text, what)
     return out
 
 
-def _handle(value: Any, kind: type[Any]) -> int | None:
+def _handle(value: Any, kind: type[Any], keep: Keep, what: str) -> int | None:
     if value is None:
         return None
     if not isinstance(value, kind):
-        raise TypeError(f"expected {kind.__name__}, not {type(value).__name__}")
+        raise TypeError(f"{what} is {kind.__name__}, not {type(value).__name__}")
+    # The C structure holds the handle: the object lives as long as it.
+    keep.alive.append(value)
     handle: int = value._handle
     return handle
 
@@ -121,99 +124,126 @@ def _list(structure: Any, items: Any, count: int) -> Any:
     return out
 
 
-def to_c_field(c: Any, name: str, kind: str, value: Any, keep: Keep) -> None:
-    """Sets the field `name` of the C structure `c` from a Python value."""
+def _sequence(value: Any, what: str) -> Sequence[Any]:
+    if isinstance(value, (str, bytes, bytearray, memoryview)) or not isinstance(value, Sequence):
+        raise TypeError(f"{what} is a list or a tuple, not {type(value).__name__}")
+    return value
+
+
+def _number(value: Any, ctype: Any, what: str) -> Any:
+    return flag(value, what) if ctype is c_bool else number(value, ctype, what)
+
+
+def to_c_field(c: Any, name: str, kind: str, value: Any, keep: Keep, *, what: str) -> None:
+    """Sets the field `name` of the C structure `c` from a Python value,
+    checked against what C makes of it; `what` names it in an error."""
     if kind in ("id", "optional_id"):
-        setattr(c, name, _id(value, keep))
+        setattr(c, name, _id(value, keep, what))
     elif kind == "ids":
         if value is not None:
-            ids = [_id(each, keep) for each in value]
+            ids = [_id(each, keep, what) for each in _sequence(value, what)]
             setattr(c, name, _list(_ffi.kmip_id_list, keep.array(_ffi.kmip_id, ids), len(ids)))
     elif kind in ("bytes", "optional_bytes", "secret", "optional_secret"):
         if value is not None:
-            setattr(c, name, keep.data(value, kind in _SECRET))
+            setattr(c, name, keep.data(value, kind in _SECRET, what))
     elif kind in ("bytes_list", "secrets"):
         if value is not None:
-            each = [keep.data(v, kind in _SECRET) for v in value]
+            each = [keep.data(v, kind in _SECRET, what) for v in _sequence(value, what)]
             array = keep.array(_ffi.kmip_bytes, each)
             setattr(c, name, _list(_ffi.kmip_bytes_list, array, len(each)))
     elif kind in ("text", "optional_text"):
         if value is not None:
-            setattr(c, name, keep.text(value))
+            setattr(c, name, keep.text(value, what))
     elif kind == "texts":
         if value is not None:
-            texts = [keep.text(v) for v in value]
+            texts = [keep.text(v, what) for v in _sequence(value, what)]
             array = keep.array(c_char_p, texts)
             setattr(c, name, _list(_ffi.kmip_text_list, array, len(texts)))
     elif kind in ("attributes", "optional_attributes"):
-        setattr(c, name, _handle(value, Attributes))
+        setattr(c, name, _handle(value, Attributes, keep, what))
     elif kind in ("attribute", "optional_attribute", "object", "structure", "optional_structure"):
-        setattr(c, name, _handle(value, Item))
+        setattr(c, name, _handle(value, Item, keep, what))
     elif kind in ("items", "structures"):
         if value is not None:
-            handles = [_handle(v, Item) for v in value]
+            handles = [_handle(v, Item, keep, what) for v in _sequence(value, what)]
             array = keep.array(c_void_p, handles)
             setattr(c, name, _list(_ffi.kmip_item_list, array, len(handles)))
     elif kind == "optional_data":
         data = _ffi.kmip_data()
         if isinstance(value, DataSource):
-            data.kind = value.kind
-            data.number = value.number
+            set_field(data, "kind", value.kind, what)
+            set_field(data, "number", value.number, what)
         elif value is not None:
-            given = keep.data(value, True)
+            given = keep.data(value, True, what)
             data.data = given.data
             data.len = given.len
             data.kind = DataKind.BYTES
         setattr(c, name, data)
     elif kind in ("enumeration", "optional_enumeration"):
-        setattr(c, name, int(value or 0))
+        setattr(c, name, number(0 if value is None else value, c_uint32, what))
     elif kind in ("enumerations", "optional_masks"):
         if value is not None:
-            numbers = [int(v) & 0xFFFFFFFF for v in value]
+            numbers = [number(v, c_uint32, what) for v in _sequence(value, what)]
             array = keep.array(c_uint32, numbers)
             setattr(c, name, _list(_ffi.kmip_u32_list, array, len(numbers)))
     elif kind == "optional_mask":
         if value is not None:
-            number = c_uint32(int(value) & 0xFFFFFFFF)
-            keep.alive.append(number)
-            setattr(c, name, pointer(number))
+            mask = c_uint32(number(value, c_uint32, what))
+            keep.alive.append(mask)
+            setattr(c, name, pointer(mask))
     elif kind.startswith("value:"):
-        setattr(c, name, value)
+        setattr(c, name, _number(value, _NUMBERS[kind.split(":", 1)[1]], what))
     elif kind.startswith("optional:"):
         if value is not None:
-            number = _NUMBERS[kind.split(":", 1)[1]](value)
-            keep.alive.append(number)
-            setattr(c, name, pointer(number))
+            ctype = _NUMBERS[kind.split(":", 1)[1]]
+            given_number = ctype(_number(value, ctype, what))
+            keep.alive.append(given_number)
+            setattr(c, name, pointer(given_number))
     else:
         raise AssertionError(f"no conversion for the kind {kind}")
 
 
+def check_request(request: object) -> None:
+    """Raises `TypeError` if `request` is not a request of an operation."""
+    if not isinstance(request, Request) or not hasattr(request, "_FIELDS"):
+        raise TypeError(f"expected a request of an operation, not {type(request).__name__}")
+
+
 def request_to_c(request: Request[Any], keep: Keep) -> Any:
     """The C structure of a request, which points into `keep`."""
+    check_request(request)
     c = request._C()
     c.size = sizeof(request._C)
+    keep.alive.append(request)
+    owner = type(request).__name__
     for name, kind in request._FIELDS:
-        to_c_field(c, name, kind, getattr(request, name), keep)
+        to_c_field(c, name, kind, getattr(request, name), keep, what=f"{owner}.{name}")
     return c
 
 
 def response_to_c(response: Response, c: Any, keep: Keep) -> None:
     """Writes the fields of a response into its C structure (for the answer a
-    handler gives to *Query*); its `owner` is left as it is."""
+    handler gives to *Query*); its `owner` is left as it is. `keep` holds
+    what it points to, the items included."""
+    keep.alive.append(response)
+    owner = type(response).__name__
     for name, kind in response._FIELDS:
-        to_c_field(c, name, kind, getattr(response, name), keep)
+        to_c_field(c, name, kind, getattr(response, name), keep, what=f"{owner}.{name}")
 
 
 def call_to_c(call: Call | None, keep: Keep) -> Any:
     """A `kmip_call`, or None."""
     if call is None:
         return None
+    if not isinstance(call, Call):
+        raise TypeError(f"expected a Call, not {type(call).__name__}")
     c = _ffi.kmip_call()
     c.size = sizeof(_ffi.kmip_call)
-    c.asynchronous = call.asynchronous
-    c.values_as_given = call.values_as_given
+    set_field(c, "asynchronous", call.asynchronous, "Call.asynchronous")
+    set_field(c, "values_as_given", call.values_as_given, "Call.values_as_given")
     if call.extensions:
-        handles = [_handle(item, Item) for item in call.extensions]
+        what = "Call.extensions"
+        handles = [_handle(item, Item, keep, what) for item in _sequence(call.extensions, what)]
         array = keep.array(c_void_p, handles)
         c.extensions = _list(_ffi.kmip_item_list, array, len(handles))
     keep.alive.append(c)

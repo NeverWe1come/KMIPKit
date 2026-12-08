@@ -5,12 +5,16 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, ClassVar, Generic, TypeVar
+from typing import TYPE_CHECKING, Any, ClassVar, Generic, TypeAlias, TypeVar
 
 from .constants import DataKind, IdKind
 
 if TYPE_CHECKING:
     from .item import Item
+
+#: Bytes given to the library: any of the three forms, copied once into C and
+#: erased there after the call.
+Bytes: TypeAlias = bytes | bytearray | memoryview
 
 
 @dataclass(frozen=True)

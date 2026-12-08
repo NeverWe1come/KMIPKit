@@ -119,21 +119,41 @@ operation *Import* is `client.import_` (`import` is a keyword of Python).
 ## The rules
 
 - **Closing.** A `Client`, `Pool`, `AsyncPool`, `Listener` and `Connection`
-  is closed by its `with` block or by `close()`. Whatever is not closed is
-  closed when the garbage collector frees it (`weakref.finalize`), and at the
-  latest when the interpreter exits; a program should not count on it.
-- **Threads.** A `Client` is one connection and serves one request at a time;
-  it has a lock, so two threads that share one wait for each other. To work
-  from several threads, a `Pool` lends each its own client. An `AsyncPool` can
-  be used from several threads and event loops at once.
+  is closed by its `with` block or by `close()`. `close()` waits for the calls
+  in progress on it in other threads; a call that starts afterwards raises
+  `ValueError`. A `Pool` gives back the clients it lent first, and what a
+  `get` in progress obtains. A `Listener`'s `close` waits for an `accept` in
+  progress, which returns only when someone connects: the C library cannot
+  interrupt it. Whatever is not closed is closed when the garbage collector
+  frees it (`weakref.finalize`), or when the interpreter exits, unless a
+  thread is still in a call on it then: it is left to the end of the process
+  rather than freed under that call. A program should not count on it.
+- **Threads.** A `Client` is one connection and serves one request at a time:
+  two threads that share one wait for each other. To work from several
+  threads, a `Pool` lends each its own client. An `AsyncPool` can be used
+  from several threads and event loops at once; it cannot be closed from a
+  function that runs on its own thread (`RuntimeError`: it would wait for
+  itself).
+- **Callbacks.** A function the library calls during a call (a trace, a
+  `Transport`, a `Handler`) cannot use or close the object that is calling
+  it: that raises `RuntimeError`. It runs on the thread of the call.
+- **Values** are checked before they reach C: a number out of the range of
+  its C type (a port above 65535, an Integer of more than 32 bits, a negative
+  Interval) raises `ValueError`; a value of the wrong type (`"no"` for a
+  boolean, an `int` for bytes) raises `TypeError`; a text with a zero byte
+  raises `ValueError`. Each error names the field. Bytes are given as
+  `bytes`, `bytearray` or `memoryview`.
 - **What a request holds** is read when it is sent; the request can be
   changed and sent again. **What a response holds** is copied into Python
   when it arrives: it stays valid after the client is closed.
 - **Secrets.** Key material, plaintexts, passwords and private keys are left
   out of `repr()`: the fields of responses and options that hold them are
   declared with `repr=False`, and an `Item`'s `repr` shows its tag and type,
-  never its value. The bytes of a request are copied into memory the library
-  reads and erased right after the call. Python's own `bytes` cannot be
+  never its value (`describe()` replaces byte strings and passwords with their
+  size). The bytes of a request are copied into memory the library reads and
+  erased right after the call, even when the request turns out to be wrong;
+  a `bytearray` or `memoryview` is copied there without another copy in
+  Python. Python's own `bytes` cannot be
   erased: a program that must erase a key from memory keeps it in a
   `bytearray` and clears it itself.
 - **The library's own copy** of a secret is erased by it, as for any user of
@@ -232,9 +252,9 @@ print(mask_describe(Tag.CRYPTOGRAPHIC_USAGE_MASK, 12))  # "Encrypt | Decrypt"
 
 - `Item.structure(tag, *children)` and `item.add(*children)` copy what they
   are given: the children can still be used.
-- An item read from a response, or a child read from an item, belongs to its
-  parent: it keeps it alive, and cannot be changed (`add` raises
-  `TypeError`). `item.clone()` gives a copy that can.
+- What is read from an item (`item[0]`, `child`, `find`, iterating) or from
+  `Attributes` (`attributes[0]`, `get`, iterating) is a copy: changing it does
+  not change its parent, and changing the parent does not change it.
 - `==` compares tag, type and value all the way down.
 - An item is always true (`if parent.child(tag):` means "if there is one"),
   even a structure with nothing in it.
@@ -482,8 +502,12 @@ with Listener(options) as listener, listener.accept() as server:
 
 A method the handler does not define is refused as not supported (*Put*,
 *Notify*) or answered by the library (*Query*). Any other exception the
-handler raises is answered as *General Failure*: it never reaches the
-library. `respond(handler, message)` answers one message given as bytes, for
+handler raises is answered as *General Failure* with a fixed message: its
+text is not sent to the server, which might learn from it what it should not;
+it is logged to the logger `kmipkit`. A `Refusal`'s message is sent as text
+(a zero byte becomes a space), and a reason that is not a number of 32 bits
+becomes *General Failure*. Whatever happens in the handler, the library gets
+a defined answer. `respond(handler, message)` answers one message given as bytes, for
 a program that receives them its own way.
 
 ## Vendors' extensions
@@ -563,6 +587,7 @@ generated modules declare.
 cd bindings/python
 uv venv && uv pip install -e . pytest ruff mypy
 .venv/bin/pytest                    # builds the library and kmipkit-test-server with cargo if needed
+# or, with both already built: KMIPKIT_LIBRARY=... KMIPKIT_TEST_SERVER=... .venv/bin/pytest
 .venv/bin/ruff check . && .venv/bin/ruff format --check . && .venv/bin/mypy
 ```
 
@@ -578,6 +603,14 @@ uv venv && uv pip install -e . pytest ruff mypy
   operations, refusals, batches, the pool from threads, the asynchronous pool,
   a transport and a handler of Python, a listener. Without `cargo` these tests
   are skipped.
+- `tests/test_safety.py`: what must never happen: an item or attribute read
+  before its parent grows, the answer to *Query* freed before it is read, a
+  borrower's trace after the loan, closing under a call in progress (pools,
+  listeners, at the exit of the interpreter), callbacks that use or close
+  their caller, handlers and transports that fail in any way, numbers out of
+  range, secrets printed or left unerased, objects that refer to themselves
+  through their callbacks. What could crash runs in a new interpreter.
+  Warnings fail the suite.
 - `tests/test_docs.py`: the Python blocks of this page and of the package's
   README are type-checked.
 - The battery [`verifications/python`](../verifications/python) runs every

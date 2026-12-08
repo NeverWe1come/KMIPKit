@@ -18,15 +18,17 @@ import os
 import threading
 import weakref
 from collections.abc import Callable, Sequence
-from ctypes import byref, c_uint8, c_uint32, c_void_p, pointer, sizeof, string_at
+from ctypes import byref, c_size_t, c_uint32, c_void_p, pointer, sizeof, string_at
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol, TypeVar
 
 from . import _convert, _ffi, _library
 from ._core import Call, Request, Response
+from ._life import Life
+from ._values import buffer, number, set_field, wipe
 from .constants import EventKind, ServeEnd
 from .errors import check, in_python
-from .item import Item, _take_string, _text
+from .item import Item, _take_string
 from .operations import Operations
 
 if TYPE_CHECKING:
@@ -196,19 +198,37 @@ class Options:
     trace: Trace | None = None
 
 
-def _path(value: str | os.PathLike[str] | None, keep: _convert.Keep) -> bytes | None:
-    return None if value is None else keep.text(os.fspath(value))
+def _path(value: str | os.PathLike[str] | None, keep: _convert.Keep, what: str) -> bytes | None:
+    if value is None:
+        return None
+    if not isinstance(value, (str, os.PathLike)):
+        raise TypeError(f"{what} is a path, not {type(value).__name__}")
+    return keep.text(os.fspath(value), what)
 
 
 def _vendor(vendor: Vendor | str, keep: _convert.Keep) -> _ffi.kmip_vendor:
     if isinstance(vendor, str):
         vendor = Vendor(vendor)
+    if not isinstance(vendor, Vendor):
+        raise TypeError(f"a vendor is a Vendor or a str, not {type(vendor).__name__}")
     out = _ffi.kmip_vendor()
-    out.product = keep.text(vendor.product)
+    out.product = keep.text(vendor.product, "Vendor.product")
     if vendor.version is not None:
         out.versioned = True
-        out.major, out.minor, out.patch = vendor.version
+        major, minor, patch = vendor.version
+        set_field(out, "major", major, "Vendor.version")
+        set_field(out, "minor", minor, "Vendor.version")
+        set_field(out, "patch", patch, "Vendor.version")
     return out
+
+
+def _event_text(text: str) -> str:
+    """The text of an event with the Python names in the library's hint, and
+    nothing else changed: the rest is the message exchanged, or an error that
+    may quote the server."""
+    return "\n".join(
+        in_python(line) if line.startswith("kmip: hint:") else line for line in text.split("\n")
+    )
 
 
 def _trace_function(trace: Trace | None) -> Any:
@@ -224,28 +244,27 @@ def _trace_function(trace: Trace | None) -> Any:
         def text(value: bytes | None) -> str | None:
             return None if value is None else value.decode("utf-8", "replace")
 
-        def said(value: bytes | None) -> str | None:
-            # The library's words, written for C: with the Python names.
-            return None if value is None else in_python(value.decode("utf-8", "replace"))
-
         try:
             kind: EventKind | int = EventKind(e.kind)
         except ValueError:
             kind = e.kind
+        hint = text(e.hint)
         # An exception is reported by ctypes (sys.unraisablehook) and goes
         # no further: the client carries on.
         trace(
             Event(
                 kind=kind,  # type: ignore[arg-type]
-                text=said(e.text) or "",
+                text=_event_text(text(e.text) or ""),
                 message=text(e.message),
                 elapsed_us=e.elapsed_us,
                 host=text(e.host),
                 port=e.port,
                 attempt=e.attempt,
                 attempts=e.attempts,
-                error=said(e.error),
-                hint=said(e.hint),
+                error=text(e.error),
+                # The hint is the library's own words, written for C: with
+                # the Python names.
+                hint=None if hint is None else in_python(hint),
             )
         )
 
@@ -254,71 +273,68 @@ def _trace_function(trace: Trace | None) -> Any:
 
 def options_to_c(options: Options, keep: _convert.Keep) -> tuple[Any, Any]:
     """A `kmip_options` from `options`, and its trace function, which is to be
-    kept alive as long as what is made with them."""
+    kept alive as long as what is made with them. Every value is checked
+    against the type C gives it."""
     if not isinstance(options, Options):
         raise TypeError(f"expected Options, not {type(options).__name__}")
     c = _ffi.kmip_options()
     c.size = sizeof(_ffi.kmip_options)
-    c.host = keep.text(options.host)
-    c.port = options.port
-    c.ca_file = _path(options.ca_file, keep)
-    if options.ca_pem is not None:
-        c.ca_pem = keep.data(options.ca_pem, False)
-    c.certificate_file = _path(options.certificate_file, keep)
-    c.key_file = _path(options.key_file, keep)
-    if options.certificate_pem is not None:
-        c.certificate_pem = keep.data(options.certificate_pem, False)
-    if options.key_pem is not None:
-        c.key_pem = keep.data(options.key_pem, True)
-    if options.pkcs12 is not None:
-        c.pkcs12 = keep.data(options.pkcs12, True)
-    if options.pkcs12_password is not None:
-        c.pkcs12_password = keep.text(options.pkcs12_password)
-    if options.server_name is not None:
-        c.server_name = keep.text(options.server_name)
-    c.insecure_skip_verification = options.insecure_skip_verification
-    if options.cipher_list is not None:
-        c.cipher_list = keep.text(options.cipher_list)
-    if options.cipher_suites is not None:
-        c.cipher_suites = keep.text(options.cipher_suites)
-    c.minimum_tls_version = options.minimum_tls_version
-    c.https = options.https
+    for name in ("host", "pkcs12_password", "server_name", "cipher_list", "cipher_suites"):
+        value = getattr(options, name)
+        if value is not None:
+            setattr(c, name, keep.text(value, f"Options.{name}"))
     if options.https_path is not None:
-        c.https_path = keep.text(options.https_path)
-    c.encoding = options.encoding
+        c.https_path = keep.text(options.https_path, "Options.https_path")
+    for name in ("ca_file", "certificate_file", "key_file"):
+        setattr(c, name, _path(getattr(options, name), keep, f"Options.{name}"))
+    for name, secret in (("ca_pem", False), ("certificate_pem", False), ("key_pem", True)):
+        value = getattr(options, name)
+        if value is not None:
+            setattr(c, name, keep.data(value, secret, f"Options.{name}"))
+    if options.pkcs12 is not None:
+        c.pkcs12 = keep.data(options.pkcs12, True, "Options.pkcs12")
+    for name in (
+        "port",
+        "insecure_skip_verification",
+        "minimum_tls_version",
+        "https",
+        "encoding",
+        "timeout_ms",
+        "connect_timeout_ms",
+        "max_message_size",
+        "max_depth",
+        "pool_wait_ms",
+        "extension_names",
+        "enumeration_names",
+        "unreadable_attributes",
+        "connection",
+    ):
+        set_field(c, name, getattr(options, name), f"Options.{name}")
     if options.versions:
-        versions = keep.array(c_uint32, [int(v) for v in options.versions])
-        c.versions.items = versions
-        c.versions.count = len(options.versions)
-    c.timeout_ms = options.timeout_ms
-    c.connect_timeout_ms = options.connect_timeout_ms
-    c.max_message_size = options.max_message_size
-    c.max_depth = options.max_depth
-    c.pool_wait_ms = options.pool_wait_ms
-    if options.username is not None:
-        c.username = keep.text(options.username)
-    if options.password is not None:
-        c.password = keep.text(options.password)
+        versions = [number(v, c_uint32, "Options.versions") for v in options.versions]
+        c.versions.items = keep.array(c_uint32, versions)
+        c.versions.count = len(versions)
+    for name in ("username", "password"):
+        value = getattr(options, name)
+        if value is not None:
+            setattr(c, name, keep.text(value, f"Options.{name}"))
     if options.vendors:
         vendors = [_vendor(v, keep) for v in options.vendors]
         c.vendors.items = keep.array(_ffi.kmip_vendor, vendors)
         c.vendors.count = len(vendors)
-    c.extension_names = options.extension_names
-    c.enumeration_names = options.enumeration_names
-    c.unreadable_attributes = options.unreadable_attributes
     if options.retry is not None:
+        given = options.retry
+        if not isinstance(given, Retry):
+            raise TypeError(f"Options.retry is a Retry, not {type(given).__name__}")
         retry = _ffi.kmip_retry()
-        retry.attempts = options.retry.attempts
-        retry.delay_ms = options.retry.delay_ms
-        retry.backoff = options.retry.backoff
-        retry.max_delay_ms = options.retry.max_delay_ms
-        if options.retry.also:
-            also = [int(o) for o in options.retry.also]
+        for name in ("attempts", "delay_ms", "backoff", "max_delay_ms"):
+            set_field(retry, name, getattr(given, name), f"Retry.{name}")
+        if given.also:
+            also = [number(o, c_uint32, "Retry.also") for o in given.also]
             retry.also.items = keep.array(c_uint32, also)
             retry.also.count = len(also)
         keep.alive.append(retry)
         c.retry = pointer(retry)
-    c.connection = options.connection
     trace = _trace_function(options.trace)
     c.trace = trace
     return c, trace
@@ -339,18 +355,34 @@ class Transport(Protocol):
         ...
 
 
+def reason_of(error: BaseException) -> bytes:
+    """The text of an exception as a C string, whatever it holds."""
+    try:
+        message = str(error) or type(error).__name__
+    except BaseException:  # noqa: BLE001 - a __str__ that fails is still a failure
+        message = type(error).__name__
+    return message.replace("\0", " ").encode("utf-8", "replace")
+
+
 def _transport_functions(transport: Transport) -> Any:
     fields: dict[str, Any] = {name: kind for name, kind, *_ in _ffi.kmip_transport._fields_}
 
     def exchange(user: int | None, data: Any, length: int, reply: int) -> None:
         del user
+        # Nothing may cross back into C, and the reply is always answered.
         try:
-            response = bytes(transport.exchange(string_at(data, length)))
-        except BaseException as error:  # noqa: BLE001 - nothing may cross back into C
-            _lib().kmip_reply_fail(reply, _text(str(error) or type(error).__name__))
-            return
-        buffer = (c_uint8 * max(len(response), 1)).from_buffer_copy(response or b"\0")
-        _lib().kmip_reply_set(reply, buffer, len(response))
+            try:
+                response = transport.exchange(string_at(data, length))
+                array, size = buffer(response, "what Transport.exchange returns")
+            except BaseException as error:  # noqa: BLE001
+                _lib().kmip_reply_fail(reply, reason_of(error))
+                return
+            try:
+                _lib().kmip_reply_set(reply, array, size)
+            finally:
+                wipe(array)
+        except BaseException:  # noqa: BLE001
+            _lib().kmip_reply_fail(reply, b"the transport failed")
 
     def close(user: int | None) -> None:
         del user
@@ -369,11 +401,6 @@ def _transport_functions(transport: Transport) -> Any:
 # ---------------------------------------------------------------------------
 
 
-def _free_client(handle: int, *keep_alive: object) -> None:
-    del keep_alive
-    _lib().kmip_client_free(handle)
-
-
 class Client(Operations):
     """A connection to a KMIP server.
 
@@ -385,31 +412,40 @@ class Client(Operations):
     Every operation is a method that takes the fields of its request
     (`client.get(unique_identifier=id)`), and `send` sends any request
     object. Each returns the response, or raises a `KmipError`.
+
+    Several threads may use it, one call at a time: the others wait. A
+    function it calls during a call (the trace, a transport, a handler)
+    cannot use it or close it: that raises `RuntimeError`.
     """
 
     def __init__(self, options: Options) -> None:
         keep = _convert.Keep()
-        c, trace = options_to_c(options, keep)
         handle = c_void_p()
         error = c_void_p()
-        status = _lib().kmip_connect(byref(c), byref(handle), byref(error))
-        keep.wipe()
+        try:
+            c, trace = options_to_c(options, keep)
+            status = _lib().kmip_connect(byref(c), byref(handle), byref(error))
+        finally:
+            keep.wipe()
         check(status, error)
-        self._setup(handle.value, (trace,))
+        self._setup(handle.value, _lib().kmip_client_free, [trace])
 
-    def _setup(self, handle: int | None, keep_alive: tuple[object, ...]) -> None:
+    def _setup(
+        self, handle: int | None, free: Callable[[int], None], keep_alive: list[object]
+    ) -> None:
         if not handle:
             raise ValueError("no client")
-        self._handle: int | None = handle
-        self._lock = threading.RLock()
-        # The functions C calls (trace, transport) live as long as the client.
-        self._keep_alive: list[object] = list(keep_alive)
-        self._finalizer = weakref.finalize(self, _free_client, handle, self._keep_alive)
+        self._life = Life(handle, free, "client", one_at_a_time=True)
+        # What C calls (trace, transport) lives as long as the object, so
+        # past the free of the handle. It is held here, not by the finalizer:
+        # a trace that refers to its client does not keep it for ever.
+        self._keep_alive = keep_alive
+        self._finalizer = weakref.finalize(self, self._life.finalize)
 
     @classmethod
-    def _lent(cls, handle: int | None, pool: object) -> Client:
+    def _lent(cls, handle: int, give_back: Callable[[int], None], pool: Pool) -> Client:
         client = cls.__new__(cls)
-        client._setup(handle, (pool,))
+        client._setup(handle, give_back, [pool])
         return client
 
     @classmethod
@@ -420,32 +456,25 @@ class Client(Operations):
         c = _transport_functions(transport)
         handle = c_void_p()
         error = c_void_p()
+        version = number(version, c_uint32, "version")
         status = _lib().kmip_client_over(byref(c), version, byref(handle), byref(error))
         check(status, error)
         client = cls.__new__(cls)
-        client._setup(handle.value, (c, transport))
+        client._setup(handle.value, _lib().kmip_client_free, [c, transport])
         return client
 
     # ---- Life ------------------------------------------------------------
 
-    def _live(self) -> int:
-        handle = self._handle
-        if handle is None:
-            raise ValueError("the client is closed")
-        return handle
-
     def close(self) -> None:
-        """Closes the connection, or gives it back to its pool. Closing again
-        does nothing."""
-        with self._lock:
-            if self._handle is not None:
-                self._handle = None
-                self._finalizer()
+        """Closes the connection, or gives it back to its pool, after the call
+        in progress. Closing again does nothing."""
+        self._life.close()
+        self._finalizer.detach()
 
     @property
     def closed(self) -> bool:
         """Whether `close` was called."""
-        return self._handle is None
+        return self._life.closed
 
     def __enter__(self) -> Client:
         return self
@@ -456,8 +485,8 @@ class Client(Operations):
     @property
     def version(self) -> int:
         """The KMIP version the client speaks (`Version`)."""
-        with self._lock:
-            version: int = _lib().kmip_client_version(self._live())
+        with self._life.call() as handle:
+            version: int = _lib().kmip_client_version(handle)
         return version
 
     # ---- Sending ---------------------------------------------------------
@@ -465,16 +494,17 @@ class Client(Operations):
     def send(self, request: Request[_R], call: Call | None = None) -> _R:
         """Sends a request and waits for the answer: its response, or a
         `KmipError`. `call` says what it is sent with besides its fields."""
+        _convert.check_request(request)
         keep = _convert.Keep()
-        c_request = _convert.request_to_c(request, keep)
-        c_call = _convert.call_to_c(call, keep)
         response_class = request._RESPONSE
         c_response = response_class._C()
         error = c_void_p()
         try:
-            with self._lock:
+            c_request = _convert.request_to_c(request, keep)
+            c_call = _convert.call_to_c(call, keep)
+            with self._life.call() as handle:
                 status = _lib().kmip_send_with(
-                    self._live(),
+                    handle,
                     request.OPERATION,
                     byref(c_request),
                     c_call,
@@ -494,15 +524,16 @@ class Client(Operations):
         """Sends a request and gives the payload of the response as the server
         wrote it, as an item, without reading it: to see what a server that
         does not follow KMIP answered."""
+        _convert.check_request(request)
         keep = _convert.Keep()
-        c_request = _convert.request_to_c(request, keep)
-        c_call = _convert.call_to_c(call, keep)
         payload = c_void_p()
         error = c_void_p()
         try:
-            with self._lock:
+            c_request = _convert.request_to_c(request, keep)
+            c_call = _convert.call_to_c(call, keep)
+            with self._life.call() as handle:
                 status = _lib().kmip_send_raw(
-                    self._live(),
+                    handle,
                     request.OPERATION,
                     byref(c_request),
                     c_call,
@@ -518,14 +549,15 @@ class Client(Operations):
         """Checks, without sending anything, everything about a request that
         needs no server: the same checks `send` makes first. Raises the
         `KmipError` sending would."""
+        _convert.check_request(request)
         keep = _convert.Keep()
-        c_request = _convert.request_to_c(request, keep)
-        c_call = _convert.call_to_c(call, keep)
         error = c_void_p()
         try:
-            with self._lock:
+            c_request = _convert.request_to_c(request, keep)
+            c_call = _convert.call_to_c(call, keep)
+            with self._life.call() as handle:
                 status = _lib().kmip_request_validate(
-                    self._live(), request.OPERATION, byref(c_request), c_call, byref(error)
+                    handle, request.OPERATION, byref(c_request), c_call, byref(error)
                 )
         finally:
             keep.wipe()
@@ -534,15 +566,16 @@ class Client(Operations):
     def preview_request(self, request: Request[Any], call: Call | None = None) -> str:
         """The whole message `send` would send, as text without the values
         that may be secret. Nothing is sent."""
+        _convert.check_request(request)
         keep = _convert.Keep()
-        c_request = _convert.request_to_c(request, keep)
-        c_call = _convert.call_to_c(call, keep)
         text = c_void_p()
         error = c_void_p()
         try:
-            with self._lock:
+            c_request = _convert.request_to_c(request, keep)
+            c_call = _convert.call_to_c(call, keep)
+            with self._life.call() as handle:
                 status = _lib().kmip_request_preview(
-                    self._live(),
+                    handle,
                     request.OPERATION,
                     byref(c_request),
                     c_call,
@@ -557,11 +590,12 @@ class Client(Operations):
     def send_batch(self, batch: Batch) -> BatchResults:
         """Sends the requests of a batch in one message and waits for the
         answer. Each result is read from what this returns."""
-        from .batch import _send
+        from .batch import Batch, _send
 
-        with self._lock:
-            handle = _lib().kmip_batch_new(self._live())
-            return _send(batch, handle)
+        if not isinstance(batch, Batch):
+            raise TypeError(f"expected a Batch, not {type(batch).__name__}")
+        with self._life.call() as handle:
+            return _send(batch, _lib().kmip_batch_new(handle))
 
     # ---- Changing it -----------------------------------------------------
 
@@ -569,11 +603,11 @@ class Client(Operations):
         """Adds a credential sent with every request from now on: a
         *Credential* structure (the options cover user and password; this
         covers the rest: device, attestation, ticket...)."""
+        if not isinstance(credential, Item):
+            raise TypeError(f"a credential is an Item, not {type(credential).__name__}")
         error = c_void_p()
-        with self._lock:
-            status = _lib().kmip_client_add_credential(
-                self._live(), credential._handle, byref(error)
-            )
+        with self._life.call() as handle:
+            status = _lib().kmip_client_add_credential(handle, credential._handle, byref(error))
         check(status, error)
 
     def add_vendor(self, vendor: Vendor | str) -> None:
@@ -581,29 +615,30 @@ class Client(Operations):
         keep = _convert.Keep()
         c = _vendor(vendor, keep)
         error = c_void_p()
-        with self._lock:
-            status = _lib().kmip_client_add_vendor(self._live(), byref(c), byref(error))
+        with self._life.call() as handle:
+            status = _lib().kmip_client_add_vendor(handle, byref(c), byref(error))
         check(status, error)
 
     def set_unreadable_attributes(self, unreadable_attributes: int) -> None:
         """Changes what the client does with attributes it cannot read
         (`UnreadableAttributes`)."""
+        value = number(unreadable_attributes, c_uint32, "unreadable_attributes")
         error = c_void_p()
-        with self._lock:
-            status = _lib().kmip_client_set_unreadable_attributes(
-                self._live(), unreadable_attributes, byref(error)
-            )
+        with self._life.call() as handle:
+            status = _lib().kmip_client_set_unreadable_attributes(handle, value, byref(error))
         check(status, error)
 
     def set_trace(self, trace: Trace | None) -> None:
         """Sets the function told what the client does from now on (None:
-        none)."""
+        none). A client lent by a pool gets the pool's back when it is given
+        back."""
         function = _trace_function(trace)
         error = c_void_p()
-        with self._lock:
-            status = _lib().kmip_client_set_trace(self._live(), function, None, byref(error))
+        with self._life.call() as handle:
+            status = _lib().kmip_client_set_trace(handle, function, None, byref(error))
             check(status, error)
-            # The functions given before are kept too: it costs little.
+            # The functions given before are kept too, until the client is
+            # freed: the library may be in one of them.
             self._keep_alive.append(function)
 
     # ---- Serving ---------------------------------------------------------
@@ -614,8 +649,7 @@ class Client(Operations):
         closes it or gives the roles back: which, is returned."""
         from .serve import _serve_with
 
-        with self._lock:
-            handle = self._live()
+        with self._life.call() as handle:
             return _serve_with(
                 handler, lambda c, how, err: _lib().kmip_client_serve(handle, c, how, err)
             )
@@ -624,11 +658,6 @@ class Client(Operations):
 # ---------------------------------------------------------------------------
 # Pool
 # ---------------------------------------------------------------------------
-
-
-def _free_pool(handle: int, trace: object) -> None:
-    del trace
-    _lib().kmip_pool_free(handle)
 
 
 class Pool:
@@ -642,73 +671,97 @@ class Pool:
 
     def __init__(self, options: Options, size: int) -> None:
         keep = _convert.Keep()
-        c, trace = options_to_c(options, keep)
         handle = c_void_p()
         error = c_void_p()
-        status = _lib().kmip_pool_new(byref(c), size, byref(handle), byref(error))
-        keep.wipe()
+        try:
+            c, trace = options_to_c(options, keep)
+            count = number(size, c_size_t, "size")
+            status = _lib().kmip_pool_new(byref(c), count, byref(handle), byref(error))
+        finally:
+            keep.wipe()
         check(status, error)
         assert handle.value is not None
-        self._handle: int | None = handle.value
+        # The trace lives as long as the object (not in the finalizer: a
+        # trace that refers to its pool would keep it for ever).
         self._trace = trace
         self._lent: weakref.WeakSet[Client] = weakref.WeakSet()
-        self._lock = threading.Lock()
-        self._finalizer = weakref.finalize(self, _free_pool, handle.value, trace)
+        self._lent_lock = threading.Lock()
+        self._life = Life(handle.value, _lib().kmip_pool_free, "pool")
+        self._finalizer = weakref.finalize(self, self._life.finalize)
 
-    def _live(self) -> int:
-        handle = self._handle
-        if handle is None:
-            raise ValueError("the pool is closed")
-        return handle
+    def _lend(self, handle: int) -> Client:
+        """A client of a connection the pool lent; inside the call that got it."""
+        life = self._life
+        if life.closed:
+            # Closed while this call waited: what it got goes back at once.
+            _lib().kmip_client_free(handle)
+            raise ValueError("the pool was closed")
+        life.hold()
+
+        def give_back(handle: int) -> None:
+            # The library gives the connection the pool's own trace and
+            # settings back: the client's functions are no longer called.
+            try:
+                _lib().kmip_client_free(handle)
+            finally:
+                life.release()
+
+        client = Client._lent(handle, give_back, self)
+        with self._lent_lock:
+            self._lent.add(client)
+        return client
 
     def get(self) -> Client:
         """A connection of the pool, waiting for one if all are in use (as
         long as `Options.pool_wait_ms` says). Closing it gives it back."""
         handle = c_void_p()
         error = c_void_p()
-        status = _lib().kmip_pool_get(self._live(), byref(handle), byref(error))
-        check(status, error)
-        client = Client._lent(handle.value, self)
-        with self._lock:
-            self._lent.add(client)
-        return client
+        with self._life.call() as pool:
+            status = _lib().kmip_pool_get(pool, byref(handle), byref(error))
+            check(status, error)
+            assert handle.value is not None
+            return self._lend(handle.value)
 
     def try_get(self) -> Client | None:
         """The same without waiting: None if every connection is in use."""
         handle = c_void_p()
         error = c_void_p()
-        status = _lib().kmip_pool_try_get(self._live(), byref(handle), byref(error))
-        check(status, error)
-        if not handle.value:
-            return None
-        client = Client._lent(handle.value, self)
-        with self._lock:
-            self._lent.add(client)
-        return client
+        with self._life.call() as pool:
+            status = _lib().kmip_pool_try_get(pool, byref(handle), byref(error))
+            check(status, error)
+            if not handle.value:
+                return None
+            return self._lend(handle.value)
 
     @property
     def size(self) -> int:
         """How many connections the pool may have."""
-        size: int = _lib().kmip_pool_size(self._live())
+        with self._life.call() as pool:
+            size: int = _lib().kmip_pool_size(pool)
         return size
 
     @property
     def idle(self) -> int:
         """How many connections are open and not in use."""
-        idle: int = _lib().kmip_pool_idle(self._live())
+        with self._life.call() as pool:
+            idle: int = _lib().kmip_pool_idle(pool)
         return idle
 
     def close(self) -> None:
-        """Closes the pool, after giving back the clients it lent that are
-        still open (each waits for the call it is in). Closing again does
-        nothing."""
-        with self._lock:
-            lent = list(self._lent)
-        for client in lent:
-            client.close()
-        if self._handle is not None:
-            self._handle = None
-            self._finalizer()
+        """Closes the pool. Calls that start from now on raise `ValueError`;
+        the clients it lent are given back (each after the call it is in),
+        a `get` in progress is waited for, and what it gets is given back.
+        Closing again does nothing."""
+        self._life.stop()
+        while True:
+            with self._lent_lock:
+                lent = [client for client in self._lent if not client.closed]
+            if not lent:
+                break
+            for client in lent:
+                client.close()
+        self._life.close()
+        self._finalizer.detach()
 
     def __enter__(self) -> Pool:
         return self

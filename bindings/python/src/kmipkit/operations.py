@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from typing import Any, ClassVar, TypeVar
 
 from . import _ffi
-from ._core import Call, DataSource, Id, Receipt, Request, Response
+from ._core import Bytes, Call, DataSource, Id, Receipt, Request, Response
 from .attributes import Attributes
 from .constants import Operation
 from .item import Item
@@ -197,7 +197,7 @@ class CancelRequest(Request["CancelResponse"]):
         ("asynchronous_correlation_value", "bytes"),
     )
 
-    asynchronous_correlation_value: bytes | None = None
+    asynchronous_correlation_value: Bytes | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -247,7 +247,7 @@ class CertifyRequest(Request["CertifyResponse"]):
 
     unique_identifier: str | Id | None = None
     certificate_request_type: int = 0
-    certificate_request_value: bytes | None = None
+    certificate_request_value: Bytes | None = None
     attributes: Attributes | None = None
     protection_storage_masks: Sequence[int] | None = None
 
@@ -476,7 +476,7 @@ class CreateKeyPairRequest(Request["CreateKeyPairResponse"]):
     common_protection_storage_masks: Sequence[int] | None = None
     private_protection_storage_masks: Sequence[int] | None = None
     public_protection_storage_masks: Sequence[int] | None = None
-    seed: bytes | None = field(default=None, repr=False)
+    seed: Bytes | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -535,7 +535,7 @@ class CreateSplitKeyRequest(Request["CreateSplitKeyResponse"]):
     split_key_parts: int = 0
     split_key_threshold: int = 0
     split_key_method: int = 0
-    prime_field_size: bytes | None = None
+    prime_field_size: Bytes | None = None
     attributes: Attributes | None = None
     protection_storage_masks: Sequence[int] | None = None
 
@@ -654,7 +654,7 @@ class DecapsulateRequest(Request["DecapsulateResponse"]):
 
     unique_identifier: str | Id | None = None
     cryptographic_parameters: Item | None = None
-    data: bytes | None = field(default=None, repr=False)
+    data: Bytes | None = field(default=None, repr=False)
     attributes: Attributes | None = None
 
 
@@ -714,13 +714,13 @@ class DecryptRequest(Request["DecryptResponse"]):
 
     unique_identifier: str | Id | None = None
     cryptographic_parameters: Item | None = None
-    data: bytes | DataSource | None = field(default=None, repr=False)
-    iv_counter_nonce: bytes | None = None
-    correlation_value: bytes | None = None
+    data: Bytes | DataSource | None = field(default=None, repr=False)
+    iv_counter_nonce: Bytes | None = None
+    correlation_value: Bytes | None = None
     init_indicator: bool | None = None
     final_indicator: bool | None = None
-    authenticated_encryption_additional_data: bytes | None = None
-    authenticated_encryption_tag: bytes | None = None
+    authenticated_encryption_additional_data: Bytes | None = None
+    authenticated_encryption_tag: Bytes | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -1038,12 +1038,12 @@ class EncryptRequest(Request["EncryptResponse"]):
 
     unique_identifier: str | Id | None = None
     cryptographic_parameters: Item | None = None
-    data: bytes | DataSource | None = field(default=None, repr=False)
-    iv_counter_nonce: bytes | None = None
-    correlation_value: bytes | None = None
+    data: Bytes | DataSource | None = field(default=None, repr=False)
+    iv_counter_nonce: Bytes | None = None
+    correlation_value: Bytes | None = None
     init_indicator: bool | None = None
     final_indicator: bool | None = None
-    authenticated_encryption_additional_data: bytes | None = None
+    authenticated_encryption_additional_data: Bytes | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -1363,8 +1363,8 @@ class HashRequest(Request["HashResponse"]):
     )
 
     cryptographic_parameters: Item | None = None
-    data: bytes | DataSource | None = field(default=None, repr=False)
-    correlation_value: bytes | None = None
+    data: Bytes | DataSource | None = field(default=None, repr=False)
+    correlation_value: Bytes | None = None
     init_indicator: bool | None = None
     final_indicator: bool | None = None
 
@@ -1698,8 +1698,8 @@ class MacRequest(Request["MacResponse"]):
 
     unique_identifier: str | Id | None = None
     cryptographic_parameters: Item | None = None
-    data: bytes | DataSource | None = field(default=None, repr=False)
-    correlation_value: bytes | None = None
+    data: Bytes | DataSource | None = field(default=None, repr=False)
+    correlation_value: Bytes | None = None
     init_indicator: bool | None = None
     final_indicator: bool | None = None
 
@@ -1762,9 +1762,9 @@ class MacVerifyRequest(Request["MacVerifyResponse"]):
 
     unique_identifier: str | Id | None = None
     cryptographic_parameters: Item | None = None
-    data: bytes | DataSource | None = field(default=None, repr=False)
-    mac_data: bytes | None = None
-    correlation_value: bytes | None = None
+    data: Bytes | DataSource | None = field(default=None, repr=False)
+    mac_data: Bytes | None = None
+    correlation_value: Bytes | None = None
     init_indicator: bool | None = None
     final_indicator: bool | None = None
 
@@ -1978,8 +1978,8 @@ class Pkcs11Request(Request["Pkcs11Response"]):
 
     interface: str | None = None
     function: int = 0
-    correlation_value: bytes | None = None
-    input_parameters: bytes | None = field(default=None, repr=False)
+    correlation_value: Bytes | None = None
+    input_parameters: Bytes | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -2027,7 +2027,7 @@ class PollRequest(Request["PollResponse"]):
         ("asynchronous_correlation_value", "bytes"),
     )
 
-    asynchronous_correlation_value: bytes | None = None
+    asynchronous_correlation_value: Bytes | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -2061,7 +2061,7 @@ class ProcessRequest(Request["ProcessResponse"]):
         ("asynchronous_correlation_value", "bytes"),
     )
 
-    asynchronous_correlation_value: bytes | None = None
+    asynchronous_correlation_value: Bytes | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -2287,7 +2287,7 @@ class ReCertifyRequest(Request["ReCertifyResponse"]):
     unique_identifier: str | Id | None = None
     certificate_request_unique_identifier: str | Id | None = None
     certificate_request_type: int = 0
-    certificate_request_value: bytes | None = None
+    certificate_request_value: Bytes | None = None
     offset: int | None = None
     attributes: Attributes | None = None
     protection_storage_masks: Sequence[int] | None = None
@@ -2621,7 +2621,7 @@ class RngSeedRequest(Request["RngSeedResponse"]):
         ("data", "secret"),
     )
 
-    data: bytes | None = field(default=None, repr=False)
+    data: Bytes | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -2800,9 +2800,9 @@ class SignRequest(Request["SignResponse"]):
 
     unique_identifier: str | Id | None = None
     cryptographic_parameters: Item | None = None
-    data: bytes | DataSource | None = field(default=None, repr=False)
-    digested_data: bytes | None = None
-    correlation_value: bytes | None = None
+    data: Bytes | DataSource | None = field(default=None, repr=False)
+    digested_data: Bytes | None = None
+    correlation_value: Bytes | None = None
     init_indicator: bool | None = None
     final_indicator: bool | None = None
 
@@ -2867,10 +2867,10 @@ class SignatureVerifyRequest(Request["SignatureVerifyResponse"]):
 
     unique_identifier: str | Id | None = None
     cryptographic_parameters: Item | None = None
-    data: bytes | DataSource | None = field(default=None, repr=False)
-    digested_data: bytes | None = None
-    signature_data: bytes | None = None
-    correlation_value: bytes | None = None
+    data: Bytes | DataSource | None = field(default=None, repr=False)
+    digested_data: Bytes | None = None
+    signature_data: Bytes | None = None
+    correlation_value: Bytes | None = None
     init_indicator: bool | None = None
     final_indicator: bool | None = None
 
@@ -3132,7 +3132,7 @@ class Operations:
     def cancel(
         self,
         *,
-        asynchronous_correlation_value: bytes | None = None,
+        asynchronous_correlation_value: Bytes | None = None,
         call: Call | None = None,
     ) -> CancelResponse:
         """Sends *Cancel* and waits for the answer: `CancelRequest` has its fields."""
@@ -3143,7 +3143,7 @@ class Operations:
         *,
         unique_identifier: str | Id | None = None,
         certificate_request_type: int = 0,
-        certificate_request_value: bytes | None = None,
+        certificate_request_value: Bytes | None = None,
         attributes: Attributes | None = None,
         protection_storage_masks: Sequence[int] | None = None,
         call: Call | None = None,
@@ -3203,7 +3203,7 @@ class Operations:
         common_protection_storage_masks: Sequence[int] | None = None,
         private_protection_storage_masks: Sequence[int] | None = None,
         public_protection_storage_masks: Sequence[int] | None = None,
-        seed: bytes | None = None,
+        seed: Bytes | None = None,
         call: Call | None = None,
     ) -> CreateKeyPairResponse:
         """Sends *CreateKeyPair* and waits for the answer: `CreateKeyPairRequest` has its fields."""
@@ -3217,7 +3217,7 @@ class Operations:
         split_key_parts: int = 0,
         split_key_threshold: int = 0,
         split_key_method: int = 0,
-        prime_field_size: bytes | None = None,
+        prime_field_size: Bytes | None = None,
         attributes: Attributes | None = None,
         protection_storage_masks: Sequence[int] | None = None,
         call: Call | None = None,
@@ -3250,7 +3250,7 @@ class Operations:
         *,
         unique_identifier: str | Id | None = None,
         cryptographic_parameters: Item | None = None,
-        data: bytes | None = None,
+        data: Bytes | None = None,
         attributes: Attributes | None = None,
         call: Call | None = None,
     ) -> DecapsulateResponse:
@@ -3262,13 +3262,13 @@ class Operations:
         *,
         unique_identifier: str | Id | None = None,
         cryptographic_parameters: Item | None = None,
-        data: bytes | DataSource | None = None,
-        iv_counter_nonce: bytes | None = None,
-        correlation_value: bytes | None = None,
+        data: Bytes | DataSource | None = None,
+        iv_counter_nonce: Bytes | None = None,
+        correlation_value: Bytes | None = None,
         init_indicator: bool | None = None,
         final_indicator: bool | None = None,
-        authenticated_encryption_additional_data: bytes | None = None,
-        authenticated_encryption_tag: bytes | None = None,
+        authenticated_encryption_additional_data: Bytes | None = None,
+        authenticated_encryption_tag: Bytes | None = None,
         call: Call | None = None,
     ) -> DecryptResponse:
         """Sends *Decrypt* and waits for the answer: `DecryptRequest` has its fields."""
@@ -3344,12 +3344,12 @@ class Operations:
         *,
         unique_identifier: str | Id | None = None,
         cryptographic_parameters: Item | None = None,
-        data: bytes | DataSource | None = None,
-        iv_counter_nonce: bytes | None = None,
-        correlation_value: bytes | None = None,
+        data: Bytes | DataSource | None = None,
+        iv_counter_nonce: Bytes | None = None,
+        correlation_value: Bytes | None = None,
         init_indicator: bool | None = None,
         final_indicator: bool | None = None,
-        authenticated_encryption_additional_data: bytes | None = None,
+        authenticated_encryption_additional_data: Bytes | None = None,
         call: Call | None = None,
     ) -> EncryptResponse:
         """Sends *Encrypt* and waits for the answer: `EncryptRequest` has its fields."""
@@ -3422,8 +3422,8 @@ class Operations:
         self,
         *,
         cryptographic_parameters: Item | None = None,
-        data: bytes | DataSource | None = None,
-        correlation_value: bytes | None = None,
+        data: Bytes | DataSource | None = None,
+        correlation_value: Bytes | None = None,
         init_indicator: bool | None = None,
         final_indicator: bool | None = None,
         call: Call | None = None,
@@ -3516,8 +3516,8 @@ class Operations:
         *,
         unique_identifier: str | Id | None = None,
         cryptographic_parameters: Item | None = None,
-        data: bytes | DataSource | None = None,
-        correlation_value: bytes | None = None,
+        data: Bytes | DataSource | None = None,
+        correlation_value: Bytes | None = None,
         init_indicator: bool | None = None,
         final_indicator: bool | None = None,
         call: Call | None = None,
@@ -3530,9 +3530,9 @@ class Operations:
         *,
         unique_identifier: str | Id | None = None,
         cryptographic_parameters: Item | None = None,
-        data: bytes | DataSource | None = None,
-        mac_data: bytes | None = None,
-        correlation_value: bytes | None = None,
+        data: Bytes | DataSource | None = None,
+        mac_data: Bytes | None = None,
+        correlation_value: Bytes | None = None,
         init_indicator: bool | None = None,
         final_indicator: bool | None = None,
         call: Call | None = None,
@@ -3593,8 +3593,8 @@ class Operations:
         *,
         interface: str | None = None,
         function: int = 0,
-        correlation_value: bytes | None = None,
-        input_parameters: bytes | None = None,
+        correlation_value: Bytes | None = None,
+        input_parameters: Bytes | None = None,
         call: Call | None = None,
     ) -> Pkcs11Response:
         """Sends *Pkcs11* and waits for the answer: `Pkcs11Request` has its fields."""
@@ -3603,7 +3603,7 @@ class Operations:
     def poll(
         self,
         *,
-        asynchronous_correlation_value: bytes | None = None,
+        asynchronous_correlation_value: Bytes | None = None,
         call: Call | None = None,
     ) -> PollResponse:
         """Sends *Poll* and waits for the answer: `PollRequest` has its fields."""
@@ -3612,7 +3612,7 @@ class Operations:
     def process(
         self,
         *,
-        asynchronous_correlation_value: bytes | None = None,
+        asynchronous_correlation_value: Bytes | None = None,
         call: Call | None = None,
     ) -> ProcessResponse:
         """Sends *Process* and waits for the answer: `ProcessRequest` has its fields."""
@@ -3657,7 +3657,7 @@ class Operations:
         unique_identifier: str | Id | None = None,
         certificate_request_unique_identifier: str | Id | None = None,
         certificate_request_type: int = 0,
-        certificate_request_value: bytes | None = None,
+        certificate_request_value: Bytes | None = None,
         offset: int | None = None,
         attributes: Attributes | None = None,
         protection_storage_masks: Sequence[int] | None = None,
@@ -3748,7 +3748,7 @@ class Operations:
     def rng_seed(
         self,
         *,
-        data: bytes | None = None,
+        data: Bytes | None = None,
         call: Call | None = None,
     ) -> RngSeedResponse:
         """Sends *RngSeed* and waits for the answer: `RngSeedRequest` has its fields."""
@@ -3796,9 +3796,9 @@ class Operations:
         *,
         unique_identifier: str | Id | None = None,
         cryptographic_parameters: Item | None = None,
-        data: bytes | DataSource | None = None,
-        digested_data: bytes | None = None,
-        correlation_value: bytes | None = None,
+        data: Bytes | DataSource | None = None,
+        digested_data: Bytes | None = None,
+        correlation_value: Bytes | None = None,
         init_indicator: bool | None = None,
         final_indicator: bool | None = None,
         call: Call | None = None,
@@ -3811,10 +3811,10 @@ class Operations:
         *,
         unique_identifier: str | Id | None = None,
         cryptographic_parameters: Item | None = None,
-        data: bytes | DataSource | None = None,
-        digested_data: bytes | None = None,
-        signature_data: bytes | None = None,
-        correlation_value: bytes | None = None,
+        data: Bytes | DataSource | None = None,
+        digested_data: Bytes | None = None,
+        signature_data: Bytes | None = None,
+        correlation_value: Bytes | None = None,
         init_indicator: bool | None = None,
         final_indicator: bool | None = None,
         call: Call | None = None,
@@ -3883,7 +3883,7 @@ class AsyncOperations:
     async def cancel(
         self,
         *,
-        asynchronous_correlation_value: bytes | None = None,
+        asynchronous_correlation_value: Bytes | None = None,
         call: Call | None = None,
     ) -> CancelResponse:
         """Sends *Cancel* without blocking: `CancelRequest` has its fields."""
@@ -3894,7 +3894,7 @@ class AsyncOperations:
         *,
         unique_identifier: str | Id | None = None,
         certificate_request_type: int = 0,
-        certificate_request_value: bytes | None = None,
+        certificate_request_value: Bytes | None = None,
         attributes: Attributes | None = None,
         protection_storage_masks: Sequence[int] | None = None,
         call: Call | None = None,
@@ -3954,7 +3954,7 @@ class AsyncOperations:
         common_protection_storage_masks: Sequence[int] | None = None,
         private_protection_storage_masks: Sequence[int] | None = None,
         public_protection_storage_masks: Sequence[int] | None = None,
-        seed: bytes | None = None,
+        seed: Bytes | None = None,
         call: Call | None = None,
     ) -> CreateKeyPairResponse:
         """Sends *CreateKeyPair* without blocking: `CreateKeyPairRequest` has its fields."""
@@ -3968,7 +3968,7 @@ class AsyncOperations:
         split_key_parts: int = 0,
         split_key_threshold: int = 0,
         split_key_method: int = 0,
-        prime_field_size: bytes | None = None,
+        prime_field_size: Bytes | None = None,
         attributes: Attributes | None = None,
         protection_storage_masks: Sequence[int] | None = None,
         call: Call | None = None,
@@ -4001,7 +4001,7 @@ class AsyncOperations:
         *,
         unique_identifier: str | Id | None = None,
         cryptographic_parameters: Item | None = None,
-        data: bytes | None = None,
+        data: Bytes | None = None,
         attributes: Attributes | None = None,
         call: Call | None = None,
     ) -> DecapsulateResponse:
@@ -4013,13 +4013,13 @@ class AsyncOperations:
         *,
         unique_identifier: str | Id | None = None,
         cryptographic_parameters: Item | None = None,
-        data: bytes | DataSource | None = None,
-        iv_counter_nonce: bytes | None = None,
-        correlation_value: bytes | None = None,
+        data: Bytes | DataSource | None = None,
+        iv_counter_nonce: Bytes | None = None,
+        correlation_value: Bytes | None = None,
         init_indicator: bool | None = None,
         final_indicator: bool | None = None,
-        authenticated_encryption_additional_data: bytes | None = None,
-        authenticated_encryption_tag: bytes | None = None,
+        authenticated_encryption_additional_data: Bytes | None = None,
+        authenticated_encryption_tag: Bytes | None = None,
         call: Call | None = None,
     ) -> DecryptResponse:
         """Sends *Decrypt* without blocking: `DecryptRequest` has its fields."""
@@ -4095,12 +4095,12 @@ class AsyncOperations:
         *,
         unique_identifier: str | Id | None = None,
         cryptographic_parameters: Item | None = None,
-        data: bytes | DataSource | None = None,
-        iv_counter_nonce: bytes | None = None,
-        correlation_value: bytes | None = None,
+        data: Bytes | DataSource | None = None,
+        iv_counter_nonce: Bytes | None = None,
+        correlation_value: Bytes | None = None,
         init_indicator: bool | None = None,
         final_indicator: bool | None = None,
-        authenticated_encryption_additional_data: bytes | None = None,
+        authenticated_encryption_additional_data: Bytes | None = None,
         call: Call | None = None,
     ) -> EncryptResponse:
         """Sends *Encrypt* without blocking: `EncryptRequest` has its fields."""
@@ -4173,8 +4173,8 @@ class AsyncOperations:
         self,
         *,
         cryptographic_parameters: Item | None = None,
-        data: bytes | DataSource | None = None,
-        correlation_value: bytes | None = None,
+        data: Bytes | DataSource | None = None,
+        correlation_value: Bytes | None = None,
         init_indicator: bool | None = None,
         final_indicator: bool | None = None,
         call: Call | None = None,
@@ -4267,8 +4267,8 @@ class AsyncOperations:
         *,
         unique_identifier: str | Id | None = None,
         cryptographic_parameters: Item | None = None,
-        data: bytes | DataSource | None = None,
-        correlation_value: bytes | None = None,
+        data: Bytes | DataSource | None = None,
+        correlation_value: Bytes | None = None,
         init_indicator: bool | None = None,
         final_indicator: bool | None = None,
         call: Call | None = None,
@@ -4281,9 +4281,9 @@ class AsyncOperations:
         *,
         unique_identifier: str | Id | None = None,
         cryptographic_parameters: Item | None = None,
-        data: bytes | DataSource | None = None,
-        mac_data: bytes | None = None,
-        correlation_value: bytes | None = None,
+        data: Bytes | DataSource | None = None,
+        mac_data: Bytes | None = None,
+        correlation_value: Bytes | None = None,
         init_indicator: bool | None = None,
         final_indicator: bool | None = None,
         call: Call | None = None,
@@ -4344,8 +4344,8 @@ class AsyncOperations:
         *,
         interface: str | None = None,
         function: int = 0,
-        correlation_value: bytes | None = None,
-        input_parameters: bytes | None = None,
+        correlation_value: Bytes | None = None,
+        input_parameters: Bytes | None = None,
         call: Call | None = None,
     ) -> Pkcs11Response:
         """Sends *Pkcs11* without blocking: `Pkcs11Request` has its fields."""
@@ -4354,7 +4354,7 @@ class AsyncOperations:
     async def poll(
         self,
         *,
-        asynchronous_correlation_value: bytes | None = None,
+        asynchronous_correlation_value: Bytes | None = None,
         call: Call | None = None,
     ) -> PollResponse:
         """Sends *Poll* without blocking: `PollRequest` has its fields."""
@@ -4363,7 +4363,7 @@ class AsyncOperations:
     async def process(
         self,
         *,
-        asynchronous_correlation_value: bytes | None = None,
+        asynchronous_correlation_value: Bytes | None = None,
         call: Call | None = None,
     ) -> ProcessResponse:
         """Sends *Process* without blocking: `ProcessRequest` has its fields."""
@@ -4408,7 +4408,7 @@ class AsyncOperations:
         unique_identifier: str | Id | None = None,
         certificate_request_unique_identifier: str | Id | None = None,
         certificate_request_type: int = 0,
-        certificate_request_value: bytes | None = None,
+        certificate_request_value: Bytes | None = None,
         offset: int | None = None,
         attributes: Attributes | None = None,
         protection_storage_masks: Sequence[int] | None = None,
@@ -4499,7 +4499,7 @@ class AsyncOperations:
     async def rng_seed(
         self,
         *,
-        data: bytes | None = None,
+        data: Bytes | None = None,
         call: Call | None = None,
     ) -> RngSeedResponse:
         """Sends *RngSeed* without blocking: `RngSeedRequest` has its fields."""
@@ -4547,9 +4547,9 @@ class AsyncOperations:
         *,
         unique_identifier: str | Id | None = None,
         cryptographic_parameters: Item | None = None,
-        data: bytes | DataSource | None = None,
-        digested_data: bytes | None = None,
-        correlation_value: bytes | None = None,
+        data: Bytes | DataSource | None = None,
+        digested_data: Bytes | None = None,
+        correlation_value: Bytes | None = None,
         init_indicator: bool | None = None,
         final_indicator: bool | None = None,
         call: Call | None = None,
@@ -4562,10 +4562,10 @@ class AsyncOperations:
         *,
         unique_identifier: str | Id | None = None,
         cryptographic_parameters: Item | None = None,
-        data: bytes | DataSource | None = None,
-        digested_data: bytes | None = None,
-        signature_data: bytes | None = None,
-        correlation_value: bytes | None = None,
+        data: Bytes | DataSource | None = None,
+        digested_data: Bytes | None = None,
+        signature_data: Bytes | None = None,
+        correlation_value: Bytes | None = None,
         init_indicator: bool | None = None,
         final_indicator: bool | None = None,
         call: Call | None = None,
@@ -4631,7 +4631,7 @@ class BatchOperations:
     def cancel(
         self,
         *,
-        asynchronous_correlation_value: bytes | None = None,
+        asynchronous_correlation_value: Bytes | None = None,
     ) -> Receipt[CancelResponse]:
         """Adds *Cancel* to the batch: `CancelRequest` has its fields."""
         return self.add(CancelRequest(asynchronous_correlation_value=asynchronous_correlation_value))
@@ -4641,7 +4641,7 @@ class BatchOperations:
         *,
         unique_identifier: str | Id | None = None,
         certificate_request_type: int = 0,
-        certificate_request_value: bytes | None = None,
+        certificate_request_value: Bytes | None = None,
         attributes: Attributes | None = None,
         protection_storage_masks: Sequence[int] | None = None,
     ) -> Receipt[CertifyResponse]:
@@ -4696,7 +4696,7 @@ class BatchOperations:
         common_protection_storage_masks: Sequence[int] | None = None,
         private_protection_storage_masks: Sequence[int] | None = None,
         public_protection_storage_masks: Sequence[int] | None = None,
-        seed: bytes | None = None,
+        seed: Bytes | None = None,
     ) -> Receipt[CreateKeyPairResponse]:
         """Adds *CreateKeyPair* to the batch: `CreateKeyPairRequest` has its fields."""
         return self.add(CreateKeyPairRequest(common_attributes=common_attributes, private_key_attributes=private_key_attributes, public_key_attributes=public_key_attributes, common_protection_storage_masks=common_protection_storage_masks, private_protection_storage_masks=private_protection_storage_masks, public_protection_storage_masks=public_protection_storage_masks, seed=seed))
@@ -4709,7 +4709,7 @@ class BatchOperations:
         split_key_parts: int = 0,
         split_key_threshold: int = 0,
         split_key_method: int = 0,
-        prime_field_size: bytes | None = None,
+        prime_field_size: Bytes | None = None,
         attributes: Attributes | None = None,
         protection_storage_masks: Sequence[int] | None = None,
     ) -> Receipt[CreateSplitKeyResponse]:
@@ -4739,7 +4739,7 @@ class BatchOperations:
         *,
         unique_identifier: str | Id | None = None,
         cryptographic_parameters: Item | None = None,
-        data: bytes | None = None,
+        data: Bytes | None = None,
         attributes: Attributes | None = None,
     ) -> Receipt[DecapsulateResponse]:
         """Adds *Decapsulate* to the batch: `DecapsulateRequest` has its fields."""
@@ -4750,13 +4750,13 @@ class BatchOperations:
         *,
         unique_identifier: str | Id | None = None,
         cryptographic_parameters: Item | None = None,
-        data: bytes | DataSource | None = None,
-        iv_counter_nonce: bytes | None = None,
-        correlation_value: bytes | None = None,
+        data: Bytes | DataSource | None = None,
+        iv_counter_nonce: Bytes | None = None,
+        correlation_value: Bytes | None = None,
         init_indicator: bool | None = None,
         final_indicator: bool | None = None,
-        authenticated_encryption_additional_data: bytes | None = None,
-        authenticated_encryption_tag: bytes | None = None,
+        authenticated_encryption_additional_data: Bytes | None = None,
+        authenticated_encryption_tag: Bytes | None = None,
     ) -> Receipt[DecryptResponse]:
         """Adds *Decrypt* to the batch: `DecryptRequest` has its fields."""
         return self.add(DecryptRequest(unique_identifier=unique_identifier, cryptographic_parameters=cryptographic_parameters, data=data, iv_counter_nonce=iv_counter_nonce, correlation_value=correlation_value, init_indicator=init_indicator, final_indicator=final_indicator, authenticated_encryption_additional_data=authenticated_encryption_additional_data, authenticated_encryption_tag=authenticated_encryption_tag))
@@ -4825,12 +4825,12 @@ class BatchOperations:
         *,
         unique_identifier: str | Id | None = None,
         cryptographic_parameters: Item | None = None,
-        data: bytes | DataSource | None = None,
-        iv_counter_nonce: bytes | None = None,
-        correlation_value: bytes | None = None,
+        data: Bytes | DataSource | None = None,
+        iv_counter_nonce: Bytes | None = None,
+        correlation_value: Bytes | None = None,
         init_indicator: bool | None = None,
         final_indicator: bool | None = None,
-        authenticated_encryption_additional_data: bytes | None = None,
+        authenticated_encryption_additional_data: Bytes | None = None,
     ) -> Receipt[EncryptResponse]:
         """Adds *Encrypt* to the batch: `EncryptRequest` has its fields."""
         return self.add(EncryptRequest(unique_identifier=unique_identifier, cryptographic_parameters=cryptographic_parameters, data=data, iv_counter_nonce=iv_counter_nonce, correlation_value=correlation_value, init_indicator=init_indicator, final_indicator=final_indicator, authenticated_encryption_additional_data=authenticated_encryption_additional_data))
@@ -4895,8 +4895,8 @@ class BatchOperations:
         self,
         *,
         cryptographic_parameters: Item | None = None,
-        data: bytes | DataSource | None = None,
-        correlation_value: bytes | None = None,
+        data: Bytes | DataSource | None = None,
+        correlation_value: Bytes | None = None,
         init_indicator: bool | None = None,
         final_indicator: bool | None = None,
     ) -> Receipt[HashResponse]:
@@ -4981,8 +4981,8 @@ class BatchOperations:
         *,
         unique_identifier: str | Id | None = None,
         cryptographic_parameters: Item | None = None,
-        data: bytes | DataSource | None = None,
-        correlation_value: bytes | None = None,
+        data: Bytes | DataSource | None = None,
+        correlation_value: Bytes | None = None,
         init_indicator: bool | None = None,
         final_indicator: bool | None = None,
     ) -> Receipt[MacResponse]:
@@ -4994,9 +4994,9 @@ class BatchOperations:
         *,
         unique_identifier: str | Id | None = None,
         cryptographic_parameters: Item | None = None,
-        data: bytes | DataSource | None = None,
-        mac_data: bytes | None = None,
-        correlation_value: bytes | None = None,
+        data: Bytes | DataSource | None = None,
+        mac_data: Bytes | None = None,
+        correlation_value: Bytes | None = None,
         init_indicator: bool | None = None,
         final_indicator: bool | None = None,
     ) -> Receipt[MacVerifyResponse]:
@@ -5050,8 +5050,8 @@ class BatchOperations:
         *,
         interface: str | None = None,
         function: int = 0,
-        correlation_value: bytes | None = None,
-        input_parameters: bytes | None = None,
+        correlation_value: Bytes | None = None,
+        input_parameters: Bytes | None = None,
     ) -> Receipt[Pkcs11Response]:
         """Adds *Pkcs11* to the batch: `Pkcs11Request` has its fields."""
         return self.add(Pkcs11Request(interface=interface, function=function, correlation_value=correlation_value, input_parameters=input_parameters))
@@ -5059,7 +5059,7 @@ class BatchOperations:
     def poll(
         self,
         *,
-        asynchronous_correlation_value: bytes | None = None,
+        asynchronous_correlation_value: Bytes | None = None,
     ) -> Receipt[PollResponse]:
         """Adds *Poll* to the batch: `PollRequest` has its fields."""
         return self.add(PollRequest(asynchronous_correlation_value=asynchronous_correlation_value))
@@ -5067,7 +5067,7 @@ class BatchOperations:
     def process(
         self,
         *,
-        asynchronous_correlation_value: bytes | None = None,
+        asynchronous_correlation_value: Bytes | None = None,
     ) -> Receipt[ProcessResponse]:
         """Adds *Process* to the batch: `ProcessRequest` has its fields."""
         return self.add(ProcessRequest(asynchronous_correlation_value=asynchronous_correlation_value))
@@ -5108,7 +5108,7 @@ class BatchOperations:
         unique_identifier: str | Id | None = None,
         certificate_request_unique_identifier: str | Id | None = None,
         certificate_request_type: int = 0,
-        certificate_request_value: bytes | None = None,
+        certificate_request_value: Bytes | None = None,
         offset: int | None = None,
         attributes: Attributes | None = None,
         protection_storage_masks: Sequence[int] | None = None,
@@ -5191,7 +5191,7 @@ class BatchOperations:
     def rng_seed(
         self,
         *,
-        data: bytes | None = None,
+        data: Bytes | None = None,
     ) -> Receipt[RngSeedResponse]:
         """Adds *RngSeed* to the batch: `RngSeedRequest` has its fields."""
         return self.add(RngSeedRequest(data=data))
@@ -5234,9 +5234,9 @@ class BatchOperations:
         *,
         unique_identifier: str | Id | None = None,
         cryptographic_parameters: Item | None = None,
-        data: bytes | DataSource | None = None,
-        digested_data: bytes | None = None,
-        correlation_value: bytes | None = None,
+        data: Bytes | DataSource | None = None,
+        digested_data: Bytes | None = None,
+        correlation_value: Bytes | None = None,
         init_indicator: bool | None = None,
         final_indicator: bool | None = None,
     ) -> Receipt[SignResponse]:
@@ -5248,10 +5248,10 @@ class BatchOperations:
         *,
         unique_identifier: str | Id | None = None,
         cryptographic_parameters: Item | None = None,
-        data: bytes | DataSource | None = None,
-        digested_data: bytes | None = None,
-        signature_data: bytes | None = None,
-        correlation_value: bytes | None = None,
+        data: Bytes | DataSource | None = None,
+        digested_data: Bytes | None = None,
+        signature_data: Bytes | None = None,
+        correlation_value: Bytes | None = None,
         init_indicator: bool | None = None,
         final_indicator: bool | None = None,
     ) -> Receipt[SignatureVerifyResponse]:

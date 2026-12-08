@@ -15,18 +15,22 @@ whether the KMIP version in use has it) when the request that carries the
 list is sent: a mistake is an `InvalidRequest` that names the attribute.
 `add_raw` is the exception: what it adds is sent as it is.
 
-A list read from a response is a copy that belongs to Python.
+A list read from a response is a copy that belongs to Python, and so is
+an attribute read from a list (`attributes[0]`, `get`, iterating): changing
+the list does not change it.
 """
 
 from __future__ import annotations
 
 import weakref
 from collections.abc import Iterator
+from ctypes import c_int32, c_int64, c_uint32
 from typing import Any
 
 from . import _library
+from ._values import flag, number
 from .constants import Tag
-from .item import Item, _take_string, _text
+from .item import Item, _call_with_bytes, _tag, _take_string, _text
 
 
 def _lib() -> Any:
@@ -70,56 +74,76 @@ class Attributes:
     def add_integer(self, tag: int, value: int) -> Attributes:
         """An attribute whose value is an Integer (*Cryptographic Length*...;
         for a bit mask, `add_mask`)."""
-        return self._added(_lib().kmip_attributes_add_integer(self._handle, tag, value), tag)
+        value = number(value, c_int32, "an Integer")
+        return self._added(_lib().kmip_attributes_add_integer(self._handle, _tag(tag), value), tag)
 
     def add_mask(self, tag: int, bits: int) -> Attributes:
         """An attribute whose value is a bit mask (*Cryptographic Usage Mask*
         with `CryptographicUsageMask`...)."""
-        bits = int(bits) & 0xFFFFFFFF
-        return self._added(_lib().kmip_attributes_add_mask(self._handle, tag, bits), tag)
+        bits = number(bits, c_uint32, "a mask")
+        return self._added(_lib().kmip_attributes_add_mask(self._handle, _tag(tag), bits), tag)
 
     def add_long_integer(self, tag: int, value: int) -> Attributes:
         """An attribute whose value is a Long Integer."""
-        return self._added(_lib().kmip_attributes_add_long_integer(self._handle, tag, value), tag)
+        value = number(value, c_int64, "a Long Integer")
+        added = _lib().kmip_attributes_add_long_integer(self._handle, _tag(tag), value)
+        return self._added(added, tag)
 
     def add_enumeration(self, tag: int, value: int) -> Attributes:
         """An attribute whose value is an Enumeration (*Cryptographic
         Algorithm*, *Object Type*, *State*...)."""
-        return self._added(_lib().kmip_attributes_add_enumeration(self._handle, tag, value), tag)
+        value = number(value, c_uint32, "an Enumeration")
+        added = _lib().kmip_attributes_add_enumeration(self._handle, _tag(tag), value)
+        return self._added(added, tag)
 
     def add_boolean(self, tag: int, value: bool) -> Attributes:
         """An attribute whose value is a Boolean (*Sensitive*, *Extractable*...)."""
-        return self._added(_lib().kmip_attributes_add_boolean(self._handle, tag, value), tag)
+        value = flag(value, "a Boolean")
+        return self._added(_lib().kmip_attributes_add_boolean(self._handle, _tag(tag), value), tag)
 
     def add_text(self, tag: int, value: str) -> Attributes:
         """An attribute whose value is a Text String (*Object Group*...)."""
-        return self._added(_lib().kmip_attributes_add_text(self._handle, tag, _text(value)), tag)
+        added = _lib().kmip_attributes_add_text(
+            self._handle, _tag(tag), _text(value, "a Text String")
+        )
+        return self._added(added, tag)
 
     def add_bytes(self, tag: int, value: bytes | bytearray | memoryview) -> Attributes:
         """An attribute whose value is a Byte String."""
-        data = bytes(value)
-        added = _lib().kmip_attributes_add_bytes(self._handle, tag, data, len(data))
+        tag = _tag(tag)
+        added = _call_with_bytes(
+            value,
+            "a Byte String",
+            lambda data, n: _lib().kmip_attributes_add_bytes(self._handle, tag, data, n),
+        )
         return self._added(added, tag)
 
     def add_date_time(self, tag: int, seconds: int) -> Attributes:
         """An attribute whose value is a Date Time, in seconds since
         1970-01-01 UTC (*Activation Date*...)."""
-        return self._added(_lib().kmip_attributes_add_date_time(self._handle, tag, seconds), tag)
+        seconds = number(seconds, c_int64, "a Date Time")
+        added = _lib().kmip_attributes_add_date_time(self._handle, _tag(tag), seconds)
+        return self._added(added, tag)
 
     def add_interval(self, tag: int, seconds: int) -> Attributes:
         """An attribute whose value is an Interval, in seconds."""
-        return self._added(_lib().kmip_attributes_add_interval(self._handle, tag, seconds), tag)
+        seconds = number(seconds, c_uint32, "an Interval")
+        added = _lib().kmip_attributes_add_interval(self._handle, _tag(tag), seconds)
+        return self._added(added, tag)
 
     def add_name(self, name: str, name_type: int = 0) -> Attributes:
         """The attribute *Name*: the text and its type (*Uninterpreted Text
         String* if 0)."""
-        added = _lib().kmip_attributes_add_name(self._handle, _text(name), name_type)
+        name_type = number(name_type, c_uint32, "the name type")
+        added = _lib().kmip_attributes_add_name(self._handle, _text(name, "a Name"), name_type)
         return self._added(added, Tag.NAME)
 
     def add_item(self, item: Item) -> Attributes:
         """An attribute that is any item (a copy of it): a structure
         (*Cryptographic Parameters*, *Link*, a vendor's attribute...) or a
         value built with `Item`."""
+        if not isinstance(item, Item):
+            raise TypeError(f"an attribute is an Item, not {type(item).__name__}")
         clone = _lib().kmip_item_clone(item._handle)
         return self._added(_lib().kmip_attributes_add_item(self._handle, clone), item.tag)
 
@@ -127,6 +151,8 @@ class Attributes:
         """An attribute sent as it is (a copy of it): the library does not check
         it against the specification as it does every other. For what a
         server accepts and KMIP does not say, and for testing servers."""
+        if not isinstance(item, Item):
+            raise TypeError(f"an attribute is an Item, not {type(item).__name__}")
         clone = _lib().kmip_item_clone(item._handle)
         return self._added(_lib().kmip_attributes_add_raw(self._handle, clone), item.tag)
 
@@ -135,12 +161,15 @@ class Attributes:
         return count
 
     def __getitem__(self, index: int) -> Item:
+        """A copy of the attribute at `index`."""
+        if isinstance(index, bool) or not isinstance(index, int):
+            raise TypeError(f"an index is a whole number, not {type(index).__name__}")
         count = len(self)
         if index < 0:
             index += count
         if not 0 <= index < count:
             raise IndexError("no attribute at that index")
-        item = Item._borrow(_lib().kmip_attributes_at(self._handle, index), self)
+        item = Item._copy_of(_lib().kmip_attributes_at(self._handle, index))
         assert item is not None
         return item
 
@@ -149,15 +178,17 @@ class Attributes:
             yield self[index]
 
     def get(self, tag: int) -> Item | None:
-        """The first attribute with tag `tag`, or None."""
-        return Item._borrow(_lib().kmip_attributes_get(self._handle, tag), self)
+        """A copy of the first attribute with tag `tag`, or None."""
+        return Item._copy_of(_lib().kmip_attributes_get(self._handle, _tag(tag)))
 
     def get_all(self, tag: int) -> list[Item]:
         """Every attribute with tag `tag`."""
         return [item for item in self if item.tag == tag]
 
     def __contains__(self, tag: object) -> bool:
-        return isinstance(tag, int) and self.get(tag) is not None
+        if isinstance(tag, bool) or not isinstance(tag, int) or not 0 <= tag < 2**32:
+            return False
+        return _lib().kmip_attributes_get(self._handle, tag) is not None
 
     @property
     def name(self) -> str | None:

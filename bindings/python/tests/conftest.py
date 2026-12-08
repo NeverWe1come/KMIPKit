@@ -1,7 +1,9 @@
 """What the tests share: the C library, and the servers of the Rust tests.
 
 The library is the one `KMIPKIT_LIBRARY` names or, if it names none, the one
-`cargo build -p kmipkit-ffi` leaves in `target/debug` of the repository.
+`cargo build -p kmipkit-ffi` leaves in `target/debug` of the repository; the
+test server is the program `KMIPKIT_TEST_SERVER` names, or the one cargo
+builds.
 The servers are the fake KMIP servers of the Rust tests
 (`crates/kmipkit/tests`) on loopback ports, run by the workspace program
 `kmipkit-test-server` (`crates/kmipkit-test-server`), which the tests of every
@@ -72,20 +74,25 @@ class Servers:
         return int(count)
 
 
-@pytest.fixture(scope="session")
-def servers(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Servers]:
+def test_server() -> Path:
+    """The program of the test servers: the one `KMIPKIT_TEST_SERVER` names,
+    or the one cargo builds. Skips the test without either."""
+    given = os.environ.get("KMIPKIT_TEST_SERVER")
+    if given:
+        return Path(given)
     cargo = _cargo()
     if cargo is None:
         pytest.skip("cargo is needed to build the test servers")
     subprocess.run(
         [cargo, "build", "--quiet", "--locked", "-p", "kmipkit-test-server"], cwd=ROOT, check=True
     )
-    program = (
-        ROOT
-        / "target"
-        / "debug"
-        / ("kmipkit-test-server" + (".exe" if sys.platform == "win32" else ""))
-    )
+    name = "kmipkit-test-server" + (".exe" if sys.platform == "win32" else "")
+    return ROOT / "target" / "debug" / name
+
+
+@pytest.fixture(scope="session")
+def servers(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Servers]:
+    program = test_server()
     directory = tmp_path_factory.mktemp("servers")
     process = subprocess.Popen(
         [str(program), str(directory)],

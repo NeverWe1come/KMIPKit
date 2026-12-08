@@ -21,8 +21,8 @@ and *Notify*) or answered by the library (*Query*).
 
 from __future__ import annotations
 
+import logging
 import os
-import threading
 import weakref
 from collections.abc import Callable
 from ctypes import byref, c_uint32, c_void_p, sizeof
@@ -30,10 +30,14 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from . import _convert, _ffi, _library
+from ._life import Life
+from ._values import set_field
 from .constants import EndpointRole, ResultReason, ServeEnd
 from .errors import check
-from .item import _take_buffer, _take_string, _text
+from .item import _take_buffer, _take_string
 from .operations import NotifyRequest, PutRequest, QueryRequest, QueryResponse
+
+_log = logging.getLogger("kmipkit")
 
 
 def _lib() -> Any:
@@ -54,7 +58,9 @@ class Handler:
     """What to do with what a server sends. Subclass it and define the
     methods of the operations to answer; each returns to accept the request
     or raises `Refusal`. What it receives is a copy: it may be kept. Any
-    other exception refuses the request with *General Failure*."""
+    other exception refuses the request with *General Failure* and a fixed
+    message (its text is not sent to the server: it is logged, to the
+    logger `kmipkit`)."""
 
     def on_put(self, request: PutRequest) -> None:
         """A *Put*: the server gives an object."""
@@ -77,14 +83,30 @@ def _defines(handler: Handler, name: str) -> bool:
     return getattr(type(handler), name) is not getattr(Handler, name)
 
 
+# What the server is told when a handler fails with something other than a
+# `Refusal`: the exception's text may say what the server should not know.
+_FAILED = "the client could not handle the request"
+
+
+def _refusal_message(message: object) -> bytes:
+    """A message for the server as a C string, whatever was given."""
+    try:
+        text = message if isinstance(message, str) else str(message)
+    except BaseException:  # noqa: BLE001 - a __str__ that fails is still a message
+        text = _FAILED
+    return text.replace("\0", " ").encode("utf-8", "replace")
+
+
 class _Functions:
     """The C handler of a Python one, and what its answers point to, alive
-    while it serves."""
+    while it serves. Each function C calls returns a defined result whatever
+    happens in it: 0 to accept, a *Result Reason* to refuse."""
 
     def __init__(self, handler: Handler) -> None:
         self.handler = handler
-        # What the last answer to Query points to: the library reads it after
-        # the function returns.
+        # The last answer to Query and what it points to (its items too):
+        # the library reads it after the function returns. Kept until the
+        # next answer, or the end of serving.
         self.answer = _convert.Keep()
         fields: dict[str, Any] = {name: kind for name, kind, *_ in _ffi.kmip_handler._fields_}
         self.c = _ffi.kmip_handler()
@@ -97,46 +119,68 @@ class _Functions:
 
     @staticmethod
     def _refuse(refusal: int | None, error: BaseException) -> int:
+        reason = int(ResultReason.GENERAL_FAILURE)
+        message: object = _FAILED
         if isinstance(error, Refusal):
-            if error.message and refusal:
-                _lib().kmip_refusal_set_message(refusal, _text(error.message))
-            return int(error.reason) or int(ResultReason.GENERAL_FAILURE)
-        if refusal:
-            message = f"{type(error).__name__}: {error}"
-            _lib().kmip_refusal_set_message(refusal, _text(message.replace("\0", " ")))
-        return int(ResultReason.GENERAL_FAILURE)
+            given = error.reason
+            if isinstance(given, int) and not isinstance(given, bool) and 0 < given < 2**32:
+                reason = int(given)
+            message = error.message
+        else:
+            _log.error("a handler failed; the request is refused", exc_info=error)
+        if refusal and message:
+            _lib().kmip_refusal_set_message(refusal, _refusal_message(message))
+        return reason
+
+    def _answer(self, refusal: int | None, handle: Callable[[], None]) -> int:
+        """Runs a method of the handler: 0 if it accepted, the reason if not."""
+        try:
+            try:
+                handle()
+            except BaseException as error:  # noqa: BLE001 - nothing may cross back into C
+                return self._refuse(refusal, error)
+            return 0
+        except BaseException:  # noqa: BLE001 - not even from refusing
+            return int(ResultReason.GENERAL_FAILURE)
 
     def _put(self, user: int | None, request: Any, refusal: int | None) -> int:
         del user
-        try:
-            self.handler.on_put(_convert.payload_from_c(PutRequest, request.contents))
-        except BaseException as error:  # noqa: BLE001 - nothing may cross back into C
-            return self._refuse(refusal, error)
-        return 0
+        return self._answer(
+            refusal,
+            lambda: self.handler.on_put(_convert.payload_from_c(PutRequest, request.contents)),
+        )
 
     def _notify(self, user: int | None, request: Any, refusal: int | None) -> int:
         del user
-        try:
-            self.handler.on_notify(_convert.payload_from_c(NotifyRequest, request.contents))
-        except BaseException as error:  # noqa: BLE001
-            return self._refuse(refusal, error)
-        return 0
+        return self._answer(
+            refusal,
+            lambda: self.handler.on_notify(
+                _convert.payload_from_c(NotifyRequest, request.contents)
+            ),
+        )
 
     def _query(
         self, user: int | None, request: Any, version: int, response: Any, refusal: int | None
     ) -> int:
         del user
-        try:
+
+        def query() -> None:
             given = _convert.payload_from_c(QueryResponse, response.contents)
             answer = self.handler.on_query(
                 _convert.payload_from_c(QueryRequest, request.contents), version, given
             )
-            if answer is not None:
-                self.answer.wipe()
-                _convert.response_to_c(answer, response.contents, self.answer)
-        except BaseException as error:  # noqa: BLE001
-            return self._refuse(refusal, error)
-        return 0
+            if answer is None:
+                return
+            if not isinstance(answer, QueryResponse):
+                raise TypeError(f"on_query returns a QueryResponse, not {type(answer).__name__}")
+            keep = _convert.Keep()
+            keep.alive.append(given)
+            _convert.response_to_c(answer, response.contents, keep)
+            # The previous answer has been read: this one takes its place.
+            self.answer.wipe()
+            self.answer = keep
+
+        return self._answer(refusal, query)
 
 
 def _serve_with(handler: Handler, serve: Callable[[Any, Any, Any], int]) -> ServeEnd:
@@ -157,7 +201,7 @@ def respond(handler: Handler, request: bytes) -> tuple[bytes, EndpointRole]:
     has after it."""
     functions = _Functions(handler)
     keep = _convert.Keep()
-    given = keep.data(request, True)
+    given = keep.data(request, True, "request")
     reply = _ffi.kmip_buffer()
     role = c_uint32()
     error = c_void_p()
@@ -217,79 +261,77 @@ class ListenerOptions:
 
 
 def _listener_options(options: ListenerOptions, keep: _convert.Keep) -> Any:
+    from .client import _path
+
+    if not isinstance(options, ListenerOptions):
+        raise TypeError(f"expected ListenerOptions, not {type(options).__name__}")
     c = _ffi.kmip_listener_options()
     c.size = sizeof(_ffi.kmip_listener_options)
-    c.address = keep.text(options.address)
-
-    def path(value: str | os.PathLike[str] | None) -> bytes | None:
-        return None if value is None else keep.text(os.fspath(value))
-
-    c.certificate_file = path(options.certificate_file)
-    c.key_file = path(options.key_file)
-    if options.certificate_pem is not None:
-        c.certificate_pem = keep.data(options.certificate_pem, False)
-    if options.key_pem is not None:
-        c.key_pem = keep.data(options.key_pem, True)
-    if options.pkcs12 is not None:
-        c.pkcs12 = keep.data(options.pkcs12, True)
-    if options.pkcs12_password is not None:
-        c.pkcs12_password = keep.text(options.pkcs12_password)
-    c.ca_file = path(options.ca_file)
-    if options.ca_pem is not None:
-        c.ca_pem = keep.data(options.ca_pem, False)
-    c.insecure_accept_anyone = options.insecure_accept_anyone
-    c.encoding = options.encoding
-    c.https = options.https
-    if options.https_path is not None:
-        c.https_path = keep.text(options.https_path)
-    c.timeout_ms = options.timeout_ms
-    c.max_message_size = options.max_message_size
-    c.max_depth = options.max_depth
+    c.address = keep.text(options.address, "ListenerOptions.address")
+    for name in ("certificate_file", "key_file", "ca_file"):
+        setattr(c, name, _path(getattr(options, name), keep, f"ListenerOptions.{name}"))
+    for name, secret in (
+        ("certificate_pem", False),
+        ("key_pem", True),
+        ("pkcs12", True),
+        ("ca_pem", False),
+    ):
+        value = getattr(options, name)
+        if value is not None:
+            setattr(c, name, keep.data(value, secret, f"ListenerOptions.{name}"))
+    for name in ("pkcs12_password", "https_path"):
+        value = getattr(options, name)
+        if value is not None:
+            setattr(c, name, keep.text(value, f"ListenerOptions.{name}"))
+    for name in (
+        "insecure_accept_anyone",
+        "encoding",
+        "https",
+        "timeout_ms",
+        "max_message_size",
+        "max_depth",
+    ):
+        set_field(c, name, getattr(options, name), f"ListenerOptions.{name}")
     return c
 
 
 class Connection:
-    """A server that connected to a `Listener`. One thread at a time."""
+    """A server that connected to a `Listener`. Several threads may use it,
+    one call at a time; a handler cannot use it or close it while it serves
+    (`RuntimeError`)."""
 
     def __init__(self, handle: int, listener: Listener) -> None:
-        self._handle: int | None = handle
-        self._lock = threading.Lock()
-        self._finalizer = weakref.finalize(self, _lib().kmip_connection_free, handle)
+        self._life = Life(handle, _lib().kmip_connection_free, "connection", one_at_a_time=True)
+        self._finalizer = weakref.finalize(self, self._life.finalize)
         self._listener = listener
-
-    def _live(self) -> int:
-        if self._handle is None:
-            raise ValueError("the connection is closed")
-        return self._handle
 
     @property
     def peer(self) -> str | None:
         """The address of the server (`"192.0.2.1:40312"`), if it can be known."""
-        return _take_string(_lib().kmip_connection_peer(self._live()))
+        with self._life.call() as handle:
+            return _take_string(_lib().kmip_connection_peer(handle))
 
     @property
     def peer_certificate(self) -> bytes | None:
         """The certificate the server presented, in DER, or None."""
         out = _ffi.kmip_buffer()
-        _lib().kmip_connection_peer_certificate(self._live(), byref(out))
+        with self._life.call() as handle:
+            _lib().kmip_connection_peer_certificate(handle, byref(out))
         found = _take_buffer(out)
         return found or None
 
     def serve(self, handler: Handler) -> ServeEnd:
         """Answers what the server sends until it closes the connection or
         gives the roles back: which, is returned."""
-        with self._lock:
-            handle = self._live()
+        with self._life.call() as handle:
             return _serve_with(
                 handler, lambda c, how, error: _lib().kmip_connection_serve(handle, c, how, error)
             )
 
     def close(self) -> None:
-        """Closes the connection."""
-        with self._lock:
-            if self._handle is not None:
-                self._handle = None
-                self._finalizer()
+        """Closes the connection, after the call in progress."""
+        self._life.close()
+        self._finalizer.detach()
 
     def __enter__(self) -> Connection:
         return self
@@ -299,44 +341,49 @@ class Connection:
 
 
 class Listener:
-    """A port servers connect to. Can be used by several threads at once."""
+    """A port servers connect to. Several threads may use it at once.
+
+    `close` waits for the calls in progress: an `accept` returns only when a
+    server connects (or its handshake fails), so closing a listener another
+    thread is accepting on waits until then. The C library has no way to
+    interrupt an accept.
+    """
 
     def __init__(self, options: ListenerOptions) -> None:
         keep = _convert.Keep()
-        c = _listener_options(options, keep)
         handle = c_void_p()
         error = c_void_p()
-        status = _lib().kmip_listener_bind(byref(c), byref(handle), byref(error))
-        keep.wipe()
+        try:
+            c = _listener_options(options, keep)
+            status = _lib().kmip_listener_bind(byref(c), byref(handle), byref(error))
+        finally:
+            keep.wipe()
         check(status, error)
-        self._handle: int | None = handle.value
-        self._finalizer = weakref.finalize(self, _lib().kmip_listener_free, handle.value)
-
-    def _live(self) -> int:
-        if self._handle is None:
-            raise ValueError("the listener is closed")
-        return self._handle
+        assert handle.value is not None
+        self._life = Life(handle.value, _lib().kmip_listener_free, "listener")
+        self._finalizer = weakref.finalize(self, self._life.finalize)
 
     @property
     def port(self) -> int:
         """The port it listens at (useful when the address asked for port 0)."""
-        port: int = _lib().kmip_listener_port(self._live())
+        with self._life.call() as handle:
+            port: int = _lib().kmip_listener_port(handle)
         return port
 
     def accept(self) -> Connection:
         """Waits for a server to connect and does the TLS handshake with it."""
-        handle = c_void_p()
+        connection = c_void_p()
         error = c_void_p()
-        status = _lib().kmip_listener_accept(self._live(), byref(handle), byref(error))
+        with self._life.call() as handle:
+            status = _lib().kmip_listener_accept(handle, byref(connection), byref(error))
         check(status, error)
-        assert handle.value is not None
-        return Connection(handle.value, self)
+        assert connection.value is not None
+        return Connection(connection.value, self)
 
     def close(self) -> None:
-        """Stops listening."""
-        if self._handle is not None:
-            self._handle = None
-            self._finalizer()
+        """Stops listening, after the calls in progress (see the class)."""
+        self._life.close()
+        self._finalizer.detach()
 
     def __enter__(self) -> Listener:
         return self

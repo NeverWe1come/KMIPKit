@@ -1,0 +1,903 @@
+"""What must never happen, whatever the program does: memory used after it
+was freed, a callback that leaves the library with an undefined answer, a
+number cut short, a secret printed or left unerased.
+
+A scenario that would crash the interpreter runs in a new one
+(`isolated`), so that a crash fails the test and not the whole run.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import dataclasses
+import gc
+import os
+import subprocess
+import sys
+import textwrap
+import threading
+import time
+import weakref
+from typing import Any
+
+import pytest
+
+import kmipkit
+from kmipkit import (
+    AsyncPool,
+    Attributes,
+    Batch,
+    Call,
+    Client,
+    Handler,
+    Id,
+    Item,
+    Options,
+    Pool,
+    Refusal,
+    _convert,
+    aio,
+    operations,
+)
+from kmipkit._core import Request, Response
+from kmipkit._life import Life
+from kmipkit.constants import (
+    ObjectType,
+    Operation,
+    ResultReason,
+    Tag,
+    Version,
+)
+from kmipkit.errors import in_python
+
+from .conftest import Servers
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+# What every isolated program starts with: a request message of a server,
+# and the options of the test servers from the command line.
+PRELUDE = """
+import sys, threading, time, gc
+import kmipkit
+from kmipkit import *
+from kmipkit.constants import *
+
+def message(operation, *payload):
+    return Item.structure(
+        Tag.REQUEST_MESSAGE,
+        Item.structure(
+            Tag.REQUEST_HEADER,
+            Item.structure(
+                Tag.PROTOCOL_VERSION,
+                Item.integer(Tag.PROTOCOL_VERSION_MAJOR, 2),
+                Item.integer(Tag.PROTOCOL_VERSION_MINOR, 1),
+            ),
+            Item.integer(Tag.BATCH_COUNT, 1),
+        ),
+        Item.structure(
+            Tag.BATCH_ITEM,
+            Item.enumeration(Tag.OPERATION, operation),
+            Item.structure(Tag.REQUEST_PAYLOAD, *payload),
+        ),
+    ).encode()
+
+def options(**changes):
+    port, ca, certificate, key = sys.argv[1:5]
+    return Options(host="localhost", port=int(port), ca_file=ca,
+                   certificate_file=certificate, key_file=key, timeout_ms=10_000, **changes)
+"""
+
+
+def isolated(
+    code: str, servers: Servers | None = None, timeout: float = 60
+) -> subprocess.CompletedProcess[str]:
+    """Runs `code` (after `PRELUDE`) in a new interpreter."""
+    arguments = []
+    if servers is not None:
+        arguments = [
+            str(servers.tls_port),
+            str(servers.ca),
+            str(servers.certificate),
+            str(servers.key),
+        ]
+    program = PRELUDE + textwrap.dedent(code)
+    return subprocess.run(
+        [sys.executable, "-c", program, *arguments],
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        env=dict(os.environ),
+        check=False,
+    )
+
+
+def clean(result: subprocess.CompletedProcess[str]) -> str:
+    """The output of an isolated program that must have ended well."""
+    assert result.returncode == 0, f"exit {result.returncode}\n{result.stdout}\n{result.stderr}"
+    return result.stdout
+
+
+def options(servers: Servers, **changes: Any) -> Options:
+    return Options(
+        host="localhost",
+        port=servers.tls_port,
+        ca_file=servers.ca,
+        certificate_file=servers.certificate,
+        key_file=servers.key,
+        timeout_ms=10_000,
+        **changes,
+    )
+
+
+# ---------------------------------------------------------------------------
+# 1. What is read from an item outlives what is done to the item
+# ---------------------------------------------------------------------------
+
+
+def test_a_child_outlives_its_parent_growing() -> None:
+    output = clean(
+        isolated("""
+        s = Item.structure(Tag.CRYPTOGRAPHIC_PARAMETERS, Item.text(Tag.NAME_VALUE, "A" * 64))
+        first, child, found = s[0], s.child(Tag.NAME_VALUE), s.find(Tag.NAME_VALUE)
+        iterated = next(iter(s))
+        for _ in range(2000):
+            s.add(Item.text(Tag.NAME_VALUE, "B" * 64))
+        junk = [Item.byte_string(Tag.DATA, b"\\xff" * 200) for _ in range(2000)]
+        print({x.get_text() for x in (first, child, found, iterated)})
+        """)
+    )
+    assert output.strip() == "{'" + "A" * 64 + "'}"
+
+
+def test_an_attribute_outlives_its_list_growing() -> None:
+    output = clean(
+        isolated("""
+        a = Attributes().add_text(Tag.OBJECT_GROUP, "A" * 64)
+        first, got, iterated = a[0], a.get(Tag.OBJECT_GROUP), next(iter(a))
+        for _ in range(2000):
+            a.add_text(Tag.OBJECT_GROUP, "B" * 64)
+        junk = [Item.byte_string(Tag.DATA, b"\\xff" * 200) for _ in range(2000)]
+        print({x.get_text() for x in (first, got, iterated)})
+        """)
+    )
+    assert output.strip() == "{'" + "A" * 64 + "'}"
+
+
+# ---------------------------------------------------------------------------
+# 2. The answer to Query lives until the library has read it
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("returned", ["new", "given"])
+def test_the_answer_to_query_lives_until_it_is_read(returned: str) -> None:
+    output = clean(
+        isolated(f"""
+        import dataclasses
+        class H(Handler):
+            def on_query(self, request, version, response):
+                if "{returned}" == "given":
+                    return response
+                info = Item.structure(
+                    Tag.SERVER_INFORMATION,
+                    *[Item.text(Tag.SERVER_NAME, "N" * 100) for _ in range(50)],
+                )
+                return dataclasses.replace(
+                    response, vendor_identification="me", server_information=info
+                )
+        query = message(
+            Operation.QUERY,
+            Item.enumeration(Tag.QUERY_FUNCTION, QueryFunction.QUERY_SERVER_INFORMATION),
+        )
+        for _ in range(20):
+            reply, _ = kmipkit.respond(H(), query)
+            gc.collect()
+            junk = [Item.byte_string(Tag.DATA, b"\\xff" * 200) for _ in range(500)]
+        print(Item.decode(reply).find(Tag.SERVER_INFORMATION) is not None)
+        """)
+    )
+    assert output.strip() == ("True" if returned == "new" else "False")
+
+
+# ---------------------------------------------------------------------------
+# 3. A function given to a lent client ends with the loan
+# ---------------------------------------------------------------------------
+
+
+def test_the_trace_of_a_borrower_ends_when_it_gives_the_client_back(
+    servers: Servers,
+) -> None:
+    output = clean(
+        isolated(
+            """
+            seen = {"pool": 0, "first": 0, "second": 0}
+            def counter(name):
+                def trace(event):
+                    seen[name] += 1
+                return trace
+            pool = Pool(options(trace=counter("pool")), 1)
+            for borrower in ("first", "second"):
+                client = pool.get()
+                client.set_trace(counter(borrower))
+                client.discover_versions()
+                client.close()
+                del client
+                gc.collect()
+                junk = [kmipkit.client._trace_function(lambda e: None) for _ in range(50)]
+                del junk
+                gc.collect()
+            before = dict(seen)
+            third = pool.get()
+            third.discover_versions()
+            third.close()
+            pool.close()
+            print(before["first"] > 0, before["second"] > 0)
+            print(seen["first"] == before["first"], seen["second"] == before["second"])
+            print(seen["pool"] > before["pool"])
+            """,
+            servers,
+        )
+    )
+    assert output.split() == ["True"] * 5
+
+
+# ---------------------------------------------------------------------------
+# 4. Closing waits for the calls in progress
+# ---------------------------------------------------------------------------
+
+
+def test_closing_a_pool_waits_for_a_get_in_progress() -> None:
+    output = clean(
+        isolated("""
+        import socket
+        # A server that accepts and never speaks TLS: get() waits in the handshake.
+        server = socket.socket()
+        server.bind(("127.0.0.1", 0))
+        server.listen(5)
+        accepted = []
+        threading.Thread(
+            target=lambda: [accepted.append(server.accept()[0]) for _ in range(5)], daemon=True
+        ).start()
+        pool = Pool(
+            Options(host="127.0.0.1", port=server.getsockname()[1],
+                    insecure_skip_verification=True, timeout_ms=1500, connect_timeout_ms=1500),
+            2,
+        )
+        out = []
+        def work():
+            try:
+                out.append(pool.get())
+            except BaseException as error:
+                out.append(error)
+        workers = [threading.Thread(target=work) for _ in range(2)]
+        for worker in workers:
+            worker.start()
+        time.sleep(0.5)
+        pool.close()
+        print("closed after the gets:", all(not w.is_alive() for w in workers))
+        junk = [Attributes().add_text(0x420056, "x" * i) for i in range(1, 3000)]
+        for worker in workers:
+            worker.join(10)
+        print([type(o).__name__ for o in out])
+        try:
+            pool.get()
+        except ValueError as error:
+            print("after:", error)
+        """)
+    )
+    lines = output.splitlines()
+    assert lines[0] == "closed after the gets: True"
+    assert "Client" not in lines[1]
+    assert lines[2] == "after: the pool is closed"
+
+
+def test_closing_a_listener_waits_for_an_accept_in_progress(servers: Servers) -> None:
+    output = clean(
+        isolated(
+            """
+            import socket
+            _, ca, certificate, key = sys.argv[1:5]
+            listener = Listener(ListenerOptions(
+                address="127.0.0.1:0", certificate_file=certificate, key_file=key, ca_file=ca,
+                timeout_ms=2000))
+            port = listener.port
+            out = []
+            def accept():
+                try:
+                    out.append(listener.accept())
+                except BaseException as error:
+                    out.append(error)
+            accepting = threading.Thread(target=accept)
+            accepting.start()
+            time.sleep(0.3)
+            closed = threading.Event()
+            def close():
+                listener.close()
+                closed.set()
+            threading.Thread(target=close).start()
+            time.sleep(0.3)
+            print("closed while accepting:", closed.is_set())
+            # Someone connects and goes: the accept returns, then the close.
+            socket.create_connection(("127.0.0.1", port)).close()
+            accepting.join(10)
+            print("closed after:", closed.wait(10))
+            print([type(o).__name__ for o in out])
+            try:
+                listener.accept()
+            except ValueError as error:
+                print("after:", error)
+            """,
+            servers,
+        )
+    )
+    lines = output.splitlines()
+    assert lines[:2] == ["closed while accepting: False", "closed after: True"]
+    assert "Connection" not in lines[2]
+    assert lines[3] == "after: the listener is closed"
+
+
+def test_a_life_waits_for_its_calls() -> None:
+    freed: list[int] = []
+    life = Life(7, freed.append, "thing")
+    inside = threading.Event()
+    leave = threading.Event()
+
+    def call() -> None:
+        with life.call():
+            inside.set()
+            leave.wait(10)
+
+    worker = threading.Thread(target=call)
+    worker.start()
+    inside.wait(10)
+    closer = threading.Thread(target=life.close)
+    closer.start()
+    time.sleep(0.2)
+    assert freed == [] and closer.is_alive()
+    with pytest.raises(ValueError, match=r"closed"), life.call():
+        pass
+    # The finalizer never frees what is in use.
+    life.finalize()
+    assert freed == []
+    leave.set()
+    worker.join(10)
+    closer.join(10)
+    assert freed == [7]
+    assert not life.close()
+
+
+def test_a_life_refuses_a_call_or_a_close_from_inside_a_call() -> None:
+    freed: list[int] = []
+    life = Life(7, freed.append, "connection", one_at_a_time=True)
+    with life.call():
+        with pytest.raises(RuntimeError, match="already in a call"), life.call():
+            pass
+        with pytest.raises(RuntimeError, match="cannot be closed"):
+            life.close()
+    assert freed == []
+    assert life.close() and freed == [7]
+
+
+# ---------------------------------------------------------------------------
+# 5. The exit of the interpreter with a thread in a call
+# ---------------------------------------------------------------------------
+
+
+def test_exit_with_a_daemon_thread_in_a_call(servers: Servers) -> None:
+    output = clean(
+        isolated(
+            """
+            import atexit
+            atexit.register(lambda: (time.sleep(1.5), print("exiting cleanly")))
+            def slow(event):
+                time.sleep(0.5)
+            client = Client(options(trace=slow))
+            def work():
+                while True:
+                    client.discover_versions()
+            threading.Thread(target=work, daemon=True).start()
+            time.sleep(0.7)
+            """,
+            servers,
+        )
+    )
+    assert "exiting cleanly" in output
+
+
+# ---------------------------------------------------------------------------
+# 6. A callback cannot use or close what is calling it
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("does", ["close", "query"])
+def test_a_trace_cannot_reenter_its_client(servers: Servers, does: str) -> None:
+    result = isolated(
+        f"""
+        box = {{}}
+        def trace(event):
+            try:
+                if "{does}" == "close":
+                    box["client"].close()
+                else:
+                    box["client"].query(query_functions=[1])
+            except RuntimeError as error:
+                box["refused"] = str(error)
+        client = Client(options(trace=trace))
+        box["client"] = client
+        client.discover_versions()
+        print("refused:", "refused" in box)
+        print("still open:", not client.closed)
+        client.close()
+        """,
+        servers,
+    )
+    assert clean(result).split() == ["refused:", "True", "still", "open:", "True"]
+
+
+# ---------------------------------------------------------------------------
+# 7. A handler always gives the library a defined answer
+# ---------------------------------------------------------------------------
+
+
+def _notify_reply(handler: Handler) -> tuple[int | None, int | None, str | None]:
+    """Status, reason and message of the answer to a Notify."""
+    request = (
+        Item.structure(
+            Tag.REQUEST_MESSAGE,
+            Item.structure(
+                Tag.REQUEST_HEADER,
+                Item.structure(
+                    Tag.PROTOCOL_VERSION,
+                    Item.integer(Tag.PROTOCOL_VERSION_MAJOR, 2),
+                    Item.integer(Tag.PROTOCOL_VERSION_MINOR, 1),
+                ),
+                Item.integer(Tag.BATCH_COUNT, 1),
+            ),
+            Item.structure(
+                Tag.BATCH_ITEM,
+                Item.enumeration(Tag.OPERATION, Operation.NOTIFY),
+                Item.structure(
+                    Tag.REQUEST_PAYLOAD,
+                    Item.text(Tag.UNIQUE_IDENTIFIER, "x"),
+                    Item.structure(Tag.ATTRIBUTES),
+                ),
+            ),
+        )
+    ).encode()
+    reply, _ = kmipkit.respond(handler, request)
+    answer = Item.decode(reply)
+    status, reason, message = (
+        answer.find(Tag.RESULT_STATUS),
+        answer.find(Tag.RESULT_REASON),
+        answer.find(Tag.RESULT_MESSAGE),
+    )
+    return (
+        None if status is None else status.get_enumeration(),
+        None if reason is None else reason.get_enumeration(),
+        None if message is None else message.get_text(),
+    )
+
+
+def _refusing(error: BaseException) -> Handler:
+    class Refusing(Handler):
+        def on_notify(self, request: operations.NotifyRequest) -> None:
+            raise error
+
+    return Refusing()
+
+
+@pytest.mark.parametrize(
+    ("message", "expected"),
+    [
+        ("not allowed", "not allowed"),
+        ("bad\0message", "bad message"),
+        (b"no", "b'no'"),
+        (ValueError("why"), "why"),
+    ],
+)
+def test_a_refusal_is_always_answered(message: Any, expected: str) -> None:
+    status, reason, text = _notify_reply(
+        _refusing(Refusal(ResultReason.PERMISSION_DENIED, message))
+    )
+    assert status not in (None, 0)
+    assert reason == ResultReason.PERMISSION_DENIED
+    assert text == expected
+
+
+def test_a_refusal_with_a_reason_that_is_not_one() -> None:
+    status, reason, _ = _notify_reply(_refusing(Refusal(2**40, "too big")))
+    assert status not in (None, 0)
+    assert reason == ResultReason.GENERAL_FAILURE
+
+
+def test_a_failing_handler_does_not_tell_the_server_why(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    status, reason, text = _notify_reply(_refusing(KeyError("the secret path /etc/keys")))
+    assert status not in (None, 0)
+    assert reason == ResultReason.GENERAL_FAILURE
+    assert text is not None and "secret" not in text
+    assert "the secret path" in caplog.text
+
+
+# ---------------------------------------------------------------------------
+# 8. Numbers, flags and bytes are checked before they cross
+# ---------------------------------------------------------------------------
+
+
+def test_numbers_out_of_range_are_refused() -> None:
+    with pytest.raises(ValueError, match=r"Integer"):
+        Item.integer(Tag.CRYPTOGRAPHIC_LENGTH, 2**32 + 5)
+    with pytest.raises(ValueError, match=r"Interval"):
+        Item.interval(Tag.LEASE_TIME, -1)
+    with pytest.raises(ValueError, match=r"Enumeration"):
+        Item.enumeration(Tag.OBJECT_TYPE, -1)
+    with pytest.raises(ValueError, match=r"tag"):
+        Item.integer(2**32, 1)
+    with pytest.raises(ValueError, match=r"Integer"):
+        Attributes().add_integer(Tag.CRYPTOGRAPHIC_LENGTH, 2**31)
+    keep = _convert.Keep()
+    with pytest.raises(ValueError, match=r"CreateRequest\.object_type"):
+        _convert.request_to_c(
+            operations.CreateRequest(object_type=2**32 + 2, attributes=Attributes()), keep
+        )
+    for name, value in (
+        ("port", 70000),
+        ("timeout_ms", 2**63 + 5),
+        ("max_message_size", -1),
+        ("pool_wait_ms", -(2**63) - 1),
+    ):
+        changes: dict[str, Any] = {name: value}
+        with pytest.raises(ValueError, match=rf"Options\.{name}"):
+            kmipkit.client.options_to_c(Options(host="h", **changes), keep)
+    vendor = kmipkit.Vendor("x", (1, 70000, 0))
+    with pytest.raises(ValueError, match=r"Vendor\.version"):
+        kmipkit.client.options_to_c(Options(host="h", vendors=[vendor]), keep)
+
+
+def test_flags_and_bytes_are_of_their_type() -> None:
+    keep = _convert.Keep()
+    not_bytes: Any = 16
+    with pytest.raises(TypeError, match=r"Boolean"):
+        Item.boolean(Tag.SENSITIVE, "no")  # type: ignore[arg-type]
+    with pytest.raises(TypeError, match=r"EncryptRequest\.data"):
+        _convert.request_to_c(
+            operations.EncryptRequest(unique_identifier="k", data=not_bytes), keep
+        )
+    with pytest.raises(TypeError, match=r"Byte String"):
+        Item.byte_string(Tag.DATA, not_bytes)
+    with pytest.raises(TypeError, match=r"Options\.https"):
+        kmipkit.client.options_to_c(Options(host="h", https=1), keep)  # type: ignore[arg-type]
+    with pytest.raises(TypeError, match=r"Options\.port"):
+        kmipkit.client.options_to_c(Options(host="h", port="5696"), keep)  # type: ignore[arg-type]
+    # Bytes given in any of the three forms are the same bytes.
+    for given in (b"\x01\x02", bytearray(b"\x01\x02"), memoryview(b"\x01\x02")):
+        assert Item.byte_string(Tag.DATA, given).get_bytes() == b"\x01\x02"
+    assert Item.byte_string(Tag.DATA, memoryview(b"")).get_bytes() == b""
+
+
+# ---------------------------------------------------------------------------
+# 9. The asynchronous pool on its own thread
+# ---------------------------------------------------------------------------
+
+
+def test_the_async_pool_cannot_be_closed_on_its_own_thread(
+    servers: Servers, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pool = AsyncPool(options(servers), 1)
+    real = _convert.payload_from_c
+
+    def closing(cls: Any, c: Any) -> Any:
+        pool.close()
+        return real(cls, c)
+
+    async def main() -> None:
+        monkeypatch.setattr(_convert, "payload_from_c", closing)
+        with pytest.raises(RuntimeError, match=r"own thread"):
+            await pool.discover_versions()
+        monkeypatch.setattr(_convert, "payload_from_c", real)
+        assert (await pool.discover_versions()).protocol_versions
+
+    asyncio.run(main())
+    pool.close()
+
+
+def test_an_async_pool_collected_on_a_pool_thread(servers: Servers) -> None:
+    output = clean(
+        isolated(
+            """
+            import asyncio
+            from kmipkit import _convert
+            doomed = [AsyncPool(options(), 1)]
+            pool = AsyncPool(options(), 1)
+            real = _convert.payload_from_c
+            def collecting(cls, c):
+                # The last reference to another pool goes on the pool's thread.
+                doomed.clear()
+                gc.collect()
+                return real(cls, c)
+            _convert.payload_from_c = collecting
+            async def main():
+                return await pool.discover_versions()
+            print(bool(asyncio.run(main()).protocol_versions))
+            _convert.payload_from_c = real
+            pool.close()
+            print("done")
+            """,
+            servers,
+            timeout=60,
+        )
+    )
+    assert output.split() == ["True", "done"]
+
+
+def test_cancelling_a_task_that_awaits_an_answer(servers: Servers) -> None:
+    async def main() -> None:
+        async with AsyncPool(options(servers), 1) as pool:
+            task = asyncio.ensure_future(pool.discover_versions())
+            await asyncio.sleep(0)
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+            # The answer still comes, and is dropped; the pool goes on.
+            assert (await pool.discover_versions()).protocol_versions
+        assert not aio._pending
+
+    asyncio.run(main())
+
+
+def test_sending_without_a_running_loop(servers: Servers) -> None:
+    pool = AsyncPool(options(servers), 1)
+    try:
+        coroutine = pool.discover_versions()
+        with pytest.raises(RuntimeError):
+            coroutine.send(None)
+        coroutine.close()
+        assert not aio._pending
+        # A thread of its own with its own loop is fine.
+        found: list[object] = []
+        thread = threading.Thread(
+            target=lambda: found.append(asyncio.run(pool.discover_versions()))
+        )
+        thread.start()
+        thread.join(30)
+        assert len(found) == 1
+    finally:
+        pool.close()
+
+
+# ---------------------------------------------------------------------------
+# 10. Secrets are erased even when a request cannot be converted
+# ---------------------------------------------------------------------------
+
+
+def test_secrets_are_erased_when_a_later_field_is_wrong(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    wiped: list[bool] = []
+
+    class Spy(_convert.Keep):
+        def wipe(self) -> None:
+            wiped.append(bool(self.secrets))
+            super().wipe()
+
+    monkeypatch.setattr(_convert, "Keep", Spy)
+    client = Client.over(_Nowhere(), Version.V2_1)
+    try:
+        request = operations.EncryptRequest(
+            unique_identifier="k",
+            data=bytearray(b"a secret"),
+            iv_counter_nonce=5,  # type: ignore[arg-type]
+        )
+        with pytest.raises(TypeError, match=r"iv_counter_nonce"):
+            client.send(request)
+        assert wiped == [True]
+    finally:
+        client.close()
+
+
+class _Nowhere:
+    def exchange(self, request: bytes) -> bytes:
+        raise AssertionError("nothing is to be sent")
+
+
+# ---------------------------------------------------------------------------
+# 11. A transport's failure keeps its reason
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [(OSError("bad\0reason"), "bad reason"), (OSError(), "OSError")],
+)
+def test_a_transport_failure_keeps_its_reason(error: BaseException, expected: str) -> None:
+    class Failing:
+        def exchange(self, request: bytes) -> bytes:
+            raise error
+
+    with Client.over(Failing(), Version.V2_1) as client, pytest.raises(kmipkit.KmipError) as failed:
+        client.discover_versions()
+    assert expected in failed.value.message
+
+
+def test_a_transport_that_answers_something_else() -> None:
+    class Wrong:
+        def exchange(self, request: bytes) -> bytes:
+            return 16  # type: ignore[return-value]
+
+    with Client.over(Wrong(), Version.V2_1) as client, pytest.raises(kmipkit.KmipError) as failed:
+        client.discover_versions()
+    assert "Transport.exchange" in failed.value.message
+
+
+# ---------------------------------------------------------------------------
+# 12. Only the library's words are given Python names
+# ---------------------------------------------------------------------------
+
+
+def test_what_the_server_wrote_is_not_renamed() -> None:
+    quoted = "call kmip_locate first"
+    message = f"the server answered Operation Failed: {quoted} (see `kmip_locate`)"
+    assert in_python(message, quoted) == (
+        f"the server answered Operation Failed: {quoted} (see `Client.locate`)"
+    )
+    text = "kmip: request\nRequestMessage\n  Name: kmip_locate\nkmip: hint: `kmip_locate`"
+    assert kmipkit.client._event_text(text) == (
+        "kmip: request\nRequestMessage\n  Name: kmip_locate\nkmip: hint: `Client.locate`"
+    )
+
+
+# ---------------------------------------------------------------------------
+# 13. A client whose functions refer to it is collected
+# ---------------------------------------------------------------------------
+
+
+def test_a_client_its_transport_refers_to_is_collected() -> None:
+    class Loop:
+        client: Client | None = None
+
+        def exchange(self, request: bytes) -> bytes:
+            raise OSError("no")
+
+    transport = Loop()
+    client = Client.over(transport, Version.V2_1)
+    transport.client = client
+    gone = weakref.ref(client)
+    del client, transport
+    gc.collect()
+    assert gone() is None
+
+
+def test_a_pool_its_trace_refers_to_is_collected(servers: Servers) -> None:
+    class Box:
+        pool: Pool | None = None
+
+    def make() -> weakref.ref[Pool]:
+        box = Box()
+        pool = Pool(options(servers, trace=lambda event: box.pool), 1)
+        box.pool = pool
+        return weakref.ref(pool)
+
+    gone = make()
+    gc.collect()
+    assert gone() is None
+
+
+# ---------------------------------------------------------------------------
+# The other reviews: texts, secrets, handlers
+# ---------------------------------------------------------------------------
+
+
+def test_a_text_with_a_zero_byte_is_refused_by_name() -> None:
+    keep = _convert.Keep()
+    for name in ("host", "password", "server_name", "ca_file"):
+        changes: dict[str, Any] = {"host": "h", "username": "u"}
+        changes[name] = "a\0b"
+        with pytest.raises(ValueError, match=rf"Options.{name}"):
+            kmipkit.client.options_to_c(Options(**changes), keep)
+    with pytest.raises(ValueError, match=r"GetRequest\.unique_identifier"):
+        _convert.request_to_c(operations.GetRequest(unique_identifier="a\0b"), keep)
+    with pytest.raises(ValueError, match=r"GetRequest\.unique_identifier"):
+        _convert.request_to_c(operations.GetRequest(unique_identifier=Id.name("a\0b")), keep)
+    with pytest.raises(ValueError, match=r"Name"):
+        Attributes().add_name("a\0b")
+    with pytest.raises(ValueError, match=r"Text String"):
+        Item.text(Tag.NAME_VALUE, "a\0b")
+
+
+MARKER = "MARKER-7f3a"
+
+
+def _secret_value(annotation: str) -> Any:
+    if "tuple" in annotation:
+        return (MARKER.encode(),)
+    return MARKER.encode()
+
+
+def test_no_secret_field_is_printed() -> None:
+    secret_kinds = {"secret", "optional_secret", "secrets", "optional_data"}
+    checked = 0
+    for name in dir(operations):
+        cls = getattr(operations, name)
+        if not (
+            isinstance(cls, type)
+            and issubclass(cls, (Request, Response))
+            and "_FIELDS" in cls.__dict__
+        ):
+            continue
+        values: dict[str, Any] = {}
+        for field in dataclasses.fields(cls):
+            if field.name in dict(cls._FIELDS) and dict(cls._FIELDS)[field.name] in secret_kinds:
+                values[field.name] = _secret_value(str(field.type))
+            elif issubclass(cls, Response) and field.default is dataclasses.MISSING:
+                values[field.name] = None
+        if not any(dict(cls._FIELDS).get(f) in secret_kinds for f in values):
+            continue
+        instance = cls(**values)
+        assert MARKER not in repr(instance), name
+        assert MARKER not in str(instance), name
+        checked += 1
+    assert checked > 10
+    # The raw messages of a response and of a batch, and the options.
+    response = operations.GetResponse(
+        object_type=ObjectType.SYMMETRIC_KEY,
+        unique_identifier="k",
+        object=Item.structure(Tag.SYMMETRIC_KEY),
+        raw_ttlv=MARKER.encode(),
+    )
+    assert MARKER not in repr(response)
+    results = kmipkit.BatchResults((), raw_ttlv=MARKER.encode(), raw_json=MARKER.encode())
+    assert MARKER not in repr(results)
+    secret_options = Options(
+        host="h",
+        password=MARKER,
+        key_pem=MARKER.encode(),
+        pkcs12=MARKER.encode(),
+        pkcs12_password=MARKER,
+    )
+    assert MARKER not in repr(secret_options)
+    assert MARKER not in repr(Call(extensions=[Item.byte_string(Tag.DATA, MARKER.encode())]))
+
+
+def test_passwords_in_an_item_are_not_printed() -> None:
+    credential = Item.structure(
+        Tag.CREDENTIAL,
+        Item.structure(
+            Tag.CREDENTIAL_VALUE,
+            Item.text(Tag.USERNAME, "user"),
+            Item.text(Tag.PASSWORD, MARKER),
+            Item.text(Tag.ONE_TIME_PASSWORD, MARKER),
+        ),
+    )
+    for text in (repr(credential), str(credential), credential.describe()):
+        assert MARKER not in text
+    assert "user" in credential.describe()
+
+
+# ---------------------------------------------------------------------------
+# Batches
+# ---------------------------------------------------------------------------
+
+
+def test_an_empty_batch(servers: Servers) -> None:
+    with Client(options(servers)) as client:
+        try:
+            results = client.send_batch(Batch())
+        except kmipkit.KmipError as error:
+            assert error.nothing_was_sent
+        else:
+            assert len(results) == 0
+
+
+def test_a_batch_whose_second_request_cannot_be_converted(servers: Servers) -> None:
+    batch = Batch()
+    batch.discover_versions()
+    batch.add(operations.GetRequest(unique_identifier="a\0b"))
+    with Client(options(servers)) as client:
+        before = servers.stored()
+        with pytest.raises(ValueError, match=r"GetRequest\.unique_identifier"):
+            client.send_batch(batch)
+        # Nothing was sent, and the client goes on.
+        assert servers.stored() == before
+        assert client.discover_versions().protocol_versions

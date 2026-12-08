@@ -11,7 +11,8 @@ The library writes its messages and hints for C: the names of the C ABI in
 them (`kmip_locate`, `kmip_options.timeout_ms`, `KMIP_QUERY_FUNCTION_...`)
 are replaced with what Python calls the same thing (`Client.locate`,
 `Options.timeout_ms`, `QueryFunction....`), from the table `cargo xtask
-python` generates (`_names.py`). A name with no Python equivalent stays.
+python` generates (`_names.py`). A name with no Python equivalent stays,
+and what the server wrote (its *Result Message*) is never changed.
 
 A mistake of the program itself (a value of the wrong type, a client used
 after it was closed) is the usual Python exception: `TypeError`,
@@ -214,15 +215,18 @@ def _python_name(match: re.Match[str]) -> str:
     return name
 
 
-def in_python(text: str) -> str:
+def in_python(text: str, quoted: str | None = None) -> str:
     """A message or hint of the library with the Python names of what it
-    calls by its C name."""
+    calls by its C name. `quoted` is text of someone else's the message
+    quotes (the server's *Result Message*): it is left as it is."""
+    if quoted:
+        return quoted.join(_C_NAME.sub(_python_name, part) for part in text.split(quoted))
     return _C_NAME.sub(_python_name, text)
 
 
-def _python_text(value: bytes | None) -> str | None:
+def _python_text(value: bytes | None, quoted: str | None = None) -> str | None:
     text = _text(value)
-    return None if text is None else in_python(text)
+    return None if text is None else in_python(text, quoted)
 
 
 def error_from(status: int, handle: int | None) -> KmipError:
@@ -241,13 +245,14 @@ def error_from(status: int, handle: int | None) -> KmipError:
     # caller of this function mixed them up.
     assert c.kmip_error_status(handle) == status
     correlation = c.kmip_error_correlation_value(handle)
+    result_message = _text(c.kmip_error_result_message(handle))
     return cls(
-        _python_text(c.kmip_error_message(handle)) or "",
+        _python_text(c.kmip_error_message(handle), result_message) or "",
         kind=status,
         hint=_python_text(c.kmip_error_hint(handle)),
         result_status=c.kmip_error_result_status(handle),
         result_reason=c.kmip_error_result_reason(handle),
-        result_message=_text(c.kmip_error_result_message(handle)),
+        result_message=result_message,
         correlation_value=string_at(correlation.data, correlation.len) if correlation.data else b"",
         nothing_was_sent=bool(c.kmip_error_nothing_was_sent(handle)),
         is_connection_failure=bool(c.kmip_error_is_connection_failure(handle)),

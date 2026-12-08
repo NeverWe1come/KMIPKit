@@ -1,0 +1,96 @@
+"""What is given to the library, checked before it crosses.
+
+C would take a number out of range modulo 2**n, a text with a zero byte cut
+short at it, `True` for any non-empty string and an `int` given as bytes as
+that many zero bytes. Each value is checked against the C type it becomes,
+and a mistake is a `TypeError` or `ValueError` that names the field.
+"""
+
+from __future__ import annotations
+
+from ctypes import (
+    Array,
+    addressof,
+    c_bool,
+    c_int32,
+    c_int64,
+    c_size_t,
+    c_uint8,
+    c_uint16,
+    c_uint32,
+    c_uint64,
+    memset,
+    sizeof,
+)
+from typing import Any
+
+_RANGES: dict[Any, tuple[int, int]] = {
+    c_int32: (-(2**31), 2**31 - 1),
+    c_int64: (-(2**63), 2**63 - 1),
+    c_uint16: (0, 2**16 - 1),
+    c_uint32: (0, 2**32 - 1),
+    c_uint64: (0, 2**64 - 1),
+    c_size_t: (0, 2 ** (8 * sizeof(c_size_t)) - 1),
+}
+
+BYTES = (bytes, bytearray, memoryview)
+
+
+def number(value: object, ctype: Any, what: str) -> int:
+    """`value` as the C integer type `ctype`, or an error if it is not one."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise TypeError(f"{what} is a whole number, not {type(value).__name__}")
+    low, high = _RANGES[ctype]
+    if not low <= value <= high:
+        raise ValueError(f"{what} must be from {low} to {high}, not {value}")
+    return int(value)
+
+
+def flag(value: object, what: str) -> bool:
+    """`value` as a C `bool`: only `True` or `False`."""
+    if not isinstance(value, bool):
+        raise TypeError(f"{what} is True or False, not {type(value).__name__}")
+    return value
+
+
+def text(value: object, what: str) -> bytes:
+    """`value` as a C string: UTF-8, without a zero byte."""
+    if not isinstance(value, str):
+        raise TypeError(f"{what} is a str, not {type(value).__name__}")
+    encoded = value.encode("utf-8")
+    if b"\0" in encoded:
+        raise ValueError(f"{what} cannot hold a zero byte")
+    return encoded
+
+
+def buffer(value: object, what: str) -> tuple[Array[c_uint8], int]:
+    """A C copy of bytes given as `bytes`, `bytearray` or `memoryview`, made
+    without another copy in Python (which could not be erased), and their
+    length. The array has at least one byte: empty is not absent."""
+    if not isinstance(value, BYTES):
+        raise TypeError(f"{what} is bytes, bytearray or memoryview, not {type(value).__name__}")
+    view = memoryview(value)
+    if view.format != "B" or view.ndim != 1:
+        if not view.c_contiguous:
+            raise ValueError(f"{what}: the memoryview is not contiguous")
+        view = view.cast("B")
+    length = view.nbytes
+    if length == 0:
+        return (c_uint8 * 1)(), 0
+    return (c_uint8 * length).from_buffer_copy(view), length
+
+
+def wipe(array: Array[Any]) -> None:
+    """Overwrites a C array with zeros."""
+    memset(addressof(array), 0, sizeof(array))
+
+
+def set_field(c: Any, name: str, value: object, what: str) -> None:
+    """Sets the field `name` of the C structure `c`, checked against its type."""
+    ctype = dict(type(c)._fields_)[name]
+    if ctype is c_bool:
+        setattr(c, name, flag(value, what))
+    elif ctype in _RANGES:
+        setattr(c, name, number(value, ctype, what))
+    else:
+        setattr(c, name, value)
