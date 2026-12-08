@@ -149,7 +149,7 @@ pub struct kmip_options {
     pub minimum_tls_version: u32,
     /// Send the messages in HTTPS POST requests instead of over TLS.
     pub https: bool,
-    /// The path of those requests. Null: `/kmip`.
+    /// The path of those requests; without `https`, nothing. Null: `/kmip`.
     pub https_path: *const c_char,
     /// `KMIP_ENCODING_*`. 0: TTLV.
     pub encoding: u32,
@@ -291,8 +291,11 @@ unsafe impl Sync for Tracer {}
 
 impl Tracer {
     fn tell(&self, event: &Event) {
-        let text = memory::c_string(&event.to_string());
-        let optional = |text: Option<&str>| text.map(memory::c_string);
+        // What the library says names Rust's functions: a C program knows
+        // the header's.
+        let text = memory::c_string(&crate::status::in_c(&event.to_string()));
+        let optional =
+            |text: Option<&str>| text.map(|text| memory::c_string(&crate::status::in_c(text)));
         let pointer = |text: &Option<CString>| text.as_ref().map_or(ptr::null(), |t| t.as_ptr());
         let (mut message, mut host, mut error, mut hint) = (None, None, None, None);
         let mut told = kmip_event {
@@ -432,11 +435,12 @@ pub(crate) unsafe fn builder(options: *const kmip_options) -> Result<ClientBuild
     if options.port != 0 {
         builder = builder.port(options.port);
     }
+    // The path is of the HTTPS requests: without `https` there are none.
     if options.https {
-        builder = builder.https();
-    }
-    if let Some(path) = text(options.https_path)? {
-        builder = builder.https_path(path);
+        builder = match text(options.https_path)? {
+            Some(path) => builder.https_path(path),
+            None => builder.https(),
+        };
     }
     builder = builder.encoding(item::encoding(options.encoding)?);
     // SAFETY: a list of the caller.
@@ -921,4 +925,47 @@ pub unsafe extern "C" fn kmip_vendor_value(
     vendor(product)
         .and_then(|vendor| vendor.value_named(tag, &name))
         .map_or(0, |entry| entry.value)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ffi::CStr;
+    use std::sync::Mutex;
+
+    use super::*;
+
+    static TOLD: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+    unsafe extern "C" fn keep(_: *mut c_void, event: *const kmip_event) {
+        // SAFETY: the event the tracer gives, valid during the call.
+        let event = unsafe { &*event };
+        let mut told = TOLD.lock().unwrap();
+        for text in [event.text, event.hint] {
+            // SAFETY: null or C text of the tracer.
+            told.push(
+                unsafe { CStr::from_ptr(text) }
+                    .to_string_lossy()
+                    .into_owned(),
+            );
+        }
+    }
+
+    /// A trace tells a C program the header's names, as its errors do.
+    #[test]
+    fn a_trace_names_what_the_header_has() {
+        let tracer = Tracer {
+            function: keep,
+            user: ptr::null_mut(),
+        };
+        tracer.tell(&Event::Failed {
+            error: "connection failed: unexpected end of file".into(),
+            hint: Some("is it HTTPS? use `ClientBuilder::https`".into()),
+        });
+        let told = TOLD.lock().unwrap();
+        assert_eq!(told.len(), 2);
+        for text in told.iter() {
+            assert!(!text.contains("ClientBuilder"), "{text}");
+        }
+        assert!(told[1].contains("kmip_options.https"), "{}", told[1]);
+    }
 }

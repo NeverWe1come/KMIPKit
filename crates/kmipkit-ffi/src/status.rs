@@ -176,7 +176,7 @@ const NAMES_IN_C: [(&str, &str); 24] = [
 ];
 
 /// A hint of the library with the names a C program knows.
-fn in_c(hint: &str) -> String {
+pub(crate) fn in_c(hint: &str) -> String {
     let mut hint = hint.to_string();
     for (rust, c) in NAMES_IN_C {
         hint = hint.replace(rust, c);

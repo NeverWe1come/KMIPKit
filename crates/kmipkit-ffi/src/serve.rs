@@ -295,7 +295,7 @@ pub struct kmip_listener_options {
     pub encoding: u32,
     /// Expect the messages in HTTPS POST requests.
     pub https: bool,
-    /// The path of those requests. Null: `/kmip`.
+    /// The path of those requests; without `https`, nothing. Null: `/kmip`.
     pub https_path: *const c_char,
     /// How long to wait for a server to speak, in milliseconds. 0: the
     /// default; negative: for ever.
@@ -353,11 +353,12 @@ pub unsafe extern "C" fn kmip_listener_bind(
             config = config.insecure_accept_anyone();
         }
         config = config.encoding(item::encoding(options.encoding)?);
+        // The path is of the HTTPS requests: without `https` there are none.
         if options.https {
-            config = config.https();
-        }
-        if let Some(path) = text(options.https_path)? {
-            config = config.https_path(path);
+            config = match text(options.https_path)? {
+                Some(path) => config.https_path(path),
+                None => config.https(),
+            };
         }
         config = match options.timeout_ms {
             0 => config,
