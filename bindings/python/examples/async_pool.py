@@ -18,7 +18,7 @@ import time
 
 from _common import options, report, revocation_reason, unique_name
 
-from kmipkit import AsyncPool, Attributes, Item, KmipError, Retry
+from kmipkit import AsyncPool, Attributes, CryptographicParameters, Item, KmipError, Retry
 from kmipkit.constants import (
     BlockCipherMode,
     CryptographicAlgorithm,
@@ -50,11 +50,10 @@ async def example() -> None:
     settings = options()
     settings.retry = Retry(attempts=3, delay_ms=100)
     async with await AsyncPool.connect(settings, CONNECTIONS) as pool:
-        parameters = Item.structure(
-            Tag.CRYPTOGRAPHIC_PARAMETERS,
-            Item.enumeration(Tag.BLOCK_CIPHER_MODE, BlockCipherMode.GCM),
-            Item.enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES),
-        )
+        parameters = CryptographicParameters(
+            block_cipher_mode=BlockCipherMode.GCM,
+            cryptographic_algorithm=CryptographicAlgorithm.AES,
+        ).to_item()
         created = await pool.create(
             object_type=ObjectType.SYMMETRIC_KEY,
             attributes=Attributes()

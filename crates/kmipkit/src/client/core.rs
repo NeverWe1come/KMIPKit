@@ -12,9 +12,11 @@ use zeroize::Zeroizing;
 
 use super::trace::Tracer;
 use super::{
-    CallOptions, ClientBuilder, Connection, Error, Event, Negotiation, Retry, Settings, result,
+    CallOptions, ClientBuilder, Connection, Error, Event, Negotiation, Retry, Sent, Settings,
+    result,
 };
 use crate::codec;
+use crate::profiles::Profile;
 use crate::protocol::credential::Credential;
 use crate::protocol::message::{
     RequestBatchItem, RequestMessage, ResponseBatchItem, ResponseMessage,
@@ -43,6 +45,12 @@ pub(crate) struct Core {
     /// transport, which otherwise writes as it was told when it was made.
     pub(crate) text_changed: bool,
     pub(crate) limits: Limits,
+    /// The encoding of the connection: the builder's, or what a transport
+    /// given by somebody else says ([`Transport::encoding`](crate::transport::Transport::encoding)),
+    /// which may be nothing.
+    pub(crate) encoding: Option<Encoding>,
+    /// The server's profile, if the connection was given one.
+    pub(crate) profile: Option<Profile>,
 }
 
 /// A request message ready to travel.
@@ -69,6 +77,8 @@ impl Core {
             settings: Settings::new(),
             text_changed: false,
             limits: Limits::default(),
+            encoding: None,
+            profile: None,
         }
     }
 
@@ -93,6 +103,8 @@ impl Core {
         self.limits = builder.tls_settings().response_limits();
         self.connection = builder.connection;
         self.tracer = builder.tracer.clone();
+        self.encoding = Some(builder.encoding);
+        self.profile = builder.profile;
     }
 
     /// How the transport writes and reads one exchange whose call has
@@ -110,8 +122,26 @@ impl Core {
         self.settings = settings.or(self.settings);
     }
 
-    /// Tells the trace about the error of a call, if it failed.
-    pub(crate) fn traced<T>(&self, result: Result<T, Error>) -> Result<T, Error> {
+    /// How a request with the call's `settings` is written: what a refusal
+    /// of the server carries for [`Error::hint`]. `None` if the encoding is
+    /// not known (a transport somebody else opened that does not say).
+    pub(crate) fn sent(&self, settings: &Settings) -> Option<Sent> {
+        Some(Sent {
+            encoding: self.encoding?,
+            settings: settings.or(self.settings),
+            profile: self.profile,
+        })
+    }
+
+    /// Tells the trace about the error of a call, if it failed, after
+    /// giving a refusal of the server how the call's request was written
+    /// (`settings` are those of the call).
+    pub(crate) fn traced<T>(
+        &self,
+        result: Result<T, Error>,
+        settings: &Settings,
+    ) -> Result<T, Error> {
+        let result = result.map_err(|error| error.sent_as(self.sent(settings)));
         if let Err(error) = &result {
             self.emit(|| Event::Failed {
                 error: error.to_string(),
@@ -378,6 +408,45 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_refusal_carries_how_the_request_was_written() {
+        let refused = || -> Result<(), Error> {
+            Err(Error::Server {
+                status: crate::spec::ResultStatus::OperationFailed.into(),
+                reason: None,
+                message: None,
+                sent: None,
+            })
+        };
+        let mut core = Core::new(Version::V2_1);
+        // A transport somebody else opened that does not say its encoding.
+        let Err(Error::Server { sent, .. }) = core.traced(refused(), &Settings::new()) else {
+            panic!("a refusal stays one");
+        };
+        assert!(sent.is_none());
+        core.encoding = Some(Encoding::Json);
+        core.profile = Some(crate::profiles::cosmian_kms("5.30.0").unwrap());
+        core.settings = Settings::new().mask_names(super::super::MaskNames::Number);
+        let call = Settings::new().enumeration_names(super::super::EnumerationNames::Hexadecimal);
+        let Err(Error::Server {
+            sent: Some(sent), ..
+        }) = core.traced(refused(), &call)
+        else {
+            panic!("the client says how it wrote the request");
+        };
+        assert_eq!(sent.encoding, Encoding::Json);
+        assert!(sent.profile.is_some());
+        // The call's settings, then the connection's.
+        assert_eq!(
+            sent.settings.mask_names,
+            Some(super::super::MaskNames::Number)
+        );
+        assert_eq!(
+            sent.settings.enumeration_names,
+            Some(super::super::EnumerationNames::Hexadecimal)
+        );
+    }
+
+    #[test]
     fn an_unreadable_answer_is_a_refusal_unless_told_otherwise() {
         let unreadable = || {
             Err(Error::DecodeText {
@@ -400,6 +469,7 @@ mod tests {
                 status: crate::spec::ResultStatus::OperationFailed.into(),
                 reason: None,
                 message: None,
+                sent: None,
             })
         };
         for negotiation in [Negotiation::UnreadableIsRefusal, Negotiation::OnlyRefusals] {

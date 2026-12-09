@@ -88,17 +88,13 @@ func Run(example func(ctx context.Context, client *kmipkit.Client) error) {
 	Exit(err)
 }
 
-// RevocationReason is why an object is revoked: the Revocation Reason
-// structure, built as an item. The examples always give the same code;
-// message may be "".
+// RevocationReason is why an object is revoked, as Revoke takes it. The
+// examples always give the same code; message may be "" (none).
 func RevocationReason(message string) *kmipkit.Item {
-	reason := kmipkit.Structure(kmipkit.TagRevocationReason,
-		kmipkit.Enumeration(kmipkit.TagRevocationReasonCode,
-			kmipkit.RevocationReasonCodeCessationOfOperation))
-	if message != "" {
-		reason.Add(kmipkit.TextString(kmipkit.TagRevocationMessage, message))
-	}
-	return reason
+	return kmipkit.RevocationReason{
+		Code:    kmipkit.RevocationReasonCodeCessationOfOperation,
+		Message: message,
+	}.Item()
 }
 
 // CreateAESKey creates an AES key of 256 bits called name that may do what

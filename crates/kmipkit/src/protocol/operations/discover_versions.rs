@@ -26,6 +26,21 @@ impl ProtocolVersion {
     }
 }
 
+/// The version as people write it: `2.1`.
+///
+/// ```
+/// use kmipkit::Version;
+/// use kmipkit::protocol::operations::ProtocolVersion;
+///
+/// assert_eq!(ProtocolVersion::from(Version::V2_1).to_string(), "2.1");
+/// assert_eq!(ProtocolVersion { major: 1, minor: 4 }.to_string(), "1.4");
+/// ```
+impl std::fmt::Display for ProtocolVersion {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}.{}", self.major, self.minor)
+    }
+}
+
 impl From<Version> for ProtocolVersion {
     fn from(version: Version) -> ProtocolVersion {
         ProtocolVersion {

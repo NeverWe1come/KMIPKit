@@ -30,8 +30,14 @@ class CNamesTest {
     void textsAreTranslated() {
         assertEquals("`Client.locate` finds objects by name; see `Client.version()`.",
             CNames.translate("`kmip_locate` finds objects by name; see `kmip_client_version`."));
-        assertEquals("`ClientOptions.unreadableAttributes = UnreadableAttributes.KEEP`",
-            CNames.translate("`unreadable_attributes = KMIP_UNREADABLE_ATTRIBUTES_KEEP` in `kmip_options`"));
+        // A setting of the options alone is its setter, and a field of the
+        // responses named alone is their accessor.
+        assertEquals("`ClientOptions.unreadableAttributes(UnreadableAttributes.KEEP)`: in the response's "
+                + "`unreadAttributes()`",
+            CNames.translate("`unreadable_attributes = KMIP_UNREADABLE_ATTRIBUTES_KEEP` in `kmip_options`: "
+                + "in the response's `unread_attributes`"));
+        assertEquals("`LocateRequest.maximumItems` and `LocateRequest.offsetItems`",
+            CNames.translate("`maximum_items` and `offset_items`"));
         assertEquals("`ClientOptions.certificateFile` and `ClientOptions.keyFile`",
             CNames.translate("`certificate_file` and `key_file` of `kmip_options`"));
         // A setting of the connection or of a call, and a server profile.

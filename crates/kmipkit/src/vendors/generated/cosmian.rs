@@ -828,6 +828,11 @@ pub trait Extensions: ExtensionItems {
 
 impl<T: ExtensionItems + ?Sized> Extensions for T {}
 
+// What the tables cannot say: the structures of Cosmian KMS, written by hand.
+#[path = "../structures/cosmian.rs"]
+mod structures;
+pub use structures::*;
+
 #[cfg(test)]
 mod tests {
     #[test]

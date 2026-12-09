@@ -1,14 +1,13 @@
 import io.github.kmipkit.Client;
 import io.github.kmipkit.ClientOptions;
 import io.github.kmipkit.DiscoverVersionsRequest;
-import io.github.kmipkit.Item;
 import io.github.kmipkit.KmipException;
+import io.github.kmipkit.ProtocolVersion;
 import io.github.kmipkit.QueryRequest;
 import io.github.kmipkit.QueryResponse;
 import io.github.kmipkit.spec.QueryFunction;
 import io.github.kmipkit.spec.Tag;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -57,16 +56,12 @@ public final class Connect {
         try (Client client = Client.connect(options)) {
             System.out.println("connected to " + host + ", speaking KMIP " + client.version());
 
-            List<String> spoken = new ArrayList<>();
-            for (Item item : client.discoverVersions(new DiscoverVersionsRequest()).protocolVersions()) {
-                // A Protocol Version is a structure, read as an item: two Integers.
-                Item major = item.child(Tag.PROTOCOL_VERSION_MAJOR);
-                Item minor = item.child(Tag.PROTOCOL_VERSION_MINOR);
-                if (major != null && minor != null) {
-                    spoken.add(major.integerValue() + "." + minor.integerValue());
-                }
-            }
-            System.out.println("the server speaks KMIP " + String.join(", ", spoken));
+            // A Protocol Version is a structure, read as an item;
+            // ProtocolVersion reads it, and writes it as "2.1".
+            List<ProtocolVersion> spoken = ProtocolVersion.all(
+                client.discoverVersions(new DiscoverVersionsRequest()).protocolVersions());
+            System.out.println("the server speaks KMIP "
+                + String.join(", ", spoken.stream().map(ProtocolVersion::toString).toList()));
 
             QueryResponse answer = client.query(new QueryRequest().queryFunctions(List.of(
                 QueryFunction.QUERY_SERVER_INFORMATION,

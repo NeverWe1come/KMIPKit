@@ -153,20 +153,15 @@ static inline char *common_copy(const char *text)
 }
 
 /*
- * Why an object is revoked: the *Revocation Reason* structure, which the
- * header does not spell out, built as an item. The examples always give the
- * same code; `message` may be null. The caller frees it with kmip_item_free.
+ * Why an object is revoked: the *Revocation Reason* structure, as an item
+ * made from its code and message. The examples always give the same code;
+ * `message` may be null. The caller frees it with kmip_item_free.
  */
 static inline kmip_item *common_revocation_reason(const char *message)
 {
-    kmip_item *reason = kmip_item_structure(KMIP_TAG_REVOCATION_REASON);
-    bool added = kmip_item_add(
-        reason, kmip_item_enumeration(KMIP_TAG_REVOCATION_REASON_CODE,
-                                      KMIP_REVOCATION_REASON_CODE_CESSATION_OF_OPERATION));
-    if (message != NULL) {
-        added &= kmip_item_add(reason, kmip_item_text(KMIP_TAG_REVOCATION_MESSAGE, message));
-    }
-    if (!added) {
+    kmip_item *reason = kmip_item_revocation_reason(
+        KMIP_REVOCATION_REASON_CODE_CESSATION_OF_OPERATION, message);
+    if (reason == NULL) {
         fprintf(stderr, "could not build the revocation reason\n");
         exit(EXIT_FAILURE);
     }

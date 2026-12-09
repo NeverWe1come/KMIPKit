@@ -12,12 +12,8 @@ import io.github.kmipkit.spec.CryptographicAlgorithm;
 import io.github.kmipkit.spec.CryptographicUsageMask;
 import io.github.kmipkit.spec.ObjectType;
 import io.github.kmipkit.spec.Tag;
-import io.github.kmipkit.vendors.Cosmian;
-import java.util.ArrayList;
+import io.github.kmipkit.vendors.CosmianCertificateAttributes;
 import java.util.Base64;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
 
 /**
  * Have the server issue an X.509 certificate for a key pair it holds, and
@@ -41,40 +37,16 @@ public final class Certificate {
     }
 
     /**
-     * The subject as Cosmian KMS 5.30.0 reads it: every field of its
-     * Certificate Attributes structure, the empty ones too. The tag of the
-     * structure is the vendor's: {@code io.github.kmipkit.vendors} has it by
-     * the name the vendor gives it.
+     * The subject as Cosmian KMS 5.30.0 reads it: its own Certificate
+     * Attributes structure, which {@code CosmianCertificateAttributes} builds
+     * with every field, the empty ones too.
      */
     static Item cosmianSubject(String commonName) {
-        Map<Integer, String> fields = new LinkedHashMap<>();
-        fields.put(Tag.CERTIFICATE_SUBJECT_CN, commonName);
-        fields.put(Tag.CERTIFICATE_SUBJECT_O, "Example");
-        fields.put(Tag.CERTIFICATE_SUBJECT_OU, "");
-        fields.put(Tag.CERTIFICATE_SUBJECT_EMAIL, "");
-        fields.put(Tag.CERTIFICATE_SUBJECT_C, "ES");
-        fields.put(Tag.CERTIFICATE_SUBJECT_ST, "");
-        fields.put(Tag.CERTIFICATE_SUBJECT_L, "");
-        fields.put(Tag.CERTIFICATE_SUBJECT_UID, "");
-        fields.put(Tag.CERTIFICATE_SUBJECT_SERIAL_NUMBER, "");
-        fields.put(Tag.CERTIFICATE_SUBJECT_TITLE, "");
-        fields.put(Tag.CERTIFICATE_SUBJECT_DC, "");
-        fields.put(Tag.CERTIFICATE_SUBJECT_DN_QUALIFIER, "");
-        fields.put(Tag.CERTIFICATE_ISSUER_CN, "");
-        fields.put(Tag.CERTIFICATE_ISSUER_O, "");
-        fields.put(Tag.CERTIFICATE_ISSUER_OU, "");
-        fields.put(Tag.CERTIFICATE_ISSUER_EMAIL, "");
-        fields.put(Tag.CERTIFICATE_ISSUER_C, "");
-        fields.put(Tag.CERTIFICATE_ISSUER_ST, "");
-        fields.put(Tag.CERTIFICATE_ISSUER_L, "");
-        fields.put(Tag.CERTIFICATE_ISSUER_UID, "");
-        fields.put(Tag.CERTIFICATE_ISSUER_SERIAL_NUMBER, "");
-        fields.put(Tag.CERTIFICATE_ISSUER_TITLE, "");
-        fields.put(Tag.CERTIFICATE_ISSUER_DC, "");
-        fields.put(Tag.CERTIFICATE_ISSUER_DN_QUALIFIER, "");
-        List<Item> items = new ArrayList<>();
-        fields.forEach((tag, value) -> items.add(Item.text(tag, value)));
-        return Item.structure(Cosmian.TAG_CERTIFICATE_ATTRIBUTES, items);
+        return new CosmianCertificateAttributes()
+            .subjectCn(commonName)
+            .subjectO("Example")
+            .subjectC("ES")
+            .item();
     }
 
     /** Writes DER bytes as a PEM certificate. */

@@ -16,12 +16,11 @@ from concurrent.futures import ThreadPoolExecutor
 
 from _common import create_aes_key, options, report, retire, unique_name
 
-from kmipkit import Item, KmipError, Pool, Retry
+from kmipkit import CryptographicParameters, KmipError, Pool, Retry
 from kmipkit.constants import (
     BlockCipherMode,
     CryptographicAlgorithm,
     CryptographicUsageMask,
-    Tag,
 )
 
 THREADS = 8
@@ -30,11 +29,10 @@ MESSAGES = 10
 
 
 def work(pool: Pool, key: str, number: int) -> None:
-    parameters = Item.structure(
-        Tag.CRYPTOGRAPHIC_PARAMETERS,
-        Item.enumeration(Tag.BLOCK_CIPHER_MODE, BlockCipherMode.GCM),
-        Item.enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES),
-    )
+    parameters = CryptographicParameters(
+        block_cipher_mode=BlockCipherMode.GCM,
+        cryptographic_algorithm=CryptographicAlgorithm.AES,
+    ).to_item()
     for message in range(MESSAGES):
         # Waits here if the three connections are in use. Leaving the
         # `with` block gives the connection back.

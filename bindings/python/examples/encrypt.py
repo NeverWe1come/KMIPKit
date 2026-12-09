@@ -13,24 +13,22 @@ import sys
 
 from _common import create_aes_key, retire, run, unique_name
 
-from kmipkit import Client, Item, KmipError
+from kmipkit import Client, CryptographicParameters, Item, KmipError
 from kmipkit.constants import (
     BlockCipherMode,
     CryptographicAlgorithm,
     CryptographicUsageMask,
-    Tag,
 )
 
 
 def gcm() -> Item:
     """How to encrypt: AES in GCM mode, which also authenticates the data.
-    *Cryptographic Parameters* is built as an item, field by field, in any
-    order: the library writes the fields as the specification orders them."""
-    return Item.structure(
-        Tag.CRYPTOGRAPHIC_PARAMETERS,
-        Item.enumeration(Tag.BLOCK_CIPHER_MODE, BlockCipherMode.GCM),
-        Item.enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES),
-    )
+    *Cryptographic Parameters* from named fields; `to_item()` gives the item
+    the request takes."""
+    return CryptographicParameters(
+        block_cipher_mode=BlockCipherMode.GCM,
+        cryptographic_algorithm=CryptographicAlgorithm.AES,
+    ).to_item()
 
 
 def example(client: Client, key: str) -> None:

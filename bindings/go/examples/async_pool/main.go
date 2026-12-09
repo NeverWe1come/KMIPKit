@@ -45,9 +45,10 @@ func (t *task) request(key string, parameters *kmipkit.Item) *kmipkit.EncryptReq
 }
 
 func encryptAll(pool *kmipkit.AsyncPool, key string) error {
-	parameters := kmipkit.Structure(kmipkit.TagCryptographicParameters,
-		kmipkit.Enumeration(kmipkit.TagBlockCipherMode, kmipkit.BlockCipherModeGCM),
-		kmipkit.Enumeration(kmipkit.TagCryptographicAlgorithm, kmipkit.CryptographicAlgorithmAES))
+	parameters := kmipkit.CryptographicParameters{
+		BlockCipherMode:        kmipkit.BlockCipherModeGCM,
+		CryptographicAlgorithm: kmipkit.CryptographicAlgorithmAES,
+	}.Item()
 
 	// One channel receives every answer. It is buffered for all that can be
 	// in flight at once, so the pool never waits for this goroutine.

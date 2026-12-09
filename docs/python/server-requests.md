@@ -181,7 +181,7 @@ A `Handler` is subclassed with the methods of the operations to answer:
 |---|---|---|---|
 | `on_put(request)` | a `PutRequest`: `unique_identifier`, `put_function` (`PutFunction.NEW` or `REPLACE`), `replaced_unique_identifier`, `object` (an `Item`), `attributes` | return | raise `Refusal(reason, message)` |
 | `on_notify(request)` | a `NotifyRequest`: `unique_identifier`, `attributes` (the changed ones, with their new values), `deleted_attributes` | return | raise `Refusal` |
-| `on_query(request, version, response)` | a `QueryRequest`, the KMIP version, and the library's answer | return `None`, or another `QueryResponse` ([below](#saying-more-to-query)) | raise `Refusal` |
+| `on_query(request, version, response)` | a `QueryRequest`, the KMIP version (a `Version`), and the library's answer | return `None`, or another `QueryResponse` ([below](#saying-more-to-query)) | raise `Refusal` |
 
 - A method the handler does not define is refused as not supported (*Put*,
   *Notify*) or answered by the library (*Query*, *Discover Versions*).
@@ -341,12 +341,13 @@ that answer, with `dataclasses.replace` of the response it is given:
 import dataclasses
 
 from kmipkit import Handler
+from kmipkit.constants import Version
 from kmipkit.operations import QueryRequest, QueryResponse
 
 
 class Described(Handler):
     def on_query(
-        self, request: QueryRequest, version: int, response: QueryResponse
+        self, request: QueryRequest, version: Version, response: QueryResponse
     ) -> QueryResponse | None:
         return dataclasses.replace(response, vendor_identification="payments-service 4.2")
 ```
@@ -375,16 +376,8 @@ class Keys(Handler):
 # The server's side of it, in this process: a client whose messages
 # `respond` answers with the handler.
 handler = Keys()
-key = Item.structure(
-    Tag.SYMMETRIC_KEY,
-    Item.structure(
-        Tag.KEY_BLOCK,
-        Item.enumeration(Tag.KEY_FORMAT_TYPE, KeyFormatType.RAW),
-        Item.structure(Tag.KEY_VALUE, Item.byte_string(Tag.KEY_MATERIAL, bytes(32))),
-        Item.enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES),
-        Item.integer(Tag.CRYPTOGRAPHIC_LENGTH, 256),
-    ),
-)
+block = KeyBlock(KeyFormatType.RAW, bytes(32), CryptographicAlgorithm.AES, 256)
+key = SymmetricKey(block).to_item()
 with Client.over(LoopBack(handler), Version.V2_1) as server:
     server.put(unique_identifier="key-1", put_function=PutFunction.NEW, object=key)
     try:

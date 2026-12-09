@@ -50,18 +50,17 @@ def example() -> None:
     # Connecting agrees on the newest KMIP version both ends speak. The
     # connection is closed when the `with` block ends.
     with Client(options) as client:
-        # A version is one number: the major in the high byte, the minor in the low.
-        version = client.version
-        print(f"connected to {host}, speaking KMIP {version >> 8}.{version & 0xFF}")
+        # A `Version`: printed as people write it, "2.1".
+        print(f"connected to {host}, speaking KMIP {client.version}")
 
         versions = client.discover_versions()
         spoken = []
         for item in versions.protocol_versions or ():
-            # A Protocol Version is a structure, read as an item: two Integers.
-            major = item.child(Tag.PROTOCOL_VERSION_MAJOR)
-            minor = item.child(Tag.PROTOCOL_VERSION_MINOR)
-            if major is not None and minor is not None:
-                spoken.append(f"{major.get_integer()}.{minor.get_integer()}")
+            # A Protocol Version, read as a `Version` (one the library does
+            # not speak, 1.4, is one too).
+            version = item.get_protocol_version()
+            if version is not None:
+                spoken.append(str(version))
         print("the server speaks KMIP " + ", ".join(spoken))
 
         answer = client.query(

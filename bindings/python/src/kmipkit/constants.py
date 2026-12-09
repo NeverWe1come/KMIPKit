@@ -213,7 +213,10 @@ class Encoding(IntEnum):
     XML = 0x2
 
 class Version(IntEnum):
-    """The versions of KMIP the library speaks."""
+    """A version of KMIP, numbered 256 * major + minor: the members are those
+    the library speaks. `str()` writes it as people do (`"2.1"`). Another
+    version a server names (one of the `protocol_versions` of Discover
+    Versions: 1.4) is a `Version` too, `Version(0x104)`, named `V1_4`."""
 
     #: KMIP 2.0.
     V2_0 = 0x200
@@ -221,6 +224,30 @@ class Version(IntEnum):
     V2_1 = 0x201
     #: KMIP 3.0.
     V3_0 = 0x300
+
+    def __str__(self) -> str:
+        """The version as people write it: `"2.1"`."""
+        return f"{self.value >> 8}.{self.value & 0xFF}"
+
+    def __format__(self, spec: str) -> str:
+        # As text (`f"{version}"` is "2.1"); a format only numbers have
+        # (`:#x`) formats the number.
+        try:
+            return format(str(self), spec)
+        except ValueError:
+            return int.__format__(self, spec)
+
+    @classmethod
+    def _missing_(cls, value: object) -> Version | None:
+        # A version the library does not speak (1.4, which a server may
+        # list): a member made for it, as `kmip_version_name` names any
+        # number up to 0xFFFF.
+        if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 0xFFFF:
+            member = int.__new__(cls, value)
+            member._name_ = f"V{value >> 8}_{value & 0xFF}"
+            member._value_ = value
+            return member
+        return None
 
 class TlsVersion(IntEnum):
     """The lowest version of TLS a connection accepts."""

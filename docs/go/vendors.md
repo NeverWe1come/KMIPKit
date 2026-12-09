@@ -15,30 +15,42 @@ product, Cosmian KMS. This page is how Go spells it.
 | `kmipkit.Vendor{Product: ..., Versioned: true, Major: 5, Minor: 30}` | "The server is this product", in any version or in that one. |
 | `Options.Vendors`, `client.AddVendor(vendor)` | Tells a client. |
 | `Attributes.Add(item)` | A vendor's attribute, sent among the others. |
+| `kmipkit.CosmianCertificateAttributes{...}.Item()` | Cosmian KMS's *Certificate Attributes*, with every field: the subject and issuer its *Certify* reads, as the Rust API's `vendors::cosmian::CertificateAttributes` writes it. |
 | `CallOptions.Extensions` | A vendor's fields of a request, sent after the request's own. |
 | `response.Extensions` | The vendor's fields of a response, as items. |
 | `kmipkit.Naming`, `EncodeNaming`, `DecodeNaming` | Reading and writing an item in JSON or XML with a vendor's names. |
 
 The package has no constants for a vendor's tags and values: they are
 looked up by name, once, from the same tables the library uses. A name the
-product does not have returns `false`.
+product does not have returns `false`. A vendor's structure that is more
+than a tag, and that a program needs to get right (every field, in the
+vendor's order), has a type of its own: today, Cosmian KMS's *Certificate
+Attributes*.
 
 ## Sending
 
 ```go
-func cosmianSubject(publicKey kmipkit.ID, commonName string) (*kmipkit.CertifyRequest, error) {
-	const product = "Cosmian KMS"
-	// An attribute with a tag of the vendor: a structure, built as an item.
-	attributes, ok := kmipkit.VendorTag(product, "CertificateAttributes")
-	if !ok {
-		return nil, errors.New("the library does not have Cosmian's CertificateAttributes")
+func cosmianSubject(publicKey kmipkit.ID, commonName string) *kmipkit.CertifyRequest {
+	// Cosmian KMS reads the subject of Certify from a structure of its own,
+	// with all of its 24 fields, the empty ones too.
+	subject := kmipkit.CosmianCertificateAttributes{
+		SubjectCN: commonName,
+		SubjectO:  "Example",
+		SubjectC:  "ES",
 	}
-	subject := kmipkit.Structure(attributes,
-		kmipkit.TextString(kmipkit.TagCertificateSubjectCN, commonName))
 	return &kmipkit.CertifyRequest{
 		UniqueIdentifier: publicKey,
-		Attributes:       kmipkit.NewAttributes().Add(subject),
-	}, nil
+		Attributes:       kmipkit.NewAttributes().Add(subject.Item()),
+	}
+}
+
+func vendorStructure(product, name string, fields ...*kmipkit.Item) (*kmipkit.Item, error) {
+	// Any other structure of a vendor: an item with the vendor's tag.
+	tag, ok := kmipkit.VendorTag(product, name)
+	if !ok {
+		return nil, fmt.Errorf("the library does not have %s's %s", product, name)
+	}
+	return kmipkit.Structure(tag, fields...), nil
 }
 
 func covercrypt() (*kmipkit.Attributes, error) {
@@ -56,6 +68,10 @@ The names are the ones the product writes in JSON and XML
 ([the tables](../vendors.md#the-tables)).
 [`examples/certificate`](../../bindings/go/examples/certificate/main.go) is
 a whole program that sends a vendor's attribute (`KMIP_VENDOR=cosmian`).
+The standard way, one attribute per field
+(`AddText(kmipkit.TagCertificateSubjectCN, ...)`), is what KMIP says and
+what other servers read; Cosmian KMS 5.30.0 refuses it
+([discrepancy D13](../interop/cosmian-kms-5.30.0-discrepancies.md)).
 
 A vendor's field of a request (not an attribute) goes in
 `CallOptions.Extensions`, and is sent after the request's own fields:
@@ -122,7 +138,7 @@ func vendorJSON(commonName string) (*kmipkit.Item, error) {
 	if !ok {
 		return nil, errors.New("no such tag")
 	}
-	item := kmipkit.Structure(tag, kmipkit.TextString(kmipkit.TagCertificateSubjectCN, commonName))
+	item := kmipkit.Structure(tag, kmipkit.Text(kmipkit.TagCertificateSubjectCN, commonName))
 	cosmian := &kmipkit.Naming{Vendors: []string{"Cosmian KMS"}, VendorNames: true}
 	json, err := kmipkit.EncodeNaming(item, kmipkit.EncodingJSON, cosmian)
 	if err != nil {

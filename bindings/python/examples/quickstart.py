@@ -6,6 +6,9 @@ that it can be copied as the first file of a new project.
 
     KMIP_HOST=kms.example.com KMIP_CA=ca.pem KMIP_CERT=client.pem KMIP_KEY=client.key \\
         python quickstart.py
+
+With a server the library has a profile for, say which it is, its product
+and version: KMIP_PROFILE="Cosmian KMS 5.30.0".
 """
 
 from __future__ import annotations
@@ -13,7 +16,7 @@ from __future__ import annotations
 import os
 import sys
 
-from kmipkit import Attributes, Client, KmipError, Options
+from kmipkit import Attributes, Client, KmipError, Options, Profile
 from kmipkit.constants import CryptographicAlgorithm, CryptographicUsageMask, ObjectType, Tag
 
 
@@ -29,12 +32,20 @@ def run() -> None:
         options.certificate_file = os.environ["KMIP_CERT"]
         options.key_file = os.environ["KMIP_KEY"]
 
+    # Which server it is, if it is a product the library has a profile for
+    # ("Cosmian KMS 5.30.0"): the profile sets what that server needs where
+    # it reads only some of the forms KMIP allows. A server that follows
+    # KMIP needs none.
+    if "KMIP_PROFILE" in os.environ:
+        product, _, release = os.environ["KMIP_PROFILE"].rpartition(" ")
+        options.profile = Profile.find(product, release)
+
     # Connecting agrees on the newest KMIP version both ends speak. The
     # connection is closed when the `with` block ends.
     with Client(options) as client:
-        # A version is one number: the major in the high byte, the minor in the low.
+        # A `Version`: printed as people write it, "2.1".
         version = client.version
-        print(f"connected, speaking KMIP {version >> 8}.{version & 0xFF}")
+        print(f"connected, speaking KMIP {version}")
 
         # The server makes a 256-bit AES key and answers with its identifier.
         attributes = (

@@ -129,6 +129,10 @@ impl Drop for HttpsTransport {
 }
 
 impl Transport for HttpsTransport {
+    fn encoding(&self) -> Option<Encoding> {
+        Some(self.encoding)
+    }
+
     fn exchange(&mut self, request: &[u8]) -> Result<Vec<u8>, Error> {
         let received = self.exchange_keeping_text(request)?;
         drop(received.text.map(|(_, text)| Zeroizing::new(text)));

@@ -219,7 +219,7 @@ func createLater(ctx context.Context, client *kmipkit.Client, request *kmipkit.C
 	var pending *kmipkit.Error
 	switch {
 	case err == nil: // the server answered at once
-		return []*kmipkit.Item{kmipkit.TextString(kmipkit.TagUniqueIdentifier, created.UniqueIdentifier.Text)}, nil
+		return []*kmipkit.Item{kmipkit.Text(kmipkit.TagUniqueIdentifier, created.UniqueIdentifier.Text)}, nil
 	case !errors.As(err, &pending) || pending.Kind != kmipkit.StatusPending:
 		return nil, err
 	}

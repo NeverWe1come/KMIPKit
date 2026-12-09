@@ -165,7 +165,7 @@ def make_key_block(format_type: int, material: bytes, algorithm: int = 0, bits: 
         Item.structure(
             Tag.KEY_BLOCK,
             Item.enumeration(Tag.KEY_FORMAT_TYPE, format_type),
-            Item.structure(Tag.KEY_VALUE, Item.byte_string(Tag.KEY_MATERIAL, material)),
+            Item.structure(Tag.KEY_VALUE, Item.bytes(Tag.KEY_MATERIAL, material)),
         ),
         algorithm,
         bits,
@@ -273,7 +273,7 @@ def make_parameters(p: CryptoParameters) -> Item:
     enumeration(Tag.MASK_GENERATOR, p.mask_generator)
     enumeration(Tag.MASK_GENERATOR_HASHING_ALGORITHM, p.mask_generator_hashing_algorithm)
     if p.p_source is not None:
-        item.add(Item.byte_string(Tag.P_SOURCE, p.p_source))
+        item.add(Item.bytes(Tag.P_SOURCE, p.p_source))
     integer(Tag.TRAILER_FIELD, p.trailer_field)
     return item
 
@@ -648,7 +648,7 @@ def _tolerable(item: Item, version: int) -> Item:
             copy.add(_tolerable(child, version))
         return copy
     if kind == ItemType.TEXT_STRING and tag == Tag.SHORT_UNIQUE_IDENTIFIER:
-        return Item.byte_string(tag, (item.get_text() or "").encode())
+        return Item.bytes(tag, (item.get_text() or "").encode())
     seconds = item.get_long_integer() if kind == ItemType.LONG_INTEGER else None
     if seconds is not None and tag in (
         Tag.PROTECTION_PERIOD,

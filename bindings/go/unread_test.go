@@ -87,7 +87,7 @@ func TestAnUnreadAnswerIsKeptOnlyWhenAsked(t *testing.T) {
 	standard := s.connect(t, unreadableOptions(s, kmipkit.EncodingJSON))
 	failure := query(t, standard, nil)
 	expect(t, failure.UnreadAnswer() == nil, "kept without being asked")
-	contains(t, failure.Hint, "`KeepUnreadAnswer` in `Options` or `CallOptions`", "`Error.UnreadAnswer`")
+	contains(t, failure.Hint, "`Options.KeepUnreadAnswer` or `CallOptions.KeepUnreadAnswer`", "`Error.UnreadAnswer`")
 	expect(t, !strings.Contains(failure.Hint, "kmip_") && !strings.Contains(failure.Hint, "keep_unread_answer"),
 		"a C name in the hint: "+failure.Hint)
 

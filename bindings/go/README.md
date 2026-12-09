@@ -30,11 +30,27 @@ func readmeExample(ctx context.Context) error {
 }
 ```
 
-The library writes what KMIP says. A server that reads only some of the
-forms KMIP allows in JSON and XML is talked to with its profile
-(`Options.Profile`, from `kmipkit.FindProfile("Cosmian KMS", "5.30.0")`),
-or with the settings of `Options`, of `CallOptions` for one request and of
-`Batch` for one batch, the most specific first: a program that talks to
+The library writes what KMIP says. When the server is a product the
+library has a profile for, say so when connecting:
+
+```go
+func readmeProfile() (*kmipkit.Client, error) {
+	profile, err := kmipkit.FindProfile("Cosmian KMS", "5.30.0")
+	if err != nil {
+		return nil, err
+	}
+	return kmipkit.Connect(&kmipkit.Options{
+		Host: "kms.example.com", CAFile: "ca.pem", CertificateFile: "client.pem", KeyFile: "client.key",
+		Profile: profile,
+	})
+}
+```
+
+The profile (`Options.Profile`) does what that product needs where it
+departs from KMIP, such as reading only some of the forms KMIP allows in
+JSON and XML. Each of those is also a setting of `Options`, of
+`CallOptions` for one request and of `Batch` for one batch, the most
+specific first: a program that talks to
 several servers makes one client for each and never asks which server it
 is talking to ([a server's profile](../../docs/go/connecting.md#a-servers-profile)).
 

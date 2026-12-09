@@ -30,6 +30,20 @@ rest of this page is what to add when the server wants something else.
 Every setting, with its default, is in
 [configuration.md](../configuration.md).
 
+When the server is a product the library has a profile for (today
+Cosmian KMS 5.30.0), name it: the profile sets what that server needs
+beyond KMIP, each setting with its reason, and a server that follows KMIP
+needs none ([a server's profile](#a-servers-profile)).
+
+```rust
+use kmipkit::profiles;
+
+let mut client = Client::builder("kms.example.com")
+    .tls(tls)
+    .profile(profiles::cosmian_kms("5.30.0")?)   // or profiles::find(product, version)
+    .connect()?;
+```
+
 ## The server's certificate
 
 The client verifies the server's certificate and that it is for the host it
@@ -139,6 +153,8 @@ one, takes TTLV over both and JSON over HTTPS only
 ([interop.md](../interop.md)). A combination the server does not offer shows
 as a closed connection, an HTTP status or a timeout
 ([troubleshooting](troubleshooting.md#the-first-request-hangs-or-the-server-closes-the-connection)).
+
+### A server's profile
 
 A server that reads JSON or XML but not every form KMIP allows is talked to
 with its profile, or with the setting it needs:
@@ -378,3 +394,10 @@ let mut client = Client::over(transport, Version::V2_1);
 A client made this way was given its connection and cannot open another:
 it does not reconnect and repeats nothing. The asynchronous counterpart is
 `kmipkit::aio::AsyncTransport`.
+
+A transport may also say which encoding its messages travel in
+(`Transport::encoding`; the library's own say it, and so does the C
+transport of `kmip_client_over`, which carries TTLV). The client then knows
+how a refused request was written, and the
+[hint](errors.md#hints) of a refusal fits it; one that does not say gets a
+hint that covers every encoding.

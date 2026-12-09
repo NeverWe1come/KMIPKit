@@ -40,8 +40,7 @@ Attributes aes = new Attributes()
 Attributes rsa = new Attributes()
     .addEnumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.RSA)
     .addInteger(Tag.CRYPTOGRAPHIC_LENGTH, 2048);
-Item reason = Item.structure(Tag.REVOCATION_REASON,
-    Item.enumeration(Tag.REVOCATION_REASON_CODE, RevocationReasonCode.CESSATION_OF_OPERATION));
+Item reason = Structures.revocationReason(RevocationReasonCode.CESSATION_OF_OPERATION);
 
 Item object = client.get(new GetRequest().uniqueIdentifier(key)).object();      // Get
 client.create(new CreateRequest().objectType(ObjectType.SYMMETRIC_KEY).attributes(aes));   // Create
@@ -116,8 +115,7 @@ Guide: [attributes](keys.md#attributes).
 ## Cryptography
 
 ```java
-Item parameters = Item.structure(Tag.CRYPTOGRAPHIC_PARAMETERS,
-    Item.enumeration(Tag.HASHING_ALGORITHM, HashingAlgorithm.SHA_256));
+Item parameters = new CryptographicParameters().hashingAlgorithm(HashingAlgorithm.SHA_256).item();
 
 client.encrypt(new EncryptRequest().uniqueIdentifier(key).data(data));          // Encrypt
 client.decrypt(new DecryptRequest().uniqueIdentifier(key).data(data));          // Decrypt
@@ -141,7 +139,7 @@ Guide: [cryptography on the server](cryptography.md).
 byte[] correlation = new byte[8];          // what a PENDING error gave: error.correlationValue()
 Item ticket = client.login(new LoginRequest()).ticket();                        // Login
 
-client.discoverVersions(new DiscoverVersionsRequest());                         // Discover Versions
+client.discoverVersions(new DiscoverVersionsRequest());                         // Discover Versions (ProtocolVersion reads the answer)
 client.query(new QueryRequest().queryFunctions(List.of(QueryFunction.QUERY_OPERATIONS)));  // Query
 client.ping(new PingRequest());                                                 // Ping (2.1, 3.0)
 client.log(new LogRequest().logMessage("a message for the server's log"));      // Log

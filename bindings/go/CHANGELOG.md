@@ -72,9 +72,70 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   `Truncated`, `Text` and `Wipe`, which prints as its sizes only; nothing
   else of the error shows it. The hint of such an answer names the
   setting.
+- Typed structures, as the Rust API has them, each with an `Item()` that is
+  the `*Item` a request takes (written by the C library, in the order of
+  the specification): `Name(value)` for Add and Modify Attribute (the
+  structure of KMIP 2.x, sent as the connection's version writes it);
+  `RevocationReason`; `CryptographicParameters` (every field, those of
+  KMIP 3.0 included); `CryptographicDomainParameters`; `KeyBlock` with
+  `SymmetricKey`, `PrivateKey`, `PublicKey`, `SecretData` and
+  `Certificate` for Register. `Item()` is nil when a field the structure
+  needs is left out, and the request then refuses it as required.
+- `CosmianCertificateAttributes`: Cosmian KMS's *Certificate Attributes*,
+  its 24 fields (`SubjectCN` ... `IssuerDNQualifier`), with `Item()`
+  writing every one of them under the vendor's tag, as Certify on that
+  server needs. `examples/certificate` uses it.
+- `Item.AsProtocolVersion()` and `DiscoverVersionsResponse.Versions()`:
+  the versions a server lists, as `Version`, whose `String()` is `2.1`
+  (and `1.4` for a version the library does not speak).
 
 ### Changed
 
+- Renamed, with no alias kept (every doc, example and test follows):
+  - the item constructors `TextString` → `Text` and `ByteString` → `Bytes`
+    (the `ItemType` constants keep the type's name: `ItemTypeTextString`);
+  - the operations whose name in the specification has an initialism, as
+    Go writes initialisms: the methods of `Client`, `Pool` and `AsyncPool`
+    `Mac` → `MAC`, `MacVerify` → `MACVerify`, `Pkcs11` → `PKCS11`,
+    `RngRetrieve` → `RNGRetrieve`, `RngSeed` → `RNGSeed`, and their types
+    `MacRequest`/`MacResponse` → `MACRequest`/`MACResponse`,
+    `MacVerifyRequest`/`MacVerifyResponse` →
+    `MACVerifyRequest`/`MACVerifyResponse`, `Pkcs11Request`/`Pkcs11Response`
+    → `PKCS11Request`/`PKCS11Response`,
+    `RngRetrieveRequest`/`RngRetrieveResponse` →
+    `RNGRetrieveRequest`/`RNGRetrieveResponse`,
+    `RngSeedRequest`/`RngSeedResponse` → `RNGSeedRequest`/`RNGSeedResponse`;
+  - the fields named after a tag keep the capitals of the tag's name:
+    `IvCounterNonce` → `IVCounterNonce` (of `EncryptRequest`,
+    `EncryptResponse`, `DecryptRequest`), `MacData` → `MACData` (of
+    `MACResponse`, `MACVerifyRequest`), `RngParameters` → `RNGParameters`
+    (of `QueryResponse`).
+- The hints name settings as Go writes them: `Options.MaskNames` or
+  `CallOptions.MaskNames` set to `MaskNamesNumber` (it said `MaskNames =
+  MaskNamesNumber` in `Options` or `CallOptions`),
+  `Options.UnreadableAttributes = UnreadableAttributesKeep`,
+  `Options.CertificateFile` and `Options.KeyFile`, and a field by its
+  structure (`LocateRequest.MaximumItems`,
+  `ResponseInfo.UnreadAttributes`). A test translates every hint of the
+  library (`crates/kmipkit-ffi/tests/hints.txt`) and fails if a name of C
+  or Rust is left, or a name that the package does not export.
+- The hint of a server that does not know a value of an enumeration
+  (`ResultReasonUnknownEnumeration`) says that the library sends values
+  KMIP does not define as they are; the hints of an unreadable attribute
+  and of an invalid response name the profile to use. Tests: a value no
+  version defines is sent as given; a Create without `ObjectType` is
+  refused before it is sent; a Get without an identifier is valid (the ID
+  Placeholder, KMIP 2.1 Table 220).
+- `Options.Timeout` and `Options.ConnectTimeout` say what each bounds: the
+  connect timeout the TCP connection only, to each address of the host;
+  the timeout each read and write after it, the TLS handshake's too
+  (docs/go/settings.md, "Which wait applies to what").
+- The guide: the first pages show a server's profile when the server is
+  known (Cosmian KMS); an active key is revoked before it is
+  destroyed, as KMIP says (2.1 §6.1.15), though not every server checks
+  (Cosmian KMS 5.30.0 destroys it); installing the
+  native library from the archive of a release, once there is one, with
+  `PKG_CONFIG_PATH` and an rpath or `LD_LIBRARY_PATH` (docs/go/install.md).
 - The hint of an answer that is not TTLV that can be read says to check
   the port and the encoding, instead of saying that a trace shows the
   message: a trace has no message for bytes that are not one.

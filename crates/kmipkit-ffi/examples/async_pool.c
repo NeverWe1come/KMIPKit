@@ -158,11 +158,10 @@ static kmip_status example(struct progress *progress, kmip_error **error)
 
     kmip_attributes *attributes = kmip_attributes_new();
     kmip_item *reason = common_revocation_reason(NULL);
-    kmip_item *parameters = kmip_item_structure(KMIP_TAG_CRYPTOGRAPHIC_PARAMETERS);
-    kmip_item_add(parameters, kmip_item_enumeration(KMIP_TAG_BLOCK_CIPHER_MODE,
-                                                    KMIP_BLOCK_CIPHER_MODE_GCM));
-    kmip_item_add(parameters, kmip_item_enumeration(KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM,
-                                                    KMIP_CRYPTOGRAPHIC_ALGORITHM_AES));
+    kmip_cryptographic_parameters gcm = KMIP_CRYPTOGRAPHIC_PARAMETERS_INIT;
+    gcm.block_cipher_mode = KMIP_BLOCK_CIPHER_MODE_GCM;
+    gcm.cryptographic_algorithm = KMIP_CRYPTOGRAPHIC_ALGORITHM_AES;
+    kmip_item *parameters = kmip_item_cryptographic_parameters(&gcm);
 
     /* Create the key. The main thread has nothing else to do: it waits. */
     char name[64];

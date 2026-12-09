@@ -76,9 +76,51 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   version with `Negotiation.ONLY_REFUSALS`.
 - The names `kmip_error_*` in a hint become the attributes of `KmipError`
   (`KmipError.unread_answer`, `KmipError.correlation_value`).
+- The structures built most, from named fields (`kmipkit.structures`,
+  exported by `kmipkit`): `CryptographicParameters`,
+  `CryptographicDomainParameters`, `RevocationReason`, `Name`, `KeyBlock`
+  and the objects of *Register* (`SymmetricKey`, `PrivateKey`,
+  `PublicKey`, `SecretData`, `Certificate`). Each is a frozen dataclass
+  whose `to_item()` gives the `Item` a request takes, built by the C
+  library (`kmip_item_cryptographic_parameters` and the others), as Rust
+  builds them. The `repr` of a `KeyBlock` leaves the key material out.
+- `Cosmian.CertificateAttributes` (in `kmipkit.vendors`): the 24 fields of
+  Cosmian KMS's *Certificate Attributes* as keyword arguments, and
+  `to_item()` (`kmip_item_cosmian_certificate_attributes`). `examples/certificate.py`
+  uses it.
+- `Item.protocol_version(version)` and `Item.get_protocol_version()`: a
+  *Protocol Version* from a `Version`, and read as one (the
+  `protocol_versions` of Discover Versions).
+- `Version` is written as people write a version: `str(Version.V2_1)` and
+  `f"{Version.V2_1}"` are `"2.1"` (a format of numbers, `:#x`, still
+  formats the number). A version the library does not speak is a `Version`
+  too: `Version(0x104)` is `V1_4`, `"1.4"`.
+- The quickstart (`examples/quickstart.py`), the other examples, the
+  README and the first pages of the guide say a known server's profile:
+  `KMIP_PROFILE="Cosmian KMS 5.30.0"`, `Options(profile=Profile.find(...))`.
+- tests/test_hints.py: every hint of the library (the golden file of the C
+  library) reads in Python names, with no name of C or Rust, no name the
+  package does not have and no setting `Options` does not have.
+- The docs say which timeout applies to what (`timeout_ms` for the
+  handshake and every read and write, `connect_timeout_ms` for opening the
+  connection when set), how to install a wheel file, and that an Active
+  key is revoked before it is destroyed, as KMIP says (2.1 §6.1.15), though
+  not every server checks (Cosmian KMS 5.30.0 destroys it).
 
 ### Changed
 
+- Renamed `Item.byte_string` to `Item.bytes` (a Byte String; `get_bytes()`
+  reads it). There is no alias: `Item.byte_string(tag, data)` becomes
+  `Item.bytes(tag, data)`.
+- `Client.version` and `AsyncPool.version` return a `Version` (they
+  returned an `int`); it is still the same number (`== 0x0201`), and
+  `str()` writes it `"2.1"`. The `version` given to `Handler.on_query` is
+  a `Version` too.
+- The hint of a server that does not know a value of an enumeration
+  (*Unknown Enumeration*) on a connection in TTLV says to check the values
+  given, instead of naming the settings of JSON and XML names; those, and
+  the profile, are named only where they can be the reason (from the C
+  library).
 - The hint of an answer that is not TTLV that can be read says to check
   the port and the encoding, instead of saying that a trace shows the
   message: a trace has no message for bytes that are not one.

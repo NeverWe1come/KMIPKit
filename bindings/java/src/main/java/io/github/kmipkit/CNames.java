@@ -155,6 +155,14 @@ final class CNames {
         "`([a-z_]+) = (KMIP_[A-Z0-9_]+)` in `kmip_options` or `kmip_call`");
 
     /**
+     * A setting C names in the options only ("`unreadable_attributes =
+     * KMIP_UNREADABLE_ATTRIBUTES_KEEP` in `kmip_options`"): in Java, the
+     * setter of {@link ClientOptions}.
+     */
+    private static final Pattern SETTING_OPTIONS = Pattern.compile(
+        "`([a-z_]+) = (KMIP_[A-Z0-9_]+)` in `kmip_options`");
+
+    /**
      * A setting C names in both structures without a value ("`keep_unread_answer`
      * in `kmip_options` or `kmip_call`"): in Java, the setter of each.
      */
@@ -181,6 +189,18 @@ final class CNames {
             setting.appendReplacement(out, Matcher.quoteReplacement(java));
         }
         setting.appendTail(out);
+        StringBuilder alone = new StringBuilder();
+        Matcher option = SETTING_OPTIONS.matcher(out);
+        while (option.find()) {
+            String setter = NAMES.get("kmip_options." + option.group(1));
+            String value = NAMES.get(option.group(2));
+            String java = setter == null || value == null
+                ? option.group()
+                : "`" + setter + "(" + value + ")`";
+            option.appendReplacement(alone, Matcher.quoteReplacement(java));
+        }
+        option.appendTail(alone);
+        out = alone;
         StringBuilder fields = new StringBuilder();
         Matcher field = FIELD_EITHER.matcher(out);
         while (field.find()) {

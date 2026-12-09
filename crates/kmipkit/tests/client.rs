@@ -133,6 +133,7 @@ fn create_get_destroy_in_every_version() {
                 status,
                 reason,
                 message,
+                ..
             }) => {
                 assert_eq!(status, ResultStatus::OperationFailed);
                 assert_eq!(reason.unwrap(), ResultReason::ItemNotFound);

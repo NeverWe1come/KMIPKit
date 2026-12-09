@@ -13,7 +13,7 @@ import sys
 
 from _common import create_aes_key, name_of, retire, run, unique_name
 
-from kmipkit import Client, Item
+from kmipkit import Client, CryptographicParameters, Item
 from kmipkit.constants import (
     BlockCipherMode,
     CryptographicAlgorithm,
@@ -29,11 +29,10 @@ def specification(client: Client, wrapping_key: str) -> Item:
     """How to wrap: encrypt the key bytes with the wrapping key, using AES
     Key Wrap (RFC 3394), the algorithm made for this. *Key Wrapping
     Specification* is a structure built as an item, with two more inside."""
-    parameters = Item.structure(
-        Tag.CRYPTOGRAPHIC_PARAMETERS,
-        Item.enumeration(Tag.BLOCK_CIPHER_MODE, BlockCipherMode.NISTKEYWRAP),
-        Item.enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES),
-    )
+    parameters = CryptographicParameters(
+        block_cipher_mode=BlockCipherMode.NISTKEYWRAP,
+        cryptographic_algorithm=CryptographicAlgorithm.AES,
+    ).to_item()
     # Inside an item, an identifier has the type the version of KMIP of the
     # connection gives it; this constructor chooses it.
     identifier = Item.unique_identifier(Tag.UNIQUE_IDENTIFIER, wrapping_key, client.version)

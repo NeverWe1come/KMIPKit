@@ -1580,7 +1580,7 @@ type DecryptRequest struct {
 
 	// *IV/Counter/Nonce* used to encrypt.
 	// Nil if absent.
-	IvCounterNonce []byte
+	IVCounterNonce []byte
 
 	// *Correlation Value*: continues the multi-part operation that
 	// returned this value.
@@ -1617,7 +1617,7 @@ func (r *DecryptRequest) toC(a *arena) unsafe.Pointer {
 	c.unique_identifier = a.id(r.UniqueIdentifier)
 	c.cryptographic_parameters = a.item(r.CryptographicParameters)
 	c.data = a.data(r.Data)
-	c.iv_counter_nonce = a.bytes(r.IvCounterNonce)
+	c.iv_counter_nonce = a.bytes(r.IVCounterNonce)
 	c.correlation_value = a.bytes(r.CorrelationValue)
 	c.init_indicator = a.optionalBool(r.InitIndicator)
 	c.final_indicator = a.optionalBool(r.FinalIndicator)
@@ -1631,7 +1631,7 @@ func (r *DecryptRequest) fromC(p unsafe.Pointer) {
 	r.UniqueIdentifier = getID(c.unique_identifier)
 	r.CryptographicParameters = getItem(c.cryptographic_parameters)
 	r.Data = getData(c.data)
-	r.IvCounterNonce = getBytes(c.iv_counter_nonce)
+	r.IVCounterNonce = getBytes(c.iv_counter_nonce)
 	r.CorrelationValue = getBytes(c.correlation_value)
 	r.InitIndicator = getOptionalBool(c.init_indicator)
 	r.FinalIndicator = getOptionalBool(c.final_indicator)
@@ -2345,7 +2345,7 @@ type EncryptRequest struct {
 	// *IV/Counter/Nonce*, if the mode needs one and the server is not
 	// asked to generate it.
 	// Nil if absent.
-	IvCounterNonce []byte
+	IVCounterNonce []byte
 
 	// *Correlation Value*: continues the multi-part operation that
 	// returned this value.
@@ -2377,7 +2377,7 @@ func (r *EncryptRequest) toC(a *arena) unsafe.Pointer {
 	c.unique_identifier = a.id(r.UniqueIdentifier)
 	c.cryptographic_parameters = a.item(r.CryptographicParameters)
 	c.data = a.data(r.Data)
-	c.iv_counter_nonce = a.bytes(r.IvCounterNonce)
+	c.iv_counter_nonce = a.bytes(r.IVCounterNonce)
 	c.correlation_value = a.bytes(r.CorrelationValue)
 	c.init_indicator = a.optionalBool(r.InitIndicator)
 	c.final_indicator = a.optionalBool(r.FinalIndicator)
@@ -2390,7 +2390,7 @@ func (r *EncryptRequest) fromC(p unsafe.Pointer) {
 	r.UniqueIdentifier = getID(c.unique_identifier)
 	r.CryptographicParameters = getItem(c.cryptographic_parameters)
 	r.Data = getData(c.data)
-	r.IvCounterNonce = getBytes(c.iv_counter_nonce)
+	r.IVCounterNonce = getBytes(c.iv_counter_nonce)
 	r.CorrelationValue = getBytes(c.correlation_value)
 	r.InitIndicator = getOptionalBool(c.init_indicator)
 	r.FinalIndicator = getOptionalBool(c.final_indicator)
@@ -2424,7 +2424,7 @@ type EncryptResponse struct {
 
 	// *IV/Counter/Nonce* the server generated, if it was asked to.
 	// Nil if absent.
-	IvCounterNonce []byte
+	IVCounterNonce []byte
 
 	// *Correlation Value*: to give in the next request of a multi-part
 	// operation.
@@ -2448,7 +2448,7 @@ func (r *EncryptResponse) toC(a *arena) unsafe.Pointer {
 	c.size = C.sizeof_kmip_encrypt_response
 	c.unique_identifier = a.id(r.UniqueIdentifier)
 	c.data = a.bytes(r.Data)
-	c.iv_counter_nonce = a.bytes(r.IvCounterNonce)
+	c.iv_counter_nonce = a.bytes(r.IVCounterNonce)
 	c.correlation_value = a.bytes(r.CorrelationValue)
 	c.authenticated_encryption_tag = a.bytes(r.AuthenticatedEncryptionTag)
 	c.extensions = a.items(r.Extensions)
@@ -2460,7 +2460,7 @@ func (r *EncryptResponse) fromC(p unsafe.Pointer) {
 	c := (*C.kmip_encrypt_response)(p)
 	r.UniqueIdentifier = getID(c.unique_identifier)
 	r.Data = Secret(getBytes(c.data))
-	r.IvCounterNonce = getBytes(c.iv_counter_nonce)
+	r.IVCounterNonce = getBytes(c.iv_counter_nonce)
 	r.CorrelationValue = getBytes(c.correlation_value)
 	r.AuthenticatedEncryptionTag = getBytes(c.authenticated_encryption_tag)
 	r.ResponseInfo = getResponseInfo(c.raw_ttlv, c.raw_json, c.raw_xml, c.extensions, c.unread_attributes)
@@ -3950,10 +3950,10 @@ func (o operations) Logout(ctx context.Context, request *LogoutRequest) (*Logout
 	return response, nil
 }
 
-// ---- Mac ----
+// ---- MAC ----
 
-// MacRequest is the request payload of *MAC*.
-type MacRequest struct {
+// MACRequest is the request payload of *MAC*.
+type MACRequest struct {
 	// *Unique Identifier* of the key. Absent, only in KMIP 2.x, means the
 	// ID Placeholder.
 	// The zero ID if absent.
@@ -3985,9 +3985,9 @@ type MacRequest struct {
 }
 
 // Op is the operation the request is of.
-func (*MacRequest) Op() Operation { return OperationMAC }
+func (*MACRequest) Op() Operation { return OperationMAC }
 
-func (r *MacRequest) toC(a *arena) unsafe.Pointer {
+func (r *MACRequest) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_mac_request)(a.alloc(C.sizeof_kmip_mac_request))
 	c.size = C.sizeof_kmip_mac_request
 	c.unique_identifier = a.id(r.UniqueIdentifier)
@@ -3999,7 +3999,7 @@ func (r *MacRequest) toC(a *arena) unsafe.Pointer {
 	return unsafe.Pointer(c)
 }
 
-func (r *MacRequest) fromC(p unsafe.Pointer) {
+func (r *MACRequest) fromC(p unsafe.Pointer) {
 	c := (*C.kmip_mac_request)(p)
 	r.UniqueIdentifier = getID(c.unique_identifier)
 	r.CryptographicParameters = getItem(c.cryptographic_parameters)
@@ -4009,7 +4009,7 @@ func (r *MacRequest) fromC(p unsafe.Pointer) {
 	r.FinalIndicator = getOptionalBool(c.final_indicator)
 }
 
-func (*MacRequest) newC(a *arena) unsafe.Pointer {
+func (*MACRequest) newC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_mac_request)(a.alloc(C.sizeof_kmip_mac_request))
 	c.size = C.sizeof_kmip_mac_request
 	return unsafe.Pointer(c)
@@ -4018,13 +4018,13 @@ func (*MacRequest) newC(a *arena) unsafe.Pointer {
 // Wipe overwrites with zeros what the request holds that may be secret
 // (keys, data, the message as it arrived): Go's memory is not erased
 // when it is collected.
-func (r *MacRequest) Wipe() {
+func (r *MACRequest) Wipe() {
 	r.CryptographicParameters.Wipe()
 	r.Data.Wipe()
 }
 
-// MacResponse is the response payload of *MAC*.
-type MacResponse struct {
+// MACResponse is the response payload of *MAC*.
+type MACResponse struct {
 	// *Unique Identifier* of the key used. Absent if the request asked
 	// for an ephemeral result.
 	// The zero ID if absent.
@@ -4032,7 +4032,7 @@ type MacResponse struct {
 
 	// *MAC Data*: the code.
 	// Nil if absent.
-	MacData []byte
+	MACData []byte
 
 	// *Correlation Value*: to give in the next request of a multi-part
 	// operation.
@@ -4045,28 +4045,28 @@ type MacResponse struct {
 }
 
 // Op is the operation the response is of.
-func (*MacResponse) Op() Operation { return OperationMAC }
+func (*MACResponse) Op() Operation { return OperationMAC }
 
-func (r *MacResponse) toC(a *arena) unsafe.Pointer {
+func (r *MACResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_mac_response)(a.alloc(C.sizeof_kmip_mac_response))
 	c.size = C.sizeof_kmip_mac_response
 	c.unique_identifier = a.id(r.UniqueIdentifier)
-	c.mac_data = a.bytes(r.MacData)
+	c.mac_data = a.bytes(r.MACData)
 	c.correlation_value = a.bytes(r.CorrelationValue)
 	c.extensions = a.items(r.Extensions)
 	c.unread_attributes = a.items(r.UnreadAttributes)
 	return unsafe.Pointer(c)
 }
 
-func (r *MacResponse) fromC(p unsafe.Pointer) {
+func (r *MACResponse) fromC(p unsafe.Pointer) {
 	c := (*C.kmip_mac_response)(p)
 	r.UniqueIdentifier = getID(c.unique_identifier)
-	r.MacData = getBytes(c.mac_data)
+	r.MACData = getBytes(c.mac_data)
 	r.CorrelationValue = getBytes(c.correlation_value)
 	r.ResponseInfo = getResponseInfo(c.raw_ttlv, c.raw_json, c.raw_xml, c.extensions, c.unread_attributes)
 }
 
-func (*MacResponse) newC(a *arena) unsafe.Pointer {
+func (*MACResponse) newC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_mac_response)(a.alloc(C.sizeof_kmip_mac_response))
 	c.size = C.sizeof_kmip_mac_response
 	return unsafe.Pointer(c)
@@ -4075,23 +4075,23 @@ func (*MacResponse) newC(a *arena) unsafe.Pointer {
 // Wipe overwrites with zeros what the response holds that may be secret
 // (keys, data, the message as it arrived): Go's memory is not erased
 // when it is collected.
-func (r *MacResponse) Wipe() {
+func (r *MACResponse) Wipe() {
 	r.ResponseInfo.Wipe()
 }
 
-// Mac sends *MAC* and waits for the answer.
-func (o operations) Mac(ctx context.Context, request *MacRequest) (*MacResponse, error) {
-	response := new(MacResponse)
+// MAC sends *MAC* and waits for the answer.
+func (o operations) MAC(ctx context.Context, request *MACRequest) (*MACResponse, error) {
+	response := new(MACResponse)
 	if err := o.send(ctx, request, response, nil); err != nil {
 		return nil, err
 	}
 	return response, nil
 }
 
-// ---- MacVerify ----
+// ---- MACVerify ----
 
-// MacVerifyRequest is the request payload of *MAC Verify*.
-type MacVerifyRequest struct {
+// MACVerifyRequest is the request payload of *MAC Verify*.
+type MACVerifyRequest struct {
 	// *Unique Identifier* of the key. Absent, only in KMIP 2.x, means the
 	// ID Placeholder.
 	// The zero ID if absent.
@@ -4108,7 +4108,7 @@ type MacVerifyRequest struct {
 
 	// *MAC Data*: the code to verify.
 	// Nil if absent.
-	MacData []byte
+	MACData []byte
 
 	// *Correlation Value*: continues the multi-part operation that
 	// returned this value.
@@ -4127,33 +4127,33 @@ type MacVerifyRequest struct {
 }
 
 // Op is the operation the request is of.
-func (*MacVerifyRequest) Op() Operation { return OperationMACVerify }
+func (*MACVerifyRequest) Op() Operation { return OperationMACVerify }
 
-func (r *MacVerifyRequest) toC(a *arena) unsafe.Pointer {
+func (r *MACVerifyRequest) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_mac_verify_request)(a.alloc(C.sizeof_kmip_mac_verify_request))
 	c.size = C.sizeof_kmip_mac_verify_request
 	c.unique_identifier = a.id(r.UniqueIdentifier)
 	c.cryptographic_parameters = a.item(r.CryptographicParameters)
 	c.data = a.data(r.Data)
-	c.mac_data = a.bytes(r.MacData)
+	c.mac_data = a.bytes(r.MACData)
 	c.correlation_value = a.bytes(r.CorrelationValue)
 	c.init_indicator = a.optionalBool(r.InitIndicator)
 	c.final_indicator = a.optionalBool(r.FinalIndicator)
 	return unsafe.Pointer(c)
 }
 
-func (r *MacVerifyRequest) fromC(p unsafe.Pointer) {
+func (r *MACVerifyRequest) fromC(p unsafe.Pointer) {
 	c := (*C.kmip_mac_verify_request)(p)
 	r.UniqueIdentifier = getID(c.unique_identifier)
 	r.CryptographicParameters = getItem(c.cryptographic_parameters)
 	r.Data = getData(c.data)
-	r.MacData = getBytes(c.mac_data)
+	r.MACData = getBytes(c.mac_data)
 	r.CorrelationValue = getBytes(c.correlation_value)
 	r.InitIndicator = getOptionalBool(c.init_indicator)
 	r.FinalIndicator = getOptionalBool(c.final_indicator)
 }
 
-func (*MacVerifyRequest) newC(a *arena) unsafe.Pointer {
+func (*MACVerifyRequest) newC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_mac_verify_request)(a.alloc(C.sizeof_kmip_mac_verify_request))
 	c.size = C.sizeof_kmip_mac_verify_request
 	return unsafe.Pointer(c)
@@ -4162,13 +4162,13 @@ func (*MacVerifyRequest) newC(a *arena) unsafe.Pointer {
 // Wipe overwrites with zeros what the request holds that may be secret
 // (keys, data, the message as it arrived): Go's memory is not erased
 // when it is collected.
-func (r *MacVerifyRequest) Wipe() {
+func (r *MACVerifyRequest) Wipe() {
 	r.CryptographicParameters.Wipe()
 	r.Data.Wipe()
 }
 
-// MacVerifyResponse is the response payload of *MAC Verify*.
-type MacVerifyResponse struct {
+// MACVerifyResponse is the response payload of *MAC Verify*.
+type MACVerifyResponse struct {
 	// *Unique Identifier* of the key used. Absent if the request asked
 	// for an ephemeral result.
 	// The zero ID if absent.
@@ -4189,9 +4189,9 @@ type MacVerifyResponse struct {
 }
 
 // Op is the operation the response is of.
-func (*MacVerifyResponse) Op() Operation { return OperationMACVerify }
+func (*MACVerifyResponse) Op() Operation { return OperationMACVerify }
 
-func (r *MacVerifyResponse) toC(a *arena) unsafe.Pointer {
+func (r *MACVerifyResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_mac_verify_response)(a.alloc(C.sizeof_kmip_mac_verify_response))
 	c.size = C.sizeof_kmip_mac_verify_response
 	c.unique_identifier = a.id(r.UniqueIdentifier)
@@ -4202,7 +4202,7 @@ func (r *MacVerifyResponse) toC(a *arena) unsafe.Pointer {
 	return unsafe.Pointer(c)
 }
 
-func (r *MacVerifyResponse) fromC(p unsafe.Pointer) {
+func (r *MACVerifyResponse) fromC(p unsafe.Pointer) {
 	c := (*C.kmip_mac_verify_response)(p)
 	r.UniqueIdentifier = getID(c.unique_identifier)
 	r.ValidityIndicator = ValidityIndicator(c.validity_indicator)
@@ -4210,7 +4210,7 @@ func (r *MacVerifyResponse) fromC(p unsafe.Pointer) {
 	r.ResponseInfo = getResponseInfo(c.raw_ttlv, c.raw_json, c.raw_xml, c.extensions, c.unread_attributes)
 }
 
-func (*MacVerifyResponse) newC(a *arena) unsafe.Pointer {
+func (*MACVerifyResponse) newC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_mac_verify_response)(a.alloc(C.sizeof_kmip_mac_verify_response))
 	c.size = C.sizeof_kmip_mac_verify_response
 	return unsafe.Pointer(c)
@@ -4219,13 +4219,13 @@ func (*MacVerifyResponse) newC(a *arena) unsafe.Pointer {
 // Wipe overwrites with zeros what the response holds that may be secret
 // (keys, data, the message as it arrived): Go's memory is not erased
 // when it is collected.
-func (r *MacVerifyResponse) Wipe() {
+func (r *MACVerifyResponse) Wipe() {
 	r.ResponseInfo.Wipe()
 }
 
-// MacVerify sends *MAC Verify* and waits for the answer.
-func (o operations) MacVerify(ctx context.Context, request *MacVerifyRequest) (*MacVerifyResponse, error) {
-	response := new(MacVerifyResponse)
+// MACVerify sends *MAC Verify* and waits for the answer.
+func (o operations) MACVerify(ctx context.Context, request *MACVerifyRequest) (*MACVerifyResponse, error) {
+	response := new(MACVerifyResponse)
 	if err := o.send(ctx, request, response, nil); err != nil {
 		return nil, err
 	}
@@ -4688,10 +4688,10 @@ func (o operations) Ping(ctx context.Context, request *PingRequest) (*PingRespon
 	return response, nil
 }
 
-// ---- Pkcs11 ----
+// ---- PKCS11 ----
 
-// Pkcs11Request is the request payload of *PKCS#11*.
-type Pkcs11Request struct {
+// PKCS11Request is the request payload of *PKCS#11*.
+type PKCS11Request struct {
 	// *PKCS#11 Interface*: the name of the interface (the default one of
 	// PKCS#11 3.0, if absent).
 	// Nil if absent.
@@ -4712,9 +4712,9 @@ type Pkcs11Request struct {
 }
 
 // Op is the operation the request is of.
-func (*Pkcs11Request) Op() Operation { return OperationPKCS11 }
+func (*PKCS11Request) Op() Operation { return OperationPKCS11 }
 
-func (r *Pkcs11Request) toC(a *arena) unsafe.Pointer {
+func (r *PKCS11Request) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_pkcs11_request)(a.alloc(C.sizeof_kmip_pkcs11_request))
 	c.size = C.sizeof_kmip_pkcs11_request
 	c._interface = a.optionalText(r.Interface)
@@ -4724,7 +4724,7 @@ func (r *Pkcs11Request) toC(a *arena) unsafe.Pointer {
 	return unsafe.Pointer(c)
 }
 
-func (r *Pkcs11Request) fromC(p unsafe.Pointer) {
+func (r *PKCS11Request) fromC(p unsafe.Pointer) {
 	c := (*C.kmip_pkcs11_request)(p)
 	r.Interface = getOptionalText(c._interface)
 	r.Function = uint32(c.function)
@@ -4732,7 +4732,7 @@ func (r *Pkcs11Request) fromC(p unsafe.Pointer) {
 	r.InputParameters = Secret(getBytes(c.input_parameters))
 }
 
-func (*Pkcs11Request) newC(a *arena) unsafe.Pointer {
+func (*PKCS11Request) newC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_pkcs11_request)(a.alloc(C.sizeof_kmip_pkcs11_request))
 	c.size = C.sizeof_kmip_pkcs11_request
 	return unsafe.Pointer(c)
@@ -4741,12 +4741,12 @@ func (*Pkcs11Request) newC(a *arena) unsafe.Pointer {
 // Wipe overwrites with zeros what the request holds that may be secret
 // (keys, data, the message as it arrived): Go's memory is not erased
 // when it is collected.
-func (r *Pkcs11Request) Wipe() {
+func (r *PKCS11Request) Wipe() {
 	r.InputParameters.Wipe()
 }
 
-// Pkcs11Response is the response payload of *PKCS#11*.
-type Pkcs11Response struct {
+// PKCS11Response is the response payload of *PKCS#11*.
+type PKCS11Response struct {
 	// *PKCS#11 Interface*: the name of the interface (the default one of
 	// PKCS#11 3.0, if absent).
 	// Nil if absent.
@@ -4774,9 +4774,9 @@ type Pkcs11Response struct {
 }
 
 // Op is the operation the response is of.
-func (*Pkcs11Response) Op() Operation { return OperationPKCS11 }
+func (*PKCS11Response) Op() Operation { return OperationPKCS11 }
 
-func (r *Pkcs11Response) toC(a *arena) unsafe.Pointer {
+func (r *PKCS11Response) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_pkcs11_response)(a.alloc(C.sizeof_kmip_pkcs11_response))
 	c.size = C.sizeof_kmip_pkcs11_response
 	c._interface = a.optionalText(r.Interface)
@@ -4789,7 +4789,7 @@ func (r *Pkcs11Response) toC(a *arena) unsafe.Pointer {
 	return unsafe.Pointer(c)
 }
 
-func (r *Pkcs11Response) fromC(p unsafe.Pointer) {
+func (r *PKCS11Response) fromC(p unsafe.Pointer) {
 	c := (*C.kmip_pkcs11_response)(p)
 	r.Interface = getOptionalText(c._interface)
 	r.Function = uint32(c.function)
@@ -4799,7 +4799,7 @@ func (r *Pkcs11Response) fromC(p unsafe.Pointer) {
 	r.ResponseInfo = getResponseInfo(c.raw_ttlv, c.raw_json, c.raw_xml, c.extensions, c.unread_attributes)
 }
 
-func (*Pkcs11Response) newC(a *arena) unsafe.Pointer {
+func (*PKCS11Response) newC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_pkcs11_response)(a.alloc(C.sizeof_kmip_pkcs11_response))
 	c.size = C.sizeof_kmip_pkcs11_response
 	return unsafe.Pointer(c)
@@ -4808,14 +4808,14 @@ func (*Pkcs11Response) newC(a *arena) unsafe.Pointer {
 // Wipe overwrites with zeros what the response holds that may be secret
 // (keys, data, the message as it arrived): Go's memory is not erased
 // when it is collected.
-func (r *Pkcs11Response) Wipe() {
+func (r *PKCS11Response) Wipe() {
 	r.OutputParameters.Wipe()
 	r.ResponseInfo.Wipe()
 }
 
-// Pkcs11 sends *PKCS#11* and waits for the answer.
-func (o operations) Pkcs11(ctx context.Context, request *Pkcs11Request) (*Pkcs11Response, error) {
-	response := new(Pkcs11Response)
+// PKCS11 sends *PKCS#11* and waits for the answer.
+func (o operations) PKCS11(ctx context.Context, request *PKCS11Request) (*PKCS11Response, error) {
+	response := new(PKCS11Response)
 	if err := o.send(ctx, request, response, nil); err != nil {
 		return nil, err
 	}
@@ -5174,7 +5174,7 @@ type QueryResponse struct {
 
 	// *RNG Parameters*, once for each random number generator.
 	// Items with tag TagRngParameters.
-	RngParameters []*Item
+	RNGParameters []*Item
 
 	// *Profile Information*, once for each profile.
 	// Items with tag TagProfileInformation.
@@ -5222,7 +5222,7 @@ func (r *QueryResponse) toC(a *arena) unsafe.Pointer {
 	c.application_namespaces = a.texts(r.ApplicationNamespaces)
 	c.extension_information = a.items(r.ExtensionInformation)
 	c.attestation_types = u32List(a, r.AttestationTypes)
-	c.rng_parameters = a.items(r.RngParameters)
+	c.rng_parameters = a.items(r.RNGParameters)
 	c.profile_information = a.items(r.ProfileInformation)
 	c.validation_information = a.items(r.ValidationInformation)
 	c.capability_information = a.items(r.CapabilityInformation)
@@ -5244,7 +5244,7 @@ func (r *QueryResponse) fromC(p unsafe.Pointer) {
 	r.ApplicationNamespaces = getTexts(c.application_namespaces)
 	r.ExtensionInformation = getItems(c.extension_information)
 	r.AttestationTypes = getU32List[AttestationType](c.attestation_types)
-	r.RngParameters = getItems(c.rng_parameters)
+	r.RNGParameters = getItems(c.rng_parameters)
 	r.ProfileInformation = getItems(c.profile_information)
 	r.ValidationInformation = getItems(c.validation_information)
 	r.CapabilityInformation = getItems(c.capability_information)
@@ -5267,7 +5267,7 @@ func (*QueryResponse) newC(a *arena) unsafe.Pointer {
 func (r *QueryResponse) Wipe() {
 	r.ServerInformation.Wipe()
 	wipeItems(r.ExtensionInformation)
-	wipeItems(r.RngParameters)
+	wipeItems(r.RNGParameters)
 	wipeItems(r.ProfileInformation)
 	wipeItems(r.ValidationInformation)
 	wipeItems(r.CapabilityInformation)
@@ -6146,30 +6146,30 @@ func (o operations) Revoke(ctx context.Context, request *RevokeRequest) (*Revoke
 	return response, nil
 }
 
-// ---- RngRetrieve ----
+// ---- RNGRetrieve ----
 
-// RngRetrieveRequest is the request payload of *RNG Retrieve*.
-type RngRetrieveRequest struct {
+// RNGRetrieveRequest is the request payload of *RNG Retrieve*.
+type RNGRetrieveRequest struct {
 	// *Data Length*: how many bytes.
 	DataLength int32
 }
 
 // Op is the operation the request is of.
-func (*RngRetrieveRequest) Op() Operation { return OperationRNGRetrieve }
+func (*RNGRetrieveRequest) Op() Operation { return OperationRNGRetrieve }
 
-func (r *RngRetrieveRequest) toC(a *arena) unsafe.Pointer {
+func (r *RNGRetrieveRequest) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_rng_retrieve_request)(a.alloc(C.sizeof_kmip_rng_retrieve_request))
 	c.size = C.sizeof_kmip_rng_retrieve_request
 	c.data_length = C.int32_t(r.DataLength)
 	return unsafe.Pointer(c)
 }
 
-func (r *RngRetrieveRequest) fromC(p unsafe.Pointer) {
+func (r *RNGRetrieveRequest) fromC(p unsafe.Pointer) {
 	c := (*C.kmip_rng_retrieve_request)(p)
 	r.DataLength = int32(c.data_length)
 }
 
-func (*RngRetrieveRequest) newC(a *arena) unsafe.Pointer {
+func (*RNGRetrieveRequest) newC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_rng_retrieve_request)(a.alloc(C.sizeof_kmip_rng_retrieve_request))
 	c.size = C.sizeof_kmip_rng_retrieve_request
 	return unsafe.Pointer(c)
@@ -6178,12 +6178,12 @@ func (*RngRetrieveRequest) newC(a *arena) unsafe.Pointer {
 // Wipe overwrites with zeros what the request holds that may be secret
 // (keys, data, the message as it arrived): Go's memory is not erased
 // when it is collected.
-func (r *RngRetrieveRequest) Wipe() {
+func (r *RNGRetrieveRequest) Wipe() {
 	_ = r
 }
 
-// RngRetrieveResponse is the response payload of *RNG Retrieve*.
-type RngRetrieveResponse struct {
+// RNGRetrieveResponse is the response payload of *RNG Retrieve*.
+type RNGRetrieveResponse struct {
 	// *Data*: the random bytes.
 	Data Secret
 
@@ -6193,9 +6193,9 @@ type RngRetrieveResponse struct {
 }
 
 // Op is the operation the response is of.
-func (*RngRetrieveResponse) Op() Operation { return OperationRNGRetrieve }
+func (*RNGRetrieveResponse) Op() Operation { return OperationRNGRetrieve }
 
-func (r *RngRetrieveResponse) toC(a *arena) unsafe.Pointer {
+func (r *RNGRetrieveResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_rng_retrieve_response)(a.alloc(C.sizeof_kmip_rng_retrieve_response))
 	c.size = C.sizeof_kmip_rng_retrieve_response
 	c.data = a.bytes(r.Data)
@@ -6204,13 +6204,13 @@ func (r *RngRetrieveResponse) toC(a *arena) unsafe.Pointer {
 	return unsafe.Pointer(c)
 }
 
-func (r *RngRetrieveResponse) fromC(p unsafe.Pointer) {
+func (r *RNGRetrieveResponse) fromC(p unsafe.Pointer) {
 	c := (*C.kmip_rng_retrieve_response)(p)
 	r.Data = Secret(getBytes(c.data))
 	r.ResponseInfo = getResponseInfo(c.raw_ttlv, c.raw_json, c.raw_xml, c.extensions, c.unread_attributes)
 }
 
-func (*RngRetrieveResponse) newC(a *arena) unsafe.Pointer {
+func (*RNGRetrieveResponse) newC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_rng_retrieve_response)(a.alloc(C.sizeof_kmip_rng_retrieve_response))
 	c.size = C.sizeof_kmip_rng_retrieve_response
 	return unsafe.Pointer(c)
@@ -6219,44 +6219,44 @@ func (*RngRetrieveResponse) newC(a *arena) unsafe.Pointer {
 // Wipe overwrites with zeros what the response holds that may be secret
 // (keys, data, the message as it arrived): Go's memory is not erased
 // when it is collected.
-func (r *RngRetrieveResponse) Wipe() {
+func (r *RNGRetrieveResponse) Wipe() {
 	r.Data.Wipe()
 	r.ResponseInfo.Wipe()
 }
 
-// RngRetrieve sends *RNG Retrieve* and waits for the answer.
-func (o operations) RngRetrieve(ctx context.Context, request *RngRetrieveRequest) (*RngRetrieveResponse, error) {
-	response := new(RngRetrieveResponse)
+// RNGRetrieve sends *RNG Retrieve* and waits for the answer.
+func (o operations) RNGRetrieve(ctx context.Context, request *RNGRetrieveRequest) (*RNGRetrieveResponse, error) {
+	response := new(RNGRetrieveResponse)
 	if err := o.send(ctx, request, response, nil); err != nil {
 		return nil, err
 	}
 	return response, nil
 }
 
-// ---- RngSeed ----
+// ---- RNGSeed ----
 
-// RngSeedRequest is the request payload of *RNG Seed*.
-type RngSeedRequest struct {
+// RNGSeedRequest is the request payload of *RNG Seed*.
+type RNGSeedRequest struct {
 	// *Data*: the seed material.
 	Data Secret
 }
 
 // Op is the operation the request is of.
-func (*RngSeedRequest) Op() Operation { return OperationRNGSeed }
+func (*RNGSeedRequest) Op() Operation { return OperationRNGSeed }
 
-func (r *RngSeedRequest) toC(a *arena) unsafe.Pointer {
+func (r *RNGSeedRequest) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_rng_seed_request)(a.alloc(C.sizeof_kmip_rng_seed_request))
 	c.size = C.sizeof_kmip_rng_seed_request
 	c.data = a.bytes(r.Data)
 	return unsafe.Pointer(c)
 }
 
-func (r *RngSeedRequest) fromC(p unsafe.Pointer) {
+func (r *RNGSeedRequest) fromC(p unsafe.Pointer) {
 	c := (*C.kmip_rng_seed_request)(p)
 	r.Data = Secret(getBytes(c.data))
 }
 
-func (*RngSeedRequest) newC(a *arena) unsafe.Pointer {
+func (*RNGSeedRequest) newC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_rng_seed_request)(a.alloc(C.sizeof_kmip_rng_seed_request))
 	c.size = C.sizeof_kmip_rng_seed_request
 	return unsafe.Pointer(c)
@@ -6265,12 +6265,12 @@ func (*RngSeedRequest) newC(a *arena) unsafe.Pointer {
 // Wipe overwrites with zeros what the request holds that may be secret
 // (keys, data, the message as it arrived): Go's memory is not erased
 // when it is collected.
-func (r *RngSeedRequest) Wipe() {
+func (r *RNGSeedRequest) Wipe() {
 	r.Data.Wipe()
 }
 
-// RngSeedResponse is the response payload of *RNG Seed*.
-type RngSeedResponse struct {
+// RNGSeedResponse is the response payload of *RNG Seed*.
+type RNGSeedResponse struct {
 	// *Data Length*: how many bytes of it the server used.
 	DataLength int32
 
@@ -6280,9 +6280,9 @@ type RngSeedResponse struct {
 }
 
 // Op is the operation the response is of.
-func (*RngSeedResponse) Op() Operation { return OperationRNGSeed }
+func (*RNGSeedResponse) Op() Operation { return OperationRNGSeed }
 
-func (r *RngSeedResponse) toC(a *arena) unsafe.Pointer {
+func (r *RNGSeedResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_rng_seed_response)(a.alloc(C.sizeof_kmip_rng_seed_response))
 	c.size = C.sizeof_kmip_rng_seed_response
 	c.data_length = C.int32_t(r.DataLength)
@@ -6291,13 +6291,13 @@ func (r *RngSeedResponse) toC(a *arena) unsafe.Pointer {
 	return unsafe.Pointer(c)
 }
 
-func (r *RngSeedResponse) fromC(p unsafe.Pointer) {
+func (r *RNGSeedResponse) fromC(p unsafe.Pointer) {
 	c := (*C.kmip_rng_seed_response)(p)
 	r.DataLength = int32(c.data_length)
 	r.ResponseInfo = getResponseInfo(c.raw_ttlv, c.raw_json, c.raw_xml, c.extensions, c.unread_attributes)
 }
 
-func (*RngSeedResponse) newC(a *arena) unsafe.Pointer {
+func (*RNGSeedResponse) newC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_rng_seed_response)(a.alloc(C.sizeof_kmip_rng_seed_response))
 	c.size = C.sizeof_kmip_rng_seed_response
 	return unsafe.Pointer(c)
@@ -6306,13 +6306,13 @@ func (*RngSeedResponse) newC(a *arena) unsafe.Pointer {
 // Wipe overwrites with zeros what the response holds that may be secret
 // (keys, data, the message as it arrived): Go's memory is not erased
 // when it is collected.
-func (r *RngSeedResponse) Wipe() {
+func (r *RNGSeedResponse) Wipe() {
 	r.ResponseInfo.Wipe()
 }
 
-// RngSeed sends *RNG Seed* and waits for the answer.
-func (o operations) RngSeed(ctx context.Context, request *RngSeedRequest) (*RngSeedResponse, error) {
-	response := new(RngSeedResponse)
+// RNGSeed sends *RNG Seed* and waits for the answer.
+func (o operations) RNGSeed(ctx context.Context, request *RNGSeedRequest) (*RNGSeedResponse, error) {
+	response := new(RNGSeedResponse)
 	if err := o.send(ctx, request, response, nil); err != nil {
 		return nil, err
 	}
@@ -7144,9 +7144,9 @@ func NewRequest(operation Operation) Request {
 	case OperationLogout:
 		return new(LogoutRequest)
 	case OperationMAC:
-		return new(MacRequest)
+		return new(MACRequest)
 	case OperationMACVerify:
-		return new(MacVerifyRequest)
+		return new(MACVerifyRequest)
 	case OperationModifyAttribute:
 		return new(ModifyAttributeRequest)
 	case OperationNotify:
@@ -7158,7 +7158,7 @@ func NewRequest(operation Operation) Request {
 	case OperationPing:
 		return new(PingRequest)
 	case OperationPKCS11:
-		return new(Pkcs11Request)
+		return new(PKCS11Request)
 	case OperationPoll:
 		return new(PollRequest)
 	case OperationProcess:
@@ -7184,9 +7184,9 @@ func NewRequest(operation Operation) Request {
 	case OperationRevoke:
 		return new(RevokeRequest)
 	case OperationRNGRetrieve:
-		return new(RngRetrieveRequest)
+		return new(RNGRetrieveRequest)
 	case OperationRNGSeed:
-		return new(RngSeedRequest)
+		return new(RNGSeedRequest)
 	case OperationSetAttribute:
 		return new(SetAttributeRequest)
 	case OperationSetConstraints:
@@ -7284,9 +7284,9 @@ func NewResponse(operation Operation) Response {
 	case OperationLogout:
 		return new(LogoutResponse)
 	case OperationMAC:
-		return new(MacResponse)
+		return new(MACResponse)
 	case OperationMACVerify:
-		return new(MacVerifyResponse)
+		return new(MACVerifyResponse)
 	case OperationModifyAttribute:
 		return new(ModifyAttributeResponse)
 	case OperationNotify:
@@ -7298,7 +7298,7 @@ func NewResponse(operation Operation) Response {
 	case OperationPing:
 		return new(PingResponse)
 	case OperationPKCS11:
-		return new(Pkcs11Response)
+		return new(PKCS11Response)
 	case OperationPoll:
 		return new(PollResponse)
 	case OperationProcess:
@@ -7324,9 +7324,9 @@ func NewResponse(operation Operation) Response {
 	case OperationRevoke:
 		return new(RevokeResponse)
 	case OperationRNGRetrieve:
-		return new(RngRetrieveResponse)
+		return new(RNGRetrieveResponse)
 	case OperationRNGSeed:
-		return new(RngSeedResponse)
+		return new(RNGSeedResponse)
 	case OperationSetAttribute:
 		return new(SetAttributeResponse)
 	case OperationSetConstraints:

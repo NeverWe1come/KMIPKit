@@ -57,7 +57,9 @@ If the build does not find OpenSSL, see
 [troubleshooting](rust/troubleshooting.md#the-build-does-not-find-openssl).
 
 [Installing and running](java/install.md) has the rest: a release build,
-Maven and Gradle, where the native library is looked for, the native-access
+[the files of a release](java/install.md#from-the-files-of-a-release) (the
+jar, and the native library from the archive of the C release), Maven and
+Gradle, where the native library is looked for, the native-access
 flag, the module path, the systems tested.
 
 ## The first request
@@ -79,6 +81,7 @@ import io.github.kmipkit.GetRequest;
 import io.github.kmipkit.GetResponse;
 import io.github.kmipkit.Id;
 import io.github.kmipkit.KmipException;
+import io.github.kmipkit.Profile;
 import io.github.kmipkit.spec.CryptographicAlgorithm;
 import io.github.kmipkit.spec.CryptographicUsageMask;
 import io.github.kmipkit.spec.ObjectType;
@@ -97,6 +100,10 @@ import java.util.Arrays;
  * KMIP_HOST=kms.example.com KMIP_CA=ca.pem KMIP_CERT=client.pem KMIP_KEY=client.key \
  *     java --enable-native-access=ALL-UNNAMED -cp kmipkit-0.1.0.jar Quickstart.java
  * </pre>
+ *
+ * <p>With a server this library has a profile for, name it in KMIP_PROFILE,
+ * the product and then its version: {@code KMIP_PROFILE="Cosmian KMS 5.30.0"}.
+ * Without one the client speaks standard KMIP.
  */
 public final class Quickstart {
     private Quickstart() {}
@@ -130,6 +137,17 @@ public final class Quickstart {
         String key = System.getenv("KMIP_KEY");
         if (certificate != null && key != null) {
             options.certificateFile(Path.of(certificate)).keyFile(Path.of(key));
+        }
+
+        // The server's product and version, if it does not follow KMIP in
+        // everything: its profile sets what the client must do for it. A
+        // profile the library does not have is an error here, before
+        // anything is sent. Without one the client speaks standard KMIP.
+        //   options.profile(Profile.find("Cosmian KMS", "5.30.0"));
+        String profile = System.getenv("KMIP_PROFILE");
+        if (profile != null) {
+            int space = profile.lastIndexOf(' ');
+            options.profile(Profile.find(profile.substring(0, Math.max(space, 0)), profile.substring(space + 1)));
         }
 
         // Connecting agrees on the newest KMIP version both ends speak. The
@@ -210,6 +228,22 @@ export KMIP_HOST=kms.example.com KMIP_PORT=5696
 export KMIP_CA=ca.pem                                # who signed the server's certificate
 export KMIP_CERT=client.pem KMIP_KEY=client.key      # who you are, if the server asks
 ```
+
+**A server that does not follow KMIP in everything** needs its profile: the
+settings the library has for that product and version, so that the program
+itself stays standard. For Cosmian KMS 5.30.0, which writes some attributes
+and names its own way, the quickstart takes it from the environment:
+
+```bash
+export KMIP_PROFILE="Cosmian KMS 5.30.0"
+```
+
+In a program of your own it is one line,
+`options.profile(Profile.find("Cosmian KMS", "5.30.0"))`; without it the
+client speaks standard KMIP. The products and versions the library has
+profiles for, and what each sets, are in
+[a server's profile](java/connecting.md#a-servers-profile). When a server
+refuses something a profile fixes, the error's hint names the profile.
 
 **When it fails** it says why, and usually what to check:
 

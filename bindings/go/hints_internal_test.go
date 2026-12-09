@@ -7,7 +7,7 @@ import "testing"
 func TestInGo(t *testing.T) {
 	cases := []struct{ c, goText string }{
 		{"build it with `unreadable_attributes = KMIP_UNREADABLE_ATTRIBUTES_KEEP` in `kmip_options`",
-			"build it with `UnreadableAttributes = UnreadableAttributesKeep` in `Options`"},
+			"build it with `Options.UnreadableAttributes = UnreadableAttributesKeep`"},
 		{"ask with `kmip_query` with `KMIP_QUERY_FUNCTION_QUERY_OPERATIONS`",
 			"ask with `Client.Query` with `QueryFunctionQueryOperations`"},
 		{"see `kmip_client_version`; ask later with `kmip_poll`",
@@ -15,7 +15,7 @@ func TestInGo(t *testing.T) {
 		{"(`kmip_options.timeout_ms`), (`kmip_options.https_path`), `kmip_client_add_credential`",
 			"(`Options.Timeout`), (`Options.HTTPSPath`), `Client.AddCredential`"},
 		{"`certificate_file` and `key_file` of `kmip_options`; `max_delay_ms`",
-			"`CertificateFile` and `KeyFile` of `Options`; `MaxDelay`"},
+			"`Options.CertificateFile` and `Options.KeyFile`; `Retry.MaxDelay`"},
 		// A server that does not read a form: the setting, and the profile.
 		{"the server may not read masks written with the names of their bits: " +
 			"`mask_names = KMIP_MASK_NAMES_NUMBER` in `kmip_options` or `kmip_call` writes their " +
@@ -23,7 +23,7 @@ func TestInGo(t *testing.T) {
 			"profile for, `profile_product` and `profile_version` of `kmip_options` sets " +
 			"everything it needs: `\"Cosmian KMS\"` and `\"5.30.0\"`.",
 			"the server may not read masks written with the names of their bits: " +
-				"`MaskNames = MaskNamesNumber` in `Options` or `CallOptions` writes their " +
+				"`Options.MaskNames` or `CallOptions.MaskNames` set to `MaskNamesNumber` writes their " +
 				"numbers instead, which is KMIP too. If the server is a product this library has a " +
 				"profile for, `Options.Profile` sets " +
 				"everything it needs: `FindProfile(\"Cosmian KMS\", \"5.30.0\")`."},
@@ -40,13 +40,16 @@ func TestInGo(t *testing.T) {
 				"(`Options.Versions`), or not offer this encoding (`Options.Encoding`). " +
 				"To see what it answers, `Client.SendRaw` on a connection in TTLV gives the payload unread."},
 		{"`enumeration_names = KMIP_ENUMERATION_NAMES_HEXADECIMAL` in `kmip_options`",
-			"`EnumerationNames = EnumerationNamesHexadecimal` in `Options`"},
+			"`Options.EnumerationNames = EnumerationNamesHexadecimal`"},
 		// An answer that cannot be read: the setting that keeps it, and
 		// where the error gives it.
 		{"`keep_unread_answer` in `kmip_options` or `kmip_call` keeps their start in the error " +
 			"(`kmip_error_unread_answer`), at most `KMIP_UNREAD_ANSWER_MAX` bytes",
-			"`KeepUnreadAnswer` in `Options` or `CallOptions` keeps their start in the error " +
+			"`Options.KeepUnreadAnswer` or `CallOptions.KeepUnreadAnswer` keeps their start in the error " +
 				"(`Error.UnreadAnswer`), at most `UnreadAnswerMax` bytes"},
+		// A field two structures have, in a hint that names one of them.
+		{"check `kmip_options`: `ca_file` must be the authority, `server_name` the name",
+			"check `Options`: `Options.CAFile` must be the authority, `Options.ServerName` the name"},
 		// What has no Go counterpart, and what is not a name of the ABI,
 		// stays.
 		{"`kmip_buffer_free`, the server's own_word, `no_such_field`",

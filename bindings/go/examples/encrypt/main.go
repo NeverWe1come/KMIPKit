@@ -18,13 +18,13 @@ import (
 )
 
 // gcm is how to encrypt: AES in GCM mode, which also authenticates the data.
-// Cryptographic Parameters is a structure built as an item, field by field,
-// in any order: the library writes the fields as the specification orders
-// them.
+// CryptographicParameters has a field for each of the structure's; Item
+// writes those set, as the specification orders them.
 func gcm() *kmipkit.Item {
-	return kmipkit.Structure(kmipkit.TagCryptographicParameters,
-		kmipkit.Enumeration(kmipkit.TagBlockCipherMode, kmipkit.BlockCipherModeGCM),
-		kmipkit.Enumeration(kmipkit.TagCryptographicAlgorithm, kmipkit.CryptographicAlgorithmAES))
+	return kmipkit.CryptographicParameters{
+		BlockCipherMode:        kmipkit.BlockCipherModeGCM,
+		CryptographicAlgorithm: kmipkit.CryptographicAlgorithmAES,
+	}.Item()
 }
 
 func example(ctx context.Context, client *kmipkit.Client, key string) error {
@@ -45,17 +45,17 @@ func example(ctx context.Context, client *kmipkit.Client, key string) error {
 	}
 	// Three things come back, and all three are needed to decrypt: store
 	// them together. None of them is secret.
-	if encrypted.Data == nil || encrypted.IvCounterNonce == nil || encrypted.AuthenticatedEncryptionTag == nil {
+	if encrypted.Data == nil || encrypted.IVCounterNonce == nil || encrypted.AuthenticatedEncryptionTag == nil {
 		return errors.New("the server did not return the ciphertext, an IV and a tag")
 	}
 	fmt.Printf("%d bytes encrypted to %d (IV %d bytes, tag %d bytes)\n", len(plaintext),
-		len(encrypted.Data), len(encrypted.IvCounterNonce), len(encrypted.AuthenticatedEncryptionTag))
+		len(encrypted.Data), len(encrypted.IVCounterNonce), len(encrypted.AuthenticatedEncryptionTag))
 
 	decrypt := &kmipkit.DecryptRequest{
 		UniqueIdentifier:                      kmipkit.TextID(key),
 		CryptographicParameters:               parameters,
 		Data:                                  kmipkit.DataBytes(encrypted.Data),
-		IvCounterNonce:                        encrypted.IvCounterNonce,
+		IVCounterNonce:                        encrypted.IVCounterNonce,
 		AuthenticatedEncryptionTag:            encrypted.AuthenticatedEncryptionTag,
 		AuthenticatedEncryptionAdditionalData: context42,
 	}

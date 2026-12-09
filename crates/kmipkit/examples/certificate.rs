@@ -20,8 +20,8 @@ use kmipkit::client::WithAttributes;
 use kmipkit::protocol::Identifier;
 use kmipkit::protocol::attributes::Attribute;
 use kmipkit::protocol::objects::ManagedObject;
-use kmipkit::spec::{CertificateType, CryptographicAlgorithm, CryptographicUsageMask, Tag};
-use kmipkit::ttlv::{Ttlv, Value};
+use kmipkit::spec::{CertificateType, CryptographicAlgorithm, CryptographicUsageMask};
+use kmipkit::ttlv::Ttlv;
 use kmipkit::vendors::cosmian;
 use kmipkit::{Client, Error};
 
@@ -92,38 +92,17 @@ fn example(
     Ok(())
 }
 
-/// The subject as Cosmian KMS 5.30.0 reads it: every field of its
-/// *Certificate Attributes* structure, the empty ones too.
+/// The subject as Cosmian KMS 5.30.0 reads it: its own *Certificate
+/// Attributes* structure, which `vendors::cosmian` builds with every field,
+/// the empty ones too.
 fn cosmian_subject(common_name: &str) -> Ttlv {
-    let text = |tag: Tag, value: &str| Ttlv::new(tag, Value::TextString(value.into()));
-    let fields = [
-        (Tag::CertificateSubjectCn, common_name),
-        (Tag::CertificateSubjectO, "Example"),
-        (Tag::CertificateSubjectOu, ""),
-        (Tag::CertificateSubjectEmail, ""),
-        (Tag::CertificateSubjectC, "ES"),
-        (Tag::CertificateSubjectSt, ""),
-        (Tag::CertificateSubjectL, ""),
-        (Tag::CertificateSubjectUid, ""),
-        (Tag::CertificateSubjectSerialNumber, ""),
-        (Tag::CertificateSubjectTitle, ""),
-        (Tag::CertificateSubjectDc, ""),
-        (Tag::CertificateSubjectDnQualifier, ""),
-        (Tag::CertificateIssuerCn, ""),
-        (Tag::CertificateIssuerO, ""),
-        (Tag::CertificateIssuerOu, ""),
-        (Tag::CertificateIssuerEmail, ""),
-        (Tag::CertificateIssuerC, ""),
-        (Tag::CertificateIssuerSt, ""),
-        (Tag::CertificateIssuerL, ""),
-        (Tag::CertificateIssuerUid, ""),
-        (Tag::CertificateIssuerSerialNumber, ""),
-        (Tag::CertificateIssuerTitle, ""),
-        (Tag::CertificateIssuerDc, ""),
-        (Tag::CertificateIssuerDnQualifier, ""),
-    ];
-    let fields = fields.map(|(tag, value)| text(tag, value)).to_vec();
-    cosmian::Tag::CertificateAttributes.structure(fields)
+    cosmian::CertificateAttributes {
+        subject_cn: common_name.to_string(),
+        subject_o: "Example".into(),
+        subject_c: "ES".into(),
+        ..cosmian::CertificateAttributes::default()
+    }
+    .to_ttlv()
 }
 
 /// DER bytes as a PEM certificate.

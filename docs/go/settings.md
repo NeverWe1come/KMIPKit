@@ -64,8 +64,8 @@ How to use each: [Connecting](connecting.md).
 
 | `Options` | Default | What it decides |
 |---|---|---|
-| `Timeout` | 30 seconds | How long to wait for each read and write on the connection. |
-| `ConnectTimeout` | the timeout | How long to wait for the connection to open. |
+| `Timeout` | 30 seconds | How long to wait for each read and write on the connection, the TLS handshake's too ([which wait applies to what](#which-wait-applies-to-what)). |
+| `ConnectTimeout` | the timeout | How long to wait for the TCP connection to open, to each address of the host. |
 | `PoolWait` | for as long as it takes | How long `Pool.Acquire` (and the methods of a `Pool`) waits when every connection is in use, before failing with `StatusPoolTimeout`. |
 | `Retry` | once, at once, the requests that only read | When a request is sent again after the connection failed: a `*Retry`, below. |
 
@@ -76,6 +76,25 @@ A `time.Duration` of these three means:
 | `0` | The default. |
 | Negative (`-1`) | Waits for ever. |
 | Under a millisecond | One millisecond. |
+
+### Which wait applies to what
+
+Each wait bounds one step, never a whole call, and none of them replaces
+another: whichever step is under way is bounded by its own.
+
+| Step | Bounded by | |
+|---|---|---|
+| Waiting for a free connection of a `Pool` | `PoolWait` | Before anything is opened or sent. `StatusPoolTimeout`. |
+| Opening the TCP connection | `ConnectTimeout`, or `Timeout` when it is 0 | For each address the host has, one after the other: a host with two addresses that do not answer can take twice as long. Resolving the name is the system's and has no limit here. |
+| The TLS handshake | `Timeout` | For each read and each write of the handshake. |
+| Sending the request, reading the answer | `Timeout` | For each read and each write, not for the request as a whole: a server that sends a long answer slowly, a little within each `Timeout`, can take longer. `StatusTimeout`; the connection is closed and opened again for the next request. |
+| Waiting before sending again | `Retry.Delay`, `Backoff`, `MaxDelay` | Between attempts; each attempt has the waits above again. |
+
+So `ConnectTimeout` wins over `Timeout` only for opening the connection,
+and only when it is set; everything after that is `Timeout`. A context
+bounds a call only before it is sent, and on an `AsyncPool` while it waits
+([what a context does](concurrency.md#what-a-context-does)). The same
+waits, in Rust and C: [connections.md](../connections.md#timeouts).
 
 `Retry`, when given, is the whole rule:
 

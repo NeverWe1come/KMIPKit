@@ -22,7 +22,7 @@ import (
 
 // A text C would cut at its zero byte is refused, not sent shorter.
 func TestTextWithZeroByteIsRefused(t *testing.T) {
-	_, err := kmipkit.Encode(kmipkit.TextString(kmipkit.TagUsername, "ab\x00cd"), kmipkit.EncodingTTLV)
+	_, err := kmipkit.Encode(kmipkit.Text(kmipkit.TagUsername, "ab\x00cd"), kmipkit.EncodingTTLV)
 	expect(t, errors.Is(err, kmipkit.StatusInvalidArgument) && strings.Contains(err.Error(), "zero byte"),
 		fmt.Sprint("an item: ", err))
 
@@ -140,7 +140,7 @@ func TestItemStringFreesItsItem(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("measured with /proc/self/statm")
 	}
-	item := kmipkit.Structure(kmipkit.TagKeyValue, kmipkit.ByteString(kmipkit.TagKeyMaterial, make([]byte, 1<<20)))
+	item := kmipkit.Structure(kmipkit.TagKeyValue, kmipkit.Bytes(kmipkit.TagKeyMaterial, make([]byte, 1<<20)))
 	_ = item.String()
 	runtime.GC()
 	before := residentBytes(t)

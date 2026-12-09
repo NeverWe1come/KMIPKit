@@ -25,14 +25,74 @@ func inGo(text string) string {
 	for _, phrase := range goPhrases {
 		text = phrase.pattern.ReplaceAllString(text, phrase.goText)
 	}
+	text = twoFieldsInGo.ReplaceAllStringFunc(text, func(phrase string) string {
+		found := twoFieldsInGo.FindStringSubmatch(phrase)
+		first, firstOK := goNames[found[3]+"."+found[1]]
+		second, secondOK := goNames[found[3]+"."+found[2]]
+		if !firstOK || !secondOK {
+			return phrase
+		}
+		return "`" + first + "` and `" + second + "`"
+	})
+	text = settingInGo.ReplaceAllStringFunc(text, func(phrase string) string {
+		found := settingInGo.FindStringSubmatch(phrase)
+		field, value, structures := found[1], found[2], []string{found[3], found[4]}
+		var names []string
+		for _, structure := range structures {
+			if structure == "" {
+				continue
+			}
+			goName, ok := goNames[structure+"."+field]
+			if !ok || strings.HasPrefix(field, "kmip_") {
+				return phrase
+			}
+			names = append(names, "`"+goName+"`")
+		}
+		switch {
+		case value == "":
+			return strings.Join(names, " or ")
+		case len(names) == 1:
+			return strings.TrimSuffix(names[0], "`") + " = " + goNameOf(value) + "`"
+		default:
+			return strings.Join(names, " or ") + " set to `" + goNameOf(value) + "`"
+		}
+	})
+	named := namedStructures.FindAllStringSubmatch(text, -1)
 	return cIdentifier.ReplaceAllStringFunc(text, func(name string) string {
 		quoted, isQuoted := strings.CutPrefix(name, "`")
 		goName := goNameOf(quoted)
-		if isQuoted {
-			return "`" + goName
+		if !isQuoted {
+			return goName
 		}
-		return goName
+		// A field alone that more than one structure has: the one the
+		// hint names (check `kmip_options`: `ca_file` ...).
+		if goName == quoted || !strings.Contains(goName, ".") && !strings.HasPrefix(quoted, "kmip_") {
+			if qualified := fieldOfNamed(quoted, named); qualified != "" {
+				goName = qualified
+			}
+		}
+		return "`" + goName
 	})
+}
+
+// namedStructures are the structures of the C ABI a hint names.
+var namedStructures = regexp.MustCompile("`(kmip_[a-z_]+)`")
+
+// fieldOfNamed is the Go name of field in the one structure of named that
+// has it, or "".
+func fieldOfNamed(field string, named [][]string) string {
+	found := ""
+	for _, structure := range named {
+		goName, ok := goNames[structure[1]+"."+field]
+		if !ok || goName == found {
+			continue
+		}
+		if found != "" {
+			return ""
+		}
+		found = goName
+	}
+	return found
 }
 
 // goPhrases are what the library says in C in more than one name and Go
@@ -47,6 +107,19 @@ var goPhrases = []struct {
 	{regexp.MustCompile("`profile_product` and `profile_version` of `kmip_options`"), "`Options.Profile`"},
 	{regexp.MustCompile("`(\"[^\"`]+\")` and `(\"[^\"`]+\")`"), "`FindProfile($1, $2)`"},
 }
+
+// settingInGo is a field of a structure of the C ABI as the library names
+// it in a hint: alone or with the value to give it, in one structure or
+// either of two (`mask_names = KMIP_MASK_NAMES_NUMBER` in `kmip_options` or
+// `kmip_call`). Go says it as fields of Go structures:
+// `Options.MaskNames` or `CallOptions.MaskNames` set to `MaskNamesNumber`;
+// `Options.UnreadableAttributes = UnreadableAttributesKeep`.
+var settingInGo = regexp.MustCompile("`([a-z][a-z0-9_]*)(?: = (KMIP_[A-Z0-9_]+))?` (?:in|of) `(kmip_[a-z_]+)`(?: or `(kmip_[a-z_]+)`)?")
+
+// twoFieldsInGo is two fields of one structure (`certificate_file` and
+// `key_file` of `kmip_options`): `Options.CertificateFile` and
+// `Options.KeyFile` in Go.
+var twoFieldsInGo = regexp.MustCompile("`([a-z][a-z0-9_]*)` and `([a-z][a-z0-9_]*)` of `(kmip_[a-z_]+)`")
 
 // goNameOf is the Go name of a name of the C ABI, or the name itself.
 func goNameOf(name string) string {

@@ -407,7 +407,7 @@ def run_listener(certificates: Path) -> str:
             Item.structure(
                 Tag.KEY_BLOCK,
                 Item.enumeration(Tag.KEY_FORMAT_TYPE, KeyFormatType.RAW),
-                Item.structure(Tag.KEY_VALUE, Item.byte_string(Tag.KEY_MATERIAL, bytes([7] * 32))),
+                Item.structure(Tag.KEY_VALUE, Item.bytes(Tag.KEY_MATERIAL, bytes([7] * 32))),
                 Item.enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES),
                 Item.integer(Tag.CRYPTOGRAPHIC_LENGTH, 256),
             ),

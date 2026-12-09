@@ -19,9 +19,10 @@ Program: [`Encrypt.java`](../../bindings/java/examples/Encrypt.java).
 
 ```java
 // How to encrypt: AES in GCM mode, which also authenticates the data.
-Item gcm = Item.structure(Tag.CRYPTOGRAPHIC_PARAMETERS,
-    Item.enumeration(Tag.BLOCK_CIPHER_MODE, BlockCipherMode.GCM),
-    Item.enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES));
+Item gcm = new CryptographicParameters()
+    .blockCipherMode(BlockCipherMode.GCM)
+    .cryptographicAlgorithm(CryptographicAlgorithm.AES)
+    .item();
 byte[] plaintext = "the invoice of March".getBytes(StandardCharsets.UTF_8);
 // Authenticated but not encrypted: decrypting with other additional data fails.
 byte[] context = "customer 42".getBytes(StandardCharsets.UTF_8);
@@ -76,10 +77,11 @@ Program: [`Sign.java`](../../bindings/java/examples/Sign.java).
 
 ```java
 // RSASSA-PSS with SHA-256, said in every request.
-Item pss = Item.structure(Tag.CRYPTOGRAPHIC_PARAMETERS,
-    Item.enumeration(Tag.PADDING_METHOD, PaddingMethod.PSS),
-    Item.enumeration(Tag.HASHING_ALGORITHM, HashingAlgorithm.SHA_256),
-    Item.enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.RSA));
+Item pss = new CryptographicParameters()
+    .paddingMethod(PaddingMethod.PSS)
+    .hashingAlgorithm(HashingAlgorithm.SHA_256)
+    .cryptographicAlgorithm(CryptographicAlgorithm.RSA)
+    .item();
 byte[] document = "pay 100 to Ana".getBytes(StandardCharsets.UTF_8);
 
 byte[] signed = client.sign(new SignRequest()
@@ -117,8 +119,7 @@ boolean authentic = checked.validityIndicator() == ValidityIndicator.VALID;
 
 // A digest: no key, the algorithm in the parameters.
 byte[] digest = client.hash(new HashRequest()
-    .cryptographicParameters(Item.structure(Tag.CRYPTOGRAPHIC_PARAMETERS,
-        Item.enumeration(Tag.HASHING_ALGORITHM, HashingAlgorithm.SHA_256)))
+    .cryptographicParameters(new CryptographicParameters().hashingAlgorithm(HashingAlgorithm.SHA_256).item())
     .data(message)).data();
 
 // Random bytes from the server's generator.

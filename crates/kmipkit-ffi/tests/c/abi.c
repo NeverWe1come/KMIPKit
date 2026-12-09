@@ -2185,6 +2185,98 @@ static void test_unread_answer(void)
     kmip_client_free(client);
 }
 
+/* Whether two items are the same in TTLV. */
+static bool same_item(const kmip_item *a, const kmip_item *b)
+{
+    kmip_buffer left = KMIP_BUFFER_INIT, right = KMIP_BUFFER_INIT;
+    kmip_error *failure = NULL;
+    bool same = a != NULL && b != NULL &&
+                kmip_item_encode(a, KMIP_ENCODING_TTLV, &left, &failure) == KMIP_STATUS_OK &&
+                kmip_item_encode(b, KMIP_ENCODING_TTLV, &right, &failure) == KMIP_STATUS_OK &&
+                left.len == right.len && memcmp(left.data, right.data, left.len) == 0;
+    kmip_error_free(failure);
+    kmip_buffer_free(&left);
+    kmip_buffer_free(&right);
+    return same;
+}
+
+/* The structures made from named fields are what building them by hand gives. */
+static void test_structures_from_named_fields(void)
+{
+    /* Cryptographic Parameters, in the order of the specification whatever the order given. */
+    int32_t tag_length = 16;
+    kmip_cryptographic_parameters gcm = KMIP_CRYPTOGRAPHIC_PARAMETERS_INIT;
+    gcm.block_cipher_mode = KMIP_BLOCK_CIPHER_MODE_GCM;
+    gcm.cryptographic_algorithm = KMIP_CRYPTOGRAPHIC_ALGORITHM_AES;
+    gcm.tag_length = &tag_length;
+    kmip_item *named = kmip_item_cryptographic_parameters(&gcm);
+    kmip_item *by_hand = kmip_item_structure(KMIP_TAG_CRYPTOGRAPHIC_PARAMETERS);
+    kmip_item_add(by_hand, kmip_item_enumeration(KMIP_TAG_BLOCK_CIPHER_MODE,
+                                                 KMIP_BLOCK_CIPHER_MODE_GCM));
+    kmip_item_add(by_hand, kmip_item_enumeration(KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM,
+                                                 KMIP_CRYPTOGRAPHIC_ALGORITHM_AES));
+    kmip_item_add(by_hand, kmip_item_integer(KMIP_TAG_TAG_LENGTH, 16));
+    CHECK(same_item(named, by_hand));
+    kmip_item_free(named);
+    kmip_item_free(by_hand);
+
+    /* Without its size, refused. */
+    kmip_cryptographic_parameters unsized = {0};
+    CHECK(kmip_item_cryptographic_parameters(&unsized) == NULL);
+
+    /* A symmetric key for Register, as abi.c builds one by hand. */
+    static const uint8_t bytes[16] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
+    named = kmip_item_symmetric_key(kmip_item_key_block(
+        KMIP_KEY_FORMAT_TYPE_RAW, bytes, sizeof bytes, KMIP_CRYPTOGRAPHIC_ALGORITHM_AES, 128));
+    by_hand = symmetric_key();
+    CHECK(same_item(named, by_hand));
+    kmip_item_free(named);
+    kmip_item_free(by_hand);
+    /* A null block: nothing, and nothing leaks. */
+    CHECK(kmip_item_symmetric_key(NULL) == NULL);
+
+    /* Revocation Reason, with and without its message. */
+    named = kmip_item_revocation_reason(KMIP_REVOCATION_REASON_CODE_KEY_COMPROMISE, "lost");
+    by_hand = kmip_item_structure(KMIP_TAG_REVOCATION_REASON);
+    kmip_item_add(by_hand, kmip_item_enumeration(KMIP_TAG_REVOCATION_REASON_CODE,
+                                                 KMIP_REVOCATION_REASON_CODE_KEY_COMPROMISE));
+    kmip_item_add(by_hand, kmip_item_text(KMIP_TAG_REVOCATION_MESSAGE, "lost"));
+    CHECK(same_item(named, by_hand));
+    kmip_item_free(named);
+    kmip_item_free(by_hand);
+    named = kmip_item_revocation_reason(KMIP_REVOCATION_REASON_CODE_UNSPECIFIED, NULL);
+    CHECK(named != NULL && kmip_item_count(named) == 1);
+    kmip_item_free(named);
+
+    /* Name: a structure of value and type. */
+    named = kmip_item_name("backups");
+    CHECK(named != NULL && kmip_item_tag(named) == KMIP_TAG_NAME && kmip_item_count(named) == 2);
+    kmip_item_free(named);
+
+    /* Cosmian's Certificate Attributes: every one of the 24 fields, the empty ones too. */
+    kmip_cosmian_certificate_attributes subject = KMIP_COSMIAN_CERTIFICATE_ATTRIBUTES_INIT;
+    subject.subject_cn = "www.example.com";
+    named = kmip_item_cosmian_certificate_attributes(&subject);
+    CHECK(named != NULL && kmip_item_tag(named) == KMIP_COSMIAN_TAG_CERTIFICATE_ATTRIBUTES);
+    CHECK(kmip_item_count(named) == 24);
+    kmip_bytes cn = kmip_item_get_text(kmip_item_child(named, KMIP_TAG_CERTIFICATE_SUBJECT_CN));
+    CHECK(cn.len == 15 && memcmp(cn.data, "www.example.com", 15) == 0);
+    kmip_item_free(named);
+
+    /* Protocol versions: read as one number, written as people do. */
+    kmip_item *version = kmip_item_structure(KMIP_TAG_PROTOCOL_VERSION);
+    kmip_item_add(version, kmip_item_integer(KMIP_TAG_PROTOCOL_VERSION_MAJOR, 1));
+    kmip_item_add(version, kmip_item_integer(KMIP_TAG_PROTOCOL_VERSION_MINOR, 4));
+    uint32_t number = 0;
+    CHECK(kmip_item_get_protocol_version(version, &number) && number == 0x0104);
+    CHECK(strcmp(kmip_version_name(number), "1.4") == 0);
+    CHECK(strcmp(kmip_version_name(KMIP_VERSION_2_1), "2.1") == 0);
+    CHECK(kmip_version_name(0x10000) == NULL);
+    CHECK(!kmip_item_get_protocol_version(by_hand = kmip_item_name("x"), &number));
+    kmip_item_free(by_hand);
+    kmip_item_free(version);
+}
+
 int main(void)
 {
     test_names_and_statuses();
@@ -2205,6 +2297,7 @@ int main(void)
     test_profiles_and_settings();
     test_profile_list_and_live_settings();
     test_unread_answer();
+    test_structures_from_named_fields();
     if (failures != 0) {
         fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;

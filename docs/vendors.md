@@ -69,6 +69,39 @@ client
   `extension_field` belongs to the call, not to the request structure: a
   request put in a `Batch` with `into_request()` does not carry it.
 
+### Structures of a vendor, by name
+
+A vendor's structure that programs need often has a type of its own, written
+by hand next to the generated module (`crates/kmipkit/src/vendors/structures/`)
+and reached through it. Cosmian KMS has one:
+`cosmian::CertificateAttributes`, the subject and issuer of *Certify*, with
+the 24 fields of KMIP 2.1 §4.6 by name. The server refuses the structure
+unless every field is in it, the empty ones too; `to_ttlv()` writes them
+all ([interop.md](interop.md#cosmian-kms-5300)).
+
+```rust
+use kmipkit::client::WithAttributes;
+use kmipkit::vendors::cosmian;
+
+let subject = cosmian::CertificateAttributes {
+    subject_cn: "www.example.com".into(),
+    subject_o: "Example".into(),
+    subject_c: "ES".into(),
+    ..Default::default()
+};
+client
+    .certify(&public_key)
+    .extension_attribute(subject.to_ttlv())
+    .send()?;
+```
+
+The bindings have the same structure: C
+`kmip_item_cosmian_certificate_attributes` ([vendors](c/vendors.md#cosmian-kms-the-subject-of-a-certificate)),
+Java `io.github.kmipkit.vendors.CosmianCertificateAttributes`
+([vendors](java/vendors.md)), Python `kmipkit.vendors.Cosmian.CertificateAttributes`
+([vendors](python/vendors.md)) and Go `kmipkit.CosmianCertificateAttributes`
+([vendors](go/vendors.md)).
+
 ## Receiving
 
 Every response has an `extensions` field: the fields of its payload whose tag

@@ -62,8 +62,10 @@ This page is complete by construction: a test of the binding
 func retire(ctx context.Context, client *kmipkit.Client, key kmipkit.ID) error {
 	_, err := client.Revoke(ctx, &kmipkit.RevokeRequest{
 		UniqueIdentifier: key,
-		RevocationReason: kmipkit.Structure(kmipkit.TagRevocationReason,
-			kmipkit.Enumeration(kmipkit.TagRevocationReasonCode, kmipkit.RevocationReasonCodeCessationOfOperation)),
+		RevocationReason: kmipkit.RevocationReason{
+			Code:    kmipkit.RevocationReasonCodeCessationOfOperation,
+			Message: "replaced", // optional: "" sends none
+		}.Item(),
 	})
 	if err != nil {
 		return err
@@ -90,23 +92,23 @@ func retire(ctx context.Context, client *kmipkit.Client, key kmipkit.ID) error {
 | Method | Operation | KMIP | Usually needs |
 |---|---|---|---|
 | `Encrypt` | *Encrypt* | all | `UniqueIdentifier`, `Data`; `CryptographicParameters` ([encrypt and decrypt](cryptography.md#encrypt-and-decrypt)) |
-| `Decrypt` | *Decrypt* | all | the same, `IvCounterNonce`, `AuthenticatedEncryptionTag` |
+| `Decrypt` | *Decrypt* | all | the same, `IVCounterNonce`, `AuthenticatedEncryptionTag` |
 | `Sign` | *Sign* | all | `UniqueIdentifier`, `Data` or `DigestedData` ([sign and verify](cryptography.md#sign-and-verify)) |
 | `SignatureVerify` | *Signature Verify* | all | `UniqueIdentifier`, `Data`, `SignatureData` |
-| `Mac` | *MAC* | all | `UniqueIdentifier`, `Data` ([MAC, hash and random bytes](cryptography.md#mac-hash-and-random-bytes)) |
-| `MacVerify` | *MAC Verify* | all | `UniqueIdentifier`, `Data`, `MacData` |
+| `MAC` | *MAC* | all | `UniqueIdentifier`, `Data` ([MAC, hash and random bytes](cryptography.md#mac-hash-and-random-bytes)) |
+| `MACVerify` | *MAC Verify* | all | `UniqueIdentifier`, `Data`, `MACData` |
 | `Hash` | *Hash* | all | `CryptographicParameters`, `Data` |
-| `RngRetrieve` | *RNG Retrieve* | all | `DataLength` |
-| `RngSeed` | *RNG Seed* | all | `Data` |
+| `RNGRetrieve` | *RNG Retrieve* | all | `DataLength` |
+| `RNGSeed` | *RNG Seed* | all | `Data` |
 | `Encapsulate` | *Encapsulate* | 3.0 | `UniqueIdentifier` of a public key |
 | `Decapsulate` | *Decapsulate* | 3.0 | `UniqueIdentifier` of the private key, `Data` |
-| `Pkcs11` | *PKCS#11* | all | the PKCS #11 function and its input |
+| `PKCS11` | *PKCS#11* | all | the PKCS #11 function and its input |
 
 ## The server, sessions and asynchronous requests
 
 | Method | Operation | KMIP | Usually needs |
 |---|---|---|---|
-| `DiscoverVersions` | *Discover Versions* | all | nothing; `Connect` sends it itself |
+| `DiscoverVersions` | *Discover Versions* | all | nothing; `Connect` sends it itself. `Versions()` reads its answer as `[]Version`, which print as `2.1` |
 | `Query` | *Query* | all | `QueryFunctions` ([what the server supports](connecting.md#what-the-server-supports)) |
 | `Ping` | *Ping* | 2.1, 3.0 | nothing |
 | `Login` | *Login* | all | nothing; returns a `Ticket` ([another credential](connecting.md#a-user-name-and-password-or-another-credential)) |

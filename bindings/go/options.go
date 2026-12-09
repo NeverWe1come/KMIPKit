@@ -319,11 +319,13 @@ type Options struct {
 	// Versions are the versions of KMIP to accept. One: that one, without
 	// asking the server. None: the newest both have.
 	Versions []Version
-	// Timeout is how long to wait for an answer. 0: the default; negative:
-	// for ever.
+	// Timeout is how long to wait for each read and each write on the
+	// connection, the TLS handshake's too: not for a request as a whole.
+	// 0: the default, 30 seconds; negative: for ever.
 	Timeout time.Duration
-	// ConnectTimeout is how long to wait for the connection. 0: the
-	// default; negative: for ever.
+	// ConnectTimeout is how long to wait for the TCP connection to open,
+	// to each address of the host; after that, Timeout applies. 0: the
+	// default, Timeout; negative: for ever.
 	ConnectTimeout time.Duration
 	// MaxMessageSize is the largest message accepted, in bytes. 0: the
 	// default; negative is refused.

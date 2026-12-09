@@ -31,6 +31,11 @@
  *   pool of them (kmip_pool), a list of attributes (kmip_attributes), a batch
  *   (kmip_batch) and an item of a message (kmip_item), with which any
  *   structure of KMIP that the header does not spell out is built and read.
+ *   The structures almost every program builds have a function that makes
+ *   the item from named fields: kmip_item_name, kmip_item_revocation_reason,
+ *   kmip_item_cryptographic_parameters, kmip_item_cryptographic_domain_parameters,
+ *   kmip_item_key_block with kmip_item_symmetric_key and the other objects
+ *   of Register, kmip_item_cosmian_certificate_attributes for Cosmian KMS.
  *
  * THE RULES
  *
@@ -56,7 +61,8 @@
  *
  *   What the caller gives is only read during the call. Nothing given is
  *   kept, except where a function says it takes ownership (kmip_item_add,
- *   kmip_attributes_add_item, kmip_attributes_add_raw) and the functions of
+ *   kmip_attributes_add_item, kmip_attributes_add_raw, the key block given
+ *   to kmip_item_symmetric_key and the like) and the functions of
  *   a trace, a completion, a transport or a handler, which must stay valid,
  *   with the `user` given with them, as long as what uses them.
  *
@@ -992,6 +998,366 @@ kmip_status kmip_object_key_bytes(
     kmip_buffer *out,
     kmip_error **error);
 
+/* ---- structures ---- */
+
+/**
+ * A *Name* of type *Uninterpreted Text String*: the attribute that
+ * *Add Attribute*, *Modify Attribute* and a list of attributes take. It is a
+ * structure of *Name Value* and *Name Type* in KMIP 2.x and a Text String
+ * in 3.0: either form is sent as the connection's version writes it.
+ * Null if `value` is null or not UTF-8.
+ */
+kmip_item *kmip_item_name(const char *value);
+
+/**
+ * A *Revocation Reason*, what *Revoke* takes: its code
+ * (`KMIP_REVOCATION_REASON_CODE_*`) and, if `message` is not null, a
+ * *Revocation Message*. Null if `code` is 0 or `message` is not UTF-8.
+ */
+kmip_item *kmip_item_revocation_reason(uint32_t code, const char *message);
+
+/**
+ * *Cryptographic Domain Parameters*, what *Create Key Pair* takes for an
+ * elliptic curve or a DSA or DH key: a curve (`KMIP_RECOMMENDED_CURVE_*`)
+ * and the bit length of Q. 0 leaves either out.
+ */
+kmip_item *kmip_item_cryptographic_domain_parameters(
+    uint32_t recommended_curve,
+    int32_t qlength);
+
+/**
+ * *Cryptographic Parameters*: how a key is used by *Encrypt*, *Sign*,
+ * *MAC* and the other operations that take them, and an attribute. Every
+ * field is optional: an enumeration is left out with 0, a number or a
+ * Boolean with a null pointer, bytes with null `data`. Start from
+ * `KMIP_CRYPTOGRAPHIC_PARAMETERS_INIT` and set what is wanted.
+ */
+typedef struct kmip_cryptographic_parameters {
+    /**
+     * `sizeof(kmip_cryptographic_parameters)`: set by
+     * `KMIP_CRYPTOGRAPHIC_PARAMETERS_INIT`.
+     */
+    size_t size;
+    /**
+     * *Block Cipher Mode* (`KMIP_BLOCK_CIPHER_MODE_*`).
+     */
+    uint32_t block_cipher_mode;
+    /**
+     * *Padding Method* (`KMIP_PADDING_METHOD_*`).
+     */
+    uint32_t padding_method;
+    /**
+     * *Hashing Algorithm* (`KMIP_HASHING_ALGORITHM_*`).
+     */
+    uint32_t hashing_algorithm;
+    /**
+     * *Key Role Type* (`KMIP_KEY_ROLE_TYPE_*`).
+     */
+    uint32_t key_role_type;
+    /**
+     * *Digital Signature Algorithm* (`KMIP_DIGITAL_SIGNATURE_ALGORITHM_*`).
+     */
+    uint32_t digital_signature_algorithm;
+    /**
+     * *Cryptographic Algorithm* (`KMIP_CRYPTOGRAPHIC_ALGORITHM_*`).
+     */
+    uint32_t cryptographic_algorithm;
+    /**
+     * *Random IV*: whether the server generates the IV.
+     */
+    const bool *random_iv;
+    /**
+     * *IV Length*, in bytes.
+     */
+    const int32_t *iv_length;
+    /**
+     * *Tag Length*, in bytes, for authenticated encryption.
+     */
+    const int32_t *tag_length;
+    /**
+     * *Fixed Field Length*, in bits.
+     */
+    const int32_t *fixed_field_length;
+    /**
+     * *Invocation Field Length*, in bits.
+     */
+    const int32_t *invocation_field_length;
+    /**
+     * *Counter Length*, in bits.
+     */
+    const int32_t *counter_length;
+    /**
+     * *Initial Counter Value*.
+     */
+    const int32_t *initial_counter_value;
+    /**
+     * *Salt Length*, in bytes.
+     */
+    const int32_t *salt_length;
+    /**
+     * *Mask Generator* (`KMIP_MASK_GENERATOR_*`); MGF1 if absent.
+     */
+    uint32_t mask_generator;
+    /**
+     * *Mask Generator Hashing Algorithm*; SHA-1 if absent.
+     */
+    uint32_t mask_generator_hashing_algorithm;
+    /**
+     * *P Source*: the encoding input P of OAEP.
+     */
+    kmip_bytes p_source;
+    /**
+     * *Trailer Field* of PSS.
+     */
+    const int32_t *trailer_field;
+    /**
+     * *KEM Algorithm* (`KMIP_KEM_ALGORITHM_*`). KMIP 3.0.
+     */
+    uint32_t kem_algorithm;
+    /**
+     * *Deterministic*. KMIP 3.0.
+     */
+    const bool *deterministic;
+    /**
+     * *Context String*. KMIP 3.0.
+     */
+    kmip_bytes context_string;
+    /**
+     * *Input Key Material*. KMIP 3.0.
+     */
+    kmip_bytes input_key_material;
+    /**
+     * *Internal*. KMIP 3.0.
+     */
+    const bool *internal;
+    /**
+     * *External Mu*, for ML-DSA. KMIP 3.0.
+     */
+    const bool *external_mu;
+    /**
+     * *Random*. KMIP 3.0.
+     */
+    kmip_bytes random;
+} kmip_cryptographic_parameters;
+
+/** A `kmip_cryptographic_parameters` with nothing set. */
+#ifdef __cplusplus
+#define KMIP_CRYPTOGRAPHIC_PARAMETERS_INIT \
+    ([] { kmip_cryptographic_parameters value = kmip_cryptographic_parameters(); value.size = sizeof(kmip_cryptographic_parameters); return value; }())
+#else
+#define KMIP_CRYPTOGRAPHIC_PARAMETERS_INIT { .size = sizeof(kmip_cryptographic_parameters) }
+#endif
+
+/**
+ * The *Cryptographic Parameters* `parameters` says, as an item: for the
+ * `cryptographic_parameters` of a request, or an attribute
+ * (`kmip_attributes_add_item`). A field of KMIP 3.0 makes a request of an
+ * older version fail when it is sent, as the Rust API does. Null if
+ * `parameters` is null or does not start from its `_INIT` macro.
+ */
+kmip_item *kmip_item_cryptographic_parameters(const kmip_cryptographic_parameters *parameters);
+
+/**
+ * A *Key Block* in the clear, not wrapped: the `key_material` bytes in the
+ * format `key_format_type` (`KMIP_KEY_FORMAT_TYPE_RAW`, `_OPAQUE`,
+ * `_PKCS_8`, `_PKCS_1`, `_X_509`...), with its algorithm
+ * (`KMIP_CRYPTOGRAPHIC_ALGORITHM_*`) and its length in bits, each left out
+ * with 0. What `kmip_item_symmetric_key` and the others below hold. Null
+ * if `key_format_type` is 0 or `key_material` is null.
+ */
+kmip_item *kmip_item_key_block(
+    uint32_t key_format_type,
+    const uint8_t *key_material,
+    size_t len,
+    uint32_t cryptographic_algorithm,
+    int32_t cryptographic_length);
+
+/**
+ * A *Symmetric Key*: what *Register* takes for a key the program has
+ * (`object` of `kmip_register_request`, with `object_type`
+ * `KMIP_OBJECT_TYPE_SYMMETRIC_KEY`). The key block is given away, as
+ * `kmip_item_add` gives a child. Null if `key_block` is null or not a key
+ * block.
+ */
+kmip_item *kmip_item_symmetric_key(kmip_item *key_block);
+
+/**
+ * A *Private Key* around a key block given away, as
+ * `kmip_item_symmetric_key`.
+ */
+kmip_item *kmip_item_private_key(kmip_item *key_block);
+
+/**
+ * A *Public Key* around a key block given away, as
+ * `kmip_item_symmetric_key`.
+ */
+kmip_item *kmip_item_public_key(kmip_item *key_block);
+
+/**
+ * A *Secret Data* of type `secret_data_type`
+ * (`KMIP_SECRET_DATA_TYPE_PASSWORD`...) around a key block given away
+ * (usually in the *Opaque* format), as `kmip_item_symmetric_key`. Null if
+ * the type is 0 or `key_block` is null or not a key block.
+ */
+kmip_item *kmip_item_secret_data(uint32_t secret_data_type, kmip_item *key_block);
+
+/**
+ * A *Certificate* of type `certificate_type`
+ * (`KMIP_CERTIFICATE_TYPE_X_509`...) with its `value` (DER for X.509): what
+ * *Register* takes for a certificate. Null if the type is 0 or `value` is
+ * null.
+ */
+kmip_item *kmip_item_certificate(uint32_t certificate_type, const uint8_t *value, size_t len);
+
+/**
+ * The version a *Protocol Version* item says (one of the `protocol_versions`
+ * of a Discover Versions response), as the header numbers versions:
+ * major × 256 + minor, `KMIP_VERSION_2_1` for 2.1. A server may list
+ * versions this library does not speak (1.4): they are numbered the same
+ * way. `kmip_version_name` writes it as people do. False, and `version`
+ * untouched, if the item is not a Protocol Version.
+ */
+bool kmip_item_get_protocol_version(const kmip_item *item, uint32_t *version);
+
+/**
+ * A version as people write it: `"2.1"` for `KMIP_VERSION_2_1` (or a
+ * number from `kmip_client_version`, `kmip_item_get_protocol_version`),
+ * `"1.4"` for a version this library does not speak. The text belongs to
+ * the library and lives as long as it: it is not freed. Null if `version`
+ * is above 0xFFFF.
+ */
+const char *kmip_version_name(uint32_t version);
+
+/**
+ * The fields of Cosmian KMS's *Certificate Attributes* (its tag 0x540001):
+ * the subject and issuer of the certificate *Certify* makes, as that
+ * server reads them, which it wants instead of the attributes KMIP
+ * defines for them, *Certificate Subject CN* and the others
+ * (`docs/interop.md`). Each is C text, and null is an empty field. Start
+ * from `KMIP_COSMIAN_CERTIFICATE_ATTRIBUTES_INIT`.
+ */
+typedef struct kmip_cosmian_certificate_attributes {
+    /**
+     * `sizeof(kmip_cosmian_certificate_attributes)`: set by
+     * `KMIP_COSMIAN_CERTIFICATE_ATTRIBUTES_INIT`.
+     */
+    size_t size;
+    /**
+     * *Certificate Subject CN*: the common name.
+     */
+    const char *subject_cn;
+    /**
+     * *Certificate Subject O*: the organization.
+     */
+    const char *subject_o;
+    /**
+     * *Certificate Subject OU*: the organizational unit.
+     */
+    const char *subject_ou;
+    /**
+     * *Certificate Subject Email*.
+     */
+    const char *subject_email;
+    /**
+     * *Certificate Subject C*: the country.
+     */
+    const char *subject_c;
+    /**
+     * *Certificate Subject ST*: the state or province.
+     */
+    const char *subject_st;
+    /**
+     * *Certificate Subject L*: the locality.
+     */
+    const char *subject_l;
+    /**
+     * *Certificate Subject UID*.
+     */
+    const char *subject_uid;
+    /**
+     * *Certificate Subject Serial Number*.
+     */
+    const char *subject_serial_number;
+    /**
+     * *Certificate Subject Title*.
+     */
+    const char *subject_title;
+    /**
+     * *Certificate Subject DC*: the domain component.
+     */
+    const char *subject_dc;
+    /**
+     * *Certificate Subject DN Qualifier*.
+     */
+    const char *subject_dn_qualifier;
+    /**
+     * *Certificate Issuer CN*.
+     */
+    const char *issuer_cn;
+    /**
+     * *Certificate Issuer O*.
+     */
+    const char *issuer_o;
+    /**
+     * *Certificate Issuer OU*.
+     */
+    const char *issuer_ou;
+    /**
+     * *Certificate Issuer Email*.
+     */
+    const char *issuer_email;
+    /**
+     * *Certificate Issuer C*.
+     */
+    const char *issuer_c;
+    /**
+     * *Certificate Issuer ST*.
+     */
+    const char *issuer_st;
+    /**
+     * *Certificate Issuer L*.
+     */
+    const char *issuer_l;
+    /**
+     * *Certificate Issuer UID*.
+     */
+    const char *issuer_uid;
+    /**
+     * *Certificate Issuer Serial Number*.
+     */
+    const char *issuer_serial_number;
+    /**
+     * *Certificate Issuer Title*.
+     */
+    const char *issuer_title;
+    /**
+     * *Certificate Issuer DC*.
+     */
+    const char *issuer_dc;
+    /**
+     * *Certificate Issuer DN Qualifier*.
+     */
+    const char *issuer_dn_qualifier;
+} kmip_cosmian_certificate_attributes;
+
+/** A `kmip_cosmian_certificate_attributes` with nothing set. */
+#ifdef __cplusplus
+#define KMIP_COSMIAN_CERTIFICATE_ATTRIBUTES_INIT \
+    ([] { kmip_cosmian_certificate_attributes value = kmip_cosmian_certificate_attributes(); value.size = sizeof(kmip_cosmian_certificate_attributes); return value; }())
+#else
+#define KMIP_COSMIAN_CERTIFICATE_ATTRIBUTES_INIT { .size = sizeof(kmip_cosmian_certificate_attributes) }
+#endif
+
+/**
+ * Cosmian KMS's *Certificate Attributes* structure with every field, the
+ * empty ones too, as `kmipkit::vendors::cosmian::CertificateAttributes`
+ * writes it: an attribute of the vendor for a *Certify* request
+ * (`kmip_attributes_add_raw`). Null if `attributes` is null, does not start
+ * from its `_INIT` macro, or has text that is not UTF-8.
+ */
+kmip_item *kmip_item_cosmian_certificate_attributes(
+    const kmip_cosmian_certificate_attributes *attributes);
+
 /* ---- attributes ---- */
 
 /**
@@ -1351,13 +1717,17 @@ typedef struct kmip_options {
      */
     kmip_u32_list versions;
     /**
-     * How long to wait for each read and each write, in milliseconds.
-     * 0: the default, 30 seconds; negative: for ever.
+     * How long to wait for each read and each write, in milliseconds: the
+     * TLS handshake, writing a request, each part of reading its response,
+     * and opening the connection unless `connect_timeout_ms` is set. A
+     * limit on each wait, not on a whole call. 0: the default, 30 seconds;
+     * negative: for ever.
      */
     int64_t timeout_ms;
     /**
-     * How long to wait for the connection to open, in milliseconds. 0: the
-     * default, as long as `timeout_ms` says; negative: for ever.
+     * How long to wait for the connection to open (each address of the
+     * host is given this long), in milliseconds; then `timeout_ms` applies.
+     * 0: the default, as long as `timeout_ms` says; negative: for ever.
      */
     int64_t connect_timeout_ms;
     /**

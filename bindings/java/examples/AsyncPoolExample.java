@@ -3,6 +3,7 @@ import io.github.kmipkit.AsyncPool;
 import io.github.kmipkit.Attributes;
 import io.github.kmipkit.ClientOptions;
 import io.github.kmipkit.CreateRequest;
+import io.github.kmipkit.CryptographicParameters;
 import io.github.kmipkit.DestroyRequest;
 import io.github.kmipkit.EncryptResponse;
 import io.github.kmipkit.EncryptRequest;
@@ -59,9 +60,10 @@ public final class AsyncPoolExample {
         // the server on the version of KMIP.
         ClientOptions options = Common.options().retry(Retry.of(3, Duration.ofMillis(100)));
         try (AsyncPool pool = AsyncPool.open(options, CONNECTIONS)) {
-            Item parameters = Item.structure(Tag.CRYPTOGRAPHIC_PARAMETERS,
-                Item.enumeration(Tag.BLOCK_CIPHER_MODE, BlockCipherMode.GCM),
-                Item.enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES));
+            Item parameters = new CryptographicParameters()
+                .blockCipherMode(BlockCipherMode.GCM)
+                .cryptographicAlgorithm(CryptographicAlgorithm.AES)
+                .item();
             // join() waits for one answer: here, the key, before anything else.
             String key = pool.create(new CreateRequest()
                     .objectType(ObjectType.SYMMETRIC_KEY)

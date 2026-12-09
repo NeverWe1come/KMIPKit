@@ -82,12 +82,11 @@ static kmip_status example(kmip_error **error)
     }
     printf("the server speaks KMIP ");
     for (size_t i = 0; i < versions.protocol_versions.count; i++) {
-        /* A Protocol Version is a structure, read as an item: two Integers. */
-        const kmip_item *item = versions.protocol_versions.items[i];
-        int32_t major = 0, minor = 0;
-        kmip_item_get_integer(kmip_item_child(item, KMIP_TAG_PROTOCOL_VERSION_MAJOR), &major);
-        kmip_item_get_integer(kmip_item_child(item, KMIP_TAG_PROTOCOL_VERSION_MINOR), &minor);
-        printf("%s%d.%d", i > 0 ? ", " : "", (int)major, (int)minor);
+        /* A Protocol Version is an item, read as one number: 2.1 is 0x0201. */
+        uint32_t version = 0;
+        if (kmip_item_get_protocol_version(versions.protocol_versions.items[i], &version)) {
+            printf("%s%s", i > 0 ? ", " : "", kmip_version_name(version));
+        }
     }
     printf("\n");
 

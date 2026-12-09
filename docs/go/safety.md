@@ -138,7 +138,7 @@ at all.
 |---|---|
 | The library's own memory | Erased (overwritten with zeros) when freed, as [secrets.md](../secrets.md#what-is-erased-and-when) lists. |
 | C memory the binding uses to pass a request or read a response | Lives for one call. Every byte of it is overwritten with zeros when the call ends, then freed. |
-| A `[]byte` the program gave (`DataBytes(b)`, `ByteString(tag, b)`, `Options.KeyPEM`) | The program's: the binding copies it into C and keeps nothing. |
+| A `[]byte` the program gave (`DataBytes(b)`, `Bytes(tag, b)`, `Options.KeyPEM`) | The program's: the binding copies it into C and keeps nothing. |
 | A `Secret` in a response (`Data`, `ObjectKeyBytes(...)`, `RawTTLV`...) | A fresh slice on the Go heap. `Wipe` on the response erases every secret it holds, its raw message included; `Wipe` on the slice erases that one. |
 | An `*Item` (the object of a *Get*, a credential built by hand) | Its `Bytes` are a plain slice: `item.Wipe()` overwrites them, and those of every item inside. |
 | A `string` (`SecretText`, a password in an item, an identifier) | Cannot be erased in Go. |
@@ -154,7 +154,7 @@ is not to take it out: [use the key on the server](cryptography.md).
 
 | Printing | Shows |
 |---|---|
-| `fmt` of a request or a response (`%v`, `%+v`) | Every `Secret` field as `<redacted>`, every `*Item` as its description, the attributes as theirs. Plain `[]byte` fields, which KMIP does not count as secret (an IV, a signature, additional authenticated data), print as numbers: `IvCounterNonce:[1 2]`. |
+| `fmt` of a request or a response (`%v`, `%+v`) | Every `Secret` field as `<redacted>`, every `*Item` as its description, the attributes as theirs. Plain `[]byte` fields, which KMIP does not count as secret (an IV, a signature, additional authenticated data), print as numbers: `IVCounterNonce:[1 2]`. |
 | `fmt` and `json.Marshal` of an `*Item` | Its description (`Item.String`, `GoString`, `Format`, `MarshalJSON`), for every verb: every Byte String and Big Integer as its size, `KeyMaterial: (32 bytes, hidden)`; a *Password* as `Password: (hidden)`. |
 | `fmt` of `Options`, `ListenerOptions` | `KeyPEM`, `PKCS12`, `PKCS12Password`, `Password` as `<redacted>`. The user name, the host and the paths of files are shown. `json.Marshal` of an `Options` fails (its `Trace` is a function). |
 | `fmt` of a `Batch`, `BatchResults`, `Pending` | The operations and how many failed; nothing they hold. Each has `String`, `GoString` and `Format` for every verb, and `BatchResults` a `MarshalJSON` that writes the same. |

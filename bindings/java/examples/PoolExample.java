@@ -1,6 +1,7 @@
 import io.github.kmipkit.ActivateRequest;
 import io.github.kmipkit.Client;
 import io.github.kmipkit.ClientOptions;
+import io.github.kmipkit.CryptographicParameters;
 import io.github.kmipkit.EncryptRequest;
 import io.github.kmipkit.Item;
 import io.github.kmipkit.KmipException;
@@ -9,7 +10,6 @@ import io.github.kmipkit.Retry;
 import io.github.kmipkit.spec.BlockCipherMode;
 import io.github.kmipkit.spec.CryptographicAlgorithm;
 import io.github.kmipkit.spec.CryptographicUsageMask;
-import io.github.kmipkit.spec.Tag;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -35,9 +35,10 @@ public final class PoolExample {
     private PoolExample() {}
 
     static void work(Pool pool, String key, int number) {
-        Item parameters = Item.structure(Tag.CRYPTOGRAPHIC_PARAMETERS,
-            Item.enumeration(Tag.BLOCK_CIPHER_MODE, BlockCipherMode.GCM),
-            Item.enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES));
+        Item parameters = new CryptographicParameters()
+            .blockCipherMode(BlockCipherMode.GCM)
+            .cryptographicAlgorithm(CryptographicAlgorithm.AES)
+            .item();
         for (int message = 0; message < MESSAGES; message++) {
             // Waits here if the three connections are in use. Closing the
             // client gives the connection back.

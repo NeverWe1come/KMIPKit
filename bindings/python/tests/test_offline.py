@@ -40,6 +40,8 @@ NOT_WRAPPED = {
     "kmip_item_copy_text": "Item.get_text reads it without a copy",
     # kmip_profile_find says the same and gives the profile found.
     "kmip_profile_check": "Profile.find calls kmip_profile_find",
+    # str(Version) writes the same text (test_structures.py compares them).
+    "kmip_version_name": "str(Version) writes it",
 }
 
 
@@ -179,7 +181,7 @@ def test_every_type_of_item() -> None:
     assert Item.big_integer(Tag.MODULUS, -1).get_bytes() == b"\xff"
     assert Item.boolean(Tag.SENSITIVE, True).get_boolean() is True
     assert Item.text(Tag.OBJECT_GROUP, "group").get_text() == "group"
-    assert Item.byte_string(Tag.KEY_MATERIAL, b"\x00\x01").get_bytes() == b"\x00\x01"
+    assert Item.bytes(Tag.KEY_MATERIAL, b"\x00\x01").get_bytes() == b"\x00\x01"
     assert Item.date_time(Tag.ACTIVATION_DATE, 1798761600).get_date_time() == 1798761600
     assert Item.interval(Tag.LEASE_TIME, 60).get_interval() == 60
     extended = Item.date_time_extended(Tag.ACTIVATION_DATE, 5)

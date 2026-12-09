@@ -32,8 +32,12 @@
  *   <li><b>What KMIP is made of:</b> an object's attributes are an
  *       {@link Attributes} list; any structure of KMIP that is not a field of
  *       a request is an {@link Item}; an identifier is an {@link Id}. The
- *       numbers of the specification (tags, enumeration values, mask bits)
- *       are the {@code int} constants of {@link io.github.kmipkit.spec}.
+ *       structures almost every program sends are built from named fields:
+ *       {@link CryptographicParameters}, {@link Structures} (Name,
+ *       Revocation Reason, Key Block and the objects of Register...) and
+ *       {@link ProtocolVersion}. The numbers of the specification (tags,
+ *       enumeration values, mask bits) are the {@code int} constants of
+ *       {@link io.github.kmipkit.spec}.
  *   <li><b>Errors:</b> every failure is a {@link KmipException}, unchecked;
  *       {@link KmipException#kind()} says which {@link ErrorKind} it is, and
  *       {@link KmipException#hint()} what may fix it.
@@ -52,8 +56,9 @@
  *       {@link Client#validateRequest} work without sending;
  *       {@link Client#sendRaw} gives the payload of a response the library
  *       will not read, as the server sent it.
- *   <li><b>Vendors:</b> {@link Vendor}, {@link Naming} and the constants of
- *       {@link io.github.kmipkit.vendors}.
+ *   <li><b>Vendors:</b> {@link Vendor}, {@link Naming}, the constants of
+ *       {@link io.github.kmipkit.vendors} and its structures
+ *       ({@link io.github.kmipkit.vendors.CosmianCertificateAttributes}).
  *   <li><b>Servers that are not strict:</b> a server's {@link Profile}, and
  *       the settings of the connection ({@link ClientOptions#maskNames}...),
  *       of a {@link Call} and of a {@link Batch}, the most specific first

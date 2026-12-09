@@ -15,5 +15,7 @@
  * {@code vendors/} in the repository.
  *
  * <p>The products: {@link io.github.kmipkit.vendors.Cosmian}.
+ *
+ * <p>The structures a product reads in a form of its own, built from named fields (written by hand): {@link io.github.kmipkit.vendors.CosmianCertificateAttributes}.
  */
 package io.github.kmipkit.vendors;

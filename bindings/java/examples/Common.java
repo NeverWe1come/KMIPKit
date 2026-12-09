@@ -8,6 +8,7 @@ import io.github.kmipkit.Item;
 import io.github.kmipkit.Kmip;
 import io.github.kmipkit.KmipException;
 import io.github.kmipkit.RevokeRequest;
+import io.github.kmipkit.Structures;
 import io.github.kmipkit.spec.CryptographicAlgorithm;
 import io.github.kmipkit.spec.ObjectType;
 import io.github.kmipkit.spec.RevocationReasonCode;
@@ -146,12 +147,11 @@ final class Common {
 
     /**
      * Why an object is revoked: the <em>Revocation Reason</em> structure,
-     * built as an item. The examples always give the same code.
+     * which {@code Structures} builds from its code and message. The
+     * examples always give the same code.
      */
     static Item revocationReason(String message) {
-        Item reason = Item.structure(Tag.REVOCATION_REASON,
-            Item.enumeration(Tag.REVOCATION_REASON_CODE, RevocationReasonCode.CESSATION_OF_OPERATION));
-        return message == null ? reason : reason.with(Item.text(Tag.REVOCATION_MESSAGE, message));
+        return Structures.revocationReason(RevocationReasonCode.CESSATION_OF_OPERATION, message);
     }
 
     /**

@@ -143,6 +143,67 @@ class kmip_naming(Structure):
     ]
 
 
+class kmip_cryptographic_parameters(Structure):
+    _fields_ = [
+        ("size", c_size_t),
+        ("block_cipher_mode", c_uint32),
+        ("padding_method", c_uint32),
+        ("hashing_algorithm", c_uint32),
+        ("key_role_type", c_uint32),
+        ("digital_signature_algorithm", c_uint32),
+        ("cryptographic_algorithm", c_uint32),
+        ("random_iv", POINTER(c_bool)),
+        ("iv_length", POINTER(c_int32)),
+        ("tag_length", POINTER(c_int32)),
+        ("fixed_field_length", POINTER(c_int32)),
+        ("invocation_field_length", POINTER(c_int32)),
+        ("counter_length", POINTER(c_int32)),
+        ("initial_counter_value", POINTER(c_int32)),
+        ("salt_length", POINTER(c_int32)),
+        ("mask_generator", c_uint32),
+        ("mask_generator_hashing_algorithm", c_uint32),
+        ("p_source", kmip_bytes),
+        ("trailer_field", POINTER(c_int32)),
+        ("kem_algorithm", c_uint32),
+        ("deterministic", POINTER(c_bool)),
+        ("context_string", kmip_bytes),
+        ("input_key_material", kmip_bytes),
+        ("internal", POINTER(c_bool)),
+        ("external_mu", POINTER(c_bool)),
+        ("random", kmip_bytes),
+    ]
+
+
+class kmip_cosmian_certificate_attributes(Structure):
+    _fields_ = [
+        ("size", c_size_t),
+        ("subject_cn", c_char_p),
+        ("subject_o", c_char_p),
+        ("subject_ou", c_char_p),
+        ("subject_email", c_char_p),
+        ("subject_c", c_char_p),
+        ("subject_st", c_char_p),
+        ("subject_l", c_char_p),
+        ("subject_uid", c_char_p),
+        ("subject_serial_number", c_char_p),
+        ("subject_title", c_char_p),
+        ("subject_dc", c_char_p),
+        ("subject_dn_qualifier", c_char_p),
+        ("issuer_cn", c_char_p),
+        ("issuer_o", c_char_p),
+        ("issuer_ou", c_char_p),
+        ("issuer_email", c_char_p),
+        ("issuer_c", c_char_p),
+        ("issuer_st", c_char_p),
+        ("issuer_l", c_char_p),
+        ("issuer_uid", c_char_p),
+        ("issuer_serial_number", c_char_p),
+        ("issuer_title", c_char_p),
+        ("issuer_dc", c_char_p),
+        ("issuer_dn_qualifier", c_char_p),
+    ]
+
+
 class kmip_retry(Structure):
     _fields_ = [
         ("size", c_size_t),
@@ -1923,6 +1984,19 @@ FUNCTIONS: dict[str, tuple[Any, tuple[Any, ...]]] = {
     "kmip_library_version": (c_char_p, ()),
     "kmip_value_name": (c_char_p, (c_uint32, c_uint32)),
     "kmip_object_key_bytes": (c_uint32, (c_void_p, c_uint32, POINTER(kmip_buffer), POINTER(c_void_p))),
+    "kmip_item_name": (c_void_p, (c_char_p,)),
+    "kmip_item_revocation_reason": (c_void_p, (c_uint32, c_char_p)),
+    "kmip_item_cryptographic_domain_parameters": (c_void_p, (c_uint32, c_int32)),
+    "kmip_item_cryptographic_parameters": (c_void_p, (POINTER(kmip_cryptographic_parameters),)),
+    "kmip_item_key_block": (c_void_p, (c_uint32, c_void_p, c_size_t, c_uint32, c_int32)),
+    "kmip_item_symmetric_key": (c_void_p, (c_void_p,)),
+    "kmip_item_private_key": (c_void_p, (c_void_p,)),
+    "kmip_item_public_key": (c_void_p, (c_void_p,)),
+    "kmip_item_secret_data": (c_void_p, (c_uint32, c_void_p)),
+    "kmip_item_certificate": (c_void_p, (c_uint32, c_void_p, c_size_t)),
+    "kmip_item_get_protocol_version": (c_bool, (c_void_p, c_void_p)),
+    "kmip_version_name": (c_char_p, (c_uint32,)),
+    "kmip_item_cosmian_certificate_attributes": (c_void_p, (POINTER(kmip_cosmian_certificate_attributes),)),
     "kmip_attributes_new": (c_void_p, ()),
     "kmip_attributes_free": (None, (c_void_p,)),
     "kmip_attributes_add_integer": (c_bool, (c_void_p, c_uint32, c_int32)),

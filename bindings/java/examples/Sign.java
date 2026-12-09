@@ -3,6 +3,7 @@ import io.github.kmipkit.Attributes;
 import io.github.kmipkit.Client;
 import io.github.kmipkit.CreateKeyPairRequest;
 import io.github.kmipkit.CreateKeyPairResponse;
+import io.github.kmipkit.CryptographicParameters;
 import io.github.kmipkit.Item;
 import io.github.kmipkit.SignRequest;
 import io.github.kmipkit.SignResponse;
@@ -25,10 +26,11 @@ public final class Sign {
      * every server.
      */
     static Item pss() {
-        return Item.structure(Tag.CRYPTOGRAPHIC_PARAMETERS,
-            Item.enumeration(Tag.PADDING_METHOD, PaddingMethod.PSS),
-            Item.enumeration(Tag.HASHING_ALGORITHM, HashingAlgorithm.SHA_256),
-            Item.enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.RSA));
+        return new CryptographicParameters()
+            .paddingMethod(PaddingMethod.PSS)
+            .hashingAlgorithm(HashingAlgorithm.SHA_256)
+            .cryptographicAlgorithm(CryptographicAlgorithm.RSA)
+            .item();
     }
 
     /** Whether {@code signature} is the signature of {@code data}, as the server says. */

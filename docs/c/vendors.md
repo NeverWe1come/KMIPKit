@@ -80,6 +80,45 @@ kmip_attributes_free(attributes);
 [`certificate.c`](../../crates/kmipkit-ffi/examples/certificate.c) sends
 a vendor's attribute this way when it is told the server is that product.
 
+### Cosmian KMS: the subject of a certificate
+
+Cosmian KMS 5.30.0 reads the subject of *Certify* only from its own
+*Certificate Attributes* structure (`KMIP_COSMIAN_TAG_CERTIFICATE_ATTRIBUTES`),
+and refuses it unless it has all 24 fields (*Certificate Subject CN* to
+*Certificate Issuer DN Qualifier*, the attributes of KMIP 2.1 §4.6), the
+empty ones too ([the server's discrepancies](../interop.md#cosmian-kms-5300)).
+`kmip_item_cosmian_certificate_attributes` makes it from named fields: a
+field left null is written empty.
+
+```c
+kmip_cosmian_certificate_attributes fields = KMIP_COSMIAN_CERTIFICATE_ATTRIBUTES_INIT;
+fields.subject_cn = "www.example.com";
+fields.subject_o = "Example";
+fields.subject_c = "ES";
+kmip_item *subject = kmip_item_cosmian_certificate_attributes(&fields);
+
+kmip_attributes *attributes = kmip_attributes_new();
+if (subject != NULL && kmip_attributes_add_item(attributes, subject)) {   /* the list takes it */
+    kmip_certify_request request = KMIP_CERTIFY_REQUEST_INIT;
+    request.unique_identifier.text = public_key;
+    request.attributes = attributes;
+    kmip_certify_response response = KMIP_CERTIFY_RESPONSE_INIT;
+    kmip_certify(client, &request, &response, &error);
+    kmip_response_free(&response);
+}
+kmip_attributes_free(attributes);
+```
+
+The fields are those of the Rust type
+[`kmipkit::vendors::cosmian::CertificateAttributes`](../vendors.md#structures-of-a-vendor-by-name),
+by the same names: `subject_cn`, `subject_o`, `subject_ou`,
+`subject_email`, `subject_c`, `subject_st`, `subject_l`, `subject_uid`,
+`subject_serial_number`, `subject_title`, `subject_dc`,
+`subject_dn_qualifier`, and the same twelve for the issuer: `issuer_cn`,
+`issuer_o`, `issuer_ou`, `issuer_email`, `issuer_c`, `issuer_st`,
+`issuer_l`, `issuer_uid`, `issuer_serial_number`, `issuer_title`,
+`issuer_dc`, `issuer_dn_qualifier`.
+
 ## Receiving
 
 Nothing is interpreted until the program asks: a response arrives with a

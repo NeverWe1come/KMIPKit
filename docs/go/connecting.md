@@ -31,6 +31,27 @@ of this page is what to add when the server wants something else. Every
 field, with its default, is in [settings](settings.md); when to change each
 is in [configuration.md](../configuration.md).
 
+When the server is a product the library has a profile for (today
+Cosmian KMS 5.30.0), the same `Options` says so, and the library then does
+what that product needs where it departs from KMIP
+([a server's profile](#a-servers-profile)):
+
+```go
+func connectKnownServer() (*kmipkit.Client, error) {
+	profile, err := kmipkit.FindProfile("Cosmian KMS", "5.30.0")
+	if err != nil {
+		return nil, err
+	}
+	return kmipkit.Connect(&kmipkit.Options{
+		Host:            "kms.example.com",
+		CAFile:          "ca.pem",
+		CertificateFile: "client.pem",
+		KeyFile:         "client.key",
+		Profile:         profile,
+	})
+}
+```
+
 `Options` is read when the client is made. Changing it afterwards changes
 nothing in a client that exists, and the same `Options` can make several
 clients (and pools) at once.

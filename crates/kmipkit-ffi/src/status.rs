@@ -136,6 +136,7 @@ impl kmip_error {
                 status,
                 reason,
                 message,
+                ..
             } => {
                 details.result_status = status.value();
                 details.result_reason = reason.map_or(0, |reason| reason.value());
@@ -171,7 +172,7 @@ impl kmip_error {
 
 /// What the library's hints call by its Rust name, and what the header
 /// calls it. The longer names come first: one may contain another.
-const NAMES_IN_C: [(&str, &str); 33] = [
+const NAMES_IN_C: [(&str, &str); 35] = [
     (
         "`.keep_unread_answer(bytes)`",
         "`keep_unread_answer` in `kmip_options` or `kmip_call`",
@@ -191,7 +192,7 @@ const NAMES_IN_C: [(&str, &str); 33] = [
     ),
     (
         "`.enumeration_names(EnumerationNames::Hexadecimal)`",
-        "`enumeration_names = KMIP_ENUMERATION_NAMES_HEXADECIMAL` in `kmip_options`",
+        "`enumeration_names = KMIP_ENUMERATION_NAMES_HEXADECIMAL` in `kmip_options` or `kmip_call`",
     ),
     (
         "`client.query([QueryFunction::QueryOperations])`",
@@ -238,6 +239,8 @@ const NAMES_IN_C: [(&str, &str); 33] = [
     ("`kmipkit::vendors`", "`kmip_options.vendors`"),
     ("`unread_attributes`", "`unread_attributes`"),
     ("`locate`", "`kmip_locate`"),
+    ("`encrypt`", "`kmip_encrypt`"),
+    ("`sign`", "`kmip_sign`"),
 ];
 
 /// A hint of the library with the names a C program knows.
@@ -449,55 +452,148 @@ mod tests {
     use std::io;
     use std::time::Duration;
 
+    use kmipkit::client::{EnumerationNames, MaskNames, Sent, Settings};
     use kmipkit::spec::{ResultReason, ResultStatus};
 
     use super::*;
 
-    /// What a C program reads names the header, not the Rust behind it.
-    #[test]
-    fn hints_name_what_the_header_has() {
-        let refused = |reason: ResultReason| Error::Server {
-            status: ResultStatus::OperationFailed.into(),
-            reason: Some(reason.into()),
-            message: None,
-        };
-        let failures = [
-            refused(ResultReason::OperationNotSupported),
-            refused(ResultReason::ItemNotFound),
-            refused(ResultReason::AuthenticationNotSuccessful),
-            refused(ResultReason::PermissionDenied),
-            refused(ResultReason::InvalidMessage),
-            refused(ResultReason::GeneralFailure),
+    /// One error of each kind that has a hint, and of each way a hint of a
+    /// refusal can read: what `tests/hints.txt` holds in C.
+    fn every_hint() -> Vec<Error> {
+        let refused =
+            |reason: ResultReason, message: Option<&str>, sent: Option<Sent>| Error::Server {
+                status: ResultStatus::OperationFailed.into(),
+                reason: Some(reason.into()),
+                message: message.map(str::to_string),
+                sent: sent.map(Box::new),
+            };
+        let profile = kmipkit::profiles::cosmian_kms("5.30.0").ok();
+        let mask =
+            Some("Invalid value for integer hex String: Encrypt|Decrypt (should start with 0x)");
+        let names = Some("Unknown enumeration value: 0x00003039 for ObjectType");
+        let json = |settings: Settings, profile| Some(Sent::new(Encoding::Json, settings, profile));
+        let io = |kind: io::ErrorKind| Error::Transport(transport::Error::Io(kind.into()));
+        vec![
+            refused(ResultReason::OperationNotSupported, None, None),
+            refused(ResultReason::ItemNotFound, None, None),
+            refused(ResultReason::AuthenticationNotSuccessful, None, None),
+            refused(ResultReason::PermissionDenied, None, None),
+            refused(ResultReason::NotExtractable, None, None),
+            refused(ResultReason::ResponseTooLarge, None, None),
+            refused(ResultReason::UnknownEnumeration, None, None),
+            refused(ResultReason::InvalidMessage, None, None),
+            refused(ResultReason::GeneralFailure, None, None),
+            // The forms of JSON and XML: not knowing the connection, on
+            // one without a profile, on one with it, over TTLV.
+            refused(ResultReason::InvalidMessage, mask, None),
+            refused(ResultReason::UnknownEnumeration, names, None),
+            refused(
+                ResultReason::InvalidMessage,
+                mask,
+                json(Settings::new(), None),
+            ),
+            refused(
+                ResultReason::UnknownEnumeration,
+                names,
+                json(Settings::new(), None),
+            ),
+            refused(
+                ResultReason::InvalidMessage,
+                mask,
+                json(Settings::new().mask_names(MaskNames::ByName), profile),
+            ),
+            refused(
+                ResultReason::UnknownEnumeration,
+                names,
+                json(
+                    Settings::new().enumeration_names(EnumerationNames::ByName),
+                    profile,
+                ),
+            ),
+            refused(
+                ResultReason::UnknownEnumeration,
+                names,
+                Some(Sent::new(Encoding::Ttlv, Settings::new(), profile)),
+            ),
+            Error::UnreadableAttributes {
+                attributes: Vec::new(),
+                error: protocol::Error::Invalid {
+                    tag: kmipkit::spec::Tag::ShortUniqueIdentifier.into(),
+                    reason: "must be a Byte String".into(),
+                },
+            },
+            Error::InvalidRequest(protocol::Error::NotInVersion {
+                what: "Name".into(),
+                version: kmipkit::Version::V3_0,
+            }),
+            Error::InvalidRequest(protocol::Error::Invalid {
+                tag: kmipkit::spec::Tag::Name.into(),
+                reason: "x".into(),
+            }),
+            Error::InvalidResponse(protocol::Error::Invalid {
+                tag: kmipkit::spec::Tag::Name.into(),
+                reason: "x".into(),
+            }),
+            Error::Decode {
+                error: kmipkit::ttlv::decode(&[1, 2, 3]).unwrap_err(),
+                answer: None,
+            },
+            unreadable_text(),
             Error::Pending(vec![1]),
             Error::PoolTimeout {
                 waited: Duration::from_secs(1),
             },
+            Error::NoCommonVersion { server: Vec::new() },
+            Error::NotInProduct {
+                what: "Certificate Attributes",
+                product: "Cosmian KMS",
+                version: kmipkit::vendors::ProductVersion::new(5, 0, 0),
+            },
             Error::Transport(transport::Error::Configuration("no file".into())),
-            Error::Transport(transport::Error::Io(io::ErrorKind::TimedOut.into())),
-            Error::Transport(transport::Error::Io(io::ErrorKind::UnexpectedEof.into())),
-            Error::Transport(transport::Error::Io(
-                io::ErrorKind::ConnectionRefused.into(),
-            )),
-            Error::Transport(transport::Error::Io(io::ErrorKind::NotFound.into())),
             Error::Transport(transport::Error::Configuration(
                 "the private key is encrypted and no passphrase was given for it".into(),
             )),
             Error::Transport(transport::Error::Configuration(
                 "cannot decrypt the private key with the passphrase: bad decrypt".into(),
             )),
+            io(io::ErrorKind::ConnectionRefused),
+            io(io::ErrorKind::NotFound),
+            io(io::ErrorKind::TimedOut),
+            io(io::ErrorKind::UnexpectedEof),
+            Error::Transport(transport::Error::Io(io::Error::other(
+                "tlsv1 alert unknown ca",
+            ))),
+            Error::Transport(transport::Error::Handshake("unknown ca".into())),
+            Error::Transport(transport::Error::Framing(
+                kmipkit::ttlv::decode(&[1, 2, 3]).unwrap_err(),
+            )),
+            Error::Transport(transport::Error::Encoding("x".into())),
+            Error::Transport(transport::Error::Http("404".into())),
             Error::Transport(transport::Error::ListenerClosed),
-            unreadable_text(),
-        ];
-        let mut hints = 0;
-        for failure in failures {
+        ]
+    }
+
+    /// Where every hint is kept in C, for the bindings to check that they
+    /// translate each.
+    const HINTS: &str = "tests/hints.txt";
+
+    /// What a C program reads names the header, not the Rust behind it; and
+    /// `tests/hints.txt` has every hint, as C reads it, for the tests of the
+    /// bindings: each translates them into its own names and checks that
+    /// nothing of C or Rust is left. When a hint changes, this test fails
+    /// until the file is written again:
+    /// `KMIPKIT_WRITE_HINTS=1 cargo test -p kmipkit-ffi --lib hints`.
+    #[test]
+    fn hints_name_what_the_header_has() {
+        let mut hints = std::collections::BTreeSet::new();
+        for failure in every_hint() {
             let Some(hint) = kmip_error::of(&failure).hint else {
                 continue;
             };
             let hint = hint.to_string_lossy().into_owned();
-            hints += 1;
             for rust in [
                 "::",
-                "client.",
+                "`client.",
                 "ClientBuilder",
                 "TlsConfig",
                 "ListenerConfig",
@@ -505,8 +601,29 @@ mod tests {
             ] {
                 assert!(!hint.contains(rust), "{rust} in: {hint}");
             }
+            hints.insert(hint);
         }
-        assert!(hints >= 13, "{hints} hints");
+        assert!(hints.len() >= 30, "{} hints", hints.len());
+        let mut text = String::from(
+            "# Every hint of the library, as a C program reads it: one per line.\n\
+             # Written by `KMIPKIT_WRITE_HINTS=1 cargo test -p kmipkit-ffi --lib hints`\n\
+             # (crates/kmipkit-ffi/src/status.rs); read by the tests of each binding,\n\
+             # which translate every line into the names of their language.\n",
+        );
+        for hint in &hints {
+            text.push_str(hint);
+            text.push('\n');
+        }
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(HINTS);
+        if std::env::var_os("KMIPKIT_WRITE_HINTS").is_some() {
+            std::fs::write(&path, &text).unwrap();
+        }
+        let kept = std::fs::read_to_string(&path).unwrap_or_default();
+        assert!(
+            kept == text,
+            "{HINTS} is not every hint as it is now: write it again with \
+             KMIPKIT_WRITE_HINTS=1 cargo test -p kmipkit-ffi --lib hints"
+        );
     }
 
     fn unreadable_text() -> Error {

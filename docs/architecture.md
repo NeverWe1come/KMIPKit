@@ -245,7 +245,8 @@ version negotiation, and fluent calls such as
   attributes, and in `Vec<Attribute>`. It is a trait, not inherent methods,
   so that 122 methods are documented once instead of once per call.
 - `Client::send(&request)` sends one request in a message of its own. Server
-  failures are returned as `Err(Error::Server { status, reason, message })`;
+  failures are returned as `Err(Error::Server { status, reason, message, sent })`
+  (`sent`: how the request was written, which `Error::hint` reads);
   a request the server performs asynchronously as
   `Err(Error::Pending(correlation value))`, to `poll` later.
   `Call::asynchronous(indicator)` sets the *Asynchronous Indicator* that lets

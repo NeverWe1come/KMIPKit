@@ -33,7 +33,7 @@ The server is named with environment variables:
 | `KMIP_CERT`, `KMIP_KEY` | PEM files with the client certificate and its private key. | no client certificate |
 | `KMIP_TRACE` | Set to anything to print every message exchanged, without its secrets. | off |
 | `KMIP_VENDOR` | `cosmian`, for `certificate.rs` only. | none |
-| `KMIP_PROFILE` | For `profiles.rs`: the product and version of the second server's profile. | `Cosmian KMS 5.30.0` |
+| `KMIP_PROFILE` | For `quickstart.rs`: the product and version of the server's profile, `Cosmian KMS 5.30.0` for that server ([profiles](../../../docs/rust/connecting.md)). For `profiles.rs`: the profile of the second server. | `quickstart.rs`: none, standard KMIP. `profiles.rs`: `Cosmian KMS 5.30.0` |
 | `KMIP_PROFILE_PORT`, `KMIP_PROFILE_HTTPS` | For `profiles.rs`: the port of the second server, on `KMIP_HOST`, and whether it speaks HTTPS (then in JSON). | `KMIP_PORT`, TLS |
 
 ```bash

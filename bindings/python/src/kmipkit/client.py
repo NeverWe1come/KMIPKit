@@ -29,7 +29,7 @@ from ._core import _given as _given_settings
 from ._life import Life
 from ._values import buffer, number, set_field, wipe
 from ._values import text as c_text
-from .constants import EventKind, Negotiation, ServeEnd
+from .constants import EventKind, Negotiation, ServeEnd, Version
 from .errors import check, in_python
 from .item import Item, _take_string
 from .operations import Operations
@@ -755,11 +755,12 @@ class Client(Operations):
         self.close()
 
     @property
-    def version(self) -> int:
-        """The KMIP version the client speaks (`Version`)."""
+    def version(self) -> Version:
+        """The KMIP version the client speaks: `str()` writes it as people do
+        (`"2.1"`), and it is the number `Version.V2_1` too."""
         with self._life.call() as handle:
             version: int = _lib().kmip_client_version(handle)
-        return version
+        return Version(version)
 
     # ---- Sending ---------------------------------------------------------
 

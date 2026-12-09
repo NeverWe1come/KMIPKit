@@ -273,7 +273,7 @@ items. This is what makes the header complete: there is nothing in the
 protocol that cannot be written this way.
 
 ```c
-/* AES-GCM with a tag of 16 bytes. */
+/* AES-GCM with a tag of 16 bytes, item by item. */
 kmip_item *parameters = kmip_item_structure(KMIP_TAG_CRYPTOGRAPHIC_PARAMETERS);
 bool built = true;
 built &= kmip_item_add(parameters, kmip_item_enumeration(KMIP_TAG_BLOCK_CIPHER_MODE,
@@ -298,6 +298,91 @@ kmip_item_free(parameters);
 ([memory](memory.md#the-functions-that-take-what-they-are-given)), and
 returns whether it was added. The items of a structure can be added in any
 order: the library writes them in the order of the specification.
+
+The structures almost every program builds have a function that makes them
+from named fields ([below](#structures-from-named-fields)): the same
+parameters are `kmip_item_cryptographic_parameters`.
+
+### Structures from named fields
+
+What the Rust API has as types (`CryptographicParameters`,
+`RevocationReason`, `KeyBlock`...), C has as functions that make the item
+from named fields. Each is written by the Rust type, so the item is what
+the specification says, and each returns null if what it was given is not
+valid (a structure without its size, text that is not UTF-8, a required
+value that is 0).
+
+| Function | Makes | For |
+|---|---|---|
+| `kmip_item_cryptographic_parameters(&parameters)` | *Cryptographic Parameters* from a `kmip_cryptographic_parameters` (`KMIP_CRYPTOGRAPHIC_PARAMETERS_INIT`): an enumeration left out with 0, a number or Boolean with a null pointer, bytes with null `data`. The fields of KMIP 3.0 make a request of an older version fail when it is sent. | `cryptographic_parameters` of *Encrypt*, *Decrypt*, *Sign*, *Signature Verify*, *MAC*, *Hash*...; an attribute |
+| `kmip_item_cryptographic_domain_parameters(curve, qlength)` | *Cryptographic Domain Parameters*; 0 leaves either out | An attribute of *Create Key Pair* (`kmip_attributes_add_item`) |
+| `kmip_item_revocation_reason(code, message)` | *Revocation Reason*; `message` may be null | `revocation_reason` of *Revoke* |
+| `kmip_item_name(value)` | *Name* of type *Uninterpreted Text String*, sent as the connection's version writes it (a structure in 2.x, text in 3.0) | `new_attribute` of *Add Attribute*, *Modify Attribute*; a list of attributes |
+| `kmip_item_key_block(format, material, len, algorithm, length)` | *Key Block* in the clear; 0 leaves the algorithm or the length out | What the objects below hold |
+| `kmip_item_symmetric_key(block)`, `kmip_item_private_key(block)`, `kmip_item_public_key(block)` | The object around a key block, which they take ([memory](memory.md#the-functions-that-take-what-they-are-given)) | `object` of *Register* |
+| `kmip_item_secret_data(type, block)` | *Secret Data* around a key block they take (`KMIP_KEY_FORMAT_TYPE_OPAQUE` usually) | `object` of *Register* |
+| `kmip_item_certificate(type, value, len)` | *Certificate* (DER for `KMIP_CERTIFICATE_TYPE_X_509`) | `object` of *Register* |
+| `kmip_item_cosmian_certificate_attributes(&fields)` | Cosmian KMS's *Certificate Attributes* from a `kmip_cosmian_certificate_attributes` (`KMIP_COSMIAN_CERTIFICATE_ATTRIBUTES_INIT`), every field written, a null one empty | *Certify* on that server ([vendors](vendors.md)) |
+
+```c
+/* AES-GCM with a tag of 16 bytes, by name. */
+int32_t tag_length = 16;
+kmip_cryptographic_parameters gcm = KMIP_CRYPTOGRAPHIC_PARAMETERS_INIT;
+gcm.cryptographic_algorithm = KMIP_CRYPTOGRAPHIC_ALGORITHM_AES;
+gcm.block_cipher_mode = KMIP_BLOCK_CIPHER_MODE_GCM;
+gcm.tag_length = &tag_length;
+kmip_item *parameters = kmip_item_cryptographic_parameters(&gcm);
+
+/* A key the program has, to register: 32 bytes, AES-256. */
+uint8_t material[32] = {0};
+kmip_item *object = kmip_item_symmetric_key(kmip_item_key_block(
+    KMIP_KEY_FORMAT_TYPE_RAW, material, sizeof material, KMIP_CRYPTOGRAPHIC_ALGORITHM_AES, 256));
+
+/* A second name, for Add Attribute. */
+kmip_item *alias = kmip_item_name("backups-alias");
+
+if (parameters != NULL && object != NULL && alias != NULL) {
+    /* ... the requests point to them ... */
+}
+kmip_item_free(parameters);
+kmip_item_free(object);
+kmip_item_free(alias);
+```
+
+The fields of `kmip_cryptographic_parameters` are those of *Cryptographic
+Parameters*, by the same names; seven are of KMIP 3.0 (`kem_algorithm`,
+`deterministic`, `context_string`, `input_key_material`, `internal`,
+`external_mu`, `random`) and make a request of an older version fail when
+it is sent:
+
+| Kind | Fields | Left out with |
+|---|---|---|
+| Enumerations (`KMIP_<FIELD>_*`) | `block_cipher_mode`, `padding_method`, `hashing_algorithm`, `key_role_type`, `digital_signature_algorithm`, `cryptographic_algorithm`, `mask_generator`, `mask_generator_hashing_algorithm`, `kem_algorithm` | 0 |
+| Numbers (`const int32_t *`) | `iv_length`, `tag_length`, `fixed_field_length`, `invocation_field_length`, `counter_length`, `initial_counter_value`, `salt_length`, `trailer_field` | null |
+| Booleans (`const bool *`) | `random_iv`, `deterministic`, `internal`, `external_mu` | null |
+| Bytes (`kmip_bytes`) | `p_source`, `context_string`, `input_key_material`, `random` | null `data` |
+
+The versions of a *Discover Versions* response are items too:
+`kmip_item_get_protocol_version(item, &version)` reads one as the header
+numbers versions (`KMIP_VERSION_2_1` for 2.1; a version this library does
+not speak, such as 1.4, is numbered the same way), and
+`kmip_version_name(version)` writes it as people do, `"2.1"`: text of the
+library, not freed. The same name prints `kmip_client_version(client)`.
+
+```c
+kmip_discover_versions_request ask = KMIP_DISCOVER_VERSIONS_REQUEST_INIT;
+kmip_discover_versions_response offered = KMIP_DISCOVER_VERSIONS_RESPONSE_INIT;
+if (kmip_discover_versions(client, &ask, &offered, &error) == KMIP_STATUS_OK) {
+    for (size_t i = 0; i < offered.protocol_versions.count; i++) {
+        uint32_t version = 0;
+        if (kmip_item_get_protocol_version(offered.protocol_versions.items[i], &version)) {
+            printf("the server speaks KMIP %s\n", kmip_version_name(version));
+        }
+    }
+}
+kmip_response_free(&offered);
+printf("this connection speaks KMIP %s\n", kmip_version_name(kmip_client_version(client)));
+```
 
 ### Making an item
 
@@ -333,7 +418,7 @@ Some items that are often needed:
 | What | How |
 |---|---|
 | An *Attribute Reference* (*Get Attributes*, *Delete Attribute*) | `kmip_item_enumeration(KMIP_TAG_ATTRIBUTE_REFERENCE, KMIP_TAG_STATE)`: an Enumeration whose value is the tag of the attribute |
-| An attribute alone (*Add Attribute*, *Set Attribute*) | The item of the attribute: `kmip_item_text(KMIP_TAG_OBJECT_GROUP, "payments")` |
+| An attribute alone (*Add Attribute*, *Set Attribute*) | The item of the attribute: `kmip_item_text(KMIP_TAG_OBJECT_GROUP, "payments")`; a *Name*, `kmip_item_name("payments-key")` |
 | The key that wraps, inside *Encryption Key Information* | `kmip_item_unique_identifier(KMIP_TAG_UNIQUE_IDENTIFIER, wrapping_key, kmip_client_version(client))` |
 | A *Link* | A structure `KMIP_TAG_LINK` with a `KMIP_TAG_LINK_TYPE` and a `KMIP_TAG_LINKED_OBJECT_IDENTIFIER` |
 

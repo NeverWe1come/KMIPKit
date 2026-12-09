@@ -77,6 +77,14 @@ pub trait Transport: Send {
     fn responder(&mut self) -> Option<&mut dyn Responder> {
         None
     }
+
+    /// The encoding the messages travel in on the connection, if the
+    /// transport knows it. The client tells it with a refusal of the server
+    /// ([`client::Sent`](crate::client::Sent)), for a hint that fits how
+    /// the request was written. `None`, the default: not known.
+    fn encoding(&self) -> Option<Encoding> {
+        None
+    }
 }
 
 /// A response, as [`Transport::exchange_keeping_text`] returns it. Both
@@ -117,6 +125,10 @@ impl<T: Transport + ?Sized> Transport for Box<T> {
 
     fn responder(&mut self) -> Option<&mut dyn Responder> {
         (**self).responder()
+    }
+
+    fn encoding(&self) -> Option<Encoding> {
+        (**self).encoding()
     }
 }
 

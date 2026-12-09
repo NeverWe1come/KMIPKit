@@ -617,8 +617,12 @@ mod docs_rust_connecting_2 {
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
         let tls: TlsConfig = todo!();
         let mut client: Client = todo!();
-        let tls = TlsConfig::new().ca_file("ca.pem").server_name("kms.internal");
-        let client = Client::builder("10.0.0.7").tls(tls).connect()?;
+        use kmipkit::profiles;
+
+        let mut client = Client::builder("kms.example.com")
+            .tls(tls)
+            .profile(profiles::cosmian_kms("5.30.0")?)   // or profiles::find(product, version)
+            .connect()?;
         Ok(())
     }
 }
@@ -626,6 +630,20 @@ mod docs_rust_connecting_2 {
 /// `docs/rust/connecting.md`, example 3.
 #[rustfmt::skip]
 mod docs_rust_connecting_3 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let tls: TlsConfig = todo!();
+        let mut client: Client = todo!();
+        let tls = TlsConfig::new().ca_file("ca.pem").server_name("kms.internal");
+        let client = Client::builder("10.0.0.7").tls(tls).connect()?;
+        Ok(())
+    }
+}
+
+/// `docs/rust/connecting.md`, example 4.
+#[rustfmt::skip]
+mod docs_rust_connecting_4 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -649,9 +667,9 @@ mod docs_rust_connecting_3 {
     }
 }
 
-/// `docs/rust/connecting.md`, example 4.
+/// `docs/rust/connecting.md`, example 5.
 #[rustfmt::skip]
-mod docs_rust_connecting_4 {
+mod docs_rust_connecting_5 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -666,9 +684,9 @@ mod docs_rust_connecting_4 {
     }
 }
 
-/// `docs/rust/connecting.md`, example 5.
+/// `docs/rust/connecting.md`, example 6.
 #[rustfmt::skip]
-mod docs_rust_connecting_5 {
+mod docs_rust_connecting_6 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -684,9 +702,9 @@ mod docs_rust_connecting_5 {
     }
 }
 
-/// `docs/rust/connecting.md`, example 6.
+/// `docs/rust/connecting.md`, example 7.
 #[rustfmt::skip]
-mod docs_rust_connecting_6 {
+mod docs_rust_connecting_7 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -704,9 +722,9 @@ mod docs_rust_connecting_6 {
     }
 }
 
-/// `docs/rust/connecting.md`, example 7.
+/// `docs/rust/connecting.md`, example 8.
 #[rustfmt::skip]
-mod docs_rust_connecting_7 {
+mod docs_rust_connecting_8 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -733,9 +751,9 @@ mod docs_rust_connecting_7 {
     }
 }
 
-/// `docs/rust/connecting.md`, example 8.
+/// `docs/rust/connecting.md`, example 9.
 #[rustfmt::skip]
-mod docs_rust_connecting_8 {
+mod docs_rust_connecting_9 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -754,9 +772,9 @@ mod docs_rust_connecting_8 {
     }
 }
 
-/// `docs/rust/connecting.md`, example 9.
+/// `docs/rust/connecting.md`, example 10.
 #[rustfmt::skip]
-mod docs_rust_connecting_9 {
+mod docs_rust_connecting_10 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -770,9 +788,9 @@ mod docs_rust_connecting_9 {
     }
 }
 
-/// `docs/rust/connecting.md`, example 10.
+/// `docs/rust/connecting.md`, example 11.
 #[rustfmt::skip]
-mod docs_rust_connecting_10 {
+mod docs_rust_connecting_11 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -789,9 +807,9 @@ mod docs_rust_connecting_10 {
     }
 }
 
-/// `docs/rust/connecting.md`, example 11.
+/// `docs/rust/connecting.md`, example 12.
 #[rustfmt::skip]
-mod docs_rust_connecting_11 {
+mod docs_rust_connecting_12 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -1010,7 +1028,7 @@ mod docs_rust_errors_3 {
             Err(Error::Server { reason: Some(Enumerated::Known(ResultReason::ItemNotFound)), .. }) => {
                 println!("no such object");
             }
-            Err(Error::Server { status, reason, message }) => {
+            Err(Error::Server { status, reason, message, .. }) => {
                 // status: the Result Status (Operation Failed, Operation Undone).
                 // reason: the Result Reason, if the server gave one.
                 // message: the server's own words, for people.
@@ -1073,7 +1091,8 @@ mod docs_rust_keys_1 {
         // the old one still decrypts what it encrypted.
         let replacement = client.re_key(&key).send()?.unique_identifier;
 
-        // Retire. Revoking says why; an active key cannot be destroyed.
+        // Retire. Revoking says why. KMIP destroys only a Pre-Active or Deactivated
+        // key (KMIP 2.1 §6.1.15), so an active one is revoked first.
         let reason = RevocationReason {
             code: RevocationReasonCode::CessationOfOperation.into(),
             message: Some("replaced".into()),
@@ -1965,6 +1984,31 @@ mod docs_vendors_2 {
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
+        let public_key: kmipkit::protocol::Identifier = todo!();
+        use kmipkit::client::WithAttributes;
+        use kmipkit::vendors::cosmian;
+
+        let subject = cosmian::CertificateAttributes {
+            subject_cn: "www.example.com".into(),
+            subject_o: "Example".into(),
+            subject_c: "ES".into(),
+            ..Default::default()
+        };
+        client
+            .certify(&public_key)
+            .extension_attribute(subject.to_ttlv())
+            .send()?;
+        Ok(())
+    }
+}
+
+/// `docs/vendors.md`, example 3.
+#[rustfmt::skip]
+mod docs_vendors_3 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
         let id: kmipkit::protocol::Identifier = todo!();
         let tag: Vec<u8> = todo!();
         let parameters: kmipkit::protocol::attributes::CryptographicDomainParameters = todo!();
@@ -1979,9 +2023,9 @@ mod docs_vendors_2 {
     }
 }
 
-/// `docs/vendors.md`, example 3.
+/// `docs/vendors.md`, example 4.
 #[rustfmt::skip]
-mod docs_vendors_3 {
+mod docs_vendors_4 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -1994,9 +2038,9 @@ mod docs_vendors_3 {
     }
 }
 
-/// `docs/vendors.md`, example 4.
+/// `docs/vendors.md`, example 5.
 #[rustfmt::skip]
-mod docs_vendors_4 {
+mod docs_vendors_5 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {

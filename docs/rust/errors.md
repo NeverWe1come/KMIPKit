@@ -62,7 +62,11 @@ an error that reaches the program is one it did not, or could not, retry.
 ## What the server said
 
 When the server understood the request and refused it, the error is
-`Error::Server` with the three things KMIP returns:
+`Error::Server` with the three things KMIP returns, and a fourth of the
+library's: `sent`, how the request was written (the encoding, the settings
+of the call and the connection, the server's profile), which `error.hint()`
+reads to say whether a setting of JSON and XML or the profile may be what
+is missing ([hints](#hints)):
 
 ```rust
 use kmipkit::Error;
@@ -73,7 +77,7 @@ match client.get(&id).send() {
     Err(Error::Server { reason: Some(Enumerated::Known(ResultReason::ItemNotFound)), .. }) => {
         println!("no such object");
     }
-    Err(Error::Server { status, reason, message }) => {
+    Err(Error::Server { status, reason, message, .. }) => {
         // status: the Result Status (Operation Failed, Operation Undone).
         // reason: the Result Reason, if the server gave one.
         // message: the server's own words, for people.
@@ -112,7 +116,7 @@ can be added without breaking programs.
 | `Decode { error, answer }` | `InvalidResponse` | The response is not valid TTLV. `answer` is its start as it arrived, if the call was told to keep it ([below](#an-answer-that-cannot-be-read)). |
 | `DecodeText { encoding, error, answer }` | `InvalidResponse` | The response arrived whole, in JSON or XML, and is not KMIP in that encoding: a value by a name KMIP does not define, a document that is not JSON or XML. `error.path` says where (`ResponseMessage/BatchItem/...`); `answer` as for `Decode`. |
 | `UnexpectedResponse(_)` | `InvalidResponse` | Valid KMIP, but not an answer to the request. |
-| `Server { status, reason, message }` | `Server` | The server refused or failed. |
+| `Server { status, reason, message, sent }` | `Server` | The server refused or failed. `sent` (`Option<Box<client::Sent>>`) is how a client of this library wrote the request: `None` for an error made otherwise. |
 | `Pending(correlation_value)` | `Pending` | The server will perform the request later: not a failure ([batches](batches.md#a-server-that-answers-later)). |
 | `NotPerformed` | `NotPerformed` | A request of a batch the server skipped after an earlier one failed. |
 | `PoolTimeout { waited }` | `PoolTimeout` | Every connection of the pool was in use for as long as `pool_wait` allows. |
@@ -183,6 +187,19 @@ examples do (`report` in
 [`examples/common/mod.rs`](../../crates/kmipkit/examples/common/mod.rs)).
 It is `None` when there is nothing to add. Its text is for people and may
 change between versions: do not match on it.
+
+A hint of a refusal fits the connection it came on: the error carries how
+the request was written (`sent`). When the server could not read a value,
+the hint names a setting of JSON and XML only on a connection in JSON or
+XML whose request was written that way (`.mask_names(MaskNames::Number)`,
+`.enumeration_names(EnumerationNames::Hexadecimal)`), and the server's
+profile only on a connection that has none. Over TTLV, a value of an
+enumeration the server does not know (*Unknown Enumeration*) is just that:
+the hint says to check the values given. When the server sends something
+KMIP does not define (`UnreadableAttributes`, `InvalidResponse`, an answer
+in JSON or XML that cannot be read), the hint names the setting that reads
+past it and the profiles: a profile sets everything a known server needs
+([profiles](../profiles.md)).
 
 ## What is not an error
 

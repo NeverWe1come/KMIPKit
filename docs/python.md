@@ -104,6 +104,9 @@ that it can be copied as the first file of a new project.
 
     KMIP_HOST=kms.example.com KMIP_CA=ca.pem KMIP_CERT=client.pem KMIP_KEY=client.key \\
         python quickstart.py
+
+With a server the library has a profile for, say which it is, its product
+and version: KMIP_PROFILE="Cosmian KMS 5.30.0".
 """
 
 from __future__ import annotations
@@ -111,7 +114,7 @@ from __future__ import annotations
 import os
 import sys
 
-from kmipkit import Attributes, Client, KmipError, Options
+from kmipkit import Attributes, Client, KmipError, Options, Profile
 from kmipkit.constants import CryptographicAlgorithm, CryptographicUsageMask, ObjectType, Tag
 
 
@@ -127,12 +130,20 @@ def run() -> None:
         options.certificate_file = os.environ["KMIP_CERT"]
         options.key_file = os.environ["KMIP_KEY"]
 
+    # Which server it is, if it is a product the library has a profile for
+    # ("Cosmian KMS 5.30.0"): the profile sets what that server needs where
+    # it reads only some of the forms KMIP allows. A server that follows
+    # KMIP needs none.
+    if "KMIP_PROFILE" in os.environ:
+        product, _, release = os.environ["KMIP_PROFILE"].rpartition(" ")
+        options.profile = Profile.find(product, release)
+
     # Connecting agrees on the newest KMIP version both ends speak. The
     # connection is closed when the `with` block ends.
     with Client(options) as client:
-        # A version is one number: the major in the high byte, the minor in the low.
+        # A `Version`: printed as people write it, "2.1".
         version = client.version
-        print(f"connected, speaking KMIP {version >> 8}.{version & 0xFF}")
+        print(f"connected, speaking KMIP {version}")
 
         # The server makes a 256-bit AES key and answers with its identifier.
         attributes = (
@@ -180,8 +191,16 @@ Run it against your server:
 export KMIP_HOST=kms.example.com
 export KMIP_CA=ca.pem                                # who signed the server's certificate
 export KMIP_CERT=client.pem KMIP_KEY=client.key      # who you are, if the server asks
+export KMIP_PROFILE="Cosmian KMS 5.30.0"             # only if the server is Cosmian KMS 5.30.0
 python quickstart.py
 ```
+
+A server that follows KMIP needs nothing more. One the library has a
+**profile** for, Cosmian KMS, reads only some of the forms KMIP allows: the
+program says which server it is (`Options(profile=Profile.find("Cosmian
+KMS", "5.30.0"))`, what `KMIP_PROFILE` sets above) and the library writes
+what that server reads
+([connecting](python/connecting.md#a-server-that-is-not-strict-its-profile)).
 
 <!-- python-output: quickstart -->
 ```text
@@ -258,7 +277,9 @@ got = client.send(request)                              # a GetResponse, and myp
   mistake of the program (a value of the wrong type or out of range) is a
   `TypeError` or `ValueError` raised before anything reaches the library.
 - **A structure of KMIP** that is not a plain field (*Cryptographic
-  Parameters*, a key, a certificate) is an `Item`; the attributes of an
+  Parameters*, a key, a certificate) is an `Item`; the ones built most have
+  a class with named fields whose `to_item()` gives it
+  (`CryptographicParameters(block_cipher_mode=...)`); the attributes of an
   object are `Attributes`; tags, enumeration values and mask bits are the
   enumerations of `kmipkit.constants`
   ([how KMIP looks in Python](python/requests.md)).
@@ -276,6 +297,7 @@ Python.
 | Connect: TLS, a client certificate, HTTPS, JSON or XML, a user name and password, a KMIP version | [Connecting](python/connecting.md) | [`connect.py`](../bindings/python/examples/connect.py) |
 | Talk to a server that reads only some forms of KMIP, or to several servers at once: profiles and the settings of a connection, a call, a batch | [Connecting: a server that is not strict](python/connecting.md#a-server-that-is-not-strict-its-profile), [every setting](python/settings.md#how-the-library-behaves-with-a-server) | [`profiles.py`](../bindings/python/examples/profiles.py) |
 | Write a request and read a response: fields, identifiers, attributes, items, constants, `Call` | [How KMIP looks in Python](python/requests.md) | |
+| Build *Cryptographic Parameters*, a *Revocation Reason*, a key to register... from named fields | [Structures from named fields](python/requests.md#structures-from-named-fields) | [`encrypt.py`](../bindings/python/examples/encrypt.py) |
 | Create a key, find it, activate it, rotate it, retire it; attributes and *Locate* | [Keys, certificates and attributes](python/keys.md) | [`key_lifecycle.py`](../bindings/python/examples/key_lifecycle.py) |
 | Store a key you have; take one out, wrapped or in the clear | [Keys: getting keys in and out](python/keys.md#getting-keys-in-and-out) | [`wrap_export.py`](../bindings/python/examples/wrap_export.py) |
 | Have the server issue a certificate | [Keys: certificates](python/keys.md#certificates) | [`certificate.py`](../bindings/python/examples/certificate.py) |

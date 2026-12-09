@@ -105,7 +105,7 @@ static void the_version(kmip_client *client)
     /* [version] */
     /* One number: the major in the high byte, the minor in the low. */
     uint32_t version = kmip_client_version(client);
-    printf("speaking KMIP %u.%u\n", (unsigned)(version >> 8), (unsigned)(version & 0xFF));
+    printf("speaking KMIP %s\n", kmip_version_name(version)); /* "2.1": not freed */
     if (version >= KMIP_VERSION_2_1) {
         /* What only exists since 2.1 (Ping, for one) can be used. */
     }
@@ -122,14 +122,11 @@ static void what_the_server_speaks(kmip_client *client)
     kmip_discover_versions_response response = KMIP_DISCOVER_VERSIONS_RESPONSE_INIT;
     if (kmip_discover_versions(client, &request, &response, &error) == KMIP_STATUS_OK) {
         for (size_t i = 0; i < response.protocol_versions.count; i++) {
-            /* A Protocol Version is a structure, read as an item: two Integers. */
-            const kmip_item *version = response.protocol_versions.items[i];
-            int32_t major = 0, minor = 0;
-            kmip_item_get_integer(kmip_item_child(version, KMIP_TAG_PROTOCOL_VERSION_MAJOR),
-                                  &major);
-            kmip_item_get_integer(kmip_item_child(version, KMIP_TAG_PROTOCOL_VERSION_MINOR),
-                                  &minor);
-            printf("the server speaks KMIP %d.%d\n", (int)major, (int)minor);
+            /* A Protocol Version is an item, read as one number: 2.1 is 0x0201. */
+            uint32_t version = 0;
+            if (kmip_item_get_protocol_version(response.protocol_versions.items[i], &version)) {
+                printf("the server speaks KMIP %s\n", kmip_version_name(version));
+            }
         }
     }
     kmip_response_free(&response);

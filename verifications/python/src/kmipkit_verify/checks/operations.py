@@ -1724,7 +1724,7 @@ def derive_key_pbkdf2(s: Session, argument: Any) -> bool:
     parameters = Item.structure(
         Tag.DERIVATION_PARAMETERS,
         kit.make_parameters(kit.CryptoParameters(hashing_algorithm=HashingAlgorithm.SHA_256)),
-        Item.byte_string(Tag.SALT, salt),
+        Item.bytes(Tag.SALT, salt),
         Item.integer(Tag.ITERATION_COUNT, 1000),
     )
     request = DeriveKeyRequest(
@@ -2192,7 +2192,7 @@ def validate_in_request(s: Session, argument: Any) -> bool:
     certificate = Item.structure(
         Tag.CERTIFICATE,
         Item.enumeration(Tag.CERTIFICATE_TYPE, CertificateType.X_509),
-        Item.byte_string(Tag.CERTIFICATE_VALUE, der),
+        Item.bytes(Tag.CERTIFICATE_VALUE, der),
     )
     return validate(s, ValidateRequest(certificates=[certificate]))
 
@@ -2719,7 +2719,7 @@ def re_provision(s: Session, argument: Any) -> bool:
     certificate_request = Item.structure(
         Tag.CERTIFICATE_REQUEST,
         Item.enumeration(Tag.CERTIFICATE_REQUEST_TYPE, CertificateRequestType.PKCS_10),
-        Item.byte_string(Tag.CERTIFICATE_REQUEST_VALUE, der),
+        Item.bytes(Tag.CERTIFICATE_REQUEST_VALUE, der),
     )
     request = ReProvisionRequest(certificate_request=certificate_request)
     return s.go("Re-Provision", request) is not None

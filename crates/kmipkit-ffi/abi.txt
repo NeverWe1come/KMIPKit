@@ -260,6 +260,32 @@ function kmip_connection_free(kmip_connection *) -> void
 function kmip_connection_peer(kmip_connection *) -> char *
 function kmip_connection_peer_certificate(kmip_connection *, kmip_buffer *) -> void
 function kmip_connection_serve(kmip_connection *, const kmip_handler *, uint32_t *, kmip_error **) -> kmip_status
+struct-sized kmip_cosmian_certificate_attributes
+    size_t size
+    const char * subject_cn
+    const char * subject_o
+    const char * subject_ou
+    const char * subject_email
+    const char * subject_c
+    const char * subject_st
+    const char * subject_l
+    const char * subject_uid
+    const char * subject_serial_number
+    const char * subject_title
+    const char * subject_dc
+    const char * subject_dn_qualifier
+    const char * issuer_cn
+    const char * issuer_o
+    const char * issuer_ou
+    const char * issuer_email
+    const char * issuer_c
+    const char * issuer_st
+    const char * issuer_l
+    const char * issuer_uid
+    const char * issuer_serial_number
+    const char * issuer_title
+    const char * issuer_dc
+    const char * issuer_dn_qualifier
 struct-sized kmip_create_credential_request
     size_t size
     uint32_t credential_type
@@ -351,6 +377,33 @@ struct-sized kmip_create_user_response
     kmip_bytes raw_xml
     kmip_item_list extensions
     kmip_item_list unread_attributes
+struct-sized kmip_cryptographic_parameters
+    size_t size
+    uint32_t block_cipher_mode
+    uint32_t padding_method
+    uint32_t hashing_algorithm
+    uint32_t key_role_type
+    uint32_t digital_signature_algorithm
+    uint32_t cryptographic_algorithm
+    const bool * random_iv
+    const int32_t * iv_length
+    const int32_t * tag_length
+    const int32_t * fixed_field_length
+    const int32_t * invocation_field_length
+    const int32_t * counter_length
+    const int32_t * initial_counter_value
+    const int32_t * salt_length
+    uint32_t mask_generator
+    uint32_t mask_generator_hashing_algorithm
+    kmip_bytes p_source
+    const int32_t * trailer_field
+    uint32_t kem_algorithm
+    const bool * deterministic
+    kmip_bytes context_string
+    kmip_bytes input_key_material
+    const bool * internal
+    const bool * external_mu
+    kmip_bytes random
 struct kmip_data
     const uint8_t * data
     size_t len
@@ -696,10 +749,14 @@ function kmip_item_at(const kmip_item *, size_t) -> const kmip_item *
 function kmip_item_big_integer(uint32_t, const uint8_t *, size_t) -> kmip_item *
 function kmip_item_boolean(uint32_t, bool) -> kmip_item *
 function kmip_item_bytes(uint32_t, const uint8_t *, size_t) -> kmip_item *
+function kmip_item_certificate(uint32_t, const uint8_t *, size_t) -> kmip_item *
 function kmip_item_child(const kmip_item *, uint32_t) -> const kmip_item *
 function kmip_item_clone(const kmip_item *) -> kmip_item *
 function kmip_item_copy_text(const kmip_item *) -> char *
+function kmip_item_cosmian_certificate_attributes(const kmip_cosmian_certificate_attributes *) -> kmip_item *
 function kmip_item_count(const kmip_item *) -> size_t
+function kmip_item_cryptographic_domain_parameters(uint32_t, int32_t) -> kmip_item *
+function kmip_item_cryptographic_parameters(const kmip_cryptographic_parameters *) -> kmip_item *
 function kmip_item_date_time(uint32_t, int64_t) -> kmip_item *
 function kmip_item_date_time_extended(uint32_t, int64_t) -> kmip_item *
 function kmip_item_decode(uint32_t, const uint8_t *, size_t, kmip_item **, kmip_error **) -> kmip_status
@@ -717,18 +774,26 @@ function kmip_item_get_enumeration(const kmip_item *, uint32_t *) -> bool
 function kmip_item_get_integer(const kmip_item *, int32_t *) -> bool
 function kmip_item_get_interval(const kmip_item *, uint32_t *) -> bool
 function kmip_item_get_long_integer(const kmip_item *, int64_t *) -> bool
+function kmip_item_get_protocol_version(const kmip_item *, uint32_t *) -> bool
 function kmip_item_get_text(const kmip_item *) -> kmip_bytes
 function kmip_item_identifier(uint32_t, const char *) -> kmip_item *
 function kmip_item_integer(uint32_t, int32_t) -> kmip_item *
 function kmip_item_interval(uint32_t, uint32_t) -> kmip_item *
+function kmip_item_key_block(uint32_t, const uint8_t *, size_t, uint32_t, int32_t) -> kmip_item *
 struct kmip_item_list
     const kmip_item *const * items
     size_t count
 function kmip_item_long_integer(uint32_t, int64_t) -> kmip_item *
 function kmip_item_mask(uint32_t, uint32_t) -> kmip_item *
+function kmip_item_name(const char *) -> kmip_item *
 function kmip_item_name_reference(uint32_t, const char *) -> kmip_item *
+function kmip_item_private_key(kmip_item *) -> kmip_item *
+function kmip_item_public_key(kmip_item *) -> kmip_item *
 function kmip_item_reference(uint32_t, const char *) -> kmip_item *
+function kmip_item_revocation_reason(uint32_t, const char *) -> kmip_item *
+function kmip_item_secret_data(uint32_t, kmip_item *) -> kmip_item *
 function kmip_item_structure(uint32_t) -> kmip_item *
+function kmip_item_symmetric_key(kmip_item *) -> kmip_item *
 function kmip_item_tag(const kmip_item *) -> uint32_t
 function kmip_item_text(uint32_t, const char *) -> kmip_item *
 function kmip_item_type(const kmip_item *) -> uint32_t
@@ -1424,3 +1489,4 @@ function kmip_vendor_product_at(size_t) -> const char *
 function kmip_vendor_product_count() -> size_t
 function kmip_vendor_tag(const char *, const char *) -> uint32_t
 function kmip_vendor_value(const char *, uint32_t, const char *) -> uint32_t
+function kmip_version_name(uint32_t) -> const char *

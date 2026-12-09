@@ -36,3 +36,4 @@ pub mod memory;
 pub mod operations;
 pub mod serve;
 pub mod status;
+pub mod structures;

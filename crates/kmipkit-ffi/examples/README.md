@@ -81,7 +81,7 @@ Rust examples:
 | `KMIP_CERT`, `KMIP_KEY` | PEM files with the client certificate and its private key. | no client certificate |
 | `KMIP_TRACE` | Set to anything to print every message exchanged, without its secrets. | off |
 | `KMIP_VENDOR` | `cosmian`, for `certificate.c` only. | none |
-| `KMIP_PROFILE` | For `profiles.c`: the product and version of the second server's profile. | `Cosmian KMS 5.30.0` |
+| `KMIP_PROFILE` | For `quickstart.c`: the product and version of the server's profile, `Cosmian KMS 5.30.0` for that server ([profiles](../../../docs/c/connecting.md#a-servers-profile)). For `profiles.c`: the profile of the second server. | `quickstart.c`: none, standard KMIP. `profiles.c`: `Cosmian KMS 5.30.0` |
 | `KMIP_PROFILE_PORT`, `KMIP_PROFILE_HTTPS` | For `profiles.c`: the port of the second server, on `KMIP_HOST`, and whether it speaks HTTPS (then in JSON). | `KMIP_PORT`, TLS |
 
 ```bash

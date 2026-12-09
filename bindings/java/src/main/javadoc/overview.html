@@ -24,7 +24,8 @@ and its native library are built from a clone of the repository.</p>
   <li>{@link io.github.kmipkit.spec}: the numbers of the specification, every
       tag, enumeration and mask, as {@code int} constants.</li>
   <li>{@link io.github.kmipkit.vendors}: what vendors add to KMIP, one class
-      per product.</li>
+      per product, and the structures a product reads in a form of its own
+      ({@link io.github.kmipkit.vendors.CosmianCertificateAttributes}).</li>
 </ul>
 
 <p><b>Running a program</b></p>
@@ -39,7 +40,8 @@ java --enable-native-access=ALL-UNNAMED \
 warn without it; a later Java will refuse). {@code kmipkit.library.path}
 names the file of the native library ({@code libkmipkit_c.so},
 {@code libkmipkit_c.dylib}, {@code kmipkit_c.dll}), built from the same commit
-as the jar; without it the library is looked for where the system's loader
+as the jar or taken from the archive of a release of the C library of the
+jar's ABI; without it the library is looked for where the system's loader
 looks. The native library links to the system's OpenSSL 3.</p>
 
 <p><b>The guide</b></p>

@@ -65,7 +65,7 @@ Rust and C examples:
 | `KMIP_CERT`, `KMIP_KEY` | PEM files with the client certificate and its private key. | no client certificate |
 | `KMIP_TRACE` | Set to anything to print every message exchanged, without its secrets. | off |
 | `KMIP_VENDOR` | `cosmian`, for `Certificate.java` only ([below](#why-certificatejava-needs-kmip_vendor-on-cosmian-kms)). | none |
-| `KMIP_PROFILE` | For `Profiles.java`: the product and version of the second server's profile. | `Cosmian KMS 5.30.0` |
+| `KMIP_PROFILE` | For `Quickstart.java`: the product and version of the server's profile, `Cosmian KMS 5.30.0` for that server ([profiles](../../../docs/java/connecting.md#a-servers-profile)). For `Profiles.java`: the profile of the second server. | `Quickstart.java`: none, standard KMIP. `Profiles.java`: `Cosmian KMS 5.30.0` |
 | `KMIP_PROFILE_PORT`, `KMIP_PROFILE_HTTPS` | For `Profiles.java`: the port of the second server, on `KMIP_HOST`, and whether it speaks HTTPS (then in JSON). | `KMIP_PORT`, TLS |
 
 ```bash
@@ -184,8 +184,9 @@ ignores that attribute and reads the subject only from a structure of its own
 Operation Failed (Invalid Field): Invalid Request: Certify from Subject: the subject name is not found in the attributes
 ```
 
-With `KMIP_VENDOR=cosmian` the example also sends that structure, by name, in
-the same request. A server that follows the standard needs no vendor. The fake
+With `KMIP_VENDOR=cosmian` the example sends that structure instead, which
+`io.github.kmipkit.vendors.CosmianCertificateAttributes` builds with every
+field ([vendors](../../../docs/java/vendors.md#cosmian-kms-certificate-attributes)). A server that follows the standard needs no vendor. The fake
 server of the tests (`crates/kmipkit-test-server`) cannot stand in: it answers
 only Create, Get, Destroy and Discover Versions, not Create Key Pair or
 Certify.

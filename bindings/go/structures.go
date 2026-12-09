@@ -1,0 +1,318 @@
+package kmipkit
+
+// The structures of KMIP that requests take as an *Item, from named fields:
+// a Name for Add Attribute and Modify Attribute, a Revocation Reason for
+// Revoke, Cryptographic Parameters and Cryptographic Domain Parameters,
+// and the objects Register takes (Symmetric Key, Private Key, Public Key,
+// Secret Data, Certificate, each with its Key Block). The library writes
+// them (kmip_item_name and the other functions of the C ABI), as the Rust
+// API does: the fields are those of the specification, in its order.
+
+/*
+#include "kmipkit.h"
+*/
+import "C"
+
+// Name is a Name of type Uninterpreted Text String: the attribute that Add
+// Attribute and Modify Attribute take (AddAttributeRequest.NewAttribute)
+// and a list of attributes holds (Attributes.AddName, for another type of
+// name). It is a structure of Name Value and Name Type in KMIP 2.x and a
+// Text String in 3.0: the item is written in the form of 2.x, and sent as
+// the connection's version writes it. nil if value holds a zero byte or is
+// not UTF-8.
+func Name(value string) *Item {
+	a := newArena()
+	defer a.free()
+	text := a.cText(value)
+	if a.err != nil {
+		return nil
+	}
+	return ownedByC(C.kmip_item_name(text))
+}
+
+// RevocationReason is a Revocation Reason, what Revoke takes
+// (RevokeRequest.RevocationReason): its code and, if not empty, a message.
+type RevocationReason struct {
+	// Code is the Revocation Reason Code. Required.
+	Code RevocationReasonCode
+	// Message is the Revocation Message; left out if empty.
+	Message string
+}
+
+// Item is the Revocation Reason as the request takes it; nil if Code is 0
+// or Message holds a zero byte or is not UTF-8.
+func (r RevocationReason) Item() *Item {
+	a := newArena()
+	defer a.free()
+	message := a.cTextOrNil(r.Message)
+	if a.err != nil {
+		return nil
+	}
+	return ownedByC(C.kmip_item_revocation_reason(C.uint32_t(r.Code), message))
+}
+
+// CryptographicDomainParameters are the Cryptographic Domain Parameters of
+// Create Key Pair, for an elliptic curve or a DSA or DH key
+// (CreateKeyPairRequest's attributes).
+type CryptographicDomainParameters struct {
+	// RecommendedCurve is the curve; left out if 0.
+	RecommendedCurve RecommendedCurve
+	// QLength is the bit length of Q; left out if 0.
+	QLength int32
+}
+
+// Item is the Cryptographic Domain Parameters as an attribute
+// (Attributes.Add).
+func (p CryptographicDomainParameters) Item() *Item {
+	return ownedByC(C.kmip_item_cryptographic_domain_parameters(
+		C.uint32_t(p.RecommendedCurve), C.int32_t(p.QLength)))
+}
+
+// CryptographicParameters are the Cryptographic Parameters: how a key is
+// used by Encrypt, Decrypt, Sign, MAC and the other operations that take
+// them (EncryptRequest.CryptographicParameters...), and an attribute
+// (Attributes.Add). Every field is optional: an enumeration is left out
+// with 0, a number or a Boolean with nil, bytes with nil. A field of KMIP
+// 3.0 makes a request of an older version fail when it is sent.
+type CryptographicParameters struct {
+	BlockCipherMode           BlockCipherMode
+	PaddingMethod             PaddingMethod
+	HashingAlgorithm          HashingAlgorithm
+	KeyRoleType               KeyRoleType
+	DigitalSignatureAlgorithm DigitalSignatureAlgorithm
+	CryptographicAlgorithm    CryptographicAlgorithm
+	// RandomIV is whether the server generates the IV.
+	RandomIV *bool
+	// IVLength is the length of the IV, in bytes.
+	IVLength *int32
+	// TagLength is the length of the tag of authenticated encryption, in
+	// bytes.
+	TagLength *int32
+	// FixedFieldLength, InvocationFieldLength and CounterLength are in
+	// bits.
+	FixedFieldLength      *int32
+	InvocationFieldLength *int32
+	CounterLength         *int32
+	InitialCounterValue   *int32
+	// SaltLength is the length of the salt of PSS, in bytes.
+	SaltLength *int32
+	// MaskGenerator is MGF1 if left out.
+	MaskGenerator MaskGenerator
+	// MaskGeneratorHashingAlgorithm is SHA-1 if left out.
+	MaskGeneratorHashingAlgorithm HashingAlgorithm
+	// PSource is the encoding input P of OAEP.
+	PSource []byte
+	// TrailerField is the Trailer Field of PSS.
+	TrailerField *int32
+	// KEMAlgorithm, from KMIP 3.0.
+	KEMAlgorithm KEMAlgorithm
+	// Deterministic, from KMIP 3.0.
+	Deterministic *bool
+	// ContextString, from KMIP 3.0.
+	ContextString []byte
+	// InputKeyMaterial, from KMIP 3.0.
+	InputKeyMaterial Secret
+	// Internal, from KMIP 3.0.
+	Internal *bool
+	// ExternalMu, for ML-DSA, from KMIP 3.0.
+	ExternalMu *bool
+	// Random, from KMIP 3.0.
+	Random []byte
+}
+
+// Item is the Cryptographic Parameters as a request or a list of attributes
+// takes them.
+func (p CryptographicParameters) Item() *Item {
+	a := newArena()
+	defer a.free()
+	c := (*C.kmip_cryptographic_parameters)(a.alloc(C.sizeof_kmip_cryptographic_parameters))
+	c.size = C.sizeof_kmip_cryptographic_parameters
+	c.block_cipher_mode = C.uint32_t(p.BlockCipherMode)
+	c.padding_method = C.uint32_t(p.PaddingMethod)
+	c.hashing_algorithm = C.uint32_t(p.HashingAlgorithm)
+	c.key_role_type = C.uint32_t(p.KeyRoleType)
+	c.digital_signature_algorithm = C.uint32_t(p.DigitalSignatureAlgorithm)
+	c.cryptographic_algorithm = C.uint32_t(p.CryptographicAlgorithm)
+	c.random_iv = a.optionalBool(p.RandomIV)
+	c.iv_length = a.optionalInt32(p.IVLength)
+	c.tag_length = a.optionalInt32(p.TagLength)
+	c.fixed_field_length = a.optionalInt32(p.FixedFieldLength)
+	c.invocation_field_length = a.optionalInt32(p.InvocationFieldLength)
+	c.counter_length = a.optionalInt32(p.CounterLength)
+	c.initial_counter_value = a.optionalInt32(p.InitialCounterValue)
+	c.salt_length = a.optionalInt32(p.SaltLength)
+	c.mask_generator = C.uint32_t(p.MaskGenerator)
+	c.mask_generator_hashing_algorithm = C.uint32_t(p.MaskGeneratorHashingAlgorithm)
+	c.p_source = a.bytes(p.PSource)
+	c.trailer_field = a.optionalInt32(p.TrailerField)
+	c.kem_algorithm = C.uint32_t(p.KEMAlgorithm)
+	c.deterministic = a.optionalBool(p.Deterministic)
+	c.context_string = a.bytes(p.ContextString)
+	c.input_key_material = a.bytes(p.InputKeyMaterial)
+	c.internal = a.optionalBool(p.Internal)
+	c.external_mu = a.optionalBool(p.ExternalMu)
+	c.random = a.bytes(p.Random)
+	return ownedByC(C.kmip_item_cryptographic_parameters(c))
+}
+
+// KeyBlock is a Key Block in the clear, not wrapped: the key material in a
+// format, with its algorithm and its length. It is what SymmetricKey,
+// PrivateKey, PublicKey and SecretData hold.
+type KeyBlock struct {
+	// KeyFormatType is the format of KeyMaterial: KeyFormatTypeRaw for a
+	// symmetric key, KeyFormatTypePKCS8 for a private key,
+	// KeyFormatTypeX509 for a public key, KeyFormatTypeOpaque for secret
+	// data... Required.
+	KeyFormatType KeyFormatType
+	// KeyMaterial is the key, in that format. Required.
+	KeyMaterial Secret
+	// CryptographicAlgorithm is left out if 0.
+	CryptographicAlgorithm CryptographicAlgorithm
+	// CryptographicLength is the length of the key in bits; left out if 0.
+	CryptographicLength int32
+}
+
+// Item is the Key Block; nil if KeyFormatType is 0 or KeyMaterial is nil.
+func (b KeyBlock) Item() *Item {
+	return ownedByC(b.cItem())
+}
+
+// cItem is the Key Block in C memory, for the caller to free or give away.
+func (b KeyBlock) cItem() *C.kmip_item {
+	if b.KeyMaterial == nil {
+		return nil
+	}
+	a := newArena()
+	defer a.free()
+	material := a.bytes(b.KeyMaterial)
+	return C.kmip_item_key_block(C.uint32_t(b.KeyFormatType), material.data, material.len,
+		C.uint32_t(b.CryptographicAlgorithm), C.int32_t(b.CryptographicLength))
+}
+
+// SymmetricKey is a Symmetric Key: what Register takes for a key the
+// program has (RegisterRequest.Object, with ObjectTypeSymmetricKey).
+type SymmetricKey struct {
+	KeyBlock KeyBlock
+}
+
+// Item is the Symmetric Key; nil if its Key Block cannot be written.
+func (k SymmetricKey) Item() *Item {
+	return keyObject(k.KeyBlock, func(block *C.kmip_item) *C.kmip_item {
+		return C.kmip_item_symmetric_key(block)
+	})
+}
+
+// PrivateKey is a Private Key, for Register (ObjectTypePrivateKey).
+type PrivateKey struct {
+	KeyBlock KeyBlock
+}
+
+// Item is the Private Key; nil if its Key Block cannot be written.
+func (k PrivateKey) Item() *Item {
+	return keyObject(k.KeyBlock, func(block *C.kmip_item) *C.kmip_item {
+		return C.kmip_item_private_key(block)
+	})
+}
+
+// PublicKey is a Public Key, for Register (ObjectTypePublicKey).
+type PublicKey struct {
+	KeyBlock KeyBlock
+}
+
+// Item is the Public Key; nil if its Key Block cannot be written.
+func (k PublicKey) Item() *Item {
+	return keyObject(k.KeyBlock, func(block *C.kmip_item) *C.kmip_item {
+		return C.kmip_item_public_key(block)
+	})
+}
+
+// SecretData is a Secret Data, for Register (ObjectTypeSecretData): a
+// password or a seed, its key block usually in KeyFormatTypeOpaque.
+type SecretData struct {
+	// SecretDataType is the kind of secret. Required.
+	SecretDataType SecretDataType
+	KeyBlock       KeyBlock
+}
+
+// Item is the Secret Data; nil if SecretDataType is 0 or its Key Block
+// cannot be written.
+func (s SecretData) Item() *Item {
+	return keyObject(s.KeyBlock, func(block *C.kmip_item) *C.kmip_item {
+		return C.kmip_item_secret_data(C.uint32_t(s.SecretDataType), block)
+	})
+}
+
+// Certificate is a Certificate, for Register (ObjectTypeCertificate).
+type Certificate struct {
+	// CertificateType is the kind of certificate: CertificateTypeX509.
+	// Required.
+	CertificateType CertificateType
+	// CertificateValue is the certificate: DER for X.509. Required.
+	CertificateValue []byte
+}
+
+// Item is the Certificate; nil if CertificateType is 0 or
+// CertificateValue is nil.
+func (c Certificate) Item() *Item {
+	if c.CertificateValue == nil {
+		return nil
+	}
+	a := newArena()
+	defer a.free()
+	value := a.bytes(c.CertificateValue)
+	return ownedByC(C.kmip_item_certificate(C.uint32_t(c.CertificateType), value.data, value.len))
+}
+
+// AsProtocolVersion is the version a Protocol Version item says (one of
+// the ProtocolVersions of a DiscoverVersionsResponse): Version21 for 2.1,
+// and a version the library does not speak (1.4) the same way. Its String
+// is "2.1". False if the item is not a Protocol Version.
+func (i *Item) AsProtocolVersion() (Version, bool) {
+	if i == nil {
+		return 0, false
+	}
+	a := newArena()
+	defer a.free()
+	item := a.item(i)
+	if a.err != nil {
+		return 0, false
+	}
+	var version C.uint32_t
+	if !C.kmip_item_get_protocol_version(item, &version) {
+		return 0, false
+	}
+	return Version(version), true
+}
+
+// Versions are the versions of the response, in the server's order of
+// preference: ProtocolVersions read with AsProtocolVersion. An item that
+// is not a Protocol Version is left out.
+func (r *DiscoverVersionsResponse) Versions() []Version {
+	versions := make([]Version, 0, len(r.ProtocolVersions))
+	for _, item := range r.ProtocolVersions {
+		if version, ok := item.AsProtocolVersion(); ok {
+			versions = append(versions, version)
+		}
+	}
+	return versions
+}
+
+// keyObject is an object made around a Key Block, which C takes.
+func keyObject(block KeyBlock, around func(*C.kmip_item) *C.kmip_item) *Item {
+	key := block.cItem()
+	if key == nil {
+		return nil
+	}
+	// The object takes the key block whatever happens.
+	return ownedByC(around(key))
+}
+
+// ownedByC is the Go copy of an item the library made, which is then freed
+// (its memory erased); nil for null.
+func ownedByC(item *C.kmip_item) *Item {
+	if item == nil {
+		return nil
+	}
+	defer C.kmip_item_free(item)
+	return getItem(item)
+}

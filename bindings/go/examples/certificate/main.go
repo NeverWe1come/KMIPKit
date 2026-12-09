@@ -5,9 +5,9 @@
 //	KMIP_VENDOR=cosmian go run ./examples/certificate
 //
 // The first form is KMIP and nothing else. The second is for Cosmian KMS,
-// which reads the subject only from a structure of its own: it shows how a
-// vendor's extension is used (kmipkit.VendorTag) with the same functions as
-// everything else.
+// which reads the subject only from a structure of its own
+// (kmipkit.CosmianCertificateAttributes): it shows how a vendor's extension
+// is used with the same functions as everything else.
 package main
 
 import (
@@ -22,49 +22,15 @@ import (
 
 func forCosmian() bool { return os.Getenv("KMIP_VENDOR") == "cosmian" }
 
-// cosmianSubject is the subject as Cosmian KMS 5.30.0 reads it: every field
-// of its Certificate Attributes structure, the empty ones too. The tag of
-// the structure is the vendor's: the library knows it by the name the
-// vendor gives it.
-func cosmianSubject(commonName string) (*kmipkit.Item, error) {
-	tag, ok := kmipkit.VendorTag("Cosmian KMS", "CertificateAttributes")
-	if !ok {
-		return nil, fmt.Errorf("the library does not know Cosmian KMS's CertificateAttributes")
-	}
-	fields := []struct {
-		tag   kmipkit.Tag
-		value string
-	}{
-		{kmipkit.TagCertificateSubjectCN, commonName},
-		{kmipkit.TagCertificateSubjectO, "Example"},
-		{kmipkit.TagCertificateSubjectOU, ""},
-		{kmipkit.TagCertificateSubjectEmail, ""},
-		{kmipkit.TagCertificateSubjectC, "ES"},
-		{kmipkit.TagCertificateSubjectST, ""},
-		{kmipkit.TagCertificateSubjectL, ""},
-		{kmipkit.TagCertificateSubjectUID, ""},
-		{kmipkit.TagCertificateSubjectSerialNumber, ""},
-		{kmipkit.TagCertificateSubjectTitle, ""},
-		{kmipkit.TagCertificateSubjectDC, ""},
-		{kmipkit.TagCertificateSubjectDNQualifier, ""},
-		{kmipkit.TagCertificateIssuerCN, ""},
-		{kmipkit.TagCertificateIssuerO, ""},
-		{kmipkit.TagCertificateIssuerOU, ""},
-		{kmipkit.TagCertificateIssuerEmail, ""},
-		{kmipkit.TagCertificateIssuerC, ""},
-		{kmipkit.TagCertificateIssuerST, ""},
-		{kmipkit.TagCertificateIssuerL, ""},
-		{kmipkit.TagCertificateIssuerUID, ""},
-		{kmipkit.TagCertificateIssuerSerialNumber, ""},
-		{kmipkit.TagCertificateIssuerTitle, ""},
-		{kmipkit.TagCertificateIssuerDC, ""},
-		{kmipkit.TagCertificateIssuerDNQualifier, ""},
-	}
-	subject := kmipkit.Structure(tag)
-	for _, field := range fields {
-		subject.Add(kmipkit.TextString(field.tag, field.value))
-	}
-	return subject, nil
+// cosmianSubject is the subject as Cosmian KMS 5.30.0 reads it: its
+// Certificate Attributes structure, every field of it, the empty ones too.
+// CosmianCertificateAttributes writes it, with the vendor's tag.
+func cosmianSubject(commonName string) *kmipkit.Item {
+	return kmipkit.CosmianCertificateAttributes{
+		SubjectCN: commonName,
+		SubjectO:  "Example",
+		SubjectC:  "ES",
+	}.Item()
 }
 
 // example gives the identifier of what was issued, even when it fails later.
@@ -82,11 +48,7 @@ func example(ctx context.Context, client *kmipkit.Client, privateKey, publicKey 
 	attributes := kmipkit.NewAttributes()
 	if forCosmian() {
 		// A vendor's attribute goes in the list as the item it is.
-		subject, err := cosmianSubject(commonName)
-		if err != nil {
-			return "", err
-		}
-		attributes.Add(subject)
+		attributes.Add(cosmianSubject(commonName))
 	} else {
 		// KMIP 2.x: the subject is one attribute per field.
 		attributes.

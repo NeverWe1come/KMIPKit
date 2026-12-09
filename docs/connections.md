@@ -31,7 +31,7 @@ Everything on this page is a setting of the client, said once on
 | `.connection(Connection::...)` | Whether the connection stays open between requests (`Persistent`) or one is opened and closed for each (`PerRequest`). | `Persistent` |
 | `.retry(Retry::...)` | Whether, how many times and how far apart a request is sent again when the connection fails. | once, at once |
 | `.pool(size)` | How many connections (and so how many requests at once) the threads of the program share. | no pool: one client |
-| `.tls(TlsConfig::new().timeout(...))` | How long to wait for the server. | 30 seconds |
+| `.timeout(...)`, `.connect_timeout(...)` | How long to wait for the server: each read and write, and opening the connection ([timeouts](#timeouts)). | 30 seconds; opening, the same |
 
 ## Persistent, or one connection per request
 
@@ -135,14 +135,29 @@ let retry = Retry::times(3).also([Operation::Encrypt, Operation::Decrypt]);
 
 ## Timeouts
 
-`ClientBuilder::timeout` (30 seconds unless told otherwise; `None` waits
-for ever) bounds every read and write, and connecting too unless
-`connect_timeout` gives that its own, usually shorter, time. A request that
-times out is a connection failure like any other: the connection is
-discarded, and the request is sent again only if the table above says so.
+There are two, and each bounds one wait, not a whole call:
 
-A call can therefore take longer than one timeout: opening the connection,
-writing and reading are separate waits, and a repetition starts again.
+| Setting | Bounds | Default |
+|---|---|---|
+| `timeout` | Each read and each write on the connection: the TLS handshake, writing a request, each part of reading its response (over HTTPS too). Opening the connection as well, unless `connect_timeout` is set. | 30 seconds; `None` waits for ever |
+| `connect_timeout` | Opening the TCP connection: each address the host resolves to is given this long. Then `timeout` applies. | The `timeout` |
+
+**Which counts.** Both are settings of `ClientBuilder` and also of
+`TlsConfig`: the same two, so a transport made on its own has them. On a
+builder, what the builder is told counts over what its `TlsConfig` says,
+whichever is called first; what the builder is not told comes from the
+`TlsConfig`, and what neither is told is the default. In the bindings they
+are one setting each, the builder's: C `timeout_ms` and
+`connect_timeout_ms` of `kmip_options`, Java `ClientOptions.timeout` and
+`connectTimeout`, Python `Options.timeout_ms` and `connect_timeout_ms`, Go
+`Options.Timeout` and `ConnectTimeout`.
+
+A request that times out is a connection failure like any other: the
+connection is discarded, and the request is sent again only if the table
+above says so. A call can therefore take longer than one timeout: opening
+the connection, writing and reading are separate waits, and a repetition
+starts again. `pool_wait`, how long `pool.get()` waits for a free
+connection, is a third wait, before any of these.
 
 Every setting of the client, its default and when to change it is in
 [configuration.md](configuration.md).
@@ -206,7 +221,7 @@ request, the trace. What differs:
 | Connecting | `.connect()` | `.connect_async().await` |
 | Pool | `.pool(n)`, `pool.get()` | `.pool_async(n)`, `pool.get().await`: waiting for a connection does not block a thread |
 | Waiting before a retry | sleeps the thread | sleeps the task |
-| Timeout (`TlsConfig::timeout`) | of each read and write on the socket | of each step: connecting, the handshake, writing a request, each part of reading its response |
+| Timeout (`timeout`, the builder's or `TlsConfig`'s) | of each read and write on the socket | of each step: connecting, the handshake, writing a request, each part of reading its response |
 | A transport of your own | `Transport`, `Client::over` | `aio::AsyncTransport`, `aio::Client::over` |
 | The payload unread (`send_raw`) | `client.send_raw(&request, &options)` | `client.send_raw(&request, &options).await`, with the same guarantee ([profiles](profiles.md#what-a-raw-send-gives)) |
 | Answering the server's requests (`serve`, `s2c`) | yes | not yet |

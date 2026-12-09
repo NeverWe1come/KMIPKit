@@ -73,16 +73,18 @@ if (kmip_re_key(client, &request, &replaced, &error) == KMIP_STATUS_OK) {
 kmip_response_free(&replaced);
 ```
 
-**Retire.** An active key cannot be destroyed: it is revoked first, and
-revoking says why. The *Revocation Reason* is a structure the header does
-not spell out, so it is built as an
-[item](messages.md#items-any-structure-of-kmip).
+**Retire.** KMIP destroys an object only in the Pre-Active or Deactivated
+state (KMIP 2.1 §6.1.15), so an active key is revoked first, and revoking
+says why. The library does not check the state; the server does, and not
+every server follows the rule (Cosmian KMS 5.30.0 destroys an active key):
+revoking first works with every server. The *Revocation Reason* is an
+[item](messages.md#items-any-structure-of-kmip) that
+`kmip_item_revocation_reason` makes from its code and message
+([structures from named fields](messages.md#structures-from-named-fields)).
 
 ```c
-kmip_item *reason = kmip_item_structure(KMIP_TAG_REVOCATION_REASON);
-kmip_item_add(reason, kmip_item_enumeration(KMIP_TAG_REVOCATION_REASON_CODE,
-                                            KMIP_REVOCATION_REASON_CODE_CESSATION_OF_OPERATION));
-kmip_item_add(reason, kmip_item_text(KMIP_TAG_REVOCATION_MESSAGE, "the contract ended"));
+kmip_item *reason = kmip_item_revocation_reason(
+    KMIP_REVOCATION_REASON_CODE_CESSATION_OF_OPERATION, "the contract ended");
 
 kmip_revoke_request revoke = KMIP_REVOKE_REQUEST_INIT;
 revoke.unique_identifier.text = key;
@@ -265,10 +267,10 @@ the server. How is said in a *Key Wrapping Specification*, built as an
 item:
 
 ```c
-kmip_item *parameters = kmip_item_structure(KMIP_TAG_CRYPTOGRAPHIC_PARAMETERS);
-bool built = true;
-built &= kmip_item_add(parameters, kmip_item_enumeration(KMIP_TAG_BLOCK_CIPHER_MODE,
-                                                         KMIP_BLOCK_CIPHER_MODE_NISTKEYWRAP));
+kmip_cryptographic_parameters key_wrap = KMIP_CRYPTOGRAPHIC_PARAMETERS_INIT;
+key_wrap.block_cipher_mode = KMIP_BLOCK_CIPHER_MODE_NISTKEYWRAP;
+kmip_item *parameters = kmip_item_cryptographic_parameters(&key_wrap);
+bool built = parameters != NULL;
 /* Inside an item, an identifier has the type the KMIP version gives it. */
 kmip_item *information = kmip_item_structure(KMIP_TAG_ENCRYPTION_KEY_INFORMATION);
 built &= kmip_item_add(information,
@@ -299,22 +301,19 @@ kmip_item_free(wrapping);   /* frees `information` and `parameters` with it */
 key.
 
 **In.** *Register* stores an object the program has. The object is an
-item, built the way *Get* returns it:
+item, built the way *Get* returns it: a *Key Block* around the bytes, and
+the object around the block
+([structures from named fields](messages.md#structures-from-named-fields);
+`kmip_item_private_key`, `kmip_item_public_key`, `kmip_item_secret_data`
+and `kmip_item_certificate` make the other objects):
 
 ```c
 static const uint8_t material[32] = {0}; /* the key, from wherever the program has it */
 
-kmip_item *value = kmip_item_structure(KMIP_TAG_KEY_VALUE);
-bool built = kmip_item_add(value, kmip_item_bytes(KMIP_TAG_KEY_MATERIAL, material, 32));
-kmip_item *block = kmip_item_structure(KMIP_TAG_KEY_BLOCK);
-built &= kmip_item_add(block, kmip_item_enumeration(KMIP_TAG_KEY_FORMAT_TYPE,
-                                                    KMIP_KEY_FORMAT_TYPE_RAW));
-built &= kmip_item_add(block, value);
-built &= kmip_item_add(block, kmip_item_enumeration(KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM,
-                                                    KMIP_CRYPTOGRAPHIC_ALGORITHM_AES));
-built &= kmip_item_add(block, kmip_item_integer(KMIP_TAG_CRYPTOGRAPHIC_LENGTH, 256));
-kmip_item *object = kmip_item_structure(KMIP_TAG_SYMMETRIC_KEY);
-built &= kmip_item_add(object, block);
+kmip_item *block = kmip_item_key_block(KMIP_KEY_FORMAT_TYPE_RAW, material, sizeof material,
+                                       KMIP_CRYPTOGRAPHIC_ALGORITHM_AES, 256);
+kmip_item *object = kmip_item_symmetric_key(block);   /* takes the block */
+bool built = object != NULL;
 
 kmip_attributes *attributes = kmip_attributes_new();
 kmip_attributes_add_mask(attributes, KMIP_TAG_CRYPTOGRAPHIC_USAGE_MASK,

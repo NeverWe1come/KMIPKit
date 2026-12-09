@@ -33,7 +33,7 @@
 
 use std::marker::PhantomData;
 
-use super::{Client, Error, Settings, UnreadableAttributes, result};
+use super::{Client, Error, Sent, Settings, UnreadableAttributes, result};
 use crate::Version;
 #[cfg(doc)]
 use crate::protocol::Identifier;
@@ -82,6 +82,8 @@ pub struct BatchResults {
     raw: RawMessages,
     /// What the client does with the attributes it cannot read.
     unreadable_attributes: UnreadableAttributes,
+    /// How the requests were written, for the hint of a refusal.
+    sent: Option<Sent>,
 }
 
 impl Client {
@@ -187,9 +189,10 @@ impl Batch<'_> {
         let (client, mut sealed) = self.seal();
         sealed.message.header.credentials = client.core.credentials.clone();
         let response = client.round_trip(&sealed.message, &sealed.settings);
-        let (response, raw) = client.core.traced(response)?;
+        let (response, raw) = client.core.traced(response, &sealed.settings)?;
         let unreadable = client.core.unreadable(&sealed.settings);
-        sealed.results(response, raw, unreadable)
+        let sent = client.core.sent(&sealed.settings);
+        sealed.results(response, raw, unreadable, sent)
     }
 }
 
@@ -200,6 +203,7 @@ impl Sealed {
         response: ResponseMessage,
         raw: RawMessages,
         unreadable_attributes: UnreadableAttributes,
+        sent: Option<Sent>,
     ) -> Result<BatchResults, Error> {
         let (requests, identified) = (self.requests, self.identified);
         if response.batch_items.len() > requests {
@@ -232,6 +236,7 @@ impl Sealed {
             items,
             raw,
             unreadable_attributes,
+            sent,
         })
     }
 }
@@ -250,6 +255,7 @@ impl BatchResults {
         match self.items.get(receipt.index) {
             Some(Some(item)) => {
                 result::<O>(item, self.version, &self.raw, self.unreadable_attributes)
+                    .map_err(|error| error.sent_as(self.sent))
             }
             Some(None) => Err(Error::NotPerformed),
             None => Err(Error::UnexpectedResponse(

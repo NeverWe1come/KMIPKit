@@ -75,6 +75,25 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   `length()`, `isTruncated()`, `text()` and `erase()`; the message, the
   hint, `toString()` and the trace never show it, and serializing the
   exception leaves it out.
+- Builders for the structures almost every program sends, each giving the
+  `Item` the C library builds, as the Rust API does, so that no tag is
+  written by hand: `CryptographicParameters` (a setter per field, KMIP
+  3.0's too, and `item()`); `Structures.name`, `revocationReason`,
+  `cryptographicDomainParameters`, `keyBlock`, `symmetricKey`,
+  `privateKey`, `publicKey`, `secretData` and `certificate`.
+- `ProtocolVersion`, a record (`major`, `minor`): `ProtocolVersion.of(item)`
+  and `ProtocolVersion.all(response.protocolVersions())` read the answer of
+  Discover Versions, versions this library does not speak too;
+  `toString()` is `"2.1"`; `of(KmipVersion)`, `kmipVersion()`, `item()`
+  and `compareTo`.
+- `io.github.kmipkit.vendors.CosmianCertificateAttributes`: Cosmian KMS's
+  Certificate Attributes, the subject of Certify as Cosmian KMS 5.30.0
+  reads it (it refuses KMIP's standard attributes), with its 24 fields
+  (`subjectCn`... `issuerDnQualifier`), `subject(commonName)` and `item()`;
+  the same item as Rust's `vendors::cosmian::CertificateAttributes`.
+- `examples/Quickstart.java` sets the server's profile from
+  `KMIP_PROFILE` (`"Cosmian KMS 5.30.0"`); the guide shows setting it in
+  its first pages.
 
 ### Changed
 
@@ -113,7 +132,35 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   `kmip_handler` start with `size`, as the C ABI's now do; the jar sets it
   on what it gives the library (each vendor of a list too).
 
+- The examples and the guide build *Cryptographic Parameters*, *Revocation
+  Reason*, *Name*, the objects of Register and Cosmian's Certificate
+  Attributes with the new builders, and read Discover Versions with
+  `ProtocolVersion`.
+- The published pom (the one `mvn install` installs and Maven Central
+  serves) is flattened by `flatten-maven-plugin`: the coordinates, the
+  project's description, licence, developer and source, and no build
+  section, properties or profiles. It carried the path of the library the
+  tests load (`../../target/debug`), the Surefire `argLine` and the
+  enforcer's rules.
+- The hint of a mask or of an enumeration value refused in JSON or XML now
+  names the Cosmian profile too, and every hint that names the profile
+  names it once, in Java: `ClientOptions.profile(Profile.find(product,
+  version))` and `Profile.find("Cosmian KMS", "5.30.0")`. The hints that
+  suggest a setting or a profile leave it out when the connection has it
+  already, or is in TTLV, where it changes nothing.
+
 ### Fixed
+
+- The hint of attributes the library could not read named a C assignment
+  and a C field: it says `ClientOptions.unreadableAttributes(UnreadableAttributes.KEEP)`
+  and the response's `unreadAttributes()`. Every hint is now checked for
+  names of C or Rust left in it, and for Java names that do not exist
+  (`HintNamesTest`, over every hint of the library); the hint of too many
+  items says `LocateRequest.maximumItems` and `LocateRequest.offsetItems`.
+- The guide said an active key cannot be destroyed. KMIP destroys an object
+  only when it is Pre-Active or Deactivated, so the examples revoke first,
+  but whether a server refuses is the server's: Cosmian KMS 5.30.0 destroys
+  an active key.
 
 - `Client.sendRaw` gives every attribute of the payload. With
   `UnreadableAttributes.KEEP` in the call, the connection or its profile,

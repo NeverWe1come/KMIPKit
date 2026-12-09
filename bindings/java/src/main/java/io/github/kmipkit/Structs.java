@@ -108,6 +108,76 @@ final class Structs {
         JAVA_BOOLEAN.withName("strict_reading"));
 
     /**
+     * <em>Cryptographic Parameters</em>: how a key is used by <em>Encrypt</em>, <em>Sign</em>,
+     * <em>MAC</em> and the other operations that take them, and an attribute. Every
+     * field is optional: an enumeration is left out with 0, a number or a
+     * Boolean with a null pointer, bytes with null {@code data}. Start from
+     * {@code KMIP_CRYPTOGRAPHIC_PARAMETERS_INIT} and set what is wanted.
+     */
+    static final StructLayout KMIP_CRYPTOGRAPHIC_PARAMETERS = Layouts.struct("kmip_cryptographic_parameters",
+        JAVA_LONG.withName("size"),
+        JAVA_INT.withName("block_cipher_mode"),
+        JAVA_INT.withName("padding_method"),
+        JAVA_INT.withName("hashing_algorithm"),
+        JAVA_INT.withName("key_role_type"),
+        JAVA_INT.withName("digital_signature_algorithm"),
+        JAVA_INT.withName("cryptographic_algorithm"),
+        ADDRESS.withName("random_iv"),
+        ADDRESS.withName("iv_length"),
+        ADDRESS.withName("tag_length"),
+        ADDRESS.withName("fixed_field_length"),
+        ADDRESS.withName("invocation_field_length"),
+        ADDRESS.withName("counter_length"),
+        ADDRESS.withName("initial_counter_value"),
+        ADDRESS.withName("salt_length"),
+        JAVA_INT.withName("mask_generator"),
+        JAVA_INT.withName("mask_generator_hashing_algorithm"),
+        Structs.KMIP_BYTES.withName("p_source"),
+        ADDRESS.withName("trailer_field"),
+        JAVA_INT.withName("kem_algorithm"),
+        ADDRESS.withName("deterministic"),
+        Structs.KMIP_BYTES.withName("context_string"),
+        Structs.KMIP_BYTES.withName("input_key_material"),
+        ADDRESS.withName("internal"),
+        ADDRESS.withName("external_mu"),
+        Structs.KMIP_BYTES.withName("random"));
+
+    /**
+     * The fields of Cosmian KMS's <em>Certificate Attributes</em> (its tag 0x540001):
+     * the subject and issuer of the certificate <em>Certify</em> makes, as that
+     * server reads them, which it wants instead of the attributes KMIP
+     * defines for them, <em>Certificate Subject CN</em> and the others
+     * ({@code docs/interop.md}). Each is C text, and null is an empty field. Start
+     * from {@code KMIP_COSMIAN_CERTIFICATE_ATTRIBUTES_INIT}.
+     */
+    static final StructLayout KMIP_COSMIAN_CERTIFICATE_ATTRIBUTES = Layouts.struct("kmip_cosmian_certificate_attributes",
+        JAVA_LONG.withName("size"),
+        ADDRESS.withName("subject_cn"),
+        ADDRESS.withName("subject_o"),
+        ADDRESS.withName("subject_ou"),
+        ADDRESS.withName("subject_email"),
+        ADDRESS.withName("subject_c"),
+        ADDRESS.withName("subject_st"),
+        ADDRESS.withName("subject_l"),
+        ADDRESS.withName("subject_uid"),
+        ADDRESS.withName("subject_serial_number"),
+        ADDRESS.withName("subject_title"),
+        ADDRESS.withName("subject_dc"),
+        ADDRESS.withName("subject_dn_qualifier"),
+        ADDRESS.withName("issuer_cn"),
+        ADDRESS.withName("issuer_o"),
+        ADDRESS.withName("issuer_ou"),
+        ADDRESS.withName("issuer_email"),
+        ADDRESS.withName("issuer_c"),
+        ADDRESS.withName("issuer_st"),
+        ADDRESS.withName("issuer_l"),
+        ADDRESS.withName("issuer_uid"),
+        ADDRESS.withName("issuer_serial_number"),
+        ADDRESS.withName("issuer_title"),
+        ADDRESS.withName("issuer_dc"),
+        ADDRESS.withName("issuer_dn_qualifier"));
+
+    /**
      * When to send a request again after the connection failed.
      */
     static final StructLayout KMIP_RETRY = Layouts.struct("kmip_retry",

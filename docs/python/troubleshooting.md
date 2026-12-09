@@ -232,7 +232,7 @@ writes the first, as KMIP's own test cases do. A server that reads only the
 second refuses the request; when its message sounds like it, the hint says
 which setting writes the other form and which profiles the library has:
 `mask_names = MaskNames.NUMBER` in `Options` or `Call` writes their numbers
-instead ... `Options.profile` sets everything it needs:
+instead ... its profile (`Options.profile`) sets everything it needs:
 `Profile.find("Cosmian KMS", "5.30.0")`.
 
 If the server is one the library has a profile for, give it as

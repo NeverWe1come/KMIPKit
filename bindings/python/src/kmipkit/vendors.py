@@ -6,6 +6,8 @@ One class per product (`vendors/` in the repository), with its name as
 `Options.vendors` takes it, its tags and the values it adds to the
 enumerations of the standard, in a class named after that enumeration:
 `Cosmian.Tag.CERTIFICATE_ATTRIBUTES`, `Cosmian.BlockCipherMode.GCM_SIV`.
+And the structures it adds, built from named fields:
+`Cosmian.CertificateAttributes(subject_cn="payments").to_item()`.
 """
 
 # ruff: noqa
@@ -14,6 +16,8 @@ from __future__ import annotations
 
 from enum import IntEnum
 
+from ._vendor_cosmian import CertificateAttributes as _vendor_cosmian_CertificateAttributes
+
 __all__ = ["Cosmian"]
 
 
@@ -21,6 +25,8 @@ class Cosmian:
     """Cosmian KMS (`vendors/cosmian` in the repository)."""
 
     PRODUCT = "Cosmian KMS"
+
+    CertificateAttributes = _vendor_cosmian_CertificateAttributes
 
     class Tag(IntEnum):
         """The tags Cosmian KMS adds."""

@@ -146,7 +146,7 @@ def test_a_child_outlives_its_parent_growing() -> None:
         iterated = next(iter(s))
         for _ in range(2000):
             s.add(Item.text(Tag.NAME_VALUE, "B" * 64))
-        junk = [Item.byte_string(Tag.DATA, b"\\xff" * 200) for _ in range(2000)]
+        junk = [Item.bytes(Tag.DATA, b"\\xff" * 200) for _ in range(2000)]
         print({x.get_text() for x in (first, child, found, iterated)})
         """)
     )
@@ -160,7 +160,7 @@ def test_an_attribute_outlives_its_list_growing() -> None:
         first, got, iterated = a[0], a.get(Tag.OBJECT_GROUP), next(iter(a))
         for _ in range(2000):
             a.add_text(Tag.OBJECT_GROUP, "B" * 64)
-        junk = [Item.byte_string(Tag.DATA, b"\\xff" * 200) for _ in range(2000)]
+        junk = [Item.bytes(Tag.DATA, b"\\xff" * 200) for _ in range(2000)]
         print({x.get_text() for x in (first, got, iterated)})
         """)
     )
@@ -195,7 +195,7 @@ def test_the_answer_to_query_lives_until_it_is_read(returned: str) -> None:
         for _ in range(20):
             reply, _ = kmipkit.respond(H(), query)
             gc.collect()
-            junk = [Item.byte_string(Tag.DATA, b"\\xff" * 200) for _ in range(500)]
+            junk = [Item.bytes(Tag.DATA, b"\\xff" * 200) for _ in range(500)]
         print(Item.decode(reply).find(Tag.SERVER_INFORMATION) is not None)
         """)
     )
@@ -625,15 +625,15 @@ def test_flags_and_bytes_are_of_their_type() -> None:
             operations.EncryptRequest(unique_identifier="k", data=not_bytes), keep
         )
     with pytest.raises(TypeError, match=r"Byte String"):
-        Item.byte_string(Tag.DATA, not_bytes)
+        Item.bytes(Tag.DATA, not_bytes)
     with pytest.raises(TypeError, match=r"Options\.https"):
         kmipkit.client.options_to_c(Options(host="h", https=1), keep)  # type: ignore[arg-type]
     with pytest.raises(TypeError, match=r"Options\.port"):
         kmipkit.client.options_to_c(Options(host="h", port="5696"), keep)  # type: ignore[arg-type]
     # Bytes given in any of the three forms are the same bytes.
     for given in (b"\x01\x02", bytearray(b"\x01\x02"), memoryview(b"\x01\x02")):
-        assert Item.byte_string(Tag.DATA, given).get_bytes() == b"\x01\x02"
-    assert Item.byte_string(Tag.DATA, memoryview(b"")).get_bytes() == b""
+        assert Item.bytes(Tag.DATA, given).get_bytes() == b"\x01\x02"
+    assert Item.bytes(Tag.DATA, memoryview(b"")).get_bytes() == b""
 
 
 # ---------------------------------------------------------------------------
@@ -916,7 +916,7 @@ def test_no_secret_field_is_printed() -> None:
         pkcs12_password=MARKER,
     )
     assert MARKER not in repr(secret_options)
-    assert MARKER not in repr(Call(extensions=[Item.byte_string(Tag.DATA, MARKER.encode())]))
+    assert MARKER not in repr(Call(extensions=[Item.bytes(Tag.DATA, MARKER.encode())]))
 
 
 def test_passwords_in_an_item_are_not_printed() -> None:

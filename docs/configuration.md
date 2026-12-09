@@ -65,13 +65,15 @@ How to use each is in [Connecting](rust/connecting.md).
 
 | Setting | Default | What it decides | Change it when |
 |---|---|---|---|
-| `.timeout(Some(d))` / `None` | 30 seconds | How long to wait for each read and write on the connection. `None` waits for ever. | An operation takes the server longer (creating a large RSA key), or the program must give up sooner. |
-| `.connect_timeout(Some(d))` / `None` | the timeout | How long to wait for the connection to open, when that is not the same. | To find out soon that a server is not there: usually a few seconds. |
+| `.timeout(Some(d))` / `None` | 30 seconds | How long to wait for each read and write on the connection: the TLS handshake, writing a request, each part of reading its response; and for the connection to open, unless `connect_timeout` is set. Each wait, not a whole call. `None` waits for ever. | An operation takes the server longer (creating a large RSA key), or the program must give up sooner. |
+| `.connect_timeout(Some(d))` / `None` | the timeout | How long to wait for the TCP connection to open, each address of the host; then `timeout` applies. | To find out soon that a server is not there: usually a few seconds. |
 | `.pool_wait(Some(d))` / `None` | `None`: for as long as it takes | How long `pool.get()` waits when every connection is in use, before failing with `Error::PoolTimeout`. | A request should fail instead of queueing behind the others. |
 
 `TlsConfig::timeout` and `TlsConfig::connect_timeout` are the same two
-settings, for a transport used on its own; on a builder, what the builder is
-told counts, whichever is called first.
+settings, for a transport used on its own. On a builder, what the builder is
+told counts over what its `TlsConfig` says, whichever is called first; what
+the builder is not told comes from the `TlsConfig`
+([timeouts](connections.md#timeouts)).
 
 ## Trying again
 

@@ -25,7 +25,6 @@ use kmipkit::spec::{
 };
 use kmipkit::transport::Encoding;
 use kmipkit::transport::tls::TlsConfig;
-use kmipkit::ttlv::{Ttlv, Value};
 use kmipkit::vendors::cosmian;
 use kmipkit::{Client, Error, Version};
 
@@ -357,41 +356,15 @@ fn cosmian_takes_and_gives_its_own_items() {
     );
     // The server only signs with an Active key.
     let activated = [&private, &public].map(|key| client.activate(key).send());
-    let subject = |tag: Tag, value: &str| Ttlv::new(tag, Value::TextString(value.into()));
-    let mut fields = vec![
-        subject(Tag::CertificateSubjectCn, &name),
-        subject(Tag::CertificateSubjectO, "KMIPKit interoperability"),
-        subject(Tag::CertificateSubjectOu, ""),
-        subject(Tag::CertificateSubjectEmail, ""),
-        subject(Tag::CertificateSubjectC, "ES"),
-        subject(Tag::CertificateSubjectSt, ""),
-        subject(Tag::CertificateSubjectL, ""),
-        subject(Tag::CertificateSubjectUid, ""),
-        subject(Tag::CertificateSubjectSerialNumber, ""),
-        subject(Tag::CertificateSubjectTitle, ""),
-        subject(Tag::CertificateSubjectDc, ""),
-        subject(Tag::CertificateSubjectDnQualifier, ""),
-    ];
-    fields.extend(
-        [
-            Tag::CertificateIssuerCn,
-            Tag::CertificateIssuerO,
-            Tag::CertificateIssuerOu,
-            Tag::CertificateIssuerEmail,
-            Tag::CertificateIssuerC,
-            Tag::CertificateIssuerSt,
-            Tag::CertificateIssuerL,
-            Tag::CertificateIssuerUid,
-            Tag::CertificateIssuerSerialNumber,
-            Tag::CertificateIssuerTitle,
-            Tag::CertificateIssuerDc,
-            Tag::CertificateIssuerDnQualifier,
-        ]
-        .map(|tag| subject(tag, "")),
-    );
+    let subject = cosmian::CertificateAttributes {
+        subject_cn: name.clone(),
+        subject_o: "KMIPKit interoperability".into(),
+        subject_c: "ES".into(),
+        ..cosmian::CertificateAttributes::default()
+    };
     let certified = client
         .certify(&public)
-        .extension_attribute(cosmian::Tag::CertificateAttributes.structure(fields))
+        .extension_attribute(subject.to_ttlv())
         .send();
     let certificate = certified.as_ref().map(|c| c.unique_identifier.clone());
     let read = certificate

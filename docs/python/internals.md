@@ -16,7 +16,7 @@ specification.
 |---|---|---|
 | `_ffi.py` | The structures, the types of the functions and the signature of every exported function, for `ctypes`. | `crates/kmipkit-ffi/include/*.h` |
 | `constants.py` | `Tag`, every enumeration and mask, and the library's numbers (`Status`, `Encoding`, `Version`...). | `spec/`, `kmipkit.h` |
-| `vendors.py` | A class per vendor. | `vendors/` |
+| `vendors.py` | A class per vendor; the structures a vendor adds (`Cosmian.CertificateAttributes`) are the names of `__all__` of `_vendor_<vendor>.py`, written by hand. | `vendors/`, `_vendor_*.py` |
 | `operations.py` | The request and response dataclasses of every operation, and the methods of the client, the asynchronous pool and the batch. | the headers and `crates/kmipkit-ffi/src/generated.rs` |
 | `_names.py` | What Python calls each function, structure, field and constant of the headers, for the messages and hints of the library. | the headers and the modules written by hand |
 
@@ -34,6 +34,7 @@ driven by the kind of each field the generated modules declare:
 | `_core.py` | `Request`, `Response`, `Id`, `DataSource`, `Call`, `Receipt`. |
 | `client.py`, `aio.py`, `batch.py`, `serve.py` | `Client` and `Pool`; `AsyncPool`; `Batch`; `Handler`, `Listener`, `respond`. |
 | `item.py`, `attributes.py` | `Item` and the name functions; `Attributes`. |
+| `structures.py`, `_vendor_cosmian.py` | The structures from named fields (`CryptographicParameters`, `KeyBlock`, `SymmetricKey`...), and Cosmian KMS's `CertificateAttributes`: each fills its C structure or arguments and calls the C function that builds the item. |
 | `errors.py` | `KmipError` and its subclasses, from the library's error; the C names in messages replaced with Python's. |
 
 **How a call goes.** `client.get(unique_identifier=key)` builds a
@@ -68,6 +69,8 @@ tests that need them are skipped.
 | `tests/test_offline.py` | Every function of the C header is used by the package (or listed with the reason it needs no wrapper); the generated operations match the C structures; items in every type and encoding; attributes, vendors, names; secrets not printed; hints that name what Python has. |
 | `tests/test_server.py` | Against `kmipkit-test-server`, the fake servers the tests of every binding share (`crates/kmipkit-test-server`), over TLS and HTTPS, TTLV and JSON, KMIP 2.1 and 3.0: operations, refusals, batches, the pool from threads, the asynchronous pool, a transport and a handler of Python, a listener. |
 | `tests/test_safety.py` | What must never happen: an item or attribute read before its parent grows, a borrower's trace after the loan, closing under a call in progress (pools, listeners, at the exit of the interpreter), callbacks that use or close their caller, handlers and transports that fail in any way, numbers out of range, secrets printed or left unerased. What could crash runs in a new interpreter. Warnings fail the suite. |
+| `tests/test_hints.py` | Every hint of the library (`crates/kmipkit-ffi/tests/hints.txt`, the golden file of the C library) read in Python: no name of C or Rust, no name the package does not have, no setting `Options` or `Call` does not have; the hint of an unknown enumeration value over TLS in TTLV with a profile; a missing field refused before sending. |
+| `tests/test_structures.py` | The structures from named fields and `Cosmian.CertificateAttributes` give the items built by hand; `Version` as text; `Item.bytes`. |
 | `tests/test_docs.py` | This guide: [below](#how-the-guide-is-checked). |
 
 The battery [`verifications/python`](../../verifications/python/README.md)

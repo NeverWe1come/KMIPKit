@@ -250,7 +250,7 @@ func queryBaseObject(asked queryFunction) checkBody {
 		case kmipkit.QueryFunctionQueryExtensionList, kmipkit.QueryFunctionQueryExtensionMap:
 			count = len(answer.ExtensionInformation)
 		case kmipkit.QueryFunctionQueryRNGs:
-			count = len(answer.RngParameters)
+			count = len(answer.RNGParameters)
 		case kmipkit.QueryFunctionQueryValidations:
 			count = len(answer.ValidationInformation)
 		case kmipkit.QueryFunctionQueryProfiles:
@@ -466,7 +466,7 @@ func locateBySeveral(s *session) bool {
 func locatePages(s *session) bool {
 	group := s.newName()
 	for range 3 {
-		if _, ok := s.createAESNamed(128, "", kmipkit.TextString(kmipkit.TagObjectGroup, group)); !ok {
+		if _, ok := s.createAESNamed(128, "", kmipkit.Text(kmipkit.TagObjectGroup, group)); !ok {
 			return false
 		}
 	}
@@ -952,7 +952,7 @@ func addSingleValued(s *session) bool {
 	if !ok {
 		return false
 	}
-	comment := kmipkit.TextString(kmipkit.TagComment, "added by kmipkit")
+	comment := kmipkit.Text(kmipkit.TagComment, "added by kmipkit")
 	if !s.addAttribute(id, comment) {
 		return false
 	}
@@ -988,10 +988,10 @@ func addMultiValued(s *session) bool {
 
 func setAttributeTwice(s *session) bool {
 	id, ok := s.createAES(256, cipherUsage)
-	if !ok || !s.setAttribute(id, kmipkit.TextString(kmipkit.TagDescription, "first")) {
+	if !ok || !s.setAttribute(id, kmipkit.Text(kmipkit.TagDescription, "first")) {
 		return false
 	}
-	second := kmipkit.TextString(kmipkit.TagDescription, "second")
+	second := kmipkit.Text(kmipkit.TagDescription, "second")
 	if !s.setAttribute(id, second) {
 		return false
 	}
@@ -1004,10 +1004,10 @@ func setAttributeTwice(s *session) bool {
 
 func modifySingleValued(s *session) bool {
 	id, ok := s.createAES(256, cipherUsage)
-	if !ok || !s.addAttribute(id, kmipkit.TextString(kmipkit.TagComment, "before")) {
+	if !ok || !s.addAttribute(id, kmipkit.Text(kmipkit.TagComment, "before")) {
 		return false
 	}
-	after := kmipkit.TextString(kmipkit.TagComment, "after")
+	after := kmipkit.Text(kmipkit.TagComment, "after")
 	if !s.modifyAttribute(id, nil, after) {
 		return false
 	}
@@ -1037,7 +1037,7 @@ func modifyMultiValued(s *session) bool {
 
 func deleteByReference(s *session) bool {
 	id, ok := s.createAES(256, cipherUsage)
-	if !ok || !s.addAttribute(id, kmipkit.TextString(kmipkit.TagComment, "to delete")) {
+	if !ok || !s.addAttribute(id, kmipkit.Text(kmipkit.TagComment, "to delete")) {
 		return false
 	}
 	if !s.deleteAttribute(id, nil, makeReference(kmipkit.TagComment)) {
@@ -1153,13 +1153,13 @@ func encryptGCM(s *session) bool {
 	if encrypted.Data == nil {
 		return s.failWrong("no Data")
 	}
-	if encrypted.IvCounterNonce == nil {
+	if encrypted.IVCounterNonce == nil {
 		return s.failWrong("no IV/Counter/Nonce in the response")
 	}
 	if encrypted.AuthenticatedEncryptionTag == nil {
 		return s.failWrong("no Authenticated Encryption Tag in the response")
 	}
-	opened, ok := localOpen(localAESGCM(material), material, encrypted.IvCounterNonce, []byte{},
+	opened, ok := localOpen(localAESGCM(material), material, encrypted.IVCounterNonce, []byte{},
 		encrypted.Data, encrypted.AuthenticatedEncryptionTag)
 	return s.ensure(ok && bytesEqual(opened, plaintext), "OpenSSL cannot decrypt what the server encrypted")
 }
@@ -1181,7 +1181,7 @@ func decryptGCM(s *session) bool {
 		UniqueIdentifier:           kmipkit.TextID(id),
 		CryptographicParameters:    gcm(),
 		Data:                       kmipkit.DataBytes(ciphertext),
-		IvCounterNonce:             iv,
+		IVCounterNonce:             iv,
 		AuthenticatedEncryptionTag: tag,
 	}, decrypted) {
 		return false
@@ -1298,8 +1298,8 @@ func macHMAC(s *session) bool {
 		return false
 	}
 	data := []byte("authenticated by the server")
-	mac := &kmipkit.MacResponse{}
-	if !s.send("MAC", &kmipkit.MacRequest{
+	mac := &kmipkit.MACResponse{}
+	if !s.send("MAC", &kmipkit.MACRequest{
 		UniqueIdentifier:        kmipkit.TextID(id),
 		CryptographicParameters: hmacSHA256(),
 		Data:                    kmipkit.DataBytes(data),
@@ -1311,8 +1311,8 @@ func macHMAC(s *session) bool {
 	if !ok {
 		expected = nil
 	}
-	return s.ensure(bytesEqual(mac.MacData, expected), "MAC Data is %s, OpenSSL computes %s",
-		kitHex(mac.MacData), kitHex(expected))
+	return s.ensure(bytesEqual(mac.MACData, expected), "MAC Data is %s, OpenSSL computes %s",
+		kitHex(mac.MACData), kitHex(expected))
 }
 
 func macVerifyHMAC(s *session) bool {
@@ -1326,13 +1326,13 @@ func macVerifyHMAC(s *session) bool {
 	if !s.localOK(ok) {
 		return false
 	}
-	request := &kmipkit.MacVerifyRequest{
+	request := &kmipkit.MACVerifyRequest{
 		UniqueIdentifier:        kmipkit.TextID(id),
 		CryptographicParameters: hmacSHA256(),
 		Data:                    kmipkit.DataBytes(data),
-		MacData:                 mac,
+		MACData:                 mac,
 	}
-	verified := &kmipkit.MacVerifyResponse{}
+	verified := &kmipkit.MACVerifyResponse{}
 	if !s.send("MAC Verify", request, verified) {
 		return false
 	}
@@ -1342,7 +1342,7 @@ func macVerifyHMAC(s *session) bool {
 	}
 	request.CryptographicParameters = hmacSHA256()
 	request.Data = kmipkit.DataBytes([]byte("something else"))
-	altered := &kmipkit.MacVerifyResponse{}
+	altered := &kmipkit.MACVerifyResponse{}
 	answered := s.send("MAC Verify of altered data", request, altered)
 	return s.expectInvalid("MAC Verify of altered data", answered, altered.ValidityIndicator)
 }
@@ -1364,8 +1364,8 @@ func hashSHA256(s *session) bool {
 }
 
 func rngRetrieveTwice(s *session) bool {
-	request := &kmipkit.RngRetrieveRequest{DataLength: 32}
-	first, second := &kmipkit.RngRetrieveResponse{}, &kmipkit.RngRetrieveResponse{}
+	request := &kmipkit.RNGRetrieveRequest{DataLength: 32}
+	first, second := &kmipkit.RNGRetrieveResponse{}, &kmipkit.RNGRetrieveResponse{}
 	if !s.send("RNG Retrieve", request, first) || !s.send("RNG Retrieve", request, second) {
 		return false
 	}
@@ -1377,8 +1377,8 @@ func rngRetrieveTwice(s *session) bool {
 }
 
 func rngSeed32(s *session) bool {
-	seeded := &kmipkit.RngSeedResponse{}
-	if !s.send("RNG Seed", &kmipkit.RngSeedRequest{Data: kitBytes(11, 32)}, seeded) {
+	seeded := &kmipkit.RNGSeedResponse{}
+	if !s.send("RNG Seed", &kmipkit.RNGSeedRequest{Data: kitBytes(11, 32)}, seeded) {
 		return false
 	}
 	s.note("Data Length in the response: %d", seeded.DataLength)
@@ -1455,7 +1455,7 @@ func deriveKeyPBKDF2(s *session) bool {
 	salt := kitBytes(12, 16)
 	parameters := kmipkit.Structure(kmipkit.TagDerivationParameters,
 		makeParameters(&cryptoParameters{HashingAlgorithm: kmipkit.HashingAlgorithmSHA256}),
-		kmipkit.ByteString(kmipkit.TagSalt, salt),
+		kmipkit.Bytes(kmipkit.TagSalt, salt),
 		kmipkit.Integer(kmipkit.TagIterationCount, 1000))
 
 	derived := &kmipkit.DeriveKeyResponse{}
@@ -1648,11 +1648,11 @@ func cosmianSubject(commonName string) *kmipkit.Item {
 		return nil
 	}
 	subject := kmipkit.Structure(tag,
-		kmipkit.TextString(kmipkit.TagCertificateSubjectCN, commonName),
-		kmipkit.TextString(kmipkit.TagCertificateSubjectO, "KMIPKit interoperability"),
-		kmipkit.TextString(kmipkit.TagCertificateSubjectOU, ""),
-		kmipkit.TextString(kmipkit.TagCertificateSubjectEmail, ""),
-		kmipkit.TextString(kmipkit.TagCertificateSubjectC, "ES"))
+		kmipkit.Text(kmipkit.TagCertificateSubjectCN, commonName),
+		kmipkit.Text(kmipkit.TagCertificateSubjectO, "KMIPKit interoperability"),
+		kmipkit.Text(kmipkit.TagCertificateSubjectOU, ""),
+		kmipkit.Text(kmipkit.TagCertificateSubjectEmail, ""),
+		kmipkit.Text(kmipkit.TagCertificateSubjectC, "ES"))
 	empty := []kmipkit.Tag{
 		kmipkit.TagCertificateSubjectST,
 		kmipkit.TagCertificateSubjectL,
@@ -1675,7 +1675,7 @@ func cosmianSubject(commonName string) *kmipkit.Item {
 		kmipkit.TagCertificateIssuerDNQualifier,
 	}
 	for _, each := range empty {
-		subject.Add(kmipkit.TextString(each, ""))
+		subject.Add(kmipkit.Text(each, ""))
 	}
 	return subject
 }
@@ -1873,7 +1873,7 @@ func validateInRequest(s *session) bool {
 	}
 	certificate := kmipkit.Structure(kmipkit.TagCertificate,
 		kmipkit.Enumeration(kmipkit.TagCertificateType, kmipkit.CertificateTypeX509),
-		kmipkit.ByteString(kmipkit.TagCertificateValue, der))
+		kmipkit.Bytes(kmipkit.TagCertificateValue, der))
 	return s.validate(&kmipkit.ValidateRequest{Certificates: []*kmipkit.Item{certificate}})
 }
 
@@ -2332,7 +2332,7 @@ func pkcs11Initialize(s *session) bool {
 	// The number the PKCS#11 profile gives C_Initialize: not a value of
 	// KMIP, so the binding has no constant for it.
 	const cInitialize = 1
-	return s.send("PKCS#11", &kmipkit.Pkcs11Request{Function: cInitialize}, &kmipkit.Pkcs11Response{})
+	return s.send("PKCS#11", &kmipkit.PKCS11Request{Function: cInitialize}, &kmipkit.PKCS11Response{})
 }
 
 func interopBegin(s *session) bool {
@@ -2349,7 +2349,7 @@ func reProvision(s *session) bool {
 	}
 	certificateRequest := kmipkit.Structure(kmipkit.TagCertificateRequest,
 		kmipkit.Enumeration(kmipkit.TagCertificateRequestType, kmipkit.CertificateRequestTypePKCS10),
-		kmipkit.ByteString(kmipkit.TagCertificateRequestValue, der))
+		kmipkit.Bytes(kmipkit.TagCertificateRequestValue, der))
 	return s.send("Re-Provision", &kmipkit.ReProvisionRequest{CertificateRequest: certificateRequest},
 		&kmipkit.ReProvisionResponse{})
 }

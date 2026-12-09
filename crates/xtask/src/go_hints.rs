@@ -9,13 +9,20 @@
 //! What has no Go counterpart is left out, and stays as it is in a hint.
 //!
 //! The rules:
-//! - a per-operation function: `kmip_<op>` → `Client.<Op>`,
+//! - a per-operation function: `kmip_<op>` → `Client.<Op>`, `<Op>` the
+//!   operation's name in the specification as Go writes it
+//!   (`kmip_mac_verify` → `Client.MACVerify`),
 //!   `kmip_async_<op>` → `AsyncPool.<Op>`, `kmip_batch_add_<op>` → `Batch.Add`,
 //!   `kmip_batch_get_<op>` → `BatchResults.Err`;
-//! - a structure `kmip_x` → the Go type `X` (or `XOptions`) if it exists, and
+//! - a structure `kmip_x` → the Go type `X` (or `XOptions`), whatever the
+//!   case of its letters (`kmip_mac_request` → `MACRequest`), if it exists, and
 //!   its field `f` → `X.F` (a field `f_ms` → `X.F`, a `time.Duration` in Go)
 //!   if the Go structure has it; a field with a `_` in its name is also
-//!   translated alone when every structure that has it agrees;
+//!   translated alone when every structure that has it agrees: as
+//!   `Owner.F` when one Go structure declares it (`maximum_items` →
+//!   `LocateRequest.MaximumItems`, `unread_attributes` →
+//!   `ResponseInfo.UnreadAttributes`, which every response embeds), else
+//!   as `F`;
 //! - a function `kmip_x_m` of a structure `kmip_x` → the method `X.M`
 //!   (`_new` → `NewX`, `_free` → `X.Close`), a function `kmip_f` → the Go
 //!   function `F`, or else the one exported Go function that calls it;
@@ -24,8 +31,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
-
-use crate::ffi::Operation;
 
 /// What the Go sources declare.
 #[derive(Default)]
@@ -216,6 +221,23 @@ impl Go {
         })
     }
 
+    /// The Go structure that declares the field `field` of `structure`:
+    /// itself, or the structure it embeds that has it.
+    fn owner(&self, structure: &str, field: &str) -> Option<String> {
+        let fields = self.fields.get(structure)?;
+        if fields.contains(field) {
+            return Some(structure.to_string());
+        }
+        fields
+            .iter()
+            .find(|embedded| {
+                self.fields
+                    .get(*embedded)
+                    .is_some_and(|inner| inner.contains(field))
+            })
+            .cloned()
+    }
+
     /// The function whose name has the letters of `name` whatever their case.
     fn function(&self, name: &str) -> Option<String> {
         self.functions
@@ -318,7 +340,7 @@ pub(super) fn file(
     header: &str,
     operations_header: &str,
     constants: &str,
-    operations: &[Operation],
+    methods: &BTreeMap<String, String>,
     go_sources: &[String],
     shim: &str,
 ) -> String {
@@ -326,10 +348,9 @@ pub(super) fn file(
     let c = C::read(&format!("{header}\n{operations_header}"), constants);
     let mut table: BTreeMap<String, String> = BTreeMap::new();
 
-    // The per-operation functions of kmipkit_operations.h.
-    for operation in operations {
-        let snake = &operation.snake;
-        let method = &operation.variant;
+    // The per-operation functions of kmipkit_operations.h, by the Go names
+    // of the operations (`kmip_mac_verify` is `Client.MACVerify`).
+    for (snake, method) in methods {
         table.insert(format!("kmip_{snake}"), format!("Client.{method}"));
         table.insert(format!("kmip_async_{snake}"), format!("AsyncPool.{method}"));
         table.insert(format!("kmip_batch_add_{snake}"), "Batch.Add".into());
@@ -340,9 +361,16 @@ pub(super) fn file(
     let mut types: BTreeMap<&str, String> = BTreeMap::new();
     for structure in c.structures.keys() {
         let base = camel(structure.trim_start_matches("kmip_"));
+        // Whatever the case of its letters: `kmip_mac_request` is
+        // `MACRequest`.
         let go_type = [base.clone(), format!("{base}Options")]
             .into_iter()
-            .find(|name| go.structs.contains(name));
+            .find_map(|name| {
+                go.structs
+                    .iter()
+                    .find(|go_name| go_name.eq_ignore_ascii_case(&name))
+                    .cloned()
+            });
         if let Some(go_type) = go_type {
             table.insert(structure.clone(), go_type.clone());
             types.insert(structure, go_type);
@@ -361,7 +389,8 @@ pub(super) fn file(
             }
         }
     }
-    let mut alone: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
+    // A field alone: its name, and the Go structures that declare it.
+    let mut alone: BTreeMap<&str, (BTreeSet<String>, BTreeSet<String>)> = BTreeMap::new();
     for (structure, go_type) in &types {
         for field in &c.structures[*structure] {
             let found = [field.as_str(), field.trim_end_matches("_ms")]
@@ -370,14 +399,21 @@ pub(super) fn file(
             if let Some(name) = found {
                 table.insert(format!("{structure}.{field}"), format!("{go_type}.{name}"));
                 if field.contains('_') {
-                    alone.entry(field).or_default().insert(name);
+                    let (names, owners) = alone.entry(field).or_default();
+                    owners.extend(go.owner(go_type, &name));
+                    names.insert(name);
                 }
             }
         }
     }
-    for (field, names) in alone {
+    for (field, (names, owners)) in alone {
         if names.len() == 1 && !table.contains_key(field) {
-            table.insert(field.to_string(), names.into_iter().next().expect("one"));
+            let name = names.into_iter().next().expect("one");
+            let go_name = match owners.len() {
+                1 => format!("{}.{name}", owners.into_iter().next().expect("one")),
+                _ => name,
+            };
+            table.insert(field.to_string(), go_name);
         }
     }
 

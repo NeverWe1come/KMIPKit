@@ -31,7 +31,7 @@ import (
 //	Byte String, Big Integer                       Bytes (Big Integer: two's complement, big endian)
 //	Structure                                      Items
 //
-// The functions named after the types (Integer, Structure, TextString...)
+// The functions named after the types (Integer, Structure, Text, Bytes...)
 // build items with the right fields.
 type Item struct {
 	Tag    Tag
@@ -83,13 +83,13 @@ func Boolean(tag Tag, value bool) *Item {
 	return &Item{Tag: tag, Type: ItemTypeBoolean, Bool: value}
 }
 
-// TextString is a Text String.
-func TextString(tag Tag, text string) *Item {
+// Text is a Text String.
+func Text(tag Tag, text string) *Item {
 	return &Item{Tag: tag, Type: ItemTypeTextString, Text: text}
 }
 
-// ByteString is a Byte String.
-func ByteString(tag Tag, data []byte) *Item {
+// Bytes is a Byte String.
+func Bytes(tag Tag, data []byte) *Item {
 	return &Item{Tag: tag, Type: ItemTypeByteString, Bytes: data}
 }
 

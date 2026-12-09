@@ -1,5 +1,6 @@
 import io.github.kmipkit.ActivateRequest;
 import io.github.kmipkit.Client;
+import io.github.kmipkit.CryptographicParameters;
 import io.github.kmipkit.DecryptRequest;
 import io.github.kmipkit.DecryptResponse;
 import io.github.kmipkit.EncryptResponse;
@@ -9,7 +10,6 @@ import io.github.kmipkit.KmipException;
 import io.github.kmipkit.spec.BlockCipherMode;
 import io.github.kmipkit.spec.CryptographicAlgorithm;
 import io.github.kmipkit.spec.CryptographicUsageMask;
-import io.github.kmipkit.spec.Tag;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 
@@ -25,13 +25,15 @@ public final class Encrypt {
 
     /**
      * How to encrypt: AES in GCM mode, which also authenticates the data.
-     * Cryptographic Parameters is built as an item, field by field, in any
-     * order: the library writes the fields as the specification orders them.
+     * {@code CryptographicParameters} builds the structure from its fields,
+     * set in any order: the library writes them as the specification orders
+     * them.
      */
     static Item gcm() {
-        return Item.structure(Tag.CRYPTOGRAPHIC_PARAMETERS,
-            Item.enumeration(Tag.BLOCK_CIPHER_MODE, BlockCipherMode.GCM),
-            Item.enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES));
+        return new CryptographicParameters()
+            .blockCipherMode(BlockCipherMode.GCM)
+            .cryptographicAlgorithm(CryptographicAlgorithm.AES)
+            .item();
     }
 
     static void example(Client client, String key) {

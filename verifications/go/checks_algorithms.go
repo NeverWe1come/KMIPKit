@@ -463,7 +463,7 @@ func symmetricCipher(cipher symmetric) checkBody {
 			Data:                    kmipkit.DataBytes(plaintext),
 		}
 		if len(iv) > 0 {
-			encrypt.IvCounterNonce = iv
+			encrypt.IVCounterNonce = iv
 		}
 		encrypted := &kmipkit.EncryptResponse{}
 		if !s.send("Encrypt", encrypt, encrypted) {
@@ -477,8 +477,8 @@ func symmetricCipher(cipher symmetric) checkBody {
 		if cipher.aead && !s.ensure(tag != nil, "no Authenticated Encryption Tag in the response") {
 			return false
 		}
-		if encrypted.IvCounterNonce != nil &&
-			!s.ensure(sameBytes(encrypted.IvCounterNonce, iv),
+		if encrypted.IVCounterNonce != nil &&
+			!s.ensure(sameBytes(encrypted.IVCounterNonce, iv),
 				"the response has another IV/Counter/Nonce than the request") {
 			return false
 		}
@@ -553,7 +553,7 @@ func symmetricCipher(cipher symmetric) checkBody {
 			AuthenticatedEncryptionTag: tag,
 		}
 		if len(iv) > 0 {
-			decrypt.IvCounterNonce = iv
+			decrypt.IVCounterNonce = iv
 		}
 		decrypted := &kmipkit.DecryptResponse{}
 		if !s.send("Decrypt", decrypt, decrypted) {
@@ -608,7 +608,7 @@ func roundTrip(s *session, encryptionKey, decryptionKey string, parameters *kmip
 	if !s.ensure(!sameBytes(ciphertext, plaintext), "the data came back as it was sent") {
 		return false
 	}
-	iv := encrypted.IvCounterNonce
+	iv := encrypted.IVCounterNonce
 	tag := encrypted.AuthenticatedEncryptionTag
 	ivText, tagText := "absent", "absent"
 	if iv != nil {
@@ -625,7 +625,7 @@ func roundTrip(s *session, encryptionKey, decryptionKey string, parameters *kmip
 		UniqueIdentifier:           kmipkit.TextID(decryptionKey),
 		CryptographicParameters:    parameters,
 		Data:                       kmipkit.DataBytes(ciphertext),
-		IvCounterNonce:             iv,
+		IVCounterNonce:             iv,
 		AuthenticatedEncryptionTag: tag,
 	}, decrypted) {
 		return false
@@ -1182,38 +1182,38 @@ func signatures(s *session) {
 // macVerify is MAC Verify of the right data, and then of other data.
 // parameters may be nil.
 func macVerify(s *session, id string, data, mac []byte, parameters *kmipkit.Item) bool {
-	request := &kmipkit.MacVerifyRequest{
+	request := &kmipkit.MACVerifyRequest{
 		UniqueIdentifier:        kmipkit.TextID(id),
 		CryptographicParameters: parameters,
 		Data:                    kmipkit.DataBytes(data),
-		MacData:                 mac,
+		MACData:                 mac,
 	}
-	verified := &kmipkit.MacVerifyResponse{}
+	verified := &kmipkit.MACVerifyResponse{}
 	if !s.send("MAC Verify", request, verified) ||
 		!s.ensure(verified.ValidityIndicator == kmipkit.ValidityIndicatorValid,
 			"a valid MAC gives %s", validityText(verified.ValidityIndicator)) {
 		return false
 	}
 	request.Data = kmipkit.DataBytes([]byte("other data"))
-	answer := &kmipkit.MacVerifyResponse{}
+	answer := &kmipkit.MACVerifyResponse{}
 	sent := s.send("MAC Verify of other data", request, answer)
 	return invalidOrRefused(s, sent, answer.ValidityIndicator, "the MAC of other data")
 }
 
 // macOf is MAC: the code, which the response must have.
 func macOf(s *session, id string, data []byte, parameters *kmipkit.Item) ([]byte, bool) {
-	answer := &kmipkit.MacResponse{}
-	if !s.send("MAC", &kmipkit.MacRequest{
+	answer := &kmipkit.MACResponse{}
+	if !s.send("MAC", &kmipkit.MACRequest{
 		UniqueIdentifier:        kmipkit.TextID(id),
 		CryptographicParameters: parameters,
 		Data:                    kmipkit.DataBytes(data),
 	}, answer) {
 		return nil, false
 	}
-	if answer.MacData == nil {
+	if answer.MACData == nil {
 		return nil, s.failWrong("no MAC Data")
 	}
-	return answer.MacData, true
+	return answer.MACData, true
 }
 
 type hmacRow struct {
@@ -1413,13 +1413,13 @@ func derivationParameters(cryptographic *cryptoParameters, initializationVector,
 		item.Add(makeParameters(cryptographic))
 	}
 	if initializationVector != nil {
-		item.Add(kmipkit.ByteString(kmipkit.TagInitializationVector, initializationVector))
+		item.Add(kmipkit.Bytes(kmipkit.TagInitializationVector, initializationVector))
 	}
 	if derivationData != nil {
-		item.Add(kmipkit.ByteString(kmipkit.TagDerivationData, derivationData))
+		item.Add(kmipkit.Bytes(kmipkit.TagDerivationData, derivationData))
 	}
 	if salt != nil {
-		item.Add(kmipkit.ByteString(kmipkit.TagSalt, salt))
+		item.Add(kmipkit.Bytes(kmipkit.TagSalt, salt))
 	}
 	if iterationCount != nil {
 		item.Add(kmipkit.Integer(kmipkit.TagIterationCount, *iterationCount))
@@ -1817,14 +1817,14 @@ func wrappedKey(s *session, kek string, parameters *cryptoParameters, wrapped, i
 		kmipkit.Enumeration(kmipkit.TagWrappingMethod, kmipkit.WrappingMethodEncrypt),
 		keyInformation(s, kmipkit.TagEncryptionKeyInformation, kek, parameters))
 	if iv != nil {
-		data.Add(kmipkit.ByteString(kmipkit.TagIVCounterNonce, iv))
+		data.Add(kmipkit.Bytes(kmipkit.TagIVCounterNonce, iv))
 	}
 	data.Add(kmipkit.Enumeration(kmipkit.TagEncodingOption, kmipkit.EncodingOptionNoEncoding))
 
 	block := kmipkit.Structure(kmipkit.TagKeyBlock,
 		kmipkit.Enumeration(kmipkit.TagKeyFormatType, kmipkit.KeyFormatTypeRaw),
 		// The Key Value of a wrapped key is the wrapped bytes themselves.
-		kmipkit.ByteString(kmipkit.TagKeyValue, wrapped),
+		kmipkit.Bytes(kmipkit.TagKeyValue, wrapped),
 		kmipkit.Enumeration(kmipkit.TagCryptographicAlgorithm, kmipkit.CryptographicAlgorithmAES),
 		kmipkit.Integer(kmipkit.TagCryptographicLength, 256),
 		data)

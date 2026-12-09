@@ -17,6 +17,7 @@ platforms.
 | Know where the library is looked for, and point at it | [How the library is found](#how-the-library-is-found) |
 | Know which library a package can use | [The package and the library](#the-package-and-the-library) |
 | Ship the library inside the package | [Wheels](#wheels) |
+| Install a wheel file you have | [Installing a wheel file you have](#installing-a-wheel-file-you-have) |
 | Know what is tested | [Where it is tested](#where-it-is-tested) |
 
 ## What you need
@@ -193,6 +194,32 @@ includes that directory. `uv build --wheel` then tags the wheel
 fits one; the release workflow gives it its platform's tag with
 `wheel tags --platform-tag`, and whoever builds one by hand has to do the
 same before sharing it.
+
+### Installing a wheel file you have
+
+A wheel is one file (`kmipkit-0.1.0-py3-none-manylinux_2_34_x86_64.whl`):
+from a release, from the workflow's artifacts, or built as above. Install
+it into the project's virtual environment by its path:
+
+```bash
+pip install ./kmipkit-0.1.0-py3-none-manylinux_2_34_x86_64.whl
+```
+
+(`uv pip install <file>.whl` and `uv add <file>.whl` do the same.) pip
+refuses a wheel whose platform tag is not the machine's ("is not a
+supported wheel on this platform"): take the one of your system.
+
+The wheel brings its own native library, `kmipkit/_lib/libkmipkit_c.so`
+(`.dylib`, `.dll`), and that library has its own OpenSSL inside: it is
+built with the feature `vendored-openssl` of `kmipkit-ffi`, so it does not
+load the system's `libssl` and needs nothing installed besides Python. No
+cargo, no `KMIPKIT_LIBRARY`. A `KMIPKIT_LIBRARY` left set from working
+with a clone still comes first ([how the library is found](#how-the-library-is-found)):
+unset it to use the wheel's. To see which library was loaded:
+
+```bash
+python -c "import kmipkit; kmipkit.load_library(); print(kmipkit.library_version(), kmipkit.abi_version())"
+```
 
 ## Where it is tested
 

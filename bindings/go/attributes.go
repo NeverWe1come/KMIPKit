@@ -84,10 +84,10 @@ func (a *Attributes) AddBoolean(tag Tag, value bool) *Attributes { return a.Add(
 
 // AddText adds an attribute whose value is a Text String (Object Group,
 // Contact Information...).
-func (a *Attributes) AddText(tag Tag, text string) *Attributes { return a.Add(TextString(tag, text)) }
+func (a *Attributes) AddText(tag Tag, text string) *Attributes { return a.Add(Text(tag, text)) }
 
 // AddBytes adds an attribute whose value is a Byte String.
-func (a *Attributes) AddBytes(tag Tag, data []byte) *Attributes { return a.Add(ByteString(tag, data)) }
+func (a *Attributes) AddBytes(tag Tag, data []byte) *Attributes { return a.Add(Bytes(tag, data)) }
 
 // AddDateTime adds an attribute whose value is a Date Time (Activation
 // Date, Process Start Date...).
@@ -102,7 +102,7 @@ func (a *Attributes) AddInterval(tag Tag, seconds uint32) *Attributes {
 // Text String if nameType is 0). The library writes it as the version of
 // the connection writes a Name: a structure in KMIP 2.x, a text in 3.0.
 func (a *Attributes) AddName(name string, nameType NameType) *Attributes {
-	a.entries = append(a.entries, attribute{item: TextString(TagName, name), name: true, nameType: nameType})
+	a.entries = append(a.entries, attribute{item: Text(TagName, name), name: true, nameType: nameType})
 	return a
 }
 

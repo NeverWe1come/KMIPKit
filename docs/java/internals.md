@@ -11,11 +11,13 @@ bindings over a C ABI at all is
 
 ```text
 bindings/java/
-  pom.xml                       Maven: no dependency at run time; JUnit for the tests
+  pom.xml                       Maven: no dependency at run time; JUnit for the tests;
+                                the pom installed and published is its flattened copy
   src/main/java/io/github/kmipkit/
     *Request.java, *Response.java, Operations.java, AsyncOperations.java,
     Native.java, Structs.java, Abi.java, ErrorKind.java   generated
-    spec/, vendors/                                      generated
+    spec/, vendors/                                      generated, but for
+                                                         vendors/CosmianCertificateAttributes.java
     Client.java, ClientOptions.java, Item.java, ...      written by hand
   src/main/resources/io/github/kmipkit/c-names.txt       generated: C name -> Java name
   src/main/javadoc/overview.html                         the front page of the Javadoc
@@ -96,6 +98,8 @@ are skipped when cargo is not there.
 | `CleanerTest` | A client that is never closed is freed by the cleaner. |
 | `LayoutTest` | Every structure has the layout C gives it, computed from the header with C's rules, without a C compiler: a second reading, independent of the generator's. |
 | `CNamesTest` | The table of C names is the header's. |
+| `HintNamesTest` | Every hint of the library, as C writes it (`crates/kmipkit-ffi/tests/hints.txt`), read with the names of Java: no `kmip_`, `KMIP_`, `::`, assignment or snake_case name is left, and every `Class.member` it names is public in the jar. |
+| `StructuresTest` | The builders of structures (`CryptographicParameters`, `Structures`, `ProtocolVersion`) and `CosmianCertificateAttributes`, which gives the same item as C's `kmip_item_cosmian_certificate_attributes`; a required field is refused before sending, and a value no version defines is sent as given. |
 | `GuideTest`, `ExamplesTest` | The documentation ([below](#how-the-documentation-is-checked)). |
 
 The main code is compiled with `javac -Xlint:all -Werror -Xdoclint:all/protected`:

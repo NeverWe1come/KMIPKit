@@ -20,6 +20,7 @@ from its sources at version 5.30.0).
 | `Cosmian.PRODUCT` | Its name, `"Cosmian KMS"`, as `Options.vendors` takes it. |
 | `Cosmian.Tag` | The tags it adds: `Cosmian.Tag.CERTIFICATE_ATTRIBUTES`. |
 | `Cosmian.BlockCipherMode`, `Cosmian.CryptographicAlgorithm`, ... | The values it adds to that enumeration of KMIP: `Cosmian.BlockCipherMode.GCM_SIV`. |
+| `Cosmian.CertificateAttributes` | Its *Certificate Attributes* structure, from named fields: [below](#cosmian-kms-the-subject-of-a-certificate). |
 
 ## Sending and reading
 
@@ -75,6 +76,50 @@ print(hex(vendor_value("Cosmian KMS", Tag.BLOCK_CIPHER_MODE, "GCMSIV")))
   [`Item`](requests.md#items).
 - `tag_name` and `value_name` name what the specification defines, so
   they give `None` for a vendor's numbers.
+
+## Cosmian KMS: the subject of a certificate
+
+*Certify* takes the subject and issuer of the certificate as attributes of
+KMIP, one per field (*Certificate Subject CN* and the others, KMIP 2.1
+§4.6): what other servers read, and what
+`Attributes().add_text(Tag.CERTIFICATE_SUBJECT_CN, ...)` sends. Cosmian KMS
+5.30.0 refuses them ("the subject name is not found in the attributes") and
+reads a structure of its own instead, its *Certificate Attributes* (tag
+`0x540001`) with all 24 fields. `Cosmian.CertificateAttributes` builds it:
+a field is a keyword argument named as the attribute of KMIP
+(`subject_cn`, `subject_o`, ..., `issuer_dn_qualifier`), each empty
+unless given, and `to_item()` gives the structure for `add_item`.
+
+<!-- python-example: bindings/python/tests/guide.py#cosmian-certificate -->
+```python
+from kmipkit.vendors import Cosmian
+
+# The subject of the certificate Certify makes, as Cosmian KMS 5.30.0
+# reads it: its own structure, every field written, the empty ones too.
+subject = Cosmian.CertificateAttributes(
+    subject_cn="payments.example.com", subject_o="Example", subject_c="ES"
+)
+item = subject.to_item()
+print(len(item), "fields:")
+print("\n".join(line.rstrip() for line in item.describe().splitlines()[:4]))
+attributes = Attributes().add_item(item)  # what client.certify(attributes=...) takes
+print(len(attributes))
+```
+
+<!-- python-output: guide#cosmian-certificate -->
+```text
+24 fields:
+0x540001
+  CertificateSubjectCN: payments.example.com
+  CertificateSubjectO: Example
+  CertificateSubjectOU:
+1
+```
+
+[`certificate.py`](../../bindings/python/examples/certificate.py) sends it
+when `KMIP_VENDOR=cosmian`. It is the library's adaptation to one server,
+recorded with the others in [interop.md](../interop.md); nothing sends it
+unless the program does.
 
 ## Telling the client what the server is
 

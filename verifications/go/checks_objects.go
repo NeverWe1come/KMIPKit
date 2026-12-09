@@ -547,7 +547,7 @@ func objPublicRegisterAndGet(s *session) bool {
 func objCertificateObject(der []byte) *kmipkit.Item {
 	return kmipkit.Structure(kmipkit.TagCertificate,
 		kmipkit.Enumeration(kmipkit.TagCertificateType, kmipkit.CertificateTypeX509),
-		kmipkit.ByteString(kmipkit.TagCertificateValue, der))
+		kmipkit.Bytes(kmipkit.TagCertificateValue, der))
 }
 
 func objCertificateRegisterAndGet(s *session) bool {
@@ -579,7 +579,7 @@ func objRequestRegisterAndGet(s *session) bool {
 	}
 	object := kmipkit.Structure(kmipkit.TagCertificateRequest,
 		kmipkit.Enumeration(kmipkit.TagCertificateRequestType, kmipkit.CertificateRequestTypePKCS10),
-		kmipkit.ByteString(kmipkit.TagCertificateRequestValue, der))
+		kmipkit.Bytes(kmipkit.TagCertificateRequestValue, der))
 	id, ok := s.register(object, nil)
 	if !ok {
 		return false
@@ -606,7 +606,7 @@ func objOpaqueRegisterAndGet(s *session) bool {
 	value := kitBytes(21, 100)
 	object := kmipkit.Structure(kmipkit.TagOpaqueObject,
 		kmipkit.Enumeration(kmipkit.TagOpaqueDataType, objVendorOpaqueDataType),
-		kmipkit.ByteString(kmipkit.TagOpaqueDataValue, value))
+		kmipkit.Bytes(kmipkit.TagOpaqueDataValue, value))
 	id, ok := s.register(object, nil)
 	if !ok {
 		return false
@@ -771,9 +771,9 @@ func objObjectTypes(s *session) {
 func objVendorAttribute(s *session) bool {
 	// A vendor attribute travels as an Attribute structure.
 	vendor := kmipkit.Structure(kmipkit.TagAttribute,
-		kmipkit.TextString(kmipkit.TagVendorIdentification, "kmipkit"),
-		kmipkit.TextString(kmipkit.TagAttributeName, "interop-note"),
-		kmipkit.TextString(kmipkit.TagAttributeValue, "set by the client"))
+		kmipkit.Text(kmipkit.TagVendorIdentification, "kmipkit"),
+		kmipkit.Text(kmipkit.TagAttributeName, "interop-note"),
+		kmipkit.Text(kmipkit.TagAttributeValue, "set by the client"))
 
 	created := &kmipkit.CreateResponse{}
 	if !s.send("Create", &kmipkit.CreateRequest{
@@ -790,8 +790,8 @@ func objVendorAttribute(s *session) bool {
 	s.track(id)
 
 	reference := kmipkit.Structure(kmipkit.TagAttributeReference,
-		kmipkit.TextString(kmipkit.TagVendorIdentification, "kmipkit"),
-		kmipkit.TextString(kmipkit.TagAttributeName, "interop-note"))
+		kmipkit.Text(kmipkit.TagVendorIdentification, "kmipkit"),
+		kmipkit.Text(kmipkit.TagAttributeName, "interop-note"))
 	answer := &kmipkit.GetAttributesResponse{}
 	if !s.send("Get Attributes", &kmipkit.GetAttributesRequest{
 		UniqueIdentifier:    kmipkit.TextID(id),
@@ -807,8 +807,8 @@ func objCredentialInHeader(s *session) bool {
 	credential := kmipkit.Structure(kmipkit.TagCredential,
 		kmipkit.Enumeration(kmipkit.TagCredentialType, kmipkit.CredentialTypeUsernameAndPassword),
 		kmipkit.Structure(kmipkit.TagCredentialValue,
-			kmipkit.TextString(kmipkit.TagUsername, "kmipkit"),
-			kmipkit.TextString(kmipkit.TagPassword, "not checked by a server that trusts the certificate")))
+			kmipkit.Text(kmipkit.TagUsername, "kmipkit"),
+			kmipkit.Text(kmipkit.TagPassword, "not checked by a server that trusts the certificate")))
 	if !s.withCredential(credential) {
 		return false
 	}
@@ -833,7 +833,7 @@ func objNonceFromClient(s *session) bool {
 		UniqueIdentifier:        kmipkit.TextID(id),
 		Data:                    kmipkit.DataBytes(plaintext),
 		CryptographicParameters: kitMode(kmipkit.CryptographicAlgorithmAES, kmipkit.BlockCipherModeGCM, 0),
-		IvCounterNonce:          iv,
+		IVCounterNonce:          iv,
 	}, encrypted) {
 		return false
 	}
@@ -867,7 +867,7 @@ func objAdditionalData(s *session) bool {
 		return false
 	}
 	ciphertext := []byte(encrypted.Data)
-	iv := encrypted.IvCounterNonce
+	iv := encrypted.IVCounterNonce
 	tag := encrypted.AuthenticatedEncryptionTag
 	if !s.ensure(ciphertext != nil, "no Data") ||
 		!s.ensure(iv != nil, "no IV/Counter/Nonce") ||
@@ -884,7 +884,7 @@ func objAdditionalData(s *session) bool {
 		UniqueIdentifier:                      kmipkit.TextID(id),
 		Data:                                  kmipkit.DataBytes(ciphertext),
 		CryptographicParameters:               kitMode(kmipkit.CryptographicAlgorithmAES, kmipkit.BlockCipherModeGCM, 0),
-		IvCounterNonce:                        iv,
+		IVCounterNonce:                        iv,
 		AuthenticatedEncryptionTag:            tag,
 		AuthenticatedEncryptionAdditionalData: []byte("another header"),
 	}, &kmipkit.DecryptResponse{}) {
@@ -944,8 +944,8 @@ func objMACInParts(s *session) bool {
 	}
 	parameters := kitPadded(kmipkit.CryptographicAlgorithmHMACSHA256, 0, 0)
 
-	first := &kmipkit.MacResponse{}
-	if !s.send("MAC (Init)", &kmipkit.MacRequest{
+	first := &kmipkit.MACResponse{}
+	if !s.send("MAC (Init)", &kmipkit.MACRequest{
 		UniqueIdentifier:        kmipkit.TextID(id),
 		Data:                    kmipkit.DataBytes([]byte("one ")),
 		CryptographicParameters: parameters,
@@ -957,16 +957,16 @@ func objMACInParts(s *session) bool {
 	if !s.ensure(correlation != nil, "no Correlation Value after Init Indicator") {
 		return false
 	}
-	if !s.send("MAC (middle)", &kmipkit.MacRequest{
+	if !s.send("MAC (middle)", &kmipkit.MACRequest{
 		UniqueIdentifier:        kmipkit.TextID(id),
 		Data:                    kmipkit.DataBytes([]byte("two ")),
 		CryptographicParameters: parameters,
 		CorrelationValue:        correlation,
-	}, &kmipkit.MacResponse{}) {
+	}, &kmipkit.MACResponse{}) {
 		return false
 	}
-	last := &kmipkit.MacResponse{}
-	if !s.send("MAC (Final)", &kmipkit.MacRequest{
+	last := &kmipkit.MACResponse{}
+	if !s.send("MAC (Final)", &kmipkit.MACRequest{
 		UniqueIdentifier:        kmipkit.TextID(id),
 		Data:                    kmipkit.DataBytes([]byte("three")),
 		CryptographicParameters: parameters,
@@ -979,7 +979,7 @@ func objMACInParts(s *session) bool {
 	if !s.localOK(ok) {
 		return false
 	}
-	return s.ensure(bytesEqual(last.MacData, expected), "the MAC of the parts is not the MAC of the whole")
+	return s.ensure(bytesEqual(last.MACData, expected), "the MAC of the parts is not the MAC of the whole")
 }
 
 // objOrEmpty is what an absent Data of a response adds to the parts
@@ -1006,7 +1006,7 @@ func objCipherInParts(s *session) bool {
 		UniqueIdentifier:        kmipkit.TextID(id),
 		Data:                    kmipkit.DataBytes(head),
 		CryptographicParameters: parameters,
-		IvCounterNonce:          iv,
+		IVCounterNonce:          iv,
 		InitIndicator:           &objYes,
 	}, first) {
 		return false
@@ -1043,7 +1043,7 @@ func objCipherInParts(s *session) bool {
 		UniqueIdentifier:        kmipkit.TextID(id),
 		Data:                    kmipkit.DataBytes(encryptedHead),
 		CryptographicParameters: parameters,
-		IvCounterNonce:          iv,
+		IVCounterNonce:          iv,
 		InitIndicator:           &objYes,
 	}, firstPlain) {
 		return false
@@ -1149,7 +1149,7 @@ func (s *session) objRegisterTransparent(tag kmipkit.Tag, format kmipkit.KeyForm
 
 func objTransparentSymmetric(s *session) bool {
 	material := kitBytes(40, 32)
-	structure := kmipkit.Structure(kmipkit.TagKeyMaterial, kmipkit.ByteString(kmipkit.TagKey, material))
+	structure := kmipkit.Structure(kmipkit.TagKeyMaterial, kmipkit.Bytes(kmipkit.TagKey, material))
 	id, ok := s.objRegisterTransparent(kmipkit.TagSymmetricKey, kmipkit.KeyFormatTypeTransparentSymmetricKey,
 		structure, kmipkit.CryptographicAlgorithmAES, 256, cipherUsage)
 	if !ok {
@@ -1273,7 +1273,7 @@ func objTransparentECPublic(s *session) bool {
 	}
 	material := kmipkit.Structure(kmipkit.TagKeyMaterial,
 		kmipkit.Enumeration(kmipkit.TagRecommendedCurve, kmipkit.RecommendedCurveP256),
-		kmipkit.ByteString(kmipkit.TagQString, point))
+		kmipkit.Bytes(kmipkit.TagQString, point))
 	id, ok := s.objRegisterTransparent(kmipkit.TagPublicKey, kmipkit.KeyFormatTypeTransparentECPublicKey,
 		material, kmipkit.CryptographicAlgorithmEC, 256, objVerify)
 	if !ok {

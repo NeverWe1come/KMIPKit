@@ -35,40 +35,13 @@ def for_cosmian() -> bool:
 
 
 def cosmian_subject(common_name: str) -> Item:
-    """The subject as Cosmian KMS 5.30.0 reads it: every field of its
-    *Certificate Attributes* structure, the empty ones too. The tag of the
-    structure is the vendor's: `kmipkit.vendors` has it by the name the
-    vendor gives it."""
-    fields = {
-        Tag.CERTIFICATE_SUBJECT_CN: common_name,
-        Tag.CERTIFICATE_SUBJECT_O: "Example",
-        Tag.CERTIFICATE_SUBJECT_OU: "",
-        Tag.CERTIFICATE_SUBJECT_EMAIL: "",
-        Tag.CERTIFICATE_SUBJECT_C: "ES",
-        Tag.CERTIFICATE_SUBJECT_ST: "",
-        Tag.CERTIFICATE_SUBJECT_L: "",
-        Tag.CERTIFICATE_SUBJECT_UID: "",
-        Tag.CERTIFICATE_SUBJECT_SERIAL_NUMBER: "",
-        Tag.CERTIFICATE_SUBJECT_TITLE: "",
-        Tag.CERTIFICATE_SUBJECT_DC: "",
-        Tag.CERTIFICATE_SUBJECT_DN_QUALIFIER: "",
-        Tag.CERTIFICATE_ISSUER_CN: "",
-        Tag.CERTIFICATE_ISSUER_O: "",
-        Tag.CERTIFICATE_ISSUER_OU: "",
-        Tag.CERTIFICATE_ISSUER_EMAIL: "",
-        Tag.CERTIFICATE_ISSUER_C: "",
-        Tag.CERTIFICATE_ISSUER_ST: "",
-        Tag.CERTIFICATE_ISSUER_L: "",
-        Tag.CERTIFICATE_ISSUER_UID: "",
-        Tag.CERTIFICATE_ISSUER_SERIAL_NUMBER: "",
-        Tag.CERTIFICATE_ISSUER_TITLE: "",
-        Tag.CERTIFICATE_ISSUER_DC: "",
-        Tag.CERTIFICATE_ISSUER_DN_QUALIFIER: "",
-    }
-    return Item.structure(
-        Cosmian.Tag.CERTIFICATE_ATTRIBUTES,
-        *(Item.text(tag, value) for tag, value in fields.items()),
+    """The subject as Cosmian KMS 5.30.0 reads it: its own *Certificate
+    Attributes* structure, which `kmipkit.vendors` builds from named fields
+    (every field is sent, the empty ones too)."""
+    subject = Cosmian.CertificateAttributes(
+        subject_cn=common_name, subject_o="Example", subject_c="ES"
     )
+    return subject.to_item()
 
 
 def print_pem(der: bytes) -> None:

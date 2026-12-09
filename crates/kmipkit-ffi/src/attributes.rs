@@ -60,7 +60,7 @@ impl kmip_attributes {
 /// before it is known which connection it is for
 /// (`kmip_attributes_add_name`): a name is read in the version it is
 /// written as, and then sent as the connection writes it.
-fn written_in(item: &Ttlv, version: Version) -> Version {
+pub(crate) fn written_in(item: &Ttlv, version: Version) -> Version {
     if item.tag != Tag::Name {
         return version;
     }

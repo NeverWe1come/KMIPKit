@@ -30,11 +30,10 @@ static void *work(void *argument)
 {
     struct worker *worker = argument;
 
-    kmip_item *parameters = kmip_item_structure(KMIP_TAG_CRYPTOGRAPHIC_PARAMETERS);
-    kmip_item_add(parameters, kmip_item_enumeration(KMIP_TAG_BLOCK_CIPHER_MODE,
-                                                    KMIP_BLOCK_CIPHER_MODE_GCM));
-    kmip_item_add(parameters, kmip_item_enumeration(KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM,
-                                                    KMIP_CRYPTOGRAPHIC_ALGORITHM_AES));
+    kmip_cryptographic_parameters gcm = KMIP_CRYPTOGRAPHIC_PARAMETERS_INIT;
+    gcm.block_cipher_mode = KMIP_BLOCK_CIPHER_MODE_GCM;
+    gcm.cryptographic_algorithm = KMIP_CRYPTOGRAPHIC_ALGORITHM_AES;
+    kmip_item *parameters = kmip_item_cryptographic_parameters(&gcm);
 
     for (int message = 0; message < MESSAGES && worker->status == KMIP_STATUS_OK; message++) {
         /* Waits here if the three connections are in use. */

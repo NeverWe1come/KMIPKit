@@ -29,6 +29,7 @@ from . import _convert, _ffi, _library
 from ._core import Call, Request, Response
 from ._life import Life
 from ._values import number
+from .constants import Version
 from .errors import check, error_from
 from .item import Item, _take_string
 from .operations import AsyncOperations
@@ -201,11 +202,12 @@ class AsyncPool(AsyncOperations):
         await self.aclose()
 
     @property
-    def version(self) -> int:
-        """The KMIP version the pool speaks (`Version`)."""
+    def version(self) -> Version:
+        """The KMIP version the pool speaks: `str()` writes it as people do
+        (`"2.1"`), and it is the number `Version.V2_1` too."""
         with self._life.call() as handle:
             version: int = _lib().kmip_async_pool_version(handle)
-        return version
+        return Version(version)
 
     @property
     def in_flight(self) -> int:

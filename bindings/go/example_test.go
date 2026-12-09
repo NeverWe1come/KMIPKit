@@ -53,15 +53,16 @@ func ExampleClient_Encrypt() {
 	defer client.Close()
 	encrypted, err := client.Encrypt(context.Background(), &kmipkit.EncryptRequest{
 		UniqueIdentifier: kmipkit.TextID("a-key-id"),
-		CryptographicParameters: kmipkit.Structure(kmipkit.TagCryptographicParameters,
-			kmipkit.Enumeration(kmipkit.TagBlockCipherMode, kmipkit.BlockCipherModeGCM),
-			kmipkit.Enumeration(kmipkit.TagCryptographicAlgorithm, kmipkit.CryptographicAlgorithmAES)),
+		CryptographicParameters: kmipkit.CryptographicParameters{
+			BlockCipherMode:        kmipkit.BlockCipherModeGCM,
+			CryptographicAlgorithm: kmipkit.CryptographicAlgorithmAES,
+		}.Item(),
 		Data: kmipkit.DataBytes([]byte("the invoice of March")),
 	})
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Println(len(encrypted.Data), len(encrypted.IvCounterNonce), len(encrypted.AuthenticatedEncryptionTag))
+	fmt.Println(len(encrypted.Data), len(encrypted.IVCounterNonce), len(encrypted.AuthenticatedEncryptionTag))
 }
 
 // A pool lends connections to goroutines; its methods named after
@@ -187,7 +188,7 @@ func ExampleStructure() {
 		kmipkit.Integer(kmipkit.TagTagLength, 16))
 	fmt.Println(parameters)
 
-	key := kmipkit.ByteString(kmipkit.TagKeyMaterial, []byte{1, 2, 3, 4})
+	key := kmipkit.Bytes(kmipkit.TagKeyMaterial, []byte{1, 2, 3, 4})
 	fmt.Println(key)
 	// Output:
 	// CryptographicParameters
@@ -195,6 +196,58 @@ func ExampleStructure() {
 	//   CryptographicAlgorithm: AES
 	//   TagLength: 16
 	// KeyMaterial: (4 bytes, hidden)
+}
+
+// A structure of KMIP with named fields: what is set is written, in the
+// order of the specification.
+func ExampleCryptographicParameters() {
+	tagLength := int32(16)
+	parameters := kmipkit.CryptographicParameters{
+		CryptographicAlgorithm: kmipkit.CryptographicAlgorithmAES,
+		BlockCipherMode:        kmipkit.BlockCipherModeGCM,
+		TagLength:              &tagLength,
+	}.Item()
+	fmt.Println(parameters)
+	// Output:
+	// CryptographicParameters
+	//   BlockCipherMode: GCM
+	//   CryptographicAlgorithm: AES
+	//   TagLength: 16
+}
+
+// The object Register takes for a key the program has.
+func ExampleSymmetricKey() {
+	key := kmipkit.SymmetricKey{KeyBlock: kmipkit.KeyBlock{
+		KeyFormatType:          kmipkit.KeyFormatTypeRaw,
+		KeyMaterial:            make(kmipkit.Secret, 32),
+		CryptographicAlgorithm: kmipkit.CryptographicAlgorithmAES,
+		CryptographicLength:    256,
+	}}.Item()
+	fmt.Println(key)
+	// Output:
+	// SymmetricKey
+	//   KeyBlock
+	//     KeyFormatType: Raw
+	//     KeyValue
+	//       KeyMaterial: (32 bytes, hidden)
+	//     CryptographicAlgorithm: AES
+	//     CryptographicLength: 256
+}
+
+// Cosmian KMS reads the subject of Certify from a structure of its own,
+// with every field.
+func ExampleCosmianCertificateAttributes() {
+	subject := kmipkit.CosmianCertificateAttributes{SubjectCN: "backup-signer", SubjectC: "ES"}.Item()
+	fmt.Println(len(subject.Items), subject.Child(kmipkit.TagCertificateSubjectCN).Text)
+	// Output:
+	// 24 backup-signer
+}
+
+// A version prints as people write it.
+func ExampleVersion_String() {
+	fmt.Println(kmipkit.Version21, kmipkit.Version(0x0104))
+	// Output:
+	// 2.1 1.4
 }
 
 // An item in JSON, as the KMIP profiles write it.

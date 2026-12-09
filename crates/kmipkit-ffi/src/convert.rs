@@ -238,8 +238,13 @@ pub(crate) mod get {
         c: &*const kmip_item,
         context: Context,
     ) -> Get<Option<Attribute>> {
+        // A Name is read in the form it was written in, and sent in the
+        // connection's (`kmip_item_name` writes the form of KMIP 2.x).
         match item::borrowed(*c) {
-            Some(item) => Ok(Some(Attribute::decode(item, context.version)?)),
+            Some(item) => Ok(Some(Attribute::decode(
+                item,
+                crate::attributes::written_in(item, context.version),
+            )?)),
             None => Ok(None),
         }
     }

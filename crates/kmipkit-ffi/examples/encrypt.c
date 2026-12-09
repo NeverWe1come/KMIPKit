@@ -12,19 +12,16 @@
 
 /*
  * How to encrypt: AES in GCM mode, which also authenticates the data.
- * *Cryptographic Parameters* is a structure the header does not spell out:
- * it is built as an item, field by field. The caller frees it.
+ * *Cryptographic Parameters* is an item made from named fields; a field
+ * left at 0 (or null) is not sent. The caller frees it.
  */
 static kmip_item *gcm(void)
 {
-    kmip_item *parameters = kmip_item_structure(KMIP_TAG_CRYPTOGRAPHIC_PARAMETERS);
-    bool added = true;
-    /* In any order: the library writes the fields as the specification orders them. */
-    added &= kmip_item_add(parameters, kmip_item_enumeration(KMIP_TAG_BLOCK_CIPHER_MODE,
-                                                             KMIP_BLOCK_CIPHER_MODE_GCM));
-    added &= kmip_item_add(parameters, kmip_item_enumeration(KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM,
-                                                             KMIP_CRYPTOGRAPHIC_ALGORITHM_AES));
-    if (!added) {
+    kmip_cryptographic_parameters fields = KMIP_CRYPTOGRAPHIC_PARAMETERS_INIT;
+    fields.block_cipher_mode = KMIP_BLOCK_CIPHER_MODE_GCM;
+    fields.cryptographic_algorithm = KMIP_CRYPTOGRAPHIC_ALGORITHM_AES;
+    kmip_item *parameters = kmip_item_cryptographic_parameters(&fields);
+    if (parameters == NULL) {
         fprintf(stderr, "could not build the cryptographic parameters\n");
         exit(EXIT_FAILURE);
     }

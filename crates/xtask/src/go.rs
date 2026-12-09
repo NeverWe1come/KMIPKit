@@ -33,6 +33,7 @@ mod hints;
 fn hints_file(
     root: &Path,
     operations: &[Operation],
+    spec: &Spec,
     constants_text: &str,
     operations_text: &str,
 ) -> Result<String, String> {
@@ -60,12 +61,16 @@ fn hints_file(
         sources.push(read(&path)?);
     }
     let shim = read(&directory.join("shim.c"))?;
+    let methods = operation_names(operations, spec)?
+        .into_iter()
+        .map(|(snake, (go, _))| (snake, go))
+        .collect();
     Ok(hints::file(
         NOTICE,
         &header,
         &operations_header,
         &constants,
-        operations,
+        &methods,
         &sources,
         &shim,
     ))
@@ -80,7 +85,7 @@ pub fn run(root: &Path, check: bool) -> Result<(), String> {
     let operations = load(root)?;
     let constants_text = constants(root, &spec, &names)?;
     let operations_text = operations_file(&operations, &spec, &names)?;
-    let hints_text = hints_file(root, &operations, &constants_text, &operations_text)?;
+    let hints_text = hints_file(root, &operations, &spec, &constants_text, &operations_text)?;
     let files = [
         (CONSTANTS_OUT, constants_text),
         (OPERATIONS_OUT, operations_text),
@@ -149,6 +154,41 @@ fn go_camel(name: &str) -> Result<String, String> {
     Ok(out)
 }
 
+/// The Go name of each operation the library has (`Client.MACVerify`,
+/// `MACVerifyRequest`): the name the specification gives it, as go_camel
+/// writes it (`"MAC Verify"` → `MACVerify`), by its `snake` name
+/// (`mac_verify`); and that name in the specification.
+pub(crate) fn operation_names(
+    operations: &[Operation],
+    spec: &Spec,
+) -> Result<BTreeMap<String, (String, String)>, String> {
+    let table = spec
+        .enumerations
+        .get("Operation")
+        .ok_or("spec: no Operation enumeration")?;
+    let mut out = BTreeMap::new();
+    for operation in operations {
+        let mut found = None;
+        for entry in table.entries.values() {
+            if ident::camel("Operation", &entry.name)? == operation.variant {
+                found = Some((go_camel(&entry.name)?, entry.name.clone()));
+            }
+        }
+        let found = found.ok_or_else(|| format!("spec: no operation `{}`", operation.variant))?;
+        out.insert(operation.snake.clone(), found);
+    }
+    Ok(out)
+}
+
+/// The Go name of a request or response type: the Rust one
+/// (`MacVerifyRequest`) with the operation's Go name (`MACVerifyRequest`).
+fn payload_name(payload: &Payload, operation: &Operation, go: &str) -> String {
+    match payload.name.strip_prefix(&operation.variant) {
+        Some(rest) => format!("{go}{rest}"),
+        None => payload.name.clone(),
+    }
+}
+
 /// `unique_identifier` → `UniqueIdentifier`.
 fn field_name(snake: &str) -> String {
     let mut out = String::new();
@@ -205,6 +245,10 @@ struct Names {
     masks: BTreeMap<String, String>,
     /// Specification name (`Object Type`) → Go type.
     by_spec_name: BTreeMap<String, String>,
+    /// The Go name of every tag (`IVCounterNonce`), by its letters in small
+    /// letters (`ivcounternonce`): a field named after a tag keeps the
+    /// capitals of the tag's name in the specification.
+    tags: BTreeMap<String, String>,
 }
 
 impl Names {
@@ -213,7 +257,15 @@ impl Names {
             enumerations: BTreeMap::new(),
             masks: BTreeMap::new(),
             by_spec_name: BTreeMap::new(),
+            tags: BTreeMap::new(),
         };
+        for entry in spec.tags.entries.values() {
+            if entry.name.starts_with('(') {
+                continue;
+            }
+            let go = go_camel(&entry.name)?;
+            names.tags.insert(go.to_ascii_lowercase(), go);
+        }
         for name in spec.enumerations.keys() {
             let go = go_camel(name)?;
             names
@@ -227,6 +279,23 @@ impl Names {
             names.by_spec_name.insert(name.clone(), go);
         }
         Ok(names)
+    }
+
+    /// The Go name of a field of a payload: the name of the tag it is named
+    /// after, as the specification writes it (`iv_counter_nonce` →
+    /// `IVCounterNonce`, `rng_parameters` → `RNGParameters`), or of the tag
+    /// whose plural it is; else its words joined (`located_items` →
+    /// `LocatedItems`).
+    fn field(&self, snake: &str) -> String {
+        let joined = field_name(snake);
+        let lower = joined.to_ascii_lowercase();
+        if let Some(tag) = self.tags.get(&lower) {
+            return tag.clone();
+        }
+        if let Some(tag) = lower.strip_suffix('s').and_then(|one| self.tags.get(one)) {
+            return format!("{tag}s");
+        }
+        joined
     }
 
     fn enumeration(&self, rust: &str) -> Result<&str, String> {
@@ -643,7 +712,7 @@ fn go_fields<'a>(payload: &'a Payload, names: &Names) -> Result<Vec<GoField<'a>>
         .fields
         .iter()
         .map(|field| {
-            let go_name = field_name(&field.name);
+            let go_name = names.field(&field.name);
             if !seen.insert(go_name.clone()) || go_name == "ResponseInfo" {
                 return Err(format!(
                     "{}::{}: two fields would be `{go_name}` in Go",
@@ -663,10 +732,6 @@ fn go_fields<'a>(payload: &'a Payload, names: &Names) -> Result<Vec<GoField<'a>>
 }
 
 fn operations_file(operations: &[Operation], spec: &Spec, names: &Names) -> Result<String, String> {
-    let table = spec
-        .enumerations
-        .get("Operation")
-        .ok_or("spec: no Operation enumeration")?;
     let mut out = format!(
         "{NOTICE}\n\n\
          package kmipkit\n\n\
@@ -676,25 +741,20 @@ fn operations_file(operations: &[Operation], spec: &Spec, names: &Names) -> Resu
          import \"C\"\n\n\
          import (\n\t\"context\"\n\t\"unsafe\"\n)\n"
     );
+    let go_names = operation_names(operations, spec)?;
     let mut constants = Vec::new();
     for operation in operations {
-        let mut constant = None;
-        for entry in table.entries.values() {
-            if ident::camel("Operation", &entry.name)? == operation.variant {
-                constant = Some((
-                    format!("Operation{}", go_camel(&entry.name)?),
-                    entry.name.clone(),
-                ));
-            }
-        }
-        let (constant, spec_name) =
-            constant.ok_or_else(|| format!("spec: no operation `{}`", operation.variant))?;
+        let (method, spec_name) = &go_names[&operation.snake];
+        let constant = format!("Operation{method}");
+        let request_type = payload_name(&operation.request, operation, method);
+        let response_type = payload_name(&operation.response, operation, method);
         let request = go_fields(&operation.request, names)?;
         let response = go_fields(&operation.response, names)?;
-        let _ = writeln!(out, "\n// ---- {} ----", operation.variant);
+        let _ = writeln!(out, "\n// ---- {method} ----");
         go_structure(
             &mut out,
             operation,
+            &request_type,
             &operation.request,
             &request,
             false,
@@ -703,14 +763,12 @@ fn operations_file(operations: &[Operation], spec: &Spec, names: &Names) -> Resu
         go_structure(
             &mut out,
             operation,
+            &response_type,
             &operation.response,
             &response,
             true,
             &constant,
         );
-        let request_type = &operation.request.name;
-        let response_type = &operation.response.name;
-        let method = &operation.variant;
         let _ = writeln!(
             out,
             "\n// {method} sends *{spec_name}* and waits for the answer.\n\
@@ -748,13 +806,13 @@ fn operations_file(operations: &[Operation], spec: &Spec, names: &Names) -> Resu
 fn go_structure(
     out: &mut String,
     operation: &Operation,
+    name: &str,
     payload: &Payload,
     fields: &[GoField<'_>],
     response: bool,
     constant: &str,
 ) {
     let kind = if response { "response" } else { "request" };
-    let name = &payload.name;
     let c_type = format!("C.kmip_{}_{kind}", operation.snake);
     out.push('\n');
     let mut docs = payload.docs.clone();
@@ -900,8 +958,26 @@ mod tests {
         assert_eq!(go_camel("SHA3-256").unwrap(), "SHA3_256");
         assert_eq!(go_camel("3DES").unwrap(), "TripleDES");
         assert_eq!(go_camel("PKCS#11").unwrap(), "PKCS11");
-        assert_eq!(field_name("iv_counter_nonce"), "IvCounterNonce");
+        assert_eq!(field_name("located_items"), "LocatedItems");
         assert_eq!(c_field("type"), "_type");
+    }
+
+    #[test]
+    fn fields_keep_the_capitals_of_their_tags() {
+        let mut names = Names {
+            enumerations: BTreeMap::new(),
+            masks: BTreeMap::new(),
+            by_spec_name: BTreeMap::new(),
+            tags: BTreeMap::new(),
+        };
+        for tag in ["IV/Counter/Nonce", "MAC Data", "Unique Identifier"] {
+            let go = go_camel(tag).unwrap();
+            names.tags.insert(go.to_ascii_lowercase(), go);
+        }
+        assert_eq!(names.field("iv_counter_nonce"), "IVCounterNonce");
+        assert_eq!(names.field("mac_data"), "MACData");
+        assert_eq!(names.field("unique_identifiers"), "UniqueIdentifiers");
+        assert_eq!(names.field("located_items"), "LocatedItems");
         assert_eq!(c_field("object"), "object");
     }
 }

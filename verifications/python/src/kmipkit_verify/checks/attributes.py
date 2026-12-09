@@ -741,7 +741,7 @@ def _fixture_make(s: Session, fixture: Fixture) -> str | None:
         certificate = Item.structure(
             Tag.CERTIFICATE,
             Item.enumeration(Tag.CERTIFICATE_TYPE, CertificateType.X_509),
-            Item.byte_string(Tag.CERTIFICATE_VALUE, der),
+            Item.bytes(Tag.CERTIFICATE_VALUE, der),
         )
         return kit.register(s, certificate)
     if fixture is Fixture.ISSUED_CERTIFICATE:
@@ -751,7 +751,7 @@ def _fixture_make(s: Session, fixture: Fixture) -> str | None:
     opaque = Item.structure(
         Tag.OPAQUE_OBJECT,
         Item.enumeration(Tag.OPAQUE_DATA_TYPE, OPAQUE_DATA_TYPE),
-        Item.byte_string(Tag.OPAQUE_DATA_VALUE, data),
+        Item.bytes(Tag.OPAQUE_DATA_VALUE, data),
     )
     return kit.register(s, opaque)
 

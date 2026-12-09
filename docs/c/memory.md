@@ -26,7 +26,7 @@ Each rule has its exceptions, and there are few:
 
 | Rule | Exception |
 |---|---|
-| 1 | `kmip_item_add`, `kmip_attributes_add_item` and `kmip_attributes_add_raw` take the item they are given: it is theirs, even when they fail. |
+| 1 | `kmip_item_add`, `kmip_attributes_add_item` and `kmip_attributes_add_raw` take the item they are given, and `kmip_item_symmetric_key`, `kmip_item_private_key`, `kmip_item_public_key` and `kmip_item_secret_data` the key block: it is theirs, even when they fail. |
 | 1 | A function you give (a trace, a completion, a transport, a handler) and the `user` pointer given with it are kept, and must stay valid as long as what uses them ([callbacks](safety.md#callbacks-and-how-long-they-must-live)). |
 | 2 | `kmip_status_name`, `kmip_tag_name`, `kmip_value_name`, `kmip_library_version`, `kmip_vendor_product` and `kmip_vendor_product_at` return text that belongs to the library and lives as long as the program: it is never freed. So do the profiles (`kmip_profile_at`, `kmip_profile_find`), their texts (`kmip_profile_product`...) and their entries (`kmip_profile_entry_at`). |
 
@@ -79,7 +79,11 @@ kmip_attributes_free(attributes); /* frees the list, the structure and the mode 
 ```
 
 That is why an item can be built inside the call that adds it, as
-`kmip_item_integer` is above: there is no pointer left to free. An item
+`kmip_item_integer` is above: there is no pointer left to free. The
+functions that put a key block in an object take it the same way, also
+when they fail: `kmip_item_symmetric_key`, `kmip_item_private_key`,
+`kmip_item_public_key` and `kmip_item_secret_data`
+([structures from named fields](messages.md#structures-from-named-fields)). An item
 given to a request (`request.cryptographic_parameters = parameters`) is not
 taken: the request only points to it, and you free it with `kmip_item_free`
 after the call.

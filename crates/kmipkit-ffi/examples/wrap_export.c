@@ -20,11 +20,11 @@ static kmip_item *specification(kmip_client *client, const char *wrapping_key)
 {
     bool added = true;
 
-    kmip_item *parameters = kmip_item_structure(KMIP_TAG_CRYPTOGRAPHIC_PARAMETERS);
-    added &= kmip_item_add(parameters, kmip_item_enumeration(KMIP_TAG_BLOCK_CIPHER_MODE,
-                                                             KMIP_BLOCK_CIPHER_MODE_NISTKEYWRAP));
-    added &= kmip_item_add(parameters, kmip_item_enumeration(KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM,
-                                                             KMIP_CRYPTOGRAPHIC_ALGORITHM_AES));
+    kmip_cryptographic_parameters key_wrap = KMIP_CRYPTOGRAPHIC_PARAMETERS_INIT;
+    key_wrap.block_cipher_mode = KMIP_BLOCK_CIPHER_MODE_NISTKEYWRAP;
+    key_wrap.cryptographic_algorithm = KMIP_CRYPTOGRAPHIC_ALGORITHM_AES;
+    kmip_item *parameters = kmip_item_cryptographic_parameters(&key_wrap);
+    added &= parameters != NULL;
 
     /*
      * Inside an item, an identifier has the type the version of KMIP of the

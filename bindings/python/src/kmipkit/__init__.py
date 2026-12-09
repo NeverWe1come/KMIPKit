@@ -29,6 +29,9 @@ What is where:
     Pool, AsyncPool      Connections shared by threads; the same for asyncio.
     Batch                Several requests in one message.
     Attributes, Item     The attributes of an object; any structure of KMIP.
+    CryptographicParameters, RevocationReason, Name, KeyBlock, SymmetricKey...
+                         The structures built most, from named fields:
+                         .to_item() gives the Item a request takes.
     KmipError            Every failure of the library, by kind (ServerError,
                          TlsError, TimeoutFailure...), with a hint.
     UnreadAnswer         An answer that could not be read, kept in its
@@ -100,6 +103,18 @@ from .item import (
     vendor_value,
 )
 from .serve import Connection, Handler, Listener, ListenerOptions, Refusal, respond
+from .structures import (
+    Certificate,
+    CryptographicDomainParameters,
+    CryptographicParameters,
+    KeyBlock,
+    Name,
+    PrivateKey,
+    PublicKey,
+    RevocationReason,
+    SecretData,
+    SymmetricKey,
+)
 
 #: The version of the package, released as `python-vX.Y.Z`: the `version` of
 #: pyproject.toml (`cargo xtask check` holds them equal). The C library has
@@ -112,10 +127,13 @@ __all__ = [
     "Batch",
     "BatchResults",
     "Call",
+    "Certificate",
     "Client",
     "ConfigurationError",
     "Connection",
     "ConnectionFailure",
+    "CryptographicDomainParameters",
+    "CryptographicParameters",
     "DataSource",
     "Event",
     "Handler",
@@ -126,10 +144,12 @@ __all__ = [
     "InvalidRequest",
     "InvalidResponse",
     "Item",
+    "KeyBlock",
     "KmipError",
     "Listener",
     "ListenerClosed",
     "ListenerOptions",
+    "Name",
     "Naming",
     "NoCommonVersion",
     "NotPerformed",
@@ -137,16 +157,21 @@ __all__ = [
     "Pending",
     "Pool",
     "PoolTimeout",
+    "PrivateKey",
     "Profile",
     "ProfileEntry",
     "ProfileNote",
+    "PublicKey",
     "Receipt",
     "Refusal",
     "Request",
     "Response",
     "Retry",
+    "RevocationReason",
+    "SecretData",
     "ServerError",
     "Settings",
+    "SymmetricKey",
     "TimeoutFailure",
     "TlsError",
     "Trace",

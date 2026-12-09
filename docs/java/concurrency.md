@@ -225,6 +225,35 @@ static void createMany(ClientOptions options, CreateRequest request) {
   with `Runnable::run`) throws `IllegalStateException`, since it would wait
   for itself.
 
+**Unwrapping a failure.** What fails in a future is a `KmipException`, but
+the method that waits for the future throws it wrapped: `join()` in a
+`CompletionException` (unchecked), `get()` in an `ExecutionException`
+(checked). The `KmipException`, with its kind, its hint and what the server
+said, is the cause:
+
+```java
+static String createOrReport(AsyncPool pool, CreateRequest request) {
+    try {
+        return pool.create(request).join().uniqueIdentifier().text();
+    } catch (CompletionException failure) {
+        if (failure.getCause() instanceof KmipException error) {
+            System.err.println(error.kind() + ": " + error.getMessage());
+            if (error.hint() != null) {
+                System.err.println("hint: " + error.hint());
+            }
+            return null;
+        }
+        throw failure;
+    }
+}
+```
+
+With `get()`, catch `ExecutionException` and look at `getCause()` the same
+way (and `InterruptedException`). Inside a chain, `exceptionally` and
+`handle` may receive it wrapped in a `CompletionException` too, when it
+comes through a stage before them: unwrap it there the same way.
+`AsyncPoolExample.java` does it in its `main`.
+
 The library's thread is a daemon thread it starts itself; it is not a
 thread of any Java executor, and it does not keep the JVM alive.
 

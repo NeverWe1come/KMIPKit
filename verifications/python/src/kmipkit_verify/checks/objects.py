@@ -491,7 +491,7 @@ def _certificate_object(der: bytes) -> Item:
     return Item.structure(
         Tag.CERTIFICATE,
         Item.enumeration(Tag.CERTIFICATE_TYPE, CertificateType.X_509),
-        Item.byte_string(Tag.CERTIFICATE_VALUE, der),
+        Item.bytes(Tag.CERTIFICATE_VALUE, der),
     )
 
 
@@ -523,7 +523,7 @@ def _request_register_and_get(s: Session, argument: Any) -> bool:
     item = Item.structure(
         Tag.CERTIFICATE_REQUEST,
         Item.enumeration(Tag.CERTIFICATE_REQUEST_TYPE, CertificateRequestType.PKCS_10),
-        Item.byte_string(Tag.CERTIFICATE_REQUEST_VALUE, der),
+        Item.bytes(Tag.CERTIFICATE_REQUEST_VALUE, der),
     )
     identifier = kit.register(s, item)
     if identifier is None:
@@ -553,7 +553,7 @@ def _opaque_register_and_get(s: Session, argument: Any) -> bool:
     item = Item.structure(
         Tag.OPAQUE_OBJECT,
         Item.enumeration(Tag.OPAQUE_DATA_TYPE, VENDOR_OPAQUE_DATA_TYPE),
-        Item.byte_string(Tag.OPAQUE_DATA_VALUE, value),
+        Item.bytes(Tag.OPAQUE_DATA_VALUE, value),
     )
     identifier = kit.register(s, item)
     if identifier is None:
@@ -1282,7 +1282,7 @@ def _register_transparent(
 
 def _transparent_symmetric(s: Session, argument: Any) -> bool:
     material = kit.kit_bytes(40, 32)
-    structure = Item.structure(Tag.KEY_MATERIAL, Item.byte_string(Tag.KEY, material))
+    structure = Item.structure(Tag.KEY_MATERIAL, Item.bytes(Tag.KEY, material))
     identifier = _register_transparent(
         s,
         Tag.SYMMETRIC_KEY,
@@ -1449,7 +1449,7 @@ def _transparent_ec_public(s: Session, argument: Any) -> bool:
     material = Item.structure(
         Tag.KEY_MATERIAL,
         Item.enumeration(Tag.RECOMMENDED_CURVE, RecommendedCurve.P_256),
-        Item.byte_string(Tag.Q_STRING, point),
+        Item.bytes(Tag.Q_STRING, point),
     )
     identifier = _register_transparent(
         s,

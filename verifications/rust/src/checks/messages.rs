@@ -303,6 +303,7 @@ fn describe<T>(result: &Result<T, Error>) -> String {
             status,
             reason,
             message,
+            ..
         }) => format!(
             "{status}{}{}",
             reason.map_or(String::new(), |r| format!(", {r}")),

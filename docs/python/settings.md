@@ -65,13 +65,19 @@ How to use them: [connecting](connecting.md).
 
 | Field | Default | Says |
 |---|---|---|
-| `timeout_ms` | `0`: 30 seconds | How long to wait for each read and each write. Negative: for ever. |
-| `connect_timeout_ms` | `0`: `timeout_ms` | How long to wait for the connection to open. Negative: for ever. |
+| `timeout_ms` | `0`: 30 seconds | How long to wait for each read and each write: the TLS handshake, sending a request, each read of its answer. Also for the connection to open, unless `connect_timeout_ms` says otherwise. Negative: for ever. |
+| `connect_timeout_ms` | `0`: `timeout_ms` | How long to wait for the connection to open (TCP), for each address the host has. Negative: for as long as the system waits. |
 | `pool_wait_ms` | `0`: for ever | How long `Pool.get` waits for a free connection before `PoolTimeout`. Negative: for ever too. |
 | `retry` | `None`: once more, at once, the operations that only read | When to send again after the connection failed ([`Retry`](#retry)). |
 
-Nothing else bounds a call: a call cannot be interrupted from Python
-([concurrency](concurrency.md#a-call-cannot-be-interrupted)).
+Which wins: opening the connection waits `connect_timeout_ms` if it is set
+and `timeout_ms` if not; everything after it (the handshake, and every
+request and answer) waits `timeout_ms`, whatever `connect_timeout_ms` says.
+Each is a bound on one wait, not on the whole call: a call that opens the
+connection, sends and reads its answer in several reads, or is tried again
+(`retry`), can take longer than either. When one runs out the call raises
+`TimeoutFailure`. Nothing else bounds a call: a call cannot be interrupted
+from Python ([concurrency](concurrency.md#a-call-cannot-be-interrupted)).
 
 ### How the library behaves with a server
 

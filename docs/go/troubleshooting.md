@@ -199,7 +199,7 @@ since it is the same build.
 <!-- go-error-hint: untrusted -->
 ```text
 error: kmipkit: TLS: TLS handshake failed: the handshake failed: error:0A000086:SSL routines:tls_post_process_server_certificate:certificate verify failed:../ssl/statem/statem_clnt.c:2124:: self-signed certificate in certificate chain
-hint: check `Options`: `CAFile` must be the authority that signed the server's certificate, `ServerName` the name in it if that is not the host, and `CertificateFile` and `KeyFile` the certificate the server expects from this client.
+hint: check `Options`: `Options.CAFile` must be the authority that signed the server's certificate, `Options.ServerName` the name in it if that is not the host, and `Options.CertificateFile` and `Options.KeyFile` the certificate the server expects from this client.
 ```
 
 The words after the last `::` are the reason. `self-signed certificate in
@@ -231,7 +231,7 @@ who the server is. It is for a test with throwaway certificates.
 <!-- go-error-hint: mismatch -->
 ```text
 error: kmipkit: TLS: TLS handshake failed: the handshake failed: error:0A000086:SSL routines:tls_post_process_server_certificate:certificate verify failed:../ssl/statem/statem_clnt.c:2124:: IP address mismatch
-hint: check `Options`: `CAFile` must be the authority that signed the server's certificate, `ServerName` the name in it if that is not the host, and `CertificateFile` and `KeyFile` the certificate the server expects from this client.
+hint: check `Options`: `Options.CAFile` must be the authority that signed the server's certificate, `Options.ServerName` the name in it if that is not the host, and `Options.CertificateFile` and `Options.KeyFile` the certificate the server expects from this client.
 ```
 
 `IP address mismatch` or `hostname mismatch`: the certificate is trusted
@@ -337,7 +337,7 @@ hint: the server did not answer in time: `Options.Timeout` sets how long to wait
 <!-- go-error-hint: closed -->
 ```text
 error: kmipkit: CONNECTION: connection failed: Connection reset by peer (os error 104)
-hint: the server closed the connection. If it happens on the first request, it may want a client certificate (`CertificateFile` and `KeyFile` of `Options`) or not accept this one, or it may not speak this transport or encoding on this port (`Options.HTTPS`, `Options.Encoding`).
+hint: the server closed the connection. If it happens on the first request, it may want a client certificate (`Options.CertificateFile` and `Options.KeyFile`) or not accept this one, or it may not speak this transport or encoding on this port (`Options.HTTPS`, `Options.Encoding`).
 ```
 
 <!-- go-error: not-found -->
@@ -402,7 +402,7 @@ has:
 
 ```text
 error: kmipkit: SERVER: the server answered Operation Failed (Invalid Message): ...
-hint: if this connection uses JSON or XML, the server may not read masks written with the names of their bits: `MaskNames = MaskNamesNumber` in `Options` or `CallOptions` writes their numbers instead, which is KMIP too. If the server is a product this library has a profile for, `Options.Profile` sets everything it needs: `FindProfile("Cosmian KMS", "5.30.0")`.
+hint: if this connection uses JSON or XML, the server may not read masks written with the names of their bits: `Options.MaskNames` or `CallOptions.MaskNames` set to `MaskNamesNumber` writes their numbers instead, which is KMIP too. If the server is a product this library has a profile for, its profile (`Options.Profile`) sets everything it needs: `FindProfile("Cosmian KMS", "5.30.0")`.
 ```
 
 The server's profile (`Options.Profile`) sets everything a known product
@@ -452,7 +452,7 @@ A JSON answer with a tag KMIP does not have reads:
 <!-- go-error: not-kmip -->
 ```text
 error: kmipkit: INVALID_RESPONSE: the response is not valid KMIP JSON: ResponseMessage: unknown tag "NoSuchTag"; tags this library does not know must be written in hexadecimal
-hint: the server sent something that is not KMIP in this encoding, and it may have done what was asked; the error says where in the answer, and what was found. A server may write names KMIP does not define: if it is a product this library has a profile for, `Options.Profile` reads its names and sets the rest it needs: `FindProfile("Cosmian KMS", "5.30.0")`. It may also answer in a KMIP version other than the one asked (`Options.Versions`), or not offer this encoding (`Options.Encoding`). To see what it answers, `KeepUnreadAnswer` in `Options` or `CallOptions` keeps the start of the answer in the error (`Error.UnreadAnswer`): only while diagnosing, since it can hold secrets. Or `Client.SendRaw` on a connection in TTLV, which has no names, gives the payload unread; in JSON or XML it cannot read this answer either.
+hint: the server sent something that is not KMIP in this encoding, and it may have done what was asked; the error says where in the answer, and what was found. A server may write names KMIP does not define: if it is a product this library has a profile for, its profile (`Options.Profile`) reads its names and sets the rest it needs: `FindProfile("Cosmian KMS", "5.30.0")`. It may also answer in a KMIP version other than the one asked (`Options.Versions`), or not offer this encoding (`Options.Encoding`). To see what it answers, `Options.KeepUnreadAnswer` or `CallOptions.KeepUnreadAnswer` keeps the start of the answer in the error (`Error.UnreadAnswer`): only while diagnosing, since it can hold secrets. Or `Client.SendRaw` on a connection in TTLV, which has no names, gives the payload unread; in JSON or XML it cannot read this answer either.
 ```
 
 If it is the server that does not follow KMIP, tell its vendor; if it is

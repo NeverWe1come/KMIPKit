@@ -8,6 +8,10 @@
 //! KMIP_HOST=kms.example.com KMIP_CA=ca.pem KMIP_CERT=client.pem KMIP_KEY=client.key \
 //!     cargo run --example quickstart
 //! ```
+//!
+//! With a server this library has a profile for, name it in `KMIP_PROFILE`,
+//! the product and then its version: `KMIP_PROFILE="Cosmian KMS 5.30.0"`.
+//! Without one the client speaks standard KMIP.
 
 use std::env;
 use std::process::ExitCode;
@@ -48,8 +52,19 @@ fn run() -> Result<(), Error> {
         tls = tls.identity_files(certificate, key);
     }
 
+    // A server that needs more than KMIP says (Cosmian KMS, for one) is named
+    // by its profile, which sets what it needs. A server that follows KMIP
+    // needs none.
+    let mut builder = Client::builder(host).port(port).tls(tls);
+    if let Ok(named) = env::var("KMIP_PROFILE") {
+        let (product, version) = named.rsplit_once(' ').unwrap_or((&named, ""));
+        let profile = kmipkit::profiles::find(product, version)
+            .unwrap_or_else(|error| panic!("KMIP_PROFILE: {error}"));
+        builder = builder.profile(profile);
+    }
+
     // Connecting agrees on the newest KMIP version both ends speak.
-    let mut client = Client::builder(host).port(port).tls(tls).connect()?;
+    let mut client = builder.connect()?;
     println!("connected, speaking KMIP {}", client.version());
 
     // The server makes a 256-bit AES key and answers with its identifier.

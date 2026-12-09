@@ -19,15 +19,18 @@ because the test server of the repository has none of these operations.
 
 The whole program is
 [`encrypt.c`](../../crates/kmipkit-ffi/examples/encrypt.c). How to encrypt
-is said in *Cryptographic Parameters*, a structure built as an
-[item](messages.md#items-any-structure-of-kmip); without it, the server
-uses what the key's own attributes say.
+is said in *Cryptographic Parameters*, an
+[item](messages.md#items-any-structure-of-kmip) that
+`kmip_item_cryptographic_parameters` makes from named fields
+([structures from named fields](messages.md#structures-from-named-fields));
+without it, the server uses what the key's own attributes say.
 
 ```c
-/* AES-GCM. */
-kmip_item *parameters = kmip_item_structure(KMIP_TAG_CRYPTOGRAPHIC_PARAMETERS);
-bool built = kmip_item_add(parameters, kmip_item_enumeration(KMIP_TAG_BLOCK_CIPHER_MODE,
-                                                             KMIP_BLOCK_CIPHER_MODE_GCM));
+/* AES-GCM. A field left at 0 (or null) is not sent. */
+kmip_cryptographic_parameters gcm = KMIP_CRYPTOGRAPHIC_PARAMETERS_INIT;
+gcm.block_cipher_mode = KMIP_BLOCK_CIPHER_MODE_GCM;
+kmip_item *parameters = kmip_item_cryptographic_parameters(&gcm);
+bool built = parameters != NULL;
 
 const char plaintext[] = "the invoice of March";
 const char context[] = "customer 42"; /* authenticated, not encrypted */
@@ -85,14 +88,12 @@ The whole program is [`sign.c`](../../crates/kmipkit-ffi/examples/sign.c).
 
 ```c
 /* RSASSA-PSS with SHA-256. */
-kmip_item *parameters = kmip_item_structure(KMIP_TAG_CRYPTOGRAPHIC_PARAMETERS);
-bool built = true;
-built &= kmip_item_add(parameters, kmip_item_enumeration(KMIP_TAG_PADDING_METHOD,
-                                                         KMIP_PADDING_METHOD_PSS));
-built &= kmip_item_add(parameters, kmip_item_enumeration(KMIP_TAG_HASHING_ALGORITHM,
-                                                         KMIP_HASHING_ALGORITHM_SHA_256));
-built &= kmip_item_add(parameters, kmip_item_enumeration(KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM,
-                                                         KMIP_CRYPTOGRAPHIC_ALGORITHM_RSA));
+kmip_cryptographic_parameters pss = KMIP_CRYPTOGRAPHIC_PARAMETERS_INIT;
+pss.padding_method = KMIP_PADDING_METHOD_PSS;
+pss.hashing_algorithm = KMIP_HASHING_ALGORITHM_SHA_256;
+pss.cryptographic_algorithm = KMIP_CRYPTOGRAPHIC_ALGORITHM_RSA;
+kmip_item *parameters = kmip_item_cryptographic_parameters(&pss);
+bool built = parameters != NULL;
 
 const char document[] = "pay 100 to Ana";
 
@@ -151,9 +152,9 @@ kmip_response_free(&checked);
 kmip_response_free(&made);
 
 /* A digest: no key, the algorithm in the parameters. */
-kmip_item *sha256 = kmip_item_structure(KMIP_TAG_CRYPTOGRAPHIC_PARAMETERS);
-kmip_item_add(sha256, kmip_item_enumeration(KMIP_TAG_HASHING_ALGORITHM,
-                                            KMIP_HASHING_ALGORITHM_SHA_256));
+kmip_cryptographic_parameters digest_of = KMIP_CRYPTOGRAPHIC_PARAMETERS_INIT;
+digest_of.hashing_algorithm = KMIP_HASHING_ALGORITHM_SHA_256;
+kmip_item *sha256 = kmip_item_cryptographic_parameters(&digest_of);
 kmip_hash_request hash = KMIP_HASH_REQUEST_INIT;
 hash.cryptographic_parameters = sha256;
 hash.data = mac.data;

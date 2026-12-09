@@ -67,11 +67,11 @@ func secretItem() *kmipkit.Item {
 	return kmipkit.Structure(kmipkit.TagSymmetricKey,
 		kmipkit.Structure(kmipkit.TagKeyBlock,
 			kmipkit.Structure(kmipkit.TagKeyValue,
-				kmipkit.ByteString(kmipkit.TagKeyMaterial, []byte(marker))),
+				kmipkit.Bytes(kmipkit.TagKeyMaterial, []byte(marker))),
 			kmipkit.BigInteger(kmipkit.TagModulus, []byte(marker))),
 		kmipkit.Structure(kmipkit.TagCredentialValue,
-			kmipkit.TextString(kmipkit.TagUsername, "someone"),
-			kmipkit.TextString(kmipkit.TagPassword, marker)))
+			kmipkit.Text(kmipkit.TagUsername, "someone"),
+			kmipkit.Text(kmipkit.TagPassword, marker)))
 }
 
 var (
@@ -185,7 +185,7 @@ func TestNothingPrintsSecrets(t *testing.T) {
 	values["an *Item"] = item
 	values["an Item"] = *item
 	values["a []*Item"] = []*kmipkit.Item{item}
-	material := kmipkit.ByteString(kmipkit.TagKeyMaterial, []byte(marker))
+	material := kmipkit.Bytes(kmipkit.TagKeyMaterial, []byte(marker))
 	values["a byte string *Item"] = material
 	values["a byte string Item"] = *material
 	values["a big integer Item"] = *kmipkit.BigInteger(kmipkit.TagPrivateExponent, []byte(marker))

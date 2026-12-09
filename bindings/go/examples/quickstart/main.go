@@ -6,6 +6,10 @@
 //
 //	KMIP_HOST=kms.example.com KMIP_CA=ca.pem KMIP_CERT=client.pem KMIP_KEY=client.key \
 //	    go run ./examples/quickstart
+//
+// With a server this library has a profile for, name it in KMIP_PROFILE,
+// the product and then its version: KMIP_PROFILE="Cosmian KMS 5.30.0".
+// Without one the client speaks standard KMIP.
 package main
 
 import (
@@ -14,6 +18,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 
 	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
 )
@@ -50,6 +55,21 @@ func run(ctx context.Context) error {
 	options.CAFile = os.Getenv("KMIP_CA")
 	options.CertificateFile = os.Getenv("KMIP_CERT")
 	options.KeyFile = os.Getenv("KMIP_KEY")
+
+	// A server that needs more than KMIP says (Cosmian KMS, for one) is named
+	// by its profile, which sets what it needs. A server that follows KMIP
+	// needs none.
+	if named := os.Getenv("KMIP_PROFILE"); named != "" {
+		product, version := "", named
+		if space := strings.LastIndex(named, " "); space >= 0 {
+			product, version = named[:space], named[space+1:]
+		}
+		profile, err := kmipkit.FindProfile(product, version)
+		if err != nil {
+			return err
+		}
+		options.Profile = profile
+	}
 
 	// Connecting agrees on the newest KMIP version both ends speak. Close
 	// frees the connection when run returns.

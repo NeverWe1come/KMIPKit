@@ -7,8 +7,9 @@
  *
  * The first form is KMIP and nothing else. The second is for Cosmian KMS,
  * which reads the subject only from a structure of its own: it shows how a
- * vendor's extension is used (kmip_vendor_tag) with the same functions as
- * everything else.
+ * vendor's extension is used with the same functions as everything else
+ * (kmip_item_cosmian_certificate_attributes builds that structure; any other
+ * is built with kmip_vendor_tag and kmip_item_*).
  */
 
 #include "common.h"
@@ -20,49 +21,19 @@ static bool for_cosmian(void)
 }
 
 /*
- * The subject as Cosmian KMS 5.30.0 reads it: every field of its
- * *Certificate Attributes* structure, the empty ones too. The tag of the
- * structure is the vendor's: the library knows it by the name the vendor
- * gives it. The caller frees the item, or gives it to a list.
+ * The subject as Cosmian KMS 5.30.0 reads it: its *Certificate Attributes*
+ * structure, with a tag of the vendor's. The library writes every field of
+ * it, the empty ones too, as that server requires. The caller frees the
+ * item, or gives it to a list.
  */
 static kmip_item *cosmian_subject(const char *common_name)
 {
-    const struct {
-        uint32_t tag;
-        const char *value;
-    } fields[] = {
-        {KMIP_TAG_CERTIFICATE_SUBJECT_CN, common_name},
-        {KMIP_TAG_CERTIFICATE_SUBJECT_O, "Example"},
-        {KMIP_TAG_CERTIFICATE_SUBJECT_OU, ""},
-        {KMIP_TAG_CERTIFICATE_SUBJECT_EMAIL, ""},
-        {KMIP_TAG_CERTIFICATE_SUBJECT_C, "ES"},
-        {KMIP_TAG_CERTIFICATE_SUBJECT_ST, ""},
-        {KMIP_TAG_CERTIFICATE_SUBJECT_L, ""},
-        {KMIP_TAG_CERTIFICATE_SUBJECT_UID, ""},
-        {KMIP_TAG_CERTIFICATE_SUBJECT_SERIAL_NUMBER, ""},
-        {KMIP_TAG_CERTIFICATE_SUBJECT_TITLE, ""},
-        {KMIP_TAG_CERTIFICATE_SUBJECT_DC, ""},
-        {KMIP_TAG_CERTIFICATE_SUBJECT_DN_QUALIFIER, ""},
-        {KMIP_TAG_CERTIFICATE_ISSUER_CN, ""},
-        {KMIP_TAG_CERTIFICATE_ISSUER_O, ""},
-        {KMIP_TAG_CERTIFICATE_ISSUER_OU, ""},
-        {KMIP_TAG_CERTIFICATE_ISSUER_EMAIL, ""},
-        {KMIP_TAG_CERTIFICATE_ISSUER_C, ""},
-        {KMIP_TAG_CERTIFICATE_ISSUER_ST, ""},
-        {KMIP_TAG_CERTIFICATE_ISSUER_L, ""},
-        {KMIP_TAG_CERTIFICATE_ISSUER_UID, ""},
-        {KMIP_TAG_CERTIFICATE_ISSUER_SERIAL_NUMBER, ""},
-        {KMIP_TAG_CERTIFICATE_ISSUER_TITLE, ""},
-        {KMIP_TAG_CERTIFICATE_ISSUER_DC, ""},
-        {KMIP_TAG_CERTIFICATE_ISSUER_DN_QUALIFIER, ""},
-    };
-    kmip_item *subject =
-        kmip_item_structure(kmip_vendor_tag("Cosmian KMS", "CertificateAttributes"));
-    bool added = true;
-    for (size_t i = 0; i < sizeof fields / sizeof fields[0]; i++) {
-        added &= kmip_item_add(subject, kmip_item_text(fields[i].tag, fields[i].value));
-    }
-    if (!added) {
+    kmip_cosmian_certificate_attributes fields = KMIP_COSMIAN_CERTIFICATE_ATTRIBUTES_INIT;
+    fields.subject_cn = common_name;
+    fields.subject_o = "Example";
+    fields.subject_c = "ES";
+    kmip_item *subject = kmip_item_cosmian_certificate_attributes(&fields);
+    if (subject == NULL) {
         fprintf(stderr, "could not build the subject of the certificate\n");
         exit(EXIT_FAILURE);
     }

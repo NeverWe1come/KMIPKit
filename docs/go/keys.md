@@ -11,8 +11,12 @@ has certificates issued. The programs are
 ## The life of a key
 
 A key on a KMIP server has a state. It is created *Pre-Active* (nobody can
-use it yet), becomes *Active*, and must be revoked (*Deactivated* or
-*Compromised*) before it can be destroyed. The server enforces the order.
+use it yet), becomes *Active*, and is revoked (*Deactivated* or
+*Compromised*) when it is retired. KMIP destroys an object only in the
+Pre-Active or Deactivated state (KMIP 2.1 §6.1.15), so an active key is
+revoked first: that works with every server, and records why. The library
+does not check the state; the server does, and not every server follows
+the rule (Cosmian KMS 5.30.0 destroys an active key).
 
 ```go
 func lifeOfAKey(ctx context.Context, client *kmipkit.Client, name string) error {
@@ -44,13 +48,14 @@ func lifeOfAKey(ctx context.Context, client *kmipkit.Client, name string) error 
 		return err
 	}
 
-	// 4. Retire both. Revoking says why; an active key cannot be destroyed.
+	// 4. Retire both. Revoking says why; many servers refuse to destroy
+	//    an active key.
 	for _, id := range []kmipkit.ID{key, rotated.UniqueIdentifier} {
 		_, _ = client.Revoke(ctx, &kmipkit.RevokeRequest{
 			UniqueIdentifier: id,
-			RevocationReason: kmipkit.Structure(kmipkit.TagRevocationReason,
-				kmipkit.Enumeration(kmipkit.TagRevocationReasonCode,
-					kmipkit.RevocationReasonCodeCessationOfOperation)),
+			RevocationReason: kmipkit.RevocationReason{
+				Code: kmipkit.RevocationReasonCodeCessationOfOperation,
+			}.Item(),
 		})
 		if _, err := client.Destroy(ctx, &kmipkit.DestroyRequest{UniqueIdentifier: id}); err != nil {
 			return err
@@ -133,22 +138,30 @@ func changeAttributes(ctx context.Context, client *kmipkit.Client, id kmipkit.ID
 	// Set: the attribute gets this value, whether it had one or not.
 	if _, err := client.SetAttribute(ctx, &kmipkit.SetAttributeRequest{
 		UniqueIdentifier: id,
-		NewAttribute:     kmipkit.TextString(kmipkit.TagContactInformation, "security@example.com"),
+		NewAttribute:     kmipkit.Text(kmipkit.TagContactInformation, "security@example.com"),
 	}); err != nil {
 		return err
 	}
 	// Add: one more value of an attribute that can have several.
 	if _, err := client.AddAttribute(ctx, &kmipkit.AddAttributeRequest{
 		UniqueIdentifier: id,
-		NewAttribute:     kmipkit.TextString(kmipkit.TagObjectGroup, "backups"),
+		NewAttribute:     kmipkit.Text(kmipkit.TagObjectGroup, "backups"),
+	}); err != nil {
+		return err
+	}
+	// A Name: a structure in KMIP 2.x, a text in 3.0; Name writes it, and
+	// the library sends it as the connection's version does.
+	if _, err := client.AddAttribute(ctx, &kmipkit.AddAttributeRequest{
+		UniqueIdentifier: id,
+		NewAttribute:     kmipkit.Name("payroll-2026"),
 	}); err != nil {
 		return err
 	}
 	// Modify: this value becomes that one.
 	if _, err := client.ModifyAttribute(ctx, &kmipkit.ModifyAttributeRequest{
 		UniqueIdentifier: id,
-		CurrentAttribute: kmipkit.TextString(kmipkit.TagObjectGroup, "backups"),
-		NewAttribute:     kmipkit.TextString(kmipkit.TagObjectGroup, "archives"),
+		CurrentAttribute: kmipkit.Text(kmipkit.TagObjectGroup, "backups"),
+		NewAttribute:     kmipkit.Text(kmipkit.TagObjectGroup, "archives"),
 	}); err != nil {
 		return err
 	}
@@ -166,7 +179,7 @@ specification's (and then the server's) rule: an attribute the server sets
 itself is refused with `ResultReasonPermissionDenied` or
 `ResultReasonAttributeReadOnly`. *Adjust Attribute* changes a number or a
 date by an amount; the *Name* of KMIP 3.0 is a text, of 2.x a structure,
-which `AddName` and `Attributes.Name` handle for both.
+which `Name`, `AddName` and `Attributes.Name` handle for both.
 
 ## Finding objects: Locate
 
@@ -219,13 +232,12 @@ func registerAESKey(ctx context.Context, client *kmipkit.Client, material kmipki
 		Attributes: kmipkit.NewAttributes().
 			Add(kmipkit.Mask(kmipkit.TagCryptographicUsageMask,
 				kmipkit.CryptographicUsageMaskEncrypt|kmipkit.CryptographicUsageMaskDecrypt)),
-		Object: kmipkit.Structure(kmipkit.TagSymmetricKey,
-			kmipkit.Structure(kmipkit.TagKeyBlock,
-				kmipkit.Enumeration(kmipkit.TagKeyFormatType, kmipkit.KeyFormatTypeRaw),
-				kmipkit.Structure(kmipkit.TagKeyValue,
-					kmipkit.ByteString(kmipkit.TagKeyMaterial, material)),
-				kmipkit.Enumeration(kmipkit.TagCryptographicAlgorithm, kmipkit.CryptographicAlgorithmAES),
-				kmipkit.Integer(kmipkit.TagCryptographicLength, int32(8*len(material))))),
+		Object: kmipkit.SymmetricKey{KeyBlock: kmipkit.KeyBlock{
+			KeyFormatType:          kmipkit.KeyFormatTypeRaw,
+			KeyMaterial:            material,
+			CryptographicAlgorithm: kmipkit.CryptographicAlgorithmAES,
+			CryptographicLength:    int32(8 * len(material)),
+		}}.Item(),
 	})
 	if err != nil {
 		return kmipkit.ID{}, err
@@ -234,14 +246,40 @@ func registerAESKey(ctx context.Context, client *kmipkit.Client, material kmipki
 }
 ```
 
-The object is the managed object of KMIP, built as the items it is: a
-*Symmetric Key* holds a *Key Block*, which holds the *Key Format Type*, the
-*Key Value* with the *Key Material*, the algorithm and the length. A
-private key is the same with `TagPrivateKey` and its PKCS #8 bytes
-(`KeyFormatTypePKCS8`); a certificate is a `TagCertificate` with its
-*Certificate Type* and its DER in *Certificate Value*. The C copy of the
+The object is the managed object of KMIP: a *Symmetric Key* holds a *Key
+Block*, which holds the *Key Format Type*, the *Key Value* with the *Key
+Material*, the algorithm and the length. `SymmetricKey`, `KeyBlock` and the
+other objects write it as the specification does, the same as the Rust
+API; their `Item` is the `*Item` the request takes, and a field left out
+that the object needs (no format, no material) gives nil, which the
+request then refuses as a required field. The other objects *Register*
+takes:
+
+```go
+func otherObjects(privateKeyPKCS8, password []byte, certificateDER []byte) []*kmipkit.Item {
+	return []*kmipkit.Item{
+		kmipkit.PrivateKey{KeyBlock: kmipkit.KeyBlock{
+			KeyFormatType: kmipkit.KeyFormatTypePKCS8, KeyMaterial: privateKeyPKCS8,
+			CryptographicAlgorithm: kmipkit.CryptographicAlgorithmRSA, CryptographicLength: 2048,
+		}}.Item(),
+		kmipkit.PublicKey{KeyBlock: kmipkit.KeyBlock{
+			KeyFormatType: kmipkit.KeyFormatTypeX509, KeyMaterial: certificateDER,
+		}}.Item(),
+		kmipkit.SecretData{SecretDataType: kmipkit.SecretDataTypePassword, KeyBlock: kmipkit.KeyBlock{
+			KeyFormatType: kmipkit.KeyFormatTypeOpaque, KeyMaterial: password,
+		}}.Item(),
+		kmipkit.Certificate{CertificateType: kmipkit.CertificateTypeX509, CertificateValue: certificateDER}.Item(),
+	}
+}
+```
+
+Each goes in `RegisterRequest.Object` with its `ObjectType`
+(`ObjectTypePrivateKey`, `ObjectTypePublicKey`, `ObjectTypeSecretData`,
+`ObjectTypeCertificate`). An object of a structure these do not write (a
+wrapped key block, a split key) is built from items as any other structure
+([items](requests.md#items-any-structure-of-kmip)). The C copy of the
 material is erased when the call returns; the program's own copy is the
-program's to `Wipe`.
+program's to `Wipe`, and the item's (`Item.Wipe`) too.
 
 ### Taking a key out: Get, wrapped or in the clear
 

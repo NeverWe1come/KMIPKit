@@ -57,7 +57,7 @@ fn example() -> Result<(), Error> {
     let versions: Vec<String> = versions
         .protocol_versions
         .iter()
-        .map(|version| format!("{}.{}", version.major, version.minor))
+        .map(ToString::to_string)
         .collect();
     println!("the server speaks KMIP {}", versions.join(", "));
 

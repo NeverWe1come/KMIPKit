@@ -40,9 +40,10 @@ of each request and response says what each one is.
 | Several of one | `List` | an unmodifiable `List`, empty if absent |
 
 ```java
-Item parameters = Item.structure(Tag.CRYPTOGRAPHIC_PARAMETERS,
-    Item.enumeration(Tag.BLOCK_CIPHER_MODE, BlockCipherMode.GCM),
-    Item.enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES));
+Item parameters = new CryptographicParameters()
+    .blockCipherMode(BlockCipherMode.GCM)
+    .cryptographicAlgorithm(CryptographicAlgorithm.AES)
+    .item();
 EncryptResponse encrypted = client.encrypt(new EncryptRequest()
     .uniqueIdentifier(key)
     .cryptographicParameters(parameters)
@@ -174,6 +175,36 @@ System.out.println(Kmip.maskDescribe(Tag.CRYPTOGRAPHIC_USAGE_MASK, 12)); // "Enc
   from 3.0). Inside an item the library cannot know which.
 - `client.keyBytes(object)` gives the key of a managed object, whatever the
   format the server sent it in ([keys](keys.md#getting-keys-in-and-out)).
+
+### The structures every program builds
+
+The structures almost every program sends have a builder of their own,
+which makes the item from named fields, as the Rust API does, with no tag
+to write:
+
+| Structure | In Java |
+|---|---|
+| *Cryptographic Parameters* | `new CryptographicParameters().blockCipherMode(...).tagLength(16)...item()`: one setter per field, KMIP 3.0's too (refused before sending on an older connection). |
+| *Revocation Reason* | `Structures.revocationReason(code)`, `Structures.revocationReason(code, message)` |
+| *Name* | `Structures.name(value)`, for `newAttribute` (in a list of attributes, `Attributes.addName`) |
+| *Cryptographic Domain Parameters* | `Structures.cryptographicDomainParameters(recommendedCurve, qlength)`, 0 for one left out |
+| *Key Block* in the clear, and the objects of *Register* around it | `Structures.keyBlock(format, material, algorithm, length)`; `Structures.symmetricKey(block)`, `privateKey`, `publicKey`, `secretData(type, block)`; `Structures.certificate(type, der)` ([keys](keys.md#getting-keys-in-and-out)) |
+| *Protocol Version* | `ProtocolVersion.all(response.protocolVersions())` reads those of *Discover Versions*; `toString()` is `"2.1"`; `new ProtocolVersion(2, 1).item()` writes one |
+| Cosmian KMS's *Certificate Attributes* | `io.github.kmipkit.vendors.CosmianCertificateAttributes` ([vendors](vendors.md#cosmian-kms-certificate-attributes)) |
+
+```java
+Item gcm = new CryptographicParameters()
+    .blockCipherMode(BlockCipherMode.GCM)
+    .tagLength(16)
+    .item();
+Item reason = Structures.revocationReason(RevocationReasonCode.KEY_COMPROMISE, "laptop lost");
+List<ProtocolVersion> versions = ProtocolVersion.all(
+    client.discoverVersions(new DiscoverVersionsRequest()).protocolVersions());
+System.out.println("the server speaks KMIP " + versions);       // [2.1, 2.0]
+```
+
+Each gives an ordinary `Item`: what it built can be read, changed with
+`with`, or sent where any item goes.
 
 ## More than the fields: a `Call`
 

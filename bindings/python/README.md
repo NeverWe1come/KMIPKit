@@ -13,7 +13,7 @@ KMIPKit (Rust, with a C interface) called through `ctypes`; the package
 has no other dependency.
 
 ```python
-from kmipkit import Attributes, Client, Options
+from kmipkit import Attributes, Client, Options, Profile
 from kmipkit.constants import CryptographicAlgorithm, CryptographicUsageMask, ObjectType, Tag
 
 options = Options(
@@ -21,6 +21,10 @@ options = Options(
     ca_file="ca.pem",  # the authority that signed the server's certificate
     certificate_file="client.pem",  # who this client is
     key_file="client.key",
+    # Only for a product the library has a profile for: here Cosmian KMS
+    # 5.30.0, which reads only some of the forms KMIP allows. A server
+    # that follows KMIP needs none.
+    profile=Profile.find("Cosmian KMS", "5.30.0"),
 )
 with Client(options) as client:
     created = client.create(

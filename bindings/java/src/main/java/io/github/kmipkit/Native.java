@@ -1008,6 +1008,230 @@ final class Native {
         }
     }
 
+    private static final MethodHandle KMIP_ITEM_NAME =
+        Library.function("kmip_item_name", FunctionDescriptor.of(ADDRESS, ADDRESS));
+
+    /**
+     * A <em>Name</em> of type <em>Uninterpreted Text String</em>: the attribute that
+     * <em>Add Attribute</em>, <em>Modify Attribute</em> and a list of attributes take. It is a
+     * structure of <em>Name Value</em> and <em>Name Type</em> in KMIP 2.x and a Text String
+     * in 3.0: either form is sent as the connection's version writes it.
+     * Null if {@code value} is null or not UTF-8.
+     */
+    static MemorySegment kmip_item_name(MemorySegment value) {
+        try {
+            return (MemorySegment) KMIP_ITEM_NAME.invokeExact(value);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_ITEM_REVOCATION_REASON =
+        Library.function("kmip_item_revocation_reason", FunctionDescriptor.of(ADDRESS, JAVA_INT, ADDRESS));
+
+    /**
+     * A <em>Revocation Reason</em>, what <em>Revoke</em> takes: its code
+     * ({@code KMIP_REVOCATION_REASON_CODE_*}) and, if {@code message} is not null, a
+     * <em>Revocation Message</em>. Null if {@code code} is 0 or {@code message} is not UTF-8.
+     */
+    static MemorySegment kmip_item_revocation_reason(int code, MemorySegment message) {
+        try {
+            return (MemorySegment) KMIP_ITEM_REVOCATION_REASON.invokeExact(code, message);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_ITEM_CRYPTOGRAPHIC_DOMAIN_PARAMETERS =
+        Library.function("kmip_item_cryptographic_domain_parameters", FunctionDescriptor.of(ADDRESS, JAVA_INT, JAVA_INT));
+
+    /**
+     * <em>Cryptographic Domain Parameters</em>, what <em>Create Key Pair</em> takes for an
+     * elliptic curve or a DSA or DH key: a curve ({@code KMIP_RECOMMENDED_CURVE_*})
+     * and the bit length of Q. 0 leaves either out.
+     */
+    static MemorySegment kmip_item_cryptographic_domain_parameters(int recommendedCurve, int qlength) {
+        try {
+            return (MemorySegment) KMIP_ITEM_CRYPTOGRAPHIC_DOMAIN_PARAMETERS.invokeExact(recommendedCurve, qlength);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_ITEM_CRYPTOGRAPHIC_PARAMETERS =
+        Library.function("kmip_item_cryptographic_parameters", FunctionDescriptor.of(ADDRESS, ADDRESS));
+
+    /**
+     * The <em>Cryptographic Parameters</em> {@code parameters} says, as an item: for the
+     * {@code cryptographic_parameters} of a request, or an attribute
+     * ({@code kmip_attributes_add_item}). A field of KMIP 3.0 makes a request of an
+     * older version fail when it is sent, as the Rust API does. Null if
+     * {@code parameters} is null or does not start from its {@code _INIT} macro.
+     */
+    static MemorySegment kmip_item_cryptographic_parameters(MemorySegment parameters) {
+        try {
+            return (MemorySegment) KMIP_ITEM_CRYPTOGRAPHIC_PARAMETERS.invokeExact(parameters);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_ITEM_KEY_BLOCK =
+        Library.function("kmip_item_key_block", FunctionDescriptor.of(ADDRESS, JAVA_INT, ADDRESS, JAVA_LONG, JAVA_INT, JAVA_INT));
+
+    /**
+     * A <em>Key Block</em> in the clear, not wrapped: the {@code key_material} bytes in the
+     * format {@code key_format_type} ({@code KMIP_KEY_FORMAT_TYPE_RAW}, {@code _OPAQUE},
+     * {@code _PKCS_8}, {@code _PKCS_1}, {@code _X_509}...), with its algorithm
+     * ({@code KMIP_CRYPTOGRAPHIC_ALGORITHM_*}) and its length in bits, each left out
+     * with 0. What {@code kmip_item_symmetric_key} and the others below hold. Null
+     * if {@code key_format_type} is 0 or {@code key_material} is null.
+     */
+    static MemorySegment kmip_item_key_block(int keyFormatType, MemorySegment keyMaterial, long len, int cryptographicAlgorithm, int cryptographicLength) {
+        try {
+            return (MemorySegment) KMIP_ITEM_KEY_BLOCK.invokeExact(keyFormatType, keyMaterial, len, cryptographicAlgorithm, cryptographicLength);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_ITEM_SYMMETRIC_KEY =
+        Library.function("kmip_item_symmetric_key", FunctionDescriptor.of(ADDRESS, ADDRESS));
+
+    /**
+     * A <em>Symmetric Key</em>: what <em>Register</em> takes for a key the program has
+     * ({@code object} of {@code kmip_register_request}, with {@code object_type}
+     * {@code KMIP_OBJECT_TYPE_SYMMETRIC_KEY}). The key block is given away, as
+     * {@code kmip_item_add} gives a child. Null if {@code key_block} is null or not a key
+     * block.
+     */
+    static MemorySegment kmip_item_symmetric_key(MemorySegment keyBlock) {
+        try {
+            return (MemorySegment) KMIP_ITEM_SYMMETRIC_KEY.invokeExact(keyBlock);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_ITEM_PRIVATE_KEY =
+        Library.function("kmip_item_private_key", FunctionDescriptor.of(ADDRESS, ADDRESS));
+
+    /**
+     * A <em>Private Key</em> around a key block given away, as
+     * {@code kmip_item_symmetric_key}.
+     */
+    static MemorySegment kmip_item_private_key(MemorySegment keyBlock) {
+        try {
+            return (MemorySegment) KMIP_ITEM_PRIVATE_KEY.invokeExact(keyBlock);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_ITEM_PUBLIC_KEY =
+        Library.function("kmip_item_public_key", FunctionDescriptor.of(ADDRESS, ADDRESS));
+
+    /**
+     * A <em>Public Key</em> around a key block given away, as
+     * {@code kmip_item_symmetric_key}.
+     */
+    static MemorySegment kmip_item_public_key(MemorySegment keyBlock) {
+        try {
+            return (MemorySegment) KMIP_ITEM_PUBLIC_KEY.invokeExact(keyBlock);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_ITEM_SECRET_DATA =
+        Library.function("kmip_item_secret_data", FunctionDescriptor.of(ADDRESS, JAVA_INT, ADDRESS));
+
+    /**
+     * A <em>Secret Data</em> of type {@code secret_data_type}
+     * ({@code KMIP_SECRET_DATA_TYPE_PASSWORD}...) around a key block given away
+     * (usually in the <em>Opaque</em> format), as {@code kmip_item_symmetric_key}. Null if
+     * the type is 0 or {@code key_block} is null or not a key block.
+     */
+    static MemorySegment kmip_item_secret_data(int secretDataType, MemorySegment keyBlock) {
+        try {
+            return (MemorySegment) KMIP_ITEM_SECRET_DATA.invokeExact(secretDataType, keyBlock);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_ITEM_CERTIFICATE =
+        Library.function("kmip_item_certificate", FunctionDescriptor.of(ADDRESS, JAVA_INT, ADDRESS, JAVA_LONG));
+
+    /**
+     * A <em>Certificate</em> of type {@code certificate_type}
+     * ({@code KMIP_CERTIFICATE_TYPE_X_509}...) with its {@code value} (DER for X.509): what
+     * <em>Register</em> takes for a certificate. Null if the type is 0 or {@code value} is
+     * null.
+     */
+    static MemorySegment kmip_item_certificate(int certificateType, MemorySegment value, long len) {
+        try {
+            return (MemorySegment) KMIP_ITEM_CERTIFICATE.invokeExact(certificateType, value, len);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_ITEM_GET_PROTOCOL_VERSION =
+        Library.function("kmip_item_get_protocol_version", FunctionDescriptor.of(JAVA_BOOLEAN, ADDRESS, ADDRESS));
+
+    /**
+     * The version a <em>Protocol Version</em> item says (one of the {@code protocol_versions}
+     * of a Discover Versions response), as the header numbers versions:
+     * major × 256 + minor, {@code KMIP_VERSION_2_1} for 2.1. A server may list
+     * versions this library does not speak (1.4): they are numbered the same
+     * way. {@code kmip_version_name} writes it as people do. False, and {@code version}
+     * untouched, if the item is not a Protocol Version.
+     */
+    static boolean kmip_item_get_protocol_version(MemorySegment item, MemorySegment version) {
+        try {
+            return (boolean) KMIP_ITEM_GET_PROTOCOL_VERSION.invokeExact(item, version);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_VERSION_NAME =
+        Library.function("kmip_version_name", FunctionDescriptor.of(ADDRESS, JAVA_INT));
+
+    /**
+     * A version as people write it: {@code "2.1"} for {@code KMIP_VERSION_2_1} (or a
+     * number from {@code kmip_client_version}, {@code kmip_item_get_protocol_version}),
+     * {@code "1.4"} for a version this library does not speak. The text belongs to
+     * the library and lives as long as it: it is not freed. Null if {@code version}
+     * is above 0xFFFF.
+     */
+    static MemorySegment kmip_version_name(int version) {
+        try {
+            return (MemorySegment) KMIP_VERSION_NAME.invokeExact(version);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_ITEM_COSMIAN_CERTIFICATE_ATTRIBUTES =
+        Library.function("kmip_item_cosmian_certificate_attributes", FunctionDescriptor.of(ADDRESS, ADDRESS));
+
+    /**
+     * Cosmian KMS's <em>Certificate Attributes</em> structure with every field, the
+     * empty ones too, as {@code kmipkit::vendors::cosmian::CertificateAttributes}
+     * writes it: an attribute of the vendor for a <em>Certify</em> request
+     * ({@code kmip_attributes_add_raw}). Null if {@code attributes} is null, does not start
+     * from its {@code _INIT} macro, or has text that is not UTF-8.
+     */
+    static MemorySegment kmip_item_cosmian_certificate_attributes(MemorySegment attributes) {
+        try {
+            return (MemorySegment) KMIP_ITEM_COSMIAN_CERTIFICATE_ATTRIBUTES.invokeExact(attributes);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
     private static final MethodHandle KMIP_ATTRIBUTES_NEW =
         Library.function("kmip_attributes_new", FunctionDescriptor.of(ADDRESS));
 
@@ -2694,6 +2918,19 @@ final class Native {
         "kmip_library_version",
         "kmip_value_name",
         "kmip_object_key_bytes",
+        "kmip_item_name",
+        "kmip_item_revocation_reason",
+        "kmip_item_cryptographic_domain_parameters",
+        "kmip_item_cryptographic_parameters",
+        "kmip_item_key_block",
+        "kmip_item_symmetric_key",
+        "kmip_item_private_key",
+        "kmip_item_public_key",
+        "kmip_item_secret_data",
+        "kmip_item_certificate",
+        "kmip_item_get_protocol_version",
+        "kmip_version_name",
+        "kmip_item_cosmian_certificate_attributes",
         "kmip_attributes_new",
         "kmip_attributes_free",
         "kmip_attributes_add_integer",

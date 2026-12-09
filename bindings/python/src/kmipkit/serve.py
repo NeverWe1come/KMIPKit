@@ -36,7 +36,7 @@ from typing import Any
 from . import _convert, _ffi, _library
 from ._life import Life
 from ._values import set_field
-from .constants import EndpointRole, ResultReason, ServeEnd
+from .constants import EndpointRole, ResultReason, ServeEnd, Version
 from .errors import ListenerClosed, check
 from .item import Naming, _new_buffer, _take_buffer, _take_string
 from .operations import NotifyRequest, PutRequest, QueryRequest, QueryResponse
@@ -75,11 +75,12 @@ class Handler:
         raise NotImplementedError
 
     def on_query(
-        self, request: QueryRequest, version: int, response: QueryResponse
+        self, request: QueryRequest, version: Version, response: QueryResponse
     ) -> QueryResponse | None:
-        """A *Query*: the server asks what the client supports. `response` is
-        the library's answer; return another (`dataclasses.replace(response,
-        ...)`) to change it, or None to give it as it is."""
+        """A *Query*: the server asks what the client supports, in the KMIP
+        `version` of the connection. `response` is the library's answer;
+        return another (`dataclasses.replace(response, ...)`) to change it,
+        or None to give it as it is."""
         raise NotImplementedError
 
 
@@ -172,7 +173,7 @@ class _Functions:
         def query() -> None:
             given = _convert.payload_from_c(QueryResponse, response.contents)
             answer = self.handler.on_query(
-                _convert.payload_from_c(QueryRequest, request.contents), version, given
+                _convert.payload_from_c(QueryRequest, request.contents), Version(version), given
             )
             if answer is None:
                 return

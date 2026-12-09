@@ -55,12 +55,13 @@ Rust and C examples:
 | `KMIP_CERT`, `KMIP_KEY` | PEM files with the client certificate and its private key. | no client certificate |
 | `KMIP_TRACE` | Set to anything to print every message exchanged, without its secrets. | off |
 | `KMIP_VENDOR` | `cosmian`, for `certificate.py` only. | none |
-| `KMIP_PROFILE` | For `profiles.py`: the product and version of the second server's profile. | `Cosmian KMS 5.30.0` |
+| `KMIP_PROFILE` | The product and version of the server, if the library has a profile for it: `Cosmian KMS 5.30.0` for Cosmian KMS. For `profiles.py`, the second server's (the first then has none). | none (`Cosmian KMS 5.30.0` for `profiles.py`) |
 | `KMIP_PROFILE_PORT`, `KMIP_PROFILE_HTTPS` | For `profiles.py`: the port of the second server, on `KMIP_HOST`, and whether it speaks HTTPS (then in JSON). | `KMIP_PORT`, TLS |
 | `KMIP_LISTEN` | For `listener.py`: the address to listen at. `KMIP_CERT` and `KMIP_KEY` are then the listener's certificate and key, and `KMIP_CA` the authority of the servers it accepts (all three required). | `127.0.0.1:5696` |
 
 ```bash
 export KMIP_HOST=kms.example.com KMIP_CA=ca.pem KMIP_CERT=client.pem KMIP_KEY=client.key
+export KMIP_PROFILE="Cosmian KMS 5.30.0"     # only if the server is Cosmian KMS 5.30.0
 .venv/bin/python examples/connect.py
 .venv/bin/python examples/key_lifecycle.py
 ```

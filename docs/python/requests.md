@@ -170,7 +170,7 @@ Encrypt | Decrypt
 | A structure, with copies of the items given | `Item.structure(tag, *children)`; `item.add(*children)` adds more and returns the item |
 | Integer, Long Integer, Big Integer | `Item.integer`, `Item.long_integer`, `Item.big_integer` (bytes of the two's complement, or an `int`) |
 | Enumeration, mask, Boolean | `Item.enumeration`, `Item.mask`, `Item.boolean` |
-| Text String, Byte String | `Item.text`, `Item.byte_string` |
+| Text String, Byte String | `Item.text`, `Item.bytes` (read with `get_bytes()`) |
 | Date Time, Date Time Extended, Interval | `Item.date_time` (seconds), `Item.date_time_extended` (microseconds), `Item.interval` (seconds) |
 | KMIP 3.0's Identifier, Reference, Name Reference | `Item.identifier`, `Item.reference`, `Item.name_reference` |
 | An object's identifier, typed as a version writes it | `Item.unique_identifier(tag, text, version)` |
@@ -200,6 +200,103 @@ Encrypt | Decrypt
   enumerations are written in hexadecimal ([vendors](../vendors.md#json-and-xml)).
 
 `Item()` itself raises `TypeError`: items are made by the class methods.
+
+### Structures from named fields
+
+The structures a program builds most have a class with their fields as
+keyword arguments; `to_item()` gives the item a request takes, the same
+`Item.structure` would make, built by the library:
+
+| Class | Structure | Where it goes |
+|---|---|---|
+| `CryptographicParameters(...)` | *Cryptographic Parameters*: every field optional (an enumeration left out with 0, the rest with `None`) | `cryptographic_parameters` of Encrypt, Sign, MAC...; an attribute |
+| `CryptographicDomainParameters(recommended_curve=..., qlength=...)` | *Cryptographic Domain Parameters* | an attribute of Create Key Pair |
+| `RevocationReason(code, message=None)` | *Revocation Reason* | `revocation_reason` of Revoke |
+| `Name(value)` | *Name* (Uninterpreted Text String), in the form of the connection's version | Add Attribute, Modify Attribute |
+| `KeyBlock(key_format_type, key_material, cryptographic_algorithm=0, cryptographic_length=0)` | *Key Block* in the clear | inside the objects below |
+| `SymmetricKey(block)`, `PrivateKey(block)`, `PublicKey(block)`, `SecretData(secret_data_type, block)`, `Certificate(certificate_type, value)` | the objects | `object` of Register ([keys](keys.md#getting-keys-in-and-out)) |
+| `Item.protocol_version(version)`, `item.get_protocol_version()` | *Protocol Version*, as a `Version` | `protocol_versions` of Discover Versions |
+
+<!-- python-example: bindings/python/tests/guide.py#structures -->
+```python
+from kmipkit import RevocationReason
+from kmipkit.constants import HashingAlgorithm, RevocationReasonCode
+
+# The structures built most, from named fields: each gives the item a
+# request takes, the one Item.structure would make by hand.
+parameters = CryptographicParameters(
+    padding_method=PaddingMethod.PSS,
+    hashing_algorithm=HashingAlgorithm.SHA_256,
+    salt_length=32,
+)
+print(parameters.to_item().describe())
+reason = RevocationReason(RevocationReasonCode.KEY_COMPROMISE, "laptop lost")
+print(reason.to_item().describe())
+block = KeyBlock(KeyFormatType.RAW, bytes(32), CryptographicAlgorithm.AES, 256)
+print(block)  # the key material is left out
+print(SymmetricKey(block).to_item().describe())  # and a Byte String shows its size
+```
+
+<!-- python-output: guide#structures -->
+```text
+CryptographicParameters
+  PaddingMethod: PSS
+  HashingAlgorithm: SHA_256
+  SaltLength: 32
+
+RevocationReason
+  RevocationReasonCode: KeyCompromise
+  RevocationMessage: laptop lost
+
+KeyBlock(key_format_type=<KeyFormatType.RAW: 1>, cryptographic_algorithm=<CryptographicAlgorithm.AES: 3>, cryptographic_length=256)
+SymmetricKey
+  KeyBlock
+    KeyFormatType: Raw
+    KeyValue
+      KeyMaterial: (32 bytes, hidden)
+    CryptographicAlgorithm: AES
+    CryptographicLength: 256
+```
+
+The fields of `CryptographicParameters` are those of the structure, named
+in snake case: the enumerations `block_cipher_mode`, `padding_method`,
+`hashing_algorithm`, `key_role_type`, `digital_signature_algorithm`,
+`cryptographic_algorithm`, `mask_generator`,
+`mask_generator_hashing_algorithm` and `kem_algorithm` (0 leaves one out);
+the numbers `iv_length`, `tag_length`, `fixed_field_length`,
+`invocation_field_length`, `counter_length`, `initial_counter_value`,
+`salt_length` and `trailer_field`; the Booleans `random_iv`,
+`deterministic`, `internal` and `external_mu`; and the bytes `p_source`,
+`context_string`, `input_key_material` and `random` (`None` leaves one
+out). The objects hold their `KeyBlock` as `key_block`.
+
+An enumeration takes any number, a vendor's too: it is sent as it is. A
+field of KMIP 3.0 (`kem_algorithm`, `deterministic`...) makes a request of
+an older version fail when it is sent, before anything leaves. A value of
+the wrong type is a `TypeError` naming the field
+(`CryptographicParameters.tag_length`), and a structure the library cannot
+make from the fields given (a `KeyBlock` with no format) a `ValueError`.
+The `repr` of a `KeyBlock` leaves the key material out.
+
+A `Version` is what `client.version` gives, and what a *Protocol Version*
+reads as: `str()` writes it as people do, and a version the library does
+not speak is one too.
+
+<!-- python-example: bindings/python/tests/guide.py#versions -->
+```python
+# A Protocol Version, as Discover Versions lists them, read as a Version.
+spoken = Item.protocol_version(Version.V2_1)
+version = spoken.get_protocol_version()
+print(version, repr(version), version == Version.V2_1)
+older = Item.protocol_version(0x0104).get_protocol_version()  # one the library does not speak
+print(older, repr(older))
+```
+
+<!-- python-output: guide#versions -->
+```text
+2.1 <Version.V2_1: 513> True
+1.4 <Version.V1_4: 260>
+```
 
 ## Constants
 
@@ -243,7 +340,7 @@ And the numbers of the library itself:
 | Enumeration | Members | Used by |
 |---|---|---|
 | `Status` | `Status.OK`, `Status.CONFIGURATION`, `Status.CONNECTION`, `Status.TIMEOUT`, `Status.TLS`, `Status.INVALID_REQUEST`, `Status.INVALID_RESPONSE`, `Status.SERVER`, `Status.PENDING`, `Status.NOT_PERFORMED`, `Status.POOL_TIMEOUT`, `Status.NO_COMMON_VERSION`, `Status.HTTP`, `Status.LISTENER_CLOSED`, `Status.INVALID_ARGUMENT`, `Status.INTERNAL` | `KmipError.kind` ([exceptions](errors.md)) |
-| `Version` | `Version.V2_0`, `Version.V2_1`, `Version.V3_0`: the major in the high byte, the minor in the low (`0x0201`) | `Options.versions`, `Client.version` |
+| `Version` | `Version.V2_0`, `Version.V2_1`, `Version.V3_0`: the major in the high byte, the minor in the low (`0x0201`); `str()` writes `2.1`, and a version the library does not speak (`Version(0x0104)`, `1.4`) is one too | `Options.versions`, `Client.version`, `AsyncPool.version`, `Item.get_protocol_version` |
 | `Encoding` | `Encoding.TTLV`, `Encoding.JSON`, `Encoding.XML` | `Options.encoding`, `Item.encode` |
 | `TlsVersion` | `TlsVersion.TLS_1_2`, `TlsVersion.TLS_1_3` | `Options.minimum_tls_version` |
 | `Connection` | `Connection.PERSISTENT`, `Connection.PER_REQUEST` | `Options.connection` |
@@ -355,10 +452,7 @@ request will look like before a server is at hand.
 # A client over a transport that sends nothing: every request can be
 # validated and previewed in the version given, without a server.
 client = Client.over(Recorder(), Version.V2_1)
-parameters = Item.structure(
-    Tag.CRYPTOGRAPHIC_PARAMETERS,
-    Item.enumeration(Tag.BLOCK_CIPHER_MODE, BlockCipherMode.GCM),
-)
+parameters = CryptographicParameters(block_cipher_mode=BlockCipherMode.GCM).to_item()
 encrypt = operations.EncryptRequest(
     unique_identifier="key-1",
     cryptographic_parameters=parameters,

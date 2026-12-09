@@ -29,7 +29,8 @@ from kmipkit.constants import CryptographicUsageMask, Encoding, KeyFormatType, U
 
 def servers() -> dict[str, Options]:
     """Each server, by what the program calls it, with its options."""
-    standard = options()
+    # KMIP_PROFILE is the second server's here: the first has none.
+    standard = dataclasses.replace(options(), profile=None)
     product, _, version = (variable("KMIP_PROFILE") or "Cosmian KMS 5.30.0").rpartition(" ")
     # A profile the library does not have, or a version it was not prepared
     # for, is an error here, before anything is sent: its message names the

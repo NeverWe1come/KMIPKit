@@ -12,6 +12,7 @@ product, Cosmian KMS. This page is how Java spells it.
 | `io.github.kmipkit.vendors.Cosmian` | The product's tags and values, as `int` constants, and its name (`Cosmian.PRODUCT`). Generated from the same tables as the library's. |
 | `Vendor.of(Cosmian.PRODUCT)`, `Vendor.of(Cosmian.PRODUCT, 5, 30, 0)` | "The server is this product", in any version or in that one. |
 | `ClientOptions.vendor(vendor)`, `client.addVendor(vendor)` | Tells a client. |
+| `io.github.kmipkit.vendors.CosmianCertificateAttributes` | Cosmian KMS's *Certificate Attributes*, the subject of *Certify* as that server reads it ([below](#cosmian-kms-certificate-attributes)). |
 | `Attributes.addItem(item)` | A vendor's attribute, sent among the others. |
 | `Call.extension(item)` | A vendor's field of a request, sent after the request's own. |
 | `response.extensions()` | The vendor's fields of a response, as items. |
@@ -28,9 +29,8 @@ the standard one would, with nothing to convert:
 Attributes covercrypt = new Attributes()
     .addEnumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, Cosmian.CRYPTOGRAPHIC_ALGORITHM_COVERCRYPT);
 
-// An attribute with a tag of the vendor: a structure, built as an item.
-Item subject = Item.structure(Cosmian.TAG_CERTIFICATE_ATTRIBUTES,
-    Item.text(Tag.CERTIFICATE_SUBJECT_CN, "service.example.com"));
+// An attribute with a tag of the vendor: a structure, as an item.
+Item subject = CosmianCertificateAttributes.subject("service.example.com").item();
 CertifyRequest request = new CertifyRequest()
     .uniqueIdentifier(publicKey)
     .attributes(new Attributes().addItem(subject));
@@ -41,6 +41,40 @@ value starts with the name of the standard enumeration it extends
 (`CRYPTOGRAPHIC_ALGORITHM_...`, `KEY_FORMAT_TYPE_...`).
 [`Certificate.java`](../../bindings/java/examples/Certificate.java) is a
 whole program that sends a vendor's attribute (`KMIP_VENDOR=cosmian`).
+
+## Cosmian KMS: Certificate Attributes
+
+KMIP gives the subject and the issuer of the certificate *Certify* makes as
+one attribute per field: *Certificate Subject CN*, *Certificate Subject O*...
+(`addText(Tag.CERTIFICATE_SUBJECT_CN, ...)`, [keys](keys.md)). Cosmian KMS
+5.30.0 refuses them ("Certify from Subject: the subject name is not found in
+the attributes") and reads the subject only from a structure of its own,
+*Certificate Attributes* (`Cosmian.TAG_CERTIFICATE_ATTRIBUTES`), with all of
+its 24 fields, the empty ones too
+([interop.md](../interop.md#cosmian-kms-5300)). `CosmianCertificateAttributes`
+builds it: one setter per field, named as the KMIP attribute
+(`subjectCn` is *Certificate Subject CN*, `issuerDnQualifier` is
+*Certificate Issuer DN Qualifier*), every field empty until set, and `item()`
+for the request:
+
+```java
+Item subject = new CosmianCertificateAttributes()
+    .subjectCn("backup-signer")
+    .subjectO("Example")
+    .subjectC("ES")
+    .item();
+String issued = client.certify(new CertifyRequest()
+        .uniqueIdentifier(publicKey)
+        .attributes(new Attributes().addItem(subject)))
+    .uniqueIdentifier().text();
+```
+
+`CosmianCertificateAttributes.subject(commonName)` is the common name alone.
+It is the structure of the Rust `vendors::cosmian::CertificateAttributes` and
+of C's `kmip_item_cosmian_certificate_attributes`, item for item. Nothing sends it
+unless the program does: to a server that follows KMIP, send the standard
+attributes. [`Certificate.java`](../../bindings/java/examples/Certificate.java)
+sends one or the other (`KMIP_VENDOR=cosmian`).
 
 ## Telling the client which product the server is
 
@@ -94,8 +128,7 @@ otherwise, since KMIP gives them no names
 by hand it is a `Naming`:
 
 ```java
-Item item = Item.structure(Cosmian.TAG_CERTIFICATE_ATTRIBUTES,
-    Item.text(Tag.CERTIFICATE_SUBJECT_CN, "a name"));
+Item item = CosmianCertificateAttributes.subject("a name").item();
 Naming cosmian = new Naming().vendor(Cosmian.PRODUCT).vendorNames(true);
 byte[] json = item.encode(Encoding.JSON, cosmian);
 Item back = Item.decode(Encoding.JSON, json, cosmian);

@@ -25,9 +25,10 @@ const (
 )
 
 func work(ctx context.Context, pool *kmipkit.Pool, key string, number int) error {
-	parameters := kmipkit.Structure(kmipkit.TagCryptographicParameters,
-		kmipkit.Enumeration(kmipkit.TagBlockCipherMode, kmipkit.BlockCipherModeGCM),
-		kmipkit.Enumeration(kmipkit.TagCryptographicAlgorithm, kmipkit.CryptographicAlgorithmAES))
+	parameters := kmipkit.CryptographicParameters{
+		BlockCipherMode:        kmipkit.BlockCipherModeGCM,
+		CryptographicAlgorithm: kmipkit.CryptographicAlgorithmAES,
+	}.Item()
 	for message := range messages {
 		// The pool's own methods borrow a connection for one request and
 		// give it back: Acquire is for several requests in a row. This

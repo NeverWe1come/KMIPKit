@@ -15,24 +15,26 @@ answered. The programs are
 | Data too large for one request | [Data in several requests](#data-in-several-requests) |
 | Give what one operation made to the next | [In a batch](#in-a-batch) |
 
-How to compute is a *Cryptographic Parameters* structure, built as an
-`Item`, field by field in any order: the library writes the fields as the
-specification orders them. Saying it in every request, rather than relying
-on the key's defaults, gives the same result on every server.
+How to compute is a *Cryptographic Parameters* structure:
+`CryptographicParameters(...)` with the fields as keyword arguments, and
+`to_item()` gives the `Item` a request takes
+([structures from named fields](requests.md#structures-from-named-fields)).
+`Item.structure` builds the same, field by field. Saying it in every
+request, rather than relying on the key's defaults, gives the same result
+on every server.
 
 ## Encrypt and decrypt
 
 AES in GCM mode, which authenticates as well as encrypts:
 
 ```python
-from kmipkit import Item, KmipError
-from kmipkit.constants import BlockCipherMode, CryptographicAlgorithm, Tag
+from kmipkit import CryptographicParameters, KmipError
+from kmipkit.constants import BlockCipherMode, CryptographicAlgorithm
 
-gcm = Item.structure(
-    Tag.CRYPTOGRAPHIC_PARAMETERS,
-    Item.enumeration(Tag.BLOCK_CIPHER_MODE, BlockCipherMode.GCM),
-    Item.enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES),
-)
+gcm = CryptographicParameters(
+    block_cipher_mode=BlockCipherMode.GCM,
+    cryptographic_algorithm=CryptographicAlgorithm.AES,
+).to_item()
 context = b"customer 42"  # authenticated, not encrypted: decrypting needs the same
 encrypted = client.encrypt(
     unique_identifier=key,
@@ -60,9 +62,10 @@ except KmipError as refused:  # another context, or tampered data: the server re
 - The server chooses the IV unless the request gives one
   (`iv_counter_nonce`); a program that gives its own is responsible for
   never repeating it with the same key.
-- Other modes and paddings are other values in the structure:
-  `BlockCipherMode.CBC` with `Tag.PADDING_METHOD` and `PaddingMethod.PKCS5`,
-  RSA with `PaddingMethod.OAEP` and a `Tag.HASHING_ALGORITHM`.
+- Other modes and paddings are other fields:
+  `block_cipher_mode=BlockCipherMode.CBC` with
+  `padding_method=PaddingMethod.PKCS5`, RSA with
+  `padding_method=PaddingMethod.OAEP` and a `hashing_algorithm`.
 - The plaintext of a response is a secret: it is not in the `repr` of
   `DecryptResponse`, and the library erased its own copy once it was read
   into Python ([what is erased](safety.md#secrets)).
@@ -73,21 +76,19 @@ RSASSA-PSS with SHA-256, with a key pair made by `create_key_pair`
 ([keys](keys.md#certificates)):
 
 ```python
-from kmipkit import Item
+from kmipkit import CryptographicParameters
 from kmipkit.constants import (
     CryptographicAlgorithm,
     HashingAlgorithm,
     PaddingMethod,
-    Tag,
     ValidityIndicator,
 )
 
-pss = Item.structure(
-    Tag.CRYPTOGRAPHIC_PARAMETERS,
-    Item.enumeration(Tag.PADDING_METHOD, PaddingMethod.PSS),
-    Item.enumeration(Tag.HASHING_ALGORITHM, HashingAlgorithm.SHA_256),
-    Item.enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.RSA),
-)
+pss = CryptographicParameters(
+    padding_method=PaddingMethod.PSS,
+    hashing_algorithm=HashingAlgorithm.SHA_256,
+    cryptographic_algorithm=CryptographicAlgorithm.RSA,
+).to_item()
 signed = client.sign(unique_identifier=private_key, cryptographic_parameters=pss, data=b"pay 100 to Ana")
 verified = client.signature_verify(
     unique_identifier=public_key,
@@ -107,23 +108,17 @@ algorithms of KMIP 3.0 are values of the same enumerations.
 ## MAC, hash and random bytes
 
 ```python
-from kmipkit import Item
-from kmipkit.constants import CryptographicAlgorithm, HashingAlgorithm, Tag, ValidityIndicator
+from kmipkit import CryptographicParameters
+from kmipkit.constants import CryptographicAlgorithm, HashingAlgorithm, ValidityIndicator
 
-hmac = Item.structure(
-    Tag.CRYPTOGRAPHIC_PARAMETERS,
-    Item.enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.HMAC_SHA256),
-)
+hmac = CryptographicParameters(cryptographic_algorithm=CryptographicAlgorithm.HMAC_SHA256).to_item()
 mac = client.mac(unique_identifier=key, cryptographic_parameters=hmac, data=data).mac_data
 checked = client.mac_verify(
     unique_identifier=key, cryptographic_parameters=hmac, data=data, mac_data=mac
 )
 assert checked.validity_indicator == ValidityIndicator.VALID
 
-sha256 = Item.structure(
-    Tag.CRYPTOGRAPHIC_PARAMETERS,
-    Item.enumeration(Tag.HASHING_ALGORITHM, HashingAlgorithm.SHA_256),
-)
+sha256 = CryptographicParameters(hashing_algorithm=HashingAlgorithm.SHA_256).to_item()
 digest = client.hash(cryptographic_parameters=sha256, data=data).data
 
 random_bytes = client.rng_retrieve(data_length=32).data

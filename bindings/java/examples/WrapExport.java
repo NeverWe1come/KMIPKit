@@ -1,5 +1,6 @@
 import io.github.kmipkit.ActivateRequest;
 import io.github.kmipkit.Client;
+import io.github.kmipkit.CryptographicParameters;
 import io.github.kmipkit.GetRequest;
 import io.github.kmipkit.Item;
 import io.github.kmipkit.spec.BlockCipherMode;
@@ -26,9 +27,10 @@ public final class WrapExport {
      * Specification is a structure built as an item, with two more inside.
      */
     static Item specification(Client client, String wrappingKey) {
-        Item parameters = Item.structure(Tag.CRYPTOGRAPHIC_PARAMETERS,
-            Item.enumeration(Tag.BLOCK_CIPHER_MODE, BlockCipherMode.NISTKEYWRAP),
-            Item.enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES));
+        Item parameters = new CryptographicParameters()
+            .blockCipherMode(BlockCipherMode.NISTKEYWRAP)
+            .cryptographicAlgorithm(CryptographicAlgorithm.AES)
+            .item();
         // Inside an item, an identifier has the type the version of KMIP of
         // the connection gives it; the client chooses it.
         Item identifier = client.uniqueIdentifier(Tag.UNIQUE_IDENTIFIER, wrappingKey);

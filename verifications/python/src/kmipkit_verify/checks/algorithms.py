@@ -1834,11 +1834,11 @@ def derivation_parameters(
     if cryptographic is not None:
         item.add(kit.make_parameters(cryptographic))
     if initialization_vector is not None:
-        item.add(Item.byte_string(Tag.INITIALIZATION_VECTOR, initialization_vector))
+        item.add(Item.bytes(Tag.INITIALIZATION_VECTOR, initialization_vector))
     if derivation_data is not None:
-        item.add(Item.byte_string(Tag.DERIVATION_DATA, derivation_data))
+        item.add(Item.bytes(Tag.DERIVATION_DATA, derivation_data))
     if salt is not None:
-        item.add(Item.byte_string(Tag.SALT, salt))
+        item.add(Item.bytes(Tag.SALT, salt))
     if iteration_count is not None:
         item.add(Item.integer(Tag.ITERATION_COUNT, iteration_count))
     return item
@@ -2242,14 +2242,14 @@ def wrapped_key(
         key_information(s, Tag.ENCRYPTION_KEY_INFORMATION, kek, parameters),
     )
     if iv is not None:
-        data.add(Item.byte_string(Tag.IV_COUNTER_NONCE, iv))
+        data.add(Item.bytes(Tag.IV_COUNTER_NONCE, iv))
     data.add(Item.enumeration(Tag.ENCODING_OPTION, EncodingOption.NO_ENCODING))
 
     block = Item.structure(
         Tag.KEY_BLOCK,
         Item.enumeration(Tag.KEY_FORMAT_TYPE, KeyFormatType.RAW),
         # The Key Value of a wrapped key is the wrapped bytes themselves.
-        Item.byte_string(Tag.KEY_VALUE, wrapped),
+        Item.bytes(Tag.KEY_VALUE, wrapped),
         Item.enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES),
         Item.integer(Tag.CRYPTOGRAPHIC_LENGTH, 256),
         data,

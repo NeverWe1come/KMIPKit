@@ -10,7 +10,7 @@ import sys
 
 from _common import retire, run
 
-from kmipkit import Attributes, Client, Item
+from kmipkit import Attributes, Client, CryptographicParameters, Item
 from kmipkit.constants import (
     CryptographicAlgorithm,
     CryptographicUsageMask,
@@ -25,12 +25,11 @@ def pss() -> Item:
     """RSASSA-PSS with SHA-256. Saying it in every request, instead of
     relying on what the server does by default, gives the same signature
     scheme on every server."""
-    return Item.structure(
-        Tag.CRYPTOGRAPHIC_PARAMETERS,
-        Item.enumeration(Tag.PADDING_METHOD, PaddingMethod.PSS),
-        Item.enumeration(Tag.HASHING_ALGORITHM, HashingAlgorithm.SHA_256),
-        Item.enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.RSA),
-    )
+    return CryptographicParameters(
+        padding_method=PaddingMethod.PSS,
+        hashing_algorithm=HashingAlgorithm.SHA_256,
+        cryptographic_algorithm=CryptographicAlgorithm.RSA,
+    ).to_item()
 
 
 def verify(

@@ -91,7 +91,7 @@ mistakes: list[Callable[[], object]] = [
     lambda: Client(Options(host="kms.example.com", port=70000)),
     lambda: Item.integer(Tag.CRYPTOGRAPHIC_LENGTH, 2**40),
     lambda: Item.boolean(Tag.SENSITIVE, "no"),  # type: ignore[arg-type]
-    lambda: Item.byte_string(Tag.KEY_MATERIAL, 32),  # type: ignore[arg-type]
+    lambda: Item.bytes(Tag.KEY_MATERIAL, 32),  # type: ignore[arg-type]
     lambda: Attributes().add_text(Tag.OBJECT_GROUP, "a\0b"),
     lambda: client.get(unique_identifier=7),  # type: ignore[arg-type]
 ]

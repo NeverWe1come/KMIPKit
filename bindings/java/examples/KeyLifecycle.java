@@ -82,7 +82,9 @@ public final class KeyLifecycle {
             rotated = client.reKey(new ReKeyRequest().uniqueIdentifier(key)).uniqueIdentifier().text();
             System.out.println("rotated: " + key + " is replaced by " + rotated);
 
-            // 5. Retire both. Revoking says why; an active key cannot be destroyed.
+            // 5. Retire both. Revoking says why, and leaves the key in a state
+            //    KMIP lets be destroyed (some servers destroy an active key
+            //    too; revoking first works on all of them).
             for (String identifier : List.of(key, rotated)) {
                 try {
                     client.revoke(new RevokeRequest()

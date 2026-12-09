@@ -50,8 +50,7 @@ def example(client: Client) -> None:
         try:
             client.validate_request(by_name)
         except KmipError as refusal:
-            version = client.version
-            print(f"--- not valid in KMIP {version >> 8}.{version & 0xFF} ---\n{refusal.message}\n")
+            print(f"--- not valid in KMIP {client.version} ---\n{refusal.message}\n")
 
         # 3. An error says what happened; its hint, when there is one, what
         #    to try. The trace has printed both already.

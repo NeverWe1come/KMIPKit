@@ -70,12 +70,11 @@ func example(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// Versions reads each Protocol Version; a version prints as "2.1", one
+	// the library does not speak (1.4) too.
 	spoken := make([]string, 0, len(versions.ProtocolVersions))
-	for _, version := range versions.ProtocolVersions {
-		// A Protocol Version is a structure, read as an item: two Integers.
-		major, _ := version.Child(kmipkit.TagProtocolVersionMajor).AsInteger()
-		minor, _ := version.Child(kmipkit.TagProtocolVersionMinor).AsInteger()
-		spoken = append(spoken, fmt.Sprintf("%d.%d", major, minor))
+	for _, version := range versions.Versions() {
+		spoken = append(spoken, version.String())
 	}
 	fmt.Printf("the server speaks KMIP %s\n", strings.Join(spoken, ", "))
 

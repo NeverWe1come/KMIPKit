@@ -69,7 +69,7 @@ func TestItems(t *testing.T) {
 	parameters := kmipkit.Structure(kmipkit.TagCryptographicParameters,
 		kmipkit.Enumeration(kmipkit.TagBlockCipherMode, kmipkit.BlockCipherModeGCM),
 		kmipkit.Integer(kmipkit.TagTagLength, 16),
-		kmipkit.TextString(kmipkit.TagNameValue, "héllo"))
+		kmipkit.Text(kmipkit.TagNameValue, "héllo"))
 
 	before, err := kmipkit.UniqueIdentifierItem(kmipkit.TagUniqueIdentifier, "a-key", kmipkit.Version21)
 	expect(t, err == nil && before.Type == kmipkit.ItemTypeTextString, "identifier in 2.1")
@@ -112,7 +112,7 @@ func TestItems(t *testing.T) {
 		kmipkit.LongInteger(kmipkit.TagUsageLimitsTotal, 1<<40),
 		kmipkit.BigInteger(kmipkit.TagModulus, []byte{0x01, 0x00, 0x01, 0x00, 0, 0, 0, 0}),
 		kmipkit.Boolean(kmipkit.TagSensitive, true),
-		kmipkit.ByteString(kmipkit.TagKeyMaterial, []byte{1, 2, 3}),
+		kmipkit.Bytes(kmipkit.TagKeyMaterial, []byte{1, 2, 3}),
 		kmipkit.DateTime(kmipkit.TagActivationDate, when),
 		kmipkit.Interval(kmipkit.TagLeaseTime, 3600),
 		kmipkit.DateTimeExtended(kmipkit.TagActivationDate, when.Add(time.Microsecond)),
@@ -180,7 +180,7 @@ func TestAttributes(t *testing.T) {
 		AddName("a key", 0).
 		AddBoolean(kmipkit.TagSensitive, true).
 		AddDateTime(kmipkit.TagActivationDate, time.Unix(978307200, 0)).
-		Add(kmipkit.TextString(kmipkit.TagObjectGroup, "group"))
+		Add(kmipkit.Text(kmipkit.TagObjectGroup, "group"))
 	expect(t, attributes.Len() == 4, "count")
 	sensitive, ok := attributes.Get(kmipkit.TagSensitive).AsBoolean()
 	expect(t, ok && sensitive, "get")
@@ -322,7 +322,7 @@ func TestKeyLifecycle(t *testing.T) {
 	// A request is sent with more than its fields.
 	call := &kmipkit.CallOptions{
 		Asynchronous: kmipkit.AsynchronousIndicatorProhibited,
-		Extensions:   []*kmipkit.Item{kmipkit.TextString(kmipkit.TagExtensionFirst+2, "a vendor's field")},
+		Extensions:   []*kmipkit.Item{kmipkit.Text(kmipkit.TagExtensionFirst+2, "a vendor's field")},
 	}
 	before := tr.marks()
 	err = client.SendWith(ctx, get, &kmipkit.GetResponse{}, call)
@@ -341,9 +341,9 @@ func TestKeyLifecycle(t *testing.T) {
 
 	// An attribute of a later version is refused, unless it is raw.
 	later := &kmipkit.CreateRequest{ObjectType: kmipkit.ObjectTypeSymmetricKey,
-		Attributes: kmipkit.NewAttributes().Add(kmipkit.TextString(kmipkit.TagRotateName, "next"))}
+		Attributes: kmipkit.NewAttributes().Add(kmipkit.Text(kmipkit.TagRotateName, "next"))}
 	expect(t, errors.Is(client.ValidateRequest(later, nil), kmipkit.StatusInvalidRequest), "checked attribute")
-	later.Attributes = kmipkit.NewAttributes().AddRaw(kmipkit.TextString(kmipkit.TagRotateName, "next"))
+	later.Attributes = kmipkit.NewAttributes().AddRaw(kmipkit.Text(kmipkit.TagRotateName, "next"))
 	expect(t, client.ValidateRequest(later, nil) == nil, "raw attribute")
 
 	// A value of a later version, unless the values are sent as given.
@@ -569,8 +569,8 @@ func TestConnectionErrors(t *testing.T) {
 	credential := kmipkit.Structure(kmipkit.TagCredential,
 		kmipkit.Enumeration(kmipkit.TagCredentialType, kmipkit.CredentialTypeUsernameAndPassword),
 		kmipkit.Structure(kmipkit.TagCredentialValue,
-			kmipkit.TextString(kmipkit.TagUsername, "other"),
-			kmipkit.TextString(kmipkit.TagPassword, "secret")))
+			kmipkit.Text(kmipkit.TagUsername, "other"),
+			kmipkit.Text(kmipkit.TagPassword, "secret")))
 	expect(t, client.AddCredential(credential) == nil, "credential")
 	id := createKey(t, client, "go-settings-key")
 	destroy(t, client, id)
@@ -633,7 +633,7 @@ func symmetricKey() *kmipkit.Item {
 		kmipkit.Structure(kmipkit.TagKeyBlock,
 			kmipkit.Enumeration(kmipkit.TagKeyFormatType, kmipkit.KeyFormatTypeRaw),
 			kmipkit.Structure(kmipkit.TagKeyValue,
-				kmipkit.ByteString(kmipkit.TagKeyMaterial, []byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16})),
+				kmipkit.Bytes(kmipkit.TagKeyMaterial, []byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16})),
 			kmipkit.Enumeration(kmipkit.TagCryptographicAlgorithm, kmipkit.CryptographicAlgorithmAES),
 			kmipkit.Integer(kmipkit.TagCryptographicLength, 128)))
 }
@@ -946,7 +946,7 @@ func TestEveryOperationCrosses(t *testing.T) {
 		&kmipkit.EncryptRequest{UniqueIdentifier: kmipkit.TextID("x"), Data: kmipkit.DataBytes([]byte("secret data")),
 			CryptographicParameters: kmipkit.Structure(kmipkit.TagCryptographicParameters,
 				kmipkit.Enumeration(kmipkit.TagBlockCipherMode, kmipkit.BlockCipherModeGCM)),
-			InitIndicator: ptr(true), IvCounterNonce: []byte{1, 2, 3}},
+			InitIndicator: ptr(true), IVCounterNonce: []byte{1, 2, 3}},
 		&kmipkit.LocateRequest{MaximumItems: ptr(int32(3)), Attributes: kmipkit.NewAttributes().AddName("n", 0)},
 		&kmipkit.QueryRequest{QueryFunctions: []kmipkit.QueryFunction{kmipkit.QueryFunctionQueryOperations}},
 		&kmipkit.DiscoverVersionsRequest{},

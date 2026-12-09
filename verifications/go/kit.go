@@ -165,7 +165,7 @@ func itemsLine(items []*kmipkit.Item) string {
 // makeName is the attribute Name, of type Uninterpreted Text String.
 func makeName(name string) *kmipkit.Item {
 	return kmipkit.Structure(kmipkit.TagName,
-		kmipkit.TextString(kmipkit.TagNameValue, name),
+		kmipkit.Text(kmipkit.TagNameValue, name),
 		kmipkit.Enumeration(kmipkit.TagNameType, kmipkit.NameTypeUninterpretedTextString))
 }
 
@@ -175,7 +175,7 @@ func (s *session) uniqueIdentifier(tag kmipkit.Tag, id string) *kmipkit.Item {
 	item, err := kmipkit.UniqueIdentifierItem(tag, id, s.version())
 	if err != nil {
 		// Only an unknown version fails, and the session's is known.
-		return kmipkit.TextString(tag, id)
+		return kmipkit.Text(tag, id)
 	}
 	return item
 }
@@ -209,7 +209,7 @@ func makeKeyBlock(format kmipkit.KeyFormatType, material []byte, algorithm kmipk
 	bits int32) *kmipkit.Item {
 	return finishBlock(kmipkit.Structure(kmipkit.TagKeyBlock,
 		kmipkit.Enumeration(kmipkit.TagKeyFormatType, format),
-		kmipkit.Structure(kmipkit.TagKeyValue, kmipkit.ByteString(kmipkit.TagKeyMaterial, material))),
+		kmipkit.Structure(kmipkit.TagKeyValue, kmipkit.Bytes(kmipkit.TagKeyMaterial, material))),
 		algorithm, bits)
 }
 
@@ -324,7 +324,7 @@ func makeParameters(p *cryptoParameters) *kmipkit.Item {
 	addEnumeration(item, kmipkit.TagMaskGenerator, uint32(p.MaskGenerator))
 	addEnumeration(item, kmipkit.TagMaskGeneratorHashingAlgorithm, uint32(p.MaskGeneratorHashingAlgorithm))
 	if p.PSource != nil {
-		item.Add(kmipkit.ByteString(kmipkit.TagPSource, p.PSource))
+		item.Add(kmipkit.Bytes(kmipkit.TagPSource, p.PSource))
 	}
 	addInteger(item, kmipkit.TagTrailerField, p.TrailerField)
 	return item
@@ -545,7 +545,7 @@ func (s *session) revoke(id string, code kmipkit.RevocationReasonCode) bool {
 		UniqueIdentifier: kmipkit.TextID(id),
 		RevocationReason: kmipkit.Structure(kmipkit.TagRevocationReason,
 			kmipkit.Enumeration(kmipkit.TagRevocationReasonCode, code),
-			kmipkit.TextString(kmipkit.TagRevocationMessage, "kmipkit interoperability test")),
+			kmipkit.Text(kmipkit.TagRevocationMessage, "kmipkit interoperability test")),
 	}, &kmipkit.RevokeResponse{})
 }
 
@@ -692,7 +692,7 @@ func tolerable(item *kmipkit.Item, version kmipkit.Version) *kmipkit.Item {
 		}
 		return copied
 	case item.Type == kmipkit.ItemTypeTextString && item.Tag == kmipkit.TagShortUniqueIdentifier:
-		return kmipkit.ByteString(item.Tag, []byte(item.Text))
+		return kmipkit.Bytes(item.Tag, []byte(item.Text))
 	case item.Type == kmipkit.ItemTypeLongInteger && (item.Tag == kmipkit.TagProtectionPeriod ||
 		item.Tag == kmipkit.TagRotateInterval || item.Tag == kmipkit.TagRotateOffset):
 		interval := uint32(math.MaxUint32)

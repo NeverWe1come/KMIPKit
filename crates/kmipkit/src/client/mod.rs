@@ -199,6 +199,11 @@ pub enum Error {
         reason: Option<Enumerated<ResultReason>>,
         /// *Result Message*: the server's explanation, for people.
         message: Option<String>,
+        /// How the refused request was written, when a client of this
+        /// library sent it: what tells [`Error::hint`] whether a setting of
+        /// JSON and XML, or the server's profile, may be what is missing.
+        /// `None` for an error made otherwise.
+        sent: Option<Box<Sent>>,
     },
     /// The response is valid KMIP but is not an answer to the request.
     UnexpectedResponse(String),
@@ -263,6 +268,7 @@ impl fmt::Display for Error {
                 status,
                 reason,
                 message,
+                ..
             } => {
                 write!(f, "the server answered {status}")?;
                 if let Some(reason) = reason {
@@ -292,7 +298,7 @@ impl fmt::Display for Error {
             Error::NoCommonVersion { server } => {
                 f.write_str("the server supports no KMIP version this client speaks; it offers")?;
                 for version in server {
-                    write!(f, " {}.{}", version.major, version.minor)?;
+                    write!(f, " {version}")?;
                 }
                 Ok(())
             }
@@ -316,6 +322,7 @@ impl Error {
     ///     status: ResultStatus::OperationFailed.into(),
     ///     reason: Some(ResultReason::OperationNotSupported.into()),
     ///     message: None,
+    ///     sent: None,
     /// };
     /// assert!(refused.hint().unwrap().contains("QueryOperations"));
     /// ```
@@ -323,9 +330,13 @@ impl Error {
         let hint = match self {
             Error::Transport(error) => return transport_hint(error),
             Error::UnreadableAttributes { .. } => {
-                "the server does not follow KMIP here. To read the rest of the response, build \
-                 the client with `.unreadable_attributes(UnreadableAttributes::Keep)`: those \
-                 attributes are then in the response's `unread_attributes`, as they arrived."
+                return Some(format!(
+                    "the server does not follow KMIP here. To read the rest of the response, \
+                     build the client with `.unreadable_attributes(UnreadableAttributes::Keep)`: \
+                     those attributes are then in the response's `unread_attributes`, as they \
+                     arrived. {}",
+                    profile_sentence()
+                ));
             }
             Error::InvalidRequest(protocol::Error::NotInVersion { .. }) => {
                 "the connection speaks the KMIP version `Client::version` says, agreed with the \
@@ -336,9 +347,12 @@ impl Error {
                  connection speaks (`Client::version`)."
             }
             Error::InvalidResponse(_) => {
-                "the server sent something KMIP does not define, and it may have done what was \
-                 asked. A trace (`ClientBuilder::trace`) shows the message; if the server is a \
-                 product with extensions of its own, see `kmipkit::vendors`."
+                return Some(format!(
+                    "the server sent something KMIP does not define, and it may have done what \
+                     was asked. A trace (`ClientBuilder::trace`) shows the message; if the server \
+                     is a product with extensions of its own, see `kmipkit::vendors`. {}",
+                    profile_sentence()
+                ));
             }
             Error::Decode { .. } => {
                 "the answer is not TTLV that can be read, and the server may have done what was \
@@ -350,8 +364,11 @@ impl Error {
             }
             Error::DecodeText { .. } => return Some(text_not_read()),
             Error::Server {
-                reason, message, ..
-            } => return server_hint(reason.as_ref(), message.as_deref()),
+                reason,
+                message,
+                sent,
+                ..
+            } => return server_hint(reason.as_ref(), message.as_deref(), sent.as_deref()),
             Error::Pending(_) => {
                 "ask for the result later with `Client::poll` and the value in this error."
             }
@@ -440,6 +457,25 @@ impl Error {
         }
     }
 
+    /// The error with how the request was written, if it is a refusal of
+    /// the server that does not say yet.
+    pub(crate) fn sent_as(self, written: Option<Sent>) -> Error {
+        match self {
+            Error::Server {
+                status,
+                reason,
+                message,
+                sent: None,
+            } => Error::Server {
+                status,
+                reason,
+                message,
+                sent: written.map(Box::new),
+            },
+            error => error,
+        }
+    }
+
     /// The error with no more than `limit` bytes of the answer it may keep,
     /// and none if `limit` is 0: what a call keeps of an answer it cannot
     /// read, as its settings say.
@@ -460,6 +496,38 @@ impl Error {
                 answer: kept(answer),
             },
             error => error,
+        }
+    }
+}
+
+/// How a request the server refused was written ([`Error::Server`]): the
+/// encoding of the connection, the settings in effect for the call, and the
+/// server's profile. [`Error::hint`] reads it to tell whether the refusal
+/// can be about how JSON or XML wrote a value, and whether a profile is
+/// worth naming; a client of this library fills it in.
+///
+/// It is `#[non_exhaustive]`: a field added later is not a breaking change.
+#[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
+pub struct Sent {
+    /// The encoding of the connection.
+    pub encoding: Encoding,
+    /// The settings that wrote the request: the call's, then the
+    /// connection's, then its profile's. What none of them says is the
+    /// standard's ([`Settings`]).
+    pub settings: Settings,
+    /// The server's profile, if the connection has one.
+    pub profile: Option<Profile>,
+}
+
+impl Sent {
+    /// A request written in `encoding` with `settings`, to a server with
+    /// `profile`, if there is one.
+    pub fn new(encoding: Encoding, settings: Settings, profile: Option<Profile>) -> Sent {
+        Sent {
+            encoding,
+            settings,
+            profile,
         }
     }
 }
@@ -485,14 +553,25 @@ fn text_not_read() -> String {
     format!(
         "the server sent something that is not KMIP in this encoding, and it may have done \
          what was asked; the error says where in the answer, and what was found. A server may write names \
-         KMIP does not define: if it is a product this library has a profile for, \
-         `ClientBuilder::profile` reads its names and sets the rest it needs: {}. It may also \
+         KMIP does not define: if it is a product this library has a profile for, its \
+         profile (`ClientBuilder::profile`) reads its names and sets the rest it needs: {}. It \
+         may also \
          answer in a KMIP version other than the one asked (`ClientBuilder::version`), or not \
          offer this encoding (`ClientBuilder::encoding`). To see what it answers, \
          `.keep_unread_answer(bytes)` keeps the start of the answer in the error \
          (`Error::unread_answer`): only while diagnosing, since it can hold secrets. Or \
          `Client::send_raw` on a connection in TTLV, which has no names, gives the payload \
          unread; in JSON or XML it cannot read this answer either.",
+        latest_profiles()
+    )
+}
+
+/// The sentence of a hint that points at the profiles: what a server that
+/// does not follow KMIP needs is in its profile, if the library has one.
+fn profile_sentence() -> String {
+    format!(
+        "If the server is a product this library has a profile for, its profile \
+         (`ClientBuilder::profile`) sets this and everything else it needs: {}.",
         latest_profiles()
     )
 }
@@ -594,10 +673,14 @@ fn transport_hint(error: &transport::Error) -> Option<String> {
     Some(hint.to_string())
 }
 
-fn server_hint(reason: Option<&Enumerated<ResultReason>>, message: Option<&str>) -> Option<String> {
+fn server_hint(
+    reason: Option<&Enumerated<ResultReason>>,
+    message: Option<&str>,
+    sent: Option<&Sent>,
+) -> Option<String> {
     // A server that cannot read a form of JSON or XML says so in words of
     // its own: those of the servers this library has a profile for.
-    if let Some(hint) = message.and_then(form_hint) {
+    if let Some(hint) = message.and_then(|message| form_hint(message, sent)) {
         return Some(hint);
     }
     let Some(Enumerated::Known(reason)) = reason else {
@@ -625,29 +708,50 @@ fn server_hint(reason: Option<&Enumerated<ResultReason>>, message: Option<&str>)
         ResultReason::ResponseTooLarge => {
             "ask for less at a time (for `locate`, `maximum_items` and `offset_items`)."
         }
+        ResultReason::UnknownEnumeration => UNKNOWN_VALUE,
         _ => return None,
     };
     Some(hint.to_string())
 }
 
+/// The hint for a value of an enumeration the server does not know, when
+/// the way it was written cannot be the reason.
+const UNKNOWN_VALUE: &str = "the server does not know a value of an enumeration of the \
+     request: check the values given. A request may carry values KMIP does not define (a \
+     vendor's, a later version's), and the library sends them as they are; a server refuses \
+     those it does not know.";
+
 /// The hint for a server that says it could not read a request written in
-/// one of the forms KMIP allows, if `message` sounds like one.
-fn form_hint(message: &str) -> Option<String> {
+/// one of the forms KMIP allows, if `message` sounds like one. With how the
+/// request was written (`sent`), only a form it was written in is named,
+/// and the profiles only if the connection has none.
+fn form_hint(message: &str, sent: Option<&Sent>) -> Option<String> {
     let lower = message.to_ascii_lowercase();
     // A mask written with the names of its bits: `Encrypt|Decrypt`, which a
-    // server that reads only numbers calls a string where it wanted one.
+    // server that reads only numbers calls a string where it wanted one
+    // (Cosmian KMS 5.30.0: `invalid type: string "Encrypt|Decrypt"`,
+    // `Invalid value for integer hex String: Encrypt|Decrypt (should start
+    // with 0x)`).
     let refused = ["invalid", "unknown", "expected", "parse", "deserializ"]
         .iter()
         .any(|word| lower.contains(word));
-    let about_masks = refused
+    let mut about_masks = refused
         && (lower.contains("mask")
-            || (lower.contains("invalid type: string") && message.contains('|')));
+            || (message.contains('|') && (lower.contains("string") || lower.contains("integer"))));
     // An enumeration value by name (Cosmian KMS 5.30.0: `Unknown
     // enumeration value: "SHA_256"`, `unknown variant`; `object not found
     // for identifier IDPlaceholder`).
-    let about_names = lower.contains("enumeration")
+    let mut about_names = lower.contains("enumeration")
         || lower.contains("unknown variant")
         || lower.contains("idplaceholder");
+    // What the request was written as rules some out: TTLV has no names,
+    // and a setting already chose numbers.
+    if let Some(sent) = sent {
+        let text = sent.encoding != Encoding::Ttlv;
+        about_masks &= text && sent.settings.mask_names != Some(MaskNames::Number);
+        about_names &=
+            text && sent.settings.enumeration_names != Some(EnumerationNames::Hexadecimal);
+    }
     let setting = if about_masks {
         "the server may not read masks written with the names of their bits: \
          `.mask_names(MaskNames::Number)` writes their numbers instead, which is KMIP too"
@@ -658,11 +762,18 @@ fn form_hint(message: &str) -> Option<String> {
     } else {
         return None;
     };
-    Some(format!(
-        "if this connection uses JSON or XML, {setting}. If the server is a product this \
-         library has a profile for, `ClientBuilder::profile` sets everything it needs: {}.",
+    let profile = format!(
+        " If the server is a product this library has a profile for, its profile \
+         (`ClientBuilder::profile`) sets everything it needs: {}.",
         latest_profiles()
-    ))
+    );
+    Some(match sent {
+        None => format!("if this connection uses JSON or XML, {setting}.{profile}"),
+        // The connection has a profile, and the call or the connection
+        // said otherwise, or the profile does not cover it.
+        Some(sent) if sent.profile.is_some() => format!("{setting}."),
+        Some(_) => format!("{setting}.{profile}"),
+    })
 }
 
 /// How many times a client sends a request again when the connection fails,
@@ -971,10 +1082,12 @@ impl Client {
     /// it reconnects nothing and repeats nothing. A client made by
     /// [`Client::builder`] does both.
     pub fn over(transport: impl Transport + 'static, version: Version) -> Client {
+        let mut core = Core::new(version);
+        core.encoding = transport.encoding();
         Client {
             transport: Some(Box::new(transport)),
             connector: None,
-            core: Core::new(version),
+            core,
         }
     }
 
@@ -1166,7 +1279,7 @@ impl Client {
         options: &CallOptions,
     ) -> Result<Ttlv, Error> {
         let result = self.exchange_raw(request, options);
-        self.core.traced(result)
+        self.core.traced(result, &options.settings)
     }
 
     fn exchange_raw<O: Operation>(
@@ -1211,7 +1324,7 @@ impl Client {
         options: &CallOptions,
     ) -> Result<O::Response, Error> {
         let result = self.exchange(request, true, options);
-        self.core.traced(result)
+        self.core.traced(result, &options.settings)
     }
 
     fn exchange<O: Operation>(
@@ -1325,6 +1438,7 @@ fn payload<O: Operation>(item: &ResponseBatchItem) -> Result<&[Ttlv], Error> {
             status: item.result_status,
             reason: item.result_reason,
             message: item.result_message.clone(),
+            sent: None,
         });
     }
     // A Poll is answered with the result of the operation polled.

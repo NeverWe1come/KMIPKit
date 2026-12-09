@@ -462,12 +462,12 @@ func TestDocumentationOutputs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("connect to the listener: %v", err)
 	}
-	key := kmipkit.Structure(kmipkit.TagSymmetricKey,
-		kmipkit.Structure(kmipkit.TagKeyBlock,
-			kmipkit.Enumeration(kmipkit.TagKeyFormatType, kmipkit.KeyFormatTypeRaw),
-			kmipkit.Structure(kmipkit.TagKeyValue, kmipkit.ByteString(kmipkit.TagKeyMaterial, make([]byte, 32))),
-			kmipkit.Enumeration(kmipkit.TagCryptographicAlgorithm, kmipkit.CryptographicAlgorithmAES),
-			kmipkit.Integer(kmipkit.TagCryptographicLength, 256)))
+	key := kmipkit.SymmetricKey{KeyBlock: kmipkit.KeyBlock{
+		KeyFormatType:          kmipkit.KeyFormatTypeRaw,
+		KeyMaterial:            make(kmipkit.Secret, 32),
+		CryptographicAlgorithm: kmipkit.CryptographicAlgorithmAES,
+		CryptographicLength:    256,
+	}}.Item()
 	_, err = pusher.Put(ctx, &kmipkit.PutRequest{UniqueIdentifier: kmipkit.TextID("key-1"),
 		PutFunction: kmipkit.PutFunctionNew, Object: key})
 	if err == nil {

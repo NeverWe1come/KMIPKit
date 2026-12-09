@@ -83,7 +83,37 @@ The first release, not yet made. ABI 1. What it has:
   form of JSON or XML (a mask or an enumeration value written by name)
   names the setting (`mask_names = KMIP_MASK_NAMES_NUMBER`,
   `enumeration_names = KMIP_ENUMERATION_NAMES_HEXADECIMAL`) and the
-  profiles (`profile_product` and `profile_version`).
+  profiles (`profile_product` and `profile_version`), and fits how the
+  request was written: on TTLV, or with the setting already given, it says
+  something else (a refusal with *Unknown Enumeration*: check the values
+  given). A client over a transport of the caller (`kmip_client_over`)
+  knows it carries TTLV.
+- Structures from named fields, made by the Rust types:
+  `kmip_item_cryptographic_parameters` (from a
+  `kmip_cryptographic_parameters`, `KMIP_CRYPTOGRAPHIC_PARAMETERS_INIT`),
+  `kmip_item_cryptographic_domain_parameters`,
+  `kmip_item_revocation_reason`, `kmip_item_name` (written as the
+  connection's version does), `kmip_item_key_block` and the objects of
+  *Register* around it, `kmip_item_symmetric_key`, `kmip_item_private_key`,
+  `kmip_item_public_key`, `kmip_item_secret_data` (which take the block),
+  and `kmip_item_certificate`.
+- `kmip_item_get_protocol_version` reads a *Protocol Version* of *Discover
+  Versions* as `KMIP_VERSION_*` numbers it; `kmip_version_name` writes a
+  version as `"2.1"`.
+- `kmip_item_cosmian_certificate_attributes` (from a
+  `kmip_cosmian_certificate_attributes`): Cosmian KMS's *Certificate
+  Attributes* for *Certify*, every field written as that server requires.
+  `certificate.c` uses it.
+- `crates/kmipkit-ffi/tests/hints.txt`: every hint as C gives it, checked
+  by the tests; the bindings' tests translate each line and fail on a name
+  their API does not have.
+- The quickstart reads `KMIP_PROFILE` ("Cosmian KMS 5.30.0") for a known
+  server; the guide shows it on its first pages. Installing from the
+  archive of a release: its `kmipkit.pc` adds no rpath, so the program is
+  linked with `-Wl,-rpath,<archive>/lib` (docs/c/building.md).
+- The docs: an active key is revoked before it is destroyed because KMIP
+  says so, though not every server checks (Cosmian KMS 5.30.0 destroys
+  it); `timeout_ms` and `connect_timeout_ms` say what each bounds.
 
 ### Changed
 

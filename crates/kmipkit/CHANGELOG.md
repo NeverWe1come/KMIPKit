@@ -93,9 +93,35 @@ The first release, not yet made. What it has:
   and a last line `[truncated: n of m bytes kept]`. It can hold secrets:
   erased when dropped, never in the error's `Display` or `Debug`, its hint
   or a trace. `UnreadAnswer::new` is for a transport of a program's own.
+- `client::Sent`: how a refused request was written (the encoding, the
+  settings in effect for the call, the profile), in the new field `sent` of
+  `Error::Server`. The hint of a refusal fits it: on a TTLV connection, or
+  with masks already numbers, a refusal is not blamed on the names of JSON
+  and XML. A refusal with *Unknown Enumeration* says to check the values
+  given (a value KMIP does not define is sent as it is).
+- `Transport::encoding` and `AsyncTransport::encoding` (default `None`):
+  the encoding a transport carries, which `Client::over` keeps for the
+  hints. The library's TLS and HTTPS transports say theirs.
+- `impl Display for ProtocolVersion`: `2.1`.
+- `vendors::cosmian::CertificateAttributes`: the subject and issuer of
+  *Certify* for Cosmian KMS, its 24 fields by name, written whole as the
+  server requires (`to_ttlv()`, `From<CertificateAttributes> for Ttlv`).
+  The examples `certificate.rs` and the interop tests use it.
+- The quickstart example reads `KMIP_PROFILE` ("Cosmian KMS 5.30.0") and
+  connects with that profile; the first pages of the guide show a known
+  server's profile.
 
 ### Changed
 
+- **Breaking.** `Error::Server` has a fourth field, `sent`: a pattern
+  names its fields with `..`.
+- The hint of an attribute that cannot be read (`UnreadableAttributes`)
+  and of an answer that is not KMIP name the profiles too: a known server's
+  profile sets what it needs.
+- The docs: an active key is revoked before it is destroyed because KMIP
+  says so (2.1 §6.1.15), though not every server checks (Cosmian KMS
+  5.30.0 destroys it); which timeout bounds what, and that the builder's
+  counts over `TlsConfig`'s (docs/connections.md#timeouts).
 - **Breaking.** `Error::Decode(DecodeError)` is `Error::Decode { error,
   answer }`, and `Error::DecodeText` and `transport::Error::DecodeText`
   have an `answer: Option<UnreadAnswer>` (`None` unless kept). A

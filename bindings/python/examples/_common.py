@@ -10,6 +10,10 @@ against any KMIP server without editing them:
                            signed the server's certificate.
     KMIP_CERT, KMIP_KEY    PEM files with the client           none
                            certificate and its key.
+    KMIP_PROFILE           The product and version of the      none
+                           server, if the library has a
+                           profile for it: "Cosmian KMS
+                           5.30.0".
     KMIP_TRACE             Set to anything to print every      off
                            message exchanged.
 """
@@ -21,7 +25,17 @@ import os
 import sys
 from collections.abc import Callable
 
-from kmipkit import Attributes, Client, Event, Item, KmipError, Options, value_name
+from kmipkit import (
+    Attributes,
+    Client,
+    Event,
+    Item,
+    KmipError,
+    Options,
+    Profile,
+    RevocationReason,
+    value_name,
+)
 from kmipkit.constants import (
     CryptographicAlgorithm,
     ObjectType,
@@ -54,6 +68,12 @@ def options() -> Options:
         if not port.isdigit() or not 0 < int(port) < 65536:
             sys.exit(f"KMIP_PORT is not a port number: {port}")
         settings.port = int(port)
+    profile = variable("KMIP_PROFILE")
+    if profile is not None:
+        # A server that reads only some of the forms KMIP allows gets them
+        # from its profile.
+        product, _, release = profile.rpartition(" ")
+        settings.profile = Profile.find(product, release)
     if variable("KMIP_TRACE") is not None:
         settings.trace = trace
     return settings
@@ -95,15 +115,9 @@ def unique_name(what: str) -> str:
 
 
 def revocation_reason(message: str | None = None) -> Item:
-    """Why an object is revoked: the *Revocation Reason* structure, built as
-    an item. The examples always give the same code."""
-    reason = Item.structure(
-        Tag.REVOCATION_REASON,
-        Item.enumeration(Tag.REVOCATION_REASON_CODE, RevocationReasonCode.CESSATION_OF_OPERATION),
-    )
-    if message is not None:
-        reason.add(Item.text(Tag.REVOCATION_MESSAGE, message))
-    return reason
+    """Why an object is revoked: the *Revocation Reason* structure, as the
+    item Revoke takes. The examples always give the same code."""
+    return RevocationReason(RevocationReasonCode.CESSATION_OF_OPERATION, message).to_item()
 
 
 def create_aes_key(client: Client, name: str, usage: int) -> str:

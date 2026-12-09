@@ -38,12 +38,12 @@ client.activate(new ActivateRequest().uniqueIdentifier(created));
 String rotated = client.reKey(new ReKeyRequest().uniqueIdentifier(created))
     .uniqueIdentifier().text();
 
-// 4. Retire. Revoking says why; an active key cannot be destroyed.
+// 4. Retire. Revoking says why, and makes the key one KMIP lets be
+//    destroyed.
 client.revoke(new RevokeRequest()
     .uniqueIdentifier(created)
-    .revocationReason(Item.structure(Tag.REVOCATION_REASON,
-        Item.enumeration(Tag.REVOCATION_REASON_CODE, RevocationReasonCode.CESSATION_OF_OPERATION),
-        Item.text(Tag.REVOCATION_MESSAGE, "replaced by " + rotated))));
+    .revocationReason(Structures.revocationReason(
+        RevocationReasonCode.CESSATION_OF_OPERATION, "replaced by " + rotated)));
 client.destroy(new DestroyRequest().uniqueIdentifier(created));
 ```
 
@@ -51,6 +51,10 @@ client.destroy(new DestroyRequest().uniqueIdentifier(created));
   the key *Compromised*; any other reason leaves it *Deactivated*.
   `.compromiseOccurrenceDate(seconds)` says when.
 - **Destroying** erases the key material; a server may keep the attributes.
+  KMIP destroys an object only in the *Pre-Active* or *Deactivated* state
+  (KMIP 2.1 §6.1.15), so revoke an active key first: that works on every
+  server. Whether a server refuses to destroy an active key is up to the
+  server: Cosmian KMS 5.30.0 destroys it.
   KMIP 3.0 adds `client.deactivate(...)` and `client.obliterate(...)`, which
   an older connection refuses before sending
   ([versioning.md](../versioning.md)).
@@ -88,8 +92,7 @@ holds:
 
 ```java
 Item derivation = Item.structure(Tag.DERIVATION_PARAMETERS,
-    Item.structure(Tag.CRYPTOGRAPHIC_PARAMETERS,
-        Item.enumeration(Tag.HASHING_ALGORITHM, HashingAlgorithm.SHA_256)),
+    new CryptographicParameters().hashingAlgorithm(HashingAlgorithm.SHA_256).item(),
     Item.bytes(Tag.SALT, new byte[16]),
     Item.integer(Tag.ITERATION_COUNT, 100_000));
 Id derived = client.deriveKey(new DeriveKeyRequest()
@@ -151,6 +154,11 @@ client.addAttribute(new AddAttributeRequest()
 client.setAttribute(new SetAttributeRequest()
     .uniqueIdentifier(key)
     .newAttribute(Item.text(Tag.DESCRIPTION, "nightly backups")));
+// A Name: a structure in KMIP 2.x and a Text String in 3.0, which
+// Structures.name writes in the form of the connection's version.
+client.addAttribute(new AddAttributeRequest()
+    .uniqueIdentifier(key)
+    .newAttribute(Structures.name("nightly-backups")));
 // Another value for an attribute the object has.
 client.modifyAttribute(new ModifyAttributeRequest()
     .uniqueIdentifier(key)
@@ -236,9 +244,10 @@ Item specification = Item.structure(Tag.KEY_WRAPPING_SPECIFICATION,
         // Inside an item, the client gives an identifier the type its
         // KMIP version uses.
         client.uniqueIdentifier(Tag.UNIQUE_IDENTIFIER, wrappingKey),
-        Item.structure(Tag.CRYPTOGRAPHIC_PARAMETERS,
-            Item.enumeration(Tag.BLOCK_CIPHER_MODE, BlockCipherMode.NISTKEYWRAP),   // RFC 3394
-            Item.enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES))),
+        new CryptographicParameters()
+            .blockCipherMode(BlockCipherMode.NISTKEYWRAP)      // RFC 3394
+            .cryptographicAlgorithm(CryptographicAlgorithm.AES)
+            .item()),
     // The key bytes alone, not a TTLV structure around them: what any
     // other implementation of RFC 3394 unwraps.
     Item.enumeration(Tag.ENCODING_OPTION, EncodingOption.NO_ENCODING));
@@ -254,17 +263,13 @@ System.out.println(value.bytesValue().length + " bytes, wrapped");
 The wrapping key needs `CryptographicUsageMask.WRAP_KEY`, and must be
 active.
 
-**In.** *Register* stores an object the program has. The object is built as
-the structure KMIP gives it:
+**In.** *Register* stores an object the program has. `Structures` builds
+the objects most programs register around a *Key Block* in the clear:
 
 ```java
 byte[] material = new byte[32];    // the key the program has
-Item object = Item.structure(Tag.SYMMETRIC_KEY,
-    Item.structure(Tag.KEY_BLOCK,
-        Item.enumeration(Tag.KEY_FORMAT_TYPE, KeyFormatType.RAW),
-        Item.structure(Tag.KEY_VALUE, Item.bytes(Tag.KEY_MATERIAL, material)),
-        Item.enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES),
-        Item.integer(Tag.CRYPTOGRAPHIC_LENGTH, 256)));
+Item object = Structures.symmetricKey(Structures.keyBlock(
+    KeyFormatType.RAW, material, CryptographicAlgorithm.AES, 256));
 Id registered = client.register(new RegisterRequest()
     .objectType(ObjectType.SYMMETRIC_KEY)
     .object(object)
@@ -276,9 +281,14 @@ Arrays.fill(material, (byte) 0);
 ```
 
 The item copied the bytes: erasing `material` does not erase the item's
-copy, which lives until the garbage collector frees it. The other kinds of
-object (certificates, secret data, opaque objects, split keys, PGP keys) are
-built the same way, with the structure the specification gives each.
+copy, which lives until the garbage collector frees it.
+`Structures.privateKey(keyBlock)` and `Structures.publicKey(keyBlock)` are
+the keys of a pair (in `PKCS_8`, `PKCS_1` or `X_509`),
+`Structures.secretData(SecretDataType.PASSWORD, Structures.keyBlock(KeyFormatType.OPAQUE, bytes))`
+a secret, and `Structures.certificate(CertificateType.X_509, der)` a
+certificate. The other kinds of object (opaque objects, split keys, PGP
+keys) are built as the structure the specification gives each, with
+`Item.structure`.
 
 **From one server to another.** *Export* returns an object with all its
 attributes, and *Import* stores it elsewhere under the identifier it had:
@@ -325,7 +335,10 @@ program that wants an `X509Certificate`.
 - `client.reCertify(...)` renews one. `client.validate(...)` asks the server
   to validate a chain, given as certificates or as identifiers.
 - A certificate you already have is stored with `client.register`, as a
-  *Certificate* item.
-- How a server reads the subject varies. Cosmian KMS 5.30.0 reads it only
-  from a structure of its own; the program shows that form too
-  (`KMIP_VENDOR=cosmian`), and [vendor extensions](vendors.md) explains it.
+  *Certificate* item: `Structures.certificate(CertificateType.X_509, der)`.
+- How a server reads the subject varies. Cosmian KMS 5.30.0 refuses the
+  standard attributes above and reads the subject only from a structure of
+  its own, which `CosmianCertificateAttributes` builds; the program shows
+  that form too (`KMIP_VENDOR=cosmian`), and
+  [vendor extensions](vendors.md#cosmian-kms-certificate-attributes)
+  explains it.

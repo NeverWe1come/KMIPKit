@@ -213,10 +213,48 @@ and returns it.
 | an Integer, Long Integer, Big Integer | `Integer`, `LongInteger`, `BigInteger` (two's complement, big endian) | `ItemTypeInteger`... |
 | an Enumeration | `Enumeration(tag, value)`, with any typed constant | `ItemTypeEnumeration` |
 | a mask | `Mask(tag, bits)`: an Integer | `ItemTypeInteger` |
-| a Boolean, Text String, Byte String | `Boolean`, `TextString`, `ByteString` | |
+| a Boolean, Text String, Byte String | `Boolean`, `Text`, `Bytes` | |
 | a Date Time, Date Time Extended, Interval | `DateTime(tag, time.Time)`, `DateTimeExtended`, `Interval` | |
 | an Identifier, Reference, Name Reference (KMIP 3.0) | `Identifier`, `Reference`, `NameReference` | |
 | the identifier of an object inside a structure | `UniqueIdentifierItem(tag, id, client.Version())`: a Text String in 2.x, an Identifier in 3.0 | |
+
+Some structures of KMIP have a type with named fields whose `Item` writes
+them as the specification does, the same as the Rust API: `Name(value)`
+(Add and Modify Attribute), `RevocationReason`, `CryptographicParameters`,
+`CryptographicDomainParameters`, `KeyBlock` with `SymmetricKey`,
+`PrivateKey`, `PublicKey`, `SecretData` and `Certificate` (Register), and
+Cosmian KMS's `CosmianCertificateAttributes`
+([vendors](vendors.md#sending)). Any other structure is built from items
+as above; `Item.AsProtocolVersion` reads a *Protocol Version*:
+
+```go
+func typedStructures(ctx context.Context, client *kmipkit.Client) error {
+	tagLength := int32(16)
+	parameters := kmipkit.CryptographicParameters{
+		BlockCipherMode:        kmipkit.BlockCipherModeGCM,
+		CryptographicAlgorithm: kmipkit.CryptographicAlgorithmAES,
+		TagLength:              &tagLength,
+	}.Item()
+	curve := kmipkit.CryptographicDomainParameters{RecommendedCurve: kmipkit.RecommendedCurveP256}.Item()
+	fmt.Println(parameters, curve)
+
+	discovered, err := client.DiscoverVersions(ctx, &kmipkit.DiscoverVersionsRequest{})
+	if err != nil {
+		return err
+	}
+	for _, item := range discovered.ProtocolVersions {
+		if version, ok := item.AsProtocolVersion(); ok {
+			fmt.Println("the server speaks KMIP", version) // 2.1
+		}
+	}
+	return nil
+}
+```
+
+`Item` gives nil when a field the structure needs is left out (a
+`RevocationReason` without its code, a `KeyBlock` without its format or
+its material) or a text cannot be carried (a zero byte); a request whose
+required field is then nil is refused before anything is sent.
 
 `ItemType` names every type: `ItemTypeStructure`, `ItemTypeInteger`,
 `ItemTypeLongInteger`, `ItemTypeBigInteger`, `ItemTypeEnumeration`,

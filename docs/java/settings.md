@@ -55,9 +55,29 @@ How to use each: [Connecting](connecting.md).
 
 | `ClientOptions` | Default | What it decides |
 |---|---|---|
-| `timeout(Duration)` | 30 seconds | How long to wait for each read and write on the connection. |
-| `connectTimeout(Duration)` | the timeout | How long to wait for the connection to open. |
+| `timeout(Duration)` | 30 seconds | How long to wait for each read and each write on the connection, the TLS handshake's included; also for the connection to open, unless `connectTimeout` is set. |
+| `connectTimeout(Duration)` | the timeout | How long to wait for the connection to open (TCP), each address of the host in turn. |
 | `poolWait(Duration)` | for as long as it takes | How long `pool.get()` waits when every connection is in use, before throwing `POOL_TIMEOUT`. |
+
+Which applies to what, and which wins:
+
+- **Opening** the TCP connection waits `connectTimeout` when it is set, and
+  `timeout` when it is not: the two never add up for this step. A host
+  with several addresses gives each that long.
+- **The TLS handshake and every exchange** wait `timeout` for each read and
+  each write, over TLS and over HTTPS alike. In an `AsyncPool` the
+  handshake as a whole has `timeout`. It bounds each step, not the whole
+  request: a server that answers slowly, but keeps answering, can take
+  longer in total. A timeout is the kind `TIMEOUT`, and the request may
+  have reached the server ([timeouts](../connections.md#timeouts)).
+- **A retry** (`retry(Retry)`) is a new attempt with the same timeouts; the
+  delays of the retry are added between attempts.
+- **`poolWait`** is only the wait for a free connection of a `Pool` or
+  `AsyncPool`, before any of the above; a request then has its own
+  timeouts.
+- These are settings of the connection: a `Call` or a profile does not
+  change them. There is one of each, here; the Rust library's two places
+  for the same timeout (`ClientBuilder` and `TlsConfig`) are one in Java.
 
 A `Duration` here means:
 

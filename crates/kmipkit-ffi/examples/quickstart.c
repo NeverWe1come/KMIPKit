@@ -7,6 +7,10 @@
  *
  *   KMIP_HOST=kms.example.com KMIP_CA=ca.pem KMIP_CERT=client.pem KMIP_KEY=client.key \
  *       ./quickstart
+ *
+ * With a server this library has a profile for, name it in KMIP_PROFILE,
+ * the product and then its version: KMIP_PROFILE="Cosmian KMS 5.30.0".
+ * Without one the client speaks standard KMIP.
  */
 
 #ifdef _WIN32
@@ -15,6 +19,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "kmipkit.h"
 
@@ -94,15 +99,27 @@ int main(void)
         options.key_file = getenv("KMIP_KEY");
     }
 
+    /*
+     * A server that needs more than KMIP says (Cosmian KMS, for one) is
+     * named by its profile, which sets what it needs: the product and its
+     * version. A server that follows KMIP needs none.
+     */
+    char product[128] = "";
+    const char *profile = getenv("KMIP_PROFILE");
+    const char *space = profile != NULL ? strrchr(profile, ' ') : NULL;
+    if (space != NULL && (size_t)(space - profile) < sizeof product) {
+        memcpy(product, profile, (size_t)(space - profile));
+        options.profile_product = product;
+        options.profile_version = space + 1;
+    }
+
     /* Connecting agrees on the newest KMIP version both ends speak. */
     kmip_client *client = NULL;
     kmip_error *error = NULL;
     kmip_status status = kmip_connect(&options, &client, &error);
     if (status == KMIP_STATUS_OK) {
-        /* A version is one number: the major in the high byte, the minor in the low. */
-        uint32_t version = kmip_client_version(client);
-        printf("connected, speaking KMIP %u.%u\n", (unsigned)(version >> 8),
-               (unsigned)(version & 0xFF));
+        /* A version is one number (0x0201 is 2.1); kmip_version_name writes it. */
+        printf("connected, speaking KMIP %s\n", kmip_version_name(kmip_client_version(client)));
         status = run(client, &error);
     }
     kmip_client_free(client);

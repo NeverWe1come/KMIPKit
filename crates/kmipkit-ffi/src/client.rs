@@ -16,7 +16,7 @@ use kmipkit::profiles;
 use kmipkit::protocol::credential::Credential;
 use kmipkit::spec::{self, Enumeration, Tag};
 use kmipkit::transport::tls::{TlsConfig, TlsVersion};
-use kmipkit::transport::{self, Transport};
+use kmipkit::transport::{self, Encoding, Transport};
 use kmipkit::ttlv::Limits;
 use kmipkit::vendors::{self, Product, ProductVersion, Vendor};
 use kmipkit::{Client, Secret, Version};
@@ -178,11 +178,15 @@ pub struct kmip_options {
     /// The versions of KMIP to accept (`KMIP_VERSION_*`). One: that one,
     /// without asking the server. None: the newest both have.
     pub versions: kmip_list<u32>,
-    /// How long to wait for each read and each write, in milliseconds.
-    /// 0: the default, 30 seconds; negative: for ever.
+    /// How long to wait for each read and each write, in milliseconds: the
+    /// TLS handshake, writing a request, each part of reading its response,
+    /// and opening the connection unless `connect_timeout_ms` is set. A
+    /// limit on each wait, not on a whole call. 0: the default, 30 seconds;
+    /// negative: for ever.
     pub timeout_ms: i64,
-    /// How long to wait for the connection to open, in milliseconds. 0: the
-    /// default, as long as `timeout_ms` says; negative: for ever.
+    /// How long to wait for the connection to open (each address of the
+    /// host is given this long), in milliseconds; then `timeout_ms` applies.
+    /// 0: the default, as long as `timeout_ms` says; negative: for ever.
     pub connect_timeout_ms: i64,
     /// The largest message accepted, in bytes. 0: the default, 16 MiB.
     pub max_message_size: usize,
@@ -1548,6 +1552,11 @@ struct Foreign(kmip_transport);
 unsafe impl Send for Foreign {}
 
 impl Transport for Foreign {
+    /// The functions of the caller exchange TTLV.
+    fn encoding(&self) -> Option<Encoding> {
+        Some(Encoding::Ttlv)
+    }
+
     fn exchange(&mut self, request: &[u8]) -> Result<Vec<u8>, transport::Error> {
         let mut reply = kmip_reply::default();
         if let Some(exchange) = self.0.exchange {

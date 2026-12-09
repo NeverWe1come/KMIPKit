@@ -8,16 +8,20 @@ each step and asks the server what it offers; it is the first thing to run
 against a new server.
 
 ```python
-from kmipkit import Client, Options
+from kmipkit import Client, Options, Profile
 
 options = Options(
     host="kms.example.com",          # the only setting required
     ca_file="ca.pem",                # whom to trust: the authority that signed the server's certificate
     certificate_file="client.pem",   # who this client is
     key_file="client.key",
+    # Only for a product the library has a profile for (here Cosmian KMS
+    # 5.30.0): what that server needs where it reads only some of the forms
+    # KMIP allows. A server that follows KMIP needs none.
+    profile=Profile.find("Cosmian KMS", "5.30.0"),
 )
 with Client(options) as client:      # connected here; closed at the end of the block
-    print(client.version)            # the KMIP version agreed: Version.V2_1 is 0x0201
+    print(client.version)            # the KMIP version agreed, a Version: prints 2.1
 ```
 
 Every setting, with its default, is in [settings.md](settings.md); this page
@@ -187,8 +191,7 @@ KMIP in HTTPS requests too (usually on another port), and in JSON or XML:
 ```python
 settings = dataclasses.replace(options, port=https_port, https=True, encoding=Encoding.JSON)
 with Client(settings) as client:
-    version = client.version
-    print(f"HTTPS and JSON, KMIP {version >> 8}.{version & 0xFF}")
+    print(f"HTTPS and JSON, KMIP {client.version}")
 ```
 
 <!-- python-output: guide#https-json -->
@@ -290,7 +293,8 @@ from kmipkit.constants import CryptographicUsageMask, Encoding, KeyFormatType, U
 
 def servers() -> dict[str, Options]:
     """Each server, by what the program calls it, with its options."""
-    standard = options()
+    # KMIP_PROFILE is the second server's here: the first has none.
+    standard = dataclasses.replace(options(), profile=None)
     product, _, version = (variable("KMIP_PROFILE") or "Cosmian KMS 5.30.0").rpartition(" ")
     # A profile the library does not have, or a version it was not prepared
     # for, is an error here, before anything is sent: its message names the
@@ -386,8 +390,10 @@ want the certificate in any case). The password is not in the `repr` of
 | several (`[Version.V2_1, Version.V2_0]`) | Agrees on the newest of those the server also has. |
 | one (`[Version.V2_1]`) | Speaks that one, without asking: for a server that does not answer *Discover Versions*. |
 
-`client.version` is the version agreed, as a number: `Version.V2_1` is
-`0x0201`, the major in the high byte and the minor in the low. Every
+`client.version` is the version agreed, a `Version`: `str()` and an
+f-string write it as people do (`2.1`), and it is a number too,
+`Version.V2_1` being `0x0201` (the major in the high byte, the minor in the
+low). Every
 request is then checked against that version before it is sent, and what
 it does not have is refused as `InvalidRequest` with `is_not_in_version`
 ([versioning](../versioning.md)). A server that speaks none of them raises
@@ -404,7 +410,12 @@ answer = client.query(
 )
 print([value_name(Tag.OPERATION, operation) for operation in answer.operations or ()])
 spoken = client.discover_versions().protocol_versions or ()  # items: Protocol Version structures
+print([str(item.get_protocol_version()) for item in spoken])  # ['2.1', '2.0']: each a Version
 ```
+
+A server may list versions the library does not speak (1.4): each is a
+`Version` too, named `V1_4`, written `1.4`. To ask for some versions only,
+`client.discover_versions(protocol_versions=[Item.protocol_version(Version.V2_1)])`.
 
 What a server says it supports and what it does are not always the same:
 the [verification battery](../../verifications/python/README.md) tries
@@ -414,8 +425,8 @@ everything and writes what it found.
 
 | Option | Default | Says |
 |---|---|---|
-| `timeout_ms` | 30 000 | How long to wait for each read and write, in milliseconds. Negative: for ever. |
-| `connect_timeout_ms` | `timeout_ms` | How long to wait for the connection to open. |
+| `timeout_ms` | 30 000 | How long to wait for each read and write (the TLS handshake, a request, each read of its answer), in milliseconds; also for the connection to open when `connect_timeout_ms` is not set. Negative: for ever. |
+| `connect_timeout_ms` | `timeout_ms` | How long to wait for the connection to open (TCP, for each address of the host). When set, it is what opening waits, and `timeout_ms` what everything after it waits ([which wins](settings.md#waiting)). |
 | `retry` | one more try, at once, of what only reads | When to send a request again after the connection failed (`Retry`). |
 | `connection` | `Connection.PERSISTENT` | One connection kept open, or one per request (`Connection.PER_REQUEST`). |
 

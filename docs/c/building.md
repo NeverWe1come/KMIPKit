@@ -121,6 +121,28 @@ unpacked anywhere: its `kmipkit.pc` finds the rest from where it is
 `@rpath/libkmipkit_c.1.dylib`, so a program finds it through its rpath.
 It is what the archive of a release holds.
 
+### From the archive of a release
+
+The archive of a release (`kmipkit_c-X.Y.Z-<platform>.tar.gz`,
+[what it holds](../releases.md#what-a-release-contains)) is that tree:
+unpack it anywhere and point pkg-config at it.
+
+```bash
+tar -xzf kmipkit_c-X.Y.Z-linux-x86_64.tar.gz      # into kmipkit_c-X.Y.Z-linux-x86_64/
+KMIPKIT=$PWD/kmipkit_c-X.Y.Z-linux-x86_64
+export PKG_CONFIG_PATH=$KMIPKIT/lib/pkgconfig
+cc -std=c11 program.c $(pkg-config --cflags --libs kmipkit) -Wl,-rpath,$KMIPKIT/lib -o program
+```
+
+Its `kmipkit.pc` gives where the headers and the library are, not where the
+program finds the library when it runs: pkg-config files do not carry an
+rpath, so `--libs` adds none. Without `-Wl,-rpath,<archive>/lib` the
+program links and then stops when it starts, as below; any fix of the
+next section works, with `<archive>/lib` as the directory. A program that
+is shipped carries the library with it (next to it, with
+`-Wl,-rpath,'$ORIGIN'` on Linux or `@executable_path` on macOS) or installs
+it where the system's loader looks.
+
 ### Finding the shared library when the program runs
 
 Linking is not enough: when it starts, the program looks for

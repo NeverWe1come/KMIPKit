@@ -20,11 +20,15 @@ fragments below use a connected `client` ([connecting](connecting.md)).
 ## The life of a key
 
 A key on a KMIP server has a *state*. It is created Pre-Active (nobody can
-use it yet), becomes Active, and must be revoked (Deactivated or
-Compromised) before it can be destroyed. The server enforces the order.
+use it yet), becomes Active, and is revoked (Deactivated or Compromised)
+when it is retired. KMIP destroys an object only in the Pre-Active or
+Deactivated state (KMIP 2.1 §6.1.15), so an Active key is revoked first: that
+works with every server, and records why. The library does not check the
+state; the server does, and not every server follows the rule (Cosmian KMS
+5.30.0 destroys an Active key).
 
 ```python
-from kmipkit import Attributes, Item
+from kmipkit import Attributes, RevocationReason
 from kmipkit.constants import (
     CryptographicAlgorithm,
     CryptographicUsageMask,
@@ -52,12 +56,9 @@ client.activate(unique_identifier=key_id)               # usable from now on
 # Rotate: a new key with the same attributes; the server links the two.
 rotated = client.re_key(unique_identifier=key_id).unique_identifier
 
-# Retire: revoke says why; only then can it be destroyed.
-reason = Item.structure(
-    Tag.REVOCATION_REASON,
-    Item.enumeration(Tag.REVOCATION_REASON_CODE, RevocationReasonCode.CESSATION_OF_OPERATION),
-)
-client.revoke(unique_identifier=key_id, revocation_reason=reason)
+# Retire: revoke says why, then destroy.
+reason = RevocationReason(RevocationReasonCode.CESSATION_OF_OPERATION, "the contract ended")
+client.revoke(unique_identifier=key_id, revocation_reason=reason.to_item())
 client.destroy(unique_identifier=key_id)
 ```
 
@@ -132,23 +133,16 @@ by_name = client.locate(attributes=Attributes().add_name("payments-2026")).uniqu
 
 ## Getting keys in and out
 
-**Bringing a key in** is *Register*, with the object as an `Item`:
+**Bringing a key in** is *Register*, with the object as an `Item`.
+`SymmetricKey` and its `KeyBlock` build it from named fields:
 
 ```python
-from kmipkit import Attributes, Item
-from kmipkit.constants import CryptographicAlgorithm, KeyFormatType, ObjectType, Tag
+from kmipkit import Attributes, KeyBlock, SymmetricKey
+from kmipkit.constants import CryptographicAlgorithm, KeyFormatType, ObjectType
 
 material = bytearray(32)  # the key, from wherever it comes
-symmetric_key = Item.structure(
-    Tag.SYMMETRIC_KEY,
-    Item.structure(
-        Tag.KEY_BLOCK,
-        Item.enumeration(Tag.KEY_FORMAT_TYPE, KeyFormatType.RAW),
-        Item.structure(Tag.KEY_VALUE, Item.byte_string(Tag.KEY_MATERIAL, material)),
-        Item.enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES),
-        Item.integer(Tag.CRYPTOGRAPHIC_LENGTH, 256),
-    ),
-)
+block = KeyBlock(KeyFormatType.RAW, material, CryptographicAlgorithm.AES, 256)
+symmetric_key = SymmetricKey(block).to_item()
 material[:] = bytes(len(material))  # the item has its own copy; erase this one
 registered = client.register(
     object_type=ObjectType.SYMMETRIC_KEY,
@@ -156,6 +150,21 @@ registered = client.register(
     attributes=Attributes().add_name("imported-key"),
 )
 ```
+
+The other objects of *Register* are built the same way, each with its
+`ObjectType`:
+
+| Object | Built with | Usually |
+|---|---|---|
+| *Symmetric Key* | `SymmetricKey(KeyBlock(...))` | `KeyFormatType.RAW` |
+| *Private Key* | `PrivateKey(KeyBlock(...))` | `KeyFormatType.PKCS_8` |
+| *Public Key* | `PublicKey(KeyBlock(...))` | `KeyFormatType.X_509` (SubjectPublicKeyInfo) |
+| *Secret Data* | `SecretData(SecretDataType.PASSWORD, KeyBlock(...))` | `KeyFormatType.OPAQUE` |
+| *Certificate* | `Certificate(CertificateType.X_509, der)` | DER |
+
+They are the item `Item.structure(Tag.SYMMETRIC_KEY, Item.structure(Tag.KEY_BLOCK,
+...))` would be ([items](requests.md#items)); the
+`repr` of a `KeyBlock` leaves its key material out.
 
 **Taking it out in the clear** is *Get*; `key_bytes` reads the key out of
 the object whatever format the server sent it in. A server gives a key out
@@ -171,7 +180,7 @@ Specification* that names the key to wrap it with. AES Key Wrap without
 encoding gives what any implementation of RFC 3394 unwraps:
 
 ```python
-from kmipkit import Item
+from kmipkit import CryptographicParameters, Item
 from kmipkit.constants import (
     BlockCipherMode,
     CryptographicAlgorithm,
@@ -187,11 +196,10 @@ specification = Item.structure(
         Tag.ENCRYPTION_KEY_INFORMATION,
         # Inside an item the identifier has the type of the connection's version.
         Item.unique_identifier(Tag.UNIQUE_IDENTIFIER, wrapping_key, client.version),
-        Item.structure(
-            Tag.CRYPTOGRAPHIC_PARAMETERS,
-            Item.enumeration(Tag.BLOCK_CIPHER_MODE, BlockCipherMode.NISTKEYWRAP),
-            Item.enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES),
-        ),
+        CryptographicParameters(
+            block_cipher_mode=BlockCipherMode.NISTKEYWRAP,
+            cryptographic_algorithm=CryptographicAlgorithm.AES,
+        ).to_item(),
     ),
     Item.enumeration(Tag.ENCODING_OPTION, EncodingOption.NO_ENCODING),
 )
@@ -242,7 +250,9 @@ der = value.get_bytes() if value is not None else None   # the certificate, in D
 Without an issuer the certificate is self-signed with the private key of
 the pair. A certificate request made elsewhere is given as
 `certificate_request_type` and `certificate_request_value` instead of the
-public key. Servers differ in how they read the subject: Cosmian KMS reads
-it from a structure of its own, which
-[`certificate.py`](../../bindings/python/examples/certificate.py) builds with
-`kmipkit.vendors` when `KMIP_VENDOR=cosmian` ([vendors](vendors.md)).
+public key. Servers differ in how they read the subject: Cosmian KMS 5.30.0
+refuses the attributes of KMIP for it and reads a structure of its own,
+`Cosmian.CertificateAttributes` of `kmipkit.vendors`
+([vendors](vendors.md#cosmian-kms-the-subject-of-a-certificate)), which
+[`certificate.py`](../../bindings/python/examples/certificate.py) sends
+when `KMIP_VENDOR=cosmian`.

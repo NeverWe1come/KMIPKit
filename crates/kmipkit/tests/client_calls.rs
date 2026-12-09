@@ -6,7 +6,7 @@ mod fake;
 use std::collections::BTreeSet;
 
 use fake::Shared;
-use kmipkit::client::UnreadableAttributes;
+use kmipkit::client::{MaskNames, Sent, Settings, UnreadableAttributes};
 use kmipkit::protocol::attributes::{Attribute, CryptographicParameters, RevocationReason};
 use kmipkit::protocol::credential::{Credential, Ticket};
 use kmipkit::protocol::message::{ResponseBatchItem, ResponseHeader, ResponseMessage};
@@ -22,7 +22,7 @@ use kmipkit::spec::{
     QueryFunction, ResultReason, ResultStatus, RevocationReasonCode, SplitKeyMethod, Tag,
     TicketType,
 };
-use kmipkit::transport::{self, Transport};
+use kmipkit::transport::{self, Encoding, Transport};
 use kmipkit::ttlv::{Ttlv, Value};
 use kmipkit::{Client, Error, Version, ttlv};
 
@@ -220,6 +220,49 @@ fn response(version: Version, item: ResponseBatchItem) -> Vec<u8> {
         batch_items: vec![item],
     };
     ttlv::encode(&message.encode().unwrap()).unwrap()
+}
+
+/// A transport that answers with the same bytes and says it carries TTLV.
+struct SaysTtlv(Vec<u8>);
+
+impl Transport for SaysTtlv {
+    fn exchange(&mut self, _request: &[u8]) -> Result<Vec<u8>, transport::Error> {
+        Ok(self.0.clone())
+    }
+
+    fn encoding(&self) -> Option<Encoding> {
+        Some(Encoding::Ttlv)
+    }
+}
+
+#[test]
+fn a_transport_that_says_its_encoding_gets_hints_that_fit_it() {
+    let version = Version::V2_1;
+    let refused = ResponseBatchItem {
+        result_status: ResultStatus::OperationFailed.into(),
+        result_reason: Some(ResultReason::UnknownEnumeration.into()),
+        result_message: Some("Invalid value for integer hex String: Encrypt|Decrypt".into()),
+        payload: None,
+        ..ResponseBatchItem::success(Operation::Create, vec![])
+    };
+    // Over TTLV a mask is a number: the hint is about the values.
+    let mut client = Client::over(SaysTtlv(response(version, refused.clone())), version);
+    let error = client.create_aes_key(256).send().unwrap_err();
+    let Error::Server {
+        sent: Some(sent), ..
+    } = &error
+    else {
+        panic!("the refusal says how the request was written: {error:?}");
+    };
+    assert_eq!(sent.encoding, Encoding::Ttlv);
+    let hint = error.hint().unwrap();
+    assert!(hint.contains("check the values given"), "{hint}");
+    assert!(!hint.contains("mask_names"), "{hint}");
+
+    // A transport that does not say: the hint covers both cases.
+    let mut client = Client::over(Canned(response(version, refused)), version);
+    let error = client.create_aes_key(256).send().unwrap_err();
+    assert!(matches!(error, Error::Server { sent: None, .. }));
 }
 
 #[test]
@@ -424,6 +467,7 @@ fn errors_say_what_may_fix_them() {
         status: ResultStatus::OperationFailed.into(),
         reason: Some(reason.into()),
         message: Some(message.into()),
+        sent: None,
     };
     // As Cosmian KMS answers a name it does not read, over JSON.
     let names = server(
@@ -443,6 +487,15 @@ fn errors_say_what_may_fix_them() {
     let hint = masks.hint().unwrap();
     assert!(hint.contains("MaskNames::Number"), "{hint}");
     assert!(hint.contains("ClientBuilder::profile"), "{hint}");
+    // As Cosmian KMS 5.30.0 refuses a mask by name in a JSON request.
+    let hexadecimal = server(
+        ResultReason::InvalidMessage,
+        "Invalid value for integer hex String: Encrypt|Decrypt (should start with 0x) at line 1 \
+         column 853",
+    );
+    let hint = hexadecimal.hint().unwrap();
+    assert!(hint.contains("MaskNames::Number"), "{hint}");
+    assert!(hint.contains("profiles::cosmian_kms(\"5.30.0\")"), "{hint}");
     let denied = server(ResultReason::PermissionDenied, "no");
     assert!(denied.hint().unwrap().contains("identity_files"));
     // Nothing to add to an error that says it all.
@@ -451,6 +504,78 @@ fn errors_say_what_may_fix_them() {
         None
     );
     assert_eq!(Error::NotPerformed.hint(), None);
+
+    // The hint fits how the request was written.
+    let profile = kmipkit::profiles::cosmian_kms("5.30.0").unwrap();
+    let written = |reason: ResultReason, message: &str, sent: Sent| Error::Server {
+        status: ResultStatus::OperationFailed.into(),
+        reason: Some(reason.into()),
+        message: Some(message.into()),
+        sent: Some(Box::new(sent)),
+    };
+    let unknown =
+        "Failed to parse RequestMessage: Unknown enumeration value: 0x00003039 for ObjectType";
+    // TTLV has no names: a value the server does not know is the value.
+    let ttlv = written(
+        ResultReason::UnknownEnumeration,
+        unknown,
+        Sent::new(Encoding::Ttlv, Settings::new(), Some(profile)),
+    );
+    let hint = ttlv.hint().unwrap();
+    assert!(hint.contains("check the values given"), "{hint}");
+    assert!(
+        !hint.contains("JSON") && !hint.contains("EnumerationNames"),
+        "{hint}"
+    );
+    assert!(!hint.contains("profile"), "{hint}");
+    // JSON without a profile: the setting, and the profiles.
+    let mask = "Invalid value for integer hex String: Encrypt|Decrypt (should start with 0x)";
+    let json = written(
+        ResultReason::InvalidMessage,
+        mask,
+        Sent::new(Encoding::Json, Settings::new(), None),
+    );
+    let hint = json.hint().unwrap();
+    assert!(hint.starts_with("the server may not read masks"), "{hint}");
+    assert!(hint.contains("MaskNames::Number"), "{hint}");
+    assert!(hint.contains("ClientBuilder::profile"), "{hint}");
+    // A connection with the profile, whose call wrote masks by name: the
+    // setting alone.
+    let overridden = written(
+        ResultReason::InvalidMessage,
+        mask,
+        Sent::new(
+            Encoding::Json,
+            Settings::new().mask_names(MaskNames::ByName),
+            Some(profile),
+        ),
+    );
+    let hint = overridden.hint().unwrap();
+    assert!(hint.contains("MaskNames::Number"), "{hint}");
+    assert!(!hint.contains("ClientBuilder::profile"), "{hint}");
+    // Masks already written as numbers: not the reason.
+    let numbers = written(
+        ResultReason::InvalidMessage,
+        mask,
+        Sent::new(
+            Encoding::Json,
+            Settings::new().mask_names(MaskNames::Number),
+            None,
+        ),
+    );
+    assert_eq!(numbers.hint(), None);
+    // What a server that does not follow KMIP sends points at the profiles
+    // too.
+    let unreadable = Error::UnreadableAttributes {
+        attributes: Vec::new(),
+        error: protocol::Error::Invalid {
+            tag: Tag::ShortUniqueIdentifier.into(),
+            reason: "must be a Byte String".into(),
+        },
+    };
+    let hint = unreadable.hint().unwrap();
+    assert!(hint.contains("UnreadableAttributes::Keep"), "{hint}");
+    assert!(hint.contains("profiles::cosmian_kms(\"5.30.0\")"), "{hint}");
 
     let handshake = Error::Transport(transport::Error::Handshake("unknown ca".into()));
     assert!(handshake.hint().unwrap().contains("ca_file"));

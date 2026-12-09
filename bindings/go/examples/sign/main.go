@@ -17,10 +17,11 @@ import (
 // relying on what the server does by default, gives the same signature
 // scheme on every server.
 func pss() *kmipkit.Item {
-	return kmipkit.Structure(kmipkit.TagCryptographicParameters,
-		kmipkit.Enumeration(kmipkit.TagPaddingMethod, kmipkit.PaddingMethodPSS),
-		kmipkit.Enumeration(kmipkit.TagHashingAlgorithm, kmipkit.HashingAlgorithmSHA256),
-		kmipkit.Enumeration(kmipkit.TagCryptographicAlgorithm, kmipkit.CryptographicAlgorithmRSA))
+	return kmipkit.CryptographicParameters{
+		PaddingMethod:          kmipkit.PaddingMethodPSS,
+		HashingAlgorithm:       kmipkit.HashingAlgorithmSHA256,
+		CryptographicAlgorithm: kmipkit.CryptographicAlgorithmRSA,
+	}.Item()
 }
 
 // verify says whether signature is the signature of data, as the server says.

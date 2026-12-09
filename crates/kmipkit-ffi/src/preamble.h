@@ -31,6 +31,11 @@
  *   pool of them (kmip_pool), a list of attributes (kmip_attributes), a batch
  *   (kmip_batch) and an item of a message (kmip_item), with which any
  *   structure of KMIP that the header does not spell out is built and read.
+ *   The structures almost every program builds have a function that makes
+ *   the item from named fields: kmip_item_name, kmip_item_revocation_reason,
+ *   kmip_item_cryptographic_parameters, kmip_item_cryptographic_domain_parameters,
+ *   kmip_item_key_block with kmip_item_symmetric_key and the other objects
+ *   of Register, kmip_item_cosmian_certificate_attributes for Cosmian KMS.
  *
  * THE RULES
  *
@@ -56,7 +61,8 @@
  *
  *   What the caller gives is only read during the call. Nothing given is
  *   kept, except where a function says it takes ownership (kmip_item_add,
- *   kmip_attributes_add_item, kmip_attributes_add_raw) and the functions of
+ *   kmip_attributes_add_item, kmip_attributes_add_raw, the key block given
+ *   to kmip_item_symmetric_key and the like) and the functions of
  *   a trace, a completion, a transport or a handler, which must stay valid,
  *   with the `user` given with them, as long as what uses them.
  *

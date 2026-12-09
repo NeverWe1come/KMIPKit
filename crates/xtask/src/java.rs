@@ -221,9 +221,18 @@ fn generate(root: &Path) -> Result<Vec<(String, String)>, String> {
         .filter(|c| c.package == "vendors")
         .map(|c| c.class.as_str())
         .collect();
+    // The classes of the package written by hand: the structures a product
+    // reads in a form of its own (`CosmianCertificateAttributes`).
+    let mut written: Vec<String> = java_files(&root.join(OUT).join("vendors"))?
+        .iter()
+        .filter(|path| fs::read_to_string(path).is_ok_and(|text| !text.starts_with(NOTICE)))
+        .filter_map(|path| path.file_stem()?.to_str().map(str::to_string))
+        .filter(|class| class != "package-info")
+        .collect();
+    written.sort();
     files.push((
         "vendors/package-info.java".into(),
-        package_info("vendors", &vendors_package_docs(&products)),
+        package_info("vendors", &vendors_package_docs(&products, &written)),
     ));
     let c_constants = read(CONSTANTS_HEADER)?;
     let names = c_names(root, &files, &header, &operations, &constants, &c_constants)?;
@@ -277,11 +286,9 @@ fn spec_package_docs() -> Vec<String> {
     .collect()
 }
 
-fn vendors_package_docs(products: &[&str]) -> Vec<String> {
-    let links: Vec<String> = products
-        .iter()
-        .map(|class| format!("{{@link io.github.kmipkit.vendors.{class}}}"))
-        .collect();
+fn vendors_package_docs(products: &[&str], written: &[String]) -> Vec<String> {
+    let link = |class: &str| format!("{{@link io.github.kmipkit.vendors.{class}}}");
+    let links: Vec<String> = products.iter().map(|class| link(class)).collect();
     let mut docs: Vec<String> = [
         "What vendors add to KMIP: one class per product the library has the tables",
         "of, with its tags and the values it adds to the enumerations of the",
@@ -301,6 +308,14 @@ fn vendors_package_docs(products: &[&str]) -> Vec<String> {
     .map(|line| line.to_string())
     .collect();
     docs.push(format!("<p>The products: {}.", links.join(", ")));
+    if !written.is_empty() {
+        let written: Vec<String> = written.iter().map(|class| link(class)).collect();
+        docs.push(String::new());
+        docs.push(format!(
+            "<p>The structures a product reads in a form of its own, built from named fields (written by hand): {}.",
+            written.join(", ")
+        ));
+    }
     docs
 }
 
@@ -369,9 +384,12 @@ fn member(sources: &BTreeMap<String, String>, class: &str, method: &str) -> Opti
     if found.is_none()
         && record
         && text.lines().any(|line| {
-            line.trim()
-                .trim_end_matches(&[',', ')'][..])
-                .ends_with(&format!(" {method}"))
+            // The last component is followed by `) implements Response {`.
+            let line = line.trim();
+            let line = line
+                .split_once(')')
+                .map_or(line, |(component, _)| component);
+            line.trim_end_matches(',').ends_with(&format!(" {method}"))
         })
     {
         return Some(format!("{class}.{method}()"));
@@ -523,6 +541,43 @@ fn c_names(
             ),
         ] {
             names.insert(structure, class);
+        }
+    }
+    // The fields of the operations named alone (`maximum_items` of Locate,
+    // `unread_attributes` of every response): the setter or accessor of
+    // the one class that has it (`LocateRequest.maximumItems`) or, when
+    // several do, the member alone if they agree (`unreadAttributes()`).
+    let mut bare: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for operation in operations {
+        let payloads = [
+            (operation.request_class(), &operation.request),
+            (operation.response_class(), &operation.response),
+        ];
+        for (class, payload) in payloads {
+            let fields = payload.fields.iter().map(|field| field.name.as_str());
+            let common = (class == operation.response_class()).then_some(COMMON.iter().copied());
+            for field in fields.chain(common.into_iter().flatten()) {
+                if !field.contains('_') {
+                    continue;
+                }
+                if let Some(java) = member(&sources, &class, &lower_camel(field)) {
+                    bare.entry(field.to_string()).or_default().insert(java);
+                }
+            }
+        }
+    }
+    for (field, javas) in bare {
+        let java = if javas.len() == 1 {
+            javas.into_iter().next()
+        } else {
+            let members: BTreeSet<&str> = javas
+                .iter()
+                .filter_map(|java| java.split_once('.').map(|(_, member)| member))
+                .collect();
+            (members.len() == 1).then(|| members.into_iter().next().unwrap_or_default().to_string())
+        };
+        if let Some(java) = java {
+            names.entry(field).or_insert(java);
         }
     }
     // The exported functions.

@@ -183,15 +183,15 @@ type clientAttribute struct {
 
 func buildAlternativeName(*session) *kmipkit.Item {
 	return kmipkit.Structure(kmipkit.TagAlternativeName,
-		kmipkit.TextString(kmipkit.TagAlternativeNameValue, "kmipkit-interop-alternative"),
+		kmipkit.Text(kmipkit.TagAlternativeNameValue, "kmipkit-interop-alternative"),
 		kmipkit.Enumeration(kmipkit.TagAlternativeNameType,
 			kmipkit.AlternativeNameTypeUninterpretedTextString))
 }
 
 func buildApplicationInformation(*session) *kmipkit.Item {
 	return kmipkit.Structure(kmipkit.TagApplicationSpecificInformation,
-		kmipkit.TextString(kmipkit.TagApplicationNamespace, "kmipkit-interop"),
-		kmipkit.TextString(kmipkit.TagApplicationData, "application data"))
+		kmipkit.Text(kmipkit.TagApplicationNamespace, "kmipkit-interop"),
+		kmipkit.Text(kmipkit.TagApplicationData, "application data"))
 }
 
 func buildParameters(*session) *kmipkit.Item {
@@ -217,10 +217,10 @@ func rotateName(s *session, value string) *kmipkit.Item {
 	// A structure with a value and a type in KMIP 2.x, like Name; KMIP 3.0
 	// made it a Text String.
 	if s.version() == kmipkit.Version30 {
-		return kmipkit.TextString(kmipkit.TagRotateName, value)
+		return kmipkit.Text(kmipkit.TagRotateName, value)
 	}
 	return kmipkit.Structure(kmipkit.TagRotateName,
-		kmipkit.TextString(kmipkit.TagRotateNameValue, value),
+		kmipkit.Text(kmipkit.TagRotateNameValue, value),
 		kmipkit.Enumeration(kmipkit.TagRotateNameType, kmipkit.RotateNameTypeUninterpretedTextString))
 }
 
@@ -268,9 +268,9 @@ func buildUsageLimits(*session) *kmipkit.Item {
 
 func buildVendorAttribute(*session) *kmipkit.Item {
 	return kmipkit.Structure(kmipkit.TagAttribute,
-		kmipkit.TextString(kmipkit.TagVendorIdentification, "kmipkit"),
-		kmipkit.TextString(kmipkit.TagAttributeName, "interop"),
-		kmipkit.TextString(kmipkit.TagAttributeValue, "a vendor value"))
+		kmipkit.Text(kmipkit.TagVendorIdentification, "kmipkit"),
+		kmipkit.Text(kmipkit.TagAttributeName, "interop"),
+		kmipkit.Text(kmipkit.TagAttributeValue, "a vendor value"))
 }
 
 var clientAttributes = []clientAttribute{
@@ -451,7 +451,7 @@ var clientAttributes = []clientAttribute{
 		settable: settableAtCreation},
 	{row: "Vendor Attribute",
 		printed: "Vendor(VendorAttribute { vendor_identification: \"kmipkit\", attribute_name: " +
-			"\"interop\", attribute_value: Some(TextString(\"a vendor value\")) })",
+			"\"interop\", attribute_value: Some(Text(\"a vendor value\")) })",
 		tag:      kmipkit.TagAttribute,
 		kind:     valueBuilt,
 		build:    buildVendorAttribute,
@@ -464,7 +464,7 @@ func (a *clientAttribute) item(s *session) *kmipkit.Item {
 	case valueDate:
 		return kmipkit.DateTime(a.tag, time.Unix(a.number, 0))
 	case valueText:
-		return kmipkit.TextString(a.tag, a.text)
+		return kmipkit.Text(a.tag, a.text)
 	case valueBoolean:
 		return kmipkit.Boolean(a.tag, a.number != 0)
 	case valueEnumeration:
@@ -625,7 +625,7 @@ func (s *session) revokeAsCompromised(id string) bool {
 		UniqueIdentifier: kmipkit.TextID(id),
 		RevocationReason: kmipkit.Structure(kmipkit.TagRevocationReason,
 			kmipkit.Enumeration(kmipkit.TagRevocationReasonCode, kmipkit.RevocationReasonCodeKeyCompromise),
-			kmipkit.TextString(kmipkit.TagRevocationMessage, "kmipkit interoperability test")),
+			kmipkit.Text(kmipkit.TagRevocationMessage, "kmipkit interoperability test")),
 		CompromiseOccurrenceDate: &compromisedAt,
 	}, &kmipkit.RevokeResponse{})
 }
@@ -669,14 +669,14 @@ func (f fixture) make(s *session) (string, bool) {
 		}
 		return s.register(kmipkit.Structure(kmipkit.TagCertificate,
 			kmipkit.Enumeration(kmipkit.TagCertificateType, kmipkit.CertificateTypeX509),
-			kmipkit.ByteString(kmipkit.TagCertificateValue, der)), nil)
+			kmipkit.Bytes(kmipkit.TagCertificateValue, der)), nil)
 	case fixtureIssuedCertificate:
 		certificate, _, _, ok := s.selfSigned(attributeCertificateName)
 		return certificate, ok
 	case fixtureOpaqueObject:
 		return s.register(kmipkit.Structure(kmipkit.TagOpaqueObject,
 			kmipkit.Enumeration(kmipkit.TagOpaqueDataType, attributeOpaqueDataType),
-			kmipkit.ByteString(kmipkit.TagOpaqueDataValue, kitBytes(95, 64))), nil)
+			kmipkit.Bytes(kmipkit.TagOpaqueDataValue, kitBytes(95, 64))), nil)
 	}
 	return "", false
 }
@@ -895,7 +895,7 @@ func rotateNameAsText(s *session) bool {
 		Attributes: kmipkit.NewAttributes().
 			Add(kmipkit.Enumeration(kmipkit.TagCryptographicAlgorithm, kmipkit.CryptographicAlgorithmAES)).
 			AddInteger(kmipkit.TagCryptographicLength, 256).
-			AddRaw(kmipkit.TextString(kmipkit.TagRotateName, value)).
+			AddRaw(kmipkit.Text(kmipkit.TagRotateName, value)).
 			Add(kmipkit.Mask(kmipkit.TagCryptographicUsageMask, cipherUsage)),
 	}, created) {
 		return false

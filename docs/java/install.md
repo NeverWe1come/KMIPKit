@@ -63,6 +63,55 @@ the native library and of the test server
 (`cargo build -p kmipkit-ffi -p kmipkit-test-server`); without the flag,
 `mvn install` runs them ([how it is tested](internals.md#how-it-is-tested)).
 
+## From the files of a release
+
+A release is two GitHub releases of the repository: the jar's, tagged
+`java-vX.Y.Z`, and the native library's, tagged `c-vA.B.C`, each with its
+own version ([what a release contains](../releases.md#what-a-release-contains)).
+Check what you download against the release's `SHA256SUMS` and its
+attestations first ([checking a download](../releases.md#checking-a-download)).
+
+**The jar.** The `java-vX.Y.Z` release has `kmipkit-X.Y.Z.jar`,
+`kmipkit-X.Y.Z-sources.jar`, `kmipkit-X.Y.Z-javadoc.jar` and
+`kmipkit-X.Y.Z.pom`: the files Maven Central serves. To use them from Maven
+or Gradle before they are there, or without it, put them in the local Maven
+repository:
+
+```bash
+mvn install:install-file -Dfile=kmipkit-0.1.0.jar -DpomFile=kmipkit-0.1.0.pom \
+    -Dsources=kmipkit-0.1.0-sources.jar -Djavadoc=kmipkit-0.1.0-javadoc.jar
+```
+
+The project then depends on `io.github.kmipkit:kmipkit` as in
+[the next section](#in-a-maven-or-gradle-project). A program run by hand
+needs only the jar, on the class path; the jar has no dependency.
+
+**The native library.** The jar has none: it comes from the archive of a
+`c-vA.B.C` release for the platform the program runs on,
+`kmipkit_c-A.B.C-<platform>.tar.gz` (`.zip` on Windows), of the ABI the jar
+was generated for, the release it was generated against or a newer one
+([the library and the jar](#the-library-and-the-jar)). Unpack it anywhere: the library is one file of
+it, and the JVM is given that **file**:
+
+| Platform | The file, in the unpacked archive | |
+|---|---|---|
+| Linux | `lib/libkmipkit_c.so` | Links to the system's OpenSSL 3. |
+| macOS | `lib/libkmipkit_c.dylib` | OpenSSL inside. |
+| Windows | `bin/kmipkit_c.dll` | OpenSSL inside. |
+
+```bash
+tar -xzf kmipkit_c-0.1.0-linux-x86_64.tar.gz
+java --enable-native-access=ALL-UNNAMED \
+     -Dkmipkit.library.path=$PWD/kmipkit_c-0.1.0-linux-x86_64/lib/libkmipkit_c.so \
+     -cp kmipkit-0.1.0.jar:app.jar app.Main
+```
+
+`-Dkmipkit.library.path` names the file, not its directory
+([finding the native library](#finding-the-native-library)). The headers,
+the static library and `kmipkit.pc` of the archive are for C programs:
+Java needs none of them. [What to ship](#what-to-ship) is the same as for
+a build.
+
 ## In a Maven or Gradle project
 
 The coordinates are **`io.github.kmipkit:kmipkit:<version>`**. The group

@@ -75,6 +75,13 @@ Guide: [connecting](connecting.md).
 | `connect_timeout_ms` | As `timeout_ms` | `.connect_timeout` |
 | `pool_wait_ms` | For as long as it takes (0 and negative are the same) | `.pool_wait` |
 
+`timeout_ms` bounds each read and each write (the TLS handshake, writing a
+request, each part of reading its response) and, unless
+`connect_timeout_ms` is set, opening the connection; `connect_timeout_ms`
+bounds only opening the TCP connection, for each address of the host. Each
+is a limit on one wait, not on a whole call
+([timeouts](../connections.md#timeouts)).
+
 ### Trying again: `kmip_retry`
 
 | Field | Default | In [configuration.md](../configuration.md#trying-again) |

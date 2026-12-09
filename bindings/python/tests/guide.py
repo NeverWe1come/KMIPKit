@@ -39,11 +39,13 @@ from kmipkit import (
     Batch,
     Call,
     Client,
+    CryptographicParameters,
     Event,
     Handler,
     Id,
     InvalidResponse,
     Item,
+    KeyBlock,
     KmipError,
     Options,
     Pool,
@@ -51,6 +53,7 @@ from kmipkit import (
     Refusal,
     ServerError,
     Settings,
+    SymmetricKey,
     mask_describe,
     operations,
     respond,
@@ -189,6 +192,40 @@ def _items() -> None:
 
 
 @part
+def _structures() -> None:
+    # [structures]
+    from kmipkit import RevocationReason
+    from kmipkit.constants import HashingAlgorithm, RevocationReasonCode
+
+    # The structures built most, from named fields: each gives the item a
+    # request takes, the one Item.structure would make by hand.
+    parameters = CryptographicParameters(
+        padding_method=PaddingMethod.PSS,
+        hashing_algorithm=HashingAlgorithm.SHA_256,
+        salt_length=32,
+    )
+    print(parameters.to_item().describe())
+    reason = RevocationReason(RevocationReasonCode.KEY_COMPROMISE, "laptop lost")
+    print(reason.to_item().describe())
+    block = KeyBlock(KeyFormatType.RAW, bytes(32), CryptographicAlgorithm.AES, 256)
+    print(block)  # the key material is left out
+    print(SymmetricKey(block).to_item().describe())  # and a Byte String shows its size
+    # [/structures]
+
+
+@part
+def _versions() -> None:
+    # [versions]
+    # A Protocol Version, as Discover Versions lists them, read as a Version.
+    spoken = Item.protocol_version(Version.V2_1)
+    version = spoken.get_protocol_version()
+    print(version, repr(version), version == Version.V2_1)
+    older = Item.protocol_version(0x0104).get_protocol_version()  # one the library does not speak
+    print(older, repr(older))
+    # [/versions]
+
+
+@part
 def _attributes() -> None:
     # [attributes]
     attributes = (
@@ -223,10 +260,7 @@ def _offline() -> None:
     # A client over a transport that sends nothing: every request can be
     # validated and previewed in the version given, without a server.
     client = Client.over(Recorder(), Version.V2_1)
-    parameters = Item.structure(
-        Tag.CRYPTOGRAPHIC_PARAMETERS,
-        Item.enumeration(Tag.BLOCK_CIPHER_MODE, BlockCipherMode.GCM),
-    )
+    parameters = CryptographicParameters(block_cipher_mode=BlockCipherMode.GCM).to_item()
     encrypt = operations.EncryptRequest(
         unique_identifier="key-1",
         cryptographic_parameters=parameters,
@@ -269,6 +303,24 @@ def _vendors() -> None:
     print(hex(vendor_tag("cosmian", "CertificateAttributes")))
     print(hex(vendor_value("Cosmian KMS", Tag.BLOCK_CIPHER_MODE, "GCMSIV")))
     # [/vendors]
+
+
+@part
+def _cosmian_certificate() -> None:
+    # [cosmian-certificate]
+    from kmipkit.vendors import Cosmian
+
+    # The subject of the certificate Certify makes, as Cosmian KMS 5.30.0
+    # reads it: its own structure, every field written, the empty ones too.
+    subject = Cosmian.CertificateAttributes(
+        subject_cn="payments.example.com", subject_o="Example", subject_c="ES"
+    )
+    item = subject.to_item()
+    print(len(item), "fields:")
+    print("\n".join(line.rstrip() for line in item.describe().splitlines()[:4]))
+    attributes = Attributes().add_item(item)  # what client.certify(attributes=...) takes
+    print(len(attributes))
+    # [/cosmian-certificate]
 
 
 # ---------------------------------------------------------------------------
@@ -355,8 +407,7 @@ def _https_json() -> None:
     # [https-json]
     settings = dataclasses.replace(options, port=https_port, https=True, encoding=Encoding.JSON)
     with Client(settings) as client:
-        version = client.version
-        print(f"HTTPS and JSON, KMIP {version >> 8}.{version & 0xFF}")
+        print(f"HTTPS and JSON, KMIP {client.version}")
     # [/https-json]
 
 
@@ -469,7 +520,7 @@ def _values() -> None:
         lambda: Client(Options(host="kms.example.com", port=70000)),
         lambda: Item.integer(Tag.CRYPTOGRAPHIC_LENGTH, 2**40),
         lambda: Item.boolean(Tag.SENSITIVE, "no"),  # type: ignore[arg-type]
-        lambda: Item.byte_string(Tag.KEY_MATERIAL, 32),  # type: ignore[arg-type]
+        lambda: Item.bytes(Tag.KEY_MATERIAL, 32),  # type: ignore[arg-type]
         lambda: Attributes().add_text(Tag.OBJECT_GROUP, "a\0b"),
         lambda: client.get(unique_identifier=7),  # type: ignore[arg-type]
     ]
@@ -678,16 +729,8 @@ def _handler() -> None:
     # The server's side of it, in this process: a client whose messages
     # `respond` answers with the handler.
     handler = Keys()
-    key = Item.structure(
-        Tag.SYMMETRIC_KEY,
-        Item.structure(
-            Tag.KEY_BLOCK,
-            Item.enumeration(Tag.KEY_FORMAT_TYPE, KeyFormatType.RAW),
-            Item.structure(Tag.KEY_VALUE, Item.byte_string(Tag.KEY_MATERIAL, bytes(32))),
-            Item.enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES),
-            Item.integer(Tag.CRYPTOGRAPHIC_LENGTH, 256),
-        ),
-    )
+    block = KeyBlock(KeyFormatType.RAW, bytes(32), CryptographicAlgorithm.AES, 256)
+    key = SymmetricKey(block).to_item()
     with Client.over(LoopBack(handler), Version.V2_1) as server:
         server.put(unique_identifier="key-1", put_function=PutFunction.NEW, object=key)
         try:

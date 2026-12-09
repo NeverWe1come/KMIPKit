@@ -480,7 +480,11 @@ deploy`. The profile `release` of `bindings/java/pom.xml`:
   (`autoPublish`); it is on Maven Central within about half an hour.
 
 The pom has what Central requires: name, description, URL, licence,
-developer, SCM, and the sources and Javadoc jars.
+developer, SCM, and the sources and Javadoc jars. The pom published, in the
+release and on Central, is the one `flatten-maven-plugin` writes to
+`bindings/java/target/kmipkit-X.Y.Z.pom`: only those elements and the
+dependencies, without this repository's build settings (paths to the
+native library, test settings, plugins).
 
 Before the first release ([what is set up](#what-is-set-up)):
 

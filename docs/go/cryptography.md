@@ -20,11 +20,18 @@ and come back. Results that may be secret (a plaintext, random bytes) are a
 
 ## Encrypt and decrypt
 
+How a key is used is said in its *Cryptographic Parameters*:
+`kmipkit.CryptographicParameters` has a field for each of the structure's,
+every one optional (an enumeration left at 0, a number or a Boolean left
+nil, bytes left nil are not sent), and its `Item` is the `*Item` the
+requests take, written in the order of the specification.
+
 ```go
 func gcm() *kmipkit.Item {
-	return kmipkit.Structure(kmipkit.TagCryptographicParameters,
-		kmipkit.Enumeration(kmipkit.TagBlockCipherMode, kmipkit.BlockCipherModeGCM),
-		kmipkit.Enumeration(kmipkit.TagCryptographicAlgorithm, kmipkit.CryptographicAlgorithmAES))
+	return kmipkit.CryptographicParameters{
+		BlockCipherMode:        kmipkit.BlockCipherModeGCM,
+		CryptographicAlgorithm: kmipkit.CryptographicAlgorithmAES,
+	}.Item()
 }
 
 func roundTrip(ctx context.Context, client *kmipkit.Client, key kmipkit.ID, plaintext, associated []byte) error {
@@ -43,7 +50,7 @@ func roundTrip(ctx context.Context, client *kmipkit.Client, key kmipkit.ID, plai
 		UniqueIdentifier:                      key,
 		CryptographicParameters:               gcm(),
 		Data:                                  kmipkit.DataBytes(encrypted.Data),
-		IvCounterNonce:                        encrypted.IvCounterNonce,
+		IVCounterNonce:                        encrypted.IVCounterNonce,
 		AuthenticatedEncryptionTag:            encrypted.AuthenticatedEncryptionTag,
 		AuthenticatedEncryptionAdditionalData: associated,
 	})
@@ -59,9 +66,11 @@ func roundTrip(ctx context.Context, client *kmipkit.Client, key kmipkit.ID, plai
 ```
 
 The server chose the IV and returned it. A program that must choose it
-gives `IvCounterNonce` to *Encrypt*; most servers refuse a GCM IV of the
+gives `IVCounterNonce` to *Encrypt*; most servers refuse a GCM IV of the
 wrong length. With no `CryptographicParameters`, the server uses those
-the key was created with, if it has any. `examples/encrypt` does the
+the key was created with, if it has any. A field of KMIP 3.0
+(`Deterministic`, `KEMAlgorithm`...) makes a request of an older version
+fail before it is sent, with `Error.NotInVersion`. `examples/encrypt` does the
 same, and then shows that decrypting with other additional data is
 refused: an `*Error` of the kind `StatusServer`, whose text is the
 server's.
@@ -70,10 +79,11 @@ server's.
 
 ```go
 func pss() *kmipkit.Item {
-	return kmipkit.Structure(kmipkit.TagCryptographicParameters,
-		kmipkit.Enumeration(kmipkit.TagPaddingMethod, kmipkit.PaddingMethodPSS),
-		kmipkit.Enumeration(kmipkit.TagHashingAlgorithm, kmipkit.HashingAlgorithmSHA256),
-		kmipkit.Enumeration(kmipkit.TagCryptographicAlgorithm, kmipkit.CryptographicAlgorithmRSA))
+	return kmipkit.CryptographicParameters{
+		PaddingMethod:          kmipkit.PaddingMethodPSS,
+		HashingAlgorithm:       kmipkit.HashingAlgorithmSHA256,
+		CryptographicAlgorithm: kmipkit.CryptographicAlgorithmRSA,
+	}.Item()
 }
 
 func signAndVerify(ctx context.Context, client *kmipkit.Client, private, public kmipkit.ID, document []byte) (bool, error) {
@@ -112,12 +122,12 @@ private key needs `CryptographicUsageMaskSign`, the public key
 ```go
 func macHashRandom(ctx context.Context, client *kmipkit.Client, key kmipkit.ID, message []byte) error {
 	// A message authentication code, and its check.
-	mac, err := client.Mac(ctx, &kmipkit.MacRequest{UniqueIdentifier: key, Data: kmipkit.DataBytes(message)})
+	mac, err := client.MAC(ctx, &kmipkit.MACRequest{UniqueIdentifier: key, Data: kmipkit.DataBytes(message)})
 	if err != nil {
 		return err
 	}
-	checked, err := client.MacVerify(ctx, &kmipkit.MacVerifyRequest{
-		UniqueIdentifier: key, Data: kmipkit.DataBytes(message), MacData: mac.MacData})
+	checked, err := client.MACVerify(ctx, &kmipkit.MACVerifyRequest{
+		UniqueIdentifier: key, Data: kmipkit.DataBytes(message), MACData: mac.MACData})
 	if err != nil {
 		return err
 	}
@@ -125,8 +135,9 @@ func macHashRandom(ctx context.Context, client *kmipkit.Client, key kmipkit.ID, 
 
 	// A digest: no key, the algorithm in the parameters.
 	digest, err := client.Hash(ctx, &kmipkit.HashRequest{
-		CryptographicParameters: kmipkit.Structure(kmipkit.TagCryptographicParameters,
-			kmipkit.Enumeration(kmipkit.TagHashingAlgorithm, kmipkit.HashingAlgorithmSHA256)),
+		CryptographicParameters: kmipkit.CryptographicParameters{
+			HashingAlgorithm: kmipkit.HashingAlgorithmSHA256,
+		}.Item(),
 		Data: kmipkit.DataBytes(message),
 	})
 	if err != nil {
@@ -135,7 +146,7 @@ func macHashRandom(ctx context.Context, client *kmipkit.Client, key kmipkit.ID, 
 	fmt.Println("digest:", len(digest.Data), "bytes")
 
 	// Random bytes from the server's generator.
-	random, err := client.RngRetrieve(ctx, &kmipkit.RngRetrieveRequest{DataLength: 32})
+	random, err := client.RNGRetrieve(ctx, &kmipkit.RNGRetrieveRequest{DataLength: 32})
 	if err != nil {
 		return err
 	}
@@ -186,8 +197,8 @@ func encryptInParts(ctx context.Context, client *kmipkit.Client, key kmipkit.ID,
 ```
 
 Each response has the ciphertext of what the server could process so far.
-`DecryptRequest`, `SignRequest`, `SignatureVerifyRequest`, `MacRequest`,
-`MacVerifyRequest` and `HashRequest` have the same three fields. Not every
+`DecryptRequest`, `SignRequest`, `SignatureVerifyRequest`, `MACRequest`,
+`MACVerifyRequest` and `HashRequest` have the same three fields. Not every
 server streams; a *Query* with `QueryFunctionQueryCapabilities` is where a
 server says whether it does. The largest message the library reads is a
 setting, 16 MiB by default

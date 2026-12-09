@@ -92,7 +92,7 @@ impl Pool {
         let mut state = self.lock();
         let builder = loop {
             match self.next(&mut state) {
-                Next::Idle(client) => return Ok(self.lend(client)),
+                Next::Idle(client) => return Ok(self.lend(*client)),
                 Next::Open(builder) => break *builder,
                 Next::Full => {
                     let returned = &self.shared.returned;
@@ -123,7 +123,7 @@ impl Pool {
     pub fn try_get(&self) -> Option<Result<PooledClient, Error>> {
         let mut state = self.lock();
         match self.next(&mut state) {
-            Next::Idle(client) => Some(Ok(self.lend(client))),
+            Next::Idle(client) => Some(Ok(self.lend(*client))),
             Next::Open(builder) => {
                 drop(state);
                 Some(self.open(*builder))
@@ -155,7 +155,7 @@ impl Pool {
     /// counted the connection it is about to open.
     fn next(&self, state: &mut State) -> Next {
         if let Some(client) = state.idle.pop() {
-            return Next::Idle(client);
+            return Next::Idle(Box::new(client));
         }
         if state.open >= self.shared.size {
             return Next::Full;
@@ -193,8 +193,10 @@ impl Pool {
     }
 }
 
+/// What [`Pool::next`] decides. The client is boxed, as the builder is:
+/// the enum lives only until it is matched.
 enum Next {
-    Idle(Client),
+    Idle(Box<Client>),
     Open(Box<ClientBuilder>),
     Full,
 }

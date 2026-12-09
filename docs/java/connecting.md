@@ -22,8 +22,17 @@ static void connect() {
 }
 ```
 
-That is TTLV over TLS on port 5696, which every KMIP server offers. The rest
-of this page is what to add when the server wants something else. Every
+That is TTLV over TLS on port 5696, which every KMIP server offers. A
+server that does not follow KMIP in everything also needs its profile, one
+line more ([a server's profile](#a-servers-profile)):
+
+```java
+static Client toCosmian(ClientOptions options) {
+    return Client.connect(options.profile(Profile.find("Cosmian KMS", "5.30.0")));
+}
+```
+
+The rest of this page is what to add when the server wants something else. Every
 setter, with its default, is in [settings](settings.md); when to change each
 is in [configuration.md](../configuration.md).
 
@@ -384,8 +393,17 @@ ClientOptions fixed = new ClientOptions().host("kms.example.com")
     .versions(KmipVersion.V2_1);
 ```
 
-`client.version()` says which one the connection speaks. The methods are the
-same in every version. What a version does not have is refused before it is
+`client.version()` says which one the connection speaks. All those the
+server lists, those this library does not speak too, are in its answer to
+*Discover Versions*, which `ProtocolVersion` reads:
+
+```java
+List<ProtocolVersion> listed = ProtocolVersion.all(
+    client.discoverVersions(new DiscoverVersionsRequest()).protocolVersions());
+System.out.println("the server speaks KMIP " + listed);    // [2.1, 2.0, 1.4]
+```
+
+The methods are the same in every version. What a version does not have is refused before it is
 sent, with a `KmipException` whose `isNotInVersion()` is true
 ([versioning.md](../versioning.md)).
 
@@ -408,8 +426,8 @@ it does not have with a `KmipException` of the kind `SERVER`, whose
 A client waits 30 seconds for each read and write unless told otherwise
 (`.timeout(Duration)`, `.connectTimeout(Duration)`), opens its connection
 again when it is lost, and sends again only the requests that only read.
-The rules are in [connections.md](../connections.md); the setters in
-[settings](settings.md#waiting).
+The rules are in [connections.md](../connections.md); the setters, which
+of them applies to what and which wins, in [settings](settings.md#waiting).
 
 ```java
 ClientOptions patient = new ClientOptions().host("kms.example.com")

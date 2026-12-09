@@ -59,10 +59,12 @@ impl Client {
     /// it reconnects nothing and repeats nothing. A client made by the
     /// builder does both.
     pub fn over(transport: impl AsyncTransport + 'static, version: Version) -> Client {
+        let mut core = Core::new(version);
+        core.encoding = transport.encoding();
         Client {
             transport: Some(Box::new(transport)),
             connector: None,
-            core: Core::new(version),
+            core,
         }
     }
 
@@ -207,7 +209,7 @@ impl Client {
         options: &CallOptions,
     ) -> Result<Ttlv, Error> {
         let result = self.exchange_raw(request, options).await;
-        self.core.traced(result)
+        self.core.traced(result, &options.settings)
     }
 
     async fn exchange_raw<O: Operation>(
@@ -251,7 +253,7 @@ impl Client {
         options: &CallOptions,
     ) -> Result<O::Response, Error> {
         let result = self.exchange(request, true, options).await;
-        self.core.traced(result)
+        self.core.traced(result, &options.settings)
     }
 
     async fn exchange<O: Operation>(
@@ -387,9 +389,10 @@ impl Batch<'_, Client> {
         let (client, mut sealed) = self.seal();
         sealed.message.header.credentials = client.core.credentials.clone();
         let response = client.round_trip(&sealed.message, &sealed.settings).await;
-        let (response, raw) = client.core.traced(response)?;
+        let (response, raw) = client.core.traced(response, &sealed.settings)?;
         let unreadable = client.core.unreadable(&sealed.settings);
-        sealed.results(response, raw, unreadable)
+        let sent = client.core.sent(&sealed.settings);
+        sealed.results(response, raw, unreadable, sent)
     }
 }
 

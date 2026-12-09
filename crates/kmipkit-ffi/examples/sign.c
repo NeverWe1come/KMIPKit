@@ -10,21 +10,17 @@
 /*
  * RSASSA-PSS with SHA-256. Saying it in every request, instead of relying
  * on what the server does by default, gives the same signature scheme on
- * every server. *Cryptographic Parameters* is built as an item; the caller
- * frees it.
+ * every server. *Cryptographic Parameters* is an item made from named
+ * fields; the caller frees it.
  */
 static kmip_item *pss(void)
 {
-    kmip_item *parameters = kmip_item_structure(KMIP_TAG_CRYPTOGRAPHIC_PARAMETERS);
-    bool added = true;
-    /* In any order: the library writes the fields as the specification orders them. */
-    added &= kmip_item_add(parameters, kmip_item_enumeration(KMIP_TAG_PADDING_METHOD,
-                                                             KMIP_PADDING_METHOD_PSS));
-    added &= kmip_item_add(parameters, kmip_item_enumeration(KMIP_TAG_HASHING_ALGORITHM,
-                                                             KMIP_HASHING_ALGORITHM_SHA_256));
-    added &= kmip_item_add(parameters, kmip_item_enumeration(KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM,
-                                                             KMIP_CRYPTOGRAPHIC_ALGORITHM_RSA));
-    if (!added) {
+    kmip_cryptographic_parameters fields = KMIP_CRYPTOGRAPHIC_PARAMETERS_INIT;
+    fields.padding_method = KMIP_PADDING_METHOD_PSS;
+    fields.hashing_algorithm = KMIP_HASHING_ALGORITHM_SHA_256;
+    fields.cryptographic_algorithm = KMIP_CRYPTOGRAPHIC_ALGORITHM_RSA;
+    kmip_item *parameters = kmip_item_cryptographic_parameters(&fields);
+    if (parameters == NULL) {
         fprintf(stderr, "could not build the cryptographic parameters\n");
         exit(EXIT_FAILURE);
     }

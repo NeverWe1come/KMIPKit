@@ -30,9 +30,10 @@ func specification(client *kmipkit.Client, wrappingKey string) (*kmipkit.Item, e
 		kmipkit.Enumeration(kmipkit.TagWrappingMethod, kmipkit.WrappingMethodEncrypt),
 		kmipkit.Structure(kmipkit.TagEncryptionKeyInformation,
 			identifier,
-			kmipkit.Structure(kmipkit.TagCryptographicParameters,
-				kmipkit.Enumeration(kmipkit.TagBlockCipherMode, kmipkit.BlockCipherModeNISTKeyWrap),
-				kmipkit.Enumeration(kmipkit.TagCryptographicAlgorithm, kmipkit.CryptographicAlgorithmAES))),
+			kmipkit.CryptographicParameters{
+				BlockCipherMode:        kmipkit.BlockCipherModeNISTKeyWrap,
+				CryptographicAlgorithm: kmipkit.CryptographicAlgorithmAES,
+			}.Item()),
 		// Wrap the key bytes alone, not a TTLV structure around them: what
 		// any other implementation of RFC 3394 unwraps.
 		kmipkit.Enumeration(kmipkit.TagEncodingOption, kmipkit.EncodingOptionNoEncoding)), nil

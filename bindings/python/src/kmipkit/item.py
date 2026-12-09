@@ -13,6 +13,11 @@ cannot be written this way.
         Item.integer(Tag.TAG_LENGTH, 16),
     )
 
+The structures built most have a class with named fields whose
+`to_item()` gives the same item (`kmipkit.structures`:
+`CryptographicParameters(block_cipher_mode=BlockCipherMode.GCM,
+tag_length=16).to_item()`).
+
 An item belongs to Python and is freed (its secrets erased) when it is no
 longer used. What is read from another item (`item[0]`, `child`, `find`,
 iterating) is a copy of that part of it: changing the copy does not change
@@ -21,15 +26,26 @@ the item, and changing the item does not change the copy.
 
 from __future__ import annotations
 
+import builtins
 import weakref
 from collections.abc import Callable, Iterator, Sequence
-from ctypes import byref, c_bool, c_char_p, c_int32, c_int64, c_uint32, c_void_p, string_at
+from ctypes import (
+    byref,
+    c_bool,
+    c_char_p,
+    c_int32,
+    c_int64,
+    c_uint16,
+    c_uint32,
+    c_void_p,
+    string_at,
+)
 from dataclasses import dataclass, field
 from typing import Any, NoReturn
 
 from . import _ffi, _library
 from ._values import buffer, flag, number, text, wipe
-from .constants import Encoding, ItemType, Tag
+from .constants import Encoding, ItemType, Tag, Version
 from .errors import KmipError, check
 
 
@@ -218,7 +234,7 @@ class Item:
         return cls._own(_lib().kmip_item_long_integer(_tag(tag), value))
 
     @classmethod
-    def big_integer(cls, tag: int, value: bytes | int) -> Item:
+    def big_integer(cls, tag: int, value: builtins.bytes | int) -> Item:
         """A Big Integer: the bytes of its two's complement, big endian, or an
         `int`."""
         if isinstance(value, int) and not isinstance(value, bool):
@@ -248,8 +264,8 @@ class Item:
         return cls._own(_lib().kmip_item_text(_tag(tag), _text(value, "a Text String")))
 
     @classmethod
-    def byte_string(cls, tag: int, value: bytes | bytearray | memoryview) -> Item:
-        """A Byte String."""
+    def bytes(cls, tag: int, value: builtins.bytes | bytearray | memoryview) -> Item:
+        """A Byte String (`get_bytes` reads it)."""
         tag = _tag(tag)
         return cls._own(
             _call_with_bytes(
@@ -306,9 +322,21 @@ class Item:
         return cls._own(_lib().kmip_item_name_reference(_tag(tag), value_bytes))
 
     @classmethod
+    def protocol_version(cls, version: int) -> Item:
+        """A *Protocol Version*: what the `protocol_versions` of a Discover
+        Versions request hold. `version` is a `Version` (`Version.V2_1`),
+        or any number 256 * major + minor."""
+        version = number(version, c_uint16, "the version")
+        return cls.structure(
+            Tag.PROTOCOL_VERSION,
+            cls.integer(Tag.PROTOCOL_VERSION_MAJOR, version >> 8),
+            cls.integer(Tag.PROTOCOL_VERSION_MINOR, version & 0xFF),
+        )
+
+    @classmethod
     def decode(
         cls,
-        data: bytes | bytearray | memoryview,
+        data: builtins.bytes | bytearray | memoryview,
         encoding: int = Encoding.TTLV,
         naming: Naming | None = None,
     ) -> Item:
@@ -449,10 +477,20 @@ class Item:
         text = _lib().kmip_item_get_text(self._handle)
         return string_at(text.data, text.len).decode("utf-8") if text.data else None
 
-    def get_bytes(self) -> bytes | None:
+    def get_bytes(self) -> builtins.bytes | None:
         """The bytes of a Byte String or Big Integer."""
         data = _lib().kmip_item_get_bytes(self._handle)
         return string_at(data.data, data.len) if data.data else None
+
+    def get_protocol_version(self) -> Version | None:
+        """The version a *Protocol Version* says (one of the
+        `protocol_versions` of a Discover Versions response), as a
+        `Version`: `str()` writes it `"2.1"`. A version the library does not
+        speak (1.4) is a `Version` too. None if the item is not a Protocol
+        Version."""
+        out = c_uint32()
+        ok = _lib().kmip_item_get_protocol_version(self._handle, byref(out))
+        return Version(out.value) if ok else None
 
     @property
     def value(self) -> Any:
@@ -485,7 +523,7 @@ class Item:
         credential."""
         return _take_string(_lib().kmip_item_describe(self._handle)) or ""
 
-    def encode(self, encoding: int = Encoding.TTLV, naming: Naming | None = None) -> bytes:
+    def encode(self, encoding: int = Encoding.TTLV, naming: Naming | None = None) -> builtins.bytes:
         """The item in TTLV, or the UTF-8 text of JSON or XML."""
         encoding = number(encoding, c_uint32, "the encoding")
         out = _new_buffer()
@@ -501,7 +539,7 @@ class Item:
         check(status, error)
         return _take_buffer(out)
 
-    def key_bytes(self, version: int) -> bytes:
+    def key_bytes(self, version: int) -> builtins.bytes:
         """The key (or secret) of an object as bytes: what is inside the *Key
         Material* of a Symmetric Key, a Secret Data, a key in PKCS #8... as
         long as it is not wrapped. `version` is the one of the client that

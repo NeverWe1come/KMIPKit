@@ -72,6 +72,14 @@ pub trait AsyncTransport: Send {
     fn close(&mut self) -> Closing<'_> {
         Box::pin(async {})
     }
+
+    /// The encoding the messages travel in on the connection, if the
+    /// transport knows it. The client tells it with a refusal of the server
+    /// ([`client::Sent`](crate::client::Sent)), for a hint that fits how
+    /// the request was written. `None`, the default: not known.
+    fn encoding(&self) -> Option<Encoding> {
+        None
+    }
 }
 
 impl<T: AsyncTransport + ?Sized> AsyncTransport for Box<T> {
@@ -85,6 +93,10 @@ impl<T: AsyncTransport + ?Sized> AsyncTransport for Box<T> {
 
     fn close(&mut self) -> Closing<'_> {
         (**self).close()
+    }
+
+    fn encoding(&self) -> Option<Encoding> {
+        (**self).encoding()
     }
 }
 
@@ -266,6 +278,10 @@ impl AsyncTlsTransport {
 }
 
 impl AsyncTransport for AsyncTlsTransport {
+    fn encoding(&self) -> Option<Encoding> {
+        Some(self.encoding)
+    }
+
     fn exchange_keeping_text<'a>(&'a mut self, request: &'a [u8]) -> Exchange<'a> {
         Box::pin(self.exchange(request, None))
     }
@@ -375,6 +391,10 @@ impl AsyncHttpsTransport {
 }
 
 impl AsyncTransport for AsyncHttpsTransport {
+    fn encoding(&self) -> Option<Encoding> {
+        Some(self.encoding)
+    }
+
     fn exchange_keeping_text<'a>(&'a mut self, request: &'a [u8]) -> Exchange<'a> {
         Box::pin(self.exchange(request, None))
     }

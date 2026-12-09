@@ -98,6 +98,10 @@ of a new module.
 //
 //	KMIP_HOST=kms.example.com KMIP_CA=ca.pem KMIP_CERT=client.pem KMIP_KEY=client.key \
 //	    go run ./examples/quickstart
+//
+// With a server this library has a profile for, name it in KMIP_PROFILE,
+// the product and then its version: KMIP_PROFILE="Cosmian KMS 5.30.0".
+// Without one the client speaks standard KMIP.
 package main
 
 import (
@@ -106,6 +110,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 
 	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
 )
@@ -142,6 +147,21 @@ func run(ctx context.Context) error {
 	options.CAFile = os.Getenv("KMIP_CA")
 	options.CertificateFile = os.Getenv("KMIP_CERT")
 	options.KeyFile = os.Getenv("KMIP_KEY")
+
+	// A server that needs more than KMIP says (Cosmian KMS, for one) is named
+	// by its profile, which sets what it needs. A server that follows KMIP
+	// needs none.
+	if named := os.Getenv("KMIP_PROFILE"); named != "" {
+		product, version := "", named
+		if space := strings.LastIndex(named, " "); space >= 0 {
+			product, version = named[:space], named[space+1:]
+		}
+		profile, err := kmipkit.FindProfile(product, version)
+		if err != nil {
+			return err
+		}
+		options.Profile = profile
+	}
 
 	// Connecting agrees on the newest KMIP version both ends speak. Close
 	// frees the connection when run returns.
@@ -238,12 +258,37 @@ export KMIP_CA=ca.pem                                # who signed the server's c
 export KMIP_CERT=client.pem KMIP_KEY=client.key      # who you are, if the server asks
 ```
 
+**When the server is a product the library has a profile for** (today
+Cosmian KMS 5.30.0), say so in the `Options`: the library then writes and
+reads what that product needs where it departs from KMIP, and nothing else
+changes in the program
+([a server's profile](go/connecting.md#a-servers-profile)):
+
+```go
+func connectToCosmianKMS() (*kmipkit.Client, error) {
+	profile, err := kmipkit.FindProfile("Cosmian KMS", "5.30.0")
+	if err != nil {
+		return nil, err // a product or a version the library has no profile for
+	}
+	return kmipkit.Connect(&kmipkit.Options{
+		Host:            "kms.example.com",
+		CAFile:          "ca.pem",
+		CertificateFile: "client.pem",
+		KeyFile:         "client.key",
+		Profile:         profile,
+	})
+}
+```
+
+Without it, the library writes what KMIP says, and a server that departs
+from KMIP answers with an error whose hint names the profile to use.
+
 **When it fails** it says why, and usually what to check:
 
 <!-- go-error-hint: untrusted -->
 ```text
 error: kmipkit: TLS: TLS handshake failed: the handshake failed: error:0A000086:SSL routines:tls_post_process_server_certificate:certificate verify failed:../ssl/statem/statem_clnt.c:2124:: self-signed certificate in certificate chain
-hint: check `Options`: `CAFile` must be the authority that signed the server's certificate, `ServerName` the name in it if that is not the host, and `CertificateFile` and `KeyFile` the certificate the server expects from this client.
+hint: check `Options`: `Options.CAFile` must be the authority that signed the server's certificate, `Options.ServerName` the name in it if that is not the host, and `Options.CertificateFile` and `Options.KeyFile` the certificate the server expects from this client.
 ```
 
 That one is a missing `KMIP_CA`. The text after `kmipkit:` is the kind of
@@ -305,7 +350,7 @@ func newKey(ctx context.Context, options *kmipkit.Options) (kmipkit.ID, error) {
 
 The names are the specification's in Go's case: *Re-key* is
 `client.ReKey(ctx, &kmipkit.ReKeyRequest{...})`, *Unique Identifier* is
-`UniqueIdentifier`, *MAC Verify* is `MacVerify`.
+`UniqueIdentifier`, *MAC Verify* is `MACVerify`.
 
 Every block of Go in these pages is a whole function or type that compiles
 against the package; the tests of the binding compile and vet them all, and
