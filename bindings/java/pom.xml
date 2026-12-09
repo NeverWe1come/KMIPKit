@@ -27,14 +27,20 @@
     </license>
   </licenses>
 
+  <!-- Maven Central asks for a developer; the maintainer, by the GitHub
+       account (docs/evaluating/governance.md). -->
   <developers>
     <developer>
-      <name>The KMIPKit contributors</name>
+      <id>NeverWe1come</id>
+      <name>NeverWe1come</name>
+      <url>https://github.com/NeverWe1come</url>
     </developer>
   </developers>
 
   <scm>
     <url>https://github.com/NeverWe1come/KMIPKit</url>
+    <connection>scm:git:https://github.com/NeverWe1come/KMIPKit.git</connection>
+    <developerConnection>scm:git:ssh://git@github.com/NeverWe1come/KMIPKit.git</developerConnection>
   </scm>
 
   <properties>
@@ -175,6 +181,57 @@
   </build>
 
   <profiles>
+    <!-- Publishing to Maven Central, through the Central Portal: what the
+         job maven-central of .github/workflows/release.yml runs,
+         `mvn -P release deploy`. Signs the pom and the three jars with
+         the key in the environment variable MAVEN_GPG_KEY (passphrase:
+         MAVEN_GPG_PASSPHRASE), with Bouncy Castle, so that no gpg is
+         needed; adds the checksums; uploads the bundle with the token of
+         the server `central` of settings.xml, and waits until Central has
+         validated it, which then publishes it by itself.
+         `-DskipUpload=true` makes the bundle and stops there
+         (target/central-publishing/central-bundle.zip); docs/releases.md,
+         "Maven Central", says how to check it. -->
+    <profile>
+      <id>release</id>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-gpg-plugin</artifactId>
+            <version>3.2.8</version>
+            <executions>
+              <execution>
+                <id>sign</id>
+                <phase>verify</phase>
+                <goals>
+                  <goal>sign</goal>
+                </goals>
+                <configuration>
+                  <signer>bc</signer>
+                  <!-- The passphrase from the environment, never from a
+                       property or settings.xml; no gpg-agent on a runner. -->
+                  <bestPractices>true</bestPractices>
+                  <useAgent>false</useAgent>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+          <plugin>
+            <groupId>org.sonatype.central</groupId>
+            <artifactId>central-publishing-maven-plugin</artifactId>
+            <version>0.12.0</version>
+            <extensions>true</extensions>
+            <configuration>
+              <publishingServerId>central</publishingServerId>
+              <deploymentName>kmipkit ${project.version}</deploymentName>
+              <autoPublish>true</autoPublish>
+              <waitUntil>validated</waitUntil>
+            </configuration>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
     <profile>
       <id>macos</id>
       <activation>

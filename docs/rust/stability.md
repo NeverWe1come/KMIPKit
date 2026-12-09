@@ -11,7 +11,7 @@ is what they mean for a Rust program.
 | | Today |
 |---|---|
 | Version | `0.1.0` in `crates/kmipkit/Cargo.toml`, the crate's own: the C library and the bindings have theirs ([releases](../releases.md#five-packages-five-versions)). |
-| Releases | None made yet. The release workflow builds them, tagged `rust-vX.Y.Z`, with the `.crate` file and an SBOM. Nothing on crates.io (no account yet), no documentation on docs.rs. |
+| Releases | None made yet. The release workflow builds them, tagged `rust-vX.Y.Z`, with the `.crate` file and an SBOM, and publishes the crate to crates.io ([releases](../releases.md#cratesio)), from where docs.rs builds its documentation. Nothing on crates.io or docs.rs yet. |
 | Changelog | [`crates/kmipkit/CHANGELOG.md`](../../crates/kmipkit/CHANGELOG.md); what exists is under *Unreleased*. |
 | Compatibility promise | Semantic Versioning by compatibility. While the version is 0.x, a PATCH never breaks and a MINOR may, saying how in the changelog ([what a version number says](../releases.md#what-a-version-number-says)). Between two releases, the interface can change from one commit to the next. |
 
@@ -158,7 +158,8 @@ to change ([how](../evaluating/adoption.md#keeping-it-behind-an-interface-of-you
 ## What does not exist
 
 - A release or a tag (the release workflow exists; none has been made
-  yet), a crate on crates.io, hosted rustdoc.
+  yet), a crate on crates.io (the workflow publishes it with its first
+  release), hosted rustdoc.
 - A deprecation policy before 1.0. From 1.0 on, what is deprecated is said
   one MINOR before it is removed ([what is supported](../releases.md#what-is-supported)).
 - A check of semantic versioning by a machine: no `cargo-semver-checks` or

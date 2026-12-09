@@ -1,8 +1,10 @@
 # Versions and releases
 
 What a version of KMIPKit means, what a release contains and how to check
-a download, how releases are made, and what is supported. The reasons are
-in [decision 0021](decisions/0021-versions-and-releases.md). (How the
+a download, how releases are made, what is published to which registry,
+and what is supported. The reasons are in
+[decision 0021](decisions/0021-versions-and-releases.md) and, for the
+registries, [decision 0025](decisions/0025-publishing-to-registries.md). (How the
 library handles the versions *of KMIP* is another page:
 [versioning.md](versioning.md).)
 
@@ -12,7 +14,7 @@ library handles the versions *of KMIP* is another page:
 |---|---|
 | Versions | Each published package has its own, all `0.1.0`. |
 | Releases | Built by CI ([`release.yml`](../.github/workflows/release.yml)); none made yet. The first release of each package is made by hand. |
-| Registries | None: nothing on crates.io, Maven Central or PyPI yet ([Registries](#registries)). The Go module is fetched from the repository by its tag. |
+| Registries | Nothing published yet. When a package is released, the release workflow publishes it: the crate to crates.io, the jars to Maven Central, the sdist and wheels to PyPI; the Go module is fetched by its tag. Each registry needs a setup the maintainer makes once; [what is set up](#what-is-set-up) says where it stands. |
 | Changelogs | One per package, each with what exists under *Unreleased*. |
 | ABI of the C library | `1` (`KMIP_ABI_VERSION`). |
 
@@ -137,11 +139,11 @@ workflow from the tagged commit, after the tests of that commit passed.
 
 | Package | Files |
 |---|---|
-| `rust` | `kmipkit-X.Y.Z.crate` (what `cargo package` makes; `cargo publish` would upload it); `kmipkit-X.Y.Z.cdx.json`, the SBOM (CycloneDX). |
+| `rust` | `kmipkit-X.Y.Z.crate` (what `cargo package` makes, and what crates.io serves: [crates.io](#cratesio)); `kmipkit-X.Y.Z.cdx.json`, the SBOM (CycloneDX). |
 | `c` | One archive per platform, `kmipkit_c-X.Y.Z-<platform>.tar.gz` (`.zip` on Windows): `include/` (the three headers), the shared and the static library, `lib/pkgconfig/kmipkit.pc` (it finds the rest from where it is: unpack anywhere), `LICENSE`, `CHANGELOG.md`, a `README.txt`. Two SBOMs: `kmipkit_c-X.Y.Z-system-openssl.cdx.json` (Linux) and `-vendored-openssl.cdx.json` (macOS, Windows). |
-| `java` | `kmipkit-X.Y.Z.jar`, `-sources.jar`, `-javadoc.jar` and the pom. No native library inside: it needs the C library. |
-| `python` | The sdist (no native library) and a wheel per platform carrying `kmipkit_c` in `kmipkit/_lib/`; the SBOM of that library. |
-| `go` | The tag and the notes: which C release, and which ABI, it needs. Go fetches the module by its tag. |
+| `java` | `kmipkit-X.Y.Z.jar`, `-sources.jar`, `-javadoc.jar` and the pom: the files published to [Maven Central](#maven-central), there with a GPG signature each. No native library inside: it needs the C library. |
+| `python` | The sdist (no native library) and a wheel per platform carrying `kmipkit_c` in `kmipkit/_lib/`, the files published to [PyPI](#pypi); the SBOM of that library. |
+| `go` | The tag and the notes: which C release, and which ABI, it needs. Go fetches the module by its tag ([Go](#go)). |
 
 The platforms of the C library and of the wheels:
 
@@ -194,6 +196,48 @@ gh attestation verify kmipkit_c-0.1.0-linux-x86_64.tar.gz \
 this repository, and prints the workflow and the commit. The SBOM lists
 every crate compiled into the file, with its version and licence.
 
+What a registry serves is the same files, and each registry has a check of
+its own:
+
+| Registry | The same file as the release | Its own check |
+|---|---|---|
+| crates.io | The `.crate` is the one in `SHA256SUMS`: the field `cksum` of the version in crates.io's [index](https://index.crates.io/km/ip/kmipkit) is its SHA-256. | cargo checks `cksum` on every download. |
+| PyPI | The sdist and the wheels are the files of the release, uploaded as they are. | An attestation of each file (PEP 740), made by this workflow; pypi.org shows it on the file's page. |
+| Maven Central | The jars and the pom, built again from the tagged commit, are checked to be the release's byte for byte before they are signed. | A GPG signature (`.asc`) of each file, by the project's key ([below](#a-signature-from-maven-central)). |
+
+### A signature from Maven Central
+
+Every file of `io.github.kmipkit:kmipkit` on Maven Central has a signature
+next to it (`kmipkit-X.Y.Z.jar.asc`), made with the project's release key:
+
+| | |
+|---|---|
+| Key | RSA 4096, user ID `KMIPKit releases` (no e-mail address) |
+| Fingerprint | `29C3 5306 94DB 0505 89F3  54BC B1B0 80DF FD2C 1A70` |
+| Valid | From 2026-12-09 to 2031-12-08 |
+| The public key | [`docs/release-signing-key.asc`](release-signing-key.asc) in this repository |
+
+It signs the files published to Maven Central and nothing else: not the
+GitHub releases (whose files have GitHub's attestations), not commits.
+
+```sh
+gpg --import docs/release-signing-key.asc           # from a clone, or the file's raw URL
+gpg --fingerprint 29C3530694DB050589F354BCB1B080DFFD2C1A70
+gpg --verify kmipkit-0.1.0.jar.asc kmipkit-0.1.0.jar
+```
+
+`gpg --verify` says `Good signature from "KMIPKit releases"`, with the
+fingerprint above, and warns that the key is not certified by anyone you
+trust: it is not, and whether to trust it is yours to decide, by comparing
+the fingerprint with this page (on GitHub, over HTTPS) and with the file.
+
+The key was also sent to the key servers. On 2026-12-09
+`gpg --keyserver hkps://keys.openpgp.org --recv-keys 29C3530694DB050589F354BCB1B080DFFD2C1A70`
+did not import it: keys.openpgp.org publishes a user ID only with a
+verified e-mail address, and this one has none, so it serves the key
+without one, which gpg skips (`contains no user ID - skipped`).
+keyserver.ubuntu.com did not find it yet. Use the file.
+
 ## Making a release
 
 A release is one commit to `master`, and CI does the rest.
@@ -211,6 +255,10 @@ A release is one commit to `master`, and CI does the rest.
    yet and has been released before, builds its files and makes its
    GitHub release. A package whose version did not change, or is already
    tagged, is left alone; a run that finds its tags made does nothing.
+4. Then it publishes each package released to its registry
+   ([Registries](#registries)). The jobs of crates.io, PyPI and Maven
+   Central wait until the maintainer approves them (the run's page,
+   *Review deployments*).
 
 **The first release of a package** is not made by itself (a package that
 has never been tagged is skipped, so that nothing is released by
@@ -220,30 +268,285 @@ accident). It is made by hand, from `master`, after step 2:
 # A dry run: builds everything and keeps the files as artifacts of the run.
 gh workflow run release.yml -f package=all -f publish=false
 
-# The release: the same, and the tags and the GitHub releases.
+# The release: the same, the tags and the GitHub releases, then the registry.
 gh workflow run release.yml --ref master -f package=c -f publish=true
 ```
 
 A dry run can be started on any branch, and checks nothing about the other
 workflows; a run with `publish` must be on `master`, and every required
 workflow must have succeeded on its commit. Its summary says, for each
-package, its version, its last release and what the run did.
+package, its version, its last release and what the run did. A dry run
+publishes nothing to any registry; a run with `publish` publishes what it
+releases, so the package's registry is set up first
+([Registries](#registries)).
 
 ## Registries
 
-Not yet. What each needs before the release workflow can publish to it
-(the place for each is marked in [`release.yml`](../.github/workflows/release.yml)):
+When a package is released, the release workflow publishes it to its
+registry, with the files the same run built and attached to the GitHub
+release. **Nothing has been published yet**: no package has been released.
+Each registry needs a setup made once by the maintainer, described below;
+most of it is done ([what is set up](#what-is-set-up)). The reasons are in [decision 0025](decisions/0025-publishing-to-registries.md).
 
-| Registry | What is needed | How it would publish |
+| Package | Registry | Name there | Job | Environment | Authentication |
+|---|---|---|---|---|---|
+| `rust` | crates.io | [`kmipkit`](https://crates.io/crates/kmipkit) | `crates-io` | `crates-io` | The secret `CARGO_REGISTRY_TOKEN` for the first release; then crates.io's trusted publishing ([crates.io](#cratesio)) |
+| `python` | PyPI | [`kmipkit`](https://pypi.org/project/kmipkit/) | `pypi` | `pypi` | PyPI's trusted publishing: no secret ([PyPI](#pypi)) |
+| `java` | Maven Central | `io.github.kmipkit:kmipkit` | `maven-central` | `maven-central` | A Central Portal user token and the project's GPG key, as secrets ([Maven Central](#maven-central)) |
+| `go` | none: proxy.golang.org reads the tag | `github.com/NeverWe1come/KMIPKit/bindings/go` | `go-proxy` | none | None ([Go](#go)) |
+| `c` | none | | | | The GitHub release is the publication ([C](#c)) |
+
+Until a package is published, it is installed from the repository, as each
+language's install page says. Once released, the files of its GitHub
+release can be used directly as well: a wheel with `pip install <url of
+the wheel>`, the jar on a class path, a C archive unpacked anywhere (cargo
+takes no `.crate` file from a URL).
+
+### How the registry jobs run
+
+```mermaid
+flowchart LR
+  build["build: rust, c, java, python"] --> publish["publish: tags, GitHub releases"]
+  publish -->|rust released| crates["crates-io"]
+  publish -->|python released| pypi["pypi"]
+  publish -->|java released| maven["maven-central"]
+  publish -->|go released| proxy["go-proxy"]
+```
+
+- **After the GitHub release, and only then.** The job `publish` says
+  which packages have their release (output `released`); a registry job
+  runs for its package only if it is there. A dry run (`publish=false`)
+  makes no release, so no registry job runs.
+- **With an approval.** The jobs of crates.io, PyPI and Maven Central run
+  in a GitHub environment of their name, which waits for the maintainer to
+  approve it (the run's page, *Review deployments*) and accepts only
+  `master`. `go-proxy` uploads nothing and has none.
+- **Apart.** No registry job needs another: one that fails, or is not
+  approved, stops none of the rest, and the run is marked failed.
+- **Once.** Each job first asks its registry for the version, and does
+  nothing if it is there (PyPI skips the files it has). Starting a run
+  again cannot publish twice.
+- **Started again** with *Re-run failed jobs* on the same run: the run
+  keeps its files (GitHub keeps the artifacts of a run 90 days, unless the
+  repository is set to fewer), and a secret set or a publisher registered
+  since is used. A new run does not do it: it finds the tags and skips the
+  package.
+- **Its summary** says what it published where, with the SHA-256 of each
+  file.
+
+### Environments and secrets
+
+Every secret is set by the maintainer in GitHub's interface, *Settings >
+Environments > (the environment) > Environment secrets > Add environment
+secret*, and nowhere else: never in a file of the repository, a commit, an
+issue, a log or a chat. A secret of an environment is given only to a job
+of that environment, after its approval.
+
+| Environment | Secrets |
+|---|---|
+| `crates-io` | `CARGO_REGISTRY_TOKEN`, for the first release only ([crates.io](#cratesio)) |
+| `pypi` | None ([PyPI](#pypi)) |
+| `maven-central` | `MAVEN_CENTRAL_USERNAME`, `MAVEN_CENTRAL_PASSWORD`, `MAVEN_GPG_PRIVATE_KEY`, `MAVEN_GPG_PASSPHRASE` ([Maven Central](#maven-central)) |
+
+Each has the same protection: *Settings > Environments > (the
+environment)*, *Required reviewers*: the maintainer; *Deployment branches
+and tags*: *Selected branches and tags*, `master`. *Prevent self-review*
+stays off: with one maintainer, the one who starts a release is the one
+who approves it. Each must exist before the first release that needs it:
+a workflow that names an environment that does not exist makes it, without
+any protection.
+
+### What is set up
+
+On 2026-12-09:
+
+| Registry | Done | Still to do |
 |---|---|---|
-| crates.io | An account owning the name `kmipkit`; trusted publishing configured for this repository and `release.yml`. | `cargo publish -p kmipkit --locked`, with the token of crates.io's trusted publishing. |
-| Maven Central | A namespace (`io.github.kmipkit` needs the GitHub organisation `kmipkit`, or another group id); a GPG key; a Central Portal token. The pom needs the Central Portal's publishing plugin and signing. | `mvn deploy`, with the key and token as secrets of a protected environment. |
-| PyPI | A project `kmipkit`; trusted publishing configured for this repository, `release.yml` and an environment `pypi`. | `pypa/gh-action-pypi-publish` over the sdist and the wheels, with no password. |
-| Go | Nothing: the Go module proxy reads the tag. | — |
+| crates.io | The environment `crates-io` (approval, `master` only) and its secret `CARGO_REGISTRY_TOKEN`. | After the first release: trusted publishing, and the token deleted ([crates.io](#cratesio)). |
+| PyPI | The pending publisher (project `kmipkit`, `NeverWe1come/KMIPKit`, `release.yml`, environment `pypi`). | The environment `pypi` with its protection, if it is not made yet. |
+| Maven Central | The environment `maven-central` and its four secrets; the [release key](#a-signature-from-maven-central). | The namespace `io.github.kmipkit`, being verified through the GitHub organisation `KMIPKit`. The key on keyserver.ubuntu.com, where it was not found yet. |
+| Go | Nothing is needed. | |
 
-Until then: the crate and the jar are attached to their releases, the
-wheels can be installed from the release with `pip install <url of the
-wheel>`, and the Go module is `go get`-able by its tag.
+### crates.io
+
+The job checks out the tagged commit and runs `cargo package -p kmipkit
+--locked`. cargo cannot upload a `.crate` made somewhere else, so the job
+checks that the one it makes is the one the `rust` job attached to the
+release: the same file byte for byte (cargo's archives are reproducible),
+or at least the same files inside, else it stops before publishing. Then
+`cargo publish -p kmipkit --locked`, and it downloads what crates.io serves
+and puts both SHA-256 in its summary. docs.rs builds the documentation of
+every crate published on crates.io, with the settings of
+`[package.metadata.docs.rs]` in `crates/kmipkit/Cargo.toml`.
+
+**How it authenticates**: with the secret `CARGO_REGISTRY_TOKEN` of the
+environment when it is set; with crates.io's trusted publishing when it is
+not. The summary says which. The first publish needs the token, because
+crates.io configures trusted publishing only for a crate that exists.
+
+Before the first release (done: [what is set up](#what-is-set-up)):
+
+1. On [crates.io](https://crates.io), sign in with the maintainer's GitHub
+   account and verify the e-mail address (*Account Settings*): crates.io
+   publishes nothing for an account without one.
+2. *Account Settings > API Tokens > New Token*: a name (`KMIPKit first
+   release`), a short expiry, the scopes `publish-new` and
+   `publish-update`, and the crate pattern `kmipkit`.
+3. Paste it as the secret `CARGO_REGISTRY_TOKEN` of the environment
+   `crates-io`.
+
+After the first release, the move to trusted publishing:
+
+1. On crates.io, the crate `kmipkit`, *Settings > Trusted Publishing >
+   Add*, *GitHub*: *Repository owner* `NeverWe1come`, *Repository name*
+   `KMIPKit`, *Workflow filename* `release.yml`, *Environment*
+   `crates-io`.
+2. In GitHub, delete the secret `CARGO_REGISTRY_TOKEN` of the environment
+   `crates-io`.
+3. On crates.io, *Account Settings > API Tokens*: revoke the token.
+
+From then on the job gets a token from crates.io that lasts 30 minutes,
+for this repository, this workflow and this environment only
+([`rust-lang/crates-io-auth-action`](https://github.com/rust-lang/crates-io-auth-action),
+which revokes it when the job ends), and no secret is kept.
+
+### PyPI
+
+The job uploads the sdist and the five wheels the `python` job made (it
+checks there are those six files and no other) with
+[`pypa/gh-action-pypi-publish`](https://github.com/pypa/gh-action-pypi-publish),
+by PyPI's trusted publishing, and with an attestation of each file
+(PEP 740). The summary lists the files PyPI has for the version, with their
+SHA-256.
+
+Before the first release (done but for the environment: [what is set
+up](#what-is-set-up)):
+
+1. On [pypi.org](https://pypi.org), the maintainer's account (PyPI asks for
+   two-factor authentication), *Your account > Publishing*: add a pending
+   publisher, *GitHub*: *PyPI Project Name* `kmipkit`, *Owner*
+   `NeverWe1come`, *Repository name* `KMIPKit`, *Workflow name*
+   `release.yml`, *Environment name* `pypi`.
+2. Make the environment `pypi` in GitHub ([above](#environments-and-secrets)).
+
+A pending publisher does not reserve the name: if someone else registers
+`kmipkit` on PyPI first, it is void (the name was free on 2026-12-09). The
+first upload makes the project and turns the pending publisher into its
+publisher. No password or token exists at any point.
+
+### Maven Central
+
+Coordinates: **`io.github.kmipkit:kmipkit:X.Y.Z`**. The jar has no native
+library: it is the same jar as the release's, and the library comes from a
+C release ([Java install](java/install.md)).
+
+The job checks out the tagged commit and builds the jars again (`mvn
+package`: they are reproducible, from `project.build.outputTimestamp`),
+checks they are the release's byte for byte, then runs `mvn -P release
+deploy`. The profile `release` of `bindings/java/pom.xml`:
+
+- signs the pom and the three jars with
+  [maven-gpg-plugin](https://maven.apache.org/plugins/maven-gpg-plugin/)
+  and its Bouncy Castle signer (the key from the variable `MAVEN_GPG_KEY`,
+  its passphrase from `MAVEN_GPG_PASSPHRASE`: no `gpg` program, keyring or
+  agent);
+- with the Central Portal's
+  [central-publishing-maven-plugin](https://central.sonatype.org/publish/publish-portal-maven/),
+  adds the MD5, SHA-1, SHA-256 and SHA-512 of each file, uploads the
+  bundle with the user token of the server `central`, and waits until
+  Central has validated it. Central then publishes it by itself
+  (`autoPublish`); it is on Maven Central within about half an hour.
+
+The pom has what Central requires: name, description, URL, licence,
+developer, SCM, and the sources and Javadoc jars.
+
+Before the first release ([what is set up](#what-is-set-up)):
+
+1. **The namespace.** `io.github.kmipkit` belongs to whoever controls the
+   GitHub organisation [`KMIPKit`](https://github.com/KMIPKit) (GitHub's
+   names ignore case; Maven's are written in lower case). The organisation
+   only proves the name; the repository stays where it is. On the
+   [Central Portal](https://central.sonatype.com), signed in as the
+   maintainer: *Namespaces > Add Namespace*, `io.github.kmipkit`;
+   *Verify Namespace*; make a public, empty repository in the organisation
+   named with the verification key Central shows; once Central says
+   *Verified*, delete that repository. Central's
+   [documentation](https://central.sonatype.org/register/namespace/)
+   describes this for personal accounts and says an organisation's
+   `io.github` namespace is not given automatically; if the verification
+   is refused, Central's support does it by hand.
+2. **The user token.** On the Central Portal, *View Account > Generate
+   User Token*. Its two parts are the secrets `MAVEN_CENTRAL_USERNAME` and
+   `MAVEN_CENTRAL_PASSWORD` of the environment `maven-central`. (Not the
+   password of the account.)
+3. **The GPG key**: the [release key](#a-signature-from-maven-central),
+   RSA 4096, made for this project alone, valid until 2031-12-08. Its
+   private half, armoured and protected by its passphrase, is the secret
+   `MAVEN_GPG_PRIVATE_KEY`, and the passphrase `MAVEN_GPG_PASSPHRASE`;
+   neither is anywhere in the repository. Its public half is
+   [`docs/release-signing-key.asc`](release-signing-key.asc), and is sent
+   to the key servers, against which Central checks the signatures.
+   keyserver.ubuntu.com is the one that serves it whole: keys.openpgp.org
+   leaves out a user ID that has no verified e-mail address.
+4. The environment `maven-central` with its four secrets
+   ([above](#environments-and-secrets)).
+
+A new key, when this one expires or is lost, is made the same way, and
+this page, the file and the two secrets change in one commit:
+
+```sh
+gpg --quick-gen-key "KMIPKit releases" rsa4096 sign 5y      # asks for a passphrase
+gpg --armor --export <fingerprint> > docs/release-signing-key.asc
+gpg --keyserver hkps://keyserver.ubuntu.com --send-keys <fingerprint>
+gpg --keyserver hkps://keys.openpgp.org --send-keys <fingerprint>
+gpg --armor --export-secret-keys <fingerprint>              # paste it as MAVEN_GPG_PRIVATE_KEY
+```
+
+Keep the revocation certificate gpg writes (`~/.gnupg/openpgp-revocs.d/`)
+offline: it is what says the key must no longer be trusted if the private
+half leaks.
+
+To see the bundle Central would receive, without sending it, sign with a
+throwaway key:
+
+```sh
+export GNUPGHOME="$(mktemp -d)"
+gpg --batch --pinentry-mode loopback --passphrase test --quick-gen-key "Test only" ed25519 sign 1d
+gpg --batch --pinentry-mode loopback --passphrase test --armor --export-secret-keys > "$GNUPGHOME/key.asc"
+MAVEN_GPG_KEY="$(cat "$GNUPGHOME/key.asc")" MAVEN_GPG_PASSPHRASE=test \
+  mvn -B -f bindings/java/pom.xml -P release deploy -DskipTests -DskipUpload=true
+```
+
+(Run on 2026-12-09 with GnuPG 2.4, Maven 3.9 and Java 25.)
+
+`bindings/java/target/central-publishing/central-bundle.zip` then holds the
+pom and the three jars, each with its `.asc` and four checksums. (The
+`install` phase before it copies them, signatures included, to the local
+Maven repository, as `mvn install` does.)
+
+**The group id is temporary.** `io.github.kmipkit` is the namespace a
+GitHub organisation gives without owning a domain. When the project has a
+domain of its own, the group id and the Java package
+(`io.github.kmipkit`) move to it in a MAJOR release of the Java binding,
+announced in its changelog; a relocation pom is published under the old
+coordinates, so that Maven and Gradle point their users at the new ones
+([Java stability](java/stability.md#the-maven-coordinates)).
+
+### Go
+
+Nothing to upload: the tag `bindings/go/vX.Y.Z` is the release, and
+proxy.golang.org reads the module from the repository when it is asked for
+it. The job `go-proxy` asks it at once
+(`GOPROXY=https://proxy.golang.org go list -m github.com/NeverWe1come/KMIPKit/bindings/go@vX.Y.Z`),
+so that the proxy keeps the version and [pkg.go.dev](https://pkg.go.dev)
+learns of it from the proxy. Its summary says what the proxy answered.
+Nothing to set up.
+
+### C
+
+The GitHub release is where the C library is published: the archives,
+their checksums and SBOMs. No system package (deb, rpm, Homebrew) and no
+C package manager (Conan, vcpkg) has it.
 
 ## What is supported
 

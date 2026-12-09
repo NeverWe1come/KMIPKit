@@ -21,7 +21,7 @@ let encrypted = client.encrypt(&key, b"the data").send()?;
 | **Systems** | Linux, macOS and Windows: the tests run on the three on every change ([where it is tested](platforms.md#where-it-is-tested)). |
 | **Brings in** | Four crates and what they need: `openssl`, `zeroize`, `serde_json` (JSON) and `roxmltree` (XML). With the feature `tokio`, also `tokio` and `tokio-openssl`. |
 | **Is not** | A KMIP server or proxy, a key store, or a cryptography library: it computes nothing itself; the server does. |
-| **State** | Version 0.1.0. No release has been made yet and the crate is not on crates.io; releases are tagged `rust-vX.Y.Z`, with a [changelog](../crates/kmipkit/CHANGELOG.md) ([releases](releases.md)). Tested against one real server so far ([what was tested](interop.md)). See [stability](rust/stability.md). |
+| **State** | Version 0.1.0. No release has been made yet and the crate is not on crates.io; releases are tagged `rust-vX.Y.Z` and published to crates.io, with a [changelog](../crates/kmipkit/CHANGELOG.md) ([releases](releases.md)). Tested against one real server so far ([what was tested](interop.md)). See [stability](rust/stability.md). |
 | **License** | Apache-2.0. |
 
 Using it from C, Java, Python or Go: [c-abi.md](c-abi.md),
@@ -29,8 +29,15 @@ Using it from C, Java, Python or Go: [c-abi.md](c-abi.md),
 
 ## Install
 
-Nothing is on crates.io yet, so cargo takes the crate from the repository
-on GitHub:
+Once the crate is released, it is on crates.io, and this is all:
+
+```sh
+cargo add kmipkit                    # cargo add kmipkit --features tokio: with the asynchronous client
+```
+
+**Nothing is on crates.io yet**: the release workflow publishes the crate
+there with its first release ([releases](releases.md#cratesio)). Until
+then, cargo takes the crate from the repository on GitHub:
 
 ```toml
 [dependencies]
@@ -64,8 +71,9 @@ For the asynchronous client add `features = ["tokio"]` to either line
 Until a first release, a version is a commit: `Cargo.lock` holds the one
 a `git` dependency is at (`source = "git+https://...#<commit>"`), and
 `git rev-parse HEAD` the one of a clone. Move it on purpose
-([stability](rust/stability.md)). Once the crate is released, its tag
-`rust-vX.Y.Z` names it instead ([releases](releases.md)).
+([stability](rust/stability.md)). Once the crate is released, its version
+on crates.io names it (`kmipkit = "0.1"`), and the tag `rust-vX.Y.Z` the
+commit it was built from ([releases](releases.md)).
 
 The build needs Rust 1.94 or later, OpenSSL 3.0 or later with its headers,
 and a C compiler. [platforms.md](platforms.md) says what that is on each

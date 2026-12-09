@@ -225,14 +225,23 @@ copies the source of every crate of `Cargo.lock` into `vendor/`.
   (`gh attestation verify` checks it). None has been made yet, so none of
   these files exists yet, and no tag.
 - **Published packages.** No crate on crates.io, no artifact on Maven
-  Central, no wheel on PyPI: the accounts do not exist yet
+  Central, no wheel on PyPI: nothing has been released. The release
+  workflow publishes each package to its registry when it is, with the
+  files of the release, after the maintainer approves the job
   ([registries](../releases.md#registries)). The Go module is not tagged
   yet.
-- **Signatures of our own.** The provenance attestations are GitHub's; no
-  file is signed with a GPG or other key of the project. Commits are not
-  signed as a rule (`git log --format=%G?` shows it).
-- **Reproducible-build verification.** Nobody has checked that two builds
-  of the same commit give the same bytes.
+- **Signatures of our own.** The provenance attestations are GitHub's. The
+  only key of the project is the release key that will sign the files on
+  Maven Central, as Central requires
+  ([fingerprint and how to check](../releases.md#a-signature-from-maven-central));
+  nothing else is signed with it. Commits are not signed as a rule
+  (`git log --format=%G?` shows it).
+- **Reproducible-build verification**, but for the crate and the jars. The registry
+  jobs build the crate and the jars again from the tagged commit and stop
+  if they differ from the release's (the crate: the same archive, or the
+  same files in it); on 2026-12-09 `cargo package` gave the same archive
+  after the sources' timestamps changed, and so did the jars. Nobody has
+  checked it for the C libraries or the wheels.
 - **Independent review of the dependencies.** No `cargo vet` or `cargo
   crev` audits; the check is cargo-deny's advisories and licences.
 - **Automated dependency updates.** No Dependabot or Renovate: the lock

@@ -12,7 +12,7 @@ interface the package is built on has its own page,
 | | Today |
 |---|---|
 | Version | `0.1.0`: `kmipkit.__version__`, and `version` in `pyproject.toml` (`cargo xtask check` fails if they differ). The package's own: the native library has its own version (`kmipkit.library_version()`, `0.1.0` today) and its ABI (`kmipkit.abi_version()`, `1`). |
-| Releases | None made yet. The release workflow builds them, tagged `python-vX.Y.Z`: the sdist, and a wheel per platform with the library inside ([releases](../releases.md#what-a-release-contains)). Nothing on PyPI (no account yet): today the package is installed from a clone, with the library built from the same clone ([install](install.md)). |
+| Releases | None made yet. The release workflow builds them, tagged `python-vX.Y.Z`: the sdist, and a wheel per platform with the library inside ([releases](../releases.md#what-a-release-contains)), and publishes them to PyPI, from where `pip install kmipkit` takes them ([releases](../releases.md#pypi)). Nothing is on PyPI yet: today the package is installed from a clone, with the library built from the same clone ([install](install.md)). |
 | Classifier | `Development Status :: 3 - Alpha`. |
 | Changelog | [`bindings/python/CHANGELOG.md`](../../bindings/python/CHANGELOG.md); what exists is under *Unreleased*. |
 | Compatibility promise | Semantic Versioning by compatibility. While the version is 0.x, a PATCH never breaks and a MINOR may, saying how in the changelog ([what a version number says](../releases.md#what-a-version-number-says)). Between two releases, names, signatures and behaviour can change from one commit to the next. |
@@ -81,8 +81,8 @@ free-threaded build is not tested.
 
 Said here so that nobody looks for it:
 
-- A release (the release workflow exists and builds the wheels; none has
-  been made yet), a package on PyPI (no account yet).
+- A release (the release workflow exists, builds the wheels and publishes
+  them to PyPI; none has been made yet), a package on PyPI.
 - A deprecation policy before 1.0 (from 1.0 on, what is deprecated is said
   one MINOR before it is removed), or a list of what changed between two
   commits other than the commit log; the changelog lists what changes

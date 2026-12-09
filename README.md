@@ -12,7 +12,10 @@ One library written in Rust, and the same library from **C**, **Java**,
 > Python, Go) has its own version and changelog, and CI tags and builds its
 > releases ([versions and releases](docs/releases.md)); none has been made
 > yet, and nothing is published in a package registry: the library is built
-> from this repository. Every operation of
+> from this repository. Once released, the packages are published by CI:
+> `cargo add kmipkit` (crates.io), `pip install kmipkit` (PyPI),
+> `io.github.kmipkit:kmipkit` (Maven Central), and the Go module by its tag
+> ([registries](docs/releases.md#registries)). Every operation of
 > KMIP 2.0, 2.1 and 3.0 is implemented and tested against the OASIS test
 > cases; one real server has been tested so far (Cosmian KMS 5.30.0). The
 > interface may still change. [What exists and what does not](docs/evaluating/README.md)

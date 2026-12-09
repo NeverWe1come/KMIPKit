@@ -32,8 +32,9 @@ are in [`examples`](examples/README.md).
 ## Building
 
 Nothing is published to Maven Central yet, and no release has been made
-(releases are tagged `java-vX.Y.Z` and built by CI:
-[releases](../../docs/releases.md)). From a clone of the repository,
+(releases are tagged `java-vX.Y.Z` and built by CI, which then publishes
+the jar to Maven Central as `io.github.kmipkit:kmipkit`:
+[releases](../../docs/releases.md#maven-central)). From a clone of the repository,
 with Rust, OpenSSL 3 and its headers, a JDK 22 or later and Maven 3.9 or
 later:
 

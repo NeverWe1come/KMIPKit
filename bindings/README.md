@@ -49,8 +49,9 @@ All three are built the same way
 
 None is published in a package registry yet, and no release has been
 made. Each has its own version, changelog and tag (`java-vX.Y.Z`,
-`python-vX.Y.Z`, `bindings/go/vX.Y.Z`), released by CI
-([releases](../docs/releases.md)). Until then each is used from this
+`python-vX.Y.Z`, `bindings/go/vX.Y.Z`), released by CI, which publishes
+the jar to Maven Central and the Python package to PyPI; Go fetches the
+module by its tag ([registries](../docs/releases.md#registries)). Until then each is used from this
 repository, with the native library built first:
 
 ```bash

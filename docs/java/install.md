@@ -7,7 +7,7 @@ Two things make up the binding, and a program needs both:
 
 | | What | Where it comes from |
 |---|---|---|
-| `kmipkit-0.1.0.jar` | The Java classes. No dependency: the module `java.base` only. | `mvn install` in `bindings/java` |
+| `kmipkit-0.1.0.jar` | The Java classes. No dependency: the module `java.base` only. | `mvn install` in `bindings/java`; or, once the Java binding is released, Maven Central, as `io.github.kmipkit:kmipkit` ([in a Maven or Gradle project](#in-a-maven-or-gradle-project)) |
 | `libkmipkit_c.so` (Linux), `libkmipkit_c.dylib` (macOS), `kmipkit_c.dll` (Windows) | The library itself, in Rust, behind its C ABI. Built for one system and processor. | `cargo build -p kmipkit-ffi`; or, once the C library is released, the archive of a `kmipkit_c` release for the platform ([releases](../releases.md#what-a-release-contains)) |
 
 The jar does not carry the native library. They are two files, and the JVM
@@ -65,11 +65,19 @@ the native library and of the test server
 
 ## In a Maven or Gradle project
 
-**Nothing is on Maven Central**, or in any other repository. What works
-today is the local Maven repository of the machine that ran `mvn install`.
-Services and plugins that build a dependency from its Git address
-(JitPack, Gradle's source dependencies) were not tried; one that did would
-build only the jar, not the native library.
+The coordinates are **`io.github.kmipkit:kmipkit:<version>`**. The group
+id is expected to move to a domain of the project's own in a future MAJOR
+version ([stability](stability.md#the-maven-coordinates)).
+
+**Nothing is on Maven Central yet.** When the Java binding is released, the
+release workflow publishes the jar, its sources and its Javadoc there,
+signed ([releases](../releases.md#maven-central)): the jar of Maven Central
+is the jar of the GitHub release, with no native library in it, which still
+comes from a C release or a build. Until then, what works is the local
+Maven repository of the machine that ran `mvn install`. Services and
+plugins that build a dependency from its Git address (JitPack, Gradle's
+source dependencies) were not tried; one that did would build only the
+jar, not the native library.
 
 Maven:
 
@@ -94,7 +102,8 @@ the tests, the two flags of [the next sections](#native-access) in the
 </plugin>
 ```
 
-Gradle (Kotlin DSL), reading the same local repository:
+Gradle (Kotlin DSL), reading the same local repository (once the jar is
+on Maven Central, `mavenCentral()` in place of `mavenLocal()`):
 
 ```kotlin
 plugins { application }

@@ -91,8 +91,9 @@ Said so that nobody has to find out:
 - **Real KMIP servers in CI.** The jobs run against the server of the
   tests. One real server has been tested, by hand:
   [Cosmian KMS 5.30.0](interop/README.md).
-- **Prebuilt packages.** None yet: the release workflow builds them, but no
-  release has been made. No crate on crates.io, no jar on Maven Central,
-  no wheel on PyPI (no account exists yet), no tagged Go module
+- **Prebuilt packages.** None yet: the release workflow builds them and
+  publishes them to the registries, but no release has been made. No
+  crate on crates.io, no jar on Maven Central, no wheel on PyPI, no
+  tagged Go module
   ([releases](releases.md),
   [governance](evaluating/governance.md#releases-and-versions)).

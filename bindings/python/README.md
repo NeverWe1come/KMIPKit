@@ -40,8 +40,9 @@ with Client(options) as client:
 
 Alpha, version 0.1.0, with one maintainer. No release has been made yet,
 and nothing is on PyPI. Releases are tagged `python-vX.Y.Z` and built by
-CI, with a wheel per platform that carries the native library
-([releases](../../docs/releases.md)); what changes is in the
+CI, with a wheel per platform that carries the native library, and
+published to PyPI, where `pip install kmipkit` will find them
+([releases](../../docs/releases.md#pypi)); what changes is in the
 [changelog](CHANGELOG.md). While the version is 0.x, a MINOR release may
 change names ([stability](../../docs/python/stability.md)).
 

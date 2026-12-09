@@ -135,8 +135,8 @@ the current state is described.
 | A reviewer will look for | State today |
 |---|---|
 | A release, a tag | None made yet. The release workflow, the tags and the changelogs exist; the first release of each package is made by hand. [Governance](governance.md#releases-and-versions) |
-| Packages on crates.io, Maven Central, PyPI; a Go module tag | None: no registry account exists yet, and nothing is tagged. Built from source. [Releases](../releases.md#registries) |
-| Signed artifacts, checksums, an SBOM, SLSA provenance | A release will have checksums, an SBOM and a build provenance attestation signed by GitHub; no GPG signatures. None exists until the first release. [Supply chain](supply-chain.md#what-does-not-exist) |
+| Packages on crates.io, Maven Central, PyPI; a Go module tag | None yet: nothing has been released or tagged. The release workflow publishes each package to its registry when it is released, after the maintainer's approval. Built from source until then. [Releases](../releases.md#registries) |
+| Signed artifacts, checksums, an SBOM, SLSA provenance | A release will have checksums, an SBOM and a build provenance attestation signed by GitHub; PyPI's files an attestation each; the jars on Maven Central a GPG signature by the project's release key. None exists until the first release. [Supply chain](supply-chain.md#what-does-not-exist) |
 | A second maintainer; an organisation; adopters | None named. [Governance](governance.md#who-maintains-it) |
 | Review of every change by a second person | No: commits go to `master` directly. [Governance](governance.md#how-changes-are-made) |
 | Stable or long-term-support branches, backports | None. |

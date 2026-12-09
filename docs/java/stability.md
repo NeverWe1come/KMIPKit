@@ -11,7 +11,7 @@ is what they mean for a Java program.
 | | Today |
 |---|---|
 | Version | `0.1.0` in `bindings/java/pom.xml`, the jar's own: the C library has its own version ([releases](../releases.md#five-packages-five-versions)). |
-| Releases | None made yet. The release workflow builds them, tagged `java-vX.Y.Z`, with the jar, its sources, its Javadoc and the pom. Nothing on Maven Central (no account yet) or any other repository, no hosted Javadoc. |
+| Releases | None made yet. The release workflow builds them, tagged `java-vX.Y.Z`, with the jar, its sources, its Javadoc and the pom, and publishes those files to Maven Central, signed, as `io.github.kmipkit:kmipkit:X.Y.Z` ([releases](../releases.md#maven-central)). Nothing is on Maven Central yet, and there is no hosted Javadoc. |
 | Changelog | [`bindings/java/CHANGELOG.md`](../../bindings/java/CHANGELOG.md); what exists is under *Unreleased*. |
 | Compatibility promise | Semantic Versioning by compatibility. While the version is 0.x, a PATCH never breaks and a MINOR may, saying how in the changelog ([what a version number says](../releases.md#what-a-version-number-says)). Between two releases, the interface can change from one commit to the next. |
 | The jar and the native library | Two files, released apart. The jar is generated for one ABI of the C library (`Abi.ABI_VERSION`, `1`) and refuses a library of another when it loads it (`-Dkmipkit.library.checkAbi=false` turns that off). They work together when they have the same ABI and the library is the release the jar was generated against or newer ([the library and the jar](install.md#the-library-and-the-jar)). |
@@ -36,6 +36,28 @@ labels), since the jar in the local Maven repository does not carry it.
 | What is sent by default | What KMIP says. What a particular server needs is a setting that is off by default, never a new default ([decision 0013](../decisions/0013-standard-first-flexible-on-request.md)). |
 | The oldest Java | 22: the build refuses an older JDK (the enforcer rule of `pom.xml`), and CI runs every test on 22 and on 25 ([where it is tested](install.md#where-it-is-tested)). |
 | No dependency | The jar uses `java.base` and nothing else. A dependency added would be a change of `pom.xml` that a reviewer sees. |
+
+## The Maven coordinates
+
+`io.github.kmipkit:kmipkit:<version>`, and the Java package
+`io.github.kmipkit` (with `io.github.kmipkit.spec` and
+`io.github.kmipkit.vendors`), which is also the name of the automatic
+module.
+
+**They are expected to move.** `io.github.kmipkit` is the namespace that the
+GitHub organisation `KMIPKit` gives on Maven Central, without a domain.
+When the project has a domain of its own, the group id and the Java package
+move to it:
+
+- in a **MAJOR** release of the Java binding (a program has to change its
+  imports and its dependency), announced in its
+  [changelog](../../bindings/java/CHANGELOG.md) before it is made;
+- with a **relocation pom** published under the old coordinates, so that
+  Maven and Gradle tell whoever asks for `io.github.kmipkit:kmipkit` where
+  the new artifact is.
+
+No domain has been chosen, and there is no date. Until then the
+coordinates and the package do not change.
 
 ## What can change
 
@@ -113,8 +135,10 @@ place to change
 ## What does not exist
 
 - A release or a tag (the release workflow exists; none has been made
-  yet), a jar on Maven Central or any repository (no account yet), a
-  hosted Javadoc, a jar signed with a key of the project.
+  yet), a jar on Maven Central or any repository (the workflow publishes
+  it there with its first release), a hosted Javadoc. (The jars on Maven
+  Central will be signed with the project's release key:
+  [checking a signature](../releases.md#a-signature-from-maven-central).)
 - A build of the native library to download, until the first release of
   `kmipkit_c`: it is built from the clone ([installing](install.md#building)).
 - A check, when loading, that the native library is the very build the jar

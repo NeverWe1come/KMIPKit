@@ -4,8 +4,10 @@ The package `kmipkit` is pure Python; what it calls is a native library,
 `kmipkit_c`, which is the Rust library of this project behind its C ABI.
 Today both come from a clone of the repository: no release has been made
 yet and nothing is on PyPI. The release workflow builds a wheel per
-platform with the library inside ([wheels](#wheels),
-[releases](../releases.md)); none has been published yet.
+platform with the library inside ([wheels](#wheels)) and publishes the
+wheels and the sdist to PyPI ([releases](../releases.md#pypi)): once the
+package is released, `pip install kmipkit` is all a program needs on those
+platforms.
 
 | To | Read |
 |---|---|
@@ -85,7 +87,7 @@ What else works, as tested on 2026-12-09:
 | `pip install "kmipkit @ git+https://github.com/NeverWe1come/KMIPKit#subdirectory=bindings/python"` | yes | Tried with pip 26.3 (Python 3.15, Git 2.53), in an empty virtual environment. pip clones with the system's `git`. It installs the package only: `import kmipkit` works, and the first `Client` or `load_library()` raises `OSError` (`the KMIPKit C library (kmipkit_c) cannot be loaded; ...`) until the native library is [built with cargo](#building-the-library) and [found](#how-the-library-is-found). |
 | The same with `uv pip install`, or `uv add` (a `git` source in `[tool.uv.sources]`) | yes | Tried with uv 0.13.13. The same: the package only. |
 | The same address with a commit, `...KMIPKit@<commit>#subdirectory=bindings/python` | yes | Installs that commit. Tried with uv 0.13.13. |
-| `pip install kmipkit` | no | Nothing is on PyPI. A package of that name there is not this one. |
+| `pip install kmipkit` | not yet | Nothing is on PyPI until the first release of the package; the release workflow publishes it there as `kmipkit` ([releases](../releases.md#pypi)). On the five platforms of the [wheels](#wheels), pip then takes the wheel, with the library inside; elsewhere it takes the sdist, which needs the library [built with cargo](#building-the-library). |
 
 Until a first release, a version is a commit: note which one your clone
 is at (`git rev-parse HEAD`), or name it in the Git address (`@<commit>`;
@@ -178,9 +180,11 @@ Python release: the sdist (no library), and one wheel per platform, tagged
 `macosx_11_0_x86_64` and `win_amd64`. The library inside each has OpenSSL
 built in, as Python's packaging expects of a wheel
 ([OpenSSL in the prebuilt libraries](../releases.md#openssl-in-the-prebuilt-libraries)).
-No release has been made yet, and nothing is on PyPI: once released, a
-wheel is installed from its GitHub release with `pip install <url of the
-wheel>` ([registries](../releases.md#registries)).
+No release has been made yet, and nothing is on PyPI. Once released, the
+sdist and the wheels are published to PyPI, where `pip install kmipkit`
+chooses the wheel of the platform; the same files are on the GitHub
+release, and a wheel can be installed from there with `pip install <url of
+the wheel>` ([releases](../releases.md#pypi)).
 
 A wheel built by hand from the clone works the same way: the library is
 copied to `src/kmipkit/_lib/` (listed in `.gitignore`), and `hatchling`

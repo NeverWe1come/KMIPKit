@@ -32,8 +32,12 @@ under the table says so.
 | [0022](0022-server-profiles-and-settings-precedence.md) | Server profiles, and the settings of a call before the connection's | Accepted |
 | [0023](0023-listener-close-sized-outputs-non-exhaustive.md) | A listener can be closed and waits 5 minutes; every structure starts with its size; types that grow are non-exhaustive | Accepted |
 | [0024](0024-keeping-an-answer-that-cannot-be-read.md) | An answer that cannot be read can be kept in the error, on request | Accepted |
+| [0025](0025-publishing-to-registries.md) | Publishing to the registries: after the release, with an approval, the files of the release | Accepted |
 
-No record has been superseded. [0022](0022-server-profiles-and-settings-precedence.md)
+No record has been superseded as a whole.
+[0025](0025-publishing-to-registries.md) supersedes the point "No registry
+yet" of [0021](0021-versions-and-releases.md): the release workflow now
+publishes to crates.io, PyPI and Maven Central. [0022](0022-server-profiles-and-settings-precedence.md)
 amends [0017](0017-client-decisions-are-settings.md): a call may make the
 decisions that concern only its own message; and
 [0013](0013-standard-first-flexible-on-request.md): masks are written by
@@ -66,6 +70,7 @@ to the listener's accept timeout (5 minutes by default).
 | How do the asynchronous client, C and the other languages relate to the Rust library? | [0007](0007-synchronous-first-io-free-core.md), [0015](0015-async-is-a-second-client.md), [0019](0019-the-c-abi.md), [0020](0020-the-bindings.md) |
 | What is stable? | [0018](0018-errors-have-a-kind-with-a-number.md), [0017](0017-client-decisions-are-settings.md), [0021](0021-versions-and-releases.md), [0023](0023-listener-close-sized-outputs-non-exhaustive.md), and [governance](../evaluating/governance.md#stability) |
 | How are versions numbered, and how is a release made? | [0021](0021-versions-and-releases.md), [releases](../releases.md) |
+| What is published to crates.io, PyPI and Maven Central, and how? | [0025](0025-publishing-to-registries.md), [releases](../releases.md#registries) |
 | How are changes made and reviewed? | [0009](0009-commit-directly-to-master.md) |
 
 ## Where the repository has moved on

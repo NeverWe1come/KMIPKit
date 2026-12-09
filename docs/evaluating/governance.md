@@ -87,7 +87,7 @@ the reasons are in [decision 0021](../decisions/0021-versions-and-releases.md)):
 | The C library's binary interface | An ABI number of its own, `1` (`KMIP_ABI_VERSION`, `kmip_abi_version()`). It changes only when a program built against an older header could no longer use the library; CI checks it, and every binding refuses a library of another ABI. |
 | Tags and releases | None made yet. Releases are built by the workflow [`release.yml`](../../.github/workflows/release.yml), from a commit of `master` whose checks all passed; the first release of each package is started by hand. |
 | What a release has | The files of the package, `SHA256SUMS`, an SBOM and a build provenance attestation of each file ([what a release contains](../releases.md#what-a-release-contains)). |
-| Published packages | None: not on crates.io, Maven Central or PyPI (the accounts do not exist yet); the Go module will be fetched by its tag once it is tagged ([registries](../releases.md#registries)). |
+| Published packages | None yet: not on crates.io, Maven Central or PyPI. The release workflow publishes each package to its registry when it is released, after the maintainer approves the job; the Go module will be fetched by its tag ([registries](../releases.md#registries)). |
 | Changelog | One per package, `CHANGELOG.md` next to its version; what exists is under *Unreleased*. |
 | Branches | One, `master`. No stable or long-term-support branch, and so no backports. |
 | Release process | Written: [making a release](../releases.md#making-a-release). |

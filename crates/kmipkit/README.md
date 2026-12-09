@@ -36,8 +36,8 @@ with the fields the specification gives that operation.
 
 Version 0.1.0. **No release has been made yet**: the crate is not on
 crates.io, and while the version is 0.x a MINOR release may change its
-interface. Releases are tagged `rust-vX.Y.Z` and built by CI
-([releases](../../docs/releases.md)); what changes is in the
+interface. Releases are tagged `rust-vX.Y.Z`, built by CI and published to
+crates.io ([releases](../../docs/releases.md)); what changes is in the
 [changelog](CHANGELOG.md). It is tested against the test cases OASIS
 publishes and against one real server, Cosmian KMS 5.30.0. It has one
 maintainer.
@@ -64,7 +64,13 @@ There is no `unsafe` code in it (`unsafe_code = "forbid"`).
 
 ## Using it
 
-Until it is on crates.io, cargo takes it from the repository:
+Once released, from crates.io:
+
+```sh
+cargo add kmipkit                    # --features tokio for the asynchronous client
+```
+
+Until then, cargo takes it from the repository:
 
 ```toml
 [dependencies]

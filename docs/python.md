@@ -34,7 +34,7 @@ with Client(options) as client:
 | **Brings in** | No Python dependency (`dependencies = []`): the standard library's `ctypes`. One native library, which links to the system's OpenSSL. |
 | **Typed** | Yes: the package ships `py.typed`, and CI checks it, its tests and its examples with `mypy --strict`. |
 | **Is not** | A KMIP server or proxy. A cryptography library: it computes nothing itself, the server does. Pure Python all the way down: the protocol runs in native code. |
-| **State** | Version 0.1.0. No release has been made yet and nothing is on PyPI: it is installed from a clone. Releases are tagged `python-vX.Y.Z`, with wheels that carry the C library and a [changelog](../bindings/python/CHANGELOG.md) ([releases](releases.md)). Tested against one real server so far ([what was tested](interop.md)). See [stability](python/stability.md). |
+| **State** | Version 0.1.0. No release has been made yet and nothing is on PyPI: it is installed from a clone. Releases are tagged `python-vX.Y.Z` and published to PyPI (`pip install kmipkit`), with wheels that carry the C library and a [changelog](../bindings/python/CHANGELOG.md) ([releases](releases.md)). Tested against one real server so far ([what was tested](interop.md)). See [stability](python/stability.md). |
 | **License** | Apache-2.0. |
 
 Using it from another language: [Rust](rust.md), [C](c-abi.md),

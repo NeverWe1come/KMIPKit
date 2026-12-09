@@ -143,9 +143,11 @@ fuzzers. See [`docs/testing.md`](docs/testing.md#continuous-integration).
 
 ## Releasing
 
-A release is a commit to `master`; CI makes the tag and the GitHub release
+A release is a commit to `master`; CI makes the tag and the GitHub release,
+then publishes to the registries
 ([`docs/releases.md`](docs/releases.md#making-a-release),
-[decision 0021](docs/decisions/0021-versions-and-releases.md)):
+[decision 0021](docs/decisions/0021-versions-and-releases.md),
+[decision 0025](docs/decisions/0025-publishing-to-registries.md)):
 
 1. For each package to release, bump its version by SemVer: MAJOR when a
    user must change, MINOR when something is added (an operation, a
@@ -166,9 +168,12 @@ A release is a commit to `master`; CI makes the tag and the GitHub release
 
 When CI, Java, Python, Go and Dependencies pass on that commit,
 `release.yml` tags every package whose version is new and releases it.
-The first release of a package is started by hand:
+Then it publishes the crate to crates.io, the Python package to PyPI and
+the jar to Maven Central, each after the maintainer approves its job
+([registries](docs/releases.md#registries)); the Go module needs only its
+tag. The first release of a package is started by hand:
 `gh workflow run release.yml --ref master -f package=<package> -f publish=true`,
-after a dry run with `publish=false`.
+after a dry run with `publish=false`, which publishes nothing.
 
 ## Documentation
 
