@@ -574,7 +574,8 @@ char *report_render(const run *r)
         "Every check is tried **the standard way** first. If it does not pass, it is tried again, "
         "from the start, **the flexible way**: `EnumerationNames::Hexadecimal` (enumeration values "
         "written as numbers in JSON and XML, the other form the KMIP Profiles define), "
-        "`UnreadableAttributes::Keep` (a response is read without the attributes that are not as "
+        "`MaskNames::Number` (masks written as their numbers instead of the names of their bits, "
+        "the other form the Profiles define), `UnreadableAttributes::Keep` (a response is read without the attributes that are not as "
         "KMIP defines them, which are kept apart)");
     if (r->vendor != NULL) {
         text_addf(w, ", and the tags and values %s adds to KMIP declared and written by name",

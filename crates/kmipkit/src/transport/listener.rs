@@ -71,6 +71,7 @@ pub struct ListenerConfig {
     timeout: Option<Duration>,
     accept_timeout: Option<Duration>,
     limits: Limits,
+    names: Naming,
 }
 
 impl Default for ListenerConfig {
@@ -91,6 +92,7 @@ impl ListenerConfig {
             timeout: Some(Duration::from_secs(30)),
             accept_timeout: None,
             limits: Limits::default(),
+            names: Naming::default(),
         }
     }
 
@@ -208,6 +210,17 @@ impl ListenerConfig {
         self
     }
 
+    /// How the responses are written in JSON and XML, how strictly the
+    /// requests are read, and which vendors' names are understood
+    /// ([`Naming`]): the forms of the standard unless told otherwise. To
+    /// answer a server as the client talks to it, give the naming of the
+    /// client's settings ([`Settings::naming`](crate::client::Settings::naming)).
+    /// Nothing changes in TTLV.
+    pub fn naming(mut self, names: Naming) -> ListenerConfig {
+        self.names = names;
+        self
+    }
+
     fn acceptor(&self) -> Result<SslAcceptor, Error> {
         let invalid = |e: openssl::error::ErrorStack| Error::Configuration(e.to_string());
         // TLS 1.2 or later, with the cipher suites Mozilla recommends for
@@ -247,6 +260,7 @@ impl fmt::Debug for ListenerConfig {
             .field("timeout", &self.timeout)
             .field("accept_timeout", &self.accept_timeout)
             .field("limits", &self.limits)
+            .field("names", &self.names)
             .finish_non_exhaustive()
     }
 }
@@ -300,6 +314,7 @@ impl Listener {
             stream,
             framing: self.config.framing.clone(),
             limits: self.config.limits,
+            names: self.config.names.clone(),
             pending: None,
             open: true,
         })
@@ -385,6 +400,7 @@ pub struct Connection {
     stream: SslStream<super::tls::Socket>,
     framing: Framing,
     limits: Limits,
+    names: Naming,
     /// The HTTP request being answered: its encoding and whether the server
     /// keeps the connection open after the response.
     pending: Option<(Encoding, bool)>,
@@ -436,7 +452,7 @@ impl Connection {
                 .find(|encoding| rest.content_type.starts_with(encoding.content_type()));
             let refusal = match (method, target == path, encoding) {
                 ("POST", true, Some(encoding)) => {
-                    match encoding.read(rest.body, &self.limits, &Naming::default()) {
+                    match encoding.read(rest.body, &self.limits, &self.names) {
                         Ok(message) => {
                             self.pending = Some((encoding, rest.keep_alive));
                             return Ok(Some(message));
@@ -483,7 +499,7 @@ impl Responder for Connection {
             Framing::Tls(encoding) => {
                 let request = encoding.read_from_or_end(&mut self.stream, &self.limits)?;
                 request
-                    .map(|request| encoding.read(request, &self.limits, &Naming::default()))
+                    .map(|request| encoding.read(request, &self.limits, &self.names))
                     .transpose()
             }
             Framing::Https(path) => self.receive_http(&path),
@@ -493,12 +509,12 @@ impl Responder for Connection {
     fn reply(&mut self, response: &[u8]) -> Result<(), Error> {
         match (&self.framing, self.pending.take()) {
             (Framing::Tls(encoding), _) => {
-                let response = encoding.write(response, &self.limits, &Naming::default())?;
+                let response = encoding.write(response, &self.limits, &self.names)?;
                 self.stream.write_all(&response)?;
                 Ok(self.stream.flush()?)
             }
             (Framing::Https(_), Some((encoding, keep_alive))) => {
-                let body = encoding.write(response, &self.limits, &Naming::default())?;
+                let body = encoding.write(response, &self.limits, &self.names)?;
                 self.write_http("200 OK", encoding.content_type(), &body, keep_alive)
             }
             (Framing::Https(_), None) => Err(Error::Http("there is no request to answer".into())),

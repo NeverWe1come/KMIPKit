@@ -1,0 +1,465 @@
+//! The choices a client makes where KMIP servers differ: how a message is
+//! written in JSON and XML, how strictly a response is read, and how the
+//! KMIP version is agreed.
+//!
+//! Each choice has a type that names both behaviours, and its default is
+//! what KMIP says. Three levels say which one a message uses, the most
+//! specific first:
+//!
+//! 1. the call: [`Call`](super::Call), [`Batch`](super::Batch),
+//!    [`CallOptions`] for [`Client::send_with`](super::Client::send_with);
+//! 2. the connection: the methods of [`ClientBuilder`](super::ClientBuilder)
+//!    of the same names, or [`ClientBuilder::settings`](super::ClientBuilder::settings);
+//! 3. the server's profile, if the connection has one
+//!    ([`ClientBuilder::profile`](super::ClientBuilder::profile),
+//!    [`profiles`](crate::profiles));
+//!
+//! and, when none of them says anything, the standard. The whole list, with
+//! the server that needs each and why, is in `docs/profiles.md`.
+
+use crate::codec::Naming;
+use crate::spec::AsynchronousIndicator;
+use crate::ttlv::Ttlv;
+use crate::vendors::Product;
+
+#[cfg(doc)]
+use super::Error;
+
+/// How KMIP's tags are written in JSON and XML.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+pub enum TagNames {
+    /// By name (`"ActivationDate"`), as the examples and test cases of KMIP
+    /// do.
+    #[default]
+    ByName,
+    /// As the number, in hexadecimal (`"0x420001"`; in XML,
+    /// `<TTLV tag="0x420001" ...>`): the other form the KMIP Profiles
+    /// define, for a server that does not know every name.
+    Hexadecimal,
+}
+
+/// How the values of KMIP's enumerations are written in JSON and XML.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+pub enum EnumerationNames {
+    /// By name (`"SymmetricKey"`, `"SHA_256"`), as the examples and test
+    /// cases of KMIP do.
+    #[default]
+    ByName,
+    /// As the number, in hexadecimal (`"0x00000002"`): the other form the
+    /// KMIP Profiles define, for a server that does not read every name.
+    Hexadecimal,
+}
+
+/// How a mask (*Cryptographic Usage Mask*, *Storage Status Mask*...) is
+/// written in JSON and XML.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+pub enum MaskNames {
+    /// By the names of its bits (`"Encrypt|Decrypt"` in JSON,
+    /// `"Encrypt Decrypt"` in XML), as every mask of KMIP's test cases is.
+    #[default]
+    ByName,
+    /// As the Integer it is (`12`): the other form the KMIP Profiles
+    /// define, for a server that does not read the names.
+    Number,
+}
+
+/// How the items of vendors are written in JSON and XML.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+pub enum ExtensionNames {
+    /// In hexadecimal, as the KMIP Profiles say for what they give no name
+    /// to. Every server must read it.
+    #[default]
+    Hexadecimal,
+    /// By the name each product gives them, for a product that only reads
+    /// its own items that way. Only the items of the vendors the client was
+    /// told about ([`ClientBuilder::vendor`](super::ClientBuilder::vendor),
+    /// or the server's profile) have a name.
+    ByName,
+}
+
+/// How numbers are written in JSON: Integer, Long Integer, Interval,
+/// Date-Time Extended and Boolean values. XML Schema gives each of those
+/// one form, so XML does not change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+pub enum JsonNumbers {
+    /// As JSON numbers and booleans (`10`, `true`); a Long Integer beyond
+    /// ±2^52, which a JSON number cannot hold exactly, is a hexadecimal
+    /// string.
+    #[default]
+    Number,
+    /// As hexadecimal strings (`"0x0000000A"`), the form of the JSON test
+    /// case of the KMIP Profiles.
+    Hexadecimal,
+}
+
+/// How Date-Time values are written in JSON. XML has one form.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+pub enum JsonDateTimes {
+    /// As ISO 8601 text in UTC (`"2001-01-01T10:00:00+00:00"`).
+    #[default]
+    Text,
+    /// As the number of seconds, in hexadecimal (`"0x000000003A505520"`).
+    Hexadecimal,
+}
+
+/// Whether a structure is written with its type in JSON and XML.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+pub enum StructureTypes {
+    /// Without it: the KMIP Profiles make it optional, and the messages of
+    /// their test cases leave it out.
+    #[default]
+    Omitted,
+    /// With it (`"type":"Structure"`, `type="Structure"`), for a server
+    /// that wants every item to say its type.
+    Written,
+}
+
+/// Whether the root element of an XML message is in KMIP's namespace.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+pub enum XmlNamespace {
+    /// In no namespace, as the messages of KMIP's test cases are.
+    #[default]
+    Omitted,
+    /// In `urn:oasis:tc:kmip:xmlns`
+    /// ([`xml::NAMESPACE`](crate::codec::xml::NAMESPACE)), which the
+    /// Profiles name "if namespaces are required".
+    Written,
+}
+
+/// How strictly a response in JSON or XML is read. Whatever this says,
+/// every form the KMIP Profiles define is read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+pub enum TextReading {
+    /// Two forms the Profiles do not define are read too: an enumeration
+    /// value or mask bit whose name differs from KMIP's only in underscores
+    /// (`SHA256` for `SHA_256`, `Invalid_Message` for `InvalidMessage`), and
+    /// a hexadecimal number with fewer digits than its width (`0x0000008`,
+    /// as in the Profiles' own example of a mask). Neither can be read as
+    /// something else, so no server is harmed by it.
+    #[default]
+    Lenient,
+    /// Only what the Profiles define: a response with those forms is an
+    /// error.
+    Strict,
+}
+
+/// What a client does with an attribute of a response that it cannot read:
+/// one that does not exist in the KMIP version of the response, or is not
+/// encoded as KMIP defines.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+pub enum UnreadableAttributes {
+    /// The response fails ([`Error::InvalidResponse`], or
+    /// [`Error::UnreadableAttributes`] when the rest could be read): it is
+    /// not valid KMIP.
+    #[default]
+    Fail,
+    /// The response is read without them, and they are kept as they
+    /// arrived in its `unread_attributes` field, for a server whose
+    /// attributes are not all as KMIP defines them.
+    Keep,
+}
+
+/// What the agreement on the KMIP version (*Discover Versions*, asked in
+/// the newest version first) makes of an answer it cannot read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+pub enum Negotiation {
+    /// It counts as a refusal of the version the question was asked in,
+    /// and the next version is tried. A server that speaks KMIP answers a
+    /// version it does not have with a refusal, which is read the same; one
+    /// that answers in a layout of its own is not stopped by it.
+    #[default]
+    UnreadableIsRefusal,
+    /// Only a refusal does: an answer that cannot be read ends the agreement
+    /// with its error.
+    OnlyRefusals,
+}
+
+/// The choices a connection, a call or a profile makes, each `None` when it
+/// says nothing about it: the next level decides
+/// ([module documentation](self)).
+///
+/// ```
+/// use kmipkit::client::{EnumerationNames, MaskNames, Settings};
+///
+/// let numbers = Settings::new()
+///     .mask_names(MaskNames::Number)
+///     .enumeration_names(EnumerationNames::Hexadecimal);
+/// // What a call says comes first; what it does not say, the connection.
+/// let connection = Settings::new().mask_names(MaskNames::ByName);
+/// let used = numbers.or(connection);
+/// assert_eq!(used.mask_names, Some(MaskNames::Number));
+/// assert_eq!(used.tag_names, None); // nobody said: the standard
+/// ```
+///
+/// It is `#[non_exhaustive]`: a field added later is not a breaking change.
+/// Start from [`Settings::new`] and set what is wanted.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub struct Settings {
+    /// How KMIP's tags are written in JSON and XML.
+    pub tag_names: Option<TagNames>,
+    /// How the values of KMIP's enumerations are written in JSON and XML.
+    pub enumeration_names: Option<EnumerationNames>,
+    /// How masks are written in JSON and XML.
+    pub mask_names: Option<MaskNames>,
+    /// How the items of vendors are written in JSON and XML.
+    pub extension_names: Option<ExtensionNames>,
+    /// How numbers are written in JSON.
+    pub json_numbers: Option<JsonNumbers>,
+    /// How Date-Time values are written in JSON.
+    pub json_date_times: Option<JsonDateTimes>,
+    /// Whether structures are written with their type in JSON and XML.
+    pub structure_types: Option<StructureTypes>,
+    /// Whether an XML message is in KMIP's namespace.
+    pub xml_namespace: Option<XmlNamespace>,
+    /// How strictly a response in JSON or XML is read.
+    pub text_reading: Option<TextReading>,
+    /// What to do with an attribute of a response that cannot be read.
+    pub unreadable_attributes: Option<UnreadableAttributes>,
+}
+
+macro_rules! setters {
+    ($($(#[$doc:meta])* $field:ident: $type:ty,)*) => {
+        impl Settings {
+            $(
+                $(#[$doc])*
+                pub fn $field(mut self, value: $type) -> Settings {
+                    self.$field = Some(value);
+                    self
+                }
+            )*
+
+            /// These settings, and those of `fallback` for what these do
+            /// not say.
+            pub fn or(self, fallback: Settings) -> Settings {
+                Settings {
+                    $($field: self.$field.or(fallback.$field),)*
+                }
+            }
+        }
+    };
+}
+
+setters! {
+    /// Sets [`tag_names`](Settings::tag_names).
+    tag_names: TagNames,
+    /// Sets [`enumeration_names`](Settings::enumeration_names).
+    enumeration_names: EnumerationNames,
+    /// Sets [`mask_names`](Settings::mask_names).
+    mask_names: MaskNames,
+    /// Sets [`extension_names`](Settings::extension_names).
+    extension_names: ExtensionNames,
+    /// Sets [`json_numbers`](Settings::json_numbers).
+    json_numbers: JsonNumbers,
+    /// Sets [`json_date_times`](Settings::json_date_times).
+    json_date_times: JsonDateTimes,
+    /// Sets [`structure_types`](Settings::structure_types).
+    structure_types: StructureTypes,
+    /// Sets [`xml_namespace`](Settings::xml_namespace).
+    xml_namespace: XmlNamespace,
+    /// Sets [`text_reading`](Settings::text_reading).
+    text_reading: TextReading,
+    /// Sets [`unreadable_attributes`](Settings::unreadable_attributes).
+    unreadable_attributes: UnreadableAttributes,
+}
+
+impl Settings {
+    /// Settings that say nothing: every choice is left to the next level.
+    pub fn new() -> Settings {
+        Settings::default()
+    }
+
+    /// Whether anything that changes how a message is written or read in
+    /// JSON and XML is said.
+    pub(crate) fn changes_text(&self) -> bool {
+        let text_only = Settings {
+            unreadable_attributes: None,
+            ..*self
+        };
+        text_only != Settings::default()
+    }
+
+    /// What to do with the attributes of a response that cannot be read.
+    pub(crate) fn unreadable(&self) -> UnreadableAttributes {
+        self.unreadable_attributes.unwrap_or_default()
+    }
+
+    /// How JSON and XML are written and read with these settings, the
+    /// standard for what they do not say, with the names of the vendors of
+    /// `products`: for a codec ([`codec::json::encode_naming`](crate::codec::json::encode_naming)...)
+    /// or a listener ([`ListenerConfig::naming`](crate::transport::listener::ListenerConfig::naming))
+    /// that should do as a client does.
+    ///
+    /// ```
+    /// use kmipkit::client::{MaskNames, Settings};
+    ///
+    /// let names = Settings::new().mask_names(MaskNames::Number).naming(&[]);
+    /// assert!(names.mask_numbers);
+    /// ```
+    pub fn naming(&self, products: &[Product]) -> Naming {
+        Naming {
+            vendors: products.iter().map(|product| product.vendor).collect(),
+            vendor_names: self.extension_names.unwrap_or_default() == ExtensionNames::ByName,
+            hexadecimal_enumerations: self.enumeration_names.unwrap_or_default()
+                == EnumerationNames::Hexadecimal,
+            hexadecimal_tags: self.tag_names.unwrap_or_default() == TagNames::Hexadecimal,
+            mask_numbers: self.mask_names.unwrap_or_default() == MaskNames::Number,
+            hexadecimal_numbers: self.json_numbers.unwrap_or_default() == JsonNumbers::Hexadecimal,
+            hexadecimal_date_times: self.json_date_times.unwrap_or_default()
+                == JsonDateTimes::Hexadecimal,
+            structure_types: self.structure_types.unwrap_or_default() == StructureTypes::Written,
+            xml_namespace: self.xml_namespace.unwrap_or_default() == XmlNamespace::Written,
+            strict_reading: self.text_reading.unwrap_or_default() == TextReading::Strict,
+        }
+    }
+}
+
+/// Declares, on a type with a `Settings` reachable as `$($path).+`, one
+/// method per setting, for the builder, a call and a batch: they all say the
+/// same in the same words.
+macro_rules! setting_methods {
+    ([$($generics:tt)*] $type:ty, $($path:ident).+) => {
+        impl<$($generics)*> $type {
+            /// How KMIP's tags are written in JSON and XML: by name unless
+            /// told otherwise ([`TagNames`](crate::client::TagNames)).
+            pub fn tag_names(mut self, names: $crate::client::TagNames) -> Self {
+                self.$($path).+.tag_names = Some(names);
+                self
+            }
+
+            /// How the values of KMIP's enumerations are written in JSON and
+            /// XML: by name unless told otherwise
+            /// ([`EnumerationNames`](crate::client::EnumerationNames)). Both
+            /// forms are KMIP's; reading accepts both.
+            pub fn enumeration_names(mut self, names: $crate::client::EnumerationNames) -> Self {
+                self.$($path).+.enumeration_names = Some(names);
+                self
+            }
+
+            /// How masks are written in JSON and XML: by the names of their
+            /// bits unless told otherwise
+            /// ([`MaskNames`](crate::client::MaskNames)). Both forms are
+            /// KMIP's; reading accepts both.
+            pub fn mask_names(mut self, names: $crate::client::MaskNames) -> Self {
+                self.$($path).+.mask_names = Some(names);
+                self
+            }
+
+            /// How the items of vendors are written in JSON and XML: in
+            /// hexadecimal unless told otherwise
+            /// ([`ExtensionNames`](crate::client::ExtensionNames)). Reading
+            /// accepts both.
+            pub fn extension_names(mut self, names: $crate::client::ExtensionNames) -> Self {
+                self.$($path).+.extension_names = Some(names);
+                self
+            }
+
+            /// How numbers are written in JSON: as JSON numbers unless told
+            /// otherwise ([`JsonNumbers`](crate::client::JsonNumbers)).
+            pub fn json_numbers(mut self, numbers: $crate::client::JsonNumbers) -> Self {
+                self.$($path).+.json_numbers = Some(numbers);
+                self
+            }
+
+            /// How Date-Time values are written in JSON: as text unless
+            /// told otherwise ([`JsonDateTimes`](crate::client::JsonDateTimes)).
+            pub fn json_date_times(mut self, date_times: $crate::client::JsonDateTimes) -> Self {
+                self.$($path).+.json_date_times = Some(date_times);
+                self
+            }
+
+            /// Whether structures are written with their type in JSON and
+            /// XML: not unless told
+            /// ([`StructureTypes`](crate::client::StructureTypes)).
+            pub fn structure_types(mut self, types: $crate::client::StructureTypes) -> Self {
+                self.$($path).+.structure_types = Some(types);
+                self
+            }
+
+            /// Whether an XML message is in KMIP's namespace: not unless
+            /// told ([`XmlNamespace`](crate::client::XmlNamespace)).
+            pub fn xml_namespace(mut self, namespace: $crate::client::XmlNamespace) -> Self {
+                self.$($path).+.xml_namespace = Some(namespace);
+                self
+            }
+
+            /// How strictly a response in JSON or XML is read: leniently
+            /// unless told otherwise ([`TextReading`](crate::client::TextReading)).
+            pub fn text_reading(mut self, reading: $crate::client::TextReading) -> Self {
+                self.$($path).+.text_reading = Some(reading);
+                self
+            }
+
+            /// What to do with an attribute of a response that cannot be
+            /// read: fail, unless told to keep it
+            /// ([`UnreadableAttributes`](crate::client::UnreadableAttributes)).
+            pub fn unreadable_attributes(
+                mut self,
+                unreadable: $crate::client::UnreadableAttributes,
+            ) -> Self {
+                self.$($path).+.unreadable_attributes = Some(unreadable);
+                self
+            }
+
+            /// Sets what `settings` says, over what was set before; what it
+            /// does not say stays as it was.
+            pub fn settings(mut self, settings: $crate::client::Settings) -> Self {
+                self.$($path).+ = settings.or(self.$($path).+);
+                self
+            }
+        }
+    };
+}
+
+pub(crate) use setting_methods;
+
+/// What a request built by hand is sent with besides its own fields, as a
+/// [`Call`](super::Call) would send it: for
+/// [`Client::send_with`](super::Client::send_with),
+/// [`validate_request`](super::Client::validate_request) and
+/// [`preview_request`](super::Client::preview_request).
+///
+/// ```
+/// use kmipkit::client::{CallOptions, MaskNames};
+/// use kmipkit::spec::AsynchronousIndicator;
+///
+/// let options = CallOptions::new()
+///     .asynchronous(AsynchronousIndicator::Optional)
+///     .mask_names(MaskNames::Number);
+/// assert_eq!(options.settings.mask_names, Some(MaskNames::Number));
+/// ```
+///
+/// It is `#[non_exhaustive]`: start from [`CallOptions::new`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct CallOptions {
+    /// Whether the server may perform the request asynchronously
+    /// ([`Call::asynchronous`](super::Call::asynchronous)).
+    pub asynchronous: Option<AsynchronousIndicator>,
+    /// Fields of a vendor sent after those of the request
+    /// ([`Call::extension_field`](super::Call::extension_field)).
+    pub extensions: Vec<Ttlv>,
+    /// The settings of this call, before those of the connection.
+    pub settings: Settings,
+}
+
+impl CallOptions {
+    /// Nothing besides the request: what [`Client::send`](super::Client::send) sends.
+    pub fn new() -> CallOptions {
+        CallOptions::default()
+    }
+
+    /// Sets [`asynchronous`](CallOptions::asynchronous).
+    pub fn asynchronous(mut self, indicator: AsynchronousIndicator) -> CallOptions {
+        self.asynchronous = Some(indicator);
+        self
+    }
+
+    /// Adds a field to [`extensions`](CallOptions::extensions).
+    pub fn extension_field(mut self, item: Ttlv) -> CallOptions {
+        self.extensions.push(item);
+        self
+    }
+}
+
+setting_methods!([] CallOptions, settings);

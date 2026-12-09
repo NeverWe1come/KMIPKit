@@ -44,6 +44,7 @@ mod cryptography;
 mod objects;
 mod server;
 
+use super::CallOptions;
 use super::{Client, Error};
 #[cfg(doc)]
 use crate::protocol::attributes::WithAttributes;
@@ -79,16 +80,14 @@ use crate::ttlv::Ttlv;
 pub struct Call<'c, O: Operation, C = Client> {
     pub(crate) client: &'c mut C,
     pub(crate) request: O,
-    pub(crate) asynchronous: Option<AsynchronousIndicator>,
-    /// Fields of a vendor to send after those of the request.
-    pub(crate) extensions: Vec<Ttlv>,
+    /// What the call sends besides the request, and its settings.
+    pub(crate) options: CallOptions,
 }
 
 impl<O: Operation> Call<'_, O> {
     /// Sends the request and returns the server's response.
     pub fn send(self) -> Result<O::Response, Error> {
-        self.client
-            .send_one(&self.request, self.asynchronous, &self.extensions)
+        self.client.send_one(&self.request, &self.options)
     }
 
     /// Checks, without sending anything, everything about the request that
@@ -113,7 +112,7 @@ impl<O: Operation> Call<'_, O> {
     pub fn validate(&self) -> Result<(), Error> {
         self.client
             .core
-            .prepared(&self.request, self.asynchronous, &self.extensions)
+            .prepared(&self.request, &self.options)
             .map(drop)
     }
 
@@ -122,10 +121,7 @@ impl<O: Operation> Call<'_, O> {
     /// ([`codec::describe`](crate::codec::describe)), after the checks of
     /// [`validate`](Call::validate). Nothing is sent.
     pub fn preview(&self) -> Result<String, Error> {
-        let tree = self
-            .client
-            .core
-            .prepared(&self.request, self.asynchronous, &self.extensions)?;
+        let tree = self.client.core.prepared(&self.request, &self.options)?;
         Ok(self.client.core.describe(&tree))
     }
 }
@@ -180,7 +176,7 @@ impl<O: Operation, C> Call<'_, O, C> {
     /// # }
     /// ```
     pub fn asynchronous(mut self, indicator: AsynchronousIndicator) -> Self {
-        self.asynchronous = Some(indicator);
+        self.options.asynchronous = Some(indicator);
         self
     }
 
@@ -193,7 +189,7 @@ impl<O: Operation, C> Call<'_, O, C> {
     /// The field belongs to this call: [`request`](Call::request) and
     /// [`into_request`](Call::into_request) do not have it.
     pub fn extension_field(mut self, item: Ttlv) -> Self {
-        self.extensions.push(item);
+        self.options.extensions.push(item);
         self
     }
 
@@ -221,11 +217,14 @@ impl<'c, O: Operation, C> Call<'c, O, C> {
         Call {
             client,
             request,
-            asynchronous: None,
-            extensions: Vec::new(),
+            options: CallOptions::new(),
         }
     }
 }
+
+// How this call is written and read where servers differ, before what the
+// connection says: `.mask_names(MaskNames::Number)`... (`Settings`).
+super::settings::setting_methods!([O: Operation, C] Call<'_, O, C>, options.settings);
 
 /// Declares the methods that start a call once, for the synchronous client
 /// and, with the feature `tokio`, for the asynchronous one

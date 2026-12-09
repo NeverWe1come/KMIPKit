@@ -35,7 +35,9 @@ What this says about the library, and what it does not:
 - Over JSON, the library as it is by default is of little use against this
   version of the server, which does not read the standard names that have
   an underscore; with `EnumerationNames::Hexadecimal`, a form the KMIP
-  Profiles also define, the results come close to those of TTLV.
+  Profiles also define, the results come close to those of TTLV. The
+  server's profile, `profiles::cosmian_kms("5.30.0")`, sets that and the
+  rest it needs ([profiles.md](../profiles.md)).
 - KMIP 3.0 and XML have not met a real server.
 - It is one server, one version, one configuration. Another server is
   another report.

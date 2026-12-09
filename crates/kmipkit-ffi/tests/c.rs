@@ -690,6 +690,8 @@ struct Ground {
     server: servers::Server,
     /// The one that also speaks KMIP 3.0, over HTTPS.
     https_port: u16,
+    /// The one that answers each JSON or XML request with the request.
+    echo_port: u16,
     certificates: Certificates,
     directory: PathBuf,
 }
@@ -702,6 +704,7 @@ impl Ground {
         let server = servers::serve(&certificates, 0);
         let (https_port, _requests) =
             servers::serve_https(&certificates, servers::Reply::KeepAlive);
+        let echo_port = servers::serve_echo(&certificates);
         let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
         fs::create_dir_all(&directory).unwrap();
         let write = |name: &str, contents: Vec<u8>| {
@@ -723,6 +726,7 @@ impl Ground {
         Ground {
             server,
             https_port,
+            echo_port,
             certificates,
             directory,
         }
@@ -748,6 +752,7 @@ impl Ground {
         let output = Command::new(&program)
             .env("KMIP_TEST_PORT", self.server.port.to_string())
             .env("KMIP_TEST_HTTPS_PORT", self.https_port.to_string())
+            .env("KMIP_TEST_ECHO_PORT", self.echo_port.to_string())
             .env("KMIP_TEST_CA", self.file("ca.pem"))
             .env("KMIP_TEST_CERT", self.file("client.pem"))
             .env("KMIP_TEST_KEY", self.file("client.key"))

@@ -43,6 +43,11 @@ var noWrapper = map[string]string{
 	"kmip_item_decode":                 "kmip_item_decode_naming with a null naming is the same",
 	"kmip_error_clone":                 "an error is copied into an *Error at once and the C error freed",
 	"kmip_batch_results_count":         "the binding knows how many requests it added: one receipt each",
+
+	// Server profiles and the settings of a call (docs/profiles.md): not
+	// offered by the binding yet.
+	"kmip_profile_check":  "server profiles are not in the binding yet",
+	"kmip_batch_set_call": "the settings of a call are not in the binding yet",
 }
 
 // readText reads a text file of the repository with its line ends as \n:

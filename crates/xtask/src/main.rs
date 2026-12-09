@@ -39,6 +39,7 @@ mod go;
 mod hardcoded_tags;
 mod ident;
 mod java;
+mod profiles;
 mod python;
 mod python_c;
 mod release;

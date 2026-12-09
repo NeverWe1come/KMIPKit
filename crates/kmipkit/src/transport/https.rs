@@ -136,8 +136,21 @@ impl Transport for HttpsTransport {
     }
 
     fn exchange_keeping_text(&mut self, request: &[u8]) -> Result<Received, Error> {
+        self.exchange_as(request, None)
+    }
+
+    fn exchange_naming(&mut self, request: &[u8], naming: &Naming) -> Result<Received, Error> {
+        self.exchange_as(request, Some(naming))
+    }
+}
+
+impl HttpsTransport {
+    /// One exchange, writing and reading JSON and XML as `naming` says, or
+    /// as the transport was told.
+    fn exchange_as(&mut self, request: &[u8], naming: Option<&Naming>) -> Result<Received, Error> {
+        let names = naming.unwrap_or(&self.names);
         let limits = self.config.response_limits();
-        let body = self.encoding.write(request, &limits, &self.names)?;
+        let body = self.encoding.write(request, &limits, names)?;
         let head = self.head(body.len())?;
         let mut stream = match self.stream.take() {
             Some(stream) => stream,
@@ -157,8 +170,7 @@ impl Transport for HttpsTransport {
             super::tls::say_goodbye(&mut stream);
         }
         let message = message?;
-        self.encoding
-            .read_keeping_text(message, &limits, &self.names)
+        self.encoding.read_keeping_text(message, &limits, names)
     }
 }
 

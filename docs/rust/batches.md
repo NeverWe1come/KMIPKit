@@ -86,9 +86,13 @@ where the server can.
 - **The raw message.** `results.raw_ttlv()` (or `raw_json`, `raw_xml`) is
   the response message as it arrived, readable even when no request
   succeeded.
+- **Settings of the message.** A batch takes the settings of a call
+  (`client.batch().mask_names(MaskNames::Number)`), before those of the
+  connection and its profile; the settings of the calls put in it are not
+  carried ([profiles.md](../profiles.md)).
 - **JSON and one server.** Cosmian KMS 5.30.0 does not read the placeholder
-  in JSON unless the client writes enumerations in hexadecimal
-  ([interop.md](../interop.md)). In TTLV it does.
+  in JSON unless the client writes enumerations in hexadecimal, which its
+  profile does ([interop.md](../interop.md)). In TTLV it does.
 
 With the asynchronous client a batch is the same, with `.await` after
 `send()`.

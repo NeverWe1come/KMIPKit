@@ -398,7 +398,8 @@ pub fn render(run: &Run<'_>) -> String {
         "Every check is tried **the standard way** first. If it does not pass, it is tried again, \
          from the start, **the flexible way**: `EnumerationNames::Hexadecimal` (enumeration values \
          written as numbers in JSON and XML, the other form the KMIP Profiles define), \
-         `UnreadableAttributes::Keep` (a response is read without the attributes that are not as \
+         `MaskNames::Number` (masks written as their numbers instead of the names of their bits, \
+         the other form the Profiles define), `UnreadableAttributes::Keep` (a response is read without the attributes that are not as \
          KMIP defines them, which are kept apart){vendor}. Passing either way counts as \
          compatible, and the outcome says which; a check fails only if both ways fail, and then \
          the outcome shown is that of the standard way (with a note if the flexible way failed \

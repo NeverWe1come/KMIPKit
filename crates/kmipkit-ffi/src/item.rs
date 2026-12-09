@@ -528,11 +528,32 @@ pub struct kmip_naming {
     /// Whether the enumeration values of KMIP are written in hexadecimal
     /// instead of by name.
     pub hexadecimal_enumerations: bool,
+    /// Whether the tags of KMIP are written in hexadecimal instead of by
+    /// name.
+    pub hexadecimal_tags: bool,
+    /// Whether masks are written as their numbers instead of the names of
+    /// their bits.
+    pub mask_numbers: bool,
+    /// JSON only: whether Integer, Long Integer, Interval, Date-Time
+    /// Extended and Boolean values are written as hexadecimal strings
+    /// instead of JSON numbers and booleans.
+    pub hexadecimal_numbers: bool,
+    /// JSON only: whether Date-Time values are written in hexadecimal
+    /// instead of ISO 8601 text.
+    pub hexadecimal_date_times: bool,
+    /// Whether structures are written with their type.
+    pub structure_types: bool,
+    /// XML only: whether the root element is in KMIP's namespace.
+    pub xml_namespace: bool,
+    /// Whether reading accepts only the forms the KMIP Profiles define,
+    /// instead of also a name that differs from KMIP's only in underscores
+    /// and a hexadecimal number with fewer digits than its width.
+    pub strict_reading: bool,
 }
 
 /// # Safety
 /// `naming` is null or points to a `kmip_naming` the caller initialised.
-unsafe fn naming(naming: *const kmip_naming) -> Result<Naming, Failure> {
+pub(crate) unsafe fn naming(naming: *const kmip_naming) -> Result<Naming, Failure> {
     if naming.is_null() {
         return Ok(Naming::default());
     }
@@ -551,6 +572,13 @@ unsafe fn naming(naming: *const kmip_naming) -> Result<Naming, Failure> {
         vendors,
         vendor_names: naming.vendor_names,
         hexadecimal_enumerations: naming.hexadecimal_enumerations,
+        hexadecimal_tags: naming.hexadecimal_tags,
+        mask_numbers: naming.mask_numbers,
+        hexadecimal_numbers: naming.hexadecimal_numbers,
+        hexadecimal_date_times: naming.hexadecimal_date_times,
+        structure_types: naming.structure_types,
+        xml_namespace: naming.xml_namespace,
+        strict_reading: naming.strict_reading,
     })
 }
 

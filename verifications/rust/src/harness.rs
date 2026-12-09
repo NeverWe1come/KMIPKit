@@ -4,7 +4,7 @@
 use std::fmt;
 
 use kmipkit::client::Call;
-use kmipkit::client::{EnumerationNames, ExtensionNames, UnreadableAttributes};
+use kmipkit::client::{EnumerationNames, ExtensionNames, MaskNames, UnreadableAttributes};
 use kmipkit::protocol::attributes::RevocationReason;
 use kmipkit::protocol::credential::Credential;
 use kmipkit::protocol::operations::{Operation, Payload, RawMessages, Response};
@@ -152,6 +152,7 @@ impl Transport {
         if way == Way::Flexible {
             builder = builder
                 .enumeration_names(EnumerationNames::Hexadecimal)
+                .mask_names(MaskNames::Number)
                 .unreadable_attributes(UnreadableAttributes::Keep);
             if let Ok(Some(vendor)) = options::vendor() {
                 builder = builder

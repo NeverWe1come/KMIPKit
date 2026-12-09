@@ -128,6 +128,90 @@ public final class Abi {
     public static final int ENUMERATION_NAMES_HEXADECIMAL = 2;
 
     /**
+     * The tags of KMIP are written by name in JSON and XML (the default).
+     */
+    public static final int TAG_NAMES_BY_NAME = 1;
+
+    /**
+     * The tags of KMIP are written as numbers, in hexadecimal.
+     */
+    public static final int TAG_NAMES_HEXADECIMAL = 2;
+
+    /**
+     * Masks are written by the names of their bits in JSON and XML (the
+     * default).
+     */
+    public static final int MASK_NAMES_BY_NAME = 1;
+
+    /**
+     * Masks are written as their numbers.
+     */
+    public static final int MASK_NAMES_NUMBER = 2;
+
+    /**
+     * Numbers are JSON numbers and booleans (the default).
+     */
+    public static final int JSON_NUMBERS_NUMBER = 1;
+
+    /**
+     * Numbers are hexadecimal strings in JSON.
+     */
+    public static final int JSON_NUMBERS_HEXADECIMAL = 2;
+
+    /**
+     * Date-Time values are ISO 8601 text in JSON (the default).
+     */
+    public static final int JSON_DATE_TIMES_TEXT = 1;
+
+    /**
+     * Date-Time values are hexadecimal strings in JSON.
+     */
+    public static final int JSON_DATE_TIMES_HEXADECIMAL = 2;
+
+    /**
+     * Structures are written without their type (the default).
+     */
+    public static final int STRUCTURE_TYPES_OMITTED = 1;
+
+    /**
+     * Structures are written with their type.
+     */
+    public static final int STRUCTURE_TYPES_WRITTEN = 2;
+
+    /**
+     * XML messages are in no namespace (the default).
+     */
+    public static final int XML_NAMESPACE_OMITTED = 1;
+
+    /**
+     * XML messages are in KMIP's namespace, {@code urn:oasis:tc:kmip:xmlns}.
+     */
+    public static final int XML_NAMESPACE_WRITTEN = 2;
+
+    /**
+     * JSON and XML are read with two forms the Profiles do not define: names
+     * that differ only in underscores, and short hexadecimal numbers (the
+     * default).
+     */
+    public static final int TEXT_READING_LENIENT = 1;
+
+    /**
+     * JSON and XML are read only in the forms the Profiles define.
+     */
+    public static final int TEXT_READING_STRICT = 2;
+
+    /**
+     * An answer to Discover Versions that cannot be read is a refusal of its
+     * version, and the next one is tried (the default).
+     */
+    public static final int NEGOTIATION_UNREADABLE_IS_REFUSAL = 1;
+
+    /**
+     * Only a refusal is: an answer that cannot be read ends the agreement.
+     */
+    public static final int NEGOTIATION_ONLY_REFUSALS = 2;
+
+    /**
      * A response with an attribute the library cannot read is an error (the
      * default).
      */

@@ -250,10 +250,24 @@ And the numbers of the library itself:
 | `EnumerationNames` | `EnumerationNames.BY_NAME`, `EnumerationNames.HEXADECIMAL` | `Options.enumeration_names` |
 | `ExtensionNames` | `ExtensionNames.BY_NAME`, `ExtensionNames.HEXADECIMAL` | `Options.extension_names` |
 | `UnreadableAttributes` | `UnreadableAttributes.FAIL`, `UnreadableAttributes.KEEP` | `Options.unreadable_attributes` |
+| `MaskNames` | `MaskNames.BY_NAME`, `MaskNames.NUMBER` | Not yet: see below |
+| `TagNames` | `TagNames.BY_NAME`, `TagNames.HEXADECIMAL` | Not yet |
+| `JsonNumbers` | `JsonNumbers.NUMBER`, `JsonNumbers.HEXADECIMAL` | Not yet |
+| `JsonDateTimes` | `JsonDateTimes.TEXT`, `JsonDateTimes.HEXADECIMAL` | Not yet |
+| `StructureTypes` | `StructureTypes.OMITTED`, `StructureTypes.WRITTEN` | Not yet |
+| `XmlNamespace` | `XmlNamespace.OMITTED`, `XmlNamespace.WRITTEN` | Not yet |
+| `TextReading` | `TextReading.LENIENT`, `TextReading.STRICT` | Not yet |
+| `Negotiation` | `Negotiation.UNREADABLE_IS_REFUSAL`, `Negotiation.ONLY_REFUSALS` | Not yet |
 | `EventKind` | `EventKind.REQUEST`, `EventKind.RESPONSE`, `EventKind.RECONNECTING`, `EventKind.RETRYING`, `EventKind.FAILED` | `Event.kind` ([diagnostics](diagnostics.md#a-trace-of-every-exchange)) |
 | `ServeEnd` | `ServeEnd.CLOSED`, `ServeEnd.ROLES_RESTORED` | what `serve` returns ([answering the server](server-requests.md)) |
 | `IdKind` | `IdKind.TEXT`, `IdKind.REFERENCE`, `IdKind.NAME`, `IdKind.PLACEHOLDER`, `IdKind.INDEX` | `Id.kind` |
 | `DataKind` | `DataKind.BYTES`, `DataKind.OUTPUT_OF`, `DataKind.INDEX` | `DataSource.kind` |
+
+The eight marked "not yet" are the settings of server profiles
+([profiles.md](../profiles.md)), which the C library has and this package
+does not offer yet: `Options` has no field for them, nor for a profile, and
+a call cannot set them. Until it does, the package writes JSON and XML in
+the forms of the standard, masks by name.
 
 Names at run time, from the library's tables:
 

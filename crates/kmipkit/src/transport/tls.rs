@@ -743,6 +743,20 @@ impl Drop for TlsTransport {
     }
 }
 
+impl TlsTransport {
+    /// One exchange, writing and reading JSON and XML as `naming` says, or
+    /// as the transport was told.
+    fn exchange_as(&mut self, request: &[u8], naming: Option<&Naming>) -> Result<Received, Error> {
+        let names = naming.unwrap_or(&self.names);
+        let request = self.encoding.write(request, &self.limits, names)?;
+        self.stream.write_all(&request)?;
+        self.stream.flush()?;
+        let response = self.encoding.read_from(&mut self.stream, &self.limits)?;
+        self.encoding
+            .read_keeping_text(response, &self.limits, names)
+    }
+}
+
 impl Transport for TlsTransport {
     fn exchange(&mut self, request: &[u8]) -> Result<Vec<u8>, Error> {
         let received = self.exchange_keeping_text(request)?;
@@ -751,12 +765,11 @@ impl Transport for TlsTransport {
     }
 
     fn exchange_keeping_text(&mut self, request: &[u8]) -> Result<Received, Error> {
-        let request = self.encoding.write(request, &self.limits, &self.names)?;
-        self.stream.write_all(&request)?;
-        self.stream.flush()?;
-        let response = self.encoding.read_from(&mut self.stream, &self.limits)?;
-        self.encoding
-            .read_keeping_text(response, &self.limits, &self.names)
+        self.exchange_as(request, None)
+    }
+
+    fn exchange_naming(&mut self, request: &[u8], naming: &Naming) -> Result<Received, Error> {
+        self.exchange_as(request, Some(naming))
     }
 
     fn responder(&mut self) -> Option<&mut dyn Responder> {

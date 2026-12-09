@@ -421,6 +421,22 @@ mod docs_interop_1 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let tls: TlsConfig = todo!();
+        let mut client: Client = todo!();
+        let client = Client::builder("kms.example.com")
+            .tls(tls)
+            .profile(kmipkit::profiles::cosmian_kms("5.30.0")?)
+            .connect()?;
+        Ok(())
+    }
+}
+
+/// `docs/interop.md`, example 2.
+#[rustfmt::skip]
+mod docs_interop_2 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
         // INTEROP
         // Date:     2026-12-07
         // Server:   Cosmian KMS 5.30.0
@@ -428,6 +444,47 @@ mod docs_interop_1 {
         // Reason:   what the server does, as observed.
         // Standard: what the specification or the Profiles say, with the section.
         // Tested:   the test that fails without the change; docs/interop.md.
+        Ok(())
+    }
+}
+
+/// `docs/interop.md`, example 3.
+#[rustfmt::skip]
+mod docs_interop_3 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        // INTEROP
+        // Setting:  `MaskNames::Number` (`mask_numbers`).
+        // Profile:  profiles/cosmian-kms/settings.csv, row `mask_names`: its
+        //           Date, Server, Change, Reason, Standard and Tested.
+        Ok(())
+    }
+}
+
+/// `docs/profiles.md`, example 1.
+#[rustfmt::skip]
+mod docs_profiles_1 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let tls: TlsConfig = todo!();
+        let mut client: Client = todo!();
+        use kmipkit::client::{EnumerationNames, MaskNames};
+        use kmipkit::{Client, profiles};
+
+        let mut client = Client::builder("kms.example.com")
+            .tls(tls)
+            // Cosmian KMS 5.30.0 reads masks and enumerations only as numbers in JSON.
+            .profile(profiles::cosmian_kms("5.30.0")?)
+            // The connection comes before the profile...
+            .enumeration_names(EnumerationNames::ByName)
+            .connect()?;
+        // ...and a call before the connection.
+        client
+            .create_aes_key(256)
+            .mask_names(MaskNames::ByName)
+            .send()?;
         Ok(())
     }
 }
@@ -628,6 +685,35 @@ mod docs_rust_connecting_7 {
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
         let tls: TlsConfig = todo!();
         let mut client: Client = todo!();
+        let key: kmipkit::protocol::Identifier = todo!();
+        use kmipkit::client::MaskNames;
+        use kmipkit::profiles;
+        use kmipkit::transport::Encoding;
+
+        // What Cosmian KMS 5.30.0 needs, each setting with why.
+        let mut client = Client::builder("kms.example.com")
+            .port(9998)
+            .https()
+            .encoding(Encoding::Json)
+            .tls(tls)
+            .profile(profiles::cosmian_kms("5.30.0")?)
+            .connect()?;
+
+        // A setting of the builder comes before the profile, and one of a call
+        // before the builder.
+        let key = client.create_aes_key(256).mask_names(MaskNames::Number).send()?;
+        Ok(())
+    }
+}
+
+/// `docs/rust/connecting.md`, example 8.
+#[rustfmt::skip]
+mod docs_rust_connecting_8 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let tls: TlsConfig = todo!();
+        let mut client: Client = todo!();
         use kmipkit::protocol::credential::Credential;
 
         let mut client = Client::builder("kms.example.com")
@@ -641,9 +727,9 @@ mod docs_rust_connecting_7 {
     }
 }
 
-/// `docs/rust/connecting.md`, example 8.
+/// `docs/rust/connecting.md`, example 9.
 #[rustfmt::skip]
-mod docs_rust_connecting_8 {
+mod docs_rust_connecting_9 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -657,9 +743,9 @@ mod docs_rust_connecting_8 {
     }
 }
 
-/// `docs/rust/connecting.md`, example 9.
+/// `docs/rust/connecting.md`, example 10.
 #[rustfmt::skip]
-mod docs_rust_connecting_9 {
+mod docs_rust_connecting_10 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -676,9 +762,9 @@ mod docs_rust_connecting_9 {
     }
 }
 
-/// `docs/rust/connecting.md`, example 10.
+/// `docs/rust/connecting.md`, example 11.
 #[rustfmt::skip]
-mod docs_rust_connecting_10 {
+mod docs_rust_connecting_11 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {

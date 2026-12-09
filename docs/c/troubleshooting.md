@@ -330,6 +330,13 @@ it. What to do depends on why
 | *Invalid Field*, *Invalid Message* | The server reads a field differently from the specification. The *Result Message* often says which; a [preview](diagnostics.md#checking-and-seeing-a-request-before-sending-it) shows what was sent. |
 | *Wrong Key Lifecycle State* | The key is not *Active* (use) or is *Active* (destroy): [the life of a key](keys.md#the-life-of-a-key). |
 
+When the server refuses a mask or an enumeration written by name in JSON
+or XML, the error's hint says so and names the setting
+(`mask_names = KMIP_MASK_NAMES_NUMBER`, `enumeration_names =
+KMIP_ENUMERATION_NAMES_HEXADECIMAL`) and the profiles
+(`profile_product` and `profile_version`): a server that reads only some of
+the forms KMIP allows ([options](options.md#how-the-library-behaves-with-a-server)).
+
 What one real server accepts and refuses, check by check, is in
 [interop.md](../interop.md).
 

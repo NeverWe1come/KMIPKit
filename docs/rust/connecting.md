@@ -140,9 +140,31 @@ one, takes TTLV over both and JSON over HTTPS only
 as a closed connection, an HTTP status or a timeout
 ([troubleshooting](troubleshooting.md#the-first-request-hangs-or-the-server-closes-the-connection)).
 
-A server that reads JSON or XML but not every name KMIP gives its values is
-talked to with `.enumeration_names(EnumerationNames::Hexadecimal)`: see
-[standard first, flexible on request](../interop.md#standard-first-flexible-on-request).
+A server that reads JSON or XML but not every form KMIP allows is talked to
+with its profile, or with the setting it needs:
+
+```rust
+use kmipkit::client::MaskNames;
+use kmipkit::profiles;
+use kmipkit::transport::Encoding;
+
+// What Cosmian KMS 5.30.0 needs, each setting with why.
+let mut client = Client::builder("kms.example.com")
+    .port(9998)
+    .https()
+    .encoding(Encoding::Json)
+    .tls(tls)
+    .profile(profiles::cosmian_kms("5.30.0")?)
+    .connect()?;
+
+// A setting of the builder comes before the profile, and one of a call
+// before the builder.
+let key = client.create_aes_key(256).mask_names(MaskNames::Number).send()?;
+```
+
+A version the profile was not prepared for is an error that names those it
+knows. Every point where servers differ, its default and its setting:
+[profiles.md](../profiles.md).
 
 ## A user name and password, or another credential
 

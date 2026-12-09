@@ -248,7 +248,9 @@ header has no function that turns one into the other.
 For a whole batch the indicator is said on the batch, with
 `kmip_batch_set_asynchronous(batch, KMIP_ASYNCHRONOUS_INDICATOR_OPTIONAL,
 &error)`; each `kmip_batch_get_<operation>` may then return
-`KMIP_STATUS_PENDING`.
+`KMIP_STATUS_PENDING`. `kmip_batch_set_call` takes the same indicator, and
+the settings of the message (`mask_names`...), from a `kmip_call`
+([options](options.md#one-request-kmip_call)).
 
 No server that answers *Operation Pending* was at hand. The tests of the
 Rust library play such a server for the Rust client. From C this section

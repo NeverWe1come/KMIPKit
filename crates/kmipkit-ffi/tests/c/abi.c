@@ -9,7 +9,9 @@
  * listener of this program KMIP_TEST_SERVER_CERT and KMIP_TEST_SERVER_KEY;
  * the same keys encrypted are KMIP_TEST_ENCRYPTED_KEY and
  * KMIP_TEST_ENCRYPTED_SERVER_KEY, with the passphrase
- * KMIP_TEST_KEY_PASSPHRASE.
+ * KMIP_TEST_KEY_PASSPHRASE. KMIP_TEST_ECHO_PORT is a server that answers
+ * each request in JSON or XML with a failure whose message is the request
+ * as it arrived: what the tests of the settings look at.
  */
 
 /* strdup */
@@ -1162,6 +1164,168 @@ static void test_async(void)
     pthread_mutex_destroy(&state.lock);
 }
 
+/* What the echo server received for a Create with a mask on `client`,
+ * sent with `call` (may be NULL); the caller frees it. */
+static char *echoed_create(kmip_client *client, const kmip_call *call)
+{
+    kmip_attributes *attributes = kmip_attributes_new();
+    CHECK(kmip_attributes_add_enumeration(attributes, KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM,
+                                          KMIP_CRYPTOGRAPHIC_ALGORITHM_AES));
+    CHECK(kmip_attributes_add_integer(
+        attributes, KMIP_TAG_CRYPTOGRAPHIC_USAGE_MASK,
+        KMIP_CRYPTOGRAPHIC_USAGE_MASK_ENCRYPT | KMIP_CRYPTOGRAPHIC_USAGE_MASK_DECRYPT));
+    kmip_create_request request = KMIP_CREATE_REQUEST_INIT;
+    request.object_type = KMIP_OBJECT_TYPE_SYMMETRIC_KEY;
+    request.attributes = attributes;
+    kmip_create_response response = {0};
+    kmip_error *error = NULL;
+    char *sent = NULL;
+    CHECK(kmip_send_with(client, KMIP_OPERATION_CREATE, &request, call, &response, &error) ==
+          KMIP_STATUS_SERVER);
+    if (error != NULL && kmip_error_result_message(error) != NULL) {
+        sent = strdup(kmip_error_result_message(error));
+    }
+    kmip_error_free(error);
+    kmip_attributes_free(attributes);
+    return sent != NULL ? sent : strdup("");
+}
+
+/* A client of the echo server in `encoding`, with `opts` as given. */
+static kmip_client *echo_client(kmip_options opts, uint32_t encoding)
+{
+    static const uint32_t version[] = {KMIP_VERSION_2_1};
+    opts.port = (uint16_t)atoi(env("KMIP_TEST_ECHO_PORT"));
+    opts.encoding = encoding;
+    /* The echo server answers Discover Versions with a failure too. */
+    opts.versions.items = version;
+    opts.versions.count = 1;
+    kmip_client *client = NULL;
+    OK(kmip_connect(&opts, &client, &error));
+    return client;
+}
+
+static void test_profiles_and_settings(void)
+{
+    const char *numbers = "\"CryptographicUsageMask\",\"type\":\"Integer\",\"value\":12}";
+    const char *names = "\"value\":\"Encrypt|Decrypt\"}";
+    const char *hexadecimal = "\"type\":\"Enumeration\",\"value\":\"0x00000002\"}";
+
+    /* The standard, unless told. */
+    kmip_client *standard = echo_client(options(), KMIP_ENCODING_JSON);
+    char *sent = echoed_create(standard, NULL);
+    CHECK(strstr(sent, names) != NULL);
+    CHECK(strstr(sent, "\"value\":\"SymmetricKey\"") != NULL);
+    free(sent);
+
+    /* Told by one call: that call only. */
+    kmip_call call = KMIP_CALL_INIT;
+    call.mask_names = KMIP_MASK_NAMES_NUMBER;
+    call.enumeration_names = KMIP_ENUMERATION_NAMES_HEXADECIMAL;
+    sent = echoed_create(standard, &call);
+    CHECK(strstr(sent, numbers) != NULL && strstr(sent, hexadecimal) != NULL);
+    free(sent);
+    sent = echoed_create(standard, NULL);
+    CHECK(strstr(sent, names) != NULL);
+    free(sent);
+
+    /* Every other form, by the connection. */
+    kmip_options every = options();
+    every.tag_names = KMIP_TAG_NAMES_HEXADECIMAL;
+    every.json_numbers = KMIP_JSON_NUMBERS_HEXADECIMAL;
+    every.structure_types = KMIP_STRUCTURE_TYPES_WRITTEN;
+    every.text_reading = KMIP_TEXT_READING_STRICT;
+    every.negotiation = KMIP_NEGOTIATION_ONLY_REFUSALS;
+    kmip_client *told = echo_client(every, KMIP_ENCODING_JSON);
+    sent = echoed_create(told, NULL);
+    CHECK(strstr(sent, "{\"tag\":\"0x420078\",\"type\":\"Structure\"") != NULL);
+    CHECK(strstr(sent, "\"tag\":\"0x42006A\",\"type\":\"Integer\",\"value\":\"0x00000002\"") !=
+          NULL);
+    free(sent);
+    kmip_client_free(told);
+
+    kmip_options xml = options();
+    xml.xml_namespace = KMIP_XML_NAMESPACE_WRITTEN;
+    xml.mask_names = KMIP_MASK_NAMES_NUMBER;
+    told = echo_client(xml, KMIP_ENCODING_XML);
+    sent = echoed_create(told, NULL);
+    CHECK(strstr(sent, "<RequestMessage xmlns=\"urn:oasis:tc:kmip:xmlns\">") != NULL);
+    CHECK(strstr(sent, "<CryptographicUsageMask type=\"Integer\" value=\"12\"/>") != NULL);
+    free(sent);
+    /* A call over the connection. */
+    kmip_call by_name = KMIP_CALL_INIT;
+    by_name.mask_names = KMIP_MASK_NAMES_BY_NAME;
+    sent = echoed_create(told, &by_name);
+    CHECK(strstr(sent, "value=\"Encrypt Decrypt\"") != NULL);
+    free(sent);
+    kmip_client_free(told);
+
+    /* A profile, by product and version: what that server needs. */
+    OK(kmip_profile_check("Cosmian KMS", "5.30.0", &error));
+    kmip_error *error = NULL;
+    CHECK(kmip_profile_check("Cosmian KMS", "5.31.0", &error) == KMIP_STATUS_INVALID_ARGUMENT);
+    CHECK(error != NULL && strstr(kmip_error_message(error), "5.30.0") != NULL);
+    kmip_error_free(error);
+    error = NULL;
+    CHECK(kmip_profile_check("Other KMS", "1.0.0", &error) == KMIP_STATUS_INVALID_ARGUMENT);
+    kmip_error_free(error);
+    error = NULL;
+    kmip_options cosmian = options();
+    cosmian.profile_product = "Cosmian KMS";
+    cosmian.profile_version = "5.30.0";
+    kmip_client *profiled = echo_client(cosmian, KMIP_ENCODING_JSON);
+    sent = echoed_create(profiled, NULL);
+    CHECK(strstr(sent, numbers) != NULL && strstr(sent, hexadecimal) != NULL);
+    free(sent);
+    /* The call comes before the profile. */
+    sent = echoed_create(profiled, &by_name);
+    CHECK(strstr(sent, names) != NULL && strstr(sent, hexadecimal) != NULL);
+    free(sent);
+
+    /* A batch takes the settings of a call. */
+    kmip_batch *batch = kmip_batch_new(profiled);
+    OK(kmip_batch_set_call(batch, &by_name, &error));
+    kmip_attributes *attributes = kmip_attributes_new();
+    CHECK(kmip_attributes_add_integer(attributes, KMIP_TAG_CRYPTOGRAPHIC_USAGE_MASK,
+                                      KMIP_CRYPTOGRAPHIC_USAGE_MASK_ENCRYPT |
+                                          KMIP_CRYPTOGRAPHIC_USAGE_MASK_DECRYPT));
+    kmip_create_request request = KMIP_CREATE_REQUEST_INIT;
+    request.object_type = KMIP_OBJECT_TYPE_SYMMETRIC_KEY;
+    request.attributes = attributes;
+    size_t receipt = 0;
+    OK(kmip_batch_add(batch, KMIP_OPERATION_CREATE, &request, &receipt, &error));
+    kmip_batch_results *results = NULL;
+    OK(kmip_batch_send(batch, &results, &error));
+    kmip_create_response created = {0};
+    CHECK(kmip_batch_get(results, receipt, KMIP_OPERATION_CREATE, &created, &error) ==
+          KMIP_STATUS_SERVER);
+    CHECK(error != NULL && strstr(kmip_error_result_message(error), names) != NULL);
+    kmip_error_free(error);
+    error = NULL;
+    kmip_batch_results_free(results);
+    /* A batch has no extensions of its own. */
+    kmip_call extended = KMIP_CALL_INIT;
+    const kmip_item *fields[] = {kmip_item_text(0x540002, "x")};
+    extended.extensions.items = fields;
+    extended.extensions.count = 1;
+    CHECK(kmip_batch_set_call(batch, &extended, &error) == KMIP_STATUS_INVALID_ARGUMENT);
+    kmip_error_free(error);
+    error = NULL;
+    kmip_item_free((kmip_item *)fields[0]);
+    kmip_batch_free(batch);
+    kmip_attributes_free(attributes);
+
+    /* A value that is not one of the constants. */
+    kmip_options wrong = options();
+    wrong.mask_names = 7;
+    kmip_client *none = NULL;
+    CHECK(kmip_connect(&wrong, &none, &error) == KMIP_STATUS_INVALID_ARGUMENT);
+    CHECK(none == NULL);
+    kmip_error_free(error);
+
+    kmip_client_free(profiled);
+    kmip_client_free(standard);
+}
+
 int main(void)
 {
     test_names_and_statuses();
@@ -1175,6 +1339,7 @@ int main(void)
     test_transport_and_handler();
     test_listener();
     test_async();
+    test_profiles_and_settings();
     if (failures != 0) {
         fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;

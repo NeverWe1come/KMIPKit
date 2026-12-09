@@ -184,7 +184,15 @@ The first line has the vendor's name; the second, from `kmip_item_encode`
 or with `vendor_names` left `false`, has the tag in hexadecimal.
 `hexadecimal_enumerations` is the third field: the values of KMIP's own
 enumerations as numbers (`"value":"0x00000002"` instead of
-`"value":"Active"`). TTLV has no names, so none of this applies to it.
+`"value":"Active"`). The others choose the other forms the Profiles allow
+for KMIP's own items (`mask_numbers`, `hexadecimal_tags`...:
+[options](options.md#names-in-json-and-xml-kmip_naming)). TTLV has no
+names, so none of this applies to it.
+
+A server profile (`profile_product` and `profile_version` of
+`kmip_options`) may declare its product, as `vendors` would: the profile of
+Cosmian KMS 5.30.0 does, and writes its items by name
+([profiles.md](../profiles.md)).
 
 ## What a server accepts and KMIP does not say
 

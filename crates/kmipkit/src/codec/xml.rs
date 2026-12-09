@@ -22,7 +22,8 @@
 //!
 //! The encoder writes one element per line, indented by two spaces, uses names
 //! wherever the specification defines them, and writes tags it does not know
-//! as `<TTLV tag="0x540001" ...>`.
+//! as `<TTLV tag="0x540001" ...>`. [`Naming`] chooses the other forms the
+//! Profiles allow.
 
 use super::{
     Error, Naming, Syntax, parse_item_type, parse_tag, tag_hex, tag_label, tag_name,
@@ -101,8 +102,14 @@ fn write_item(
     out.push_str(&indent);
     out.push('<');
     out.push_str(element);
+    if depth == 1 && names.xml_namespace {
+        out.push_str(&format!(" xmlns=\"{NAMESPACE}\""));
+    }
     if tag_name(item.tag, names).is_none() {
         out.push_str(&format!(" tag=\"{}\"", tag_hex(item.tag)));
+    }
+    if matches!(item.value, Value::Structure(_)) && names.structure_types {
+        out.push_str(" type=\"Structure\"");
     }
     match &item.value {
         Value::Structure(children) if children.is_empty() => out.push_str("/>\n"),

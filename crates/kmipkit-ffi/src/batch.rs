@@ -6,7 +6,7 @@
 
 use std::ffi::c_void;
 
-use kmipkit::client::{Batch, BatchResults, Receipt};
+use kmipkit::client::{Batch, BatchResults, Receipt, Settings};
 use kmipkit::protocol::operations::{Operation, Response};
 use kmipkit::spec::{AsynchronousIndicator, BatchErrorContinuationOption, Enumeration};
 use kmipkit::{Client, Error};
@@ -14,7 +14,7 @@ use kmipkit::{Client, Error};
 use crate::client::kmip_client;
 use crate::convert::Context;
 use crate::memory::kmip_bytes;
-use crate::operations::{self, Structure, Visitor};
+use crate::operations::{self, Structure, Visitor, kmip_call};
 use crate::status::{Failure, guard, kmip_error, kmip_status};
 
 /// A request waiting in a batch.
@@ -112,6 +112,8 @@ pub struct kmip_batch {
     pub(crate) waiting: Vec<Box<dyn Waiting>>,
     pub(crate) on_error: Option<BatchErrorContinuationOption>,
     pub(crate) asynchronous: Option<AsynchronousIndicator>,
+    /// How the message is written and read, before the connection's.
+    pub(crate) settings: Settings,
 }
 
 impl kmip_batch {
@@ -122,6 +124,7 @@ impl kmip_batch {
             waiting: Vec::new(),
             on_error: None,
             asynchronous: None,
+            settings: Settings::new(),
         }
     }
 }
@@ -196,6 +199,40 @@ pub unsafe extern "C" fn kmip_batch_set_asynchronous(
         let indicator = AsynchronousIndicator::from_value(indicator)
             .ok_or_else(|| Failure::argument("not one of KMIP_ASYNCHRONOUS_INDICATOR_*"))?;
         batch(batch_pointer)?.asynchronous = Some(indicator);
+        Ok(())
+    })
+}
+
+/// Sends the batch as `call` says (from `KMIP_CALL_INIT`): its
+/// `asynchronous`, as `kmip_batch_set_asynchronous`, and its settings
+/// (`tag_names`, `mask_names`...), which come before those of the
+/// connection for the message of the batch. A batch has no fields of a
+/// vendor of its own nor values sent as given: `extensions` and
+/// `values_as_given` must be empty.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_batch_set_call(
+    batch_pointer: *mut kmip_batch,
+    call: *const kmip_call,
+    error: *mut *mut kmip_error,
+) -> kmip_status {
+    guard(error, || {
+        let batch = batch(batch_pointer)?;
+        // SAFETY: the caller's promise (kmipkit.h).
+        let call: kmip_call = unsafe { crate::memory::sized(call) }?;
+        if call.extensions.count != 0 || call.values_as_given {
+            return Err(Failure::argument(
+                "a batch has no extensions nor values_as_given of its own: give them to the requests",
+            ));
+        }
+        let settings = operations::settings_of(&call)?;
+        if call.asynchronous != 0 {
+            let indicator =
+                AsynchronousIndicator::from_value(call.asynchronous).ok_or_else(|| {
+                    Failure::argument("asynchronous: not one of KMIP_ASYNCHRONOUS_INDICATOR_*")
+                })?;
+            batch.asynchronous = Some(indicator);
+        }
+        batch.settings = settings.or(batch.settings);
         Ok(())
     })
 }
@@ -281,6 +318,7 @@ pub unsafe extern "C" fn kmip_batch_send(
         if let Some(indicator) = batch.asynchronous {
             real = real.asynchronous(indicator);
         }
+        real = real.settings(batch.settings);
         let mut outcomes = Vec::with_capacity(batch.waiting.len());
         for waiting in batch.waiting.drain(..) {
             outcomes.push(waiting.add(&mut real)?);

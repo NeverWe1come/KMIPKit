@@ -34,3 +34,34 @@ The first release, not yet made. What it has:
 - Vendor extensions as tables per vendor (Cosmian KMS).
 - Every decision of the client is a setting with a default
   (`docs/configuration.md`).
+- Server profiles (`kmipkit::profiles`, `ClientBuilder::profile`): the
+  settings one product at one version needs, each with why, generated from
+  `profiles/<product>/`; the first is `profiles::cosmian_kms("5.30.0")`. An
+  unknown version is an error that names the known ones
+  (`docs/profiles.md`, decision 0022).
+- Settings of a call and of a batch, before those of the connection, before
+  those of the profile: `Call` and `Batch` have `.mask_names(..)`,
+  `.enumeration_names(..)`, `.settings(Settings)`..., and `CallOptions`
+  carries them for `send_with`.
+- A setting for every form the KMIP Profiles allow two of in JSON and XML:
+  `TagNames`, `MaskNames`, `JsonNumbers`, `JsonDateTimes`, `StructureTypes`,
+  `XmlNamespace` (with `EnumerationNames` and `ExtensionNames`); and for
+  what was always on: `TextReading` (names that differ in underscores,
+  short hexadecimal numbers) and `Negotiation` (an unreadable answer to
+  *Discover Versions*). `Settings` holds them as values, and
+  `Settings::naming` makes a `codec::Naming` of them.
+- `Transport::exchange_naming` and `AsyncTransport::exchange_naming`, which
+  write and read one exchange in other forms; `ListenerConfig::naming`.
+- The hint of a refusal that sounds like a server that does not read a form
+  names the setting and the profiles.
+
+### Changed
+
+- Masks are written by the names of their bits in JSON, as in XML and in
+  every test case of KMIP (`"Encrypt|Decrypt"`); they were numbers.
+  `MaskNames::Number`, or the profile of Cosmian KMS, writes numbers.
+- `Client::send_with`, `validate_request` and `preview_request` (and the
+  asynchronous ones) take a `&CallOptions` instead of an indicator and a
+  list of extensions.
+- `codec::Naming` has a field for each form; a struct literal needs
+  `..Naming::default()`.

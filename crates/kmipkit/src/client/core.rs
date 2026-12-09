@@ -11,14 +11,15 @@ use std::time::{Duration, Instant};
 use zeroize::Zeroizing;
 
 use super::trace::Tracer;
-use super::{ClientBuilder, Connection, Error, Event, Retry, UnreadableAttributes, result};
+use super::{
+    CallOptions, ClientBuilder, Connection, Error, Event, Negotiation, Retry, Settings, result,
+};
 use crate::codec;
 use crate::protocol::credential::Credential;
 use crate::protocol::message::{RequestBatchItem, RequestMessage, ResponseMessage};
 use crate::protocol::operations::{
     DiscoverVersionsRequest, DiscoverVersionsResponse, Operation, ProtocolVersion, Raw, RawMessages,
 };
-use crate::spec::AsynchronousIndicator;
 use crate::transport::{self, Encoding, Received};
 use crate::ttlv::{self, Limits};
 use crate::vendors::Product;
@@ -32,7 +33,8 @@ pub(crate) struct Core {
     pub(crate) version: Version,
     pub(crate) credentials: Vec<Credential>,
     pub(crate) products: Vec<Product>,
-    pub(crate) unreadable_attributes: UnreadableAttributes,
+    /// The settings of the connection: the builder's, then its profile's.
+    pub(crate) settings: Settings,
     pub(crate) limits: Limits,
 }
 
@@ -57,7 +59,7 @@ impl Core {
             version,
             credentials: Vec::new(),
             products: Vec::new(),
-            unreadable_attributes: UnreadableAttributes::Fail,
+            settings: Settings::new(),
             limits: Limits::default(),
         }
     }
@@ -76,12 +78,21 @@ impl Core {
     /// connection is open and the version agreed.
     pub(crate) fn configure(&mut self, builder: &mut ClientBuilder) {
         self.credentials = std::mem::take(&mut builder.credentials);
-        self.products = builder.products.clone();
-        self.unreadable_attributes = builder.unreadable_attributes;
+        self.products = builder.all_products();
+        self.settings = builder.connection_settings();
         self.retry = builder.retry.clone();
         self.limits = builder.tls_settings().response_limits();
         self.connection = builder.connection;
         self.tracer = builder.tracer.clone();
+    }
+
+    /// How the transport writes and reads one exchange whose call has
+    /// `settings`: `None` if they say nothing about JSON and XML, so that
+    /// the transport does as the connection says.
+    pub(crate) fn naming_for(&self, settings: &Settings) -> Option<codec::Naming> {
+        settings
+            .changes_text()
+            .then(|| settings.or(self.settings).naming(&self.products))
     }
 
     /// Tells the trace about the error of a call, if it failed.
@@ -104,24 +115,23 @@ impl Core {
     }
 
     /// The message that asks for one request, with the client's
-    /// credentials if `authenticated`.
+    /// credentials if `authenticated` and what `options` add.
     pub(crate) fn message<O: Operation>(
         &self,
         request: &O,
         authenticated: bool,
-        asynchronous: Option<AsynchronousIndicator>,
-        extensions: &[ttlv::Ttlv],
+        options: &CallOptions,
     ) -> Result<RequestMessage, Error> {
         let mut fields = request
             .encode(self.version)
             .map_err(Error::InvalidRequest)?;
-        fields.extend_from_slice(extensions);
+        fields.extend_from_slice(&options.extensions);
         let item = RequestBatchItem::new(O::OPERATION, fields);
         let mut message = RequestMessage::new(self.version, vec![item]);
         if authenticated {
             message.header.credentials = self.credentials.clone();
         }
-        message.header.asynchronous_indicator = asynchronous.map(Into::into);
+        message.header.asynchronous_indicator = options.asynchronous.map(Into::into);
         Ok(message)
     }
 
@@ -147,10 +157,9 @@ impl Core {
     pub(crate) fn prepared<O: Operation>(
         &self,
         request: &O,
-        asynchronous: Option<AsynchronousIndicator>,
-        extensions: &[ttlv::Ttlv],
+        options: &CallOptions,
     ) -> Result<ttlv::Ttlv, Error> {
-        let message = self.message(request, true, asynchronous, extensions)?;
+        let message = self.message(request, true, options)?;
         let tree = self.checked(&message)?;
         // The size and depth limits of TTLV are checked by encoding.
         drop(Zeroizing::new(ttlv::encode(&tree)?));
@@ -208,12 +217,19 @@ impl Core {
         Ok((response, raw))
     }
 
+    /// What to do with the attributes of a response that cannot be read,
+    /// for a call with `settings`.
+    pub(crate) fn unreadable(&self, settings: &Settings) -> super::UnreadableAttributes {
+        settings.or(self.settings).unreadable()
+    }
+
     /// The response to the one request of a message, from the server's
-    /// message.
+    /// message, for a call with `settings`.
     pub(crate) fn answer<O: Operation>(
         &self,
         response: &ResponseMessage,
         raw: &RawMessages,
+        settings: &Settings,
     ) -> Result<O::Response, Error> {
         let [item] = response.batch_items.as_slice() else {
             return Err(Error::UnexpectedResponse(format!(
@@ -225,7 +241,7 @@ impl Core {
             item,
             response.header.version,
             raw,
-            self.unreadable_attributes,
+            self.unreadable(settings),
         )
     }
 
@@ -274,10 +290,12 @@ pub(crate) fn discover(allowed: &[Version]) -> DiscoverVersionsRequest {
 /// What the answer to [`discover`], asked in one KMIP version, means for
 /// the negotiation: the version agreed (`Ok(Ok)`), that the server does
 /// not speak the version the question was asked in, so the next is tried
-/// (`Ok(Err)`), or that the negotiation failed (`Err`).
+/// (`Ok(Err)`), or that the negotiation failed (`Err`). What an answer that
+/// cannot be read means is what `negotiation` says.
 pub(crate) fn agreed(
     answer: Result<DiscoverVersionsResponse, Error>,
     allowed: &[Version],
+    negotiation: Negotiation,
 ) -> Result<Result<Version, Error>, Error> {
     match answer {
         Ok(response) => {
@@ -294,28 +312,47 @@ pub(crate) fn agreed(
         // A server that does not speak this version refuses the
         // request (`Error::Server`).
         //
+        Err(error @ Error::Server { .. }) => Ok(Err(error)),
         // INTEROP
-        // Date:     2026-12-07
-        // Server:   Cosmian KMS 5.30.0
-        // Change:   an answer that cannot be read (`InvalidResponse`,
-        //           `Decode`, `Transport(Encoding)`) also counts as a
-        //           refusal of this version, and the next one is tried.
-        // Reason:   the server answers a KMIP 3.0 request with a
-        //           message whose header says 3.0 but has the 2.x
-        //           layout (Batch Count) and, in JSON, the Result
-        //           Reason "Unsupported_Protocol_Version".
-        // Standard: a message has the layout of the version in its
-        //           header (KMIP 2.1 §9.16 and 3.0 §9.14, Protocol
-        //           Version), and the names of the Profiles
-        //           ("UnsupportedProtocolVersion").
-        // Tested:   `negotiation_goes_on_after_an_unreadable_answer`
-        //           (tests/client.rs); docs/interop.md.
+        // Setting:  `Negotiation::UnreadableIsRefusal` (the default) also
+        //           takes an answer that cannot be read as a refusal;
+        //           `Negotiation::OnlyRefusals` does not.
+        // Profile:  profiles/cosmian-kms/settings.csv, row `negotiation`:
+        //           its Date, Server, Change, Reason, Standard and Tested.
         Err(
-            error @ (Error::Server { .. }
-            | Error::InvalidResponse(_)
+            error @ (Error::InvalidResponse(_)
             | Error::Decode(_)
             | Error::Transport(transport::Error::Encoding(_))),
-        ) => Ok(Err(error)),
+        ) if negotiation == Negotiation::UnreadableIsRefusal => Ok(Err(error)),
         Err(error) => Err(error),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_unreadable_answer_is_a_refusal_unless_told_otherwise() {
+        let unreadable = || Err(Error::Transport(transport::Error::Encoding("x".into())));
+        let allowed = Version::ALL;
+        let refusal = agreed(unreadable(), &allowed, Negotiation::UnreadableIsRefusal);
+        assert!(matches!(refusal, Ok(Err(_))), "the next version is tried");
+        let failure = agreed(unreadable(), &allowed, Negotiation::OnlyRefusals);
+        assert!(failure.is_err(), "the agreement ends");
+        // A refusal is one either way.
+        let refused = || {
+            Err(Error::Server {
+                status: crate::spec::ResultStatus::OperationFailed.into(),
+                reason: None,
+                message: None,
+            })
+        };
+        for negotiation in [Negotiation::UnreadableIsRefusal, Negotiation::OnlyRefusals] {
+            assert!(matches!(
+                agreed(refused(), &allowed, negotiation),
+                Ok(Err(_))
+            ));
+        }
     }
 }

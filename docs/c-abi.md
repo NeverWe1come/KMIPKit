@@ -322,6 +322,7 @@ that runs against any KMIP server; they are the Rust examples, written in C.
 | Use the server from several threads | [Pools](c/pools.md#a-pool-for-several-threads) | [`pool.c`](../crates/kmipkit-ffi/examples/pool.c) |
 | Send requests without waiting, answered through a function | [Pools: the asynchronous pool](c/pools.md#without-waiting-the-asynchronous-pool) | [`async_pool.c`](../crates/kmipkit-ffi/examples/async_pool.c) |
 | Receive what a server sends: *Put*, *Notify*, *Query*; the listener | [Answering the server](c/server-requests.md) | [`listener.c`](../crates/kmipkit-ffi/examples/listener.c) |
+| Talk to a server that reads only some forms: its profile, the settings of a connection and of a call | [Every option: how the library behaves with a server](c/options.md#how-the-library-behaves-with-a-server); for every language, [profiles.md](profiles.md) | |
 | Use what a product adds to KMIP | [Vendor extensions](c/vendors.md) | [`certificate.c`](../crates/kmipkit-ffi/examples/certificate.c) |
 | Find out why something fails | [Diagnostics](c/diagnostics.md), [Troubleshooting](c/troubleshooting.md) | [`diagnostics.c`](../crates/kmipkit-ffi/examples/diagnostics.c) |
 | Write a binding for another language over this ABI | [For binding authors](c/bindings.md) | |

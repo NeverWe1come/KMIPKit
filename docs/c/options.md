@@ -112,14 +112,37 @@ What is sent again and what is not:
 
 ### How the library behaves with a server
 
-Off by default, because the default is what KMIP says.
+The default is what KMIP says. What a known server needs is its profile,
+named by product and version; a field set here comes before the profile,
+and a field of `kmip_call` before both
+([profiles.md](../profiles.md)):
+
+```c
+kmip_options cosmian = KMIP_OPTIONS_INIT;
+cosmian.host = "kms.example.com";
+cosmian.encoding = KMIP_ENCODING_JSON;
+cosmian.profile_product = "Cosmian KMS";       /* what that server needs */
+cosmian.profile_version = "5.30.0";
+cosmian.mask_names = KMIP_MASK_NAMES_BY_NAME;  /* before the profile */
+```
 
 | Field | Default | In [configuration.md](../configuration.md#how-the-library-behaves-with-a-server) |
 |---|---|---|
+| `profile_product` and `profile_version` | Null: no profile | `.profile`: `"Cosmian KMS"` and `"5.30.0"`. A version the profile was not prepared for is `KMIP_STATUS_INVALID_ARGUMENT`, whose message names the known ones; `kmip_profile_check` says it before connecting. |
 | `enumeration_names` | `KMIP_ENUMERATION_NAMES_BY_NAME` | `.enumeration_names`. The other is `KMIP_ENUMERATION_NAMES_HEXADECIMAL`. |
+| `mask_names` | `KMIP_MASK_NAMES_BY_NAME` | `.mask_names`. The other is `KMIP_MASK_NAMES_NUMBER`. |
+| `tag_names` | `KMIP_TAG_NAMES_BY_NAME` | `.tag_names`. The other is `KMIP_TAG_NAMES_HEXADECIMAL`. |
+| `json_numbers` | `KMIP_JSON_NUMBERS_NUMBER` | `.json_numbers`. The other is `KMIP_JSON_NUMBERS_HEXADECIMAL`. |
+| `json_date_times` | `KMIP_JSON_DATE_TIMES_TEXT` | `.json_date_times`. The other is `KMIP_JSON_DATE_TIMES_HEXADECIMAL`. |
+| `structure_types` | `KMIP_STRUCTURE_TYPES_OMITTED` | `.structure_types`. The other is `KMIP_STRUCTURE_TYPES_WRITTEN`. |
+| `xml_namespace` | `KMIP_XML_NAMESPACE_OMITTED` | `.xml_namespace`. The other is `KMIP_XML_NAMESPACE_WRITTEN`. |
+| `text_reading` | `KMIP_TEXT_READING_LENIENT` | `.text_reading`. The other is `KMIP_TEXT_READING_STRICT`. |
 | `unreadable_attributes` | `KMIP_UNREADABLE_ATTRIBUTES_FAIL` | `.unreadable_attributes`. With `KMIP_UNREADABLE_ATTRIBUTES_KEEP` they are in `unread_attributes` of the response. Also `kmip_client_set_unreadable_attributes`. |
-| `vendors` | None | `.vendor`: a list of `kmip_vendor` ([vendors](vendors.md#telling-the-client-which-product-the-server-is)). Also `kmip_client_add_vendor`. |
+| `negotiation` | `KMIP_NEGOTIATION_UNREADABLE_IS_REFUSAL` | `.negotiation`. The other is `KMIP_NEGOTIATION_ONLY_REFUSALS`. The connection's only. |
+| `vendors` | None, or the profile's product | `.vendor`: a list of `kmip_vendor` ([vendors](vendors.md#telling-the-client-which-product-the-server-is)). Also `kmip_client_add_vendor`. |
 | `extension_names` | `KMIP_EXTENSION_NAMES_HEXADECIMAL` | `.extension_names`. The other is `KMIP_EXTENSION_NAMES_BY_NAME`. |
+
+0 in any of them says nothing: the profile decides, or the standard.
 
 ### What it tells
 
@@ -146,9 +169,18 @@ Given to `kmip_send_with` and the functions like it; null is the same as
 | `asynchronous` | 0: nothing is said | The *Asynchronous Indicator*: a `KMIP_ASYNCHRONOUS_INDICATOR_*` ([batches](batches.md#a-server-that-answers-later)). |
 | `extensions` | None | Fields of a vendor after those of the request ([vendors](vendors.md#sending)). |
 | `values_as_given` | `false` | Enumeration values sent as given, unchecked ([vendors](vendors.md#what-a-server-accepts-and-kmip-does-not-say)). |
+| `tag_names`, `enumeration_names`, `mask_names`, `extension_names`, `json_numbers`, `json_date_times`, `structure_types`, `xml_namespace`, `text_reading`, `unreadable_attributes` | 0: what the connection says | The settings of `kmip_options` of the same names, with the same constants, for this request only: they come before the connection's and its profile's. |
 
-A batch has its two settings as functions:
-`kmip_batch_set_error_continuation` and `kmip_batch_set_asynchronous`
+```c
+kmip_call numbers = KMIP_CALL_INIT;
+numbers.mask_names = KMIP_MASK_NAMES_NUMBER;   /* this request only */
+```
+
+A batch has its settings as functions:
+`kmip_batch_set_error_continuation`, `kmip_batch_set_asynchronous`, and
+`kmip_batch_set_call`, which takes the `asynchronous` and the settings of a
+`kmip_call` for the message of the batch (its `extensions` and
+`values_as_given` must be empty: they belong to each request)
 ([batches](batches.md)).
 
 ## Names in JSON and XML: `kmip_naming`
@@ -161,6 +193,13 @@ the names of the specification only ([vendors](vendors.md#json-and-xml)).
 | `vendors` | None | The products whose names are understood when reading: a list of texts. |
 | `vendor_names` | `false`: hexadecimal | Whether their items are written by name. |
 | `hexadecimal_enumerations` | `false`: by name | Whether the enumeration values of KMIP are written as numbers. |
+| `hexadecimal_tags` | `false`: by name | Whether the tags of KMIP are written as numbers. |
+| `mask_numbers` | `false`: the names of the bits | Whether masks are written as numbers. |
+| `hexadecimal_numbers` | `false`: JSON numbers | JSON only: whether Integer, Long Integer, Interval, Date-Time Extended and Boolean values are hexadecimal strings. |
+| `hexadecimal_date_times` | `false`: text | JSON only: whether Date-Time values are hexadecimal. |
+| `structure_types` | `false` | Whether structures are written with their type. |
+| `xml_namespace` | `false` | XML only: whether the root element is in KMIP's namespace. |
+| `strict_reading` | `false`: lenient | Whether only the forms of the Profiles are read ([profiles.md](../profiles.md#how-a-response-is-read)). |
 
 ## A listener: `kmip_listener_options`
 
@@ -179,6 +218,7 @@ Given to `kmip_listener_bind`
 | `timeout_ms` | 30 seconds |
 | `accept_timeout_ms` | 0: `kmip_listener_accept` waits for as long as it takes |
 | `max_message_size`, `max_depth` | 16 MiB, 64 levels |
+| `naming` | null: the forms of the standard, KMIP's names only. A `kmip_naming`: how the answers are written, how the requests are read |
 
 ## The structures of functions
 

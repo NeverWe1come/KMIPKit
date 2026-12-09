@@ -765,6 +765,41 @@ typedef struct kmip_naming {
      * instead of by name.
      */
     bool hexadecimal_enumerations;
+    /**
+     * Whether the tags of KMIP are written in hexadecimal instead of by
+     * name.
+     */
+    bool hexadecimal_tags;
+    /**
+     * Whether masks are written as their numbers instead of the names of
+     * their bits.
+     */
+    bool mask_numbers;
+    /**
+     * JSON only: whether Integer, Long Integer, Interval, Date-Time
+     * Extended and Boolean values are written as hexadecimal strings
+     * instead of JSON numbers and booleans.
+     */
+    bool hexadecimal_numbers;
+    /**
+     * JSON only: whether Date-Time values are written in hexadecimal
+     * instead of ISO 8601 text.
+     */
+    bool hexadecimal_date_times;
+    /**
+     * Whether structures are written with their type.
+     */
+    bool structure_types;
+    /**
+     * XML only: whether the root element is in KMIP's namespace.
+     */
+    bool xml_namespace;
+    /**
+     * Whether reading accepts only the forms the KMIP Profiles define,
+     * instead of also a name that differs from KMIP's only in underscores
+     * and a hexadecimal number with fewer digits than its width.
+     */
+    bool strict_reading;
 } kmip_naming;
 
 /** A `kmip_naming` with nothing set. */
@@ -1264,6 +1299,60 @@ typedef struct kmip_options {
      * terminal. A PKCS #12 archive has `pkcs12_password` instead.
      */
     const char *key_passphrase;
+    /**
+     * `KMIP_TAG_NAMES_*`: how the tags of KMIP are written in JSON and
+     * XML. 0: what the profile says, or by name.
+     */
+    uint32_t tag_names;
+    /**
+     * `KMIP_MASK_NAMES_*`: how masks are written in JSON and XML. 0: what
+     * the profile says, or by the names of their bits.
+     */
+    uint32_t mask_names;
+    /**
+     * `KMIP_JSON_NUMBERS_*`: how numbers are written in JSON. 0: what the
+     * profile says, or as JSON numbers.
+     */
+    uint32_t json_numbers;
+    /**
+     * `KMIP_JSON_DATE_TIMES_*`: how Date-Time values are written in JSON.
+     * 0: what the profile says, or as text.
+     */
+    uint32_t json_date_times;
+    /**
+     * `KMIP_STRUCTURE_TYPES_*`: whether structures are written with their
+     * type in JSON and XML. 0: what the profile says, or without.
+     */
+    uint32_t structure_types;
+    /**
+     * `KMIP_XML_NAMESPACE_*`: whether an XML message is in KMIP's
+     * namespace. 0: what the profile says, or not.
+     */
+    uint32_t xml_namespace;
+    /**
+     * `KMIP_TEXT_READING_*`: how strictly a response in JSON or XML is
+     * read. 0: what the profile says, or leniently.
+     */
+    uint32_t text_reading;
+    /**
+     * `KMIP_NEGOTIATION_*`: what the agreement on the version of KMIP
+     * makes of an answer it cannot read. 0: what the profile says, or a
+     * refusal of that version.
+     */
+    uint32_t negotiation;
+    /**
+     * The server's profile: the product (`"Cosmian KMS"`), with
+     * `profile_version`. Its settings apply where these options say
+     * nothing (0), and the product is told as `vendors` would. Null: no
+     * profile, the standard. See `kmip_profile_check`.
+     */
+    const char *profile_product;
+    /**
+     * The version of the product of `profile_product`: `"5.30.0"`. A
+     * version the profile was not prepared for fails with
+     * `KMIP_STATUS_INVALID_ARGUMENT`, naming the versions it knows.
+     */
+    const char *profile_version;
 } kmip_options;
 
 /** A `kmip_options` with nothing set. */
@@ -1321,6 +1410,90 @@ typedef struct kmip_options {
 #define KMIP_ENUMERATION_NAMES_HEXADECIMAL 2u
 
 /**
+ * The tags of KMIP are written by name in JSON and XML (the default).
+ */
+#define KMIP_TAG_NAMES_BY_NAME 1u
+
+/**
+ * The tags of KMIP are written as numbers, in hexadecimal.
+ */
+#define KMIP_TAG_NAMES_HEXADECIMAL 2u
+
+/**
+ * Masks are written by the names of their bits in JSON and XML (the
+ * default).
+ */
+#define KMIP_MASK_NAMES_BY_NAME 1u
+
+/**
+ * Masks are written as their numbers.
+ */
+#define KMIP_MASK_NAMES_NUMBER 2u
+
+/**
+ * Numbers are JSON numbers and booleans (the default).
+ */
+#define KMIP_JSON_NUMBERS_NUMBER 1u
+
+/**
+ * Numbers are hexadecimal strings in JSON.
+ */
+#define KMIP_JSON_NUMBERS_HEXADECIMAL 2u
+
+/**
+ * Date-Time values are ISO 8601 text in JSON (the default).
+ */
+#define KMIP_JSON_DATE_TIMES_TEXT 1u
+
+/**
+ * Date-Time values are hexadecimal strings in JSON.
+ */
+#define KMIP_JSON_DATE_TIMES_HEXADECIMAL 2u
+
+/**
+ * Structures are written without their type (the default).
+ */
+#define KMIP_STRUCTURE_TYPES_OMITTED 1u
+
+/**
+ * Structures are written with their type.
+ */
+#define KMIP_STRUCTURE_TYPES_WRITTEN 2u
+
+/**
+ * XML messages are in no namespace (the default).
+ */
+#define KMIP_XML_NAMESPACE_OMITTED 1u
+
+/**
+ * XML messages are in KMIP's namespace, `urn:oasis:tc:kmip:xmlns`.
+ */
+#define KMIP_XML_NAMESPACE_WRITTEN 2u
+
+/**
+ * JSON and XML are read with two forms the Profiles do not define: names
+ * that differ only in underscores, and short hexadecimal numbers (the
+ * default).
+ */
+#define KMIP_TEXT_READING_LENIENT 1u
+
+/**
+ * JSON and XML are read only in the forms the Profiles define.
+ */
+#define KMIP_TEXT_READING_STRICT 2u
+
+/**
+ * An answer to Discover Versions that cannot be read is a refusal of its
+ * version, and the next one is tried (the default).
+ */
+#define KMIP_NEGOTIATION_UNREADABLE_IS_REFUSAL 1u
+
+/**
+ * Only a refusal is: an answer that cannot be read ends the agreement.
+ */
+#define KMIP_NEGOTIATION_ONLY_REFUSALS 2u
+
+/**
  * A response with an attribute the library cannot read is an error (the
  * default).
  */
@@ -1366,6 +1539,15 @@ typedef struct kmip_options {
  * An operation failed.
  */
 #define KMIP_EVENT_FAILED 5u
+
+/**
+ * Whether the library has a profile for `product` (`"Cosmian KMS"`) at
+ * `version` (`"5.30.0"`): `KMIP_STATUS_OK` if it has, an error that names
+ * the products or the versions it knows if not. For a program that reads
+ * which server it talks to from its configuration, to say so before it
+ * connects; `kmip_options.profile_product` and `profile_version` use it.
+ */
+kmip_status kmip_profile_check(const char *product, const char *version, kmip_error **error);
 
 /**
  * Connects to a server: TLS, and unless the options name one version, the
@@ -1579,6 +1761,50 @@ typedef struct kmip_call {
      * always sent as given.
      */
     bool values_as_given;
+    /**
+     * How this call is written and read where servers differ, before what
+     * the connection says (its `kmip_options` and their profile). Each is
+     * the field of `kmip_options` of the same name, with the same
+     * constants; 0 says nothing: the connection decides.
+     * `KMIP_TAG_NAMES_*`.
+     */
+    uint32_t tag_names;
+    /**
+     * `KMIP_ENUMERATION_NAMES_*`.
+     */
+    uint32_t enumeration_names;
+    /**
+     * `KMIP_MASK_NAMES_*`.
+     */
+    uint32_t mask_names;
+    /**
+     * `KMIP_EXTENSION_NAMES_*`.
+     */
+    uint32_t extension_names;
+    /**
+     * `KMIP_JSON_NUMBERS_*`.
+     */
+    uint32_t json_numbers;
+    /**
+     * `KMIP_JSON_DATE_TIMES_*`.
+     */
+    uint32_t json_date_times;
+    /**
+     * `KMIP_STRUCTURE_TYPES_*`.
+     */
+    uint32_t structure_types;
+    /**
+     * `KMIP_XML_NAMESPACE_*`.
+     */
+    uint32_t xml_namespace;
+    /**
+     * `KMIP_TEXT_READING_*`.
+     */
+    uint32_t text_reading;
+    /**
+     * `KMIP_UNREADABLE_ATTRIBUTES_*`.
+     */
+    uint32_t unreadable_attributes;
 } kmip_call;
 
 /** A `kmip_call` with nothing set. */
@@ -1699,6 +1925,19 @@ kmip_status kmip_batch_set_error_continuation(
 kmip_status kmip_batch_set_asynchronous(
     kmip_batch *batch_pointer,
     uint32_t indicator,
+    kmip_error **error);
+
+/**
+ * Sends the batch as `call` says (from `KMIP_CALL_INIT`): its
+ * `asynchronous`, as `kmip_batch_set_asynchronous`, and its settings
+ * (`tag_names`, `mask_names`...), which come before those of the
+ * connection for the message of the batch. A batch has no fields of a
+ * vendor of its own nor values sent as given: `extensions` and
+ * `values_as_given` must be empty.
+ */
+kmip_status kmip_batch_set_call(
+    kmip_batch *batch_pointer,
+    const kmip_call *call,
     kmip_error **error);
 
 /**
@@ -2057,6 +2296,13 @@ typedef struct kmip_listener_options {
      * default, or negative: for as long as it takes.
      */
     int64_t accept_timeout_ms;
+    /**
+     * How the responses are written in JSON and XML, how strictly the
+     * requests are read, and which products' names are understood
+     * (`kmip_naming`, from `KMIP_NAMING_INIT`). Null: the forms of the
+     * standard, as KMIP's names only.
+     */
+    const kmip_naming *naming;
 } kmip_listener_options;
 
 /** A `kmip_listener_options` with nothing set. */

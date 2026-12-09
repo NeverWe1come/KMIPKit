@@ -258,3 +258,44 @@ pub fn serve_text(certificates: &Certificates, encoding: Encoding) -> u16 {
     });
     port
 }
+
+/// Starts a server that reads JSON or XML straight over TLS, whichever
+/// each request is in, and answers it with the request as it arrived
+/// ([`fake::echo`](crate::fake::echo)), in the same encoding: what the tests
+/// of the forms of JSON and XML look at.
+pub fn serve_echo(certificates: &Certificates) -> u16 {
+    let acceptor = certificates.acceptor(SslVersion::TLS1_3).build();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    thread::spawn(move || {
+        for tcp in listener.incoming() {
+            let Ok(mut stream) = acceptor.accept(tcp.unwrap()) else {
+                continue;
+            };
+            thread::spawn(move || {
+                let mut received = Vec::new();
+                let mut chunk = [0; 4096];
+                while let Ok(read @ 1..) = stream.read(&mut chunk) {
+                    received.extend_from_slice(&chunk[..read]);
+                    let text = String::from_utf8_lossy(&received).trim().to_string();
+                    let encoding = if text.starts_with('{') {
+                        Encoding::Json
+                    } else {
+                        Encoding::Xml
+                    };
+                    // A document that is not complete does not decode.
+                    let Some(request) = to_ttlv(encoding, &received) else {
+                        continue;
+                    };
+                    let mut response = from_ttlv(encoding, crate::fake::echo(&request, &text));
+                    response.push(b'\n');
+                    if stream.write_all(&response).is_err() {
+                        break;
+                    }
+                    received.clear();
+                }
+            });
+        }
+    });
+    port
+}

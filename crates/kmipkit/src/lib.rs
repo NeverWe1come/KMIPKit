@@ -97,6 +97,7 @@
 //! | Decide what is sent again after a lost connection | [`Retry`](client::Retry) |
 //! | See what is sent and received | [`Call::preview`](client::Call::preview), [`ClientBuilder::trace`](client::ClientBuilder::trace), [`Event`](client::Event) |
 //! | Receive what a server sends (*Put*, *Notify*) | [`s2c`], [`transport::listener`] |
+//! | Talk to a server that does not follow KMIP everywhere | [`profiles`], [`Settings`](client::Settings) |
 //! | Use what a product adds to KMIP | [`vendors`] |
 //! | Name a tag, an enumeration value or a mask of KMIP | [`spec`] |
 //!
@@ -133,6 +134,7 @@
 //! | [`client`] | The client applications use: builder, calls, batches, pool, errors, trace. |
 //! | `aio` | The same client without blocking, on tokio (feature `tokio`). |
 //! | [`s2c`] | Answering the requests a server sends to a client. |
+//! | [`profiles`] | How a connection talks to one product at one version: settings, with why. |
 //! | [`vendors`] | What each vendor's product adds to KMIP, in tables of its own. |
 //! | [`protocol`] | The typed model of KMIP: messages, attributes, objects, and a request and a response type per operation. No I/O. |
 //! | [`transport`] | Moving encoded messages: TLS, HTTPS, and a listener. |
@@ -163,6 +165,7 @@
 pub mod aio;
 pub mod client;
 pub mod codec;
+pub mod profiles;
 pub mod protocol;
 pub mod s2c;
 pub mod secret;

@@ -8,18 +8,17 @@ use std::fmt;
 
 #[cfg(doc)]
 use super::Retry;
-use super::UnreadableAttributes;
 use super::core::{self, Core};
 use super::trace::Tracer;
 use super::{Batch, BatchResults, Call, ClientBuilder, Connection, Error, Event};
+use super::{CallOptions, Negotiation, Settings, UnreadableAttributes};
 use crate::Version;
+use crate::codec::Naming;
 use crate::protocol::credential::Credential;
 use crate::protocol::message::{RequestMessage, ResponseMessage};
 use crate::protocol::operations::{Operation, RawMessages};
-use crate::spec::AsynchronousIndicator;
 use crate::transport::aio::{AsyncHttpsTransport, AsyncTlsTransport, AsyncTransport};
 use crate::transport::{self, Received};
-use crate::ttlv;
 use crate::vendors::Product;
 
 /// A connection to a KMIP server that does not block a thread while it
@@ -70,14 +69,15 @@ impl Client {
     /// the server and this library share: what
     /// [`Client::negotiate`](crate::Client::negotiate) does.
     pub async fn negotiate(transport: impl AsyncTransport + 'static) -> Result<Client, Error> {
-        Client::negotiate_among(transport, &Version::ALL).await
+        Client::negotiate_among(transport, &Version::ALL, Negotiation::default()).await
     }
 
     /// Like [`negotiate`](Client::negotiate), agreeing only on one of
-    /// `allowed` ([`ClientBuilder::versions`]).
+    /// `allowed` ([`ClientBuilder::versions`]) as `negotiation` says.
     async fn negotiate_among(
         transport: impl AsyncTransport + 'static,
         allowed: &[Version],
+        negotiation: Negotiation,
     ) -> Result<Client, Error> {
         let mut client = Client::over(transport, Version::LATEST);
         let mut refusal = None;
@@ -85,8 +85,8 @@ impl Client {
             client.core.version = version;
             // Discover Versions needs no authentication, so no credentials.
             let request = core::discover(allowed);
-            let answer = client.exchange(&request, false, None, &[]).await;
-            match core::agreed(answer, allowed)? {
+            let answer = client.exchange(&request, false, &CallOptions::new()).await;
+            match core::agreed(answer, allowed, negotiation)? {
                 Ok(shared) => {
                     client.core.version = shared;
                     return Ok(client);
@@ -112,7 +112,19 @@ impl Client {
     /// What to do with an attribute of a response that cannot be read: see
     /// [`ClientBuilder::unreadable_attributes`].
     pub fn set_unreadable_attributes(&mut self, unreadable: UnreadableAttributes) {
-        self.core.unreadable_attributes = unreadable;
+        self.core.settings.unreadable_attributes = Some(unreadable);
+    }
+
+    /// The settings of the connection from now on, over those it had: see
+    /// [`Client::set_settings`](crate::Client::set_settings).
+    pub fn set_settings(&mut self, settings: Settings) {
+        self.core.settings = settings.or(self.core.settings);
+    }
+
+    /// The settings of the connection: see
+    /// [`Client::settings`](crate::Client::settings).
+    pub fn settings(&self) -> Settings {
+        self.core.settings
     }
 
     /// Gives every exchange from now on to `function`, as it happens: see
@@ -140,7 +152,7 @@ impl Client {
     /// The methods for each operation (`create_aes_key`, `get`, ...) end
     /// here; use it directly for a request built by hand.
     pub async fn send<O: Operation>(&mut self, request: &O) -> Result<O::Response, Error> {
-        self.send_one(request, None, &[]).await
+        self.send_one(request, &CallOptions::new()).await
     }
 
     /// Sends a request built by hand as a call would: what
@@ -149,10 +161,9 @@ impl Client {
     pub async fn send_with<O: Operation>(
         &mut self,
         request: &O,
-        asynchronous: Option<AsynchronousIndicator>,
-        extensions: &[ttlv::Ttlv],
+        options: &CallOptions,
     ) -> Result<O::Response, Error> {
-        self.send_one(request, asynchronous, extensions).await
+        self.send_one(request, options).await
     }
 
     /// Checks a request built by hand without sending it: what
@@ -161,12 +172,9 @@ impl Client {
     pub fn validate_request<O: Operation>(
         &self,
         request: &O,
-        asynchronous: Option<AsynchronousIndicator>,
-        extensions: &[ttlv::Ttlv],
+        options: &CallOptions,
     ) -> Result<(), Error> {
-        self.core
-            .prepared(request, asynchronous, extensions)
-            .map(drop)
+        self.core.prepared(request, options).map(drop)
     }
 
     /// The message that would be sent for a request built by hand: what
@@ -175,10 +183,9 @@ impl Client {
     pub fn preview_request<O: Operation>(
         &self,
         request: &O,
-        asynchronous: Option<AsynchronousIndicator>,
-        extensions: &[ttlv::Ttlv],
+        options: &CallOptions,
     ) -> Result<String, Error> {
-        let tree = self.core.prepared(request, asynchronous, extensions)?;
+        let tree = self.core.prepared(request, options)?;
         Ok(self.core.describe(&tree))
     }
 
@@ -187,10 +194,9 @@ impl Client {
     async fn send_one<O: Operation>(
         &mut self,
         request: &O,
-        asynchronous: Option<AsynchronousIndicator>,
-        extensions: &[ttlv::Ttlv],
+        options: &CallOptions,
     ) -> Result<O::Response, Error> {
-        let result = self.exchange(request, true, asynchronous, extensions).await;
+        let result = self.exchange(request, true, options).await;
         self.core.traced(result)
     }
 
@@ -198,24 +204,26 @@ impl Client {
         &mut self,
         request: &O,
         authenticated: bool,
-        asynchronous: Option<AsynchronousIndicator>,
-        extensions: &[ttlv::Ttlv],
+        options: &CallOptions,
     ) -> Result<O::Response, Error> {
-        let message = self
-            .core
-            .message(request, authenticated, asynchronous, extensions)?;
-        let (response, raw) = self.round_trip(&message).await?;
-        self.core.answer::<O>(&response, &raw)
+        let message = self.core.message(request, authenticated, options)?;
+        let (response, raw) = self.round_trip(&message, &options.settings).await?;
+        self.core.answer::<O>(&response, &raw, &options.settings)
     }
 
     /// Sends a message and returns the server's, whatever it says, read and
     /// as it arrived. Everything but carrying the bytes is the [`Core`]'s.
+    /// `settings` are those of the call.
     async fn round_trip(
         &mut self,
         message: &RequestMessage,
+        settings: &Settings,
     ) -> Result<(ResponseMessage, RawMessages), Error> {
         let outgoing = self.core.outgoing(message)?;
-        let received = self.carry(&outgoing.bytes, outgoing.repeatable).await?;
+        let naming = self.core.naming_for(settings);
+        let received = self
+            .carry(&outgoing.bytes, outgoing.repeatable, naming.as_ref())
+            .await?;
         self.core.incoming(received, outgoing.started)
     }
 
@@ -223,10 +231,15 @@ impl Client {
     /// opening the connection again if it was lost and repeating the
     /// exchange as [`Retry`] says: the rules are those of the synchronous
     /// client ([`ClientBuilder::retry`]), and the waiting does not block.
-    async fn carry(&mut self, request: &[u8], repeatable: bool) -> Result<Received, Error> {
+    async fn carry(
+        &mut self,
+        request: &[u8],
+        repeatable: bool,
+        naming: Option<&Naming>,
+    ) -> Result<Received, Error> {
         let mut failures = 0;
         loop {
-            let (error, sent) = match self.carry_once(request).await {
+            let (error, sent) = match self.carry_once(request, naming).await {
                 Ok(received) => {
                     // Dropping the transport closes the connection.
                     if self.core.connection == Connection::PerRequest && self.connector.is_some() {
@@ -246,7 +259,11 @@ impl Client {
 
     /// One exchange. With the error, whether the request may have reached
     /// the server.
-    async fn carry_once(&mut self, request: &[u8]) -> Result<Received, (transport::Error, bool)> {
+    async fn carry_once(
+        &mut self,
+        request: &[u8],
+        naming: Option<&Naming>,
+    ) -> Result<Received, (transport::Error, bool)> {
         if self.transport.is_none() {
             let connector = self.connector.as_ref().expect("only a connector closes it");
             connector.reopening(&self.core);
@@ -257,7 +274,10 @@ impl Client {
             self.transport = Some(transport);
         }
         let transport = self.transport.as_mut().expect("just opened");
-        let exchanged = transport.exchange_keeping_text(request).await;
+        let exchanged = match naming {
+            Some(naming) => transport.exchange_naming(request, naming).await,
+            None => transport.exchange_keeping_text(request).await,
+        };
         exchanged.map_err(|error| {
             // After an error a connection must not be used again. A setting
             // that cannot be used says nothing about the connection.
@@ -282,9 +302,7 @@ impl fmt::Debug for Client {
 impl<O: Operation> Call<'_, O, Client> {
     /// Sends the request and returns the server's response.
     pub async fn send(self) -> Result<O::Response, Error> {
-        self.client
-            .send_one(&self.request, self.asynchronous, &self.extensions)
-            .await
+        self.client.send_one(&self.request, &self.options).await
     }
 
     /// Checks, without sending anything, everything about the request that
@@ -293,7 +311,7 @@ impl<O: Operation> Call<'_, O, Client> {
     pub fn validate(&self) -> Result<(), Error> {
         self.client
             .core
-            .prepared(&self.request, self.asynchronous, &self.extensions)
+            .prepared(&self.request, &self.options)
             .map(drop)
     }
 
@@ -301,10 +319,7 @@ impl<O: Operation> Call<'_, O, Client> {
     /// readable text without the values that may be secret, after the
     /// checks of `validate`. Nothing is sent.
     pub fn preview(&self) -> Result<String, Error> {
-        let tree = self
-            .client
-            .core
-            .prepared(&self.request, self.asynchronous, &self.extensions)?;
+        let tree = self.client.core.prepared(&self.request, &self.options)?;
         Ok(self.client.core.describe(&tree))
     }
 }
@@ -316,9 +331,10 @@ impl Batch<'_, Client> {
     pub async fn send(self) -> Result<BatchResults, Error> {
         let (client, mut sealed) = self.seal();
         sealed.message.header.credentials = client.core.credentials.clone();
-        let response = client.round_trip(&sealed.message).await;
+        let response = client.round_trip(&sealed.message, &sealed.settings).await;
         let (response, raw) = client.core.traced(response)?;
-        sealed.results(response, raw, client.core.unreadable_attributes)
+        let unreadable = client.core.unreadable(&sealed.settings);
+        sealed.results(response, raw, unreadable)
     }
 }
 
@@ -355,7 +371,10 @@ impl ClientBuilder {
         let transport = self.open_async().await?;
         let mut client = match self.version {
             Some(version) => Client::over(transport, version),
-            None => Client::negotiate_among(transport, &self.allowed_versions()).await?,
+            None => {
+                let negotiation = self.connection_negotiation();
+                Client::negotiate_among(transport, &self.allowed_versions(), negotiation).await?
+            }
         };
         // A connection opened later speaks the version agreed now.
         self.version = Some(client.core.version);

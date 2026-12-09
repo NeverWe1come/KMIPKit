@@ -17,16 +17,37 @@ as the standard says. This page is about meeting real ones:
 ## Standard first, flexible on request
 
 The library does what KMIP says, and only that, unless it is told otherwise.
-What a server needs beyond that is an option, off by default, never a change
-of the default:
+What a server needs beyond that is a setting, never a change of the default,
+and the settings a known server needs are kept together in its **profile**
+([profiles.md](profiles.md)):
 
-| Option (`Client::builder`) | Default: the standard | The alternative | For |
+```rust
+let client = Client::builder("kms.example.com")
+    .tls(tls)
+    .profile(kmipkit::profiles::cosmian_kms("5.30.0")?)
+    .connect()?;
+```
+
+A program that talks to several servers gives each connection its server's
+profile and never asks which server it talks to. What the connection or a
+call says explicitly comes before the profile, and the profile before the
+standard ([decision 0022](decisions/0022-server-profiles-and-settings-precedence.md)).
+
+The settings that change what is written or read, each also on a call
+(`client.get(id).mask_names(MaskNames::Number)`) and on a batch:
+
+| Setting (`Client::builder`, a call, a batch) | Default: the standard | The alternative | For |
 |---|---|---|---|
 | `.enumeration_names(EnumerationNames::...)` | `ByName`: `"SHA_256"`, the form of KMIP's examples and test cases. | `Hexadecimal`: `"0x00000006"`, the other form the Profiles define (2.1 §5.4.1.6.7, §5.5.1.6.7). | A server that does not read every name in JSON or XML. |
+| `.mask_names(MaskNames::...)` | `ByName`: `"Encrypt\|Decrypt"` (XML: `"Encrypt Decrypt"`), the form of every mask of KMIP's test cases. | `Number`: `12`, the other form the Profiles define (2.1 §5.4.1.6.4, §5.5.1.6.4). | A server that reads masks only as numbers. |
 | `.unreadable_attributes(UnreadableAttributes::...)` | `Fail`: a response with an attribute that is not as KMIP defines it is not read. | `Keep`: the response is read without those attributes, which stay, as they arrived, in its `unread_attributes` field. | A server whose attributes are not all as KMIP defines them. |
 | `.extension_names(ExtensionNames::...)` | `Hexadecimal`: a vendor's items have no name in KMIP. | `ByName`: the names of the declared vendors ([vendors.md](vendors.md)). | A product that only reads its own items by name. |
+| `.tag_names`, `.json_numbers`, `.json_date_times`, `.structure_types`, `.xml_namespace` | The forms of KMIP's examples. | The other forms the Profiles define. | A server that reads only those ([profiles.md](profiles.md#every-point-where-servers-differ)). |
+| `.text_reading(TextReading::...)` | `Lenient`: also reads a name that differs from KMIP's only in underscores, and a short hexadecimal number. | `Strict`: only the forms the Profiles define. | A test of a server's conformance. |
+| `.negotiation(Negotiation::...)`, the connection only | `UnreadableIsRefusal`: an unreadable answer to *Discover Versions* is a refusal of that version. | `OnlyRefusals`: it ends the agreement with its error. | To see that error. |
 
-Reading always accepts both forms of an enumeration, whatever the option says.
+Reading always accepts every form the Profiles define, whatever the
+settings say.
 
 ## Quick tests against a real server
 
@@ -61,6 +82,8 @@ cargo test -p kmipkit --test interop -- --ignored --nocapture --test-threads 1
 | `ENUMERATION_NAMES` | `names` or `hexadecimal`: how KMIP's enumeration values are written in JSON and XML (`EnumerationNames`). | `names` |
 | `CONNECTION` | `persistent` or `per-request`: whether the connection stays open between requests or one is opened and closed for each (`Connection`). | `persistent` |
 | `UNREADABLE_ATTRIBUTES` | `fail` or `keep`: what to do with an attribute of a response that is not as KMIP defines it (`UnreadableAttributes`). | `fail` |
+| `MASK_NAMES` | `names` or `numbers`: how masks are written in JSON and XML (`MaskNames`). | `names` |
+| `PROFILE` | A server profile, the product and its version: `Cosmian KMS 5.30.0` ([profiles.md](profiles.md)). The variables above come before it. | no profile |
 
 ### What the tests do
 
@@ -96,8 +119,10 @@ check that did not pass, what was sent and what came back.
 
 Every check is tried two ways: first **the standard way** (the library as it
 is by default, strictly what KMIP says), and, only if that does not pass,
-**the flexible way** (with the options of
-[the section above](#standard-first-flexible-on-request) turned on). A check that passes
+**the flexible way** (with `EnumerationNames::Hexadecimal`,
+`MaskNames::Number` and `UnreadableAttributes::Keep` of
+[the section above](#standard-first-flexible-on-request), and the vendor's
+names when it is given). A check that passes
 either way counts as compatible, and the report says which; it fails only if
 both ways fail.
 
@@ -138,21 +163,29 @@ The differences were reported to Cosmian
 defects of the server and asked nothing of the client:
 [what Cosmian answered](interop/cosmian-kms-5.30.0-discrepancies.md#what-cosmian-answered)
 has the issue that tracks each. No release has the fixes yet (2026-12-08).
-When one does, the suite is run against it and each `INTEROP` note that is no
-longer needed gets a second `Date` line with the version that made it so; the
-code stays for as long as 5.30.0 is in use. Two differences of this table are
-not in that report: masks as numbers in JSON, and the answer to KMIP 3.0.
+When one does, the suite is run against it and the profile gets the new
+version: the rows of `profiles/cosmian-kms/settings.csv` that it no longer
+needs get an `until`. Two differences of this table are not in that report:
+masks as numbers in JSON, and the answer to KMIP 3.0.
 
-| Difference | Handling | `INTEROP` note |
+Every setting below is in the profile `profiles::cosmian_kms("5.30.0")`
+(`profiles/cosmian-kms/settings.csv`, the row of the setting's name), with
+its date, change, reason, standard and test: a connection with the profile
+needs nothing else.
+
+| Difference | Handling | Profile row |
 |---|---|---|
-| A request in KMIP 3.0 is answered with a message that says 3.0 in its header but has the 2.x layout (*Batch Count*); in JSON, with an unknown *Result Reason* name. | `Client::negotiate` treats an answer it cannot read as a refusal of that version and tries the next one. | `client/mod.rs` |
-| In JSON, mask values written as bit names (`"Encrypt\|Decrypt"`) are rejected; numbers are required. | The JSON encoder writes every Integer as a number, masks included; the Profiles make names optional. The decoder still reads names. | `codec/json.rs` |
-| In JSON, enumeration names do not follow the Profiles' normalization: `Invalid_Message`, `SHA256` (normalized: `InvalidMessage`, `SHA_256`). | The XML and JSON decoders accept a name that differs from one value's only in underscores. The encoders write the normalized name. | `spec/mod.rs` |
-| In JSON, the server rejects every normalized enumeration name that has an underscore (`SHA_256`, `PKCS_8`, `X_509`, `P_256`): discrepancy D1 of the [full report](interop/cosmian-kms-5.30.0-discrepancies.md). It reads the numbers. | **Option, off by default:** `EnumerationNames::Hexadecimal` writes every enumeration value as its number in hexadecimal, which the Profiles define too. | `codec/mod.rs` |
-| *Certify* reads the subject only from a structure with a tag of its own (`540001`, *Certificate Attributes*); in JSON, only when that tag is written by name, not in hexadecimal as the Profiles say. Its JSON responses name its own enumeration values (`CURVEED25519`). | Not an accommodation of the standard code: the items are in `vendors/cosmian/`, used through `vendors::cosmian` ([vendors.md](vendors.md)). In JSON, `.vendor(cosmian::version(5, 30, 0))` reads the names and `.extension_names(ExtensionNames::ByName)` writes them. | none needed |
+| A request in KMIP 3.0 is answered with a message that says 3.0 in its header but has the 2.x layout (*Batch Count*); in JSON, with an unknown *Result Reason* name. | `Negotiation::UnreadableIsRefusal`, the default: an answer the client cannot read is a refusal of that version, and the next one is tried. | `negotiation` |
+| In JSON, mask values written as bit names (`"Encrypt\|Decrypt"`) are rejected; numbers are required. | **Setting:** `MaskNames::Number` writes masks as numbers, the other form the Profiles define. The default writes names, the form of KMIP's test cases. Reading accepts both. | `mask_names` |
+| In JSON, enumeration names do not follow the Profiles' normalization: `Invalid_Message`, `SHA256` (normalized: `InvalidMessage`, `SHA_256`). | `TextReading::Lenient`, the default: the XML and JSON decoders accept a name that differs from one value's only in underscores. The encoders write the normalized name. | `text_reading` |
+| In JSON, the server rejects every normalized enumeration name that has an underscore (`SHA_256`, `PKCS_8`, `X_509`, `P_256`): discrepancy D1 of the [full report](interop/cosmian-kms-5.30.0-discrepancies.md). It reads the numbers. | **Setting:** `EnumerationNames::Hexadecimal` writes every enumeration value as its number in hexadecimal, which the Profiles define too. | `enumeration_names` |
+| *Certify* reads the subject only from a structure with a tag of its own (`540001`, *Certificate Attributes*); in JSON, only when that tag is written by name, not in hexadecimal as the Profiles say. Its JSON responses name its own enumeration values (`CURVEED25519`). | Not an accommodation of the standard code: the items are in `vendors/cosmian/`, used through `vendors::cosmian` ([vendors.md](vendors.md)). In JSON, `.vendor(cosmian::version(5, 30, 0))` reads the names (the profile tells it) and `.extension_names(ExtensionNames::ByName)` writes them. | `extension_names` |
 | The TLS port keeps the connection open after a response. | Nothing: the client reuses it. | none needed |
-| In JSON, a *Unique Identifier* written as the Enumeration `IDPlaceholder` is taken for the text of an identifier ("object not found for identifier IDPlaceholder"). In TTLV the same request works, and in JSON so does leaving the identifier out (valid in KMIP 2.x only). | The same option: with `EnumerationNames::Hexadecimal` the placeholder travels as `"0x00000001"` and the server takes it. By default `a_batch_creates_activates_and_reads_a_key` fails over JSON for this reason (discrepancy D2). | `codec/mod.rs` |
-| Attributes that are not as KMIP defines them in the answer to an ordinary *Get Attributes* or *Export*: *Short Unique Identifier* as a Text String, *Rotate Interval* and others as a Long Integer, KMIP 2.1 attributes in a 2.0 response (D6, D7, D9). | **Option, off by default:** `UnreadableAttributes::Keep` reads the response without them and keeps them in `unread_attributes`. By default the response fails. | `client/mod.rs` |
+
+When the server refuses a request for one of these reasons, the hint of the
+error ([diagnostics](diagnostics.md)) names the setting and the profile.
+| In JSON, a *Unique Identifier* written as the Enumeration `IDPlaceholder` is taken for the text of an identifier ("object not found for identifier IDPlaceholder"). In TTLV the same request works, and in JSON so does leaving the identifier out (valid in KMIP 2.x only). | The same setting: with `EnumerationNames::Hexadecimal` the placeholder travels as `"0x00000001"` and the server takes it. By default `a_batch_creates_activates_and_reads_a_key` fails over JSON for this reason (discrepancy D2). | `enumeration_names` |
+| Attributes that are not as KMIP defines them in the answer to an ordinary *Get Attributes* or *Export*: *Short Unique Identifier* as a Text String, *Rotate Interval* and others as a Long Integer, KMIP 2.1 attributes in a 2.0 response (D6, D7, D9). | **Setting:** `UnreadableAttributes::Keep` reads the response without them and keeps them in `unread_attributes`. By default the response fails. | `unreadable_attributes` |
 
 The quick tests do not exercise key pairs, signatures, MAC, certificates,
 attribute changes, *Export*/*Import*, *Re-key* or split keys against this
@@ -223,15 +256,31 @@ does so**, in this form:
 | `Standard` | The rule the server departs from, with document and section, so that a reader can check it. |
 | `Tested` | A test that runs without the server and reproduces what it does. |
 
+Where what the code does for a server is a setting, the note is in the
+server's profile instead ([profiles.md](profiles.md)): a row of
+`profiles/<product>/settings.csv` has the same fields (`date`, `change`,
+`reason`, `standard`, `tested`; the server is the profile's product and the
+row's versions). The code that applies the setting keeps a short note that
+points to it:
+
+```rust
+// INTEROP
+// Setting:  `MaskNames::Number` (`mask_numbers`).
+// Profile:  profiles/cosmian-kms/settings.csv, row `mask_names`: its
+//           Date, Server, Change, Reason, Standard and Tested.
+```
+
 Rules:
 
 - The word `INTEROP` alone on the first line, so that
   `grep -rn "INTEROP" crates/` lists every accommodation in the code.
 - Every note has a row in the table of its server
   ([Servers tested](#servers-tested)), and every row that
-  says the library does something has a note.
+  says the library does something has a note, or a row in the server's
+  profile.
 - An accommodation must not change what is sent to servers that follow the
   specification in a way they could reject. If it would, it becomes an
   option instead of the default.
 - When a server version stops needing a change, the note says so (a second
-  `Date` line); the code is removed when no supported version needs it.
+  `Date` line; in a profile, the row's `until`); the code is removed when no
+  supported version needs it.

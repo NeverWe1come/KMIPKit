@@ -36,3 +36,17 @@ The first release, not yet made. ABI 1. What it has:
 - `make install` (headers, `libkmipkit_c.so.<abi>`, the static library,
   `kmipkit.pc`) and `make dist` (the same, relocatable).
 - The feature `vendored-openssl`, which builds OpenSSL into the library.
+- Server profiles and the settings of a call: `kmip_options` gains
+  `tag_names`, `mask_names`, `json_numbers`, `json_date_times`,
+  `structure_types`, `xml_namespace`, `text_reading`, `negotiation`,
+  `profile_product` and `profile_version`; `kmip_call` gains every setting
+  that concerns one message; `kmip_naming` a field per form;
+  `kmip_listener_options` a `naming`; with their `KMIP_*` constants,
+  `kmip_profile_check` and `kmip_batch_set_call`. The fields are at the end
+  of their structures, and 0 says nothing: `KMIP_ABI_VERSION` stays 1.
+
+### Changed
+
+- Masks are written by the names of their bits in JSON
+  (`"Encrypt|Decrypt"`); they were numbers. `KMIP_MASK_NAMES_NUMBER`, or
+  the profile of Cosmian KMS, writes numbers.

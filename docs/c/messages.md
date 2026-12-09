@@ -400,15 +400,16 @@ same with a vendor's names ([vendors](vendors.md#json-and-xml)).
 
 ## More than the fields of a request
 
-Three things travel with a request that are not fields of its payload.
-They are given in a `kmip_call`, to `kmip_send_with`: `kmip_send` with one
-parameter more.
+Three things travel with a request that are not fields of its payload, and
+a request may be written and read in forms of its own. They are given in a
+`kmip_call`, to `kmip_send_with`: `kmip_send` with one parameter more.
 
 | Field of `kmip_call` | Default | Meaning |
 |---|---|---|
 | `asynchronous` | 0: nothing is said, which a server takes as Prohibited | Whether the server may answer later: `KMIP_ASYNCHRONOUS_INDICATOR_OPTIONAL`, `_MANDATORY` or `_PROHIBITED` ([batches](batches.md#a-server-that-answers-later)). |
 | `extensions` | none | Fields of a vendor sent after those of the request ([vendors](vendors.md#sending)). |
 | `values_as_given` | `false` | Send enumeration values as the numbers given, without checking that the KMIP version of the connection defines them ([vendors](vendors.md#what-a-server-accepts-and-kmip-does-not-say)). |
+| `mask_names`, `enumeration_names` and the other settings of a message | 0: what the connection says | The forms of JSON and XML and how strictly the response is read, for this request only ([options](options.md#one-request-kmip_call)). |
 
 ```c
 kmip_create_request request = KMIP_CREATE_REQUEST_INIT;

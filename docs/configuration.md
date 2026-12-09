@@ -10,10 +10,13 @@ Everything that is the client's to decide (how long to wait, whether to try
 again, how many connections to keep) has a default meant to be reasonable
 for most programs, and a setting.
 
-They are set where the client is made, once, on `Client::builder(host)`; the
-calls (`create_aes_key`, `get`...) have no settings of this kind. The
-asynchronous client (`connect_async`, `pool_async`) takes the same builder,
-and every setting means the same for it.
+They are set where the client is made, once, on `Client::builder(host)`.
+The settings of [how the library behaves with a server](#how-the-library-behaves-with-a-server)
+can also be made by the server's profile, below the builder, and by one call
+or batch, above it ([profiles.md](profiles.md)); the others belong to the
+connection, which every call shares. The asynchronous client
+(`connect_async`, `pool_async`) takes the same builder, and every setting
+means the same for it.
 
 ```rust
 use std::time::Duration;
@@ -110,17 +113,36 @@ How a version is agreed and what differs between them is in
 
 ## How the library behaves with a server
 
-These are off by default because the default is what KMIP says
-([interop.md](interop.md#standard-first-flexible-on-request)):
-`.enumeration_names(..)`, `.unreadable_attributes(..)`, `.extension_names(..)`
-and `.vendor(..)`.
+Where KMIP servers differ, the default is what KMIP says
+([interop.md](interop.md#standard-first-flexible-on-request)). What a known
+server needs is its **profile**, `.profile(profiles::cosmian_kms("5.30.0")?)`;
+what the builder says comes before the profile, and what a call or a batch
+says comes before the builder (`client.get(id).mask_names(MaskNames::Number)`,
+`client.batch().mask_names(..)`, `CallOptions` for `send_with`). The full
+inventory, with what each profile sets, is in [profiles.md](profiles.md).
 
-| Setting | Default | What it decides | Change it when |
-|---|---|---|---|
-| `.enumeration_names(EnumerationNames::...)` | `ByName` | In JSON and XML, whether enumeration values are written by name (`"SymmetricKey"`) or in hexadecimal (`"0x00000002"`). Both are KMIP's; both are always read. | A server does not read every name. |
-| `.unreadable_attributes(UnreadableAttributes::...)` | `Fail` | What happens to a response with an attribute that is not as KMIP defines it: the response fails, or (`Keep`) is read without it and the attribute is kept as it arrived in `unread_attributes`. | A server sends such attributes and the rest of the response is needed. |
-| `.vendor(product)` | none | Which product the server is ([vendors.md](vendors.md#the-version-of-the-product)). A request that uses something the product's version lacks fails before it is sent; in JSON and XML the product's own names are read. | The server is a product the library has tables for and its extensions are used. |
-| `.extension_names(ExtensionNames::...)` | `Hexadecimal` | In JSON and XML, whether a vendor's items are written in hexadecimal or by the product's names. | The product only reads its own names. |
+| Setting | Default | What it decides | Per call | Change it when |
+|---|---|---|---|---|
+| `.profile(Profile)` | none: the standard | The settings below that a product at a version needs, with why (`profiles::cosmian_kms(version)`, `profiles::find(product, version)`). A version the profile was not prepared for is an error. | no | The server is a product the library has a profile for. |
+| `.enumeration_names(EnumerationNames::...)` | `ByName` | In JSON and XML, whether enumeration values are written by name (`"SymmetricKey"`) or in hexadecimal (`"0x00000002"`). Both are KMIP's; both are always read. | yes | A server does not read every name. |
+| `.mask_names(MaskNames::...)` | `ByName` | In JSON and XML, whether a mask is written by the names of its bits (`"Encrypt\|Decrypt"`) or as its number (`12`). Both are KMIP's; both are always read. | yes | A server reads masks only as numbers. |
+| `.tag_names(TagNames::...)` | `ByName` | In JSON and XML, whether KMIP's tags are written by name or in hexadecimal (`"0x420001"`). | yes | A server does not know every name. |
+| `.json_numbers(JsonNumbers::...)` | `Number` | In JSON, whether Integer, Long Integer, Interval, Date-Time Extended and Boolean values are JSON numbers or hexadecimal strings. | yes | A server reads only the strings. |
+| `.json_date_times(JsonDateTimes::...)` | `Text` | In JSON, whether Date-Time values are ISO 8601 text or hexadecimal. | yes | A server reads only the number. |
+| `.structure_types(StructureTypes::...)` | `Omitted` | In JSON and XML, whether a structure says its type. | yes | A server wants every item to say it. |
+| `.xml_namespace(XmlNamespace::...)` | `Omitted` | In XML, whether the message is in `urn:oasis:tc:kmip:xmlns`. | yes | A server requires the namespace. |
+| `.text_reading(TextReading::...)` | `Lenient` | Whether a response in JSON or XML may also use a name that differs from KMIP's only in underscores, or a short hexadecimal number. | yes | Testing that a server writes only the Profiles' forms (`Strict`). |
+| `.unreadable_attributes(UnreadableAttributes::...)` | `Fail` | What happens to a response with an attribute that is not as KMIP defines it: the response fails, or (`Keep`) is read without it and the attribute is kept as it arrived in `unread_attributes`. | yes | A server sends such attributes and the rest of the response is needed. |
+| `.negotiation(Negotiation::...)` | `UnreadableIsRefusal` | Whether an answer to *Discover Versions* that cannot be read is a refusal of that version (the next is tried) or ends the agreement. | no: the version is the connection's | To see the error of such an answer (`OnlyRefusals`). |
+| `.settings(Settings)` | nothing said | Any of the above, as values: for a program that reads them from its configuration. | yes | |
+| `.vendor(product)` | none, or the profile's | Which product the server is ([vendors.md](vendors.md#the-version-of-the-product)). A request that uses something the product's version lacks fails before it is sent; in JSON and XML the product's own names are read. | no | The server is a product the library has tables for and its extensions are used. |
+| `.extension_names(ExtensionNames::...)` | `Hexadecimal` | In JSON and XML, whether a vendor's items are written in hexadecimal or by the product's names. | yes | The product only reads its own names. |
+
+`Lenient` and `UnreadableIsRefusal` are on by default although KMIP does not
+ask for them, because they only accept more than KMIP and no server that
+follows it is harmed ([decision 0022](decisions/0022-server-profiles-and-settings-precedence.md)).
+Masks were written as numbers in JSON before profiles existed: a program
+that relied on it sets `MaskNames::Number` or its server's profile.
 
 ## What it tells
 
@@ -145,6 +167,7 @@ Two of them are decisions with a default like those above:
 |---|---|---|---|
 | `ListenerConfig::accept_timeout(Some(d))` / `None` | `None`: `accept` waits for as long as it takes | How long `Listener::accept` waits for a server to connect before it fails with a timeout (`listener::is_accept_timeout`). The listener stays usable. | The thread that accepts must be able to stop, or do something else between connections. |
 | `ListenerConfig::key_passphrase(text)` | none: an encrypted PEM key is an error of `bind` | The passphrase of the listener's encrypted PEM key. | As for the client. |
+| `ListenerConfig::naming(Naming)` | the forms of the standard, KMIP's names only | How the answers are written in JSON and XML, how strictly the requests are read, and which vendors' names are understood ([profiles.md](profiles.md)). `Settings::naming` makes one from a client's settings. | The server reads only some forms, as for the client. |
 
 ## Loading the library (bindings)
 
@@ -172,6 +195,10 @@ Not everything fixed is a decision of the client's:
 
 - **What KMIP fixes.** The headers of an HTTPS request, the layout of a
   message, that TLS is 1.2 or later.
+- **Forms that are not a choice.** A Long Integer beyond ±2^52 or a Big
+  Integer is a hexadecimal string in JSON (a JSON number cannot hold it);
+  hexadecimal digits are upper case; the optional `name` beside a tag in
+  hexadecimal is left out ([profiles.md](profiles.md#how-json-and-xml-are-written)).
 - **What protects the client from a broken server and no program needs to
   tune.** A line of an HTTP response longer than 8 KiB, or more than 100
   headers, is refused.
@@ -185,4 +212,7 @@ fork: the rule is that a decision of the client's is a setting
 ## Tests
 
 `crates/kmipkit/tests/settings.rs` checks every default listed here that can
-be observed, and that each setting changes what it says, for both clients.
+be observed, and that each setting changes what it says, for both clients;
+`crates/kmipkit/tests/profiles.rs` checks what reaches the wire for each
+setting of [how the library behaves with a server](#how-the-library-behaves-with-a-server),
+for the connection and for a call, and which level wins.

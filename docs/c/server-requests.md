@@ -249,6 +249,7 @@ authority gets in**: what arrives here is key material to trust.
 | `timeout_ms` | 30 seconds | How long to wait for a server to speak, and so for its next request. Negative: for ever. |
 | `accept_timeout_ms` | 0: for as long as it takes | How long `kmip_listener_accept` waits for a server to connect before it returns `KMIP_STATUS_TIMEOUT`. Negative is the same as 0. |
 | `max_message_size`, `max_depth` | 16 MiB, 64 levels | The largest and most deeply nested request read. |
+| `naming` | null: the forms of the standard | In JSON and XML, a `kmip_naming`: the forms the answers are written in, how strictly the requests are read, and which products' names are understood ([options](options.md#names-in-json-and-xml-kmip_naming)). |
 | `insecure_accept_anyone` | `false` | Accepts any peer, with or without a certificate. Whoever reaches the port can then push keys to the program. Only for tests. |
 
 | Function | What it does |

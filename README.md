@@ -28,7 +28,7 @@ One library written in Rust, and the same library from **C**, **Java**,
 | Transports | TLS on port 5696, and HTTPS. TLS is OpenSSL's: TLS 1.2 and 1.3, mutual TLS, PEM and PKCS#12. |
 | Client | Blocking, and asynchronous on tokio. Reconnects, repeats only requests that only read, pools of connections, batches. |
 | When it fails | Every error has a kind and, when the library can tell, a hint of what to check. Requests can be validated and previewed before they are sent; traces show every message without its secrets. |
-| Servers that are not strict | The default is what KMIP says. What a particular server needs beyond that is an option, off unless asked for, and each vendor's additions are tables of their own. |
+| Servers that are not strict | The default is what KMIP says. What a particular server needs beyond that is a setting, off unless asked for, of the connection or of one call; a server's **profile** (`profiles::cosmian_kms("5.30.0")`) sets those one product at one version needs ([profiles](docs/profiles.md)). Each vendor's additions are tables of their own. |
 
 It is a client. It is not a KMIP server or a proxy, and it contains no
 cryptographic algorithm of its own: keys are made and used by the server,
@@ -164,6 +164,7 @@ Everything else is in the index, [docs/README.md](docs/README.md).
 | `verifications/` | Programs that verify what a KMIP server does and write it as a report: one per language, the same checks. |
 | `spec/` | Tables extracted from the OASIS specification: the one source of every protocol number, in every language. |
 | `vendors/` | Tables of what each vendor's product adds to KMIP. |
+| `profiles/` | The server profiles: what settings each product, at each version, needs, and why. |
 | `fuzz/` | Fuzzers for everything the library reads from the network. |
 | `tests/vectors/oasis/` | The 609 test cases OASIS publishes with KMIP, unchanged. |
 | `crates/xtask`, `crates/kmipkit-test-server` | The repository's tooling (code generation, checks) and the server of the tests. |

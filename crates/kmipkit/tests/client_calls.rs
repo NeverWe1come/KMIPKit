@@ -292,6 +292,18 @@ fn unreadable_attributes_fail_unless_kept() {
         other => panic!("{other:?}"),
     }
 
+    // Told to for one call, the client reads what it can for that call.
+    let read = client
+        .get_attributes("id-1")
+        .unreadable_attributes(UnreadableAttributes::Keep)
+        .send()
+        .unwrap();
+    assert_eq!(read.attributes, std::slice::from_ref(&good));
+    assert!(
+        client.get_attributes("id-1").send().is_err(),
+        "only that call"
+    );
+
     // Told to, the client reads what it can and keeps the rest as it came.
     client.set_unreadable_attributes(UnreadableAttributes::Keep);
     let read = client.get_attributes("id-1").send().unwrap();
@@ -368,12 +380,19 @@ fn errors_say_what_may_fix_them() {
         ResultReason::InvalidField,
         "Unknown enumeration value: \"X_509\" for CertificateType",
     );
-    assert!(
-        names
-            .hint()
-            .unwrap()
-            .contains("EnumerationNames::Hexadecimal")
+    let hint = names.hint().unwrap();
+    assert!(hint.contains("EnumerationNames::Hexadecimal"), "{hint}");
+    // And the profile of the servers that need it.
+    assert!(hint.contains("profiles::cosmian_kms(\"5.30.0\")"), "{hint}");
+    // A mask written with names, as a server that reads only numbers
+    // refuses it.
+    let masks = server(
+        ResultReason::InvalidMessage,
+        "invalid type: string \"Encrypt|Decrypt\", expected i32",
     );
+    let hint = masks.hint().unwrap();
+    assert!(hint.contains("MaskNames::Number"), "{hint}");
+    assert!(hint.contains("ClientBuilder::profile"), "{hint}");
     let denied = server(ResultReason::PermissionDenied, "no");
     assert!(denied.hint().unwrap().contains("identity_files"));
     // Nothing to add to an error that says it all.

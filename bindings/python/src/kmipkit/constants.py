@@ -50,6 +50,8 @@ __all__ = [
     "IdKind",
     "InteropFunction",
     "ItemType",
+    "JsonDateTimes",
+    "JsonNumbers",
     "KemAlgorithm",
     "KeyCompressionType",
     "KeyFormatType",
@@ -58,7 +60,9 @@ __all__ = [
     "KeyWrapType",
     "LinkType",
     "MaskGenerator",
+    "MaskNames",
     "NameType",
+    "Negotiation",
     "NistKeyType",
     "ObjectClass",
     "ObjectClassMask",
@@ -88,7 +92,10 @@ __all__ = [
     "State",
     "Status",
     "StorageStatusMask",
+    "StructureTypes",
     "Tag",
+    "TagNames",
+    "TextReading",
     "TicketType",
     "TlsVersion",
     "UniqueIdentifier",
@@ -100,6 +107,7 @@ __all__ = [
     "ValidityIndicator",
     "Version",
     "WrappingMethod",
+    "XmlNamespace",
     "TAG_EXTENSION_FIRST",
     "TAG_EXTENSION_LAST",
     "ENUMERATION_EXTENSION_FIRST",
@@ -230,6 +238,74 @@ class EnumerationNames(IntEnum):
     BY_NAME = 0x1
     #: Enumeration values are written as numbers.
     HEXADECIMAL = 0x2
+
+class TagNames(IntEnum):
+    """How the tags of KMIP are written in JSON and XML."""
+
+    #: The tags of KMIP are written by name in JSON and XML (the default).
+    BY_NAME = 0x1
+    #: The tags of KMIP are written as numbers, in hexadecimal.
+    HEXADECIMAL = 0x2
+
+class MaskNames(IntEnum):
+    """How masks are written in JSON and XML."""
+
+    #: Masks are written by the names of their bits in JSON and XML (the
+    #: default).
+    BY_NAME = 0x1
+    #: Masks are written as their numbers.
+    NUMBER = 0x2
+
+class JsonNumbers(IntEnum):
+    """How numbers are written in JSON."""
+
+    #: Numbers are JSON numbers and booleans (the default).
+    NUMBER = 0x1
+    #: Numbers are hexadecimal strings in JSON.
+    HEXADECIMAL = 0x2
+
+class JsonDateTimes(IntEnum):
+    """How Date-Time values are written in JSON."""
+
+    #: Date-Time values are ISO 8601 text in JSON (the default).
+    TEXT = 0x1
+    #: Date-Time values are hexadecimal strings in JSON.
+    HEXADECIMAL = 0x2
+
+class StructureTypes(IntEnum):
+    """Whether structures are written with their type in JSON and XML."""
+
+    #: Structures are written without their type (the default).
+    OMITTED = 0x1
+    #: Structures are written with their type.
+    WRITTEN = 0x2
+
+class XmlNamespace(IntEnum):
+    """Whether an XML message is in KMIP's namespace."""
+
+    #: XML messages are in no namespace (the default).
+    OMITTED = 0x1
+    #: XML messages are in KMIP's namespace, `urn:oasis:tc:kmip:xmlns`.
+    WRITTEN = 0x2
+
+class TextReading(IntEnum):
+    """How strictly a response in JSON or XML is read."""
+
+    #: JSON and XML are read with two forms the Profiles do not define: names
+    #: that differ only in underscores, and short hexadecimal numbers (the
+    #: default).
+    LENIENT = 0x1
+    #: JSON and XML are read only in the forms the Profiles define.
+    STRICT = 0x2
+
+class Negotiation(IntEnum):
+    """What the agreement on the version of KMIP makes of an answer it cannot read."""
+
+    #: An answer to Discover Versions that cannot be read is a refusal of its
+    #: version, and the next one is tried (the default).
+    UNREADABLE_IS_REFUSAL = 0x1
+    #: Only a refusal is: an answer that cannot be read ends the agreement.
+    ONLY_REFUSALS = 0x2
 
 class UnreadableAttributes(IntEnum):
     """What a client does with an attribute of a response it cannot read."""

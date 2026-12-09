@@ -192,37 +192,32 @@ pub(crate) struct ValueNames {
     pub(crate) spec_name_of: fn(u32) -> Option<&'static str>,
     /// The value with a wire name.
     pub(crate) value_of: fn(&str) -> Option<u32>,
+    /// The value whose wire name differs from this one only in underscores,
+    /// if exactly one does: what lenient reading also accepts
+    /// ([`codec::Naming::strict_reading`](crate::codec::Naming::strict_reading)).
+    pub(crate) value_like: fn(&str) -> Option<u32>,
+}
+
+/// The one entry whose wire name differs from `name` only in underscores.
+fn alike<'a>(name: &str, wire_names: impl Iterator<Item = (&'a str, u32)>) -> Option<u32> {
+    let plain = |name: &str| name.replace('_', "");
+    let wanted = plain(name);
+    let mut alike = wire_names.filter(|(wire_name, _)| plain(wire_name) == wanted);
+    let (_, found) = alike.next()?;
+    alike.next().is_none().then_some(found)
 }
 
 pub(crate) const fn enumeration_names<T: Enumeration>() -> TagValues {
     TagValues::Enumeration(ValueNames {
         name_of: |v| T::from_value(v).map(Enumeration::wire_name),
         spec_name_of: |v| T::from_value(v).map(Enumeration::name),
+        value_of: |n| T::from_wire_name(n).map(Enumeration::value),
         // INTEROP
-        // Date:     2026-12-07
-        // Server:   Cosmian KMS 5.30.0
-        // Change:   when reading XML or JSON, a name that is not the
-        //           normalized one is also accepted if exactly one value
-        //           has a name that differs from it only in underscores.
-        //           Writing always uses the normalized name.
-        // Reason:   the server writes "SHA256" and "Invalid_Message".
-        // Standard: the normalized names are "SHA_256" and
-        //           "InvalidMessage" (KMIP Profiles 2.1 §5.4.1.1 for XML
-        //           and §5.5.1.1 for JSON, Normalizing Names).
-        // Tested:   `enumeration_names_are_read_with_or_without_underscores`
-        //           (codec/tests.rs); docs/interop.md.
-        value_of: |n| {
-            let exact = T::from_wire_name(n).map(Enumeration::value);
-            exact.or_else(|| {
-                let plain = |name: &str| name.replace('_', "");
-                let wanted = plain(n);
-                let mut alike = T::ENTRIES
-                    .iter()
-                    .filter(|entry| plain(entry.wire_name) == wanted);
-                let found = alike.next()?;
-                alike.next().is_none().then_some(found.value)
-            })
-        },
+        // Setting:  `TextReading::Lenient` (the default) reads these names
+        //           too; `TextReading::Strict` does not.
+        // Profile:  profiles/cosmian-kms/settings.csv, row `text_reading`:
+        //           its Date, Server, Change, Reason, Standard and Tested.
+        value_like: |n| alike(n, T::ENTRIES.iter().map(|e| (e.wire_name, e.value))),
     })
 }
 
@@ -258,6 +253,7 @@ pub(crate) const fn mask_names<T: Mask>() -> TagValues {
         name_of: |v| T::FLAGS.iter().find(|f| f.value == v).map(|f| f.wire_name),
         spec_name_of: |v| T::FLAGS.iter().find(|f| f.value == v).map(|f| f.name),
         value_of: |n| T::FLAGS.iter().find(|f| f.wire_name == n).map(|f| f.value),
+        value_like: |n| alike(n, T::FLAGS.iter().map(|f| (f.wire_name, f.value))),
     })
 }
 

@@ -25,7 +25,9 @@
 //! The encoder writes compact JSON. Integers, Intervals and Booleans are JSON
 //! numbers and booleans; Long Integers and Date Time Extended values are JSON
 //! numbers when they are within ±2^52 (the range every JSON parser represents
-//! exactly) and hexadecimal strings otherwise.
+//! exactly) and hexadecimal strings otherwise; masks are the names of their
+//! bits joined with `|`. [`Naming`] chooses the other forms the Profiles
+//! allow.
 
 use serde_json::Value as Json;
 
@@ -102,6 +104,9 @@ fn write_item(
     out.push_str(&string(&tag));
     match &item.value {
         Value::Structure(children) => {
+            if names.structure_types {
+                out.push_str(",\"type\":\"Structure\"");
+            }
             out.push_str(",\"value\":[");
             for (i, child) in children.iter().enumerate() {
                 if i > 0 {
@@ -124,29 +129,29 @@ fn write_item(
 
 /// The JSON text of a value that is not a structure.
 fn value_json(tag: TagId, value: &Value, names: &Naming) -> String {
+    let hexadecimal = names.hexadecimal_numbers;
     match value {
-        // INTEROP
-        // Date:     2026-12-07
-        // Server:   Cosmian KMS 5.30.0
-        // Change:   a mask (Cryptographic Usage Mask...) is written as a
-        //           number, like any other Integer, never as bit names
-        //           ("Encrypt|Decrypt"). The decoder still reads both.
-        // Reason:   the server rejects a request whose mask is written
-        //           with names.
-        // Standard: both forms are valid: a mask "can also be encoded as a
-        //           String containing mask components" (KMIP Profiles 2.1
-        //           §5.5.1.6.4, Integer - Special case for Masks).
-        // Tested:   `encodes_compactly` (codec/tests.rs); docs/interop.md.
-        Value::Integer(v) => v.to_string(),
+        // A mask is the names of its bits, unless `names` says to write it
+        // as the Integer it is.
+        Value::Integer(v) => match value_text(tag, value, Syntax::Json, names) {
+            text if text.starts_with(|c: char| c.is_ascii_alphabetic()) => string(&text),
+            _ if hexadecimal => string(&format!("0x{:08X}", *v as u32)),
+            _ => v.to_string(),
+        },
         Value::LongInteger(v) | Value::DateTimeExtended(v) => {
-            if v.unsigned_abs() < EXACT_LIMIT.unsigned_abs() {
+            if !hexadecimal && v.unsigned_abs() < EXACT_LIMIT.unsigned_abs() {
                 v.to_string()
             } else {
                 string(&format!("0x{:016X}", *v as u64))
             }
         }
+        Value::Boolean(v) if hexadecimal => string(&format!("0x{:016X}", u64::from(*v))),
         Value::Boolean(v) => v.to_string(),
+        Value::Interval(v) if hexadecimal => string(&format!("0x{v:08X}")),
         Value::Interval(v) => v.to_string(),
+        Value::DateTime(v) if names.hexadecimal_date_times => {
+            string(&format!("0x{:016X}", *v as u64))
+        }
         value => string(&value_text(tag, value, Syntax::Json, names)),
     }
 }

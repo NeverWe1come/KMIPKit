@@ -33,6 +33,7 @@ pub use encoding::Encoding;
 use std::fmt;
 use std::io;
 
+use crate::codec::Naming;
 use crate::ttlv;
 
 /// A way of exchanging messages with one server.
@@ -55,6 +56,17 @@ pub trait Transport: Send {
     fn exchange_keeping_text(&mut self, request: &[u8]) -> Result<Received, Error> {
         let ttlv = self.exchange(request)?;
         Ok(Received { ttlv, text: None })
+    }
+
+    /// Like [`exchange_keeping_text`](Transport::exchange_keeping_text),
+    /// writing and reading JSON and XML for this exchange as `naming` says
+    /// instead of as the transport was told: for a call with settings of
+    /// its own ([`client::Settings`](crate::client::Settings)).
+    ///
+    /// The default, for transports that only carry TTLV, ignores `naming`.
+    fn exchange_naming(&mut self, request: &[u8], naming: &Naming) -> Result<Received, Error> {
+        let _ = naming;
+        self.exchange_keeping_text(request)
     }
 
     /// The same connection as a [`Responder`], if the server can send
@@ -95,6 +107,10 @@ impl<T: Transport + ?Sized> Transport for Box<T> {
 
     fn exchange_keeping_text(&mut self, request: &[u8]) -> Result<Received, Error> {
         (**self).exchange_keeping_text(request)
+    }
+
+    fn exchange_naming(&mut self, request: &[u8], naming: &Naming) -> Result<Received, Error> {
+        (**self).exchange_naming(request, naming)
     }
 
     fn responder(&mut self) -> Option<&mut dyn Responder> {

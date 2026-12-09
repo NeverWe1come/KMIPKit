@@ -38,6 +38,10 @@ NOT_WRAPPED = {
     "kmip_error_clone": "errors are copied into a KmipError",
     # kmip_item_get_text gives the same text without a copy to free.
     "kmip_item_copy_text": "Item.get_text reads it without a copy",
+    # Server profiles and the settings of a call: not offered by the package
+    # yet (docs/python/requests.md, the enumerations of the library).
+    "kmip_profile_check": "server profiles are not in the package yet",
+    "kmip_batch_set_call": "the settings of a call are not in the package yet",
 }
 
 

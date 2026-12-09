@@ -130,6 +130,13 @@ class kmip_naming(Structure):
         ("vendors", kmip_text_list),
         ("vendor_names", c_bool),
         ("hexadecimal_enumerations", c_bool),
+        ("hexadecimal_tags", c_bool),
+        ("mask_numbers", c_bool),
+        ("hexadecimal_numbers", c_bool),
+        ("hexadecimal_date_times", c_bool),
+        ("structure_types", c_bool),
+        ("xml_namespace", c_bool),
+        ("strict_reading", c_bool),
     ]
 
 
@@ -215,6 +222,16 @@ class kmip_options(Structure):
         ("trace", kmip_trace_function),
         ("trace_user", c_void_p),
         ("key_passphrase", c_char_p),
+        ("tag_names", c_uint32),
+        ("mask_names", c_uint32),
+        ("json_numbers", c_uint32),
+        ("json_date_times", c_uint32),
+        ("structure_types", c_uint32),
+        ("xml_namespace", c_uint32),
+        ("text_reading", c_uint32),
+        ("negotiation", c_uint32),
+        ("profile_product", c_char_p),
+        ("profile_version", c_char_p),
     ]
 
 
@@ -232,6 +249,16 @@ class kmip_call(Structure):
         ("asynchronous", c_uint32),
         ("extensions", kmip_item_list),
         ("values_as_given", c_bool),
+        ("tag_names", c_uint32),
+        ("enumeration_names", c_uint32),
+        ("mask_names", c_uint32),
+        ("extension_names", c_uint32),
+        ("json_numbers", c_uint32),
+        ("json_date_times", c_uint32),
+        ("structure_types", c_uint32),
+        ("xml_namespace", c_uint32),
+        ("text_reading", c_uint32),
+        ("unreadable_attributes", c_uint32),
     ]
 
 kmip_completion = CFUNCTYPE(None, c_void_p, c_uint32, c_void_p, c_void_p)
@@ -1716,6 +1743,7 @@ class kmip_listener_options(Structure):
         ("max_depth", c_size_t),
         ("key_passphrase", c_char_p),
         ("accept_timeout_ms", c_int64),
+        ("naming", POINTER(kmip_naming)),
     ]
 
 
@@ -1800,6 +1828,7 @@ FUNCTIONS: dict[str, tuple[Any, tuple[Any, ...]]] = {
     "kmip_attributes_at": (c_void_p, (c_void_p, c_size_t)),
     "kmip_attributes_get": (c_void_p, (c_void_p, c_uint32)),
     "kmip_attributes_copy_name": (c_void_p, (c_void_p,)),
+    "kmip_profile_check": (c_uint32, (c_char_p, c_char_p, POINTER(c_void_p))),
     "kmip_connect": (c_uint32, (POINTER(kmip_options), POINTER(c_void_p), POINTER(c_void_p))),
     "kmip_client_free": (None, (c_void_p,)),
     "kmip_client_version": (c_uint32, (c_void_p,)),
@@ -1831,6 +1860,7 @@ FUNCTIONS: dict[str, tuple[Any, tuple[Any, ...]]] = {
     "kmip_batch_free": (None, (c_void_p,)),
     "kmip_batch_set_error_continuation": (c_uint32, (c_void_p, c_uint32, POINTER(c_void_p))),
     "kmip_batch_set_asynchronous": (c_uint32, (c_void_p, c_uint32, POINTER(c_void_p))),
+    "kmip_batch_set_call": (c_uint32, (c_void_p, POINTER(kmip_call), POINTER(c_void_p))),
     "kmip_batch_add": (c_uint32, (c_void_p, c_uint32, c_void_p, c_void_p, POINTER(c_void_p))),
     "kmip_batch_send": (c_uint32, (c_void_p, POINTER(c_void_p), POINTER(c_void_p))),
     "kmip_batch_get": (c_uint32, (c_void_p, c_size_t, c_uint32, c_void_p, POINTER(c_void_p))),
@@ -1917,6 +1947,22 @@ KMIP_EXTENSION_NAMES_BY_NAME = 0x1
 KMIP_EXTENSION_NAMES_HEXADECIMAL = 0x2
 KMIP_ENUMERATION_NAMES_BY_NAME = 0x1
 KMIP_ENUMERATION_NAMES_HEXADECIMAL = 0x2
+KMIP_TAG_NAMES_BY_NAME = 0x1
+KMIP_TAG_NAMES_HEXADECIMAL = 0x2
+KMIP_MASK_NAMES_BY_NAME = 0x1
+KMIP_MASK_NAMES_NUMBER = 0x2
+KMIP_JSON_NUMBERS_NUMBER = 0x1
+KMIP_JSON_NUMBERS_HEXADECIMAL = 0x2
+KMIP_JSON_DATE_TIMES_TEXT = 0x1
+KMIP_JSON_DATE_TIMES_HEXADECIMAL = 0x2
+KMIP_STRUCTURE_TYPES_OMITTED = 0x1
+KMIP_STRUCTURE_TYPES_WRITTEN = 0x2
+KMIP_XML_NAMESPACE_OMITTED = 0x1
+KMIP_XML_NAMESPACE_WRITTEN = 0x2
+KMIP_TEXT_READING_LENIENT = 0x1
+KMIP_TEXT_READING_STRICT = 0x2
+KMIP_NEGOTIATION_UNREADABLE_IS_REFUSAL = 0x1
+KMIP_NEGOTIATION_ONLY_REFUSALS = 0x2
 KMIP_UNREADABLE_ATTRIBUTES_FAIL = 0x1
 KMIP_UNREADABLE_ATTRIBUTES_KEEP = 0x2
 KMIP_CONNECTION_PERSISTENT = 0x1

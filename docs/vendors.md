@@ -21,6 +21,13 @@ vendors/<other>/   →  kmipkit::vendors::<other>
 The decision and its reasons are in
 [decision 0012](decisions/0012-vendor-extensions.md).
 
+A vendor's tables are not a **server profile** ([profiles.md](profiles.md)):
+the tables say what a product adds to KMIP, a profile says how a connection
+talks to that product (the forms it reads, what it sends that is not KMIP).
+A profile may name its product's tables, and then a connection with the
+profile is told the product as `.vendor(..)` would
+(`profiles::cosmian_kms("5.30.0")` declares `vendors::cosmian` at 5.30.0).
+
 ## The rules
 
 1. **The code says whose an item is by the type it names.**
@@ -116,7 +123,9 @@ names.
   read.
 - **Writing.** `.extension_names(ExtensionNames::ByName)` writes the items of
   the declared vendors by name; the default, `Hexadecimal`, is the standard
-  form.
+  form. A call or a batch may say it for its own message
+  (`client.certify(..).extension_names(ExtensionNames::ByName)`), and the
+  server's profile may say it for the connection.
 
 A vendor's name that KMIP also uses stays with KMIP (the table leaves its
 `wire_name` empty, and generation fails otherwise): Cosmian KMS calls its
@@ -124,8 +133,9 @@ A vendor's name that KMIP also uses stays with KMIP (the table leaves its
 
 For a transport built by hand, `TlsTransport::with_naming` and
 `HttpsTransport::with_naming` take a `codec::Naming` (which also says
-whether KMIP's own enumeration values go by name, the default, or in
-hexadecimal); the codec
+which of the forms the Profiles allow KMIP's own items are written in:
+[profiles.md](profiles.md#how-json-and-xml-are-written));
+`Settings::naming` makes one from the settings of a client. The codec
 functions are `json::encode_naming` / `decode_naming` and the same in `xml`.
 
 ## The tables

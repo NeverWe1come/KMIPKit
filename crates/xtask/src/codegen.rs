@@ -51,6 +51,7 @@ pub fn run(root: &Path, check: bool) -> Result<(), String> {
         .map(|(name, source)| (format!("{GENERATED_DIR}/{name}"), source))
         .collect();
     files.extend(crate::vendors::generate(root, &spec)?);
+    files.push(crate::profiles::generate(root)?);
 
     let mut stale = Vec::new();
     for (name, source) in files {

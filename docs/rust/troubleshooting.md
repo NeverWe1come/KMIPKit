@@ -305,11 +305,16 @@ defines for that request. The server may have done what was asked.
    `.unreadable_attributes(UnreadableAttributes::Keep)` reads the rest and
    keeps those attributes as they arrived.
 3. Over JSON or XML, a server that does not read every enumeration by name
-   may take `.enumeration_names(EnumerationNames::Hexadecimal)`.
+   may take `.enumeration_names(EnumerationNames::Hexadecimal)`, and one
+   that refuses masks by name, `.mask_names(MaskNames::Number)`. When the
+   server's refusal says so, the hint of the error names the setting and
+   the profiles.
 4. If the server is a product with items of its own, see
    [vendors.md](../vendors.md).
 
 These settings are off by default because the default is what KMIP says;
+the server's profile (`ClientBuilder::profile`) sets those it needs, and
+[profiles.md](../profiles.md) lists every point where servers differ.
 [interop.md](../interop.md#standard-first-flexible-on-request) has the rule
 and what each tested server needed.
 

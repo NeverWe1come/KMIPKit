@@ -62,7 +62,7 @@ fn negotiation_fails_without_a_common_version() {
 
 /// INTEROP (Cosmian KMS 5.30.0): the server answers a KMIP 3.0 request with a
 /// message that says 3.0 in its header but is laid out as in 2.x. See the
-/// note in `Client::negotiate`.
+/// row `negotiation` of `profiles/cosmian-kms/settings.csv`.
 #[test]
 fn negotiation_goes_on_after_an_unreadable_answer() {
     /// Sets the major version of every *Protocol Version* in `item` to 3.

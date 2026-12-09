@@ -252,6 +252,35 @@ fn failure(operation: Option<Operation>, (reason, message): Failure) -> Response
     }
 }
 
+/// The answer of a server that only shows what it received: the request
+/// `document`, in the Result Message of a failure (*General Failure*) to its
+/// first request, in the KMIP version of the request. For the tests of how
+/// a client writes JSON and XML, in any language: the error of the call
+/// carries the document as the client wrote it.
+pub fn echo(request: &[u8], document: &str) -> Vec<u8> {
+    let message = ttlv::decode(request)
+        .ok()
+        .and_then(|tree| RequestMessage::decode(&tree).ok());
+    let (version, operation) = match &message {
+        Some(message) => (
+            message.header.version,
+            message
+                .batch_items
+                .first()
+                .and_then(|item| item.operation.known()),
+        ),
+        None => (Version::V2_1, None),
+    };
+    let response = ResponseMessage {
+        header: ResponseHeader::new(version, NOW),
+        batch_items: vec![failure(
+            operation,
+            (ResultReason::GeneralFailure, document.to_string()),
+        )],
+    };
+    ttlv::encode(&response.encode().expect("valid response")).expect("encodable response")
+}
+
 impl Transport for FakeServer {
     fn exchange(&mut self, request: &[u8]) -> Result<Vec<u8>, transport::Error> {
         Ok(self.handle(request))

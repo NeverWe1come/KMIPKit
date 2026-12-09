@@ -7,9 +7,11 @@ use std::ptr;
 use std::time::Duration;
 
 use kmipkit::client::{
-    ClientBuilder, Connection, EnumerationNames, Event, ExtensionNames, Pool, PooledClient, Retry,
-    UnreadableAttributes,
+    ClientBuilder, Connection, EnumerationNames, Event, ExtensionNames, JsonDateTimes, JsonNumbers,
+    MaskNames, Negotiation, Pool, PooledClient, Retry, Settings, StructureTypes, TagNames,
+    TextReading, UnreadableAttributes, XmlNamespace,
 };
+use kmipkit::profiles;
 use kmipkit::protocol::credential::Credential;
 use kmipkit::spec::{self, Enumeration, Tag};
 use kmipkit::transport::tls::{TlsConfig, TlsVersion};
@@ -201,6 +203,40 @@ pub struct kmip_options {
     /// `KMIP_STATUS_CONFIGURATION`; the library never asks for it on the
     /// terminal. A PKCS #12 archive has `pkcs12_password` instead.
     pub key_passphrase: *const c_char,
+    /// `KMIP_TAG_NAMES_*`: how the tags of KMIP are written in JSON and
+    /// XML. 0: what the profile says, or by name.
+    pub tag_names: u32,
+    /// `KMIP_MASK_NAMES_*`: how masks are written in JSON and XML. 0: what
+    /// the profile says, or by the names of their bits.
+    pub mask_names: u32,
+    /// `KMIP_JSON_NUMBERS_*`: how numbers are written in JSON. 0: what the
+    /// profile says, or as JSON numbers.
+    pub json_numbers: u32,
+    /// `KMIP_JSON_DATE_TIMES_*`: how Date-Time values are written in JSON.
+    /// 0: what the profile says, or as text.
+    pub json_date_times: u32,
+    /// `KMIP_STRUCTURE_TYPES_*`: whether structures are written with their
+    /// type in JSON and XML. 0: what the profile says, or without.
+    pub structure_types: u32,
+    /// `KMIP_XML_NAMESPACE_*`: whether an XML message is in KMIP's
+    /// namespace. 0: what the profile says, or not.
+    pub xml_namespace: u32,
+    /// `KMIP_TEXT_READING_*`: how strictly a response in JSON or XML is
+    /// read. 0: what the profile says, or leniently.
+    pub text_reading: u32,
+    /// `KMIP_NEGOTIATION_*`: what the agreement on the version of KMIP
+    /// makes of an answer it cannot read. 0: what the profile says, or a
+    /// refusal of that version.
+    pub negotiation: u32,
+    /// The server's profile: the product (`"Cosmian KMS"`), with
+    /// `profile_version`. Its settings apply where these options say
+    /// nothing (0), and the product is told as `vendors` would. Null: no
+    /// profile, the standard. See `kmip_profile_check`.
+    pub profile_product: *const c_char,
+    /// The version of the product of `profile_product`: `"5.30.0"`. A
+    /// version the profile was not prepared for fails with
+    /// `KMIP_STATUS_INVALID_ARGUMENT`, naming the versions it knows.
+    pub profile_version: *const c_char,
 }
 
 /// KMIP 2.0.
@@ -225,6 +261,50 @@ pub const KMIP_EXTENSION_NAMES_HEXADECIMAL: u32 = 2;
 pub const KMIP_ENUMERATION_NAMES_BY_NAME: u32 = 1;
 /// Enumeration values are written as numbers.
 pub const KMIP_ENUMERATION_NAMES_HEXADECIMAL: u32 = 2;
+
+/// The tags of KMIP are written by name in JSON and XML (the default).
+pub const KMIP_TAG_NAMES_BY_NAME: u32 = 1;
+/// The tags of KMIP are written as numbers, in hexadecimal.
+pub const KMIP_TAG_NAMES_HEXADECIMAL: u32 = 2;
+
+/// Masks are written by the names of their bits in JSON and XML (the
+/// default).
+pub const KMIP_MASK_NAMES_BY_NAME: u32 = 1;
+/// Masks are written as their numbers.
+pub const KMIP_MASK_NAMES_NUMBER: u32 = 2;
+
+/// Numbers are JSON numbers and booleans (the default).
+pub const KMIP_JSON_NUMBERS_NUMBER: u32 = 1;
+/// Numbers are hexadecimal strings in JSON.
+pub const KMIP_JSON_NUMBERS_HEXADECIMAL: u32 = 2;
+
+/// Date-Time values are ISO 8601 text in JSON (the default).
+pub const KMIP_JSON_DATE_TIMES_TEXT: u32 = 1;
+/// Date-Time values are hexadecimal strings in JSON.
+pub const KMIP_JSON_DATE_TIMES_HEXADECIMAL: u32 = 2;
+
+/// Structures are written without their type (the default).
+pub const KMIP_STRUCTURE_TYPES_OMITTED: u32 = 1;
+/// Structures are written with their type.
+pub const KMIP_STRUCTURE_TYPES_WRITTEN: u32 = 2;
+
+/// XML messages are in no namespace (the default).
+pub const KMIP_XML_NAMESPACE_OMITTED: u32 = 1;
+/// XML messages are in KMIP's namespace, `urn:oasis:tc:kmip:xmlns`.
+pub const KMIP_XML_NAMESPACE_WRITTEN: u32 = 2;
+
+/// JSON and XML are read with two forms the Profiles do not define: names
+/// that differ only in underscores, and short hexadecimal numbers (the
+/// default).
+pub const KMIP_TEXT_READING_LENIENT: u32 = 1;
+/// JSON and XML are read only in the forms the Profiles define.
+pub const KMIP_TEXT_READING_STRICT: u32 = 2;
+
+/// An answer to Discover Versions that cannot be read is a refusal of its
+/// version, and the next one is tried (the default).
+pub const KMIP_NEGOTIATION_UNREADABLE_IS_REFUSAL: u32 = 1;
+/// Only a refusal is: an answer that cannot be read ends the agreement.
+pub const KMIP_NEGOTIATION_ONLY_REFUSALS: u32 = 2;
 
 /// A response with an attribute the library cannot read is an error (the
 /// default).
@@ -381,6 +461,151 @@ fn tracer(
     Some(move |event: &Event| tracer.tell(event))
 }
 
+/// One of two choices a structure of the ABI names by number: 1 the first,
+/// 2 the second, 0 none.
+fn choice<T>(
+    number: u32,
+    field: &str,
+    constants: &str,
+    [first, second]: [T; 2],
+) -> Result<Option<T>, Failure> {
+    match number {
+        0 => Ok(None),
+        1 => Ok(Some(first)),
+        2 => Ok(Some(second)),
+        _ => Err(Failure::argument(format!(
+            "{field} is not one of {constants}_*"
+        ))),
+    }
+}
+
+/// The settings of a `kmip_options` or a `kmip_call`, by their numbers: 0
+/// says nothing about it.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct SettingNumbers {
+    pub(crate) tag_names: u32,
+    pub(crate) enumeration_names: u32,
+    pub(crate) mask_names: u32,
+    pub(crate) extension_names: u32,
+    pub(crate) json_numbers: u32,
+    pub(crate) json_date_times: u32,
+    pub(crate) structure_types: u32,
+    pub(crate) xml_namespace: u32,
+    pub(crate) text_reading: u32,
+    pub(crate) unreadable_attributes: u32,
+}
+
+impl SettingNumbers {
+    /// The settings the numbers say.
+    pub(crate) fn settings(self) -> Result<Settings, Failure> {
+        use EnumerationNames as E;
+        use ExtensionNames as X;
+        let mut settings = Settings::new();
+        settings.tag_names = choice(
+            self.tag_names,
+            "tag_names",
+            "KMIP_TAG_NAMES",
+            [TagNames::ByName, TagNames::Hexadecimal],
+        )?;
+        settings.enumeration_names = choice(
+            self.enumeration_names,
+            "enumeration_names",
+            "KMIP_ENUMERATION_NAMES",
+            [E::ByName, E::Hexadecimal],
+        )?;
+        settings.mask_names = choice(
+            self.mask_names,
+            "mask_names",
+            "KMIP_MASK_NAMES",
+            [MaskNames::ByName, MaskNames::Number],
+        )?;
+        settings.extension_names = choice(
+            self.extension_names,
+            "extension_names",
+            "KMIP_EXTENSION_NAMES",
+            [X::ByName, X::Hexadecimal],
+        )?;
+        settings.json_numbers = choice(
+            self.json_numbers,
+            "json_numbers",
+            "KMIP_JSON_NUMBERS",
+            [JsonNumbers::Number, JsonNumbers::Hexadecimal],
+        )?;
+        settings.json_date_times = choice(
+            self.json_date_times,
+            "json_date_times",
+            "KMIP_JSON_DATE_TIMES",
+            [JsonDateTimes::Text, JsonDateTimes::Hexadecimal],
+        )?;
+        settings.structure_types = choice(
+            self.structure_types,
+            "structure_types",
+            "KMIP_STRUCTURE_TYPES",
+            [StructureTypes::Omitted, StructureTypes::Written],
+        )?;
+        settings.xml_namespace = choice(
+            self.xml_namespace,
+            "xml_namespace",
+            "KMIP_XML_NAMESPACE",
+            [XmlNamespace::Omitted, XmlNamespace::Written],
+        )?;
+        settings.text_reading = choice(
+            self.text_reading,
+            "text_reading",
+            "KMIP_TEXT_READING",
+            [TextReading::Lenient, TextReading::Strict],
+        )?;
+        settings.unreadable_attributes = choice(
+            self.unreadable_attributes,
+            "unreadable_attributes",
+            "KMIP_UNREADABLE_ATTRIBUTES",
+            [UnreadableAttributes::Fail, UnreadableAttributes::Keep],
+        )?;
+        Ok(settings)
+    }
+}
+
+/// The profile `product` at `version`, both C text.
+///
+/// # Safety
+/// Both are null or C text.
+unsafe fn profile(
+    product: *const c_char,
+    version: *const c_char,
+) -> Result<Option<profiles::Profile>, Failure> {
+    // SAFETY: the caller's promise.
+    let (product, version) = unsafe { (memory::text(product)?, memory::text(version)?) };
+    match (product, version) {
+        (None, None) => Ok(None),
+        (Some(product), Some(version)) => profiles::find(&product, &version)
+            .map(Some)
+            .map_err(|error| Failure::argument(error.to_string())),
+        _ => Err(Failure::argument(
+            "a profile is a product and its version: both are required",
+        )),
+    }
+}
+
+/// Whether the library has a profile for `product` (`"Cosmian KMS"`) at
+/// `version` (`"5.30.0"`): `KMIP_STATUS_OK` if it has, an error that names
+/// the products or the versions it knows if not. For a program that reads
+/// which server it talks to from its configuration, to say so before it
+/// connects; `kmip_options.profile_product` and `profile_version` use it.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_profile_check(
+    product: *const c_char,
+    version: *const c_char,
+    error: *mut *mut kmip_error,
+) -> kmip_status {
+    guard(error, || {
+        if product.is_null() || version.is_null() {
+            return Err(Failure::argument("product and version are required"));
+        }
+        // SAFETY: C text of the caller (kmipkit.h).
+        unsafe { profile(product, version) }.map(drop)
+    })
+}
+
 /// The builder the options describe.
 ///
 /// # Safety
@@ -503,42 +728,33 @@ pub(crate) unsafe fn builder(options: *const kmip_options) -> Result<ClientBuild
     for vendor in unsafe { options.vendors.values() } {
         builder = builder.vendor(product(vendor).map_err(|f| named("vendors", f))?);
     }
-    builder = match options.extension_names {
-        0 => builder,
-        KMIP_EXTENSION_NAMES_BY_NAME => builder.extension_names(ExtensionNames::ByName),
-        KMIP_EXTENSION_NAMES_HEXADECIMAL => builder.extension_names(ExtensionNames::Hexadecimal),
-        _ => {
-            return Err(Failure::argument(
-                "extension_names is not one of KMIP_EXTENSION_NAMES_*",
-            ));
-        }
+    // SAFETY: the texts of the options are null or C text.
+    if let Some(profile) = unsafe { profile(options.profile_product, options.profile_version) }
+        .map_err(|f| named("profile_product", f))?
+    {
+        builder = builder.profile(profile);
+    }
+    let numbers = SettingNumbers {
+        tag_names: options.tag_names,
+        enumeration_names: options.enumeration_names,
+        mask_names: options.mask_names,
+        extension_names: options.extension_names,
+        json_numbers: options.json_numbers,
+        json_date_times: options.json_date_times,
+        structure_types: options.structure_types,
+        xml_namespace: options.xml_namespace,
+        text_reading: options.text_reading,
+        unreadable_attributes: options.unreadable_attributes,
     };
-    builder = match options.enumeration_names {
-        0 => builder,
-        KMIP_ENUMERATION_NAMES_BY_NAME => builder.enumeration_names(EnumerationNames::ByName),
-        KMIP_ENUMERATION_NAMES_HEXADECIMAL => {
-            builder.enumeration_names(EnumerationNames::Hexadecimal)
-        }
-        _ => {
-            return Err(Failure::argument(
-                "enumeration_names is not one of KMIP_ENUMERATION_NAMES_*",
-            ));
-        }
-    };
-    builder = match options.unreadable_attributes {
-        0 => builder,
-        KMIP_UNREADABLE_ATTRIBUTES_FAIL => {
-            builder.unreadable_attributes(UnreadableAttributes::Fail)
-        }
-        KMIP_UNREADABLE_ATTRIBUTES_KEEP => {
-            builder.unreadable_attributes(UnreadableAttributes::Keep)
-        }
-        _ => {
-            return Err(Failure::argument(
-                "unreadable_attributes is not one of KMIP_UNREADABLE_ATTRIBUTES_*",
-            ));
-        }
-    };
+    builder = builder.settings(numbers.settings()?);
+    if let Some(negotiation) = choice(
+        options.negotiation,
+        "negotiation",
+        "KMIP_NEGOTIATION",
+        [Negotiation::UnreadableIsRefusal, Negotiation::OnlyRefusals],
+    )? {
+        builder = builder.negotiation(negotiation);
+    }
     // SAFETY: null or a `kmip_retry` of the caller.
     if let Some(given) = unsafe { options.retry.as_ref() } {
         let mut retry = Retry::times(given.attempts).delay(Duration::from_millis(given.delay_ms));

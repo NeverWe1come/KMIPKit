@@ -24,6 +24,16 @@ as changes of the default:
 | D6 option A: keep unreadable attributes | `ClientBuilder::unreadable_attributes(UnreadableAttributes::Keep)`; the attributes are in the response's `unread_attributes` field. Default: `Fail`. `INTEROP` block in `crates/kmipkit/src/client/mod.rs`, `result`. | D6, D7, D9 (the response is read; those attributes are not) |
 | D5, D13: Cosmian's own structure | `kmipkit::vendors::cosmian` and `ExtensionNames::ByName` (see `docs/vendors.md`). | D5 |
 
+On 2026-12-09 every setting this server needs, and the two accommodations
+of [Already done](#already-done) that stay on by default, went into the
+server's profile, `profiles::cosmian_kms("5.30.0")`
+(`profiles/cosmian-kms/settings.csv`, with the date, change, reason,
+standard and test of each): a connection with the profile needs nothing
+else ([profiles.md](../profiles.md)). The masks of [Already done](#already-done)
+became a setting at the same time: the default writes them by name, the form
+of KMIP's test cases, and `MaskNames::Number`, in the profile, writes numbers.
+The `INTEROP` blocks named below now point to the profile's rows.
+
 The suite now tries every check the standard way and, if that does not pass,
 the flexible way (the three options on); the results report marks which one
 passed. Measured: over JSON, 218 (KMIP 2.0) and 224 (2.1) checks pass the
@@ -78,7 +88,7 @@ The suite confirms all three are still needed with 5.30.0.
 | What the server does | What the library does | Where |
 |---|---|---|
 | Answers a KMIP 3.0 request with a message that says 3.0 and has the 2.x layout. | `Client::negotiate` takes an unreadable answer as a refusal of that version and tries the next. | `crates/kmipkit/src/client/mod.rs`, `INTEROP` block |
-| JSON: rejects masks written as bit names. | The JSON encoder writes masks as numbers; the decoder reads both. | `crates/kmipkit/src/codec/json.rs`, `value_json` |
+| JSON: rejects masks written as bit names. | The JSON encoder wrote masks as numbers; the decoder reads both. Since 2026-12-09, the setting `MaskNames::Number`, in the profile (see [Status](#status)). | `profiles/cosmian-kms/settings.csv`, row `mask_names` |
 | JSON responses: enumeration names that differ from the normalized ones in underscores. | The JSON and XML decoders accept a name that matches exactly one value once underscores are ignored. | `crates/kmipkit/src/spec/mod.rs`, `enumeration_names` |
 
 The third one covers reading only. Its counterpart for writing is D1.

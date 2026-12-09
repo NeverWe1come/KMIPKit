@@ -12,9 +12,10 @@
 use std::env;
 
 use kmipkit::client::{
-    ClientBuilder, Connection, EnumerationNames, ExtensionNames, UnreadableAttributes,
+    ClientBuilder, Connection, EnumerationNames, ExtensionNames, MaskNames, UnreadableAttributes,
     WithAttributes,
 };
+use kmipkit::profiles;
 use kmipkit::protocol::attributes::{Attribute, CryptographicParameters, RevocationReason};
 use kmipkit::protocol::credential::Credential;
 use kmipkit::protocol::objects::{KeyBlock, ManagedObject};
@@ -99,6 +100,19 @@ fn builder() -> ClientBuilder {
             panic!("KMIPKIT_INTEROP_ENUMERATION_NAMES is names or hexadecimal, not {other}")
         }
     };
+    builder = match variable("MASK_NAMES").as_deref() {
+        None | Some("names") => builder,
+        Some("numbers") => builder.mask_names(MaskNames::Number),
+        Some(other) => panic!("KMIPKIT_INTEROP_MASK_NAMES is names or numbers, not {other}"),
+    };
+    if let Some(profile) = variable("PROFILE") {
+        // `Cosmian KMS 5.30.0`: the product, then its version.
+        let (product, version) = profile
+            .rsplit_once(' ')
+            .expect("KMIPKIT_INTEROP_PROFILE is a product and its version: Cosmian KMS 5.30.0");
+        let profile = profiles::find(product, version).unwrap_or_else(|error| panic!("{error}"));
+        builder = builder.profile(profile);
+    }
     builder = match variable("CONNECTION").as_deref() {
         None | Some("persistent") => builder,
         Some("per-request") => builder.connection(Connection::PerRequest),

@@ -32,6 +32,11 @@
 //! [`Call::asynchronous`] lets the server answer later, and
 //! [`Client::batch`] sends several requests in one message ([`Batch`]).
 //!
+//! Where KMIP servers differ, the client follows the standard unless told
+//! otherwise: by the server's profile ([`ClientBuilder::profile`],
+//! [`profiles`](crate::profiles)), by the connection, or by one call
+//! ([`Settings`]); the most specific wins.
+//!
 //! A client made by the builder looks after its connection: it opens a new
 //! one when the old one is lost, and sends again the requests that only
 //! read ([`ClientBuilder::retry`]). A [`Pool`] shares connections between
@@ -51,12 +56,18 @@ mod calls;
 mod core;
 mod kind;
 mod pool;
+mod settings;
 mod trace;
 
 pub use batch::{Batch, BatchResults, Receipt};
 pub use calls::Call;
 pub use kind::ErrorKind;
 pub use pool::{Pool, PooledClient};
+pub use settings::{
+    CallOptions, EnumerationNames, ExtensionNames, JsonDateTimes, JsonNumbers, MaskNames,
+    Negotiation, Settings, StructureTypes, TagNames, TextReading, UnreadableAttributes,
+    XmlNamespace,
+};
 pub use trace::Event;
 
 pub use crate::protocol::attributes::WithAttributes;
@@ -70,13 +81,14 @@ use trace::Tracer;
 
 use crate::Version;
 use crate::codec::Naming;
+use crate::profiles::Profile;
 use crate::protocol::attributes::Attribute;
 use crate::protocol::credential::Credential;
 use crate::protocol::message::{RequestMessage, ResponseBatchItem, ResponseMessage};
 use crate::protocol::operations::{Operation, Payload, ProtocolVersion, RawMessages, Response};
 use crate::protocol::{self, Enumerated};
 use crate::s2c;
-use crate::spec::{self, AsynchronousIndicator, EndpointRole, ResultReason, ResultStatus};
+use crate::spec::{self, EndpointRole, ResultReason, ResultStatus};
 use crate::transport::https::{DEFAULT_PATH, HttpsTransport};
 use crate::transport::listener;
 use crate::transport::tls::{self, DEFAULT_PORT, TlsConfig, TlsTransport};
@@ -432,18 +444,10 @@ fn transport_hint(error: &transport::Error) -> Option<String> {
 }
 
 fn server_hint(reason: Option<&Enumerated<ResultReason>>, message: Option<&str>) -> Option<String> {
-    // A server that cannot read a name says so in words of its own.
-    let about_names = message.is_some_and(|message| {
-        let message = message.to_ascii_lowercase();
-        message.contains("enumeration") || message.contains("unknown variant")
-    });
-    if about_names {
-        return Some(
-            "if this connection uses JSON or XML, the server may not read the names KMIP \
-             gives to enumeration values: `.enumeration_names(EnumerationNames::Hexadecimal)` \
-             writes their numbers instead, which is KMIP too."
-                .to_string(),
-        );
+    // A server that cannot read a form of JSON or XML says so in words of
+    // its own: those of the servers this library has a profile for.
+    if let Some(hint) = message.and_then(form_hint) {
+        return Some(hint);
     }
     let Some(Enumerated::Known(reason)) = reason else {
         return None;
@@ -473,6 +477,48 @@ fn server_hint(reason: Option<&Enumerated<ResultReason>>, message: Option<&str>)
         _ => return None,
     };
     Some(hint.to_string())
+}
+
+/// The hint for a server that says it could not read a request written in
+/// one of the forms KMIP allows, if `message` sounds like one.
+fn form_hint(message: &str) -> Option<String> {
+    let lower = message.to_ascii_lowercase();
+    // A mask written with the names of its bits: `Encrypt|Decrypt`, which a
+    // server that reads only numbers calls a string where it wanted one.
+    let refused = ["invalid", "unknown", "expected", "parse", "deserializ"]
+        .iter()
+        .any(|word| lower.contains(word));
+    let about_masks = refused
+        && (lower.contains("mask")
+            || (lower.contains("invalid type: string") && message.contains('|')));
+    // An enumeration value by name (Cosmian KMS 5.30.0: `Unknown
+    // enumeration value: "SHA_256"`, `unknown variant`; `object not found
+    // for identifier IDPlaceholder`).
+    let about_names = lower.contains("enumeration")
+        || lower.contains("unknown variant")
+        || lower.contains("idplaceholder");
+    let setting = if about_masks {
+        "the server may not read masks written with the names of their bits: \
+         `.mask_names(MaskNames::Number)` writes their numbers instead, which is KMIP too"
+    } else if about_names {
+        "the server may not read the names KMIP gives to enumeration values: \
+         `.enumeration_names(EnumerationNames::Hexadecimal)` writes their numbers instead, \
+         which is KMIP too"
+    } else {
+        return None;
+    };
+    let profiles: Vec<String> = crate::profiles::ALL
+        .iter()
+        .filter_map(|table| {
+            let version = table.versions.last()?;
+            Some(format!("`profiles::{}(\"{version}\")`", table.name))
+        })
+        .collect();
+    Some(format!(
+        "if this connection uses JSON or XML, {setting}. If the server is a product this \
+         library has a profile for, `ClientBuilder::profile` sets everything it needs: {}.",
+        profiles.join(", ")
+    ))
 }
 
 /// How many times a client sends a request again when the connection fails,
@@ -729,9 +775,9 @@ impl Client {
             version: None,
             credentials: Vec::new(),
             products: Vec::new(),
-            extension_names: ExtensionNames::Hexadecimal,
-            enumeration_names: EnumerationNames::ByName,
-            unreadable_attributes: UnreadableAttributes::Fail,
+            profile: None,
+            settings: Settings::new(),
+            negotiation: None,
             retry: Retry::default(),
             connection: Connection::Persistent,
             tracer: None,
@@ -764,22 +810,25 @@ impl Client {
     /// the server refuses that or its answer cannot be read, in 2.1 and then
     /// 2.0.
     pub fn negotiate(transport: impl Transport + 'static) -> Result<Client, Error> {
-        Client::negotiate_among(transport, &Version::ALL)
+        Client::negotiate_among(transport, &Version::ALL, Negotiation::default())
     }
 
     /// Like [`negotiate`](Client::negotiate), agreeing only on one of
-    /// `allowed` ([`ClientBuilder::versions`]).
+    /// `allowed` ([`ClientBuilder::versions`]) and making of an answer that
+    /// cannot be read what `negotiation` says.
     fn negotiate_among(
         transport: impl Transport + 'static,
         allowed: &[Version],
+        negotiation: Negotiation,
     ) -> Result<Client, Error> {
         let mut client = Client::over(transport, Version::LATEST);
         let mut refusal = None;
         for version in core::newest_first(allowed) {
             client.core.version = version;
             // Discover Versions needs no authentication, so no credentials.
-            let answer = client.exchange(&core::discover(allowed), false, None, &[]);
-            match core::agreed(answer, allowed)? {
+            let request = core::discover(allowed);
+            let answer = client.exchange(&request, false, &CallOptions::new());
+            match core::agreed(answer, allowed, negotiation)? {
                 Ok(shared) => {
                     client.core.version = shared;
                     return Ok(client);
@@ -810,7 +859,23 @@ impl Client {
     /// What to do with an attribute of a response that cannot be read: see
     /// [`ClientBuilder::unreadable_attributes`].
     pub fn set_unreadable_attributes(&mut self, unreadable: UnreadableAttributes) {
-        self.core.unreadable_attributes = unreadable;
+        self.core.settings.unreadable_attributes = Some(unreadable);
+    }
+
+    /// The settings of the connection from now on, over those it had: see
+    /// [`ClientBuilder::settings`]. For a client over a transport made by
+    /// hand ([`Client::over`]), what changes how JSON and XML are written
+    /// counts only where a call sets something of its own: the transport
+    /// otherwise writes as it was told when it was made.
+    pub fn set_settings(&mut self, settings: Settings) {
+        self.core.settings = settings.or(self.core.settings);
+    }
+
+    /// The settings of the connection: what it was told and, for what it
+    /// was not, its profile's. `None` where neither says anything: the
+    /// standard.
+    pub fn settings(&self) -> Settings {
+        self.core.settings
     }
 
     /// Gives every exchange from now on to `function`, as it happens: see
@@ -857,20 +922,31 @@ impl Client {
     /// The methods for each operation (`create_aes_key`, `get`, ...) end
     /// here; use it directly for a request built by hand.
     pub fn send<O: Operation>(&mut self, request: &O) -> Result<O::Response, Error> {
-        self.send_one(request, None, &[])
+        self.send_one(request, &CallOptions::new())
     }
 
     /// Sends a request built by hand as a call would: saying whether the
-    /// server may perform it asynchronously
-    /// ([`Call::asynchronous`]) and with fields of a vendor after those of
-    /// the request ([`Call::extension_field`]).
+    /// server may perform it asynchronously ([`Call::asynchronous`]), with
+    /// fields of a vendor after those of the request
+    /// ([`Call::extension_field`]), and with settings of its own, before
+    /// those of the connection ([`Settings`]).
+    ///
+    /// ```no_run
+    /// # fn example(client: &mut kmipkit::Client) -> Result<(), kmipkit::Error> {
+    /// use kmipkit::client::{CallOptions, MaskNames};
+    ///
+    /// let request = client.get_attributes("1").into_request();
+    /// let options = CallOptions::new().mask_names(MaskNames::Number);
+    /// client.send_with(&request, &options)?;
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn send_with<O: Operation>(
         &mut self,
         request: &O,
-        asynchronous: Option<AsynchronousIndicator>,
-        extensions: &[ttlv::Ttlv],
+        options: &CallOptions,
     ) -> Result<O::Response, Error> {
-        self.send_one(request, asynchronous, extensions)
+        self.send_one(request, options)
     }
 
     /// Checks a request built by hand without sending it: what
@@ -879,12 +955,9 @@ impl Client {
     pub fn validate_request<O: Operation>(
         &self,
         request: &O,
-        asynchronous: Option<AsynchronousIndicator>,
-        extensions: &[ttlv::Ttlv],
+        options: &CallOptions,
     ) -> Result<(), Error> {
-        self.core
-            .prepared(request, asynchronous, extensions)
-            .map(drop)
+        self.core.prepared(request, options).map(drop)
     }
 
     /// The whole message [`send_with`](Client::send_with) would send for a
@@ -894,22 +967,20 @@ impl Client {
     pub fn preview_request<O: Operation>(
         &self,
         request: &O,
-        asynchronous: Option<AsynchronousIndicator>,
-        extensions: &[ttlv::Ttlv],
+        options: &CallOptions,
     ) -> Result<String, Error> {
-        let tree = self.core.prepared(request, asynchronous, extensions)?;
+        let tree = self.core.prepared(request, options)?;
         Ok(self.core.describe(&tree))
     }
 
     /// Sends one request in a message of its own, with the client's
     /// credentials.
-    fn send_one<O: Operation>(
+    pub(crate) fn send_one<O: Operation>(
         &mut self,
         request: &O,
-        asynchronous: Option<AsynchronousIndicator>,
-        extensions: &[ttlv::Ttlv],
+        options: &CallOptions,
     ) -> Result<O::Response, Error> {
-        let result = self.exchange(request, true, asynchronous, extensions);
+        let result = self.exchange(request, true, options);
         self.core.traced(result)
     }
 
@@ -917,24 +988,26 @@ impl Client {
         &mut self,
         request: &O,
         authenticated: bool,
-        asynchronous: Option<AsynchronousIndicator>,
-        extensions: &[ttlv::Ttlv],
+        options: &CallOptions,
     ) -> Result<O::Response, Error> {
-        let message = self
-            .core
-            .message(request, authenticated, asynchronous, extensions)?;
-        let (response, raw) = self.round_trip(&message)?;
-        self.core.answer::<O>(&response, &raw)
+        let message = self.core.message(request, authenticated, options)?;
+        let (response, raw) = self.round_trip(&message, &options.settings)?;
+        self.core.answer::<O>(&response, &raw, &options.settings)
     }
 
     /// Sends a message and returns the server's, whatever it says, read and
     /// as it arrived. Everything but carrying the bytes is the [`Core`]'s.
+    ///
+    /// `settings` are those of the call: if they change how JSON or XML are
+    /// written or read, the transport is told for this exchange.
     fn round_trip(
         &mut self,
         message: &RequestMessage,
+        settings: &Settings,
     ) -> Result<(ResponseMessage, RawMessages), Error> {
         let outgoing = self.core.outgoing(message)?;
-        let received = self.carry(&outgoing.bytes, outgoing.repeatable)?;
+        let naming = self.core.naming_for(settings);
+        let received = self.carry(&outgoing.bytes, outgoing.repeatable, naming.as_ref())?;
         self.core.incoming(received, outgoing.started)
     }
 
@@ -945,10 +1018,15 @@ impl Client {
     /// A request is sent again only if that cannot do twice what was asked
     /// once: it is `repeatable` (it only reads), or the failure was in
     /// opening the connection, before anything was sent.
-    fn carry(&mut self, request: &[u8], repeatable: bool) -> Result<transport::Received, Error> {
+    fn carry(
+        &mut self,
+        request: &[u8],
+        repeatable: bool,
+        naming: Option<&Naming>,
+    ) -> Result<transport::Received, Error> {
         let mut failures = 0;
         loop {
-            let (error, sent) = match self.carry_once(request) {
+            let (error, sent) = match self.carry_once(request, naming) {
                 Ok(received) => {
                     // Dropping the transport closes the connection.
                     if self.core.connection == Connection::PerRequest && self.connector.is_some() {
@@ -971,6 +1049,7 @@ impl Client {
     fn carry_once(
         &mut self,
         request: &[u8],
+        naming: Option<&Naming>,
     ) -> Result<transport::Received, (transport::Error, bool)> {
         if self.transport.is_none() {
             let connector = self.connector.as_ref().expect("only a connector closes it");
@@ -979,7 +1058,11 @@ impl Client {
             self.transport = Some(transport);
         }
         let transport = self.transport.as_mut().expect("just opened");
-        transport.exchange_keeping_text(request).map_err(|error| {
+        let exchanged = match naming {
+            Some(naming) => transport.exchange_naming(request, naming),
+            None => transport.exchange_keeping_text(request),
+        };
+        exchanged.map_err(|error| {
             // After an error a connection must not be used again. A setting
             // that cannot be used says nothing about the connection.
             let broken = !matches!(error, transport::Error::Configuration(_));
@@ -1046,25 +1129,10 @@ fn result<O: Operation>(
             }
         },
         // INTEROP
-        // Date:     2026-12-08
-        // Server:   Cosmian KMS 5.30.0
-        // Change:   an option, off by default (`UnreadableAttributes::Keep`),
-        //           reads a response without the attributes that cannot be
-        //           read and keeps those, as they arrived, in its
-        //           `unread_attributes` field, instead of failing.
-        // Reason:   the server sends attributes that are not as KMIP
-        //           defines them, in the answer to an ordinary Get
-        //           Attributes: Short Unique Identifier as a Text String
-        //           (a Byte String), Rotate Interval and others as a Long
-        //           Integer (an Interval), and attributes of KMIP 2.1 in a
-        //           2.0 response. One of them made the whole response
-        //           unreadable.
-        // Standard: nothing allows those encodings (KMIP 2.1 §4.56 Short
-        //           Unique Identifier; §4.51 Rotate Interval), and nothing
-        //           says what a client does with a response that has them:
-        //           failing stays the default.
-        // Tested:   `unreadable_attributes_fail_unless_kept`
-        //           (tests/client_calls.rs); docs/interop.md.
+        // Setting:  `UnreadableAttributes::Keep`.
+        // Profile:  profiles/cosmian-kms/settings.csv, row
+        //           `unreadable_attributes`: its Date, Server, Change,
+        //           Reason, Standard and Tested.
         UnreadableAttributes::Keep => {
             let mut fields = fields.to_vec();
             let unread = Attribute::take_unreadable(&mut fields, version);
@@ -1108,7 +1176,8 @@ impl fmt::Debug for Client {
 /// | Waiting | [`timeout`](ClientBuilder::timeout), [`connect_timeout`](ClientBuilder::connect_timeout), [`pool_wait`](ClientBuilder::pool_wait) | 30 seconds; the same; for as long as it takes |
 /// | A lost connection | [`retry`](ClientBuilder::retry), [`connection`](ClientBuilder::connection) | One repetition of requests that only read; the connection stays open |
 /// | What is accepted | [`limits`](ClientBuilder::limits) | Responses up to 16 MiB and 64 levels |
-/// | A server that is not strict, or a vendor's product | [`enumeration_names`](ClientBuilder::enumeration_names), [`unreadable_attributes`](ClientBuilder::unreadable_attributes), [`vendor`](ClientBuilder::vendor), [`extension_names`](ClientBuilder::extension_names) | What KMIP says |
+/// | Where servers differ | [`profile`](ClientBuilder::profile); [`tag_names`](ClientBuilder::tag_names), [`enumeration_names`](ClientBuilder::enumeration_names), [`mask_names`](ClientBuilder::mask_names), [`extension_names`](ClientBuilder::extension_names), [`json_numbers`](ClientBuilder::json_numbers), [`json_date_times`](ClientBuilder::json_date_times), [`structure_types`](ClientBuilder::structure_types), [`xml_namespace`](ClientBuilder::xml_namespace), [`text_reading`](ClientBuilder::text_reading), [`unreadable_attributes`](ClientBuilder::unreadable_attributes), [`settings`](ClientBuilder::settings), [`negotiation`](ClientBuilder::negotiation) | What KMIP says, unless a profile says otherwise |
+/// | A vendor's product | [`vendor`](ClientBuilder::vendor) | None, unless the profile names one |
 /// | Seeing what happens | [`trace`](ClientBuilder::trace) | Nothing is reported |
 ///
 /// A builder is `Clone`, `Send` and `Sync`: it can be kept and connected
@@ -1124,9 +1193,11 @@ pub struct ClientBuilder {
     version: Option<Version>,
     credentials: Vec<Credential>,
     products: Vec<Product>,
-    extension_names: ExtensionNames,
-    enumeration_names: EnumerationNames,
-    unreadable_attributes: UnreadableAttributes,
+    /// The server's profile, if it was given.
+    profile: Option<Profile>,
+    /// What the builder was told, before the profile.
+    settings: Settings,
+    negotiation: Option<Negotiation>,
     retry: Retry,
     connection: Connection,
     tracer: Option<Tracer>,
@@ -1141,46 +1212,7 @@ pub struct ClientBuilder {
     pool_wait: Option<Duration>,
 }
 
-/// How the values of KMIP's enumerations are written in JSON and XML
-/// ([`ClientBuilder::enumeration_names`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum EnumerationNames {
-    /// By name (`"SymmetricKey"`, `"SHA_256"`), as the examples and test
-    /// cases of KMIP do.
-    #[default]
-    ByName,
-    /// As the number, in hexadecimal (`"0x00000002"`): the other form the
-    /// KMIP Profiles define, for a server that does not read every name.
-    Hexadecimal,
-}
-
-/// What a client does with an attribute of a response that it cannot read
-/// ([`ClientBuilder::unreadable_attributes`]): one that does not exist in
-/// the KMIP version of the response, or is not encoded as KMIP defines.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum UnreadableAttributes {
-    /// The response fails ([`Error::InvalidResponse`]): it is not valid KMIP.
-    #[default]
-    Fail,
-    /// The response is read without them, and they are kept as they
-    /// arrived in its `unread_attributes` field, for a server whose
-    /// attributes are not all as KMIP defines them.
-    Keep,
-}
-
-/// How the items of vendors are written in JSON and XML
-/// ([`ClientBuilder::extension_names`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum ExtensionNames {
-    /// In hexadecimal, as the KMIP Profiles say for what they give no name
-    /// to. Every server must read it.
-    #[default]
-    Hexadecimal,
-    /// By the name each product gives them, for a product that only reads
-    /// its own items that way. Only the items of the vendors the builder
-    /// was told about ([`ClientBuilder::vendor`]) have a name.
-    ByName,
-}
+settings::setting_methods!([] ClientBuilder, settings);
 
 impl ClientBuilder {
     /// The server's port, if it is not 5696.
@@ -1295,25 +1327,33 @@ impl ClientBuilder {
         self
     }
 
-    /// How the items of vendors are written in JSON and XML: in hexadecimal
-    /// unless told otherwise. Reading accepts both.
-    pub fn extension_names(mut self, names: ExtensionNames) -> ClientBuilder {
-        self.extension_names = names;
+    /// The server's profile: how this connection talks to that product at
+    /// that version ([`profiles`](crate::profiles)). Its settings apply
+    /// where the connection and the calls say nothing, and the product is
+    /// told to the client as [`vendor`](ClientBuilder::vendor) would, unless
+    /// the builder names the same vendor itself.
+    ///
+    /// ```no_run
+    /// use kmipkit::client::MaskNames;
+    /// use kmipkit::{Client, profiles};
+    ///
+    /// let client = Client::builder("kms.example.com")
+    ///     .profile(profiles::cosmian_kms("5.30.0")?)
+    ///     // What the builder says comes before the profile.
+    ///     .mask_names(MaskNames::ByName)
+    ///     .connect()?;
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn profile(mut self, profile: Profile) -> ClientBuilder {
+        self.profile = Some(profile);
         self
     }
 
-    /// How the values of KMIP's enumerations are written in JSON and XML:
-    /// by name unless told otherwise. Both forms are KMIP's; reading
-    /// accepts both.
-    pub fn enumeration_names(mut self, names: EnumerationNames) -> ClientBuilder {
-        self.enumeration_names = names;
-        self
-    }
-
-    /// What to do with an attribute of a response that cannot be read:
-    /// fail, unless told to keep it.
-    pub fn unreadable_attributes(mut self, unreadable: UnreadableAttributes) -> ClientBuilder {
-        self.unreadable_attributes = unreadable;
+    /// What the agreement on the KMIP version makes of an answer it cannot
+    /// read: a refusal of that version, by default ([`Negotiation`]). Only
+    /// a connection agrees on a version, so a call has no such setting.
+    pub fn negotiation(mut self, negotiation: Negotiation) -> ClientBuilder {
+        self.negotiation = Some(negotiation);
         self
     }
 
@@ -1396,14 +1436,38 @@ impl ClientBuilder {
         }
     }
 
-    /// How the items of vendors and the enumerations are written in JSON
-    /// and XML on the connections of this builder.
+    /// How JSON and XML are written and read on the connections of this
+    /// builder.
     pub(crate) fn naming(&self) -> Naming {
-        Naming {
-            vendors: self.products.iter().map(|product| product.vendor).collect(),
-            vendor_names: self.extension_names == ExtensionNames::ByName,
-            hexadecimal_enumerations: self.enumeration_names == EnumerationNames::Hexadecimal,
+        self.connection_settings().naming(&self.all_products())
+    }
+
+    /// The settings of the connection: what the builder was told, then
+    /// what its profile says.
+    pub(crate) fn connection_settings(&self) -> Settings {
+        let profile = self.profile.map(|profile| profile.settings());
+        self.settings.or(profile.unwrap_or_default())
+    }
+
+    /// What the agreement on the KMIP version does with an answer it cannot
+    /// read: what the builder was told, its profile's, or the default.
+    pub(crate) fn connection_negotiation(&self) -> Negotiation {
+        let profile = self.profile.and_then(|profile| profile.negotiation());
+        self.negotiation.or(profile).unwrap_or_default()
+    }
+
+    /// The products the server is: those the builder was told, then the
+    /// profile's, unless the builder named the same vendor.
+    pub(crate) fn all_products(&self) -> Vec<Product> {
+        let mut products = self.products.clone();
+        if let Some(product) = self.profile.and_then(|profile| profile.product())
+            && !products
+                .iter()
+                .any(|given| std::ptr::eq(given.vendor, product.vendor))
+        {
+            products.push(product);
         }
+        products
     }
 
     /// The TLS settings with what the builder itself was told about
@@ -1456,7 +1520,11 @@ impl ClientBuilder {
         let transport = self.open()?;
         let mut client = match self.version {
             Some(version) => Client::over(transport, version),
-            None => Client::negotiate_among(transport, &self.allowed_versions())?,
+            None => Client::negotiate_among(
+                transport,
+                &self.allowed_versions(),
+                self.connection_negotiation(),
+            )?,
         };
         // A connection opened later speaks the version agreed now.
         self.version = Some(client.core.version);

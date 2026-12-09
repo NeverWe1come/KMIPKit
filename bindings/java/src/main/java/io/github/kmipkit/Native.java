@@ -1204,6 +1204,24 @@ final class Native {
         }
     }
 
+    private static final MethodHandle KMIP_PROFILE_CHECK =
+        Library.function("kmip_profile_check", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+
+    /**
+     * Whether the library has a profile for {@code product} ({@code "Cosmian KMS"}) at
+     * {@code version} ({@code "5.30.0"}): {@code KMIP_STATUS_OK} if it has, an error that names
+     * the products or the versions it knows if not. For a program that reads
+     * which server it talks to from its configuration, to say so before it
+     * connects; {@code kmip_options.profile_product} and {@code profile_version} use it.
+     */
+    static int kmip_profile_check(MemorySegment product, MemorySegment version, MemorySegment error) {
+        try {
+            return (int) KMIP_PROFILE_CHECK.invokeExact(product, version, error);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
     private static final MethodHandle KMIP_CONNECT =
         Library.function("kmip_connect", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
 
@@ -1683,6 +1701,25 @@ final class Native {
     static int kmip_batch_set_asynchronous(MemorySegment batchPointer, int indicator, MemorySegment error) {
         try {
             return (int) KMIP_BATCH_SET_ASYNCHRONOUS.invokeExact(batchPointer, indicator, error);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_BATCH_SET_CALL =
+        Library.function("kmip_batch_set_call", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+
+    /**
+     * Sends the batch as {@code call} says (from {@code KMIP_CALL_INIT}): its
+     * {@code asynchronous}, as {@code kmip_batch_set_asynchronous}, and its settings
+     * ({@code tag_names}, {@code mask_names}...), which come before those of the
+     * connection for the message of the batch. A batch has no fields of a
+     * vendor of its own nor values sent as given: {@code extensions} and
+     * {@code values_as_given} must be empty.
+     */
+    static int kmip_batch_set_call(MemorySegment batchPointer, MemorySegment call, MemorySegment error) {
+        try {
+            return (int) KMIP_BATCH_SET_CALL.invokeExact(batchPointer, call, error);
         } catch (Throwable failure) {
             throw Library.rethrow(failure);
         }
@@ -2319,6 +2356,7 @@ final class Native {
         "kmip_attributes_at",
         "kmip_attributes_get",
         "kmip_attributes_copy_name",
+        "kmip_profile_check",
         "kmip_connect",
         "kmip_client_free",
         "kmip_client_version",
@@ -2350,6 +2388,7 @@ final class Native {
         "kmip_batch_free",
         "kmip_batch_set_error_continuation",
         "kmip_batch_set_asynchronous",
+        "kmip_batch_set_call",
         "kmip_batch_add",
         "kmip_batch_send",
         "kmip_batch_get",

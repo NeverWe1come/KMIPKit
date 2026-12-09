@@ -133,7 +133,15 @@ impl kmip_error {
 
 /// What the library's hints call by its Rust name, and what the header
 /// calls it. The longer names come first: one may contain another.
-const NAMES_IN_C: [(&str, &str); 26] = [
+const NAMES_IN_C: [(&str, &str); 28] = [
+    (
+        "`.mask_names(MaskNames::Number)`",
+        "`mask_names = KMIP_MASK_NAMES_NUMBER` in `kmip_options` or `kmip_call`",
+    ),
+    (
+        "`ClientBuilder::profile`",
+        "`profile_product` and `profile_version` of `kmip_options`",
+    ),
     (
         "`.unreadable_attributes(UnreadableAttributes::Keep)`",
         "`unreadable_attributes = KMIP_UNREADABLE_ATTRIBUTES_KEEP` in `kmip_options`",
@@ -188,6 +196,15 @@ pub(crate) fn in_c(hint: &str) -> String {
     let mut hint = hint.to_string();
     for (rust, c) in NAMES_IN_C {
         hint = hint.replace(rust, c);
+    }
+    // A profile: `profiles::cosmian_kms("5.30.0")` is the product and the
+    // version a C program gives.
+    for table in kmipkit::profiles::ALL {
+        for version in table.versions {
+            let rust = format!("`profiles::{}(\"{version}\")`", table.name);
+            let c = format!("`\"{}\"` and `\"{version}\"`", table.product);
+            hint = hint.replace(&rust, &c);
+        }
     }
     hint
 }

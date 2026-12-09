@@ -33,7 +33,7 @@
 
 use std::marker::PhantomData;
 
-use super::{Client, Error, UnreadableAttributes, result};
+use super::{Client, Error, Settings, UnreadableAttributes, result};
 use crate::Version;
 #[cfg(doc)]
 use crate::protocol::Identifier;
@@ -54,7 +54,13 @@ pub struct Batch<'c, C = Client> {
     items: Vec<RequestBatchItem>,
     on_error: Option<BatchErrorContinuationOption>,
     asynchronous: Option<AsynchronousIndicator>,
+    /// How the message is written and read, before the connection's.
+    settings: Settings,
 }
+
+// How the message of the batch is written and read where servers differ,
+// before what the connection says (`Settings`).
+super::settings::setting_methods!([C] Batch<'_, C>, settings);
 
 /// What [`Batch::add`] returns: the place of a request in its batch and the
 /// operation it asks for, to read its response from [`BatchResults`].
@@ -90,6 +96,8 @@ impl Client {
 /// A batch as a message, and what is needed to read the answer to it.
 pub(crate) struct Sealed {
     pub(crate) message: RequestMessage,
+    /// The settings of the batch.
+    pub(crate) settings: Settings,
     requests: usize,
     /// Whether each request carries an identifier the answer returns.
     identified: bool,
@@ -104,6 +112,7 @@ impl<'c, C> Batch<'c, C> {
             items: Vec::new(),
             on_error: None,
             asynchronous: None,
+            settings: Settings::new(),
         }
     }
 
@@ -159,6 +168,7 @@ impl<'c, C> Batch<'c, C> {
         message.header.asynchronous_indicator = self.asynchronous.map(Into::into);
         let sealed = Sealed {
             message,
+            settings: self.settings,
             requests,
             identified,
         };
@@ -176,9 +186,10 @@ impl Batch<'_> {
     pub fn send(self) -> Result<BatchResults, Error> {
         let (client, mut sealed) = self.seal();
         sealed.message.header.credentials = client.core.credentials.clone();
-        let response = client.round_trip(&sealed.message);
+        let response = client.round_trip(&sealed.message, &sealed.settings);
         let (response, raw) = client.core.traced(response)?;
-        sealed.results(response, raw, client.core.unreadable_attributes)
+        let unreadable = client.core.unreadable(&sealed.settings);
+        sealed.results(response, raw, unreadable)
     }
 }
 

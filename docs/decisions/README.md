@@ -29,8 +29,11 @@ under the table says so.
 | [0019](0019-the-c-abi.md) | The C ABI: a function per operation, generated from the Rust source | Accepted |
 | [0020](0020-the-bindings.md) | The bindings: a generated layer and a small runtime over the C ABI | Accepted |
 | [0021](0021-versions-and-releases.md) | Versions and releases: one line per package, an ABI number, tags made by CI | Accepted |
+| [0022](0022-server-profiles-and-settings-precedence.md) | Server profiles, and the settings of a call before the connection's | Accepted |
 
-No record has been superseded.
+No record has been superseded. [0022](0022-server-profiles-and-settings-precedence.md)
+amends [0017](0017-client-decisions-are-settings.md): a call may make the
+decisions that concern only its own message.
 
 ## By question
 
@@ -40,7 +43,7 @@ No record has been superseded.
 | Why OpenSSL and not rustls? Why no HTTP library? | [0008](0008-tls-with-openssl.md), [0010](0010-https-and-text-encodings-in-the-transport.md) |
 | Where do the protocol's numbers come from? | [0001](0001-rewrite-from-the-specification.md), [0005](0005-no-hardcoded-protocol-constants.md), [0004](0004-generic-enums-with-version-metadata.md) |
 | How are three KMIP versions one code base? | [0004](0004-generic-enums-with-version-metadata.md), [0006](0006-request-response-per-operation.md) |
-| What does the library do with a server that is not strict? | [0013](0013-standard-first-flexible-on-request.md), [0012](0012-vendor-extensions.md), [0016](0016-verification-is-its-own-project.md) |
+| What does the library do with a server that is not strict? | [0013](0013-standard-first-flexible-on-request.md), [0022](0022-server-profiles-and-settings-precedence.md), [0012](0012-vendor-extensions.md), [0016](0016-verification-is-its-own-project.md) |
 | What happens to a request when the connection drops? | [0014](0014-connections-reconnect-retry-pool.md) |
 | How are secrets handled in memory? | [0011](0011-erase-secrets-with-zeroize.md) |
 | How do the asynchronous client, C and the other languages relate to the Rust library? | [0007](0007-synchronous-first-io-free-core.md), [0015](0015-async-is-a-second-client.md), [0019](0019-the-c-abi.md), [0020](0020-the-bindings.md) |

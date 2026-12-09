@@ -8,6 +8,13 @@ mod values {
         vendors: Vec::new(),
         vendor_names: false,
         hexadecimal_enumerations: false,
+        hexadecimal_tags: false,
+        mask_numbers: false,
+        hexadecimal_numbers: false,
+        hexadecimal_date_times: false,
+        structure_types: false,
+        xml_namespace: false,
+        strict_reading: false,
     };
     use crate::spec::{ItemType, Tag};
     use crate::ttlv::{TagId, Value};
@@ -109,6 +116,77 @@ mod values {
         );
 
         assert_eq!(value_text(tag, &Value::Integer(0), Syntax::Xml, &NONE), "0");
+    }
+
+    #[test]
+    fn masks_are_written_by_name_unless_told() {
+        let tag = TagId::from(Tag::CryptographicUsageMask);
+        let value = Value::Integer(0x0C);
+        let none = NONE;
+        let numbers = Naming {
+            mask_numbers: true,
+            ..Naming::default()
+        };
+        for (syntax, names) in [
+            (Syntax::Json, "Encrypt|Decrypt"),
+            (Syntax::Xml, "Encrypt Decrypt"),
+        ] {
+            assert_eq!(value_text(tag, &value, syntax, &none), names);
+            assert_eq!(value_text(tag, &value, syntax, &numbers), "12");
+            // Reading accepts both forms, whatever the naming says.
+            for naming in [&none, &numbers] {
+                for text in [names, "12", "0x0000000C"] {
+                    assert_eq!(
+                        value_from_text(tag, ItemType::Integer, text, syntax, naming),
+                        Ok(value.clone()),
+                        "{text}"
+                    );
+                }
+            }
+        }
+        // An Integer that is not a mask is a number either way.
+        let length = TagId::from(Tag::CryptographicLength);
+        let plain = Value::Integer(256);
+        assert_eq!(value_text(length, &plain, Syntax::Json, &none), "256");
+    }
+
+    #[test]
+    fn strict_reading_reads_only_the_forms_of_the_profiles() {
+        let none = NONE;
+        let strict = Naming {
+            strict_reading: true,
+            ..Naming::default()
+        };
+        let algorithm = TagId::from(Tag::HashingAlgorithm);
+        let length = TagId::from(Tag::CryptographicLength);
+        let mask = TagId::from(Tag::CryptographicUsageMask);
+        let read = |tag, ty, text, naming| value_from_text(tag, ty, text, Syntax::Json, naming);
+        // What the Profiles define: read both ways.
+        for naming in [&none, &strict] {
+            assert_eq!(
+                read(algorithm, ItemType::Enumeration, "SHA_256", naming),
+                Ok(Value::Enumeration(6))
+            );
+            assert_eq!(
+                read(length, ItemType::Integer, "0x00000100", naming),
+                Ok(Value::Integer(256))
+            );
+            assert_eq!(
+                read(mask, ItemType::Integer, "Encrypt|Decrypt", naming),
+                Ok(Value::Integer(0x0C))
+            );
+        }
+        // What they do not: read leniently only.
+        assert_eq!(
+            read(algorithm, ItemType::Enumeration, "SHA256", &none),
+            Ok(Value::Enumeration(6))
+        );
+        assert!(read(algorithm, ItemType::Enumeration, "SHA256", &strict).is_err());
+        assert_eq!(
+            read(length, ItemType::Integer, "0x100", &none),
+            Ok(Value::Integer(256))
+        );
+        assert!(read(length, ItemType::Integer, "0x100", &strict).is_err());
     }
 
     #[test]
@@ -227,6 +305,41 @@ mod xml {
     }
 
     #[test]
+    fn writes_the_namespace_the_types_and_hexadecimal_tags_on_request() {
+        let item = Ttlv::structure(
+            Tag::RequestMessage,
+            vec![
+                Ttlv::structure(Tag::BatchItem, vec![]),
+                Ttlv::new(Tag::CryptographicUsageMask, Value::Integer(0x0C)),
+            ],
+        );
+        let every = crate::codec::Naming {
+            hexadecimal_tags: true,
+            mask_numbers: true,
+            structure_types: true,
+            xml_namespace: true,
+            ..Default::default()
+        };
+        let expected = "\
+<TTLV xmlns=\"urn:oasis:tc:kmip:xmlns\" tag=\"0x420078\" type=\"Structure\">
+  <TTLV tag=\"0x42000F\" type=\"Structure\"/>
+  <TTLV tag=\"0x42002C\" type=\"Integer\" value=\"12\"/>
+</TTLV>
+";
+        let text = encode_naming(&item, &every).unwrap();
+        assert_eq!(text, expected);
+        assert_eq!(decode(&text), Ok(item.clone()));
+        let namespace = crate::codec::Naming {
+            xml_namespace: true,
+            ..Default::default()
+        };
+        let text = encode_naming(&item, &namespace).unwrap();
+        assert!(text.starts_with("<RequestMessage xmlns=\"urn:oasis:tc:kmip:xmlns\">"));
+        assert!(text.contains("value=\"Encrypt Decrypt\""));
+        assert_eq!(decode(&text), Ok(item));
+    }
+
+    #[test]
     fn accepts_every_tag_form_and_the_namespace() {
         let text = r#"<RequestMessage xmlns="urn:oasis:tc:kmip:xmlns">
             <!-- a comment -->
@@ -302,6 +415,7 @@ mod xml {
 }
 
 mod json {
+    use crate::codec::Naming;
     use crate::codec::json::*;
     use crate::spec::Tag;
     use crate::ttlv::{Limits, TagId, Ttlv, Value};
@@ -332,7 +446,7 @@ mod json {
         let expected = concat!(
             r#"{"tag":"RequestMessage","value":["#,
             r#"{"tag":"ProtocolVersionMajor","type":"Integer","value":2},"#,
-            r#"{"tag":"CryptographicUsageMask","type":"Integer","value":12},"#,
+            r#"{"tag":"CryptographicUsageMask","type":"Integer","value":"Encrypt|Decrypt"},"#,
             r#"{"tag":"UsageLimitsTotal","type":"LongInteger","value":"0x1000000000000000"},"#,
             r#"{"tag":"UsageLimitsCount","type":"LongInteger","value":-5},"#,
             r#"{"tag":"Modulus","type":"BigInteger","value":"0x0000000000000001"},"#,
@@ -350,6 +464,52 @@ mod json {
     fn round_trips() {
         let item = sample();
         assert_eq!(decode(&encode(&item).unwrap()), Ok(item));
+    }
+
+    #[test]
+    fn every_form_of_the_profiles_is_written_on_request() {
+        let item = Ttlv::structure(
+            Tag::RequestMessage,
+            vec![
+                Ttlv::new(Tag::ProtocolVersionMajor, Value::Integer(2)),
+                Ttlv::new(Tag::CryptographicUsageMask, Value::Integer(0x0C)),
+                Ttlv::new(Tag::UsageLimitsCount, Value::LongInteger(5)),
+                Ttlv::new(Tag::Sensitive, Value::Boolean(true)),
+                Ttlv::new(Tag::ActivationDate, Value::DateTime(0x3A50_5520)),
+                Ttlv::new(Tag::ObjectType, Value::Enumeration(2)),
+            ],
+        );
+        let every = Naming {
+            hexadecimal_tags: true,
+            mask_numbers: true,
+            hexadecimal_numbers: true,
+            hexadecimal_date_times: true,
+            hexadecimal_enumerations: true,
+            structure_types: true,
+            ..Naming::default()
+        };
+        let expected = concat!(
+            r#"{"tag":"0x420078","type":"Structure","value":["#,
+            r#"{"tag":"0x42006A","type":"Integer","value":"0x00000002"},"#,
+            r#"{"tag":"0x42002C","type":"Integer","value":"0x0000000C"},"#,
+            r#"{"tag":"0x420096","type":"LongInteger","value":"0x0000000000000005"},"#,
+            r#"{"tag":"0x420120","type":"Boolean","value":"0x0000000000000001"},"#,
+            r#"{"tag":"0x420001","type":"DateTime","value":"0x000000003A505520"},"#,
+            r#"{"tag":"0x420057","type":"Enumeration","value":"0x00000002"}"#,
+            "]}"
+        );
+        let text = encode_naming(&item, &every).unwrap();
+        assert_eq!(text, expected);
+        // Any reader reads it, whatever its naming.
+        assert_eq!(decode(&text), Ok(item.clone()));
+        // Masks alone: the number, as a JSON number.
+        let numbers = Naming {
+            mask_numbers: true,
+            ..Naming::default()
+        };
+        let text = encode_naming(&item, &numbers).unwrap();
+        assert!(text.contains(r#""CryptographicUsageMask","type":"Integer","value":12}"#));
+        assert_eq!(decode(&text), Ok(item));
     }
 
     #[test]

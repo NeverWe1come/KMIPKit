@@ -274,9 +274,7 @@ impl Visitor for Launch<'_> {
         self.pool.runtime.spawn(async move {
             let result = async {
                 let mut client = connections.get().await?;
-                client
-                    .send_with(&request, call.asynchronous, &call.extensions)
-                    .await
+                client.send_with(&request, &call.options).await
             };
             completion.complete::<Rs>(result.await, context);
             drop(flight);
@@ -370,11 +368,11 @@ impl Visitor for Asking<'_> {
         self.pool.runtime.spawn(async move {
             let result = async {
                 let client = connections.get().await?;
-                let (asynchronous, extensions) = (call.asynchronous, &call.extensions);
+                let options = &call.options;
                 operations::check(
                     text,
-                    || client.validate_request(&request, asynchronous, extensions),
-                    || client.preview_request(&request, asynchronous, extensions),
+                    || client.validate_request(&request, options),
+                    || client.preview_request(&request, options),
                 )
             };
             let _ = answer.send(result.await);
@@ -502,6 +500,7 @@ pub unsafe extern "C" fn kmip_async_batch_send(
         let completion = Completion { function, user };
         let waiting = std::mem::take(&mut batch.waiting);
         let (on_error, asynchronous) = (batch.on_error, batch.asynchronous);
+        let settings = batch.settings;
         let (connections, context) = (pool.pool.clone(), pool.context);
         let flight = pool.in_flight.one_more();
         pool.runtime.spawn(async move {
@@ -514,6 +513,7 @@ pub unsafe extern "C" fn kmip_async_batch_send(
                 if let Some(indicator) = asynchronous {
                     real = real.asynchronous(indicator);
                 }
+                real = real.settings(settings);
                 let mut outcomes = Vec::with_capacity(waiting.len());
                 for waiting in &waiting {
                     outcomes.push(waiting.add_async(&mut real)?);

@@ -150,6 +150,7 @@ kmip_status transport_connect(transport t, uint32_t version, way w, kmip_client 
     kmip_vendor vendor = {0};
     if (w == WAY_FLEXIBLE) {
         options.enumeration_names = KMIP_ENUMERATION_NAMES_HEXADECIMAL;
+        options.mask_names = KMIP_MASK_NAMES_NUMBER;
         options.unreadable_attributes = KMIP_UNREADABLE_ATTRIBUTES_KEEP;
         if (option("vendor") != NULL) {
             vendor.product = option("vendor");

@@ -113,7 +113,9 @@ its secrets.
 
 For a request built by hand, the one given to `Client::send` or
 `Client::send_with`, the same two are `Client::validate_request` and
-`Client::preview_request`; in C, `kmip_request_validate` and
+`Client::preview_request`, which take the same `CallOptions` as
+`send_with` (the preview is written in the forms they say:
+[profiles.md](profiles.md)); in C, `kmip_request_validate` and
 `kmip_request_preview` ([c-abi.md](c-abi.md)).
 
 ## 3. A trace of every exchange

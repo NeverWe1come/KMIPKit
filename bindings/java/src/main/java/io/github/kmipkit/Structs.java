@@ -96,7 +96,14 @@ final class Structs {
         JAVA_LONG.withName("size"),
         Structs.KMIP_TEXT_LIST.withName("vendors"),
         JAVA_BOOLEAN.withName("vendor_names"),
-        JAVA_BOOLEAN.withName("hexadecimal_enumerations"));
+        JAVA_BOOLEAN.withName("hexadecimal_enumerations"),
+        JAVA_BOOLEAN.withName("hexadecimal_tags"),
+        JAVA_BOOLEAN.withName("mask_numbers"),
+        JAVA_BOOLEAN.withName("hexadecimal_numbers"),
+        JAVA_BOOLEAN.withName("hexadecimal_date_times"),
+        JAVA_BOOLEAN.withName("structure_types"),
+        JAVA_BOOLEAN.withName("xml_namespace"),
+        JAVA_BOOLEAN.withName("strict_reading"));
 
     /**
      * When to send a request again after the connection failed.
@@ -180,7 +187,17 @@ final class Structs {
         JAVA_INT.withName("connection"),
         ADDRESS.withName("trace"),
         ADDRESS.withName("trace_user"),
-        ADDRESS.withName("key_passphrase"));
+        ADDRESS.withName("key_passphrase"),
+        JAVA_INT.withName("tag_names"),
+        JAVA_INT.withName("mask_names"),
+        JAVA_INT.withName("json_numbers"),
+        JAVA_INT.withName("json_date_times"),
+        JAVA_INT.withName("structure_types"),
+        JAVA_INT.withName("xml_namespace"),
+        JAVA_INT.withName("text_reading"),
+        JAVA_INT.withName("negotiation"),
+        ADDRESS.withName("profile_product"),
+        ADDRESS.withName("profile_version"));
 
     /**
      * A way of the caller's own to carry messages (a tunnel, a test double...).
@@ -197,7 +214,17 @@ final class Structs {
         JAVA_LONG.withName("size"),
         JAVA_INT.withName("asynchronous"),
         Structs.KMIP_ITEM_LIST.withName("extensions"),
-        JAVA_BOOLEAN.withName("values_as_given"));
+        JAVA_BOOLEAN.withName("values_as_given"),
+        JAVA_INT.withName("tag_names"),
+        JAVA_INT.withName("enumeration_names"),
+        JAVA_INT.withName("mask_names"),
+        JAVA_INT.withName("extension_names"),
+        JAVA_INT.withName("json_numbers"),
+        JAVA_INT.withName("json_date_times"),
+        JAVA_INT.withName("structure_types"),
+        JAVA_INT.withName("xml_namespace"),
+        JAVA_INT.withName("text_reading"),
+        JAVA_INT.withName("unreadable_attributes"));
 
     /**
      * What to do with what a server sends. Each function returns 0 to accept
@@ -232,6 +259,7 @@ final class Structs {
         JAVA_LONG.withName("max_message_size"),
         JAVA_LONG.withName("max_depth"),
         ADDRESS.withName("key_passphrase"),
-        JAVA_LONG.withName("accept_timeout_ms"));
+        JAVA_LONG.withName("accept_timeout_ms"),
+        ADDRESS.withName("naming"));
 
 }

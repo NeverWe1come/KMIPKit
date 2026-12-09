@@ -55,6 +55,16 @@ pub trait AsyncTransport: Send {
     /// used again.
     fn exchange_keeping_text<'a>(&'a mut self, request: &'a [u8]) -> Exchange<'a>;
 
+    /// Like [`exchange_keeping_text`](AsyncTransport::exchange_keeping_text),
+    /// writing and reading JSON and XML for this exchange as `naming` says
+    /// instead of as the transport was told: what
+    /// [`Transport::exchange_naming`](super::Transport::exchange_naming)
+    /// is for the synchronous client. The default ignores `naming`.
+    fn exchange_naming<'a>(&'a mut self, request: &'a [u8], naming: &'a Naming) -> Exchange<'a> {
+        let _ = naming;
+        self.exchange_keeping_text(request)
+    }
+
     /// Closes the connection in order, before the transport is dropped:
     /// what dropping does for a synchronous transport, and cannot do for
     /// one that has to wait without blocking. The client calls it when it
@@ -67,6 +77,10 @@ pub trait AsyncTransport: Send {
 impl<T: AsyncTransport + ?Sized> AsyncTransport for Box<T> {
     fn exchange_keeping_text<'a>(&'a mut self, request: &'a [u8]) -> Exchange<'a> {
         (**self).exchange_keeping_text(request)
+    }
+
+    fn exchange_naming<'a>(&'a mut self, request: &'a [u8], naming: &'a Naming) -> Exchange<'a> {
+        (**self).exchange_naming(request, naming)
     }
 
     fn close(&mut self) -> Closing<'_> {
@@ -234,19 +248,30 @@ impl AsyncTlsTransport {
             .map(|cipher| cipher.name())
     }
 
-    async fn exchange(&mut self, request: &[u8]) -> Result<Received, Error> {
-        let request = self.encoding.write(request, &self.limits, &self.names)?;
+    /// One exchange, writing and reading JSON and XML as `naming` says, or
+    /// as the transport was told.
+    async fn exchange(
+        &mut self,
+        request: &[u8],
+        naming: Option<&Naming>,
+    ) -> Result<Received, Error> {
+        let names = naming.unwrap_or(&self.names);
+        let request = self.encoding.write(request, &self.limits, names)?;
         write(&mut self.stream, &[&request], self.timeout).await?;
         let response =
             read_message(&mut self.stream, self.encoding, &self.limits, self.timeout).await?;
         self.encoding
-            .read_keeping_text(response, &self.limits, &self.names)
+            .read_keeping_text(response, &self.limits, names)
     }
 }
 
 impl AsyncTransport for AsyncTlsTransport {
     fn exchange_keeping_text<'a>(&'a mut self, request: &'a [u8]) -> Exchange<'a> {
-        Box::pin(self.exchange(request))
+        Box::pin(self.exchange(request, None))
+    }
+
+    fn exchange_naming<'a>(&'a mut self, request: &'a [u8], naming: &'a Naming) -> Exchange<'a> {
+        Box::pin(self.exchange(request, Some(naming)))
     }
 
     fn close(&mut self) -> Closing<'_> {
@@ -317,10 +342,17 @@ impl AsyncHttpsTransport {
         self
     }
 
-    async fn exchange(&mut self, request: &[u8]) -> Result<Received, Error> {
+    /// One exchange, writing and reading JSON and XML as `naming` says, or
+    /// as the transport was told.
+    async fn exchange(
+        &mut self,
+        request: &[u8],
+        naming: Option<&Naming>,
+    ) -> Result<Received, Error> {
+        let names = naming.unwrap_or(&self.names);
         let limits = self.config.response_limits();
         let timeout = self.config.time_allowed();
-        let body: Zeroizing<Vec<u8>> = self.encoding.write(request, &limits, &self.names)?;
+        let body: Zeroizing<Vec<u8>> = self.encoding.write(request, &limits, names)?;
         let head = request_head(&self.path, &self.host, self.port, self.encoding, body.len())?;
         let mut stream = match self.stream.take() {
             Some(stream) => stream,
@@ -338,14 +370,17 @@ impl AsyncHttpsTransport {
             say_goodbye(&mut stream, timeout).await;
         }
         let message = message?;
-        self.encoding
-            .read_keeping_text(message, &limits, &self.names)
+        self.encoding.read_keeping_text(message, &limits, names)
     }
 }
 
 impl AsyncTransport for AsyncHttpsTransport {
     fn exchange_keeping_text<'a>(&'a mut self, request: &'a [u8]) -> Exchange<'a> {
-        Box::pin(self.exchange(request))
+        Box::pin(self.exchange(request, None))
+    }
+
+    fn exchange_naming<'a>(&'a mut self, request: &'a [u8], naming: &'a Naming) -> Exchange<'a> {
+        Box::pin(self.exchange(request, Some(naming)))
     }
 
     fn close(&mut self) -> Closing<'_> {

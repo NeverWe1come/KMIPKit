@@ -19,7 +19,7 @@ use crate::convert::Context;
 use crate::generated::notify::kmip_notify_request;
 use crate::generated::put::kmip_put_request;
 use crate::generated::query::{kmip_query_request, kmip_query_response};
-use crate::item;
+use crate::item::{self, kmip_naming};
 use crate::memory::{self, kmip_buffer, kmip_bytes, kmip_owner};
 use crate::operations::Structure;
 use crate::status::{Failure, guard, kmip_error, kmip_status};
@@ -314,6 +314,11 @@ pub struct kmip_listener_options {
     /// milliseconds, before it returns `KMIP_STATUS_TIMEOUT`. 0, the
     /// default, or negative: for as long as it takes.
     pub accept_timeout_ms: i64,
+    /// How the responses are written in JSON and XML, how strictly the
+    /// requests are read, and which products' names are understood
+    /// (`kmip_naming`, from `KMIP_NAMING_INIT`). Null: the forms of the
+    /// standard, as KMIP's names only.
+    pub naming: *const kmip_naming,
 }
 
 /// A port servers connect to. Can be used by several threads at once.
@@ -366,6 +371,9 @@ pub unsafe extern "C" fn kmip_listener_bind(
             config = config.insecure_accept_anyone();
         }
         config = config.encoding(item::encoding(options.encoding)?);
+        // SAFETY: null or a `kmip_naming` of the caller (kmipkit.h).
+        let names = unsafe { item::naming(options.naming) }.map_err(|f| f.at("naming"))?;
+        config = config.naming(names);
         // The path is of the HTTPS requests: without `https` there are none.
         if options.https {
             config = match text(options.https_path)? {

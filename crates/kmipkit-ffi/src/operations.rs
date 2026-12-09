@@ -3,12 +3,13 @@
 
 use std::ffi::{c_char, c_void};
 
+use kmipkit::client::{CallOptions, Settings};
 use kmipkit::protocol::operations::{Operation, Payload, RawMessages, Response};
 use kmipkit::spec::{AsynchronousIndicator, Enumeration, Tag};
 use kmipkit::ttlv::Ttlv;
 use kmipkit::{Client, Error, Version, protocol};
 
-use crate::client::kmip_client;
+use crate::client::{SettingNumbers, kmip_client};
 use crate::convert::Context;
 use crate::generated;
 use crate::item::kmip_item;
@@ -134,12 +135,36 @@ pub struct kmip_call {
     /// testing servers; never needed for a value of a vendor, which is
     /// always sent as given.
     pub values_as_given: bool,
+    /// How this call is written and read where servers differ, before what
+    /// the connection says (its `kmip_options` and their profile). Each is
+    /// the field of `kmip_options` of the same name, with the same
+    /// constants; 0 says nothing: the connection decides.
+    /// `KMIP_TAG_NAMES_*`.
+    pub tag_names: u32,
+    /// `KMIP_ENUMERATION_NAMES_*`.
+    pub enumeration_names: u32,
+    /// `KMIP_MASK_NAMES_*`.
+    pub mask_names: u32,
+    /// `KMIP_EXTENSION_NAMES_*`.
+    pub extension_names: u32,
+    /// `KMIP_JSON_NUMBERS_*`.
+    pub json_numbers: u32,
+    /// `KMIP_JSON_DATE_TIMES_*`.
+    pub json_date_times: u32,
+    /// `KMIP_STRUCTURE_TYPES_*`.
+    pub structure_types: u32,
+    /// `KMIP_XML_NAMESPACE_*`.
+    pub xml_namespace: u32,
+    /// `KMIP_TEXT_READING_*`.
+    pub text_reading: u32,
+    /// `KMIP_UNREADABLE_ATTRIBUTES_*`.
+    pub unreadable_attributes: u32,
 }
 
 /// What a `kmip_call` says, read.
 pub(crate) struct Call {
-    pub(crate) asynchronous: Option<AsynchronousIndicator>,
-    pub(crate) extensions: Vec<Ttlv>,
+    /// The indicator, the extensions and the settings.
+    pub(crate) options: CallOptions,
     values_as_given: bool,
 }
 
@@ -149,8 +174,7 @@ impl Call {
     unsafe fn read(call: *const kmip_call, context: Context) -> Result<Call, Failure> {
         if call.is_null() {
             return Ok(Call {
-                asynchronous: None,
-                extensions: Vec::new(),
+                options: CallOptions::new(),
                 values_as_given: false,
             });
         }
@@ -164,12 +188,31 @@ impl Call {
         };
         let extensions = crate::convert::get::items(&call.extensions, context)
             .map_err(|e| e.at("extensions"))?;
+        let mut options = CallOptions::new().settings(settings_of(&call)?);
+        options.asynchronous = asynchronous;
+        options.extensions = extensions;
         Ok(Call {
-            asynchronous,
-            extensions,
+            options,
             values_as_given: call.values_as_given,
         })
     }
+}
+
+/// The settings of a `kmip_call`.
+pub(crate) fn settings_of(call: &kmip_call) -> Result<Settings, Failure> {
+    SettingNumbers {
+        tag_names: call.tag_names,
+        enumeration_names: call.enumeration_names,
+        mask_names: call.mask_names,
+        extension_names: call.extension_names,
+        json_numbers: call.json_numbers,
+        json_date_times: call.json_date_times,
+        structure_types: call.structure_types,
+        xml_namespace: call.xml_namespace,
+        text_reading: call.text_reading,
+        unreadable_attributes: call.unreadable_attributes,
+    }
+    .settings()
 }
 
 /// A request as it is sent: the payload, written as the call says.
@@ -307,10 +350,9 @@ impl Visitor for Sending<'_> {
         };
         // SAFETY: the structures are those of the operation (kmipkit.h).
         let (request, call) = unsafe { called::<Rq>(self.request, self.call, context) }?;
-        let (asynchronous, extensions) = (call.asynchronous, &call.extensions);
         match self.answer {
             Answer::Structure(response) => {
-                let answer = self.client.send_with(&request, asynchronous, extensions)?;
+                let answer = self.client.send_with(&request, &call.options)?;
                 // SAFETY: as above.
                 unsafe { give::<Rs>(response, &answer, context) }
             }
@@ -319,7 +361,7 @@ impl Visitor for Sending<'_> {
                     return Err(Failure::argument("payload is required"));
                 }
                 let request = Undecoded(request);
-                let Fields(fields) = self.client.send_with(&request, asynchronous, extensions)?;
+                let Fields(fields) = self.client.send_with(&request, &call.options)?;
                 let item = Ttlv::structure(Tag::ResponsePayload, fields);
                 // SAFETY: the caller gave a place for one pointer.
                 unsafe { payload.write(Box::into_raw(Box::new(item))) };
@@ -482,12 +524,12 @@ impl Visitor for Checking<'_> {
         };
         // SAFETY: the structure is the one of the operation (kmipkit.h).
         let (request, call) = unsafe { called::<Rq>(self.request, self.call, context) }?;
-        let (asynchronous, extensions) = (call.asynchronous, &call.extensions);
+        let options = &call.options;
         let client = self.client;
         let preview = check(
             self.asked.wants_text(),
-            || client.validate_request(&request, asynchronous, extensions),
-            || client.preview_request(&request, asynchronous, extensions),
+            || client.validate_request(&request, options),
+            || client.preview_request(&request, options),
         )?;
         self.asked.answer(preview);
         Ok(())

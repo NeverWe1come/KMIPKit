@@ -37,6 +37,7 @@ pages are Rust; each guide says how its language spells them.
 | [secrets.md](secrets.md) | What is erased from memory and when, and what is not. |
 | [vendors.md](vendors.md) | Using what a vendor's product adds to KMIP. |
 | [versioning.md](versioning.md) | How one code base handles KMIP 2.0, 2.1 and 3.0. |
+| [profiles.md](profiles.md) | Every point where servers differ, its default and its setting; the profile of each known server, and which setting wins. |
 | [interop.md](interop.md) | Servers that are not strict: the options that adapt the library, and the servers tested. |
 
 ## I want to know what a server does

@@ -51,10 +51,12 @@ impl fmt::Debug for Value {
 fn value(tag: Option<TagId>, value: &Value, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     match value {
         Value::Structure(children) => f.debug_set().entries(children).finish(),
-        Value::Integer(v) => match tag.and_then(|tag| mask_text(tag, *v, Syntax::Json)) {
-            Some(bits) => write!(f, "Integer({bits})"),
-            None => write!(f, "Integer({v})"),
-        },
+        Value::Integer(v) => {
+            match tag.and_then(|tag| mask_text(tag, *v, Syntax::Json, &Naming::default())) {
+                Some(bits) => write!(f, "Integer({bits})"),
+                None => write!(f, "Integer({v})"),
+            }
+        }
         Value::LongInteger(v) => write!(f, "LongInteger({v})"),
         Value::BigInteger(bytes) => write!(f, "BigInteger({})", hex_bytes(bytes)),
         Value::Enumeration(v) => match tag {

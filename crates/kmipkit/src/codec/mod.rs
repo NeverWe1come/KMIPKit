@@ -42,25 +42,41 @@ pub use describe::{describe, describe_naming};
 
 use std::fmt;
 
-use crate::spec::{Enumeration, ItemType, Tag, TagValues, tag_values};
+use crate::spec::{Enumeration, ItemType, Tag, TagValues, ValueNames, tag_values};
 use crate::ttlv::{TagId, Value};
 use crate::vendors::Vendor;
 
-/// How names are written and read in XML and JSON: those of KMIP's
-/// enumeration values, and those vendors give to their own tags and values
-/// (see [`vendors`](crate::vendors)).
+/// How a message is written in XML and JSON, and how strictly it is read:
+/// the names of KMIP's tags, enumeration values and mask bits, those vendors
+/// give to their own items (see [`vendors`](crate::vendors)), and the forms
+/// the KMIP Profiles allow two of.
 ///
-/// The default is what the KMIP Profiles say, and nothing else:
+/// The default is what the KMIP Profiles say, in the form of their own
+/// examples and test cases, and nothing else:
 ///
-/// - an enumeration value of KMIP is written by its name. The Profiles
-///   allow its number in hexadecimal too, which every server must read;
-///   `hexadecimal_enumerations` writes that instead, for a server that does
-///   not know every name. Reading always accepts both;
+/// - tags, enumeration values and mask bits are written by name. The
+///   Profiles allow their numbers in hexadecimal too, which every server must
+///   read: `hexadecimal_tags`, `hexadecimal_enumerations` and `mask_numbers`
+///   write those instead, for a server that does not read every name;
 /// - the Profiles give no name to a vendor's items: they are written in
 ///   hexadecimal. A product may still write its own by name; to talk to it,
 ///   the names of every vendor in `vendors` are understood when reading
 ///   (after those of KMIP and, between vendors, in the order of the list),
-///   and their items are written by name only if `vendor_names` is set.
+///   and their items are written by name only if `vendor_names` is set;
+/// - in JSON, numbers are JSON numbers (a Long Integer beyond ±2^52, which
+///   a JSON number cannot hold exactly, is a hexadecimal string) and
+///   date-times are text; `hexadecimal_numbers` and `hexadecimal_date_times`
+///   write the hexadecimal strings the Profiles allow instead;
+/// - a structure is written without its type, which the Profiles make
+///   optional (`structure_types` writes it), and XML without a namespace
+///   (`xml_namespace` puts the root element in [`xml::NAMESPACE`]).
+///
+/// Reading accepts every form the Profiles define, whatever the fields
+/// above say. Unless `strict_reading` is set it also accepts two forms they
+/// do not: an enumeration value or mask bit whose name differs from KMIP's
+/// only in underscores (`SHA256` for `SHA_256`), and a hexadecimal number
+/// with fewer digits than its width (`0x0000008`, as in the Profiles' own
+/// example of a mask).
 ///
 /// ```
 /// use kmipkit::codec::{Naming, json};
@@ -81,17 +97,55 @@ use crate::vendors::Vendor;
 /// let text = json::encode_naming(&item, &numbers)?;
 /// assert_eq!(text, r#"{"tag":"ObjectType","type":"Enumeration","value":"0x00000002"}"#);
 /// assert_eq!(json::decode(&text)?, item);
+///
+/// let mask = Ttlv::new(Tag::CryptographicUsageMask, Value::Integer(12));
+/// assert_eq!(
+///     json::encode(&mask)?,
+///     r#"{"tag":"CryptographicUsageMask","type":"Integer","value":"Encrypt|Decrypt"}"#
+/// );
+/// let numbers = Naming { mask_numbers: true, ..Naming::default() };
+/// assert_eq!(
+///     json::encode_naming(&mask, &numbers)?,
+///     r#"{"tag":"CryptographicUsageMask","type":"Integer","value":12}"#
+/// );
 /// # Ok::<(), kmipkit::codec::Error>(())
 /// ```
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Naming {
     /// The vendors whose names are read.
     pub vendors: Vec<&'static Vendor>,
     /// Whether their items are written by name instead of in hexadecimal.
     pub vendor_names: bool,
-    /// Whether KMIP's enumeration values are written in hexadecimal instead
-    /// of by name.
+    /// Whether KMIP's enumeration values are written in hexadecimal
+    /// instead of by name.
     pub hexadecimal_enumerations: bool,
+    /// Whether KMIP's tags are written in hexadecimal (`"0x420057"`; in
+    /// XML, `<TTLV tag="0x420057" ...>`) instead of by name.
+    pub hexadecimal_tags: bool,
+    /// Whether a mask (*Cryptographic Usage Mask*...) is written as its
+    /// number, like any other Integer, instead of the names of its bits
+    /// (`Encrypt|Decrypt` in JSON, `Encrypt Decrypt` in XML).
+    pub mask_numbers: bool,
+    /// JSON only: whether Integer, Long Integer, Interval, Date-Time
+    /// Extended and Boolean values are written as hexadecimal strings
+    /// (`"0x0000000A"`), the form of the Profiles' own JSON test case,
+    /// instead of JSON numbers and booleans. XML Schema gives those types
+    /// one form, so XML does not change.
+    pub hexadecimal_numbers: bool,
+    /// JSON only: whether Date-Time values are written as hexadecimal
+    /// strings (`"0x000000003A505520"`) instead of ISO 8601 text. XML has
+    /// only the text.
+    pub hexadecimal_date_times: bool,
+    /// Whether a structure is written with its type (`"type":"Structure"`,
+    /// `type="Structure"`), which the Profiles make optional.
+    pub structure_types: bool,
+    /// XML only: whether the root element is written in KMIP's namespace
+    /// ([`xml::NAMESPACE`]).
+    pub xml_namespace: bool,
+    /// Whether reading accepts only the forms the Profiles define: no name
+    /// that differs from KMIP's in underscores, no hexadecimal number
+    /// shorter than its width.
+    pub strict_reading: bool,
 }
 
 impl Naming {
@@ -177,7 +231,7 @@ impl Syntax {
 /// Parses a tag written as `0x` and six hexadecimal digits, as a
 /// normalized name or as the name a vendor in `names` gives it.
 fn parse_tag(text: &str, names: &Naming) -> Result<TagId, String> {
-    if let Some(raw) = parse_hex_number(text, 6) {
+    if let Some(raw) = parse_hex_number(text, 6, names.strict_reading) {
         let raw = u32::try_from(raw).expect("six hex digits fit in u32");
         return TagId::new(raw).map_err(|e| e.to_string());
     }
@@ -189,11 +243,14 @@ fn parse_tag(text: &str, names: &Naming) -> Result<TagId, String> {
     })
 }
 
-/// The name to write a tag with: the normalized name of a tag of KMIP, or
-/// a vendor's, if `names` says to write those. `None`: in hexadecimal.
+/// The name to write a tag with: the normalized name of a tag of KMIP,
+/// unless `names` says to write those in hexadecimal, or a vendor's, if
+/// `names` says to write those. `None`: in hexadecimal.
 fn tag_name(tag: TagId, names: &Naming) -> Option<&'static str> {
-    let known = tag.known().map(Enumeration::wire_name);
-    known.or_else(|| names.tag_name(tag))
+    match tag.known() {
+        Some(known) => (!names.hexadecimal_tags).then(|| known.wire_name()),
+        None => names.tag_name(tag),
+    }
 }
 
 /// `0x420001`
@@ -213,17 +270,20 @@ fn parse_item_type(text: &str) -> Result<ItemType, String> {
 
 // --- Hexadecimal --------------------------------------------------------------
 
-/// Parses `0x` followed by at most `max_digits` hexadecimal digits.
+/// Parses `0x` followed by `digits` hexadecimal digits or, unless
+/// `strict`, at most that many.
 ///
 /// The Profiles require the full width (every leading zero), but their own
-/// mask example (`0x0000008`) omits one, so shorter values are accepted. The
-/// encoders always write the full width.
-fn parse_hex_number(text: &str, max_digits: usize) -> Option<u64> {
+/// mask example (`0x0000008`) omits one, so shorter values are accepted
+/// unless reading is strict. The encoders always write the full width.
+fn parse_hex_number(text: &str, digits: usize, strict: bool) -> Option<u64> {
+    let max_digits = digits;
     let digits = text
         .strip_prefix("0x")
         .or_else(|| text.strip_prefix("0X"))?;
     if digits.is_empty()
         || digits.len() > max_digits
+        || (strict && digits.len() != max_digits)
         || !digits.bytes().all(|b| b.is_ascii_hexdigit())
     {
         return None;
@@ -279,10 +339,17 @@ fn value_from_text(
 ) -> Result<Value, String> {
     let invalid = || format!("invalid {} value {text:?}", item_type.wire_name());
     let names = tag.known().and_then(tag_values);
+    let strict = vendors.strict_reading;
+    let hex = |text: &str, digits| parse_hex_number(text, digits, strict);
+    // A name of KMIP's and, unless reading is strict, one that differs from
+    // it only in underscores.
+    let named = |table: &ValueNames, name: &str| {
+        (table.value_of)(name).or_else(|| (!strict).then(|| (table.value_like)(name)).flatten())
+    };
     Ok(match item_type {
         ItemType::Structure => return Err("a structure cannot have a value".into()),
         ItemType::Integer => {
-            if let Some(bits) = parse_hex_number(text, 8) {
+            if let Some(bits) = hex(text, 8) {
                 Value::Integer(bits as u32 as i32)
             } else if let Ok(v) = text.parse::<i32>() {
                 Value::Integer(v)
@@ -293,9 +360,9 @@ fn value_from_text(
                     .map(str::trim)
                     .filter(|t| !t.is_empty())
                 {
-                    bits |= match parse_hex_number(token, 8) {
+                    bits |= match hex(token, 8) {
                         Some(v) => v as u32,
-                        None => (mask.value_of)(token)
+                        None => named(&mask, token)
                             .ok_or_else(|| format!("unknown mask bit {token:?}"))?,
                     };
                 }
@@ -305,7 +372,7 @@ fn value_from_text(
             }
         }
         ItemType::LongInteger => Value::LongInteger(
-            parse_hex_number(text, 16)
+            hex(text, 16)
                 .map(|bits| bits as i64)
                 .or_else(|| text.parse().ok())
                 .ok_or_else(invalid)?,
@@ -317,14 +384,17 @@ fn value_from_text(
                 .unwrap_or(text);
             let bytes = parse_hex_bytes(digits)
                 .filter(|b| !b.is_empty())
+                // The Profiles: "sign extended to contain a multiple of 8
+                // bytes".
+                .filter(|b| !strict || b.len().is_multiple_of(8))
                 .ok_or_else(invalid)?;
             Value::BigInteger(sign_extended(&bytes))
         }
         ItemType::Enumeration => {
-            if let Some(v) = parse_hex_number(text, 8) {
+            if let Some(v) = hex(text, 8) {
                 Value::Enumeration(v as u32)
             } else if let Some(TagValues::Enumeration(e)) = names {
-                let value = (e.value_of)(text).or_else(|| vendors.value_named(tag, text));
+                let value = named(&e, text).or_else(|| vendors.value_named(tag, text));
                 Value::Enumeration(value.ok_or_else(|| format!("unknown value {text:?}"))?)
             } else if let Some(value) = vendors.value_named(tag, text) {
                 // An enumeration for which KMIP defines no values.
@@ -338,7 +408,7 @@ fn value_from_text(
         ItemType::Boolean => match text {
             "true" | "1" => Value::Boolean(true),
             "false" | "0" => Value::Boolean(false),
-            _ => match parse_hex_number(text, 16) {
+            _ => match hex(text, 16) {
                 Some(0) => Value::Boolean(false),
                 Some(1) => Value::Boolean(true),
                 _ => return Err(invalid()),
@@ -347,19 +417,19 @@ fn value_from_text(
         ItemType::TextString => Value::TextString(text.to_string()),
         ItemType::ByteString => Value::ByteString(parse_hex_bytes(text).ok_or_else(invalid)?),
         ItemType::DateTime => Value::DateTime(
-            parse_hex_number(text, 16)
+            hex(text, 16)
                 .map(|bits| bits as i64)
                 .or_else(|| datetime::parse(text))
                 .ok_or_else(invalid)?,
         ),
         ItemType::Interval => Value::Interval(
-            parse_hex_number(text, 8)
+            hex(text, 8)
                 .map(|v| v as u32)
                 .or_else(|| text.parse().ok())
                 .ok_or_else(invalid)?,
         ),
         ItemType::DateTimeExtended => Value::DateTimeExtended(
-            parse_hex_number(text, 16)
+            hex(text, 16)
                 .map(|bits| bits as i64)
                 .or_else(|| text.parse().ok())
                 .ok_or_else(invalid)?,
@@ -377,7 +447,7 @@ fn value_from_text(
 fn value_text(tag: TagId, value: &Value, syntax: Syntax, vendors: &Naming) -> String {
     match value {
         Value::Structure(_) => unreachable!("structures have no text value"),
-        Value::Integer(v) => mask_text(tag, *v, syntax).unwrap_or_else(|| v.to_string()),
+        Value::Integer(v) => mask_text(tag, *v, syntax, vendors).unwrap_or_else(|| v.to_string()),
         Value::LongInteger(v) => v.to_string(),
         Value::BigInteger(bytes) => {
             let digits = hex_bytes(&sign_extended(bytes));
@@ -404,23 +474,9 @@ fn value_text(tag: TagId, value: &Value, syntax: Syntax, vendors: &Naming) -> St
 fn enumeration_text(tag: TagId, value: u32, naming: &Naming) -> String {
     let hexadecimal = || format!("0x{value:08X}");
     // INTEROP
-    // Date:     2026-12-08
-    // Server:   Cosmian KMS 5.30.0
-    // Change:   an option, off by default
-    //           (`Naming::hexadecimal_enumerations`), writes every
-    //           enumeration value as its number in hexadecimal instead of
-    //           by name. The decoder reads both, whatever the option says.
-    // Reason:   over JSON the server does not read the names of the
-    //           Profiles that have an underscore ("PKCS_8", "SHA_256",
-    //           "P_256", "X_509"...), nor "IDPlaceholder" as the value of a
-    //           Unique Identifier; it reads their numbers.
-    // Standard: both forms are valid. XML: the value "is either a hex
-    //           string or the CamelCase enum text" (KMIP Profiles 2.1
-    //           §5.4.1.6.7, Enumeration); JSON: the value may contain a
-    //           "Hex string representation of 32-bit unsigned big-endian
-    //           value" (§5.5.1.6.7). The name stays the default.
-    // Tested:   `writes_enumerations_in_hexadecimal_on_request`
-    //           (codec/tests.rs); docs/interop.md.
+    // Setting:  `EnumerationNames::Hexadecimal` (`hexadecimal_enumerations`).
+    // Profile:  profiles/cosmian-kms/settings.csv, row `enumeration_names`:
+    //           its Date, Server, Change, Reason, Standard and Tested.
     if naming.hexadecimal_enumerations {
         return hexadecimal();
     }
@@ -433,11 +489,19 @@ fn enumeration_text(tag: TagId, value: u32, naming: &Naming) -> String {
 }
 
 /// A mask value as the names of its bits, then any bits without a name in
-/// hexadecimal. `None` if the tag is not a mask or the value is zero.
-fn mask_text(tag: TagId, value: i32, syntax: Syntax) -> Option<String> {
+/// hexadecimal. `None` if the tag is not a mask, the value is zero, or
+/// `naming` says to write masks as numbers.
+fn mask_text(tag: TagId, value: i32, syntax: Syntax, naming: &Naming) -> Option<String> {
     let Some(TagValues::Mask(mask)) = tag.known().and_then(tag_values) else {
         return None;
     };
+    // INTEROP
+    // Setting:  `MaskNames::Number` (`mask_numbers`).
+    // Profile:  profiles/cosmian-kms/settings.csv, row `mask_names`: its
+    //           Date, Server, Change, Reason, Standard and Tested.
+    if naming.mask_numbers {
+        return None;
+    }
     let bits = value as u32;
     if bits == 0 {
         return None;
