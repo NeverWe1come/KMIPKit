@@ -5,12 +5,14 @@ name: Release
 # (docs/releases.md; decision 0021).
 #
 # By itself: when a workflow it waits for finishes on a push to main, to a
-# release/<package>-X.Y.Z or to a hotfix/<package>-X.Y.Z branch, and all
-# of them (CI, Java, Python, Go, Dependencies) have succeeded on that
-# commit, each package whose version has no tag yet, and which has been
-# released before, is built, tagged and released. From main, any package;
-# from a release/ or hotfix/ branch, only the package of its name, at the
-# version of its name (docs/branching.md; decision 0026). Nothing else is
+# release/ or to a hotfix/ branch, and all of them (CI, Java, Python, Go,
+# Dependencies) have succeeded on that commit, each package whose version
+# has no tag yet, and which has been released before, is built, tagged and
+# released. From main, and from a release/ branch of any other name than
+# release/<package>-X.Y.Z (a release of several packages, release/kmip-3.1),
+# every such package; from release/<package>-X.Y.Z or
+# hotfix/<package>-X.Y.Z, only the package of its name, at the version of
+# its name (docs/branching.md; decisions 0026 and 0027). Nothing else is
 # started: the first release of a package is made by hand.
 #
 # By hand (Actions > Release > Run workflow, or `gh workflow run
@@ -168,17 +170,21 @@ jobs:
               exit 0
             fi
           fi
-          # A release/ or hotfix/ branch releases the package of its name,
-          # once it is at the version of its name, and nothing else. The
-          # line is `<kind> <package> <version>`; it fails if the package
-          # is past that version, or at it without its changelog section.
-          only="" only_version=""
+          # release/<package>-X.Y.Z and hotfix/<package>-X.Y.Z release the
+          # package of their name, once it is at the version of their name,
+          # and nothing else: the line is `<kind> <package> <version>`, and
+          # it fails if the package is past that version, or at it without
+          # its changelog section. A release/ branch of any other name is a
+          # release of several packages: the line is `coordinated`, `only`
+          # stays empty, and the branch releases as main does (it fails if
+          # a package released before has no section for its version).
+          kind="" only="" only_version=""
           dry_run=false
           if [ "$EVENT" = workflow_dispatch ] && [ "$PUBLISH" != true ]; then dry_run=true; fi
           case "$branch" in
             release/* | hotfix/*)
               named="$(cargo xtask release branch "$branch")"
-              read -r _ only only_version <<< "$named"
+              read -r kind only only_version <<< "$named"
               ;;
           esac
           cargo xtask release versions > versions.txt
@@ -186,7 +192,7 @@ jobs:
           # Whether version $1 is above version $2.
           higher() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n 1)" = "$1" ]; }
           {
-            echo "## Packages at ${SHA}, branch \`$branch\`"
+            echo "## Packages at ${SHA}, branch \`$branch\`${kind:+ ($kind)}"
             echo
             echo "| Package | Version | Tag | Last released | |"
             echo "|---|---|---|---|---|"

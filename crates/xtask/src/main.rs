@@ -21,14 +21,18 @@
 //!   a new `KMIP_ABI_VERSION` (see `docs/releases.md`).
 //! - `release versions | notes <package>`: the versions, tags and release
 //!   notes of the published packages, for `.github/workflows/release.yml`.
-//! - `release branch <name>`: a `release/`, `hotfix/` or `fix/` branch's
-//!   name checked against the versions (see `docs/branching.md`).
+//! - `release branch <name>`: what a `release/` or `hotfix/` branch
+//!   releases, checked against the versions (see `docs/branching.md`).
+//! - `branches check --head <branch> --base <branch> | rules`: whether a
+//!   pull request between those branches is allowed by the branch model
+//!   (see `docs/branching.md`).
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::{env, fs};
 
 mod abi;
+mod branches;
 mod codegen;
 mod csv;
 mod doc_examples;
@@ -75,6 +79,7 @@ fn main() -> ExitCode {
             (flag, _) => report(ffi::run(&repo_root(), flag == Some("--check"))),
         },
         Some("release") => report(release::run(&repo_root(), &args[1..])),
+        Some("branches") => report(branches::run(&repo_root(), &args[1..])),
         Some("go") => report(go::run(
             &repo_root(),
             args.get(1).map(String::as_str) == Some("--check"),
@@ -118,7 +123,10 @@ fn print_help() {
          doc-examples [--check]   make the examples of the documentation compile (--check: fail if out of date)\n  \
          release versions         the version and tag of each published package\n  \
          release notes <package>  the section of the package's changelog for its version\n  \
-         release branch <name>    check a release/, hotfix/ or fix/ branch's name against the versions and changelogs\n  \
+         release branch <name>    what a release/ or hotfix/ branch releases, checked against the versions and changelogs\n  \
+         branches check --head <branch> --base <branch>\n                           \
+         whether a pull request from <head> into <base> is allowed by the branch model\n  \
+         branches rules           the branch names a pull request may come from, and where each may go\n  \
          help                     show this message"
     );
 }

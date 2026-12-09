@@ -54,12 +54,15 @@ jobs:
         run: cargo xtask ffi --check
       - name: The examples of the documentation are the ones compiled
         run: cargo xtask doc-examples --check
-      # The branch model (docs/branching.md): on a release/, hotfix/ or
-      # fix/ branch the package is never past the version of the name, and
-      # once at it, a release/ or hotfix/ branch has its changelog section.
-      # For a pull request, the branch it comes from (unless
-      # from a fork: its name is the fork's business) and the one it goes
-      # into, both against the tree the merge would make.
+      # What a release/ or hotfix/ branch releases, against the versions
+      # (docs/branching.md): on release/<package>-X.Y.Z and
+      # hotfix/<package>-X.Y.Z the package is never past the version of the
+      # name, and once at it has its changelog section; on a release/ branch
+      # of another name (several packages), every package released before
+      # has the section of its version. For a pull request, the branch it
+      # comes from (unless from a fork) and the one it goes into, both
+      # against the tree the merge would make. Which names a pull request
+      # may come from and go into is the check `branch names` (branches.yml).
       - name: The branch's name and the versions agree
         env:
           EVENT: ${{ github.event_name }}

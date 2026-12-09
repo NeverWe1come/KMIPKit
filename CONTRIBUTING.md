@@ -6,8 +6,9 @@ read, audit and extend, so the rules below favour clarity over cleverness.
 A vulnerability is not reported here: see [`SECURITY.md`](SECURITY.md).
 Everyone who takes part follows the [code of conduct](CODE_OF_CONDUCT.md).
 
-In one screen: work on a branch of your own and open a pull request to
-`main` ([branches](#branches-and-pull-requests)); sign off every commit,
+In one screen: work on a branch named `feature/...`, `fix/...`,
+`doc/...` or `chore/...` and open a pull request to `main` (other names
+are refused: [branches](#branches-and-pull-requests)); sign off every commit,
 `git commit -s` ([the sign-off](#the-sign-off)); run the [local
 checks](#local-checks); add the change in every language it concerns, with
 its documentation and a line in each changed package's changelog ([hard
@@ -175,7 +176,8 @@ GitHub release, then publishes to the registries
 ([`docs/releases.md`](docs/releases.md#making-a-release),
 [decision 0021](docs/decisions/0021-versions-and-releases.md),
 [decision 0025](docs/decisions/0025-publishing-to-registries.md),
-[decision 0026](docs/decisions/0026-branches-and-contributions.md)):
+[decision 0026](docs/decisions/0026-branches-and-contributions.md),
+[decision 0027](docs/decisions/0027-branch-names-and-merges.md)):
 
 1. For each package to release, bump its version by SemVer: MAJOR when a
    user must change, MINOR when something is added (an operation, a
@@ -194,7 +196,10 @@ GitHub release, then publishes to the registries
 4. `cargo xtask check` (it checks the versions against the changelogs),
    the local checks above, one commit, push. On a `release/` or
    `hotfix/` branch, `cargo xtask release branch "$(git branch --show-current)"`
-   checks the version against the branch's name.
+   checks the versions against the branch's name: on
+   `release/<package>-X.Y.Z` or `hotfix/<package>-X.Y.Z` that package,
+   at that version; on a `release/` branch of another name (a release of
+   several packages), every package whose version is bumped.
 
 When CI, Java, Python, Go and Dependencies pass on that commit,
 `release.yml` tags every package whose version is new and releases it.
@@ -262,19 +267,33 @@ messages of its commits. So the title is written like that first line.
 ## Branches and pull requests
 
 [`docs/branching.md`](docs/branching.md) has the whole model; the reasons
-are [decision 0026](docs/decisions/0026-branches-and-contributions.md).
+are [decision 0026](docs/decisions/0026-branches-and-contributions.md)
+and [decision 0027](docs/decisions/0027-branch-names-and-merges.md).
 
-- **A change** goes on a branch of its own, from `main` (any name:
-  `feat/...`, `docs/...`), and comes back as a pull request to `main`,
-  from the repository or from a fork.
-- **A release being stabilised** has a branch `release/<package>-X.Y.Z`;
-  **a fix of a released version**, `hotfix/<package>-X.Y.Z`, cut from its
-  tag. A fix meant for one of them comes from a branch
-  `fix/<package>-X.Y.Z` cut from it, by a pull request to it.
+- **A change** goes on a branch of its own, from `main`, and comes back as
+  a pull request to `main`, from the repository or from a fork. **Its name
+  says what it is**: `feature/<name>` (new functionality), `fix/<name>`
+  (a fix), `doc/<name>` (documentation), `chore/<name>` (CI,
+  dependencies, maintenance, tooling). A pull request from any other name
+  (`patch-1`, `feat/x`, a fork's `main`) is closed with the rules, and the
+  check `branch names` fails it; rename the branch
+  (`git branch -m feature/x`, `git push -u origin feature/x`) and open a
+  new one.
+- **A release being stabilised** has a branch `release/<package>-X.Y.Z`
+  (one package) or `release/<name>` (several, `release/kmip-3.1`);
+  **a fix of a published version**, `hotfix/<package>-X.Y.Z`, cut from its
+  tag. A release branch is a freeze: it takes pull requests from `fix/`,
+  `doc/`, `chore/` and Dependabot, never from `feature/` (a late feature
+  goes into `main`, for the next version). A hotfix branch takes only
+  `fix/` and Dependabot.
+- **Check before opening the pull request**:
+  `cargo xtask branches check --head "$(git branch --show-current)" --base main`
+  (after `git fetch --tags`, for a hotfix).
 - **The maintainer** still commits directly to `main` for now
   ([decision 0026](docs/decisions/0026-branches-and-contributions.md));
   the `release/` and `hotfix/` branches and the release tags are already
-  protected.
+  protected, and a pull request into `main` needs the check
+  `branch names`.
 
 ### How a pull request is reviewed and merged
 

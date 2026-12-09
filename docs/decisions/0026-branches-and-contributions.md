@@ -1,6 +1,9 @@
 # 0026. Branches and contributions: `main`, branches named for a package's release, pull requests, the DCO
 
-**Status:** Accepted · 2026-12-09. Supersedes
+**Status:** Accepted · 2026-12-09; amended the same day by
+[0027](0027-branch-names-and-merges.md) (the names of branches and where
+each may be merged: `fix/` is free, `release/<name>` may release several
+packages, and a pull request comes only from seven prefixes). Supersedes
 [0009](0009-commit-directly-to-master.md). Amends
 [0021](0021-versions-and-releases.md) (releases are made from `main` and
 from `release/` and `hotfix/` branches, not from `master` alone) and

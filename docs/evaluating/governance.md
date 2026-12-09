@@ -47,7 +47,8 @@ there is no way to write around it. What limits it:
 
 ## How changes are made
 
-The rules are [decision 0026](../decisions/0026-branches-and-contributions.md);
+The rules are [decision 0026](../decisions/0026-branches-and-contributions.md),
+amended by [decision 0027](../decisions/0027-branch-names-and-merges.md);
 [branching](../branching.md) is the guide for contributors.
 
 - **By the maintainer, directly on `main`**, for now. A contribution from
@@ -60,7 +61,9 @@ The rules are [decision 0026](../decisions/0026-branches-and-contributions.md);
   gate before it. A ruleset for `main` (pull requests, one approval, the
   code owners' review, the checks as a gate) is written and will be
   applied when the maintainer stops committing to it directly; until then
-  `main` is not protected, and this page says so.
+  `main` is not protected beyond the check of branch names on pull
+  requests (below), which the maintainer may go around, and this page
+  says so.
 - **What is protected already**, by GitHub's rulesets: the branches a
   release is stabilised or a released version fixed on (`release/*`,
   `hotfix/*`) cannot be force-pushed or deleted, and change only by pull
@@ -68,6 +71,18 @@ The rules are [decision 0026](../decisions/0026-branches-and-contributions.md);
   maintainer may push to them); the release tags cannot be moved or
   deleted, and only the release workflow and the maintainer create them
   ([what GitHub enforces](../branching.md#what-github-enforces)).
+- **Branch names are part of the model.** A pull request comes from a
+  branch named `feature/`, `fix/`, `doc/`, `chore/`, `release/`,
+  `hotfix/<package>-X.Y.Z` or `dependabot/`, and goes only where that
+  name may go: a release branch, for instance, is a freeze that takes no
+  feature. A required check, `branch names`, enforces it on `main`, on
+  the `release/` and on the `hotfix/` branches, and a workflow closes a
+  pull request that breaks it when it is opened. GitHub cannot refuse
+  the name of a branch on this plan, so a branch of any name can still be
+  pushed by someone with write access (only the maintainer today); it
+  cannot be merged by a pull request. The maintainer can go around the
+  check, as around the other rules
+  ([what checks the names](../branching.md#what-checks-the-names)).
 - **Who reviews what** is in [`.github/CODEOWNERS`](../../.github/CODEOWNERS):
   one person today, written per area (the library, C, each binding, the
   tables, the workflows) so that another can take one on.
@@ -88,7 +103,7 @@ The rules are [decision 0026](../decisions/0026-branches-and-contributions.md);
 
 Every decision that shapes the library has a record in
 [`docs/decisions/`](../decisions/README.md): the context, what was decided
-and what follows from it. There are twenty-six. A record is never rewritten to
+and what follows from it. There are twenty-seven. A record is never rewritten to
 change a decision: a new one supersedes it and both stay, so the history of
 why is in the repository, not in someone's head.
 
@@ -111,7 +126,7 @@ the reasons are in [decision 0021](../decisions/0021-versions-and-releases.md)):
 | What a release has | The files of the package, `SHA256SUMS`, an SBOM and a build provenance attestation of each file ([what a release contains](../releases.md#what-a-release-contains)). |
 | Published packages | None yet: not on crates.io, Maven Central or PyPI. The release workflow publishes each package to its registry when it is released, after the maintainer approves the job; the Go module will be fetched by its tag ([registries](../releases.md#registries)). |
 | Changelog | One per package, `CHANGELOG.md` next to its version; what exists is under *Unreleased*. |
-| Branches | `main`. A release can be stabilised on a branch `release/<package>-X.Y.Z`, and a released version fixed on `hotfix/<package>-X.Y.Z`, cut from its tag; both are kept and protected ([branching](../branching.md)). None exists yet. No long-term-support branch: an older line is fixed, when it is, from its tag. |
+| Branches | `main`. A release can be stabilised on a branch `release/<package>-X.Y.Z` (one package) or `release/<name>` (several), and a published version fixed on `hotfix/<package>-X.Y.Z`, cut from its tag; all are kept and protected ([branching](../branching.md)). None exists yet. Changes come on `feature/`, `fix/`, `doc/` and `chore/` branches. No long-term-support branch: an older line is fixed, when it is, from its tag. |
 | Release process | Written: [making a release](../releases.md#making-a-release). |
 
 Until the first release, a "version" of KMIPKit is still a commit. If you

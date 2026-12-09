@@ -23,6 +23,13 @@ SECURITY.md.
 - [ ] **Signed off.** Every commit has `Signed-off-by:` (`git commit -s`): the Developer Certificate of Origin (CONTRIBUTING.md).
 
 <!--
-Into a release/ or hotfix/ branch: only fixes, each already on main or
-coming back to it when the branch is merged back (docs/branching.md).
+The branch it comes from (docs/branching.md): feature/, fix/, doc/, chore/
+into main; release/ and hotfix/ branches are merged back into main.
+A release/ branch is a freeze: it takes fix/, doc/, chore/ and Dependabot,
+never feature/ (a late feature goes into main, for the next version).
+A hotfix/ branch takes fix/ and Dependabot only. Each fix into a release/
+or hotfix/ branch is already on main or comes back to it when the branch
+is merged back. Any other name is closed and fails the check
+`branch names`; `cargo xtask branches check --head <branch> --base <branch>`
+says it before you open the pull request.
 -->

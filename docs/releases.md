@@ -242,13 +242,20 @@ keyserver.ubuntu.com did not find it yet. Use the file.
 
 A release is one commit to `main`, and CI does the rest. When `main` holds
 changes that must not go out yet, the same commit is made at the end of a
-branch `release/<package>-X.Y.Z` (to stabilise a release) or
-`hotfix/<package>-X.Y.Z` (to fix a released version, cut from its tag):
-[branching](branching.md) has that flow. Such a branch releases only its
-package, and only at the version of its name.
+`release/` branch (to stabilise a release) or a branch
+`hotfix/<package>-X.Y.Z` (to fix a published version, cut from its tag):
+[branching](branching.md) has that flow. What such a branch releases
+depends on its name:
+
+| Branch | Releases |
+|---|---|
+| `main` | Every package whose version has no tag yet, above its last release. |
+| `release/<package>-X.Y.Z` | That package only, once at X.Y.Z. |
+| `release/<any other name>` (`release/kmip-3.1`) | As `main`: every package whose version is bumped on it, each with the section of its version in its changelog. |
+| `hotfix/<package>-X.Y.Z` | That package only, once at X.Y.Z; it may be below the package's last release (a fix of an older line). |
 
 1. In that commit, for each package to release: its version bumped by
-   SemVer (in the file of the table above; for Python, `pyproject.toml`
+   SemVer (in [its file](#five-packages-five-versions); for Python, `pyproject.toml`
    and `__version__` together), and the lines under *Unreleased* in its
    changelog moved under `## [X.Y.Z] - YYYY-MM-DD`, with an empty
    *Unreleased* left on top. For a C release, the ABI number if the
@@ -258,9 +265,9 @@ package, and only at the version of its name.
 3. When CI, Java, Python, Go and Dependencies have all succeeded on that
    commit, the release workflow tags each package whose version has no tag
    yet and has been released before, builds its files and makes its
-   GitHub release. On `main`, a version must be above the package's last
-   release; on a `hotfix/` branch it may be below it if it is above the
-   last release of its own MAJOR.MINOR (that release is then not marked as
+   GitHub release. On `main` and on a `release/` branch of several
+   packages, a version must be above the package's last release; on a `release/<package>-X.Y.Z` or `hotfix/` branch it may be
+   below it if it is above the last release of its own MAJOR.MINOR (that release is then not marked as
    the repository's latest). A package whose version did not change, or is already
    tagged, is left alone; a run that finds its tags made does nothing.
 4. Then it publishes each package released to its registry

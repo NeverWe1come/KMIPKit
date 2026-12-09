@@ -8,19 +8,24 @@
 //! - `release notes <package> [--or-unreleased]`: the section of the
 //!   package's changelog for its version (with `--or-unreleased`, the
 //!   *Unreleased* one if there is none: for a run that publishes nothing).
-//! - `release branch <name>`: what a branch's name says under the branch
-//!   model (`docs/branching.md`, decision 0026), checked against the
-//!   versions of the tree: on `release/<package>-X.Y.Z`,
-//!   `hotfix/<package>-X.Y.Z` and `fix/<package>-X.Y.Z` the package is
-//!   never past X.Y.Z, and on the first two, once it is at X.Y.Z (the
-//!   release), its changelog has the section. Prints `<kind> <package>
-//!   <version>`, or `topic` for any other name.
+//! - `release branch <name>`: what a branch releases by its name under the
+//!   branch model (`docs/branching.md`; decisions 0026 and 0027), checked
+//!   against the versions of the tree: on `release/<package>-X.Y.Z` and
+//!   `hotfix/<package>-X.Y.Z` the package is never past X.Y.Z, and once at
+//!   it (the release) its changelog has the section; on a `release/` branch
+//!   of any other name (a release of several packages), every package
+//!   released before has the section of its version. Prints `<kind>
+//!   <package> <version>`, `coordinated`, or `none` for a branch that
+//!   releases nothing by its name. Which names a pull request may come
+//!   from is `crate::branches`.
 //!
 //! `cargo xtask check` runs `problems` too: the versions a package states
 //! in more than one place agree, and every changelog has its sections.
 
 use std::fs;
 use std::path::Path;
+
+use crate::branches::{self, Branch};
 
 /// A package with its own version line.
 pub struct Package {
@@ -151,106 +156,56 @@ impl Package {
 }
 
 /// The numbers of an `X.Y.Z` that `is_version` accepted.
-fn numbers(version: &str) -> Option<(u64, u64, u64)> {
+pub(crate) fn numbers(version: &str) -> Option<(u64, u64, u64)> {
     let mut parts = version.split('.').map(|part| part.parse::<u64>().ok());
     let found = (parts.next()??, parts.next()??, parts.next()??);
     parts.next().is_none().then_some(found)
 }
 
-/// The three kinds of branch whose name carries a package and a version
-/// (`docs/branching.md`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Kind {
-    /// `release/<package>-X.Y.Z`: a release being stabilised.
-    Release,
-    /// `hotfix/<package>-X.Y.Z`: an urgent fix of a released version.
-    Hotfix,
-    /// `fix/<package>-X.Y.Z`: a fix aimed at a coming release.
-    Fix,
-}
-
-impl Kind {
-    fn prefix(self) -> &'static str {
-        match self {
-            Kind::Release => "release/",
-            Kind::Hotfix => "hotfix/",
-            Kind::Fix => "fix/",
-        }
-    }
-}
-
-/// A branch named for a package and a version.
-#[derive(Debug, PartialEq, Eq)]
-pub struct Named {
-    pub kind: Kind,
-    pub package: &'static str,
-    pub version: String,
-}
-
-/// What a branch's name says. `Ok(None)` is a topic branch (any name
-/// outside the model, `fix/` followed by something other than
-/// `<package>-X.Y.Z` included); a `release/` or `hotfix/` name that is not
-/// of the form is an error, because those branches make releases.
-pub fn parse_branch(name: &str) -> Result<Option<Named>, String> {
-    let name = name.strip_prefix("refs/heads/").unwrap_or(name);
-    let packages = PACKAGES.map(|package| package.name).join(", ");
-    for kind in [Kind::Release, Kind::Hotfix, Kind::Fix] {
-        let Some(rest) = name.strip_prefix(kind.prefix()) else {
-            continue;
-        };
-        let found = rest.rsplit_once('-').and_then(|(package, version)| {
-            let package = PACKAGES.iter().find(|p| p.name == package)?;
-            is_version(version).then(|| (package.name, version.to_string()))
-        });
-        return match (found, kind) {
-            (None, Kind::Fix) => Ok(None),
-            (None, _) => Err(format!(
-                "`{name}`: a branch under `{}` is named `{}<package>-X.Y.Z`, the package one of \
-                 {packages} (docs/branching.md)",
-                kind.prefix(),
-                kind.prefix()
-            )),
-            (Some((_, version)), Kind::Hotfix) if numbers(&version).is_some_and(|v| v.2 == 0) => {
-                Err(format!(
-                    "`{name}`: a hotfix is a PATCH, X.Y.Z with Z above 0; a new MINOR or MAJOR \
-                     is stabilised on a `release/` branch (docs/branching.md)"
-                ))
-            }
-            (Some((package, version)), kind) => Ok(Some(Named {
-                kind,
-                package,
-                version,
-            })),
-        };
-    }
-    Ok(None)
-}
-
-/// The branch's name checked against the versions of the tree at `root`.
-/// The package is never past the version of the name: below it, the
-/// branch is being worked on; at it, the branch is the release (for a
-/// `release/` or `hotfix/` branch, the changelog then has its section).
-/// What is printed: `<kind> <package> <version of the name>`, or `topic`.
+/// What a branch releases, by its name (`crate::branches::parse`), checked
+/// against the versions and changelogs of the tree at `root`:
+///
+/// - `release/<package>-X.Y.Z` and `hotfix/<package>-X.Y.Z`: the package
+///   is never past X.Y.Z. Below it, the branch is being worked on; at it,
+///   the branch is the release, and the changelog has its section. Prints
+///   `release <package> X.Y.Z` or `hotfix <package> X.Y.Z`.
+/// - `release/<any other name>`: a release of every package whose version
+///   is bumped on it, as from `main`; every package released before has a
+///   section for its version (what `cargo xtask check` asks too). Prints
+///   `coordinated`.
+/// - Any other name releases nothing by its name: prints `none`. (`main`
+///   releases by the rules of the release workflow.)
 pub fn check_branch(root: &Path, name: &str) -> Result<String, String> {
-    let Some(named) = parse_branch(name)? else {
-        return Ok("topic".to_string());
+    let name = name.strip_prefix("refs/heads/").unwrap_or(name);
+    let (kind, package, named) = match branches::parse(name)? {
+        Branch::PackageRelease { package, version } => ("release", package, version),
+        Branch::Hotfix { package, version } => ("hotfix", package, version),
+        Branch::Coordinated => {
+            let found = problems(root);
+            if !found.is_empty() {
+                return Err(format!(
+                    "`{name}` releases every package whose version is bumped on it, and:\n{}",
+                    found.join("\n")
+                ));
+            }
+            return Ok("coordinated".to_string());
+        }
+        Branch::Main | Branch::Work(_) | Branch::Other => return Ok("none".to_string()),
     };
     let package = PACKAGES
         .iter()
-        .find(|package| package.name == named.package)
-        .expect("parse_branch returns a name of PACKAGES");
+        .find(|p| p.name == package)
+        .expect("parse returns a name of PACKAGES");
     let version = package.version(root)?;
-    let name = name.strip_prefix("refs/heads/").unwrap_or(name);
-    if numbers(&version) > numbers(&named.version) {
+    if numbers(&version) > numbers(&named) {
         return Err(format!(
-            "`{name}`: {} says {} {version}, past {}: a branch is named for the release it \
+            "`{name}`: {} says {} {version}, past {named}: a branch is named for the release it \
              leads to (docs/branching.md)",
             package.file(),
             package.name,
-            named.version
         ));
     }
-    if named.kind != Kind::Fix && version == named.version {
+    if version == named {
         let text = read(root, package.changelog)?;
         if !sections(&text)
             .iter()
@@ -264,17 +219,12 @@ pub fn check_branch(root: &Path, name: &str) -> Result<String, String> {
             ));
         }
     }
-    let kind = match named.kind {
-        Kind::Release => "release",
-        Kind::Hotfix => "hotfix",
-        Kind::Fix => "fix",
-    };
-    Ok(format!("{kind} {} {}", named.package, named.version))
+    Ok(format!("{kind} {} {named}", package.name))
 }
 
 /// `X.Y.Z`, three numbers: what SemVer calls a release (no pre-release, no
 /// build metadata, which the project does not use).
-fn is_version(text: &str) -> bool {
+pub(crate) fn is_version(text: &str) -> bool {
     let parts: Vec<&str> = text.split('.').collect();
     parts.len() == 3
         && parts
@@ -456,63 +406,6 @@ mod tests {
         assert_eq!(PACKAGES[4].tag("1.2.3"), "bindings/go/v1.2.3");
     }
 
-    fn named(kind: Kind, package: &'static str, version: &str) -> Option<Named> {
-        Some(Named {
-            kind,
-            package,
-            version: version.to_string(),
-        })
-    }
-
-    #[test]
-    fn a_branch_name_says_its_package_and_version() {
-        assert_eq!(
-            parse_branch("release/rust-0.2.0"),
-            Ok(named(Kind::Release, "rust", "0.2.0"))
-        );
-        assert_eq!(
-            parse_branch("refs/heads/hotfix/python-1.4.2"),
-            Ok(named(Kind::Hotfix, "python", "1.4.2"))
-        );
-        assert_eq!(
-            parse_branch("fix/go-0.1.1"),
-            Ok(named(Kind::Fix, "go", "0.1.1"))
-        );
-        assert_eq!(
-            parse_branch("fix/c-0.2.0"),
-            Ok(named(Kind::Fix, "c", "0.2.0"))
-        );
-        // Anything else is a topic branch.
-        for topic in [
-            "main",
-            "feat/locate-by-name",
-            "docs/branching",
-            "fix/a-crash-in-decode",
-            "fix/rust-0.1",
-            "releases/rust-0.2.0",
-            "my-release/rust-0.2.0",
-        ] {
-            assert_eq!(parse_branch(topic), Ok(None), "{topic}");
-        }
-    }
-
-    #[test]
-    fn a_release_or_hotfix_branch_outside_the_form_is_refused() {
-        for wrong in [
-            "release/rust",
-            "release/rust-0.2",
-            "release/rust-v0.2.0",
-            "release/ruby-1.0.0",
-            "release/0.2.0",
-            "hotfix/java-01.0.1",
-            "hotfix/bindings/go-0.1.1",
-            // A hotfix is a PATCH.
-            "hotfix/c-0.2.0",
-        ] {
-            assert!(parse_branch(wrong).is_err(), "{wrong}");
-        }
-    }
-
     /// A tree with the crate's manifest and changelog, as `check_branch`
     /// reads them.
     fn tree(version: &str, changelog: &str) -> std::path::PathBuf {
@@ -562,48 +455,60 @@ mod tests {
             check_branch(&bumped, "hotfix/rust-0.2.1"),
             Ok("hotfix rust 0.2.1".to_string())
         );
-        // A topic branch is not checked.
-        assert_eq!(
-            check_branch(&unsectioned, "feat/x"),
-            Ok("topic".to_string())
-        );
+        // Other names release nothing by their name; `fix/` is free.
+        for name in ["feature/x", "fix/rust-0.1.9", "main", "patch-1"] {
+            assert_eq!(check_branch(&unsectioned, name), Ok("none".to_string()));
+        }
+        // A 0.10.0 is after a 0.9.0: numbers, not text.
+        let ten = tree("0.10.0", "# Changelog\n\n## [Unreleased]\n");
+        assert!(check_branch(&ten, "release/rust-0.9.0").is_err());
+        assert!(check_branch(&ten, "release/rust-0.10.1").is_ok());
+        // A name out of form is refused (crate::branches has every case).
+        assert!(check_branch(&bumped, "release/rust-0.2").is_err());
+        assert!(check_branch(&bumped, "hotfix/c-0.2.0").is_err());
         fs::remove_dir_all(bumped).unwrap();
         fs::remove_dir_all(unsectioned).unwrap();
-    }
-
-    #[test]
-    fn a_fix_branch_does_not_aim_behind_its_package() {
-        let dir = tree("0.2.0", "# Changelog\n\n## [Unreleased]\n");
-        assert_eq!(
-            check_branch(&dir, "fix/rust-0.2.1"),
-            Ok("fix rust 0.2.1".to_string())
-        );
-        // A fix branch needs no changelog section: it is not a release.
-        assert_eq!(
-            check_branch(&dir, "fix/rust-0.2.0"),
-            Ok("fix rust 0.2.0".to_string())
-        );
-        let error = check_branch(&dir, "fix/rust-0.1.9").unwrap_err();
-        assert!(error.contains("past 0.1.9"), "{error}");
-        // 0.10.0 is after 0.9.0: numbers, not text.
-        let ten = tree("0.10.0", "# Changelog\n\n## [Unreleased]\n");
-        assert!(check_branch(&ten, "fix/rust-0.9.0").is_err());
-        assert!(check_branch(&ten, "fix/rust-0.10.1").is_ok());
-        fs::remove_dir_all(dir).unwrap();
         fs::remove_dir_all(ten).unwrap();
     }
 
     #[test]
+    fn a_release_of_several_packages_asks_the_changelog_of_each() {
+        // The repository today: every package has what `check` asks.
+        assert_eq!(
+            check_branch(&root(), "release/kmip-3.1"),
+            Ok("coordinated".to_string())
+        );
+        // A tree where the crate is at 0.2.1, released before (it has a
+        // section for 0.2.0), and has no section for 0.2.1.
+        let unsectioned = tree(
+            "0.2.1",
+            "# Changelog\n\n## [Unreleased]\n\n## [0.2.0] - 2027-01-04\n\n- a\n",
+        );
+        let error = check_branch(&unsectioned, "release/2027-03").unwrap_err();
+        assert!(
+            error.contains("releases every package whose version is bumped on it"),
+            "{error}"
+        );
+        assert!(
+            error.contains("version 0.2.1 has no section `## [0.2.1] - <date>`"),
+            "{error}"
+        );
+        fs::remove_dir_all(unsectioned).unwrap();
+    }
+
+    #[test]
     fn the_branches_of_the_repository_today() {
-        // Whatever the versions are, a topic branch passes and a release
-        // branch of each package's own version names it back.
-        assert_eq!(check_branch(&root(), "main"), Ok("topic".to_string()));
+        // Whatever the versions are, a release branch of each package's
+        // next PATCH names it back (not bumped yet: no section asked).
+        assert_eq!(check_branch(&root(), "main"), Ok("none".to_string()));
         for package in &PACKAGES {
             let version = package.version(&root()).unwrap();
-            let name = format!("fix/{}-{version}", package.name);
+            let (x, y, z) = numbers(&version).unwrap();
+            let next = format!("{x}.{y}.{}", z + 1);
+            let name = format!("release/{}-{next}", package.name);
             assert_eq!(
                 check_branch(&root(), &name),
-                Ok(format!("fix {} {version}", package.name))
+                Ok(format!("release {} {next}", package.name))
             );
         }
     }

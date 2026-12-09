@@ -1,0 +1,47 @@
+name: Branches
+
+# The branch model (docs/branching.md; decision 0027): a pull request comes
+# from a branch named release/, hotfix/<package>-X.Y.Z, fix/, feature/,
+# chore/, doc/ or dependabot/, and goes into main, a release/ branch or a
+# hotfix/ branch only from the names each accepts. The job `branch names`
+# is the check the rulesets of main, release/ and hotfix/ require; the
+# rules are written once, in crates/xtask/src/branches.rs, and this job
+# runs them: `cargo xtask branches check`. branches-close.yml closes a pull
+# request between branches that are not allowed as soon as it is opened.
+
+on:
+  pull_request:
+    # edited: a pull request moved to another base is checked again (the
+    # result of the old base would otherwise stay on the commit).
+    types: [opened, synchronize, reopened, edited]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  names:
+    name: branch names
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # A hotfix/ branch fixes a published version: the check looks
+          # for the tag of that version.
+          fetch-tags: true
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: The pull request goes between branches the model allows
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          BASE_REF: ${{ github.base_ref }}
+        run: cargo xtask branches check --head "$HEAD_REF" --base "$BASE_REF"

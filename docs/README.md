@@ -61,7 +61,7 @@ For whoever approves a dependency: security, legal, architecture, risk.
 | [evaluating/licensing.md](evaluating/licensing.md) | Apache-2.0, the dependencies' licences, third-party content, cryptography. |
 | [evaluating/governance.md](evaluating/governance.md) | Who maintains it, releases and stability, support, privacy. |
 | [releases.md](releases.md) | The versions of each package, the ABI of the C library, what a release contains and how to check a download. |
-| [branching.md](branching.md) | The branches, how changes are reviewed, and what is protected. |
+| [branching.md](branching.md) | The branches and their names, where each may be merged, how changes are reviewed, and what is protected. |
 | [`SECURITY.md`](../SECURITY.md) | How to report a vulnerability. |
 
 ## I work on it
@@ -69,7 +69,7 @@ For whoever approves a dependency: security, legal, architecture, risk.
 | Read | When |
 |---|---|
 | [`CONTRIBUTING.md`](../CONTRIBUTING.md) | Before the first change: setting up, the rules, the checks to run, the sign-off, how a pull request is reviewed. |
-| [branching.md](branching.md) | Which branch to work on; stabilising a release, fixing a released version; what GitHub enforces. |
+| [branching.md](branching.md) | Which branch to work on and what to name it (`feature/`, `fix/`, `doc/`, `chore/`); where each may be merged; stabilising a release, fixing a released version; what checks the names and what GitHub enforces. |
 | [`CODE_OF_CONDUCT.md`](../CODE_OF_CONDUCT.md) | How everyone who takes part behaves, and how to report what does not. |
 | [architecture.md](architecture.md) | You want to know where something lives and how a request flows. |
 | [versioning.md](versioning.md) | You touch anything that differs between KMIP 2.0, 2.1 and 3.0 (almost everything). |

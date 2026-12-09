@@ -148,8 +148,9 @@ key from a certificate.
 
 ## What CI checks
 
-Eight workflows in [`.github/workflows/`](../../.github/workflows). The
-ones that matter here:
+Nine workflows in [`.github/workflows/`](../../.github/workflows) check
+changes; two more make releases and close pull requests between branches
+the branch model does not allow. The ones that matter here:
 
 | Workflow | What it checks | When |
 |---|---|---|
@@ -167,15 +168,22 @@ The rules the workflows themselves keep
   (and the repository's settings refuse an action that is not);
 - `permissions` are `contents: read`, or nothing; only the two analysis
   jobs may write, and only security findings; in the release workflow,
-  only the job that makes the tags and releases writes them;
+  only the job that makes the tags and releases writes them; and
+  `branches-close.yml` may comment on and close pull requests
+  (`pull-requests: write`), nothing else;
 - checkouts do not keep the token (`persist-credentials: false`);
 - no workflow that checks a change uses a secret: the only secrets are
   the registries', given to the release workflow's registry jobs in their
   environments, after the maintainer's approval
   ([releases](../releases.md#environments-and-secrets));
 - a pull request, from a fork too, runs with a read-only token and no
-  secret (`pull_request`, never `pull_request_target`), and the first one
-  of a new contributor waits for the maintainer's approval;
+  secret (`pull_request`), and the first one of a new contributor waits
+  for the maintainer's approval. One workflow runs on
+  `pull_request_target`, [`branches-close.yml`](../../.github/workflows/branches-close.yml),
+  to close a pull request between branches that are not allowed: it
+  checks nothing out, runs no code of the pull request, has no secret, and
+  reads only the two branch names, through the environment
+  ([branching](../branching.md#what-checks-the-names));
 - cargo runs with `--locked`.
 
 What is not checked: CodeQL analyses Rust and the workflows, not the Java,
@@ -183,7 +191,8 @@ Python, Go or C in the repository. The maintainer commits to `main`
 directly (contributions come as pull requests), so for his changes the
 checks run after a commit lands, not before, and no second person reviews
 them ([governance](governance.md#how-changes-are-made)). The `release/`
-and `hotfix/` branches and the release tags are protected
+and `hotfix/` branches and the release tags are protected, and a pull
+request into `main` must pass the check of the branch model
 ([what GitHub enforces](../branching.md#what-github-enforces)).
 
 ## What does not exist

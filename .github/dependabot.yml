@@ -7,6 +7,11 @@
 # A new version waits a week before it is proposed (cooldown): a release
 # that is pulled or found malicious in its first days is not proposed.
 # docs/evaluating/supply-chain.md says what each dependency is for.
+#
+# Its branches are named dependabot/<ecosystem>/..., which the branch model
+# accepts (docs/branching.md, "What checks the names"): keep the default
+# separator, `/`; a pull-request-branch-name.separator of `-` would give
+# names the check `branch names` refuses.
 
 version: 2
 

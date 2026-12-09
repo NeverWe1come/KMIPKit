@@ -264,7 +264,8 @@ Eight workflows in [`.github/workflows/`](../.github/workflows), all on
 every push to `main` and to the branches releases are made from
 (`release/*`, `hotfix/*`: [branching](branching.md#what-runs-where)), on
 every pull request and on a schedule (what
-breaks without a commit: a new Rust, a new OpenSSL, a new advisory). The
+breaks without a commit: a new Rust, a new OpenSSL, a new advisory). A
+ninth, `branches.yml`, runs on pull requests only. The
 systems are GitHub's hosted runners for Linux, macOS and Windows
 ([platforms.md](platforms.md#where-it-is-tested)).
 
@@ -278,9 +279,14 @@ systems are GitHub's hosted runners for Linux, macOS and Windows
 | `fuzz.yml` | The fuzzers of `fuzz/`: a minute each on every change, ten every night. | Nightly; by hand |
 | `zizmor.yml` | The workflows themselves: permissions, actions pinned to a commit, injection. | Weekly |
 | `codeql.yml` | CodeQL on the Rust code and on the workflows. | Weekly |
+| `branches.yml` | **branch names**: the pull request comes from a branch name the branch model allows, into a branch that takes it, and a `hotfix/` branch fixes a published version (`cargo xtask branches check`: [branching](branching.md#what-checks-the-names)). | Only on pull requests |
 
-A ninth workflow, [`release.yml`](../.github/workflows/release.yml), checks
-nothing of its own: it makes the releases. It runs when the five above
+Two more check nothing of their own.
+[`branches-close.yml`](../.github/workflows/branches-close.yml) closes,
+with a comment that gives the rules, a pull request opened between
+branches the branch model does not allow
+([branching](branching.md#what-checks-the-names)).
+[`release.yml`](../.github/workflows/release.yml) makes the releases. It runs when the five above
 that a release waits for (CI, Java, Python, Go, Dependencies) have all
 succeeded on a commit of `main`, `release/*` or `hotfix/*`, or by hand. It compares the C headers
 with those of the last C release (`cargo xtask ffi --since`), builds the
@@ -301,8 +307,12 @@ The rules the workflows keep, so that a new one keeps them too:
   a tag that can be moved.
 - `permissions` are the least the job needs, and a checkout does not keep
   the token (`persist-credentials: false`).
-- Pull requests run with `pull_request`, never `pull_request_target`: from
-  a fork, with a read-only token and no secret.
+- Pull requests run with `pull_request`: from a fork, with a read-only
+  token and no secret. The one exception is `branches-close.yml`, on
+  `pull_request_target` because only that event's token can close a
+  fork's pull request: it checks nothing out, runs no code of the pull
+  request, may only write to pull requests, and has its zizmor
+  suppression with the reason.
 - Cargo runs with `--locked`: CI tests the dependencies in `Cargo.lock`,
   not whatever is newest that day.
 - No workflow that checks a change has secrets; only the registry jobs of

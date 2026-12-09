@@ -1,45 +1,75 @@
 # Branches, pull requests and releases
 
-Which branch to work on, how a change reaches `main`, and how a release is
-stabilised or a released version fixed. The reasons are in
-[decision 0026](decisions/0026-branches-and-contributions.md); what a
-release is and how it is made, in [releases](releases.md).
+Which branch to work on, what it is named, where it may be merged, how a
+change reaches `main`, and how a release is stabilised or a released
+version fixed. The reasons are in
+[decision 0026](decisions/0026-branches-and-contributions.md) and
+[decision 0027](decisions/0027-branch-names-and-merges.md), which amends
+it; what a release is and how it is made, in [releases](releases.md).
 
 ## In short
 
-| Branch | What for | Cut from | Goes into | Who pushes |
+| Branch | What for | Cut from | Goes into, by pull request | Who pushes |
 |---|---|---|---|---|
 | `main` | Everything, first. Releases are normally made from it. | | | The maintainer directly, for now; everyone else by pull request |
-| Any other name: `feat/…`, `docs/…`, a fork's branch | A change | `main` | `main`, by pull request, squashed | Its author |
-| `release/<package>-X.Y.Z` | Stabilising a release while `main` takes other work | `main` | Fixes come into it by pull request; after the release it is merged back into `main` | The maintainer; others by pull request |
-| `hotfix/<package>-X.Y.Z` | An urgent fix of a released version (a PATCH) | The tag of that version | After the release, back into `main`, or the fix goes to `main` apart | The maintainer; others by pull request |
-| `fix/<package>-X.Y.Z` | A fix aimed at the release X.Y.Z | `main`, or the `release/` or `hotfix/` branch it is for | That branch, by pull request | Its author |
+| `feature/<name>` | New functionality | `main` | `main` | Its author |
+| `fix/<name>` | A fix | `main`, or the `release/` or `hotfix/` branch it is for | `main`, a `release/` or a `hotfix/` branch | Its author |
+| `doc/<name>` | Documentation | `main`, or the `release/` branch it is for | `main` or a `release/` branch | Its author |
+| `chore/<name>` | CI, dependencies, maintenance, tooling | `main`, or the `release/` branch it is for | `main` or a `release/` branch | Its author |
+| `dependabot/<name>` | Dependabot's own updates | Made by Dependabot | `main` (a `release/` or `hotfix/` branch accepts them too) | Dependabot |
+| `release/<package>-X.Y.Z` | Stabilising the release X.Y.Z of one package while `main` takes other work | `main` | After the release, back into `main` | The maintainer; others by pull request |
+| `release/<name>` (any other name) | Stabilising a release of several packages: every package whose version is bumped on it | `main` | After the release, back into `main` | The maintainer; others by pull request |
+| `hotfix/<package>-X.Y.Z` | An urgent fix of a published version (a PATCH) | The tag of that version | After the release, back into `main`, or the fix goes to `main` apart | The maintainer; others by pull request |
 
 `<package>` is one of `rust`, `c`, `java`, `python`, `go`, and X.Y.Z the
-version that package will have: `release/rust-0.2.0`, `hotfix/c-0.1.1`,
-`fix/python-0.1.1`. The tags these lead to are the packages' own
+version that package will have: `release/rust-0.2.0`, `hotfix/c-0.1.1`.
+The tags these lead to are the packages' own
 ([releases](releases.md#five-packages-five-versions)): `rust-v0.2.0`,
-`c-v0.1.1`, `python-v0.1.1`, `bindings/go/v0.1.1`.
+`c-v0.1.1`, `python-v0.1.1`, `bindings/go/v0.1.1`. `<name>` is free:
+`feature/locate-by-digest`, `fix/decode-crash`, `doc/branching`,
+`release/kmip-3.1`, `release/2027-03`.
 
-Most changes need only the first two rows. Most releases too: a release
-is still one commit to `main` ([making a release](releases.md#making-a-release)).
-The three named branches are for when `main` holds something that must not
-be released yet.
+A pull request comes **only** from a branch named like one of these
+(`main` excepted), and goes only where the next table allows. Any other
+name, `patch-1`, `feat/x`, `docs/x` or a fork's `main`, is refused
+([what checks the names](#what-checks-the-names)).
+
+Most changes need only `feature/`, `fix/`, `doc/` or `chore/` into
+`main`. Most releases too: a release is still one commit to `main`
+([making a release](releases.md#making-a-release)). The `release/` and
+`hotfix/` branches are for when `main` holds something that must not be
+released yet.
+
+## Which branch goes into which
+
+| Into | From | Why |
+|---|---|---|
+| `main` | `release/`, `hotfix/`, `fix/`, `feature/`, `chore/`, `doc/`, `dependabot/` | Everything reaches `main`: changes, and the release branches merged back. |
+| `release/...` | `fix/`, `chore/`, `doc/`, `dependabot/` | A release branch is a freeze. It takes only what the release needs to ship well: fixes, documentation, the release's own preparation (the version, the changelog, CI) and security updates. A feature that comes late goes into `main` and ships in the next version. |
+| `hotfix/...` | `fix/`, `dependabot/` | A hotfix is a published version and the fix it needs, and nothing else; Dependabot for a security update of that version. |
+| Any other branch (`feature/x`, `fix/y`, ...) | Anything | Not checked: those are working branches. What reaches `main`, a `release/` or a `hotfix/` branch from them is checked then. |
+
+`cargo xtask branches rules` prints the same rules.
 
 ## A change: a branch and a pull request
 
 ```sh
 git switch main && git pull
-git switch -c feat/locate-by-digest
+git switch -c feature/locate-by-digest
 # ... the change, with its tests, its documentation in every language, its changelog lines
-git commit -s                              # -s: the sign-off, below
-git push -u origin feat/locate-by-digest   # or to your fork
-gh pr create --base main                   # or on GitHub's page
+git commit -s                                  # -s: the sign-off, below
+git push -u origin feature/locate-by-digest    # or to your fork
+gh pr create --base main                       # or on GitHub's page
 ```
 
-- **The name** of a topic branch is free. `feat/`, `docs/`, `ci/`,
-  `refactor/` say what it is; `fix/` followed by anything but
-  `<package>-X.Y.Z` is a topic branch too.
+- **The name** says what the branch is: `feature/` for something new,
+  `fix/` for a fix, `doc/` for documentation alone, `chore/` for CI,
+  dependencies, maintenance or tooling. After the prefix the name is
+  free. From a fork too: GitHub's web editor proposes `patch-1`, which is
+  refused; name the branch before proposing the change. A branch with
+  another name is renamed (`git branch -m feature/x`,
+  `git push -u origin feature/x`) and the pull request opened again from
+  it: a pull request cannot change the branch it comes from.
 - **One subject per pull request.** What it must contain is the checklist
   of its template: tests, the documentation of every language it touches,
   a line in the changelog of each package it changes, no protocol number
@@ -55,8 +85,9 @@ gh pr create --base main                   # or on GitHub's page
   `git rebase --signoff origin/main` and a push with `--force-with-lease`.
 - **CI runs on it**, from a fork as from the repository: every workflow
   of [testing](testing.md#continuous-integration), with a read-only token
-  and no secret. The first pull request of someone who has never
-  contributed waits until the maintainer lets its workflows run.
+  and no secret, and the check `branch names`. The first pull request of
+  someone who has never contributed waits until the maintainer lets its
+  workflows run.
 - **Review.** GitHub asks the [code owners](../.github/CODEOWNERS) of what
   it changes. The maintainer reviews, asks for changes as comments, and
   merges when the checks pass.
@@ -70,14 +101,14 @@ gh pr create --base main                   # or on GitHub's page
 
 ## Stabilising a release: a `release/` branch
 
-When a package's next release (say Rust 0.2.0) needs time to settle while
-`main` takes changes that must not be in it:
+When a release (say Rust 0.2.0) needs time to settle while `main` takes
+changes that must not be in it:
 
 ```mermaid
 flowchart LR
-  m1["main"] --> m2["main: other work"] --> m3["main: merge of release/rust-0.2.0"]
+  m1["main"] --> m2["main: other work, features"] --> m3["main: merge of release/rust-0.2.0"]
   m1 -->|cut| r1["release/rust-0.2.0: fixes"]
-  f1["fix/rust-0.2.0"] -->|pull request| r1
+  f1["fix/decode-crash"] -->|pull request| r1
   r1 --> r2["release/rust-0.2.0: version 0.2.0, changelog<br/>tag rust-v0.2.0"]
   r2 -->|merge back| m3
 ```
@@ -91,10 +122,14 @@ flowchart LR
    git push -u origin release/rust-0.2.0
    ```
 
-2. **Fixes come into it by pull request**, from branches named
-   `fix/rust-0.2.0` (or any name), cut from it:
-   `gh pr create --base release/rust-0.2.0`. Only fixes: what is new goes
-   to `main`.
+2. **Only what the release needs comes into it**, by pull request: fixes
+   from `fix/` branches, documentation from `doc/`, the release's
+   preparation and CI from `chore/`, security updates from Dependabot,
+   each cut from the release branch (`git switch -c fix/decode-crash
+   release/rust-0.2.0`) and proposed to it
+   (`gh pr create --base release/rust-0.2.0`). No `feature/` branch: the
+   branch is a freeze, and what is new goes to `main`, for the next
+   version.
 3. **The release is its last commit**, as on `main`: the version bumped
    to 0.2.0 in [the package's file](releases.md#five-packages-five-versions)
    and the lines of *Unreleased* moved under `## [0.2.0] - <date>` in its
@@ -113,12 +148,33 @@ flowchart LR
 5. **The branch stays**: it cannot be deleted. With the tag, it is the
    record of what was stabilised.
 
-A release branch releases **its package and no other**: a change of
-another package's version on it is ignored by the release workflow.
+A branch `release/<package>-X.Y.Z` releases **its package and no other**,
+and only at X.Y.Z: a change of another package's version on it is
+ignored by the release workflow.
+
+### A release of several packages: `release/<name>`
+
+When several packages are released together (a new KMIP version that
+reaches the crate, the C library and the three bindings, or the releases
+of one month), the branch takes a name of its own instead of a package's:
+`release/kmip-3.1`, `release/2027-03`. It is cut, fed, merged back and
+kept as above. What it releases is what `main` would: **every package
+whose version is bumped on it** and has no tag yet, each above its last
+release, each with the section of its version in its changelog (the
+release workflow and `cargo xtask release branch` refuse a package
+released before whose version has no section).
+
+The name must not start like a package's release: `release/rust-0.2`,
+`release/rust-v0.2.0`, `release/rust` and `release/go-live` are refused,
+as a release of one package written wrong, so that a typing mistake does
+not release every bumped package. Keep the name to one level
+(`release/kmip-3.1`, not `release/kmip/3.1`): the registries'
+environments accept `release/*`, where `*` does not match `/`, for a
+release started by hand ([releases](releases.md#environments-and-secrets)).
 
 ## Fixing a released version: a `hotfix/` branch
 
-When a released version needs a fix now, and `main` holds changes that
+When a published version needs a fix now, and `main` holds changes that
 must not go out with it. The branch starts from **the tag of the release
 it fixes**, so that it holds exactly that release:
 
@@ -128,17 +184,22 @@ git switch -c hotfix/c-0.1.1 c-v0.1.0
 git push -u origin hotfix/c-0.1.1
 ```
 
-Then as for a release branch: the fix, by pull request from a
-`fix/c-0.1.1` branch (or committed by the maintainer); the bump to 0.1.1
-and its changelog section, last; the release workflow releases `c-v0.1.1`.
-X.Y.Z is a PATCH: its last number is above 0.
+The name is strict: `hotfix/<package>-X.Y.Z`, Z above 0 (a PATCH), and a
+tag of that package for X.Y.W with W below Z must exist (`c-v0.1.0`
+here): a hotfix fixes what was published. What is not released yet is
+fixed on a `fix/` branch, into `main` or its `release/` branch.
+
+Then as for a release branch: the fix, by pull request from a `fix/`
+branch cut from it (or committed by the maintainer), and Dependabot's
+security updates; nothing else. The bump to 0.1.1 and its changelog
+section come last; the release workflow releases `c-v0.1.1`.
 
 After the release:
 
 | `main`'s version of the package | What happens to the fix |
 |---|---|
 | Still in the same MINOR line (0.1.x): `main` has not released 0.2.0 | Merge the branch back into `main`, with a merge commit, as for a release branch. |
-| Already past it (0.2.0 released) | Do not merge the branch back. The fix reaches `main` by a pull request of its own, if `main` still has the bug: cherry-pick it (`git cherry-pick -x <commit>`) onto a branch from `main`. |
+| Already past it (0.2.0 released) | Do not merge the branch back. The fix reaches `main` by a pull request of its own, if `main` still has the bug: cherry-pick it (`git cherry-pick -x <commit>`) onto a `fix/` branch from `main`. |
 
 ### A fix of an older MINOR
 
@@ -168,44 +229,98 @@ binding there is the released one
 what the fix needs). Each branch releases its own package; the Python
 release's notes name the C release.
 
-## Aimed at a release: a `fix/` branch
+## Working branches: `fix/`, `feature/`, `chore/`, `doc/`
 
-A working branch for a fix that is to be in the release X.Y.Z: cut from
-the branch it will go into (`main`, `release/rust-0.2.0` or
-`hotfix/c-0.1.1`), merged into it by pull request, deleted after. Its
-author may rebase and force-push it. The name tells the reviewer where it
-is going; CI checks that the package has not already passed that version.
+Cut from the branch they will go into, merged into it by pull request,
+deleted after. Their author may rebase and force-push them; nothing
+protects them. A pull request into one of them (two people working on a
+feature, say) is not checked: what protects `main` and the releases is
+the check on the pull request that finally goes there.
 
 ## What checks the names
 
-`cargo xtask release branch <name>` checks a branch's name against the
-versions and changelogs of the tree, and prints what it found:
+GitHub cannot refuse a branch name in this repository: a ruleset rule on
+branch names (`branch_name_pattern`) is refused on the free plan of a
+personal account (HTTP 422, tried on 2026-12-09). So the names are
+enforced where they matter, on the pull request, by three things:
+
+**The check `branch names`**: the job of
+[`branches.yml`](../.github/workflows/branches.yml), on every pull
+request (opened, pushed to, reopened, or moved to another base), from a
+fork as from the repository. It runs
+`cargo xtask branches check --head <branch> --base <branch>`, which fails
+with the rules when the pull request is not allowed. The rulesets of
+`main`, `release/` and `hotfix/` require it
+([what GitHub enforces](#what-github-enforces)). The same command in a
+clone:
 
 ```sh
-cargo xtask release branch "$(git branch --show-current)"
+git fetch --tags
+cargo xtask branches check --head "$(git branch --show-current)" --base main
 ```
+
+| The pull request | Passes when |
+|---|---|
+| Into `main`, a `release/` or a `hotfix/` branch | It comes from a name of [the table](#which-branch-goes-into-which) that the branch it goes into takes. |
+| From or into `release/<package>-X.Y.Z` | The version is X.Y.Z, three numbers; `release/<anything else>` is a release of several packages, unless it starts like a package's release (`release/rust-0.2`, `release/rust`: refused). |
+| From or into `hotfix/<package>-X.Y.Z` | Z is above 0, and a tag of the package for X.Y.W, W below Z, exists (`c-v0.1.0` for `hotfix/c-0.1.1`; for Go, `bindings/go/v0.1.0`). |
+| Into any other branch | Always: not checked. |
+
+**The workflow that closes a refused pull request**,
+[`branches-close.yml`](../.github/workflows/branches-close.yml): when a
+pull request is opened or reopened from a name its target does not take,
+it comments with the rules and closes it, so that nobody reviews what
+cannot be merged. It looks at the two prefixes only (the form of a
+`release/` or `hotfix/` name and the hotfix's tag are left to the check).
+It runs on `pull_request_target`, which has the token that can close a
+fork's pull request, and so it checks nothing out and runs no code of the
+pull request: it reads the two names from the event and calls `gh`. It
+cannot run `cargo xtask` either, so it holds the table as three lines of
+data, which a test of `crates/xtask` compares with the Rust table on
+every CI run. It does not run when a pull request's base is changed; the
+check does, and fails.
+
+**`cargo xtask release branch <name>`** checks what a `release/` or
+`hotfix/` branch releases against the versions and changelogs of the
+tree, and prints it:
 
 | Name | Passes when | Prints |
 |---|---|---|
-| `release/<package>-X.Y.Z`, `hotfix/<package>-X.Y.Z` | The package is not past X.Y.Z; once at X.Y.Z (the release), its changelog has `## [X.Y.Z]`. A hotfix's Z is above 0. | `release rust 0.2.0` |
-| `fix/<package>-X.Y.Z` | The package is not past X.Y.Z. | `fix c 0.1.1` |
-| A `release/` or `hotfix/` name of another form | Never: `release/rust`, `release/rust-v0.2.0`, `hotfix/c-0.2.0` (not a PATCH) | |
-| Anything else | Always | `topic` |
+| `release/<package>-X.Y.Z`, `hotfix/<package>-X.Y.Z` | The package is not past X.Y.Z; once at X.Y.Z (the release), its changelog has `## [X.Y.Z]`. | `release rust 0.2.0`, `hotfix c 0.1.1` |
+| `release/<any other name>` | Every package released before has the section of its version in its changelog. | `coordinated` |
+| A `release/` or `hotfix/` name of another form | Never: `release/rust-0.2`, `hotfix/urgent`, `hotfix/c-0.2.0` (not a PATCH) | |
+| Anything else | Always | `none` |
 
 CI runs it in the job `fmt, clippy, doc, repository rules`: on a push,
 for the branch; on a pull request, for the branch it goes into and the
 one it comes from (unless from a fork), against the tree the merge would
-make. The release workflow runs it before it releases from a `release/` or
-`hotfix/` branch.
+make. The release workflow runs it before it releases from a `release/`
+or `hotfix/` branch.
+
+**What this does not stop.** Anyone with write access to the repository
+can still create and push a branch with any name, `release/` and
+`hotfix/` ones of a wrong form included, and anyone can in a fork. Such a
+branch cannot be merged into `main`, a `release/` or a `hotfix/` branch
+by a pull request: the check fails and the rulesets require it. The
+maintainer, as administrator, may go around the check (he pushes to
+`main` directly, and may merge a pull request whose check failed); that
+is his call, and GitHub records it. Today the maintainer is the only one
+with write access.
+
+**Dependabot's branches** are named `dependabot/<ecosystem>/...`
+(`dependabot/cargo/...`, `dependabot/github_actions/...`). GitHub does not
+let the prefix change; [`.github/dependabot.yml`](../.github/dependabot.yml)
+keeps the default separator `/`, which the check needs.
 
 ## What runs where
 
 | Branch | CI, Java, Python, Go, Dependencies, Fuzz, CodeQL, zizmor | Release workflow |
 |---|---|---|
 | `main` | On every push | Releases every package whose version is new |
-| `release/*`, `hotfix/*` | On every push | Releases the branch's package, once at the branch's version |
-| A pull request, into any branch | On every push to it (with no secret, from a fork too) | Never |
-| Anything else (`fix/*`, topic branches) | Only through their pull request, or by hand (`gh workflow run ci.yml --ref <branch>`) | Never (a dry run by hand: [releases](releases.md#making-a-release)) |
+| `release/<package>-X.Y.Z`, `hotfix/*` | On every push | Releases the branch's package, once at the branch's version |
+| `release/<any other name>` | On every push | Releases every package whose version is new, as `main` |
+| A pull request, into any branch | On every push to it (with no secret, from a fork too), and the check `branch names` | Never |
+| Anything else (`fix/*`, `feature/*`, `chore/*`, `doc/*`) | Only through their pull request, or by hand (`gh workflow run ci.yml --ref <branch>`) | Never (a dry run by hand: [releases](releases.md#making-a-release)) |
 
 Also on a schedule, on `main`: each workflow weekly, Dependencies and
 Fuzz every night, for what changes without a commit (a new compiler, a new
@@ -218,19 +333,21 @@ maintainer applies them with GitHub's API.
 
 | What | Rules | Who may go around them |
 |---|---|---|
-| `main` | **None for now**: the maintainer commits to it directly ([decision 0026](decisions/0026-branches-and-contributions.md)). Planned: changes by pull request with one approval and the code owners' review, the checks below, no force push, no deletion. | |
+| `main` | The check `branch names` passed (ruleset "main: branch names"). Nothing else **for now**: the maintainer commits to it directly ([decision 0026](decisions/0026-branches-and-contributions.md)). Planned: changes by pull request with one approval and the code owners' review, the checks below, no force push, no deletion. | The administrators (the maintainer), always: he pushes directly. Anyone else with write access can change `main` only by pull request, since a push cannot carry the check. |
 | `release/**`, `hotfix/**` | Never force-pushed, never deleted. | No one |
 | `release/**`, `hotfix/**` | Changed by pull request: one approval, the code owners' review, approval after the last push, conversations resolved, the checks below passed with the branch up to date. | The administrators (the maintainer), who may push directly |
-| `fix/**` and topic branches | None | |
+| `fix/**`, `feature/**`, `chore/**`, `doc/**` and every other branch | None | |
 | Tags `rust-v*`, `c-v*`, `java-v*`, `python-v*`, `bindings/go/v*` | Never moved, never deleted. | No one |
 | The same tags | Not restricted on creation: in a repository of a personal account GitHub does not let GitHub Actions go around a ruleset, so a rule on who creates them would stop the release workflow too. Anyone with write access could create one; the release workflow and the maintainer are the only ones who should. | |
+| Branch names | Not restricted on creation: GitHub refuses a rule on branch names on this plan. Enforced on pull requests by the check `branch names` ([what checks the names](#what-checks-the-names)). | |
 
-**The checks** a pull request needs (and that the planned rules of `main`
-will need): `CI passed`, `Java passed`, `Python passed`, `Go passed` (each
-the last job of its workflow, which passes only when every other job of
-the workflow did), `cargo-deny` (Dependencies) and `audit the workflows`
-(zizmor). They are the workflows a release waits for, and the audit of
-the workflows themselves.
+**The checks** a pull request into `release/` or `hotfix/` needs (and
+that the planned rules of `main` will need): `CI passed`, `Java passed`,
+`Python passed`, `Go passed` (each the last job of its workflow, which
+passes only when every other job of the workflow did), `cargo-deny`
+(Dependencies), `audit the workflows` (zizmor) and `branch names`. The
+first five are the workflows a release waits for; then the audit of the
+workflows themselves, and the branch model.
 
 **Repository settings**: squash and merge commits allowed, rebase merges
 not; branches deleted after their pull request is merged (not the
