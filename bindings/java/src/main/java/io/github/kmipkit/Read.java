@@ -38,6 +38,22 @@ final class Read {
         return pointer.reinterpret(Long.MAX_VALUE).getString(0, StandardCharsets.UTF_8);
     }
 
+    /**
+     * C text at {@code pointer} as its UTF-8 bytes, without its NUL; null for
+     * NULL. For a secret: an array can be filled with zeros, a String cannot.
+     */
+    static byte[] cTextBytes(MemorySegment pointer) {
+        if (pointer == null || pointer.equals(MemorySegment.NULL)) {
+            return null;
+        }
+        MemorySegment text = pointer.reinterpret(Long.MAX_VALUE);
+        long length = 0;
+        while (text.get(JAVA_BYTE, length) != 0) {
+            length++;
+        }
+        return text.asSlice(0, length).toArray(JAVA_BYTE);
+    }
+
     /** C text the library returned for the caller to free: read and freed. */
     static String ownedText(MemorySegment pointer) {
         try {

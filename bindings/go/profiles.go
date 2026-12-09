@@ -259,6 +259,7 @@ func settingValue(setting string, value uint32) any {
 // them to Options, CallOptions or a Batch (SetSettings), or changes a
 // connected client (Client.SetSettings). Negotiation is not here: it
 // belongs to the connection, and is agreed once, when it opens.
+// KeepUnreadAnswer is for diagnosing, not for a server: no profile sets it.
 type Settings struct {
 	// TagNames says how the tags of KMIP are written in JSON and XML.
 	TagNames TagNames
@@ -281,10 +282,17 @@ type Settings struct {
 	// UnreadableAttributes says what to do with an attribute of a response
 	// that cannot be read.
 	UnreadableAttributes UnreadableAttributes
+	// KeepUnreadAnswer is how many bytes of an answer that cannot be read
+	// the error keeps (Error.UnreadAnswer), at most UnreadAnswerMax: 0 says
+	// nothing; negative keeps nothing, which a call uses to turn off what
+	// the connection says, and which Client.Settings reads back for a
+	// connection told to keep nothing. It can hold secrets: for diagnosing
+	// a server only.
+	KeepUnreadAnswer int
 }
 
 // either is first, or second where first says nothing (0).
-func either[T ~uint32](first, second T) T {
+func either[T ~uint32 | ~int](first, second T) T {
 	if first != 0 {
 		return first
 	}
@@ -305,6 +313,7 @@ func (s Settings) Or(fallback Settings) Settings {
 		XMLNamespace:         either(s.XMLNamespace, fallback.XMLNamespace),
 		TextReading:          either(s.TextReading, fallback.TextReading),
 		UnreadableAttributes: either(s.UnreadableAttributes, fallback.UnreadableAttributes),
+		KeepUnreadAnswer:     either(s.KeepUnreadAnswer, fallback.KeepUnreadAnswer),
 	}
 }
 
@@ -313,12 +322,13 @@ func (s Settings) Or(fallback Settings) Settings {
 func (o *Options) SetSettings(s Settings) {
 	now := s.Or(Settings{o.TagNames, o.EnumerationNames, o.MaskNames, o.ExtensionNames,
 		o.JSONNumbers, o.JSONDateTimes, o.StructureTypes, o.XMLNamespace, o.TextReading,
-		o.UnreadableAttributes})
+		o.UnreadableAttributes, o.KeepUnreadAnswer})
 	o.TagNames, o.EnumerationNames, o.MaskNames, o.ExtensionNames = now.TagNames,
 		now.EnumerationNames, now.MaskNames, now.ExtensionNames
 	o.JSONNumbers, o.JSONDateTimes, o.StructureTypes, o.XMLNamespace = now.JSONNumbers,
 		now.JSONDateTimes, now.StructureTypes, now.XMLNamespace
 	o.TextReading, o.UnreadableAttributes = now.TextReading, now.UnreadableAttributes
+	o.KeepUnreadAnswer = now.KeepUnreadAnswer
 }
 
 // SetSettings sets the fields of the call that s says, over what they
@@ -326,12 +336,13 @@ func (o *Options) SetSettings(s Settings) {
 func (o *CallOptions) SetSettings(s Settings) {
 	now := s.Or(Settings{o.TagNames, o.EnumerationNames, o.MaskNames, o.ExtensionNames,
 		o.JSONNumbers, o.JSONDateTimes, o.StructureTypes, o.XMLNamespace, o.TextReading,
-		o.UnreadableAttributes})
+		o.UnreadableAttributes, o.KeepUnreadAnswer})
 	o.TagNames, o.EnumerationNames, o.MaskNames, o.ExtensionNames = now.TagNames,
 		now.EnumerationNames, now.MaskNames, now.ExtensionNames
 	o.JSONNumbers, o.JSONDateTimes, o.StructureTypes, o.XMLNamespace = now.JSONNumbers,
 		now.JSONDateTimes, now.StructureTypes, now.XMLNamespace
 	o.TextReading, o.UnreadableAttributes = now.TextReading, now.UnreadableAttributes
+	o.KeepUnreadAnswer = now.KeepUnreadAnswer
 }
 
 // SetSettings sets the fields of the batch that s says, over what they
@@ -339,12 +350,13 @@ func (o *CallOptions) SetSettings(s Settings) {
 func (b *Batch) SetSettings(s Settings) {
 	now := s.Or(Settings{b.TagNames, b.EnumerationNames, b.MaskNames, b.ExtensionNames,
 		b.JSONNumbers, b.JSONDateTimes, b.StructureTypes, b.XMLNamespace, b.TextReading,
-		b.UnreadableAttributes})
+		b.UnreadableAttributes, b.KeepUnreadAnswer})
 	b.TagNames, b.EnumerationNames, b.MaskNames, b.ExtensionNames = now.TagNames,
 		now.EnumerationNames, now.MaskNames, now.ExtensionNames
 	b.JSONNumbers, b.JSONDateTimes, b.StructureTypes, b.XMLNamespace = now.JSONNumbers,
 		now.JSONDateTimes, now.StructureTypes, now.XMLNamespace
 	b.TextReading, b.UnreadableAttributes = now.TextReading, now.UnreadableAttributes
+	b.KeepUnreadAnswer = now.KeepUnreadAnswer
 }
 
 // settingsToC writes s as the library takes it.
@@ -361,6 +373,7 @@ func settingsToC(s Settings) C.kmip_settings {
 		xml_namespace:         C.uint32_t(s.XMLNamespace),
 		text_reading:          C.uint32_t(s.TextReading),
 		unreadable_attributes: C.uint32_t(s.UnreadableAttributes),
+		keep_unread_answer:    C.int64_t(s.KeepUnreadAnswer),
 	}
 }
 
@@ -377,5 +390,6 @@ func settingsFromC(c *C.kmip_settings) Settings {
 		XMLNamespace:         XMLNamespace(c.xml_namespace),
 		TextReading:          TextReading(c.text_reading),
 		UnreadableAttributes: UnreadableAttributes(c.unreadable_attributes),
+		KeepUnreadAnswer:     int(c.keep_unread_answer),
 	}
 }

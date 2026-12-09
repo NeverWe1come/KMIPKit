@@ -365,6 +365,15 @@ def test_c_names_become_python_names() -> None:
         "(`Options.versions`), or not offer this encoding (`Options.encoding`). To see what it "
         "answers, `Client.send_raw` on a connection in TTLV gives the payload unread."
     )
+    # The hint of an answer that cannot be read: the setting that keeps it,
+    # and what the error gives it with.
+    assert in_python(
+        "`keep_unread_answer` in `kmip_options` or `kmip_call` keeps its start in the "
+        "error (`kmip_error_unread_answer`); `kmip_error_correlation_value`."
+    ) == (
+        "`keep_unread_answer` in `Options` or `Call` keeps its start in the "
+        "error (`KmipError.unread_answer`); `KmipError.correlation_value`."
+    )
     # A group of constants, as the library names any of them.
     assert in_python("not one of KMIP_ENCODING_*; not one of KMIP_VERSION_*; KMIP_NO_SUCH_*") == (
         "not one of Encoding.*; not one of Version.*; KMIP_NO_SUCH_*"

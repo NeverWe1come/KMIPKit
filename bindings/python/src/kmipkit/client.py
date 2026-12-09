@@ -364,6 +364,14 @@ class Options:
             namespace.
         text_reading: `TextReading`: how strictly a response in JSON or XML
             is read.
+        keep_unread_answer: Keep the start of an answer that arrives whole
+            and cannot be read (TTLV that is not valid, JSON or XML that is
+            not KMIP) in the `InvalidResponse`, where
+            `KmipError.unread_answer` gives it: up to this many bytes,
+            never more than `UnreadAnswer.MAX` (1 MiB). 0, the default, or
+            negative: nothing, unless a `Call` says otherwise; no profile
+            sets it. The answer can hold secrets (keys, passwords): for
+            diagnosing a server only.
         negotiation: `Negotiation`: what the agreement on the version makes
             of an answer to *Discover Versions* it cannot read.
         profile: The server's `Profile`: its settings apply where these
@@ -412,6 +420,7 @@ class Options:
     structure_types: int = 0
     xml_namespace: int = 0
     text_reading: int = 0
+    keep_unread_answer: int = 0
     negotiation: int = 0
     profile: Profile | None = None
     retry: Retry | None = None
@@ -560,6 +569,7 @@ def options_to_c(options: Options, keep: _convert.Keep) -> tuple[Any, Any]:
         "structure_types",
         "xml_namespace",
         "text_reading",
+        "keep_unread_answer",
         "negotiation",
         "connection",
     ):
@@ -791,7 +801,10 @@ class Client(Operations):
         Nothing is taken out of the payload or rewritten:
         `UnreadableAttributes.KEEP` does not set attributes apart here,
         whether the call, the connection or its profile says it; the settings
-        of JSON and XML still say how the message is written and read."""
+        of JSON and XML still say how the message is written and read. An
+        answer that is not a message it can read is an `InvalidResponse`, as
+        for `send`, which keeps its start in `KmipError.unread_answer` if
+        `keep_unread_answer` says so."""
         _convert.check_request(request)
         keep = _convert.Keep()
         payload = c_void_p()

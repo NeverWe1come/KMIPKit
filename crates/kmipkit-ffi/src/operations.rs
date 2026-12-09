@@ -186,6 +186,11 @@ pub struct kmip_call {
     pub text_reading: u32,
     /// `KMIP_UNREADABLE_ATTRIBUTES_*`.
     pub unreadable_attributes: u32,
+    /// The most bytes of an answer that cannot be read kept in the error
+    /// (`kmip_error_unread_answer`), as `kmip_options.keep_unread_answer`
+    /// says: 0, what the connection says; negative, nothing. It can hold
+    /// secrets: for diagnosing a server only.
+    pub keep_unread_answer: i64,
 }
 
 /// What a `kmip_call` says, read.
@@ -238,6 +243,7 @@ pub(crate) fn settings_of(call: &kmip_call) -> Result<Settings, Failure> {
         xml_namespace: call.xml_namespace,
         text_reading: call.text_reading,
         unreadable_attributes: call.unreadable_attributes,
+        keep_unread_answer: call.keep_unread_answer,
     }
     .settings()
 }

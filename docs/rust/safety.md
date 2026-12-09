@@ -147,11 +147,13 @@ the program's to erase.
 | `{:?}` of a `Credential`, a `Ticket`, a `TlsConfig` | No password, key or ticket value. |
 | A trace event, `call.preview()`, `codec::describe(..)` | Every byte string and big integer as its size, passwords hidden. Names and identifiers are shown. |
 | `{}` of an `Error` | What was wrong (a tag, a type, an HTTP header line, OpenSSL's reason) and what the server said (its *Result Message*). Not the values of a request or a response. |
+| `{:?}` of an `Error`, of an `UnreadAnswer` | The same, and of an answer kept because it could not be read only its encoding and sizes (`bytes: <redacted>`). |
+| `error.unread_answer()`: `bytes()`, `text()` | **Everything** the server sent, as it arrived: only when the call was told to keep it (`keep_unread_answer`, off by default). Erased when the error is dropped. |
 | `{:?}` of a `ttlv::Ttlv` | **Everything, bytes included** (in hexadecimal), with the names of tags and enumeration values. A raw tree does not know which of its bytes are a key. |
 | `raw_ttlv.bytes()`, `raw_json.text()`, `raw_xml.text()` of a response | **Everything**: the message as it arrived. |
 
-So: log errors, events and typed values freely; never log a raw tree or a
-raw message. The raw trees a typed value can hold are few: a response's
+So: log errors, events and typed values freely; never log a raw tree, a
+raw message or a kept unread answer. The raw trees a typed value can hold are few: a response's
 `extensions` and `unread_attributes`, `Attribute::Other`,
 `Credential::Other` and the `fields` of a `PollResponse`. Print those with
 `kmipkit::codec::describe`, which hides what may be secret.

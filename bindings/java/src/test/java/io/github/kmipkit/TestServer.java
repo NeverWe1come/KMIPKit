@@ -17,7 +17,8 @@ import java.time.Duration;
  * once for all the tests: KMIP 2.1 over TLS and KMIP 3.0 over HTTPS on the
  * loopback interface, and (with {@code --echo}) the server that answers each
  * JSON or XML request with a failure whose message is the request as it
- * arrived. Built with cargo; the tests that need it are skipped
+ * arrived, and (with {@code --unreadable}) the server that answers every
+ * request with a message that cannot be read. Built with cargo; the tests that need it are skipped
  * when cargo is not there.
  */
 final class TestServer {
@@ -28,6 +29,11 @@ final class TestServer {
     final int httpsPort;
     /** The echo server: KMIP 2.1 only, JSON or XML straight over TLS. */
     final int echoPort;
+    /**
+     * The server whose answers cannot be read: KMIP 2.1 only, straight over
+     * TLS, in the encoding of the request.
+     */
+    final int unreadablePort;
     final Path directory;
     private final Process process;
     private final BufferedReader out;
@@ -50,6 +56,11 @@ final class TestServer {
             throw new IOException("the test server did not start its echo server: " + echo);
         }
         this.echoPort = Integer.parseInt(echo.substring("echo ".length()));
+        String unreadable = out.readLine();
+        if (unreadable == null || !unreadable.startsWith("unreadable ")) {
+            throw new IOException("the test server did not start its unreadable server: " + unreadable);
+        }
+        this.unreadablePort = Integer.parseInt(unreadable.substring("unreadable ".length()));
     }
 
     static Path repository() {
@@ -90,7 +101,8 @@ final class TestServer {
         String name = "kmipkit-test-server"
             + (System.getProperty("os.name").startsWith("Windows") ? ".exe" : "");
         Path directory = Files.createTempDirectory("kmipkit-java-test");
-        Process process = new ProcessBuilder(repository.resolve("target/debug").resolve(name).toString(), directory.toString(), "--echo")
+        Process process = new ProcessBuilder(repository.resolve("target/debug").resolve(name).toString(),
+                directory.toString(), "--echo", "--unreadable")
             .redirectError(ProcessBuilder.Redirect.INHERIT)
             .start();
         TestServer server = new TestServer(process, directory);
@@ -131,6 +143,14 @@ final class TestServer {
      */
     ClientOptions echoOptions(Encoding encoding) {
         return options().port(echoPort).encoding(encoding).versions(KmipVersion.V2_1);
+    }
+
+    /**
+     * Options for the server whose answers cannot be read, in
+     * {@code encoding}: one version, 2.1, so that connecting asks nothing.
+     */
+    ClientOptions unreadableOptions(Encoding encoding) {
+        return options().port(unreadablePort).encoding(encoding).versions(KmipVersion.V2_1);
     }
 
     boolean alive() {

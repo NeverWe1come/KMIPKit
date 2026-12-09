@@ -12,6 +12,7 @@ all is [`Diagnostics.java`](../../bindings/java/examples/Diagnostics.java).
 | Whether a request is valid, and what would be sent, without a server | `client.validateRequest(request)`, `client.previewRequest(request)`: [below](#checking-and-seeing-a-request-before-sending-it) |
 | What was sent and what came back | `ClientOptions.trace(...)`: [below](#a-trace-of-every-exchange) |
 | The exact bytes the server sent | `response.rawTtlv()`: [below](#the-message-as-it-arrived) |
+| An answer that could not be read | `keepUnreadAnswer(bytes)`, then `error.unreadAnswer()`: [below](#an-answer-that-cannot-be-read) |
 
 The failures met first, with what each looks like, are in
 [troubleshooting](troubleshooting.md).
@@ -181,6 +182,42 @@ what was found, and over TTLV the same request may be read
 ([diagnostics](../diagnostics.md#4-the-message-as-it-arrived)). `client.sendRaw` (and `AsyncPool.sendRaw`)
 returns the payload unread, every attribute in it
 ([requests](requests.md#a-response-the-library-will-not-read)).
+
+## An answer that cannot be read
+
+The [shared page](../diagnostics.md#5-an-answer-that-cannot-be-read) says what is kept, what is not, and why it is off by default.
+
+An answer that arrived whole and cannot be read, TTLV that is not valid
+or JSON or XML that is not KMIP, has no response to take it from, no trace
+event and no raw send that reads it. To see it, the client keeps its start
+in the exception, when told to:
+
+```java
+try {
+    client.query(new QueryRequest().queryFunctions(List.of(QueryFunction.QUERY_OPERATIONS)));
+} catch (KmipException error) {
+    System.err.println("error: " + error.getMessage());
+    error.unreadAnswer().ifPresent(answer -> {
+        System.err.println(answer);          // UnreadAnswer[encoding=JSON, length=93, kept=93, bytes=<redacted>]
+        System.err.println(answer.text());   // JSON and XML as text, TTLV in hexadecimal
+    });
+}
+```
+
+with `options.keepUnreadAnswer(4096)` when the client is made, or
+`new Call().keepUnreadAnswer(4096)` for one request
+([settings](settings.md#an-answer-that-cannot-be-read)). `answer.text()`
+ends with a line `[truncated: 4096 of 15000 bytes kept]` when only the
+start was kept; `answer.bytes()` is that start as it arrived, and
+`answer.length()` the length of the whole answer
+([exceptions](errors.md#the-answer-that-could-not-be-read)).
+
+It is off by default because the answer can hold secrets, a key or a
+password, and nothing hides them in it as the trace does: the message,
+the hint and `toString()` of the exception never show it, and what the
+program prints from it is the program's. Turn it on while diagnosing a
+server, not in production; do not log `text()`, and `answer.erase()` when
+done ([secrets](safety.md#secrets)).
 
 ## Without a server
 

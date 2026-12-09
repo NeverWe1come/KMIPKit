@@ -41,6 +41,12 @@ func TestInGo(t *testing.T) {
 				"To see what it answers, `Client.SendRaw` on a connection in TTLV gives the payload unread."},
 		{"`enumeration_names = KMIP_ENUMERATION_NAMES_HEXADECIMAL` in `kmip_options`",
 			"`EnumerationNames = EnumerationNamesHexadecimal` in `Options`"},
+		// An answer that cannot be read: the setting that keeps it, and
+		// where the error gives it.
+		{"`keep_unread_answer` in `kmip_options` or `kmip_call` keeps their start in the error " +
+			"(`kmip_error_unread_answer`), at most `KMIP_UNREAD_ANSWER_MAX` bytes",
+			"`KeepUnreadAnswer` in `Options` or `CallOptions` keeps their start in the error " +
+				"(`Error.UnreadAnswer`), at most `UnreadAnswerMax` bytes"},
 		// What has no Go counterpart, and what is not a name of the ABI,
 		// stays.
 		{"`kmip_buffer_free`, the server's own_word, `no_such_field`",

@@ -750,6 +750,7 @@ mod tests {
         let unreadable = Error::DecodeText {
             encoding: transport::Encoding::Json,
             error: kmipkit::codec::Error::new("ResponseMessage", "x"),
+            answer: None,
         };
         assert_eq!(unreadable.kind(), ErrorKind::InvalidResponse);
         assert_eq!(

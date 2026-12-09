@@ -62,6 +62,10 @@ class Servers:
     #: only, Discover Versions included): what the tests of the settings
     #: read to see what the client wrote.
     echo_port: int
+    #: The server that answers every request over TLS (KMIP 2.1), in the
+    #: request's encoding, with a message that cannot be read: what the
+    #: tests of `keep_unread_answer` read.
+    unreadable_port: int
     ca: Path
     certificate: Path
     key: Path
@@ -100,7 +104,7 @@ def servers(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Servers]:
     program = test_server()
     directory = tmp_path_factory.mktemp("servers")
     process = subprocess.Popen(
-        [str(program), str(directory), "--echo"],
+        [str(program), str(directory), "--echo", "--unreadable"],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         text=True,
@@ -110,11 +114,14 @@ def servers(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Servers]:
     assert ready == "ready"
     echo, echo_port = process.stdout.readline().split()
     assert echo == "echo"
+    unreadable, unreadable_port = process.stdout.readline().split()
+    assert unreadable == "unreadable"
     try:
         yield Servers(
             int(tls_port),
             int(https_port),
             int(echo_port),
+            int(unreadable_port),
             directory / "ca.pem",
             directory / "client.pem",
             directory / "client.key",

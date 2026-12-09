@@ -318,11 +318,11 @@ def test_the_programs_shown_are_the_files() -> None:
 
 
 @contextmanager
-def own_servers(tmp_path: Path) -> Iterator[tuple[Path, int, int]]:
-    """A test server of its own: the certificates, the TLS port and the
-    HTTPS port."""
+def own_servers(tmp_path: Path) -> Iterator[tuple[Path, int, int, int]]:
+    """A test server of its own: the certificates, the TLS port, the HTTPS
+    port, and the port of the server whose answers cannot be read."""
     process = subprocess.Popen(
-        [str(server_program()), str(tmp_path)],
+        [str(server_program()), str(tmp_path), "--unreadable"],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         text=True,
@@ -331,7 +331,9 @@ def own_servers(tmp_path: Path) -> Iterator[tuple[Path, int, int]]:
     try:
         ready, tls, https = process.stdout.readline().split()
         assert ready == "ready"
-        yield tmp_path, int(tls), int(https)
+        unreadable, unreadable_port = process.stdout.readline().split()
+        assert unreadable == "unreadable"
+        yield tmp_path, int(tls), int(https), int(unreadable_port)
         process.stdin.write("stored\n")
         process.stdin.flush()
         assert process.stdout.readline().split() == ["stored", "0"], "objects left behind"
@@ -442,16 +444,19 @@ def test_the_programs_run_and_print_what_the_guide_shows(tmp_path: Path) -> None
     printed: dict[str, str] = {}
     # A server of its own for each: the first object of each is `fake-1`.
     for name in ("quickstart", "batch"):
-        with own_servers(tmp_path / name) as (certificates, tls, _https):
+        with own_servers(tmp_path / name) as (certificates, tls, _https, _unreadable):
             printed[name] = run([f"examples/{name}.py"], environment(certificates, tls))
     # Two servers, the second (HTTPS, JSON) with the profile of Cosmian KMS.
-    with own_servers(tmp_path / "profiles") as (certificates, tls, https):
+    with own_servers(tmp_path / "profiles") as (certificates, tls, https, _unreadable):
         two = {**environment(certificates, tls), "KMIP_PROFILE_PORT": str(https)}
         printed["profiles"] = run(["examples/profiles.py"], {**two, "KMIP_PROFILE_HTTPS": "1"})
-    with own_servers(tmp_path / "listener") as (certificates, _tls, _https):
+    with own_servers(tmp_path / "listener") as (certificates, _tls, _https, _unreadable):
         printed["listener"] = run_listener(certificates)
-    with own_servers(tmp_path / "guide") as (certificates, tls, https):
-        guide = run(["tests/guide.py", str(certificates), str(tls), str(https)], os.environ.copy())
+    with own_servers(tmp_path / "guide") as (certificates, tls, https, unreadable):
+        guide = run(
+            ["tests/guide.py", str(certificates), str(tls), str(https)],
+            {**os.environ, "KMIP_UNREADABLE_PORT": str(unreadable)},
+        )
 
     def real(marker: str) -> str | None:
         program, _, name = marker.partition("#")

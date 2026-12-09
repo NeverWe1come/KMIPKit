@@ -264,7 +264,7 @@ fn responses_that_do_not_answer_the_request_are_errors() {
         send(response(version, vec![empty])),
         Err(Error::InvalidResponse(protocol::Error::Missing { .. }))
     ));
-    assert!(matches!(send(vec![1, 2, 3]), Err(Error::Decode(_))));
+    assert!(matches!(send(vec![1, 2, 3]), Err(Error::Decode { .. })));
 
     let refused = send(failure(version, ResultReason::PermissionDenied)).unwrap_err();
     assert_eq!(
@@ -303,4 +303,32 @@ fn the_fake_server_creates_more_than_255_objects() {
         last = Some(client.create_aes_key(128).send().unwrap().unique_identifier);
     }
     assert_eq!(last, Some(Identifier::from("fake-300")));
+}
+
+/// TTLV that cannot be decoded is kept, as bytes, only when the connection
+/// or the call says so, and as much as it says.
+#[test]
+fn bytes_that_are_not_ttlv_are_kept_only_when_asked() {
+    use kmipkit::client::Settings;
+
+    let answer = vec![0x42, 0x00, 0x7B, 0x01, 0xFF, 0xFF];
+    let mut client = Client::over(Canned(answer.clone()), Version::V2_1);
+    let error = client.get("id").send().unwrap_err();
+    assert!(matches!(error, Error::Decode { answer: None, .. }));
+    assert!(error.hint().unwrap().contains(".keep_unread_answer("));
+
+    let error = client.get("id").keep_unread_answer(4).send().unwrap_err();
+    let kept = error.unread_answer().unwrap();
+    assert_eq!(kept.bytes(), &answer[..4]);
+    assert_eq!(
+        kept.text().as_str(),
+        "42007B01\n[truncated: 4 of 6 bytes kept]"
+    );
+    assert!(!format!("{error:?}").contains("[66, 0"), "{error:?}");
+
+    client.set_settings(Settings::new().keep_unread_answer(100));
+    let error = client.get("id").send().unwrap_err();
+    assert_eq!(error.unread_answer().unwrap().bytes(), answer);
+    let error = client.get("id").keep_unread_answer(0).send().unwrap_err();
+    assert!(error.unread_answer().is_none());
 }

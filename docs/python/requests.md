@@ -301,7 +301,7 @@ payload = client.send_raw(request)        # the payload of the response as an It
 | Method of `Client` | Does |
 |---|---|
 | `send(request, call=None)` | Sends any request and returns its response, typed as the request's (`GetRequest` gives `GetResponse`). |
-| `send_raw(request, call=None)` | Sends it and returns the payload of the response as an `Item`, without reading it: to see what a server that does not follow KMIP answered. Nothing is set apart or rewritten, whatever `unreadable_attributes` says ([profiles](../profiles.md#what-a-raw-send-gives)). |
+| `send_raw(request, call=None)` | Sends it and returns the payload of the response as an `Item`, without reading it: to see what a server that does not follow KMIP answered. Nothing is set apart or rewritten, whatever `unreadable_attributes` says ([profiles](../profiles.md#what-a-raw-send-gives)). An answer that is not even a message it can read is an `InvalidResponse`, as for `send`; `keep_unread_answer` keeps its start ([diagnostics](diagnostics.md#an-answer-that-cannot-be-read)). |
 | `validate_request(request, call=None)` | Every check `send` makes before sending, and nothing sent ([diagnostics](diagnostics.md#checking-and-seeing-a-request-before-sending-it)). |
 | `preview_request(request, call=None)` | The whole message as text, without the values that may be secret. Nothing sent. |
 

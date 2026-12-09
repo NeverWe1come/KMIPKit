@@ -9,7 +9,7 @@ use std::io::Read;
 
 use zeroize::Zeroizing;
 
-use super::{Error, Received};
+use super::{Error, Received, UnreadAnswer};
 use crate::codec::{self, Naming};
 use crate::ttlv::{self, Limits};
 
@@ -81,13 +81,28 @@ impl Encoding {
         limits: &Limits,
         names: &Naming,
     ) -> Result<Vec<u8>, Error> {
-        let received = self.read_keeping_text(message, limits, names)?;
+        // What the other end sent is not kept in the error: it is a request
+        // of the server, which no setting of a client is about.
+        let received =
+            self.read_keeping_text(message, limits, names)
+                .map_err(|error| match error {
+                    Error::DecodeText {
+                        encoding, error, ..
+                    } => Error::DecodeText {
+                        encoding,
+                        error,
+                        answer: None,
+                    },
+                    error => error,
+                })?;
         drop(received.text.map(|(_, text)| Zeroizing::new(text)));
         Ok(received.ttlv)
     }
 
     /// Like [`Encoding::read`], also returning the text of a JSON or XML
-    /// message. It is erased here only if it cannot be read.
+    /// message. It is erased here only if it cannot be read; then its start,
+    /// up to [`UnreadAnswer::MAX`](super::UnreadAnswer::MAX) bytes, is in
+    /// the error, for the client to keep or erase as its setting says.
     pub(super) fn read_keeping_text(
         self,
         message: Vec<u8>,
@@ -111,6 +126,7 @@ impl Encoding {
         let invalid = |error: codec::Error| Error::DecodeText {
             encoding: self,
             error,
+            answer: Some(UnreadAnswer::new(self, &message)),
         };
         let whole = |message: String| codec::Error {
             path: String::new(),
@@ -438,12 +454,23 @@ mod tests {
             Err(Error::DecodeText {
                 encoding: Encoding::Json,
                 error,
-            }) => assert!(!error.message.is_empty()),
+                answer: Some(answer),
+            }) => {
+                assert!(!error.message.is_empty());
+                // For the client, which keeps it only if told to.
+                assert_eq!(answer.bytes(), b"{\"tag\":1}");
+            }
             other => panic!("{other:?}"),
         }
+        // A request of the server keeps nothing.
+        let read = Encoding::Json.read(b"{\"tag\":1}".to_vec(), &limits, &Naming::default());
+        assert!(
+            matches!(read, Err(Error::DecodeText { answer: None, .. })),
+            "{read:?}"
+        );
         let not_utf8 = Encoding::Xml.read_keeping_text(vec![0xFF], &limits, &Naming::default());
         assert!(
-            matches!(&not_utf8, Err(Error::DecodeText { encoding: Encoding::Xml, error }) if error.message.contains("UTF-8")),
+            matches!(&not_utf8, Err(Error::DecodeText { encoding: Encoding::Xml, error, .. }) if error.message.contains("UTF-8")),
             "{not_utf8:?}"
         );
 

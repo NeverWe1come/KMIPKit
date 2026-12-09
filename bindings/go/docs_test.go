@@ -531,6 +531,11 @@ func errorCases(s *testServer) map[string]func() error {
 			return connect(with(func(o *kmipkit.Options) { o.Port, o.HTTPS, o.HTTPSPath = s.httpsPort, true, "/nothing" }))
 		},
 		"no-host": func() error { return connect(&kmipkit.Options{}) },
+		"not-kmip": func() error {
+			return connect(with(func(o *kmipkit.Options) {
+				o.Port, o.Encoding, o.Versions = s.unreadablePort, kmipkit.EncodingJSON, []kmipkit.Version{kmipkit.Version21}
+			}))
+		},
 		"zero-byte": func() error {
 			return connect(with(func(o *kmipkit.Options) { o.Password = "pass\x00word" }))
 		},

@@ -51,6 +51,12 @@ kind first; look at the rest only for what the kind does not say.
 | `ConnectionFailure` | Whether the connection is what failed. |
 | `NotInVersion` | Whether the request uses what the connection's KMIP version lacks. |
 
+and one method, for what may be secret:
+
+| Method of `*Error` | Gives |
+|---|---|
+| `UnreadAnswer()` | The start of an answer that could not be read, when `KeepUnreadAnswer` asked for it; `nil` otherwise ([below](#an-answer-that-cannot-be-read)). |
+
 `err.Error()` is `kmipkit: ` followed by the kind and the message:
 
 <!-- go-error: not-found-object -->
@@ -122,6 +128,47 @@ by the reason. An operation the server does not have reads:
 error: kmipkit: SERVER: the server answered Operation Failed (Operation Not Supported): Activate is not supported
 hint: the server does not offer what the request asks. `Client.Query` with `QueryFunctionQueryOperations` lists the operations it has; if Query is what it refused, its documentation is where to look.
 ```
+
+## An answer that cannot be read
+
+An answer that arrived whole and is not valid TTLV, or is JSON or XML that
+is not KMIP, fails with `StatusInvalidResponse`, and the message says where
+in the answer and what was found. To see the answer itself, ask the
+connection (`Options.KeepUnreadAnswer`), one call (`CallOptions`) or a
+batch to keep its start ([settings](settings.md#an-answer-that-cannot-be-read)):
+
+```go
+func whatTheServerSent(ctx context.Context, client *kmipkit.Client, request kmipkit.Request) error {
+	// Only while diagnosing: the answer can hold secrets.
+	err := client.SendWith(ctx, request, nil, &kmipkit.CallOptions{KeepUnreadAnswer: 4096})
+	var failure *kmipkit.Error
+	if errors.As(err, &failure) {
+		if answer := failure.UnreadAnswer(); answer != nil {
+			defer answer.Wipe()
+			fmt.Fprintf(os.Stderr, "%d bytes of %v:\n%s\n", answer.Length(), answer.Encoding(), answer.Text())
+		}
+	}
+	return err
+}
+```
+
+| Method of `*UnreadAnswer` | Gives |
+|---|---|
+| `Encoding()` | The encoding it arrived in: `EncodingTTLV`, `EncodingJSON` or `EncodingXML`. |
+| `Bytes()` | The start that was kept, exactly as it arrived: a `Secret`. |
+| `Length()` | The length of the whole answer. |
+| `Truncated()` | Whether only its start was kept: `len(Bytes())` is less than `Length()`. |
+| `Text()` | The answer for a person: JSON and XML as they are (a byte that is not UTF-8 as U+FFFD), TTLV in upper-case hexadecimal (`42007B01...`), and, when truncated, a last line `[truncated: 9 of 93 bytes kept]`. |
+| `Wipe()` | Overwrites the bytes and the text it holds with zeros. |
+
+It can hold secrets: the key of a *Get*, a password. `fmt` prints an
+`UnreadAnswer`, with every verb, and `encoding/json` encodes it, as its
+encoding and sizes only:
+`UnreadAnswer{encoding: JSON, length: 93, kept: 9, bytes: <redacted>}`.
+It is not a field of `Error`, so printing the error does not show it
+either. `Bytes()` and `Text()` are the only ways to it; what they return
+is the program's to keep out of logs
+([secrets](safety.md#secrets)).
 
 ## Every kind
 
@@ -221,7 +268,9 @@ error.
 ## In a log
 
 `Error()`, `Message` and `Hint` carry no key, data or password: the library
-writes them without ([secrets](safety.md#secrets)). They do carry the
+writes them without ([secrets](safety.md#secrets)). Nor does any verb of
+`fmt` on an `*Error`: what `KeepUnreadAnswer` kept is given by
+`UnreadAnswer()` alone, and that is not for a log. They do carry the
 server's *Result Message*, identifiers of objects, host names and paths of
 certificate files.
 

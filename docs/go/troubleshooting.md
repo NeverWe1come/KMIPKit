@@ -459,6 +459,21 @@ guess. The server may have done what was asked.
 - A trace shows the whole message, when it is KMIP in its encoding; JSON
   or XML that is not has only the failure in it
   ([diagnostics](diagnostics.md#a-trace-of-every-exchange)).
+- An answer that cannot be read at all (TTLV that is not valid, JSON or
+  XML that is not KMIP) is shown by nothing unless asked:
+  `KeepUnreadAnswer` (in `Options`, or in `CallOptions` or a `Batch` for
+  one request) keeps its start in the error, and
+  `failure.UnreadAnswer().Text()` shows it
+  ([diagnostics](diagnostics.md#an-answer-that-cannot-be-read)). It can
+  hold secrets: turn it on while diagnosing only.
+
+A JSON answer with a tag KMIP does not have reads:
+
+<!-- go-error: not-kmip -->
+```text
+error: kmipkit: INVALID_RESPONSE: the response is not valid KMIP JSON: ResponseMessage: unknown tag "NoSuchTag"; tags this library does not know must be written in hexadecimal
+hint: the server sent something that is not KMIP in this encoding, and it may have done what was asked; the error says where in the answer, and what was found. A server may write names KMIP does not define: if it is a product this library has a profile for, `Options.Profile` reads its names and sets the rest it needs: `FindProfile("Cosmian KMS", "5.30.0")`. It may also answer in a KMIP version other than the one asked (`Options.Versions`), or not offer this encoding (`Options.Encoding`). To see what it answers, `KeepUnreadAnswer` in `Options` or `CallOptions` keeps the start of the answer in the error (`Error.UnreadAnswer`): only while diagnosing, since it can hold secrets. Or `Client.SendRaw` on a connection in TTLV, which has no names, gives the payload unread; in JSON or XML it cannot read this answer either.
+```
 
 If it is the server that does not follow KMIP, tell its vendor; if it is
 the library that reads it wrong, report it with the trace

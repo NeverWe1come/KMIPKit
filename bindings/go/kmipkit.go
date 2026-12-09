@@ -78,16 +78,20 @@
 // Every failure is an [*Error] with its [Status] (the numbered kind of the
 // library), the server's Result Reason when the server refused, and a hint
 // when the library has one. errors.Is(err, kmipkit.StatusTimeout) asks for
-// a kind; errors.As gives the details.
+// a kind; errors.As gives the details. An answer that arrived whole and
+// cannot be read is kept in the error only when [Options.KeepUnreadAnswer]
+// asks, since it can hold secrets, and only [Error.UnreadAnswer] gives it.
 package kmipkit
 
 /*
 #include <stdlib.h>
+#include <string.h>
 #include "kmipkit.h"
 */
 import "C"
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"unsafe"
@@ -124,7 +128,9 @@ const (
 	// invalid TTLV, JSON or XML that is not KMIP in that encoding, or a
 	// message the response struct cannot hold (an attribute that is not as
 	// KMIP defines it). The server may have done what was asked.
-	// Client.SendRaw gives the payload of such a message unread.
+	// Client.SendRaw gives the payload of such a message unread; for one
+	// that cannot be read at all, Options.KeepUnreadAnswer keeps its start
+	// in the error (Error.UnreadAnswer).
 	StatusInvalidResponse Status = C.KMIP_STATUS_INVALID_RESPONSE
 	// StatusServer: the server refused or failed; see the Result Reason.
 	StatusServer Status = C.KMIP_STATUS_SERVER
@@ -193,6 +199,96 @@ type Error struct {
 	// NotInVersion is true when the request was refused because something
 	// it uses does not exist in the version of KMIP the connection speaks.
 	NotInVersion bool
+
+	// unread is what UnreadAnswer gives: unexported, so that no verb of
+	// fmt and no encoding/json shows it.
+	unread *UnreadAnswer
+}
+
+// UnreadAnswer is the start of the answer that could not be read, kept
+// only when Options.KeepUnreadAnswer (or that of CallOptions, a Batch or
+// Settings) asked for it; nil otherwise, and nil for every other failure.
+// The answer is one that arrived whole and is not valid TTLV, or is JSON or
+// XML that is not KMIP: the kind is StatusInvalidResponse.
+//
+// It can hold secrets (keys, passwords, plaintext): for diagnosing a
+// server, never for a log others read. Nothing else of the error shows it:
+// not Error(), Message, Hint, a trace event nor any verb of fmt.
+func (e *Error) UnreadAnswer() *UnreadAnswer { return e.unread }
+
+// UnreadAnswerMax is the most bytes of an answer that cannot be read an
+// error keeps (1 MiB): a larger KeepUnreadAnswer keeps this many.
+const UnreadAnswerMax = C.KMIP_UNREAD_ANSWER_MAX
+
+// UnreadAnswer is the start of an answer the library received whole and
+// could not read, as Error.UnreadAnswer gives it. Its bytes are exactly
+// what the server sent, and can hold secrets: it prints, whatever the verb
+// of fmt, and encodes in JSON, as its encoding and sizes only
+// (UnreadAnswer{encoding: JSON, length: 93, kept: 9, bytes: <redacted>}).
+// Only Bytes and Text give what it holds. It is a Go copy, made when the
+// error was: Wipe overwrites it with zeros, which the garbage collector
+// does not do.
+type UnreadAnswer struct {
+	encoding Encoding
+	bytes    Secret
+	length   int
+	text     Secret
+}
+
+// Encoding is the encoding the answer arrived in.
+func (u *UnreadAnswer) Encoding() Encoding { return u.encoding }
+
+// Bytes is the start of the answer that was kept, exactly as it arrived:
+// the slice the UnreadAnswer holds, which Wipe erases.
+func (u *UnreadAnswer) Bytes() Secret { return u.bytes }
+
+// Length is the length of the whole answer, of which Bytes is the start.
+func (u *UnreadAnswer) Length() int { return u.length }
+
+// Truncated is true when only the start of the answer was kept: Bytes is
+// shorter than Length.
+func (u *UnreadAnswer) Truncated() bool { return len(u.bytes) < u.length }
+
+// Text is the answer as text for a person: JSON and XML as they are (bytes
+// that are not UTF-8 as U+FFFD), TTLV in upper-case hexadecimal, and, when
+// Truncated, a last line "[truncated: 9 of 93 bytes kept]". It holds the
+// secrets the bytes hold, and is a new string each time, which Go cannot
+// erase.
+func (u *UnreadAnswer) Text() string { return string(u.text) }
+
+// Wipe overwrites the bytes and the text it holds with zeros.
+func (u *UnreadAnswer) Wipe() {
+	u.bytes.Wipe()
+	u.text.Wipe()
+}
+
+// String is its encoding and sizes, never its bytes.
+func (u UnreadAnswer) String() string {
+	return fmt.Sprintf("UnreadAnswer{encoding: %v, length: %d, kept: %d, bytes: %s}",
+		u.encoding, u.length, len(u.bytes), redacted)
+}
+
+// GoString is String, for %#v.
+func (u UnreadAnswer) GoString() string { return u.String() }
+
+// Format writes String whatever the verb (%x and %d included).
+func (u UnreadAnswer) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(u.String())) }
+
+// MarshalJSON is String as a JSON string.
+func (u UnreadAnswer) MarshalJSON() ([]byte, error) { return json.Marshal(u.String()) }
+
+// getUnreadAnswer copies the answer an error kept, or nil if it kept none.
+func getUnreadAnswer(failure *C.kmip_error) *UnreadAnswer {
+	text := C.kmip_error_unread_answer_text(failure)
+	if text == nil {
+		return nil
+	}
+	return &UnreadAnswer{
+		encoding: Encoding(C.kmip_error_unread_answer_encoding(failure)),
+		bytes:    Secret(getBytes(C.kmip_error_unread_answer(failure))),
+		length:   int(C.kmip_error_unread_answer_length(failure)),
+		text:     Secret(goBytes(unsafe.Pointer(text), C.strlen(text))),
+	}
 }
 
 // Error is the kind and the message.
@@ -249,6 +345,7 @@ func readError(status C.kmip_status, failure *C.kmip_error) *Error {
 		NothingWasSent:    bool(C.kmip_error_nothing_was_sent(failure)),
 		ConnectionFailure: bool(C.kmip_error_is_connection_failure(failure)),
 		NotInVersion:      bool(C.kmip_error_is_not_in_version(failure)),
+		unread:            getUnreadAnswer(failure),
 	}
 }
 

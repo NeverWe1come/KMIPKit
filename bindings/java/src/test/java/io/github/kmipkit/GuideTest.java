@@ -281,6 +281,12 @@ class GuideTest {
                     .addName("invalid mask")));
             }
         });
+        // The server whose answers cannot be read: JSON that is not KMIP.
+        cases.put("unread-answer", () -> {
+            try (Client client = Client.connect(server.unreadableOptions(Encoding.JSON))) {
+                client.query(new QueryRequest().queryFunctions(List.of(QueryFunction.QUERY_OPERATIONS)));
+            }
+        });
         cases.put("pool", () -> {
             try (Pool pool = Pool.open(server.options().poolWait(Duration.ofMillis(200)), 1);
                  Client first = pool.get();

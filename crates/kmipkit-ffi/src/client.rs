@@ -31,7 +31,7 @@ pub enum kmip_client {
     /// The caller's own.
     Own(Box<Client>),
     /// One of a pool, which gets it back when it is freed.
-    Pooled(PooledClient),
+    Pooled(Box<PooledClient>),
 }
 
 impl kmip_client {
@@ -250,6 +250,14 @@ pub struct kmip_options {
     /// version the profile was not prepared for fails with
     /// `KMIP_STATUS_INVALID_ARGUMENT`, naming the versions it knows.
     pub profile_version: *const c_char,
+    /// Keeps the start of an answer that arrived whole and cannot be read
+    /// (TTLV that is not valid, JSON or XML that is not KMIP) in the error,
+    /// where `kmip_error_unread_answer` gives it: up to this many bytes
+    /// (never more than `KMIP_UNREAD_ANSWER_MAX`, 1 MiB). 0, the default,
+    /// or negative: nothing, unless a call (`kmip_call`) says otherwise; no
+    /// profile sets it. The answer can hold secrets (keys, passwords): for
+    /// diagnosing a server only.
+    pub keep_unread_answer: i64,
 }
 
 /// KMIP 2.0.
@@ -318,6 +326,11 @@ pub const KMIP_TEXT_READING_STRICT: u32 = 2;
 pub const KMIP_NEGOTIATION_UNREADABLE_IS_REFUSAL: u32 = 1;
 /// Only a refusal is: an answer that cannot be read ends the agreement.
 pub const KMIP_NEGOTIATION_ONLY_REFUSALS: u32 = 2;
+
+/// The most bytes of an answer that cannot be read an error keeps
+/// (`keep_unread_answer` of `kmip_options`, `kmip_call`, `kmip_settings`):
+/// 1 MiB. A larger number keeps this many.
+pub const KMIP_UNREAD_ANSWER_MAX: u32 = 1048576;
 
 /// A response with an attribute the library cannot read is an error (the
 /// default).
@@ -507,6 +520,26 @@ pub(crate) struct SettingNumbers {
     pub(crate) xml_namespace: u32,
     pub(crate) text_reading: u32,
     pub(crate) unreadable_attributes: u32,
+    pub(crate) keep_unread_answer: i64,
+}
+
+/// `keep_unread_answer` of a structure of the ABI: 0 says nothing, a
+/// negative number keeps nothing.
+pub(crate) fn keep_unread_answer(number: i64) -> Option<usize> {
+    match number {
+        0 => None,
+        negative if negative < 0 => Some(0),
+        positive => Some(usize::try_from(positive).unwrap_or(usize::MAX)),
+    }
+}
+
+/// The number of `keep_unread_answer` for a structure of the ABI.
+fn keep_unread_answer_number(bytes: Option<usize>) -> i64 {
+    match bytes {
+        None => 0,
+        Some(0) => -1,
+        Some(bytes) => i64::try_from(bytes).unwrap_or(i64::MAX),
+    }
 }
 
 impl SettingNumbers {
@@ -575,6 +608,7 @@ impl SettingNumbers {
             "KMIP_UNREADABLE_ATTRIBUTES",
             [UnreadableAttributes::Fail, UnreadableAttributes::Keep],
         )?;
+        settings.keep_unread_answer = keep_unread_answer(self.keep_unread_answer);
         Ok(settings)
     }
 }
@@ -628,7 +662,8 @@ pub unsafe extern "C" fn kmip_profile_check(
 /// constants; 0 says nothing about it, and the next level decides (a call,
 /// then the connection, then its profile, then the standard:
 /// docs/profiles.md). The agreement on the version (`negotiation`) is not
-/// here: it is made once, when the connection opens.
+/// here: it is made once, when the connection opens. `keep_unread_answer`
+/// is for diagnosing, not for a server: no profile sets it.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default)]
 pub struct kmip_settings {
@@ -655,6 +690,9 @@ pub struct kmip_settings {
     pub text_reading: u32,
     /// `KMIP_UNREADABLE_ATTRIBUTES_*`.
     pub unreadable_attributes: u32,
+    /// The most bytes of an answer that cannot be read kept in the error
+    /// (`kmip_error_unread_answer`); negative: none. It can hold secrets.
+    pub keep_unread_answer: i64,
 }
 
 impl kmip_settings {
@@ -670,6 +708,7 @@ impl kmip_settings {
             xml_namespace: self.xml_namespace,
             text_reading: self.text_reading,
             unreadable_attributes: self.unreadable_attributes,
+            keep_unread_answer: self.keep_unread_answer,
         }
     }
 
@@ -698,6 +737,7 @@ impl kmip_settings {
                 settings.unreadable_attributes,
                 UnreadableAttributes::Fail,
             ),
+            keep_unread_answer: keep_unread_answer_number(settings.keep_unread_answer),
         }
     }
 }
@@ -1129,6 +1169,7 @@ pub(crate) unsafe fn builder(options: *const kmip_options) -> Result<ClientBuild
         xml_namespace: options.xml_namespace,
         text_reading: options.text_reading,
         unreadable_attributes: options.unreadable_attributes,
+        keep_unread_answer: options.keep_unread_answer,
     };
     builder = builder.settings(numbers.settings()?);
     if let Some(negotiation) = choice(
@@ -1399,7 +1440,7 @@ pub unsafe extern "C" fn kmip_pool_get(
     guard(error, || {
         place_for(client)?;
         let lent = pool(pool_pointer)?.get()?;
-        hand_over(client, kmip_client::Pooled(lent))
+        hand_over(client, kmip_client::Pooled(Box::new(lent)))
     })
 }
 
@@ -1416,7 +1457,7 @@ pub unsafe extern "C" fn kmip_pool_try_get(
             return Err(Failure::argument("client is required"));
         }
         match pool(pool_pointer)?.try_get() {
-            Some(lent) => hand_over(client, kmip_client::Pooled(lent?)),
+            Some(lent) => hand_over(client, kmip_client::Pooled(Box::new(lent?))),
             None => {
                 // SAFETY: the caller gave a place for one pointer.
                 unsafe { client.write(ptr::null_mut()) };

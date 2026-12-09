@@ -247,9 +247,12 @@ TTLV none of this arises: TTLV has one form.
 defines for that request. The server may have done what was asked.
 
 1. Turn on [a trace](diagnostics.md#a-trace-of-every-exchange) and look at
-   the message. JSON or XML that is not KMIP (step 3) is not in it: the
-   trace has only the failure, and the message of the error says where and
-   what was found.
+   the message. JSON or XML that is not KMIP, and TTLV that is not valid
+   (step 3), are not in it: the trace has only the failure, and the
+   message of the error says where and what was found. To see that answer,
+   `keep_unread_answer` keeps its start in the error, as
+   `error.unread_answer` ([diagnostics](diagnostics.md#an-answer-that-cannot-be-read));
+   only while diagnosing, since it can hold secrets.
 2. If the message names attributes that are not as KMIP defines them, the
    hint names the setting: `unreadable_attributes=UnreadableAttributes.KEEP`
    in `Options` (or in the `Call` of one request) reads the rest and keeps
@@ -261,8 +264,9 @@ defines for that request. The server may have done what was asked.
    [connecting](connecting.md#a-server-that-is-not-strict-its-profile)).
    The same request over TTLV, which has no names, may be read, and there
    `client.send_raw` (below) shows what the server answered; in JSON or
-   XML a raw send cannot read this answer either. This is not a failure of
-   the connection: the exchange worked.
+   XML a raw send cannot read this answer either, and `keep_unread_answer`
+   is what shows it. This is not a failure of the connection: the exchange
+   worked.
 4. If the server is a product with items of its own, see
    [vendors](vendors.md).
 

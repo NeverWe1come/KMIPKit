@@ -31,6 +31,8 @@ What is where:
     Attributes, Item     The attributes of an object; any structure of KMIP.
     KmipError            Every failure of the library, by kind (ServerError,
                          TlsError, TimeoutFailure...), with a hint.
+    UnreadAnswer         An answer that could not be read, kept in its
+                         error for diagnosis when asked (keep_unread_answer).
     Handler, Listener    Answering what a server sends (Put, Notify, Query).
     kmipkit.constants    Every tag, enumeration and mask of the specification.
     kmipkit.operations   The request and response class of every operation.
@@ -80,6 +82,7 @@ from .errors import (
     ServerError,
     TimeoutFailure,
     TlsError,
+    UnreadAnswer,
 )
 from .item import (
     Item,
@@ -148,6 +151,7 @@ __all__ = [
     "TlsError",
     "Trace",
     "Transport",
+    "UnreadAnswer",
     "Vendor",
     "abi_version",
     "library_version",

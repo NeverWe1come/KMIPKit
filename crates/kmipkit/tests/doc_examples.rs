@@ -349,6 +349,33 @@ mod docs_diagnostics_4 {
     }
 }
 
+/// `docs/diagnostics.md`, example 5.
+#[rustfmt::skip]
+mod docs_diagnostics_5 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let tls: TlsConfig = todo!();
+        let mut client: Client = todo!();
+        let id: kmipkit::protocol::Identifier = todo!();
+        let error: kmipkit::Error = todo!();
+        use kmipkit::transport::Encoding;
+
+        let mut client = Client::builder("kms.example.com")
+            .tls(tls)
+            .encoding(Encoding::Json)
+            .keep_unread_answer(4096)    // while diagnosing; off by default
+            .connect()?;
+        if let Err(error) = client.get(&id).send() {
+            eprintln!("error: {error}");
+            if let Some(answer) = error.unread_answer() {
+                eprintln!("the server answered:\n{}", answer.text().as_str());
+            }
+        }
+        Ok(())
+    }
+}
+
 /// `docs/evaluating/adoption.md`, example 1.
 #[rustfmt::skip]
 mod docs_evaluating_adoption_1 {
@@ -990,6 +1017,29 @@ mod docs_rust_errors_3 {
                 println!("{status}: {reason:?}: {message:?}");
             }
             other => { other?; }
+        }
+        Ok(())
+    }
+}
+
+/// `docs/rust/errors.md`, example 4.
+#[rustfmt::skip]
+mod docs_rust_errors_4 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        let id: kmipkit::protocol::Identifier = todo!();
+        let error: kmipkit::Error = todo!();
+        match client.get(&id).keep_unread_answer(4096).send() {
+            Ok(got) => println!("{:?}", got.object_type),
+            Err(error) => {
+                eprintln!("{error}");
+                if let Some(answer) = error.unread_answer() {
+                    // For the person diagnosing: it can hold keys and passwords.
+                    eprintln!("{} of {} bytes:\n{}", answer.bytes().len(), answer.length(), answer.text().as_str());
+                }
+            }
         }
         Ok(())
     }

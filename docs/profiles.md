@@ -106,6 +106,7 @@ The settings, with the values of each (the default first):
 | `text_reading`: `TextReading::{Lenient, Strict}` | `KMIP_TEXT_READING_*` | `textReading`: `TextReading.{LENIENT, STRICT}` | `text_reading`: `TextReading.{LENIENT, STRICT}` | `TextReading`: `TextReading{Lenient, Strict}` |
 | `unreadable_attributes`: `UnreadableAttributes::{Fail, Keep}` | `KMIP_UNREADABLE_ATTRIBUTES_*` | `unreadableAttributes`: `UnreadableAttributes.{FAIL, KEEP}` | `unreadable_attributes`: `UnreadableAttributes.{FAIL, KEEP}` | `UnreadableAttributes`: `UnreadableAttributes{Fail, Keep}` |
 | `negotiation` (the connection only): `Negotiation::{UnreadableIsRefusal, OnlyRefusals}` | `KMIP_NEGOTIATION_*` | `negotiation`: `Negotiation.{UNREADABLE_IS_REFUSAL, ONLY_REFUSALS}` | `negotiation`: `Negotiation.{UNREADABLE_IS_REFUSAL, ONLY_REFUSALS}` | `Negotiation`: `Negotiation{UnreadableIsRefusal, OnlyRefusals}` |
+| `keep_unread_answer` (a number of bytes, for diagnosing; no profile sets it): `Some(0)` none, `Some(n)` up to n | `keep_unread_answer`, `int64_t`: 0 nothing said, negative none, positive up to that | `keepUnreadAnswer`: `Integer`, `null` nothing said, 0 none | `keep_unread_answer`: `int`, 0 nothing said, negative none | `KeepUnreadAnswer`: `int`, 0 nothing said, negative none |
 
 In Go the constants join the type and the value: `MaskNamesNumber`,
 `JSONNumbersHexadecimal`, `NegotiationOnlyRefusals`. A `Naming` (for a
@@ -233,6 +234,23 @@ Whatever the settings say, every form the Profiles define is read.
 follows KMIP writes those forms, and reading them harms none
 ([decision 0022](decisions/0022-server-profiles-and-settings-precedence.md)).
 
+### Seeing an answer that cannot be read
+
+Not a point where servers differ, but carried by the same levels, so that
+a call can ask for it alone:
+
+| Point | Standard default | Setting | Per call | Cosmian KMS 5.30.0 |
+|---|---|---|---|---|
+| An answer that arrived whole and cannot be read (TTLV that is not valid, JSON or XML that is not KMIP) | nothing of it is kept: the error says what is wrong and where | `keep_unread_answer(bytes)`: keeps its start, up to 1 MiB, for `Error::unread_answer` ([diagnostics](diagnostics.md#5-an-answer-that-cannot-be-read)) | yes, and per batch | — |
+
+**No profile sets it, and none can**: the generator of profiles does not
+know it (`cargo xtask codegen` fails on a row that names it). What it keeps
+can hold secrets, so keeping it is a decision of whoever diagnoses a
+server, never a property of the server
+([decision 0024](decisions/0024-keeping-an-answer-that-cannot-be-read.md)).
+A raw send keeps it as any other call does, as the settings of the call or
+the connection say.
+
 ### What a raw send gives
 
 A raw send (`Client::send_raw` in Rust, `kmip_send_raw` in C,
@@ -249,14 +267,16 @@ says it (the call, the connection, the pool or its profile):
 | `text_reading` | applies: it says how JSON and XML are read into items, and `Strict` refuses a form the Profiles do not define |
 | The settings of how JSON and XML are written (`tag_names` to `xml_namespace`) | apply to the request, as in every call |
 | `negotiation` | not a setting of a call: it is used only when the version is agreed |
+| `keep_unread_answer` | applies: an answer the raw send cannot read either (JSON or XML that is not KMIP, TTLV that is not valid) is kept in the error as the call or the connection says |
 
 So what a raw send gives differs from the message on the wire only by the
 decoding of its encoding: in TTLV it is the bytes the server sent, read as
 items; in JSON or XML, the items the text says. A text that does not say
 items of KMIP (a name KMIP does not define, a document that is not JSON or
 XML) fails in a raw send as in any other, with the same error
-(`the response is not valid KMIP JSON: ...`); over TTLV, which has no
-names, a raw send of the same request shows what the server answered.
+(`the response is not valid KMIP JSON: ...`); `keep_unread_answer` keeps
+that answer in the error, and over TTLV, which has no names, a raw send of
+the same request shows what the server answered.
 
 ### How the version is agreed
 

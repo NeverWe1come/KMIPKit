@@ -27,8 +27,10 @@ mod encoding;
 pub mod https;
 pub mod listener;
 pub mod tls;
+mod unread;
 
 pub use encoding::Encoding;
+pub use unread::UnreadAnswer;
 
 use std::fmt;
 use std::io;
@@ -155,6 +157,15 @@ pub enum Error {
         encoding: Encoding,
         /// What is wrong, and where in the message.
         error: codec::Error,
+        /// The start of the answer, up to [`UnreadAnswer::MAX`] bytes, when
+        /// the transport read it for a client
+        /// ([`Transport::exchange_keeping_text`],
+        /// [`Transport::exchange_naming`]): the client keeps it in its own
+        /// error only if it was told to
+        /// ([`ClientBuilder::keep_unread_answer`](crate::client::ClientBuilder::keep_unread_answer)),
+        /// and erases it otherwise. `None` for a request of the server.
+        /// It can hold secrets, and neither `Display` nor `Debug` shows it.
+        answer: Option<UnreadAnswer>,
     },
     /// The server did not answer the HTTP request with a KMIP message: a
     /// status other than 200, or not HTTP at all.
@@ -175,7 +186,9 @@ impl fmt::Display for Error {
             Error::Handshake(reason) => write!(f, "TLS handshake failed: {reason}"),
             Error::Framing(error) => write!(f, "not a KMIP message: {error}"),
             Error::Encoding(reason) => write!(f, "cannot write the message: {reason}"),
-            Error::DecodeText { encoding, error } => {
+            Error::DecodeText {
+                encoding, error, ..
+            } => {
                 write!(f, "not a KMIP message in {}: {error}", encoding.name())
             }
             Error::Http(reason) => write!(f, "HTTP request failed: {reason}"),

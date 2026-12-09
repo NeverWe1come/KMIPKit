@@ -163,7 +163,7 @@ SERVER: the server answered Operation Failed (Item Not Found): no object no-such
 | The place for the error starts null | The library writes it only when the call fails. After a call that worked it holds whatever it held before. |
 | Free the error, then set the variable to null | `kmip_error_free` cannot clear your variable. If the next call fails, the library writes the new error over the old pointer without freeing it: an error left there leaks. |
 | The place may be null (`NULL` as the last argument) | The status still says what kind of failure it was; there are no details to free. |
-| `kmip_error_message`, `kmip_error_hint`, `kmip_error_result_message`, `kmip_error_correlation_value` | Return what belongs to the error: gone when it is freed. |
+| `kmip_error_message`, `kmip_error_hint`, `kmip_error_result_message`, `kmip_error_correlation_value`, `kmip_error_unread_answer`, `kmip_error_unread_answer_text` | Return what belongs to the error: gone when it is freed. The kept answer is erased then, as it can hold secrets. |
 | Freeing an error twice | Is a double free. `kmip_error_free(NULL)` does nothing. |
 
 ## What a getter returns

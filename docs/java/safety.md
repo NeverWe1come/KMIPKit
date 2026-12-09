@@ -193,6 +193,7 @@ itself.
 | A `byte[]` the program gave (`data(bytes)`, `Item.bytes(tag, bytes)`) | The program's. A request keeps the array it was given; an `Item` keeps a copy. |
 | A `byte[]` in a response (`data()`, `client.keyBytes(...)`) | A fresh array on the Java heap. The program can fill it with zeros when done; a response returns its own array each time, so that erases the response's copy too. |
 | The raw message of a response (`rawTtlv()`...) | A `byte[]` with everything in it, the key of a *Get* included, kept by the response until the collector frees it. |
+| An answer that could not be read (`error.unreadAnswer()`) | Only if the program turned `keepUnreadAnswer` on. The library's copy is erased when the exception is made; the exception holds a copy, its bytes and its text as arrays, until it is collected. `bytes()` is that array: `erase()` fills both with zeros. A `String` from `text()` cannot be erased. Serializing the exception leaves it out. |
 | An `Item` (the object of a *Get*, a credential built by hand) | Immutable: its bytes cannot be erased, only collected. |
 | A `String` (a password, a PKCS#12 password) | Cannot be erased in Java. |
 | `ClientOptions`, `ListenerOptions` | Keep the PEM, the archive and the password they were given for as long as they are reachable. |
@@ -210,13 +211,15 @@ there is not to take it out: [use the key on the server](cryptography.md).
 | `toString()` and `describe()` of an `Item` | The same, for every Byte String and Big Integer: `Key Material=<32 bytes>`, `KeyMaterial: (32 bytes, hidden)`. A *Password* is `<6 characters>`. |
 | `toString()` of `ClientOptions`, `ListenerOptions` | `keyPem=<set>`, `pkcs12=<set>`, `password=<set>`. The user name, the host and the paths of files are shown. |
 | A trace event, `client.previewRequest(...)` | Every byte string and big integer as its size, passwords hidden. Names and identifiers are shown. |
-| `getMessage()`, `hint()`, `toString()` of a `KmipException` | What was wrong and what the server said (its *Result Message*). Not the values of a request or a response. |
+| `getMessage()`, `hint()`, `toString()` of a `KmipException` | What was wrong and what the server said (its *Result Message*). Not the values of a request or a response, nor the answer `unreadAnswer()` gives. |
+| `toString()` of an `UnreadAnswer` | Its encoding and sizes: `UnreadAnswer[encoding=JSON, length=93, kept=9, bytes=<redacted>]`. |
+| `bytes()`, `text()` of an `UnreadAnswer` | **Everything** that was kept of the answer. |
 | `rawTtlv()`, `rawJson()`, `rawXml()` of a response or of `BatchResults` | **Everything**: the message as it arrived. |
 | `item.encode(...)` | **Everything**: that is what encoding is. |
 | The `byte[]` itself (`Arrays.toString`, `HexFormat`) | **Everything.** |
 
 So: log exceptions, events, requests, responses and items freely; never log
-a raw message, an encoded item or an array. A test of the binding
+a raw message, an encoded item, an array or the text of an unread answer. A test of the binding
 (`SecretsTest`) goes over every request and response class by reflection
 and fails if a `toString()` shows the bytes it was given.
 

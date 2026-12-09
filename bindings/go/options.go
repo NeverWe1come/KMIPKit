@@ -369,6 +369,14 @@ type Options struct {
 	// Negotiation says what the agreement on the version makes of an
 	// answer to Discover Versions it cannot read.
 	Negotiation Negotiation
+	// KeepUnreadAnswer keeps the start of an answer that arrived whole and
+	// cannot be read (TTLV that is not valid, JSON or XML that is not KMIP)
+	// in the error, where Error.UnreadAnswer gives it: up to this many
+	// bytes, never more than UnreadAnswerMax (1 MiB). 0, the default, or
+	// negative: nothing is kept, unless a call says otherwise. No profile
+	// sets it. The answer can hold secrets (keys, passwords): for
+	// diagnosing a server only.
+	KeepUnreadAnswer int
 	// Retry says when to send again. Nil: once, the operations that only
 	// read.
 	Retry *Retry
@@ -494,6 +502,7 @@ func (a *arena) options(options *Options) (*C.kmip_options, cgo.Handle) {
 	c.xml_namespace = C.uint32_t(options.XMLNamespace)
 	c.text_reading = C.uint32_t(options.TextReading)
 	c.negotiation = C.uint32_t(options.Negotiation)
+	c.keep_unread_answer = C.int64_t(options.KeepUnreadAnswer)
 	if profile := options.Profile; profile != nil {
 		c.profile_product = a.cText(profile.Product)
 		c.profile_version = a.cText(profile.Version)

@@ -52,6 +52,7 @@ public final class Call {
     private static final long XML_NAMESPACE = Layouts.offset(Structs.KMIP_CALL, "xml_namespace");
     private static final long TEXT_READING = Layouts.offset(Structs.KMIP_CALL, "text_reading");
     private static final long UNREADABLE_ATTRIBUTES = Layouts.offset(Structs.KMIP_CALL, "unreadable_attributes");
+    private static final long KEEP_UNREAD_ANSWER = Layouts.offset(Structs.KMIP_CALL, "keep_unread_answer");
 
     private int asynchronous;
     private final List<Item> extensions = new ArrayList<>();
@@ -66,6 +67,7 @@ public final class Call {
     private XmlNamespace xmlNamespace;
     private TextReading textReading;
     private UnreadableAttributes unreadableAttributes;
+    private Integer keepUnreadAnswer;
 
     /** Nothing more than the request. */
     public Call() {}
@@ -227,6 +229,25 @@ public final class Call {
     }
 
     /**
+     * Keeps the start of an answer to this call that arrived whole and
+     * cannot be read in the exception, where
+     * {@link KmipException#unreadAnswer()} gives it: up to this many bytes,
+     * as {@link ClientOptions#keepUnreadAnswer} says. 0 keeps nothing, even
+     * if the connection keeps it.
+     *
+     * <p>The answer can hold secrets (keys, passwords): for diagnosing a
+     * server only.
+     *
+     * @param bytes the most bytes, 0 for none, or null to leave it to the connection
+     * @return this call
+     * @throws IllegalArgumentException if it is negative
+     */
+    public Call keepUnreadAnswer(Integer bytes) {
+        this.keepUnreadAnswer = Settings.bytes(bytes);
+        return this;
+    }
+
+    /**
      * Sets what {@code settings} says over what this call said before; what
      * it does not say stays as it was. The same as calling {@link #maskNames},
      * {@link #enumerationNames}... for each setting it says.
@@ -240,7 +261,7 @@ public final class Call {
             .tagNames(tagNames).enumerationNames(enumerationNames).maskNames(maskNames)
             .extensionNames(extensionNames).jsonNumbers(jsonNumbers).jsonDateTimes(jsonDateTimes)
             .structureTypes(structureTypes).xmlNamespace(xmlNamespace).textReading(textReading)
-            .unreadableAttributes(unreadableAttributes));
+            .unreadableAttributes(unreadableAttributes).keepUnreadAnswer(keepUnreadAnswer));
         tagNames = merged.tagNames();
         enumerationNames = merged.enumerationNames();
         maskNames = merged.maskNames();
@@ -251,6 +272,7 @@ public final class Call {
         xmlNamespace = merged.xmlNamespace();
         textReading = merged.textReading();
         unreadableAttributes = merged.unreadableAttributes();
+        keepUnreadAnswer = merged.keepUnreadAnswer();
         return this;
     }
 
@@ -271,6 +293,7 @@ public final class Call {
         structure.set(JAVA_INT, TEXT_READING, textReading == null ? 0 : textReading.number());
         structure.set(JAVA_INT, UNREADABLE_ATTRIBUTES,
             unreadableAttributes == null ? 0 : unreadableAttributes.number());
+        structure.set(JAVA_LONG, KEEP_UNREAD_ANSWER, Settings.keepNumber(keepUnreadAnswer));
         return structure;
     }
 
@@ -294,6 +317,7 @@ public final class Call {
             "structureTypes", structureTypes,
             "xmlNamespace", xmlNamespace,
             "textReading", textReading,
-            "unreadableAttributes", unreadableAttributes);
+            "unreadableAttributes", unreadableAttributes,
+            "keepUnreadAnswer", keepUnreadAnswer);
     }
 }

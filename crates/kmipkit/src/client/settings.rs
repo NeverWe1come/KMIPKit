@@ -1,6 +1,8 @@
 //! The choices a client makes where KMIP servers differ: how a message is
 //! written in JSON and XML, how strictly a response is read, and how the
-//! KMIP version is agreed.
+//! KMIP version is agreed; and one that is for diagnosing a server, not
+//! for talking to it: whether an answer that cannot be read is kept in the
+//! error ([`Settings::keep_unread_answer`]).
 //!
 //! Each choice has a type that names both behaviours, and its default is
 //! what KMIP says. Three levels say which one a message uses, the most
@@ -228,6 +230,16 @@ pub struct Settings {
     pub text_reading: Option<TextReading>,
     /// What to do with an attribute of a response that cannot be read.
     pub unreadable_attributes: Option<UnreadableAttributes>,
+    /// How many bytes of an answer that cannot be read are kept in the
+    /// error, for [`Error::unread_answer`]: `Some(0)` keeps nothing, as
+    /// when no level says anything; a limit above
+    /// [`UnreadAnswer::MAX`](super::UnreadAnswer::MAX) keeps that much.
+    ///
+    /// It is off unless a program turns it on, and no profile does: the
+    /// answer can hold secrets (keys, passwords), so keeping it is a
+    /// decision for whoever is diagnosing a server, never a property of
+    /// the server.
+    pub keep_unread_answer: Option<usize>,
 }
 
 macro_rules! setters {
@@ -273,6 +285,9 @@ setters! {
     text_reading: TextReading,
     /// Sets [`unreadable_attributes`](Settings::unreadable_attributes).
     unreadable_attributes: UnreadableAttributes,
+    /// Sets [`keep_unread_answer`](Settings::keep_unread_answer): the most
+    /// bytes kept, 0 for none.
+    keep_unread_answer: usize,
 }
 
 impl Settings {
@@ -286,6 +301,7 @@ impl Settings {
     pub(crate) fn changes_text(&self) -> bool {
         let text_only = Settings {
             unreadable_attributes: None,
+            keep_unread_answer: None,
             ..*self
         };
         text_only != Settings::default()
@@ -294,6 +310,14 @@ impl Settings {
     /// What to do with the attributes of a response that cannot be read.
     pub(crate) fn unreadable(&self) -> UnreadableAttributes {
         self.unreadable_attributes.unwrap_or_default()
+    }
+
+    /// How many bytes of an answer that cannot be read are kept: none
+    /// unless said, never more than the maximum.
+    pub(crate) fn unread_limit(&self) -> usize {
+        self.keep_unread_answer
+            .unwrap_or(0)
+            .min(super::UnreadAnswer::MAX)
     }
 
     /// How JSON and XML are written and read with these settings, the
@@ -410,6 +434,24 @@ macro_rules! setting_methods {
                 unreadable: $crate::client::UnreadableAttributes,
             ) -> Self {
                 self.$($path).+.unreadable_attributes = Some(unreadable);
+                self
+            }
+
+            /// Keeps up to `bytes` bytes of an answer that arrived whole and
+            /// cannot be read (TTLV that is not valid, JSON or XML that is
+            /// not KMIP) in the error, where
+            /// [`Error::unread_answer`](crate::Error::unread_answer) gives
+            /// them; 0 keeps nothing. Off unless told, and capped at
+            /// [`UnreadAnswer::MAX`](crate::client::UnreadAnswer::MAX)
+            /// (1 MiB): an answer longer than the limit is kept truncated,
+            /// and says so.
+            ///
+            /// **The answer can hold secrets** (keys, passwords,
+            /// plaintext): turn this on only to diagnose a server whose
+            /// answers are not read. Nothing else shows the answer: not
+            /// the error's `Display` or `Debug`, its hint, or the trace.
+            pub fn keep_unread_answer(mut self, bytes: usize) -> Self {
+                self.$($path).+.keep_unread_answer = Some(bytes);
                 self
             }
 

@@ -475,6 +475,7 @@ fn errors_say_what_may_fix_them() {
             "ResponseMessage/BatchItem/ResponsePayload/OpaqueObject/OpaqueDataType",
             "no enumeration names are known for this tag",
         ),
+        answer: None,
     };
     assert_eq!(
         unread.to_string(),
@@ -497,6 +498,7 @@ fn errors_say_what_may_fix_them() {
     let lifted = Error::Transport(transport::Error::DecodeText {
         encoding: transport::Encoding::Xml,
         error: kmipkit::codec::Error::new("ResponseMessage", "x"),
+        answer: None,
     });
     assert_eq!(lifted.hint(), Some(hint));
 

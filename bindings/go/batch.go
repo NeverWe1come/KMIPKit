@@ -56,6 +56,11 @@ type Batch struct {
 	// UnreadableAttributes says what to do with an attribute of a response
 	// that cannot be read.
 	UnreadableAttributes UnreadableAttributes
+	// KeepUnreadAnswer keeps the start of an answer to the batch that
+	// cannot be read in the error of the batch (Error.UnreadAnswer), as
+	// that of CallOptions: 0, what the connection says; negative, nothing.
+	// It can hold secrets: for diagnosing a server only.
+	KeepUnreadAnswer int
 
 	entries []batchEntry
 }
@@ -186,7 +191,7 @@ func (b *Batch) fill(a *arena, batch *C.kmip_batch) (*sentBatch, error) {
 	}
 	settings := callSettings{b.TagNames, b.EnumerationNames, b.MaskNames, b.ExtensionNames,
 		b.JSONNumbers, b.JSONDateTimes, b.StructureTypes, b.XMLNamespace, b.TextReading,
-		b.UnreadableAttributes}
+		b.UnreadableAttributes, b.KeepUnreadAnswer}
 	if settings != (callSettings{}) {
 		call := (*C.kmip_call)(a.alloc(C.sizeof_kmip_call))
 		call.size = C.sizeof_kmip_call

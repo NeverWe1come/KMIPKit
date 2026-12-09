@@ -94,6 +94,7 @@ decides. Every point, and the same names in the other languages:
 | `xml_namespace` | `0`: `XmlNamespace.OMITTED` | In XML, whether the message is in `urn:oasis:tc:kmip:xmlns` (`XmlNamespace.WRITTEN`). |
 | `text_reading` | `0`: `TextReading.LENIENT` | Whether a response in JSON or XML may also use a name that differs from KMIP's only in underscores, or a short hexadecimal number; `TextReading.STRICT` reads only the Profiles' forms. |
 | `unreadable_attributes` | `0`: `UnreadableAttributes.FAIL` | An attribute of a response that is not as KMIP defines it fails the response; with `UnreadableAttributes.KEEP` the response is read without it, and the attribute is kept, as it came, in `unread_attributes`. `Client.set_unreadable_attributes` changes it later. |
+| `keep_unread_answer` | `0`: nothing is kept | The start of an answer that arrives whole and cannot be read, kept in the error, up to this many bytes: [below](#keeping-an-answer-that-cannot-be-read). For diagnosing only; no profile sets it. |
 | `negotiation` | `0`: `Negotiation.UNREADABLE_IS_REFUSAL` | Whether an answer to *Discover Versions* that cannot be read is a refusal of that version (the next is tried) or, with `Negotiation.ONLY_REFUSALS`, ends the agreement with its error. The connection's only: a call cannot change it. |
 | `extension_names` | `0`: `ExtensionNames.HEXADECIMAL` | In JSON and XML, whether the items of the `vendors` are written as numbers or (`ExtensionNames.BY_NAME`) by their names. |
 | `vendors` | empty | The products the server is ([`Vendor`](#vendor), or the name): [vendors](vendors.md). `Client.add_vendor` adds one later. |
@@ -101,12 +102,37 @@ decides. Every point, and the same names in the other languages:
 | `max_depth` | `0`: 64 | The deepest nesting of structures read. |
 | `trace` | `None` | A function given an `Event` for every exchange ([diagnostics](diagnostics.md#a-trace-of-every-exchange)). `Client.set_trace` changes it later. |
 
-Of these, the ten that a [`Call`](#call) also has (`tag_names` to
-`unreadable_attributes`) change on a connected client with
+Of these, the eleven that a [`Call`](#call) also has (`tag_names` to
+`keep_unread_answer`) change on a connected client with
 `Client.set_settings` ([below](#changing-a-client-that-is-connected)),
 `vendors` with `Client.add_vendor` and `trace` with `Client.set_trace`. The
 rest belongs to the connection, which is open already: TLS, the transport,
 the version and `negotiation`. A call or a batch says otherwise for itself.
+
+### Keeping an answer that cannot be read
+
+When the server's answer arrives whole but cannot be read (TTLV that is
+not valid, or JSON or XML that is not KMIP), the client raises
+`InvalidResponse`, whose message says the reason and where in the answer.
+Nobody sees the answer itself: a trace is made of messages that were read,
+and `send_raw` fails the same way. `keep_unread_answer` keeps its start in
+the error, as `KmipError.unread_answer`
+([exceptions](errors.md#an-answer-that-cannot-be-read)):
+
+| Value | Keeps |
+|---|---|
+| `0`, the default | What the next level says: a `Call` or `Batch` says nothing, and the connection decides; on `Options`, nothing. |
+| negative | Nothing: a call turns off what the connection keeps. `Client.settings()` reads it back as `-1`. |
+| positive | Up to that many bytes; a larger number keeps `UnreadAnswer.MAX` (1 MiB). |
+
+It is off by default because the answer can hold secrets: a key, a
+password, data. The kept bytes are in no message, hint, `str`, `repr`,
+trace or log: only `KmipError.unread_answer` gives them, as Python `bytes`
+and a `str` that cannot be erased ([safety](safety.md#what-is-erased)).
+Keep it on while diagnosing a server, not in production. It is not a
+property of a server, so no profile sets it. It also applies to `send_raw`,
+to a batch, to the asynchronous pool, and to the agreement on the version
+when the client connects with `negotiation=Negotiation.ONLY_REFUSALS`.
 
 ### Changing a client that is connected
 
@@ -147,7 +173,7 @@ print(settings)
 
 <!-- python-output: guide#repr -->
 ```text
-Options(host='kms.example.com', port=0, ca_file=None, ca_pem=None, certificate_file=None, key_file=None, certificate_pem=None, server_name=None, insecure_skip_verification=False, cipher_list=None, cipher_suites=None, minimum_tls_version=0, https=False, https_path=None, encoding=0, versions=(), timeout_ms=0, connect_timeout_ms=0, max_message_size=0, max_depth=0, pool_wait_ms=0, username='backup-job', vendors=(), extension_names=0, enumeration_names=0, unreadable_attributes=0, tag_names=0, mask_names=0, json_numbers=0, json_date_times=0, structure_types=0, xml_namespace=0, text_reading=0, negotiation=0, profile=None, retry=None, connection=0, trace=None)
+Options(host='kms.example.com', port=0, ca_file=None, ca_pem=None, certificate_file=None, key_file=None, certificate_pem=None, server_name=None, insecure_skip_verification=False, cipher_list=None, cipher_suites=None, minimum_tls_version=0, https=False, https_path=None, encoding=0, versions=(), timeout_ms=0, connect_timeout_ms=0, max_message_size=0, max_depth=0, pool_wait_ms=0, username='backup-job', vendors=(), extension_names=0, enumeration_names=0, unreadable_attributes=0, tag_names=0, mask_names=0, json_numbers=0, json_date_times=0, structure_types=0, xml_namespace=0, text_reading=0, keep_unread_answer=0, negotiation=0, profile=None, retry=None, connection=0, trace=None)
 ```
 
 ## Retry
@@ -202,13 +228,14 @@ its methods raise the same.
 
 ## Settings as one value
 
-`Settings` holds the ten settings that a call can also give (`tag_names`,
+`Settings` holds the eleven settings that a call can also give (`tag_names`,
 `enumeration_names`, `mask_names`, `extension_names`, `json_numbers`,
 `json_date_times`, `structure_types`, `xml_namespace`, `text_reading`,
-`unreadable_attributes`), each `0` or the value of the field of `Options` of
-the same name: for a program that reads them from its configuration. A
-frozen dataclass; `negotiation` is not in it, since the version is agreed
-once, when the connection opens.
+`unreadable_attributes`, `keep_unread_answer`), each `0` or the value of the
+field of `Options` of the same name: for a program that reads them from its
+configuration. A frozen dataclass; `negotiation` is not in it, since the
+version is agreed once, when the connection opens. No profile sets
+`keep_unread_answer`, so `profile.settings()` always has it at `0`.
 
 | | Says |
 |---|---|
@@ -226,7 +253,7 @@ once, when the connection opens.
 | `asynchronous` | `0`: not said (a server takes it as Prohibited) | `AsynchronousIndicator`: whether the server may answer later ([batches](batches.md#a-server-that-answers-later)). |
 | `extensions` | empty | Items with a vendor's tag, sent after the request's fields. |
 | `values_as_given` | `False` | Send enumeration values as given, without checking that the version has them. |
-| `tag_names`, `enumeration_names`, `mask_names`, `extension_names`, `json_numbers`, `json_date_times`, `structure_types`, `xml_namespace`, `text_reading`, `unreadable_attributes` | `0`: what the connection says | This request's own settings, before those of `Options` and its profile: the [fields of `Options`](#how-the-library-behaves-with-a-server) of the same names, with the same values. `negotiation` is not among them: the version is agreed once, for the connection. |
+| `tag_names`, `enumeration_names`, `mask_names`, `extension_names`, `json_numbers`, `json_date_times`, `structure_types`, `xml_namespace`, `text_reading`, `unreadable_attributes`, `keep_unread_answer` | `0`: what the connection says | This request's own settings, before those of `Options` and its profile: the [fields of `Options`](#how-the-library-behaves-with-a-server) of the same names, with the same values. `negotiation` is not among them: the version is agreed once, for the connection. |
 
 <!-- python-example: bindings/python/tests/guide.py#call-settings -->
 ```python
@@ -238,7 +265,11 @@ created = client.create(
 )
 ```
 
-`validate_request`, `preview_request` and `send` take the same `Call`.
+A call that keeps it while the connection does not, and what it prints:
+[diagnostics](diagnostics.md#an-answer-that-cannot-be-read).
+
+`validate_request`, `preview_request`, `send` and `send_raw` take the same
+`Call`, and so do the methods of an `AsyncPool`.
 
 ## Batch
 
@@ -246,7 +277,7 @@ created = client.create(
 |---|---|---|
 | `error_continuation` | `0`: not said (KMIP: stop) | `BatchErrorContinuationOption`: `STOP`, `CONTINUE` or `UNDO` after a request fails. |
 | `asynchronous` | `0`: not said | `AsynchronousIndicator`, for the whole batch. |
-| `tag_names`, `enumeration_names`, `mask_names`, `extension_names`, `json_numbers`, `json_date_times`, `structure_types`, `xml_namespace`, `text_reading`, `unreadable_attributes` | `0`: what the connection says | The settings of the message of the batch, as those of a [`Call`](#call); keyword arguments of `Batch(...)`, and attributes. |
+| `tag_names`, `enumeration_names`, `mask_names`, `extension_names`, `json_numbers`, `json_date_times`, `structure_types`, `xml_namespace`, `text_reading`, `unreadable_attributes`, `keep_unread_answer` | `0`: what the connection says | The settings of the message of the batch, as those of a [`Call`](#call); keyword arguments of `Batch(...)`, and attributes. |
 
 ## Naming
 

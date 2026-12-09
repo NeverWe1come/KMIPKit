@@ -188,7 +188,7 @@ func showProfiles() {
 
 ## Settings as one value
 
-`Settings` holds the ten settings that a connection, a call and a batch
+`Settings` holds the eleven settings that a connection, a call and a batch
 share, with the same names and types as the fields of `Options` (all but
 `Negotiation`, which belongs to the connection): for a program that reads
 them from its configuration. 0 says nothing.
@@ -205,6 +205,7 @@ them from its configuration. 0 says nothing.
 | `XMLNamespace` | 0 | The same. |
 | `TextReading` | 0 | The same. |
 | `UnreadableAttributes` | 0 | The same. |
+| `KeepUnreadAnswer` | 0 | As the field of `Options` ([below](#an-answer-that-cannot-be-read)); negative keeps nothing. No profile sets it: `profile.Settings()` has 0. |
 
 `options.SetSettings(s)`, `callOptions.SetSettings(s)` and
 `batch.SetSettings(s)` set the fields `s` says over what they said; what
@@ -237,12 +238,43 @@ A `Vendor`:
 | `Options` | Default | What it decides |
 |---|---|---|
 | `Trace` | `nil`: nothing | A `func(kmipkit.Event)` told about every exchange, reconnection and retry ([diagnostics](diagnostics.md#a-trace-of-every-exchange)). |
+| `KeepUnreadAnswer` | 0: nothing kept | How many bytes of an answer that cannot be read the error keeps, for `failure.UnreadAnswer()` ([below](#an-answer-that-cannot-be-read)). |
 
 The library writes nothing anywhere by itself: no log, no standard output,
 no file. It reads no environment variable to decide how to connect;
 OpenSSL reads its own (`SSL_CERT_FILE`, `SSL_CERT_DIR`) to find the
 system's authorities. Finding the native library is the build's business
 ([install](install.md#how-the-native-library-is-found)).
+
+### An answer that cannot be read
+
+When the server's answer arrives whole and cannot be read (TTLV that is not
+valid, JSON or XML that is not KMIP; the kind is `StatusInvalidResponse`),
+nothing shows it by default: the trace is made of messages the library
+read, and `SendRaw` cannot read it either. `KeepUnreadAnswer` keeps its
+start in the error, where `failure.UnreadAnswer()` gives it
+([errors](errors.md#an-answer-that-cannot-be-read)).
+
+| `KeepUnreadAnswer` | |
+|---|---|
+| `0` | Says nothing: the next level decides. For the connection, nothing is kept. |
+| Negative (`-1`) | Keeps nothing, whatever the connection says: what a call or a batch gives to turn it off for one request. |
+| Positive | Keeps up to that many bytes; more than `kmipkit.UnreadAnswerMax` (1 MiB) keeps that many. |
+
+It is a field of `Options`, `CallOptions`, `Batch` and `Settings`; a call
+or a batch comes before the connection, as for the settings
+[above](#how-the-library-behaves-with-a-server), and `client.SetSettings`
+changes it on a connected client (`client.Settings()` reads it back, `-1`
+for a connection told to keep nothing). It is for diagnosing, not a property of
+a server: no profile sets it. It also keeps the answer to *Discover
+Versions* when connecting, when that answer ends the agreement
+(`NegotiationOnlyRefusals`), and the answer to a `SendRaw`.
+
+It is off by default because the answer can hold secrets: the key of a
+*Get*, a password, a decrypted plaintext. What is kept is shown by
+`UnreadAnswer()` alone, never by the error's message, its hint, a trace
+or `fmt` ([secrets](safety.md#secrets)). Turn it on while diagnosing a
+server, and do not log what it gives.
 
 ## Changing a client that is connected
 
@@ -292,6 +324,7 @@ in its `CallOptions` (or its `Batch`), which no other request sees.
 | `XMLNamespace` | 0: the connection's | As the field of `Options`, for this request only. |
 | `TextReading` | 0: the connection's | As the field of `Options`, for the response to this request. |
 | `UnreadableAttributes` | 0: the connection's | As the field of `Options`, for the response to this request. |
+| `KeepUnreadAnswer` | 0: the connection's | As the field of `Options`, for the answer to this request; negative keeps nothing whatever the connection says ([above](#an-answer-that-cannot-be-read)). |
 
 A setting of a call comes before the connection's, which comes before its
 profile's ([profiles.md](../profiles.md#three-levels)). What belongs to the
@@ -318,6 +351,7 @@ with the same fields as `CallOptions`, besides its own two
 | `XMLNamespace` | 0: the connection's | The same. |
 | `TextReading` | 0: the connection's | The same, for the batch's response. |
 | `UnreadableAttributes` | 0: the connection's | The same, for the batch's response. |
+| `KeepUnreadAnswer` | 0: the connection's | The same, for the batch's answer: kept in the error of the batch (`SendBatch`, `GoBatch`). |
 
 ## A listener
 

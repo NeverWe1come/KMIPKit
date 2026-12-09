@@ -5,7 +5,8 @@ use std::ffi::{CString, c_char};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr;
 
-use kmipkit::{Error, ErrorKind, protocol, transport};
+use kmipkit::transport::Encoding;
+use kmipkit::{Error, ErrorKind, Secret, protocol, transport};
 
 use crate::memory::{self, kmip_bytes};
 
@@ -35,6 +36,19 @@ pub struct kmip_error {
     nothing_was_sent: bool,
     connection_failure: bool,
     not_in_version: bool,
+    /// The start of an answer that could not be read, if the call kept it.
+    unread_answer: Option<Unread>,
+}
+
+/// What a `kmip_error` holds of an answer that could not be read: erased
+/// when the error is freed, as everything that may be secret.
+#[derive(Clone)]
+struct Unread {
+    bytes: Secret<Vec<u8>>,
+    /// The text of `UnreadAnswer::text`, with a zero byte at its end.
+    text: Secret<Vec<u8>>,
+    length: usize,
+    encoding: u32,
 }
 
 /// Why a call of the ABI failed, before it is given to C.
@@ -103,6 +117,7 @@ impl kmip_error {
             nothing_was_sent: status == KMIP_STATUS_INVALID_ARGUMENT,
             connection_failure: false,
             not_in_version: false,
+            unread_answer: None,
         }
     }
 
@@ -131,13 +146,37 @@ impl kmip_error {
             }
             _ => {}
         }
+        details.unread_answer = error.unread_answer().map(|answer| {
+            let text = answer.text();
+            // Written once at its final size: a buffer that grows leaves
+            // copies behind. A zero byte in the text ends it early, which
+            // is all a C string can do.
+            let mut terminated = Secret::new(Vec::with_capacity(text.len() + 1));
+            terminated.extend_from_slice(text.as_bytes());
+            terminated.push(0);
+            Unread {
+                bytes: Secret::from(answer.bytes()),
+                text: terminated,
+                length: answer.length(),
+                encoding: match answer.encoding() {
+                    Encoding::Json => crate::item::KMIP_ENCODING_JSON,
+                    Encoding::Xml => crate::item::KMIP_ENCODING_XML,
+                    _ => crate::item::KMIP_ENCODING_TTLV,
+                },
+            }
+        });
         details
     }
 }
 
 /// What the library's hints call by its Rust name, and what the header
 /// calls it. The longer names come first: one may contain another.
-const NAMES_IN_C: [(&str, &str); 31] = [
+const NAMES_IN_C: [(&str, &str); 33] = [
+    (
+        "`.keep_unread_answer(bytes)`",
+        "`keep_unread_answer` in `kmip_options` or `kmip_call`",
+    ),
+    ("`Error::unread_answer`", "`kmip_error_unread_answer`"),
     (
         "`.mask_names(MaskNames::Number)`",
         "`mask_names = KMIP_MASK_NAMES_NUMBER` in `kmip_options` or `kmip_call`",
@@ -327,6 +366,51 @@ pub unsafe extern "C" fn kmip_error_is_not_in_version(error: *const kmip_error) 
     details(error).is_some_and(|details| details.not_in_version)
 }
 
+/// The start of the answer that could not be read, exactly as the server
+/// sent it: TTLV that is not valid (`KMIP_STATUS_INVALID_RESPONSE`), or JSON
+/// or XML that is not KMIP. Only if the call was told to keep it
+/// (`keep_unread_answer` of `kmip_options`, `kmip_call` or
+/// `kmip_settings`); empty, with a null `data`, otherwise. The bytes belong
+/// to the error and live as long as it does.
+///
+/// They can hold secrets (keys, passwords, plaintext): for diagnosing a
+/// server, never for a log others read. They are erased when the error is
+/// freed; a copy is the caller's to erase. Nothing else of the error shows
+/// them: not its message, its hint, nor the trace.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_error_unread_answer(error: *const kmip_error) -> kmip_bytes {
+    unread(error).map_or(kmip_bytes::NONE, |unread| kmip_bytes::of(&unread.bytes))
+}
+
+/// The length of the whole answer that could not be read, of which
+/// `kmip_error_unread_answer` is the start: larger than its `len` if only
+/// the start was kept. 0 if nothing was kept.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_error_unread_answer_length(error: *const kmip_error) -> usize {
+    unread(error).map_or(0, |unread| unread.length)
+}
+
+/// The encoding the answer that could not be read arrived in
+/// (`KMIP_ENCODING_*`); 0, `KMIP_ENCODING_TTLV`, also if nothing was kept.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_error_unread_answer_encoding(error: *const kmip_error) -> u32 {
+    unread(error).map_or(crate::item::KMIP_ENCODING_TTLV, |unread| unread.encoding)
+}
+
+/// The answer that could not be read as text for a person: JSON and XML as
+/// they are, TTLV in hexadecimal, and, if only its start was kept, a last
+/// line `[truncated: 64 of 1500 bytes kept]`. Null if nothing was kept.
+/// It belongs to the error, can hold secrets as the bytes do, and is erased
+/// when the error is freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_error_unread_answer_text(error: *const kmip_error) -> *const c_char {
+    unread(error).map_or(ptr::null(), |unread| unread.text.as_ptr().cast())
+}
+
+fn unread<'a>(error: *const kmip_error) -> Option<&'a Unread> {
+    details(error)?.unread_answer.as_ref()
+}
+
 /// A copy of an error, to keep one that is only lent (the one a completion
 /// function receives). For the caller to free with `kmip_error_free`. Null
 /// if `error` is null.
@@ -429,6 +513,40 @@ mod tests {
         Error::DecodeText {
             encoding: kmipkit::transport::Encoding::Json,
             error: kmipkit::codec::Error::new("ResponseMessage/BatchItem/Operation", "unknown"),
+            answer: None,
+        }
+    }
+
+    /// An error with an answer kept gives it, and only through its own
+    /// functions.
+    #[test]
+    fn the_unread_answer_is_read_through_its_functions_only() {
+        let nothing = kmip_error::of(&unreadable_text());
+        // SAFETY: an error of this library.
+        unsafe {
+            assert!(kmip_error_unread_answer(&nothing).data.is_null());
+            assert_eq!(kmip_error_unread_answer_length(&nothing), 0);
+            assert!(kmip_error_unread_answer_text(&nothing).is_null());
+        }
+        let answer = b"{\"secret\":\"hunter2\"}";
+        let kept = Error::DecodeText {
+            encoding: Encoding::Json,
+            error: kmipkit::codec::Error::new("ResponseMessage", "unknown"),
+            answer: Some(transport::UnreadAnswer::new(Encoding::Json, answer)),
+        };
+        let details = kmip_error::of(&kept);
+        assert!(!details.message.to_string_lossy().contains("hunter2"));
+        // SAFETY: an error of this library, which lives here.
+        unsafe {
+            let bytes = kmip_error_unread_answer(&details);
+            assert_eq!(std::slice::from_raw_parts(bytes.data, bytes.len), answer);
+            assert_eq!(kmip_error_unread_answer_length(&details), answer.len());
+            assert_eq!(
+                kmip_error_unread_answer_encoding(&details),
+                crate::item::KMIP_ENCODING_JSON
+            );
+            let text = std::ffi::CStr::from_ptr(kmip_error_unread_answer_text(&details));
+            assert_eq!(text.to_bytes(), answer);
         }
     }
 

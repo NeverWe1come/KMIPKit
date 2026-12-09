@@ -12,6 +12,7 @@ this page is how each is used from C.
 | What was sent and what came back | [A trace](#a-trace-of-every-exchange) |
 | The exact bytes the server sent | [`raw_ttlv`, `raw_json`, `raw_xml`](#the-message-as-it-arrived) |
 | What a server answered that the library does not read | [`kmip_send_raw`](#the-payload-as-the-server-wrote-it) |
+| What a server answered that cannot be read at all (not TTLV, JSON or XML that is not KMIP) | [`keep_unread_answer`, `kmip_error_unread_answer`](#an-answer-that-cannot-be-read-at-all) |
 | What a number of KMIP means | [`kmip_value_name` and the like](#names-for-numbers) |
 
 The errors met first when starting, with what each looks like and its
@@ -218,7 +219,9 @@ connection or its profile, the attributes a typed response would put in
 as `kmip_send_with` does until the payload: JSON or XML that is not KMIP
 (`the response is not valid KMIP JSON: ...`) fails here too, and over TTLV
 (`encoding` left at 0) the same request may be read
-([diagnostics](../diagnostics.md#4-the-message-as-it-arrived)).
+([diagnostics](../diagnostics.md#4-the-message-as-it-arrived)), or
+`keep_unread_answer` keeps the answer in the error
+([below](#an-answer-that-cannot-be-read-at-all)).
 
 <!-- c-example: crates/kmipkit-ffi/tests/c/guide.c#raw -->
 ```c
@@ -291,6 +294,26 @@ static kmip_status get_raw(const kmip_async_pool *pool, const kmip_get_request *
     return status;
 }
 ```
+
+## An answer that cannot be read at all
+
+The [shared page](../diagnostics.md#5-an-answer-that-cannot-be-read) says what is kept, what is not, and why it is off by default.
+
+TTLV that is not valid, or JSON or XML that is not KMIP, gives no item: the
+trace has only the failure, and a raw send fails the same way. Tell the
+connection (`kmip_options.keep_unread_answer`) or the call
+(`kmip_call.keep_unread_answer`) how many bytes to keep, and read them from
+the error: `kmip_error_unread_answer` (the bytes as they arrived),
+`kmip_error_unread_answer_length` (the whole answer),
+`kmip_error_unread_answer_encoding`, and `kmip_error_unread_answer_text`
+(text, TTLV in hexadecimal, with a last line
+`[truncated: 12 of 93 bytes kept]` when only the start was kept). The
+example and the values are in [errors](errors.md#an-answer-that-cannot-be-read)
+and [options](options.md#keeping-an-answer-that-cannot-be-read).
+
+It is off by default: the answer can hold keys and passwords, and neither
+the message, the hint nor the trace shows it. Keep it while diagnosing,
+and do not write it to a log others read.
 
 ## Names for numbers
 

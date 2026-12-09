@@ -143,6 +143,7 @@ at all.
 | An `*Item` (the object of a *Get*, a credential built by hand) | Its `Bytes` are a plain slice: `item.Wipe()` overwrites them, and those of every item inside. |
 | A `string` (`SecretText`, a password in an item, an identifier) | Cannot be erased in Go. |
 | `Options`, `ListenerOptions` | Keep the PEM, the archive and the password they were given for as long as they are reachable. |
+| The answer an error kept (`failure.UnreadAnswer()`, only with `KeepUnreadAnswer`) | A Go copy made with the error; the library's own is erased when it frees the error, before the call returns. `answer.Wipe()` erases the bytes and the text the `*UnreadAnswer` holds; a string `Text()` returned cannot be erased. |
 
 So a key the program reads with *Get* is on the Go heap until it is wiped
 or collected, and a core dump of the process contains it until then. That
@@ -159,6 +160,8 @@ is not to take it out: [use the key on the server](cryptography.md).
 | `fmt` of a `Batch`, `BatchResults`, `Pending` | The operations and how many failed; nothing they hold. Each has `String`, `GoString` and `Format` for every verb, and `BatchResults` a `MarshalJSON` that writes the same. |
 | A trace `Event`, `client.PreviewRequest(...)` | Every byte string and big integer as its size, passwords hidden. Names and identifiers are shown. |
 | `err.Error()`, `Hint` | What was wrong and what the server said (its *Result Message*). Not the values of a request or a response. |
+| `fmt` and `json.Marshal` of an `*Error`, of an `*UnreadAnswer` | The error's fields; the answer it kept, never: an `UnreadAnswer` prints, with every verb, as its encoding and sizes (`UnreadAnswer{encoding: JSON, length: 93, kept: 9, bytes: <redacted>}`). |
+| `failure.UnreadAnswer().Bytes()` turned into `[]byte`, `.Text()` | **Everything** the error kept of an answer that could not be read: turned on by `KeepUnreadAnswer`, for diagnosing only. |
 | `[]byte(response.RawTTLV)`, `results.Raw(...)` turned into `[]byte` | **Everything**: the message as it arrived. |
 | `kmipkit.Encode(item, ...)` | **Everything**: that is what encoding is. |
 | `[]byte(secret)`, `string(text)` | **Everything.** |

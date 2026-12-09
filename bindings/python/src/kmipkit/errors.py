@@ -5,7 +5,9 @@ Every failure of the library is a `KmipError`, of the subclass of its kind
 status, which is the numbered `ErrorKind` of the Rust library and never
 changes (docs/diagnostics.md in the repository); `message` says
 what happened, `hint` what may fix it, and a server's refusal has its
-*Result Status*, *Result Reason* and *Result Message*.
+*Result Status*, *Result Reason* and *Result Message*. An answer that
+could not be read is kept in `unread_answer` only if the client was told
+to keep it (`keep_unread_answer`).
 
 The library writes its messages and hints for C: the names of the C ABI in
 them (`kmip_locate`, `kmip_options.timeout_ms`, `KMIP_QUERY_FUNCTION_...`)
@@ -23,11 +25,61 @@ from __future__ import annotations
 
 import re
 from ctypes import c_void_p, string_at
-from typing import Any
+from dataclasses import dataclass
+from typing import Any, ClassVar
 
-from . import _library, constants
+from . import _ffi, _library, constants
 from ._names import CONSTANT_PREFIXES, NAMES
-from .constants import ResultReason, Status
+from .constants import Encoding, ResultReason, Status
+
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class UnreadAnswer:
+    """The start of an answer that arrived whole and could not be read (TTLV
+    that is not valid, JSON or XML that is not KMIP), exactly as the server
+    sent it: what `KmipError.unread_answer` gives when the client was told
+    to keep it (`keep_unread_answer` of `Options`, `Call`, `Batch` or
+    `Settings`).
+
+    It can hold secrets (keys, passwords, plaintext): for diagnosing a
+    server, never for a log others read. Nothing else shows it: not the
+    message of the error, its hint, its `str` or `repr`, nor the trace; the
+    `repr` of this object gives only the encoding and the sizes. `data` and
+    `text` are Python's `bytes` and `str`, which cannot be erased: the
+    program's (the library erases its own copy).
+
+    Attributes:
+        encoding: The encoding the answer arrived in (`Encoding`).
+        data: The start that was kept, exactly as received.
+        length: The length of the whole answer, in bytes: larger than
+            `data` if only its start was kept.
+        text: The answer for a person: JSON and XML as they are (bytes that
+            are not UTF-8 as U+FFFD), TTLV in upper-case hexadecimal, and,
+            if only its start was kept, a last line
+            `[truncated: 9 of 93 bytes kept]`.
+    """
+
+    #: The most bytes an error keeps (`KMIP_UNREAD_ANSWER_MAX`): 1 MiB. A
+    #: larger `keep_unread_answer` keeps this many.
+    MAX: ClassVar[int] = _ffi.KMIP_UNREAD_ANSWER_MAX
+
+    encoding: Encoding
+    data: bytes
+    length: int
+    text: str
+
+    @property
+    def is_truncated(self) -> bool:
+        """Whether only the start of the answer was kept."""
+        return len(self.data) < self.length
+
+    def __repr__(self) -> str:
+        return (
+            f"UnreadAnswer(encoding={self.encoding.name}, length={self.length}, "
+            f"kept={len(self.data)}, data=<redacted>)"
+        )
+
+    __str__ = __repr__
 
 
 class KmipError(Exception):
@@ -49,6 +101,10 @@ class KmipError(Exception):
         is_connection_failure: Whether the connection is what failed.
         is_not_in_version: Whether the request uses something the KMIP
             version of the connection does not have.
+        unread_answer: The start of an answer that arrived whole and could
+            not be read (`InvalidResponse`), if the client was told to keep
+            it (`keep_unread_answer`); None otherwise. It can hold secrets:
+            it is in none of the other attributes, nor in `str` or `repr`.
     """
 
     kind: Status
@@ -61,6 +117,7 @@ class KmipError(Exception):
     nothing_was_sent: bool
     is_connection_failure: bool
     is_not_in_version: bool
+    unread_answer: UnreadAnswer | None
 
     def __init__(
         self,
@@ -75,6 +132,7 @@ class KmipError(Exception):
         nothing_was_sent: bool = False,
         is_connection_failure: bool = False,
         is_not_in_version: bool = False,
+        unread_answer: UnreadAnswer | None = None,
     ) -> None:
         super().__init__(message)
         try:
@@ -90,6 +148,7 @@ class KmipError(Exception):
         self.nothing_was_sent = nothing_was_sent
         self.is_connection_failure = is_connection_failure
         self.is_not_in_version = is_not_in_version
+        self.unread_answer = unread_answer
 
     def __str__(self) -> str:
         text = f"{self.kind.name}: {self.message}"
@@ -219,10 +278,18 @@ _C_NAME = re.compile(r"\bkmip_[a-z0-9_]+(?:\.[a-z0-9_]+)?|\bKMIP_[A-Z0-9_]*[A-Z0
 _PREFIXES = sorted(CONSTANT_PREFIXES.items(), key=lambda item: -len(item[0]))
 
 
+# What a `kmip_error` is asked for (`kmip_error_correlation_value`,
+# `kmip_error_unread_answer`): the attribute of `KmipError` of that name.
+_ERROR_ATTRIBUTES = frozenset(KmipError.__annotations__)
+
+
 def _python_name(match: re.Match[str]) -> str:
     name = match.group(0)
     if name in NAMES:
         return NAMES[name]
+    attribute = name.removeprefix("kmip_error_")
+    if attribute != name and attribute in _ERROR_ATTRIBUTES:
+        return f"KmipError.{attribute}"
     if name.endswith("_*"):
         # Any member of the enumeration: `Encoding.*`.
         enumeration = CONSTANT_PREFIXES.get(name[:-1])
@@ -264,6 +331,20 @@ def _python_text(value: bytes | None, quoted: str | None = None) -> str | None:
     return None if text is None else in_python(text, quoted)
 
 
+def _unread_answer(c: Any, handle: int) -> UnreadAnswer | None:
+    """A copy of the answer the error kept, which is lent by the error."""
+    text = c.kmip_error_unread_answer_text(handle)
+    if text is None:
+        return None
+    data = c.kmip_error_unread_answer(handle)
+    return UnreadAnswer(
+        encoding=Encoding(c.kmip_error_unread_answer_encoding(handle)),
+        data=string_at(data.data, data.len) if data.data else b"",
+        length=c.kmip_error_unread_answer_length(handle),
+        text=text.decode("utf-8", "replace"),
+    )
+
+
 def error_from(status: int, handle: int | None) -> KmipError:
     """The exception of a failed call, read from its `kmip_error` (which is
     not freed here; it may be null)."""
@@ -292,6 +373,7 @@ def error_from(status: int, handle: int | None) -> KmipError:
         nothing_was_sent=bool(c.kmip_error_nothing_was_sent(handle)),
         is_connection_failure=bool(c.kmip_error_is_connection_failure(handle)),
         is_not_in_version=bool(c.kmip_error_is_not_in_version(handle)),
+        unread_answer=_unread_answer(c, handle),
     )
 
 
@@ -329,4 +411,5 @@ __all__ = [
     "ServerError",
     "TimeoutFailure",
     "TlsError",
+    "UnreadAnswer",
 ]

@@ -80,8 +80,31 @@ The first release, not yet made. What it has:
   accepting"). The listener looks every 10 ms, with no `unsafe`.
 - `listener::DEFAULT_ACCEPT_TIMEOUT`, 5 minutes: the default of
   `ListenerConfig::accept_timeout`.
+- `keep_unread_answer(bytes)` on `ClientBuilder`, `Call`, `Batch` and
+  `CallOptions`, and `Settings::keep_unread_answer`: keeps the start of an
+  answer that arrived whole and cannot be read (TTLV that is not valid,
+  JSON or XML that is not KMIP) in the error, up to the limit and never
+  more than 1 MiB (`UnreadAnswer::MAX`). Off by default; no profile sets
+  it; it holds for the agreement on the version and the raw send too
+  (decision 0024).
+- `Error::unread_answer()` and `client::UnreadAnswer` (also
+  `transport::UnreadAnswer`): `bytes()`, `length()`, `is_truncated()`,
+  `encoding()` and `text()`, a `Secret<String>` with TTLV in hexadecimal
+  and a last line `[truncated: n of m bytes kept]`. It can hold secrets:
+  erased when dropped, never in the error's `Display` or `Debug`, its hint
+  or a trace. `UnreadAnswer::new` is for a transport of a program's own.
 
 ### Changed
+
+- **Breaking.** `Error::Decode(DecodeError)` is `Error::Decode { error,
+  answer }`, and `Error::DecodeText` and `transport::Error::DecodeText`
+  have an `answer: Option<UnreadAnswer>` (`None` unless kept). A
+  `transport::Error::DecodeText` of the library's transports carries the
+  start of the answer (up to 1 MiB), which a client erases unless told to
+  keep it; one of a listener or of `Client::serve` carries none.
+- The hints of `Error::Decode` and `Error::DecodeText` name
+  `.keep_unread_answer(bytes)` and `Error::unread_answer`, and say that the
+  answer can hold secrets.
 
 - The hint of `Error::DecodeText` (a JSON or XML answer that is not KMIP)
   says what to do: the profile of a server that writes names of its own

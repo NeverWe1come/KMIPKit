@@ -5,6 +5,7 @@ import static java.lang.foreign.ValueLayout.ADDRESS;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * Why a call failed: what kind of failure it was ({@link #kind()}, the
@@ -15,6 +16,10 @@ import java.util.Objects;
  * <p>A request the server left pending ({@link ErrorKind#PENDING}) is one too:
  * not a failure, but no response yet; {@link #correlationValue()} is what to
  * give to Poll.
+ *
+ * <p>An answer that arrived and could not be read ({@link ErrorKind#INVALID_RESPONSE})
+ * is shown by nothing here but {@link #unreadAnswer()}, and only if the call
+ * was told to keep it: it can hold secrets.
  */
 public class KmipException extends RuntimeException {
     private static final long serialVersionUID = 1L;
@@ -28,6 +33,8 @@ public class KmipException extends RuntimeException {
     private final boolean nothingWasSent;
     private final boolean connectionFailure;
     private final boolean notInVersion;
+    /** Transient: serializing the exception does not carry the answer, which can hold secrets. */
+    private final transient UnreadAnswer unreadAnswer;
 
     /**
      * An error of the binding itself, with nothing from the library: what it
@@ -53,6 +60,7 @@ public class KmipException extends RuntimeException {
         this.nothingWasSent = kind == ErrorKind.INVALID_ARGUMENT || kind == ErrorKind.LISTENER_CLOSED;
         this.connectionFailure = false;
         this.notInVersion = false;
+        this.unreadAnswer = null;
     }
 
     private KmipException(int status, MemorySegment error) {
@@ -72,6 +80,27 @@ public class KmipException extends RuntimeException {
         this.nothingWasSent = Native.kmip_error_nothing_was_sent(error);
         this.connectionFailure = Native.kmip_error_is_connection_failure(error);
         this.notInVersion = Native.kmip_error_is_not_in_version(error);
+        this.unreadAnswer = unreadAnswer(error);
+    }
+
+    /**
+     * A copy of the answer the error kept, or null: the error is freed once
+     * the exception is made, and erases its own copy then.
+     */
+    private static UnreadAnswer unreadAnswer(MemorySegment error) {
+        byte[] text = Read.cTextBytes(Native.kmip_error_unread_answer_text(error));
+        if (text == null) {
+            return null;
+        }
+        byte[] bytes;
+        try (Arena arena = Arena.ofConfined()) {
+            bytes = Read.bytes(Native.kmip_error_unread_answer(arena, error), 0);
+        }
+        return new UnreadAnswer(
+            Encoding.of(Native.kmip_error_unread_answer_encoding(error)),
+            bytes == null ? new byte[0] : bytes,
+            Native.kmip_error_unread_answer_length(error),
+            text);
     }
 
     private static String message(int status, MemorySegment error) {
@@ -213,7 +242,25 @@ public class KmipException extends RuntimeException {
         return notInVersion;
     }
 
-    /** The kind and the message, and the hint if there is one. */
+    /**
+     * The start of an answer that arrived whole and could not be read
+     * ({@link ErrorKind#INVALID_RESPONSE}: TTLV that is not valid, JSON or
+     * XML that is not KMIP), exactly as the server sent it. Only if the call
+     * was told to keep it ({@link ClientOptions#keepUnreadAnswer},
+     * {@link Call#keepUnreadAnswer}, {@link Batch#keepUnreadAnswer}); empty
+     * otherwise, and in an exception that was serialized.
+     *
+     * <p>It can hold secrets (keys, passwords, plaintext): for diagnosing a
+     * server, never for a log others read. The message, the hint and
+     * {@link #toString()} never show it.
+     *
+     * @return the answer, or empty
+     */
+    public Optional<UnreadAnswer> unreadAnswer() {
+        return Optional.ofNullable(unreadAnswer);
+    }
+
+    /** The kind and the message, and the hint if there is one; never the answer that could not be read. */
     @Override
     public String toString() {
         String text = "KmipException[" + kind + "]: " + getMessage();

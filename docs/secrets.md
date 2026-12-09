@@ -26,7 +26,10 @@ What a program needs to know is short:
   ([diagnostics.md](diagnostics.md#what-a-trace-never-shows)). Two things
   do show everything and are not for a log: the message as it arrived
   (`raw_ttlv`, `raw_json`, `raw_xml`) and, in Rust, the debug form of a raw
-  tree ([what shows in logs](rust/safety.md#secrets)).
+  tree ([what shows in logs](rust/safety.md#secrets)). A third does when a
+  program asks for it: the answer that could not be read, kept in the error
+  by `keep_unread_answer` (off by default) and given only by
+  `unread_answer` ([below](#an-answer-kept-because-it-could-not-be-read)).
 - TTLV keeps fewer copies than JSON or XML ([below](#what-is-not-erased)).
 
 ## What is erased, and when
@@ -39,8 +42,9 @@ What a program needs to know is short:
 | `client` | The encoded request | `Zeroizing<Vec<u8>>` in `Client::round_trip`. |
 | `client` | The text of a trace or a preview ([diagnostics.md](diagnostics.md)) | Not erased, because no secret is in it: `codec::describe` leaves out every Byte String, Big Integer and password. |
 | `client` | The response message as the server sent it, which every response keeps in `raw_ttlv`, `raw_json` or `raw_xml` | `Raw` (`protocol/operations/raw.rs`) holds it in a shared `Secret`: erased when the last response read from that message is dropped. The copies made on the way (the TTLV a JSON or XML message is converted to, the HTTP body) are erased as soon as they are read. |
+| `client` | The start of an answer that could not be read, kept in the error when the call was told to (`keep_unread_answer`) | `UnreadAnswer` holds it in a `Secret<Vec<u8>>`, and `text()` returns a `Secret<String>` written once at its final size: erased when the error is dropped. Its `Debug` shows only its sizes. In C, the `kmip_error` keeps the bytes and the text in `Secret`s, erased by `kmip_error_free`. |
 | `s2c` | The encoded request received from the server | `Zeroizing<Vec<u8>>` in `s2c::serve`. |
-| `transport` | What is written to the connection; the JSON or XML text received | `Encoding::write` returns `Zeroizing`; `Encoding::read` erases the text. |
+| `transport` | What is written to the connection; the JSON or XML text received | `Encoding::write` returns `Zeroizing`; `Encoding::read` erases the text. A text that cannot be read is erased too; its start, up to 1 MiB, goes in `transport::Error::DecodeText` as an `UnreadAnswer`, which the client erases at once unless its setting keeps it (a listener and `Client::serve` never keep it). |
 | `transport` | The PEM data and PKCS#12 archive of the TLS identity, its password, and the passphrase of an encrypted PEM key | `Zeroizing` in `TlsConfig` and `ListenerConfig`, and in every copy read from them. `Debug` says only whether they are set. |
 
 ### The secret fields
@@ -60,6 +64,32 @@ A field is a `Secret` if its **tag** can hold a secret, whoever sends it:
 
 Wrapped key values, initialization vectors, signatures, MACs, salts,
 certificates and correlation values are not secrets and stay `Vec<u8>`.
+
+## An answer kept because it could not be read
+
+A program diagnosing a server can ask for the answer it cannot read to be
+kept in the error (`keep_unread_answer`, [configuration](configuration.md#what-it-tells)).
+That answer is the server's message as it arrived: whatever keys,
+passwords or plaintext it carries are in it, and nothing tells them apart.
+So:
+
+- It is **off by default**, and no profile turns it on.
+- It is **never printed** by the library: not in the error's message,
+  `Display`, `Debug` or `repr`, not in its hint, not in a trace. Only the
+  accessor gives it: `Error::unread_answer` in Rust,
+  `kmip_error_unread_answer` and `kmip_error_unread_answer_text` in C, the
+  exception's or error's own in each binding.
+- The library's copy is **erased** with the error, as a `Secret` is.
+- What a binding copies into its language is the program's, like any
+  other secret it reads: Java and Go offer to erase their copy
+  (`UnreadAnswer.erase()`, `UnreadAnswer.Wipe()`), and a `String` or `str`
+  made from it (Java, Python, Go) cannot be erased; Python's `bytes`
+  cannot either. Each language's safety page says what it has.
+- It is **capped**: the limit the program gives, and never more than
+  1 MiB.
+
+Keep it while finding out why a server's answers are not read, and do not
+send it to a log that others read.
 
 ## Using a `Secret`
 

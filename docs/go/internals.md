@@ -104,6 +104,7 @@ ones that run the go command themselves.
 | `review_test.go`, `review_async_test.go`, `review_internal_test.go` | The cases an independent review of the binding found: texts with a zero byte, nil requests and responses, negative sizes, short delays, the memory of a long `Serve`, how long a `Serve` makes `Close` wait, a `Send` whose context ends as the answer arrives. |
 | `secrets_test.go` | No verb of `fmt`, no `fmt.Sprint` and no `encoding/json` shows the secrets of any request or response (every one, filled by reflection), of an item, of the options, of a batch or of a `Pending`. |
 | `hints_test.go`, `hints_internal_test.go` | The hints and the messages of the trace say Go's names, as the library writes them in C. |
+| `unread_test.go`, `unread_async_test.go` | `KeepUnreadAnswer`, against the server that answers what cannot be read: nothing kept by default; kept and truncated at the limit by the connection, more or nothing by a call, by a batch, a pool, an `AsyncPool`, `SendRaw` and `Connect`; in JSON, XML and TTLV; never shown by the message, the hint, `fmt` or JSON; and as one of `Settings`, set and read back. |
 | `options_internal_test.go` | How durations become milliseconds. |
 | `example_test.go` | The examples of `go doc`; those with an `Output` comment run without a server. |
 | `docs_test.go` | The documentation ([below](#how-the-documentation-is-checked)). |

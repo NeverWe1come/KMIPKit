@@ -23,7 +23,7 @@ use crate::protocol::operations::{
     DiscoverVersionsRequest, DiscoverVersionsResponse, Operation, ProtocolVersion, Raw, RawMessages,
 };
 use crate::spec::Tag;
-use crate::transport::{self, Encoding, Received};
+use crate::transport::{self, Encoding, Received, UnreadAnswer};
 use crate::ttlv::{self, Limits, Ttlv};
 use crate::vendors::Product;
 use crate::{Secret, Version};
@@ -202,11 +202,12 @@ impl Core {
     }
 
     /// The second half: the server's message, whatever it says, read and as
-    /// it arrived.
+    /// it arrived, for a call with `settings`.
     pub(crate) fn incoming(
         &self,
         received: Received,
         started: Instant,
+        settings: &Settings,
     ) -> Result<(ResponseMessage, RawMessages), Error> {
         // Erased when dropped, like the tree it is converted to: a response
         // can carry a key.
@@ -214,7 +215,10 @@ impl Core {
         let text = received
             .text
             .map(|(encoding, text)| (encoding, Raw::new(text)));
-        let tree = ttlv::decode_with(&ttlv, &self.limits)?;
+        let tree = ttlv::decode_with(&ttlv, &self.limits).map_err(|error| Error::Decode {
+            error,
+            answer: UnreadAnswer::keep(Encoding::Ttlv, &ttlv, self.unread_limit(settings)),
+        })?;
         self.emit(|| Event::Response {
             message: self.describe(&tree),
             elapsed: started.elapsed(),
@@ -230,6 +234,18 @@ impl Core {
             Some((Encoding::Xml, text)) => raw.xml = text,
         }
         Ok((response, raw))
+    }
+
+    /// How many bytes of an answer that cannot be read a call with
+    /// `settings` keeps in its error: 0, none, unless told.
+    pub(crate) fn unread_limit(&self, settings: &Settings) -> usize {
+        settings.or(self.settings).unread_limit()
+    }
+
+    /// A transport's error as a call with `settings` reports it: an answer
+    /// that cannot be read is kept as far as they say, and erased beyond.
+    pub(crate) fn lifted(&self, error: transport::Error, settings: &Settings) -> Error {
+        Error::lifted(error).keeping(self.unread_limit(settings))
     }
 
     /// What to do with the attributes of a response that cannot be read,
@@ -349,7 +365,7 @@ pub(crate) fn agreed(
         //           its Date, Server, Change, Reason, Standard and Tested.
         Err(
             error @ (Error::InvalidResponse(_)
-            | Error::Decode(_)
+            | Error::Decode { .. }
             | Error::DecodeText { .. }
             | Error::Transport(transport::Error::DecodeText { .. })),
         ) if negotiation == Negotiation::UnreadableIsRefusal => Ok(Err(error)),
@@ -370,6 +386,7 @@ mod tests {
                     path: String::new(),
                     message: "x".into(),
                 },
+                answer: None,
             })
         };
         let allowed = Version::ALL;

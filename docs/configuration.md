@@ -149,6 +149,19 @@ that relied on it sets `MaskNames::Number` or its server's profile.
 | Setting | Default | What it decides | Change it when |
 |---|---|---|---|
 | `.trace(function)` | nothing | Who is told about every exchange, reconnection and retry ([diagnostics.md](diagnostics.md#3-a-trace-of-every-exchange)). | Finding out why something fails, or logging every exchange. |
+| `.keep_unread_answer(bytes)` | 0: nothing is kept | How many bytes of an answer that arrived whole and cannot be read (TTLV that is not valid, JSON or XML that is not KMIP) are kept in the error, for `Error::unread_answer` ([diagnostics.md](diagnostics.md#5-an-answer-that-cannot-be-read)). At most `UnreadAnswer::MAX`, 1 MiB; a longer answer is kept truncated, and says so. Also per call and per batch, before the connection; in `Settings`. No profile sets it. | Diagnosing a server whose answers are not read, and only then: the answer can hold secrets. |
+
+`keep_unread_answer` is off by default because what it keeps is the
+server's message as it arrived, keys and passwords included, and nothing
+hides them: a program that turns it on everywhere would hold secrets in
+its errors that its logs could reach. It is never shown by the error's
+`Display` or `Debug`, its hint or the trace; only `Error::unread_answer`
+gives it, and it is erased from memory with the error
+([secrets.md](secrets.md#what-is-erased-and-when)). A call turns it on for
+itself (`client.get(id).keep_unread_answer(4096)`), or off over the
+connection (`.keep_unread_answer(0)`). In C, Python and Go 0 says nothing
+and a negative number keeps nothing; in Java `null` says nothing and 0
+keeps nothing ([decision 0024](decisions/0024-keeping-an-answer-that-cannot-be-read.md)).
 
 The library writes nothing anywhere by itself: no log, no standard output,
 no file. It reads the certificate files it is given and no environment

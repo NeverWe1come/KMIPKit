@@ -448,6 +448,43 @@ bool kmip_error_is_connection_failure(const kmip_error *error);
 bool kmip_error_is_not_in_version(const kmip_error *error);
 
 /**
+ * The start of the answer that could not be read, exactly as the server
+ * sent it: TTLV that is not valid (`KMIP_STATUS_INVALID_RESPONSE`), or JSON
+ * or XML that is not KMIP. Only if the call was told to keep it
+ * (`keep_unread_answer` of `kmip_options`, `kmip_call` or
+ * `kmip_settings`); empty, with a null `data`, otherwise. The bytes belong
+ * to the error and live as long as it does.
+ *
+ * They can hold secrets (keys, passwords, plaintext): for diagnosing a
+ * server, never for a log others read. They are erased when the error is
+ * freed; a copy is the caller's to erase. Nothing else of the error shows
+ * them: not its message, its hint, nor the trace.
+ */
+kmip_bytes kmip_error_unread_answer(const kmip_error *error);
+
+/**
+ * The length of the whole answer that could not be read, of which
+ * `kmip_error_unread_answer` is the start: larger than its `len` if only
+ * the start was kept. 0 if nothing was kept.
+ */
+size_t kmip_error_unread_answer_length(const kmip_error *error);
+
+/**
+ * The encoding the answer that could not be read arrived in
+ * (`KMIP_ENCODING_*`); 0, `KMIP_ENCODING_TTLV`, also if nothing was kept.
+ */
+uint32_t kmip_error_unread_answer_encoding(const kmip_error *error);
+
+/**
+ * The answer that could not be read as text for a person: JSON and XML as
+ * they are, TTLV in hexadecimal, and, if only its start was kept, a last
+ * line `[truncated: 64 of 1500 bytes kept]`. Null if nothing was kept.
+ * It belongs to the error, can hold secrets as the bytes do, and is erased
+ * when the error is freed.
+ */
+const char *kmip_error_unread_answer_text(const kmip_error *error);
+
+/**
  * A copy of an error, to keep one that is only lent (the one a completion
  * function receives). For the caller to free with `kmip_error_free`. Null
  * if `error` is null.
@@ -1437,6 +1474,16 @@ typedef struct kmip_options {
      * `KMIP_STATUS_INVALID_ARGUMENT`, naming the versions it knows.
      */
     const char *profile_version;
+    /**
+     * Keeps the start of an answer that arrived whole and cannot be read
+     * (TTLV that is not valid, JSON or XML that is not KMIP) in the error,
+     * where `kmip_error_unread_answer` gives it: up to this many bytes
+     * (never more than `KMIP_UNREAD_ANSWER_MAX`, 1 MiB). 0, the default,
+     * or negative: nothing, unless a call (`kmip_call`) says otherwise; no
+     * profile sets it. The answer can hold secrets (keys, passwords): for
+     * diagnosing a server only.
+     */
+    int64_t keep_unread_answer;
 } kmip_options;
 
 /** A `kmip_options` with nothing set. */
@@ -1578,6 +1625,13 @@ typedef struct kmip_options {
 #define KMIP_NEGOTIATION_ONLY_REFUSALS 2u
 
 /**
+ * The most bytes of an answer that cannot be read an error keeps
+ * (`keep_unread_answer` of `kmip_options`, `kmip_call`, `kmip_settings`):
+ * 1 MiB. A larger number keeps this many.
+ */
+#define KMIP_UNREAD_ANSWER_MAX 1048576u
+
+/**
  * A response with an attribute the library cannot read is an error (the
  * default).
  */
@@ -1642,7 +1696,8 @@ kmip_status kmip_profile_check(const char *product, const char *version, kmip_er
  * constants; 0 says nothing about it, and the next level decides (a call,
  * then the connection, then its profile, then the standard:
  * docs/profiles.md). The agreement on the version (`negotiation`) is not
- * here: it is made once, when the connection opens.
+ * here: it is made once, when the connection opens. `keep_unread_answer`
+ * is for diagnosing, not for a server: no profile sets it.
  */
 typedef struct kmip_settings {
     /**
@@ -1690,6 +1745,11 @@ typedef struct kmip_settings {
      * `KMIP_UNREADABLE_ATTRIBUTES_*`.
      */
     uint32_t unreadable_attributes;
+    /**
+     * The most bytes of an answer that cannot be read kept in the error
+     * (`kmip_error_unread_answer`); negative: none. It can hold secrets.
+     */
+    int64_t keep_unread_answer;
 } kmip_settings;
 
 /** A `kmip_settings` with nothing set. */
@@ -2136,6 +2196,13 @@ typedef struct kmip_call {
      * `KMIP_UNREADABLE_ATTRIBUTES_*`.
      */
     uint32_t unreadable_attributes;
+    /**
+     * The most bytes of an answer that cannot be read kept in the error
+     * (`kmip_error_unread_answer`), as `kmip_options.keep_unread_answer`
+     * says: 0, what the connection says; negative, nothing. It can hold
+     * secrets: for diagnosing a server only.
+     */
+    int64_t keep_unread_answer;
 } kmip_call;
 
 /** A `kmip_call` with nothing set. */

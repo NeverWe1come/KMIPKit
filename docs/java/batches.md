@@ -116,7 +116,9 @@ the same setters on the batch: `tagNames`, `enumerationNames`, `maskNames`,
 `extensionNames`, `jsonNumbers`, `jsonDateTimes`, `structureTypes`,
 `xmlNamespace`, `textReading` and `unreadableAttributes`, or all of them
 from one [`Settings`](settings.md#settings-as-one-value) with
-`settings(Settings)`. They come before
+`settings(Settings)`; and `keepUnreadAnswer(int)`, which keeps the start
+of an answer to the batch that cannot be read in the exception
+([settings](settings.md#an-answer-that-cannot-be-read)). They come before
 the connection's settings and its profile, for this batch only
 ([profiles.md](../profiles.md#in-each-language)):
 

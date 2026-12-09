@@ -171,7 +171,7 @@ and why (the fields of the note the library keeps with each setting,
 | `negotiation(Negotiation)` | `UNREADABLE_IS_REFUSAL` | Whether an answer to *Discover Versions* that cannot be read is a refusal of that version (the next is tried) or ends the agreement (`ONLY_REFUSALS`). The connection's only: the version is agreed once. |
 | `vendor(Vendor)` | none, or the profile's | Which product the server is. It adds one: call it once per product ([vendor extensions](vendors.md)). |
 | `extensionNames(ExtensionNames)` | `HEXADECIMAL` | In JSON and XML, whether a vendor's items are written in hexadecimal or by the product's names (`BY_NAME`). |
-| `settings(Settings)` | | Sets the ten settings above that are not `profile`, `negotiation` or `vendor` at once, from one [`Settings`](#settings-as-one-value): what it says over what was set. |
+| `settings(Settings)` | | Sets the ten settings above that are not `profile`, `negotiation` or `vendor` at once, from one [`Settings`](#settings-as-one-value), and [`keepUnreadAnswer`](#an-answer-that-cannot-be-read): what it says over what was set. |
 
 The default of each is what applies when neither a call, nor the options,
 nor the profile says anything; null leaves it to the next level. Each value
@@ -181,9 +181,10 @@ change anything: TTLV has one form.
 
 ### Settings as one value
 
-`Settings` holds the ten settings that a connection, a call and a batch
-share (all of the table above but `profile`, `negotiation` and `vendor`),
-for a program that reads them from its configuration or passes them
+`Settings` holds the eleven settings that a connection, a call and a batch
+share (all of the table above but `profile`, `negotiation` and `vendor`,
+and [`keepUnreadAnswer`](#an-answer-that-cannot-be-read), which no profile
+sets), for a program that reads them from its configuration or passes them
 around. It is immutable: `new Settings()` says nothing, and each wither
 returns a new value; the getters of the same names (`maskNames()`) give
 the value or null.
@@ -209,6 +210,42 @@ static Client numbers(ClientOptions options, Call call) {
 | `ClientOptions` | Default | What it decides |
 |---|---|---|
 | `trace(Consumer<Event>)` | nothing | A function told about every exchange, reconnection and retry ([diagnostics](diagnostics.md#a-trace-of-every-exchange)). |
+| `keepUnreadAnswer(Integer)` | null: off | Keeps up to this many bytes of an answer that arrived whole and cannot be read in the exception, for `unreadAnswer()` ([below](#an-answer-that-cannot-be-read)). 0 keeps nothing. It can hold secrets. |
+
+### An answer that cannot be read
+
+When an answer arrives whole and cannot be read (TTLV that is not valid,
+JSON or XML that is not KMIP), the exception says where and what was
+found, and nobody sees the answer: the trace is made of messages that were
+read, and `sendRaw` fails the same way. `keepUnreadAnswer(bytes)` keeps its
+start in the exception, where `error.unreadAnswer()` gives it
+([exceptions](errors.md#the-answer-that-could-not-be-read)):
+
+```java
+static Client keeping(ClientOptions options) {
+    // While diagnosing this server: the first 4 KiB of an answer that cannot be read.
+    return Client.connect(options.keepUnreadAnswer(4096));
+}
+```
+
+| Value | Keeps |
+|---|---|
+| null (the default) | What the next level says; at the connection, nothing. |
+| 0 | Nothing, whatever the connection says: how a call turns it off. |
+| A number of bytes | Up to that many, the start of the answer. More than `UnreadAnswer.MAX` (1 MiB) keeps 1 MiB. |
+| Negative | Refused: `IllegalArgumentException`. |
+
+It is off by default, and no profile turns it on, because the answer can
+hold secrets: a key the server sent, a password. Keeping it is a decision
+for whoever is diagnosing a server, not a property of the server. It
+applies to every answer read: those of the operations and of `send`, of
+`sendRaw`, of a batch, of an `AsyncPool`, and of the agreement on the
+version when connecting (with `negotiation(Negotiation.ONLY_REFUSALS)` an answer to
+*Discover Versions* that cannot be read fails the connection, and keeps
+it). A call, a batch and `Client.setSettings` say it over the connection;
+`client.settings().keepUnreadAnswer()` reads it back (null, 0 or the
+number). What is kept, and what never shows it, is in
+[secrets](safety.md#secrets).
 
 The library writes nothing anywhere by itself: no log, no standard output,
 no file. It reads no system property and no environment variable to decide
@@ -270,7 +307,8 @@ threads share them: a request that needs other settings says so with a
 | `xmlNamespace(XmlNamespace)` | null: the connection's | The same. |
 | `textReading(TextReading)` | null: the connection's | The same, for the response to this request. |
 | `unreadableAttributes(UnreadableAttributes)` | null: the connection's | The same, for the response to this request. |
-| `settings(Settings)` | | Sets the ten above at once, from one [`Settings`](#settings-as-one-value): what it says over what the call said. |
+| `keepUnreadAnswer(Integer)` | null: the connection's | How many bytes of an answer to this request that cannot be read the exception keeps; 0 keeps nothing, over the connection ([above](#an-answer-that-cannot-be-read)). It can hold secrets. |
+| `settings(Settings)` | | Sets the eleven above at once, from one [`Settings`](#settings-as-one-value): what it says over what the call said. |
 
 A call cannot change what belongs to the connection, which every call
 shares: TLS, the transport, the encoding, and the agreement on the version
@@ -288,8 +326,9 @@ static CreateResponse createWithNumbers(Client client, CreateRequest request) {
 A `Batch` is one message, and takes the settings of a call for it: the
 same setters, `tagNames`, `enumerationNames`, `maskNames`,
 `extensionNames`, `jsonNumbers`, `jsonDateTimes`, `structureTypes`,
-`xmlNamespace`, `textReading` and `unreadableAttributes`, and
-`settings(Settings)` for them all at once, which return the
+`xmlNamespace`, `textReading`, `unreadableAttributes` and
+`keepUnreadAnswer` (an `int`, 0 for none), and `settings(Settings)` for
+them all at once, which return the
 batch ([batches](batches.md#the-settings-of-a-batch)). Each comes before
 the connection's for the batch's message, adds to those given before, and
 stays for the next time the batch is sent.

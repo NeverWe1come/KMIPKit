@@ -7,7 +7,10 @@ package kmipkit_test
 // KMIPKIT_TEST_SERVER names; without either, the tests that need a server
 // are skipped and the others run. It is started with --echo: the server that
 // answers each JSON or XML request with the request as it arrived, which
-// the tests of the settings (profiles_test.go) read.
+// the tests of the settings (profiles_test.go) read; and with --unreadable:
+// the server that answers every request with a message that arrives whole
+// and cannot be read, which the tests of KeepUnreadAnswer (unread_test.go)
+// send to.
 
 import (
 	"bufio"
@@ -30,6 +33,7 @@ import (
 type testServer struct {
 	tlsPort, httpsPort uint16
 	echoPort           uint16
+	unreadablePort     uint16
 	dir                string
 	mu                 sync.Mutex
 	in                 io.WriteCloser
@@ -81,7 +85,7 @@ func startServer() (*testServer, string) {
 		}
 		program = built
 	}
-	cmd := exec.Command(program, dir, "--echo")
+	cmd := exec.Command(program, dir, "--echo", "--unreadable")
 	cmd.Stderr = os.Stderr
 	in, err := cmd.StdinPipe()
 	if err != nil {
@@ -111,14 +115,23 @@ func startServer() (*testServer, string) {
 		return nil, fmt.Sprintf("the fake server did not start its echo server: %q %v", line, err)
 	}
 	echoPort, _ := strconv.Atoi(fields[1])
+	// With --unreadable, a third line: unreadable <port>.
+	line, err = out.ReadString('\n')
+	fields = strings.Fields(line)
+	if err != nil || len(fields) != 2 || fields[0] != "unreadable" {
+		_ = cmd.Process.Kill()
+		return nil, fmt.Sprintf("the fake server did not start its unreadable server: %q %v", line, err)
+	}
+	unreadablePort, _ := strconv.Atoi(fields[1])
 	return &testServer{
-		tlsPort:   uint16(tlsPort),
-		httpsPort: uint16(httpsPort),
-		echoPort:  uint16(echoPort),
-		dir:       dir,
-		in:        in,
-		out:       out,
-		cmd:       cmd,
+		tlsPort:        uint16(tlsPort),
+		httpsPort:      uint16(httpsPort),
+		echoPort:       uint16(echoPort),
+		unreadablePort: uint16(unreadablePort),
+		dir:            dir,
+		in:             in,
+		out:            out,
+		cmd:            cmd,
 	}, ""
 }
 

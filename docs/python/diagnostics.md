@@ -2,8 +2,8 @@
 
 How to find out why something does not work, in the order that usually
 finds it soonest: the exception and its hint, the request checked and seen
-before sending it, a trace of every exchange, and the message as it
-arrived. The same tools in every language are described in
+before sending it, a trace of every exchange, the message as it arrived,
+and an answer that could not be read. The same tools in every language are described in
 [diagnostics.md](../diagnostics.md); the first failures people meet, with
 their messages, are in [troubleshooting](troubleshooting.md).
 
@@ -187,7 +187,55 @@ may be read ([diagnostics](../diagnostics.md#4-the-message-as-it-arrived)). `cli
 item without reading it, for a server that answers what KMIP does not say:
 every attribute is in it, whatever `unreadable_attributes` says.
 `await pool.send_raw(request)` of an `AsyncPool` does the same without
-blocking.
+blocking. An answer that cannot be read at all, the raw send included, is
+seen with `keep_unread_answer` ([below](#an-answer-that-cannot-be-read)).
+
+## An answer that cannot be read
+
+The [shared page](../diagnostics.md#5-an-answer-that-cannot-be-read) says what is kept, what is not, and why it is off by default.
+
+When the answer arrives whole but is not TTLV that can be read, or not KMIP
+in JSON or XML, there is no response, no event of it in the trace, and
+`send_raw` fails the same way: nobody sees what the server sent. Tell the
+client to keep its start, on the connection (`Options`), on one call
+(`Call`) or on a batch (`Batch`), with `keep_unread_answer`, the most bytes
+to keep ([settings](settings.md#keeping-an-answer-that-cannot-be-read)).
+The `InvalidResponse` then has them in `unread_answer`
+([exceptions](errors.md#an-answer-that-cannot-be-read)):
+
+<!-- python-example: bindings/python/tests/guide.py#unread-answer -->
+```python
+# While diagnosing: keep up to 64 bytes of an answer that cannot be read.
+try:
+    client.discover_versions(call=Call(keep_unread_answer=64))
+except InvalidResponse as error:
+    print(error.message)
+    answer = error.unread_answer
+    if answer is not None:  # it can hold secrets: not for a log
+        print(answer)  # only the encoding and the sizes
+        print(answer.text)
+```
+
+<!-- python-output: guide#unread-answer -->
+```text
+the response is not valid KMIP JSON: ResponseMessage: unknown tag "NoSuchTag"; tags this library does not know must be written in hexadecimal
+UnreadAnswer(encoding=JSON, length=93, kept=64, data=<redacted>)
+{"tag":"ResponseMessage","value":[{"tag":"NoSuchTag","type":"Tex
+[truncated: 64 of 93 bytes kept]
+```
+
+`text` is the answer for a person, with a last line that says how much was
+kept; TTLV is in hexadecimal there, and `data` is the bytes as they came.
+It also applies to the agreement on the version when the client connects
+with `negotiation=Negotiation.ONLY_REFUSALS`: the error of `Client(...)`
+keeps it.
+
+It is off by default, and only for diagnosing: the answer can hold a key, a
+password or data. Nothing prints it unless the program does: the message,
+the hint, `str` and `repr` of the error, the `repr` of the `UnreadAnswer`
+and the trace do not have it. Do not log `data` or `text` where others
+read, and turn the setting off again (`Call(keep_unread_answer=-1)` turns
+it off for one call on a connection that keeps it).
 
 ## The versions in use
 

@@ -64,6 +64,18 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   `Client.send_raw`.
 - `ListenerClosed` (kind `Status.LISTENER_CLOSED`, 13): what
   `Listener.accept()` raises once the listener is closed.
+- `keep_unread_answer` on `Options`, `Call`, `Batch` and `Settings`: keeps
+  the start of an answer that arrives whole and cannot be read (TTLV that
+  is not valid, JSON or XML that is not KMIP) in the `InvalidResponse`, up
+  to that many bytes (at most `UnreadAnswer.MAX`, 1 MiB); 0 says nothing,
+  negative keeps nothing. Off by default, and no profile sets it: the
+  answer can hold secrets. `KmipError.unread_answer` gives it as an
+  `UnreadAnswer` (`encoding`, `data`, `length`, `is_truncated`, `text`),
+  which no message, hint, `str`, `repr` or trace shows. It applies to
+  `send_raw`, batches, the asynchronous pool, and the agreement on the
+  version with `Negotiation.ONLY_REFUSALS`.
+- The names `kmip_error_*` in a hint become the attributes of `KmipError`
+  (`KmipError.unread_answer`, `KmipError.correlation_value`).
 
 ### Changed
 

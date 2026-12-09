@@ -94,7 +94,7 @@ class DataSource:
 class Call:
     """What a request is sent with besides its own fields.
 
-    The settings (`tag_names` to `unreadable_attributes`) say how this
+    The settings (`tag_names` to `keep_unread_answer`) say how this
     request is written and read where servers differ, before what the
     connection says (its `Options` and their `profile`): each is the field
     of `Options` of the same name, with the same values; 0 says nothing,
@@ -131,6 +131,13 @@ class Call:
             XML is read.
         unreadable_attributes: `UnreadableAttributes`: what to do with an
             attribute of the response that cannot be read.
+        keep_unread_answer: How many bytes of an answer that arrives whole
+            and cannot be read to keep in the `InvalidResponse`, as
+            `KmipError.unread_answer`: 0 says nothing (what the connection
+            says), negative keeps nothing (turns off what the connection
+            keeps), positive keeps up to that many (never more than
+            `UnreadAnswer.MAX`, 1 MiB). The answer can hold secrets (keys,
+            passwords): for diagnosing a server only.
     """
 
     asynchronous: int = 0
@@ -146,6 +153,7 @@ class Call:
     xml_namespace: int = 0
     text_reading: int = 0
     unreadable_attributes: int = 0
+    keep_unread_answer: int = 0
 
     def with_settings(self, settings: Settings) -> Call:
         """A copy of this call with what `settings` says over its own
@@ -166,9 +174,11 @@ CALL_SETTINGS = (
     "xml_namespace",
     "text_reading",
     "unreadable_attributes",
+    "keep_unread_answer",
 )
 
 #: The constants of each setting: what a value read from the library becomes.
+#: `keep_unread_answer` is a number of bytes, not a constant.
 SETTING_TYPES: dict[str, type[Any]] = {
     "tag_names": TagNames,
     "enumeration_names": EnumerationNames,
@@ -195,6 +205,8 @@ class Settings:
     call, then the connection, then its profile, then the standard:
     docs/profiles.md in the repository). `negotiation` is not here: the
     version is agreed once, when the connection opens (`Options.negotiation`).
+    No profile sets `keep_unread_answer`: it is for diagnosing, not a
+    property of a server.
 
         numbers = Settings(mask_names=MaskNames.NUMBER)
         options = options.with_settings(numbers)
@@ -210,6 +222,9 @@ class Settings:
         xml_namespace: `XmlNamespace`.
         text_reading: `TextReading`.
         unreadable_attributes: `UnreadableAttributes`.
+        keep_unread_answer: The most bytes of an answer that cannot be read
+            kept in the error (`KmipError.unread_answer`); negative: none
+            (read back as -1). Off by default; it can hold secrets.
     """
 
     tag_names: int = 0
@@ -222,6 +237,7 @@ class Settings:
     xml_namespace: int = 0
     text_reading: int = 0
     unreadable_attributes: int = 0
+    keep_unread_answer: int = 0
 
     def or_(self, fallback: Settings) -> Settings:
         """These settings, and those of `fallback` for what these do not
@@ -240,11 +256,13 @@ def _given(settings: Settings) -> dict[str, Any]:
 
 def read_settings(c: Any) -> Settings:
     """The `Settings` of a `kmip_settings` the library filled: each value
-    as its constant, 0 where nothing is said."""
+    as its constant (a number of bytes for `keep_unread_answer`), 0 where
+    nothing is said."""
     values: dict[str, int] = {}
     for name in CALL_SETTINGS:
         value = int(getattr(c, name))
-        values[name] = SETTING_TYPES[name](value) if value else 0
+        kind = SETTING_TYPES.get(name)
+        values[name] = kind(value) if value and kind is not None else value
     return Settings(**values)
 
 

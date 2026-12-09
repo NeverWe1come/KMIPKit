@@ -314,3 +314,80 @@ pub fn serve_echo(certificates: &Certificates) -> u16 {
     });
     port
 }
+
+/// What [`serve_unreadable`] answers in JSON: a message that arrives whole
+/// and is not KMIP (no tag is called `NoSuchTag`), with a value a test can
+/// look for: it must never be in what an error prints.
+pub const UNREADABLE_JSON: &[u8] =
+    br#"{"tag":"ResponseMessage","value":[{"tag":"NoSuchTag","type":"TextString","value":"hunter2"}]}"#;
+/// The same in XML.
+pub const UNREADABLE_XML: &[u8] =
+    br#"<ResponseMessage><NoSuchTag type="TextString" value="hunter2"/></ResponseMessage>"#;
+/// The same in TTLV: a *Response Message* whose header is valid, and whose
+/// only item has a type TTLV does not have (0xFF).
+pub const UNREADABLE_TTLV: &[u8] = &[
+    0x42, 0x00, 0x7B, 0x01, 0x00, 0x00, 0x00, 0x08, 0x42, 0x00, 0x7B, 0xFF, 0x00, 0x00, 0x00, 0x00,
+];
+
+/// Starts a server straight over TLS that answers every request with a
+/// message that arrives whole and cannot be read, in the encoding of the
+/// request: [`UNREADABLE_TTLV`], [`UNREADABLE_JSON`] or [`UNREADABLE_XML`].
+/// What the tests of keeping such an answer in the error send to.
+pub fn serve_unreadable(certificates: &Certificates) -> u16 {
+    let acceptor = certificates.acceptor(SslVersion::TLS1_3).build();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    thread::spawn(move || {
+        for tcp in listener.incoming() {
+            let Ok(tcp) = tcp else { continue };
+            let Ok(mut stream) = acceptor.accept(tcp) else {
+                continue;
+            };
+            thread::spawn(move || {
+                let mut received = Vec::new();
+                let mut chunk = [0; 4096];
+                while let Ok(read @ 1..) = stream.read(&mut chunk) {
+                    received.extend_from_slice(&chunk[..read]);
+                    let answer = match received.first() {
+                        Some(b'{') => UNREADABLE_JSON,
+                        Some(b'<') => UNREADABLE_XML,
+                        _ => UNREADABLE_TTLV,
+                    };
+                    let whole = match received.first() {
+                        Some(b'{' | b'<') => {
+                            let encoding = if answer == UNREADABLE_JSON {
+                                Encoding::Json
+                            } else {
+                                Encoding::Xml
+                            };
+                            let text = String::from_utf8_lossy(&received).trim().to_string();
+                            vendor_to_ttlv(encoding, &text).is_some()
+                        }
+                        _ => received
+                            .get(..ttlv::HEADER_LEN)
+                            .and_then(|header| <&[u8; ttlv::HEADER_LEN]>::try_from(header).ok())
+                            .and_then(|header| {
+                                ttlv::message_length(header, &ttlv::Limits::default()).ok()
+                            })
+                            .is_some_and(|length| received.len() >= length),
+                    };
+                    if !whole {
+                        continue;
+                    }
+                    // A line break ends a text, as the other servers do;
+                    // after TTLV it would start the next message.
+                    let end: &[u8] = if answer == UNREADABLE_TTLV {
+                        b""
+                    } else {
+                        b"\n"
+                    };
+                    if stream.write_all(answer).is_err() || stream.write_all(end).is_err() {
+                        break;
+                    }
+                    received.clear();
+                }
+            });
+        }
+    });
+    port
+}

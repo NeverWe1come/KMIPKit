@@ -238,6 +238,7 @@ class kmip_options(Structure):
         ("negotiation", c_uint32),
         ("profile_product", c_char_p),
         ("profile_version", c_char_p),
+        ("keep_unread_answer", c_int64),
     ]
 
 
@@ -254,6 +255,7 @@ class kmip_settings(Structure):
         ("xml_namespace", c_uint32),
         ("text_reading", c_uint32),
         ("unreadable_attributes", c_uint32),
+        ("keep_unread_answer", c_int64),
     ]
 
 
@@ -298,6 +300,7 @@ class kmip_call(Structure):
         ("xml_namespace", c_uint32),
         ("text_reading", c_uint32),
         ("unreadable_attributes", c_uint32),
+        ("keep_unread_answer", c_int64),
     ]
 
 kmip_completion = CFUNCTYPE(None, c_void_p, c_uint32, c_void_p, c_void_p)
@@ -1867,6 +1870,10 @@ FUNCTIONS: dict[str, tuple[Any, tuple[Any, ...]]] = {
     "kmip_error_nothing_was_sent": (c_bool, (c_void_p,)),
     "kmip_error_is_connection_failure": (c_bool, (c_void_p,)),
     "kmip_error_is_not_in_version": (c_bool, (c_void_p,)),
+    "kmip_error_unread_answer": (kmip_bytes, (c_void_p,)),
+    "kmip_error_unread_answer_length": (c_size_t, (c_void_p,)),
+    "kmip_error_unread_answer_encoding": (c_uint32, (c_void_p,)),
+    "kmip_error_unread_answer_text": (c_char_p, (c_void_p,)),
     "kmip_error_clone": (c_void_p, (c_void_p,)),
     "kmip_error_free": (None, (c_void_p,)),
     "kmip_status_name": (c_char_p, (c_uint32,)),
@@ -2086,6 +2093,7 @@ KMIP_TEXT_READING_LENIENT = 0x1
 KMIP_TEXT_READING_STRICT = 0x2
 KMIP_NEGOTIATION_UNREADABLE_IS_REFUSAL = 0x1
 KMIP_NEGOTIATION_ONLY_REFUSALS = 0x2
+KMIP_UNREAD_ANSWER_MAX = 0x100000
 KMIP_UNREADABLE_ATTRIBUTES_FAIL = 0x1
 KMIP_UNREADABLE_ATTRIBUTES_KEEP = 0x2
 KMIP_CONNECTION_PERSISTENT = 0x1

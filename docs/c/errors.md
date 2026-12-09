@@ -77,11 +77,49 @@ treat it as a failure about which nothing is known.
 | `kmip_error_result_reason` | Its *Result Reason*: `KMIP_RESULT_REASON_ITEM_NOT_FOUND`... | 0 |
 | `kmip_error_result_message` | Its *Result Message*: the server's own words. | Null. |
 | `kmip_error_correlation_value` | The *Asynchronous Correlation Value* of a `KMIP_STATUS_PENDING`: what to give to Poll. | Empty. |
+| `kmip_error_unread_answer` | The start of an answer that arrived whole and could not be read (a `KMIP_STATUS_INVALID_RESPONSE` for TTLV that is not valid, or JSON or XML that is not KMIP), exactly as the server sent it: only if the call was told to keep it (`keep_unread_answer`, [below](#an-answer-that-cannot-be-read)). It can hold secrets. | Empty, `data` null. |
+| `kmip_error_unread_answer_length` | The length of that whole answer: more than the `len` of the bytes if only their start was kept. | 0 |
+| `kmip_error_unread_answer_encoding` | The encoding it arrived in: `KMIP_ENCODING_*`. | 0 (`KMIP_ENCODING_TTLV`) |
+| `kmip_error_unread_answer_text` | The same answer as text for a person: JSON and XML as they are, TTLV in hexadecimal, and a last line `[truncated: 12 of 93 bytes kept]` if only its start was kept. It can hold secrets. | Null. |
 | `kmip_error_clone` | A copy, to keep an error that is only lent. | |
 | `kmip_error_free` | Frees it. | |
 
 Every one of them accepts a null error and answers as "there is none".
 The texts are the error's: they last until it is freed.
+
+### An answer that cannot be read
+
+When the server's answer arrives whole but is not TTLV that can be read,
+or is JSON or XML that is not KMIP, the message says what is wrong and
+where, and nothing shows the answer itself: the trace is made of messages
+that were read, and `kmip_send_raw` fails the same way in the same
+encoding. To see it, tell the connection or the call to keep its start in
+the error, for as many bytes as you want to read:
+
+```c
+kmip_get_request get = KMIP_GET_REQUEST_INIT;
+get.unique_identifier.text = id;
+kmip_get_response got = KMIP_GET_RESPONSE_INIT;
+kmip_call diagnosing = KMIP_CALL_INIT;
+diagnosing.keep_unread_answer = 4096;          /* this request only */
+kmip_status status =
+    kmip_send_with(client, KMIP_OPERATION_GET, &get, &diagnosing, &got, &error);
+if (status == KMIP_STATUS_INVALID_RESPONSE && kmip_error_unread_answer_text(error) != NULL) {
+    /* For the person diagnosing: it can hold keys and passwords. */
+    fprintf(stderr, "the server answered:\n%s\n", kmip_error_unread_answer_text(error));
+}
+kmip_response_free(&got);
+```
+
+It is off by default, and no profile turns it on: **the answer can hold
+secrets** (keys, passwords, plaintext), and nothing hides them. The
+message, the hint and the trace never show it; only the four
+`kmip_error_unread_answer*` functions do. It is erased from memory when the
+error is freed; a copy you make is yours to erase. The field, its values
+and the cap (`KMIP_UNREAD_ANSWER_MAX`, 1 MiB) are in
+[options](options.md#keeping-an-answer-that-cannot-be-read);
+`abi.c` (`test_unread_answer`) checks all of it against a server that only
+answers what cannot be read.
 
 A function that reports whatever failed:
 

@@ -145,8 +145,28 @@ cosmian.mask_names = KMIP_MASK_NAMES_BY_NAME;  /* before the profile */
 | `negotiation` | `KMIP_NEGOTIATION_UNREADABLE_IS_REFUSAL` | `.negotiation`. The other is `KMIP_NEGOTIATION_ONLY_REFUSALS`. The connection's only. |
 | `vendors` | None, or the profile's product | `.vendor`: a list of `kmip_vendor` ([vendors](vendors.md#telling-the-client-which-product-the-server-is)). Also `kmip_client_add_vendor`. |
 | `extension_names` | `KMIP_EXTENSION_NAMES_HEXADECIMAL` | `.extension_names`. The other is `KMIP_EXTENSION_NAMES_BY_NAME`. |
+| `keep_unread_answer` | 0: nothing is kept | `.keep_unread_answer`: an `int64_t`, [below](#keeping-an-answer-that-cannot-be-read). |
 
 0 in any of them says nothing: the profile decides, or the standard.
+
+#### Keeping an answer that cannot be read
+
+`keep_unread_answer` of `kmip_options`, `kmip_call` and `kmip_settings`
+keeps the start of an answer that arrived whole and cannot be read (TTLV
+that is not valid, JSON or XML that is not KMIP) in the error, where
+`kmip_error_unread_answer` and `kmip_error_unread_answer_text` give it
+([errors](errors.md#an-answer-that-cannot-be-read)).
+
+| Value | Means |
+|---|---|
+| 0 | Says nothing: a call leaves it to the connection, and the connection keeps nothing. No profile sets it. |
+| negative | Keeps nothing: for a call, or `kmip_client_set_settings`, to turn it off over the connection. `kmip_client_settings` reads it back as -1. |
+| positive | Keeps up to that many bytes; an answer longer is kept truncated, and says so. Never more than `KMIP_UNREAD_ANSWER_MAX` (1048576, 1 MiB): a larger number keeps that many. |
+
+It is off by default because the answer can hold secrets (keys,
+passwords): turn it on to diagnose a server whose answers are not read,
+not in production. [configuration.md](../configuration.md#what-it-tells)
+says the same for every language.
 
 #### Later, on a connected client: `kmip_settings`
 
@@ -215,6 +235,7 @@ later release may add fields at the end of the structure.
 |---|---|---|
 | `trace` | Null: nothing | `.trace`: a `kmip_trace_function` ([diagnostics](diagnostics.md#a-trace-of-every-exchange)). Also `kmip_client_set_trace`. |
 | `trace_user` | Null | What that function is given as its first argument. It must stay valid as long as the client or the pool. |
+| `keep_unread_answer` | 0: nothing is kept | The start of an answer that cannot be read, kept in the error for `kmip_error_unread_answer` ([above](#keeping-an-answer-that-cannot-be-read)). Never in a trace. |
 
 ### A product: `kmip_vendor`
 
@@ -235,7 +256,7 @@ Given to `kmip_send_with` and the functions like it; null is the same as
 | `asynchronous` | 0: nothing is said | The *Asynchronous Indicator*: a `KMIP_ASYNCHRONOUS_INDICATOR_*` ([batches](batches.md#a-server-that-answers-later)). |
 | `extensions` | None | Fields of a vendor after those of the request ([vendors](vendors.md#sending)). |
 | `values_as_given` | `false` | Enumeration values sent as given, unchecked ([vendors](vendors.md#what-a-server-accepts-and-kmip-does-not-say)). |
-| `tag_names`, `enumeration_names`, `mask_names`, `extension_names`, `json_numbers`, `json_date_times`, `structure_types`, `xml_namespace`, `text_reading`, `unreadable_attributes` | 0: what the connection says | The settings of `kmip_options` of the same names, with the same constants, for this request only: they come before the connection's and its profile's. |
+| `tag_names`, `enumeration_names`, `mask_names`, `extension_names`, `json_numbers`, `json_date_times`, `structure_types`, `xml_namespace`, `text_reading`, `unreadable_attributes`, `keep_unread_answer` | 0: what the connection says | The settings of `kmip_options` of the same names, with the same constants, for this request only: they come before the connection's and its profile's. |
 
 ```c
 kmip_call numbers = KMIP_CALL_INIT;

@@ -78,6 +78,7 @@ public final class ClientOptions {
     private static final long NEGOTIATION = offset("negotiation");
     private static final long PROFILE_PRODUCT = offset("profile_product");
     private static final long PROFILE_VERSION = offset("profile_version");
+    private static final long KEEP_UNREAD_ANSWER = offset("keep_unread_answer");
 
     private static long offset(String name) {
         return Layouts.offset(Structs.KMIP_OPTIONS, name);
@@ -121,6 +122,7 @@ public final class ClientOptions {
     private StructureTypes structureTypes;
     private XmlNamespace xmlNamespace;
     private TextReading textReading;
+    private Integer keepUnreadAnswer;
     private Negotiation negotiation;
     private Profile profile;
     private Retry retry;
@@ -579,6 +581,27 @@ public final class ClientOptions {
     }
 
     /**
+     * Keeps the start of an answer that arrived whole and cannot be read
+     * (TTLV that is not valid, JSON or XML that is not KMIP) in the
+     * exception, where {@link KmipException#unreadAnswer()} gives it: up to
+     * this many bytes. Also for {@link Client#sendRaw} and the agreement on
+     * the version when connecting. Default: null, off; no profile turns it
+     * on. 0 keeps nothing; more than {@link UnreadAnswer#MAX} (1 MiB) keeps
+     * that many. A call or a batch may say otherwise.
+     *
+     * <p>The answer can hold secrets (keys, passwords): for diagnosing a
+     * server only. Nothing else of the exception shows it, nor a trace.
+     *
+     * @param bytes the most bytes, 0 for none, or null to leave it off
+     * @return these options
+     * @throws IllegalArgumentException if it is negative
+     */
+    public ClientOptions keepUnreadAnswer(Integer bytes) {
+        this.keepUnreadAnswer = Settings.bytes(bytes);
+        return this;
+    }
+
+    /**
      * Sets what {@code settings} says over what these options said before;
      * what it does not say stays as it was. The same as calling
      * {@link #maskNames}, {@link #enumerationNames}... for each setting it
@@ -593,7 +616,7 @@ public final class ClientOptions {
             .tagNames(tagNames).enumerationNames(enumerationNames).maskNames(maskNames)
             .extensionNames(extensionNames).jsonNumbers(jsonNumbers).jsonDateTimes(jsonDateTimes)
             .structureTypes(structureTypes).xmlNamespace(xmlNamespace).textReading(textReading)
-            .unreadableAttributes(unreadableAttributes));
+            .unreadableAttributes(unreadableAttributes).keepUnreadAnswer(keepUnreadAnswer));
         tagNames = merged.tagNames();
         enumerationNames = merged.enumerationNames();
         maskNames = merged.maskNames();
@@ -604,6 +627,7 @@ public final class ClientOptions {
         xmlNamespace = merged.xmlNamespace();
         textReading = merged.textReading();
         unreadableAttributes = merged.unreadableAttributes();
+        keepUnreadAnswer = merged.keepUnreadAnswer();
         return this;
     }
 
@@ -765,6 +789,7 @@ public final class ClientOptions {
         o.set(JAVA_INT, XML_NAMESPACE, xmlNamespace == null ? 0 : xmlNamespace.number());
         o.set(JAVA_INT, TEXT_READING, textReading == null ? 0 : textReading.number());
         o.set(JAVA_INT, NEGOTIATION, negotiation == null ? 0 : negotiation.number());
+        o.set(JAVA_LONG, KEEP_UNREAD_ANSWER, Settings.keepNumber(keepUnreadAnswer));
         if (profile != null) {
             o.set(ADDRESS, PROFILE_PRODUCT, marshal.cText(profile.product(), "ClientOptions.profile"));
             o.set(ADDRESS, PROFILE_VERSION, marshal.cText(profile.version(), "ClientOptions.profile"));
@@ -813,6 +838,7 @@ public final class ClientOptions {
             "xmlNamespace", xmlNamespace,
             "textReading", textReading,
             "unreadableAttributes", unreadableAttributes,
+            "keepUnreadAnswer", keepUnreadAnswer,
             "negotiation", negotiation,
             "retry", retry,
             "connection", connection);

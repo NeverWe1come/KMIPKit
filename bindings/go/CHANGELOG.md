@@ -49,7 +49,7 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
 - Everything the Rust library has of profiles and settings: `Profiles()`
   lists the profiles of the library, and each `Profile` says what it sets
   and why (`Name`, `Vendor`, `Entries` with `ProfileEntry` and
-  `ProfileNote`, `Settings`, `Negotiation`); `Settings`, the ten settings
+  `ProfileNote`, `Settings`, `Negotiation`); `Settings`, the eleven settings
   of a connection, a call and a batch as one value, with `Settings.Or`,
   `Options.SetSettings`, `CallOptions.SetSettings` and `Batch.SetSettings`;
   `Client.SetSettings` and `Client.Settings`, to change the settings of a
@@ -62,6 +62,16 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   `GoRaw`.
 - `StatusListenerClosed` (13): what `Listener.Accept()` fails with once the
   listener is closed.
+- `KeepUnreadAnswer`, a field of `Options`, `CallOptions`, `Batch` and
+  `Settings`: keeps the start of an answer that arrived whole and cannot be
+  read (TTLV that is not valid, JSON or XML that is not KMIP) in the error,
+  up to that many bytes (at most `UnreadAnswerMax`, 1 MiB); 0 says
+  nothing, negative keeps nothing. Off by default, since the answer can
+  hold secrets; no profile sets it. `Error.UnreadAnswer()` gives it, an
+  `*UnreadAnswer` with `Encoding`, `Bytes` (a `Secret`), `Length`,
+  `Truncated`, `Text` and `Wipe`, which prints as its sizes only; nothing
+  else of the error shows it. The hint of such an answer names the
+  setting.
 
 ### Changed
 

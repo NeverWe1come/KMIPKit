@@ -58,6 +58,18 @@ The first release, not yet made. ABI 1. What it has:
 - The example `profiles.c`: two servers, one with the profile of Cosmian
   KMS 5.30.0, the same code for both, and a request with a setting of its
   own.
+- `keep_unread_answer` (`int64_t`) at the end of `kmip_options`,
+  `kmip_call` and `kmip_settings`: keeps the start of an answer that
+  arrived whole and cannot be read in the error (0 says nothing, negative
+  keeps nothing, positive up to that many bytes, never more than
+  `KMIP_UNREAD_ANSWER_MAX`, 1 MiB). Off by default; no profile sets it.
+  `kmip_error_unread_answer`, `kmip_error_unread_answer_length`,
+  `kmip_error_unread_answer_encoding` and `kmip_error_unread_answer_text`
+  read it from the error, which erases it when freed; the message, the
+  hint and the trace never have it. Fields at the end and functions only:
+  `KMIP_ABI_VERSION` stays 1.
+- The hint of an answer that cannot be read names `keep_unread_answer` in
+  `kmip_options` or `kmip_call`, and `kmip_error_unread_answer`.
 - `kmip_async_send_raw`: `kmip_send_raw` through an asynchronous pool, with
   the same guarantee; the completion's `response` is the payload, a
   `const kmip_item *` lent for the call.

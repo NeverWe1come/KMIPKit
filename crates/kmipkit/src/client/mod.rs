@@ -43,6 +43,9 @@
 //! threads. When something fails, [`Error::hint`] says what to check,
 //! [`ClientBuilder::trace`] shows every message without its secrets, and
 //! [`Call::preview`] and [`Call::validate`] work before anything is sent.
+//! An answer that cannot be read at all is shown by nothing of these: only
+//! [`Error::unread_answer`], when the connection or the call was told to
+//! keep it ([`ClientBuilder::keep_unread_answer`]).
 //!
 //! The KMIP version is agreed with the server when connecting (*Discover
 //! Versions*), unless [`ClientBuilder::version`] fixes it. Requests are
@@ -71,6 +74,7 @@ pub use settings::{
 pub use trace::Event;
 
 pub use crate::protocol::attributes::WithAttributes;
+pub use crate::transport::UnreadAnswer;
 
 use std::fmt;
 use std::io;
@@ -104,6 +108,11 @@ use crate::vendors::{Product, ProductVersion};
 /// - what may fix it: [`Error::hint`], when the library can tell;
 /// - what a program should do: [`Error::kind`], one of thirteen
 ///   [`ErrorKind`]s whose numbers never change.
+///
+/// An answer of the server that arrived whole and could not be read is not
+/// in any of them: [`Error::unread_answer`] gives its start, if the call
+/// was told to keep it ([`ClientBuilder::keep_unread_answer`]). It can hold
+/// secrets, so `Debug` does not show it either.
 ///
 /// ```no_run
 /// # use kmipkit::Client;
@@ -157,8 +166,16 @@ pub enum Error {
     },
     /// The request is too large or too deeply nested to encode.
     Encode(ttlv::EncodeError),
-    /// The server's response is not valid TTLV.
-    Decode(ttlv::DecodeError),
+    /// The server's response is not valid TTLV. The server may have done
+    /// what was asked.
+    Decode {
+        /// What is wrong, and where in the message.
+        error: ttlv::DecodeError,
+        /// The start of the response as it arrived, if the call was told to
+        /// keep it ([`ClientBuilder::keep_unread_answer`]): `None` unless
+        /// told. It can hold secrets; [`Error::unread_answer`] says more.
+        answer: Option<UnreadAnswer>,
+    },
     /// The server's response arrived whole but is not a KMIP message in the
     /// JSON or XML encoding of the connection: a value or a name KMIP's
     /// Profiles do not define, a document that is not JSON or XML. The
@@ -168,6 +185,10 @@ pub enum Error {
         encoding: Encoding,
         /// What is wrong, and where in the message.
         error: codec::Error,
+        /// The start of the response as it arrived, if the call was told to
+        /// keep it ([`ClientBuilder::keep_unread_answer`]): `None` unless
+        /// told. It can hold secrets; [`Error::unread_answer`] says more.
+        answer: Option<UnreadAnswer>,
     },
     /// The server understood the request and refused or failed to do it.
     Server {
@@ -228,8 +249,10 @@ impl fmt::Display for Error {
                 write!(f, "): {error}")
             }
             Error::Encode(error) => write!(f, "cannot encode the request: {error}"),
-            Error::Decode(error) => write!(f, "the response is not valid TTLV: {error}"),
-            Error::DecodeText { encoding, error } => {
+            Error::Decode { error, .. } => write!(f, "the response is not valid TTLV: {error}"),
+            Error::DecodeText {
+                encoding, error, ..
+            } => {
                 write!(
                     f,
                     "the response is not valid KMIP {}: {error}",
@@ -317,11 +340,13 @@ impl Error {
                  asked. A trace (`ClientBuilder::trace`) shows the message; if the server is a \
                  product with extensions of its own, see `kmipkit::vendors`."
             }
-            Error::Decode(_) => {
+            Error::Decode { .. } => {
                 "the answer is not TTLV that can be read, and the server may have done what was \
                  asked. Check that the port is the server's KMIP port and that it speaks the \
                  encoding the connection writes (`ClientBuilder::encoding`); if the server is a \
-                 product with extensions of its own, see `kmipkit::vendors`."
+                 product with extensions of its own, see `kmipkit::vendors`. To see the bytes it \
+                 sent, `.keep_unread_answer(bytes)` keeps their start in the error \
+                 (`Error::unread_answer`): only while diagnosing, since it can hold secrets."
             }
             Error::DecodeText { .. } => return Some(text_not_read()),
             Error::Server {
@@ -379,6 +404,64 @@ impl Error {
                 Error::Transport(transport::Error::Io(error)) if never_connected(error)
             )
     }
+
+    /// The start of an answer that arrived whole and could not be read
+    /// ([`Error::Decode`], [`Error::DecodeText`]), as the server sent it: only
+    /// if the call was told to keep it
+    /// ([`ClientBuilder::keep_unread_answer`], or the same setting of the
+    /// call), and `None` otherwise. It is the one way to see such an
+    /// answer: the trace, the hint and the `Display` and `Debug` of the
+    /// error never show it.
+    ///
+    /// **It can hold secrets**: keys, passwords, plaintext, as the server
+    /// sent them. Use it to diagnose a server whose answers are not read,
+    /// and do not log it where others read it. It is erased from memory
+    /// when the error is dropped.
+    ///
+    /// ```no_run
+    /// # fn example(client: &mut kmipkit::Client) {
+    /// match client.get("1").keep_unread_answer(4096).send() {
+    ///     Ok(got) => println!("{:?}", got.object_type),
+    ///     Err(error) => {
+    ///         eprintln!("{error}");
+    ///         if let Some(answer) = error.unread_answer() {
+    ///             eprintln!("the server answered:\n{}", answer.text().as_str());
+    ///         }
+    ///     }
+    /// }
+    /// # }
+    /// ```
+    pub fn unread_answer(&self) -> Option<&UnreadAnswer> {
+        match self {
+            Error::Decode { answer, .. }
+            | Error::DecodeText { answer, .. }
+            | Error::Transport(transport::Error::DecodeText { answer, .. }) => answer.as_ref(),
+            _ => None,
+        }
+    }
+
+    /// The error with no more than `limit` bytes of the answer it may keep,
+    /// and none if `limit` is 0: what a call keeps of an answer it cannot
+    /// read, as its settings say.
+    pub(crate) fn keeping(self, limit: usize) -> Error {
+        let kept = |answer: Option<UnreadAnswer>| answer.and_then(|answer| answer.within(limit));
+        match self {
+            Error::Decode { error, answer } => Error::Decode {
+                error,
+                answer: kept(answer),
+            },
+            Error::DecodeText {
+                encoding,
+                error,
+                answer,
+            } => Error::DecodeText {
+                encoding,
+                error,
+                answer: kept(answer),
+            },
+            error => error,
+        }
+    }
 }
 
 /// Whether a failure of the connection is one that only opening it can
@@ -395,8 +478,9 @@ fn never_connected(error: &io::Error) -> bool {
 /// A raw send reads the message as a typed send does until the payload, so
 /// in the same encoding it fails the same way, and a trace gives only the
 /// failure (there is no `Event::Response` for a message that cannot be
-/// read). TTLV, which has no names, is where the raw send can show what the
-/// server answered.
+/// read). The setting that keeps the answer in the error shows it; TTLV,
+/// which has no names, is where the raw send can show what the server
+/// answered.
 fn text_not_read() -> String {
     format!(
         "the server sent something that is not KMIP in this encoding, and it may have done \
@@ -405,6 +489,8 @@ fn text_not_read() -> String {
          `ClientBuilder::profile` reads its names and sets the rest it needs: {}. It may also \
          answer in a KMIP version other than the one asked (`ClientBuilder::version`), or not \
          offer this encoding (`ClientBuilder::encoding`). To see what it answers, \
+         `.keep_unread_answer(bytes)` keeps the start of the answer in the error \
+         (`Error::unread_answer`): only while diagnosing, since it can hold secrets. Or \
          `Client::send_raw` on a connection in TTLV, which has no names, gives the payload \
          unread; in JSON or XML it cannot read this answer either.",
         latest_profiles()
@@ -735,7 +821,7 @@ impl std::error::Error for Error {
             | Error::InvalidResponse(error)
             | Error::UnreadableAttributes { error, .. } => Some(error),
             Error::Encode(error) => Some(error),
-            Error::Decode(error) => Some(error),
+            Error::Decode { error, .. } => Some(error),
             Error::DecodeText { error, .. } => Some(error),
             Error::Server { .. }
             | Error::UnexpectedResponse(_)
@@ -751,12 +837,30 @@ impl std::error::Error for Error {
 /// A transport's error as the client reports it: a message that arrived
 /// whole and is not KMIP in its JSON or XML is a response that cannot be
 /// read ([`Error::DecodeText`]), not a failure of the exchange.
+///
+/// The answer the transport may have kept is not: it is erased. A call
+/// keeps it only if told to ([`ClientBuilder::keep_unread_answer`]).
 impl From<transport::Error> for Error {
     fn from(error: transport::Error) -> Error {
+        Error::lifted(error).keeping(0)
+    }
+}
+
+impl Error {
+    /// A transport's error as the client reports it, with the answer the
+    /// transport kept: for the one place that then cuts it to what the
+    /// call says ([`Error::keeping`]).
+    pub(crate) fn lifted(error: transport::Error) -> Error {
         match error {
-            transport::Error::DecodeText { encoding, error } => {
-                Error::DecodeText { encoding, error }
-            }
+            transport::Error::DecodeText {
+                encoding,
+                error,
+                answer,
+            } => Error::DecodeText {
+                encoding,
+                error,
+                answer,
+            },
             error => Error::Transport(error),
         }
     }
@@ -770,7 +874,10 @@ impl From<ttlv::EncodeError> for Error {
 
 impl From<ttlv::DecodeError> for Error {
     fn from(error: ttlv::DecodeError) -> Error {
-        Error::Decode(error)
+        Error::Decode {
+            error,
+            answer: None,
+        }
     }
 }
 
@@ -878,7 +985,7 @@ impl Client {
     /// the server refuses that or its answer cannot be read, in 2.1 and then
     /// 2.0.
     pub fn negotiate(transport: impl Transport + 'static) -> Result<Client, Error> {
-        Client::negotiate_among(transport, &Version::ALL, Negotiation::default())
+        Client::negotiate_among(transport, &Version::ALL, Negotiation::default(), None)
     }
 
     /// Like [`negotiate`](Client::negotiate), agreeing only on one of
@@ -888,14 +995,19 @@ impl Client {
         transport: impl Transport + 'static,
         allowed: &[Version],
         negotiation: Negotiation,
+        keep_unread_answer: Option<usize>,
     ) -> Result<Client, Error> {
         let mut client = Client::over(transport, Version::LATEST);
+        // What the builder says of an answer that cannot be read holds for
+        // the first one too.
+        let mut options = CallOptions::new();
+        options.settings.keep_unread_answer = keep_unread_answer;
         let mut refusal = None;
         for version in core::newest_first(allowed) {
             client.core.version = version;
             // Discover Versions needs no authentication, so no credentials.
             let request = core::discover(allowed);
-            let answer = client.exchange(&request, false, &CallOptions::new());
+            let answer = client.exchange(&request, false, &options);
             match core::agreed(answer, allowed, negotiation)? {
                 Ok(shared) => {
                     client.core.version = shared;
@@ -1125,8 +1237,10 @@ impl Client {
     ) -> Result<(ResponseMessage, RawMessages), Error> {
         let outgoing = self.core.outgoing(message)?;
         let naming = self.core.naming_for(settings);
-        let received = self.carry(&outgoing.bytes, outgoing.repeatable, naming.as_ref())?;
-        self.core.incoming(received, outgoing.started)
+        let received = self
+            .carry(&outgoing.bytes, outgoing.repeatable, naming.as_ref())
+            .map_err(|error| self.core.lifted(error, settings))?;
+        self.core.incoming(received, outgoing.started, settings)
     }
 
     /// Takes an encoded request to the server and brings the response,
@@ -1141,7 +1255,7 @@ impl Client {
         request: &[u8],
         repeatable: bool,
         naming: Option<&Naming>,
-    ) -> Result<transport::Received, Error> {
+    ) -> Result<transport::Received, transport::Error> {
         let mut failures = 0;
         loop {
             let (error, sent) = match self.carry_once(request, naming) {
@@ -1157,7 +1271,7 @@ impl Client {
             let may_repeat = self.connector.is_some() && (repeatable || !sent);
             match self.core.repeat_after(&error, may_repeat, &mut failures) {
                 Some(pause) => std::thread::sleep(pause),
-                None => return Err(error.into()),
+                None => return Err(error),
             }
         }
     }
@@ -1303,7 +1417,7 @@ impl fmt::Debug for Client {
 /// | What is accepted | [`limits`](ClientBuilder::limits) | Responses up to 16 MiB and 64 levels |
 /// | Where servers differ | [`profile`](ClientBuilder::profile); [`tag_names`](ClientBuilder::tag_names), [`enumeration_names`](ClientBuilder::enumeration_names), [`mask_names`](ClientBuilder::mask_names), [`extension_names`](ClientBuilder::extension_names), [`json_numbers`](ClientBuilder::json_numbers), [`json_date_times`](ClientBuilder::json_date_times), [`structure_types`](ClientBuilder::structure_types), [`xml_namespace`](ClientBuilder::xml_namespace), [`text_reading`](ClientBuilder::text_reading), [`unreadable_attributes`](ClientBuilder::unreadable_attributes), [`settings`](ClientBuilder::settings), [`negotiation`](ClientBuilder::negotiation) | What KMIP says, unless a profile says otherwise |
 /// | A vendor's product | [`vendor`](ClientBuilder::vendor) | None, unless the profile names one |
-/// | Seeing what happens | [`trace`](ClientBuilder::trace) | Nothing is reported |
+/// | Seeing what happens | [`trace`](ClientBuilder::trace), [`keep_unread_answer`](ClientBuilder::keep_unread_answer) | Nothing is reported; nothing of an answer that cannot be read is kept |
 ///
 /// A builder is `Clone`, `Send` and `Sync`: it can be kept and connected
 /// from more than once.
@@ -1649,6 +1763,7 @@ impl ClientBuilder {
                 transport,
                 &self.allowed_versions(),
                 self.connection_negotiation(),
+                self.connection_settings().keep_unread_answer,
             )?,
         };
         // A connection opened later speaks the version agreed now.

@@ -305,7 +305,11 @@ defines for that request. The server may have done what was asked.
 1. Turn on [a trace](../diagnostics.md#3-a-trace-of-every-exchange) and
    look at the message. A message that does not give a tree (`Decode`,
    `DecodeText`) is not in it: the trace has only the failure, and the
-   error says where in the message and what was found.
+   error says where in the message and what was found. To see such an
+   answer, `.keep_unread_answer(4096)` on the builder or the call keeps its
+   start in the error: `error.unread_answer()`
+   ([errors](errors.md#an-answer-that-cannot-be-read)). It can hold
+   secrets: turn it on only while diagnosing.
 2. If the error is `UnreadableAttributes`, its hint names the setting:
    `.unreadable_attributes(UnreadableAttributes::Keep)` reads the rest and
    keeps those attributes as they arrived.

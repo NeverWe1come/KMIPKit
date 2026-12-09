@@ -154,6 +154,13 @@ final class CNames {
     private static final Pattern SETTING_EITHER = Pattern.compile(
         "`([a-z_]+) = (KMIP_[A-Z0-9_]+)` in `kmip_options` or `kmip_call`");
 
+    /**
+     * A setting C names in both structures without a value ("`keep_unread_answer`
+     * in `kmip_options` or `kmip_call`"): in Java, the setter of each.
+     */
+    private static final Pattern FIELD_EITHER = Pattern.compile(
+        "`([a-z_]+)` in `kmip_options` or `kmip_call`");
+
     /** A server profile as C gives it: two fields of the options... */
     private static final String PROFILE_FIELDS = "`profile_product` and `profile_version` of `kmip_options`";
 
@@ -174,6 +181,18 @@ final class CNames {
             setting.appendReplacement(out, Matcher.quoteReplacement(java));
         }
         setting.appendTail(out);
+        StringBuilder fields = new StringBuilder();
+        Matcher field = FIELD_EITHER.matcher(out);
+        while (field.find()) {
+            String options = NAMES.get("kmip_options." + field.group(1));
+            String call = NAMES.get("kmip_call." + field.group(1));
+            String java = options == null || call == null
+                ? field.group()
+                : "`" + options + "` or `" + call + "`";
+            field.appendReplacement(fields, Matcher.quoteReplacement(java));
+        }
+        field.appendTail(fields);
+        out = fields;
         String find = NAMES.get("kmip_profile_check");
         if (find == null) {
             return out.toString();

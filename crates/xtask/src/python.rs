@@ -556,9 +556,10 @@ fn constants(spec: &Spec, declarations: &[Declaration]) -> Result<String, String
         let Declaration::Number { name, value, docs } = declaration else {
             continue;
         };
-        // A number of its own, not of a family: `_ffi.KMIP_ABI_VERSION`,
-        // which `_library.py` compares with the library's.
-        if name == "KMIP_ABI_VERSION" {
+        // Numbers of their own, not of a family: `_ffi.KMIP_ABI_VERSION`,
+        // which `_library.py` compares with the library's, and
+        // `_ffi.KMIP_UNREAD_ANSWER_MAX`, which is `UnreadAnswer.MAX`.
+        if name == "KMIP_ABI_VERSION" || name == "KMIP_UNREAD_ANSWER_MAX" {
             continue;
         }
         let (prefix, ..) = LIBRARY_ENUMS

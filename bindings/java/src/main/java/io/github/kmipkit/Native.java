@@ -202,6 +202,79 @@ final class Native {
         }
     }
 
+    private static final MethodHandle KMIP_ERROR_UNREAD_ANSWER =
+        Library.function("kmip_error_unread_answer", FunctionDescriptor.of(Structs.KMIP_BYTES, ADDRESS));
+
+    /**
+     * The start of the answer that could not be read, exactly as the server
+     * sent it: TTLV that is not valid ({@code KMIP_STATUS_INVALID_RESPONSE}), or JSON
+     * or XML that is not KMIP. Only if the call was told to keep it
+     * ({@code keep_unread_answer} of {@code kmip_options}, {@code kmip_call} or
+     * {@code kmip_settings}); empty, with a null {@code data}, otherwise. The bytes belong
+     * to the error and live as long as it does.
+     *
+     * They can hold secrets (keys, passwords, plaintext): for diagnosing a
+     * server, never for a log others read. They are erased when the error is
+     * freed; a copy is the caller's to erase. Nothing else of the error shows
+     * them: not its message, its hint, nor the trace.
+     */
+    static MemorySegment kmip_error_unread_answer(SegmentAllocator allocator, MemorySegment error) {
+        try {
+            return (MemorySegment) KMIP_ERROR_UNREAD_ANSWER.invokeExact(allocator, error);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_ERROR_UNREAD_ANSWER_LENGTH =
+        Library.function("kmip_error_unread_answer_length", FunctionDescriptor.of(JAVA_LONG, ADDRESS));
+
+    /**
+     * The length of the whole answer that could not be read, of which
+     * {@code kmip_error_unread_answer} is the start: larger than its {@code len} if only
+     * the start was kept. 0 if nothing was kept.
+     */
+    static long kmip_error_unread_answer_length(MemorySegment error) {
+        try {
+            return (long) KMIP_ERROR_UNREAD_ANSWER_LENGTH.invokeExact(error);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_ERROR_UNREAD_ANSWER_ENCODING =
+        Library.function("kmip_error_unread_answer_encoding", FunctionDescriptor.of(JAVA_INT, ADDRESS));
+
+    /**
+     * The encoding the answer that could not be read arrived in
+     * ({@code KMIP_ENCODING_*}); 0, {@code KMIP_ENCODING_TTLV}, also if nothing was kept.
+     */
+    static int kmip_error_unread_answer_encoding(MemorySegment error) {
+        try {
+            return (int) KMIP_ERROR_UNREAD_ANSWER_ENCODING.invokeExact(error);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_ERROR_UNREAD_ANSWER_TEXT =
+        Library.function("kmip_error_unread_answer_text", FunctionDescriptor.of(ADDRESS, ADDRESS));
+
+    /**
+     * The answer that could not be read as text for a person: JSON and XML as
+     * they are, TTLV in hexadecimal, and, if only its start was kept, a last
+     * line {@code [truncated: 64 of 1500 bytes kept]}. Null if nothing was kept.
+     * It belongs to the error, can hold secrets as the bytes do, and is erased
+     * when the error is freed.
+     */
+    static MemorySegment kmip_error_unread_answer_text(MemorySegment error) {
+        try {
+            return (MemorySegment) KMIP_ERROR_UNREAD_ANSWER_TEXT.invokeExact(error);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
     private static final MethodHandle KMIP_ERROR_CLONE =
         Library.function("kmip_error_clone", FunctionDescriptor.of(ADDRESS, ADDRESS));
 
@@ -2568,6 +2641,10 @@ final class Native {
         "kmip_error_nothing_was_sent",
         "kmip_error_is_connection_failure",
         "kmip_error_is_not_in_version",
+        "kmip_error_unread_answer",
+        "kmip_error_unread_answer_length",
+        "kmip_error_unread_answer_encoding",
+        "kmip_error_unread_answer_text",
         "kmip_error_clone",
         "kmip_error_free",
         "kmip_status_name",

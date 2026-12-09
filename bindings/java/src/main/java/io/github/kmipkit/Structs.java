@@ -203,7 +203,8 @@ final class Structs {
         JAVA_INT.withName("text_reading"),
         JAVA_INT.withName("negotiation"),
         ADDRESS.withName("profile_product"),
-        ADDRESS.withName("profile_version"));
+        ADDRESS.withName("profile_version"),
+        JAVA_LONG.withName("keep_unread_answer"));
 
     /**
      * The settings of a connection, a call or a profile as one value: what a
@@ -214,7 +215,8 @@ final class Structs {
      * constants; 0 says nothing about it, and the next level decides (a call,
      * then the connection, then its profile, then the standard:
      * docs/profiles.md). The agreement on the version ({@code negotiation}) is not
-     * here: it is made once, when the connection opens.
+     * here: it is made once, when the connection opens. {@code keep_unread_answer}
+     * is for diagnosing, not for a server: no profile sets it.
      */
     static final StructLayout KMIP_SETTINGS = Layouts.struct("kmip_settings",
         JAVA_LONG.withName("size"),
@@ -227,7 +229,8 @@ final class Structs {
         JAVA_INT.withName("structure_types"),
         JAVA_INT.withName("xml_namespace"),
         JAVA_INT.withName("text_reading"),
-        JAVA_INT.withName("unreadable_attributes"));
+        JAVA_INT.withName("unreadable_attributes"),
+        JAVA_LONG.withName("keep_unread_answer"));
 
     /**
      * One setting of a profile, with why the profile sets it: the fields of the
@@ -274,7 +277,8 @@ final class Structs {
         JAVA_INT.withName("structure_types"),
         JAVA_INT.withName("xml_namespace"),
         JAVA_INT.withName("text_reading"),
-        JAVA_INT.withName("unreadable_attributes"));
+        JAVA_INT.withName("unreadable_attributes"),
+        JAVA_LONG.withName("keep_unread_answer"));
 
     /**
      * What to do with what a server sends. Each function returns 0 to accept

@@ -82,6 +82,13 @@ type CallOptions struct {
 	// UnreadableAttributes says what to do with an attribute of the
 	// response that cannot be read.
 	UnreadableAttributes UnreadableAttributes
+	// KeepUnreadAnswer keeps the start of an answer to this request that
+	// cannot be read in the error (Error.UnreadAnswer), as
+	// Options.KeepUnreadAnswer says: up to this many bytes (at most
+	// UnreadAnswerMax); 0, what the connection says; negative, nothing,
+	// whatever the connection says. It can hold secrets: for diagnosing a
+	// server only.
+	KeepUnreadAnswer int
 }
 
 // callSettings are the settings a call and a batch share, as the fields of
@@ -97,12 +104,13 @@ type callSettings struct {
 	xmlNamespace         XMLNamespace
 	textReading          TextReading
 	unreadableAttributes UnreadableAttributes
+	keepUnreadAnswer     int
 }
 
 func (o *CallOptions) settings() callSettings {
 	return callSettings{o.TagNames, o.EnumerationNames, o.MaskNames, o.ExtensionNames,
 		o.JSONNumbers, o.JSONDateTimes, o.StructureTypes, o.XMLNamespace, o.TextReading,
-		o.UnreadableAttributes}
+		o.UnreadableAttributes, o.KeepUnreadAnswer}
 }
 
 // write puts the settings in c.
@@ -117,6 +125,7 @@ func (s callSettings) write(c *C.kmip_call) {
 	c.xml_namespace = C.uint32_t(s.xmlNamespace)
 	c.text_reading = C.uint32_t(s.textReading)
 	c.unreadable_attributes = C.uint32_t(s.unreadableAttributes)
+	c.keep_unread_answer = C.int64_t(s.keepUnreadAnswer)
 }
 
 func (a *arena) call(options *CallOptions) *C.kmip_call {

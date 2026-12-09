@@ -208,7 +208,10 @@ its response is read, before what the connection and its profile say
 ([profiles.md](../profiles.md#in-each-language)): `tagNames`,
 `enumerationNames`, `maskNames`, `extensionNames`, `jsonNumbers`,
 `jsonDateTimes`, `structureTypes`, `xmlNamespace`, `textReading` and
-`unreadableAttributes`. What it does not say, the connection decides. The
+`unreadableAttributes`; and with `keepUnreadAnswer` how much of an answer
+that cannot be read the exception keeps
+([settings](settings.md#an-answer-that-cannot-be-read)). What it does not
+say, the connection decides. The
 same `Call` goes to `client.validateRequest(request, call)` and
 `client.previewRequest(request, call)`, which check and show the request as
 it would be sent with it:
@@ -246,6 +249,11 @@ without waiting, with the
 same guarantee: the future completes with the payload as the server sent
 it, nothing set apart whatever `unreadableAttributes` says, or fails with a
 `KmipException` as `send` does.
+
+A payload that cannot be read at all (TTLV that is not valid, JSON or XML
+that is not KMIP) fails the raw send too; `keepUnreadAnswer` on the call or
+the connection keeps it in the exception, `error.unreadAnswer()`
+([exceptions](errors.md#the-answer-that-could-not-be-read)).
 
 ```java
 static CompletableFuture<Void> describeLater(AsyncPool pool, String key) {

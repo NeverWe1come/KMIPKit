@@ -275,3 +275,146 @@ fn a_text_answer_that_is_not_kmip_is_an_invalid_response() {
         assert!(error.hint().unwrap().contains("ClientBuilder::encoding"));
     }
 }
+
+/// Answers that arrive whole and are not KMIP, with a secret in them.
+const UNREADABLE: [(Encoding, &[u8]); 3] = [
+    (Encoding::Json, servers::UNREADABLE_JSON),
+    (Encoding::Xml, servers::UNREADABLE_XML),
+    (Encoding::Ttlv, servers::UNREADABLE_TTLV),
+];
+
+/// Nothing of an answer that cannot be read is kept unless the connection
+/// or the call says so; then its start is, up to the limit, and never in
+/// what the error prints, its hint or the trace.
+#[test]
+fn an_unreadable_answer_is_kept_in_the_error_only_when_asked() {
+    use std::sync::{Arc, Mutex};
+
+    use kmipkit::client::{CallOptions, Settings};
+    use kmipkit::protocol::operations::DiscoverVersionsRequest;
+
+    let certificates = Certificates::new();
+    for (encoding, answer) in UNREADABLE {
+        let port = servers::serve_unreadable(&certificates);
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let told = events.clone();
+        let negotiating = Client::builder("localhost")
+            .port(port)
+            .tls(certificates.config())
+            .encoding(encoding)
+            .trace(move |event| told.lock().unwrap().push(event.to_string()));
+        let builder = negotiating.clone().version(Version::V2_1);
+        let shown = |error: &Error| {
+            let hint = error.hint().unwrap_or_default();
+            for text in [error.to_string(), format!("{error:?}"), hint] {
+                assert!(!text.contains("hunter2"), "{encoding:?}: {text}");
+            }
+        };
+
+        // Off by default: the error says what is wrong, and has nothing.
+        let mut client = builder.clone().connect().unwrap();
+        let error = client.discover_versions().send().unwrap_err();
+        assert!(
+            matches!(
+                error,
+                Error::DecodeText { answer: None, .. } | Error::Decode { answer: None, .. }
+            ),
+            "{error:?}"
+        );
+        assert!(error.unread_answer().is_none());
+        assert!(error.hint().unwrap().contains(".keep_unread_answer("));
+        shown(&error);
+
+        // The connection keeps 12 bytes: the start, and that it is cut.
+        let mut client = builder.clone().keep_unread_answer(12).connect().unwrap();
+        let error = client.discover_versions().send().unwrap_err();
+        let kept = error.unread_answer().expect("kept");
+        assert_eq!(kept.bytes(), &answer[..12]);
+        assert_eq!(kept.length(), answer.len());
+        assert!(kept.is_truncated());
+        assert_eq!(kept.encoding(), encoding);
+        let text = kept.text();
+        assert!(
+            text.ends_with(&format!("[truncated: 12 of {} bytes kept]", answer.len())),
+            "{}",
+            text.as_str()
+        );
+        shown(&error);
+
+        // A call comes first: it keeps all of it, or nothing.
+        let error = client
+            .discover_versions()
+            .keep_unread_answer(4096)
+            .send()
+            .unwrap_err();
+        let kept = error.unread_answer().unwrap();
+        assert_eq!(kept.bytes(), answer);
+        assert!(!kept.is_truncated());
+        if encoding != Encoding::Ttlv {
+            assert!(kept.text().contains("hunter2"));
+        }
+        shown(&error);
+        let error = client
+            .discover_versions()
+            .keep_unread_answer(0)
+            .send()
+            .unwrap_err();
+        assert!(error.unread_answer().is_none());
+
+        // A raw send, and the settings as a value on a live connection.
+        let request = DiscoverVersionsRequest {
+            protocol_versions: Vec::new(),
+        };
+        let raw = CallOptions::new().keep_unread_answer(8);
+        let error = client.send_raw(&request, &raw).unwrap_err();
+        assert_eq!(error.unread_answer().unwrap().bytes(), &answer[..8]);
+        client.set_settings(Settings::new().keep_unread_answer(0));
+        assert_eq!(client.settings().keep_unread_answer, Some(0));
+        let error = client.discover_versions().send().unwrap_err();
+        assert!(error.unread_answer().is_none());
+
+        // The agreement on the version keeps it too, as the builder says.
+        let error = negotiating
+            .versions([Version::V2_1])
+            .negotiation(kmipkit::client::Negotiation::OnlyRefusals)
+            .keep_unread_answer(usize::MAX)
+            .connect()
+            .unwrap_err();
+        assert_eq!(error.unread_answer().unwrap().bytes(), answer);
+
+        // Nothing told to the trace has it.
+        for event in events.lock().unwrap().iter() {
+            assert!(!event.contains("hunter2"), "{event}");
+        }
+    }
+}
+
+#[cfg(feature = "tokio")]
+#[tokio::test]
+async fn the_asynchronous_client_keeps_an_unreadable_answer_as_told() {
+    let certificates = Certificates::new();
+    let (encoding, answer) = UNREADABLE[0];
+    let port = servers::serve_unreadable(&certificates);
+    let builder = Client::builder("localhost")
+        .port(port)
+        .tls(certificates.config())
+        .encoding(encoding)
+        .version(Version::V2_1);
+    let mut client = builder.clone().connect_async().await.unwrap();
+    let error = client.discover_versions().send().await.unwrap_err();
+    assert!(error.unread_answer().is_none());
+    let error = client
+        .discover_versions()
+        .keep_unread_answer(10)
+        .send()
+        .await
+        .unwrap_err();
+    assert_eq!(error.unread_answer().unwrap().bytes(), &answer[..10]);
+    let mut client = builder
+        .keep_unread_answer(4096)
+        .connect_async()
+        .await
+        .unwrap();
+    let error = client.discover_versions().send().await.unwrap_err();
+    assert_eq!(error.unread_answer().unwrap().bytes(), answer);
+}

@@ -62,6 +62,7 @@ number KMIP_TLS_1_2 12
 number KMIP_TLS_1_3 13
 number KMIP_UNREADABLE_ATTRIBUTES_FAIL 1
 number KMIP_UNREADABLE_ATTRIBUTES_KEEP 2
+number KMIP_UNREAD_ANSWER_MAX 1048576
 number KMIP_VERSION_2_0 512
 number KMIP_VERSION_2_1 513
 number KMIP_VERSION_3_0 768
@@ -193,6 +194,7 @@ struct-sized kmip_call
     uint32_t xml_namespace
     uint32_t text_reading
     uint32_t unreadable_attributes
+    int64_t keep_unread_answer
 struct-sized kmip_cancel_request
     size_t size
     kmip_bytes asynchronous_correlation_value
@@ -525,6 +527,10 @@ function kmip_error_result_message(const kmip_error *) -> const char *
 function kmip_error_result_reason(const kmip_error *) -> uint32_t
 function kmip_error_result_status(const kmip_error *) -> uint32_t
 function kmip_error_status(const kmip_error *) -> kmip_status
+function kmip_error_unread_answer(const kmip_error *) -> kmip_bytes
+function kmip_error_unread_answer_encoding(const kmip_error *) -> uint32_t
+function kmip_error_unread_answer_length(const kmip_error *) -> size_t
+function kmip_error_unread_answer_text(const kmip_error *) -> const char *
 struct-sized kmip_event
     size_t size
     uint32_t kind
@@ -977,6 +983,7 @@ struct-sized kmip_options
     uint32_t negotiation
     const char * profile_product
     const char * profile_version
+    int64_t keep_unread_answer
 opaque kmip_owner
 struct-sized kmip_ping_request
     size_t size
@@ -1327,6 +1334,7 @@ struct-sized kmip_settings
     uint32_t xml_namespace
     uint32_t text_reading
     uint32_t unreadable_attributes
+    int64_t keep_unread_answer
 struct-sized kmip_sign_request
     size_t size
     kmip_id unique_identifier

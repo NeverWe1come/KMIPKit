@@ -154,6 +154,7 @@ What is in Python's memory is the program's, and Python cannot erase it:
 | What a response returns as `bytes` (`DecryptResponse.data`, `key_bytes()`, `get_bytes()`) | No: a new `bytes` object, the program's. The library's copy is erased. |
 | An `Item` (a key in `GetResponse.object`) | Yes: its value lives in the library's memory, erased when the item is collected. Reading it with `get_bytes` or `key_bytes` makes a Python copy. |
 | `raw_ttlv`, `raw_json`, `raw_xml` of a response | No: `bytes`, with everything in the message, key material included. |
+| `KmipError.unread_answer` (`data` and `text`), only with `keep_unread_answer` | No: `bytes` and a `str`, copied from the error of the library, which erases its own copy when it is freed. They can hold anything the answer had, a key or a password included ([diagnosing](diagnostics.md#an-answer-that-cannot-be-read)). |
 
 ### What `repr` shows
 
@@ -175,7 +176,7 @@ print(settings)
 
 <!-- python-output: guide#repr -->
 ```text
-Options(host='kms.example.com', port=0, ca_file=None, ca_pem=None, certificate_file=None, key_file=None, certificate_pem=None, server_name=None, insecure_skip_verification=False, cipher_list=None, cipher_suites=None, minimum_tls_version=0, https=False, https_path=None, encoding=0, versions=(), timeout_ms=0, connect_timeout_ms=0, max_message_size=0, max_depth=0, pool_wait_ms=0, username='backup-job', vendors=(), extension_names=0, enumeration_names=0, unreadable_attributes=0, tag_names=0, mask_names=0, json_numbers=0, json_date_times=0, structure_types=0, xml_namespace=0, text_reading=0, negotiation=0, profile=None, retry=None, connection=0, trace=None)
+Options(host='kms.example.com', port=0, ca_file=None, ca_pem=None, certificate_file=None, key_file=None, certificate_pem=None, server_name=None, insecure_skip_verification=False, cipher_list=None, cipher_suites=None, minimum_tls_version=0, https=False, https_path=None, encoding=0, versions=(), timeout_ms=0, connect_timeout_ms=0, max_message_size=0, max_depth=0, pool_wait_ms=0, username='backup-job', vendors=(), extension_names=0, enumeration_names=0, unreadable_attributes=0, tag_names=0, mask_names=0, json_numbers=0, json_date_times=0, structure_types=0, xml_namespace=0, text_reading=0, keep_unread_answer=0, negotiation=0, profile=None, retry=None, connection=0, trace=None)
 ```
 
 <!-- python-example: bindings/python/tests/guide.py#repr-response -->
@@ -207,6 +208,12 @@ raw messages are not in any `repr`.
 - A `KmipError` holds no key material: the library's messages name tags,
   values of enumerations and identifiers; the server's *Result Message* is
   what the server wrote ([exceptions](errors.md#in-a-traceback-and-in-a-log)).
+  The exception is `unread_answer`, the start of an answer that could not
+  be read: `None` unless `keep_unread_answer` asks for it (it is off by
+  default), and shown by no `str`, `repr`, hint or trace; the
+  `UnreadAnswer` shows only its encoding and sizes. A program that prints
+  its `text` or `data` prints what the server sent, secrets included: keep
+  it for diagnosing, not for a log others read.
 - A standard traceback shows source lines, not the values of variables.
   Tools that do show locals (`traceback.TracebackException(...,
   capture_locals=True)`, some error-reporting services, a debugger) show

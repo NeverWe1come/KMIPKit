@@ -70,7 +70,7 @@ impl Client {
     /// the server and this library share: what
     /// [`Client::negotiate`](crate::Client::negotiate) does.
     pub async fn negotiate(transport: impl AsyncTransport + 'static) -> Result<Client, Error> {
-        Client::negotiate_among(transport, &Version::ALL, Negotiation::default()).await
+        Client::negotiate_among(transport, &Version::ALL, Negotiation::default(), None).await
     }
 
     /// Like [`negotiate`](Client::negotiate), agreeing only on one of
@@ -79,14 +79,19 @@ impl Client {
         transport: impl AsyncTransport + 'static,
         allowed: &[Version],
         negotiation: Negotiation,
+        keep_unread_answer: Option<usize>,
     ) -> Result<Client, Error> {
         let mut client = Client::over(transport, Version::LATEST);
+        // What the builder says of an answer that cannot be read holds for
+        // the first one too.
+        let mut options = CallOptions::new();
+        options.settings.keep_unread_answer = keep_unread_answer;
         let mut refusal = None;
         for version in core::newest_first(allowed) {
             client.core.version = version;
             // Discover Versions needs no authentication, so no credentials.
             let request = core::discover(allowed);
-            let answer = client.exchange(&request, false, &CallOptions::new()).await;
+            let answer = client.exchange(&request, false, &options).await;
             match core::agreed(answer, allowed, negotiation)? {
                 Ok(shared) => {
                     client.core.version = shared;
@@ -272,8 +277,9 @@ impl Client {
         let naming = self.core.naming_for(settings);
         let received = self
             .carry(&outgoing.bytes, outgoing.repeatable, naming.as_ref())
-            .await?;
-        self.core.incoming(received, outgoing.started)
+            .await
+            .map_err(|error| self.core.lifted(error, settings))?;
+        self.core.incoming(received, outgoing.started, settings)
     }
 
     /// Takes an encoded request to the server and brings the response,
@@ -285,7 +291,7 @@ impl Client {
         request: &[u8],
         repeatable: bool,
         naming: Option<&Naming>,
-    ) -> Result<Received, Error> {
+    ) -> Result<Received, transport::Error> {
         let mut failures = 0;
         loop {
             let (error, sent) = match self.carry_once(request, naming).await {
@@ -301,7 +307,7 @@ impl Client {
             let may_repeat = self.connector.is_some() && (repeatable || !sent);
             match self.core.repeat_after(&error, may_repeat, &mut failures) {
                 Some(pause) => tokio::time::sleep(pause).await,
-                None => return Err(error.into()),
+                None => return Err(error),
             }
         }
     }
@@ -422,7 +428,9 @@ impl ClientBuilder {
             Some(version) => Client::over(transport, version),
             None => {
                 let negotiation = self.connection_negotiation();
-                Client::negotiate_among(transport, &self.allowed_versions(), negotiation).await?
+                let keep = self.connection_settings().keep_unread_answer;
+                Client::negotiate_among(transport, &self.allowed_versions(), negotiation, keep)
+                    .await?
             }
         };
         // A connection opened later speaks the version agreed now.

@@ -12,6 +12,7 @@ is [`examples/diagnostics`](../../bindings/go/examples/diagnostics/main.go).
 | Whether a request is valid, and what would be sent, without a server | `client.ValidateRequest(request, nil)`, `client.PreviewRequest(request, nil)`: [below](#checking-and-seeing-a-request-before-sending-it) |
 | What was sent and what came back | `Options.Trace`: [below](#a-trace-of-every-exchange) |
 | The exact bytes the server sent | `response.RawTTLV`: [below](#the-message-as-it-arrived) |
+| An answer that cannot be read | `Options.KeepUnreadAnswer`, then `failure.UnreadAnswer()`: [below](#an-answer-that-cannot-be-read) |
 
 The failures met first, with what each looks like, are in
 [troubleshooting](troubleshooting.md).
@@ -221,6 +222,54 @@ where and what was found, and over TTLV the same request may be read
 ([diagnostics](../diagnostics.md#4-the-message-as-it-arrived)). `client.SendRaw` (and `AsyncPool.SendRaw`,
 `AsyncPool.GoRaw`) returns the payload unread, every attribute in it
 ([requests](requests.md#a-response-the-library-will-not-read)).
+
+## An answer that cannot be read
+
+The [shared page](../diagnostics.md#5-an-answer-that-cannot-be-read) says what is kept, what is not, and why it is off by default.
+
+An answer that is not valid TTLV, or JSON or XML that is not KMIP, has no
+response event and no raw message: the library never read it. To see it,
+keep its start in the error, on the connection while diagnosing, or on
+the one call that fails:
+
+```go
+func diagnose(options kmipkit.Options) (*kmipkit.Client, error) {
+	// While diagnosing only: what the server sent can hold secrets.
+	options.KeepUnreadAnswer = 4096
+	return kmipkit.Connect(&options)
+}
+
+func printUnread(err error) {
+	var failure *kmipkit.Error
+	if !errors.As(err, &failure) || failure.UnreadAnswer() == nil {
+		return
+	}
+	answer := failure.UnreadAnswer()
+	defer answer.Wipe()
+	// Text: JSON and XML as they are, TTLV in hexadecimal; the last line
+	// says if only the start was kept.
+	fmt.Fprintf(os.Stderr, "the server answered (%v, %d bytes):\n%s\n",
+		answer.Encoding(), answer.Length(), answer.Text())
+}
+```
+
+Against a server that answers JSON with a tag KMIP does not have, and
+`KeepUnreadAnswer: 40`, it prints:
+
+```text
+the server answered (JSON, 93 bytes):
+{"tag":"ResponseMessage","value":[{"tag"
+[truncated: 40 of 93 bytes kept]
+```
+
+The answer is kept only for that kind of failure (`StatusInvalidResponse`
+of an answer that arrived whole), up to `KeepUnreadAnswer` bytes and at
+most `kmipkit.UnreadAnswerMax` (1 MiB); a call can keep more, or nothing
+(`-1`), over what the connection says
+([settings](settings.md#an-answer-that-cannot-be-read)). It is not in the
+message, the hint, the trace or anything `fmt` prints: what
+`UnreadAnswer()` gives is the program's, and can be the key of a *Get*
+([errors](errors.md#an-answer-that-cannot-be-read)).
 
 ## Without a server
 

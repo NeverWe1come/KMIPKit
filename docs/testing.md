@@ -157,6 +157,18 @@ client wrote on the wire for each setting of
 [profiles.md](profiles.md#every-point-where-servers-differ), through the
 whole path a program's request takes.
 
+With `--unreadable` (with or without `--echo`), it also starts a server
+that answers every request straight over TLS, in the encoding of the
+request, with a message that arrives whole and cannot be read, and prints
+its port on a line of its own, `unreadable <port>`, after the others. In
+JSON and XML the answer has a tag KMIP does not have (`NoSuchTag`) with the
+value `hunter2`; in TTLV, an item of a type TTLV does not have. The tests
+of `keep_unread_answer` in every language
+([diagnostics.md](diagnostics.md#5-an-answer-that-cannot-be-read)) send to
+it, and check that `hunter2` is kept only when asked and is never in what
+an error prints. The same server is `servers::serve_unreadable` of the Rust
+tests and `KMIP_TEST_UNREADABLE_PORT` of `abi.c`.
+
 ## Fuzzing
 
 `fuzz/` has nine fuzzers ([cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz))

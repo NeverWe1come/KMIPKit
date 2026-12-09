@@ -21,6 +21,15 @@
 //! to see what their client wrote on the wire. The first line is the same
 //! with or without it.
 //!
+//! `kmipkit-test-server <directory> --unreadable` (with or without
+//! `--echo`) also starts the server that answers every request straight
+//! over TLS, in the encoding of the request, with a message that arrives
+//! whole and cannot be read (`servers::serve_unreadable`: in JSON and XML a
+//! tag KMIP does not have, `NoSuchTag`, with the value `hunter2`; in TTLV an
+//! item of a type TTLV does not have), and prints its port on a line of its
+//! own, `unreadable <port>`, after the others: what the tests of keeping
+//! such an answer in the error (`keep_unread_answer`) send to.
+//!
 //! A test builds it with `cargo build -p kmipkit-test-server` and runs
 //! `target/debug/kmipkit-test-server`.
 
@@ -39,14 +48,17 @@ use std::path::PathBuf;
 use std::{env, fs, io};
 
 fn main() {
-    const USAGE: &str = "usage: kmipkit-test-server <directory> [--echo]";
+    const USAGE: &str = "usage: kmipkit-test-server <directory> [--echo] [--unreadable]";
     let mut arguments = env::args().skip(1);
     let directory = PathBuf::from(arguments.next().expect(USAGE));
-    let echo = match arguments.next().as_deref() {
-        None => false,
-        Some("--echo") => true,
-        Some(_) => panic!("{USAGE}"),
-    };
+    let (mut echo, mut unreadable) = (false, false);
+    for argument in arguments {
+        match argument.as_str() {
+            "--echo" => echo = true,
+            "--unreadable" => unreadable = true,
+            _ => panic!("{USAGE}"),
+        }
+    }
     fs::create_dir_all(&directory).unwrap();
     let certificates = certificates::Certificates::new();
     let write = |name: &str, contents: Vec<u8>| fs::write(directory.join(name), contents).unwrap();
@@ -66,6 +78,10 @@ fn main() {
     writeln!(out, "ready {} {https_port}", server.port).unwrap();
     if echo {
         writeln!(out, "echo {}", servers::serve_echo(&certificates)).unwrap();
+    }
+    if unreadable {
+        let port = servers::serve_unreadable(&certificates);
+        writeln!(out, "unreadable {port}").unwrap();
     }
     out.flush().unwrap();
     for line in io::stdin().lock().lines() {

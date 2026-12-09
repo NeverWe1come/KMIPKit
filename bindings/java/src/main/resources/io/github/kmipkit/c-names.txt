@@ -1287,6 +1287,7 @@ https_path	ClientOptions.httpsPath
 insecure_skip_verification	ClientOptions.insecureSkipVerification
 json_date_times	ClientOptions.jsonDateTimes
 json_numbers	ClientOptions.jsonNumbers
+keep_unread_answer	ClientOptions.keepUnreadAnswer
 key_file	ClientOptions.keyFile
 key_passphrase	ClientOptions.keyPassphrase
 key_pem	ClientOptions.keyPem
@@ -1537,6 +1538,7 @@ kmip_call.extension_names	Call.extensionNames
 kmip_call.extensions	Call.extension
 kmip_call.json_date_times	Call.jsonDateTimes
 kmip_call.json_numbers	Call.jsonNumbers
+kmip_call.keep_unread_answer	Call.keepUnreadAnswer
 kmip_call.mask_names	Call.maskNames
 kmip_call.structure_types	Call.structureTypes
 kmip_call.tag_names	Call.tagNames
@@ -1623,6 +1625,7 @@ kmip_error_result_message	KmipException.resultMessage()
 kmip_error_result_reason	KmipException.resultReason()
 kmip_error_result_status	KmipException.resultStatus()
 kmip_error_status	KmipException.status()
+kmip_error_unread_answer	KmipException.unreadAnswer()
 kmip_event	Event
 kmip_event.attempt	Event.attempt()
 kmip_event.attempts	Event.attempts()
@@ -1776,6 +1779,7 @@ kmip_options.https_path	ClientOptions.httpsPath
 kmip_options.insecure_skip_verification	ClientOptions.insecureSkipVerification
 kmip_options.json_date_times	ClientOptions.jsonDateTimes
 kmip_options.json_numbers	ClientOptions.jsonNumbers
+kmip_options.keep_unread_answer	ClientOptions.keepUnreadAnswer
 kmip_options.key_file	ClientOptions.keyFile
 kmip_options.key_passphrase	ClientOptions.keyPassphrase
 kmip_options.key_pem	ClientOptions.keyPem
@@ -1884,6 +1888,7 @@ kmip_settings.enumeration_names	Settings.enumerationNames
 kmip_settings.extension_names	Settings.extensionNames
 kmip_settings.json_date_times	Settings.jsonDateTimes
 kmip_settings.json_numbers	Settings.jsonNumbers
+kmip_settings.keep_unread_answer	Settings.keepUnreadAnswer
 kmip_settings.mask_names	Settings.maskNames
 kmip_settings.structure_types	Settings.structureTypes
 kmip_settings.tag_names	Settings.tagNames

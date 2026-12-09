@@ -451,8 +451,10 @@ would be valid without them.
 
 1. Turn on [a trace](diagnostics.md#a-trace-of-every-exchange) and look at
    the response: a message is traced before it is read, if it is KMIP in
-   its encoding. JSON or XML that is not (step 3) has only the failure in
-   the trace, and the message of the error says where and what was found.
+   its encoding. TTLV that is not valid, and JSON or XML that is not KMIP
+   (step 3), have only the failure in the trace, and the message of the
+   error says where and what was found; `keepUnreadAnswer` (below) keeps
+   the answer itself in the exception.
 2. For attributes not as KMIP defines them, the hint names the setting:
    `.unreadableAttributes(UnreadableAttributes.KEEP)` on the options or on
    a `Call` reads the rest, and `response.unreadAttributes()` has those
@@ -465,6 +467,27 @@ would be valid without them.
    cannot read this answer either.
 4. If the server is a product with items of its own, see
    [vendor extensions](vendors.md).
+
+<!-- error: unread-answer -->
+```text
+error: the response is not valid KMIP JSON: ResponseMessage: unknown tag "NoSuchTag"; tags this library does not know must be written in hexadecimal
+hint: the server sent something that is not KMIP in this encoding, and it may have done what was asked; the error says where in the answer, and what was found. A server may write names KMIP does not define: if it is a product this library has a profile for, `ClientOptions.profile(Profile.find(product, version))` reads its names and sets the rest it needs: `Profile.find("Cosmian KMS", "5.30.0")`. It may also answer in a KMIP version other than the one asked (`ClientOptions.versions`), or not offer this encoding (`ClientOptions.encoding`). To see what it answers, `ClientOptions.keepUnreadAnswer` or `Call.keepUnreadAnswer` keeps the start of the answer in the error (`KmipException.unreadAnswer()`): only while diagnosing, since it can hold secrets. Or `Client.sendRaw` on a connection in TTLV, which has no names, gives the payload unread; in JSON or XML it cannot read this answer either.
+```
+
+To see the answer itself, as it arrived, tell the client to keep its
+start: `keepUnreadAnswer(bytes)` on the options, on a `Call` or on a
+`Batch`, and the exception has it in `unreadAnswer()`
+([diagnostics](diagnostics.md#an-answer-that-cannot-be-read)). It is off
+by default, because the answer can hold keys and passwords: turn it on
+while diagnosing, and do not log what it gives.
+
+```java
+try {
+    client.send(new GetAttributesRequest().uniqueIdentifier(key), new Call().keepUnreadAnswer(4096));
+} catch (KmipException error) {
+    error.unreadAnswer().ifPresent(answer -> System.err.println(answer.text()));
+}
+```
 
 To see what the server answered, as items, `client.sendRaw` sends the
 request as always and gives the payload unread. Nothing is set apart or

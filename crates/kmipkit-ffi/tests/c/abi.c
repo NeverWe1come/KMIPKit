@@ -12,6 +12,9 @@
  * KMIP_TEST_KEY_PASSPHRASE. KMIP_TEST_ECHO_PORT is a server that answers
  * each request in JSON or XML with a failure whose message is the request
  * as it arrived: what the tests of the settings look at.
+ * KMIP_TEST_UNREADABLE_PORT is one that answers every request with a
+ * message that cannot be read, in the encoding of the request, with
+ * `hunter2` in it: what the tests of `keep_unread_answer` look at.
  */
 
 /* strdup */
@@ -2096,6 +2099,92 @@ static void test_nothing_sent_without_a_place_for_the_answer(void)
     kmip_attributes_free(attributes);
 }
 
+/* Sends Discover Versions to the server of unreadable answers in
+ * `encoding`, keeping `connection` bytes on the connection and `call` bytes
+ * in the call (0: says nothing), and returns the error. */
+static kmip_error *unread(uint32_t encoding, int64_t connection, int64_t call_keeps)
+{
+    static const uint32_t version[] = {KMIP_VERSION_2_1};
+    kmip_options opts = options();
+    opts.port = (uint16_t)atoi(env("KMIP_TEST_UNREADABLE_PORT"));
+    opts.encoding = encoding;
+    opts.versions.items = version;
+    opts.versions.count = 1;
+    opts.keep_unread_answer = connection;
+    kmip_client *client = NULL;
+    OK(kmip_connect(&opts, &client, &error));
+    kmip_call call = KMIP_CALL_INIT;
+    call.keep_unread_answer = call_keeps;
+    kmip_discover_versions_request request = KMIP_DISCOVER_VERSIONS_REQUEST_INIT;
+    kmip_discover_versions_response response = KMIP_DISCOVER_VERSIONS_RESPONSE_INIT;
+    kmip_error *error = NULL;
+    CHECK(kmip_send_with(client, KMIP_OPERATION_DISCOVER_VERSIONS, &request, &call, &response,
+                         &error) == KMIP_STATUS_INVALID_RESPONSE);
+    kmip_client_free(client);
+    return error;
+}
+
+/* An answer that cannot be read is kept only when asked, up to the limit,
+ * and nothing but its own functions gives it. */
+static void test_unread_answer(void)
+{
+    static const char json[] =
+        "{\"tag\":\"ResponseMessage\",\"value\":[{\"tag\":\"NoSuchTag\",\"type\":"
+        "\"TextString\",\"value\":\"hunter2\"}]}";
+
+    /* Off by default: nothing, and the message and the hint do not have it. */
+    kmip_error *got = unread(KMIP_ENCODING_JSON, 0, 0);
+    CHECK(kmip_error_unread_answer(got).data == NULL);
+    CHECK(kmip_error_unread_answer_length(got) == 0);
+    CHECK(kmip_error_unread_answer_text(got) == NULL);
+    CHECK(strstr(kmip_error_message(got), "hunter2") == NULL);
+    CHECK(strstr(kmip_error_hint(got), "`keep_unread_answer` in `kmip_options`") != NULL);
+    kmip_error_free(got);
+
+    /* The connection keeps 12 bytes: the start, and the whole length. */
+    got = unread(KMIP_ENCODING_JSON, 12, 0);
+    kmip_bytes kept = kmip_error_unread_answer(got);
+    CHECK(kept.len == 12 && memcmp(kept.data, json, 12) == 0);
+    CHECK(kmip_error_unread_answer_length(got) == strlen(json));
+    CHECK(kmip_error_unread_answer_encoding(got) == KMIP_ENCODING_JSON);
+    CHECK(strstr(kmip_error_unread_answer_text(got), "[truncated: 12 of") != NULL);
+    /* A copy keeps it too. */
+    kmip_error *copy = kmip_error_clone(got);
+    CHECK(kmip_error_unread_answer(copy).len == 12);
+    kmip_error_free(copy);
+    kmip_error_free(got);
+
+    /* A call comes first: all of it, or nothing. */
+    got = unread(KMIP_ENCODING_JSON, 12, KMIP_UNREAD_ANSWER_MAX);
+    kept = kmip_error_unread_answer(got);
+    CHECK(kept.len == strlen(json) && memcmp(kept.data, json, kept.len) == 0);
+    CHECK(strcmp(kmip_error_unread_answer_text(got), json) == 0);
+    kmip_error_free(got);
+    got = unread(KMIP_ENCODING_JSON, 12, -1);
+    CHECK(kmip_error_unread_answer(got).data == NULL);
+    kmip_error_free(got);
+
+    /* TTLV that is not valid is kept as bytes, and as hexadecimal text. */
+    got = unread(KMIP_ENCODING_TTLV, 64, 0);
+    kept = kmip_error_unread_answer(got);
+    CHECK(kept.len == 16 && kept.data[0] == 0x42 && kept.data[11] == 0xFF);
+    CHECK(kmip_error_unread_answer_encoding(got) == KMIP_ENCODING_TTLV);
+    CHECK(strncmp(kmip_error_unread_answer_text(got), "42007B01", 8) == 0);
+    kmip_error_free(got);
+
+    /* The settings of a live connection carry it, and read it back. */
+    kmip_settings settings = KMIP_SETTINGS_INIT;
+    settings.keep_unread_answer = 5;
+    kmip_options opts = options();
+    kmip_client *client = NULL;
+    OK(kmip_connect(&opts, &client, &error));
+    OK(kmip_client_set_settings(client, &settings, &error));
+    kmip_settings read = KMIP_SETTINGS_INIT;
+    OK(kmip_client_settings(client, &read, &error));
+    CHECK(read.keep_unread_answer == 5);
+    kmip_client_free(client);
+}
+
 int main(void)
 {
     test_names_and_statuses();
@@ -2115,6 +2204,7 @@ int main(void)
     test_nothing_sent_without_a_place_for_the_answer();
     test_profiles_and_settings();
     test_profile_list_and_live_settings();
+    test_unread_answer();
     if (failures != 0) {
         fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;

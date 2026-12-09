@@ -181,7 +181,7 @@ impl Error {
             }
             Error::InvalidResponse(_)
             | Error::UnreadableAttributes { .. }
-            | Error::Decode(_)
+            | Error::Decode { .. }
             | Error::DecodeText { .. }
             | Error::UnexpectedResponse(_) => ErrorKind::InvalidResponse,
             Error::Server { .. } => ErrorKind::Server,
@@ -259,12 +259,14 @@ mod tests {
         let lifted = Error::from(transport::Error::DecodeText {
             encoding,
             error: unread(),
+            answer: None,
         });
         assert!(matches!(lifted, Error::DecodeText { .. }), "{lifted:?}");
         assert_eq!(lifted.kind(), ErrorKind::InvalidResponse);
         let wrapped = Error::Transport(transport::Error::DecodeText {
             encoding,
             error: unread(),
+            answer: None,
         });
         assert_eq!(wrapped.kind(), ErrorKind::InvalidResponse);
     }

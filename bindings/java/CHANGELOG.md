@@ -47,7 +47,7 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
 - Everything the Rust library has of profiles and settings: `Profile.all()`;
   `Profile.name()`, `vendor()`, `entries()` (each a `Profile.Entry` with the
   setting, its value, the versions that need it and a `Profile.Note` with
-  the reason), `settings()` and `negotiation()`; `Settings`, the ten
+  the reason), `settings()` and `negotiation()`; `Settings`, the
   settings as one immutable value, with `or`; `ClientOptions.settings`,
   `Call.settings` and `Batch.settings`; `Client.setSettings` and
   `Client.settings()`, to change and read the settings of a client already
@@ -63,12 +63,27 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
 - `Client.sendRaw(request)`: the raw send without a call, as
   `AsyncPool.sendRaw(request)` and `Client.send(request)` have; it is
   `sendRaw(request, null)`.
+- `keepUnreadAnswer`: the start of an answer that arrived whole and cannot
+  be read (TTLV that is not valid, JSON or XML that is not KMIP) kept in
+  the exception, for diagnosing a server. `ClientOptions.keepUnreadAnswer`,
+  `Call.keepUnreadAnswer` and `Settings.keepUnreadAnswer` (an `Integer`:
+  null says nothing, 0 keeps nothing, a number keeps up to that many
+  bytes, at most `UnreadAnswer.MAX`, 1 MiB), `Batch.keepUnreadAnswer(int)`;
+  `Client.setSettings` and `Client.settings()` carry it, no profile sets it.
+  Off by default: the answer can hold secrets. `KmipException.unreadAnswer()`
+  gives an `Optional<UnreadAnswer>` with `encoding()`, `bytes()`,
+  `length()`, `isTruncated()`, `text()` and `erase()`; the message, the
+  hint, `toString()` and the trace never show it, and serializing the
+  exception leaves it out.
 
 ### Changed
 
 - The hint of an answer that is not TTLV that can be read says to check
   the port and the encoding, instead of saying that a trace shows the
   message: a trace has no message for bytes that are not one.
+- The hints of an answer that cannot be read (TTLV, JSON or XML) say how
+  to see it: `ClientOptions.keepUnreadAnswer` or `Call.keepUnreadAnswer`,
+  and `KmipException.unreadAnswer()`.
 - The hint of a JSON or XML answer that is not KMIP
   (`the response is not valid KMIP JSON: ...`) says what to do, with the
   names of this language: the profile of a server that writes names of its

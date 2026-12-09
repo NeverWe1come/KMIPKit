@@ -109,8 +109,8 @@ can be added without breaking programs.
 | `NotInProduct { what, product, version }` | `InvalidRequest` | The request uses something of a vendor that the declared version of its product does not have ([vendors.md](../vendors.md#the-version-of-the-product)). |
 | `InvalidResponse(protocol::Error)` | `InvalidResponse` | The response is not valid KMIP in the connection's version. |
 | `UnreadableAttributes { attributes, error }` | `InvalidResponse` | The response would be valid without these attributes, which are not as KMIP defines them. `UnreadableAttributes::Keep` reads it without them. |
-| `Decode(_)` | `InvalidResponse` | The response is not valid TTLV. |
-| `DecodeText { encoding, error }` | `InvalidResponse` | The response arrived whole, in JSON or XML, and is not KMIP in that encoding: a value by a name KMIP does not define, a document that is not JSON or XML. `error.path` says where (`ResponseMessage/BatchItem/...`). |
+| `Decode { error, answer }` | `InvalidResponse` | The response is not valid TTLV. `answer` is its start as it arrived, if the call was told to keep it ([below](#an-answer-that-cannot-be-read)). |
+| `DecodeText { encoding, error, answer }` | `InvalidResponse` | The response arrived whole, in JSON or XML, and is not KMIP in that encoding: a value by a name KMIP does not define, a document that is not JSON or XML. `error.path` says where (`ResponseMessage/BatchItem/...`); `answer` as for `Decode`. |
 | `UnexpectedResponse(_)` | `InvalidResponse` | Valid KMIP, but not an answer to the request. |
 | `Server { status, reason, message }` | `Server` | The server refused or failed. |
 | `Pending(correlation_value)` | `Pending` | The server will perform the request later: not a failure ([batches](batches.md#a-server-that-answers-later)). |
@@ -124,11 +124,50 @@ told apart from a read that timed out by `listener::is_accept_timeout`: it
 is not a failure, and a loop that serves accepts again.
 
 A transport used on its own (`Transport::exchange`) reports a JSON or XML message it cannot read as
-`transport::Error::DecodeText`; a client turns that into
-`Error::DecodeText`, so a response that cannot be read is never a
+`transport::Error::DecodeText` (with the start of the answer, up to
+`UnreadAnswer::MAX`, in its `answer`); a client turns that into
+`Error::DecodeText`, keeping of the answer only what its setting says, so a response that cannot be read is never a
 `Transport` error. A request the server sends to `Client::serve` that cannot
 be read keeps the transport's error, `Transport(transport::Error::DecodeText
 { .. })`, of kind `InvalidResponse`.
+
+### An answer that cannot be read
+
+`Decode` and `DecodeText` say what is wrong and where, and nothing else
+shows the answer: a trace is made of messages that were read, and a raw
+send fails the same way in the same encoding. A connection or a call told
+to keep it (`keep_unread_answer(bytes)`, off by default,
+[configuration](../configuration.md#what-it-tells)) puts its start in the
+error, and `error.unread_answer()` gives it (what is kept and why it is
+off by default: [diagnostics](../diagnostics.md#5-an-answer-that-cannot-be-read)):
+
+```rust
+match client.get(&id).keep_unread_answer(4096).send() {
+    Ok(got) => println!("{:?}", got.object_type),
+    Err(error) => {
+        eprintln!("{error}");
+        if let Some(answer) = error.unread_answer() {
+            // For the person diagnosing: it can hold keys and passwords.
+            eprintln!("{} of {} bytes:\n{}", answer.bytes().len(), answer.length(), answer.text().as_str());
+        }
+    }
+}
+```
+
+| `UnreadAnswer` | Gives |
+|---|---|
+| `bytes()` | The start of the answer, exactly as it arrived. |
+| `length()` | The length of the whole answer. |
+| `is_truncated()` | Whether only its start was kept (the answer was longer than the limit). |
+| `encoding()` | The encoding it arrived in. |
+| `text()` | A `Secret<String>` for a person: JSON and XML as they are, TTLV in hexadecimal, and a last line `[truncated: 12 of 93 bytes kept]` if only the start was kept. |
+
+**It can hold secrets** (keys, passwords, plaintext), as the server sent
+them: neither `{}` nor `{:?}` of the error shows it (`{:?}` gives its
+sizes and `bytes: <redacted>`), nor the hint or the trace. It is erased
+from memory when the error is dropped ([secrets](../secrets.md)).
+`UnreadAnswer::MAX`, 1 MiB, is the most kept whatever the limit.
+`tests/https.rs` and `tests/client.rs` check it, for JSON, XML and TTLV.
 
 `Error` implements `std::error::Error`; `source()` is the error below it
 (the `transport::Error`, and under that the `std::io::Error`). It is `Send`,

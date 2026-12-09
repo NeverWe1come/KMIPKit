@@ -11,7 +11,10 @@ what it printed.
 
 Before what each part prints, the program prints a line `[name]`. The parts
 use `options`, the settings of a client of the TLS test server, and
-`directory`, where its certificates are.
+`directory`, where its certificates are. The environment variable
+KMIP_UNREADABLE_PORT is the port of the test server whose answers cannot be
+read (`kmipkit-test-server --unreadable`); without it, the part that needs
+it prints nothing.
 """
 
 from __future__ import annotations
@@ -39,6 +42,7 @@ from kmipkit import (
     Event,
     Handler,
     Id,
+    InvalidResponse,
     Item,
     KmipError,
     Options,
@@ -79,10 +83,12 @@ def part(function: Callable[[], None]) -> Callable[[], None]:
 
 
 # Set by main(): the settings of a client of the TLS test server, where the
-# certificates are, and the port of the HTTPS server.
+# certificates are, the port of the HTTPS server, and that of the server
+# whose answers cannot be read.
 options = Options(host="localhost")
 directory = Path()
 https_port = 0
+unreadable_port = 0
 
 
 def aes_attributes() -> Attributes:
@@ -558,6 +564,28 @@ def _preview() -> None:
 
 
 @part
+def _unread_answer() -> None:
+    if not unreadable_port:
+        return
+    # A server whose answers, in JSON, are not KMIP.
+    settings = dataclasses.replace(
+        options, port=unreadable_port, encoding=Encoding.JSON, versions=(Version.V2_1,)
+    )
+    with Client(settings) as client:
+        # [unread-answer]
+        # While diagnosing: keep up to 64 bytes of an answer that cannot be read.
+        try:
+            client.discover_versions(call=Call(keep_unread_answer=64))
+        except InvalidResponse as error:
+            print(error.message)
+            answer = error.unread_answer
+            if answer is not None:  # it can hold secrets: not for a log
+                print(answer)  # only the encoding and the sizes
+                print(answer.text)
+        # [/unread-answer]
+
+
+@part
 def _not_in_version() -> None:
     with Client(options) as client:
         # [not-in-version]
@@ -810,9 +838,10 @@ def _batch_placeholder() -> None:
 
 
 def main() -> None:
-    global options, directory, https_port  # noqa: PLW0603 - the parts read them
+    global options, directory, https_port, unreadable_port  # noqa: PLW0603 - the parts read them
     directory = Path(sys.argv[1])
     tls_port, https_port = int(sys.argv[2]), int(sys.argv[3])
+    unreadable_port = int(os.environ.get("KMIP_UNREADABLE_PORT", "0"))
     options = Options(
         host="localhost",
         port=tls_port,

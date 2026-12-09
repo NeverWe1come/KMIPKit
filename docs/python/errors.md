@@ -10,6 +10,7 @@ native library.
 |---|---|
 | What each exception means, and whether the request reached the server | [The exceptions](#the-exceptions) |
 | What an exception carries | [What a `KmipError` says](#what-a-kmiperror-says) |
+| How to see an answer that could not be read | [An answer that cannot be read](#an-answer-that-cannot-be-read) |
 | What the program's own mistakes raise | [The program's mistakes](#the-programs-mistakes) |
 | How it reads in a traceback and in a log | [In a traceback and in a log](#in-a-traceback-and-in-a-log) |
 | What to catch | [What to catch](#what-to-catch) |
@@ -28,7 +29,7 @@ without thinking.
 | `TimeoutFailure` | `Status.TIMEOUT` | The server did not answer in time (`timeout_ms`, `connect_timeout_ms`). From `Listener.accept`: no server connected in `accept_timeout_ms` (5 minutes by default); the listener is still usable, accept again. | Maybe (nothing, from `accept`) |
 | `TlsError` | `Status.TLS` | The TLS handshake failed: the server's certificate is not trusted, or not for that name. (Under TLS 1.3 a server refuses the client's certificate after the handshake, so that one is a `ConnectionFailure`: [troubleshooting](troubleshooting.md#the-server-wants-a-client-certificate).) | No |
 | `InvalidRequest` | `Status.INVALID_REQUEST` | The request is not valid KMIP in the version in use (`is_not_in_version`), cannot be written in the connection's XML (a control character in a text: nothing was sent, and TTLV holds every request), is too large to encode, or uses what the declared product does not have. | No |
-| `InvalidResponse` | `Status.INVALID_RESPONSE` | The answer is not a KMIP response the library can read: larger or more deeply nested than `max_message_size` or `max_depth`, an attribute not as KMIP defines it (`unreadable_attributes`), not TTLV, or a JSON or XML answer that arrived whole but is not KMIP in that encoding (a name KMIP does not define, a document that is not JSON or XML). Not a transport failure: the exchange worked. | Yes: the server may have done what was asked |
+| `InvalidResponse` | `Status.INVALID_RESPONSE` | The answer is not a KMIP response the library can read: larger or more deeply nested than `max_message_size` or `max_depth`, an attribute not as KMIP defines it (`unreadable_attributes`), not TTLV, or a JSON or XML answer that arrived whole but is not KMIP in that encoding (a name KMIP does not define, a document that is not JSON or XML). Not a transport failure: the exchange worked. With `keep_unread_answer`, `unread_answer` has the start of the answer ([below](#an-answer-that-cannot-be-read)). | Yes: the server may have done what was asked |
 | `ServerError` | `Status.SERVER` | The server refused or failed: `result_reason` says why, `result_message` in its words. | Yes |
 | `Pending` | `Status.PENDING` | Not a failure: the server will do it later; *Poll* with `correlation_value` ([batches](batches.md#a-server-that-answers-later)). | Yes |
 | `NotPerformed` | `Status.NOT_PERFORMED` | In a batch: not done, because an earlier request failed. | Yes, and not done |
@@ -73,6 +74,7 @@ sent: True
 | `nothing_was_sent` | Whether it is certain that the server received nothing, so that the request can be sent again safely. |
 | `is_connection_failure` | Whether the connection is what failed. |
 | `is_not_in_version` | Whether the request uses what the KMIP version of the connection does not have. |
+| `unread_answer` | For an `InvalidResponse` whose answer arrived whole but could not be read, its start as an [`UnreadAnswer`](#an-answer-that-cannot-be-read), if the client was told to keep it (`keep_unread_answer`); `None` otherwise. It can hold secrets. |
 
 - `str(error)` is `KIND: message`, the reason if the server gave one, and
   the hint on a second line. `error.args` is `(message,)`.
@@ -87,6 +89,32 @@ sent: True
   `multiprocessing` and `concurrent.futures.ProcessPoolExecutor`.
 - `KmipError(message, kind=..., ...)` can be raised by a program too (a
   test double of a client, say); every attribute is a keyword.
+
+## An answer that cannot be read
+
+With `keep_unread_answer` on the connection, a call or a batch
+([settings](settings.md#keeping-an-answer-that-cannot-be-read)), an
+`InvalidResponse` for an answer that arrived whole and is not TTLV that can
+be read, or not KMIP in JSON or XML, keeps its start in `unread_answer`, an
+`UnreadAnswer`, a frozen dataclass:
+
+| Attribute | |
+|---|---|
+| `encoding` | The `Encoding` the answer arrived in. |
+| `data` | The start that was kept, exactly as received, as `bytes`. |
+| `length` | The length of the whole answer, in bytes. |
+| `is_truncated` | Whether only the start was kept: `len(data) < length`. |
+| `text` | The answer for a person: JSON and XML as they are (bytes that are not UTF-8 as U+FFFD), TTLV in upper-case hexadecimal (`42007B01...`), and, if only the start was kept, a last line `[truncated: 64 of 93 bytes kept]`. |
+| `UnreadAnswer.MAX` | The most an error keeps: 1048576 bytes (1 MiB). |
+
+`repr` and `str` of an `UnreadAnswer` give only the encoding and the sizes,
+`UnreadAnswer(encoding=JSON, length=93, kept=64, data=<redacted>)`. The
+answer can hold secrets (a key, a password), so it is in nothing else of
+the error: not `message`, `hint`, `str(error)`, `repr(error)`, nor the
+trace. `data` and `text` are the program's `bytes` and `str`, which Python
+cannot erase ([secrets](safety.md#what-is-erased)); a pickled error carries
+them too. What it prints, and how to use it:
+[diagnostics](diagnostics.md#an-answer-that-cannot-be-read).
 
 ## The program's mistakes
 
@@ -159,7 +187,9 @@ hint: no object has that identifier for this client: `Client.locate` finds objec
 
 Nothing in a `KmipError` holds key material: the library's messages name
 tags and identifiers, never values, and the server's *Result Message* is
-what the server chose to write. The arguments of the call that failed are
+what the server chose to write. The one exception is `unread_answer`, which
+is `None` unless the program asked for it with `keep_unread_answer`, and
+which no `str`, `repr` or traceback shows. The arguments of the call that failed are
 not in the exception, and a traceback shows only names and source lines,
 not the values of locals (unless the program logs them with a formatter
 that does: see [secrets](safety.md#in-tracebacks-and-logs)).

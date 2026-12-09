@@ -212,6 +212,13 @@ public final class Abi {
     public static final int NEGOTIATION_ONLY_REFUSALS = 2;
 
     /**
+     * The most bytes of an answer that cannot be read an error keeps
+     * ({@code keep_unread_answer} of {@code kmip_options}, {@code kmip_call}, {@code kmip_settings}):
+     * 1 MiB. A larger number keeps this many.
+     */
+    public static final int UNREAD_ANSWER_MAX = 1048576;
+
+    /**
      * A response with an attribute the library cannot read is an error (the
      * default).
      */

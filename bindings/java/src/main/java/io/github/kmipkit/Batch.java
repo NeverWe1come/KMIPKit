@@ -224,6 +224,21 @@ public final class Batch implements AutoCloseable {
     }
 
     /**
+     * How many bytes of an answer to the batch that arrived whole and cannot
+     * be read are kept in the exception, for
+     * {@link KmipException#unreadAnswer()} ({@link Call#keepUnreadAnswer}):
+     * 0 keeps nothing. The answer can hold secrets: for diagnosing a server
+     * only.
+     *
+     * @param bytes the most bytes, 0 for none
+     * @return this batch
+     * @throws IllegalArgumentException if it is negative
+     */
+    public synchronized Batch keepUnreadAnswer(int bytes) {
+        return with(new Call().keepUnreadAnswer(bytes));
+    }
+
+    /**
      * Sets what {@code settings} says for the message of the batch, over what
      * was set before; what it does not say stays as it was
      * ({@link Call#settings}).

@@ -366,7 +366,14 @@ have performed the request.
   0) is what every server has, and has no names: the same request may be
   read there, and `kmip_send_raw` shows what the server answered. In JSON
   or XML a raw send cannot read this answer either, and a trace has only
-  the failure.
+  the failure: `keep_unread_answer` in `kmip_options` or `kmip_call` keeps
+  the answer in the error, for `kmip_error_unread_answer_text`
+  ([errors](errors.md#an-answer-that-cannot-be-read)). It can hold
+  secrets: only while diagnosing.
+- An answer that starts like a KMIP message and then is not TTLV that can
+  be read (`the response is not valid TTLV: ...`) gives only an offset;
+  `keep_unread_answer` keeps its bytes, and
+  `kmip_error_unread_answer_text` gives them in hexadecimal.
 - An attribute the library cannot read makes the whole response fail by
   default. `unreadable_attributes = KMIP_UNREADABLE_ATTRIBUTES_KEEP` keeps
   them, as they arrived, in `unread_attributes` of the response
