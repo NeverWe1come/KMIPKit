@@ -45,6 +45,7 @@ from kmipkit.constants import (
     State,
     Status,
     Tag,
+    UnreadableAttributes,
     Version,
 )
 from kmipkit.operations import NotifyRequest, PutRequest, QueryRequest, QueryResponse
@@ -147,6 +148,25 @@ def test_key_lifecycle(servers: Servers, client: Client) -> None:
     payload = client.send_raw(request)
     assert payload.tag == Tag.RESPONSE_PAYLOAD
     assert payload.child(Tag.UNIQUE_IDENTIFIER) is not None
+
+    # Nothing is set apart from what a raw send gives: the attribute the
+    # server of the test writes against KMIP (a Short Unique Identifier as a
+    # Text String) is there, whether nobody, the call or the connection says
+    # to keep such attributes apart.
+    attributes_of = operations.GetAttributesRequest(unique_identifier=key)
+    keep = Call(unreadable_attributes=UnreadableAttributes.KEEP)
+    for told in range(3):
+        if told == 2:
+            client.set_unreadable_attributes(UnreadableAttributes.KEEP)
+        raw = client.send_raw(attributes_of, keep if told == 1 else None)
+        attributes = raw.child(Tag.ATTRIBUTES)
+        assert attributes is not None
+        short_id = attributes.child(Tag.SHORT_UNIQUE_IDENTIFIER)
+        assert short_id is not None and short_id.type == ItemType.TEXT_STRING
+    # A typed answer does set it apart.
+    unread = client.get_attributes(unique_identifier=key).unread_attributes
+    assert [item.tag for item in unread] == [Tag.SHORT_UNIQUE_IDENTIFIER]
+    client.set_unreadable_attributes(UnreadableAttributes.FAIL)
 
     assert client.destroy(unique_identifier=key).unique_identifier == key
     assert servers.stored() == 0

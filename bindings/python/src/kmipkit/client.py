@@ -782,7 +782,12 @@ class Client(Operations):
     def send_raw(self, request: Request[Any], call: Call | None = None) -> Item:
         """Sends a request and gives the payload of the response as the server
         wrote it, as an item, without reading it: to see what a server that
-        does not follow KMIP answered."""
+        does not follow KMIP answered.
+
+        Nothing is taken out of the payload or rewritten:
+        `UnreadableAttributes.KEEP` does not set attributes apart here,
+        whether the call, the connection or its profile says it; the settings
+        of JSON and XML still say how the message is written and read."""
         _convert.check_request(request)
         keep = _convert.Keep()
         payload = c_void_p()

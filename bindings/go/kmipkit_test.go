@@ -364,6 +364,27 @@ func TestKeyLifecycle(t *testing.T) {
 	_, err = client.SendRaw(ctx, missing, nil)
 	expect(t, errors.Is(err, kmipkit.StatusServer), "raw refused")
 
+	// Nothing is set apart from what a raw send gives: the attribute the
+	// server of the test writes against KMIP (a Short Unique Identifier as a
+	// Text String) is there, whether nobody, the call or the connection says
+	// to keep such attributes apart.
+	attributesOf := &kmipkit.GetAttributesRequest{UniqueIdentifier: kmipkit.TextID(id)}
+	keep := &kmipkit.CallOptions{UnreadableAttributes: kmipkit.UnreadableAttributesKeep}
+	for told, options := range []*kmipkit.CallOptions{nil, keep, nil} {
+		if told == 2 {
+			expect(t, client.SetUnreadableAttributes(kmipkit.UnreadableAttributesKeep) == nil, "keep")
+		}
+		raw, err := client.SendRaw(ctx, attributesOf, options)
+		shortID := raw.Child(kmipkit.TagAttributes).Child(kmipkit.TagShortUniqueIdentifier)
+		expect(t, err == nil && shortID != nil && shortID.Type == kmipkit.ItemTypeTextString,
+			fmt.Sprint("raw keeps every attribute, ", told, ": ", err))
+	}
+	// A typed answer does set it apart.
+	read, err := client.GetAttributes(ctx, attributesOf)
+	expect(t, err == nil && len(read.UnreadAttributes) == 1 &&
+		read.UnreadAttributes[0].Tag == kmipkit.TagShortUniqueIdentifier, fmt.Sprint("typed sets it apart: ", err))
+	expect(t, client.SetUnreadableAttributes(kmipkit.UnreadableAttributesFail) == nil, "fail")
+
 	// An operation the server does not have.
 	_, err = client.Activate(ctx, &kmipkit.ActivateRequest{UniqueIdentifier: kmipkit.TextID(id)})
 	expect(t, errors.As(err, &failure) && failure.ResultReason == kmipkit.ResultReasonOperationNotSupported && failure.Hint != "", "not supported")

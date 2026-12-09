@@ -56,6 +56,15 @@ The first release, not yet made. What it has:
   names the setting and the profiles.
 - The example `profiles.rs`: two servers, one with the profile of Cosmian
   KMS 5.30.0, the same code for both, and a call with a setting of its own.
+- `Client::send_raw`: sends a request built by hand and gives the payload of
+  the response as the server sent it, a *Response Payload* `Ttlv`, unread.
+  No setting takes anything out of it or rewrites it:
+  `UnreadableAttributes::Keep` does not apply to it. What C, Java, Python
+  and Go had as `kmip_send_raw`, `sendRaw`, `send_raw` and `SendRaw`.
+- `Error::DecodeText { encoding, error }`: a response that arrived whole in
+  JSON or XML and is not KMIP in that encoding (kind `InvalidResponse`).
+- `transport::Error::DecodeText { encoding, error }`: the same failure, as a
+  transport used on its own reports it.
 
 ### Changed
 
@@ -67,6 +76,19 @@ The first release, not yet made. What it has:
   list of extensions.
 - `codec::Naming` has a field for each form; a struct literal needs
   `..Naming::default()`.
+- A JSON or XML response that cannot be read is `Error::DecodeText`, with
+  the other responses that cannot be read, and its text reads `the response
+  is not valid KMIP JSON: ...`; it was
+  `Error::Transport(transport::Error::Encoding(_))`, `not a KMIP message:
+  ...`, as if the exchange had failed. `From<transport::Error> for Error`
+  makes the one of the other, so `?` on a transport's error gives it.
+- `transport::Error::Encoding` is only a message that cannot be written in
+  JSON or XML (XML cannot hold control characters), and its kind is
+  `InvalidRequest`: nothing was sent. It was `InvalidResponse`. Its text
+  reads `cannot write the message: ...`.
+- A JSON or XML message larger than `Limits::max_message_size` on a TLS
+  stream is `transport::Error::Framing` (`DecodeErrorKind::TooLarge`), as a
+  TTLV one is; it was `transport::Error::Encoding`.
 
 ### Fixed
 

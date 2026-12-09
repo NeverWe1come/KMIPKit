@@ -711,9 +711,7 @@ static kmip_item *tolerable(const kmip_item *item, uint32_t version)
 
 /* Sends a request and gives the payload of the response as the server sent
  * it (kmip_send_raw), after tolerable() has rewritten it. It arrives whole
- * the flexible way too: with KMIP_UNREADABLE_ATTRIBUTES_KEEP the library
- * would set apart, before this reads it, the very attributes tolerable() is
- * for. */
+ * the flexible way too: a raw send never sets attributes apart. */
 bool kit_send_tolerant(session *s, const char *step, uint32_t operation, const void *request,
                        const kmip_item **payload)
 {
@@ -721,11 +719,9 @@ bool kit_send_tolerant(session *s, const char *step, uint32_t operation, const v
     if (client == NULL) {
         return false;
     }
-    kmip_call whole = KMIP_CALL_INIT;
-    whole.unreadable_attributes = KMIP_UNREADABLE_ATTRIBUTES_FAIL;
     kmip_item *sent = NULL;
     kmip_error *error = NULL;
-    kmip_status status = kmip_send_raw(client, operation, request, &whole, &sent, &error);
+    kmip_status status = kmip_send_raw(client, operation, request, NULL, &sent, &error);
     if (status != KMIP_STATUS_OK) {
         if (kmip_error_is_connection_failure(error)) {
             session_reconnect(s);

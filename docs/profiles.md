@@ -227,11 +227,30 @@ Whatever the settings say, every form the Profiles define is read.
 | Point | Standard default | Setting | Per call | Cosmian KMS 5.30.0 |
 |---|---|---|---|---|
 | A name that differs from KMIP's only in underscores (`SHA256` for `SHA_256`), and a hexadecimal number with fewer digits than its width (`0x0000008`, as in the Profiles' own example of a mask) | read: neither can mean something else | `text_reading`: `TextReading::Strict` reads only the forms the Profiles define | yes | `Lenient` |
-| An attribute not as KMIP defines it (a Text String where KMIP says Byte String, an attribute of another version) | the response fails: it is not KMIP | `unreadable_attributes`: `UnreadableAttributes::Keep` reads the rest and keeps those as they arrived, in `unread_attributes` | yes | `Keep` |
+| An attribute not as KMIP defines it (a Text String where KMIP says Byte String, an attribute of another version) | the response fails: it is not KMIP | `unreadable_attributes`: `UnreadableAttributes::Keep` reads the rest and keeps those as they arrived, in `unread_attributes`; a raw send is never changed ([below](#what-a-raw-send-gives)) | yes | `Keep` |
 
 `Lenient` is on by default because it only reads more: no server that
 follows KMIP writes those forms, and reading them harms none
 ([decision 0022](decisions/0022-server-profiles-and-settings-precedence.md)).
+
+### What a raw send gives
+
+A raw send (`Client::send_raw` in Rust, `kmip_send_raw` in C,
+`Client.sendRaw` in Java, `Client.send_raw` in Python, `Client.SendRaw` in
+Go) gives the payload of the response as the server sent it, for a server
+the library will not read. No setting rewrites it, whoever says it (the
+call, the connection or its profile):
+
+| Setting | In a raw send |
+|---|---|
+| `unreadable_attributes` | does not apply: `Keep` sets nothing apart, and every attribute is where the server put it |
+| `text_reading` | applies: it says how JSON and XML are read into items, and `Strict` refuses a form the Profiles do not define |
+| The settings of how JSON and XML are written (`tag_names` to `xml_namespace`) | apply to the request, as in every call |
+| `negotiation` | not a setting of a call: it is used only when the version is agreed |
+
+So what a raw send gives differs from the message on the wire only by the
+decoding of its encoding: in TTLV it is the bytes the server sent, read as
+items; in JSON or XML, the items the text says.
 
 ### How the version is agreed
 

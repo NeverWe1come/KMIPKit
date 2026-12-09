@@ -350,8 +350,9 @@ have performed the request.
   default. `unreadable_attributes = KMIP_UNREADABLE_ATTRIBUTES_KEEP` keeps
   them, as they arrived, in `unread_attributes` of the response
   ([options](options.md#how-the-library-behaves-with-a-server)).
-- `kmip_send_raw` gives the payload as the server wrote it, to see what it
-  was ([diagnostics](diagnostics.md#the-payload-as-the-server-wrote-it)).
+- `kmip_send_raw` gives the payload as the server wrote it, every attribute
+  in it whatever `unreadable_attributes` says, to see what it was
+  ([diagnostics](diagnostics.md#the-payload-as-the-server-wrote-it)).
 - A trace shows the whole message.
 
 If it is the server that does not follow KMIP, say so to its vendor; if it

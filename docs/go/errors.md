@@ -132,7 +132,7 @@ hint: the server does not offer what the request asks. `Client.Query` with `Quer
 | `StatusConnection` | 2 | `CONNECTION` | The connection could not be opened, or was lost while in use. | Perhaps. |
 | `StatusTimeout` | 3 | `TIMEOUT` | The server did not answer in the time allowed. | Perhaps. |
 | `StatusTLS` | 4 | `TLS` | The TLS handshake failed: a certificate one end did not accept, or no shared version or cipher suite. | No. |
-| `StatusInvalidRequest` | 5 | `INVALID_REQUEST` | The request cannot be written in the connection's KMIP version, is too large, or uses what the declared product lacks. | No. |
+| `StatusInvalidRequest` | 5 | `INVALID_REQUEST` | The request cannot be written in the connection's KMIP version or in its XML (a control character in a text), is too large, or uses what the declared product lacks. | No. |
 | `StatusInvalidResponse` | 6 | `INVALID_RESPONSE` | What arrived is not a valid KMIP response to the request. | Yes. |
 | `StatusServer` | 7 | `SERVER` | The server refused or failed. | Yes. |
 | `StatusPending` | 8 | `PENDING` | The server will perform the request later: not a failure ([batches](batches.md#a-server-that-answers-later)). | Yes. |

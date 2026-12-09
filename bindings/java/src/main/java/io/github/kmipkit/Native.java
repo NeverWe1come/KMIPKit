@@ -1793,7 +1793,11 @@ final class Native {
      * library would refuse to read ({@code KMIP_STATUS_INVALID_RESPONSE}), to see
      * what a server that does not follow KMIP answered. The request is checked
      * and sent as always, and a refusal of the server is an error as always.
-     * {@code call} may be null.
+     * Nothing is taken out of the payload or rewritten:
+     * {@code KMIP_UNREADABLE_ATTRIBUTES_KEEP} does not set attributes apart here,
+     * whether the call, the connection or its profile says it; the settings of
+     * JSON and XML still say how the message is written and read. {@code call} may
+     * be null.
      */
     static int kmip_send_raw(MemorySegment client, int operation, MemorySegment request, MemorySegment call, MemorySegment payload, MemorySegment error) {
         try {

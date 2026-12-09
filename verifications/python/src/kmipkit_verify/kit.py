@@ -13,14 +13,13 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from kmipkit import Attributes, Call, Item, KmipError, Request, tag_in_version, tag_name
+from kmipkit import Attributes, Item, KmipError, Request, tag_in_version, tag_name
 from kmipkit.constants import (
     CryptographicUsageMask,
     ItemType,
     KeyFormatType,
     ObjectType,
     Tag,
-    UnreadableAttributes,
 )
 from kmipkit.operations import (
     ActivateRequest,
@@ -664,13 +663,12 @@ def send_tolerant(s: Session, step: str, request: Request[Any]) -> Item | None:
     """Sends a request and gives the payload of the response as the server
     sent it (`send_raw`), after tolerating what Cosmian KMS 5.30.0 sends in a
     way the library rejects (see above). It arrives whole the flexible way
-    too: with `UnreadableAttributes.KEEP` the library would set apart, before
-    this reads it, the very attributes tolerated here."""
+    too: a raw send never sets attributes apart."""
     client = s.client()
     if client is None:
         return None
     try:
-        sent = client.send_raw(request, Call(unreadable_attributes=UnreadableAttributes.FAIL))
+        sent = client.send_raw(request)
     except KmipError as error:
         if error.is_connection_failure:
             s.reconnect()

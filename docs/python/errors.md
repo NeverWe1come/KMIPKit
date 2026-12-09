@@ -27,7 +27,7 @@ without thinking.
 | `ConnectionFailure` | `Status.CONNECTION` | The server cannot be reached (name not found, connection refused), or the connection broke. | `nothing_was_sent` says |
 | `TimeoutFailure` | `Status.TIMEOUT` | The server did not answer in time (`timeout_ms`, `connect_timeout_ms`). | Maybe |
 | `TlsError` | `Status.TLS` | The TLS handshake failed: the server's certificate is not trusted, or not for that name. (Under TLS 1.3 a server refuses the client's certificate after the handshake, so that one is a `ConnectionFailure`: [troubleshooting](troubleshooting.md#the-server-wants-a-client-certificate).) | No |
-| `InvalidRequest` | `Status.INVALID_REQUEST` | The request is not valid KMIP in the version in use (`is_not_in_version`), or uses what the declared product does not have. | No |
+| `InvalidRequest` | `Status.INVALID_REQUEST` | The request is not valid KMIP in the version in use (`is_not_in_version`), cannot be written in the connection's XML (a control character in a text), or uses what the declared product does not have. | No |
 | `InvalidResponse` | `Status.INVALID_RESPONSE` | The answer is not a KMIP response the library can read (`max_message_size`, `max_depth`, an attribute not as KMIP defines it). | Yes: the server may have done what was asked |
 | `ServerError` | `Status.SERVER` | The server refused or failed: `result_reason` says why, `result_message` in its words. | Yes |
 | `Pending` | `Status.PENDING` | Not a failure: the server will do it later; *Poll* with `correlation_value` ([batches](batches.md#a-server-that-answers-later)). | Yes |

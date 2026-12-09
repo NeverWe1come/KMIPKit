@@ -325,6 +325,56 @@ fn unreadable_attributes_fail_unless_kept() {
 }
 
 #[test]
+fn a_raw_send_gives_the_payload_whole_whatever_the_settings_say() {
+    let version = Version::V2_0;
+    let short_id = Ttlv::new(Tag::ShortUniqueIdentifier, Value::TextString("ab12".into()));
+    let later = Ttlv::new(Tag::RotateGeneration, Value::Integer(1));
+    let good = Attribute::CryptographicLength(256).encode(version).unwrap();
+    let id = Ttlv::new(Tag::UniqueIdentifier, Value::TextString("id-1".into()));
+    let attributes = Ttlv::structure(
+        Tag::Attributes,
+        vec![short_id.clone(), good.clone(), later.clone()],
+    );
+    let fields = vec![id, attributes];
+    let item = ResponseBatchItem::success(Operation::GetAttributes, fields.clone());
+    let request = GetAttributesRequest {
+        unique_identifier: Some("id-1".into()),
+        attribute_references: Vec::new(),
+    };
+    let whole = Ttlv::structure(Tag::ResponsePayload, fields);
+
+    // The attributes a typed response would set apart are where the server
+    // put them: told to keep them by the connection, by the call, or not
+    // told at all.
+    let mut client = Client::over(Canned(response(version, item.clone())), version);
+    let none = kmipkit::client::CallOptions::new();
+    assert_eq!(client.send_raw(&request, &none).unwrap(), whole);
+    let keep = none
+        .clone()
+        .unreadable_attributes(UnreadableAttributes::Keep);
+    assert_eq!(client.send_raw(&request, &keep).unwrap(), whole);
+    client.set_unreadable_attributes(UnreadableAttributes::Keep);
+    assert_eq!(client.send_raw(&request, &none).unwrap(), whole);
+    // A typed send with the same client does set them apart.
+    let read = client.send(&request).unwrap();
+    assert_eq!(read.unread_attributes, [short_id, later]);
+
+    // A refusal is one, as always.
+    let refused = ResponseBatchItem {
+        result_status: ResultStatus::OperationFailed.into(),
+        result_reason: Some(ResultReason::ItemNotFound.into()),
+        result_message: Some("no object id-1".into()),
+        payload: None,
+        ..item
+    };
+    let mut client = Client::over(Canned(response(version, refused)), version);
+    assert!(matches!(
+        client.send_raw(&request, &none),
+        Err(Error::Server { .. })
+    ));
+}
+
+#[test]
 fn a_call_can_be_checked_and_seen_without_sending_it() {
     let shared = Shared::new(&[Version::V2_1]);
     let mut client = Client::over(shared.clone(), Version::V2_1);
@@ -408,6 +458,31 @@ fn errors_say_what_may_fix_them() {
     assert!(http.hint().unwrap().contains("https_path"));
     // A hint is not part of the error's text.
     assert!(!handshake.to_string().contains("ca_file"));
+
+    // A request XML cannot hold, and a response that is not KMIP in its
+    // encoding.
+    let unwritten = Error::Transport(transport::Error::Encoding(
+        "Name: character U+0001 cannot be written in XML".into(),
+    ));
+    let hint = unwritten.hint().unwrap();
+    assert!(
+        hint.contains("nothing was sent") && hint.contains("TTLV"),
+        "{hint}"
+    );
+    let unread = Error::DecodeText {
+        encoding: transport::Encoding::Json,
+        error: kmipkit::codec::Error {
+            path: "ResponseMessage/BatchItem/ResponsePayload/OpaqueObject/OpaqueDataType".into(),
+            message: "no enumeration names are known for this tag".into(),
+        },
+    };
+    assert_eq!(
+        unread.to_string(),
+        "the response is not valid KMIP JSON: ResponseMessage/BatchItem/ResponsePayload/\
+         OpaqueObject/OpaqueDataType: no enumeration names are known for this tag"
+    );
+    let hint = unread.hint().unwrap();
+    assert!(hint.contains("ClientBuilder::trace"), "{hint}");
 
     // An operation the server does not have: the hint does not send the
     // reader back to the same refusal.

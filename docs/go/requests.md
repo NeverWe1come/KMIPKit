@@ -339,7 +339,10 @@ that needs a setting of its own goes through `SendWith`, on a `Client`, a
 A server that does not follow KMIP may answer something the response struct
 cannot hold, and the call fails with `StatusInvalidResponse`. `SendRaw`
 sends the request as always and returns the *Response Payload* as an item,
-unread:
+unread. Nothing is set apart or rewritten: with `UnreadableAttributesKeep`
+in the call or the connection, the attributes a typed response would put in
+`UnreadAttributes` are still where the server put them
+([profiles](../profiles.md#what-a-raw-send-gives)):
 
 ```go
 func whatTheServerSaid(ctx context.Context, client *kmipkit.Client, id string) error {

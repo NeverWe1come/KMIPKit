@@ -68,3 +68,15 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   KMIP's test cases, since the C library writes them so by default: a
   program that relied on numbers sets `mask_names=MaskNames.NUMBER` or the
   server's profile.
+- A JSON or XML response that cannot be read says `the response is not
+  valid KMIP JSON: ...` (it said `not a KMIP message: ...`), still
+  `InvalidResponse`. A request that cannot be written in XML (a control
+  character in a text) is `InvalidRequest`, and nothing was sent; it was
+  an invalid response.
+
+### Fixed
+
+- `Client.send_raw` gives every attribute of the payload. With
+  `UnreadableAttributes.KEEP` in the call, the connection or its profile,
+  it left out the attributes a typed response would set apart, although it
+  says it gives the payload as the server sent it.

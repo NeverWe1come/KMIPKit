@@ -156,7 +156,10 @@ impl Error {
                     _ => ErrorKind::Connection,
                 },
                 transport::Error::Handshake(_) => ErrorKind::Tls,
-                transport::Error::Framing(_) | transport::Error::Encoding(_) => {
+                // The request cannot be written in the connection's
+                // encoding: nothing was sent.
+                transport::Error::Encoding(_) => ErrorKind::InvalidRequest,
+                transport::Error::Framing(_) | transport::Error::DecodeText { .. } => {
                     ErrorKind::InvalidResponse
                 }
                 transport::Error::Http(_) => ErrorKind::Http,
@@ -167,6 +170,7 @@ impl Error {
             Error::InvalidResponse(_)
             | Error::UnreadableAttributes { .. }
             | Error::Decode(_)
+            | Error::DecodeText { .. }
             | Error::UnexpectedResponse(_) => ErrorKind::InvalidResponse,
             Error::Server { .. } => ErrorKind::Server,
             Error::Pending(_) => ErrorKind::Pending,
@@ -227,5 +231,28 @@ mod tests {
         assert!(handshake.kind().nothing_was_sent());
         assert_eq!(Error::NotPerformed.kind().to_string(), "NOT_PERFORMED");
         assert!(!ErrorKind::InvalidResponse.nothing_was_sent());
+
+        // A request XML cannot hold never left; a response that is not
+        // KMIP in its encoding is one that cannot be read, however it is
+        // reached.
+        let unwritten = Error::Transport(transport::Error::Encoding("U+0001".into()));
+        assert_eq!(unwritten.kind(), ErrorKind::InvalidRequest);
+        assert!(unwritten.nothing_was_sent());
+        let unread = || crate::codec::Error {
+            path: "ResponseMessage".into(),
+            message: "unknown value".into(),
+        };
+        let encoding = transport::Encoding::Json;
+        let lifted = Error::from(transport::Error::DecodeText {
+            encoding,
+            error: unread(),
+        });
+        assert!(matches!(lifted, Error::DecodeText { .. }), "{lifted:?}");
+        assert_eq!(lifted.kind(), ErrorKind::InvalidResponse);
+        let wrapped = Error::Transport(transport::Error::DecodeText {
+            encoding,
+            error: unread(),
+        });
+        assert_eq!(wrapped.kind(), ErrorKind::InvalidResponse);
     }
 }

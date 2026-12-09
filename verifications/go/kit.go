@@ -709,16 +709,14 @@ func tagDefined(tag kmipkit.Tag) bool { return !strings.HasPrefix(tag.String(), 
 
 // sendTolerant sends a request and gives the fields of the response
 // payload as the server sent them (SendRaw), after tolerable has rewritten
-// them. They arrive whole the flexible way too: with UnreadableAttributesKeep
-// the library would set apart, before this reads them, the very attributes
-// tolerable is for.
+// them. They arrive whole the flexible way too: a raw send never sets
+// attributes apart.
 func (s *session) sendTolerant(step string, request kmipkit.Request) (*kmipkit.Item, bool) {
 	client := s.connection()
 	if client == nil {
 		return nil, false
 	}
-	whole := &kmipkit.CallOptions{UnreadableAttributes: kmipkit.UnreadableAttributesFail}
-	sent, err := client.SendRaw(ctx, request, whole)
+	sent, err := client.SendRaw(ctx, request, nil)
 	if err != nil {
 		if failure(err).ConnectionFailure {
 			s.reconnect()

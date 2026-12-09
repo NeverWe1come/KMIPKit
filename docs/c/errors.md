@@ -42,7 +42,7 @@ says what to do about each). 100 and 101 are the header's own.
 | 2 | `KMIP_STATUS_CONNECTION` | The connection could not be opened, or was lost. | Perhaps. |
 | 3 | `KMIP_STATUS_TIMEOUT` | The server did not answer in the time allowed (`timeout_ms`). | Perhaps. |
 | 4 | `KMIP_STATUS_TLS` | The TLS handshake failed. | No. |
-| 5 | `KMIP_STATUS_INVALID_REQUEST` | The request is not one KMIP allows in the connection's version, is too large, or uses what the declared product lacks. | No. |
+| 5 | `KMIP_STATUS_INVALID_REQUEST` | The request is not one KMIP allows in the connection's version, is too large, cannot be written in the connection's XML (a control character in a text), or uses what the declared product lacks. | No. |
 | 6 | `KMIP_STATUS_INVALID_RESPONSE` | What the server answered is not a valid KMIP response. | Yes: the server may have done it. |
 | 7 | `KMIP_STATUS_SERVER` | The server refused or failed. The error has its *Result Status*, *Result Reason* and *Result Message*. | Yes. |
 | 8 | `KMIP_STATUS_PENDING` | The server is doing it asynchronously. Not a failure ([batches](batches.md#a-server-that-answers-later)). | Yes. |

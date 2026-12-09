@@ -518,6 +518,35 @@ static void test_key_lifecycle(void)
     kmip_error_free(error);
     error = NULL;
 
+    /* Nothing is set apart from what a raw send gives: the attribute the
+     * server of the test writes against KMIP (a Short Unique Identifier as a
+     * Text String) is there, whether nobody, the call or the connection says
+     * to keep such attributes apart. */
+    kmip_get_attributes_request attributes_of = KMIP_GET_ATTRIBUTES_REQUEST_INIT;
+    attributes_of.unique_identifier.text = id;
+    kmip_call keep = KMIP_CALL_INIT;
+    keep.unreadable_attributes = KMIP_UNREADABLE_ATTRIBUTES_KEEP;
+    for (int told = 0; told < 3; told++) {
+        if (told == 2) {
+            OK(kmip_client_set_unreadable_attributes(client, KMIP_UNREADABLE_ATTRIBUTES_KEEP,
+                                                     &error));
+        }
+        OK(kmip_send_raw(client, KMIP_OPERATION_GET_ATTRIBUTES, &attributes_of,
+                         told == 1 ? &keep : NULL, &payload, &error));
+        const kmip_item *short_id = kmip_item_child(kmip_item_child(payload, KMIP_TAG_ATTRIBUTES),
+                                                    KMIP_TAG_SHORT_UNIQUE_IDENTIFIER);
+        CHECK(short_id != NULL && kmip_item_type(short_id) == KMIP_ITEM_TYPE_TEXT_STRING);
+        kmip_item_free(payload);
+        payload = NULL;
+    }
+    /* A typed answer does set it apart. */
+    kmip_get_attributes_response read = {0};
+    OK(kmip_get_attributes(client, &attributes_of, &read, &error));
+    CHECK(read.unread_attributes.count == 1 &&
+          kmip_item_tag(read.unread_attributes.items[0]) == KMIP_TAG_SHORT_UNIQUE_IDENTIFIER);
+    kmip_response_free(&read);
+    OK(kmip_client_set_unreadable_attributes(client, KMIP_UNREADABLE_ATTRIBUTES_FAIL, &error));
+
     /* An operation the server does not have. */
     kmip_activate_request activate = KMIP_ACTIVATE_REQUEST_INIT;
     activate.unique_identifier.text = id;

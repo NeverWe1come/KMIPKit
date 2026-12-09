@@ -62,3 +62,15 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
 - `FindProfile` gives the product as the library names it
   (`"Cosmian KMS"` for `"cosmian_kms"` or `"cosmian kms"`), so that two
   profiles found by different spellings are equal.
+- A JSON or XML response that cannot be read says `the response is not
+  valid KMIP JSON: ...` (it said `not a KMIP message: ...`), still
+  `StatusInvalidResponse`. A request that cannot be written in XML (a
+  control character in a text) is `StatusInvalidRequest`, and nothing was
+  sent; it was an invalid response.
+
+### Fixed
+
+- `Client.SendRaw` gives every attribute of the payload. With
+  `UnreadableAttributesKeep` in the call, the connection or its profile,
+  it left out the attributes a typed response would set apart, although it
+  says it gives the payload as the server sent it.

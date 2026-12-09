@@ -229,7 +229,10 @@ transport, the encoding and the KMIP version.
 `client.sendRaw(request, call)` sends the request as always and returns the
 payload of the response as an `Item`, without reading it into a record. It
 is for a server that does not answer as KMIP says, where `client.send` fails
-with `INVALID_RESPONSE`:
+with `INVALID_RESPONSE`. Nothing is set apart or rewritten: with
+`UnreadableAttributes.KEEP` in the call or the connection, the attributes a
+typed response would put in `unreadAttributes()` are still where the server
+put them ([profiles](../profiles.md#what-a-raw-send-gives)):
 
 ```java
 Item payload = client.sendRaw(new GetRequest().uniqueIdentifier(key), null);

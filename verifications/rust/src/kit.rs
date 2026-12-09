@@ -2,7 +2,6 @@
 //! attributes, building parameters.
 
 use kmipkit::Version;
-use kmipkit::client::{CallOptions, UnreadableAttributes};
 use kmipkit::protocol::attributes::{
     Attribute, CryptographicDomainParameters, CryptographicParameters, Name, RevocationReason,
 };
@@ -17,7 +16,7 @@ use kmipkit::spec::{
 };
 use kmipkit::ttlv::{Ttlv, Value};
 
-use crate::harness::{Checked, Fail, Outcome, Raw, Session, ensure};
+use crate::harness::{Checked, Fail, Outcome, Session, ensure};
 
 /// Encrypt and Decrypt.
 pub fn cipher_usage() -> CryptographicUsageMask {
@@ -421,14 +420,10 @@ fn tolerable(item: &Ttlv, version: Version) -> Ttlv {
 }
 
 /// Sends a request and gives the fields of the response payload as the
-/// server sent them, unread.
-///
-/// They arrive whole the flexible way too: with `UnreadableAttributes::Keep`
-/// the library would set apart, before the check reads them, the very
-/// attributes a check reads by hand for.
+/// server sent them, unread: whole the flexible way too, since a raw send
+/// never sets attributes apart (`Client::send_raw`).
 pub fn send_raw<O: Operation>(s: &mut Session, step: &str, request: O) -> Checked<Vec<Ttlv>> {
-    let whole = CallOptions::new().unreadable_attributes(UnreadableAttributes::Fail);
-    Ok(s.send_with(step, &Raw(request), &whole)?.0)
+    Ok(s.send_raw(step, &request)?.children().to_vec())
 }
 
 /// Sends a request and reads the response after [`tolerable`] has rewritten

@@ -209,7 +209,11 @@ erased and freed by `kmip_response_free`.
 `kmip_send_raw` sends a request like `kmip_send_with` does and gives the
 payload of the response as an item, without the library reading it into a
 structure. It is for a server that answers something the library refuses
-(`KMIP_STATUS_INVALID_RESPONSE`), to see what it was.
+(`KMIP_STATUS_INVALID_RESPONSE`), to see what it was. Nothing is set apart
+or rewritten: with `KMIP_UNREADABLE_ATTRIBUTES_KEEP` in the call or the
+connection, the attributes a typed response would put in
+`unread_attributes` are still where the server put them
+([profiles](../profiles.md#what-a-raw-send-gives)).
 
 <!-- c-example: crates/kmipkit-ffi/tests/c/guide.c#raw -->
 ```c

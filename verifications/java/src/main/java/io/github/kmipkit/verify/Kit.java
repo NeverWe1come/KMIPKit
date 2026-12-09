@@ -2,7 +2,6 @@ package io.github.kmipkit.verify;
 
 import io.github.kmipkit.ActivateRequest;
 import io.github.kmipkit.Attributes;
-import io.github.kmipkit.Call;
 import io.github.kmipkit.CreateKeyPairRequest;
 import io.github.kmipkit.CreateKeyPairResponse;
 import io.github.kmipkit.CreateRequest;
@@ -18,7 +17,6 @@ import io.github.kmipkit.KmipVersion;
 import io.github.kmipkit.RegisterRequest;
 import io.github.kmipkit.Request;
 import io.github.kmipkit.RevokeRequest;
-import io.github.kmipkit.UnreadableAttributes;
 import io.github.kmipkit.spec.CryptographicAlgorithm;
 import io.github.kmipkit.spec.CryptographicUsageMask;
 import io.github.kmipkit.spec.ItemType;
@@ -729,12 +727,10 @@ public final class Kit {
      * Sends a request and gives the payload of the response as the server sent
      * it (Client.sendRaw), after tolerating what Cosmian KMS 5.30.0 sends in a
      * way the library rejects (see the INTEROP note above). It arrives whole
-     * the flexible way too: with UnreadableAttributes.KEEP the library would
-     * set apart, before this reads it, the very attributes tolerated here.
+     * the flexible way too: a raw send never sets attributes apart.
      */
     public static Item sendTolerant(Session s, String step, Request<?> request) throws Fail {
-        Call whole = new Call().unreadableAttributes(UnreadableAttributes.FAIL);
-        return tolerable(s.goRaw(step, request, whole), s.version());
+        return tolerable(s.goRaw(step, request, null), s.version());
     }
 
     /** What Export answered, read by {@link #export}. */

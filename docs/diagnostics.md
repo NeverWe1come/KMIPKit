@@ -27,7 +27,7 @@ decides by before, or instead of, looking inside the error.
 | 2 | `Connection` | The connection could not be opened, or was lost. | Perhaps. | The server or the network may be down: try later. If the request changes something, find out whether it was done before sending it again. |
 | 3 | `Timeout` | The server did not answer in the time allowed. | Perhaps. | As for `Connection`. If it is the first request ever, check the port and the transport. |
 | 4 | `Tls` | The TLS handshake failed. | No. | Check the certificates and the name of the server. |
-| 5 | `InvalidRequest` | The request is not one KMIP allows in the connection's version, is too large, or uses what the declared product lacks. | No. | Change the request: it is a mistake of the program, or a server older than it was written for. |
+| 5 | `InvalidRequest` | The request is not one KMIP allows in the connection's version, is too large, cannot be written in the connection's XML (a control character in a text), or uses what the declared product lacks. | No. | Change the request: it is a mistake of the program, or a server older than it was written for. |
 | 6 | `InvalidResponse` | What the server answered is not a valid KMIP response. | Yes: the server may have done it. | Look at the message with a trace. A server that is not strict may need one of [these settings](configuration.md#how-the-library-behaves-with-a-server). |
 | 7 | `Server` | The server refused or failed: `Error::Server` has its *Result Reason* and message. | Yes. | Read the reason: it says whether the request, the object's state or the user's rights are at fault. |
 | 8 | `Pending` | The server is doing it asynchronously: ask later (`Client::poll`). | Yes. | Not a failure. Keep the value in the error and poll. |
@@ -172,7 +172,11 @@ dropped ([secrets.md](secrets.md)).
 
 For a response the library refuses to read, the trace shows it (it is
 traced before it is interpreted), and `kmipkit::codec::xml::encode` of a
-tree gives the standard XML form with everything in it.
+tree gives the standard XML form with everything in it. `Client::send_raw`
+sends a request and gives the payload of its response as a tree, unread,
+with every attribute where the server put it
+([profiles](profiles.md#what-a-raw-send-gives); the other languages have it
+too).
 
 ## For contributors
 

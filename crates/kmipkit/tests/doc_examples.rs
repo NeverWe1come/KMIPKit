@@ -1770,6 +1770,23 @@ mod docs_rust_troubleshooting_7 {
     }
 }
 
+/// `docs/rust/troubleshooting.md`, example 8.
+#[rustfmt::skip]
+mod docs_rust_troubleshooting_8 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        let id: kmipkit::protocol::Identifier = todo!();
+        use kmipkit::client::CallOptions;
+
+        let request = client.get_attributes(&id).into_request();
+        let payload = client.send_raw(&request, &CallOptions::new())?;
+        println!("{}", kmipkit::codec::describe(&payload)); // byte strings hidden
+        Ok(())
+    }
+}
+
 /// `docs/rust.md`, example 1.
 #[rustfmt::skip]
 mod docs_rust_1 {

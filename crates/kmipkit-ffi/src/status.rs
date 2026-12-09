@@ -73,6 +73,10 @@ impl From<Error> for Failure {
     }
 }
 
+/// A failure of a listener or of a connection a server opened: what the
+/// client sends goes through `kmipkit::Client`, whose errors come here
+/// already as `Error`. A request of the server that is not KMIP in its JSON
+/// or XML stays the transport's error, as `Client::serve` keeps it.
 impl From<transport::Error> for Failure {
     fn from(error: transport::Error) -> Failure {
         Failure::Library(Error::Transport(error))

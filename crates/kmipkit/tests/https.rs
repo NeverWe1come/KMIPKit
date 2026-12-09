@@ -179,3 +179,98 @@ fn json_and_xml_straight_over_tls() {
         use_a_key(&mut client, encoding);
     }
 }
+
+/// What a raw send gives over JSON and XML is the message read from its
+/// encoding and nothing else: the attribute the fake server writes against
+/// KMIP is there although the connection keeps such attributes apart.
+#[test]
+fn a_raw_send_in_json_or_xml_keeps_every_attribute() {
+    use kmipkit::client::{CallOptions, UnreadableAttributes};
+    use kmipkit::protocol::operations::GetAttributesRequest;
+    use kmipkit::spec::Tag;
+
+    let certificates = Certificates::new();
+    for encoding in [Encoding::Json, Encoding::Xml] {
+        let port = serve_text(&certificates, encoding);
+        let mut client = Client::builder("localhost")
+            .port(port)
+            .tls(certificates.config())
+            .encoding(encoding)
+            .unreadable_attributes(UnreadableAttributes::Keep)
+            .connect()
+            .unwrap();
+        let id = client.create_aes_key(128).send().unwrap().unique_identifier;
+        let unreadable = fake::unreadable_attribute(&id.to_string());
+
+        let typed = client.get_attributes(&id).send().unwrap();
+        assert_eq!(typed.unread_attributes, std::slice::from_ref(&unreadable));
+
+        let request = GetAttributesRequest {
+            unique_identifier: Some(id.clone()),
+            attribute_references: Vec::new(),
+        };
+        let payload = client.send_raw(&request, &CallOptions::new()).unwrap();
+        assert_eq!(payload.tag.known(), Some(Tag::ResponsePayload));
+        let attributes = payload.child(Tag::Attributes).unwrap();
+        assert!(
+            attributes.children().contains(&unreadable),
+            "{encoding:?}: {payload:?}"
+        );
+        client.destroy(&id).send().unwrap();
+    }
+}
+
+/// A JSON or XML answer that arrived whole and is not KMIP is a response
+/// that cannot be read, of the client's own errors: not a transport error.
+#[test]
+fn a_text_answer_that_is_not_kmip_is_an_invalid_response() {
+    use kmipkit::ErrorKind;
+
+    let certificates = Certificates::new();
+    for (encoding, answer) in [
+        (
+            Encoding::Json,
+            &br#"{"tag":"ResponseMessage","type":"Structure","value":"not a list"}"#[..],
+        ),
+        (
+            Encoding::Xml,
+            &br#"<ResponseMessage type="NotAType" value="x"/>"#[..],
+        ),
+    ] {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let acceptor = certificates.acceptor(SslVersion::TLS1_3).build();
+        thread::spawn(move || {
+            let mut stream = acceptor.accept(listener.accept().unwrap().0).unwrap();
+            let mut chunk = [0; 4096];
+            let _ = stream.read(&mut chunk);
+            stream.write_all(answer).unwrap();
+            stream.write_all(b"\n").unwrap();
+        });
+        let mut client = Client::builder("localhost")
+            .port(port)
+            .tls(certificates.config())
+            .encoding(encoding)
+            .version(Version::V2_1)
+            .connect()
+            .unwrap();
+        let error = client.discover_versions().send().unwrap_err();
+        assert!(
+            matches!(&error, Error::DecodeText { encoding: found, .. } if *found == encoding),
+            "{error:?}"
+        );
+        assert_eq!(error.kind(), ErrorKind::InvalidResponse);
+        let name = if encoding == Encoding::Json {
+            "JSON"
+        } else {
+            "XML"
+        };
+        assert!(
+            error
+                .to_string()
+                .starts_with(&format!("the response is not valid KMIP {name}: ")),
+            "{error}"
+        );
+        assert!(error.hint().unwrap().contains("ClientBuilder::encoding"));
+    }
+}

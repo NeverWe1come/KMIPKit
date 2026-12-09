@@ -27,6 +27,16 @@ pub enum Encoding {
 }
 
 impl Encoding {
+    /// The name of this encoding in messages for people: `TTLV`, `JSON`,
+    /// `XML`.
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Encoding::Ttlv => "TTLV",
+            Encoding::Json => "JSON",
+            Encoding::Xml => "XML",
+        }
+    }
+
     /// The HTTP `Content-Type` of a message in this encoding (*HTTPS
     /// Profiles*).
     pub fn content_type(self) -> &'static str {
@@ -95,10 +105,20 @@ impl Encoding {
             Encoding::Xml => codec::xml::decode_naming,
         };
         let mut message = Zeroizing::new(message);
-        let invalid = |why: String| Error::Encoding(why);
-        let text = std::str::from_utf8(&message).map_err(|e| invalid(e.to_string()))?;
-        let tree = decode(text, limits, names).map_err(|e| invalid(e.to_string()))?;
-        let ttlv = ttlv::encode(&tree).map_err(|e| invalid(e.to_string()))?;
+        // The message arrived whole: what fails here is what it says, not
+        // the exchange.
+        let invalid = |error: codec::Error| Error::DecodeText {
+            encoding: self,
+            error,
+        };
+        let whole = |message: String| codec::Error {
+            path: String::new(),
+            message,
+        };
+        let text =
+            std::str::from_utf8(&message).map_err(|e| invalid(whole(format!("not UTF-8: {e}"))))?;
+        let tree = decode(text, limits, names).map_err(invalid)?;
+        let ttlv = ttlv::encode(&tree).map_err(|e| invalid(whole(e.to_string())))?;
         Ok(Received {
             ttlv,
             text: Some((self, std::mem::take(&mut *message))),
@@ -206,11 +226,13 @@ pub(super) fn document_ends(
         }
     }
     document.extend_from_slice(read);
+    // Where a message ends on the stream is the framing's to say, as the
+    // length of a TTLV message is.
     if document.len() > limits.max_message_size {
-        return Err(Error::Encoding(format!(
-            "the message is larger than {} bytes",
-            limits.max_message_size
-        )));
+        return Err(Error::Framing(ttlv::DecodeError {
+            offset: limits.max_message_size,
+            kind: ttlv::DecodeErrorKind::TooLarge,
+        }));
     }
     Ok(false)
 }
@@ -397,7 +419,39 @@ mod tests {
         let endless = std::io::repeat(b' ');
         assert!(matches!(
             Encoding::Json.read_from(&mut endless.take(1 << 20), &small),
-            Err(Error::Encoding(_))
+            Err(Error::Framing(ttlv::DecodeError {
+                kind: ttlv::DecodeErrorKind::TooLarge,
+                ..
+            }))
         ));
+    }
+
+    /// What arrived whole and is not KMIP in its encoding is said apart
+    /// from a message that could not be written.
+    #[test]
+    fn a_message_that_cannot_be_read_is_not_one_that_cannot_be_written() {
+        let limits = Limits::default();
+        let unread =
+            Encoding::Json.read_keeping_text(b"{\"tag\":1}".to_vec(), &limits, &Naming::default());
+        match unread {
+            Err(Error::DecodeText {
+                encoding: Encoding::Json,
+                error,
+            }) => assert!(!error.message.is_empty()),
+            other => panic!("{other:?}"),
+        }
+        let not_utf8 = Encoding::Xml.read_keeping_text(vec![0xFF], &limits, &Naming::default());
+        assert!(
+            matches!(&not_utf8, Err(Error::DecodeText { encoding: Encoding::Xml, error }) if error.message.contains("UTF-8")),
+            "{not_utf8:?}"
+        );
+
+        let control = ttlv::Ttlv::new(
+            crate::spec::Tag::Name,
+            ttlv::Value::TextString("\u{1}".into()),
+        );
+        let message = ttlv::encode(&control).unwrap();
+        let unwritten = Encoding::Xml.write(&message, &limits, &Naming::default());
+        assert!(matches!(unwritten, Err(Error::Encoding(_))));
     }
 }

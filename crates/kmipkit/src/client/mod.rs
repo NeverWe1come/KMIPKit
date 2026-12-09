@@ -80,7 +80,7 @@ use self::core::Core;
 use trace::Tracer;
 
 use crate::Version;
-use crate::codec::Naming;
+use crate::codec::{self, Naming};
 use crate::profiles::Profile;
 use crate::protocol::attributes::Attribute;
 use crate::protocol::credential::Credential;
@@ -93,7 +93,7 @@ use crate::transport::https::{DEFAULT_PATH, HttpsTransport};
 use crate::transport::listener;
 use crate::transport::tls::{self, DEFAULT_PORT, TlsConfig, TlsTransport};
 use crate::transport::{self, Encoding, Transport};
-use crate::ttlv::{self, Limits, TagId};
+use crate::ttlv::{self, Limits, TagId, Ttlv};
 use crate::vendors::{Product, ProductVersion};
 
 /// Why a call to the server failed.
@@ -159,6 +159,16 @@ pub enum Error {
     Encode(ttlv::EncodeError),
     /// The server's response is not valid TTLV.
     Decode(ttlv::DecodeError),
+    /// The server's response arrived whole but is not a KMIP message in the
+    /// JSON or XML encoding of the connection: a value or a name KMIP's
+    /// Profiles do not define, a document that is not JSON or XML. The
+    /// server may have done what was asked.
+    DecodeText {
+        /// The encoding of the connection.
+        encoding: Encoding,
+        /// What is wrong, and where in the message.
+        error: codec::Error,
+    },
     /// The server understood the request and refused or failed to do it.
     Server {
         /// *Result Status*: *Operation Failed*, *Operation Pending* or
@@ -219,6 +229,13 @@ impl fmt::Display for Error {
             }
             Error::Encode(error) => write!(f, "cannot encode the request: {error}"),
             Error::Decode(error) => write!(f, "the response is not valid TTLV: {error}"),
+            Error::DecodeText { encoding, error } => {
+                write!(
+                    f,
+                    "the response is not valid KMIP {}: {error}",
+                    encoding.name()
+                )
+            }
             Error::Server {
                 status,
                 reason,
@@ -300,6 +317,7 @@ impl Error {
                  asked. A trace (`ClientBuilder::trace`) shows the message; if the server is a \
                  product with extensions of its own, see `kmipkit::vendors`."
             }
+            Error::DecodeText { .. } => TEXT_NOT_READ,
             Error::Server {
                 reason, message, ..
             } => return server_hint(reason.as_ref(), message.as_deref()),
@@ -365,6 +383,12 @@ fn never_connected(error: &io::Error) -> bool {
         io::ErrorKind::ConnectionRefused | io::ErrorKind::NotFound
     )
 }
+
+/// The hint of a response that is not KMIP in the connection's JSON or XML.
+const TEXT_NOT_READ: &str = "the server sent something that is not KMIP in this encoding, and it \
+     may have done what was asked: it may write a value by a name KMIP does not define, answer in \
+     a KMIP version other than the one asked (`ClientBuilder::version`), or not offer this \
+     encoding (`ClientBuilder::encoding`). A trace (`ClientBuilder::trace`) shows the message.";
 
 fn transport_hint(error: &transport::Error) -> Option<String> {
     let hint = match error {
@@ -432,9 +456,11 @@ fn transport_hint(error: &transport::Error) -> Option<String> {
              (`ClientBuilder::https`), or not a KMIP port at all."
         }
         transport::Error::Encoding(_) => {
-            "the server may not offer this encoding (`ClientBuilder::encoding`), or may have \
-             answered in a KMIP version other than the one asked (`ClientBuilder::version`)."
+            "nothing was sent: the message cannot be written in the connection's encoding \
+             (XML cannot hold control characters but tab, line feed and carriage return). \
+             TTLV holds every message (`ClientBuilder::encoding`)."
         }
+        transport::Error::DecodeText { .. } => TEXT_NOT_READ,
         transport::Error::Http(_) => {
             "check the path (`ClientBuilder::https_path`) and that the server takes this \
              encoding over HTTPS (`ClientBuilder::encoding`)."
@@ -677,6 +703,7 @@ impl std::error::Error for Error {
             | Error::UnreadableAttributes { error, .. } => Some(error),
             Error::Encode(error) => Some(error),
             Error::Decode(error) => Some(error),
+            Error::DecodeText { error, .. } => Some(error),
             Error::Server { .. }
             | Error::UnexpectedResponse(_)
             | Error::Pending(_)
@@ -688,9 +715,17 @@ impl std::error::Error for Error {
     }
 }
 
+/// A transport's error as the client reports it: a message that arrived
+/// whole and is not KMIP in its JSON or XML is a response that cannot be
+/// read ([`Error::DecodeText`]), not a failure of the exchange.
 impl From<transport::Error> for Error {
     fn from(error: transport::Error) -> Error {
-        Error::Transport(error)
+        match error {
+            transport::Error::DecodeText { encoding, error } => {
+                Error::DecodeText { encoding, error }
+            }
+            error => Error::Transport(error),
+        }
     }
 }
 
@@ -915,7 +950,9 @@ impl Client {
             )));
         }
         let connection = self.responder().ok_or_else(one_way)?;
-        Ok(s2c::serve(connection, handler)?)
+        // What arrives here are the server's requests, not responses: one
+        // that is not KMIP in its JSON or XML stays the transport's error.
+        s2c::serve(connection, handler).map_err(Error::Transport)
     }
 
     /// Sends one request and returns its response, or the server's refusal
@@ -949,6 +986,52 @@ impl Client {
         options: &CallOptions,
     ) -> Result<O::Response, Error> {
         self.send_one(request, options)
+    }
+
+    /// Sends a request built by hand as [`send_with`](Client::send_with)
+    /// does, and returns the payload of the response as the server sent it,
+    /// without reading it: a *Response Payload* structure with every field
+    /// it has. For a response the library refuses to read
+    /// ([`ErrorKind::InvalidResponse`]), to see what a server that does not
+    /// follow KMIP answered.
+    ///
+    /// The request is checked and sent as always, and a refusal of the
+    /// server is [`Error::Server`] as always. Nothing is taken out of the
+    /// payload or rewritten: [`UnreadableAttributes::Keep`] does not set
+    /// attributes apart here, whoever says it (the call, the connection or
+    /// its profile). The settings of JSON and XML still say how the message
+    /// is written and read, since the payload is the message read from its
+    /// encoding.
+    ///
+    /// ```no_run
+    /// # fn example(client: &mut kmipkit::Client) -> Result<(), kmipkit::Error> {
+    /// use kmipkit::client::CallOptions;
+    ///
+    /// let request = client.get_attributes("1").into_request();
+    /// let payload = client.send_raw(&request, &CallOptions::new())?;
+    /// for field in payload.children() {
+    ///     println!("{}", field.tag);
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn send_raw<O: Operation>(
+        &mut self,
+        request: &O,
+        options: &CallOptions,
+    ) -> Result<Ttlv, Error> {
+        let result = self.exchange_raw(request, options);
+        self.core.traced(result)
+    }
+
+    fn exchange_raw<O: Operation>(
+        &mut self,
+        request: &O,
+        options: &CallOptions,
+    ) -> Result<Ttlv, Error> {
+        let message = self.core.message(request, true, options)?;
+        let (response, _raw) = self.round_trip(&message, &options.settings)?;
+        self.core.payload::<O>(&response)
     }
 
     /// Checks a request built by hand without sending it: what
@@ -1081,14 +1164,10 @@ impl Client {
     }
 }
 
-/// The response to a request of operation `O` that the server answered with
-/// `item`, in the message `raw`, written in `version`; or why there is none.
-fn result<O: Operation>(
-    item: &ResponseBatchItem,
-    version: Version,
-    raw: &RawMessages,
-    unreadable: UnreadableAttributes,
-) -> Result<O::Response, Error> {
+/// The fields of the payload with which the server answered a request of
+/// operation `O` in `item`, as they arrived; or why there is no answer: a
+/// refusal, a pending operation, the result of another operation.
+fn payload<O: Operation>(item: &ResponseBatchItem) -> Result<&[Ttlv], Error> {
     if item.result_status == ResultStatus::OperationPending
         && let Some(correlation_value) = &item.asynchronous_correlation_value
     {
@@ -1111,8 +1190,19 @@ fn result<O: Operation>(
             Enumerated::Known(O::OPERATION)
         )));
     }
+    Ok(item.payload.as_deref().unwrap_or_default())
+}
+
+/// The response to a request of operation `O` that the server answered with
+/// `item`, in the message `raw`, written in `version`; or why there is none.
+fn result<O: Operation>(
+    item: &ResponseBatchItem,
+    version: Version,
+    raw: &RawMessages,
+    unreadable: UnreadableAttributes,
+) -> Result<O::Response, Error> {
+    let fields = payload::<O>(item)?;
     // The server says which version it wrote the response in.
-    let fields = item.payload.as_deref().unwrap_or_default();
     let mut response = match unreadable {
         UnreadableAttributes::Fail => match O::Response::decode(fields, version) {
             Ok(response) => response,

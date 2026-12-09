@@ -2081,7 +2081,11 @@ kmip_status kmip_send_with(
  * library would refuse to read (`KMIP_STATUS_INVALID_RESPONSE`), to see
  * what a server that does not follow KMIP answered. The request is checked
  * and sent as always, and a refusal of the server is an error as always.
- * `call` may be null.
+ * Nothing is taken out of the payload or rewritten:
+ * `KMIP_UNREADABLE_ATTRIBUTES_KEEP` does not set attributes apart here,
+ * whether the call, the connection or its profile says it; the settings of
+ * JSON and XML still say how the message is written and read. `call` may
+ * be null.
  */
 kmip_status kmip_send_raw(
     kmip_client *client,

@@ -7,7 +7,7 @@ use kmipkit::client::{Call, CallOptions};
 use kmipkit::client::{EnumerationNames, ExtensionNames, MaskNames, UnreadableAttributes};
 use kmipkit::protocol::attributes::RevocationReason;
 use kmipkit::protocol::credential::Credential;
-use kmipkit::protocol::operations::{Operation, Payload, RawMessages, Response};
+use kmipkit::protocol::operations::Operation;
 use kmipkit::protocol::{self, Identifier};
 use kmipkit::spec::{ResultReason, RevocationReasonCode};
 use kmipkit::transport::Encoding;
@@ -389,11 +389,9 @@ fn classify(step: &str, error: Error, encoding: bool) -> Outcome {
             step,
             error: error.to_string(),
         },
-        error @ Error::InvalidRequest(_) => Outcome::Library {
-            step,
-            error: format!("the request cannot be encoded: {error}"),
-        },
-        error if encoding => Outcome::Library {
+        // Nothing was sent: the request cannot be written, as the other
+        // languages tell by the kind.
+        error if encoding || error.kind() == ErrorKind::InvalidRequest => Outcome::Library {
             step,
             error: format!("the request cannot be encoded: {error}"),
         },
@@ -506,6 +504,19 @@ impl Session {
             return Err(Fail(classify(step, Error::InvalidRequest(error), true)));
         }
         let result = self.client()?.send_with(request, options);
+        self.settle(step, result)
+    }
+
+    /// Sends a request built by hand and gives the payload of the response
+    /// as the server sent it, unread (`Client::send_raw`), for the checks
+    /// that must read a response the library rejects. The library keeps
+    /// every attribute in it, whatever the way of the check says.
+    pub fn send_raw<O: Operation>(&mut self, step: &str, request: &O) -> Checked<Ttlv> {
+        let version = self.version();
+        if let Err(error) = request.encode(version) {
+            return Err(Fail(classify(step, Error::InvalidRequest(error), true)));
+        }
+        let result = self.client()?.send_raw(request, &CallOptions::new());
         self.settle(step, result)
     }
 
@@ -664,56 +675,6 @@ impl Session {
     }
 }
 
-/// A request sent as `O` whose response is kept as the fields the server
-/// sent, for the checks that must read a response the library rejects.
-#[derive(Debug, Clone)]
-pub struct Raw<O>(pub O);
-
-/// The fields of a response payload, undecoded.
-#[derive(Debug, Clone)]
-pub struct Fields(pub Vec<Ttlv>);
-
-impl Response for Fields {
-    fn set_raw(&mut self, _raw: RawMessages) {}
-
-    // Every field is in the list, those of vendors too.
-    fn extensions(&self) -> &[Ttlv] {
-        &[]
-    }
-
-    // No field is read, so none is unreadable.
-    fn unread_attributes(&self) -> &[Ttlv] {
-        &[]
-    }
-
-    fn set_unread_attributes(&mut self, _attributes: Vec<Ttlv>) {}
-}
-
-impl<O: Operation> Payload for Raw<O> {
-    fn encode(&self, version: Version) -> Result<Vec<Ttlv>, protocol::Error> {
-        self.0.encode(version)
-    }
-
-    fn decode(fields: &[Ttlv], version: Version) -> Result<Self, protocol::Error> {
-        O::decode(fields, version).map(Raw)
-    }
-}
-
-impl<O: Operation> Operation for Raw<O> {
-    const OPERATION: kmipkit::spec::Operation = O::OPERATION;
-    type Response = Fields;
-}
-
-impl Payload for Fields {
-    fn encode(&self, _version: Version) -> Result<Vec<Ttlv>, protocol::Error> {
-        Ok(self.0.clone())
-    }
-
-    fn decode(fields: &[Ttlv], _version: Version) -> Result<Self, protocol::Error> {
-        Ok(Fields(fields.to_vec()))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -786,11 +747,24 @@ mod tests {
     /// that is not KMIP is one that cannot be read, in all of them.
     #[test]
     fn errors_are_classified_by_their_kind() {
-        let unreadable = Error::Transport(transport::Error::Encoding("x".into()));
+        let unreadable = Error::DecodeText {
+            encoding: transport::Encoding::Json,
+            error: kmipkit::codec::Error {
+                path: "ResponseMessage".into(),
+                message: "x".into(),
+            },
+        };
         assert_eq!(unreadable.kind(), ErrorKind::InvalidResponse);
         assert_eq!(
             classify("Get", unreadable, false).to_string(),
-            "library error at Get: the response cannot be read: not a KMIP message: x"
+            "library error at Get: the response cannot be read: the response is not valid KMIP \
+             JSON: ResponseMessage: x"
+        );
+        // A request XML cannot hold is one the library cannot write.
+        let unwritten = Error::Transport(transport::Error::Encoding("U+0001".into()));
+        assert_eq!(
+            classify("Get", unwritten, false).to_string(),
+            "library error at Get: the request cannot be encoded: cannot write the message: U+0001"
         );
         let lost = Error::Transport(transport::Error::Io(
             std::io::ErrorKind::ConnectionReset.into(),

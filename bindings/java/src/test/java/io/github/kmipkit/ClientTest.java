@@ -144,6 +144,27 @@ class ClientTest {
             assertEquals(ErrorKind.SERVER,
                 assertThrows(KmipException.class, () -> client.sendRaw(missing, null)).kind());
 
+            // Nothing is set apart from what a raw send gives: the attribute the
+            // server of the test writes against KMIP (a Short Unique Identifier as
+            // a Text String) is there, whether nobody, the call or the connection
+            // says to keep such attributes apart.
+            GetAttributesRequest attributesOf = new GetAttributesRequest().uniqueIdentifier(id);
+            Call keep = new Call().unreadableAttributes(UnreadableAttributes.KEEP);
+            for (int told = 0; told < 3; told++) {
+                if (told == 2) {
+                    client.setUnreadableAttributes(UnreadableAttributes.KEEP);
+                }
+                Item shortId = client.sendRaw(attributesOf, told == 1 ? keep : null)
+                    .child(Tag.ATTRIBUTES).child(Tag.SHORT_UNIQUE_IDENTIFIER);
+                assertNotNull(shortId);
+                assertEquals(ItemType.TEXT_STRING, shortId.type());
+            }
+            // A typed answer does set it apart.
+            List<Item> unread = client.getAttributes(attributesOf).unreadAttributes();
+            assertEquals(1, unread.size());
+            assertEquals(Tag.SHORT_UNIQUE_IDENTIFIER, unread.get(0).tag());
+            client.setUnreadableAttributes(UnreadableAttributes.FAIL);
+
             // An operation the server does not have.
             KmipException unsupported = assertThrows(KmipException.class,
                 () -> client.activate(new ActivateRequest().uniqueIdentifier(id)));

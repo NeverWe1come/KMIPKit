@@ -100,7 +100,8 @@ can be added without breaking programs.
 | `Transport(transport::Error::Configuration(_))` | `Configuration` | A setting cannot be used: a file that cannot be read, a certificate or key that is not PEM, a cipher list OpenSSL refuses. |
 | `Transport(transport::Error::Io(_))` | `Connection`, or `Timeout` when the `io::Error` is `TimedOut` or `WouldBlock` | The connection could not be opened, was lost, or the server did not answer in time. `is_connection_failure()` is true for these, and only these. |
 | `Transport(transport::Error::Handshake(_))` | `Tls` | The TLS handshake failed: a certificate one end did not accept, or no shared version or cipher suite. |
-| `Transport(transport::Error::Framing(_))`, `Transport(transport::Error::Encoding(_))` | `InvalidResponse` | What arrived is not a KMIP message: not TTLV, larger than the limit, or not KMIP's JSON or XML. |
+| `Transport(transport::Error::Framing(_))` | `InvalidResponse` | What arrived does not start like a KMIP message on this port (TTLV spoken to an HTTPS port), or is larger than the limit. |
+| `Transport(transport::Error::Encoding(_))` | `InvalidRequest` | The request cannot be written in the connection's JSON or XML: XML cannot hold control characters but tab, line feed and carriage return. Nothing was sent; TTLV holds every request. |
 | `Transport(transport::Error::Http(_))` | `Http` | The HTTPS request was answered with a status other than 200, or with something that is not HTTP. |
 | `InvalidRequest(protocol::Error)` | `InvalidRequest` | The request cannot be written in the connection's KMIP version. `protocol::Error::NotInVersion` says what the version lacks. |
 | `Encode(_)` | `InvalidRequest` | The request is too large or too deeply nested to encode. |
@@ -108,12 +109,20 @@ can be added without breaking programs.
 | `InvalidResponse(protocol::Error)` | `InvalidResponse` | The response is not valid KMIP in the connection's version. |
 | `UnreadableAttributes { attributes, error }` | `InvalidResponse` | The response would be valid without these attributes, which are not as KMIP defines them. `UnreadableAttributes::Keep` reads it without them. |
 | `Decode(_)` | `InvalidResponse` | The response is not valid TTLV. |
+| `DecodeText { encoding, error }` | `InvalidResponse` | The response arrived whole, in JSON or XML, and is not KMIP in that encoding: a value by a name KMIP does not define, a document that is not JSON or XML. `error.path` says where (`ResponseMessage/BatchItem/...`). |
 | `UnexpectedResponse(_)` | `InvalidResponse` | Valid KMIP, but not an answer to the request. |
 | `Server { status, reason, message }` | `Server` | The server refused or failed. |
 | `Pending(correlation_value)` | `Pending` | The server will perform the request later: not a failure ([batches](batches.md#a-server-that-answers-later)). |
 | `NotPerformed` | `NotPerformed` | A request of a batch the server skipped after an earlier one failed. |
 | `PoolTimeout { waited }` | `PoolTimeout` | Every connection of the pool was in use for as long as `pool_wait` allows. |
 | `NoCommonVersion { server }` | `NoCommonVersion` | The server offers none of the KMIP versions the client may speak. `server` is what it offers. |
+
+A transport used on its own (`Transport::exchange`) reports a JSON or XML message it cannot read as
+`transport::Error::DecodeText`; a client turns that into
+`Error::DecodeText`, so a response that cannot be read is never a
+`Transport` error. A request the server sends to `Client::serve` that cannot
+be read keeps the transport's error, `Transport(transport::Error::DecodeText
+{ .. })`, of kind `InvalidResponse`.
 
 `Error` implements `std::error::Error`; `source()` is the error below it
 (the `transport::Error`, and under that the `std::io::Error`). It is `Send`,

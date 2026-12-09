@@ -187,7 +187,11 @@ public final class Client implements Operations, AutoCloseable {
      * For a response the library would refuse to read
      * ({@link ErrorKind#INVALID_RESPONSE}), to see what a server that does not
      * follow KMIP answered. The request is checked and sent as always, and a
-     * refusal of the server is an error as always.
+     * refusal of the server is an error as always. Nothing is taken out of the
+     * payload or rewritten: {@link UnreadableAttributes#KEEP} does not set
+     * attributes apart here, whether the call, the connection or its profile
+     * says it; the settings of JSON and XML still say how the message is
+     * written and read.
      *
      * @param request the request
      * @param call what it is sent with, or null

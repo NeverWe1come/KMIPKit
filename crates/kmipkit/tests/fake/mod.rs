@@ -1,6 +1,12 @@
 //! A minimal KMIP server for tests, written with the same `protocol` types
 //! as the client: it keeps symmetric keys in memory and answers Create, Get,
-//! Destroy and Discover Versions.
+//! Get Attributes, Destroy and Discover Versions.
+//!
+//! Its answer to Get Attributes does not follow KMIP on purpose: beside the
+//! *Cryptographic Length* of the key, it has a *Short Unique Identifier*
+//! written as a Text String (KMIP says Byte String), as Cosmian KMS 5.30.0
+//! sends it. That is what the tests of `UnreadableAttributes` and of the
+//! raw sends of every language read.
 //!
 //! It is a [`Transport`] itself (requests are handled in place, without a
 //! network), and `tls.rs` puts it behind a real TLS listener.
@@ -17,14 +23,16 @@ use kmipkit::protocol::message::{
 use kmipkit::protocol::objects::{KeyBlock, ManagedObject};
 use kmipkit::protocol::operations::{
     CreateRequest, CreateResponse, DestroyRequest, DestroyResponse, DiscoverVersionsRequest,
-    DiscoverVersionsResponse, GetRequest, GetResponse, Payload, ProtocolVersion,
+    DiscoverVersionsResponse, GetAttributesRequest, GetAttributesResponse, GetRequest, GetResponse,
+    Payload, ProtocolVersion,
 };
 use kmipkit::protocol::{Error, Identifier};
 use kmipkit::spec::{
     BatchErrorContinuationOption, CryptographicAlgorithm, Operation, ResultReason, ResultStatus,
+    Tag,
 };
 use kmipkit::transport::{self, Transport};
-use kmipkit::ttlv::{self, Ttlv};
+use kmipkit::ttlv::{self, Ttlv, Value};
 
 /// The time stamp of every response: 2001-01-01T00:00:00Z.
 const NOW: i64 = 978_307_200;
@@ -112,6 +120,7 @@ impl FakeServer {
         let payload = match item.operation.known() {
             Some(Operation::Create) => self.create(fields, version),
             Some(Operation::Get) => self.get(fields, version),
+            Some(Operation::GetAttributes) => self.get_attributes(fields, version),
             Some(Operation::Destroy) => self.destroy(fields, version),
             Some(Operation::DiscoverVersions) => self.discover_versions(fields, version),
             _ => Err((
@@ -176,6 +185,28 @@ impl FakeServer {
         response.encode(version).map_err(invalid)
     }
 
+    /// Every attribute of the key it knows, whatever was asked, and one
+    /// that is not as KMIP defines it (see the module).
+    fn get_attributes(&mut self, fields: &[Ttlv], version: Version) -> Result<Vec<Ttlv>, Failure> {
+        let request = GetAttributesRequest::decode(fields, version).map_err(invalid)?;
+        let id = self.target(request.unique_identifier)?;
+        let object = self.objects.get(&id).ok_or_else(|| not_found(&id))?;
+        let length = object.key_bytes().map_or(0, |key| key.len() * 8);
+        let response = GetAttributesResponse {
+            unique_identifier: id.clone().into(),
+            attributes: vec![
+                Attribute::CryptographicLength(i32::try_from(length).unwrap_or(i32::MAX)),
+                Attribute::Other(unreadable_attribute(&id)),
+            ],
+            raw_ttlv: Default::default(),
+            raw_json: Default::default(),
+            raw_xml: Default::default(),
+            extensions: Vec::new(),
+            unread_attributes: Vec::new(),
+        };
+        response.encode(version).map_err(invalid)
+    }
+
     fn destroy(&mut self, fields: &[Ttlv], version: Version) -> Result<Vec<Ttlv>, Failure> {
         let request = DestroyRequest::decode(fields, version).map_err(invalid)?;
         let id = self.target(request.unique_identifier)?;
@@ -229,6 +260,16 @@ impl FakeServer {
         };
         response.encode(version).map_err(invalid)
     }
+}
+
+/// The attribute of the answer to Get Attributes that is not as KMIP
+/// defines it: the *Short Unique Identifier* of the object `id`, as a Text
+/// String.
+pub fn unreadable_attribute(id: &str) -> Ttlv {
+    Ttlv::new(
+        Tag::ShortUniqueIdentifier,
+        Value::TextString(format!("short-{id}")),
+    )
 }
 
 fn not_found(id: &str) -> Failure {

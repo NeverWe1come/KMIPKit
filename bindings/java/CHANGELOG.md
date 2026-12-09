@@ -64,3 +64,15 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
 - Masks are written by the names of their bits in JSON and XML, as in
   KMIP's test cases, as the C library now does: `.maskNames(MaskNames.NUMBER)`,
   or the profile of Cosmian KMS, writes their numbers.
+- A JSON or XML response that cannot be read says `the response is not
+  valid KMIP JSON: ...` (it said `not a KMIP message: ...`), still
+  `ErrorKind.INVALID_RESPONSE`. A request that cannot be written in XML (a
+  control character in a text) is `ErrorKind.INVALID_REQUEST`, and nothing
+  was sent; it was an invalid response.
+
+### Fixed
+
+- `Client.sendRaw` gives every attribute of the payload. With
+  `UnreadableAttributes.KEEP` in the call, the connection or its profile,
+  it left out the attributes a typed response would set apart, although it
+  says it gives the payload as the server sent it.

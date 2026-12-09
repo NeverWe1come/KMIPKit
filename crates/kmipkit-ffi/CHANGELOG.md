@@ -65,8 +65,22 @@ The first release, not yet made. ABI 1. What it has:
   (`"Encrypt|Decrypt"`); they were numbers. `KMIP_MASK_NAMES_NUMBER`, or
   the profile of Cosmian KMS, writes numbers.
 
+- `kmip_send_raw` is `Client::send_raw` of the Rust library, which gives
+  the payload with nothing taken out: see Fixed. A JSON or XML response that
+  cannot be read says `the response is not valid KMIP JSON: ...` in
+  `kmip_error_message` (it said `not a KMIP message: ...`); its status is
+  `KMIP_STATUS_INVALID_RESPONSE`, as before.
+- A request that cannot be written in XML (a control character in a text)
+  fails with `KMIP_STATUS_INVALID_REQUEST` and `kmip_error_nothing_was_sent`;
+  it was `KMIP_STATUS_INVALID_RESPONSE`.
+
 ### Fixed
 
+- `kmip_send_raw` gives every attribute of the payload. With
+  `KMIP_UNREADABLE_ATTRIBUTES_KEEP` in the call, the connection or its
+  profile, it left out the attributes a typed response would set apart in
+  `unread_attributes`, although it says it gives the payload as the server
+  sent it.
 - A request of a structure the connection's KMIP version does not have
   fails naming that structure (`Constraints does not exist in KMIP 2.0`),
   as in Rust; before, it named the first field inside it (`Constraint`).

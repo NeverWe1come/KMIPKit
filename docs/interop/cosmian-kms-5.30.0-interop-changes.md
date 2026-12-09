@@ -231,7 +231,8 @@ re-encoding. Rejected.
 arrived whole and cannot be decoded as a protocol error and not as
 `transport::Error::Encoding`. Where: the HTTPS transport in
 `crates/kmipkit/src/transport/` and its mapping in `client/mod.rs`. No effect
-on the wire.
+on the wire. **Done:** the transport reports it as
+`transport::Error::DecodeText`, and the client as `Error::DecodeText`.
 
 **Upstream issue (draft).**
 > **JSON TTLV responses use non-normalized or non-standard enumeration names

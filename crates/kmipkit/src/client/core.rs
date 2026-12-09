@@ -16,12 +16,15 @@ use super::{
 };
 use crate::codec;
 use crate::protocol::credential::Credential;
-use crate::protocol::message::{RequestBatchItem, RequestMessage, ResponseMessage};
+use crate::protocol::message::{
+    RequestBatchItem, RequestMessage, ResponseBatchItem, ResponseMessage,
+};
 use crate::protocol::operations::{
     DiscoverVersionsRequest, DiscoverVersionsResponse, Operation, ProtocolVersion, Raw, RawMessages,
 };
+use crate::spec::Tag;
 use crate::transport::{self, Encoding, Received};
-use crate::ttlv::{self, Limits};
+use crate::ttlv::{self, Limits, Ttlv};
 use crate::vendors::Product;
 use crate::{Secret, Version};
 
@@ -243,18 +246,20 @@ impl Core {
         raw: &RawMessages,
         settings: &Settings,
     ) -> Result<O::Response, Error> {
-        let [item] = response.batch_items.as_slice() else {
-            return Err(Error::UnexpectedResponse(format!(
-                "{} batch items for one request",
-                response.batch_items.len()
-            )));
-        };
         result::<O>(
-            item,
+            only_item(response)?,
             response.header.version,
             raw,
             self.unreadable(settings),
         )
+    }
+
+    /// The payload of the answer to the one request of a message, as the
+    /// server sent it: no setting takes anything out of it or rewrites it
+    /// (`Client::send_raw`).
+    pub(crate) fn payload<O: Operation>(&self, response: &ResponseMessage) -> Result<Ttlv, Error> {
+        let fields = super::payload::<O>(only_item(response)?)?;
+        Ok(Ttlv::structure(Tag::ResponsePayload, fields.to_vec()))
     }
 
     /// Whether an exchange that failed with `error` is tried again, and
@@ -280,6 +285,17 @@ impl Core {
             error: error.to_string(),
         });
         Some(self.retry.pause(*failures))
+    }
+}
+
+/// The one batch item of the answer to a message of one request.
+fn only_item(response: &ResponseMessage) -> Result<&ResponseBatchItem, Error> {
+    match response.batch_items.as_slice() {
+        [item] => Ok(item),
+        items => Err(Error::UnexpectedResponse(format!(
+            "{} batch items for one request",
+            items.len()
+        ))),
     }
 }
 
@@ -334,7 +350,8 @@ pub(crate) fn agreed(
         Err(
             error @ (Error::InvalidResponse(_)
             | Error::Decode(_)
-            | Error::Transport(transport::Error::Encoding(_))),
+            | Error::DecodeText { .. }
+            | Error::Transport(transport::Error::DecodeText { .. })),
         ) if negotiation == Negotiation::UnreadableIsRefusal => Ok(Err(error)),
         Err(error) => Err(error),
     }
@@ -346,7 +363,15 @@ mod tests {
 
     #[test]
     fn an_unreadable_answer_is_a_refusal_unless_told_otherwise() {
-        let unreadable = || Err(Error::Transport(transport::Error::Encoding("x".into())));
+        let unreadable = || {
+            Err(Error::DecodeText {
+                encoding: Encoding::Json,
+                error: codec::Error {
+                    path: String::new(),
+                    message: "x".into(),
+                },
+            })
+        };
         let allowed = Version::ALL;
         let refusal = agreed(unreadable(), &allowed, Negotiation::UnreadableIsRefusal);
         assert!(matches!(refusal, Ok(Err(_))), "the next version is tried");

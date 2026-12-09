@@ -291,11 +291,14 @@ the specification (an extension) can only travel as a hexadecimal string.
 **Verdict: Cosmian KMS** for the five. The library's tolerance for names that
 differ only in underscores (K3) does not cover them: `PKCS1v15` differs from
 `PKCS1V1_5` in letter case too. One point for **KMIPKit**, minor: in Rust the
-failure is a variant of the transport's error (`transport::Error::Encoding`)
+failure was a variant of the transport's error (`transport::Error::Encoding`)
 although the exchange worked and the message arrived whole. Its kind,
 `ErrorKind::InvalidResponse`, is right, and is what the other languages get;
 the verification classifies by the kind since 2026-12-09, so the five reports
-say the same.
+say the same. Resolved after this run: the client now reports it as
+`Error::DecodeText`, with the other responses that cannot be read, and its
+text reads `the response is not valid KMIP JSON: ...` instead of
+`not a KMIP message: ...` (the results of this run keep the old text).
 
 ### D4. Tag name `PKCS_12FriendlyName` not recognised
 
@@ -810,7 +813,7 @@ the maintainers:
    (`crates/kmipkit/src/transport/`), the same variant as a broken connection,
    whereas the same content over TTLV would be a protocol error. Its kind is
    `ErrorKind::InvalidResponse`, as for TTLV, and that is what the C ABI and
-   the bindings give.
+   the bindings give. Resolved: `Error::DecodeText` (D3).
 3. **Usability, not a defect.** Big Integer fields of transparent keys are
    two's complement, as the header of `crates/kmipkit/src/protocol/objects.rs`
    documents; passing OpenSSL's unsigned bytes for a modulus with the top bit

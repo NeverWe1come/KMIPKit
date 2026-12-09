@@ -33,7 +33,7 @@ pub use encoding::Encoding;
 use std::fmt;
 use std::io;
 
-use crate::codec::Naming;
+use crate::codec::{self, Naming};
 use crate::ttlv;
 
 /// A way of exchanging messages with one server.
@@ -134,9 +134,24 @@ pub enum Error {
     /// What the server sent does not start like a KMIP message, or is larger
     /// than the limit.
     Framing(ttlv::DecodeError),
-    /// A message could not be translated to or from the JSON or XML
-    /// encoding: what the server sent is not a KMIP message in it.
+    /// A message could not be written in the JSON or XML encoding of the
+    /// connection: XML cannot hold every character a text may have, and
+    /// neither holds a structure nested deeper than the limit. Nothing was
+    /// sent.
     Encoding(String),
+    /// What the other end sent arrived whole but is not a KMIP message in
+    /// the JSON or XML encoding of the connection. A
+    /// [`Client`](crate::Client) reports such a response as
+    /// [`Error::DecodeText`](crate::Error::DecodeText), with the other
+    /// responses that cannot be read: the exchange itself worked. A request
+    /// of the server ([`Client::serve`](crate::Client::serve), a listener)
+    /// keeps this error.
+    DecodeText {
+        /// The encoding of the connection.
+        encoding: Encoding,
+        /// What is wrong, and where in the message.
+        error: codec::Error,
+    },
     /// The server did not answer the HTTP request with a KMIP message: a
     /// status other than 200, or not HTTP at all.
     Http(String),
@@ -149,7 +164,10 @@ impl fmt::Display for Error {
             Error::Io(error) => write!(f, "connection failed: {error}"),
             Error::Handshake(reason) => write!(f, "TLS handshake failed: {reason}"),
             Error::Framing(error) => write!(f, "not a KMIP message: {error}"),
-            Error::Encoding(reason) => write!(f, "not a KMIP message: {reason}"),
+            Error::Encoding(reason) => write!(f, "cannot write the message: {reason}"),
+            Error::DecodeText { encoding, error } => {
+                write!(f, "not a KMIP message in {}: {error}", encoding.name())
+            }
             Error::Http(reason) => write!(f, "HTTP request failed: {reason}"),
         }
     }
@@ -160,6 +178,7 @@ impl std::error::Error for Error {
         match self {
             Error::Io(error) => Some(error),
             Error::Framing(error) => Some(error),
+            Error::DecodeText { error, .. } => Some(error),
             Error::Configuration(_) | Error::Handshake(_) | Error::Encoding(_) | Error::Http(_) => {
                 None
             }

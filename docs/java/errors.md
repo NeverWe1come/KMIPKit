@@ -107,7 +107,7 @@ the server answered Operation Failed (Operation Not Supported): Activate is not 
 | `CONNECTION` | 2 | The connection could not be opened, or was lost while in use. | Perhaps. |
 | `TIMEOUT` | 3 | The server did not answer in the time allowed. | Perhaps. |
 | `TLS` | 4 | The TLS handshake failed: a certificate one end did not accept, or no shared version or cipher suite. | No. |
-| `INVALID_REQUEST` | 5 | The request cannot be written in the connection's KMIP version, is too large, or uses what the declared product lacks. | No. |
+| `INVALID_REQUEST` | 5 | The request cannot be written in the connection's KMIP version or in its XML (a control character in a text), is too large, or uses what the declared product lacks. | No. |
 | `INVALID_RESPONSE` | 6 | What arrived is not a valid KMIP response to the request. | Yes. |
 | `SERVER` | 7 | The server refused or failed. | Yes. |
 | `PENDING` | 8 | The server will perform the request later: not a failure ([batches](batches.md#a-server-that-answers-later)). | Yes. |

@@ -4,8 +4,8 @@
 use std::ffi::{c_char, c_void};
 
 use kmipkit::client::{CallOptions, Settings};
-use kmipkit::protocol::operations::{Operation, Payload, RawMessages, Response};
-use kmipkit::spec::{AsynchronousIndicator, Enumeration, Tag};
+use kmipkit::protocol::operations::{Operation, Payload, Response};
+use kmipkit::spec::{AsynchronousIndicator, Enumeration};
 use kmipkit::ttlv::Ttlv;
 use kmipkit::{Client, Error, Version, protocol};
 
@@ -244,55 +244,6 @@ impl<O: Operation> Operation for Sent<O> {
     type Response = O::Response;
 }
 
-/// A request whose response is kept as the fields the server sent.
-#[derive(Debug)]
-struct Undecoded<O>(O);
-
-/// The fields of a response payload, as they arrived.
-#[derive(Debug)]
-struct Fields(Vec<Ttlv>);
-
-impl<O: Operation> Payload for Undecoded<O> {
-    fn encode(&self, version: Version) -> Result<Vec<Ttlv>, protocol::Error> {
-        self.0.encode(version)
-    }
-
-    fn decode(fields: &[Ttlv], version: Version) -> Result<Self, protocol::Error> {
-        O::decode(fields, version).map(Undecoded)
-    }
-}
-
-impl<O: Operation> Operation for Undecoded<O> {
-    const OPERATION: kmipkit::spec::Operation = O::OPERATION;
-    type Response = Fields;
-}
-
-impl Payload for Fields {
-    fn encode(&self, _: Version) -> Result<Vec<Ttlv>, protocol::Error> {
-        Ok(self.0.clone())
-    }
-
-    fn decode(fields: &[Ttlv], _: Version) -> Result<Self, protocol::Error> {
-        Ok(Fields(fields.to_vec()))
-    }
-}
-
-impl Response for Fields {
-    fn set_raw(&mut self, _: RawMessages) {}
-
-    // Every field is in the list, those of vendors too.
-    fn extensions(&self) -> &[Ttlv] {
-        &[]
-    }
-
-    // No field is read, so none is unreadable.
-    fn unread_attributes(&self) -> &[Ttlv] {
-        &[]
-    }
-
-    fn set_unread_attributes(&mut self, _: Vec<Ttlv>) {}
-}
-
 /// Reads a request structure and the call it is sent with.
 ///
 /// # Safety
@@ -360,9 +311,7 @@ impl Visitor for Sending<'_> {
                 if payload.is_null() {
                     return Err(Failure::argument("payload is required"));
                 }
-                let request = Undecoded(request);
-                let Fields(fields) = self.client.send_with(&request, &call.options)?;
-                let item = Ttlv::structure(Tag::ResponsePayload, fields);
+                let item = self.client.send_raw(&request, &call.options)?;
                 // SAFETY: the caller gave a place for one pointer.
                 unsafe { payload.write(Box::into_raw(Box::new(item))) };
                 Ok(())
@@ -431,7 +380,11 @@ pub unsafe extern "C" fn kmip_send_with(
 /// library would refuse to read (`KMIP_STATUS_INVALID_RESPONSE`), to see
 /// what a server that does not follow KMIP answered. The request is checked
 /// and sent as always, and a refusal of the server is an error as always.
-/// `call` may be null.
+/// Nothing is taken out of the payload or rewritten:
+/// `KMIP_UNREADABLE_ATTRIBUTES_KEEP` does not set attributes apart here,
+/// whether the call, the connection or its profile says it; the settings of
+/// JSON and XML still say how the message is written and read. `call` may
+/// be null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_send_raw(
     client: *mut kmip_client,

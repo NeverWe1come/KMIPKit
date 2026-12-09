@@ -296,7 +296,8 @@ How to read the reason in code is in [errors](errors.md#what-the-server-said).
 
 ## The server answers something the library does not read
 
-The kinds `InvalidResponse` and `Decode`: the answer is not what KMIP
+The kind `InvalidResponse` (`Error::InvalidResponse`,
+`UnreadableAttributes`, `Decode`, `DecodeText`): the answer is not what KMIP
 defines for that request. The server may have done what was asked.
 
 1. Turn on [a trace](../diagnostics.md#3-a-trace-of-every-exchange) and
@@ -304,6 +305,8 @@ defines for that request. The server may have done what was asked.
 2. If the error is `UnreadableAttributes`, its hint names the setting:
    `.unreadable_attributes(UnreadableAttributes::Keep)` reads the rest and
    keeps those attributes as they arrived.
+   If the error is `DecodeText`, the message is JSON or XML that is not
+   KMIP; the same request over TTLV may be read.
 3. Over JSON or XML, a server that does not read every enumeration by name
    may take `.enumeration_names(EnumerationNames::Hexadecimal)`, and one
    that refuses masks by name, `.mask_names(MaskNames::Number)`. When the
@@ -311,6 +314,19 @@ defines for that request. The server may have done what was asked.
    the profiles.
 4. If the server is a product with items of its own, see
    [vendors.md](../vendors.md).
+
+To see what the server answered, as items, `Client::send_raw` sends the
+request as always and gives the payload unread. Nothing is set apart or
+rewritten, whatever `unreadable_attributes` says
+([profiles](../profiles.md#what-a-raw-send-gives)):
+
+```rust
+use kmipkit::client::CallOptions;
+
+let request = client.get_attributes(&id).into_request();
+let payload = client.send_raw(&request, &CallOptions::new())?;
+println!("{}", kmipkit::codec::describe(&payload)); // byte strings hidden
+```
 
 These settings are off by default because the default is what KMIP says;
 the server's profile (`ClientBuilder::profile`) sets those it needs, and

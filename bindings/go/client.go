@@ -331,7 +331,11 @@ func check(ctx context.Context, request Request, response Response) error {
 // fields. For a response the library would refuse to read
 // (StatusInvalidResponse), to see what a server that does not follow KMIP
 // answered. The request is checked and sent as always, and a refusal of the
-// server is an error as always. options may be nil.
+// server is an error as always. Nothing is taken out of the payload or
+// rewritten: UnreadableAttributesKeep does not set attributes apart here,
+// whether the call, the connection or its profile says it; the settings of
+// JSON and XML still say how the message is written and read. options may
+// be nil.
 func (c *Client) SendRaw(ctx context.Context, request Request, options *CallOptions) (*Item, error) {
 	if err := check(ctx, request, nil); err != nil {
 		return nil, err
