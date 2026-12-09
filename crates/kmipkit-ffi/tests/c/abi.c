@@ -1455,9 +1455,11 @@ static void test_listener_close(void)
         pause_ms(100);
         double started = seconds_now();
         kmip_listener_free(freed.listener);
-        CHECK(freed.status == KMIP_STATUS_LISTENER_CLOSED);
         CHECK(seconds_now() - started < 1.0);
+        /* The accept has returned when the free does, but the thread stores
+         * what it returned after that: read it once the thread is joined. */
         pthread_join(thread, NULL);
+        CHECK(freed.status == KMIP_STATUS_LISTENER_CLOSED);
     }
 
     /* A loop that serves goes on after timeouts and ends when closed. */
