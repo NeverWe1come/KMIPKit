@@ -565,7 +565,9 @@ class Session:
         The check is tried the standard way. If it does not pass, it is
         tried again the flexible way, from the start and on a new
         connection: passing either way is passing (the record says which),
-        and only failing both is failing."""
+        and only failing both is failing. Then the record is the flexible
+        way's, the furthest the check got (the server could read what it was
+        sent), and the standard way's failure is a note if it was another."""
         only = option("only")
         self._ran = only is None or only in row
         if not self._ran:
@@ -575,7 +577,7 @@ class Session:
         # What the standard does not have in this version, no option adds.
         if not result.is_pass() and result.kind is not Kind.NOT_IN_VERSION:
             self._clean_up()
-            standard_notes, self._notes = self._notes, []
+            self._notes = []
             self.way = Way.FLEXIBLE
             self._drop_client()
             flexible = self._attempt(body, argument)
@@ -585,9 +587,12 @@ class Session:
                     f"pass only the flexible way; the standard way: {result.text}",
                 )
             else:
-                self._notes = standard_notes
+                # Both ways fail: the record is the flexible way's, the
+                # furthest the check got, and the standard way's failure a
+                # note if it was another.
                 if flexible.kind is not result.kind or flexible.text != result.text:
-                    self.note(f"the flexible way: {flexible.text}")
+                    self.note(f"the standard way: {result.text}")
+                result = flexible
             self._clean_up()
             self.way = Way.STANDARD
             self._drop_client()

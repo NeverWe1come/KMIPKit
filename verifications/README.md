@@ -88,12 +88,20 @@ is tried again **the flexible way**, with the options the library has to
 adapt to a server: the other forms the KMIP Profiles allow for enumerations
 and masks in JSON and XML, and attributes that cannot be read kept apart
 (the settings of the server profiles, [`docs/profiles.md`](../docs/profiles.md)).
-Passing either way counts as compatible, and the report says which.
+Passing either way counts as compatible, and the report says which. When
+both ways fail, the report shows the flexible way's outcome, the furthest
+the check got (what the server does once it can read the request), with
+the standard way's failure as a note ("the standard way: ...") when it was
+another.
 
 The five programs do the same the flexible way: enumeration values in
 hexadecimal, masks as numbers (`MaskNames::Number`; `MaskNames.NUMBER` in
 Java and Python, `MaskNamesNumber` in Go, `KMIP_MASK_NAMES_NUMBER` in C),
-and unreadable attributes kept apart.
+and unreadable attributes kept apart. By default the library writes masks
+by the names of their bits, as KMIP's test cases do; a server that reads
+only numbers, as Cosmian KMS 5.30.0 does in JSON, gets them from its
+profile or, here, the flexible way. Against such a server every JSON check
+that sends a mask fails the standard way, by design.
 
 The flexible way, a check may also follow a rule the standard lets a server
 have and gives no way to learn. There is one: a *Rotate Name* is then the
@@ -139,7 +147,12 @@ forgotten one is noticed
 
 One server has been verified: Cosmian KMS 5.30.0, in KMIP 2.0 and 2.1, over
 TTLV and JSON, with the five programs
-([the record](../docs/interop.md#servers-tested)). KMIP 3.0 and XML are
+([the record](../docs/interop.md#servers-tested)). On 2026-12-09 the five
+reports were the same line for line, but for the notes: of 3216 checks, 1662
+pass the standard way and 736 more only the flexible way, 416 are refused,
+4 are library errors, 311 wrong results and 87 not in the version. Over JSON
+almost every check passes only the flexible way, because the server refuses
+masks by name. KMIP 3.0 and XML are
 accepted by the programs and have not met a server yet. What another server
 shows to be an assumption about Cosmian in a check is a defect of the
 check ([decision 0016](../docs/decisions/0016-verification-is-its-own-project.md)).

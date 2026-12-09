@@ -8,7 +8,8 @@ about each discrepancy is in
 - Server: Cosmian KMS 5.30.0 (Docker image, non-FIPS build, mutual TLS), ports
   5696 (TTLV over TLS) and 9998 (HTTPS, path `/kmip`, TTLV and JSON).
 - Client: KMIPKit `master`, KMIP 2.0 and 2.1. First run on 2026-12-07 at commit
-  `a9ff2e3`; run again on 2026-12-08 with every check tried two ways (below).
+  `a9ff2e3`; run again on 2026-12-08 with every check tried two ways (below),
+  and on 2026-12-09 with masks written by name by default (K2).
 - Claims: `README.md` and `documentation/docs` of <https://github.com/Cosmian/kms>
   at tag `5.30.0`, read on 2026-12-07.
 - Standards: the OASIS documents in `KMIP-Docs/`: *KMIP Specification* 2.0 and
@@ -39,15 +40,18 @@ message or from Cosmian's sources and not isolated by a check of its own.
 **the standard way** (KMIPKit as it is by default, strictly what KMIP says)
 and, if that does not pass, **the flexible way**: with the library's options
 to adapt to a server turned on (`EnumerationNames::Hexadecimal`,
-`UnreadableAttributes::Keep`, Cosmian's own items declared and written by
-name). Passing either way counts as compatible; a check fails only if both
-ways fail. Checks that pass, from the run that generated the results report
-(in brackets, how many of them only the flexible way):
+`MaskNames::Number`, `UnreadableAttributes::Keep`, Cosmian's own items
+declared and written by name). Passing either way counts as compatible; a
+check fails only if both ways fail, and the report then shows the flexible
+way's outcome (what the server does once it can read the request), with the
+standard way's failure as a note. Checks that pass, from the run that
+generated the results report (in brackets, how many of them only the
+flexible way):
 
 | | TTLV/TLS | TTLV/HTTPS | JSON/HTTPS |
 |---|---:|---:|---:|
-| KMIP 2.0 | 398 (2) | 398 (2) | 394 (176) |
-| KMIP 2.1 | 404 (2) | 404 (2) | 400 (176) |
+| KMIP 2.0 | 398 (2) | 398 (2) | 394 (362) |
+| KMIP 2.1 | 404 (2) | 404 (2) | 400 (366) |
 
 A check that does not pass is not necessarily a defect: of the 132 that do not
 pass in KMIP 2.1 over TTLV, most are features Cosmian documents as missing
@@ -61,17 +65,21 @@ object of the suite left on the server.
   (D6 to D21), features Cosmian documents as missing, and things KMIP 2.x does
   not define. TTLV over TLS and TTLV over HTTPS give identical results.
 - **JSON.** Out of the box the library's JSON is of little use against this
-  server: the server does not read the standard enumeration names that contain
-  an underscore (D1), and those are everywhere (`PKCS_8`, `SHA_256`, `X_509`,
-  `P_256`, `HMAC_SHA256`). The flexible way, with enumerations written as numbers
-  (`EnumerationNames::Hexadecimal`), brings the results close to TTLV; what
+  server: the server does not read masks written by name (K2), which nearly
+  every check sends when it creates a key, nor the standard enumeration names
+  that contain an underscore (D1), and those are everywhere (`PKCS_8`,
+  `SHA_256`, `X_509`, `P_256`, `HMAC_SHA256`). The flexible way, with masks and
+  enumerations written as numbers (`MaskNames::Number`,
+  `EnumerationNames::Hexadecimal`), brings the results close to TTLV; what
   remains is D3 and D4. D5 goes away when Cosmian's tag is written by name.
 - **No library defect that violates the standard was found.** Every "library
   error" in the results is the library refusing a response that the standard
-  does not allow (D6, D7); with `UnreadableAttributes::Keep` it reads the rest
-  of such a response, which is what makes *Export* and a full *Get Attributes*
-  pass the flexible way in every configuration. Two documentation issues in the library are in
-  [Library findings](#library-findings).
+  does not allow: the four in the report are JSON names of D3, and the standard
+  way meets D6 and D7 too (the notes "the standard way: library error...");
+  with `UnreadableAttributes::Keep` the library reads the rest of such a
+  response, which is what makes *Export* and a full *Get Attributes* pass the
+  flexible way in every configuration. Two documentation issues in the
+  library are in [Library findings](#library-findings).
 - Operations Cosmian marks as unsupported answer with a clean *Operation Not
   Supported* in every configuration (list in
   [Consistent with the documentation](#consistent-with-the-documentation)).
@@ -187,9 +195,13 @@ Names seen rejected in the run: `PKCS_1`, `PKCS_8`, `PKCS_10`, `PKCS_11`,
 `HMAC_SHA256` (and the other HMAC names), `DES3`... `PolynomialSharingGF2_8`,
 `ML_KEM_768`, `ML_DSA_65`, `SLH_DSA_SHA2_128s`.
 
-**Effect.** It is the largest single cause of failures: per configuration,
-about 220 checks pass over JSON the standard way and about 395 counting the
-flexible way, whose main difference is how enumerations are written.
+**Effect.** It was the largest single cause of failures: in the run of
+2026-12-08, when masks were still written as numbers, about 220 checks passed
+over JSON the standard way and about 395 counting the flexible way, whose main
+difference was how enumerations are written. Since masks are written by name
+by default (K2), nearly every JSON check fails the standard way before it
+reaches D1 (32 pass in KMIP 2.0, 34 in 2.1); the flexible way gives the same
+394 and 400 as before.
 
 **Standard.** Profiles 2.1 §5.5.1.1 "Normalizing Names": "KMIP text values of
 Tags, Types and Enumerations SHALL be normalized to create a 'CamelCase'
@@ -250,9 +262,10 @@ with `curl`: the same batch with `"value":"0x00000001"` answers Success.
 
 ### D3. Enumeration names in JSON responses that the library cannot read
 
-**What happens.** Four responses carry an enumeration written with a name that
+**What happens.** Five responses carry an enumeration written with a name that
 is neither the normalized one nor a hexadecimal string. The library reports
-`not a KMIP message` and the check is counted as "transport error".
+`not a KMIP message` and the check is counted as "library error" (the
+response cannot be read).
 
 | Where | Name sent by the server | Normalized name | Check |
 |---|---|---|---|
@@ -260,26 +273,29 @@ is neither the normalized one nor a hexadecimal string. The library reports
 | *Recommended Curve* of an Ed25519 or Ed448 public key | `CURVEED25519`, `CURVEED448` | none: Cosmian extension values | Key pairs, *Ed25519* and *Ed448*; *Sign*, *Ed25519* and *Ed448* |
 | *Key Format Type* of a PGP key | `OpenPgpSecretKey` | none: not a name of Spec 2.1 §11.25 "Key Format Type Enumeration" | Managed objects, *PGP Key* |
 | *Opaque Data Type* | a name | none: Spec 2.1 §11.35 defines no values, only extensions | Managed objects, *Opaque Object* |
+| *Cryptographic Algorithm* of a 3DES key | `THREE_DES` | `DES3`, which the server refuses in a request (D1) | Symmetric key generation, *3DES-168* |
 
-**Evidence.** For example `transport error at Get: not a KMIP message:
+**Evidence.** For example `library error at Get: the response cannot be read:
+not a KMIP message:
 ResponseMessage/BatchItem/ResponsePayload/PGPKey/KeyBlock/KeyFormatType:
 unknown value "OpenPgpSecretKey"`, and `.../OpaqueObject/OpaqueDataType: no
-enumeration names are known for this tag`. Over TTLV the same four checks pass,
-which shows the values themselves are readable. The first two rows are visible
-only the flexible way, because the standard way the request already fails
-with D1.
+enumeration names are known for this tag`. Over TTLV the same checks pass,
+which shows the values themselves are readable. The first two rows and the last are visible only the flexible way,
+because the standard way the request already fails with D1.
 
 **Standard.** Profiles 2.1 §5.5.1.6.7: an enumeration is a number, a
 hexadecimal string or its normalized name. Profiles 2.1 §5.5.1.1 gives `PKCS1V1_5` for "PKCS1 v1.5"
 (rule on decimals and rule on non-word characters). A value that has no name in
 the specification (an extension) can only travel as a hexadecimal string.
 
-**Verdict: Cosmian KMS** for the four. The library's tolerance for names that
+**Verdict: Cosmian KMS** for the five. The library's tolerance for names that
 differ only in underscores (K3) does not cover them: `PKCS1v15` differs from
-`PKCS1V1_5` in letter case too. One point for **KMIPKit**, minor: the failure
-is reported as a transport error (`transport::Error::Encoding`) although the
-exchange worked and the message arrived whole; the class is misleading but the
-text is exact.
+`PKCS1V1_5` in letter case too. One point for **KMIPKit**, minor: in Rust the
+failure is a variant of the transport's error (`transport::Error::Encoding`)
+although the exchange worked and the message arrived whole. Its kind,
+`ErrorKind::InvalidResponse`, is right, and is what the other languages get;
+the verification classifies by the kind since 2026-12-09, so the five reports
+say the same.
 
 ### D4. Tag name `PKCS_12FriendlyName` not recognised
 
@@ -308,7 +324,7 @@ Over TTLV the suite sends it with Cosmian's extension tag and it works. Over
 JSON with enumerations as numbers and the tag in hexadecimal the same request
 is refused with "the subject name is not found in the attributes"; with the
 tag written by name (the flexible way) it passes; the standard way it fails
-earlier (D1, `X_509`). Every
+earlier (K2, the mask of the key pair, or D1, `X_509`). Every
 check that needs a certificate made by the server fails over JSON for this
 reason (*Certify*, *Re-certify*, *Validate*, attributes of a certified
 certificate).
@@ -354,8 +370,13 @@ library reads them*; Attributes, row *Short Unique Identifier*. Each has a
 twin check that reads the response tolerantly and passes.
 
 **Evidence.** `library error at Export: the response cannot be read: Short
-Unique Identifier must be a Byte String, found a Text String`, in the eight
-configurations.
+Unique Identifier must be a Byte String, found a Text String`, the standard
+way, over TTLV. Since 2026-12-09 the report shows it as the note "the standard
+way: ...": the flexible way keeps the attribute apart
+(`UnreadableAttributes::Keep`), so *Export* and *Get Attributes* pass that
+way, and the check of row *Short Unique Identifier* that asks for the
+attribute itself finds nothing ("wrong result: Get Attributes returns
+None").
 
 **Effect.** With this server, `client.export(..)` and `client.get_attributes(..)`
 without a list of attributes cannot be used: every object has the attribute.
@@ -377,7 +398,10 @@ are accepted from the client as Interval and returned as Long Integer.
 
 **Evidence.** `library error at Get Attributes: the response cannot be read:
 Protection Period must be a Interval, found a Long Integer` (the same for the
-other two, in KMIP 2.1), in every configuration.
+other two, in KMIP 2.1), the standard way. The report shows it as the note
+"the standard way: ..." next to the flexible way's outcome, "wrong result:
+Get Attributes does not return the attribute": kept apart, it is not among
+those read.
 
 **Standard.** Spec 2.1 §4.43 (*Protection Period*), §4.51 (*Rotate Interval*)
 and §4.54 (*Rotate Offset*) give the type Interval. Spec 2.0 §4.43 for
@@ -748,7 +772,7 @@ already handles them.
 | # | Deviation | Verdict | Handling |
 |---|---|---|---|
 | K1 | A KMIP 3.0 request is answered with a message whose header says 3.0 and whose layout is 2.x. | **Cosmian KMS** | `Client::negotiate` falls back (`client/mod.rs`). |
-| K2 | JSON: masks written as names are rejected; numbers are required. | **Cosmian KMS** | `MaskNames::Number`, in the server's profile (`profiles/cosmian-kms/settings.csv`); until 2026-12-09 the JSON encoder always wrote masks as numbers. |
+| K2 | JSON: masks written as names are rejected; numbers are required. | **Cosmian KMS** | `MaskNames::Number`, in the server's profile (`profiles/cosmian-kms/settings.csv`); until 2026-12-09 the JSON encoder always wrote masks as numbers. Since then the verification's standard way writes names, and over JSON every check that sends a mask fails that way, by design. |
 | K3 | JSON responses: enumeration names that differ from the normalized ones in underscores (`Invalid_Message`, `SHA256`). | **Cosmian KMS** | The decoders accept them (`spec/mod.rs`). D1 is the same defect in the other direction, which the library does not handle. |
 
 ## Consistent with the documentation
@@ -783,8 +807,10 @@ the maintainers:
    this work.)
 2. **Class of the error for an unreadable JSON response** (D3): it surfaces as
    `Error::Transport(transport::Error::Encoding)` from the HTTPS transport
-   (`crates/kmipkit/src/transport/`), the same class as a broken connection,
-   whereas the same content over TTLV would be a protocol error.
+   (`crates/kmipkit/src/transport/`), the same variant as a broken connection,
+   whereas the same content over TTLV would be a protocol error. Its kind is
+   `ErrorKind::InvalidResponse`, as for TTLV, and that is what the C ABI and
+   the bindings give.
 3. **Usability, not a defect.** Big Integer fields of transparent keys are
    two's complement, as the header of `crates/kmipkit/src/protocol/objects.rs`
    documents; passing OpenSSL's unsigned bytes for a modulus with the top bit

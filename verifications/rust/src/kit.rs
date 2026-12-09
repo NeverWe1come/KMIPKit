@@ -2,6 +2,7 @@
 //! attributes, building parameters.
 
 use kmipkit::Version;
+use kmipkit::client::{CallOptions, UnreadableAttributes};
 use kmipkit::protocol::attributes::{
     Attribute, CryptographicDomainParameters, CryptographicParameters, Name, RevocationReason,
 };
@@ -419,6 +420,17 @@ fn tolerable(item: &Ttlv, version: Version) -> Ttlv {
     }
 }
 
+/// Sends a request and gives the fields of the response payload as the
+/// server sent them, unread.
+///
+/// They arrive whole the flexible way too: with `UnreadableAttributes::Keep`
+/// the library would set apart, before the check reads them, the very
+/// attributes a check reads by hand for.
+pub fn send_raw<O: Operation>(s: &mut Session, step: &str, request: O) -> Checked<Vec<Ttlv>> {
+    let whole = CallOptions::new().unreadable_attributes(UnreadableAttributes::Fail);
+    Ok(s.send_with(step, &Raw(request), &whole)?.0)
+}
+
 /// Sends a request and reads the response after [`tolerable`] has rewritten
 /// it.
 pub fn send_tolerant<O: Operation + Clone>(
@@ -426,7 +438,7 @@ pub fn send_tolerant<O: Operation + Clone>(
     step: &str,
     request: &O,
 ) -> Checked<O::Response> {
-    let fields = s.send(step, &Raw(request.clone()))?.0;
+    let fields = send_raw(s, step, request.clone())?;
     let version = s.version();
     let fields: Vec<Ttlv> = fields
         .iter()

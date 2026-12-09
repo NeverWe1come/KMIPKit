@@ -3,7 +3,7 @@
 
 use std::fmt;
 
-use kmipkit::client::Call;
+use kmipkit::client::{Call, CallOptions};
 use kmipkit::client::{EnumerationNames, ExtensionNames, MaskNames, UnreadableAttributes};
 use kmipkit::protocol::attributes::RevocationReason;
 use kmipkit::protocol::credential::Credential;
@@ -13,7 +13,7 @@ use kmipkit::spec::{ResultReason, RevocationReasonCode};
 use kmipkit::transport::Encoding;
 use kmipkit::transport::tls::TlsConfig;
 use kmipkit::ttlv::Ttlv;
-use kmipkit::{Client, Error, Version};
+use kmipkit::{Client, Error, ErrorKind, Version};
 
 use crate::options::{self, option};
 
@@ -355,6 +355,22 @@ fn reason_name(reason: Option<protocol::Enumerated<ResultReason>>) -> String {
     reason.map_or_else(|| "no Result Reason".into(), |reason| reason.to_string())
 }
 
+/// Whether an error of this kind is a failure to exchange the message: the
+/// connection, TLS, HTTP or its settings. What arrived and is not KMIP
+/// ([`ErrorKind::InvalidResponse`], a transport error in Rust's [`Error`]
+/// when JSON or XML cannot be read) is a response that cannot be read, as
+/// the other languages, which have only the kind, see it.
+fn is_transport_failure(kind: ErrorKind) -> bool {
+    matches!(
+        kind,
+        ErrorKind::Configuration
+            | ErrorKind::Connection
+            | ErrorKind::Timeout
+            | ErrorKind::Tls
+            | ErrorKind::Http
+    )
+}
+
 fn classify(step: &str, error: Error, encoding: bool) -> Outcome {
     let step = step.to_string();
     match error {
@@ -369,7 +385,7 @@ fn classify(step: &str, error: Error, encoding: bool) -> Outcome {
         Error::InvalidRequest(protocol::Error::NotInVersion { what, version }) => {
             Outcome::NotInVersion(format!("{what} does not exist in KMIP {version}"))
         }
-        Error::Transport(error) => Outcome::Transport {
+        error if is_transport_failure(error.kind()) => Outcome::Transport {
             step,
             error: error.to_string(),
         },
@@ -475,17 +491,27 @@ impl Session {
 
     /// Sends a request built by hand.
     pub fn send<O: Operation>(&mut self, step: &str, request: &O) -> Checked<O::Response> {
+        self.send_with(step, request, &CallOptions::new())
+    }
+
+    /// Sends a request built by hand, with settings of its own.
+    pub fn send_with<O: Operation>(
+        &mut self,
+        step: &str,
+        request: &O,
+        options: &CallOptions,
+    ) -> Checked<O::Response> {
         let version = self.version();
         if let Err(error) = request.encode(version) {
             return Err(Fail(classify(step, Error::InvalidRequest(error), true)));
         }
-        let result = self.client()?.send(request);
+        let result = self.client()?.send_with(request, options);
         self.settle(step, result)
     }
 
     fn settle<T>(&mut self, step: &str, result: Result<T, Error>) -> Checked<T> {
         result.map_err(|error| {
-            if matches!(error, Error::Transport(_)) {
+            if is_transport_failure(error.kind()) {
                 // The connection may be unusable: the next request opens
                 // another.
                 self.client = None;
@@ -534,7 +560,9 @@ impl Session {
     /// The check is tried the standard way. If it does not pass, it is
     /// tried again the flexible way, from the start and on a new
     /// connection: passing either way is passing (the record says which),
-    /// and only failing both is failing.
+    /// and only failing both is failing. Then the record is the flexible
+    /// way's, the furthest the check got (the server could read what it was
+    /// sent), and the standard way's failure is a note if it was another.
     pub fn check(
         &mut self,
         area: Area,
@@ -555,16 +583,16 @@ impl Session {
         // What the standard does not have in this version, no option adds.
         if !outcome.is_pass() && !matches!(outcome, Outcome::NotInVersion(_)) {
             self.clean_up();
-            let standard_notes = std::mem::take(&mut self.notes);
+            self.notes.clear();
             self.way = Way::Flexible;
             self.client = None;
             match body(self) {
                 Ok(()) => outcome = Outcome::Flexible(Box::new(outcome)),
                 Err(Fail(flexible)) => {
-                    self.notes = standard_notes;
                     if flexible != outcome {
-                        self.notes.push(format!("the flexible way: {flexible}"));
+                        self.notes.push(format!("the standard way: {outcome}"));
                     }
+                    outcome = flexible;
                 }
             }
             self.clean_up();
@@ -683,5 +711,92 @@ impl Payload for Fields {
 
     fn decode(fields: &[Ttlv], _version: Version) -> Result<Self, protocol::Error> {
         Ok(Fields(fields.to_vec()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kmipkit::transport;
+
+    fn session() -> Session {
+        Session::new(Config {
+            version: Version::V2_1,
+            transport: Transport::JsonHttps,
+        })
+    }
+
+    fn refused() -> Fail {
+        Fail(Outcome::Refused {
+            step: "Create".into(),
+            reason: "Invalid Message".into(),
+            message: "a mask by name".into(),
+        })
+    }
+
+    #[test]
+    fn when_both_ways_fail_the_flexible_way_is_recorded() {
+        let mut s = session();
+        s.check(Area::Operation, "Certify", "a variant", "sent", |s| {
+            if s.flexible() {
+                s.note("what the server answered");
+                Err(Fail::wrong("the subject name is not found"))
+            } else {
+                s.note("a note of the standard way");
+                Err(refused())
+            }
+        });
+        let record = &s.records[0];
+        assert_eq!(
+            record.outcome,
+            Outcome::Wrong("the subject name is not found".into())
+        );
+        assert_eq!(
+            record.notes,
+            [
+                "what the server answered",
+                "the standard way: server refuses Create: Invalid Message: a mask by name",
+            ]
+        );
+    }
+
+    #[test]
+    fn when_both_ways_fail_the_same_there_is_no_note() {
+        let mut s = session();
+        s.check(Area::Operation, "Archive", "a variant", "sent", |_| {
+            Err(refused())
+        });
+        assert_eq!(s.records[0].outcome, refused().0);
+        assert!(s.records[0].notes.is_empty());
+    }
+
+    #[test]
+    fn passing_only_the_flexible_way_keeps_the_standard_way() {
+        let mut s = session();
+        s.check(Area::Operation, "Create", "a variant", "sent", |s| {
+            if s.flexible() { Ok(()) } else { Err(refused()) }
+        });
+        assert_eq!(
+            s.records[0].outcome,
+            Outcome::Flexible(Box::new(refused().0))
+        );
+    }
+
+    /// The other languages have only the kind of an error: a response
+    /// that is not KMIP is one that cannot be read, in all of them.
+    #[test]
+    fn errors_are_classified_by_their_kind() {
+        let unreadable = Error::Transport(transport::Error::Encoding("x".into()));
+        assert_eq!(unreadable.kind(), ErrorKind::InvalidResponse);
+        assert_eq!(
+            classify("Get", unreadable, false).to_string(),
+            "library error at Get: the response cannot be read: not a KMIP message: x"
+        );
+        let lost = Error::Transport(transport::Error::Io(
+            std::io::ErrorKind::ConnectionReset.into(),
+        ));
+        assert_eq!(classify("Get", lost, false).kind(), "transport error");
+        let status = Error::Transport(transport::Error::Http("404".into()));
+        assert_eq!(classify("Get", status, false).kind(), "transport error");
     }
 }

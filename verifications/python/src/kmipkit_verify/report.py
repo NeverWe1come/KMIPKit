@@ -374,8 +374,8 @@ def render(run: Run) -> str:
     w(
         ". Passing either way counts as "
         "compatible, and the outcome says which; a check fails only if both ways fail, and then "
-        "the outcome shown is that of the standard way (with a note if the flexible way failed "
-        "differently).\n\n"
+        "the outcome shown is that of the flexible way, the furthest the check got, with the "
+        'standard way\'s failure as a note ("the standard way: ...") when it was another.\n\n'
     )
     w(
         "| Configuration | Checks | Pass | Pass, flexible only | Server refuses | Library "

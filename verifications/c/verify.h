@@ -286,7 +286,9 @@ typedef bool check_body(session *s, const void *argument);
  * The check is tried the standard way. If it does not pass, it is tried
  * again the flexible way, from the start and on a new connection: passing
  * either way is passing (the record says which), and only failing both is
- * failing. */
+ * failing. Then the record is the flexible way's, the furthest the check got
+ * (the server could read what it was sent), and the standard way's failure is
+ * a note if it was another. */
 void check(session *s, area a, const char *row, const char *variant, const char *sent,
            check_body *body, const void *argument);
 

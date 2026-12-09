@@ -20,7 +20,7 @@ use kmipkit::spec::{
 use kmipkit::ttlv::{Ttlv, Value};
 
 use super::operations::self_signed;
-use crate::harness::{Area, Checked, Fail, Outcome, Raw, Session, ensure};
+use crate::harness::{Area, Checked, Fail, Outcome, Session, ensure};
 use crate::kit::{self, cipher_usage};
 use crate::local;
 
@@ -788,7 +788,7 @@ fn special_cases(s: &mut Session) {
                 unique_identifier: Some(id.clone()),
                 attribute_references: vec![Tag::RotateName.into()],
             };
-            let fields = s.send("Get Attributes", &Raw(request))?.0;
+            let fields = kit::send_raw(s, "Get Attributes", request)?;
             let found = fields
                 .iter()
                 .filter_map(|field| field.child(Tag::RotateName))

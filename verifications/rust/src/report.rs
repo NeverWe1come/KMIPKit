@@ -402,8 +402,8 @@ pub fn render(run: &Run<'_>) -> String {
          the other form the Profiles define), `UnreadableAttributes::Keep` (a response is read without the attributes that are not as \
          KMIP defines them, which are kept apart){vendor}. Passing either way counts as \
          compatible, and the outcome says which; a check fails only if both ways fail, and then \
-         the outcome shown is that of the standard way (with a note if the flexible way failed \
-         differently).\n"
+         the outcome shown is that of the flexible way, the furthest the check got, with the \
+         standard way's failure as a note (\"the standard way: ...\") when it was another.\n"
     )
     .unwrap();
     writeln!(

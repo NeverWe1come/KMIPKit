@@ -84,11 +84,9 @@ why and returns false, and the body returns false in turn.
 
 The catalogue is the same, check for check, and so are the outcomes: against
 Cosmian KMS 5.30.0 the two reports have the same numbers in every
-configuration ([`docs/interop.md`](../../docs/interop.md)). What differs is
-how a few things are said, because the C ABI gives them differently.
+configuration, and the same lines but for the notes
+([`docs/interop.md`](../../docs/interop.md)). What differs is how a note
+prints a value, because the C ABI gives it differently:
 
-- **A message that is not KMIP** (an enumeration name the library does not
-  know, over JSON) is reported as a library error; the Rust battery calls it a
-  transport error. The ABI gives it the status of an unreadable response.
 - **Notes that print a value** show it as the ABI describes it
   (`State: Active`), not as Rust's `Debug` does (`State(Known(Active))`).

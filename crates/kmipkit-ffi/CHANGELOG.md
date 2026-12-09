@@ -64,3 +64,9 @@ The first release, not yet made. ABI 1. What it has:
 - Masks are written by the names of their bits in JSON
   (`"Encrypt|Decrypt"`); they were numbers. `KMIP_MASK_NAMES_NUMBER`, or
   the profile of Cosmian KMS, writes numbers.
+
+### Fixed
+
+- A request of a structure the connection's KMIP version does not have
+  fails naming that structure (`Constraints does not exist in KMIP 2.0`),
+  as in Rust; before, it named the first field inside it (`Constraint`).

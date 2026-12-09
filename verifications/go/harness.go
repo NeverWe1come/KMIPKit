@@ -625,7 +625,9 @@ func (s *session) attempt(body checkBody) outcome {
 // The check is tried the standard way. If it does not pass, it is tried
 // again the flexible way, from the start and on a new connection: passing
 // either way is passing (the record says which), and only failing both is
-// failing.
+// failing. Then the record is the flexible way's, the furthest the check got
+// (the server could read what it was sent), and the standard way's failure is
+// a note if it was another.
 func (s *session) check(a area, row, variant, sent string, body checkBody) {
 	only := option("only")
 	s.ran = only == "" || strings.Contains(row, only)
@@ -637,7 +639,6 @@ func (s *session) check(a area, row, variant, sent string, body checkBody) {
 	// What the standard does not have in this version, no option adds.
 	if !result.isPass() && result.kind != outcomeNotInVersion {
 		s.cleanUp()
-		standardNotes := s.notes
 		s.notes = nil
 		s.way = wayFlexible
 		s.dropClient()
@@ -646,10 +647,13 @@ func (s *session) check(a area, row, variant, sent string, body checkBody) {
 			result = outcome{kind: outcomeFlexible,
 				text: "pass only the flexible way; the standard way: " + result.text}
 		} else {
-			s.notes = standardNotes
+			// Both ways fail: the record is the flexible way's, the furthest
+			// the check got, and the standard way's failure a note if it was
+			// another.
 			if flexible.kind != result.kind || flexible.text != result.text {
-				s.note("the flexible way: %s", flexible.text)
+				s.note("the standard way: %s", result.text)
 			}
+			result = flexible
 		}
 		s.cleanUp()
 		s.way = wayStandard

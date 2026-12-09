@@ -103,17 +103,11 @@ vectors of its standard, rather than adding a dependency:
 
 The catalogue is the same, check for check, and so are the outcomes: against
 Cosmian KMS 5.30.0 the three reports have the same numbers in every
-configuration. Like the C battery, it says a few things differently from the
-Rust one, because the C ABI under the binding gives them differently:
+configuration. Like the C battery, it says one thing differently from the
+Rust one, because the C ABI under the binding gives it differently:
 
-- **A message that is not KMIP** (an enumeration name the library does not
-  know, over JSON) is reported as a library error; the Rust battery calls it a
-  transport error.
 - **Notes that print a value** show it as the ABI describes it
   (`State: Active`), not as Rust's `Debug` does (`State(Known(Active))`).
-- **The name of a tag in a "not in this version" note** is the one the C
-  ABI's check gives (`Constraint does not exist in KMIP 2.0`; Rust:
-  `Constraints`).
 
 Against the C battery's report, the Java one differs only in the values the
 server makes anew each run (dates, random bytes) and the line that names the

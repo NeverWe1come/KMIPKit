@@ -35,10 +35,14 @@ of KMIP's test cases, and `MaskNames::Number`, in the profile, writes numbers.
 The `INTEROP` blocks named below now point to the profile's rows.
 
 The suite now tries every check the standard way and, if that does not pass,
-the flexible way (the three options on); the results report marks which one
-passed. Measured: over JSON, 218 (KMIP 2.0) and 224 (2.1) checks pass the
-standard way and 394 and 400 counting the flexible way; over TTLV, 396 and
-402, and 398 and 404.
+the flexible way (the options on, `MaskNames::Number` among them); the
+results report marks which one passed, and when both fail it shows the
+flexible way's outcome. Measured on 2026-12-08, when masks were still written
+as numbers by default: over JSON, 218 (KMIP 2.0) and 224 (2.1) checks passed
+the standard way and 394 and 400 counting the flexible way. On 2026-12-09,
+with masks by name by default: over JSON, 32 and 34 pass the standard way,
+since nearly every check sends a mask, and still 394 and 400 counting the
+flexible way; over TTLV, 396 and 402, and 398 and 404, as before.
 
 Not done: D3 options A and C. The issues were filed as
 <https://github.com/Cosmian/kms/issues/1674>; what Cosmian answered is in
@@ -100,8 +104,10 @@ The third one covers reading only. Its counterpart for writing is D1.
 **Problem.** Cosmian rejects `"SHA_256"`, `"PKCS_8"`, `"X_509"`, `"P_256"`...,
 which are the names Profiles 2.1 §5.5.1.1 prescribes. It accepts the number,
 the hexadecimal string, and the name without the underscore. About 160 of the
-checks of each configuration fail over JSON for this reason alone (the
-difference between the *Pass* and *Pass, flexible only* columns of the results).
+checks of each configuration failed over JSON for this reason alone in the run
+of 2026-12-08, when masks were written as numbers (the *Pass, flexible only*
+column then; since masks are written by name by default, that column also
+counts every check that sends a mask, K2).
 
 **Library change, option A (recommended): write enumerations as hexadecimal
 strings in JSON.**

@@ -22,7 +22,9 @@ pub(crate) type Result<T> = std::result::Result<T, Error>;
 pub trait Item: Sized {
     /// Writes the value as an item with tag `tag`.
     fn encode(&self, tag: Tag, version: Version) -> std::result::Result<Ttlv, Error>;
-    /// Reads the value from `item`, whose tag must be `tag`.
+    /// Reads the value from `item`, whose tag must be `tag`. As in
+    /// [`Item::encode`], a structure whose `tag` `version` does not have is
+    /// an [`Error::NotInVersion`] that names it, not one of its fields.
     fn decode(item: &Ttlv, tag: Tag, version: Version) -> std::result::Result<Self, Error>;
 }
 
@@ -75,7 +77,10 @@ pub(crate) struct Reader<'a> {
 }
 
 impl<'a> Reader<'a> {
-    /// Starts reading `item`, which must be a structure with tag `tag`.
+    /// Starts reading `item`, which must be a structure with tag `tag`, a tag
+    /// of `version`. A structure is read as [`Writer::new`] writes it: its
+    /// own tag is checked before its fields, so that a structure the version
+    /// does not have is reported by its name, not by its first field's.
     pub(crate) fn new(item: &'a Ttlv, tag: Tag, version: Version) -> Result<Reader<'a>> {
         if item.tag != tag {
             return Err(Error::WrongTag {
@@ -83,6 +88,7 @@ impl<'a> Reader<'a> {
                 found: item.tag,
             });
         }
+        check_version(tag, version)?;
         Ok(Reader {
             parent: item.tag,
             version,
@@ -388,5 +394,41 @@ pub(crate) fn date_time_extended(item: &Ttlv) -> Result<i64> {
     match item.value {
         Value::DateTimeExtended(value) => Ok(value),
         _ => Err(wrong_type(item, ItemType::DateTimeExtended)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::protocol::operations::{Constraint, Constraints};
+
+    /// *Constraints* and the *Constraint* in it are both KMIP 2.1: writing
+    /// and reading say so by the name of the structure, the same in both
+    /// directions (the C ABI reads what C gives it).
+    #[test]
+    fn a_structure_the_version_lacks_is_named_by_its_own_tag() {
+        let constraints = Constraints {
+            constraints: vec![Constraint::default()],
+        };
+        let item = constraints
+            .encode(Tag::Constraints, Version::V2_1)
+            .expect("KMIP 2.1 has it");
+        let written = constraints
+            .encode(Tag::Constraints, Version::V2_0)
+            .map(drop);
+        let read = Constraints::decode(&item, Tag::Constraints, Version::V2_0).map(drop);
+        for result in [written, read] {
+            match result {
+                Err(Error::NotInVersion { what, version }) => {
+                    assert_eq!(what, "Constraints");
+                    assert_eq!(version, Version::V2_0);
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+        assert_eq!(
+            Constraints::decode(&item, Tag::Constraints, Version::V2_1).expect("read"),
+            constraints
+        );
     }
 }

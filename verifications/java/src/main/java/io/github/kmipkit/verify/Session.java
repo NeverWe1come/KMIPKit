@@ -282,7 +282,9 @@ public final class Session {
      * <p>The check is tried the standard way. If it does not pass, it is
      * tried again the flexible way, from the start and on a new connection:
      * passing either way is passing (the record says which), and only failing
-     * both is failing.
+     * both is failing. Then the record is the flexible way's, the furthest the
+     * check got (the server could read what it was sent), and the standard
+     * way's failure is a note if it was another.
      *
      * @param area the table
      * @param row its row; --only skips the checks whose row does not contain it
@@ -301,7 +303,6 @@ public final class Session {
         // What the standard does not have in this version, no option adds.
         if (!result.isPass() && result.kind() != Outcome.Kind.NOT_IN_VERSION) {
             cleanUp();
-            List<String> standardNotes = notes;
             notes = new ArrayList<>();
             way = Way.FLEXIBLE;
             dropClient();
@@ -309,10 +310,13 @@ public final class Session {
             if (flexible.isPass()) {
                 result = Outcome.flexible(result);
             } else {
-                notes = standardNotes;
+                // Both ways fail: the record is the flexible way's, the
+                // furthest the check got, and the standard way's failure a
+                // note if it was another.
                 if (!flexible.equals(result)) {
-                    note("the flexible way: " + flexible.text());
+                    note("the standard way: " + result.text());
                 }
+                result = flexible;
             }
             cleanUp();
             way = Way.STANDARD;

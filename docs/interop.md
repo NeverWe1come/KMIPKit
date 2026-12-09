@@ -124,7 +124,8 @@ is by default, strictly what KMIP says), and, only if that does not pass,
 [the section above](#standard-first-flexible-on-request), and the vendor's
 names when it is given). A check that passes
 either way counts as compatible, and the report says which; it fails only if
-both ways fail.
+both ways fail, and then the report shows the flexible way's outcome, the
+furthest the check got, with the standard way's failure as a note.
 
 The same verification exists in C, Java, Python and Go, written with each
 language's library, with the same options and the same report:
@@ -181,11 +182,11 @@ needs nothing else.
 | In JSON, the server rejects every normalized enumeration name that has an underscore (`SHA_256`, `PKCS_8`, `X_509`, `P_256`): discrepancy D1 of the [full report](interop/cosmian-kms-5.30.0-discrepancies.md). It reads the numbers. | **Setting:** `EnumerationNames::Hexadecimal` writes every enumeration value as its number in hexadecimal, which the Profiles define too. | `enumeration_names` |
 | *Certify* reads the subject only from a structure with a tag of its own (`540001`, *Certificate Attributes*); in JSON, only when that tag is written by name, not in hexadecimal as the Profiles say. Its JSON responses name its own enumeration values (`CURVEED25519`). | Not an accommodation of the standard code: the items are in `vendors/cosmian/`, used through `vendors::cosmian` ([vendors.md](vendors.md)). In JSON, `.vendor(cosmian::version(5, 30, 0))` reads the names (the profile tells it) and `.extension_names(ExtensionNames::ByName)` writes them. | `extension_names` |
 | The TLS port keeps the connection open after a response. | Nothing: the client reuses it. | none needed |
+| In JSON, a *Unique Identifier* written as the Enumeration `IDPlaceholder` is taken for the text of an identifier ("object not found for identifier IDPlaceholder"). In TTLV the same request works, and in JSON so does leaving the identifier out (valid in KMIP 2.x only). | The same setting: with `EnumerationNames::Hexadecimal` the placeholder travels as `"0x00000001"` and the server takes it. By default `a_batch_creates_activates_and_reads_a_key` fails over JSON for this reason (discrepancy D2). | `enumeration_names` |
+| Attributes that are not as KMIP defines them in the answer to an ordinary *Get Attributes* or *Export*: *Short Unique Identifier* as a Text String, *Rotate Interval* and others as a Long Integer, KMIP 2.1 attributes in a 2.0 response (D6, D7, D9). | **Setting:** `UnreadableAttributes::Keep` reads the response without them and keeps them in `unread_attributes`. By default the response fails. | `unreadable_attributes` |
 
 When the server refuses a request for one of these reasons, the hint of the
 error ([diagnostics](diagnostics.md)) names the setting and the profile.
-| In JSON, a *Unique Identifier* written as the Enumeration `IDPlaceholder` is taken for the text of an identifier ("object not found for identifier IDPlaceholder"). In TTLV the same request works, and in JSON so does leaving the identifier out (valid in KMIP 2.x only). | The same setting: with `EnumerationNames::Hexadecimal` the placeholder travels as `"0x00000001"` and the server takes it. By default `a_batch_creates_activates_and_reads_a_key` fails over JSON for this reason (discrepancy D2). | `enumeration_names` |
-| Attributes that are not as KMIP defines them in the answer to an ordinary *Get Attributes* or *Export*: *Short Unique Identifier* as a Text String, *Rotate Interval* and others as a Long Integer, KMIP 2.1 attributes in a 2.0 response (D6, D7, D9). | **Setting:** `UnreadableAttributes::Keep` reads the response without them and keeps them in `unread_attributes`. By default the response fails. | `unreadable_attributes` |
 
 The quick tests do not exercise key pairs, signatures, MAC, certificates,
 attribute changes, *Export*/*Import*, *Re-key* or split keys against this
@@ -220,16 +221,18 @@ is how the C ABI is checked against a real server: `kmipkit-verify-c`
 (built with `cargo build -p kmipkit-ffi && make -C verifications/c`) takes
 the same options and writes the same report. Against Cosmian KMS 5.30.0
 both give the same numbers in each of the six configurations (of 3216
-checks, 2038 pass the standard way and 360 more only the flexible way); the reports differ only in
-how some notes print a value and in three messages the C ABI words as an
-unreadable response where Rust says transport error.
+checks, 1662 pass the standard way and 736 more only the flexible way: over
+JSON the library writes masks by name by default, which this server
+refuses, and its profile writes numbers); the reports are the same line for
+line, but for how some notes print a value.
 
 The bindings are checked the same way: [`verifications/java`](../verifications/java/README.md),
 [`verifications/python`](../verifications/python/README.md) and
 [`verifications/go`](../verifications/go/README.md) are the same battery
 written with each binding, with the same options and report. Against Cosmian
-KMS 5.30.0 the three give the numbers of Rust and C in the six
-configurations, and the text of the C report.
+KMS 5.30.0 the three give the report of Rust and C in the six
+configurations, and the text of the C report, notes included, but for the
+values the server makes anew in each run (dates, random bytes).
 
 ## Marking code written for a server
 

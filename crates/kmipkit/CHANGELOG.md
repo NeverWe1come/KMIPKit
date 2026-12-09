@@ -74,3 +74,8 @@ The first release, not yet made. What it has:
   JSON and XML are written now applies to every call after it, also one
   that says nothing of its own and the connections opened again; before,
   only a call with a setting of its own used it.
+- `Item::decode` of a structure whose tag the version does not have fails
+  with `Error::NotInVersion` naming that structure, as `Item::encode` does;
+  before, it named its first field (`Constraint` for a *Constraints* of KMIP
+  2.0). The C ABI reads what C gives it this way, so C and the bindings
+  now say what Rust says.

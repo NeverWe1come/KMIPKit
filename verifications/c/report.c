@@ -585,8 +585,8 @@ char *report_render(const run *r)
         w,
         ". Passing either way counts as "
         "compatible, and the outcome says which; a check fails only if both ways fail, and then "
-        "the outcome shown is that of the standard way (with a note if the flexible way failed "
-        "differently).\n\n");
+        "the outcome shown is that of the flexible way, the furthest the check got, with the "
+        "standard way's failure as a note (\"the standard way: ...\") when it was another.\n\n");
     text_add(w, "| Configuration | Checks | Pass | Pass, flexible only | Server refuses | Library "
                 "error | Wrong result | Not in this version | Transport error |\n"
                 "|---|---:|---:|---:|---:|---:|---:|---:|---:|\n");

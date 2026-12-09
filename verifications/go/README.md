@@ -104,14 +104,8 @@ configuration. Its text is that of the C battery's report, line for line,
 but for the dates and random bytes the server returns; with the Rust one it
 differs where the C battery's does, because both are on the C ABI:
 
-- **A message that is not KMIP** (an enumeration name the library does not
-  know, over JSON) is reported as a library error; the Rust battery calls it
-  a transport error.
 - **Notes that print a value** show it as the library describes it
   (`State: Active`), not as Rust's `Debug` does (`State(Known(Active))`).
-- **A request of a later version** names the field the library refuses
-  (`Constraint does not exist in KMIP 2.0`), where Rust names the structure
-  (`Constraints`).
 - **A batch.** Adding a request to a batch cannot fail in Go (a batch is Go
   values until it is sent), so a request the library cannot write is
   refused when the batch is sent; the step and the outcome are the same.

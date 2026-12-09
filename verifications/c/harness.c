@@ -812,9 +812,7 @@ void check(session *s, area a, const char *row, const char *variant, const char 
     /* What the standard does not have in this version, no option adds. */
     if (!outcome_is_pass(&result) && result.kind != OUTCOME_NOT_IN_VERSION) {
         clean_up(s);
-        strings standard_notes = s->notes;
-        s->notes.items = NULL;
-        s->notes.count = 0;
+        strings_free(&s->notes);
         s->way = WAY_FLEXIBLE;
         drop_client(s);
         outcome flexible = attempt(s, body, argument);
@@ -823,16 +821,18 @@ void check(session *s, area a, const char *row, const char *variant, const char 
                               format_text("pass only the flexible way; the standard way: %s",
                                           result.text)};
             outcome_free(&result);
+            outcome_free(&flexible);
             result = passed;
-            strings_free(&standard_notes);
         } else {
-            strings_free(&s->notes);
-            s->notes = standard_notes;
+            /* Both ways fail: the record is the flexible way's, the furthest
+             * the check got, and the standard way's failure a note if it was
+             * another. */
             if (!outcome_equal(&flexible, &result)) {
-                note(s, "the flexible way: %s", flexible.text);
+                note(s, "the standard way: %s", result.text);
             }
+            outcome_free(&result);
+            result = flexible;
         }
-        outcome_free(&flexible);
         clean_up(s);
         s->way = WAY_STANDARD;
         drop_client(s);

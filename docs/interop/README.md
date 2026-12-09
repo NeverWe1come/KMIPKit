@@ -13,11 +13,11 @@ One server has been verified so far.
 | | |
 |---|---|
 | Server | Cosmian KMS 5.30.0, the Docker image, non-FIPS build, mutual TLS |
-| When | 2026-12-07 and 2026-12-08 |
+| When | 2026-12-07 to 2026-12-09 |
 | KMIP versions | 2.0 and 2.1. The server does not offer 3.0. |
 | Transports and encodings | TTLV over TLS, TTLV over HTTPS, JSON over HTTPS. The server offers no XML, and JSON only over HTTPS. |
 | Checks | 536 in each of the six configurations: 3216 |
-| Pass | 2398: 2038 with the library as it is by default, and 360 more only with the options that adapt it to a server (almost all of those over JSON) |
+| Pass | 2398: 1662 with the library as it is by default, and 736 more only with the options that adapt it to a server (all but 8 of those over JSON, where the server refuses masks written by name, the library's default) |
 | Do not pass | 818. Most are features Cosmian documents as missing and refuses cleanly, or things the KMIP version does not define; the rest are the 24 discrepancies below. |
 | Defects of the library found | None that contradicts the standard |
 
@@ -34,8 +34,9 @@ What this says about the library, and what it does not:
   each other on every operation the server documents as supported.
 - Over JSON, the library as it is by default is of little use against this
   version of the server, which does not read the standard names that have
-  an underscore; with `EnumerationNames::Hexadecimal`, a form the KMIP
-  Profiles also define, the results come close to those of TTLV. The
+  an underscore nor masks written by name; with `EnumerationNames::Hexadecimal`
+  and `MaskNames::Number`, forms the KMIP Profiles also define, the results
+  come close to those of TTLV. The
   server's profile, `profiles::cosmian_kms("5.30.0")`, sets that and the
   rest it needs ([profiles.md](../profiles.md)).
 - KMIP 3.0 and XML have not met a real server.
@@ -43,7 +44,7 @@ What this says about the library, and what it does not:
   another report.
 
 The same verification written in C, Java, Python and Go gives the same
-numbers against this server
+report against this server, line for line but for the notes
 ([interop.md](../interop.md#the-complete-verification)).
 
 ## Verifying another server
