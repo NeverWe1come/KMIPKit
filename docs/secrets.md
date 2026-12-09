@@ -83,9 +83,12 @@ erases) or a slice or array (which it copies: the original is the caller's).
   the slice or array a `Secret` was built from.
 - **OpenSSL's memory**: TLS records and the parsed private key. OpenSSL
   cleanses its own buffers when it frees them.
-- **The copy the `openssl` crate makes of a password**: it turns the
-  PKCS#12 password and the passphrase of a PEM key into a `CString` to give
-  them to OpenSSL, and frees it without erasing it.
+- **The copy the `openssl` crate makes of a PKCS#12 password**: it turns it
+  into a `CString` to give it to OpenSSL, and frees it without erasing it.
+  Avoiding it would need `unsafe` code in the library, which the library
+  does not have ([security](evaluating/security.md)). The passphrase of a
+  PEM key has no such copy: the library writes it straight into OpenSSL's
+  buffer, which OpenSSL cleanses.
 - **JSON and XML**: the text is built in strings that grow, and parsed by
   `serde_json` and `roxmltree`, which keep their own copies. The final text
   is erased; those intermediate copies are not. Use TTLV where this matters.

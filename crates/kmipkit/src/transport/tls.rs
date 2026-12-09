@@ -492,7 +492,16 @@ fn private_key(pem: &[u8], passphrase: Option<&str>) -> Result<PKey<Private>, Er
             "the passphrase of the private key contains a NUL character".into(),
         ));
     }
-    PKey::private_key_from_pem_passphrase(pem, passphrase.as_bytes()).map_err(|error| {
+    // The passphrase is written straight into OpenSSL's own buffer, which
+    // OpenSSL cleanses: `private_key_from_pem_passphrase` would first copy
+    // it into a `CString` that is freed without being erased.
+    let read = PKey::private_key_from_pem_callback(pem, |buffer| {
+        let bytes = passphrase.as_bytes();
+        let room = buffer.get_mut(..bytes.len()).ok_or_else(ErrorStack::get)?;
+        room.copy_from_slice(bytes);
+        Ok(bytes.len())
+    });
+    read.map_err(|error| {
         if encrypted {
             Error::Configuration(format!("{KEY_NOT_DECRYPTED}: {error}"))
         } else {
