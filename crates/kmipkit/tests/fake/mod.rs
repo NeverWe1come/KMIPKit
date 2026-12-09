@@ -20,7 +20,8 @@
 //! raw sends of every language read. Those two are in every answer; the
 //! other attributes of the object (*Object Type*, *State*, those it was
 //! made with and those added since) only when asked for by their
-//! *Attribute Reference*.
+//! *Attribute Reference*: by tag, or a *Vendor Attribute* by its vendor and
+//! name.
 //!
 //! Locate finds the objects that have every attribute of the request, equal
 //! (a *Name*, an *Object Type*, a *State*...), in the order they were made.
@@ -250,13 +251,14 @@ impl FakeServer {
         ];
         let all = stored.all_attributes();
         for reference in &request.attribute_references {
-            let AttributeReference::Standard(tag) = reference else {
-                continue;
-            };
-            if tag.known() == Some(Tag::CryptographicLength) {
+            if let AttributeReference::Standard(tag) = reference
+                && tag.known() == Some(Tag::CryptographicLength)
+            {
                 continue;
             }
-            let asked = all.iter().filter(|attribute| attribute.tag() == *tag);
+            let asked = all
+                .iter()
+                .filter(|attribute| refers_to(reference, attribute));
             attributes.extend(asked.cloned());
         }
         let response = GetAttributesResponse {
@@ -441,7 +443,9 @@ impl FakeServer {
     }
 
     /// Removes the instance equal to *Current Attribute*, or every instance
-    /// of the standard attribute of *Attribute Reference*.
+    /// of the attribute of *Attribute Reference*: a standard attribute (or
+    /// one with a vendor's tag) by its tag, a *Vendor Attribute* by its
+    /// vendor and name.
     fn delete_attribute(
         &mut self,
         fields: &[Ttlv],
@@ -457,14 +461,13 @@ impl FakeServer {
                     attributes.remove(position);
                 }
             }
-            (None, Some(AttributeReference::Standard(tag))) => {
-                attributes.retain(|attribute| attribute.tag() != *tag);
+            (None, Some(reference)) => {
+                attributes.retain(|attribute| !refers_to(reference, attribute));
             }
-            (None, _) => {
+            (None, None) => {
                 return Err((
                     ResultReason::InvalidField,
-                    "Delete Attribute needs a Current Attribute or a standard Attribute Reference"
-                        .into(),
+                    "Delete Attribute needs a Current Attribute or an Attribute Reference".into(),
                 ));
             }
         }
@@ -595,6 +598,26 @@ pub fn unreadable_attribute(id: &str) -> Ttlv {
         Tag::ShortUniqueIdentifier,
         Value::TextString(format!("short-{id}")),
     )
+}
+
+/// Whether `reference` names `attribute`: a standard reference (or one with
+/// a vendor's tag) by the attribute's tag, a vendor's reference a *Vendor
+/// Attribute* of the same vendor and name.
+fn refers_to(reference: &AttributeReference, attribute: &Attribute) -> bool {
+    match (reference, attribute) {
+        (AttributeReference::Standard(tag), _) => attribute.tag() == *tag,
+        (
+            AttributeReference::Vendor {
+                vendor_identification,
+                attribute_name,
+            },
+            Attribute::Vendor(vendor),
+        ) => {
+            vendor.vendor_identification == *vendor_identification
+                && vendor.attribute_name == *attribute_name
+        }
+        (AttributeReference::Vendor { .. }, _) => false,
+    }
 }
 
 fn not_found(id: &str) -> Failure {

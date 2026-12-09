@@ -44,7 +44,7 @@ arguments do not say. They are the same in every language.
 | `.name(text)` | the calls that take attributes | the attribute *Name*, of type *Uninterpreted Text String*; for a key pair, in the common attributes. A *Name* added to a list of attributes without its type (type 0 in C, Go, Java and Python) is the same |
 | `.usage(mask)` | *Create*, *Register* | the attribute *Cryptographic Usage Mask* |
 | `.usage(private, public)` | *Create Key Pair* | a *Cryptographic Usage Mask* in the *Private Key Attributes* and one in the *Public Key Attributes* |
-| `.attribute(tag)` | *Get Attributes* | an *Attribute Reference* to that standard attribute |
+| `.attribute(tag)` | *Get Attributes* | an *Attribute Reference* to the attribute of that tag; an *Attribute Reference* given instead of the tag is sent as it is ([a tag or an Attribute Reference](#a-tag-or-an-attribute-reference)) |
 | `delete_attribute(id, tag)` | *Delete Attribute* | the same, for the attribute to delete |
 | `.first_part()`, `.last_part()` | the cryptographic operations | *Init Indicator* true, *Final Indicator* true |
 
@@ -72,14 +72,14 @@ for those other operations are in the rustdoc of `kmipkit::Client` and in
 | `register(object)` | *Register* of the object, its type read from it | all |
 | `locate()` | *Locate*, with no condition yet | all |
 | `get(id)` | *Get* | all |
-| `get_attributes(id)` | *Get Attributes*: all of them, or those asked with `.attribute(tag)` | all |
+| `get_attributes(id)` | *Get Attributes*: all of them, or those asked with `.attribute(tag)` (a tag or an *Attribute Reference*) | all |
 | `activate(id)` | *Activate* | all |
 | `revoke(id, reason)` | *Revoke*, with a *Revocation Reason* | all |
 | `destroy(id)` | *Destroy* | all |
 | `add_attribute(id, attribute)` | *Add Attribute* | all |
 | `set_attribute(id, attribute)` | *Set Attribute* | all |
 | `modify_attribute(id, attribute)` | *Modify Attribute* | all |
-| `delete_attribute(id, tag)` | *Delete Attribute* of a standard attribute | all |
+| `delete_attribute(id, tag)` | *Delete Attribute* of an attribute, by its tag or its *Attribute Reference* | all |
 | `re_key(id)` | *Re-key* | all |
 | `re_key_key_pair(private_key_id)` | *Re-key Key Pair* | all |
 | `certify(id)` | *Certify* of a public key | all |
@@ -121,6 +121,28 @@ for those other operations are in the rustdoc of `kmipkit::Client` and in
 A batch takes requests: in Rust `call.into_request()`, in each binding the
 request its shortcut builds (each guide shows how).
 
+### A tag or an Attribute Reference
+
+Rust's `delete_attribute(id, ...)` and `.attribute(...)` of
+`get_attributes` take an `impl Into<AttributeReference>`, and every binding
+takes the same two forms:
+
+- **a tag**: the *Attribute Reference* to the attribute of that tag, a
+  standard one (*State*) or one with a tag of a vendor;
+- **an *Attribute Reference* item**, sent as it is: what names a vendor's
+  attribute by its *Vendor Identification* and *Attribute Name*, a
+  structure (Rust's `AttributeReference::Vendor`).
+
+| Language | A tag | An *Attribute Reference* item |
+|---|---|---|
+| Java | `deleteAttribute(id, Tag.STATE)`, `.attribute(Tag.STATE)`: an `int` | `deleteAttribute(id, item)`, `.attribute(item)`: an `Item` |
+| Python | `delete_attribute(id, Tag.STATE)`, `attribute_references=[Tag.STATE]`: an `int` | `delete_attribute(id, item)`, `attribute_references=[item]`: an `Item` |
+| Go | `NewDeleteAttributeRequest(id, kmipkit.TagState)`, `WithAttributeReference(kmipkit.TagState)`: a `Tag` | the same with an `*Item`; both take a `kmipkit.AttributeReference` |
+| C | `kmip_item_attribute_reference(KMIP_TAG_STATE)` | any item, built with `kmip_item_structure` |
+
+[vendors.md](vendors.md#a-vendors-attribute-by-its-vendor-and-name) has
+the structure; each binding's vendors page shows it in its language.
+
 ## Where the shortcuts are tested
 
 Each binding tests every shortcut against the test server of the
@@ -139,6 +161,5 @@ round trips with a server in memory.
 A shortcut is the same in every binding: it takes the arguments the Rust
 call takes, all of them required, and fills the same defaults. Where a
 language adds something, it is a convenience over the same request (an
-identifier as a `String` or an `Id` in Java; a tag or an item where an
-*Attribute Reference* goes, and `object_type=` for an object the library
-does not know, in Python); each binding's page says so.
+identifier as a `String` or an `Id` in Java; `object_type=` for an
+object the library does not know, in Python); each binding's page says so.

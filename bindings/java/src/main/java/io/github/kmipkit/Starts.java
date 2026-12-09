@@ -82,6 +82,15 @@ final class Starts {
         return Item.owned(reference, "the attribute reference");
     }
 
+    /**
+     * An <em>Attribute Reference</em> given as an item, sent as it is: a
+     * vendor's attribute by its <em>Vendor Identification</em> and
+     * <em>Attribute Name</em> (Rust: {@code AttributeReference::Vendor}).
+     */
+    static Item attributeReference(Item reference) {
+        return Objects.requireNonNull(reference, "attributeReference");
+    }
+
     static ActivateRequest activate(Id id) {
         return new ActivateRequest().uniqueIdentifier(required(id));
     }
@@ -121,6 +130,11 @@ final class Starts {
     static DeleteAttributeRequest deleteAttribute(Id id, int attributeTag) {
         return new DeleteAttributeRequest().uniqueIdentifier(required(id))
             .attributeReference(attributeReference(attributeTag));
+    }
+
+    static DeleteAttributeRequest deleteAttribute(Id id, Item attributeReference) {
+        return new DeleteAttributeRequest().uniqueIdentifier(required(id))
+            .attributeReference(attributeReference(attributeReference));
     }
 
     static ReKeyRequest reKey(Id id) {

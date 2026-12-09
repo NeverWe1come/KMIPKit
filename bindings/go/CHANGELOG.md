@@ -53,6 +53,15 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   given to a request it does not refine does not compile); and the methods
   `CreateAESKey` and `CreateSymmetricKey` of `Client`, `Pool` and
   `AsyncPool`. The examples and the guide use them.
+- `AttributeReference`, what `NewDeleteAttributeRequest(id, attribute)`
+  and `WithAttributeReference(attribute)` take: a `Tag`, or an `*Item`
+  that is the *Attribute Reference* itself, sent as it is. A vendor's
+  attribute named by its vendor and name (Rust's
+  `AttributeReference::Vendor`) is asked for and deleted with the
+  shortcuts, as in Rust and Python
+  ([docs/go/vendors.md](../../docs/go/vendors.md#a-vendors-attribute-by-its-vendor-and-name)).
+  A number written without a type is no longer taken there:
+  `kmipkit.Tag(0x540001)`.
 - `Pool.ValidateRequest(request, options)` and `Pool.PreviewRequest(request,
   options)`: those of `Client` and `AsyncPool`, on a connection the pool
   takes for the check and gives back; nothing is sent.

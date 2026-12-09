@@ -131,6 +131,7 @@ class ShortcutsTest {
         new Refinement("key_compression", List.of(GetCall.class), List.of(int.class)),
         new Refinement("wrapped_with", List.of(GetCall.class), List.of(Item.class)),
         new Refinement("attribute", List.of(GetAttributesCall.class), List.of(int.class)),
+        new Refinement("attribute", List.of(GetAttributesCall.class), List.of(Item.class)),
         new Refinement("compromised_at", List.of(RevokeCall.class), List.of(long.class)),
         new Refinement("replacing", List.of(ModifyAttributeCall.class), List.of(Item.class)),
         new Refinement("parameters", CRYPTOGRAPHIC, List.of(Item.class)),
@@ -241,6 +242,12 @@ class ShortcutsTest {
             CryptographicAlgorithm.AES, 256));
     }
 
+    /** A vendor's <em>Attribute Reference</em>: the vendor and the name of the attribute. */
+    private static Item tierReference() {
+        return Item.structure(Tag.ATTRIBUTE_REFERENCE,
+            Item.text(Tag.VENDOR_IDENTIFICATION, "example"), Item.text(Tag.ATTRIBUTE_NAME, "tier"));
+    }
+
     private static Attributes nameUsageContact(String name, int usage) {
         return new Attributes().addName(name).addMask(Tag.CRYPTOGRAPHIC_USAGE_MASK, usage).addItem(contact("c"));
     }
@@ -333,6 +340,11 @@ class ShortcutsTest {
                 new GetAttributesRequest().uniqueIdentifier("k").attributeReferences(List.of(
                     Item.enumeration(Tag.ATTRIBUTE_REFERENCE, Tag.STATE),
                     Item.enumeration(Tag.ATTRIBUTE_REFERENCE, Tag.CRYPTOGRAPHIC_LENGTH))));
+            // A vendor's attribute: by a tag of the vendor, or by an Attribute Reference item.
+            same(tls, echo, c -> c.getAttributes("k").attribute(Cosmian.TAG_CERTIFICATE_ATTRIBUTES)
+                    .attribute(tierReference()),
+                new GetAttributesRequest().uniqueIdentifier("k").attributeReferences(List.of(
+                    Item.enumeration(Tag.ATTRIBUTE_REFERENCE, Cosmian.TAG_CERTIFICATE_ATTRIBUTES), tierReference())));
 
             // The life of a key.
             same(tls, echo, c -> c.activate("k"), new ActivateRequest().uniqueIdentifier("k"));
@@ -374,6 +386,10 @@ class ShortcutsTest {
                 new DeleteAttributeRequest().uniqueIdentifier("k").attributeReference(reference));
             same(tls, echo, c -> c.deleteAttribute(Id.of("k"), Tag.CONTACT_INFORMATION),
                 new DeleteAttributeRequest().uniqueIdentifier("k").attributeReference(reference));
+            same(tls, echo, c -> c.deleteAttribute("k", tierReference()),
+                new DeleteAttributeRequest().uniqueIdentifier("k").attributeReference(tierReference()));
+            same(tls, echo, c -> c.deleteAttribute(Id.of("k"), tierReference()),
+                new DeleteAttributeRequest().uniqueIdentifier("k").attributeReference(tierReference()));
 
             // The six cryptographic operations, and their parts.
             same(tls, echo, c -> c.encrypt("k", DATA), new EncryptRequest().uniqueIdentifier("k").data(DATA));
@@ -529,6 +545,17 @@ class ShortcutsTest {
             client.deleteAttribute(registered, Tag.CONTACT_INFORMATION).send();
             assertEquals(List.of(), contactsOf.apply(registered));
 
+            // A vendor's attribute, asked for and deleted by its Attribute Reference.
+            Function<Id, List<String>> tiersOf = object -> client.getAttributes(object)
+                .attribute(tierReference()).call(keep).send()
+                .attributes().all(Tag.ATTRIBUTE).stream().map(a -> a.child(Tag.ATTRIBUTE_VALUE).textValue()).toList();
+            client.addAttribute(registered, Item.structure(Tag.ATTRIBUTE,
+                Item.text(Tag.VENDOR_IDENTIFICATION, "example"), Item.text(Tag.ATTRIBUTE_NAME, "tier"),
+                Item.text(Tag.ATTRIBUTE_VALUE, "gold"))).send();
+            assertEquals(List.of("gold"), tiersOf.apply(registered));
+            client.deleteAttribute(registered, tierReference()).send();
+            assertEquals(List.of(), tiersOf.apply(registered));
+
             // revoke(id, reason).
             client.revoke(registered, Structures.revocationReason(RevocationReasonCode.CESSATION_OF_OPERATION))
                 .send();
@@ -655,6 +682,8 @@ class ShortcutsTest {
             // What a shortcut always needs.
             assertThrows(NullPointerException.class, () -> client.get((String) null));
             assertThrows(NullPointerException.class, () -> client.get((Id) null));
+            assertThrows(NullPointerException.class, () -> client.deleteAttribute("k", (Item) null));
+            assertThrows(NullPointerException.class, () -> client.getAttributes("k").attribute((Item) null));
             assertThrows(NullPointerException.class, () -> client.encrypt("k", null));
             assertThrows(NullPointerException.class, () -> client.revoke("k", null));
             assertThrows(NullPointerException.class, () -> client.register((Item) null));

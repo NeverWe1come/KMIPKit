@@ -152,7 +152,7 @@ public sealed interface AsyncShortcuts permits AsyncPool {
 
     /**
      * <em>Get Attributes</em> of an object: every attribute, or those asked for
-     * with {@link GetAttributesCall#attribute(int)}.
+     * with {@link GetAttributesCall#attribute(int)} or {@link GetAttributesCall#attribute(Item)}.
      * Rust: {@code client.get_attributes(id)}.
      *
      * @param id the identifier of the object, as the server gave it
@@ -309,9 +309,10 @@ public sealed interface AsyncShortcuts permits AsyncPool {
     }
 
     /**
-     * <em>Delete Attribute</em> of a standard attribute: its <em>Attribute
-     * Reference</em> made from its tag.
-     * Rust: {@code client.delete_attribute(id, tag)}.
+     * <em>Delete Attribute</em> of an attribute named by its tag (a standard
+     * one, or one with a tag of a vendor): its <em>Attribute Reference</em>
+     * made from the tag. {@link #deleteAttribute(String, Item)} takes the
+     * reference as an item. Rust: {@code client.delete_attribute(id, tag)}.
      *
      * @param id the identifier of the object, as the server gave it
      * @param attributeTag the attribute ({@link io.github.kmipkit.spec.Tag}: {@code Tag.CONTACT_INFORMATION}...)
@@ -332,6 +333,32 @@ public sealed interface AsyncShortcuts permits AsyncPool {
      */
     default OperationCall<DeleteAttributeRequest, CompletableFuture<DeleteAttributeResponse>> deleteAttribute(Id id, int attributeTag) {
         return new OperationCall<>(Starts.deleteAttribute(id, attributeTag), via());
+    }
+
+    /**
+     * <em>Delete Attribute</em> of the attribute an <em>Attribute
+     * Reference</em> item names, sent as it is: a vendor's attribute by its
+     * vendor and name,
+     * {@code Item.structure(Tag.ATTRIBUTE_REFERENCE, Item.text(Tag.VENDOR_IDENTIFICATION, "example"), Item.text(Tag.ATTRIBUTE_NAME, "tier"))}.
+     * Rust: {@code client.delete_attribute(id, AttributeReference::Vendor {..})}.
+     *
+     * @param id the identifier of the object, as the server gave it
+     * @param attributeReference the <em>Attribute Reference</em>, an item with the tag {@code Tag.ATTRIBUTE_REFERENCE}
+     * @return the shortcut, to refine and {@code send()}
+     */
+    default OperationCall<DeleteAttributeRequest, CompletableFuture<DeleteAttributeResponse>> deleteAttribute(String id, Item attributeReference) {
+        return deleteAttribute(Id.of(id), attributeReference);
+    }
+
+    /**
+     * {@link #deleteAttribute(String, Item)} with an {@link Id}. Rust: {@code client.delete_attribute(id, reference)}.
+     *
+     * @param id the identifier, in any of its forms ({@link Id#placeholder(int)} in a batch...)
+     * @param attributeReference the <em>Attribute Reference</em>, an item with the tag {@code Tag.ATTRIBUTE_REFERENCE}
+     * @return the shortcut, to refine and {@code send()}
+     */
+    default OperationCall<DeleteAttributeRequest, CompletableFuture<DeleteAttributeResponse>> deleteAttribute(Id id, Item attributeReference) {
+        return new OperationCall<>(Starts.deleteAttribute(id, attributeReference), via());
     }
 
     /**

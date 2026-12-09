@@ -793,6 +793,39 @@ def test_add_modify_set_and_delete_an_attribute(client: Client, registered: str 
     assert contacts_of(client, registered) == []
 
 
+def tier_reference() -> Item:
+    """A vendor's *Attribute Reference*: the vendor and the name of the
+    attribute."""
+    return Item.structure(
+        Tag.ATTRIBUTE_REFERENCE,
+        Item.text(Tag.VENDOR_IDENTIFICATION, "example"),
+        Item.text(Tag.ATTRIBUTE_NAME, "tier"),
+    )
+
+
+def test_a_vendor_attribute_by_its_reference(client: Client, registered: str | Id) -> None:
+    def tiers() -> list[str | None]:
+        read = client.get_attributes(
+            registered, attribute_references=[tier_reference()], call=keep()
+        )
+        return [
+            value.get_text()
+            for attribute in read.attributes.get_all(Tag.ATTRIBUTE)
+            if (value := attribute.child(Tag.ATTRIBUTE_VALUE)) is not None
+        ]
+
+    tier = Item.structure(
+        Tag.ATTRIBUTE,
+        Item.text(Tag.VENDOR_IDENTIFICATION, "example"),
+        Item.text(Tag.ATTRIBUTE_NAME, "tier"),
+        Item.text(Tag.ATTRIBUTE_VALUE, "gold"),
+    )
+    client.add_attribute(registered, tier)
+    assert tiers() == ["gold"]
+    client.delete_attribute(registered, tier_reference())
+    assert tiers() == []
+
+
 # ---------------------------------------------------------------------------
 # Round trips with a server in memory
 # ---------------------------------------------------------------------------

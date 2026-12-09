@@ -7,13 +7,15 @@ use std::collections::BTreeSet;
 
 use fake::Shared;
 use kmipkit::client::{MaskNames, Sent, Settings, UnreadableAttributes};
-use kmipkit::protocol::attributes::{Attribute, CryptographicParameters, RevocationReason};
+use kmipkit::protocol::attributes::{
+    Attribute, CryptographicParameters, RevocationReason, VendorAttribute,
+};
 use kmipkit::protocol::credential::{Credential, Ticket};
 use kmipkit::protocol::message::{ResponseBatchItem, ResponseHeader, ResponseMessage};
 use kmipkit::protocol::objects::{KeyBlock, ManagedObject};
 use kmipkit::protocol::operations::{
-    AdjustmentValue, CreateResponse, DerivationParameters, GetAttributesRequest, LeaseTime,
-    Payload, Response, Rights,
+    AdjustmentValue, AttributeReference, CreateResponse, DerivationParameters,
+    GetAttributesRequest, LeaseTime, Payload, Response, Rights,
 };
 use kmipkit::protocol::{self, Identifier};
 use kmipkit::spec::{
@@ -828,6 +830,38 @@ fn the_test_server_carries_out_the_shortcuts_the_bindings_test() {
                 .send()
                 .is_err()
         );
+
+        // A vendor's attribute, asked for and deleted by its vendor and name.
+        let tier = Attribute::Vendor(VendorAttribute {
+            vendor_identification: "example".into(),
+            attribute_name: "tier".into(),
+            attribute_value: Some(Value::TextString("gold".into())),
+        });
+        let tier_reference = AttributeReference::Vendor {
+            vendor_identification: "example".into(),
+            attribute_name: "tier".into(),
+        };
+        let tiers = |client: &mut Client| {
+            let read = client
+                .get_attributes(created.clone())
+                .attribute(tier_reference.clone())
+                .send()
+                .unwrap();
+            read.attributes
+                .into_iter()
+                .filter(|a| matches!(a, Attribute::Vendor(_)))
+                .collect::<Vec<_>>()
+        };
+        client
+            .add_attribute(created.clone(), tier.clone())
+            .send()
+            .unwrap();
+        assert_eq!(tiers(&mut client), vec![tier]);
+        client
+            .delete_attribute(created.clone(), tier_reference.clone())
+            .send()
+            .unwrap();
+        assert!(tiers(&mut client).is_empty());
 
         let reason = RevocationReason {
             code: RevocationReasonCode::CessationOfOperation.into(),

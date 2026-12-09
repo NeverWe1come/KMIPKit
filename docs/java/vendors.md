@@ -14,6 +14,7 @@ product, Cosmian KMS. This page is how Java spells it.
 | `ClientOptions.vendor(vendor)`, `client.addVendor(vendor)` | Tells a client. |
 | `io.github.kmipkit.vendors.CosmianCertificateAttributes` | Cosmian KMS's *Certificate Attributes*, the subject of *Certify* as that server reads it ([below](#cosmian-kms-certificate-attributes)). |
 | `Attributes.addItem(item)` | A vendor's attribute, sent among the others. |
+| `getAttributes(id).attribute(reference)`, `deleteAttribute(id, reference)` | A vendor's attribute asked for or deleted by its *Attribute Reference* ([below](#a-vendors-attribute-by-its-vendor-and-name)). |
 | `Call.extension(item)` | A vendor's field of a request, sent after the request's own. |
 | `response.extensions()` | The vendor's fields of a response, as items. |
 | `Kmip.vendorTag`, `Kmip.vendorValue`, `Kmip.vendorProducts()` | The same numbers found by name, at run time. |
@@ -41,6 +42,37 @@ value starts with the name of the standard enumeration it extends
 (`CRYPTOGRAPHIC_ALGORITHM_...`, `KEY_FORMAT_TYPE_...`).
 [`Certificate.java`](../../bindings/java/examples/Certificate.java) is a
 whole program that sends a vendor's attribute (`KMIP_VENDOR=cosmian`).
+
+## A vendor's attribute by its vendor and name
+
+KMIP has two ways for a vendor's attribute. One has a tag of the vendor
+(`Cosmian.TAG_CERTIFICATE_ATTRIBUTES`): it is asked for and deleted by that
+tag, as a standard attribute is, `client.getAttributes(key).attribute(Cosmian.TAG_CERTIFICATE_ATTRIBUTES)`.
+The other is a *Vendor Attribute*, an *Attribute* structure that names
+itself by its *Vendor Identification* and *Attribute Name*. Its *Attribute
+Reference* is a structure with those two, given to the shortcuts as an
+`Item` and sent as it is
+([shortcuts](shortcuts.md#the-starts)):
+
+```java
+// The attribute: its vendor, its name and its value.
+Item tier = Item.structure(Tag.ATTRIBUTE,
+    Item.text(Tag.VENDOR_IDENTIFICATION, "example"),
+    Item.text(Tag.ATTRIBUTE_NAME, "tier"),
+    Item.text(Tag.ATTRIBUTE_VALUE, "gold"));
+client.addAttribute(key, tier).send();
+
+// Its Attribute Reference: the vendor and the name.
+Item tierReference = Item.structure(Tag.ATTRIBUTE_REFERENCE,
+    Item.text(Tag.VENDOR_IDENTIFICATION, "example"),
+    Item.text(Tag.ATTRIBUTE_NAME, "tier"));
+Attributes read = client.getAttributes(key).attribute(tierReference).send().attributes();
+client.deleteAttribute(key, tierReference).send();
+```
+
+It is Rust's `AttributeReference::Vendor { vendor_identification, attribute_name }`.
+The request form takes the same item (`new GetAttributesRequest().attributeReferences(...)`,
+`new DeleteAttributeRequest().attributeReference(...)`).
 
 ## Cosmian KMS: Certificate Attributes
 

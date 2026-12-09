@@ -47,6 +47,14 @@ func reference(tag kmipkit.Tag) *kmipkit.Item {
 	return kmipkit.Enumeration(kmipkit.TagAttributeReference, tag)
 }
 
+// tierReference is a vendor's Attribute Reference: the vendor and the name
+// of the attribute.
+func tierReference() *kmipkit.Item {
+	return kmipkit.Structure(kmipkit.TagAttributeReference,
+		kmipkit.Text(kmipkit.TagVendorIdentification, "example"),
+		kmipkit.Text(kmipkit.TagAttributeName, "tier"))
+}
+
 // shortcutCase is a request built by a shortcut and the same request in
 // the request form.
 type shortcutCase struct {
@@ -136,6 +144,10 @@ func shortcutCases() []shortcutCase {
 			kmipkit.WithAttributeReference(kmipkit.TagState), kmipkit.WithAttributeReference(kmipkit.TagCryptographicLength)),
 			&kmipkit.GetAttributesRequest{UniqueIdentifier: id,
 				AttributeReferences: []*kmipkit.Item{reference(kmipkit.TagState), reference(kmipkit.TagCryptographicLength)}}},
+		{"get_attributes of a vendor's attributes", kmipkit.NewGetAttributesRequest(id,
+			kmipkit.WithAttributeReference(kmipkit.CosmianTagCertificateAttributes), kmipkit.WithAttributeReference(tierReference())),
+			&kmipkit.GetAttributesRequest{UniqueIdentifier: id,
+				AttributeReferences: []*kmipkit.Item{reference(kmipkit.CosmianTagCertificateAttributes), tierReference()}}},
 		{"activate", kmipkit.NewActivateRequest(id), &kmipkit.ActivateRequest{UniqueIdentifier: id}},
 		{"revoke", kmipkit.NewRevokeRequest(id, reason), &kmipkit.RevokeRequest{UniqueIdentifier: id, RevocationReason: reason}},
 		{"revoke compromised_at", kmipkit.NewRevokeRequest(id, reason, kmipkit.WithCompromisedAt(1700000000)),
@@ -151,6 +163,8 @@ func shortcutCases() []shortcutCase {
 			&kmipkit.ModifyAttributeRequest{UniqueIdentifier: id, NewAttribute: contact, CurrentAttribute: oldContact}},
 		{"delete_attribute", kmipkit.NewDeleteAttributeRequest(id, kmipkit.TagContactInformation),
 			&kmipkit.DeleteAttributeRequest{UniqueIdentifier: id, AttributeReference: reference(kmipkit.TagContactInformation)}},
+		{"delete_attribute of a vendor's attribute", kmipkit.NewDeleteAttributeRequest(id, tierReference()),
+			&kmipkit.DeleteAttributeRequest{UniqueIdentifier: id, AttributeReference: tierReference()}},
 		{"re_key", kmipkit.NewReKeyRequest(id), &kmipkit.ReKeyRequest{UniqueIdentifier: id}},
 		{"re_key with name and attribute", kmipkit.NewReKeyRequest(id, kmipkit.WithName("next"), kmipkit.WithAttribute(group)),
 			&kmipkit.ReKeyRequest{UniqueIdentifier: id, Attributes: named(kmipkit.NewAttributes(), "next").Add(group)}},
@@ -261,9 +275,11 @@ func TestShortcutsEdges(t *testing.T) {
 	client := s.connect(t, s.options())
 	var failure *kmipkit.Error
 	for name, request := range map[string]kmipkit.Request{
-		"register of no object":  kmipkit.NewRegisterRequest(nil),
-		"delete_attribute of 18": kmipkit.NewDeleteAttributeRequest(kmipkit.TextID("k"), 0x12),
-		"a nil attribute":        kmipkit.NewAESKeyRequest(256, kmipkit.WithAttribute(nil)),
+		"register of no object":    kmipkit.NewRegisterRequest(nil),
+		"delete_attribute of 18":   kmipkit.NewDeleteAttributeRequest(kmipkit.TextID("k"), kmipkit.Tag(0x12)),
+		"a nil attribute":          kmipkit.NewAESKeyRequest(256, kmipkit.WithAttribute(nil)),
+		"a nil reference":          kmipkit.NewGetAttributesRequest(kmipkit.TextID("k"), kmipkit.WithAttributeReference(nil)),
+		"a nil reference, as item": kmipkit.NewGetAttributesRequest(kmipkit.TextID("k"), kmipkit.WithAttributeReference((*kmipkit.Item)(nil))),
 	} {
 		err := client.ValidateRequest(request, nil)
 		expect(t, errors.As(err, &failure) && failure.NothingWasSent, fmt.Sprint(name, ": ", err))
@@ -383,6 +399,30 @@ func TestShortcutsAgainstTheServer(t *testing.T) {
 	expect(t, err == nil && reflect.DeepEqual(contactsOf(id), []string{"c@example.com"}), fmt.Sprint("set: ", err))
 	_, err = client.DeleteAttribute(ctx, kmipkit.NewDeleteAttributeRequest(id, kmipkit.TagContactInformation))
 	expect(t, err == nil && len(contactsOf(id)) == 0, fmt.Sprint("delete: ", err))
+
+	// A vendor's attribute, asked for and deleted by its Attribute Reference.
+	tiersOf := func(id kmipkit.ID) []string {
+		var read kmipkit.GetAttributesResponse
+		err := client.SendWith(ctx, kmipkit.NewGetAttributesRequest(id, kmipkit.WithAttributeReference(tierReference())),
+			&read, &kmipkit.CallOptions{UnreadableAttributes: kmipkit.UnreadableAttributesKeep})
+		expect(t, err == nil, fmt.Sprint("the tiers: ", err))
+		var texts []string
+		for i := range read.Attributes.Len() {
+			if item := read.Attributes.At(i); item.Tag == kmipkit.TagAttribute {
+				text, _ := item.Child(kmipkit.TagAttributeValue).AsText()
+				texts = append(texts, text)
+			}
+		}
+		return texts
+	}
+	tier := kmipkit.Structure(kmipkit.TagAttribute,
+		kmipkit.Text(kmipkit.TagVendorIdentification, "example"),
+		kmipkit.Text(kmipkit.TagAttributeName, "tier"),
+		kmipkit.Text(kmipkit.TagAttributeValue, "gold"))
+	_, err = client.AddAttribute(ctx, kmipkit.NewAddAttributeRequest(id, tier))
+	expect(t, err == nil && reflect.DeepEqual(tiersOf(id), []string{"gold"}), fmt.Sprint("add a vendor's attribute: ", err))
+	_, err = client.DeleteAttribute(ctx, kmipkit.NewDeleteAttributeRequest(id, tierReference()))
+	expect(t, err == nil && len(tiersOf(id)) == 0, fmt.Sprint("delete a vendor's attribute: ", err))
 
 	// revoke(id, reason).
 	reason := kmipkit.RevocationReason{Code: kmipkit.RevocationReasonCodeCessationOfOperation}.Item()
@@ -583,6 +623,7 @@ func TestShortcutsOptionsAreTyped(t *testing.T) {
 		`kmipkit.NewCreateRequest(kmipkit.ObjectTypeSymmetricKey, kmipkit.WithKeyPairUsage(0, 0))`,
 		`kmipkit.NewCreateKeyPairRequest(kmipkit.CryptographicAlgorithmRSA, 2048, kmipkit.WithUsage(0))`,
 		`kmipkit.NewRevokeRequest(id, nil, kmipkit.WithName("x"))`,
+		`kmipkit.NewDeleteAttributeRequest(id, "Name")`,
 	}
 	program := "package main\n\nimport kmipkit \"github.com/NeverWe1come/KMIPKit/bindings/go\"\n\nfunc main() {\n\tid := kmipkit.TextID(\"k\")\n"
 	for _, line := range wrong {

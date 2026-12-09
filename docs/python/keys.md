@@ -102,10 +102,11 @@ client.delete_attribute(key, None, current_attribute=Item.text(Tag.OBJECT_GROUP,
 ```
 
 An *Attribute Reference*, what `attribute_references` and
-`attribute_reference` hold, is the tag of a standard attribute
+`attribute_reference` hold, is the tag of an attribute
 (`Tag.STATE`), which the method turns into the reference, or an item
 (`Item.enumeration(Tag.ATTRIBUTE_REFERENCE, Tag.STATE)` is the same; a
-vendor's attribute is a structure). A server may refuse to change the attributes it manages
+vendor's attribute named by its vendor and name is a structure,
+[vendors](vendors.md#a-vendors-attribute-by-its-vendor-and-name)). A server may refuse to change the attributes it manages
 itself (*State*, *Unique Identifier*): that is a `ServerError`.
 
 ## Locate

@@ -77,6 +77,43 @@ print(hex(vendor_value("Cosmian KMS", Tag.BLOCK_CIPHER_MODE, "GCMSIV")))
 - `tag_name` and `value_name` name what the specification defines, so
   they give `None` for a vendor's numbers.
 
+## A vendor's attribute by its vendor and name
+
+KMIP has two ways for a vendor's attribute. One has a tag of the vendor
+(`Cosmian.Tag.CERTIFICATE_ATTRIBUTES`): it is asked for and deleted by that
+tag, as a standard attribute is,
+`client.get_attributes(key, attribute_references=[Cosmian.Tag.CERTIFICATE_ATTRIBUTES])`.
+The other is a *Vendor Attribute*, an *Attribute* structure that names
+itself by its *Vendor Identification* and *Attribute Name*. Its *Attribute
+Reference* is a structure with those two, which `get_attributes` and
+`delete_attribute` take as an `Item` and send as it is
+([shortcuts](shortcuts.md#what-a-shortcut-fills)):
+
+```python
+from kmipkit import Item
+from kmipkit.constants import Tag
+
+# The attribute: its vendor, its name and its value.
+tier = Item.structure(
+    Tag.ATTRIBUTE,
+    Item.text(Tag.VENDOR_IDENTIFICATION, "example"),
+    Item.text(Tag.ATTRIBUTE_NAME, "tier"),
+    Item.text(Tag.ATTRIBUTE_VALUE, "gold"),
+)
+client.add_attribute(key, tier)
+
+# Its Attribute Reference: the vendor and the name.
+reference = Item.structure(
+    Tag.ATTRIBUTE_REFERENCE,
+    Item.text(Tag.VENDOR_IDENTIFICATION, "example"),
+    Item.text(Tag.ATTRIBUTE_NAME, "tier"),
+)
+read = client.get_attributes(key, attribute_references=[reference])
+client.delete_attribute(key, reference)
+```
+
+It is Rust's `AttributeReference::Vendor { vendor_identification, attribute_name }`.
+
 ## Cosmian KMS: the subject of a certificate
 
 *Certify* takes the subject and issuer of the certificate as attributes of

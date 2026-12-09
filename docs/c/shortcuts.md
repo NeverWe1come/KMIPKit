@@ -60,7 +60,7 @@ What the functions have in common:
 | `client.add_attribute(id, attribute)` | `unique_identifier`, `new_attribute` of a `kmip_add_attribute_request` |
 | `client.set_attribute(id, attribute)` | `unique_identifier`, `new_attribute` of a `kmip_set_attribute_request` |
 | `client.modify_attribute(id, attribute)` | `unique_identifier`, `new_attribute` of a `kmip_modify_attribute_request` |
-| `client.delete_attribute(id, tag)` | `unique_identifier`, `attribute_reference = kmip_item_attribute_reference(tag)` of a `kmip_delete_attribute_request` |
+| `client.delete_attribute(id, tag)` | `unique_identifier`, `attribute_reference = kmip_item_attribute_reference(tag)` (or any *Attribute Reference* item) of a `kmip_delete_attribute_request` |
 | `client.re_key(id)` | `unique_identifier` of a `kmip_re_key_request` |
 | `client.re_key_key_pair(private_key_id)` | `private_key_unique_identifier` of a `kmip_re_key_key_pair_request` |
 | `client.certify(id)` | `unique_identifier` of a `kmip_certify_request` |
@@ -70,6 +70,11 @@ What the functions have in common:
 | `client.signature_verify(id, data, signature)` | `unique_identifier`, `data`, `signature_data` of a `kmip_signature_verify_request` |
 | `client.mac(id, data)` | `unique_identifier`, `data` of a `kmip_mac_request` |
 | `client.mac_verify(id, data, mac)` | `unique_identifier`, `data`, `mac_data` of a `kmip_mac_verify_request` |
+
+Where Rust takes a tag or an `AttributeReference`, C takes an item:
+`kmip_item_attribute_reference(tag)` for a tag, and for a vendor's
+attribute named by its vendor and name the structure of its reference,
+built as any item ([vendors](vendors.md#sending)).
 
 An identifier is `request.unique_identifier.text = id` (a `kmip_id`,
 [identifiers](messages.md#identifiers-kmip_id)); data is
@@ -87,7 +92,7 @@ An identifier is `request.unique_identifier.text = id` (a `kmip_id`,
 | `.private_key_attribute(a)`, `.public_key_attribute(a)` | `kmip_attributes_add_item` on those lists |
 | `.maximum_items(n)`, `.offset_items(n)` | `maximum_items`, `offset_items` (pointers to a number) of the *Locate* request |
 | `.key_format(f)`, `.key_wrap_type(t)`, `.key_compression(t)`, `.wrapped_with(s)` | `key_format_type`, `key_wrap_type`, `key_compression_type`, `key_wrapping_specification` of the *Get* request |
-| `.attribute(tag)` of `get_attributes` | one more `kmip_item_attribute_reference(tag)` in `attribute_references` |
+| `.attribute(tag)` of `get_attributes` | one more `kmip_item_attribute_reference(tag)` (or any *Attribute Reference* item) in `attribute_references` |
 | `.compromised_at(seconds)` | `compromise_occurrence_date` of the *Revoke* request |
 | `.replacing(current)` | `current_attribute` of the *Modify Attribute* request |
 | `.parameters(p)` | `cryptographic_parameters` (`kmip_item_cryptographic_parameters`) |
@@ -107,7 +112,7 @@ An identifier is `request.unique_identifier.text = id` (a `kmip_id`,
 | `kmip_create_key_pair_request_set_algorithm` | *Cryptographic Algorithm* and *Cryptographic Length* first in the common attributes; `common_attributes` | as above |
 | `kmip_register_request_set_object` | `object`, its `object_type`, and `attributes` if not null | the request has no size, `object` is null or not a managed object |
 | `kmip_attributes_add_usage` | the attribute *Cryptographic Usage Mask* | the list is null (false) |
-| `kmip_item_attribute_reference` | an *Attribute Reference* item to a standard attribute | the tag is not a tag (null) |
+| `kmip_item_attribute_reference` | an *Attribute Reference* item to the attribute of a tag, a standard one or one with a tag of a vendor | the tag is not a tag (null) |
 | `kmip_item_object_type` | the `KMIP_OBJECT_TYPE_*` of an object item | 0 for anything else |
 
 The header documents each. The functions are tested, with the request

@@ -2002,6 +2002,35 @@ mod docs_vendors_2 {
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
+        let key: kmipkit::protocol::Identifier = todo!();
+        use kmipkit::protocol::attributes::{Attribute, VendorAttribute};
+        use kmipkit::protocol::operations::AttributeReference;
+        use kmipkit::ttlv::Value;
+
+        let tier = VendorAttribute {
+            vendor_identification: "example".into(),
+            attribute_name: "tier".into(),
+            attribute_value: Some(Value::TextString("gold".into())),
+        };
+        client.add_attribute(&key, Attribute::Vendor(tier)).send()?;
+
+        let reference = AttributeReference::Vendor {
+            vendor_identification: "example".into(),
+            attribute_name: "tier".into(),
+        };
+        let read = client.get_attributes(&key).attribute(reference.clone()).send()?;
+        client.delete_attribute(&key, reference).send()?;
+        Ok(())
+    }
+}
+
+/// `docs/vendors.md`, example 3.
+#[rustfmt::skip]
+mod docs_vendors_3 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
         let public_key: kmipkit::protocol::Identifier = todo!();
         use kmipkit::client::WithAttributes;
         use kmipkit::vendors::cosmian;
@@ -2020,9 +2049,9 @@ mod docs_vendors_2 {
     }
 }
 
-/// `docs/vendors.md`, example 3.
+/// `docs/vendors.md`, example 4.
 #[rustfmt::skip]
-mod docs_vendors_3 {
+mod docs_vendors_4 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -2041,9 +2070,9 @@ mod docs_vendors_3 {
     }
 }
 
-/// `docs/vendors.md`, example 4.
+/// `docs/vendors.md`, example 5.
 #[rustfmt::skip]
-mod docs_vendors_4 {
+mod docs_vendors_5 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -2056,9 +2085,9 @@ mod docs_vendors_4 {
     }
 }
 
-/// `docs/vendors.md`, example 5.
+/// `docs/vendors.md`, example 6.
 #[rustfmt::skip]
-mod docs_vendors_5 {
+mod docs_vendors_6 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {

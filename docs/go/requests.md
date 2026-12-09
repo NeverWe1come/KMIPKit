@@ -311,8 +311,10 @@ required field is then nil is refused before anything is sent.
 *Attribute Reference* is an Enumeration whose value is the tag of the
 attribute: `Enumeration(kmipkit.TagAttributeReference, kmipkit.TagState)`,
 which `kmipkit.WithAttributeReference(kmipkit.TagState)` and
-`kmipkit.NewDeleteAttributeRequest(id, tag)` write for a standard
-attribute.
+`kmipkit.NewDeleteAttributeRequest(id, tag)` write for an attribute given
+by its tag. A vendor's attribute named by its vendor and name has a
+structure instead, which they take as an item
+([vendors](vendors.md#a-vendors-attribute-by-its-vendor-and-name)).
 
 Reading one: `Child(tag)` is the first item with the tag directly inside,
 `Children(tag)` all of them, `Find(tag)` searches the whole tree; each is

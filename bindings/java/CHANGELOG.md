@@ -112,6 +112,13 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   shares its name with the method of the request form where Rust's does
   (`register(Item)`, `register(RegisterRequest)`): a `null` literal there
   does not compile, and docs/java/shortcuts.md says so.
+- `deleteAttribute(id, Item)` on `Client` and `AsyncPool` and
+  `GetAttributesCall.attribute(Item)`: the attribute named by an
+  *Attribute Reference* item, sent as it is, beside the overloads that
+  take a tag. A vendor's attribute named by its vendor and name (Rust's
+  `AttributeReference::Vendor`) is asked for and deleted with the
+  shortcuts, as in Rust and Python
+  ([docs/java/vendors.md](../../docs/java/vendors.md#a-vendors-attribute-by-its-vendor-and-name)).
 
 ### Changed
 

@@ -89,7 +89,7 @@ its fields ([every operation](operations.md)).
 | `add_attribute(id, attribute)` | `kmipkit.NewAddAttributeRequest(id, attribute)` | |
 | `set_attribute(id, attribute)` | `kmipkit.NewSetAttributeRequest(id, attribute)` | |
 | `modify_attribute(id, attribute)` | `kmipkit.NewModifyAttributeRequest(id, attribute, ...)` | `ModifyAttributeOption` |
-| `delete_attribute(id, tag)` | `kmipkit.NewDeleteAttributeRequest(id, tag)` | |
+| `delete_attribute(id, tag)` | `kmipkit.NewDeleteAttributeRequest(id, attribute)`: a `Tag` or an *Attribute Reference* item (`AttributeReference`) | |
 | `re_key(id)` | `kmipkit.NewReKeyRequest(id, ...)` | `ReKeyOption` |
 | `re_key_key_pair(private_key_id)` | `kmipkit.NewReKeyKeyPairRequest(privateKeyID)` | |
 | `certify(id)` | `kmipkit.NewCertifyRequest(id, ...)` | `CertifyOption` |
@@ -123,7 +123,7 @@ an algorithm as a `CryptographicAlgorithm`, a tag as a `Tag`.
 | `.key_wrap_type(type)` | `kmipkit.WithKeyWrapType(wrapType)` | get |
 | `.key_compression(type)` | `kmipkit.WithKeyCompression(compression)` | get |
 | `.wrapped_with(specification)` | `kmipkit.WithWrapping(specification)` | get |
-| `.attribute(tag)` | `kmipkit.WithAttributeReference(tag)` | get attributes |
+| `.attribute(tag)` | `kmipkit.WithAttributeReference(attribute)`: a `Tag` or an *Attribute Reference* item | get attributes |
 | `.compromised_at(seconds)` | `kmipkit.WithCompromisedAt(seconds)` | revoke |
 | `.replacing(current)` | `kmipkit.WithReplacing(current)` | modify attribute |
 | `.parameters(parameters)` | `kmipkit.WithParameters(item)` | the six cryptographic starts |
@@ -135,8 +135,8 @@ an algorithm as a `CryptographicAlgorithm`, a tag as a `Tag`.
 | `.last_part()` | `kmipkit.WithLastPart()` | the six cryptographic starts |
 
 Rust's `.attribute` is two methods, one for the calls that make objects
-(an attribute) and one for *Get Attributes* (a tag); Go names the second
-`WithAttributeReference`. Rust's methods with an attribute's name
+(an attribute) and one for *Get Attributes* (a tag, or an
+`AttributeReference`); Go names the second `WithAttributeReference`. Rust's methods with an attribute's name
 (`.extractable(false)`, the trait `WithAttributes`) are Rust only: in Go,
 `kmipkit.WithAttribute(kmipkit.Boolean(kmipkit.TagExtractable, false))`.
 
@@ -204,15 +204,39 @@ Exactly what Rust's calls fill, listed in
   `Certificate{...}.Item()` `ObjectTypeCertificate`. An item that is not a
   managed object leaves it 0, and sending the request fails before
   anything is sent.
-- `NewDeleteAttributeRequest(id, tag)` and `WithAttributeReference(tag)`
-  write the *Attribute Reference* of that standard attribute. A number
-  that is not a tag is refused when the request is sent
-  (`invalid Attribute Reference: 0x000012 is not a tag`).
+- `NewDeleteAttributeRequest(id, attribute)` and
+  `WithAttributeReference(attribute)` take a `kmipkit.AttributeReference`,
+  as Rust's take a `Tag` or an `AttributeReference`: a `Tag` (`TagState`,
+  or a tag of a vendor, `CosmianTagCertificateAttributes`), of which they
+  write the *Attribute Reference*, or an `*Item`, the *Attribute
+  Reference* itself, sent as it is: what names a vendor's attribute by its
+  vendor and name ([vendors](vendors.md#a-vendors-attribute-by-its-vendor-and-name)).
+  No other type is one, so a number written without a type does not
+  compile there: `kmipkit.Tag(0x540001)`. A number that is not a tag is
+  refused when the request is sent
+  (`invalid Attribute Reference: 0x000012 is not a tag`), and so is a nil
+  reference given to `WithAttributeReference`.
 - `WithFirstPart` and `WithLastPart` set `InitIndicator` and
   `FinalIndicator` to true.
 - A list of attributes no option adds to stays `nil`, as in the request
   form: a *Locate* without options finds every object; a *Re-key* without
   them sends no attributes.
+
+A tag and an *Attribute Reference* item, in one request and the next:
+
+```go
+func stateAndTier(ctx context.Context, client *kmipkit.Client, id kmipkit.ID) error {
+	tier := kmipkit.Structure(kmipkit.TagAttributeReference,
+		kmipkit.Text(kmipkit.TagVendorIdentification, "example"),
+		kmipkit.Text(kmipkit.TagAttributeName, "tier"))
+	if _, err := client.GetAttributes(ctx, kmipkit.NewGetAttributesRequest(id,
+		kmipkit.WithAttributeReference(kmipkit.TagState), kmipkit.WithAttributeReference(tier))); err != nil {
+		return err
+	}
+	_, err := client.DeleteAttribute(ctx, kmipkit.NewDeleteAttributeRequest(id, tier))
+	return err
+}
+```
 
 ## A batch, the asynchronous pool, validating and previewing
 

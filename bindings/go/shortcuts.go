@@ -358,14 +358,16 @@ type getAttributesOption func(*GetAttributesRequest)
 
 func (f getAttributesOption) applyGetAttributes(r *GetAttributesRequest) { f(r) }
 
-// WithAttributeReference asks for this standard attribute (TagState,
-// TagName...): one more Attribute Reference. Without any, Get Attributes
-// returns them all.
+// WithAttributeReference asks for one more attribute: by its tag
+// (TagState, TagName..., or a tag of a vendor), or by an Attribute
+// Reference item, sent as it is (see AttributeReference). Without any, Get
+// Attributes returns them all. A nil reference is refused when the request
+// is sent.
 //
 // Rust: `.attribute(tag)` of `get_attributes`.
-func WithAttributeReference(attribute Tag) GetAttributesOption {
+func WithAttributeReference(attribute AttributeReference) GetAttributesOption {
 	return getAttributesOption(func(r *GetAttributesRequest) {
-		r.AttributeReferences = append(r.AttributeReferences, attributeReference(attribute))
+		r.AttributeReferences = append(r.AttributeReferences, referenceOf(attribute))
 	})
 }
 
@@ -582,13 +584,14 @@ func NewModifyAttributeRequest(id ID, attribute *Item, options ...ModifyAttribut
 	return r
 }
 
-// NewDeleteAttributeRequest is a Delete Attribute of the standard attribute
-// whose tag is attribute (TagContactInformation...) from the object id: an
-// Attribute Reference to it.
+// NewDeleteAttributeRequest is a Delete Attribute of attribute from the
+// object id: an attribute by its tag (TagContactInformation..., or a tag of
+// a vendor), or by an Attribute Reference item, sent as it is (see
+// AttributeReference).
 //
 // Rust: `client.delete_attribute(id, tag)`.
-func NewDeleteAttributeRequest(id ID, attribute Tag) *DeleteAttributeRequest {
-	return &DeleteAttributeRequest{UniqueIdentifier: id, AttributeReference: attributeReference(attribute)}
+func NewDeleteAttributeRequest(id ID, attribute AttributeReference) *DeleteAttributeRequest {
+	return &DeleteAttributeRequest{UniqueIdentifier: id, AttributeReference: referenceOf(attribute)}
 }
 
 // NewReKeyRequest is a Re-key of the symmetric key id.
@@ -742,8 +745,37 @@ func grown(list **Attributes) *Attributes {
 
 func ptrTo[T any](value T) *T { return &value }
 
-// attributeReference is the Attribute Reference to the standard attribute
-// of tag (kmip_item_attribute_reference). For a number that is not a tag,
+// AttributeReference names an attribute where Get Attributes and Delete
+// Attribute take an Attribute Reference (WithAttributeReference,
+// NewDeleteAttributeRequest). It is a Tag, the attribute of that tag (a
+// standard one, TagState, or one with a tag of a vendor,
+// CosmianTagCertificateAttributes), or an *Item, the Attribute Reference
+// itself, sent as it is. A vendor's attribute named by its vendor and name,
+// as KMIP writes a Vendor Attribute, is this structure:
+//
+//	kmipkit.Structure(kmipkit.TagAttributeReference,
+//		kmipkit.Text(kmipkit.TagVendorIdentification, "example"),
+//		kmipkit.Text(kmipkit.TagAttributeName, "tier"))
+//
+// No other type is one. A number written without a type is not a Tag
+// here: write kmipkit.Tag(0x540001).
+//
+// Rust: `impl Into<AttributeReference>`, a `Tag` or an `AttributeReference`.
+type AttributeReference interface{ attributeReferenceItem() *Item }
+
+func (tag Tag) attributeReferenceItem() *Item    { return attributeReference(tag) }
+func (item *Item) attributeReferenceItem() *Item { return item }
+
+// referenceOf is the Attribute Reference item of attribute; nil for nil.
+func referenceOf(attribute AttributeReference) *Item {
+	if attribute == nil {
+		return nil
+	}
+	return attribute.attributeReferenceItem()
+}
+
+// attributeReference is the Attribute Reference to the attribute of tag
+// (kmip_item_attribute_reference). For a number that is not a tag,
 // the library makes none: the reference is then written as the number, and
 // sending refuses it ("0x000012 is not a tag") instead of leaving it out.
 func attributeReference(tag Tag) *Item {

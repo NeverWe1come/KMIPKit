@@ -93,7 +93,7 @@ take it anyway. A variable that may be null has its type, and chooses:
 | `add_attribute(id, attribute)` | `client.addAttribute(id, attribute)` | `OperationCall<AddAttributeRequest, AddAttributeResponse>` |
 | `set_attribute(id, attribute)` | `client.setAttribute(id, attribute)` | `OperationCall<SetAttributeRequest, SetAttributeResponse>` |
 | `modify_attribute(id, attribute)` | `client.modifyAttribute(id, attribute)` | `ModifyAttributeCall<ModifyAttributeResponse>` |
-| `delete_attribute(id, tag)` | `client.deleteAttribute(id, attributeTag)` | `OperationCall<DeleteAttributeRequest, DeleteAttributeResponse>` |
+| `delete_attribute(id, tag)` | `client.deleteAttribute(id, attributeTag)`, or `client.deleteAttribute(id, reference)` with an *Attribute Reference* item | `OperationCall<DeleteAttributeRequest, DeleteAttributeResponse>` |
 | `re_key(id)` | `client.reKey(id)` | `ReKeyCall<ReKeyResponse>` |
 | `re_key_key_pair(private_key_id)` | `client.reKeyKeyPair(privateKeyId)` | `OperationCall<ReKeyKeyPairRequest, ReKeyKeyPairResponse>` |
 | `certify(id)` | `client.certify(id)` | `CertifyCall<CertifyResponse>` |
@@ -106,8 +106,24 @@ take it anyway. A variable that may be null has its type, and chooses:
 
 `register` reads the *Object Type* from the object, and refuses an item
 that is not a managed object (`INVALID_ARGUMENT`) before anything is sent.
-`deleteAttribute` and `.attribute(tag)` of *Get Attributes* make the
-*Attribute Reference* from the attribute's tag (`Tag.CONTACT_INFORMATION`).
+`deleteAttribute` and `.attribute(...)` of *Get Attributes* take the
+attribute in either of two forms, as Rust's take a `Tag` or an
+`AttributeReference`:
+
+- **its tag**, an `int` (`Tag.CONTACT_INFORMATION`, or a tag of a vendor,
+  `Cosmian.TAG_CERTIFICATE_ATTRIBUTES`), from which they make the
+  *Attribute Reference*; a number that is not a tag is `INVALID_ARGUMENT`;
+- **the *Attribute Reference* itself**, an `Item`, sent as it is: what
+  names a vendor's attribute by its vendor and name
+  ([vendors](vendors.md#a-vendors-attribute-by-its-vendor-and-name)).
+
+```java
+Item tier = Item.structure(Tag.ATTRIBUTE_REFERENCE,
+    Item.text(Tag.VENDOR_IDENTIFICATION, "example"),
+    Item.text(Tag.ATTRIBUTE_NAME, "tier"));
+GetAttributesResponse read = client.getAttributes(key).attribute(Tag.STATE).attribute(tier).send();
+client.deleteAttribute(key, tier).send();
+```
 
 The other operations of KMIP (*Query*, *Export*, *Derive Key*...) have no
 shortcut in Java: Rust's calls for them, and for the starts above, are in
@@ -132,7 +148,7 @@ it, and nowhere else.
 | `.key_wrap_type(type)` | `.keyWrapType(type)`: *Key Wrap Type* | `GetCall` |
 | `.key_compression(type)` | `.keyCompression(type)`: *Key Compression Type* | `GetCall` |
 | `.wrapped_with(specification)` | `.wrappedWith(item)`: *Key Wrapping Specification* | `GetCall` |
-| `.attribute(tag)` | `.attribute(attributeTag)`: one more *Attribute Reference* | `GetAttributesCall` |
+| `.attribute(tag)` | `.attribute(attributeTag)`, or `.attribute(reference)` with an *Attribute Reference* item: one more *Attribute Reference* | `GetAttributesCall` |
 | `.compromised_at(seconds)` | `.compromisedAt(seconds)`, or `.compromisedAt(instant)` | `RevokeCall` |
 | `.replacing(current)` | `.replacing(item)`: *Current Attribute* | `ModifyAttributeCall` |
 | `.parameters(parameters)` | `.parameters(item)`: *Cryptographic Parameters*, from `new CryptographicParameters()...item()` | the six cryptographic calls |

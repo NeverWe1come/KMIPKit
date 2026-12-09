@@ -69,6 +69,45 @@ client
   `extension_field` belongs to the call, not to the request structure: a
   request put in a `Batch` with `into_request()` does not carry it.
 
+### A vendor's attribute by its vendor and name
+
+KMIP has two ways for a vendor's attribute. One has a tag of the vendor
+(`cosmian::Tag::CertificateAttributes`), and is named by that tag where an
+*Attribute Reference* goes, as a standard attribute is. The other is a
+*Vendor Attribute*: an *Attribute* structure that names itself by its
+*Vendor Identification* and *Attribute Name*. Its *Attribute Reference* is
+a structure with those two, `AttributeReference::Vendor`, which
+`get_attributes(..).attribute(..)` and `delete_attribute` take as they take
+a tag:
+
+```rust
+use kmipkit::protocol::attributes::{Attribute, VendorAttribute};
+use kmipkit::protocol::operations::AttributeReference;
+use kmipkit::ttlv::Value;
+
+let tier = VendorAttribute {
+    vendor_identification: "example".into(),
+    attribute_name: "tier".into(),
+    attribute_value: Some(Value::TextString("gold".into())),
+};
+client.add_attribute(&key, Attribute::Vendor(tier)).send()?;
+
+let reference = AttributeReference::Vendor {
+    vendor_identification: "example".into(),
+    attribute_name: "tier".into(),
+};
+let read = client.get_attributes(&key).attribute(reference.clone()).send()?;
+client.delete_attribute(&key, reference).send()?;
+```
+
+Every binding takes both forms
+([shortcuts](shortcuts.md#a-tag-or-an-attribute-reference)): the
+reference is an item there, a structure of `AttributeReference` with a text
+of `VendorIdentification` and one of `AttributeName`
+([C](c/vendors.md#sending), [Java](java/vendors.md#a-vendors-attribute-by-its-vendor-and-name),
+[Python](python/vendors.md#a-vendors-attribute-by-its-vendor-and-name),
+[Go](go/vendors.md#a-vendors-attribute-by-its-vendor-and-name)).
+
 ### Structures of a vendor, by name
 
 A vendor's structure that programs need often has a type of its own, written

@@ -15,14 +15,18 @@ product, Cosmian KMS. This page is how Go spells it.
 | `kmipkit.Vendor{Product: ..., Versioned: true, Major: 5, Minor: 30}` | "The server is this product", in any version or in that one. |
 | `Options.Vendors`, `client.AddVendor(vendor)` | Tells a client. |
 | `Attributes.Add(item)` | A vendor's attribute, sent among the others. |
+| `kmipkit.WithAttributeReference(reference)`, `kmipkit.NewDeleteAttributeRequest(id, reference)` | A vendor's attribute asked for or deleted by its *Attribute Reference* ([below](#a-vendors-attribute-by-its-vendor-and-name)). |
 | `kmipkit.CosmianCertificateAttributes{...}.Item()` | Cosmian KMS's *Certificate Attributes*, with every field: the subject and issuer its *Certify* reads, as the Rust API's `vendors::cosmian::CertificateAttributes` writes it. |
 | `CallOptions.Extensions` | A vendor's fields of a request, sent after the request's own. |
 | `response.Extensions` | The vendor's fields of a response, as items. |
 | `kmipkit.Naming`, `EncodeNaming`, `DecodeNaming` | Reading and writing an item in JSON or XML with a vendor's names. |
 
-The package has no constants for a vendor's tags and values: they are
-looked up by name, once, from the same tables the library uses. A name the
-product does not have returns `false`. A vendor's structure that is more
+The package has a constant for each tag and value of the products the
+library has tables for (`kmipkit.CosmianTagCertificateAttributes`,
+`kmipkit.CosmianCryptographicAlgorithmCovercrypt`...), generated from the
+same tables the library uses; `VendorTag` and `VendorValue` find the same
+numbers by name at run time, and return `false` for a name the product
+does not have. A vendor's structure that is more
 than a tag, and that a program needs to get right (every field, in the
 vendor's order), has a type of its own: today, Cosmian KMS's *Certificate
 Attributes*.
@@ -77,6 +81,47 @@ A vendor's field of a request (not an attribute) goes in
 `CallOptions.Extensions`, and is sent after the request's own fields:
 `client.SendWith(ctx, request, response, &kmipkit.CallOptions{Extensions:
 []*kmipkit.Item{field}})`.
+
+## A vendor's attribute by its vendor and name
+
+KMIP has two ways for a vendor's attribute. One has a tag of the vendor
+(`kmipkit.CosmianTagCertificateAttributes`): it is asked for and deleted by
+that tag, as a standard attribute is,
+`kmipkit.WithAttributeReference(kmipkit.CosmianTagCertificateAttributes)`.
+The other is a *Vendor Attribute*, an *Attribute* structure that names
+itself by its *Vendor Identification* and *Attribute Name*. Its *Attribute
+Reference* is a structure with those two, which `WithAttributeReference`
+and `NewDeleteAttributeRequest` take as an `*Item` and send as it is
+([shortcuts](shortcuts.md#what-they-fill)):
+
+```go
+func tierByVendorAndName(ctx context.Context, client *kmipkit.Client, id kmipkit.ID) error {
+	// The attribute: its vendor, its name and its value.
+	tier := kmipkit.Structure(kmipkit.TagAttribute,
+		kmipkit.Text(kmipkit.TagVendorIdentification, "example"),
+		kmipkit.Text(kmipkit.TagAttributeName, "tier"),
+		kmipkit.Text(kmipkit.TagAttributeValue, "gold"))
+	if _, err := client.AddAttribute(ctx, kmipkit.NewAddAttributeRequest(id, tier)); err != nil {
+		return err
+	}
+	// Its Attribute Reference: the vendor and the name.
+	reference := kmipkit.Structure(kmipkit.TagAttributeReference,
+		kmipkit.Text(kmipkit.TagVendorIdentification, "example"),
+		kmipkit.Text(kmipkit.TagAttributeName, "tier"))
+	read, err := client.GetAttributes(ctx, kmipkit.NewGetAttributesRequest(id, kmipkit.WithAttributeReference(reference)))
+	if err != nil {
+		return err
+	}
+	value, _ := read.Attributes.Get(kmipkit.TagAttribute).Child(kmipkit.TagAttributeValue).AsText()
+	fmt.Println("tier:", value)
+	_, err = client.DeleteAttribute(ctx, kmipkit.NewDeleteAttributeRequest(id, reference))
+	return err
+}
+```
+
+It is Rust's `AttributeReference::Vendor { vendor_identification, attribute_name }`.
+The request form takes the same item (`GetAttributesRequest.AttributeReferences`,
+`DeleteAttributeRequest.AttributeReference`).
 
 ## Telling the client which product the server is
 

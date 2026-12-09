@@ -75,7 +75,14 @@ kmip_attributes_free(attributes);
   a *Vendor Identification*, an *Attribute Name* and an *Attribute
   Value*) is part of KMIP and needs none of this: it is an item, built
   with `kmip_item_structure(KMIP_TAG_ATTRIBUTE)` and given with
-  `kmip_attributes_add_item`.
+  `kmip_attributes_add_item`. Its *Attribute Reference*, what *Get
+  Attributes* and *Delete Attribute* name it by, is a structure built the
+  same way, `kmip_item_structure(KMIP_TAG_ATTRIBUTE_REFERENCE)` with a
+  `kmip_item_text` of `KMIP_TAG_VENDOR_IDENTIFICATION` and one of
+  `KMIP_TAG_ATTRIBUTE_NAME`, put in `attribute_references` or
+  `attribute_reference` of the request as any reference is (Rust's
+  `AttributeReference::Vendor`). An attribute with a tag of the vendor is
+  named by that tag, `kmip_item_attribute_reference(KMIP_COSMIAN_TAG_CERTIFICATE_ATTRIBUTES)`.
 
 [`certificate.c`](../../crates/kmipkit-ffi/examples/certificate.c) sends
 a vendor's attribute this way when it is told the server is that product.

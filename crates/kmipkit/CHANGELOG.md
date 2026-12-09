@@ -123,6 +123,9 @@ The first release, not yet made. What it has:
   *Encrypt* and *Decrypt* besides *Create*, *Get*, *Get Attributes* and
   *Destroy*: objects in memory with their attributes and state, and a
   XOR with the key for a cipher ([docs/testing.md](../../docs/testing.md#the-fake-server)).
+  *Get Attributes* and *Delete Attribute* find an attribute by a tag, or a
+  *Vendor Attribute* by the vendor and name of an
+  `AttributeReference::Vendor`.
   Test code only: nothing of the crate changes.
 
 ### Changed
