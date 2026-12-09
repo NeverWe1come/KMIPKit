@@ -43,6 +43,7 @@ from kmipkit.constants import (
     Encoding,
     EnumerationNames,
     ExtensionNames,
+    MaskNames,
     RevocationReasonCode,
     Status,
     Tag,
@@ -185,6 +186,7 @@ def transport_connect(transport: Transport, version: int, way: Way) -> Client:
         settings.encoding = Encoding.XML
     if way is Way.FLEXIBLE:
         settings.enumeration_names = EnumerationNames.HEXADECIMAL
+        settings.mask_names = MaskNames.NUMBER
         settings.unreadable_attributes = UnreadableAttributes.KEEP
         vendor = option("vendor")
         if vendor is not None:

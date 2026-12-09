@@ -186,7 +186,7 @@ client.notify(new NotifyRequest()                                               
 | | How |
 |---|---|
 | Several requests in one message | `client.batch()` ([batches](batches.md)) |
-| Any request, with a `Call` (asynchronous indicator, vendor fields) | `client.send(request, call)` ([a call](requests.md#more-than-the-fields-a-call)) |
+| Any request, with a `Call` (asynchronous indicator, vendor fields, the settings of that request) | `client.send(request, call)` ([a call](requests.md#more-than-the-fields-a-call)) |
 | A response the library does not read into a record | `client.sendRaw(request, call)` ([requests](requests.md#a-response-the-library-will-not-read)) |
 | A check or a preview without sending | `client.validateRequest(request)`, `client.previewRequest(request)` ([diagnostics](diagnostics.md#checking-and-seeing-a-request-before-sending-it)) |
 | The key of a managed object as bytes | `client.keyBytes(object)` ([keys](keys.md#getting-keys-in-and-out)) |

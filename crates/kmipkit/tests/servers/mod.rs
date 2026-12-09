@@ -259,8 +259,23 @@ pub fn serve_text(certificates: &Certificates, encoding: Encoding) -> u16 {
     port
 }
 
+/// A request in JSON or XML as TTLV, with the names of every vendor the
+/// library has understood too: a client may write a vendor's items by name.
+fn vendor_to_ttlv(encoding: Encoding, text: &str) -> Option<Vec<u8>> {
+    let names = codec::Naming {
+        vendors: kmipkit::vendors::ALL.to_vec(),
+        ..codec::Naming::default()
+    };
+    let limits = ttlv::Limits::default();
+    let tree = match encoding {
+        Encoding::Json => codec::json::decode_naming(text, &limits, &names).ok()?,
+        _ => codec::xml::decode_naming(text, &limits, &names).ok()?,
+    };
+    ttlv::encode(&tree).ok()
+}
+
 /// Starts a server that reads JSON or XML straight over TLS, whichever
-/// each request is in, and answers it with the request as it arrived
+/// each request is in, with the names of the vendors the library has, and answers it with the request as it arrived
 /// ([`fake::echo`](crate::fake::echo)), in the same encoding: what the tests
 /// of the forms of JSON and XML look at.
 pub fn serve_echo(certificates: &Certificates) -> u16 {
@@ -284,7 +299,7 @@ pub fn serve_echo(certificates: &Certificates) -> u16 {
                         Encoding::Xml
                     };
                     // A document that is not complete does not decode.
-                    let Some(request) = to_ttlv(encoding, &received) else {
+                    let Some(request) = vendor_to_ttlv(encoding, &text) else {
                         continue;
                     };
                     let mut response = from_ttlv(encoding, crate::fake::echo(&request, &text));

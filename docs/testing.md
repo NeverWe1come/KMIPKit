@@ -147,6 +147,16 @@ cleaned up. It ends when its input is closed. It answers *Create*, *Get*,
 *Operation Not Supported*. It is not a KMIP server to use for anything
 else.
 
+With `--echo` after the directory, it also starts a third server and prints
+its port on a second line, `echo <port>`, after the first (which stays the
+same). That one reads JSON or XML straight over TLS, KMIP 2.1 only, and
+answers every request, *Discover Versions* included, with a failure whose
+message is the request as it arrived: the tests of every binding connect to
+it with one version and read the message of the error to see what their
+client wrote on the wire for each setting of
+[profiles.md](profiles.md#every-point-where-servers-differ), through the
+whole path a program's request takes.
+
 ## Fuzzing
 
 `fuzz/` has nine fuzzers ([cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz))

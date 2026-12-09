@@ -80,6 +80,12 @@ class DataSource:
 class Call:
     """What a request is sent with besides its own fields.
 
+    The settings (`tag_names` to `unreadable_attributes`) say how this
+    request is written and read where servers differ, before what the
+    connection says (its `Options` and their `profile`): each is the field
+    of `Options` of the same name, with the same values; 0 says nothing,
+    and the connection decides (docs/profiles.md in the repository).
+
     Attributes:
         asynchronous: Whether the server may perform it asynchronously
             (`AsynchronousIndicator`): Optional lets it, Mandatory requires
@@ -93,11 +99,55 @@ class Call:
             given, without checking that the KMIP version in use defines
             them (off: everything that is not strictly the standard is
             asked for).
+        tag_names: `TagNames`: KMIP's tags by name or in hexadecimal.
+        enumeration_names: `EnumerationNames`: enumeration values by name or
+            in hexadecimal.
+        mask_names: `MaskNames`: masks by the names of their bits or as
+            numbers.
+        extension_names: `ExtensionNames`: a vendor's items in hexadecimal
+            or by the product's names.
+        json_numbers: `JsonNumbers`: numbers in JSON as JSON numbers or as
+            hexadecimal strings.
+        json_date_times: `JsonDateTimes`: Date-Time values in JSON as text
+            or in hexadecimal.
+        structure_types: `StructureTypes`: whether a structure says its type.
+        xml_namespace: `XmlNamespace`: whether an XML message is in KMIP's
+            namespace.
+        text_reading: `TextReading`: how strictly the response in JSON or
+            XML is read.
+        unreadable_attributes: `UnreadableAttributes`: what to do with an
+            attribute of the response that cannot be read.
     """
 
     asynchronous: int = 0
     extensions: Sequence[Item] = field(default_factory=tuple)
     values_as_given: bool = False
+    tag_names: int = 0
+    enumeration_names: int = 0
+    mask_names: int = 0
+    extension_names: int = 0
+    json_numbers: int = 0
+    json_date_times: int = 0
+    structure_types: int = 0
+    xml_namespace: int = 0
+    text_reading: int = 0
+    unreadable_attributes: int = 0
+
+
+#: The settings a call, and a batch, can give: the fields of `kmip_call` of
+#: the same names.
+CALL_SETTINGS = (
+    "tag_names",
+    "enumeration_names",
+    "mask_names",
+    "extension_names",
+    "json_numbers",
+    "json_date_times",
+    "structure_types",
+    "xml_namespace",
+    "text_reading",
+    "unreadable_attributes",
+)
 
 
 _R = TypeVar("_R", bound="Response")

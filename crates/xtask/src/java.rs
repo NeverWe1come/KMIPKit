@@ -389,6 +389,10 @@ fn function_candidates(name: &str) -> Vec<(String, String)> {
             methods.push("open".into());
             methods.push("bind".into());
         }
+        // A profile is checked by finding it (`Profile.find`).
+        if rest == "check" {
+            methods.push("find".into());
+        }
         methods
     };
     let classes: [(&str, &str, &str); 12] = [
@@ -424,6 +428,7 @@ fn function_candidates(name: &str) -> Vec<(String, String)> {
         ("listener_", "Listener"),
         ("connection_", "Connection"),
         ("refusal_", "KmipRefusal"),
+        ("profile_", "Profile"),
     ] {
         if let Some(rest) = rest.strip_prefix(prefix) {
             for method in methods(rest) {

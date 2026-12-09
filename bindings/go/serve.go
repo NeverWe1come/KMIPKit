@@ -211,6 +211,10 @@ type ListenerOptions struct {
 	// MaxDepth is the deepest nesting accepted. 0: the default; negative is
 	// refused.
 	MaxDepth int
+	// Naming says how the responses are written in JSON and XML, how
+	// strictly the requests are read, and which products' names are
+	// understood. Nil: the forms of the standard, KMIP's names only.
+	Naming *Naming
 }
 
 // Listener is a port servers connect to. It can be used by several
@@ -248,6 +252,7 @@ func Listen(options *ListenerOptions) (*Listener, error) {
 	c.accept_timeout_ms = milliseconds(options.AcceptTimeout)
 	c.max_message_size = a.count("ListenerOptions.MaxMessageSize", options.MaxMessageSize)
 	c.max_depth = a.count("ListenerOptions.MaxDepth", options.MaxDepth)
+	c.naming = a.naming(options.Naming)
 	if a.err != nil {
 		return nil, a.err
 	}

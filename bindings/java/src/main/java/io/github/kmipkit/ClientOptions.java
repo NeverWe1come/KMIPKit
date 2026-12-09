@@ -68,6 +68,16 @@ public final class ClientOptions {
     private static final long TRACE = offset("trace");
     private static final long TRACE_USER = offset("trace_user");
     private static final long KEY_PASSPHRASE = offset("key_passphrase");
+    private static final long TAG_NAMES = offset("tag_names");
+    private static final long MASK_NAMES = offset("mask_names");
+    private static final long JSON_NUMBERS = offset("json_numbers");
+    private static final long JSON_DATE_TIMES = offset("json_date_times");
+    private static final long STRUCTURE_TYPES = offset("structure_types");
+    private static final long XML_NAMESPACE = offset("xml_namespace");
+    private static final long TEXT_READING = offset("text_reading");
+    private static final long NEGOTIATION = offset("negotiation");
+    private static final long PROFILE_PRODUCT = offset("profile_product");
+    private static final long PROFILE_VERSION = offset("profile_version");
 
     private static long offset(String name) {
         return Layouts.offset(Structs.KMIP_OPTIONS, name);
@@ -104,6 +114,15 @@ public final class ClientOptions {
     private ExtensionNames extensionNames;
     private EnumerationNames enumerationNames;
     private UnreadableAttributes unreadableAttributes;
+    private TagNames tagNames;
+    private MaskNames maskNames;
+    private JsonNumbers jsonNumbers;
+    private JsonDateTimes jsonDateTimes;
+    private StructureTypes structureTypes;
+    private XmlNamespace xmlNamespace;
+    private TextReading textReading;
+    private Negotiation negotiation;
+    private Profile profile;
     private Retry retry;
     private ConnectionMode connection;
     private Consumer<Event> trace;
@@ -421,20 +440,37 @@ public final class ClientOptions {
     }
 
     /**
-     * How the items of a vendor are written in JSON and XML.
+     * The server's profile ({@link Profile#find}): the settings that product
+     * at that version needs, for whatever these options, a call or a batch do
+     * not say. The product is also told, as {@link #vendor} would, if the
+     * library has its vendor tables. Default: none, the standard.
      *
-     * @param names how
+     * @param profile the profile, or null for none
      * @return these options
      */
-    public ClientOptions extensionNames(ExtensionNames names) {
-        this.extensionNames = names;
+    public ClientOptions profile(Profile profile) {
+        this.profile = profile;
         return this;
     }
 
     /**
-     * How the values of enumerations are written in JSON and XML.
+     * How the tags of KMIP are written in JSON and XML. Default: what the
+     * profile says, or by name. A call or a batch may say otherwise.
      *
-     * @param names how
+     * @param names how, or null to leave it to the profile
+     * @return these options
+     */
+    public ClientOptions tagNames(TagNames names) {
+        this.tagNames = names;
+        return this;
+    }
+
+    /**
+     * How the values of enumerations are written in JSON and XML. Default:
+     * what the profile says, or by name. Both forms are KMIP's; reading
+     * accepts both. A call or a batch may say otherwise.
+     *
+     * @param names how, or null to leave it to the profile
      * @return these options
      */
     public ClientOptions enumerationNames(EnumerationNames names) {
@@ -443,13 +479,116 @@ public final class ClientOptions {
     }
 
     /**
-     * What to do with an attribute of a response that cannot be read.
+     * How masks are written in JSON and XML. Default: what the profile says,
+     * or by the names of their bits. Both forms are KMIP's; reading accepts
+     * both. A call or a batch may say otherwise.
      *
-     * @param what what to do
+     * @param names how, or null to leave it to the profile
+     * @return these options
+     */
+    public ClientOptions maskNames(MaskNames names) {
+        this.maskNames = names;
+        return this;
+    }
+
+    /**
+     * How the items of a vendor are written in JSON and XML. Default: what
+     * the profile says, or in hexadecimal. A call or a batch may say
+     * otherwise.
+     *
+     * @param names how, or null to leave it to the profile
+     * @return these options
+     */
+    public ClientOptions extensionNames(ExtensionNames names) {
+        this.extensionNames = names;
+        return this;
+    }
+
+    /**
+     * How numbers are written in JSON. Default: what the profile says, or as
+     * JSON numbers. A call or a batch may say otherwise.
+     *
+     * @param numbers how, or null to leave it to the profile
+     * @return these options
+     */
+    public ClientOptions jsonNumbers(JsonNumbers numbers) {
+        this.jsonNumbers = numbers;
+        return this;
+    }
+
+    /**
+     * How Date-Time values are written in JSON. Default: what the profile
+     * says, or as text. A call or a batch may say otherwise.
+     *
+     * @param dateTimes how, or null to leave it to the profile
+     * @return these options
+     */
+    public ClientOptions jsonDateTimes(JsonDateTimes dateTimes) {
+        this.jsonDateTimes = dateTimes;
+        return this;
+    }
+
+    /**
+     * Whether structures are written with their type in JSON and XML.
+     * Default: what the profile says, or without. A call or a batch may say
+     * otherwise.
+     *
+     * @param types whether, or null to leave it to the profile
+     * @return these options
+     */
+    public ClientOptions structureTypes(StructureTypes types) {
+        this.structureTypes = types;
+        return this;
+    }
+
+    /**
+     * Whether an XML message is in KMIP's namespace. Default: what the
+     * profile says, or not. A call or a batch may say otherwise.
+     *
+     * @param namespace whether, or null to leave it to the profile
+     * @return these options
+     */
+    public ClientOptions xmlNamespace(XmlNamespace namespace) {
+        this.xmlNamespace = namespace;
+        return this;
+    }
+
+    /**
+     * How strictly a response in JSON or XML is read. Default: what the
+     * profile says, or leniently. A call or a batch may say otherwise.
+     *
+     * @param reading how, or null to leave it to the profile
+     * @return these options
+     */
+    public ClientOptions textReading(TextReading reading) {
+        this.textReading = reading;
+        return this;
+    }
+
+    /**
+     * What to do with an attribute of a response that cannot be read.
+     * Default: what the profile says, or fail. A call or a batch may say
+     * otherwise, and {@link Client#setUnreadableAttributes} changes it later.
+     *
+     * @param what what to do, or null to leave it to the profile
      * @return these options
      */
     public ClientOptions unreadableAttributes(UnreadableAttributes what) {
         this.unreadableAttributes = what;
+        return this;
+    }
+
+    /**
+     * What the agreement on the KMIP version makes of an answer to
+     * <em>Discover Versions</em> it cannot read. Default: what the profile
+     * says, or a refusal of that version. Only the connection says it: the
+     * version is agreed once, for every call.
+     *
+     * @param negotiation what, or null to leave it to the profile
+     * @return these options
+     */
+    public ClientOptions negotiation(Negotiation negotiation) {
+        this.negotiation = negotiation;
         return this;
     }
 
@@ -589,6 +728,18 @@ public final class ClientOptions {
         o.set(JAVA_INT, EXTENSION_NAMES, extensionNames == null ? 0 : extensionNames.number());
         o.set(JAVA_INT, ENUMERATION_NAMES, enumerationNames == null ? 0 : enumerationNames.number());
         o.set(JAVA_INT, UNREADABLE, unreadableAttributes == null ? 0 : unreadableAttributes.number());
+        o.set(JAVA_INT, TAG_NAMES, tagNames == null ? 0 : tagNames.number());
+        o.set(JAVA_INT, MASK_NAMES, maskNames == null ? 0 : maskNames.number());
+        o.set(JAVA_INT, JSON_NUMBERS, jsonNumbers == null ? 0 : jsonNumbers.number());
+        o.set(JAVA_INT, JSON_DATE_TIMES, jsonDateTimes == null ? 0 : jsonDateTimes.number());
+        o.set(JAVA_INT, STRUCTURE_TYPES, structureTypes == null ? 0 : structureTypes.number());
+        o.set(JAVA_INT, XML_NAMESPACE, xmlNamespace == null ? 0 : xmlNamespace.number());
+        o.set(JAVA_INT, TEXT_READING, textReading == null ? 0 : textReading.number());
+        o.set(JAVA_INT, NEGOTIATION, negotiation == null ? 0 : negotiation.number());
+        if (profile != null) {
+            o.set(ADDRESS, PROFILE_PRODUCT, marshal.cText(profile.product(), "ClientOptions.profile"));
+            o.set(ADDRESS, PROFILE_VERSION, marshal.cText(profile.version(), "ClientOptions.profile"));
+        }
         o.set(ADDRESS, RETRY, retry == null ? MemorySegment.NULL : retry.write(marshal));
         o.set(JAVA_INT, CONNECTION, connection == null ? 0 : connection.number());
         if (trace != null && !traceUser.equals(MemorySegment.NULL)) {
@@ -622,6 +773,18 @@ public final class ClientOptions {
             "username", username,
             "password", password == null ? null : "<set>",
             "vendors", vendors.isEmpty() ? null : vendors,
+            "profile", profile,
+            "tagNames", tagNames,
+            "enumerationNames", enumerationNames,
+            "maskNames", maskNames,
+            "extensionNames", extensionNames,
+            "jsonNumbers", jsonNumbers,
+            "jsonDateTimes", jsonDateTimes,
+            "structureTypes", structureTypes,
+            "xmlNamespace", xmlNamespace,
+            "textReading", textReading,
+            "unreadableAttributes", unreadableAttributes,
+            "negotiation", negotiation,
             "retry", retry,
             "connection", connection);
     }

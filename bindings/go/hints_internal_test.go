@@ -16,6 +16,19 @@ func TestInGo(t *testing.T) {
 			"(`Options.Timeout`), (`Options.HTTPSPath`), `Client.AddCredential`"},
 		{"`certificate_file` and `key_file` of `kmip_options`; `max_delay_ms`",
 			"`CertificateFile` and `KeyFile` of `Options`; `MaxDelay`"},
+		// A server that does not read a form: the setting, and the profile.
+		{"the server may not read masks written with the names of their bits: " +
+			"`mask_names = KMIP_MASK_NAMES_NUMBER` in `kmip_options` or `kmip_call` writes their " +
+			"numbers instead, which is KMIP too. If the server is a product this library has a " +
+			"profile for, `profile_product` and `profile_version` of `kmip_options` sets " +
+			"everything it needs: `\"Cosmian KMS\"` and `\"5.30.0\"`.",
+			"the server may not read masks written with the names of their bits: " +
+				"`MaskNames = MaskNamesNumber` in `Options` or `CallOptions` writes their " +
+				"numbers instead, which is KMIP too. If the server is a product this library has a " +
+				"profile for, `Options.Profile` sets " +
+				"everything it needs: `FindProfile(\"Cosmian KMS\", \"5.30.0\")`."},
+		{"`enumeration_names = KMIP_ENUMERATION_NAMES_HEXADECIMAL` in `kmip_options`",
+			"`EnumerationNames = EnumerationNamesHexadecimal` in `Options`"},
 		// What has no Go counterpart, and what is not a name of the ABI,
 		// stays.
 		{"`kmip_buffer_free`, the server's own_word, `no_such_field`",
@@ -43,6 +56,8 @@ func TestArgumentInGo(t *testing.T) {
 		{"not one of KMIP_ASYNCHRONOUS_INDICATOR_*", "not one of AsynchronousIndicator*"},
 		{"not one of KMIP_TLS_*", "not one of TLS*"},
 		{"not one of KMIP_VERSION_*", "not one of Version*"},
+		{"profile_product: the profile of Cosmian KMS was not prepared for 5.31.0",
+			"Profile: the profile of Cosmian KMS was not prepared for 5.31.0"},
 		// A word that is not a field stays, and so does what follows it.
 		{"no_such_thing: object_type", "no_such_thing: object_type"},
 	}

@@ -28,7 +28,10 @@ import javax.tools.JavaCompiler;
 import javax.tools.JavaFileObject;
 import javax.tools.StandardJavaFileManager;
 import javax.tools.ToolProvider;
+import io.github.kmipkit.spec.CryptographicUsageMask;
+import io.github.kmipkit.spec.ObjectType;
 import io.github.kmipkit.spec.QueryFunction;
+import io.github.kmipkit.spec.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -266,6 +269,16 @@ class GuideTest {
         cases.put("no-such-object", () -> {
             try (Client client = Client.connect(server.options())) {
                 client.get(new GetRequest().uniqueIdentifier("there is no such object"));
+            }
+        });
+        // The echo server answers with the request itself: a name that says
+        // "invalid" next to a mask is what a server that reads masks only as
+        // numbers says, as far as the library can tell.
+        cases.put("mask-form", () -> {
+            try (Client client = Client.connect(server.echoOptions(Encoding.JSON))) {
+                client.create(new CreateRequest().objectType(ObjectType.SYMMETRIC_KEY).attributes(new Attributes()
+                    .addMask(Tag.CRYPTOGRAPHIC_USAGE_MASK, CryptographicUsageMask.ENCRYPT)
+                    .addName("invalid mask")));
             }
         });
         cases.put("pool", () -> {

@@ -200,6 +200,30 @@ Each of the three is in [settings](settings.md#a-call); a server that
 answers later is in
 [batches and asynchronous operations](batches.md#a-server-that-answers-later).
 
+### How this request is written
+
+A `Call` also says how its own request is written in JSON and XML, and how
+its response is read, before what the connection and its profile say
+([profiles.md](../profiles.md#in-each-language)): `tagNames`,
+`enumerationNames`, `maskNames`, `extensionNames`, `jsonNumbers`,
+`jsonDateTimes`, `structureTypes`, `xmlNamespace`, `textReading` and
+`unreadableAttributes`. What it does not say, the connection decides. The
+same `Call` goes to `client.validateRequest(request, call)` and
+`client.previewRequest(request, call)`, which check and show the request as
+it would be sent with it:
+
+```java
+static void maskAsNumber(Client client, CreateRequest request) {
+    Call numbers = new Call().maskNames(MaskNames.NUMBER);
+    client.validateRequest(request, numbers);
+    System.out.println(client.previewRequest(request, numbers));
+    client.send(request, numbers);
+}
+```
+
+A call cannot change what the connection shares with every call: TLS, the
+transport, the encoding and the KMIP version.
+
 ## A response the library will not read
 
 `client.sendRaw(request, call)` sends the request as always and returns the

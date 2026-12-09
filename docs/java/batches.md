@@ -95,17 +95,42 @@ where the server can.
   request.
 - **A `Call` does not go into a batch.** `batch.add` takes the request
   alone; `batch.asynchronous(...)` says for the whole batch whether the
-  server may answer later.
+  server may answer later, and the batch's own setters say how its message
+  is written ([below](#the-settings-of-a-batch)).
 - **The raw message.** `results.rawTtlv()` (or `rawJson()`, `rawXml()`) is
   the response message as it arrived, readable even when no request
   succeeded.
 - **JSON and one server.** Cosmian KMS 5.30.0 does not read the placeholder
   in JSON unless the client writes enumerations in hexadecimal
-  ([interop.md](../interop.md)). In TTLV it does.
+  ([interop.md](../interop.md)), which its profile does
+  (`Profile.find("Cosmian KMS", "5.30.0")`). In TTLV it does.
 
 A batch of an [`AsyncPool`](concurrency.md#without-blocking-the-asynchronous-pool)
 is the same, sent with `batch.sendAsync()`, which returns a
 `CompletableFuture<BatchResults>`.
+
+### The settings of a batch
+
+A batch is one message, and says how it is written as a `Call` does, with
+the same setters on the batch: `tagNames`, `enumerationNames`, `maskNames`,
+`extensionNames`, `jsonNumbers`, `jsonDateTimes`, `structureTypes`,
+`xmlNamespace`, `textReading` and `unreadableAttributes`. They come before
+the connection's settings and its profile, for this batch only
+([profiles.md](../profiles.md#in-each-language)):
+
+```java
+static BatchResults createTwoWithNumbers(Client client, CreateRequest first, CreateRequest second) {
+    try (Batch batch = client.batch().maskNames(MaskNames.NUMBER)) {
+        batch.add(first);
+        batch.add(second);
+        return batch.send();
+    }
+}
+```
+
+Each setter adds to what was said before, and what a batch was told stays
+when it is filled and sent again. Over TTLV only `textReading` and
+`unreadableAttributes` change anything.
 
 ## A server that answers later
 

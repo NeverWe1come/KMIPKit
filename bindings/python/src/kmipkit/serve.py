@@ -25,7 +25,7 @@ import logging
 import os
 import weakref
 from collections.abc import Callable
-from ctypes import byref, c_uint32, c_void_p, sizeof
+from ctypes import byref, c_uint32, c_void_p, pointer, sizeof
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -34,7 +34,7 @@ from ._life import Life
 from ._values import set_field
 from .constants import EndpointRole, ResultReason, ServeEnd
 from .errors import check
-from .item import _take_buffer, _take_string
+from .item import Naming, _take_buffer, _take_string
 from .operations import NotifyRequest, PutRequest, QueryRequest, QueryResponse
 
 _log = logging.getLogger("kmipkit")
@@ -248,6 +248,9 @@ class ListenerOptions:
             usable. 0, the default, or negative: for as long as it takes.
         max_message_size: The largest message accepted, in bytes. 0: the default.
         max_depth: The deepest nesting accepted. 0: the default.
+        naming: How the responses are written in JSON and XML, how strictly
+            the requests are read, and which products' names are understood
+            (`Naming`). None: the forms of the standard, KMIP's names only.
     """
 
     address: str
@@ -268,6 +271,7 @@ class ListenerOptions:
     accept_timeout_ms: int = 0
     max_message_size: int = 0
     max_depth: int = 0
+    naming: Naming | None = None
 
 
 def _listener_options(options: ListenerOptions, keep: _convert.Keep) -> Any:
@@ -303,6 +307,13 @@ def _listener_options(options: ListenerOptions, keep: _convert.Keep) -> Any:
         "max_depth",
     ):
         set_field(c, name, getattr(options, name), f"ListenerOptions.{name}")
+    if options.naming is not None:
+        if not isinstance(options.naming, Naming):
+            kind = type(options.naming).__name__
+            raise TypeError(f"ListenerOptions.naming is a Naming, not {kind}")
+        naming = options.naming._c(keep.alive)
+        keep.alive.append(naming)
+        c.naming = pointer(naming)
     return c
 
 

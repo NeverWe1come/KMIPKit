@@ -17,7 +17,8 @@ A block of those documents is one of four things:
 - **What a program printed**: a ```` ```text ```` block after the line
   `<!-- python-output: name -->` is what `examples/name.py` printed when it
   ran against the test servers (the listener is sent a *Put* and a
-  *Notify*); `guide#part` is what that part of tests/guide.py printed. Only
+  *Notify*; `profiles` is given the TLS server and the HTTPS one, as two
+  servers); `guide#part` is what that part of tests/guide.py printed. Only
   on Linux: the messages of the system and of OpenSSL are its.
 - **A command**: in a ```` ```bash ```` block, every path of the repository
   it names exists.
@@ -443,6 +444,10 @@ def test_the_programs_run_and_print_what_the_guide_shows(tmp_path: Path) -> None
     for name in ("quickstart", "batch"):
         with own_servers(tmp_path / name) as (certificates, tls, _https):
             printed[name] = run([f"examples/{name}.py"], environment(certificates, tls))
+    # Two servers, the second (HTTPS, JSON) with the profile of Cosmian KMS.
+    with own_servers(tmp_path / "profiles") as (certificates, tls, https):
+        two = {**environment(certificates, tls), "KMIP_PROFILE_PORT": str(https)}
+        printed["profiles"] = run(["examples/profiles.py"], {**two, "KMIP_PROFILE_HTTPS": "1"})
     with own_servers(tmp_path / "listener") as (certificates, _tls, _https):
         printed["listener"] = run_listener(certificates)
     with own_servers(tmp_path / "guide") as (certificates, tls, https):
@@ -503,6 +508,14 @@ LIBRARY_ENUMERATIONS = [
     constants.ExtensionNames,
     constants.EnumerationNames,
     constants.UnreadableAttributes,
+    constants.TagNames,
+    constants.MaskNames,
+    constants.JsonNumbers,
+    constants.JsonDateTimes,
+    constants.StructureTypes,
+    constants.XmlNamespace,
+    constants.TextReading,
+    constants.Negotiation,
     constants.Connection,
     constants.TlsVersion,
     constants.IdKind,

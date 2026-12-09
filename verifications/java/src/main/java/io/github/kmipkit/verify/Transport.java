@@ -6,6 +6,7 @@ import io.github.kmipkit.Encoding;
 import io.github.kmipkit.EnumerationNames;
 import io.github.kmipkit.ExtensionNames;
 import io.github.kmipkit.KmipVersion;
+import io.github.kmipkit.MaskNames;
 import io.github.kmipkit.UnreadableAttributes;
 import io.github.kmipkit.Vendor;
 import java.io.IOException;
@@ -170,6 +171,7 @@ public enum Transport {
         }
         if (way == Way.FLEXIBLE) {
             options.enumerationNames(EnumerationNames.HEXADECIMAL);
+            options.maskNames(MaskNames.NUMBER);
             options.unreadableAttributes(UnreadableAttributes.KEEP);
             if (Options.option("vendor") != null) {
                 options.vendor(Vendor.of(Options.option("vendor")));

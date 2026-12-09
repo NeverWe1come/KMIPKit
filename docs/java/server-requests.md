@@ -136,6 +136,25 @@ not accepted: TLS handshake failed: the handshake failed: error:0A0000C7:SSL rou
 `listener.port()` is the port it listens on, for an address given with port
 0.
 
+### The forms of JSON and XML
+
+In JSON or XML, the listener answers in the forms of the standard and reads
+the requests leniently, as a client does unless told otherwise. A server
+that reads only some of the forms KMIP allows is answered in those with a
+`Naming` ([settings](settings.md#naming),
+[profiles.md](../profiles.md#in-each-language)):
+
+```java
+static ListenerOptions forAServerOfNumbers(ListenerOptions options) {
+    return options.encoding(Encoding.JSON)
+        .naming(new Naming().maskNumbers(true).hexadecimalEnumerations(true).vendor(Cosmian.PRODUCT));
+}
+```
+
+A listener has no profile: what a profile sets for a client, the `Naming`
+says with flags of the same meaning (`maskNumbers` for
+`MaskNames.NUMBER`...).
+
 ### More than one server at a time
 
 `accept` hands out one connection, and `serve` stays on it until it ends.

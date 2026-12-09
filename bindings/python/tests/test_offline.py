@@ -38,10 +38,6 @@ NOT_WRAPPED = {
     "kmip_error_clone": "errors are copied into a KmipError",
     # kmip_item_get_text gives the same text without a copy to free.
     "kmip_item_copy_text": "Item.get_text reads it without a copy",
-    # Server profiles and the settings of a call: not offered by the package
-    # yet (docs/python/requests.md, the enumerations of the library).
-    "kmip_profile_check": "server profiles are not in the package yet",
-    "kmip_batch_set_call": "the settings of a call are not in the package yet",
 }
 
 
@@ -334,6 +330,22 @@ def test_c_names_become_python_names() -> None:
     assert in_python("kmip_error_free, KMIP_NO_ASYNC, kmip_options.size") == (
         "kmip_error_free, KMIP_NO_ASYNC, kmip_options.size"
     )
+    # The hint of a server that refuses a form KMIP allows names the setting
+    # and the profile as Python has them.
+    assert in_python(
+        "`mask_names = KMIP_MASK_NAMES_NUMBER` in `kmip_options` or `kmip_call` writes "
+        "their numbers instead. If the server is a product this library has a profile "
+        "for, `profile_product` and `profile_version` of `kmip_options` sets everything "
+        'it needs: `"Cosmian KMS"` and `"5.30.0"`.'
+    ) == (
+        "`mask_names = MaskNames.NUMBER` in `Options` or `Call` writes their numbers "
+        "instead. If the server is a product this library has a profile for, "
+        "`Options.profile` sets everything it needs: "
+        '`Profile.find("Cosmian KMS", "5.30.0")`.'
+    )
+    assert in_python(
+        "`enumeration_names = KMIP_ENUMERATION_NAMES_HEXADECIMAL` in `kmip_options`"
+    ) == ("`enumeration_names = EnumerationNames.HEXADECIMAL` in `Options`")
     # A group of constants, as the library names any of them.
     assert in_python("not one of KMIP_ENCODING_*; not one of KMIP_VERSION_*; KMIP_NO_SUCH_*") == (
         "not one of Encoding.*; not one of Version.*; KMIP_NO_SUCH_*"

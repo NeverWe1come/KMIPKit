@@ -8,7 +8,9 @@ the Rust library ([`crates/kmipkit/examples`](../../../crates/kmipkit/examples))
 written in Python: the same steps, the same output. The guide of the Python
 package is [`docs/python.md`](../../../docs/python.md), which shows
 `quickstart.py`, `batch.py` and `listener.py` whole, with what they print:
-its tests run them and compare.
+its tests run them and compare. `profiles.py` has no counterpart in Rust
+and C, whose guides show the same with their own names
+([profiles.md](../../../docs/profiles.md#in-each-language)).
 
 | Example | What it shows |
 |---|---|
@@ -23,6 +25,7 @@ its tests run them and compare.
 | [`async_pool.py`](async_pool.py) | The asynchronous pool from `asyncio`: requests in flight without blocking the event loop. |
 | [`batch.py`](batch.py) | Several requests in one message: create a key and get it through a placeholder; what a failed request does to the others. |
 | [`listener.py`](listener.py) | Accept the connections a server opens and answer its *Put* and *Notify* with a `Handler`. |
+| [`profiles.py`](profiles.py) | Two servers that need different things, with the same code: one as KMIP says, one with its server profile (Cosmian KMS 5.30.0); one request with a setting of its own. |
 | [`diagnostics.py`](diagnostics.py) | Trace the messages, preview and validate a request before sending it, read the hint of an error. |
 
 ## Running them
@@ -52,6 +55,8 @@ Rust and C examples:
 | `KMIP_CERT`, `KMIP_KEY` | PEM files with the client certificate and its private key. | no client certificate |
 | `KMIP_TRACE` | Set to anything to print every message exchanged, without its secrets. | off |
 | `KMIP_VENDOR` | `cosmian`, for `certificate.py` only. | none |
+| `KMIP_PROFILE` | For `profiles.py`: the product and version of the second server's profile. | `Cosmian KMS 5.30.0` |
+| `KMIP_PROFILE_PORT`, `KMIP_PROFILE_HTTPS` | For `profiles.py`: the port of the second server, on `KMIP_HOST`, and whether it speaks HTTPS (then in JSON). | `KMIP_PORT`, TLS |
 | `KMIP_LISTEN` | For `listener.py`: the address to listen at. `KMIP_CERT` and `KMIP_KEY` are then the listener's certificate and key, and `KMIP_CA` the authority of the servers it accepts (all three required). | `127.0.0.1:5696` |
 
 ```bash
@@ -61,8 +66,8 @@ export KMIP_HOST=kms.example.com KMIP_CA=ca.pem KMIP_CERT=client.pem KMIP_KEY=cl
 ```
 
 No KMIP server at hand? The test server of the repository answers *Create*,
-*Get*, *Destroy* and *Discover Versions*, enough for `quickstart.py` and
-`batch.py`. It makes its own certificates in the directory given, prints
+*Get*, *Destroy* and *Discover Versions*, enough for `quickstart.py`,
+`batch.py` and `profiles.py` (its HTTPS port as the second server). It makes its own certificates in the directory given, prints
 `ready <TLS port> <HTTPS port>`, and stops when its standard input closes:
 
 ```bash

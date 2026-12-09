@@ -31,3 +31,29 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   another ABI is refused with the file and both numbers
   (`load_library(check_abi=False)` lets it in).
 - `abi_version()`, `library_version()` and `__version__`.
+- Server profiles and the settings where servers differ
+  ([docs/profiles.md](../../docs/profiles.md)): `Profile.find(product,
+  version)` (an unknown product or version is `InvalidArgument`, naming
+  those the library knows) and `Options.profile`; the fields
+  `tag_names`, `mask_names`, `json_numbers`, `json_date_times`,
+  `structure_types`, `xml_namespace`, `text_reading` and `negotiation` of
+  `Options`, with the enumerations `TagNames`, `MaskNames`, `JsonNumbers`,
+  `JsonDateTimes`, `StructureTypes`, `XmlNamespace`, `TextReading` and
+  `Negotiation` of `kmipkit.constants`; the same settings (but
+  `negotiation`) on `Call` and on `Batch`, which come before the
+  connection's, as the connection's come before its profile's.
+- `Naming` has every form as a flag (`hexadecimal_tags`, `mask_numbers`,
+  `hexadecimal_numbers`, `hexadecimal_date_times`, `structure_types`,
+  `xml_namespace`, `strict_reading`), and `ListenerOptions.naming` says how
+  a listener writes its answers and reads the requests.
+- The hint of a server that refuses a form KMIP allows names the field of
+  `Options` or `Call` and `Profile.find` as Python has them.
+- `examples/profiles.py`: two servers, one with its profile, and one call
+  with a setting of its own.
+
+### Changed
+
+- Masks are written by the names of their bits in JSON, as in XML and in
+  KMIP's test cases, since the C library writes them so by default: a
+  program that relied on numbers sets `mask_names=MaskNames.NUMBER` or the
+  server's profile.

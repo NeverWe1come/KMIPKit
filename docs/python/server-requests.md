@@ -200,11 +200,38 @@ A `Handler` is subclassed with the methods of the operations to answer:
 | `timeout_ms` | the library's (30 s) | How long to wait for a server to speak; negative: for ever. |
 | `accept_timeout_ms` | `0`: for as long as it takes | How long `accept` waits for a server to connect before it raises `TimeoutFailure`; the listener is still usable. Negative is the same as 0. |
 | `max_message_size`, `max_depth` | the library's (16 MiB, 64) | The largest and most deeply nested message accepted. |
+| `naming` | `None`: the standard's forms, KMIP's names only | How the answers are written in JSON and XML, how strictly the requests are read, and which products' names are understood: a [`Naming`](settings.md#naming) ([below](#how-the-answers-are-written)). |
 
 A listener accepts only servers whose certificate the authority signed:
 what arrives is key material, to be trusted only from a server the program
 trusts. `key_pem`, `pkcs12`, `pkcs12_password` and `key_passphrase` are
 left out of the `repr` of `ListenerOptions`.
+
+### How the answers are written
+
+Over JSON or XML, a listener writes its answers in the forms of the
+standard, as a client writes its requests. A server that reads only the
+other forms KMIP allows gets them from a `Naming`, the same choices as the
+settings of a client ([profiles.md](../profiles.md#in-each-language)), as
+flags:
+
+```python
+from kmipkit import Listener, ListenerOptions, Naming
+from kmipkit.constants import Encoding
+
+listen = ListenerOptions(
+    address="0.0.0.0:5697",
+    certificate_file="listener.pem",
+    key_file="listener.key",
+    ca_file="servers-ca.pem",
+    encoding=Encoding.JSON,
+    # Masks as numbers, enumeration values in hexadecimal; the requests are
+    # read in either form.
+    naming=Naming(mask_numbers=True, hexadecimal_enumerations=True),
+)
+with Listener(listen) as listener:
+    print(listener.port)
+```
 
 ## More than one server, and stopping
 

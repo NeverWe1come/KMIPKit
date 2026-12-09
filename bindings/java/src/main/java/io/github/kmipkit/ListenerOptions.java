@@ -34,6 +34,7 @@ public final class ListenerOptions {
     private static final long MAX_DEPTH = offset("max_depth");
     private static final long KEY_PASSPHRASE = offset("key_passphrase");
     private static final long ACCEPT_TIMEOUT = offset("accept_timeout_ms");
+    private static final long NAMING = offset("naming");
 
     private static long offset(String field) {
         return Layouts.offset(Structs.KMIP_LISTENER_OPTIONS, field);
@@ -57,6 +58,7 @@ public final class ListenerOptions {
     private Duration acceptTimeout;
     private long maxMessageSize;
     private long maxDepth;
+    private Naming naming;
 
     /**
      * Options to listen at {@code address}.
@@ -248,6 +250,21 @@ public final class ListenerOptions {
         return this;
     }
 
+    /**
+     * How the responses are written in JSON and XML, how strictly the
+     * requests are read, and which products' names are understood: for a
+     * server that reads only some of the forms KMIP allows, as the settings
+     * of a client are (docs/profiles.md). Null, the default: the forms of the
+     * standard, with KMIP's names only.
+     *
+     * @param naming the forms, or null
+     * @return these options
+     */
+    public ListenerOptions naming(Naming naming) {
+        this.naming = naming;
+        return this;
+    }
+
     private static String path(Path path) {
         return path == null ? null : path.toString();
     }
@@ -278,6 +295,7 @@ public final class ListenerOptions {
         o.set(JAVA_LONG, MAX_MESSAGE_SIZE, maxMessageSize);
         o.set(JAVA_LONG, MAX_DEPTH, maxDepth);
         o.set(JAVA_LONG, ACCEPT_TIMEOUT, millis(acceptTimeout));
+        o.set(ADDRESS, NAMING, naming == null ? MemorySegment.NULL : naming.write(marshal));
         return o;
     }
 
@@ -300,6 +318,7 @@ public final class ListenerOptions {
             "timeout", timeout,
             "acceptTimeout", acceptTimeout,
             "maxMessageSize", maxMessageSize == 0 ? null : maxMessageSize,
-            "maxDepth", maxDepth == 0 ? null : maxDepth);
+            "maxDepth", maxDepth == 0 ? null : maxDepth,
+            "naming", naming);
     }
 }

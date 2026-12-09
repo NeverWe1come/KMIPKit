@@ -30,6 +30,14 @@ func readmeExample(ctx context.Context) error {
 }
 ```
 
+The library writes what KMIP says. A server that reads only some of the
+forms KMIP allows in JSON and XML is talked to with its profile
+(`Options.Profile`, from `kmipkit.FindProfile("Cosmian KMS", "5.30.0")`),
+or with the settings of `Options`, of `CallOptions` for one request and of
+`Batch` for one batch, the most specific first: a program that talks to
+several servers makes one client for each and never asks which server it
+is talking to ([a server's profile](../../docs/go/connecting.md#a-servers-profile)).
+
 The guide is [`docs/go.md`](../../docs/go.md); the examples, one program
 per task, are in [`examples`](examples/README.md); `go doc` has the
 reference of every type and function.

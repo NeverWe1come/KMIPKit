@@ -247,27 +247,25 @@ And the numbers of the library itself:
 | `Encoding` | `Encoding.TTLV`, `Encoding.JSON`, `Encoding.XML` | `Options.encoding`, `Item.encode` |
 | `TlsVersion` | `TlsVersion.TLS_1_2`, `TlsVersion.TLS_1_3` | `Options.minimum_tls_version` |
 | `Connection` | `Connection.PERSISTENT`, `Connection.PER_REQUEST` | `Options.connection` |
-| `EnumerationNames` | `EnumerationNames.BY_NAME`, `EnumerationNames.HEXADECIMAL` | `Options.enumeration_names` |
-| `ExtensionNames` | `ExtensionNames.BY_NAME`, `ExtensionNames.HEXADECIMAL` | `Options.extension_names` |
-| `UnreadableAttributes` | `UnreadableAttributes.FAIL`, `UnreadableAttributes.KEEP` | `Options.unreadable_attributes` |
-| `MaskNames` | `MaskNames.BY_NAME`, `MaskNames.NUMBER` | Not yet: see below |
-| `TagNames` | `TagNames.BY_NAME`, `TagNames.HEXADECIMAL` | Not yet |
-| `JsonNumbers` | `JsonNumbers.NUMBER`, `JsonNumbers.HEXADECIMAL` | Not yet |
-| `JsonDateTimes` | `JsonDateTimes.TEXT`, `JsonDateTimes.HEXADECIMAL` | Not yet |
-| `StructureTypes` | `StructureTypes.OMITTED`, `StructureTypes.WRITTEN` | Not yet |
-| `XmlNamespace` | `XmlNamespace.OMITTED`, `XmlNamespace.WRITTEN` | Not yet |
-| `TextReading` | `TextReading.LENIENT`, `TextReading.STRICT` | Not yet |
-| `Negotiation` | `Negotiation.UNREADABLE_IS_REFUSAL`, `Negotiation.ONLY_REFUSALS` | Not yet |
+| `EnumerationNames` | `EnumerationNames.BY_NAME`, `EnumerationNames.HEXADECIMAL` | `enumeration_names` of `Options`, `Call` and `Batch` |
+| `ExtensionNames` | `ExtensionNames.BY_NAME`, `ExtensionNames.HEXADECIMAL` | `extension_names` of `Options`, `Call` and `Batch` |
+| `UnreadableAttributes` | `UnreadableAttributes.FAIL`, `UnreadableAttributes.KEEP` | `unreadable_attributes` of `Options`, `Call` and `Batch` |
+| `MaskNames` | `MaskNames.BY_NAME`, `MaskNames.NUMBER` | `mask_names` of `Options`, `Call` and `Batch` |
+| `TagNames` | `TagNames.BY_NAME`, `TagNames.HEXADECIMAL` | `tag_names` of `Options`, `Call` and `Batch` |
+| `JsonNumbers` | `JsonNumbers.NUMBER`, `JsonNumbers.HEXADECIMAL` | `json_numbers` of `Options`, `Call` and `Batch` |
+| `JsonDateTimes` | `JsonDateTimes.TEXT`, `JsonDateTimes.HEXADECIMAL` | `json_date_times` of `Options`, `Call` and `Batch` |
+| `StructureTypes` | `StructureTypes.OMITTED`, `StructureTypes.WRITTEN` | `structure_types` of `Options`, `Call` and `Batch` |
+| `XmlNamespace` | `XmlNamespace.OMITTED`, `XmlNamespace.WRITTEN` | `xml_namespace` of `Options`, `Call` and `Batch` |
+| `TextReading` | `TextReading.LENIENT`, `TextReading.STRICT` | `text_reading` of `Options`, `Call` and `Batch` |
+| `Negotiation` | `Negotiation.UNREADABLE_IS_REFUSAL`, `Negotiation.ONLY_REFUSALS` | `Options.negotiation` |
 | `EventKind` | `EventKind.REQUEST`, `EventKind.RESPONSE`, `EventKind.RECONNECTING`, `EventKind.RETRYING`, `EventKind.FAILED` | `Event.kind` ([diagnostics](diagnostics.md#a-trace-of-every-exchange)) |
 | `ServeEnd` | `ServeEnd.CLOSED`, `ServeEnd.ROLES_RESTORED` | what `serve` returns ([answering the server](server-requests.md)) |
 | `IdKind` | `IdKind.TEXT`, `IdKind.REFERENCE`, `IdKind.NAME`, `IdKind.PLACEHOLDER`, `IdKind.INDEX` | `Id.kind` |
 | `DataKind` | `DataKind.BYTES`, `DataKind.OUTPUT_OF`, `DataKind.INDEX` | `DataSource.kind` |
 
-The eight marked "not yet" are the settings of server profiles
-([profiles.md](../profiles.md)), which the C library has and this package
-does not offer yet: `Options` has no field for them, nor for a profile, and
-a call cannot set them. Until it does, the package writes JSON and XML in
-the forms of the standard, masks by name.
+The settings that use them, with the server profiles that set them for a
+known server: [settings](settings.md#how-the-library-behaves-with-a-server)
+and [profiles.md](../profiles.md).
 
 Names at run time, from the library's tables:
 
@@ -338,6 +336,7 @@ def destroy_later(vendor_field: Item) -> None:
 | `asynchronous` | `0`: nothing, which a server takes as Prohibited | Whether the server may answer later (`AsynchronousIndicator`); an answer left pending raises `Pending` ([batches](batches.md#a-server-that-answers-later)). |
 | `extensions` | none | Items with a vendor's tag, sent after the fields of the request ([vendors](vendors.md)). |
 | `values_as_given` | `False` | Send enumeration values as the numbers given, without checking that the KMIP version in use defines them. |
+| `tag_names` ... `unreadable_attributes` | `0`: the connection's | How this request is written and read in JSON and XML, before what `Options` and its profile say ([settings](settings.md#call)): `Call(mask_names=MaskNames.NUMBER)`. |
 
 ## Without a server
 

@@ -545,6 +545,27 @@ type Naming struct {
 	// HexadecimalEnumerations writes the enumeration values of KMIP in
 	// hexadecimal instead of by name.
 	HexadecimalEnumerations bool
+	// HexadecimalTags writes the tags of KMIP in hexadecimal instead of by
+	// name.
+	HexadecimalTags bool
+	// MaskNumbers writes masks as their numbers instead of the names of
+	// their bits.
+	MaskNumbers bool
+	// HexadecimalNumbers, in JSON only, writes Integer, Long Integer,
+	// Interval, Date-Time Extended and Boolean values as hexadecimal
+	// strings instead of JSON numbers and booleans.
+	HexadecimalNumbers bool
+	// HexadecimalDateTimes, in JSON only, writes Date-Time values in
+	// hexadecimal instead of ISO 8601 text.
+	HexadecimalDateTimes bool
+	// StructureTypes writes structures with their type.
+	StructureTypes bool
+	// XMLNamespace, in XML only, puts the root element in KMIP's namespace.
+	XMLNamespace bool
+	// StrictReading reads only the forms the KMIP Profiles define, instead
+	// of also a name that differs from KMIP's only in underscores and a
+	// hexadecimal number with fewer digits than its width.
+	StrictReading bool
 }
 
 func (a *arena) naming(naming *Naming) *C.kmip_naming {
@@ -556,6 +577,13 @@ func (a *arena) naming(naming *Naming) *C.kmip_naming {
 	c.vendors = a.texts(naming.Vendors)
 	c.vendor_names = C.bool(naming.VendorNames)
 	c.hexadecimal_enumerations = C.bool(naming.HexadecimalEnumerations)
+	c.hexadecimal_tags = C.bool(naming.HexadecimalTags)
+	c.mask_numbers = C.bool(naming.MaskNumbers)
+	c.hexadecimal_numbers = C.bool(naming.HexadecimalNumbers)
+	c.hexadecimal_date_times = C.bool(naming.HexadecimalDateTimes)
+	c.structure_types = C.bool(naming.StructureTypes)
+	c.xml_namespace = C.bool(naming.XMLNamespace)
+	c.strict_reading = C.bool(naming.StrictReading)
 	return c
 }
 

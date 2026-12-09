@@ -348,6 +348,19 @@ pub(super) fn file(
             types.insert(structure, go_type);
         }
     }
+    // The profile of `kmip_options` is two texts in C, the product and its
+    // version, and one field in Go (`Options.Profile`, a `*Profile` that
+    // `FindProfile` makes).
+    if go.field("Options", "Profile").is_some() {
+        for field in ["profile_product", "profile_version"] {
+            if c.structures
+                .get("kmip_options")
+                .is_some_and(|fields| fields.iter().any(|f| f == field))
+            {
+                table.insert(format!("kmip_options.{field}"), "Options.Profile".into());
+            }
+        }
+    }
     let mut alone: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
     for (structure, go_type) in &types {
         for field in &c.structures[*structure] {

@@ -34,6 +34,16 @@ class CNamesTest {
             CNames.translate("`unreadable_attributes = KMIP_UNREADABLE_ATTRIBUTES_KEEP` in `kmip_options`"));
         assertEquals("`ClientOptions.certificateFile` and `ClientOptions.keyFile`",
             CNames.translate("`certificate_file` and `key_file` of `kmip_options`"));
+        // A setting of the connection or of a call, and a server profile.
+        assertEquals("`ClientOptions.maskNames(MaskNames.NUMBER)` or `Call.maskNames(MaskNames.NUMBER)` writes "
+                + "their numbers instead. `ClientOptions.profile(Profile.find(product, version))` sets everything "
+                + "it needs: `Profile.find(\"Cosmian KMS\", \"5.30.0\")`.",
+            CNames.translate("`mask_names = KMIP_MASK_NAMES_NUMBER` in `kmip_options` or `kmip_call` writes "
+                + "their numbers instead. `profile_product` and `profile_version` of `kmip_options` sets "
+                + "everything it needs: `\"Cosmian KMS\"` and `\"5.30.0\"`."));
+        assertEquals("Profile.find", CNames.of("kmip_profile_check"));
+        assertEquals("Call.maskNames", CNames.of("kmip_call.mask_names"));
+        assertEquals("ListenerOptions.naming", CNames.of("kmip_listener_options.naming"));
         // What has no Java name, and prose, stay as they are.
         assertEquals("`kmip_string_free` frees it, as unique_identifier says",
             CNames.translate("`kmip_string_free` frees it, as unique_identifier says"));

@@ -30,3 +30,23 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   refused with the file and both numbers (`-Dkmipkit.library.checkAbi=false`
   lets it in).
 - `Kmip.abiVersion()` and `Kmip.libraryVersion()`.
+- Server profiles and the settings of a connection, a call and a batch
+  (`docs/profiles.md`, decision 0022): `Profile.find(product, version)`,
+  which refuses a version the profile was not prepared for and names the
+  known ones; `ClientOptions.profile`, `tagNames`, `maskNames`,
+  `jsonNumbers`, `jsonDateTimes`, `structureTypes`, `xmlNamespace`,
+  `textReading` and `negotiation`, besides `enumerationNames`,
+  `extensionNames` and `unreadableAttributes`; the same on `Call` and on
+  `Batch` (all but `negotiation`), which come before the connection's; the
+  enums `TagNames`, `MaskNames`, `JsonNumbers`, `JsonDateTimes`,
+  `StructureTypes`, `XmlNamespace`, `TextReading` and `Negotiation`.
+  `Naming` gains `hexadecimalTags`, `maskNumbers`, `hexadecimalNumbers`,
+  `hexadecimalDateTimes`, `structureTypes`, `xmlNamespace` and
+  `strictReading`, and `ListenerOptions.naming` gives them to a listener.
+  The hints that name a setting or a profile name the Java ones.
+
+### Changed
+
+- Masks are written by the names of their bits in JSON and XML, as in
+  KMIP's test cases, as the C library now does: `.maskNames(MaskNames.NUMBER)`,
+  or the profile of Cosmian KMS, writes their numbers.

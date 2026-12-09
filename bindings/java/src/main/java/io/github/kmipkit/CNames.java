@@ -146,11 +146,50 @@ final class CNames {
         return NAMES.get(c);
     }
 
+    /**
+     * A setting C names in both structures ("`mask_names =
+     * KMIP_MASK_NAMES_NUMBER` in `kmip_options` or `kmip_call`"): in Java,
+     * the setter of each.
+     */
+    private static final Pattern SETTING_EITHER = Pattern.compile(
+        "`([a-z_]+) = (KMIP_[A-Z0-9_]+)` in `kmip_options` or `kmip_call`");
+
+    /** A server profile as C gives it: two fields of the options... */
+    private static final String PROFILE_FIELDS = "`profile_product` and `profile_version` of `kmip_options`";
+
+    /** ...and two texts, the product and its version. */
+    private static final Pattern PROFILE_VALUES = Pattern.compile("`(\"[^\"`]+\")` and `(\"[^\"`]+\")`");
+
+    /** The phrases of C that Java says with calls, before the names one by one. */
+    private static String phrases(String text) {
+        StringBuilder out = new StringBuilder();
+        Matcher setting = SETTING_EITHER.matcher(text);
+        while (setting.find()) {
+            String options = NAMES.get("kmip_options." + setting.group(1));
+            String call = NAMES.get("kmip_call." + setting.group(1));
+            String value = NAMES.get(setting.group(2));
+            String java = options == null || call == null || value == null
+                ? setting.group()
+                : "`" + options + "(" + value + ")` or `" + call + "(" + value + ")`";
+            setting.appendReplacement(out, Matcher.quoteReplacement(java));
+        }
+        setting.appendTail(out);
+        String find = NAMES.get("kmip_profile_check");
+        if (find == null) {
+            return out.toString();
+        }
+        String result = out.toString().replace(PROFILE_FIELDS,
+            "`ClientOptions.profile(" + find + "(product, version))`");
+        return PROFILE_VALUES.matcher(result).replaceAll(
+            Matcher.quoteReplacement("`" + find + "(") + "$1, $2" + Matcher.quoteReplacement(")`"));
+    }
+
     /** {@code text} with the names of Java; null stays null. */
     static String translate(String text) {
         if (text == null || NAMES.isEmpty()) {
             return text;
         }
+        text = phrases(text);
         StringBuilder out = new StringBuilder();
         Matcher found = IDENTIFIER.matcher(text);
         while (found.find()) {

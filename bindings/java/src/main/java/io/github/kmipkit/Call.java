@@ -12,7 +12,8 @@ import java.util.Objects;
 /**
  * What a request is sent with besides its own fields ({@code kmip_call} in C):
  * whether the server may perform it asynchronously, fields of a vendor after
- * those of KMIP, and whether the values of enumerations are checked.
+ * those of KMIP, whether the values of enumerations are checked, and the
+ * settings of this call where servers differ.
  *
  * <pre>{@code
  * Call call = new Call().asynchronous(AsynchronousIndicator.OPTIONAL);
@@ -24,16 +25,47 @@ import java.util.Objects;
  *     }
  * }
  * }</pre>
+ *
+ * <p>A setting of the call ({@link #maskNames}, {@link #enumerationNames}...)
+ * comes before the same setting of the connection ({@link ClientOptions}),
+ * which comes before the server's profile ({@link Profile}); what none says
+ * is the standard's (docs/profiles.md). Not given (null, the default): the
+ * connection decides.
+ *
+ * <pre>{@code
+ * // This request only: its mask as a number, whatever the connection says.
+ * client.send(request, new Call().maskNames(MaskNames.NUMBER));
+ * }</pre>
  */
 public final class Call {
     private static final long SIZE = Layouts.offset(Structs.KMIP_CALL, "size");
     private static final long ASYNCHRONOUS = Layouts.offset(Structs.KMIP_CALL, "asynchronous");
     private static final long EXTENSIONS = Layouts.offset(Structs.KMIP_CALL, "extensions");
     private static final long VALUES_AS_GIVEN = Layouts.offset(Structs.KMIP_CALL, "values_as_given");
+    private static final long TAG_NAMES = Layouts.offset(Structs.KMIP_CALL, "tag_names");
+    private static final long ENUMERATION_NAMES = Layouts.offset(Structs.KMIP_CALL, "enumeration_names");
+    private static final long MASK_NAMES = Layouts.offset(Structs.KMIP_CALL, "mask_names");
+    private static final long EXTENSION_NAMES = Layouts.offset(Structs.KMIP_CALL, "extension_names");
+    private static final long JSON_NUMBERS = Layouts.offset(Structs.KMIP_CALL, "json_numbers");
+    private static final long JSON_DATE_TIMES = Layouts.offset(Structs.KMIP_CALL, "json_date_times");
+    private static final long STRUCTURE_TYPES = Layouts.offset(Structs.KMIP_CALL, "structure_types");
+    private static final long XML_NAMESPACE = Layouts.offset(Structs.KMIP_CALL, "xml_namespace");
+    private static final long TEXT_READING = Layouts.offset(Structs.KMIP_CALL, "text_reading");
+    private static final long UNREADABLE_ATTRIBUTES = Layouts.offset(Structs.KMIP_CALL, "unreadable_attributes");
 
     private int asynchronous;
     private final List<Item> extensions = new ArrayList<>();
     private boolean valuesAsGiven;
+    private TagNames tagNames;
+    private EnumerationNames enumerationNames;
+    private MaskNames maskNames;
+    private ExtensionNames extensionNames;
+    private JsonNumbers jsonNumbers;
+    private JsonDateTimes jsonDateTimes;
+    private StructureTypes structureTypes;
+    private XmlNamespace xmlNamespace;
+    private TextReading textReading;
+    private UnreadableAttributes unreadableAttributes;
 
     /** Nothing more than the request. */
     public Call() {}
@@ -81,12 +113,136 @@ public final class Call {
         return this;
     }
 
+    /**
+     * How the tags of KMIP are written in JSON and XML for this call.
+     *
+     * @param names how, or null to leave it to the connection
+     * @return this call
+     */
+    public Call tagNames(TagNames names) {
+        this.tagNames = names;
+        return this;
+    }
+
+    /**
+     * How the values of enumerations are written in JSON and XML for this
+     * call.
+     *
+     * @param names how, or null to leave it to the connection
+     * @return this call
+     */
+    public Call enumerationNames(EnumerationNames names) {
+        this.enumerationNames = names;
+        return this;
+    }
+
+    /**
+     * How masks are written in JSON and XML for this call.
+     *
+     * @param names how, or null to leave it to the connection
+     * @return this call
+     */
+    public Call maskNames(MaskNames names) {
+        this.maskNames = names;
+        return this;
+    }
+
+    /**
+     * How the items of a vendor are written in JSON and XML for this call.
+     *
+     * @param names how, or null to leave it to the connection
+     * @return this call
+     */
+    public Call extensionNames(ExtensionNames names) {
+        this.extensionNames = names;
+        return this;
+    }
+
+    /**
+     * How numbers are written in JSON for this call.
+     *
+     * @param numbers how, or null to leave it to the connection
+     * @return this call
+     */
+    public Call jsonNumbers(JsonNumbers numbers) {
+        this.jsonNumbers = numbers;
+        return this;
+    }
+
+    /**
+     * How Date-Time values are written in JSON for this call.
+     *
+     * @param dateTimes how, or null to leave it to the connection
+     * @return this call
+     */
+    public Call jsonDateTimes(JsonDateTimes dateTimes) {
+        this.jsonDateTimes = dateTimes;
+        return this;
+    }
+
+    /**
+     * Whether structures are written with their type in JSON and XML for
+     * this call.
+     *
+     * @param types whether, or null to leave it to the connection
+     * @return this call
+     */
+    public Call structureTypes(StructureTypes types) {
+        this.structureTypes = types;
+        return this;
+    }
+
+    /**
+     * Whether the XML message of this call is in KMIP's namespace.
+     *
+     * @param namespace whether, or null to leave it to the connection
+     * @return this call
+     */
+    public Call xmlNamespace(XmlNamespace namespace) {
+        this.xmlNamespace = namespace;
+        return this;
+    }
+
+    /**
+     * How strictly the response to this call is read in JSON or XML.
+     *
+     * @param reading how, or null to leave it to the connection
+     * @return this call
+     */
+    public Call textReading(TextReading reading) {
+        this.textReading = reading;
+        return this;
+    }
+
+    /**
+     * What to do with an attribute of the response to this call that cannot
+     * be read.
+     *
+     * @param what what to do, or null to leave it to the connection
+     * @return this call
+     */
+    public Call unreadableAttributes(UnreadableAttributes what) {
+        this.unreadableAttributes = what;
+        return this;
+    }
+
     MemorySegment write(Marshal marshal) {
         MemorySegment structure = marshal.allocate(Structs.KMIP_CALL);
         structure.set(JAVA_LONG, SIZE, Structs.KMIP_CALL.byteSize());
         structure.set(JAVA_INT, ASYNCHRONOUS, asynchronous);
         marshal.items(structure, EXTENSIONS, extensions.isEmpty() ? null : extensions);
         structure.set(JAVA_BOOLEAN, VALUES_AS_GIVEN, valuesAsGiven);
+        structure.set(JAVA_INT, TAG_NAMES, tagNames == null ? 0 : tagNames.number());
+        structure.set(JAVA_INT, ENUMERATION_NAMES, enumerationNames == null ? 0 : enumerationNames.number());
+        structure.set(JAVA_INT, MASK_NAMES, maskNames == null ? 0 : maskNames.number());
+        structure.set(JAVA_INT, EXTENSION_NAMES, extensionNames == null ? 0 : extensionNames.number());
+        structure.set(JAVA_INT, JSON_NUMBERS, jsonNumbers == null ? 0 : jsonNumbers.number());
+        structure.set(JAVA_INT, JSON_DATE_TIMES, jsonDateTimes == null ? 0 : jsonDateTimes.number());
+        structure.set(JAVA_INT, STRUCTURE_TYPES, structureTypes == null ? 0 : structureTypes.number());
+        structure.set(JAVA_INT, XML_NAMESPACE, xmlNamespace == null ? 0 : xmlNamespace.number());
+        structure.set(JAVA_INT, TEXT_READING, textReading == null ? 0 : textReading.number());
+        structure.set(JAVA_INT, UNREADABLE_ATTRIBUTES,
+            unreadableAttributes == null ? 0 : unreadableAttributes.number());
         return structure;
     }
 
@@ -100,6 +256,16 @@ public final class Call {
         return Show.structure("Call",
             "asynchronous", asynchronous == 0 ? null : asynchronous,
             "extensions", extensions.isEmpty() ? null : extensions,
-            "valuesAsGiven", valuesAsGiven ? true : null);
+            "valuesAsGiven", valuesAsGiven ? true : null,
+            "tagNames", tagNames,
+            "enumerationNames", enumerationNames,
+            "maskNames", maskNames,
+            "extensionNames", extensionNames,
+            "jsonNumbers", jsonNumbers,
+            "jsonDateTimes", jsonDateTimes,
+            "structureTypes", structureTypes,
+            "xmlNamespace", xmlNamespace,
+            "textReading", textReading,
+            "unreadableAttributes", unreadableAttributes);
     }
 }

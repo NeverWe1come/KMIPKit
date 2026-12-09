@@ -408,6 +408,28 @@ usually means is in the
 [Rust troubleshooting](../rust/troubleshooting.md#the-server-refuses),
 which is the same for every language.
 
+## The server does not read a form of JSON or XML
+
+KMIP lets a client write a mask by the names of its bits or as a number, an
+enumeration value by name or in hexadecimal, and so on; a server must read
+both, and some read only one. The library writes the form of KMIP's own
+examples, and when the server's refusal sounds like one of these, the hint
+says which setting writes the other form and which profiles the library
+has:
+
+```text
+error: kmipkit: SERVER: the server answered Operation Failed (Invalid Message): ...
+hint: if this connection uses JSON or XML, the server may not read masks written with the names of their bits: `MaskNames = MaskNamesNumber` in `Options` or `CallOptions` writes their numbers instead, which is KMIP too. If the server is a product this library has a profile for, `Options.Profile` sets everything it needs: `FindProfile("Cosmian KMS", "5.30.0")`.
+```
+
+The server's profile (`Options.Profile`) sets everything a known product
+needs at once ([connecting](connecting.md#a-servers-profile)); for another
+server, the settings are the fields of `Options`, or of `CallOptions` for
+one request ([settings](settings.md#how-the-library-behaves-with-a-server)).
+A version the profile was not prepared for is refused when the profile is
+asked for, with the versions it knows:
+[connecting](connecting.md#a-servers-profile) shows the message.
+
 ## The pool has no free connection
 
 <!-- go-error: pool -->

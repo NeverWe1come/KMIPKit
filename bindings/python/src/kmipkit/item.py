@@ -85,11 +85,34 @@ class Naming:
             hexadecimal.
         hexadecimal_enumerations: Whether the values of KMIP's enumerations
             are written in hexadecimal instead of by name.
+        hexadecimal_tags: Whether KMIP's tags are written in hexadecimal
+            instead of by name.
+        mask_numbers: Whether masks are written as their numbers instead of
+            the names of their bits.
+        hexadecimal_numbers: JSON only: whether Integer, Long Integer,
+            Interval, Date-Time Extended and Boolean values are written as
+            hexadecimal strings instead of JSON numbers and booleans.
+        hexadecimal_date_times: JSON only: whether Date-Time values are
+            written in hexadecimal instead of ISO 8601 text.
+        structure_types: Whether structures are written with their type.
+        xml_namespace: XML only: whether the root element is in KMIP's
+            namespace.
+        strict_reading: Whether reading accepts only the forms the KMIP
+            Profiles define, instead of also a name that differs from KMIP's
+            only in underscores and a hexadecimal number with fewer digits
+            than its width.
     """
 
     vendors: Sequence[str] = field(default_factory=tuple)
     vendor_names: bool = False
     hexadecimal_enumerations: bool = False
+    hexadecimal_tags: bool = False
+    mask_numbers: bool = False
+    hexadecimal_numbers: bool = False
+    hexadecimal_date_times: bool = False
+    structure_types: bool = False
+    xml_namespace: bool = False
+    strict_reading: bool = False
 
     def _c(self, keep: list[Any]) -> _ffi.kmip_naming:
         naming = _ffi.kmip_naming()
@@ -97,16 +120,29 @@ class Naming:
         if isinstance(self.vendors, (str, bytes)):
             # A str is a sequence too: of letters, none of them a product.
             raise TypeError("Naming.vendors is a sequence of names, not one name")
-        vendor_names = flag(self.vendor_names, "Naming.vendor_names")
-        hexadecimal = flag(self.hexadecimal_enumerations, "Naming.hexadecimal_enumerations")
+        flags = {name: flag(getattr(self, name), f"Naming.{name}") for name in _NAMING_FLAGS}
         if self.vendors:
             texts = (c_char_p * len(self.vendors))(*(_text(v) for v in self.vendors))
             keep.append(texts)
             naming.vendors.items = texts
             naming.vendors.count = len(self.vendors)
-        naming.vendor_names = vendor_names
-        naming.hexadecimal_enumerations = hexadecimal
+        for name, value in flags.items():
+            setattr(naming, name, value)
         return naming
+
+
+#: The flags of `Naming`: the fields of `kmip_naming` of the same names.
+_NAMING_FLAGS = (
+    "vendor_names",
+    "hexadecimal_enumerations",
+    "hexadecimal_tags",
+    "mask_numbers",
+    "hexadecimal_numbers",
+    "hexadecimal_date_times",
+    "structure_types",
+    "xml_namespace",
+    "strict_reading",
+)
 
 
 def _sizeof(structure: Any) -> int:

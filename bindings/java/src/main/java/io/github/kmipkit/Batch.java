@@ -6,6 +6,7 @@ import static java.lang.foreign.ValueLayout.JAVA_LONG;
 import java.lang.foreign.MemorySegment;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 
 /**
@@ -22,6 +23,10 @@ import java.util.concurrent.CompletableFuture;
  *     GetAttributesResponse attributes = results.get(second);
  * }
  * }</pre>
+ *
+ * <p>The settings of a batch ({@link #maskNames}, {@link #enumerationNames}...)
+ * are those of a {@link Call}, for the one message the batch is: before the
+ * connection's, which come before the server's profile.
  *
  * <p>Each result fails as the operation alone would have; one that the server
  * did not do because an earlier one failed is {@link ErrorKind#NOT_PERFORMED}.
@@ -92,6 +97,130 @@ public final class Batch implements AutoCloseable {
             KmipException.check(Native.kmip_batch_set_asynchronous(pointer(), indicator, error), error);
         }
         return this;
+    }
+
+    /**
+     * Sends the batch with the settings of {@code call}, which says only
+     * settings: they come before those of the connection for the message of
+     * the batch, and add to those given before.
+     */
+    private Batch with(Call call) {
+        refuseReentry();
+        try (Marshal marshal = new Marshal()) {
+            MemorySegment error = marshal.pointer();
+            KmipException.check(Native.kmip_batch_set_call(pointer(), call.write(marshal), error), error);
+        }
+        return this;
+    }
+
+    /**
+     * How the tags of KMIP are written in JSON and XML in the message of the
+     * batch, before what the connection says ({@link Call#tagNames}).
+     *
+     * @param names how
+     * @return this batch
+     */
+    public synchronized Batch tagNames(TagNames names) {
+        return with(new Call().tagNames(Objects.requireNonNull(names, "names")));
+    }
+
+    /**
+     * How the values of enumerations are written in JSON and XML in the
+     * message of the batch ({@link Call#enumerationNames}).
+     *
+     * @param names how
+     * @return this batch
+     */
+    public synchronized Batch enumerationNames(EnumerationNames names) {
+        return with(new Call().enumerationNames(Objects.requireNonNull(names, "names")));
+    }
+
+    /**
+     * How masks are written in JSON and XML in the message of the batch
+     * ({@link Call#maskNames}).
+     *
+     * @param names how
+     * @return this batch
+     */
+    public synchronized Batch maskNames(MaskNames names) {
+        return with(new Call().maskNames(Objects.requireNonNull(names, "names")));
+    }
+
+    /**
+     * How the items of a vendor are written in JSON and XML in the message
+     * of the batch ({@link Call#extensionNames}).
+     *
+     * @param names how
+     * @return this batch
+     */
+    public synchronized Batch extensionNames(ExtensionNames names) {
+        return with(new Call().extensionNames(Objects.requireNonNull(names, "names")));
+    }
+
+    /**
+     * How numbers are written in JSON in the message of the batch
+     * ({@link Call#jsonNumbers}).
+     *
+     * @param numbers how
+     * @return this batch
+     */
+    public synchronized Batch jsonNumbers(JsonNumbers numbers) {
+        return with(new Call().jsonNumbers(Objects.requireNonNull(numbers, "numbers")));
+    }
+
+    /**
+     * How Date-Time values are written in JSON in the message of the batch
+     * ({@link Call#jsonDateTimes}).
+     *
+     * @param dateTimes how
+     * @return this batch
+     */
+    public synchronized Batch jsonDateTimes(JsonDateTimes dateTimes) {
+        return with(new Call().jsonDateTimes(Objects.requireNonNull(dateTimes, "dateTimes")));
+    }
+
+    /**
+     * Whether structures are written with their type in the message of the
+     * batch ({@link Call#structureTypes}).
+     *
+     * @param types whether
+     * @return this batch
+     */
+    public synchronized Batch structureTypes(StructureTypes types) {
+        return with(new Call().structureTypes(Objects.requireNonNull(types, "types")));
+    }
+
+    /**
+     * Whether the XML message of the batch is in KMIP's namespace
+     * ({@link Call#xmlNamespace}).
+     *
+     * @param namespace whether
+     * @return this batch
+     */
+    public synchronized Batch xmlNamespace(XmlNamespace namespace) {
+        return with(new Call().xmlNamespace(Objects.requireNonNull(namespace, "namespace")));
+    }
+
+    /**
+     * How strictly the response to the batch is read in JSON or XML
+     * ({@link Call#textReading}).
+     *
+     * @param reading how
+     * @return this batch
+     */
+    public synchronized Batch textReading(TextReading reading) {
+        return with(new Call().textReading(Objects.requireNonNull(reading, "reading")));
+    }
+
+    /**
+     * What to do with an attribute of the responses of the batch that cannot
+     * be read ({@link Call#unreadableAttributes}).
+     *
+     * @param what what to do
+     * @return this batch
+     */
+    public synchronized Batch unreadableAttributes(UnreadableAttributes what) {
+        return with(new Call().unreadableAttributes(Objects.requireNonNull(what, "what")));
     }
 
     /**

@@ -4,8 +4,13 @@ A client of the Key Management Interoperability Protocol (KMIP 2.0, 2.1 and
 3.0) for Python 3.10 and later: every operation of the specification, over
 TLS or HTTPS, in TTLV, JSON or XML, with batches, a pool of connections for
 threads, an asynchronous pool for `asyncio`, and answers to what a server
-sends to the client. It is the native library of KMIPKit (Rust, with a C
-interface) called through `ctypes`; the package has no other dependency.
+sends to the client. It writes what KMIP says by default; a server that
+reads only some of the forms KMIP allows gets them from its **profile**
+(`Options(profile=Profile.find("Cosmian KMS", "5.30.0"))`) or from a
+setting of the connection, of one call or of a batch, so that one program
+talks to several servers with the same code. It is the native library of
+KMIPKit (Rust, with a C interface) called through `ctypes`; the package
+has no other dependency.
 
 ```python
 from kmipkit import Attributes, Client, Options
@@ -57,8 +62,8 @@ installing from Git: [install](../../docs/python/install.md).
 ## Documentation
 
 - [The guide](../../docs/python.md): a first request in five minutes, then
-  a page per task (connecting, keys, cryptography, batches, threads and
-  asyncio, what a server sends, vendors), every setting, every exception,
+  a page per task (connecting, server profiles, keys, cryptography,
+  batches, threads and asyncio, what a server sends, vendors), every setting, every exception,
   every operation, and troubleshooting with the real messages.
 - [The examples](examples/README.md): one complete program per task.
 - `help(kmipkit)` and the docstrings: every request and response class says

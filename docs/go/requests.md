@@ -312,8 +312,25 @@ name. A response of another operation than the request's is refused with
 | `Asynchronous` | The *Asynchronous Indicator*: whether the server may answer later ([batches](batches.md#a-server-that-answers-later)). |
 | `Extensions` | A vendor's fields, sent after those of the request ([vendors](vendors.md)). |
 | `ValuesAsGiven` | Sends enumeration values as the numbers given, without checking that the version in use defines them. For a server that accepts what KMIP does not say, and for testing servers. |
+| `TagNames`, `EnumerationNames`, `MaskNames`, `ExtensionNames`, `JSONNumbers`, `JSONDateTimes`, `StructureTypes`, `XMLNamespace`, `TextReading`, `UnreadableAttributes` | How this request is written in JSON and XML, and how its response is read, before what the connection and its profile say; 0 leaves each to the connection ([settings](settings.md#a-call), [profiles.md](../profiles.md#three-levels)). |
 
-`nil` options is `Send`. `ValidateRequest(request, options)` and
+`nil` options is `Send`. A setting of a call is for that request only: the
+next one is written as the connection says again.
+
+```go
+func maskAsNumber(ctx context.Context, client *kmipkit.Client, request *kmipkit.CreateRequest) (*kmipkit.CreateResponse, error) {
+	var created kmipkit.CreateResponse
+	err := client.SendWith(ctx, request, &created, &kmipkit.CallOptions{
+		MaskNames:        kmipkit.MaskNamesNumber,             // 12, not "Encrypt|Decrypt"
+		EnumerationNames: kmipkit.EnumerationNamesHexadecimal, // "0x00000002", not "SymmetricKey"
+	})
+	return &created, err
+}
+```
+
+The typed methods (`client.Create`...) send with nothing more; a request
+that needs a setting of its own goes through `SendWith`, on a `Client`, a
+`Pool` or an `AsyncPool` alike (`AsyncPool.Go` takes the same options). `ValidateRequest(request, options)` and
 `PreviewRequest(request, options)` take the same options
 ([diagnostics](diagnostics.md#checking-and-seeing-a-request-before-sending-it)).
 

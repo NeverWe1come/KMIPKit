@@ -165,6 +165,7 @@ func connect(t transport, version kmipkit.Version, w way) (*kmipkit.Client, erro
 	}
 	if w == wayFlexible {
 		options.EnumerationNames = kmipkit.EnumerationNamesHexadecimal
+		options.MaskNames = kmipkit.MaskNamesNumber
 		options.UnreadableAttributes = kmipkit.UnreadableAttributesKeep
 		if vendor := option("vendor"); vendor != "" {
 			options.Vendors = []kmipkit.Vendor{{Product: vendor}}

@@ -22,6 +22,9 @@ func inGo(text string) string {
 	if text == "" {
 		return text
 	}
+	for _, phrase := range goPhrases {
+		text = phrase.pattern.ReplaceAllString(text, phrase.goText)
+	}
 	return cIdentifier.ReplaceAllStringFunc(text, func(name string) string {
 		quoted, isQuoted := strings.CutPrefix(name, "`")
 		goName := goNameOf(quoted)
@@ -30,6 +33,19 @@ func inGo(text string) string {
 		}
 		return goName
 	})
+}
+
+// goPhrases are what the library says in C in more than one name and Go
+// says otherwise: a server profile is two texts of kmip_options in C
+// (`profile_product` and `profile_version`, then the product and the
+// version it suggests, `"Cosmian KMS"` and `"5.30.0"`), and one
+// Options.Profile that FindProfile makes in Go.
+var goPhrases = []struct {
+	pattern *regexp.Regexp
+	goText  string
+}{
+	{regexp.MustCompile("`profile_product` and `profile_version` of `kmip_options`"), "`Options.Profile`"},
+	{regexp.MustCompile("`(\"[^\"`]+\")` and `(\"[^\"`]+\")`"), "`FindProfile($1, $2)`"},
 }
 
 // goNameOf is the Go name of a name of the C ABI, or the name itself.

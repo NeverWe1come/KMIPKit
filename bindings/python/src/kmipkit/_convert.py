@@ -32,7 +32,7 @@ from ctypes import (
 from typing import Any, TypeVar
 
 from . import _ffi
-from ._core import Call, DataSource, Id, Request, Response
+from ._core import CALL_SETTINGS, Call, DataSource, Id, Request, Response
 from ._values import buffer, flag, number, set_field, text, wipe
 from .attributes import Attributes
 from .constants import DataKind, IdKind
@@ -241,6 +241,8 @@ def call_to_c(call: Call | None, keep: Keep) -> Any:
     c.size = sizeof(_ffi.kmip_call)
     set_field(c, "asynchronous", call.asynchronous, "Call.asynchronous")
     set_field(c, "values_as_given", call.values_as_given, "Call.values_as_given")
+    for name in CALL_SETTINGS:
+        set_field(c, name, getattr(call, name), f"Call.{name}")
     if call.extensions:
         what = "Call.extensions"
         handles = [_handle(item, Item, keep, what) for item in _sequence(call.extensions, what)]

@@ -168,7 +168,7 @@ print(settings)
 
 <!-- python-output: guide#repr -->
 ```text
-Options(host='kms.example.com', port=0, ca_file=None, ca_pem=None, certificate_file=None, key_file=None, certificate_pem=None, server_name=None, insecure_skip_verification=False, cipher_list=None, cipher_suites=None, minimum_tls_version=0, https=False, https_path=None, encoding=0, versions=(), timeout_ms=0, connect_timeout_ms=0, max_message_size=0, max_depth=0, pool_wait_ms=0, username='backup-job', vendors=(), extension_names=0, enumeration_names=0, unreadable_attributes=0, retry=None, connection=0, trace=None)
+Options(host='kms.example.com', port=0, ca_file=None, ca_pem=None, certificate_file=None, key_file=None, certificate_pem=None, server_name=None, insecure_skip_verification=False, cipher_list=None, cipher_suites=None, minimum_tls_version=0, https=False, https_path=None, encoding=0, versions=(), timeout_ms=0, connect_timeout_ms=0, max_message_size=0, max_depth=0, pool_wait_ms=0, username='backup-job', vendors=(), extension_names=0, enumeration_names=0, unreadable_attributes=0, tag_names=0, mask_names=0, json_numbers=0, json_date_times=0, structure_types=0, xml_namespace=0, text_reading=0, negotiation=0, profile=None, retry=None, connection=0, trace=None)
 ```
 
 <!-- python-example: bindings/python/tests/guide.py#repr-response -->
@@ -180,7 +180,7 @@ print(got.object.describe())
 
 <!-- python-output: guide#repr-response -->
 ```text
-GetResponse(object_type=2, unique_identifier='fake-1', object=<Item SYMMETRIC_KEY Structure of 1>)
+GetResponse(object_type=2, unique_identifier='fake-2', object=<Item SYMMETRIC_KEY Structure of 1>)
 SymmetricKey
   KeyBlock
     KeyFormatType: Raw

@@ -20,13 +20,13 @@ library cannot write is an error of `send_batch`, before anything is sent.
 
 from __future__ import annotations
 
-from ctypes import byref, c_size_t, c_uint32, c_void_p, string_at
+from ctypes import byref, c_size_t, c_uint32, c_void_p, sizeof, string_at
 from dataclasses import dataclass, field
 from typing import Any, TypeVar
 
-from . import _convert, _library
-from ._core import Receipt, Request, Response
-from ._values import number
+from . import _convert, _ffi, _library
+from ._core import CALL_SETTINGS, Receipt, Request, Response
+from ._values import number, set_field
 from .constants import Encoding
 from .errors import KmipError, check, error_from
 from .operations import BatchOperations
@@ -49,12 +49,44 @@ class Batch(BatchOperations):
             server's default.
         asynchronous: Whether the server may answer later
             (`AsynchronousIndicator`); 0: nothing is said.
+
+    The settings `tag_names`, `enumeration_names`, `mask_names`,
+    `extension_names`, `json_numbers`, `json_date_times`, `structure_types`,
+    `xml_namespace`, `text_reading` and `unreadable_attributes` say how the
+    message of the batch is written and read where servers differ, before
+    what the connection says: they are the fields of `Call` of the same
+    names, with the same values; 0 says nothing, and the connection decides.
     """
 
-    def __init__(self, error_continuation: int = 0, asynchronous: int = 0) -> None:
+    def __init__(
+        self,
+        error_continuation: int = 0,
+        asynchronous: int = 0,
+        *,
+        tag_names: int = 0,
+        enumeration_names: int = 0,
+        mask_names: int = 0,
+        extension_names: int = 0,
+        json_numbers: int = 0,
+        json_date_times: int = 0,
+        structure_types: int = 0,
+        xml_namespace: int = 0,
+        text_reading: int = 0,
+        unreadable_attributes: int = 0,
+    ) -> None:
         self.requests: list[Request[Any]] = []
         self.error_continuation = error_continuation
         self.asynchronous = asynchronous
+        self.tag_names = tag_names
+        self.enumeration_names = enumeration_names
+        self.mask_names = mask_names
+        self.extension_names = extension_names
+        self.json_numbers = json_numbers
+        self.json_date_times = json_date_times
+        self.structure_types = structure_types
+        self.xml_namespace = xml_namespace
+        self.text_reading = text_reading
+        self.unreadable_attributes = unreadable_attributes
 
     def add(self, request: Request[_R]) -> Receipt[_R]:
         """Adds a request; returns what its result is asked for with."""
@@ -114,6 +146,14 @@ def _fill(batch: Batch, handle: int) -> list[tuple[int, Request[Any]]]:
     if asynchronous:
         error = c_void_p()
         check(c.kmip_batch_set_asynchronous(handle, asynchronous, byref(error)), error)
+    settings = {name: getattr(batch, name) for name in CALL_SETTINGS}
+    if any(settings.values()):
+        call = _ffi.kmip_call()
+        call.size = sizeof(_ffi.kmip_call)
+        for name, value in settings.items():
+            set_field(call, name, value, f"Batch.{name}")
+        error = c_void_p()
+        check(c.kmip_batch_set_call(handle, byref(call), byref(error)), error)
     for request in batch.requests:
         keep = _convert.Keep()
         c_request = _convert.request_to_c(request, keep)

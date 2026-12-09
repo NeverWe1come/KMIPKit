@@ -556,6 +556,10 @@ func errorCases(s *testServer) map[string]func() error {
 			_, err = client.DiscoverVersions(ctx, &kmipkit.DiscoverVersionsRequest{})
 			return err
 		},
+		"unknown-profile-version": func() error {
+			_, err := kmipkit.FindProfile("Cosmian KMS", "5.31.0")
+			return err
+		},
 		"canceled": func() error {
 			client, err := kmipkit.Connect(s.options())
 			if err != nil {
@@ -761,8 +765,8 @@ func TestDocumentationLists(t *testing.T) {
 	listed(t, "docs/go/errors.md", kinds, "every kind of error")
 	listed(t, "docs/go/errors.md", fieldsOf(kmipkit.Error{}), "every field of Error")
 
-	for _, settings := range []any{kmipkit.Options{}, kmipkit.Retry{}, kmipkit.Vendor{},
-		kmipkit.CallOptions{}, kmipkit.ListenerOptions{}, kmipkit.Naming{}} {
+	for _, settings := range []any{kmipkit.Options{}, kmipkit.Retry{}, kmipkit.Vendor{}, kmipkit.Profile{},
+		kmipkit.CallOptions{}, kmipkit.Batch{}, kmipkit.ListenerOptions{}, kmipkit.Naming{}} {
 		listed(t, "docs/go/settings.md", fieldsOf(settings), reflect.TypeOf(settings).Name())
 	}
 

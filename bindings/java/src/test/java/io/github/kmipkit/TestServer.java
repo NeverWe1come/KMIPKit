@@ -15,7 +15,9 @@ import java.time.Duration;
 /**
  * The fake servers of the Rust tests (crates/kmipkit-test-server), started
  * once for all the tests: KMIP 2.1 over TLS and KMIP 3.0 over HTTPS on the
- * loopback interface. Built with cargo; the tests that need it are skipped
+ * loopback interface, and (with {@code --echo}) the server that answers each
+ * JSON or XML request with a failure whose message is the request as it
+ * arrived. Built with cargo; the tests that need it are skipped
  * when cargo is not there.
  */
 final class TestServer {
@@ -24,6 +26,8 @@ final class TestServer {
 
     final int port;
     final int httpsPort;
+    /** The echo server: KMIP 2.1 only, JSON or XML straight over TLS. */
+    final int echoPort;
     final Path directory;
     private final Process process;
     private final BufferedReader out;
@@ -41,6 +45,11 @@ final class TestServer {
         String[] ports = ready.split(" ");
         this.port = Integer.parseInt(ports[1]);
         this.httpsPort = Integer.parseInt(ports[2]);
+        String echo = out.readLine();
+        if (echo == null || !echo.startsWith("echo ")) {
+            throw new IOException("the test server did not start its echo server: " + echo);
+        }
+        this.echoPort = Integer.parseInt(echo.substring("echo ".length()));
     }
 
     static Path repository() {
@@ -81,7 +90,7 @@ final class TestServer {
         String name = "kmipkit-test-server"
             + (System.getProperty("os.name").startsWith("Windows") ? ".exe" : "");
         Path directory = Files.createTempDirectory("kmipkit-java-test");
-        Process process = new ProcessBuilder(repository.resolve("target/debug").resolve(name).toString(), directory.toString())
+        Process process = new ProcessBuilder(repository.resolve("target/debug").resolve(name).toString(), directory.toString(), "--echo")
             .redirectError(ProcessBuilder.Redirect.INHERIT)
             .start();
         TestServer server = new TestServer(process, directory);
@@ -114,6 +123,14 @@ final class TestServer {
             .certificateFile(file("client.pem"))
             .keyFile(file("client.key"))
             .timeout(Duration.ofSeconds(10));
+    }
+
+    /**
+     * Options for the echo server in {@code encoding}: one version, 2.1, since
+     * it answers <em>Discover Versions</em> with a failure too.
+     */
+    ClientOptions echoOptions(Encoding encoding) {
+        return options().port(echoPort).encoding(encoding).versions(KmipVersion.V2_1);
     }
 
     boolean alive() {

@@ -51,6 +51,10 @@
  *       {@link Client#validateRequest} work without sending.
  *   <li><b>Vendors:</b> {@link Vendor}, {@link Naming} and the constants of
  *       {@link io.github.kmipkit.vendors}.
+ *   <li><b>Servers that are not strict:</b> a server's {@link Profile}, and
+ *       the settings of the connection ({@link ClientOptions#maskNames}...),
+ *       of a {@link Call} and of a {@link Batch}, the most specific first
+ *       ({@link MaskNames}, {@link EnumerationNames}, {@link TagNames}...).
  * </ul>
  *
  * <h2>What it needs</h2>

@@ -31,6 +31,7 @@ certificate store play no part.
 | Present a client certificate | [Who the client is: mutual TLS](#who-the-client-is-mutual-tls) |
 | Restrict TLS versions and suites | [TLS versions and cipher suites](#tls-versions-and-cipher-suites) |
 | Use HTTPS, JSON or XML | [HTTPS, JSON and XML](#https-json-and-xml) |
+| Talk to a server that reads only some forms; several servers at once | [A server that is not strict: its profile](#a-server-that-is-not-strict-its-profile) |
 | Send a user name and password | [A user name and password, or another credential](#a-user-name-and-password-or-another-credential) |
 | Choose the KMIP version | [The KMIP version](#the-kmip-version) |
 | Know what the server supports | [What the server supports](#what-the-server-supports) |
@@ -200,6 +201,60 @@ offers. TTLV is the encoding every KMIP server must have; JSON and XML are
 optional, and a server may take them only over HTTPS. Talking TTLV over TLS
 to an HTTPS port, or the reverse, fails in ways that do not say so at once
 ([troubleshooting](troubleshooting.md#nothing-answers-or-the-connection-is-closed)).
+
+## A server that is not strict: its profile
+
+By default the client writes and reads what KMIP says, which every server
+that follows the standard understands. Where KMIP allows two forms (a mask
+by the names of its bits or as a number, in JSON and XML), or a server does
+not follow it, a setting of `Options` chooses
+([settings](settings.md#how-the-library-behaves-with-a-server)). What a
+server the library knows needs is its **profile**: a product at a version,
+`Profile.find("Cosmian KMS", "5.30.0")`, given as `Options.profile`.
+
+A program that talks to several servers gives each client its own
+options, and the code that uses them is the same; it never asks which
+server it talks to:
+
+<!-- python-example: bindings/python/tests/guide.py#two-servers -->
+```python
+# Two servers, each with what it needs; the code that uses them is the same.
+servers = {
+    "a server that follows KMIP": options,
+    "Cosmian KMS 5.30.0": dataclasses.replace(
+        options,
+        port=port,
+        https=True,
+        encoding=Encoding.JSON,
+        profile=Profile.find("Cosmian KMS", "5.30.0"),
+    ),
+}
+for name, settings in servers.items():
+    with Client(settings) as client:
+        created = client.create(
+            object_type=ObjectType.SYMMETRIC_KEY, attributes=aes_attributes()
+        )
+        client.destroy(unique_identifier=created.unique_identifier)
+        print(f"{name}: a key made and destroyed")
+```
+
+<!-- python-output: guide#two-servers -->
+```text
+a server that follows KMIP: a key made and destroyed
+Cosmian KMS 5.30.0: a key made and destroyed
+```
+
+Three levels decide what a message uses, the most specific first: a
+[`Call`](settings.md#call) (or the [`Batch`](settings.md#batch)), then
+`Options`, then the profile, then the standard. A field of `Options` set
+with a profile comes before what the profile says for it;
+`call=Call(mask_names=MaskNames.BY_NAME)` changes one request only.
+
+`Profile.find` knows only the versions a profile was prepared for: another
+is `InvalidArgument`, whose message names the ones it knows
+([troubleshooting](troubleshooting.md#the-server-has-no-profile-for-that-version)).
+Which profiles exist, what each sets and why, and the same names in the
+other languages: [profiles.md](../profiles.md#in-each-language).
 
 ## A user name and password, or another credential
 

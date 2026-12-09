@@ -159,9 +159,58 @@ status or a timeout
 The HTTPS requests are made by the native library too, not by
 `java.net.http`: no proxy setting of the JVM applies.
 
-A server that reads JSON or XML but not every name KMIP gives its values is
-talked to with `.enumerationNames(EnumerationNames.HEXADECIMAL)`: see
-[standard first, flexible on request](../interop.md#standard-first-flexible-on-request).
+A server that reads JSON or XML but not every form KMIP allows is talked to
+with its profile, or with the setting it needs
+([below](#a-servers-profile)).
+
+## A server's profile
+
+The library writes what KMIP says unless told otherwise. What a known
+server needs beyond that is its **profile**: the settings that one product
+at one version needs, each with its reason
+([profiles.md](../profiles.md#profiles)). It is chosen per connection, by
+the product and its version:
+
+```java
+static Client cosmian() {
+    ClientOptions options = new ClientOptions()
+        .host("kms.example.com")
+        .port(9998).https(true).encoding(Encoding.JSON)
+        .caFile(Path.of("ca.pem"))
+        .certificateFile(Path.of("client.pem"))
+        .keyFile(Path.of("client.key"))
+        .profile(Profile.find("Cosmian KMS", "5.30.0"));
+    return Client.connect(options);
+}
+```
+
+`Profile.find` knows only the versions the profile was prepared for: any
+other throws `KmipException` of kind `INVALID_ARGUMENT`, whose message
+names the versions it knows, for the program to choose one explicitly. For
+a program that reads the server from its configuration, it says so before
+anything connects.
+
+A program that talks to several servers makes one client for each, each
+with its server's profile, and the same calls go to all of them: it never
+asks which server it is talking to. A setting of the options comes before
+the profile, and a [`Call`](requests.md#how-this-request-is-written) or a
+[batch](batches.md#the-settings-of-a-batch) before the options:
+
+```java
+static void twoServers(ClientOptions cosmianOptions, ClientOptions otherOptions, CreateRequest request) {
+    try (Client cosmian = Client.connect(cosmianOptions.profile(Profile.find("Cosmian KMS", "5.30.0")));
+         Client other = Client.connect(otherOptions)) {          // no profile: the standard
+        for (Client client : List.of(cosmian, other)) {
+            client.create(request);                              // each as its server needs
+        }
+        // One request with its mask written as its number, whatever the server.
+        other.send(request, new Call().maskNames(MaskNames.NUMBER));
+    }
+}
+```
+
+Every setting, the default and who may change it are in
+[settings](settings.md#how-the-library-behaves-with-a-server).
 
 ## A user name and password, or another credential
 

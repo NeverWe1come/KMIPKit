@@ -1,7 +1,7 @@
 # Every setting
 
 Part of the [Java guide](../java.md). Every setter of `ClientOptions`,
-`ListenerOptions` and `Call`, with its default. The settings and their
+`ListenerOptions`, `Call`, `Batch` and `Naming`, with its default. The settings and their
 defaults are the same in every language:
 [configuration.md](../configuration.md) says what each decides and when to
 change it, with the Rust names; this page is how Java spells them. A test
@@ -116,15 +116,53 @@ executor)` (`ForkJoinPool.commonPool()` if not given).
 
 ## How the library behaves with a server
 
-Off by default, because the default is what KMIP says
-([interop.md](../interop.md#standard-first-flexible-on-request)).
+Where KMIP servers differ, the default is what KMIP says
+([interop.md](../interop.md#standard-first-flexible-on-request)). What a
+known server needs is its **profile**; what the options say comes before
+the profile, and what a call or a batch says comes before the options
+([profiles.md](../profiles.md#in-each-language), the same in every
+language):
+
+```java
+static Client cosmian(ClientOptions options) {
+    // Every setting that Cosmian KMS 5.30.0 needs, each with its reason.
+    Profile profile = Profile.find("Cosmian KMS", "5.30.0");
+    return Client.connect(options.profile(profile)
+        // The options come before the profile, whatever the order.
+        .enumerationNames(EnumerationNames.BY_NAME));
+}
+```
+
+`Profile.find(product, version)` finds the profile of a product, named as
+people name it (`"Cosmian KMS"`, in any case) or as Rust names its function
+(`"cosmian_kms"`), at one version. A version the profile was not prepared
+for throws `KmipException` of kind `INVALID_ARGUMENT`, whose message names
+the versions it knows: a newer server may have fixed what the profile works
+around, or broken something else, so only the program can decide to use
+the profile of another version. `profile.product()` and `profile.version()`
+are what was found; `toString()` is `"Cosmian KMS 5.30.0"`.
 
 | `ClientOptions` | Default | What it decides |
 |---|---|---|
+| `profile(Profile)` | none: the standard | The settings below that one product at one version needs; the product is also told, as `vendor` would ([profiles.md](../profiles.md#profiles)). |
 | `enumerationNames(EnumerationNames)` | `BY_NAME` | In JSON and XML, whether enumeration values are written by name or in hexadecimal (`HEXADECIMAL`). Both are always read. |
+| `maskNames(MaskNames)` | `BY_NAME` | In JSON and XML, whether a mask is written by the names of its bits (`"Encrypt\|Decrypt"`) or as its number (`NUMBER`: `12`). Both are always read. |
+| `tagNames(TagNames)` | `BY_NAME` | In JSON and XML, whether KMIP's tags are written by name or in hexadecimal (`HEXADECIMAL`: `"0x420001"`). |
+| `jsonNumbers(JsonNumbers)` | `NUMBER` | In JSON, whether Integer, Long Integer, Interval, Date-Time Extended and Boolean values are JSON numbers or hexadecimal strings (`HEXADECIMAL`). |
+| `jsonDateTimes(JsonDateTimes)` | `TEXT` | In JSON, whether Date-Time values are ISO 8601 text or hexadecimal (`HEXADECIMAL`). |
+| `structureTypes(StructureTypes)` | `OMITTED` | In JSON and XML, whether a structure says its type (`WRITTEN`). |
+| `xmlNamespace(XmlNamespace)` | `OMITTED` | In XML, whether the message is in `urn:oasis:tc:kmip:xmlns` (`WRITTEN`). |
+| `textReading(TextReading)` | `LENIENT` | Whether a response in JSON or XML may also use a name that differs from KMIP's only in underscores, or a short hexadecimal number (`STRICT`: only the forms of the Profiles). |
 | `unreadableAttributes(UnreadableAttributes)` | `FAIL` | What happens to a response with an attribute that is not as KMIP defines it: the response fails, or (`KEEP`) is read without it, and the attribute is in `response.unreadAttributes()`. |
-| `vendor(Vendor)` | none | Which product the server is. It adds one: call it once per product ([vendor extensions](vendors.md)). |
+| `negotiation(Negotiation)` | `UNREADABLE_IS_REFUSAL` | Whether an answer to *Discover Versions* that cannot be read is a refusal of that version (the next is tried) or ends the agreement (`ONLY_REFUSALS`). The connection's only: the version is agreed once. |
+| `vendor(Vendor)` | none, or the profile's | Which product the server is. It adds one: call it once per product ([vendor extensions](vendors.md)). |
 | `extensionNames(ExtensionNames)` | `HEXADECIMAL` | In JSON and XML, whether a vendor's items are written in hexadecimal or by the product's names (`BY_NAME`). |
+
+The default of each is what applies when neither a call, nor the options,
+nor the profile says anything; null leaves it to the next level. Each value
+is an enum with the number the C ABI gives it (`MaskNames.NUMBER.number()`,
+`MaskNames.of(2)`). Over TTLV only `textReading` and `unreadableAttributes`
+change anything: TTLV has one form.
 
 ## What it tells
 
@@ -141,7 +179,10 @@ own business, and does read one of each:
 
 ## Changing a client that is connected
 
-Four settings can change after `Client.connect`:
+Four settings can change after `Client.connect`; the settings of how the
+library behaves with a server, except `unreadableAttributes`, cannot (the C
+ABI has no way to change them yet): a call or a batch says otherwise for
+its own message.
 
 | `Client` | |
 |---|---|
@@ -155,13 +196,45 @@ On a client lent by a `Pool` they last until it is given back.
 ## A call
 
 `Call` is what one request is sent with besides its fields
-(`client.send(request, call)`).
+(`client.send(request, call)`; also `validateRequest`, `previewRequest`,
+`sendRaw`, and the same methods of `AsyncPool`).
 
 | `Call` | Default | What it decides |
 |---|---|---|
 | `asynchronous(int)` | 0: not said, which a server takes as prohibited | Whether the server may perform the request later: a value of `AsynchronousIndicator` ([a server that answers later](batches.md#a-server-that-answers-later)). |
 | `extension(Item)` | none | A vendor's field, sent after the request's own. Call it once per field ([vendor extensions](vendors.md)). |
 | `valuesAsGiven(boolean)` | false: checked | Sends enumeration values as the numbers given, without checking that the connection's KMIP version defines them. Everything else is checked as always. For what a server accepts and KMIP does not say, and for testing servers. |
+| `tagNames(TagNames)` | null: the connection's | As the option of the same name, for this request only. |
+| `enumerationNames(EnumerationNames)` | null: the connection's | The same. |
+| `maskNames(MaskNames)` | null: the connection's | The same. |
+| `extensionNames(ExtensionNames)` | null: the connection's | The same. |
+| `jsonNumbers(JsonNumbers)` | null: the connection's | The same. |
+| `jsonDateTimes(JsonDateTimes)` | null: the connection's | The same. |
+| `structureTypes(StructureTypes)` | null: the connection's | The same. |
+| `xmlNamespace(XmlNamespace)` | null: the connection's | The same. |
+| `textReading(TextReading)` | null: the connection's | The same, for the response to this request. |
+| `unreadableAttributes(UnreadableAttributes)` | null: the connection's | The same, for the response to this request. |
+
+A call cannot change what belongs to the connection, which every call
+shares: TLS, the transport, the encoding, and the agreement on the version
+(`negotiation`).
+
+```java
+static CreateResponse createWithNumbers(Client client, CreateRequest request) {
+    // This request only: its mask as a number, whatever the connection says.
+    return client.send(request, new Call().maskNames(MaskNames.NUMBER));
+}
+```
+
+## A batch
+
+A `Batch` is one message, and takes the settings of a call for it: the
+same setters, `tagNames`, `enumerationNames`, `maskNames`,
+`extensionNames`, `jsonNumbers`, `jsonDateTimes`, `structureTypes`,
+`xmlNamespace`, `textReading` and `unreadableAttributes`, which return the
+batch ([batches](batches.md#the-settings-of-a-batch)). Each comes before
+the connection's for the batch's message, adds to those given before, and
+stays for the next time the batch is sent.
 
 ## A listener
 
@@ -185,6 +258,28 @@ the system choose one, which `listener.port()` then says.
 | `maxMessageSize(long)` | 16 MiB | The largest request read. |
 | `maxDepth(long)` | 64 levels | The most deeply nested request read. |
 | `insecureAcceptAnyone(boolean)` | false | Accepts any peer, with or without a certificate. Whoever reaches the port can then push keys to the program. Only for tests. |
+| `naming(Naming)` | null: the forms of the standard, KMIP's names only | How the answers are written in JSON and XML, how strictly the requests are read, and which products' names are understood: for a server that reads only some forms, as for a client. |
+
+## Naming
+
+`Naming` says how JSON and XML are written and read, with flags, as
+`kmip_naming` does in C: for a listener (`ListenerOptions.naming`) and for
+`item.encode(encoding, naming)` and `Item.decode(encoding, bytes, naming)`
+([vendors](vendors.md)). A new `Naming()` is the standard's forms with
+KMIP's names only; each setter returns it.
+
+| `Naming` | Default | What it decides |
+|---|---|---|
+| `vendor(String)` | none | A product (`Kmip.vendorProduct`) whose names are understood when reading. Call it once per product. |
+| `vendorNames(boolean)` | false | Writes their items by name instead of in hexadecimal. |
+| `hexadecimalEnumerations(boolean)` | false | Writes the enumeration values of KMIP in hexadecimal instead of by name. |
+| `hexadecimalTags(boolean)` | false | Writes the tags of KMIP in hexadecimal instead of by name. |
+| `maskNumbers(boolean)` | false | Writes masks as their numbers instead of the names of their bits. |
+| `hexadecimalNumbers(boolean)` | false | JSON only: writes Integer, Long Integer, Interval, Date-Time Extended and Boolean values as hexadecimal strings. |
+| `hexadecimalDateTimes(boolean)` | false | JSON only: writes Date-Time values in hexadecimal instead of ISO 8601 text. |
+| `structureTypes(boolean)` | false | Writes structures with their type. |
+| `xmlNamespace(boolean)` | false | XML only: puts the root element in KMIP's namespace. |
+| `strictReading(boolean)` | false: lenient | Reads only the forms the KMIP Profiles define. |
 
 ## What `toString()` shows
 

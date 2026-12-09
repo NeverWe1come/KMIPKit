@@ -3,7 +3,8 @@
 A client of the Key Management Interoperability Protocol (KMIP 2.0, 2.1 and
 3.0) for Java 22 and later: every operation, over TLS or HTTPS, in TTLV, JSON
 or XML, with batches, a pool of connections for threads and an asynchronous
-pool of `CompletableFuture`s. It is the Rust library of KMIPKit behind its C
+pool of `CompletableFuture`s, and the profiles of the servers that need
+more than the standard ([profiles](../../docs/profiles.md)). It is the Rust library of KMIPKit behind its C
 ABI, called through the Foreign Function & Memory API (`java.lang.foreign`):
 no JNI, no C code of its own, no Java dependency.
 

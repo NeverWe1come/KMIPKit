@@ -62,6 +62,54 @@ A program that talks to several servers makes one client for each, with
 that server's profile, and the same calls go to all of them: it never asks
 which server it is talking to.
 
+## In each language
+
+Every language has every setting, the profile, and the three levels; only
+the spelling changes. Each value is an enumeration of the language; what is
+not given (`null`, `None`, `0`) is left to the next level. The pages of each
+language say more: [C](c/options.md#how-the-library-behaves-with-a-server),
+[Java](java/settings.md#how-the-library-behaves-with-a-server),
+[Python](python/settings.md#how-the-library-behaves-with-a-server),
+[Go](go/settings.md#how-the-library-behaves-with-a-server).
+
+| | Rust | C | Java | Python | Go |
+|---|---|---|---|---|---|
+| A profile | `profiles::find(product, version)` | `kmip_profile_check(product, version, &error)` | `Profile.find(product, version)` | `Profile.find(product, version)` | `kmipkit.FindProfile(product, version)` |
+| ...for a connection | `.profile(p)` | `profile_product`, `profile_version` of `kmip_options` | `ClientOptions.profile(p)` | `Options(profile=p)` | `Options.Profile` |
+| The connection's settings | `Client::builder(host).mask_names(..)` | fields of `kmip_options` | `ClientOptions.maskNames(..)` | `Options(mask_names=..)` | `Options.MaskNames` |
+| A call's settings | `client.create(..).mask_names(..)`, `CallOptions` | fields of `kmip_call` | `Call.maskNames(..)`, given to `send`, `validateRequest`, `previewRequest` | `Call(mask_names=..)`, the `call=` of every operation | `CallOptions.MaskNames`, given to `SendWith`, `ValidateRequest`, `PreviewRequest` |
+| A batch's settings | `client.batch().mask_names(..)` | `kmip_batch_set_call` | `Batch.maskNames(..)` | `Batch(mask_names=..)` | `Batch.MaskNames` |
+| A listener's forms | `ListenerConfig::naming(Naming)` | `naming` of `kmip_listener_options` | `ListenerOptions.naming(Naming)` | `ListenerOptions(naming=Naming(..))` | `ListenerOptions.Naming` |
+
+The settings, with the values of each (the default first):
+
+| Rust | C constants | Java | Python | Go |
+|---|---|---|---|---|
+| `tag_names`: `TagNames::{ByName, Hexadecimal}` | `KMIP_TAG_NAMES_*` | `tagNames`: `TagNames.{BY_NAME, HEXADECIMAL}` | `tag_names`: `TagNames.{BY_NAME, HEXADECIMAL}` | `TagNames`: `TagNames{ByName, Hexadecimal}` |
+| `enumeration_names`: `EnumerationNames::{ByName, Hexadecimal}` | `KMIP_ENUMERATION_NAMES_*` | `enumerationNames`: `EnumerationNames.{BY_NAME, HEXADECIMAL}` | `enumeration_names`: `EnumerationNames.{BY_NAME, HEXADECIMAL}` | `EnumerationNames`: `EnumerationNames{ByName, Hexadecimal}` |
+| `mask_names`: `MaskNames::{ByName, Number}` | `KMIP_MASK_NAMES_*` | `maskNames`: `MaskNames.{BY_NAME, NUMBER}` | `mask_names`: `MaskNames.{BY_NAME, NUMBER}` | `MaskNames`: `MaskNames{ByName, Number}` |
+| `extension_names`: `ExtensionNames::{Hexadecimal, ByName}` | `KMIP_EXTENSION_NAMES_*` | `extensionNames`: `ExtensionNames.{HEXADECIMAL, BY_NAME}` | `extension_names`: `ExtensionNames.{HEXADECIMAL, BY_NAME}` | `ExtensionNames`: `ExtensionNames{Hexadecimal, ByName}` |
+| `json_numbers`: `JsonNumbers::{Number, Hexadecimal}` | `KMIP_JSON_NUMBERS_*` | `jsonNumbers`: `JsonNumbers.{NUMBER, HEXADECIMAL}` | `json_numbers`: `JsonNumbers.{NUMBER, HEXADECIMAL}` | `JSONNumbers`: `JSONNumbers{Number, Hexadecimal}` |
+| `json_date_times`: `JsonDateTimes::{Text, Hexadecimal}` | `KMIP_JSON_DATE_TIMES_*` | `jsonDateTimes`: `JsonDateTimes.{TEXT, HEXADECIMAL}` | `json_date_times`: `JsonDateTimes.{TEXT, HEXADECIMAL}` | `JSONDateTimes`: `JSONDateTimes{Text, Hexadecimal}` |
+| `structure_types`: `StructureTypes::{Omitted, Written}` | `KMIP_STRUCTURE_TYPES_*` | `structureTypes`: `StructureTypes.{OMITTED, WRITTEN}` | `structure_types`: `StructureTypes.{OMITTED, WRITTEN}` | `StructureTypes`: `StructureTypes{Omitted, Written}` |
+| `xml_namespace`: `XmlNamespace::{Omitted, Written}` | `KMIP_XML_NAMESPACE_*` | `xmlNamespace`: `XmlNamespace.{OMITTED, WRITTEN}` | `xml_namespace`: `XmlNamespace.{OMITTED, WRITTEN}` | `XMLNamespace`: `XMLNamespace{Omitted, Written}` |
+| `text_reading`: `TextReading::{Lenient, Strict}` | `KMIP_TEXT_READING_*` | `textReading`: `TextReading.{LENIENT, STRICT}` | `text_reading`: `TextReading.{LENIENT, STRICT}` | `TextReading`: `TextReading{Lenient, Strict}` |
+| `unreadable_attributes`: `UnreadableAttributes::{Fail, Keep}` | `KMIP_UNREADABLE_ATTRIBUTES_*` | `unreadableAttributes`: `UnreadableAttributes.{FAIL, KEEP}` | `unreadable_attributes`: `UnreadableAttributes.{FAIL, KEEP}` | `UnreadableAttributes`: `UnreadableAttributes{Fail, Keep}` |
+| `negotiation` (the connection only): `Negotiation::{UnreadableIsRefusal, OnlyRefusals}` | `KMIP_NEGOTIATION_*` | `negotiation`: `Negotiation.{UNREADABLE_IS_REFUSAL, ONLY_REFUSALS}` | `negotiation`: `Negotiation.{UNREADABLE_IS_REFUSAL, ONLY_REFUSALS}` | `Negotiation`: `Negotiation{UnreadableIsRefusal, OnlyRefusals}` |
+
+In Go the constants join the type and the value: `MaskNamesNumber`,
+`JSONNumbersHexadecimal`, `NegotiationOnlyRefusals`. A `Naming` (for a
+listener, and for encoding an item by hand) says the same with flags, as
+`kmip_naming` does: `mask_numbers`, `hexadecimal_tags`... in each
+language's spelling.
+
+What Rust has and the other languages do not, because the C ABI does not
+offer it yet: the list of the profiles (`profiles::ALL`) and the notes of
+each (`Profile::entries`), which [the tables below](#profiles) and
+`profiles/` give instead; `Settings` as one value (each language sets the
+fields one by one); and changing the settings of a client already connected
+(`Client::set_settings`), except `unreadable_attributes`.
+
 ## Profiles
 
 | Function | Product | Versions known | Vendor tables | Measured |
@@ -215,5 +263,10 @@ setting, with the standard as its default, not for code that asks which
 server it is.
 
 The tests are in `crates/kmipkit/tests/profiles.rs` (every form on the wire,
-for the connection and for a call, and which level wins) and
-`crates/kmipkit-ffi/tests/c/abi.c` (the same in C).
+for the connection and for a call, and which level wins),
+`crates/kmipkit-ffi/tests/c/abi.c` (the same in C), and in each binding:
+`ProfilesTest` in Java, `tests/test_profiles.py` in Python,
+`profiles_test.go` in Go. All of them send to a server that answers with the
+request as it arrived (`kmipkit-test-server --echo`,
+[testing.md](testing.md#the-fake-server)), so what they check is what
+reached the wire.

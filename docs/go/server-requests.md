@@ -212,6 +212,25 @@ Every field of `ListenerOptions` and its default is in
 the versions and cipher suites the
 [Rust guide](../rust/server-requests.md#what-the-listener-accepts) says.
 
+In JSON or XML, the listener writes its answers in the forms of the
+standard and reads every form the KMIP Profiles define. A server that reads
+only some forms is answered in those with `ListenerOptions.Naming`: the
+same choices a client makes with its settings
+([profiles.md](../profiles.md#in-each-language)), as the flags of a
+`*kmipkit.Naming` ([settings](settings.md#naming)):
+
+```go
+func listenForJSON(options *kmipkit.ListenerOptions) (*kmipkit.Listener, error) {
+	options.Encoding = kmipkit.EncodingJSON
+	options.Naming = &kmipkit.Naming{
+		MaskNumbers:             true, // masks as numbers
+		HexadecimalEnumerations: true, // enumeration values in hexadecimal
+		Vendors:                 []string{"Cosmian KMS"},
+	}
+	return kmipkit.Listen(options)
+}
+```
+
 A server that is not accepted makes `listener.Accept()` fail with an
 `*Error` of the kind `StatusTLS`; the listener is still usable, and the
 example goes on to the next connection.

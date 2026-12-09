@@ -26,6 +26,7 @@ from . import _convert, _ffi, _library
 from ._core import Call, Request, Response
 from ._life import Life
 from ._values import buffer, number, set_field, wipe
+from ._values import text as c_text
 from .constants import EventKind, ServeEnd
 from .errors import check, in_python
 from .item import Item, _take_string
@@ -112,6 +113,48 @@ class Event:
 Trace = Callable[[Event], None]
 
 
+@dataclass(frozen=True)
+class Profile:
+    """A server's profile: one product at one version, whose settings the
+    library keeps (docs/profiles.md in the repository). Given to
+    `Options.profile`, its settings apply where the options say nothing
+    (0), and the product is declared as `Options.vendors` would.
+
+    Made with `Profile.find`, which says at once if the library has no
+    profile for it; one made directly is checked when it connects.
+
+    Attributes:
+        product: The product, as people call it: `"Cosmian KMS"` (in any
+            case, or the name of its Rust function, `"cosmian_kms"`).
+        version: Its version: `"5.30.0"`. Only the versions the profile was
+            prepared for are known.
+    """
+
+    product: str
+    version: str
+
+    @classmethod
+    def find(cls, product: str, version: str) -> Profile:
+        """The profile of `product` at `version`. Raises `InvalidArgument`,
+        whose message names the products or the versions the library knows,
+        if it has none: a newer version may have fixed what the profile
+        works around, or broken something else, and only the program can
+        decide to use the profile of another one."""
+        error = c_void_p()
+        check(
+            _lib().kmip_profile_check(
+                c_text(product, "Profile.product"),
+                c_text(version, "Profile.version"),
+                byref(error),
+            ),
+            error,
+        )
+        return cls(product, version)
+
+    def __str__(self) -> str:
+        return f"{self.product} {self.version}"
+
+
 @dataclass(kw_only=True)
 class Options:
     """Everything that can be said of a connection. Only `host` is required:
@@ -161,6 +204,24 @@ class Options:
         enumeration_names: `EnumerationNames`: how enumerations are written.
         unreadable_attributes: `UnreadableAttributes`: what to do with an
             attribute of a response that cannot be read.
+        tag_names: `TagNames`: KMIP's tags in JSON and XML by name or in
+            hexadecimal.
+        mask_names: `MaskNames`: masks in JSON and XML by the names of their
+            bits or as numbers.
+        json_numbers: `JsonNumbers`: numbers in JSON as JSON numbers or as
+            hexadecimal strings.
+        json_date_times: `JsonDateTimes`: Date-Time values in JSON as text
+            or in hexadecimal.
+        structure_types: `StructureTypes`: whether a structure says its type
+            in JSON and XML.
+        xml_namespace: `XmlNamespace`: whether an XML message is in KMIP's
+            namespace.
+        text_reading: `TextReading`: how strictly a response in JSON or XML
+            is read.
+        negotiation: `Negotiation`: what the agreement on the version makes
+            of an answer to *Discover Versions* it cannot read.
+        profile: The server's `Profile`: its settings apply where these
+            options say nothing (0). None: the standard.
         retry: When to send again. None: once, the operations that only read.
         connection: `Connection`: one connection kept open, or one per request.
         trace: A function told what the client does (`Event`). It is called
@@ -198,6 +259,15 @@ class Options:
     extension_names: int = 0
     enumeration_names: int = 0
     unreadable_attributes: int = 0
+    tag_names: int = 0
+    mask_names: int = 0
+    json_numbers: int = 0
+    json_date_times: int = 0
+    structure_types: int = 0
+    xml_namespace: int = 0
+    text_reading: int = 0
+    negotiation: int = 0
+    profile: Profile | None = None
     retry: Retry | None = None
     connection: int = 0
     trace: Trace | None = None
@@ -319,9 +389,23 @@ def options_to_c(options: Options, keep: _convert.Keep) -> tuple[Any, Any]:
         "extension_names",
         "enumeration_names",
         "unreadable_attributes",
+        "tag_names",
+        "mask_names",
+        "json_numbers",
+        "json_date_times",
+        "structure_types",
+        "xml_namespace",
+        "text_reading",
+        "negotiation",
         "connection",
     ):
         set_field(c, name, getattr(options, name), f"Options.{name}")
+    if options.profile is not None:
+        profile = options.profile
+        if not isinstance(profile, Profile):
+            raise TypeError(f"Options.profile is a Profile, not {type(profile).__name__}")
+        c.profile_product = keep.text(profile.product, "Profile.product")
+        c.profile_version = keep.text(profile.version, "Profile.version")
     if options.versions:
         versions = [number(v, c_uint32, "Options.versions") for v in options.versions]
         c.versions.items = keep.array(c_uint32, versions)
@@ -782,4 +866,14 @@ class Pool:
         self.close()
 
 
-__all__ = ["Client", "Event", "Options", "Pool", "Retry", "Trace", "Transport", "Vendor"]
+__all__ = [
+    "Client",
+    "Event",
+    "Options",
+    "Pool",
+    "Profile",
+    "Retry",
+    "Trace",
+    "Transport",
+    "Vendor",
+]

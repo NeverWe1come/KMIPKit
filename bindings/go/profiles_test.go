@@ -1,0 +1,408 @@
+package kmipkit_test
+
+// Server profiles and the settings of a connection, a call and a batch:
+// what reaches the wire for each setting, in both of its forms, and which
+// level decides (a call, then the connection, then the profile, then the
+// standard). The server of these tests (kmipkit-test-server --echo) answers
+// every JSON or XML request with a failure whose message is the request as
+// it arrived: the error of each call carries what the client wrote, after
+// the whole path a program's request takes (Go, C, the codec, TLS).
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	kmipkit "github.com/NeverWe1come/KMIPKit-Final/bindings/go"
+)
+
+// What the default (by name) and the other form (numbers) of the forms
+// most tests look at write in JSON.
+const (
+	maskNumber        = `"CryptographicUsageMask","type":"Integer","value":12}`
+	maskNames         = `"value":"Encrypt|Decrypt"}`
+	objectTypeHex     = `"tag":"ObjectType","type":"Enumeration","value":"0x00000002"}`
+	objectTypeByName  = `"tag":"ObjectType","type":"Enumeration","value":"SymmetricKey"}`
+	cosmianKMS        = "Cosmian KMS"
+	cosmianKMSVersion = "5.30.0"
+)
+
+// echoOptions are the options of a client of the echo server in encoding:
+// one version, since it answers Discover Versions with a failure too.
+func echoOptions(s *testServer, encoding kmipkit.Encoding) *kmipkit.Options {
+	options := s.options()
+	options.Port = s.echoPort
+	options.Encoding = encoding
+	options.Versions = []kmipkit.Version{kmipkit.Version21}
+	return options
+}
+
+// createRequest is a Create with a mask, an enumeration, a number and a
+// date: something of every form.
+func createRequest() *kmipkit.CreateRequest {
+	return &kmipkit.CreateRequest{
+		ObjectType: kmipkit.ObjectTypeSymmetricKey,
+		Attributes: kmipkit.NewAttributes().Add(
+			kmipkit.Enumeration(kmipkit.TagCryptographicAlgorithm, kmipkit.CryptographicAlgorithmAES),
+			kmipkit.Integer(kmipkit.TagCryptographicLength, 256),
+			kmipkit.Mask(kmipkit.TagCryptographicUsageMask,
+				kmipkit.CryptographicUsageMaskEncrypt|kmipkit.CryptographicUsageMaskDecrypt),
+			// 2001-01-01T00:00:00Z.
+			kmipkit.DateTime(kmipkit.TagActivationDate, time.Unix(978307200, 0))),
+	}
+}
+
+// echoed is the document the echo server received: the Result Message of
+// the failure it answers with.
+func echoed(t *testing.T, err error) string {
+	t.Helper()
+	var failure *kmipkit.Error
+	if !errors.As(err, &failure) || failure.Kind != kmipkit.StatusServer || failure.ResultMessage == "" {
+		t.Fatalf("not an echo: %v", err)
+	}
+	return failure.ResultMessage
+}
+
+// sent is what a Create with the call options writes on client.
+func sent(t *testing.T, client interface {
+	SendWith(ctx context.Context, request kmipkit.Request, response kmipkit.Response, options *kmipkit.CallOptions) error
+}, options *kmipkit.CallOptions) string {
+	t.Helper()
+	return echoed(t, client.SendWith(ctx, createRequest(), nil, options))
+}
+
+func contains(t *testing.T, text string, parts ...string) {
+	t.Helper()
+	for _, part := range parts {
+		if !strings.Contains(text, part) {
+			t.Errorf("%s is not in %s", part, text)
+		}
+	}
+}
+
+// settingCase is one setting: how the connection and a call say its other
+// form, and what that form and the standard one write in JSON and in XML.
+type settingCase struct {
+	name       string
+	connection func(*kmipkit.Options)
+	call       kmipkit.CallOptions
+	json, xml  [2]string // the other form, the standard one
+}
+
+func settingCases() []settingCase {
+	return []settingCase{
+		{
+			name:       "MaskNames",
+			connection: func(o *kmipkit.Options) { o.MaskNames = kmipkit.MaskNamesNumber },
+			call:       kmipkit.CallOptions{MaskNames: kmipkit.MaskNamesNumber},
+			json:       [2]string{maskNumber, `"CryptographicUsageMask","type":"Integer","value":"Encrypt|Decrypt"}`},
+			xml: [2]string{`<CryptographicUsageMask type="Integer" value="12"/>`,
+				`<CryptographicUsageMask type="Integer" value="Encrypt Decrypt"/>`},
+		},
+		{
+			name:       "EnumerationNames",
+			connection: func(o *kmipkit.Options) { o.EnumerationNames = kmipkit.EnumerationNamesHexadecimal },
+			call:       kmipkit.CallOptions{EnumerationNames: kmipkit.EnumerationNamesHexadecimal},
+			json:       [2]string{objectTypeHex, objectTypeByName},
+			xml: [2]string{`<ObjectType type="Enumeration" value="0x00000002"/>`,
+				`<ObjectType type="Enumeration" value="SymmetricKey"/>`},
+		},
+		{
+			name:       "TagNames",
+			connection: func(o *kmipkit.Options) { o.TagNames = kmipkit.TagNamesHexadecimal },
+			call:       kmipkit.CallOptions{TagNames: kmipkit.TagNamesHexadecimal},
+			json:       [2]string{`{"tag":"0x420078",`, `{"tag":"RequestMessage",`},
+			xml:        [2]string{`<TTLV tag="0x420078">`, `<RequestMessage>`},
+		},
+		{
+			name:       "JSONNumbers",
+			connection: func(o *kmipkit.Options) { o.JSONNumbers = kmipkit.JSONNumbersHexadecimal },
+			call:       kmipkit.CallOptions{JSONNumbers: kmipkit.JSONNumbersHexadecimal},
+			json: [2]string{`"tag":"ProtocolVersionMajor","type":"Integer","value":"0x00000002"}`,
+				`"tag":"ProtocolVersionMajor","type":"Integer","value":2}`},
+			// XML has one form.
+			xml: [2]string{`<ProtocolVersionMajor type="Integer" value="2"/>`,
+				`<ProtocolVersionMajor type="Integer" value="2"/>`},
+		},
+		{
+			name:       "JSONDateTimes",
+			connection: func(o *kmipkit.Options) { o.JSONDateTimes = kmipkit.JSONDateTimesHexadecimal },
+			call:       kmipkit.CallOptions{JSONDateTimes: kmipkit.JSONDateTimesHexadecimal},
+			json: [2]string{`"tag":"ActivationDate","type":"DateTime","value":"0x000000003A4FC880"}`,
+				`"tag":"ActivationDate","type":"DateTime","value":"2001-01-01T00:00:00+00:00"}`},
+			xml: [2]string{`<ActivationDate type="DateTime" value="2001-01-01T00:00:00+00:00"/>`,
+				`<ActivationDate type="DateTime" value="2001-01-01T00:00:00+00:00"/>`},
+		},
+		{
+			name:       "StructureTypes",
+			connection: func(o *kmipkit.Options) { o.StructureTypes = kmipkit.StructureTypesWritten },
+			call:       kmipkit.CallOptions{StructureTypes: kmipkit.StructureTypesWritten},
+			json:       [2]string{`{"tag":"RequestMessage","type":"Structure","value":[`, `{"tag":"RequestMessage","value":[`},
+			xml:        [2]string{`<RequestMessage type="Structure">`, `<RequestMessage>`},
+		},
+		{
+			name:       "XMLNamespace",
+			connection: func(o *kmipkit.Options) { o.XMLNamespace = kmipkit.XMLNamespaceWritten },
+			call:       kmipkit.CallOptions{XMLNamespace: kmipkit.XMLNamespaceWritten},
+			// JSON has no namespace.
+			json: [2]string{`{"tag":"RequestMessage",`, `{"tag":"RequestMessage",`},
+			xml:  [2]string{`<RequestMessage xmlns="urn:oasis:tc:kmip:xmlns">`, `<RequestMessage>`},
+		},
+	}
+}
+
+func TestEveryFormReachesTheWireForTheConnectionAndForACall(t *testing.T) {
+	s := needServer(t)
+	for _, encoding := range []kmipkit.Encoding{kmipkit.EncodingJSON, kmipkit.EncodingXML} {
+		standard := s.connect(t, echoOptions(s, encoding))
+		for _, c := range settingCases() {
+			other, standardForm := c.json[0], c.json[1]
+			if encoding == kmipkit.EncodingXML {
+				other, standardForm = c.xml[0], c.xml[1]
+			}
+			where := fmt.Sprintf("%v, %s: ", encoding, c.name)
+			// The standard, unless told.
+			contains(t, sent(t, standard, nil), standardForm)
+			// Told by the connection.
+			options := echoOptions(s, encoding)
+			c.connection(options)
+			told := s.connect(t, options)
+			if got := sent(t, told, nil); !strings.Contains(got, other) {
+				t.Errorf("%sthe connection: %s not in %s", where, other, got)
+			}
+			// Told by one call: that call only.
+			call := c.call
+			if got := sent(t, standard, &call); !strings.Contains(got, other) {
+				t.Errorf("%sthe call: %s not in %s", where, other, got)
+			}
+			if got := sent(t, standard, &kmipkit.CallOptions{}); !strings.Contains(got, standardForm) {
+				t.Errorf("%safter the call: %s not in %s", where, standardForm, got)
+			}
+		}
+	}
+}
+
+// A vendor's items: in hexadecimal unless told to write them by the
+// product's names, by a call, by the connection, or by the profile of the
+// product.
+func TestExtensionNamesReachTheWire(t *testing.T) {
+	s := needServer(t)
+	tag, ok := kmipkit.VendorTag(cosmianKMS, "CertificateAttributes")
+	expect(t, ok, "the tag of Cosmian KMS")
+	const hexadecimal, byName = `{"tag":"0x540001"`, `{"tag":"CertificateAttributes"`
+	extended := func(names kmipkit.ExtensionNames) *kmipkit.CallOptions {
+		return &kmipkit.CallOptions{Extensions: []*kmipkit.Item{kmipkit.Structure(tag)}, ExtensionNames: names}
+	}
+	options := echoOptions(s, kmipkit.EncodingJSON)
+	options.Vendors = []kmipkit.Vendor{{Product: cosmianKMS}}
+	client := s.connect(t, options)
+	contains(t, sent(t, client, extended(0)), hexadecimal)
+	contains(t, sent(t, client, extended(kmipkit.ExtensionNamesByName)), byName)
+
+	options.ExtensionNames = kmipkit.ExtensionNamesByName
+	named := s.connect(t, options)
+	contains(t, sent(t, named, extended(0)), byName)
+	contains(t, sent(t, named, extended(kmipkit.ExtensionNamesHexadecimal)), hexadecimal)
+
+	profile, err := kmipkit.FindProfile(cosmianKMS, cosmianKMSVersion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	profiled := echoOptions(s, kmipkit.EncodingJSON)
+	profiled.Profile = profile
+	contains(t, sent(t, s.connect(t, profiled), extended(0)), byName)
+}
+
+func TestACallComesBeforeTheConnectionWhichComesBeforeTheProfile(t *testing.T) {
+	s := needServer(t)
+	profile, err := kmipkit.FindProfile(cosmianKMS, cosmianKMSVersion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expect(t, profile.String() == "Cosmian KMS 5.30.0", profile.String())
+
+	// The standard: nothing said.
+	standard := s.connect(t, echoOptions(s, kmipkit.EncodingJSON))
+	contains(t, sent(t, standard, nil), maskNames, objectTypeByName)
+
+	// The profile alone: its masks as numbers, its enumerations in
+	// hexadecimal.
+	options := echoOptions(s, kmipkit.EncodingJSON)
+	options.Profile = profile
+	profiled := s.connect(t, options)
+	contains(t, sent(t, profiled, nil), maskNumber, objectTypeHex)
+
+	// The connection over the profile, for what it says.
+	options.MaskNames = kmipkit.MaskNamesByName
+	client := s.connect(t, options)
+	contains(t, sent(t, client, nil), maskNames, objectTypeHex)
+
+	// A call over both, for what it says; the rest stays.
+	contains(t, sent(t, client, &kmipkit.CallOptions{MaskNames: kmipkit.MaskNamesNumber}), maskNumber, objectTypeHex)
+	contains(t, sent(t, client, &kmipkit.CallOptions{EnumerationNames: kmipkit.EnumerationNamesByName}),
+		objectTypeByName, maskNames)
+	contains(t, sent(t, profiled, &kmipkit.CallOptions{MaskNames: kmipkit.MaskNamesByName}), maskNames, objectTypeHex)
+}
+
+func TestAProfileKnowsOnlyTheVersionsItWasPreparedFor(t *testing.T) {
+	for _, product := range []string{"Cosmian KMS", "cosmian kms", "cosmian_kms"} {
+		if _, err := kmipkit.FindProfile(product, cosmianKMSVersion); err != nil {
+			t.Errorf("%s: %v", product, err)
+		}
+	}
+	_, err := kmipkit.FindProfile(cosmianKMS, "5.31.0")
+	var failure *kmipkit.Error
+	expect(t, errors.As(err, &failure) && failure.Kind == kmipkit.StatusInvalidArgument, fmt.Sprint(err))
+	contains(t, failure.Message, "5.30.0", "ask for the profile of 5.30.0")
+	_, err = kmipkit.FindProfile("Other KMS", "1.0.0")
+	expect(t, errors.As(err, &failure) && failure.Kind == kmipkit.StatusInvalidArgument, fmt.Sprint(err))
+	contains(t, failure.Message, cosmianKMS)
+	_, err = kmipkit.FindProfile(cosmianKMS, "5.30.0\x00")
+	expect(t, errors.As(err, &failure) && failure.Kind == kmipkit.StatusInvalidArgument, fmt.Sprint(err))
+
+	// A profile not found first fails on connecting, the same way, before
+	// anything is sent.
+	s := needServer(t)
+	options := echoOptions(s, kmipkit.EncodingJSON)
+	options.Profile = &kmipkit.Profile{Product: cosmianKMS, Version: "5.31.0"}
+	_, err = kmipkit.Connect(options)
+	expect(t, errors.As(err, &failure) && failure.Kind == kmipkit.StatusInvalidArgument, fmt.Sprint(err))
+	contains(t, failure.Message, "5.30.0")
+	expect(t, !strings.Contains(failure.Message, "kmip_") && !strings.Contains(failure.Message, "profile_product"),
+		failure.Message)
+}
+
+func TestHandMadeRequestsBatchesAndPreviewsTakeTheSettings(t *testing.T) {
+	s := needServer(t)
+	client := s.connect(t, echoOptions(s, kmipkit.EncodingJSON))
+	numbers := &kmipkit.CallOptions{MaskNames: kmipkit.MaskNamesNumber}
+	expect(t, client.ValidateRequest(createRequest(), numbers) == nil, "validate")
+	preview, err := client.PreviewRequest(createRequest(), numbers)
+	expect(t, err == nil && strings.Contains(preview, "Create"), fmt.Sprint("preview: ", err))
+	_, err = client.SendRaw(ctx, createRequest(), numbers)
+	contains(t, echoed(t, err), maskNumber)
+
+	batch := kmipkit.NewBatch()
+	batch.MaskNames = kmipkit.MaskNamesNumber
+	batch.StructureTypes = kmipkit.StructureTypesWritten
+	receipt := batch.Add(createRequest(), nil)
+	results, err := client.SendBatch(ctx, batch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	contains(t, echoed(t, results.Err(receipt)), maskNumber, `{"tag":"RequestMessage","type":"Structure"`)
+	// A batch that says nothing writes as the connection does.
+	plain := kmipkit.NewBatch()
+	receipt = plain.Add(createRequest(), nil)
+	results, err = client.SendBatch(ctx, plain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	contains(t, echoed(t, results.Err(receipt)), maskNames)
+
+	// A pool, and a call through it.
+	profile, err := kmipkit.FindProfile(cosmianKMS, cosmianKMSVersion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	options := echoOptions(s, kmipkit.EncodingJSON)
+	options.Profile = profile
+	pool, err := kmipkit.NewPool(options, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	contains(t, sent(t, pool, nil), maskNumber)
+	contains(t, sent(t, pool, &kmipkit.CallOptions{MaskNames: kmipkit.MaskNamesByName}), maskNames, objectTypeHex)
+}
+
+func TestTheReadingSettingsAreTakenAndAWrongValueRefused(t *testing.T) {
+	s := needServer(t)
+	options := echoOptions(s, kmipkit.EncodingJSON)
+	options.TextReading = kmipkit.TextReadingStrict
+	options.UnreadableAttributes = kmipkit.UnreadableAttributesKeep
+	options.Negotiation = kmipkit.NegotiationOnlyRefusals
+	client := s.connect(t, options)
+	contains(t, sent(t, client, &kmipkit.CallOptions{
+		TextReading:          kmipkit.TextReadingLenient,
+		UnreadableAttributes: kmipkit.UnreadableAttributesFail,
+	}), maskNames)
+
+	invalid := func(err error, what string) {
+		t.Helper()
+		var failure *kmipkit.Error
+		if !errors.As(err, &failure) || failure.Kind != kmipkit.StatusInvalidArgument || !failure.NothingWasSent {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	for name, change := range map[string]func(*kmipkit.Options){
+		"MaskNames":     func(o *kmipkit.Options) { o.MaskNames = 7 },
+		"TagNames":      func(o *kmipkit.Options) { o.TagNames = 7 },
+		"JSONNumbers":   func(o *kmipkit.Options) { o.JSONNumbers = 7 },
+		"JSONDateTimes": func(o *kmipkit.Options) { o.JSONDateTimes = 7 },
+		"Structures":    func(o *kmipkit.Options) { o.StructureTypes = 7 },
+		"XMLNamespace":  func(o *kmipkit.Options) { o.XMLNamespace = 7 },
+		"TextReading":   func(o *kmipkit.Options) { o.TextReading = 7 },
+		"Negotiation":   func(o *kmipkit.Options) { o.Negotiation = 7 },
+	} {
+		wrong := echoOptions(s, kmipkit.EncodingJSON)
+		change(wrong)
+		_, err := kmipkit.Connect(wrong)
+		invalid(err, name)
+	}
+	invalid(client.SendWith(ctx, createRequest(), nil, &kmipkit.CallOptions{TagNames: 9}), "a call")
+	batch := kmipkit.NewBatch()
+	batch.UnreadableAttributes = 9
+	batch.Add(createRequest(), nil)
+	_, err := client.SendBatch(ctx, batch)
+	invalid(err, "a batch")
+}
+
+// A listener writes its answers in the forms its Naming says.
+func TestAListenerWritesAsItsNamingSays(t *testing.T) {
+	s := needServer(t)
+	listener, err := kmipkit.Listen(&kmipkit.ListenerOptions{
+		Address:         "127.0.0.1:0",
+		CertificateFile: s.file("server.pem"),
+		KeyFile:         s.file("server.key"),
+		CAFile:          s.file("ca.pem"),
+		Encoding:        kmipkit.EncodingJSON,
+		Timeout:         10 * time.Second,
+		Naming:          &kmipkit.Naming{HexadecimalTags: true, HexadecimalNumbers: true},
+	})
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	defer listener.Close()
+	r := &received{}
+	done := make(chan error, 1)
+	go func() {
+		connection, err := listener.Accept()
+		if err != nil {
+			done <- err
+			return
+		}
+		defer connection.Close()
+		_, err = connection.Serve(r.handler())
+		done <- err
+	}()
+	options := s.options()
+	options.Port = listener.Port()
+	options.Encoding = kmipkit.EncodingJSON
+	options.Versions = []kmipkit.Version{kmipkit.Version21}
+	server := s.connect(t, options)
+	answer, err := server.Notify(ctx, &kmipkit.NotifyRequest{UniqueIdentifier: kmipkit.TextID("changed-key"),
+		Attributes: kmipkit.NewAttributes().Add(kmipkit.Enumeration(kmipkit.TagState, kmipkit.StateActive))})
+	if err != nil {
+		t.Fatalf("notify: %v", err)
+	}
+	contains(t, string(answer.RawJSON), `{"tag":"0x42007B",`,
+		`"tag":"0x42006A","type":"Integer","value":"0x00000002"}`)
+	server.Close()
+	if err := <-done; err != nil {
+		t.Fatalf("serve: %v", err)
+	}
+}

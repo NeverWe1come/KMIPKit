@@ -11,9 +11,11 @@ is what it is, and when to change it, is in
 | [`Options`](#options) | Everything about a connection to a server. | `Client`, `Pool`, `AsyncPool` |
 | [`Retry`](#retry) | When to send a request again after the connection failed. | `Options.retry` |
 | [`Vendor`](#vendor) | A product the server is. | `Options.vendors`, `Client.add_vendor` |
-| [`Call`](#call) | What one request is sent with besides its fields. | `call=` of every operation |
-| [`Batch`](#batch) | What the server does with a batch. | `Client.send_batch` |
+| [`Profile`](#profile) | A server product at a version, whose settings the library keeps. | `Options.profile` |
+| [`Call`](#call) | What one request is sent with besides its fields, and its own settings. | `call=` of every operation |
+| [`Batch`](#batch) | What the server does with a batch, and the batch's own settings. | `Client.send_batch` |
 | [`ListenerOptions`](server-requests.md#what-the-listener-accepts) | Where servers connect to. | `Listener` |
+| [`Naming`](#naming) | How names and numbers are written and read in JSON and XML, as flags. | `ListenerOptions.naming`, `Item.encode`, `Item.decode` |
 
 `Options` is not frozen (a program may build it step by step), but a client
 reads it once, when it is made: changing it afterwards changes nothing.
@@ -72,15 +74,36 @@ Nothing else bounds a call: a call cannot be interrupted from Python
 
 ### How the library behaves with a server
 
+Where KMIP allows two forms, or a server does not follow KMIP, the default
+is what KMIP says. What a known server needs is its `profile`; a field of
+`Options` comes before the profile, and the same field of a [`Call`](#call)
+or a [`Batch`](#batch) before `Options`. `0` says nothing: the next level
+decides. Every point, and the same names in the other languages:
+[profiles.md](../profiles.md#in-each-language).
+
 | Field | Default | Says |
 |---|---|---|
-| `max_message_size` | `0`: 16 MiB | The largest response read, in bytes. |
-| `max_depth` | `0`: 64 | The deepest nesting of structures read. |
-| `unreadable_attributes` | `0`: `UnreadableAttributes.FAIL` | An attribute of a response that is not as KMIP defines it fails the response; with `UnreadableAttributes.KEEP` the response is read without it, and the attribute is kept, as it came, in `unread_attributes`. `Client.set_unreadable_attributes` changes it later. |
+| `profile` | `None`: the standard | The server's [`Profile`](#profile): `Profile.find("Cosmian KMS", "5.30.0")`. Its settings apply where these fields are `0`, and the product is declared as `vendors` would. |
 | `enumeration_names` | `0`: `EnumerationNames.BY_NAME` | In JSON and XML, whether enumeration values are written by name or (`EnumerationNames.HEXADECIMAL`) as numbers. Both are always read. |
+| `mask_names` | `0`: `MaskNames.BY_NAME` | In JSON and XML, whether a mask is written by the names of its bits (`"Encrypt\|Decrypt"`) or (`MaskNames.NUMBER`) as its number (`12`). Both are always read. |
+| `tag_names` | `0`: `TagNames.BY_NAME` | In JSON and XML, whether KMIP's tags are written by name or (`TagNames.HEXADECIMAL`) as numbers (`"0x420001"`). |
+| `json_numbers` | `0`: `JsonNumbers.NUMBER` | In JSON, whether Integer, Long Integer, Interval, Date-Time Extended and Boolean values are JSON numbers or (`JsonNumbers.HEXADECIMAL`) hexadecimal strings. |
+| `json_date_times` | `0`: `JsonDateTimes.TEXT` | In JSON, whether Date-Time values are ISO 8601 text or (`JsonDateTimes.HEXADECIMAL`) hexadecimal. |
+| `structure_types` | `0`: `StructureTypes.OMITTED` | In JSON and XML, whether a structure says its type (`StructureTypes.WRITTEN`). |
+| `xml_namespace` | `0`: `XmlNamespace.OMITTED` | In XML, whether the message is in `urn:oasis:tc:kmip:xmlns` (`XmlNamespace.WRITTEN`). |
+| `text_reading` | `0`: `TextReading.LENIENT` | Whether a response in JSON or XML may also use a name that differs from KMIP's only in underscores, or a short hexadecimal number; `TextReading.STRICT` reads only the Profiles' forms. |
+| `unreadable_attributes` | `0`: `UnreadableAttributes.FAIL` | An attribute of a response that is not as KMIP defines it fails the response; with `UnreadableAttributes.KEEP` the response is read without it, and the attribute is kept, as it came, in `unread_attributes`. `Client.set_unreadable_attributes` changes it later. |
+| `negotiation` | `0`: `Negotiation.UNREADABLE_IS_REFUSAL` | Whether an answer to *Discover Versions* that cannot be read is a refusal of that version (the next is tried) or, with `Negotiation.ONLY_REFUSALS`, ends the agreement with its error. The connection's only: a call cannot change it. |
 | `extension_names` | `0`: `ExtensionNames.HEXADECIMAL` | In JSON and XML, whether the items of the `vendors` are written as numbers or (`ExtensionNames.BY_NAME`) by their names. |
 | `vendors` | empty | The products the server is ([`Vendor`](#vendor), or the name): [vendors](vendors.md). `Client.add_vendor` adds one later. |
+| `max_message_size` | `0`: 16 MiB | The largest response read, in bytes. |
+| `max_depth` | `0`: 64 | The deepest nesting of structures read. |
 | `trace` | `None` | A function given an `Event` for every exchange ([diagnostics](diagnostics.md#a-trace-of-every-exchange)). `Client.set_trace` changes it later. |
+
+Of these, only `unreadable_attributes` (`Client.set_unreadable_attributes`),
+`vendors` (`Client.add_vendor`) and `trace` (`Client.set_trace`) can change
+after the client is made: the C library has no way yet to change the others
+on a connected client. A call or a batch says otherwise for itself.
 
 ### What `repr` shows
 
@@ -98,7 +121,7 @@ print(settings)
 
 <!-- python-output: guide#repr -->
 ```text
-Options(host='kms.example.com', port=0, ca_file=None, ca_pem=None, certificate_file=None, key_file=None, certificate_pem=None, server_name=None, insecure_skip_verification=False, cipher_list=None, cipher_suites=None, minimum_tls_version=0, https=False, https_path=None, encoding=0, versions=(), timeout_ms=0, connect_timeout_ms=0, max_message_size=0, max_depth=0, pool_wait_ms=0, username='backup-job', vendors=(), extension_names=0, enumeration_names=0, unreadable_attributes=0, retry=None, connection=0, trace=None)
+Options(host='kms.example.com', port=0, ca_file=None, ca_pem=None, certificate_file=None, key_file=None, certificate_pem=None, server_name=None, insecure_skip_verification=False, cipher_list=None, cipher_suites=None, minimum_tls_version=0, https=False, https_path=None, encoding=0, versions=(), timeout_ms=0, connect_timeout_ms=0, max_message_size=0, max_depth=0, pool_wait_ms=0, username='backup-job', vendors=(), extension_names=0, enumeration_names=0, unreadable_attributes=0, tag_names=0, mask_names=0, json_numbers=0, json_date_times=0, structure_types=0, xml_namespace=0, text_reading=0, negotiation=0, profile=None, retry=None, connection=0, trace=None)
 ```
 
 ## Retry
@@ -122,6 +145,21 @@ sent again, and why only what only reads: [connections.md](../connections.md#wha
 | `product` | required | `"Cosmian KMS"`, or its first word, `"cosmian"`. |
 | `version` | `None`: any | The version of the product, `(major, minor, patch)`. With it, what that version does not have is refused before it is sent. |
 
+## Profile
+
+A server product at one version, whose settings the library keeps
+([profiles.md](../profiles.md#profiles)). A frozen dataclass.
+
+| | Says |
+|---|---|
+| `Profile.find(product, version)` | The profile, or `InvalidArgument` if the library has none: the message names the products it has or the versions it knows, and suggests the nearest older one to ask for explicitly. The product is its name in any case (`"Cosmian KMS"`) or its Rust function's (`"cosmian_kms"`). |
+| `product` | The product, as given. |
+| `version` | The version, as given: `"5.30.0"`. |
+| `str(profile)` | `Cosmian KMS 5.30.0`. |
+
+A `Profile` made directly, without `find`, is checked when the client is
+made: an unknown one is `InvalidArgument` then, `Options.profile: ...`.
+
 ## Call
 
 | Field | Default | Says |
@@ -129,6 +167,19 @@ sent again, and why only what only reads: [connections.md](../connections.md#wha
 | `asynchronous` | `0`: not said (a server takes it as Prohibited) | `AsynchronousIndicator`: whether the server may answer later ([batches](batches.md#a-server-that-answers-later)). |
 | `extensions` | empty | Items with a vendor's tag, sent after the request's fields. |
 | `values_as_given` | `False` | Send enumeration values as given, without checking that the version has them. |
+| `tag_names`, `enumeration_names`, `mask_names`, `extension_names`, `json_numbers`, `json_date_times`, `structure_types`, `xml_namespace`, `text_reading`, `unreadable_attributes` | `0`: what the connection says | This request's own settings, before those of `Options` and its profile: the [fields of `Options`](#how-the-library-behaves-with-a-server) of the same names, with the same values. `negotiation` is not among them: the version is agreed once, for the connection. |
+
+<!-- python-example: bindings/python/tests/guide.py#call-settings -->
+```python
+# This request writes its masks as numbers; the connection's others stay.
+created = client.create(
+    object_type=ObjectType.SYMMETRIC_KEY,
+    attributes=attributes,
+    call=Call(mask_names=MaskNames.NUMBER),
+)
+```
+
+`validate_request`, `preview_request` and `send` take the same `Call`.
 
 ## Batch
 
@@ -136,6 +187,27 @@ sent again, and why only what only reads: [connections.md](../connections.md#wha
 |---|---|---|
 | `error_continuation` | `0`: not said (KMIP: stop) | `BatchErrorContinuationOption`: `STOP`, `CONTINUE` or `UNDO` after a request fails. |
 | `asynchronous` | `0`: not said | `AsynchronousIndicator`, for the whole batch. |
+| `tag_names`, `enumeration_names`, `mask_names`, `extension_names`, `json_numbers`, `json_date_times`, `structure_types`, `xml_namespace`, `text_reading`, `unreadable_attributes` | `0`: what the connection says | The settings of the message of the batch, as those of a [`Call`](#call); keyword arguments of `Batch(...)`, and attributes. |
+
+## Naming
+
+The same choices as flags, as the C library's `kmip_naming` has them: for
+a listener (`ListenerOptions.naming`, [answering the server](server-requests.md#how-the-answers-are-written))
+and for `Item.encode` and `Item.decode` ([vendors](vendors.md)). A frozen
+dataclass; every flag is `False` by default, the standard's form.
+
+| Field | Says, when `True` |
+|---|---|
+| `vendors` | (A list of products, `vendor_product`.) Their names are understood when reading. |
+| `vendor_names` | Their items are written by name instead of in hexadecimal. |
+| `hexadecimal_enumerations` | The values of KMIP's enumerations are written in hexadecimal instead of by name. |
+| `hexadecimal_tags` | KMIP's tags are written in hexadecimal instead of by name. |
+| `mask_numbers` | Masks are written as their numbers instead of the names of their bits. |
+| `hexadecimal_numbers` | JSON only: Integer, Long Integer, Interval, Date-Time Extended and Boolean values are hexadecimal strings. |
+| `hexadecimal_date_times` | JSON only: Date-Time values are written in hexadecimal. |
+| `structure_types` | Structures are written with their type. |
+| `xml_namespace` | XML only: the root element is in KMIP's namespace. |
+| `strict_reading` | Only the forms the KMIP Profiles define are read. |
 
 ## Environment variables
 

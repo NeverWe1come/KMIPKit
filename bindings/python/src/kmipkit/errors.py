@@ -221,13 +221,29 @@ def _python_name(match: re.Match[str]) -> str:
     return name
 
 
+# What the library says of a profile in the words of C, and in Python's: the
+# two fields of `kmip_options` are `Options.profile` (also where a message
+# names the field it refuses), and the product and the version a C program
+# gives are what `Profile.find` is given.
+_PROFILE_FIELDS = "`profile_product` and `profile_version` of `kmip_options`"
+_PROFILE_FIELD = re.compile(r"^profile_product: ")
+_PROFILE = re.compile(r'`"([^"`]+)"` and `"([^"`]+)"`')
+
+
+def _in_python(text: str) -> str:
+    text = text.replace(_PROFILE_FIELDS, "`Options.profile`")
+    text = _PROFILE_FIELD.sub("Options.profile: ", text)
+    text = _PROFILE.sub(r'`Profile.find("\1", "\2")`', text)
+    return _C_NAME.sub(_python_name, text)
+
+
 def in_python(text: str, quoted: str | None = None) -> str:
     """A message or hint of the library with the Python names of what it
     calls by its C name. `quoted` is text of someone else's the message
     quotes (the server's *Result Message*): it is left as it is."""
     if quoted:
-        return quoted.join(_C_NAME.sub(_python_name, part) for part in text.split(quoted))
-    return _C_NAME.sub(_python_name, text)
+        return quoted.join(_in_python(part) for part in text.split(quoted))
+    return _in_python(text)
 
 
 def _python_text(value: bytes | None, quoted: str | None = None) -> str | None:

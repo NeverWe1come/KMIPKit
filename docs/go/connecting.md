@@ -186,9 +186,105 @@ status or a timeout
 
 The HTTPS requests are made by the native library, not by `net/http`.
 
-A server that reads JSON or XML but not every name KMIP gives its values is
-talked to with `EnumerationNames: kmipkit.EnumerationNamesHexadecimal`:
-see [standard first, flexible on request](../interop.md#standard-first-flexible-on-request).
+A server that reads JSON or XML but not every form KMIP allows is talked
+to with its profile, or with the setting it needs, below.
+
+## A server's profile
+
+The library writes what KMIP says unless it is told otherwise. Where a
+server reads only some of the forms KMIP allows, or does not follow KMIP,
+the library keeps what that product, at that version, needs: its
+**profile** ([profiles.md](../profiles.md)). It is chosen once, for the
+connection:
+
+```go
+func toCosmian() (*kmipkit.Client, error) {
+	// Cosmian KMS 5.30.0 reads masks and enumerations only as numbers in
+	// JSON: its profile says so, with why.
+	profile, err := kmipkit.FindProfile("Cosmian KMS", "5.30.0")
+	if err != nil {
+		return nil, err // a product or a version the library has no profile for
+	}
+	return kmipkit.Connect(&kmipkit.Options{
+		Host:     "kms.example.com",
+		Port:     9998,
+		HTTPS:    true,
+		Encoding: kmipkit.EncodingJSON,
+		CAFile:   "ca.pem",
+		Profile:  profile,
+	})
+}
+```
+
+**A profile knows only the versions it was prepared for.** Any other is an
+error of kind `StatusInvalidArgument` that names the ones it knows, and,
+if there is an older one, says to ask for it: a newer server may have fixed
+what the profile works around, or broken something else, and only the
+program can decide.
+
+<!-- go-error: unknown-profile-version -->
+```text
+error: kmipkit: INVALID_ARGUMENT: the profile of Cosmian KMS was not prepared for 5.31.0; it knows 5.30.0. If Cosmian KMS 5.31.0 behaves as 5.30.0 did, ask for the profile of 5.30.0
+```
+
+What the options say comes before the profile, and what a call says comes
+before the options ([three levels](../profiles.md#three-levels)): a field
+of `Options` such as `MaskNames` overrides the profile for that
+connection, a field of `CallOptions` overrides both for one request
+([requests](requests.md#more-than-the-fields-calloptions)). Every setting
+is in [settings](settings.md#how-the-library-behaves-with-a-server).
+
+A program that talks to several servers makes one client for each, each
+with its server's profile (or none, for one that reads every form), and
+sends the same calls to all of them: it never asks which server it is
+talking to.
+
+```go
+func createEverywhere(ctx context.Context) error {
+	cosmian, err := kmipkit.FindProfile("Cosmian KMS", "5.30.0")
+	if err != nil {
+		return err
+	}
+	servers := []*kmipkit.Options{
+		{Host: "kms-a.example.com", Encoding: kmipkit.EncodingJSON, CAFile: "ca.pem", Profile: cosmian},
+		{Host: "kms-b.example.com", Encoding: kmipkit.EncodingJSON, CAFile: "ca.pem"}, // the standard
+	}
+	for _, options := range servers {
+		client, err := kmipkit.Connect(options)
+		if err != nil {
+			return err
+		}
+		request := &kmipkit.CreateRequest{
+			ObjectType: kmipkit.ObjectTypeSymmetricKey,
+			Attributes: kmipkit.NewAttributes().
+				Add(kmipkit.Enumeration(kmipkit.TagCryptographicAlgorithm, kmipkit.CryptographicAlgorithmAES)).
+				AddInteger(kmipkit.TagCryptographicLength, 256).
+				Add(kmipkit.Mask(kmipkit.TagCryptographicUsageMask,
+					kmipkit.CryptographicUsageMaskEncrypt|kmipkit.CryptographicUsageMaskDecrypt)),
+		}
+		// The same request to each: each client writes it as its server reads it.
+		_, err = client.Create(ctx, request)
+		if err == nil {
+			// One request that says more than its connection: its masks as numbers,
+			// whatever the connection and its profile say.
+			var created kmipkit.CreateResponse
+			err = client.SendWith(ctx, request, &created,
+				&kmipkit.CallOptions{MaskNames: kmipkit.MaskNamesNumber})
+		}
+		client.Close()
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+```
+
+Without a profile, the settings are the fields of `Options` themselves:
+`EnumerationNames: kmipkit.EnumerationNamesHexadecimal` for a server that
+does not read every name KMIP gives its values,
+`MaskNames: kmipkit.MaskNamesNumber` for one that reads masks only as
+numbers ([standard first, flexible on request](../interop.md#standard-first-flexible-on-request)).
 
 ## A user name and password, or another credential
 

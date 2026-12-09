@@ -5,7 +5,9 @@ package kmipkit_test
 // loopback interface. They build it with cargo (cargo build -p
 // kmipkit-test-server, into the workspace's target/), or use the program
 // KMIPKIT_TEST_SERVER names; without either, the tests that need a server
-// are skipped and the others run.
+// are skipped and the others run. It is started with --echo: the server that
+// answers each JSON or XML request with the request as it arrived, which
+// the tests of the settings (profiles_test.go) read.
 
 import (
 	"bufio"
@@ -27,6 +29,7 @@ import (
 // testServer is the running fake server.
 type testServer struct {
 	tlsPort, httpsPort uint16
+	echoPort           uint16
 	dir                string
 	mu                 sync.Mutex
 	in                 io.WriteCloser
@@ -78,7 +81,7 @@ func startServer() (*testServer, string) {
 		}
 		program = built
 	}
-	cmd := exec.Command(program, dir)
+	cmd := exec.Command(program, dir, "--echo")
 	cmd.Stderr = os.Stderr
 	in, err := cmd.StdinPipe()
 	if err != nil {
@@ -100,9 +103,18 @@ func startServer() (*testServer, string) {
 	}
 	tlsPort, _ := strconv.Atoi(fields[1])
 	httpsPort, _ := strconv.Atoi(fields[2])
+	// With --echo, a second line: echo <port>.
+	line, err = out.ReadString('\n')
+	fields = strings.Fields(line)
+	if err != nil || len(fields) != 2 || fields[0] != "echo" {
+		_ = cmd.Process.Kill()
+		return nil, fmt.Sprintf("the fake server did not start its echo server: %q %v", line, err)
+	}
+	echoPort, _ := strconv.Atoi(fields[1])
 	return &testServer{
 		tlsPort:   uint16(tlsPort),
 		httpsPort: uint16(httpsPort),
+		echoPort:  uint16(echoPort),
 		dir:       dir,
 		in:        in,
 		out:       out,

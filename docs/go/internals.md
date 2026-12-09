@@ -88,8 +88,9 @@ cd bindings/go && go test -race ./...
 
 The tests use the library of `target/debug` through the `.pc` the Makefile
 writes, and start the fake KMIP servers of the Rust tests
-(`crates/kmipkit-test-server`: KMIP 2.1 over TLS and KMIP 3.0 over HTTPS on
-the loopback interface,
+(`crates/kmipkit-test-server --echo`: KMIP 2.1 over TLS and KMIP 3.0 over
+HTTPS on the loopback interface, and the server that answers each JSON or
+XML request with the request itself,
 [the fake server](../testing.md#the-fake-server)); the tests that need it
 are skipped when it cannot be built or found. `go test -short` skips the
 ones that run the go command themselves.
@@ -97,6 +98,7 @@ ones that run the go command themselves.
 | Tests | What they check |
 |---|---|
 | `kmipkit_test.go`, `async_test.go` | What `crates/kmipkit-ffi/tests/c/abi.c` checks in C, in Go: names and statuses, items in the three encodings, attributes, a key's life with its errors, KMIP 3.0 over HTTPS and JSON, batches, a pool shared by goroutines, the asynchronous pool, a transport of the test's own, a handler and a listener; and, in `TestMain`, that every object created was destroyed. |
+| `profiles_test.go`, `profiles_async_test.go` | What reaches the wire, read back from the echo server, for each setting of [profiles.md](../profiles.md) in JSON and XML, in both its forms, told by the connection and by one call; that a call comes before the connection, which comes before its profile, which comes before the standard; batches, `SendRaw`, `ValidateRequest` and `PreviewRequest`, a `Pool` and an `AsyncPool`; the Cosmian KMS profile and the error of a version it does not know; values that are not one of the constants; and a listener that writes as its `Naming` says. |
 | `abi_test.go` | Every function of `kmipkit.h` is called by the binding, or is listed as one it does not need. |
 | `gc_test.go`, `gc_async_test.go` | Every function that gives C a handle, under a garbage collector running in a loop and stacks that move. (That a client never closed is freed is in `kmipkit_test.go`.) |
 | `review_test.go`, `review_async_test.go`, `review_internal_test.go` | The cases an independent review of the binding found: texts with a zero byte, nil requests and responses, negative sizes, short delays, the memory of a long `Serve`, how long a `Serve` makes `Close` wait, a `Send` whose context ends as the answer arrives. |

@@ -78,6 +78,118 @@ const (
 	UnreadableAttributesKeep UnreadableAttributes = C.KMIP_UNREADABLE_ATTRIBUTES_KEEP
 )
 
+// TagNames says how the tags of KMIP are written in JSON and XML.
+type TagNames uint32
+
+// How tags are written. 0 says nothing: the next level decides, and the
+// default is TagNamesByName.
+const (
+	// TagNamesByName writes them by name ("ActivationDate"), as the
+	// examples and test cases of KMIP do.
+	TagNamesByName TagNames = C.KMIP_TAG_NAMES_BY_NAME
+	// TagNamesHexadecimal writes them as numbers, in hexadecimal
+	// ("0x420001"; in XML, <TTLV tag="0x420001" ...>).
+	TagNamesHexadecimal TagNames = C.KMIP_TAG_NAMES_HEXADECIMAL
+)
+
+// MaskNames says how a mask (Cryptographic Usage Mask...) is written in
+// JSON and XML.
+type MaskNames uint32
+
+// How masks are written. 0 says nothing: the next level decides, and the
+// default is MaskNamesByName.
+const (
+	// MaskNamesByName writes the names of its bits ("Encrypt|Decrypt" in
+	// JSON, "Encrypt Decrypt" in XML), as every mask of KMIP's test cases.
+	MaskNamesByName MaskNames = C.KMIP_MASK_NAMES_BY_NAME
+	// MaskNamesNumber writes the Integer it is (12), for a server that does
+	// not read the names.
+	MaskNamesNumber MaskNames = C.KMIP_MASK_NAMES_NUMBER
+)
+
+// JSONNumbers says how Integer, Long Integer, Interval, Date-Time Extended
+// and Boolean values are written in JSON. XML has one form.
+type JSONNumbers uint32
+
+// How numbers are written in JSON. 0 says nothing: the next level decides,
+// and the default is JSONNumbersNumber.
+const (
+	// JSONNumbersNumber writes JSON numbers and booleans (10, true).
+	JSONNumbersNumber JSONNumbers = C.KMIP_JSON_NUMBERS_NUMBER
+	// JSONNumbersHexadecimal writes hexadecimal strings ("0x0000000A").
+	JSONNumbersHexadecimal JSONNumbers = C.KMIP_JSON_NUMBERS_HEXADECIMAL
+)
+
+// JSONDateTimes says how Date-Time values are written in JSON. XML has one
+// form.
+type JSONDateTimes uint32
+
+// How Date-Time values are written in JSON. 0 says nothing: the next level
+// decides, and the default is JSONDateTimesText.
+const (
+	// JSONDateTimesText writes ISO 8601 text in UTC.
+	JSONDateTimesText JSONDateTimes = C.KMIP_JSON_DATE_TIMES_TEXT
+	// JSONDateTimesHexadecimal writes the seconds in hexadecimal
+	// ("0x000000003A505520").
+	JSONDateTimesHexadecimal JSONDateTimes = C.KMIP_JSON_DATE_TIMES_HEXADECIMAL
+)
+
+// StructureTypes says whether a structure is written with its type in JSON
+// and XML.
+type StructureTypes uint32
+
+// Whether structures say their type. 0 says nothing: the next level
+// decides, and the default is StructureTypesOmitted.
+const (
+	// StructureTypesOmitted leaves it out, as the test cases of KMIP do.
+	StructureTypesOmitted StructureTypes = C.KMIP_STRUCTURE_TYPES_OMITTED
+	// StructureTypesWritten writes it ("type":"Structure").
+	StructureTypesWritten StructureTypes = C.KMIP_STRUCTURE_TYPES_WRITTEN
+)
+
+// XMLNamespace says whether an XML message is in KMIP's namespace.
+type XMLNamespace uint32
+
+// Whether XML is in KMIP's namespace. 0 says nothing: the next level
+// decides, and the default is XMLNamespaceOmitted.
+const (
+	// XMLNamespaceOmitted writes it in no namespace, as the test cases of
+	// KMIP are.
+	XMLNamespaceOmitted XMLNamespace = C.KMIP_XML_NAMESPACE_OMITTED
+	// XMLNamespaceWritten puts the root element in urn:oasis:tc:kmip:xmlns.
+	XMLNamespaceWritten XMLNamespace = C.KMIP_XML_NAMESPACE_WRITTEN
+)
+
+// TextReading says how strictly a response in JSON or XML is read. Every
+// form the KMIP Profiles define is read whatever it says.
+type TextReading uint32
+
+// How strictly JSON and XML are read. 0 says nothing: the next level
+// decides, and the default is TextReadingLenient.
+const (
+	// TextReadingLenient also reads a name that differs from KMIP's only in
+	// underscores (SHA256 for SHA_256) and a hexadecimal number shorter
+	// than its width: neither can mean something else.
+	TextReadingLenient TextReading = C.KMIP_TEXT_READING_LENIENT
+	// TextReadingStrict reads only the forms the Profiles define.
+	TextReadingStrict TextReading = C.KMIP_TEXT_READING_STRICT
+)
+
+// Negotiation says what the agreement on the KMIP version makes of an
+// answer to Discover Versions it cannot read. It belongs to the
+// connection: a call cannot change it.
+type Negotiation uint32
+
+// What an unreadable answer is. 0 says nothing: the profile decides, and
+// the default is NegotiationUnreadableIsRefusal.
+const (
+	// NegotiationUnreadableIsRefusal takes it as a refusal of the version
+	// it was asked in, and tries the next.
+	NegotiationUnreadableIsRefusal Negotiation = C.KMIP_NEGOTIATION_UNREADABLE_IS_REFUSAL
+	// NegotiationOnlyRefusals ends the agreement with its error.
+	NegotiationOnlyRefusals Negotiation = C.KMIP_NEGOTIATION_ONLY_REFUSALS
+)
+
 // ConnectionMode says whether a connection is kept between requests.
 type ConnectionMode uint32
 
@@ -228,13 +340,35 @@ type Options struct {
 	Password SecretText
 	// Vendors are the products the server is.
 	Vendors []Vendor
+	// Profile is the server's profile (FindProfile): the settings the
+	// product at that version needs, where the fields below say nothing
+	// (0); the product is also told as Vendors would. Nil: no profile, the
+	// standard.
+	Profile *Profile
 	// ExtensionNames says how a vendor's items are written in JSON and XML.
 	ExtensionNames ExtensionNames
 	// EnumerationNames says how enumeration values are written.
 	EnumerationNames EnumerationNames
+	// TagNames says how the tags of KMIP are written in JSON and XML.
+	TagNames TagNames
+	// MaskNames says how masks are written in JSON and XML.
+	MaskNames MaskNames
+	// JSONNumbers says how numbers are written in JSON.
+	JSONNumbers JSONNumbers
+	// JSONDateTimes says how Date-Time values are written in JSON.
+	JSONDateTimes JSONDateTimes
+	// StructureTypes says whether structures are written with their type.
+	StructureTypes StructureTypes
+	// XMLNamespace says whether an XML message is in KMIP's namespace.
+	XMLNamespace XMLNamespace
+	// TextReading says how strictly a response in JSON or XML is read.
+	TextReading TextReading
 	// UnreadableAttributes says what to do with an attribute that cannot
 	// be read.
 	UnreadableAttributes UnreadableAttributes
+	// Negotiation says what the agreement on the version makes of an
+	// answer to Discover Versions it cannot read.
+	Negotiation Negotiation
 	// Retry says when to send again. Nil: once, the operations that only
 	// read.
 	Retry *Retry
@@ -351,6 +485,18 @@ func (a *arena) options(options *Options) (*C.kmip_options, cgo.Handle) {
 	c.extension_names = C.uint32_t(options.ExtensionNames)
 	c.enumeration_names = C.uint32_t(options.EnumerationNames)
 	c.unreadable_attributes = C.uint32_t(options.UnreadableAttributes)
+	c.tag_names = C.uint32_t(options.TagNames)
+	c.mask_names = C.uint32_t(options.MaskNames)
+	c.json_numbers = C.uint32_t(options.JSONNumbers)
+	c.json_date_times = C.uint32_t(options.JSONDateTimes)
+	c.structure_types = C.uint32_t(options.StructureTypes)
+	c.xml_namespace = C.uint32_t(options.XMLNamespace)
+	c.text_reading = C.uint32_t(options.TextReading)
+	c.negotiation = C.uint32_t(options.Negotiation)
+	if profile := options.Profile; profile != nil {
+		c.profile_product = a.cText(profile.Product)
+		c.profile_version = a.cText(profile.Version)
+	}
 	if retry := options.Retry; retry != nil {
 		r := (*C.kmip_retry)(a.alloc(C.sizeof_kmip_retry))
 		r.attempts = C.uint32_t(retry.Attempts)

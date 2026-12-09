@@ -22,6 +22,8 @@ What is where:
     Client, Options      One connection, and how to make it. A method per
                          operation (client.create, client.get...), with the
                          fields of the request as keyword arguments.
+    Profile, Call        A server's profile, for its connection; the
+                         settings of one call, before the connection's.
     Pool, AsyncPool      Connections shared by threads; the same for asyncio.
     Batch                Several requests in one message.
     Attributes, Item     The attributes of an object; any structure of KMIP.
@@ -46,7 +48,7 @@ from ._library import load_library
 from .aio import AsyncPool
 from .attributes import Attributes
 from .batch import Batch, BatchResults
-from .client import Client, Event, Options, Pool, Retry, Trace, Transport, Vendor
+from .client import Client, Event, Options, Pool, Profile, Retry, Trace, Transport, Vendor
 from .errors import (
     ConfigurationError,
     ConnectionFailure,
@@ -116,6 +118,7 @@ __all__ = [
     "Pending",
     "Pool",
     "PoolTimeout",
+    "Profile",
     "Receipt",
     "Refusal",
     "Request",

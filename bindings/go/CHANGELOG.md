@@ -31,3 +31,18 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
 - A program built for one ABI stops when it starts with a library of
   another, saying which file it loaded and both numbers.
 - `ABI`, `ABIVersion()`, `LibraryVersion()` and `ModuleVersion`.
+- Server profiles and the settings of a connection, a call and a batch
+  ([docs/profiles.md](../../docs/profiles.md)): `Profile` and
+  `FindProfile(product, version)` (an error naming the known versions for
+  any other), `Options.Profile`; the settings `TagNames`, `MaskNames`,
+  `JSONNumbers`, `JSONDateTimes`, `StructureTypes`, `XMLNamespace`,
+  `TextReading` and `Negotiation`, with their constants, as fields of
+  `Options` (and so of `Pool` and `AsyncPool`); those that concern one
+  message (and `EnumerationNames`, `ExtensionNames`,
+  `UnreadableAttributes`) as fields of `CallOptions` and `Batch`, which
+  come before the connection's, which come before its profile's;
+  `ListenerOptions.Naming`, and the flags `HexadecimalTags`, `MaskNumbers`,
+  `HexadecimalNumbers`, `HexadecimalDateTimes`, `StructureTypes`,
+  `XMLNamespace` and `StrictReading` of `Naming`. Masks are written by the
+  names of their bits in JSON and XML unless told (`MaskNamesNumber`, or
+  the Cosmian KMS profile), as the C library now does.

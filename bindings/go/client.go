@@ -53,6 +53,70 @@ type CallOptions struct {
 	// wherever they are in the request. For what a server accepts and KMIP
 	// does not say, and for testing servers.
 	ValuesAsGiven bool
+
+	// The settings of this call, before those of the connection (its
+	// Options and its profile): each is the field of Options of the same
+	// name, and 0 says nothing, which leaves it to the connection
+	// (docs/profiles.md). They concern this message only; what belongs to
+	// the connection (TLS, the transport, the version and Negotiation) a
+	// call cannot change.
+
+	// TagNames says how the tags of KMIP are written in JSON and XML.
+	TagNames TagNames
+	// EnumerationNames says how enumeration values are written.
+	EnumerationNames EnumerationNames
+	// MaskNames says how masks are written in JSON and XML.
+	MaskNames MaskNames
+	// ExtensionNames says how a vendor's items are written in JSON and XML.
+	ExtensionNames ExtensionNames
+	// JSONNumbers says how numbers are written in JSON.
+	JSONNumbers JSONNumbers
+	// JSONDateTimes says how Date-Time values are written in JSON.
+	JSONDateTimes JSONDateTimes
+	// StructureTypes says whether structures are written with their type.
+	StructureTypes StructureTypes
+	// XMLNamespace says whether an XML message is in KMIP's namespace.
+	XMLNamespace XMLNamespace
+	// TextReading says how strictly the response in JSON or XML is read.
+	TextReading TextReading
+	// UnreadableAttributes says what to do with an attribute of the
+	// response that cannot be read.
+	UnreadableAttributes UnreadableAttributes
+}
+
+// callSettings are the settings a call and a batch share, as the fields of
+// a kmip_call.
+type callSettings struct {
+	tagNames             TagNames
+	enumerationNames     EnumerationNames
+	maskNames            MaskNames
+	extensionNames       ExtensionNames
+	jsonNumbers          JSONNumbers
+	jsonDateTimes        JSONDateTimes
+	structureTypes       StructureTypes
+	xmlNamespace         XMLNamespace
+	textReading          TextReading
+	unreadableAttributes UnreadableAttributes
+}
+
+func (o *CallOptions) settings() callSettings {
+	return callSettings{o.TagNames, o.EnumerationNames, o.MaskNames, o.ExtensionNames,
+		o.JSONNumbers, o.JSONDateTimes, o.StructureTypes, o.XMLNamespace, o.TextReading,
+		o.UnreadableAttributes}
+}
+
+// write puts the settings in c.
+func (s callSettings) write(c *C.kmip_call) {
+	c.tag_names = C.uint32_t(s.tagNames)
+	c.enumeration_names = C.uint32_t(s.enumerationNames)
+	c.mask_names = C.uint32_t(s.maskNames)
+	c.extension_names = C.uint32_t(s.extensionNames)
+	c.json_numbers = C.uint32_t(s.jsonNumbers)
+	c.json_date_times = C.uint32_t(s.jsonDateTimes)
+	c.structure_types = C.uint32_t(s.structureTypes)
+	c.xml_namespace = C.uint32_t(s.xmlNamespace)
+	c.text_reading = C.uint32_t(s.textReading)
+	c.unreadable_attributes = C.uint32_t(s.unreadableAttributes)
 }
 
 func (a *arena) call(options *CallOptions) *C.kmip_call {
@@ -64,6 +128,7 @@ func (a *arena) call(options *CallOptions) *C.kmip_call {
 	c.asynchronous = C.uint32_t(options.Asynchronous)
 	c.extensions = a.items(options.Extensions)
 	c.values_as_given = C.bool(options.ValuesAsGiven)
+	options.settings().write(c)
 	return c
 }
 

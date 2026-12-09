@@ -170,19 +170,41 @@ server to undo those already performed, where it can.
 - **Credentials** of the client are sent with the batch as with any
   request.
 - **`CallOptions` do not go into a batch.** `batch.Add` takes the request
-  alone; `batch.Asynchronous` says for the whole batch whether the server
-  may answer later.
+  alone; the batch itself says what a call would, for its whole message:
+  `batch.Asynchronous` whether the server may answer later, and
+  `batch.MaskNames`, `batch.EnumerationNames` and the other settings of
+  [`CallOptions`](settings.md#a-batch) how the message is written and its
+  response read, before what the connection and its profile say. A batch
+  that says nothing is written as the connection says (an example
+  [below](#a-batchs-own-settings)).
 - **The raw message.** `results.Raw(kmipkit.EncodingTTLV)` (or JSON, XML)
   is the response message as it arrived, readable even when no request
   succeeded; `results.Wipe()` erases it. `results.Len()` is how many
   requests there were, and printing the results says how many failed,
   never what they held.
 - **JSON and one server.** Cosmian KMS 5.30.0 does not read the
-  placeholder in JSON unless the client writes enumerations in hexadecimal
-  ([interop.md](../interop.md)). In TTLV it does.
+  placeholder in JSON unless the client writes enumerations in hexadecimal,
+  which its profile does ([connecting](connecting.md#a-servers-profile),
+  [interop.md](../interop.md)). In TTLV it does.
 - **Pools.** A `Pool` has no `SendBatch`: `Acquire` a client and send the
   batch with it. An `AsyncPool` has `SendBatch` and `GoBatch`
   ([the asynchronous pool](concurrency.md#the-asynchronous-pool)).
+
+### A batch's own settings
+
+A batch is one message, and says how that message is written with the same
+fields `CallOptions` has ([settings](settings.md#a-batch)):
+
+```go
+func batchWithMasksAsNumbers(requests ...kmipkit.Request) *kmipkit.Batch {
+	batch := kmipkit.NewBatch()
+	batch.MaskNames = kmipkit.MaskNamesNumber // for this message only
+	for _, request := range requests {
+		batch.Add(request, nil)
+	}
+	return batch
+}
+```
 
 ## A server that answers later
 

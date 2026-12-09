@@ -31,7 +31,33 @@ type Batch struct {
 	// Asynchronous says whether the server may answer later. 0: nothing is
 	// said.
 	Asynchronous AsynchronousIndicator
-	entries      []batchEntry
+
+	// The settings of the batch's message, before those of the connection,
+	// as those of CallOptions: 0 says nothing (docs/profiles.md).
+
+	// TagNames says how the tags of KMIP are written in JSON and XML.
+	TagNames TagNames
+	// EnumerationNames says how enumeration values are written.
+	EnumerationNames EnumerationNames
+	// MaskNames says how masks are written in JSON and XML.
+	MaskNames MaskNames
+	// ExtensionNames says how a vendor's items are written in JSON and XML.
+	ExtensionNames ExtensionNames
+	// JSONNumbers says how numbers are written in JSON.
+	JSONNumbers JSONNumbers
+	// JSONDateTimes says how Date-Time values are written in JSON.
+	JSONDateTimes JSONDateTimes
+	// StructureTypes says whether structures are written with their type.
+	StructureTypes StructureTypes
+	// XMLNamespace says whether an XML message is in KMIP's namespace.
+	XMLNamespace XMLNamespace
+	// TextReading says how strictly the response in JSON or XML is read.
+	TextReading TextReading
+	// UnreadableAttributes says what to do with an attribute of a response
+	// that cannot be read.
+	UnreadableAttributes UnreadableAttributes
+
+	entries []batchEntry
 }
 
 type batchEntry struct {
@@ -155,6 +181,17 @@ func (b *Batch) fill(a *arena, batch *C.kmip_batch) (*sentBatch, error) {
 	}
 	if b.Asynchronous != 0 {
 		if status := C.kmip_batch_set_asynchronous(batch, C.uint32_t(b.Asynchronous), &failure); status != C.KMIP_STATUS_OK {
+			return nil, newError(status, failure)
+		}
+	}
+	settings := callSettings{b.TagNames, b.EnumerationNames, b.MaskNames, b.ExtensionNames,
+		b.JSONNumbers, b.JSONDateTimes, b.StructureTypes, b.XMLNamespace, b.TextReading,
+		b.UnreadableAttributes}
+	if settings != (callSettings{}) {
+		call := (*C.kmip_call)(a.alloc(C.sizeof_kmip_call))
+		call.size = C.sizeof_kmip_call
+		settings.write(call)
+		if status := C.kmip_batch_set_call(batch, call, &failure); status != C.KMIP_STATUS_OK {
 			return nil, newError(status, failure)
 		}
 	}

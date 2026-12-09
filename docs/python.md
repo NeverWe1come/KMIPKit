@@ -26,6 +26,7 @@ with Client(options) as client:
 | **KMIP** | 2.0, 2.1 and 3.0 (3.0 is still a draft at OASIS). Not 1.x. The version is agreed with the server when connecting. |
 | **Operations** | Every client-to-server operation of those versions is a method of `Client` ([the list](python/operations.md)); the server-to-client ones are answered ([guide](python/server-requests.md)). |
 | **On the wire** | TTLV, JSON or XML; straight over TLS (port 5696) or as HTTPS requests. TLS 1.2 and 1.3, by OpenSSL inside the native library, not by Python's `ssl` module. |
+| **Servers that are not strict** | The default is what KMIP says. A server that reads only some of the forms KMIP allows gets them from a setting of its connection, of one call or of a batch, or from its **profile** (`Options(profile=Profile.find("Cosmian KMS", "5.30.0"))`); a program that talks to several servers gives each its own, and never asks which one it talks to ([connecting](python/connecting.md#a-server-that-is-not-strict-its-profile), [profiles.md](profiles.md)). |
 | **Shape** | A blocking `Client`, closed by a `with` block. A `Pool` for threads. An `AsyncPool` whose methods are coroutines, for `asyncio`. |
 | **How it is made** | The Rust library of this project behind its [C ABI](c-abi.md), called through `ctypes`. The package is pure Python: no compiled extension, nothing to build at install time. |
 | **Needs** | Python 3.10 or later. The native library `kmipkit_c`, built from this repository (Rust 1.94, OpenSSL 3 with its headers, a C compiler: [platforms.md](platforms.md)), and the system's OpenSSL 3 at run time. |
@@ -266,6 +267,7 @@ Python.
 |---|---|---|
 | Install the package and the library; how the library is found; wheels, Windows, the systems tested | [Installing and running](python/install.md) | |
 | Connect: TLS, a client certificate, HTTPS, JSON or XML, a user name and password, a KMIP version | [Connecting](python/connecting.md) | [`connect.py`](../bindings/python/examples/connect.py) |
+| Talk to a server that reads only some forms of KMIP, or to several servers at once: profiles and the settings of a connection, a call, a batch | [Connecting: a server that is not strict](python/connecting.md#a-server-that-is-not-strict-its-profile), [every setting](python/settings.md#how-the-library-behaves-with-a-server) | [`profiles.py`](../bindings/python/examples/profiles.py) |
 | Write a request and read a response: fields, identifiers, attributes, items, constants, `Call` | [How KMIP looks in Python](python/requests.md) | |
 | Create a key, find it, activate it, rotate it, retire it; attributes and *Locate* | [Keys, certificates and attributes](python/keys.md) | [`key_lifecycle.py`](../bindings/python/examples/key_lifecycle.py) |
 | Store a key you have; take one out, wrapped or in the clear | [Keys: getting keys in and out](python/keys.md#getting-keys-in-and-out) | [`wrap_export.py`](../bindings/python/examples/wrap_export.py) |

@@ -36,6 +36,7 @@ hint is often the answer ([exceptions](errors.md#three-questions-three-methods))
 | The first request waits and then fails, `Connection reset by peer`, `unexpected end of file`, `404 Not Found` | [The first request fails or hangs](#the-first-request-fails-or-hangs) |
 | `... does not exist in KMIP 2.1`, `the server supports no KMIP version this client speaks` | [The KMIP version](#the-kmip-version) |
 | `Operation Not Supported`, `Item Not Found`, `Permission Denied` | [The server refuses](#the-server-refuses) |
+| A JSON or XML request refused over a mask or an enumeration name (`invalid type: string "Encrypt\|Decrypt"`, `Unknown enumeration value`) | [The server does not read a form KMIP allows](#the-server-does-not-read-a-form-kmip-allows) |
 | `no connection of the pool was free` | [The pool has no free connection](#the-pool-has-no-free-connection) |
 | Threads that do not wake up, a program that stops moving | [A thread waits for ever](#a-thread-waits-for-ever) |
 | `# A fatal error has been detected by the Java Runtime Environment` | [The JVM crashes](#the-jvm-crashes) |
@@ -436,6 +437,35 @@ usually means is in the
 [Rust troubleshooting](../rust/troubleshooting.md#the-server-refuses),
 which is the same for every language; how to read it in code is in
 [exceptions](errors.md#what-the-server-said).
+
+## The server does not read a form KMIP allows
+
+In JSON and XML, KMIP lets a mask be written by the names of its bits or as
+its number, an enumeration value by name or in hexadecimal, and more
+([profiles.md](../profiles.md#how-json-and-xml-are-written)). A server must
+read both; some read only one, and refuse the other with a message of
+their own. When that message sounds like it, the hint says which setting
+writes the other form and which profiles the library has (the message after
+the reason is the server's own words, left out here):
+
+<!-- error-hint: mask-form -->
+```text
+error: the server answered Operation Failed (General Failure): ...
+hint: if this connection uses JSON or XML, the server may not read masks written with the names of their bits: `ClientOptions.maskNames(MaskNames.NUMBER)` or `Call.maskNames(MaskNames.NUMBER)` writes their numbers instead, which is KMIP too. If the server is a product this library has a profile for, `ClientOptions.profile(Profile.find(product, version))` sets everything it needs: `Profile.find("Cosmian KMS", "5.30.0")`.
+```
+
+What to do, the first that applies:
+
+- The server is a product the library has a profile for: give the
+  connection its profile, `.profile(Profile.find("Cosmian KMS", "5.30.0"))`
+  ([connecting](connecting.md#a-servers-profile)). A version the profile
+  does not know is refused with the versions it knows; choose one
+  explicitly.
+- Otherwise, the setting the hint names, on the options for every request
+  (`.maskNames(MaskNames.NUMBER)`, `.enumerationNames(EnumerationNames.HEXADECIMAL)`),
+  or on a `Call` or a batch for the requests that need it
+  ([settings](settings.md#how-the-library-behaves-with-a-server)).
+- TTLV has one form of each: a server that offers TTLV avoids the question.
 
 ## The pool has no free connection
 

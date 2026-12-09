@@ -15,6 +15,8 @@ OpenSSL build). Read the hint first: it names the setting to look at.
 | `CONFIGURATION: invalid transport settings: ...` | [The certificate or key cannot be read](#the-certificate-or-key-cannot-be-read) |
 | `CONNECTION: ... refused`, `TIMEOUT`, `reset by peer` | [Nothing answers, or the connection is closed](#nothing-answers-or-the-connection-is-closed) |
 | `SERVER: ... Operation Not Supported` | [The server does not do that](#the-server-does-not-do-that) |
+| `SERVER: ...` naming a mask or an enumeration value, over JSON or XML | [The server does not read a form KMIP allows](#the-server-does-not-read-a-form-kmip-allows) |
+| `INVALID_ARGUMENT: the profile of ... was not prepared for ...` | [The server has no profile for that version](#the-server-has-no-profile-for-that-version) |
 | `POOL_TIMEOUT` | [The pool has no free connection](#the-pool-has-no-free-connection) |
 | A call that never returns, Ctrl+C that does nothing | [A call that hangs](#a-call-that-hangs) |
 
@@ -219,6 +221,39 @@ hint: the server does not offer what the request asks. `Client.query` with `Quer
 `client.query(query_functions=[QueryFunction.QUERY_OPERATIONS])` lists
 what a server says it does; the
 [verification battery](../../verifications/python/README.md) tries it.
+
+## The server does not read a form KMIP allows
+
+Over JSON and XML, KMIP allows two forms of some values, and a server must
+read both: a mask by the names of its bits (`"Encrypt|Decrypt"`) or as its
+number (`12`), an enumeration value by name or in hexadecimal. The client
+writes the first, as KMIP's own test cases do. A server that reads only the
+second refuses the request; when its message sounds like it, the hint says
+which setting writes the other form and which profiles the library has:
+`mask_names = MaskNames.NUMBER` in `Options` or `Call` writes their numbers
+instead ... `Options.profile` sets everything it needs:
+`Profile.find("Cosmian KMS", "5.30.0")`.
+
+If the server is one the library has a profile for, give it as
+`Options.profile`; if not, set the field the hint names in `Options`, or in
+the `Call` of the one request that needs it
+([connecting](connecting.md#a-server-that-is-not-strict-its-profile)). Over
+TTLV none of this arises: TTLV has one form.
+
+## The server has no profile for that version
+
+A profile is prepared for the versions of the product it was measured
+against, and `Profile.find` refuses any other:
+
+<!-- python-output: guide#unknown-profile -->
+```text
+INVALID_ARGUMENT: the profile of Cosmian KMS was not prepared for 5.31.0; it knows 5.30.0. If Cosmian KMS 5.31.0 behaves as 5.30.0 did, ask for the profile of 5.30.0
+```
+
+A newer version may have fixed what the profile works around, or broken
+something else: the library does not guess. If the server behaves as the
+version named did, ask for that one; if not, set the fields of `Options`
+it needs ([settings](settings.md#how-the-library-behaves-with-a-server)).
 
 ## The pool has no free connection
 

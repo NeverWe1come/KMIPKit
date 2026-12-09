@@ -90,11 +90,10 @@ and masks in JSON and XML, and attributes that cannot be read kept apart
 (the settings of the server profiles, [`docs/profiles.md`](../docs/profiles.md)).
 Passing either way counts as compatible, and the report says which.
 
-The Rust and C programs write masks as numbers the flexible way
-(`MaskNames::Number`); the Java, Python and Go ones do not yet, since their
-bindings do not offer that setting yet: until they do, a check that sends a
-mask in JSON or XML to a server that reads only numbers may pass the
-flexible way in Rust and C and fail in the other three.
+The five programs do the same the flexible way: enumeration values in
+hexadecimal, masks as numbers (`MaskNames::Number`; `MaskNames.NUMBER` in
+Java and Python, `MaskNamesNumber` in Go, `KMIP_MASK_NAMES_NUMBER` in C),
+and unreadable attributes kept apart.
 
 The flexible way, a check may also follow a rule the standard lets a server
 have and gives no way to learn. There is one: a *Rotate Name* is then the

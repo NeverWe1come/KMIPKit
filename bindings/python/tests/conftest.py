@@ -57,6 +57,11 @@ class Servers:
 
     tls_port: int
     https_port: int
+    #: The server that answers each JSON or XML request straight over TLS
+    #: with a failure whose message is the request as it arrived (KMIP 2.1
+    #: only, Discover Versions included): what the tests of the settings
+    #: read to see what the client wrote.
+    echo_port: int
     ca: Path
     certificate: Path
     key: Path
@@ -95,7 +100,7 @@ def servers(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Servers]:
     program = test_server()
     directory = tmp_path_factory.mktemp("servers")
     process = subprocess.Popen(
-        [str(program), str(directory)],
+        [str(program), str(directory), "--echo"],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         text=True,
@@ -103,10 +108,13 @@ def servers(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Servers]:
     assert process.stdout is not None
     ready, tls_port, https_port = process.stdout.readline().split()
     assert ready == "ready"
+    echo, echo_port = process.stdout.readline().split()
+    assert echo == "echo"
     try:
         yield Servers(
             int(tls_port),
             int(https_port),
+            int(echo_port),
             directory / "ca.pem",
             directory / "client.pem",
             directory / "client.key",

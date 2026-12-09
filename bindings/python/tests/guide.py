@@ -34,6 +34,7 @@ from kmipkit import (
     AsyncPool,
     Attributes,
     Batch,
+    Call,
     Client,
     Event,
     Handler,
@@ -42,6 +43,7 @@ from kmipkit import (
     KmipError,
     Options,
     Pool,
+    Profile,
     Refusal,
     ServerError,
     mask_describe,
@@ -56,6 +58,7 @@ from kmipkit.constants import (
     Encoding,
     EventKind,
     KeyFormatType,
+    MaskNames,
     ObjectType,
     PaddingMethod,
     PutFunction,
@@ -358,6 +361,49 @@ def _server_name() -> None:
     with Client(by_address) as client:
         print("the certificate of localhost, at 127.0.0.1:", client.version == Version.V2_1)
     # [/server-name]
+
+
+@part
+def _two_servers() -> None:
+    port = https_port
+    # [two-servers]
+    # Two servers, each with what it needs; the code that uses them is the same.
+    servers = {
+        "a server that follows KMIP": options,
+        "Cosmian KMS 5.30.0": dataclasses.replace(
+            options,
+            port=port,
+            https=True,
+            encoding=Encoding.JSON,
+            profile=Profile.find("Cosmian KMS", "5.30.0"),
+        ),
+    }
+    for name, settings in servers.items():
+        with Client(settings) as client:
+            created = client.create(
+                object_type=ObjectType.SYMMETRIC_KEY, attributes=aes_attributes()
+            )
+            client.destroy(unique_identifier=created.unique_identifier)
+            print(f"{name}: a key made and destroyed")
+    # [/two-servers]
+
+
+@part
+def _call_settings() -> None:
+    usage = CryptographicUsageMask.ENCRYPT | CryptographicUsageMask.DECRYPT
+    attributes = aes_attributes().add_integer(Tag.CRYPTOGRAPHIC_USAGE_MASK, usage)
+    settings = dataclasses.replace(options, port=https_port, https=True, encoding=Encoding.JSON)
+    with Client(settings) as client:
+        # [call-settings]
+        # This request writes its masks as numbers; the connection's others stay.
+        created = client.create(
+            object_type=ObjectType.SYMMETRIC_KEY,
+            attributes=attributes,
+            call=Call(mask_names=MaskNames.NUMBER),
+        )
+        # [/call-settings]
+        client.destroy(unique_identifier=created.unique_identifier)
+        print("a key made with its mask as a number")
 
 
 # ---------------------------------------------------------------------------
@@ -711,6 +757,14 @@ def _not_supported() -> None:
             client.encrypt(unique_identifier="fake-0", data=b"the data")
         except KmipError as error:
             failed(error)
+
+
+@part
+def _unknown_profile() -> None:
+    try:
+        Profile.find("Cosmian KMS", "5.31.0")
+    except KmipError as error:
+        failed(error)
 
 
 @part

@@ -312,6 +312,7 @@ against any KMIP server.
 | Use the server from several threads, or from virtual threads | [Threads, pools and futures](java/concurrency.md) | [`PoolExample.java`](../bindings/java/examples/PoolExample.java) |
 | Send requests without a thread waiting for each: `CompletableFuture` | [Threads, pools and futures](java/concurrency.md#without-blocking-the-asynchronous-pool) | [`AsyncPoolExample.java`](../bindings/java/examples/AsyncPoolExample.java) |
 | Receive what a server sends: *Put*, *Notify*, *Query* | [Answering the server](java/server-requests.md) | [`ListenerExample.java`](../bindings/java/examples/ListenerExample.java) |
+| Talk to a server that reads only some forms: its profile, the settings of a connection, a call or a batch | [Connecting: a server's profile](java/connecting.md#a-servers-profile), [every setting](java/settings.md#how-the-library-behaves-with-a-server), [profiles.md](profiles.md) | |
 | Use what a product adds to KMIP | [Vendor extensions](java/vendors.md) | [`Certificate.java`](../bindings/java/examples/Certificate.java) |
 | Find out why something fails | [Diagnostics](java/diagnostics.md), [Troubleshooting](java/troubleshooting.md) | [`Diagnostics.java`](../bindings/java/examples/Diagnostics.java) |
 
