@@ -1334,13 +1334,36 @@ struct waiting_accept {
     kmip_status status;
     double returned;
     char hint[256];
+    /* Set, under the lock, just before the thread calls accept: the test
+     * closes or frees the listener only once the call is under way (a
+     * listener freed before the call starts would be used after free). */
+    pthread_mutex_t lock;
+    int calling;
 };
+
+static void wait_until_calling(struct waiting_accept *waiting)
+{
+    for (;;) {
+        pthread_mutex_lock(&waiting->lock);
+        int calling = waiting->calling;
+        pthread_mutex_unlock(&waiting->lock);
+        if (calling) {
+            break;
+        }
+        pause_ms(1);
+    }
+    /* The call itself starts a moment later: give it time to block. */
+    pause_ms(100);
+}
 
 static void *accept_once(void *argument)
 {
     struct waiting_accept *waiting = argument;
     kmip_connection *connection = NULL;
     kmip_error *error = NULL;
+    pthread_mutex_lock(&waiting->lock);
+    waiting->calling = 1;
+    pthread_mutex_unlock(&waiting->lock);
     waiting->status = kmip_listener_accept(waiting->listener, &connection, &error);
     waiting->returned = seconds_now();
     if (error != NULL && kmip_error_hint(error) != NULL) {
@@ -1416,13 +1439,14 @@ static void test_listener_close(void)
     for (size_t i = 0; i < 2; i++) {
         listen.accept_timeout_ms = timeouts[i];
         struct waiting_accept waiting = {0};
+        pthread_mutex_init(&waiting.lock, NULL);
         OK(kmip_listener_bind(&listen, &waiting.listener, &error));
         if (waiting.listener == NULL) {
             return;
         }
         pthread_t thread;
         pthread_create(&thread, NULL, accept_once, &waiting);
-        pause_ms(100);
+        wait_until_calling(&waiting);
         double closed = seconds_now();
         kmip_listener_close(waiting.listener);
         pthread_join(thread, NULL);
@@ -1448,11 +1472,12 @@ static void test_listener_close(void)
      * for it to return before freeing. */
     listen.accept_timeout_ms = -1;
     struct waiting_accept freed = {0};
+    pthread_mutex_init(&freed.lock, NULL);
     OK(kmip_listener_bind(&listen, &freed.listener, &error));
     if (freed.listener != NULL) {
         pthread_t thread;
         pthread_create(&thread, NULL, accept_once, &freed);
-        pause_ms(100);
+        wait_until_calling(&freed);
         double started = seconds_now();
         kmip_listener_free(freed.listener);
         CHECK(seconds_now() - started < 1.0);
