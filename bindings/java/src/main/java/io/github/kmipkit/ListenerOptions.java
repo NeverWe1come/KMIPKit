@@ -216,8 +216,9 @@ public final class ListenerOptions {
      * How long {@link Listener#accept} waits for a server to connect before
      * it throws a {@link KmipException} of kind {@link ErrorKind#TIMEOUT}
      * (no other failure of {@code accept} has that kind); the listener is
-     * still usable, and the next {@code accept} waits again. Null, the
-     * default, or negative: for as long as it takes. Zero is refused.
+     * still usable: a loop that serves accepts again. Null, the default: 5
+     * minutes. Negative: for as long as it takes. Zero is refused. Either
+     * way {@link Listener#close} interrupts the wait.
      *
      * @param timeout the time
      * @return these options

@@ -77,11 +77,17 @@ pub(crate) unsafe fn request<Rq: Structure>(
     structure.read(context)
 }
 
+/// How much of a response the library needs to write anything in it: its
+/// `size` and its `owner`, the first two fields of every response.
+pub(crate) const RESPONSE_MINIMUM: usize = size_of::<usize>() + size_of::<*mut kmip_owner>();
+
 /// Fills the structure `response` points to with `rust`, and gives it the
-/// owner of what it points to as its first field.
+/// owner of what it points to: as much of it as its `size` has room for,
+/// and nothing past it.
 ///
 /// # Safety
-/// `response` is null or points to a `Rs`, whose first field is the owner.
+/// `response` is null or points to a response structure whose first field
+/// is its size, with at least that many writable bytes.
 pub(crate) unsafe fn give<Rs: Structure>(
     response: *mut c_void,
     rust: &Rs::Rust,
@@ -90,6 +96,9 @@ pub(crate) unsafe fn give<Rs: Structure>(
     if response.is_null() {
         return Err(Failure::argument("response is required"));
     }
+    // SAFETY: the caller's promise.
+    unsafe { memory::check_size(response.cast::<usize>(), RESPONSE_MINIMUM) }
+        .map_err(|failure| failure.at("response"))?;
     let mut owner = Box::new(kmip_owner::default());
     let mut structure = Rs::empty();
     // What cannot be written here is what a server sent.
@@ -100,14 +109,17 @@ pub(crate) unsafe fn give<Rs: Structure>(
         }
         other => other,
     })?;
-    // SAFETY: the caller's promise.
+    let full = response.cast::<Rs>();
+    // SAFETY: every response starts with its size, then its owner; what
+    // the fields that do not fit point to is still the owner's.
     unsafe {
-        response.cast::<Rs>().write(structure);
-        response
+        std::ptr::from_mut(&mut structure)
+            .cast::<usize>()
+            .add(1)
             .cast::<*mut kmip_owner>()
             .write(Box::into_raw(owner));
+        memory::write_sized(full, &structure)
     }
-    Ok(())
 }
 
 /// What a request is sent with, besides its own fields.
@@ -551,15 +563,23 @@ pub unsafe extern "C" fn kmip_request_preview(
 
 /// Frees what a response structure points to and clears its `owner`. The
 /// other fields are left as they were and must not be used afterwards.
-/// `response` is a pointer to any `kmip_*_response`; null, and a structure
-/// never filled whose `owner` is null, are accepted.
+/// `response` is a pointer to any `kmip_*_response`; null, a structure
+/// never filled (from its `_INIT` macro, or `{0}`) and one whose `size` is
+/// too small for the library to have filled it are accepted.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_response_free(response: *mut c_void) {
-    let owner = response.cast::<*mut kmip_owner>();
-    if owner.is_null() {
+    if response.is_null() {
         return;
     }
-    // SAFETY: the first field of every response is its owner (kmipkit.h).
+    // SAFETY: the first field of every response is its size (kmipkit.h).
+    let size = unsafe { response.cast::<usize>().read_unaligned() };
+    if size < RESPONSE_MINIMUM {
+        // The library fills no response this small: nothing to free.
+        return;
+    }
+    // SAFETY: the second field of every response is its owner.
+    let owner = unsafe { response.cast::<usize>().add(1).cast::<*mut kmip_owner>() };
+    // SAFETY: as above.
     unsafe {
         if !(*owner).is_null() {
             drop(Box::from_raw(*owner));

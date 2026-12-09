@@ -22,9 +22,9 @@ describes, and `kmip_abi_version()` that of the library that runs. They
 are integers, and **the number changes only when a program compiled
 against the older header could misbehave with the newer library**: a
 function removed or with another signature, a structure changed other
-than by a field added at the end of one that starts with `size`, a field
-added to a response or to another structure without `size` the program
-allocates, a number of `kmipkit.h` changed. Adding a function, a status, a
+than by a field added at the end of one that starts with `size` (every
+structure a pointer is passed to does), a number of `kmipkit.h`
+changed. Adding a function, a status, a
 constant or such a field keeps it. The rule in full is in
 [releases](../releases.md#the-abi-of-the-c-library), and the reasons in
 [decision 0021](../decisions/0021-versions-and-releases.md).
@@ -64,7 +64,7 @@ These are fixed already, and a test or a generator holds each:
 
 | What | Why it can be relied on |
 |---|---|
-| The numbers of the statuses 1 to 12 | They are the numbers of the kinds of error of the library: never changed, never used again; a new kind gets the next number ([decision 0018](../decisions/0018-errors-have-a-kind-with-a-number.md)). A test holds the list. |
+| The numbers of the statuses 1 to 13 | They are the numbers of the kinds of error of the library: never changed, never used again; a new kind gets the next number ([decision 0018](../decisions/0018-errors-have-a-kind-with-a-number.md)). A test holds the list. |
 | The numbers and names of the constants of `kmipkit_constants.h` | They are KMIP's: generated from the tables of the specification, and named as it names them ([codegen.md](../codegen.md)). They change only if the specification does. |
 | What is sent by default | What KMIP says. What a particular server needs is a setting that is off by default, never a new default ([decision 0013](../decisions/0013-standard-first-flexible-on-request.md)). |
 | The header and the library agree | Both are generated from the same Rust source by `cargo xtask ffi`, and CI fails if the committed headers are not what it generates. |
@@ -78,16 +78,33 @@ ABI number: within one ABI,
 - the numbers of the statuses and of the constants never change;
 - a function keeps its name and its signature;
 - a structure only grows at its end, and only one that starts with `size`
-  (or `kmip_event`, which the library only lends).
+  (every structure a pointer is passed to; the values inside one,
+  `kmip_bytes`, `kmip_id`, `kmip_data` and the lists, never change).
 
 ## Written to grow without breaking
 
-**Structures the program fills start with their size.** Every request,
-`kmip_options`, `kmip_listener_options`, `kmip_call` and `kmip_naming`
-has `size` as its first field, set by its `_INIT` macro. The library
+**Structures start with their size.** Every request, `kmip_options`,
+`kmip_listener_options`, `kmip_call`, `kmip_naming`, `kmip_settings`,
+`kmip_retry`, `kmip_vendor` (each element of a list of them too) and the
+structures of functions, `kmip_transport` and `kmip_handler`, has `size`
+as its first field, set by its `_INIT` macro. The library
 reads only as many bytes as `size` says and takes the rest as zero, and
 zero always means "not given". So a field added at the end of one of
 these structures does not break a program compiled before it existed.
+
+**So do the structures the library writes into.** Every response
+(`size`, then `owner`) and `kmip_buffer` start from their `_INIT` macro
+too (`KMIP_GET_RESPONSE_INIT`, `KMIP_BUFFER_INIT`). The library writes
+only the fields that fit in `size` and leaves every byte past it alone,
+so a response that gains a field, as responses do when KMIP adds one,
+does not write past the end of the shorter structure of a program
+compiled before. A `size` of 0 (what `= {0}` leaves) or one too small for
+what must be written is refused with `KMIP_STATUS_INVALID_ARGUMENT`, and
+nothing is written. The structures the library makes and lends,
+`kmip_event` and `kmip_profile_entry` (and a response given to a
+completion), have their `size` set by the library: a program reads a
+field added later only if `size` reaches it
+([decision 0023](../decisions/0023-listener-close-sized-outputs-non-exhaustive.md)).
 
 **Statuses can be added.** A program should treat a status it does not
 know as a failure about which nothing is known
@@ -107,21 +124,13 @@ header then defines `KMIP_NO_ASYNC`
 
 ## What is not protected today
 
-Four kinds of structure do not have what the ones above have. A change
-to one of them is a change of the ABI number:
+Two things do not have what the structures above have:
 
-- **A response has no `size`.** The library writes the whole structure
-  as it knows it. If a response gains a field, as responses do when KMIP
-  adds one, a program compiled against the older, shorter structure has
-  memory written past its end. The requests are protected against this;
-  the responses are not.
-- **`kmip_retry`, `kmip_vendor`, `kmip_transport` and `kmip_handler`
-  have no `size`** either. They cannot grow without breaking programs
-  compiled before.
-- **`kmip_event` is read by the program** and filled by the library, so
-  it can grow at its end without harm (and without a new ABI), as long as
-  programs are not compiled with a newer header than the library they run
-  with: the rule "the release of the header or newer".
+- **The values inside a structure** (`kmip_bytes`, `kmip_id`,
+  `kmip_data`, `kmip_u32_list` and the other lists) have no `size`. They
+  are held by value inside a structure that has one, so a field added to
+  one would move every field after it: a size of their own would not
+  help. They are fixed; a change to one is a change of the ABI number.
 - **The `static inline` functions of `kmipkit_operations.h`** are
   compiled into the program. They only call `kmip_send`, `kmip_batch_add`,
   `kmip_batch_get` and `kmip_async_send` with the number of the

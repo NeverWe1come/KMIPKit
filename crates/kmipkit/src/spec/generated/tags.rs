@@ -12,6 +12,7 @@ use crate::version::{Version, VersionSet};
 ///
 /// Generated from the *Tag Enumeration* table of each specification.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum Tag {
     /// `Activation Date` (KMIP 2.0, 2.1, 3.0).
     ActivationDate,

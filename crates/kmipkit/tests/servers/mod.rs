@@ -105,6 +105,7 @@ pub fn to_ttlv(encoding: Encoding, message: &[u8]) -> Option<Vec<u8>> {
         Encoding::Ttlv => return Some(message.to_vec()),
         Encoding::Json => codec::json::decode(text()?).ok()?,
         Encoding::Xml => codec::xml::decode(text()?).ok()?,
+        _ => return None,
     };
     ttlv::encode(&tree).ok()
 }
@@ -115,6 +116,7 @@ pub fn from_ttlv(encoding: Encoding, message: Vec<u8>) -> Vec<u8> {
         Encoding::Ttlv => message,
         Encoding::Json => codec::json::encode(&tree()).unwrap().into_bytes(),
         Encoding::Xml => codec::xml::encode(&tree()).unwrap().into_bytes(),
+        other => panic!("no fake server speaks {other:?}"),
     }
 }
 
@@ -262,10 +264,8 @@ pub fn serve_text(certificates: &Certificates, encoding: Encoding) -> u16 {
 /// A request in JSON or XML as TTLV, with the names of every vendor the
 /// library has understood too: a client may write a vendor's items by name.
 fn vendor_to_ttlv(encoding: Encoding, text: &str) -> Option<Vec<u8>> {
-    let names = codec::Naming {
-        vendors: kmipkit::vendors::ALL.to_vec(),
-        ..codec::Naming::default()
-    };
+    let mut names = codec::Naming::default();
+    names.vendors = kmipkit::vendors::ALL.to_vec();
     let limits = ttlv::Limits::default();
     let tree = match encoding {
         Encoding::Json => codec::json::decode_naming(text, &limits, &names).ok()?,

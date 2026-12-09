@@ -280,7 +280,7 @@ itself.
 
 kmip_options options = KMIP_OPTIONS_INIT;
 kmip_get_request request = KMIP_GET_REQUEST_INIT;
-kmip_get_response response = {};
+kmip_get_response response = KMIP_GET_RESPONSE_INIT;
 ```
 
 The `_INIT` macros are written for both languages (in C++ they need

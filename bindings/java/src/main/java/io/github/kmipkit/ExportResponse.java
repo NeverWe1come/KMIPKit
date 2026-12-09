@@ -40,6 +40,7 @@ public record ExportResponse(
 
     /** The layout of {@code kmip_export_response}. */
     static final StructLayout LAYOUT = Layouts.struct("kmip_export_response",
+        JAVA_LONG.withName("size"),
         ADDRESS.withName("owner"),
         JAVA_INT.withName("object_type"),
         Structs.KMIP_ID.withName("unique_identifier"),

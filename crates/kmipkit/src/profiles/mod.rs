@@ -120,6 +120,7 @@ impl Setting {
 /// Why a profile makes a choice: the fields of an `INTEROP` note
 /// (`docs/interop.md`), kept with the choice instead of in the code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub struct Note {
     /// When the behaviour of the server was observed, `YYYY-MM-DD`.
     pub date: &'static str,
@@ -136,6 +137,7 @@ pub struct Note {
 /// One row of a profile's table: a setting, the versions of the product
 /// that need it, and why.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub struct Entry {
     /// The choice.
     pub setting: Setting,
@@ -157,6 +159,7 @@ impl Entry {
 /// The table of one product's profile, as generated from
 /// `profiles/<product>/`.
 #[derive(Debug)]
+#[non_exhaustive]
 pub struct Table {
     /// The product, as people call it: `"Cosmian KMS"`.
     pub product: &'static str,

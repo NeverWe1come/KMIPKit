@@ -63,10 +63,10 @@ static kmip_status use(kmip_client *client, kmip_error **error)
     get.key_format_type = KMIP_KEY_FORMAT_TYPE_RAW;
     kmip_call call = KMIP_CALL_INIT;
     call.unreadable_attributes = KMIP_UNREADABLE_ATTRIBUTES_KEEP;
-    kmip_get_response got = {0};
+    kmip_get_response got = KMIP_GET_RESPONSE_INIT;
     status = kmip_send_with(client, KMIP_OPERATION_GET, &get, &call, &got, error);
     if (status == KMIP_STATUS_OK) {
-        kmip_buffer bytes = {0};
+        kmip_buffer bytes = KMIP_BUFFER_INIT;
         status = kmip_object_key_bytes(got.object, kmip_client_version(client), &bytes, error);
         if (status == KMIP_STATUS_OK) {
             printf("  created a key of %zu bits and read it back\n", 8 * bytes.len);

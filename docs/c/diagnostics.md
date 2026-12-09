@@ -154,6 +154,7 @@ shown as its size only.
 
 | Field of `kmip_event` | Meaning | Set for |
 |---|---|---|
+| `size` | `sizeof(kmip_event)` of the library that made it: a field added in a later release is there only if `size` reaches it. | All. |
 | `kind` | Which event it is: the table below. | All. |
 | `text` | The whole event as text for a log. Its first line says what happened; a message follows on the next lines, and a hint on a line of its own. | All. |
 | `message` | The message sent or received, as text, secrets hidden. | `KMIP_EVENT_REQUEST`, `KMIP_EVENT_RESPONSE` |
@@ -219,7 +220,7 @@ connection, the attributes a typed response would put in
 ```c
 kmip_get_request get = KMIP_GET_REQUEST_INIT;
 get.unique_identifier.text = id;
-kmip_get_response got = {0};
+kmip_get_response got = KMIP_GET_RESPONSE_INIT;
 if (kmip_get(client, &get, &got, &error) == KMIP_STATUS_OK) {
     /* The message as it arrived, byte for byte: this one has the key in it. */
     printf("%zu bytes of TTLV\n", got.raw_ttlv.len);
@@ -255,8 +256,37 @@ ResponsePayload
 `kmip_item_describe` gives any item as the same text a trace has, secrets
 hidden; `kmip_item_encode` gives it in TTLV, JSON or XML with everything
 in it ([items and the three encodings](messages.md#items-and-the-three-encodings)).
-The item is the caller's, to free with `kmip_item_free`; it is null if
-the response has no payload.
+The item is the caller's, to free with `kmip_item_free`; it is a
+*Response Payload* with no fields if the server sent no payload.
+
+Through an asynchronous pool, `kmip_async_send_raw` does the same without
+waiting, with the same guarantee: the completion's `response` is the
+payload, a `const kmip_item *` lent for the call, nothing set apart whatever `unreadable_attributes` says;
+`kmip_item_clone` keeps it.
+
+```c
+static void on_payload(void *user, kmip_status status, const void *response,
+                       const kmip_error *error)
+{
+    (void)user;
+    if (status == KMIP_STATUS_OK) {
+        char *described = kmip_item_describe((const kmip_item *)response);
+        fputs(described, stdout);
+        kmip_string_free(described);
+    } else {
+        fprintf(stderr, "%s\n", kmip_error_message(error));
+    }
+}
+
+static kmip_status get_raw(const kmip_async_pool *pool, const kmip_get_request *get)
+{
+    kmip_error *error = NULL;
+    kmip_status status =
+        kmip_async_send_raw(pool, KMIP_OPERATION_GET, get, NULL, on_payload, NULL, &error);
+    kmip_error_free(error);
+    return status;
+}
+```
 
 ## Names for numbers
 

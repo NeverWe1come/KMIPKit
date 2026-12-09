@@ -108,18 +108,26 @@ int main(void)
     fflush(stdout);
 
     /* on_query is left null: the library answers Query itself. */
-    kmip_handler handler = {.on_put = on_put, .on_notify = on_notify};
+    kmip_handler handler = KMIP_HANDLER_INIT;
+    handler.on_put = on_put;
+    handler.on_notify = on_notify;
     for (;;) {
         kmip_connection *connection = NULL;
         status = kmip_listener_accept(listener, &connection, &error);
-        if (status == KMIP_STATUS_TLS) {
-            /* A peer that was not accepted: the listener is still usable. */
-            fprintf(stderr, "not accepted: %s\n", name_or(kmip_error_message(error), "?"));
+        if (status == KMIP_STATUS_TIMEOUT || status == KMIP_STATUS_TLS) {
+            /* Nobody connected in the accept timeout (5 minutes unless told
+             * otherwise), or a peer that was not accepted: the listener is
+             * still usable, accept again. */
+            if (status == KMIP_STATUS_TLS) {
+                fprintf(stderr, "not accepted: %s\n", name_or(kmip_error_message(error), "?"));
+            }
             kmip_error_free(error);
             error = NULL;
             continue;
         }
         if (status != KMIP_STATUS_OK) {
+            /* KMIP_STATUS_LISTENER_CLOSED: another thread closed it, the end
+             * of accepting; anything else is a failure. */
             break;
         }
         char *peer = kmip_connection_peer(connection);
@@ -143,8 +151,11 @@ int main(void)
         kmip_connection_free(connection);
     }
 
-    fprintf(stderr, "error: %s\n", name_or(kmip_error_message(error), "no details"));
+    int closed = status == KMIP_STATUS_LISTENER_CLOSED;
+    if (!closed) {
+        fprintf(stderr, "error: %s\n", name_or(kmip_error_message(error), "no details"));
+    }
     kmip_error_free(error);
     kmip_listener_free(listener);
-    return EXIT_FAILURE;
+    return closed ? EXIT_SUCCESS : EXIT_FAILURE;
 }

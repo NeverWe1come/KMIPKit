@@ -197,7 +197,7 @@ static inline kmip_status common_create_aes_key(kmip_client *client, const char 
     kmip_create_request request = KMIP_CREATE_REQUEST_INIT;
     request.object_type = KMIP_OBJECT_TYPE_SYMMETRIC_KEY;
     request.attributes = attributes;
-    kmip_create_response response = {0};
+    kmip_create_response response = KMIP_CREATE_RESPONSE_INIT;
     kmip_status status = kmip_create(client, &request, &response, error);
     if (status == KMIP_STATUS_OK) {
         *id = common_copy(response.unique_identifier.text);
@@ -212,7 +212,7 @@ static inline kmip_status common_activate(kmip_client *client, const char *id, k
 {
     kmip_activate_request request = KMIP_ACTIVATE_REQUEST_INIT;
     request.unique_identifier.text = id;
-    kmip_activate_response response = {0};
+    kmip_activate_response response = KMIP_ACTIVATE_RESPONSE_INIT;
     kmip_status status = kmip_activate(client, &request, &response, error);
     kmip_response_free(&response);
     return status;
@@ -233,7 +233,7 @@ static inline void common_retire(kmip_client *client, const char *id)
     kmip_revoke_request revoke = KMIP_REVOKE_REQUEST_INIT;
     revoke.unique_identifier.text = id;
     revoke.revocation_reason = reason;
-    kmip_revoke_response revoked = {0};
+    kmip_revoke_response revoked = KMIP_REVOKE_RESPONSE_INIT;
     if (kmip_revoke(client, &revoke, &revoked, NULL) == KMIP_STATUS_OK) {
         kmip_response_free(&revoked);
     }
@@ -241,7 +241,7 @@ static inline void common_retire(kmip_client *client, const char *id)
 
     kmip_destroy_request destroy = KMIP_DESTROY_REQUEST_INIT;
     destroy.unique_identifier.text = id;
-    kmip_destroy_response destroyed = {0};
+    kmip_destroy_response destroyed = KMIP_DESTROY_RESPONSE_INIT;
     kmip_error *error = NULL;
     if (kmip_destroy(client, &destroy, &destroyed, &error) == KMIP_STATUS_OK) {
         kmip_response_free(&destroyed);

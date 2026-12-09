@@ -72,15 +72,15 @@ static kmip_status example(kmip_client *client, kmip_error **error)
     }
 
     /* Each result is asked for with its receipt, into the response of its operation. */
-    kmip_create_response made = {0};
-    kmip_get_response got = {0};
+    kmip_create_response made = KMIP_CREATE_RESPONSE_INIT;
+    kmip_get_response got = KMIP_GET_RESPONSE_INIT;
     status = kmip_batch_get_create(results, created, &made, error);
     if (status == KMIP_STATUS_OK) {
         key = common_copy(made.unique_identifier.text);
         status = kmip_batch_get_get(results, fetched, &got, error);
     }
     if (status == KMIP_STATUS_OK) {
-        kmip_buffer bytes = {0};
+        kmip_buffer bytes = KMIP_BUFFER_INIT;
         kmip_object_key_bytes(got.object, kmip_client_version(client), &bytes, NULL);
         printf("one message created %s and returned its %zu bytes\n", key, bytes.len);
         kmip_buffer_free(&bytes);
@@ -127,7 +127,7 @@ static kmip_status example(kmip_client *client, kmip_error **error)
         return status;
     }
 
-    kmip_destroy_response gone = {0};
+    kmip_destroy_response gone = KMIP_DESTROY_RESPONSE_INIT;
     kmip_error *refusal = NULL;
     kmip_status second = kmip_batch_get_get(results, fetched, &got, &refusal);
     /* The key must be gone whatever the second request said. */

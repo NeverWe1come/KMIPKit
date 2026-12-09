@@ -147,7 +147,7 @@ kmip_status transport_connect(transport t, uint32_t version, way w, kmip_client 
     } else if (t == TRANSPORT_XML_HTTPS) {
         options.encoding = KMIP_ENCODING_XML;
     }
-    kmip_vendor vendor = {0};
+    kmip_vendor vendor = KMIP_VENDOR_INIT;
     if (w == WAY_FLEXIBLE) {
         options.enumeration_names = KMIP_ENUMERATION_NAMES_HEXADECIMAL;
         options.mask_names = KMIP_MASK_NAMES_NUMBER;
@@ -358,16 +358,18 @@ static void release_kept(session *s)
             kmip_attributes_free(entry.pointer);
             break;
         case KEPT_RESPONSE: {
-            /* Every kmip_*_response starts with its owner, which is all
-             * kmip_response_free reads: this stands for any of them. */
+            /* Every kmip_*_response starts with its size and its owner,
+             * which is all kmip_response_free reads: this stands for any
+             * of them. */
             struct {
+                size_t size;
                 kmip_owner *owner;
-            } response = {entry.pointer};
+            } response = {sizeof response, entry.pointer};
             kmip_response_free(&response);
             break;
         }
         case KEPT_BUFFER: {
-            kmip_buffer buffer = {entry.pointer, entry.length};
+            kmip_buffer buffer = {sizeof buffer, entry.pointer, entry.length};
             kmip_buffer_free(&buffer);
             break;
         }
@@ -467,8 +469,12 @@ kmip_batch_results *keep_results(session *s, kmip_batch_results *results)
 
 void keep_response(session *s, void *response)
 {
-    /* The owner is the first field of every response structure. */
-    kmip_owner *owner = *(kmip_owner **)response;
+    /* Every response structure starts with its size, then its owner. */
+    const struct {
+        size_t size;
+        kmip_owner *owner;
+    } *head = response;
+    kmip_owner *owner = head->size >= sizeof *head ? head->owner : NULL;
     if (owner != NULL) {
         kept entry = {KEPT_RESPONSE, owner, 0, NULL};
         keep(s, entry);
@@ -755,13 +761,13 @@ static void clean_up(session *s)
         kmip_revoke_request revoke = KMIP_REVOKE_REQUEST_INIT;
         revoke.unique_identifier.text = id;
         revoke.revocation_reason = reason;
-        kmip_revoke_response revoked = {0};
+        kmip_revoke_response revoked = KMIP_REVOKE_RESPONSE_INIT;
         if (kmip_revoke(s->client, &revoke, &revoked, NULL) == KMIP_STATUS_OK) {
             kmip_response_free(&revoked);
         }
         kmip_destroy_request destroy = KMIP_DESTROY_REQUEST_INIT;
         destroy.unique_identifier.text = id;
-        kmip_destroy_response destroyed = {0};
+        kmip_destroy_response destroyed = KMIP_DESTROY_RESPONSE_INIT;
         kmip_status status = kmip_destroy(s->client, &destroy, &destroyed, NULL);
         if (status == KMIP_STATUS_OK) {
             kmip_response_free(&destroyed);

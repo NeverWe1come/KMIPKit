@@ -52,7 +52,7 @@ maintainer.
 | TLS | OpenSSL's: TLS 1.2 and 1.3, mutual TLS, PEM and PKCS#12. |
 | Clients | Blocking, and asynchronous on tokio (feature `tokio`). A pool of connections for each. |
 | Connections | Opened again when lost. Only requests that only read are sent again by themselves. |
-| Errors | One type, twelve kinds with stable numbers, and a hint of what to check when the library can tell. |
+| Errors | One type, thirteen kinds with stable numbers, and a hint of what to check when the library can tell. |
 | Diagnostics | Validate and preview a request without a server; trace every message without its secrets. |
 | Secrets | Key material, passwords and data are overwritten in memory when dropped, and print as `<redacted>`. |
 

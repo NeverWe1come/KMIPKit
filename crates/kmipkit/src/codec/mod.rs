@@ -78,6 +78,9 @@ use crate::vendors::Vendor;
 /// with fewer digits than its width (`0x0000008`, as in the Profiles' own
 /// example of a mask).
 ///
+/// It is `#[non_exhaustive]`, so that a form added later is not a breaking
+/// change: start from `Naming::default()` and set the fields wanted.
+///
 /// ```
 /// use kmipkit::codec::{Naming, json};
 /// use kmipkit::spec::Tag;
@@ -87,13 +90,16 @@ use crate::vendors::Vendor;
 /// let item = cosmian::Tag::CertificateAttributes.structure(Vec::new());
 /// assert_eq!(json::encode(&item)?, r#"{"tag":"0x540001","value":[]}"#);
 ///
-/// let names = Naming { vendors: vec![&cosmian::VENDOR], vendor_names: true, ..Naming::default() };
+/// let mut names = Naming::default();
+/// names.vendors = vec![&cosmian::VENDOR];
+/// names.vendor_names = true;
 /// let text = json::encode_naming(&item, &names)?;
 /// assert_eq!(text, r#"{"tag":"CertificateAttributes","value":[]}"#);
 /// assert_eq!(json::decode_naming(&text, &Limits::default(), &names)?, item);
 ///
 /// let item = Ttlv::new(Tag::ObjectType, Value::Enumeration(2));
-/// let numbers = Naming { hexadecimal_enumerations: true, ..Naming::default() };
+/// let mut numbers = Naming::default();
+/// numbers.hexadecimal_enumerations = true;
 /// let text = json::encode_naming(&item, &numbers)?;
 /// assert_eq!(text, r#"{"tag":"ObjectType","type":"Enumeration","value":"0x00000002"}"#);
 /// assert_eq!(json::decode(&text)?, item);
@@ -103,7 +109,8 @@ use crate::vendors::Vendor;
 ///     json::encode(&mask)?,
 ///     r#"{"tag":"CryptographicUsageMask","type":"Integer","value":"Encrypt|Decrypt"}"#
 /// );
-/// let numbers = Naming { mask_numbers: true, ..Naming::default() };
+/// let mut numbers = Naming::default();
+/// numbers.mask_numbers = true;
 /// assert_eq!(
 ///     json::encode_naming(&mask, &numbers)?,
 ///     r#"{"tag":"CryptographicUsageMask","type":"Integer","value":12}"#
@@ -111,6 +118,7 @@ use crate::vendors::Vendor;
 /// # Ok::<(), kmipkit::codec::Error>(())
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Naming {
     /// The vendors whose names are read.
     pub vendors: Vec<&'static Vendor>,
@@ -179,6 +187,7 @@ impl Naming {
 /// An XML or JSON document that is not a valid KMIP encoding, or a tree that
 /// cannot be written in one.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Error {
     /// Where the problem is: the names of the enclosing items, outermost first
     /// (`"RequestMessage/BatchItem/Operation"`). Empty for document-level errors.
@@ -188,9 +197,14 @@ pub struct Error {
 }
 
 impl Error {
-    fn new(path: &str, message: impl Into<String>) -> Error {
+    /// An error at `path` (empty for the whole document). The struct is
+    /// `#[non_exhaustive]`: this is how a test or a [`Transport`] of its
+    /// own makes one.
+    ///
+    /// [`Transport`]: crate::transport::Transport
+    pub fn new(path: impl Into<String>, message: impl Into<String>) -> Error {
         Error {
-            path: path.to_string(),
+            path: path.into(),
             message: message.into(),
         }
     }

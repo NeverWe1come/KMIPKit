@@ -1466,7 +1466,8 @@ impl Operation {
 
 /// The fields every response has besides those of its operation, written
 /// once by hand in the runtime (`Response`).
-const COMMON: [&str; 6] = [
+const COMMON: [&str; 7] = [
+    "size",
     "owner",
     "raw_ttlv",
     "raw_json",
@@ -1633,11 +1634,10 @@ fn method_doc(out: &mut String, docs: &[String], param: Option<&str>, returns: &
 }
 
 fn layout(out: &mut String, name: &str, response: bool, fields: &[OperationField]) {
-    let mut members = vec![if response {
-        "ADDRESS.withName(\"owner\")".to_string()
-    } else {
-        "JAVA_LONG.withName(\"size\")".to_string()
-    }];
+    let mut members = vec!["JAVA_LONG.withName(\"size\")".to_string()];
+    if response {
+        members.push("ADDRESS.withName(\"owner\")".to_string());
+    }
     for field in fields {
         members.push(format!(
             "{}.withName(\"{}\")",

@@ -34,6 +34,7 @@ public record QueryAsynchronousRequestsResponse(
 
     /** The layout of {@code kmip_query_asynchronous_requests_response}. */
     static final StructLayout LAYOUT = Layouts.struct("kmip_query_asynchronous_requests_response",
+        JAVA_LONG.withName("size"),
         ADDRESS.withName("owner"),
         Structs.KMIP_ITEM_LIST.withName("asynchronous_requests"),
         Structs.KMIP_BYTES.withName("raw_ttlv"),

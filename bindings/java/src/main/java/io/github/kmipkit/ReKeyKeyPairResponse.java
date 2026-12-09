@@ -36,6 +36,7 @@ public record ReKeyKeyPairResponse(
 
     /** The layout of {@code kmip_re_key_key_pair_response}. */
     static final StructLayout LAYOUT = Layouts.struct("kmip_re_key_key_pair_response",
+        JAVA_LONG.withName("size"),
         ADDRESS.withName("owner"),
         Structs.KMIP_ID.withName("private_key_unique_identifier"),
         Structs.KMIP_ID.withName("public_key_unique_identifier"),

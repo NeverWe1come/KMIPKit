@@ -141,6 +141,7 @@ pub struct TlsConfig {
 /// ([`TlsConfig::minimum_version`]). KMIP does not allow any older than
 /// 1.2, so none is offered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
+#[non_exhaustive]
 pub enum TlsVersion {
     /// TLS 1.2.
     #[default]

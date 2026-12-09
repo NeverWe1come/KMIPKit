@@ -8,7 +8,7 @@ gives through its last argument.
 ```c
 kmip_get_request request = KMIP_GET_REQUEST_INIT;
 request.unique_identifier.text = id;
-kmip_get_response response = {0};
+kmip_get_response response = KMIP_GET_RESPONSE_INIT;
 kmip_status status = kmip_get(client, &request, &response, &error);
 if (status != KMIP_STATUS_OK) {
     fprintf(stderr, "%s: %s\n", kmip_status_name(status), kmip_error_message(error));
@@ -31,7 +31,7 @@ Three rules:
 
 ## Every status
 
-The numbers 1 to 12 are the kinds of error of the library, the same in
+The numbers 1 to 13 are the kinds of error of the library, the same in
 every language ([the kind of error](../diagnostics.md#0-the-kind-of-error)
 says what to do about each). 100 and 101 are the header's own.
 
@@ -40,7 +40,7 @@ says what to do about each). 100 and 101 are the header's own.
 | 0 | `KMIP_STATUS_OK` | The call worked. | |
 | 1 | `KMIP_STATUS_CONFIGURATION` | A setting cannot be used: a certificate or key that cannot be read, a cipher list that is refused. | No. |
 | 2 | `KMIP_STATUS_CONNECTION` | The connection could not be opened, or was lost. | Perhaps. |
-| 3 | `KMIP_STATUS_TIMEOUT` | The server did not answer in the time allowed (`timeout_ms`). | Perhaps. |
+| 3 | `KMIP_STATUS_TIMEOUT` | The server did not answer in the time allowed (`timeout_ms`). From `kmip_listener_accept`: no server connected in the accept timeout (`accept_timeout_ms`, 5 minutes by default); the listener is still usable, accept again. | Perhaps (nothing, from `kmip_listener_accept`). |
 | 4 | `KMIP_STATUS_TLS` | The TLS handshake failed. | No. |
 | 5 | `KMIP_STATUS_INVALID_REQUEST` | The request is not one KMIP allows in the connection's version, is too large, cannot be written in the connection's XML (a control character in a text), or uses what the declared product lacks. | No. |
 | 6 | `KMIP_STATUS_INVALID_RESPONSE` | What the server answered is not a valid KMIP response. | Yes: the server may have done it. |
@@ -50,6 +50,7 @@ says what to do about each). 100 and 101 are the header's own.
 | 10 | `KMIP_STATUS_POOL_TIMEOUT` | Every connection of the pool was in use for as long as `pool_wait_ms` says. | No. |
 | 11 | `KMIP_STATUS_NO_COMMON_VERSION` | The server speaks none of the client's KMIP versions. | Only *Discover Versions*. |
 | 12 | `KMIP_STATUS_HTTP` | The HTTPS request was not answered with a KMIP message. | Perhaps. |
+| 13 | `KMIP_STATUS_LISTENER_CLOSED` | `kmip_listener_accept` on a listener that was closed (`kmip_listener_close`, or `kmip_listener_free` from another thread), before or while it waited. Not a failure: the end of accepting. | No. |
 | 100 | `KMIP_STATUS_INVALID_ARGUMENT` | The program gave the function something it cannot use: a null pointer where one is required, a structure without its `_INIT`, text that is not UTF-8, a number that names nothing. | No. |
 | 101 | `KMIP_STATUS_INTERNAL` | A defect of the library: it panicked. The panic does not cross into the program. | Not known. |
 
@@ -164,7 +165,7 @@ server, can create two.
 kmip_create_request request = KMIP_CREATE_REQUEST_INIT;
 request.object_type = KMIP_OBJECT_TYPE_SYMMETRIC_KEY;
 /* ... its attributes ... */
-kmip_create_response response = {0};
+kmip_create_response response = KMIP_CREATE_RESPONSE_INIT;
 kmip_status status = kmip_create(client, &request, &response, &error);
 if (status == KMIP_STATUS_OK) {
     /* use the response */

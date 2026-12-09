@@ -12,8 +12,11 @@
 //!
 //! - a function, a function type, a structure or a number added: no;
 //! - a field added at the end of a structure that starts with its `size`
-//!   (the library reads only what `size` says), or of one the library lends
-//!   to the program and never takes from it (`GROWS_AT_ITS_END`): no;
+//!   (the library reads and writes only what `size` says, and sets it in a
+//!   structure it lends): no. Every structure a pointer is passed to
+//!   starts with it; only the values inside other structures (`kmip_bytes`,
+//!   `kmip_id`, `kmip_data`, the lists) do not
+//!   (docs/decisions/0023-listener-close-sized-outputs-non-exhaustive.md);
 //! - anything removed or changed: yes.
 //!
 //! A change that breaks needs another `KMIP_ABI_VERSION`;
@@ -33,11 +36,6 @@ const HEADER: &str = "crates/kmipkit-ffi/include/kmipkit.h";
 
 /// The number that names the ABI.
 const NUMBER: &str = "KMIP_ABI_VERSION";
-
-/// Structures without `size` that the library fills and lends to a function
-/// of the program, which only reads them: a field added at their end is not
-/// seen by a program compiled before it, and harms nothing.
-const GROWS_AT_ITS_END: [&str; 1] = ["kmip_event"];
 
 /// One declaration of the ABI, as it is compared.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -260,11 +258,6 @@ fn breaks(old: &BTreeMap<String, Item>, new: &BTreeMap<String, Item>) -> Vec<Str
                     fields: after,
                 },
             ) => after.starts_with(before),
-            (Item::Structure { fields: before, .. }, Item::Structure { fields: after, .. })
-                if GROWS_AT_ITS_END.contains(&name.as_str()) =>
-            {
-                after.starts_with(before)
-            }
             _ => false,
         };
         if !grows {
@@ -348,11 +341,15 @@ number KMIP_STATUS_OK 0
 struct-sized kmip_options
     size_t size
     const char * host
-struct kmip_get_response
+struct-sized kmip_get_response
+    size_t size
     kmip_owner * owner
     kmip_id unique_identifier
-struct kmip_event
+struct-sized kmip_event
+    size_t size
     uint32_t kind
+struct kmip_bytes
+    const uint8_t * data
 ";
 
     fn compared(new: &str) -> Vec<String> {
@@ -366,7 +363,7 @@ struct kmip_event
         assert!(compared(OLD).is_empty());
         let (number, items) = parse(OLD).unwrap();
         assert_eq!(number, 1);
-        assert_eq!(items.len(), 8);
+        assert_eq!(items.len(), 9);
     }
 
     #[test]
@@ -390,6 +387,14 @@ struct kmip_event
             compared(&lent).is_empty(),
             "a field at the end of kmip_event"
         );
+        let response = OLD.replace(
+            "    kmip_id unique_identifier\n",
+            "    kmip_id unique_identifier\n    uint32_t more\n",
+        );
+        assert!(
+            compared(&response).is_empty(),
+            "a field at the end of a response"
+        );
     }
 
     #[test]
@@ -400,16 +405,20 @@ struct kmip_event
         assert_eq!(compared(&signature), ["kmip_free changed"]);
         let number = OLD.replace("KMIP_STATUS_OK 0", "KMIP_STATUS_OK 1");
         assert_eq!(compared(&number), ["KMIP_STATUS_OK changed"]);
-        let response = OLD.replace(
-            "    kmip_id unique_identifier\n",
-            "    kmip_id unique_identifier\n    uint32_t more\n",
+        let bytes = OLD.replace(
+            "    const uint8_t * data\n",
+            "    const uint8_t * data\n    size_t len\n",
         );
         assert_eq!(
-            compared(&response),
-            ["kmip_get_response changed"],
-            "a response has no size"
+            compared(&bytes),
+            ["kmip_bytes changed"],
+            "kmip_bytes has no size"
         );
-        let inserted = OLD.replace("    size_t size\n", "    size_t size\n    uint32_t first\n");
+        let inserted = OLD.replacen(
+            "    size_t size\n",
+            "    size_t size\n    uint32_t first\n",
+            1,
+        );
         assert_eq!(
             compared(&inserted),
             ["kmip_options changed"],
@@ -435,6 +444,14 @@ struct kmip_event
         ));
         assert!(matches!(
             items.get("kmip_get_response"),
+            Some(Item::Structure { sized: true, .. })
+        ));
+        assert!(matches!(
+            items.get("kmip_retry"),
+            Some(Item::Structure { sized: true, .. })
+        ));
+        assert!(matches!(
+            items.get("kmip_bytes"),
             Some(Item::Structure { sized: false, .. })
         ));
         assert!(breaks(&items, &items).is_empty());

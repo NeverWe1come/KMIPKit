@@ -208,6 +208,7 @@ request, the trace. What differs:
 | Waiting before a retry | sleeps the thread | sleeps the task |
 | Timeout (`TlsConfig::timeout`) | of each read and write on the socket | of each step: connecting, the handshake, writing a request, each part of reading its response |
 | A transport of your own | `Transport`, `Client::over` | `aio::AsyncTransport`, `aio::Client::over` |
+| The payload unread (`send_raw`) | `client.send_raw(&request, &options)` | `client.send_raw(&request, &options).await`, with the same guarantee ([profiles](profiles.md#what-a-raw-send-gives)) |
 | Answering the server's requests (`serve`, `s2c`) | yes | not yet |
 
 A client serves one request at a time; tasks that talk to the server at once

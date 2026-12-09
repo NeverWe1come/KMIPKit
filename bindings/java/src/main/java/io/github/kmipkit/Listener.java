@@ -22,14 +22,34 @@ import java.util.function.Function;
  * }</pre>
  *
  * <p>It can be used by several threads at once: one accepting while others
- * serve what it accepted. {@link #close()} waits until no thread is in
- * {@link #accept()}: an accept returns when a server connects and its
- * handshake ends (or fails), or when the
- * {@link ListenerOptions#acceptTimeout accept timeout} passes, and nothing
- * else interrupts one that waits. To stop a listener whose accepting thread
- * waits, give it an accept timeout and let that thread see it must stop
- * after a timeout; or connect to it once after asking that thread to stop;
- * or leave that thread as a daemon.
+ * serve what it accepted. {@link #accept()} waits for the
+ * {@link ListenerOptions#acceptTimeout accept timeout} (5 minutes unless
+ * told otherwise) and then throws a {@link KmipException} of kind
+ * {@link ErrorKind#TIMEOUT}: nothing is wrong, and a loop that serves
+ * accepts again. {@link #close()}, from any thread, interrupts an accept
+ * that waits within a few milliseconds: it throws a {@link KmipException} of
+ * kind {@link ErrorKind#LISTENER_CLOSED}, and so does every accept after it,
+ * which is where such a loop ends:
+ *
+ * <pre>{@code
+ * while (true) {
+ *     Connection connection;
+ *     try {
+ *         connection = listener.accept();
+ *     } catch (KmipException e) {
+ *         if (e.kind() == ErrorKind.TIMEOUT) {
+ *             continue; // nobody connected in the accept timeout: accept again
+ *         }
+ *         if (e.kind() == ErrorKind.LISTENER_CLOSED) {
+ *             break; // another thread closed it: the end
+ *         }
+ *         throw e;
+ *     }
+ *     try (connection) {
+ *         connection.serve(handler);
+ *     }
+ * }
+ * }</pre>
  */
 public final class Listener implements AutoCloseable {
     private final Handle handle;
@@ -80,23 +100,41 @@ public final class Listener implements AutoCloseable {
      * @return the connection, to close when done
      * @throws KmipException if the handshake fails; of kind
      *     {@link ErrorKind#TIMEOUT} if no server connected within the
-     *     {@link ListenerOptions#acceptTimeout accept timeout}, after which
-     *     the listener is still usable
+     *     {@link ListenerOptions#acceptTimeout accept timeout} (5 minutes by
+     *     default), after which the listener is still usable: accept again;
+     *     of kind {@link ErrorKind#LISTENER_CLOSED} once the listener is
+     *     closed, before or while this waits (the end of accepting)
      */
     public Connection accept() {
-        return shared(listener -> {
+        lock.readLock().lock();
+        try {
+            if (handle.isClosed()) {
+                throw closed();
+            }
             try (Marshal marshal = new Marshal()) {
                 MemorySegment out = marshal.pointer();
                 MemorySegment error = marshal.pointer();
-                KmipException.check(Native.kmip_listener_accept(listener, out, error), error);
+                KmipException.check(Native.kmip_listener_accept(handle.get("listener"), out, error), error);
                 return new Connection(out.get(ADDRESS, 0), this);
             }
-        });
+        } finally {
+            lock.readLock().unlock();
+        }
+    }
+
+    /** What an accept on a closed listener throws, as the library says it. */
+    private static KmipException closed() {
+        return new KmipException(ErrorKind.LISTENER_CLOSED, "the listener was closed",
+            "the listener was closed (Listener.close()): stop accepting. To accept again, bind a new listener.");
     }
 
     /**
-     * Stops listening, once every {@link #accept()} in progress has returned
-     * (it does not interrupt them: see the class). Closing twice does nothing.
+     * Stops listening: an {@link #accept()} that waits, in any thread, is
+     * interrupted within a few milliseconds (it throws a
+     * {@link KmipException} of kind {@link ErrorKind#LISTENER_CLOSED}), this
+     * waits for it to return, and the port is released. Every accept after
+     * it throws the same. The connections already accepted are not touched.
+     * Closing twice does nothing.
      *
      * @throws IllegalStateException if this thread is in {@link #accept()}
      */
@@ -105,6 +143,16 @@ public final class Listener implements AutoCloseable {
         if (lock.getReadHoldCount() > 0) {
             throw new IllegalStateException("this thread is accepting on the listener: it cannot close it");
         }
+        // Interrupts the accepts in progress, which hold the read lock...
+        lock.readLock().lock();
+        try {
+            if (!handle.isClosed()) {
+                Native.kmip_listener_close(handle.get("listener"));
+            }
+        } finally {
+            lock.readLock().unlock();
+        }
+        // ...so that the write lock, which waits for them, is soon had.
         lock.writeLock().lock();
         try {
             handle.close();

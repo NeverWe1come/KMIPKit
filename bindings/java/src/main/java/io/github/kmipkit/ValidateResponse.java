@@ -34,6 +34,7 @@ public record ValidateResponse(
 
     /** The layout of {@code kmip_validate_response}. */
     static final StructLayout LAYOUT = Layouts.struct("kmip_validate_response",
+        JAVA_LONG.withName("size"),
         ADDRESS.withName("owner"),
         JAVA_INT.withName("validity_indicator"),
         Structs.KMIP_BYTES.withName("raw_ttlv"),

@@ -66,9 +66,13 @@ impl kmip_bytes {
 }
 
 /// Bytes the library allocated and the caller frees (`kmip_buffer_free`).
+/// The caller starts it with `KMIP_BUFFER_INIT`.
 #[repr(C)]
 #[derive(Debug)]
 pub struct kmip_buffer {
+    /// `sizeof(kmip_buffer)`: set by `KMIP_BUFFER_INIT`. The library writes
+    /// only the fields that fit in it.
+    pub size: usize,
     /// The first byte, or null.
     pub data: *mut u8,
     /// How many bytes.
@@ -76,23 +80,59 @@ pub struct kmip_buffer {
 }
 
 impl kmip_buffer {
+    /// A buffer with nothing in it.
+    pub(crate) const EMPTY: kmip_buffer = kmip_buffer {
+        size: size_of::<kmip_buffer>(),
+        data: ptr::null_mut(),
+        len: 0,
+    };
+
     pub(crate) fn new(bytes: Vec<u8>) -> kmip_buffer {
         let bytes = Box::into_raw(bytes.into_boxed_slice());
         kmip_buffer {
+            size: size_of::<kmip_buffer>(),
             data: bytes.cast(),
             len: bytes.len(),
         }
     }
+
+    /// Gives `bytes` to the caller's buffer `out`, which must have room for
+    /// a pointer and a length (`size`, from `KMIP_BUFFER_INIT`); if it has
+    /// not, the bytes are erased and nothing is written.
+    ///
+    /// # Safety
+    /// `out` is null or a `kmip_buffer` of the caller with at least `size`
+    /// writable bytes.
+    pub(crate) unsafe fn give(out: *mut kmip_buffer, bytes: Vec<u8>) -> Result<(), Failure> {
+        // SAFETY: the caller's promise.
+        if let Err(failure) = unsafe { check_size(out, size_of::<kmip_buffer>()) } {
+            drop(Zeroizing::new(bytes));
+            return Err(failure);
+        }
+        let buffer = kmip_buffer::new(bytes);
+        // SAFETY: checked above: the caller's structure has room for it.
+        unsafe { write_sized(out, &buffer) }
+    }
 }
 
 /// Frees a buffer the library filled, erasing it first, and empties the
-/// structure. Null and an empty structure are accepted.
+/// structure. Null, a structure never filled and one whose `size` is not
+/// set are accepted.
 ///
 /// # Safety
 /// `buffer` is null or a buffer this library filled.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_buffer_free(buffer: *mut kmip_buffer) {
-    // SAFETY: null or a valid buffer (kmipkit.h).
+    if buffer.is_null() {
+        return;
+    }
+    // SAFETY: the first field of a buffer is its size; the library fills
+    // only a buffer with room for all of it.
+    let size = unsafe { buffer.cast::<usize>().read_unaligned() };
+    if size < size_of::<kmip_buffer>() {
+        return;
+    }
+    // SAFETY: a valid buffer (kmipkit.h), of the size of this one.
     let Some(buffer) = (unsafe { buffer.as_mut() }) else {
         return;
     };
@@ -263,16 +303,16 @@ impl kmip_owner {
     }
 }
 
-/// Fills a structure of the caller that starts with its size: as much of
-/// `value` as the caller's structure has room for, after the size, which is
-/// left as the caller set it. A caller with an older (shorter) header gets
-/// the fields it knows; one with a newer header keeps what it set in the
-/// fields this library does not have (zero, from its _INIT macro).
+/// Checks that a structure of the caller that starts with its size has at
+/// least `minimum` bytes: those the library needs to write anything in it.
+/// A size that is not set (0, as `{0}` leaves it) is the error of the
+/// structures the caller fills; one too small to hold what the library must
+/// give (the owner of a response) is the same error.
 ///
 /// # Safety
-/// `pointer` points to a structure whose first field is its size, with at
-/// least that many writable bytes.
-pub(crate) unsafe fn write_sized<T>(pointer: *mut T, value: &T) -> Result<(), Failure> {
+/// `pointer` is null or points to a structure whose first field is its
+/// size.
+pub(crate) unsafe fn check_size<T>(pointer: *const T, minimum: usize) -> Result<usize, Failure> {
     if pointer.is_null() {
         return Err(Failure::argument("the structure is required"));
     }
@@ -283,6 +323,28 @@ pub(crate) unsafe fn write_sized<T>(pointer: *mut T, value: &T) -> Result<(), Fa
             "the size field of the structure is not set: start from its _INIT macro",
         ));
     }
+    if size < minimum {
+        return Err(Failure::argument(format!(
+            "the structure is {size} bytes, too small for what the library writes in it \
+             ({minimum}): start from its _INIT macro"
+        )));
+    }
+    Ok(size)
+}
+
+/// Fills a structure of the caller that starts with its size: as much of
+/// `value` as the caller's structure has room for, after the size, which is
+/// left as the caller set it. A caller with an older (shorter) header gets
+/// the fields it knows, and nothing is written past its structure; one with
+/// a newer header keeps what it set in the fields this library does not
+/// have (zero, from its _INIT macro).
+///
+/// # Safety
+/// `pointer` points to a structure whose first field is its size, with at
+/// least that many writable bytes.
+pub(crate) unsafe fn write_sized<T>(pointer: *mut T, value: &T) -> Result<(), Failure> {
+    // SAFETY: the caller's promise.
+    let size = unsafe { check_size(pointer, size_of::<usize>()) }?;
     let start = size_of::<usize>();
     let end = size.min(size_of::<T>());
     // SAFETY: both have at least `end` bytes and do not overlap.
@@ -294,6 +356,39 @@ pub(crate) unsafe fn write_sized<T>(pointer: *mut T, value: &T) -> Result<(), Fa
         );
     }
     Ok(())
+}
+
+/// The elements of a list of the caller whose elements start with their
+/// size (`kmip_vendor`): the program's array steps by `sizeof` the element
+/// as its header has it, which each element's `size` says. Every element
+/// is read as [`sized`] reads one; they must all have the same size.
+///
+/// # Safety
+/// `list.items` is null or points to `list.count` elements of the
+/// program's own size, each starting with its size.
+pub(crate) unsafe fn sized_values<T>(list: &kmip_list<T>) -> Result<Vec<T>, Failure> {
+    if list.items.is_null() || list.count == 0 {
+        return Ok(Vec::new());
+    }
+    // SAFETY: the first field of every element is a `usize`.
+    let stride = unsafe { list.items.cast::<usize>().read_unaligned() };
+    let mut values = Vec::with_capacity(list.count);
+    for index in 0..list.count {
+        // SAFETY: the caller's promise: `count` elements of `stride` bytes
+        // (a stride below a `usize` fails on the first element).
+        let element = unsafe { list.items.cast::<u8>().add(index * stride) }.cast::<T>();
+        // SAFETY: as above.
+        let size = unsafe { element.cast::<usize>().read_unaligned() };
+        if size != stride {
+            return Err(Failure::argument(format!(
+                "element {index} of the list has the size {size}, the first {stride}: \
+                 start each from its _INIT macro"
+            )));
+        }
+        // SAFETY: an element of the caller that starts with its size.
+        values.push(unsafe { sized(element) }?);
+    }
+    Ok(values)
 }
 
 /// Reads a structure the caller declared with an older (shorter) or newer

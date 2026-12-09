@@ -62,7 +62,7 @@ static bool read_attribute(session *s, const char *id, const kmip_item *referenc
                            item_array *found)
 {
     kmip_get_attributes_request request = request_for(s, id, reference);
-    kmip_get_attributes_response answer = {0};
+    kmip_get_attributes_response answer = KMIP_GET_ATTRIBUTES_RESPONSE_INIT;
     if (!GO(s, "Get Attributes", kmip_get_attributes, &request, &answer)) {
         return false;
     }
@@ -138,7 +138,7 @@ static bool create_with(session *s, const kmip_item *attribute, const char **id)
     kmip_create_request request = KMIP_CREATE_REQUEST_INIT;
     request.object_type = KMIP_OBJECT_TYPE_SYMMETRIC_KEY;
     request.attributes = attributes;
-    kmip_create_response created = {0};
+    kmip_create_response created = KMIP_CREATE_RESPONSE_INIT;
     if (!GO(s, "Create", kmip_create, &request, &created)) {
         return false;
     }
@@ -531,7 +531,7 @@ static bool add_attribute(session *s, const char *id, const kmip_item *attribute
     kmip_add_attribute_request request = KMIP_ADD_ATTRIBUTE_REQUEST_INIT;
     request.unique_identifier.text = id;
     request.new_attribute = attribute;
-    kmip_add_attribute_response added = {0};
+    kmip_add_attribute_response added = KMIP_ADD_ATTRIBUTE_RESPONSE_INIT;
     return GO(s, "Add Attribute", kmip_add_attribute, &request, &added);
 }
 
@@ -549,7 +549,7 @@ static bool set_on_an_existing_object(session *s, const void *argument)
     kmip_add_attribute_request request = KMIP_ADD_ATTRIBUTE_REQUEST_INIT;
     request.unique_identifier.text = id;
     request.new_attribute = attribute;
-    kmip_add_attribute_response added = {0};
+    kmip_add_attribute_response added = KMIP_ADD_ATTRIBUTE_RESPONSE_INIT;
     if (!GO(s, "Add Attribute", kmip_add_attribute, &request, &added)) {
         return false;
     }
@@ -582,7 +582,7 @@ static bool locate_by(session *s, const void *argument)
     kmip_attributes_add_item(wanted, kmip_item_clone(attribute));
     kmip_locate_request request = KMIP_LOCATE_REQUEST_INIT;
     request.attributes = wanted;
-    kmip_locate_response located = {0};
+    kmip_locate_response located = KMIP_LOCATE_RESPONSE_INIT;
     if (!GO(s, "Locate", kmip_locate, &request, &located)) {
         return false;
     }
@@ -690,7 +690,7 @@ static bool revoke_as_compromised(session *s, const char *id)
     request.unique_identifier.text = id;
     request.revocation_reason = reason;
     request.compromise_occurrence_date = &compromised_at;
-    kmip_revoke_response revoked = {0};
+    kmip_revoke_response revoked = KMIP_REVOKE_RESPONSE_INIT;
     return GO(s, "Revoke", kmip_revoke, &request, &revoked);
 }
 
@@ -711,7 +711,7 @@ static bool fixture_make(session *s, fixture f, const char **id)
         }
         kmip_destroy_request request = KMIP_DESTROY_REQUEST_INIT;
         request.unique_identifier.text = *id;
-        kmip_destroy_response destroyed = {0};
+        kmip_destroy_response destroyed = KMIP_DESTROY_RESPONSE_INIT;
         return GO(s, "Destroy", kmip_destroy, &request, &destroyed);
     }
     case REPLACEMENT_KEY: {
@@ -721,7 +721,7 @@ static bool fixture_make(session *s, fixture f, const char **id)
         }
         kmip_re_key_request request = KMIP_RE_KEY_REQUEST_INIT;
         request.unique_identifier.text = old;
-        kmip_re_key_response replaced = {0};
+        kmip_re_key_response replaced = KMIP_RE_KEY_RESPONSE_INIT;
         if (!GO(s, "Re-key", kmip_re_key, &request, &replaced)) {
             return false;
         }
@@ -962,7 +962,7 @@ static bool set_by_the_server_body(session *s, const void *argument)
         if (wanted->tag == KMIP_TAG_LEASE_TIME) {
             kmip_obtain_lease_request request = KMIP_OBTAIN_LEASE_REQUEST_INIT;
             request.unique_identifier.text = id;
-            kmip_obtain_lease_response answer = {0};
+            kmip_obtain_lease_response answer = KMIP_OBTAIN_LEASE_RESPONSE_INIT;
             if (!GO(s, "Obtain Lease", kmip_obtain_lease, &request, &answer)) {
                 return false;
             }
@@ -1021,7 +1021,7 @@ static bool rotate_name_as_text(session *s, const void *argument)
     kmip_create_request create = KMIP_CREATE_REQUEST_INIT;
     create.object_type = KMIP_OBJECT_TYPE_SYMMETRIC_KEY;
     create.attributes = attributes;
-    kmip_create_response created = {0};
+    kmip_create_response created = KMIP_CREATE_RESPONSE_INIT;
     if (!GO(s, "Create", kmip_create, &create, &created)) {
         return false;
     }
@@ -1055,7 +1055,7 @@ static bool archive_date(session *s, const void *argument)
     }
     kmip_archive_request request = KMIP_ARCHIVE_REQUEST_INIT;
     request.unique_identifier.text = id;
-    kmip_archive_response archived = {0};
+    kmip_archive_response archived = KMIP_ARCHIVE_RESPONSE_INIT;
     if (!GO(s, "Archive", kmip_archive, &request, &archived)) {
         return false;
     }
@@ -1131,7 +1131,7 @@ static bool refused_in_the_clear(session *s, const char *id)
 {
     kmip_get_request request = KMIP_GET_REQUEST_INIT;
     request.unique_identifier.text = id;
-    kmip_get_response got = {0};
+    kmip_get_response got = KMIP_GET_RESPONSE_INIT;
     if (GO(s, "Get", kmip_get, &request, &got)) {
         return fail_wrong(s, "Get returns %s", kit_describe(s, got.object));
     }
@@ -1197,7 +1197,7 @@ static bool usage_limits_count(session *s, const void *argument)
         request.unique_identifier.text = id;
         request.data.data = data.data;
         request.data.len = data.len;
-        kmip_encrypt_response encrypted = {0};
+        kmip_encrypt_response encrypted = KMIP_ENCRYPT_RESPONSE_INIT;
         refused = !GO(s, "Encrypt", kmip_encrypt, &request, &encrypted);
         /* That failure is what the check looks for, not its own. */
         forgive(s);

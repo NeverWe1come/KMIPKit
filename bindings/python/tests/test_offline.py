@@ -263,7 +263,8 @@ def test_the_generated_operations_cover_the_abi() -> None:
         c_fields = [name for name, _ in request._C._fields_ if name != "size"]
         assert c_fields == [name for name, _ in request._FIELDS]
         response = request._RESPONSE
-        common = {"owner", "raw_ttlv", "raw_json", "raw_xml", "extensions", "unread_attributes"}
+        common = {"size", "owner", "raw_ttlv", "raw_json", "raw_xml", "extensions"}
+        common.add("unread_attributes")
         c_fields = [name for name, _ in response._C._fields_ if name not in common]
         assert c_fields == [name for name, _ in response._FIELDS]
         assert {f.name for f in dataclasses.fields(response)} >= set(c_fields)

@@ -9,6 +9,7 @@ import static java.lang.foreign.ValueLayout.JAVA_LONG;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemoryLayout;
 import java.lang.foreign.MemorySegment;
+import java.lang.foreign.StructLayout;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -52,6 +53,18 @@ final class Marshal implements AutoCloseable {
     /** Zeroed memory for a structure, which is "nothing given" in the ABI. */
     MemorySegment allocate(MemoryLayout layout) {
         return arena.allocate(layout);
+    }
+
+    /**
+     * Zeroed memory for a structure the library fills (a response, a
+     * {@code kmip_buffer}) with its first field, {@code size}, set to the size of
+     * the layout, as the {@code _INIT} macro of C does: the library writes only
+     * the fields that fit in it.
+     */
+    MemorySegment sized(StructLayout layout) {
+        MemorySegment segment = arena.allocate(layout);
+        segment.set(JAVA_LONG, 0, layout.byteSize());
+        return segment;
     }
 
     /** A place for one pointer the library writes: an output of a call. */

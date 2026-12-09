@@ -51,7 +51,17 @@ from __future__ import annotations
 import os
 import sys
 
-from kmipkit import Handler, KmipError, Listener, ListenerOptions, TlsError, tag_name, value_name
+from kmipkit import (
+    Handler,
+    KmipError,
+    Listener,
+    ListenerClosed,
+    ListenerOptions,
+    TimeoutFailure,
+    TlsError,
+    tag_name,
+    value_name,
+)
 from kmipkit.constants import Tag
 from kmipkit.operations import NotifyRequest, PutRequest
 
@@ -109,10 +119,17 @@ def main() -> int:
             while True:
                 try:
                     connection = listener.accept()
+                except TimeoutFailure:
+                    # Nobody connected in the accept timeout (5 minutes unless
+                    # told otherwise): the listener is still usable, accept again.
+                    continue
                 except TlsError as refused:
                     # A peer that was not accepted: the listener is still usable.
                     print(f"not accepted: {refused.message}", file=sys.stderr)
                     continue
+                except ListenerClosed:
+                    # Another thread closed it: the end of accepting.
+                    return 0
                 with connection:
                     print(f"connection from {connection.peer}")
                     sys.stdout.flush()
@@ -198,7 +215,7 @@ A `Handler` is subclassed with the methods of the operations to answer:
 | `encoding` | `Encoding.TTLV` | The encoding the servers speak. |
 | `https`, `https_path` | `False`, `/kmip` | Expect the messages in HTTPS POST requests, at that path. |
 | `timeout_ms` | the library's (30 s) | How long to wait for a server to speak; negative: for ever. |
-| `accept_timeout_ms` | `0`: for as long as it takes | How long `accept` waits for a server to connect before it raises `TimeoutFailure`; the listener is still usable. Negative is the same as 0. |
+| `accept_timeout_ms` | `0`: 5 minutes | How long `accept` waits for a server to connect before it raises `TimeoutFailure` (hint: "accept again"); the listener is still usable, and a loop that serves accepts again. Negative: for as long as it takes. `listener.close()` interrupts the wait either way. |
 | `max_message_size`, `max_depth` | the library's (16 MiB, 64) | The largest and most deeply nested message accepted. |
 | `naming` | `None`: the standard's forms, KMIP's names only | How the answers are written in JSON and XML, how strictly the requests are read, and which products' names are understood: a [`Naming`](settings.md#naming) ([below](#how-the-answers-are-written)). |
 
@@ -241,23 +258,25 @@ the server closes the connection (`ServeEnd.CLOSED`) or gives the roles
 back (`ServeEnd.ROLES_RESTORED`). `connection.peer` is the server's address
 and `connection.peer_certificate` the certificate it presented, in DER.
 
-A server that fails the handshake makes `accept` raise `TlsError`; the
-listener can go on accepting. Several threads may call `accept` on one
-listener, each serving what it got, to serve several servers at once:
+A server that fails the handshake makes `accept` raise `TlsError`, and an
+accept timeout (5 minutes unless `accept_timeout_ms` says otherwise)
+`TimeoutFailure`, whose hint says "accept again": the listener can go on
+accepting either way. Several threads may call `accept` on one listener,
+each serving what it got, to serve several servers at once:
 
 ```python
 import threading
 
-from kmipkit import Handler, Listener, TlsError
+from kmipkit import Handler, Listener, ListenerClosed, TimeoutFailure, TlsError
 
 
 def serve_forever(listener: Listener, handler: Handler) -> None:
     while True:
         try:
             connection = listener.accept()
-        except TlsError:
-            continue  # not accepted; the listener is still usable
-        except ValueError:
+        except (TimeoutFailure, TlsError):
+            continue  # nobody connected, or not accepted: accept again
+        except ListenerClosed:
             return  # the listener was closed
         with connection:
             connection.serve(handler)
@@ -273,35 +292,29 @@ def start(listener: Listener, handler: Handler, threads: int) -> list[threading.
     return started
 ```
 
-**Stopping**: `listener.close()` waits for the calls in progress on it, and
-an `accept` returns only when a server connects (or its handshake fails),
-or when `accept_timeout_ms` passes: nothing else interrupts it. A program
-that must stop promptly gives the listener an `accept_timeout_ms` and has
-the accepting thread look, after each `TimeoutFailure`, whether to stop:
+**Stopping**: `listener.close()`, from any thread, interrupts an `accept`
+that waits within a few milliseconds (the library looks every 10 ms),
+whatever `accept_timeout_ms` says: that `accept` raises `ListenerClosed`,
+and so does every `accept` after it, which is where the loops above end.
+`close` waits for those calls to return, then releases the port; the
+connections already accepted are not touched:
 
 ```python
 import threading
 
-from kmipkit import Handler, Listener, TimeoutFailure, TlsError
+from kmipkit import Listener
 
 
-def serve_until(stop: threading.Event, listener: Listener, handler: Handler) -> None:
-    # The listener was made with ListenerOptions(..., accept_timeout_ms=500).
-    while not stop.is_set():
-        try:
-            connection = listener.accept()
-        except TimeoutFailure:
-            continue  # nobody connected: look at `stop` again
-        except TlsError:
-            continue  # not accepted
-        with connection:
-            connection.serve(handler)
+def stop(listener: Listener, accepting: list[threading.Thread]) -> None:
+    listener.close()  # each accept that waits raises ListenerClosed
+    for thread in accepting:
+        thread.join()
 ```
 
-Without one, it closes the listener after connecting to it once itself, or
-runs the accepting threads as daemons and lets the process end. The same holds
-for `Connection.close()` and a `serve` in progress, which ends when the
-server closes the connection or `timeout_ms` passes without a request.
+A handshake under way when the listener is closed is finished first; it has
+`timeout_ms`. `Connection.close()` waits for a `serve` in progress, which
+ends when the server closes the connection or `timeout_ms` passes without a
+request.
 
 ## On the client's own connection
 

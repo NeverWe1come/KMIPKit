@@ -42,6 +42,7 @@ public record EncryptResponse(
 
     /** The layout of {@code kmip_encrypt_response}. */
     static final StructLayout LAYOUT = Layouts.struct("kmip_encrypt_response",
+        JAVA_LONG.withName("size"),
         ADDRESS.withName("owner"),
         Structs.KMIP_ID.withName("unique_identifier"),
         Structs.KMIP_BYTES.withName("data"),

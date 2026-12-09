@@ -11,7 +11,8 @@
 //!
 //! ```no_run
 //! use kmipkit::s2c;
-//! use kmipkit::transport::listener::{Listener, ListenerConfig};
+//! use kmipkit::transport::Error;
+//! use kmipkit::transport::listener::{self, Listener, ListenerConfig};
 //! # struct Keys;
 //! # impl s2c::Handler for Keys {
 //! #     fn on_put(&mut self, _: kmipkit::protocol::operations::PutRequest) -> Result<(), s2c::Refusal> { Ok(()) }
@@ -24,16 +25,29 @@
 //!     .ca_file("kms-ca.pem");
 //! let listener = Listener::bind("0.0.0.0:5696", &config)?;
 //! loop {
-//!     let mut connection = listener.accept()?;
+//!     let mut connection = match listener.accept() {
+//!         Ok(connection) => connection,
+//!         // Nobody connected in the accept timeout (5 minutes by default).
+//!         Err(error) if listener::is_accept_timeout(&error) => continue,
+//!         // `Listener::close`, from another thread: stop accepting.
+//!         Err(Error::ListenerClosed) => break,
+//!         Err(error) => return Err(error),
+//!     };
 //!     s2c::serve(&mut connection, &mut handler)?;
 //! }
 //! # Ok::<(), kmipkit::transport::Error>(())
 //! ```
+//!
+//! [`Listener::close`] stops a listener from any thread: an
+//! [`accept`](Listener::accept) that waits returns
+//! [`Error::ListenerClosed`] within a few milliseconds, and so does every
+//! `accept` after it.
 
 use std::fmt;
 use std::io::{BufRead, BufReader, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use openssl::ssl::{SslAcceptor, SslMethod, SslStream, SslVerifyMode};
@@ -59,8 +73,8 @@ enum Framing {
 ///
 /// The defaults are: messages in TTLV straight over TLS (1.2 or later), a
 /// 30 second wait for each read and write on a connection, and
-/// [`Listener::accept`] waiting for as long as it takes for a server to
-/// connect.
+/// [`Listener::accept`] waiting at most 5 minutes
+/// ([`DEFAULT_ACCEPT_TIMEOUT`]) for a server to connect.
 #[derive(Clone)]
 pub struct ListenerConfig {
     identity: Option<Identity>,
@@ -90,7 +104,7 @@ impl ListenerConfig {
             verify: true,
             framing: Framing::Tls(Encoding::Ttlv),
             timeout: Some(Duration::from_secs(30)),
-            accept_timeout: None,
+            accept_timeout: Some(DEFAULT_ACCEPT_TIMEOUT),
             limits: Limits::default(),
             names: Naming::default(),
         }
@@ -192,9 +206,13 @@ impl ListenerConfig {
     }
 
     /// How long [`Listener::accept`] waits for a server to connect before
-    /// it fails with a timeout ([`is_accept_timeout`]); `None`, the default,
-    /// waits for as long as it takes. The listener is still usable after
-    /// the timeout: the next `accept` waits again.
+    /// it fails with a timeout ([`is_accept_timeout`]): 5 minutes by
+    /// default ([`DEFAULT_ACCEPT_TIMEOUT`]); `None` waits for as long as it
+    /// takes. The timeout is not a failure: the listener is still usable,
+    /// and a loop that serves servers calls `accept` again. It bounds how
+    /// long a thread stays in `accept` with nothing to show for it, so that
+    /// a program notices a listener nobody uses; stopping a listener does
+    /// not need it ([`Listener::close`]).
     ///
     /// The handshake with a server that connected is not part of this
     /// time: it has the [`timeout`](ListenerConfig::timeout) of the reads
@@ -265,11 +283,19 @@ impl fmt::Debug for ListenerConfig {
     }
 }
 
+/// How long [`Listener::accept`] waits for a server to connect unless told
+/// otherwise ([`ListenerConfig::accept_timeout`]): 5 minutes.
+pub const DEFAULT_ACCEPT_TIMEOUT: Duration = Duration::from_secs(5 * 60);
+
 /// A port on which servers may open connections.
+///
+/// Several threads can use it at once (share it in an `Arc`): one that
+/// accepts and another that [closes](Listener::close) it, for instance.
 pub struct Listener {
     tcp: TcpListener,
     acceptor: SslAcceptor,
     config: ListenerConfig,
+    closed: AtomicBool,
 }
 
 impl Listener {
@@ -277,14 +303,48 @@ impl Listener {
     pub fn bind(address: impl ToSocketAddrs, config: &ListenerConfig) -> Result<Listener, Error> {
         let acceptor = config.acceptor()?;
         let tcp = TcpListener::bind(address)?;
-        // With a time limit the socket does not block, and `accept` polls
-        // it: the standard library has no accept with a timeout.
-        tcp.set_nonblocking(config.accept_timeout.is_some())?;
+        // The socket does not block, and `accept` polls it: the standard
+        // library has no accept with a timeout, and nothing else can stop
+        // an accept that blocks.
+        tcp.set_nonblocking(true)?;
         Ok(Listener {
             acceptor,
             tcp,
             config: config.clone(),
+            closed: AtomicBool::new(false),
         })
+    }
+
+    /// Stops accepting, from any thread: an [`accept`](Listener::accept)
+    /// that waits for a server returns [`Error::ListenerClosed`] within a
+    /// few milliseconds, and every `accept` after it returns that at once.
+    /// Closing twice does nothing. A handshake already under way is
+    /// finished first (it has the [`timeout`](ListenerConfig::timeout) of
+    /// the reads and writes), and the connections already accepted are not
+    /// touched. The port is released when the listener is dropped.
+    ///
+    /// ```no_run
+    /// use std::sync::Arc;
+    /// use kmipkit::transport::Error;
+    /// use kmipkit::transport::listener::{Listener, ListenerConfig};
+    ///
+    /// # let config = ListenerConfig::new();
+    /// let listener = Arc::new(Listener::bind("127.0.0.1:0", &config)?);
+    /// let accepting = {
+    ///     let listener = Arc::clone(&listener);
+    ///     std::thread::spawn(move || listener.accept())
+    /// };
+    /// listener.close();
+    /// assert!(matches!(accepting.join().unwrap(), Err(Error::ListenerClosed)));
+    /// # Ok::<(), Error>(())
+    /// ```
+    pub fn close(&self) {
+        self.closed.store(true, Ordering::SeqCst);
+    }
+
+    /// Whether [`close`](Listener::close) was called.
+    pub fn is_closed(&self) -> bool {
+        self.closed.load(Ordering::SeqCst)
     }
 
     /// The address the listener is bound to (useful after binding to port
@@ -295,14 +355,14 @@ impl Listener {
 
     /// Waits for a server to connect and completes the TLS handshake with
     /// it. A server that is not accepted is [`Error::Handshake`]; no server
-    /// in the [`accept_timeout`](ListenerConfig::accept_timeout), if there
-    /// is one, is an [`Error::Io`] of kind `TimedOut`
-    /// ([`is_accept_timeout`]). The listener is still usable after either.
+    /// in the [`accept_timeout`](ListenerConfig::accept_timeout) (5 minutes
+    /// unless told otherwise) is an [`Error::Io`] of kind `TimedOut`
+    /// ([`is_accept_timeout`]). The listener is still usable after either:
+    /// a loop that serves servers accepts again. A listener that was
+    /// [closed](Listener::close), before or while this waits, is
+    /// [`Error::ListenerClosed`]: the end of accepting.
     pub fn accept(&self) -> Result<Connection, Error> {
-        let tcp = match self.config.accept_timeout {
-            None => self.tcp.accept()?.0,
-            Some(limit) => self.accept_within(limit)?,
-        };
+        let tcp = self.accept_within(self.config.accept_timeout)?;
         tcp.set_read_timeout(self.config.timeout)?;
         tcp.set_write_timeout(self.config.timeout)?;
         tcp.set_nodelay(true)?;
@@ -321,10 +381,14 @@ impl Listener {
     }
 
     /// Waits for a connection on the socket, which does not block, for at
-    /// most `limit`.
-    fn accept_within(&self, limit: Duration) -> Result<TcpStream, Error> {
+    /// most `limit` (`None`: for as long as it takes), or until the
+    /// listener is closed.
+    fn accept_within(&self, limit: Option<Duration>) -> Result<TcpStream, Error> {
         let started = Instant::now();
         loop {
+            if self.is_closed() {
+                return Err(Error::ListenerClosed);
+            }
             match self.tcp.accept() {
                 Ok((tcp, _)) => {
                     // Some systems give the accepted socket the listening
@@ -339,19 +403,24 @@ impl Listener {
                     ) => {}
                 Err(error) => return Err(error.into()),
             }
-            let waited = started.elapsed();
-            if waited >= limit {
-                return Err(Error::Io(std::io::Error::new(
-                    std::io::ErrorKind::TimedOut,
-                    NoServerConnected(limit),
-                )));
+            let mut pause = POLL_INTERVAL;
+            if let Some(limit) = limit {
+                let waited = started.elapsed();
+                if waited >= limit {
+                    return Err(Error::Io(std::io::Error::new(
+                        std::io::ErrorKind::TimedOut,
+                        NoServerConnected(limit),
+                    )));
+                }
+                pause = pause.min(limit - waited);
             }
-            std::thread::sleep(POLL_INTERVAL.min(limit - waited));
+            std::thread::sleep(pause);
         }
     }
 }
 
-/// How often a listener with an accept timeout looks for a connection.
+/// How often a listener looks for a connection, and whether it was closed:
+/// how long a [`Listener::close`] takes, at most, to reach an `accept`.
 const POLL_INTERVAL: Duration = Duration::from_millis(10);
 
 /// What [`Listener::accept`] fails with when no server connected in the
@@ -369,7 +438,9 @@ impl std::error::Error for NoServerConnected {}
 
 /// Whether `error` is [`Listener::accept`] giving up because no server
 /// connected within the [`accept_timeout`](ListenerConfig::accept_timeout):
-/// nothing went wrong, and the listener can accept again.
+/// nothing went wrong, and the listener can accept again. A loop that
+/// serves servers calls `accept` again after it; it stops on
+/// [`Error::ListenerClosed`].
 ///
 /// ```
 /// use kmipkit::transport::listener::is_accept_timeout;
@@ -391,6 +462,7 @@ impl fmt::Debug for Listener {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Listener")
             .field("address", &self.tcp.local_addr().ok())
+            .field("closed", &self.is_closed())
             .finish_non_exhaustive()
     }
 }

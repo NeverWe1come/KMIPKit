@@ -439,6 +439,7 @@ def _vendor(vendor: Vendor | str, keep: _convert.Keep) -> _ffi.kmip_vendor:
     if not isinstance(vendor, Vendor):
         raise TypeError(f"a vendor is a Vendor or a str, not {type(vendor).__name__}")
     out = _ffi.kmip_vendor()
+    out.size = sizeof(_ffi.kmip_vendor)  # as KMIP_VENDOR_INIT sets it, in a list too
     out.product = keep.text(vendor.product, "Vendor.product")
     if vendor.version is not None:
         out.versioned = True
@@ -586,6 +587,7 @@ def options_to_c(options: Options, keep: _convert.Keep) -> tuple[Any, Any]:
         if not isinstance(given, Retry):
             raise TypeError(f"Options.retry is a Retry, not {type(given).__name__}")
         retry = _ffi.kmip_retry()
+        retry.size = sizeof(_ffi.kmip_retry)
         for name in ("attempts", "delay_ms", "backoff", "max_delay_ms"):
             set_field(retry, name, getattr(given, name), f"Retry.{name}")
         if given.also:
@@ -650,6 +652,7 @@ def _transport_functions(transport: Transport) -> Any:
             closer()
 
     c = _ffi.kmip_transport()
+    c.size = sizeof(_ffi.kmip_transport)
     c.exchange = fields["exchange"](exchange)
     c.close = fields["close"](close)
     return c
@@ -757,6 +760,7 @@ class Client(Operations):
         keep = _convert.Keep()
         response_class = request._RESPONSE
         c_response = response_class._C()
+        c_response.size = sizeof(response_class._C)  # as its _INIT macro sets it
         error = c_void_p()
         try:
             c_request = _convert.request_to_c(request, keep)

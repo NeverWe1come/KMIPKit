@@ -239,6 +239,18 @@ Item payload = client.sendRaw(new GetRequest().uniqueIdentifier(key), null);
 System.out.println(payload.describe());
 ```
 
+`AsyncPool.sendRaw(request, call)` does the same without waiting, with the
+same guarantee: the future completes with the payload as the server sent
+it, nothing set apart whatever `unreadableAttributes` says, or fails with a
+`KmipException` as `send` does.
+
+```java
+static CompletableFuture<Void> describeLater(AsyncPool pool, String key) {
+    return pool.sendRaw(new GetRequest().uniqueIdentifier(key), null)
+        .thenAccept(item -> System.out.println(item.describe()));
+}
+```
+
 ## Names
 
 The names are the specification's, in Java's case.

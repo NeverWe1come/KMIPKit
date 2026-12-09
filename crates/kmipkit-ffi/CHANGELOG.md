@@ -58,6 +58,15 @@ The first release, not yet made. ABI 1. What it has:
 - The example `profiles.c`: two servers, one with the profile of Cosmian
   KMS 5.30.0, the same code for both, and a request with a setting of its
   own.
+- `kmip_async_send_raw`: `kmip_send_raw` through an asynchronous pool, with
+  the same guarantee; the completion's `response` is the payload, a
+  `const kmip_item *` lent for the call.
+- `kmip_listener_close`: interrupts a `kmip_listener_accept` that waits, in
+  any thread, within a few milliseconds; it and every later accept return
+  the new `KMIP_STATUS_LISTENER_CLOSED` (13). `kmip_listener_free` from
+  another thread interrupts it too and waits for it to return.
+- `KMIP_BUFFER_INIT` and a `KMIP_<OPERATION>_RESPONSE_INIT` for every
+  response structure.
 
 ### Changed
 
@@ -73,6 +82,34 @@ The first release, not yet made. ABI 1. What it has:
 - A request that cannot be written in XML (a control character in a text)
   fails with `KMIP_STATUS_INVALID_REQUEST` and `kmip_error_nothing_was_sent`;
   it was `KMIP_STATUS_INVALID_RESPONSE`.
+- **Breaking (ABI, before the first release: `KMIP_ABI_VERSION` stays
+  1).** Every structure the library writes into starts with `size_t size`,
+  as the input structures do: every `kmip_*_response` (`size`, then
+  `owner`), `kmip_buffer` (`size`, `data`, `len`), and the structures the
+  library makes and lends, `kmip_event` and `kmip_profile_entry`, whose
+  `size` the library sets. A response or a buffer starts from its `_INIT`
+  macro; the library writes only the fields that fit in `size` and nothing
+  past it; a `size` of 0 (as `{0}` leaves it), or one too small for what
+  must be written (the owner of a response, the pointer and length of a
+  buffer), is refused with `KMIP_STATUS_INVALID_ARGUMENT`.
+  `kmip_response_free` and `kmip_buffer_free` accept such a structure and do
+  nothing. A response given to a completion has its `size` set.
+- **Breaking (ABI, `KMIP_ABI_VERSION` stays 1).** `kmip_retry`,
+  `kmip_vendor`, `kmip_transport` and `kmip_handler` start with `size_t
+  size` too, with `KMIP_RETRY_INIT`, `KMIP_VENDOR_INIT`,
+  `KMIP_TRANSPORT_INIT` and `KMIP_HANDLER_INIT`: every structure a pointer
+  is passed to now has one, and the library reads no more of it than
+  `size` says. A size of 0 is `KMIP_STATUS_INVALID_ARGUMENT` (`kmip_options`
+  names the field: `retry`, `vendors`). Each element of `kmip_options.vendors`
+  has the size too, the same in all: the library steps through the array
+  by it. A designated initialiser without `.size` is refused; start from
+  the macro and set the fields after.
+- **Breaking.** `accept_timeout_ms` of `kmip_listener_options`: 0 is the
+  default, now 5 minutes; negative waits for as long as it takes (it was 0
+  or negative). `KMIP_STATUS_TIMEOUT` from `kmip_listener_accept` is "accept
+  again", and its hint names `kmip_listener_options.accept_timeout_ms`.
+- `kmip_listener_free` no longer requires that no thread be in
+  `kmip_listener_accept`: it interrupts it and waits for it.
 
 ### Fixed
 

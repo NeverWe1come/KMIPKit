@@ -102,7 +102,7 @@ use crate::vendors::{Product, ProductVersion};
 ///
 /// - what happened: its `Display` text;
 /// - what may fix it: [`Error::hint`], when the library can tell;
-/// - what a program should do: [`Error::kind`], one of twelve
+/// - what a program should do: [`Error::kind`], one of thirteen
 ///   [`ErrorKind`]s whose numbers never change.
 ///
 /// ```no_run
@@ -407,8 +407,9 @@ fn transport_hint(error: &transport::Error) -> Option<String> {
              archive with its password."
         }
         transport::Error::Io(_) if listener::is_accept_timeout(error) => {
-            "no server connected in the time the listener's accept timeout allows; the \
-             listener is still usable: accept again to wait longer."
+            "no server connected in the listener's accept timeout \
+             (`ListenerConfig::accept_timeout`, 5 minutes by default). Nothing is wrong and the \
+             listener is still usable: accept again."
         }
         transport::Error::Io(error) => match error.kind() {
             io::ErrorKind::ConnectionRefused => {
@@ -464,6 +465,10 @@ fn transport_hint(error: &transport::Error) -> Option<String> {
         transport::Error::Http(_) => {
             "check the path (`ClientBuilder::https_path`) and that the server takes this \
              encoding over HTTPS (`ClientBuilder::encoding`)."
+        }
+        transport::Error::ListenerClosed => {
+            "the listener was closed (`Listener::close`): stop accepting. To accept again, \
+             bind a new listener."
         }
     };
     Some(hint.to_string())
@@ -660,6 +665,7 @@ impl Default for Retry {
 
 /// How long a client keeps its connection ([`ClientBuilder::connection`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub enum Connection {
     /// The connection stays open between requests and is opened again only
     /// if it is lost: one TLS handshake for many requests.

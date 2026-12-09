@@ -40,6 +40,7 @@ public record SignatureVerifyResponse(
 
     /** The layout of {@code kmip_signature_verify_response}. */
     static final StructLayout LAYOUT = Layouts.struct("kmip_signature_verify_response",
+        JAVA_LONG.withName("size"),
         ADDRESS.withName("owner"),
         Structs.KMIP_ID.withName("unique_identifier"),
         JAVA_INT.withName("validity_indicator"),

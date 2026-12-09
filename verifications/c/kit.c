@@ -91,7 +91,7 @@ bool item_equal(const kmip_item *a, const kmip_item *b)
         return a == b;
     }
     /* Two items are the same if they are written the same. */
-    kmip_buffer first = {0}, second = {0};
+    kmip_buffer first = KMIP_BUFFER_INIT, second = KMIP_BUFFER_INIT;
     bool equal = kmip_item_encode(a, KMIP_ENCODING_TTLV, &first, NULL) == KMIP_STATUS_OK &&
                  kmip_item_encode(b, KMIP_ENCODING_TTLV, &second, NULL) == KMIP_STATUS_OK &&
                  first.len == second.len && memcmp(first.data, second.data, first.len) == 0;
@@ -353,7 +353,7 @@ bool kit_create_aes(session *s, int32_t bits, uint32_t usage, const char **id)
     kmip_create_request request = KMIP_CREATE_REQUEST_INIT;
     request.object_type = KMIP_OBJECT_TYPE_SYMMETRIC_KEY;
     request.attributes = attributes;
-    kmip_create_response created = {0};
+    kmip_create_response created = KMIP_CREATE_RESPONSE_INIT;
     if (!GO(s, "Create", kmip_create, &request, &created)) {
         return false;
     }
@@ -366,7 +366,7 @@ bool kit_activate(session *s, const char *id)
 {
     kmip_activate_request request = KMIP_ACTIVATE_REQUEST_INIT;
     request.unique_identifier.text = id;
-    kmip_activate_response activated = {0};
+    kmip_activate_response activated = KMIP_ACTIVATE_RESPONSE_INIT;
     return GO(s, "Activate", kmip_activate, &request, &activated);
 }
 
@@ -386,7 +386,7 @@ bool kit_register(session *s, const kmip_item *object, kmip_attributes *attribut
     request.object_type = kit_object_type(object);
     request.attributes = attributes;
     request.object = object;
-    kmip_register_response registered = {0};
+    kmip_register_response registered = KMIP_REGISTER_RESPONSE_INIT;
     if (!GO(s, "Register", kmip_register, &request, &registered)) {
         return false;
     }
@@ -439,7 +439,7 @@ static bool create_key_pair(session *s, uint32_t algorithm, bool by_value, int32
     request.common_attributes = common;
     request.private_key_attributes = private_attributes;
     request.public_key_attributes = public_attributes;
-    kmip_create_key_pair_response pair = {0};
+    kmip_create_key_pair_response pair = KMIP_CREATE_KEY_PAIR_RESPONSE_INIT;
     if (!GO(s, "Create Key Pair", kmip_create_key_pair, &request, &pair)) {
         return false;
     }
@@ -497,7 +497,7 @@ bool kit_attributes(session *s, const char *id, const uint32_t *tags, size_t cou
         request.attribute_references.items = references;
         request.attribute_references.count = count;
     }
-    kmip_get_attributes_response answer = {0};
+    kmip_get_attributes_response answer = KMIP_GET_ATTRIBUTES_RESPONSE_INIT;
     if (!GO(s, "Get Attributes", kmip_get_attributes, &request, &answer)) {
         return false;
     }
@@ -547,7 +547,7 @@ bool kit_revoke(session *s, const char *id, uint32_t revocation_reason_code)
     kmip_revoke_request request = KMIP_REVOKE_REQUEST_INIT;
     request.unique_identifier.text = id;
     request.revocation_reason = reason;
-    kmip_revoke_response revoked = {0};
+    kmip_revoke_response revoked = KMIP_REVOKE_RESPONSE_INIT;
     return GO(s, "Revoke", kmip_revoke, &request, &revoked);
 }
 
@@ -555,7 +555,7 @@ bool kit_get(session *s, const char *id, const kmip_item **object)
 {
     kmip_get_request request = KMIP_GET_REQUEST_INIT;
     request.unique_identifier.text = id;
-    kmip_get_response got = {0};
+    kmip_get_response got = KMIP_GET_RESPONSE_INIT;
     if (!GO(s, "Get", kmip_get, &request, &got)) {
         return false;
     }
@@ -590,7 +590,7 @@ const kmip_item *kit_key_material(const kmip_item *block)
 
 bool kit_key_bytes(session *s, const kmip_item *object, kmip_bytes *bytes)
 {
-    kmip_buffer key = {0};
+    kmip_buffer key = KMIP_BUFFER_INIT;
     if (kmip_object_key_bytes(object, session_version(s), &key, NULL) != KMIP_STATUS_OK) {
         return false;
     }
@@ -615,7 +615,7 @@ bool kit_get_block(session *s, const char *id, uint32_t format, const kmip_item 
     kmip_get_request request = KMIP_GET_REQUEST_INIT;
     request.unique_identifier.text = id;
     request.key_format_type = format;
-    kmip_get_response got = {0};
+    kmip_get_response got = KMIP_GET_RESPONSE_INIT;
     if (!GO(s, "Get", kmip_get, &request, &got)) {
         return false;
     }

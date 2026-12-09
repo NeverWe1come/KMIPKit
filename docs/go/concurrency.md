@@ -54,7 +54,7 @@ it is honoured as far as the library can be stopped:
 | `Client`: every operation, `Send`, `SendBatch`, `SendRaw` | returns `ctx.Err()`; nothing sent | **not noticed**: the request goes on until it is answered or `Options.Timeout` passes |
 | `Pool`: every operation, `Send` | returns `ctx.Err()`; nothing sent | **not noticed**, neither while waiting for a free connection (`Options.PoolWait` bounds that) nor while the request is out |
 | `Pool.Acquire` | returns `ctx.Err()` | **not noticed** while waiting: `Options.PoolWait` |
-| `AsyncPool`: every operation, `Send`, `SendBatch` | returns `ctx.Err()`; nothing sent | **returns `ctx.Err()` at once**; the request goes on, its answer is dropped and its response left as it was |
+| `AsyncPool`: every operation, `Send`, `SendBatch`, `SendRaw` | returns `ctx.Err()`; nothing sent | **returns `ctx.Err()` at once**; the request goes on, its answer is dropped and its response left as it was |
 | `Connect`, `NewPool`, `NewAsyncPool`, `Listen` | take no context | `Options.ConnectTimeout` and `Options.Timeout` |
 
 The error returned for a context is the context's own (`context.Canceled`,
@@ -97,9 +97,9 @@ starts another thread for the other goroutines. Which calls:
 | `Pool.Acquire` (and the methods of a `Pool`) | a free connection, up to `Options.PoolWait`, then the request |
 | `Client.Close` | the TLS close, a short write |
 | `AsyncPool.Close` | every request in flight to be answered |
-| `Listener.Accept` | the next connection and its TLS handshake; until `Listener.Close` |
+| `Listener.Accept` | the next connection and its TLS handshake, up to `ListenerOptions.AcceptTimeout` (5 minutes by default); `Listener.Close` interrupts it within a few milliseconds |
 | `Connection.Serve` | the server's requests, until it ends the connection |
-| **Not** in C | `AsyncPool.Go`, `AsyncPool.Send` (waits on a channel), `ValidateRequest`, `PreviewRequest`, building requests, `Encode`, `Decode` (short C calls that return at once) |
+| **Not** in C | `AsyncPool.Go`, `AsyncPool.Send`, `AsyncPool.GoRaw`, `AsyncPool.SendRaw` (wait on a channel), `ValidateRequest`, `PreviewRequest`, building requests, `Encode`, `Decode` (short C calls that return at once) |
 
 So: **a goroutine waiting in a `Client` or `Pool` call holds an OS thread.**
 A thousand goroutines sending through a `Pool` of ten connections are ten

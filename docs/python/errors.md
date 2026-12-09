@@ -25,7 +25,7 @@ without thinking.
 |---|---|---|---|
 | `ConfigurationError` | `Status.CONFIGURATION` | A setting cannot be used: a file that is not there, a certificate or key that cannot be read, a cipher list OpenSSL refuses. | No |
 | `ConnectionFailure` | `Status.CONNECTION` | The server cannot be reached (name not found, connection refused), or the connection broke. | `nothing_was_sent` says |
-| `TimeoutFailure` | `Status.TIMEOUT` | The server did not answer in time (`timeout_ms`, `connect_timeout_ms`). | Maybe |
+| `TimeoutFailure` | `Status.TIMEOUT` | The server did not answer in time (`timeout_ms`, `connect_timeout_ms`). From `Listener.accept`: no server connected in `accept_timeout_ms` (5 minutes by default); the listener is still usable, accept again. | Maybe (nothing, from `accept`) |
 | `TlsError` | `Status.TLS` | The TLS handshake failed: the server's certificate is not trusted, or not for that name. (Under TLS 1.3 a server refuses the client's certificate after the handshake, so that one is a `ConnectionFailure`: [troubleshooting](troubleshooting.md#the-server-wants-a-client-certificate).) | No |
 | `InvalidRequest` | `Status.INVALID_REQUEST` | The request is not valid KMIP in the version in use (`is_not_in_version`), cannot be written in the connection's XML (a control character in a text), or uses what the declared product does not have. | No |
 | `InvalidResponse` | `Status.INVALID_RESPONSE` | The answer is not a KMIP response the library can read (`max_message_size`, `max_depth`, an attribute not as KMIP defines it). | Yes: the server may have done what was asked |
@@ -35,6 +35,7 @@ without thinking.
 | `PoolTimeout` | `Status.POOL_TIMEOUT` | Every connection of the pool was in use for `pool_wait_ms`. | No |
 | `NoCommonVersion` | `Status.NO_COMMON_VERSION` | The server speaks none of the KMIP versions asked for. | Only *Discover Versions* |
 | `HttpError` | `Status.HTTP` | The HTTPS server answered without a KMIP message: a status other than 200, or what is not HTTP. | Maybe |
+| `ListenerClosed` | `Status.LISTENER_CLOSED` | `Listener.accept` on a listener that was closed (`Listener.close`), before or while it waited. Not a failure: the end of accepting. | No |
 | `InvalidArgument` | `Status.INVALID_ARGUMENT` | The native library was given something it cannot use. The package checks values before they cross, so it is a defect of the package if it happens. | No |
 | `InternalError` | `Status.INTERNAL` | A defect of the native library: it panicked. To report, with the trace. | Maybe |
 

@@ -72,7 +72,7 @@ public record Retry(int attempts, Duration delay, int backoff, Duration maxDelay
     }
 
     MemorySegment write(Marshal marshal) {
-        MemorySegment structure = marshal.allocate(Structs.KMIP_RETRY);
+        MemorySegment structure = marshal.sized(Structs.KMIP_RETRY);
         structure.set(JAVA_INT, ATTEMPTS, attempts);
         structure.set(JAVA_LONG, DELAY, millis(delay));
         structure.set(JAVA_INT, BACKOFF, backoff);

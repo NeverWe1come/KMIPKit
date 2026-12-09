@@ -40,6 +40,7 @@ public record CheckResponse(
 
     /** The layout of {@code kmip_check_response}. */
     static final StructLayout LAYOUT = Layouts.struct("kmip_check_response",
+        JAVA_LONG.withName("size"),
         ADDRESS.withName("owner"),
         Structs.KMIP_ID.withName("unique_identifier"),
         ADDRESS.withName("usage_limits_count"),

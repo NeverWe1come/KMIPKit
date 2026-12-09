@@ -74,7 +74,16 @@ static void listen(Handler handler) {
         .caFile(Path.of("kms-ca.pem"));              // who signed the servers to accept
     try (Listener listener = Listener.bind(options)) {
         while (true) {
-            try (Connection connection = listener.accept()) {     // waits for a server
+            Connection connection;
+            try {
+                connection = listener.accept();                    // waits for a server
+            } catch (KmipException e) {
+                if (e.kind() == ErrorKind.TIMEOUT) {
+                    continue;                                      // nobody in 5 minutes: accept again
+                }
+                throw e;
+            }
+            try (connection) {
                 ServeEnd end = connection.serve(handler);          // until it closes
                 System.out.println(connection.peer() + ": " + end);
             }
@@ -85,6 +94,10 @@ static void listen(Handler handler) {
 
 `connection.serve(handler)` reads each request, calls the handler, writes
 the response and returns when the server closes the connection.
+`accept()` waits for the accept timeout, 5 minutes unless
+`ListenerOptions.acceptTimeout` says otherwise, and then throws a
+`KmipException` of kind `TIMEOUT`, whose hint says "accept again": nothing
+is wrong and the listener is still usable, so a loop that serves goes on.
 
 ### What a handler's function does
 
@@ -165,7 +178,18 @@ called from each thread and must be safe for that.
 ```java
 static void listenToMany(Listener listener, Handler handler, Executor threads) {
     while (true) {
-        Connection connection = listener.accept();
+        Connection connection;
+        try {
+            connection = listener.accept();
+        } catch (KmipException e) {
+            if (e.kind() == ErrorKind.TIMEOUT || e.kind() == ErrorKind.TLS) {
+                continue; // accept again
+            }
+            if (e.kind() == ErrorKind.LISTENER_CLOSED) {
+                return; // closed by another thread: the end
+            }
+            throw e;
+        }
         threads.execute(() -> {
             try (connection) {
                 connection.serve(handler);
@@ -181,40 +205,48 @@ virtual thread to its carrier
 
 ### Stopping
 
-`listener.accept()` and `connection.serve(...)` wait in native code and
-cannot be interrupted. `listener.close()` from another thread waits for the
-`accept()` in progress to return, which happens when a server connects, a
-handshake fails, or the accept timeout passes; `connection.close()` waits
-for `serve` to end.
-
-`ListenerOptions.acceptTimeout` is the simplest way to stop: `accept()`
-then throws a `KmipException` of the kind `TIMEOUT` when no server
-connected in that time (no other failure of `accept` has that kind), the
-listener is still usable, and the loop looks at a flag before it accepts
-again:
+`listener.close()`, from any thread, stops a loop that accepts: an
+`accept()` that waits is interrupted within a few milliseconds (the library
+looks every 10 ms), whatever the accept timeout, and throws a
+`KmipException` of kind `LISTENER_CLOSED`; so does every `accept()` after
+it. `close()` waits for that `accept()` to return, then releases the port.
+The connections already accepted are not touched: `connection.close()`
+waits for its `serve` to end.
 
 ```java
-static void acceptUntil(java.util.concurrent.atomic.AtomicBoolean stop, Listener listener, Handler handler) {
-    // The listener was bound with .acceptTimeout(Duration.ofMillis(500)).
-    while (!stop.get()) {
-        Connection connection;
-        try {
-            connection = listener.accept();
-        } catch (KmipException failure) {
-            if (failure.kind() == ErrorKind.TIMEOUT || failure.kind() == ErrorKind.TLS) {
-                continue; // nobody connected, or a peer that was not accepted
+static Thread acceptInTheBackground(Listener listener, Handler handler) {
+    Thread accepting = new Thread(() -> {
+        while (true) {
+            Connection connection;
+            try {
+                connection = listener.accept();
+            } catch (KmipException failure) {
+                if (failure.kind() == ErrorKind.TIMEOUT || failure.kind() == ErrorKind.TLS) {
+                    continue; // nobody connected, or a peer that was not accepted
+                }
+                if (failure.kind() == ErrorKind.LISTENER_CLOSED) {
+                    return; // listener.close() was called: the end
+                }
+                throw failure;
             }
-            throw failure;
+            try (connection) {
+                connection.serve(handler);
+            }
         }
-        try (connection) {
-            connection.serve(handler);
-        }
-    }
+    });
+    accepting.start();
+    return accepting;
+}
+
+static void stop(Listener listener, Thread accepting) throws InterruptedException {
+    listener.close(); // the accept that waits throws LISTENER_CLOSED
+    accepting.join();
 }
 ```
 
-Without an accept timeout, a program that must stop at a given moment ends
-the process, or makes a connection to its own port to wake `accept()`.
+A handshake under way when the listener is closed is finished first; it
+has `ListenerOptions.timeout`. `Thread.interrupt()` does not interrupt
+`accept()` or `serve`, which wait in native code: `close()` is the way.
 `ListenerOptions.timeout` bounds how long `serve` waits for a server's next
 request (30 seconds unless said otherwise): past it, `serve` throws a
 `KmipException` of the kind `TIMEOUT`.

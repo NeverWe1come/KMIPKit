@@ -59,7 +59,7 @@ kmip_call call = KMIP_CALL_INIT;
 call.extensions.items = fields;
 call.extensions.count = 1;
 
-kmip_certify_response response = {0};
+kmip_certify_response response = KMIP_CERTIFY_RESPONSE_INIT;
 kmip_status status =
     kmip_send_with(client, KMIP_OPERATION_CERTIFY, &request, &call, &response, &error);
 kmip_response_free(&response);
@@ -88,7 +88,7 @@ tag `0x540001` and the library cannot know whose it is.
 ```c
 kmip_get_attributes_request request = KMIP_GET_ATTRIBUTES_REQUEST_INIT;
 request.unique_identifier.text = id;
-kmip_get_attributes_response response = {0};
+kmip_get_attributes_response response = KMIP_GET_ATTRIBUTES_RESPONSE_INIT;
 if (kmip_get_attributes(client, &request, &response, &error) == KMIP_STATUS_OK) {
     /* An attribute with a tag of the vendor is in the list, by its tag. */
     const kmip_item *subject =
@@ -116,8 +116,10 @@ It is optional, and never changes what a request means
 ([the version of the product](../vendors.md#the-version-of-the-product)).
 
 ```c
+/* Each element starts with its size, as KMIP_VENDOR_INIT sets it. */
 static const kmip_vendor products[] = {
-    {.product = "Cosmian KMS", .versioned = true, .major = 5, .minor = 30, .patch = 0},
+    {.size = sizeof(kmip_vendor), .product = "Cosmian KMS", .versioned = true,
+     .major = 5, .minor = 30, .patch = 0},
 };
 options.vendors.items = products;
 options.vendors.count = 1;
@@ -125,6 +127,7 @@ options.vendors.count = 1;
 
 | Field of `kmip_vendor` | Meaning |
 |---|---|
+| `size` | `sizeof(kmip_vendor)`, as `KMIP_VENDOR_INIT` sets it; in a list, the same in every element (the library steps through the array by it). 0 is `KMIP_STATUS_INVALID_ARGUMENT`. |
 | `product` | The product, by its full name or its first word. A name the library does not know is `KMIP_STATUS_INVALID_ARGUMENT`. |
 | `versioned` | Whether the three numbers below are given. `false`: any version of the product. |
 | `major`, `minor`, `patch` | The version of the product. |
@@ -159,7 +162,7 @@ names.vendors.count = 1;
 names.vendor_names = true;        /* and written, instead of hexadecimal */
 
 kmip_item *item = kmip_item_structure(KMIP_COSMIAN_TAG_CERTIFICATE_ATTRIBUTES);
-kmip_buffer json = {0};
+kmip_buffer json = KMIP_BUFFER_INIT;
 if (kmip_item_encode_naming(item, KMIP_ENCODING_JSON, &names, &json, &error) ==
     KMIP_STATUS_OK) {
     printf("%.*s\n", (int)json.len, (const char *)json.data);
@@ -206,7 +209,7 @@ for:
 |---|---|---|
 | `kmip_call.values_as_given` | Sends enumeration values as the numbers given, without checking that the KMIP version of the connection defines them. Everything else is checked as always. | A value of KMIP 3.0 on a 2.1 connection to a server that accepts it. Never needed for a vendor's value. |
 | `kmip_attributes_add_raw` | Adds an attribute that is sent as it is: its type, and whether the version has it, are not checked. The list takes the item. | An attribute written as another version writes it; testing a server. |
-| `kmip_send_raw` | Sends a request and gives the payload of the response as the server wrote it, unread. | Seeing what a server that does not follow KMIP answered ([diagnostics](diagnostics.md#the-payload-as-the-server-wrote-it)). |
+| `kmip_send_raw`, `kmip_async_send_raw` | Sends a request and gives the payload of the response as the server wrote it, unread (the second through an asynchronous pool, to its completion). | Seeing what a server that does not follow KMIP answered ([diagnostics](diagnostics.md#the-payload-as-the-server-wrote-it)). |
 
 ```c
 kmip_attributes *attributes = kmip_attributes_new();
@@ -218,7 +221,7 @@ request.attributes = attributes;
 
 kmip_call call = KMIP_CALL_INIT;
 call.values_as_given = true;
-kmip_create_response response = {0};
+kmip_create_response response = KMIP_CREATE_RESPONSE_INIT;
 kmip_status status =
     kmip_send_with(client, KMIP_OPERATION_CREATE, &request, &call, &response, &error);
 kmip_response_free(&response);

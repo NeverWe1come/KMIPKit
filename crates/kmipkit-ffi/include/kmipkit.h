@@ -17,7 +17,7 @@
  *
  *       kmip_error *error = NULL;
  *       kmip_get_request request = KMIP_GET_REQUEST_INIT;
- *       kmip_get_response response = {0};
+ *       kmip_get_response response = KMIP_GET_RESPONSE_INIT;
  *       request.unique_identifier.text = "a-key";
  *       if (kmip_get(client, &request, &response, &error) == KMIP_STATUS_OK) {
  *           ... response.object ...
@@ -34,11 +34,24 @@
  *
  * THE RULES
  *
- *   Structures the caller fills (requests, options) start with their size:
- *   always start from the _INIT macro, which sets it and leaves the rest at
- *   zero. Zero or null means "not given": the library's default, or an
- *   optional field that is absent. For an optional number or boolean, which
- *   has no spare value, the field is a pointer: null if absent.
+ *   Every structure the caller allocates starts with its size, so that the
+ *   library can grow it: those the caller fills (requests, options,
+ *   kmip_retry, kmip_vendor, kmip_transport, kmip_handler) and those the
+ *   library fills (responses, kmip_settings, kmip_buffer). Always start
+ *   from the _INIT macro, which sets it and leaves the rest at zero; each
+ *   element of an array of kmip_vendor has it too. Only the values held
+ *   inside another structure (kmip_bytes, kmip_id, kmip_data, the lists)
+ *   have none: they grow with the structure that holds them.
+ *   The library reads, and writes, only as many bytes as `size` says: a
+ *   field a structure of an older header does not have is taken as zero
+ *   when read, and is not written. A size that is not set (0, as {0}
+ *   leaves it) is refused with KMIP_STATUS_INVALID_ARGUMENT. Zero or null
+ *   means "not given": the library's default, or an optional field that is
+ *   absent. For an optional number or boolean, which has no spare value,
+ *   the field is a pointer: null if absent. The structures the library
+ *   makes and lends (kmip_event, kmip_profile_entry, a response given to a
+ *   completion) have their size set by it, which says which fields they
+ *   have.
  *
  *   What the caller gives is only read during the call. Nothing given is
  *   kept, except where a function says it takes ownership (kmip_item_add,
@@ -48,8 +61,8 @@
  *
  *   What the library gives belongs to an object the caller frees:
  *     - the fields of a response, to the response: kmip_response_free. A
- *       response starts at zero ({0}), so that freeing it is right whether
- *       the call filled it or not;
+ *       response starts from its _INIT macro, so that freeing it is right
+ *       whether the call filled it or not;
  *     - a kmip_buffer: kmip_buffer_free; a char *: kmip_string_free;
  *     - a const pointer returned by a getter, to the object it was got from.
  *   What a function of the caller is called with (an event, a response, an
@@ -173,6 +186,13 @@ extern "C" {
  * credentials), or something that is not HTTP.
  */
 #define KMIP_STATUS_HTTP 12u
+
+/**
+ * The listener was closed (`kmip_listener_close`) before or while
+ * `kmip_listener_accept` waited for a server: not a failure, the end of accepting.
+ * Nothing was sent.
+ */
+#define KMIP_STATUS_LISTENER_CLOSED 13u
 
 /* ---- The objects C only sees pointers to ---- */
 
@@ -303,8 +323,14 @@ typedef struct kmip_bytes_list {
 
 /**
  * Bytes the library allocated and the caller frees (`kmip_buffer_free`).
+ * The caller starts it with `KMIP_BUFFER_INIT`.
  */
 typedef struct kmip_buffer {
+    /**
+     * `sizeof(kmip_buffer)`: set by `KMIP_BUFFER_INIT`. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /**
      * The first byte, or null.
      */
@@ -315,9 +341,18 @@ typedef struct kmip_buffer {
     size_t len;
 } kmip_buffer;
 
+/** A `kmip_buffer` with nothing set. */
+#ifdef __cplusplus
+#define KMIP_BUFFER_INIT \
+    ([] { kmip_buffer value = kmip_buffer(); value.size = sizeof(kmip_buffer); return value; }())
+#else
+#define KMIP_BUFFER_INIT { .size = sizeof(kmip_buffer) }
+#endif
+
 /**
  * Frees a buffer the library filled, erasing it first, and empties the
- * structure. Null and an empty structure are accepted.
+ * structure. Null, a structure never filled and one whose `size` is not
+ * set are accepted.
  */
 void kmip_buffer_free(kmip_buffer *buffer);
 
@@ -731,8 +766,8 @@ char *kmip_item_describe(const kmip_item *item);
 
 /**
  * Writes an item in one of the three encodings: the bytes of TTLV, or the
- * UTF-8 text of JSON or XML (with no zero byte at the end). `out` is for
- * the caller to free with `kmip_buffer_free`.
+ * UTF-8 text of JSON or XML (with no zero byte at the end). `out`, from
+ * `KMIP_BUFFER_INIT`, is for the caller to free with `kmip_buffer_free`.
  */
 kmip_status kmip_item_encode(
     const kmip_item *item,
@@ -905,8 +940,9 @@ const char *kmip_value_name(uint32_t tag, uint32_t value);
  * Material* of a Symmetric Key, a Secret Data, a key in PKCS #8... as long
  * as it is not wrapped. `object` is the item of a response (`object` of
  * Get, for example), `version` the one of the client that got it
- * (`kmip_client_version`), and `out` receives a copy to free with
- * `kmip_buffer_free`. Fails if the object has no such bytes.
+ * (`kmip_client_version`), and `out` (from `KMIP_BUFFER_INIT`) receives a
+ * copy to free with `kmip_buffer_free`. Fails if the object has no such
+ * bytes.
  */
 kmip_status kmip_object_key_bytes(
     const kmip_item *object,
@@ -1039,6 +1075,11 @@ char *kmip_attributes_copy_name(const kmip_attributes *attributes);
  */
 typedef struct kmip_retry {
     /**
+     * `sizeof` this structure, from its `_INIT` macro: the library reads
+     * no more of it than that, and takes the rest as not given.
+     */
+    size_t size;
+    /**
      * How many times more, at most. 0: never.
      */
     uint32_t attempts;
@@ -1061,10 +1102,24 @@ typedef struct kmip_retry {
     kmip_u32_list also;
 } kmip_retry;
 
+/** A `kmip_retry` with nothing set. */
+#ifdef __cplusplus
+#define KMIP_RETRY_INIT \
+    ([] { kmip_retry value = kmip_retry(); value.size = sizeof(kmip_retry); return value; }())
+#else
+#define KMIP_RETRY_INIT { .size = sizeof(kmip_retry) }
+#endif
+
 /**
  * A product of a vendor the server is, so that its extensions have names.
  */
 typedef struct kmip_vendor {
+    /**
+     * `sizeof` this structure, from its `_INIT` macro (each element of a list
+     * too, alike): the library reads
+     * no more of it than that, and takes the rest as not given.
+     */
+    size_t size;
     /**
      * The product: `"Cosmian KMS"`, or its first word.
      */
@@ -1087,6 +1142,14 @@ typedef struct kmip_vendor {
     uint16_t patch;
 } kmip_vendor;
 
+/** A `kmip_vendor` with nothing set. */
+#ifdef __cplusplus
+#define KMIP_VENDOR_INIT \
+    ([] { kmip_vendor value = kmip_vendor(); value.size = sizeof(kmip_vendor); return value; }())
+#else
+#define KMIP_VENDOR_INIT { .size = sizeof(kmip_vendor) }
+#endif
+
 /** Several values in a row. `items` null: none, not even an empty list. */
 typedef struct kmip_vendor_list {
     const kmip_vendor *items;
@@ -1094,9 +1157,16 @@ typedef struct kmip_vendor_list {
 } kmip_vendor_list;
 
 /**
- * What a client does, told to the trace function.
+ * What a client does, told to the trace function. The library makes it
+ * and lends it for the call; a later release may add fields at its end.
  */
 typedef struct kmip_event {
+    /**
+     * `sizeof(kmip_event)` of the library that made it: a field that does
+     * not fit in it is not there (a program built with a newer header than
+     * the library reads a field only if `offsetof` it is below `size`).
+     */
+    size_t size;
     /**
      * `KMIP_EVENT_*`.
      */
@@ -1632,6 +1702,13 @@ typedef struct kmip_settings {
  */
 typedef struct kmip_profile_entry {
     /**
+     * `sizeof(kmip_profile_entry)` of the library that made it: a field
+     * that does not fit in it is not there (a program built with a newer
+     * header than the library reads a field only if `offsetof` it is below
+     * `size`).
+     */
+    size_t size;
+    /**
      * The setting, as `kmip_options` and docs/profiles.md name it:
      * `"mask_names"`, `"negotiation"`...
      */
@@ -1900,6 +1977,11 @@ void kmip_reply_fail(kmip_reply *reply, const char *message);
  */
 typedef struct kmip_transport {
     /**
+     * `sizeof` this structure, from its `_INIT` macro: the library reads
+     * no more of it than that, and takes the rest as not given.
+     */
+    size_t size;
+    /**
      * Given to the functions as their first argument.
      */
     void *user;
@@ -1915,6 +1997,14 @@ typedef struct kmip_transport {
      */
     void (*close)(void *);
 } kmip_transport;
+
+/** A `kmip_transport` with nothing set. */
+#ifdef __cplusplus
+#define KMIP_TRANSPORT_INIT \
+    ([] { kmip_transport value = kmip_transport(); value.size = sizeof(kmip_transport); return value; }())
+#else
+#define KMIP_TRANSPORT_INIT { .size = sizeof(kmip_transport) }
+#endif
 
 /**
  * A client over a transport of the caller. `version` is the version of
@@ -2128,8 +2218,9 @@ kmip_status kmip_request_preview(
 /**
  * Frees what a response structure points to and clears its `owner`. The
  * other fields are left as they were and must not be used afterwards.
- * `response` is a pointer to any `kmip_*_response`; null, and a structure
- * never filled whose `owner` is null, are accepted.
+ * `response` is a pointer to any `kmip_*_response`; null, a structure
+ * never filled (from its `_INIT` macro, or `{0}`) and one whose `size` is
+ * too small for the library to have filled it are accepted.
  */
 void kmip_response_free(void *response);
 
@@ -2235,10 +2326,13 @@ void kmip_batch_results_free(kmip_batch_results *results);
 /**
  * Called when a request is answered, on the thread of the pool, with the
  * `user` given with the request: `status` says how it went; if it went
- * well `response` points to the response structure of the operation, and
- * if not `error` has the details. Both live only during the call: what is
- * to be kept is copied (`kmip_error_clone` for the error), and nothing is
- * freed. `user` must stay valid until the function has been called.
+ * well `response` points to the response structure of the operation (a
+ * `const kmip_item *`, the payload, for `kmip_async_send_raw`), and if
+ * not `error` has the details. Both live only during the call: what is
+ * to be kept is copied (`kmip_item_clone` for a payload,
+ * `kmip_error_clone` for the error), and nothing is freed. A response
+ * structure has its `size` set by the library. `user` must stay valid
+ * until the function has been called.
  */
 typedef void (*kmip_completion)(void *, kmip_status, const void *, const kmip_error *);
 
@@ -2322,6 +2416,27 @@ kmip_status kmip_async_send_with(
     kmip_error **error);
 
 /**
+ * `kmip_send_raw` without waiting: sends a request as
+ * `kmip_async_send_with` does, and `completion` receives the payload of
+ * the response as the server sent it, without reading it, as its
+ * `response`: a `const kmip_item *` (a *Response Payload* item with its
+ * fields) that lives only during the call; `kmip_item_clone` keeps it.
+ * Nothing is taken out of the payload or rewritten:
+ * `KMIP_UNREADABLE_ATTRIBUTES_KEEP` does not set attributes apart here,
+ * whether the call, the pool or its profile says it; the settings of JSON
+ * and XML still say how the message is written and read. A refusal of the
+ * server is an error as always. `call` may be null.
+ */
+kmip_status kmip_async_send_raw(
+    const kmip_async_pool *pool_pointer,
+    uint32_t operation,
+    const void *request,
+    const kmip_call *call,
+    kmip_completion completion,
+    void *user,
+    kmip_error **error);
+
+/**
  * `kmip_request_validate` for a request that would go through the pool.
  * It waits for a connection of the pool, without sending anything on it:
  * not to be called from a completion function.
@@ -2389,6 +2504,11 @@ void kmip_refusal_set_message(kmip_refusal *refusal, const char *message);
  */
 typedef struct kmip_handler {
     /**
+     * `sizeof` this structure, from its `_INIT` macro: the library reads
+     * no more of it than that, and takes the rest as not given.
+     */
+    size_t size;
+    /**
      * Given to the functions as their first argument.
      */
     void *user;
@@ -2410,6 +2530,14 @@ typedef struct kmip_handler {
      */
     uint32_t (*on_query)(void *, const kmip_query_request *, uint32_t, kmip_query_response *, kmip_refusal *);
 } kmip_handler;
+
+/** A `kmip_handler` with nothing set. */
+#ifdef __cplusplus
+#define KMIP_HANDLER_INIT \
+    ([] { kmip_handler value = kmip_handler(); value.size = sizeof(kmip_handler); return value; }())
+#else
+#define KMIP_HANDLER_INIT { .size = sizeof(kmip_handler) }
+#endif
 
 /**
  * The server closed the connection.
@@ -2434,9 +2562,10 @@ kmip_status kmip_client_serve(
 
 /**
  * The answer to one request message of a server, for whoever carries the
- * messages on its own: `request` is the message in TTLV, `reply` receives
- * the response (to free with `kmip_buffer_free`) and `role` (may be null)
- * the role the client has after it, a `KMIP_ENDPOINT_ROLE_*`.
+ * messages on its own: `request` is the message in TTLV, `reply` (from
+ * `KMIP_BUFFER_INIT`) receives the response (to free with
+ * `kmip_buffer_free`) and `role` (may be null) the role the client has
+ * after it, a `KMIP_ENDPOINT_ROLE_*`.
  */
 kmip_status kmip_respond(
     const kmip_handler *handler_pointer,
@@ -2528,8 +2657,10 @@ typedef struct kmip_listener_options {
     const char *key_passphrase;
     /**
      * How long `kmip_listener_accept` waits for a server to connect, in
-     * milliseconds, before it returns `KMIP_STATUS_TIMEOUT`. 0, the
-     * default, or negative: for as long as it takes.
+     * milliseconds, before it returns `KMIP_STATUS_TIMEOUT`, after which
+     * the listener is still usable: accept again. 0: the default, 5
+     * minutes; negative: for as long as it takes. `kmip_listener_close`
+     * interrupts the wait either way.
      */
     int64_t accept_timeout_ms;
     /**
@@ -2567,14 +2698,15 @@ uint16_t kmip_listener_port(const kmip_listener *listener_pointer);
  * Waits for a server to connect and does the TLS handshake with it.
  * `connection` receives it, to free with `kmip_connection_free`.
  *
- * It waits for as long as `accept_timeout_ms` of the options says, and
- * then returns `KMIP_STATUS_TIMEOUT` (no other failure of this function
- * has that status); the listener is still usable, and the next call waits
- * again. Without `accept_timeout_ms` it waits for as long as it takes, and
- * nothing interrupts it. The listener must not be freed while a thread
- * waits here: a program that wants to stop such a thread sets
- * `accept_timeout_ms`, or connects to the port itself, and frees the
- * listener when the call has returned.
+ * It waits for as long as `accept_timeout_ms` of the options says (5
+ * minutes unless told otherwise), and then returns `KMIP_STATUS_TIMEOUT`
+ * (no other failure of this function has that status). That is not a
+ * failure: the listener is still usable, and a loop that serves servers
+ * calls this again. Once the listener is closed (`kmip_listener_close`,
+ * or `kmip_listener_free` from another thread), a call that waits returns
+ * `KMIP_STATUS_LISTENER_CLOSED` within a few milliseconds, and so does
+ * every call after it: the end of accepting. A handshake already under
+ * way is finished first (it has the `timeout_ms` of the options).
  */
 kmip_status kmip_listener_accept(
     const kmip_listener *listener_pointer,
@@ -2582,8 +2714,21 @@ kmip_status kmip_listener_accept(
     kmip_error **error);
 
 /**
- * Stops listening, once no thread is inside `kmip_listener_accept` with
- * it. Null is accepted.
+ * Closes the listener without freeing it: a `kmip_listener_accept` that
+ * waits, in any thread, returns `KMIP_STATUS_LISTENER_CLOSED` within a few
+ * milliseconds, and every call after it returns that at once. The
+ * connections already accepted are not touched. Closing twice does
+ * nothing; null is accepted. The port is released by `kmip_listener_free`.
+ */
+void kmip_listener_close(const kmip_listener *listener_pointer);
+
+/**
+ * Stops listening and frees the listener. A thread waiting in
+ * `kmip_listener_accept` with it is interrupted first (that call returns
+ * `KMIP_STATUS_LISTENER_CLOSED`), and this waits for it to return. No
+ * thread may start `kmip_listener_accept` with the listener once this is
+ * called: to stop a thread that accepts in a loop, `kmip_listener_close`,
+ * then wait for the thread, then free. Null is accepted.
  */
 void kmip_listener_free(kmip_listener *listener);
 
@@ -2595,7 +2740,8 @@ char *kmip_connection_peer(kmip_connection *connection_pointer);
 
 /**
  * The certificate the server presented, in DER, to tell servers apart;
- * `out` (to free with `kmip_buffer_free`) is left empty if it gave none.
+ * `out` (from `KMIP_BUFFER_INIT`, to free with `kmip_buffer_free`) is left
+ * empty if it gave none, and as it was if its `size` is not set.
  */
 void kmip_connection_peer_certificate(kmip_connection *connection_pointer, kmip_buffer *out);
 

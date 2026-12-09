@@ -34,6 +34,7 @@ public record RngRetrieveResponse(
 
     /** The layout of {@code kmip_rng_retrieve_response}. */
     static final StructLayout LAYOUT = Layouts.struct("kmip_rng_retrieve_response",
+        JAVA_LONG.withName("size"),
         ADDRESS.withName("owner"),
         Structs.KMIP_BYTES.withName("data"),
         Structs.KMIP_BYTES.withName("raw_ttlv"),

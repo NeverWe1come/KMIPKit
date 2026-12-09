@@ -215,7 +215,7 @@ To read such a message, `kmipkit.Decode(kmipkit.EncodingTTLV, raw)` turns
 it into an `*Item`, and printing that gives the same text as the trace,
 secrets hidden. For a response the library refuses to read, the trace has
 already shown it: a message is traced before it is interpreted, and
-`client.SendRaw` returns the payload unread, every attribute in it
+`client.SendRaw` (and `AsyncPool.SendRaw`, `AsyncPool.GoRaw`) returns the payload unread, every attribute in it
 ([requests](requests.md#a-response-the-library-will-not-read)).
 
 ## Without a server

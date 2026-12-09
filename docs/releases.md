@@ -68,10 +68,11 @@ misbehave with the newer library:
 | Change | Breaks the ABI? |
 |---|---|
 | A function added; a structure, status, constant or event kind added | No |
-| A field added **at the end** of a structure that starts with `size` (requests, `kmip_options`, `kmip_listener_options`, `kmip_call`, `kmip_naming`) | No: the library reads no more than `size` says |
-| A field added at the end of `kmip_event` | No: the library allocates it and lends it |
+| A field added **at the end** of a structure that starts with `size` (requests, `kmip_options`, `kmip_listener_options`, `kmip_call`, `kmip_naming`, `kmip_settings`, `kmip_retry`, `kmip_vendor`, `kmip_transport`, `kmip_handler`) | No: the library reads no more than `size` says (in a list of `kmip_vendor`, it steps by it) |
+| A field added **at the end** of a response or `kmip_buffer` (they start with `size` too) | No: the library writes no more than `size` says |
+| A field added at the end of `kmip_event` or `kmip_profile_entry` | No: the library allocates them, lends them and sets their `size` |
 | A function removed, renamed, or with another signature | **Yes** |
-| Any change to a response, `kmip_retry`, `kmip_vendor`, `kmip_transport`, `kmip_handler` (no `size`: written or read whole) | **Yes** |
+| Any change to a value held inside a structure (`kmip_bytes`, `kmip_id`, `kmip_data`, the lists: no `size`) | **Yes** |
 | A field inserted, removed, reordered or retyped in any structure | **Yes** |
 | A number of `kmipkit.h` changed or removed | **Yes** |
 | KMIP's numbers (`kmipkit_constants.h`), the `static inline` functions | Not part of it |

@@ -116,10 +116,19 @@ func run() error {
 	handler := &kmipkit.Handler{OnPut: onPut, OnNotify: onNotify}
 	for {
 		connection, err := listener.Accept()
+		if errors.Is(err, kmipkit.StatusTimeout) {
+			// Nobody connected in the accept timeout (5 minutes unless told
+			// otherwise): the listener is still usable, accept again.
+			continue
+		}
 		if errors.Is(err, kmipkit.StatusTLS) {
 			// A peer that was not accepted: the listener is still usable.
 			fmt.Fprintln(os.Stderr, "not accepted:", err)
 			continue
+		}
+		if errors.Is(err, kmipkit.StatusListenerClosed) {
+			// Another goroutine closed it: the end of accepting.
+			return nil
 		}
 		if err != nil {
 			return err
@@ -232,8 +241,11 @@ func listenForJSON(options *kmipkit.ListenerOptions) (*kmipkit.Listener, error) 
 ```
 
 A server that is not accepted makes `listener.Accept()` fail with an
-`*Error` of the kind `StatusTLS`; the listener is still usable, and the
-example goes on to the next connection.
+`*Error` of the kind `StatusTLS`, and an accept timeout (5 minutes unless
+`ListenerOptions.AcceptTimeout` says otherwise) with one of the kind
+`StatusTimeout`, whose hint says "accept again": the listener is still
+usable either way, and the example goes on to the next connection.
+`StatusListenerClosed` is the end: another goroutine closed the listener.
 
 `connection.Peer()` (the address, as text) and
 `connection.PeerCertificate()` (DER, or `nil`; `x509.ParseCertificate`
@@ -251,8 +263,11 @@ goroutine and must be safe for that.
 func listenToMany(listener *kmipkit.Listener, handler *kmipkit.Handler) error {
 	for {
 		connection, err := listener.Accept()
-		if errors.Is(err, kmipkit.StatusTLS) {
-			continue // a server that was not accepted
+		if errors.Is(err, kmipkit.StatusTimeout) || errors.Is(err, kmipkit.StatusTLS) {
+			continue // nobody connected, or a server that was not accepted
+		}
+		if errors.Is(err, kmipkit.StatusListenerClosed) {
+			return nil // closed by another goroutine: the end
 		}
 		if err != nil {
 			return err
@@ -273,24 +288,26 @@ as many threads as servers connected.
 
 ### Stopping
 
-`listener.Accept()` and `connection.Serve(...)` wait in C and cannot be
-interrupted, by a context or otherwise. `listener.Close()` from another
-goroutine waits for the `Accept` in progress to return, which happens when
-a server connects, a handshake fails, or the `AcceptTimeout` passes;
-`connection.Close()` waits for `Serve` to end.
-
-`AcceptTimeout` is the simplest way to stop: `Accept` then fails with
-`StatusTimeout` when no server connected in that time (no other failure of
-`Accept` has that kind), the listener is still usable, and the loop looks
-at the context before it accepts again:
+`listener.Close()`, from any goroutine, stops a loop that accepts: an
+`Accept` that waits is interrupted within a few milliseconds (the library
+looks every 10 ms), whatever the `AcceptTimeout`, and fails with
+`StatusListenerClosed`; so does every `Accept` after it. `Close` waits for
+that `Accept` to return, then releases the port. The connections already
+accepted are not touched: `connection.Close()` waits for `Serve` to end. A
+context does not interrupt `Accept` or `Serve`, which wait in C; `Close` is
+the way, and a context can say when:
 
 ```go
 func acceptUntilDone(ctx context.Context, listener *kmipkit.Listener, handler *kmipkit.Handler) error {
-	// The listener was made with AcceptTimeout: 500 * time.Millisecond.
-	for ctx.Err() == nil {
+	stop := context.AfterFunc(ctx, func() { listener.Close() })
+	defer stop()
+	for {
 		connection, err := listener.Accept()
 		if errors.Is(err, kmipkit.StatusTimeout) || errors.Is(err, kmipkit.StatusTLS) {
 			continue // nobody connected, or a peer that was not accepted
+		}
+		if errors.Is(err, kmipkit.StatusListenerClosed) {
+			return nil // the context ended: Close was called
 		}
 		if err != nil {
 			return err
@@ -300,30 +317,13 @@ func acceptUntilDone(ctx context.Context, listener *kmipkit.Listener, handler *k
 		}
 		connection.Close()
 	}
-	return listener.Close()
 }
 ```
 
-Without an `AcceptTimeout`, a program that must stop at a given moment
-stops calling `Accept` and wakes the one in progress by connecting to its
-own port:
-
-```go
-func stopListening(listener *kmipkit.Listener) error {
-	// Accept returns (with a failed handshake) once something connects.
-	wake, err := net.Dial("tcp", net.JoinHostPort("127.0.0.1", fmt.Sprint(listener.Port())))
-	if err == nil {
-		wake.Close()
-	}
-	return listener.Close()
-}
-```
-
-The loop that calls `Accept` must know to stop (a flag, a closed channel)
-before it is woken, or it accepts again. `ListenerOptions.Timeout` bounds
-how long `Serve` waits for a server's next request (30 seconds unless said
-otherwise; negative: for ever): past it, `Serve` fails with
-`StatusTimeout`.
+A handshake under way when the listener is closed is finished first; it
+has `ListenerOptions.Timeout`, which also bounds how long `Serve` waits for
+a server's next request (30 seconds unless said otherwise; negative: for
+ever): past it, `Serve` fails with `StatusTimeout`.
 
 ## On the client's own connection
 

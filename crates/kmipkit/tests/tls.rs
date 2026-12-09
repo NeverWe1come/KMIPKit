@@ -389,10 +389,8 @@ fn invalid_settings_are_reported_before_connecting() {
 fn oversized_responses_are_refused() {
     let certificates = Certificates::new();
     let port = serve(&certificates, SslVersion::TLS1_3);
-    let limits = ttlv::Limits {
-        max_message_size: 64,
-        ..ttlv::Limits::default()
-    };
+    let mut limits = ttlv::Limits::default();
+    limits.max_message_size = 64;
     let mut transport =
         TlsTransport::connect("localhost", port, &certificates.config().limits(limits)).unwrap();
     // Any request: the fake server's answer is longer than 64 bytes.

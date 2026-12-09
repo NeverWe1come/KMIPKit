@@ -55,6 +55,11 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
 - `examples/Profiles.java`: two servers, one with the profile of Cosmian
   KMS 5.30.0, the same code for both, and one request with a setting of its
   own.
+- `AsyncPool.sendRaw(request)` and `sendRaw(request, call)`: the raw send
+  without waiting, a `CompletableFuture<Item>` of the payload as the server
+  sent it, with the same guarantee as `Client.sendRaw`.
+- `ErrorKind.LISTENER_CLOSED` (13): what `Listener.accept()` throws once the
+  listener is closed.
 
 ### Changed
 
@@ -69,6 +74,19 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   `ErrorKind.INVALID_RESPONSE`. A request that cannot be written in XML (a
   control character in a text) is `ErrorKind.INVALID_REQUEST`, and nothing
   was sent; it was an invalid response.
+- `Listener.close()` interrupts an `accept()` that waits, in any thread,
+  within a few milliseconds (it throws a `KmipException` of kind
+  `LISTENER_CLOSED`), then waits for it and releases the port; it used to
+  wait until a server connected or the accept timeout passed. `accept()` on
+  a closed listener throws the same `KmipException`; it threw
+  `IllegalStateException`.
+- `ListenerOptions.acceptTimeout`: null, the default, is now 5 minutes; it
+  was for as long as it takes (a negative duration still is). A `TIMEOUT`
+  from `accept()` is "accept again"; the examples and the guide do so.
+- The layouts of every response, of `kmip_buffer`, `kmip_event`,
+  `kmip_profile_entry`, `kmip_retry`, `kmip_vendor`, `kmip_transport` and
+  `kmip_handler` start with `size`, as the C ABI's now do; the jar sets it
+  on what it gives the library (each vendor of a list too).
 
 ### Fixed
 

@@ -75,11 +75,15 @@ pub enum ErrorKind {
     /// HTTP status other than 200 (a wrong path, a proxy that wants
     /// credentials), or something that is not HTTP.
     Http = 12,
+    /// The listener was closed (`Listener::close`) before or while
+    /// `accept` waited for a server: not a failure, the end of accepting.
+    /// Nothing was sent.
+    ListenerClosed = 13,
 }
 
 impl ErrorKind {
     /// Every kind, in the order of its number.
-    pub const ALL: [ErrorKind; 12] = [
+    pub const ALL: [ErrorKind; 13] = [
         ErrorKind::Configuration,
         ErrorKind::Connection,
         ErrorKind::Timeout,
@@ -92,6 +96,7 @@ impl ErrorKind {
         ErrorKind::PoolTimeout,
         ErrorKind::NoCommonVersion,
         ErrorKind::Http,
+        ErrorKind::ListenerClosed,
     ];
 
     /// The number of this kind: the same in every version of the library
@@ -121,6 +126,7 @@ impl ErrorKind {
             ErrorKind::PoolTimeout => "POOL_TIMEOUT",
             ErrorKind::NoCommonVersion => "NO_COMMON_VERSION",
             ErrorKind::Http => "HTTP",
+            ErrorKind::ListenerClosed => "LISTENER_CLOSED",
         }
     }
 
@@ -134,6 +140,7 @@ impl ErrorKind {
                 | ErrorKind::Tls
                 | ErrorKind::InvalidRequest
                 | ErrorKind::PoolTimeout
+                | ErrorKind::ListenerClosed
         )
     }
 }
@@ -163,6 +170,7 @@ impl Error {
                     ErrorKind::InvalidResponse
                 }
                 transport::Error::Http(_) => ErrorKind::Http,
+                transport::Error::ListenerClosed => ErrorKind::ListenerClosed,
             },
             Error::InvalidRequest(_) | Error::Encode(_) | Error::NotInProduct { .. } => {
                 ErrorKind::InvalidRequest
@@ -208,13 +216,14 @@ mod tests {
                 (10, "POOL_TIMEOUT"),
                 (11, "NO_COMMON_VERSION"),
                 (12, "HTTP"),
+                (13, "LISTENER_CLOSED"),
             ]
         );
         for kind in ErrorKind::ALL {
             assert_eq!(ErrorKind::from_code(kind.code()), Some(kind));
         }
         assert_eq!(ErrorKind::from_code(0), None);
-        assert_eq!(ErrorKind::from_code(13), None);
+        assert_eq!(ErrorKind::from_code(14), None);
     }
 
     #[test]

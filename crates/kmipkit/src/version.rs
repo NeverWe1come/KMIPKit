@@ -12,6 +12,7 @@ use std::fmt;
 ///
 /// Versions are ordered chronologically, so `Version::V2_0 < Version::V3_0`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
 pub enum Version {
     /// KMIP 2.0 (OASIS Standard).
     V2_0,

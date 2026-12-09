@@ -3,6 +3,7 @@
 //! client or over the client's own after exchanging roles.
 
 use std::ffi::{CString, c_char, c_void};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use kmipkit::Version;
@@ -50,6 +51,9 @@ pub unsafe extern "C" fn kmip_refusal_set_message(
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub struct kmip_handler {
+    /// `sizeof` this structure, from its `_INIT` macro: the library reads
+    /// no more of it than that, and takes the rest as not given.
+    pub size: usize,
     /// Given to the functions as their first argument.
     pub user: *mut c_void,
     /// A *Put*: the server gives an object. Null: refused as not supported.
@@ -168,13 +172,13 @@ impl Handler for Foreign {
 }
 
 fn handler(handler: *const kmip_handler, version: Version) -> Result<Foreign, Failure> {
-    // SAFETY: null or a `kmip_handler` of the caller (kmipkit.h).
-    let handler =
-        unsafe { handler.as_ref() }.ok_or_else(|| Failure::argument("handler is required"))?;
-    Ok(Foreign {
-        handler: *handler,
-        version,
-    })
+    if handler.is_null() {
+        return Err(Failure::argument("handler is required"));
+    }
+    // SAFETY: a `kmip_handler` of the caller (kmipkit.h), which starts with
+    // its size.
+    let handler = unsafe { memory::sized(handler) }?;
+    Ok(Foreign { handler, version })
 }
 
 fn now() -> i64 {
@@ -206,6 +210,8 @@ fn end(out: *mut u32, end: End) {
         let number = match end {
             End::Closed => KMIP_SERVE_END_CLOSED,
             End::RolesRestored => KMIP_SERVE_END_ROLES_RESTORED,
+            // An end of a later Rust library that the header has no number for.
+            _ => 0,
         };
         // SAFETY: the caller gave a place for one number.
         unsafe { out.write(number) };
@@ -232,9 +238,10 @@ pub unsafe extern "C" fn kmip_client_serve(
 }
 
 /// The answer to one request message of a server, for whoever carries the
-/// messages on its own: `request` is the message in TTLV, `reply` receives
-/// the response (to free with `kmip_buffer_free`) and `role` (may be null)
-/// the role the client has after it, a `KMIP_ENDPOINT_ROLE_*`.
+/// messages on its own: `request` is the message in TTLV, `reply` (from
+/// `KMIP_BUFFER_INIT`) receives the response (to free with
+/// `kmip_buffer_free`) and `role` (may be null) the role the client has
+/// after it, a `KMIP_ENDPOINT_ROLE_*`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_respond(
     handler_pointer: *const kmip_handler,
@@ -251,10 +258,14 @@ pub unsafe extern "C" fn kmip_respond(
         if reply.is_null() {
             return Err(Failure::argument("reply is required"));
         }
+        // Nothing is answered into a buffer that cannot hold the answer.
+        // SAFETY: the caller gave a buffer (from KMIP_BUFFER_INIT).
+        unsafe { memory::check_size(reply, size_of::<kmip_buffer>()) }
+            .map_err(|failure| failure.at("reply"))?;
         let answered = answer(&mut handler, &request);
-        // SAFETY: the caller gave a place for a buffer, and maybe a number.
+        // SAFETY: as above, and `role` is null or a place for a number.
         unsafe {
-            reply.write(kmip_buffer::new(answered.message));
+            kmip_buffer::give(reply, answered.message)?;
             if !role.is_null() {
                 role.write(answered.role.value());
             }
@@ -311,8 +322,10 @@ pub struct kmip_listener_options {
     /// terminal.
     pub key_passphrase: *const c_char,
     /// How long `kmip_listener_accept` waits for a server to connect, in
-    /// milliseconds, before it returns `KMIP_STATUS_TIMEOUT`. 0, the
-    /// default, or negative: for as long as it takes.
+    /// milliseconds, before it returns `KMIP_STATUS_TIMEOUT`, after which
+    /// the listener is still usable: accept again. 0: the default, 5
+    /// minutes; negative: for as long as it takes. `kmip_listener_close`
+    /// interrupts the wait either way.
     pub accept_timeout_ms: i64,
     /// How the responses are written in JSON and XML, how strictly the
     /// requests are read, and which products' names are understood
@@ -322,7 +335,24 @@ pub struct kmip_listener_options {
 }
 
 /// A port servers connect to. Can be used by several threads at once.
-pub struct kmip_listener(Listener);
+pub struct kmip_listener(Arc<Listening>);
+
+/// A listener, and how many threads wait in `kmip_listener_accept` with it:
+/// `kmip_listener_free` waits for them to leave. Each holds the `Arc`, so
+/// that what it touches on its way out lives until it is done.
+struct Listening {
+    listener: Listener,
+    accepting: Mutex<usize>,
+    left: Condvar,
+}
+
+impl Listening {
+    fn accepting(&self) -> std::sync::MutexGuard<'_, usize> {
+        self.accepting
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
 
 /// A server that connected. Used by one thread at a time.
 pub struct kmip_connection(Connection);
@@ -386,10 +416,13 @@ pub unsafe extern "C" fn kmip_listener_bind(
             negative if negative < 0 => config.timeout(None),
             positive => config.timeout(Some(std::time::Duration::from_millis(positive as u64))),
         };
-        if options.accept_timeout_ms > 0 {
-            let limit = std::time::Duration::from_millis(options.accept_timeout_ms as u64);
-            config = config.accept_timeout(Some(limit));
-        }
+        config = match options.accept_timeout_ms {
+            0 => config,
+            negative if negative < 0 => config.accept_timeout(None),
+            positive => {
+                config.accept_timeout(Some(std::time::Duration::from_millis(positive as u64)))
+            }
+        };
         if options.max_message_size != 0 || options.max_depth != 0 {
             let mut limits = Limits::default();
             if options.max_message_size != 0 {
@@ -404,16 +437,21 @@ pub unsafe extern "C" fn kmip_listener_bind(
         if listener.is_null() {
             return Err(Failure::argument("listener is required"));
         }
+        let made = kmip_listener(Arc::new(Listening {
+            listener: bound,
+            accepting: Mutex::new(0),
+            left: Condvar::new(),
+        }));
         // SAFETY: the caller gave a place for one pointer.
-        unsafe { listener.write(Box::into_raw(Box::new(kmip_listener(bound)))) };
+        unsafe { listener.write(Box::into_raw(Box::new(made))) };
         Ok(())
     })
 }
 
-fn listener<'a>(listener: *const kmip_listener) -> Result<&'a Listener, Failure> {
+fn listening(listener: *const kmip_listener) -> Result<Arc<Listening>, Failure> {
     // SAFETY: null or a listener this library returned (kmipkit.h).
     match unsafe { listener.as_ref() } {
-        Some(listener) => Ok(&listener.0),
+        Some(listener) => Ok(Arc::clone(&listener.0)),
         None => Err(Failure::argument("listener is required")),
     }
 }
@@ -422,23 +460,24 @@ fn listener<'a>(listener: *const kmip_listener) -> Result<&'a Listener, Failure>
 /// it cannot be known.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_listener_port(listener_pointer: *const kmip_listener) -> u16 {
-    listener(listener_pointer)
+    listening(listener_pointer)
         .ok()
-        .and_then(|listener| listener.local_addr().ok())
+        .and_then(|listening| listening.listener.local_addr().ok())
         .map_or(0, |address| address.port())
 }
 
 /// Waits for a server to connect and does the TLS handshake with it.
 /// `connection` receives it, to free with `kmip_connection_free`.
 ///
-/// It waits for as long as `accept_timeout_ms` of the options says, and
-/// then returns `KMIP_STATUS_TIMEOUT` (no other failure of this function
-/// has that status); the listener is still usable, and the next call waits
-/// again. Without `accept_timeout_ms` it waits for as long as it takes, and
-/// nothing interrupts it. The listener must not be freed while a thread
-/// waits here: a program that wants to stop such a thread sets
-/// `accept_timeout_ms`, or connects to the port itself, and frees the
-/// listener when the call has returned.
+/// It waits for as long as `accept_timeout_ms` of the options says (5
+/// minutes unless told otherwise), and then returns `KMIP_STATUS_TIMEOUT`
+/// (no other failure of this function has that status). That is not a
+/// failure: the listener is still usable, and a loop that serves servers
+/// calls this again. Once the listener is closed (`kmip_listener_close`,
+/// or `kmip_listener_free` from another thread), a call that waits returns
+/// `KMIP_STATUS_LISTENER_CLOSED` within a few milliseconds, and so does
+/// every call after it: the end of accepting. A handshake already under
+/// way is finished first (it has the `timeout_ms` of the options).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_listener_accept(
     listener_pointer: *const kmip_listener,
@@ -446,24 +485,67 @@ pub unsafe extern "C" fn kmip_listener_accept(
     error: *mut *mut kmip_error,
 ) -> kmip_status {
     guard(error, || {
-        let accepted = listener(listener_pointer)?.accept()?;
         if connection.is_null() {
             return Err(Failure::argument("connection is required"));
         }
+        let listening = listening(listener_pointer)?;
+        *listening.accepting() += 1;
+        let accepted = listening.listener.accept();
+        {
+            // Told while the lock is held: `kmip_listener_free` cannot go
+            // on before this thread has let go of it.
+            let mut accepting = listening.accepting();
+            *accepting -= 1;
+            listening.left.notify_all();
+        }
+        let accepted = accepted?;
         // SAFETY: the caller gave a place for one pointer.
         unsafe { connection.write(Box::into_raw(Box::new(kmip_connection(accepted)))) };
         Ok(())
     })
 }
 
-/// Stops listening, once no thread is inside `kmip_listener_accept` with
-/// it. Null is accepted.
+/// Closes the listener without freeing it: a `kmip_listener_accept` that
+/// waits, in any thread, returns `KMIP_STATUS_LISTENER_CLOSED` within a few
+/// milliseconds, and every call after it returns that at once. The
+/// connections already accepted are not touched. Closing twice does
+/// nothing; null is accepted. The port is released by `kmip_listener_free`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_listener_close(listener_pointer: *const kmip_listener) {
+    if let Ok(listening) = listening(listener_pointer) {
+        listening.listener.close();
+    }
+}
+
+/// Stops listening and frees the listener. A thread waiting in
+/// `kmip_listener_accept` with it is interrupted first (that call returns
+/// `KMIP_STATUS_LISTENER_CLOSED`), and this waits for it to return. No
+/// thread may start `kmip_listener_accept` with the listener once this is
+/// called: to stop a thread that accepts in a loop, `kmip_listener_close`,
+/// then wait for the thread, then free. Null is accepted.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_listener_free(listener: *mut kmip_listener) {
-    if !listener.is_null() {
-        // SAFETY: a listener this library returned, freed once (kmipkit.h).
-        drop(unsafe { Box::from_raw(listener) });
+    if listener.is_null() {
+        return;
     }
+    // SAFETY: a listener this library returned, freed once (kmipkit.h).
+    let listener = unsafe { Box::from_raw(listener) };
+    let listening = &listener.0;
+    listening.listener.close();
+    let mut accepting = listening.accepting();
+    while *accepting != 0 {
+        accepting = listening
+            .left
+            .wait(accepting)
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+    }
+    drop(accepting);
+    // A thread that left lets go of the listener right after: the port is
+    // released here, not later in that thread.
+    while Arc::strong_count(listening) > 1 {
+        std::thread::yield_now();
+    }
+    drop(listener);
 }
 
 fn connection<'a>(connection: *mut kmip_connection) -> Result<&'a mut Connection, Failure> {
@@ -488,7 +570,8 @@ pub unsafe extern "C" fn kmip_connection_peer(
 }
 
 /// The certificate the server presented, in DER, to tell servers apart;
-/// `out` (to free with `kmip_buffer_free`) is left empty if it gave none.
+/// `out` (from `KMIP_BUFFER_INIT`, to free with `kmip_buffer_free`) is left
+/// empty if it gave none, and as it was if its `size` is not set.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_connection_peer_certificate(
     connection_pointer: *mut kmip_connection,
@@ -500,15 +583,14 @@ pub unsafe extern "C" fn kmip_connection_peer_certificate(
     let certificate = connection(connection_pointer)
         .ok()
         .and_then(|connection| connection.peer_certificate());
-    let buffer = match certificate {
-        Some(certificate) => kmip_buffer::new(certificate),
-        None => kmip_buffer {
-            data: std::ptr::null_mut(),
-            len: 0,
-        },
-    };
-    // SAFETY: the caller gave a place for a buffer.
-    unsafe { out.write(buffer) };
+    // SAFETY: the caller gave a buffer (from KMIP_BUFFER_INIT); one whose
+    // size is not set is left as it is.
+    unsafe {
+        let _ = match certificate {
+            Some(certificate) => kmip_buffer::give(out, certificate),
+            None => memory::write_sized(out, &kmip_buffer::EMPTY),
+        };
+    }
 }
 
 /// Answers what the server sends until it closes the connection or gives

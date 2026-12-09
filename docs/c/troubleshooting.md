@@ -303,10 +303,17 @@ How versions are agreed: [versioning.md](../versioning.md).
 
 `KMIP_STATUS_INVALID_ARGUMENT` with `the size field of the structure is
 not set: start from its _INIT macro`
-([what it looks like](errors.md#what-an-error-says)). A request,
-`kmip_options`, `kmip_listener_options`, `kmip_call` and `kmip_naming` are
-started from their `_INIT` macro (`KMIP_GET_REQUEST_INIT`), not from
-`{0}` or `memset`: the macro sets the size the library reads.
+([what it looks like](errors.md#what-an-error-says)), or `... is too small
+for what the library writes in it`, or `element N of the list has the
+size ...` for a list of `kmip_vendor`. Every structure a pointer is
+passed to (a request, a response, `kmip_buffer`, `kmip_options`,
+`kmip_listener_options`, `kmip_call`, `kmip_naming`, `kmip_settings`,
+`kmip_retry`, `kmip_vendor`, `kmip_transport`, `kmip_handler`) is started
+from its `_INIT` macro (`KMIP_GET_REQUEST_INIT`, `KMIP_GET_RESPONSE_INIT`,
+`KMIP_RETRY_INIT`, `KMIP_HANDLER_INIT`...), not from `{0}` or `memset`:
+the macro sets the size the library reads or writes up to. An element of
+a static array of `kmip_vendor` sets it as the macro does:
+`{.size = sizeof(kmip_vendor), .product = "Cosmian KMS"}`.
 
 ### The request is not of the connection's version
 
@@ -350,8 +357,9 @@ have performed the request.
   default. `unreadable_attributes = KMIP_UNREADABLE_ATTRIBUTES_KEEP` keeps
   them, as they arrived, in `unread_attributes` of the response
   ([options](options.md#how-the-library-behaves-with-a-server)).
-- `kmip_send_raw` gives the payload as the server wrote it, every attribute
-  in it whatever `unreadable_attributes` says, to see what it was
+- `kmip_send_raw` (and `kmip_async_send_raw` through a pool) gives the
+  payload as the server wrote it, every attribute in it whatever
+  `unreadable_attributes` says, to see what it was
   ([diagnostics](diagnostics.md#the-payload-as-the-server-wrote-it)).
 - A trace shows the whole message.
 

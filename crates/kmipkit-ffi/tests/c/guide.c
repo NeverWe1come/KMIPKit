@@ -63,7 +63,7 @@ static void destroy(kmip_client *client, const char *id)
 {
     kmip_destroy_request request = KMIP_DESTROY_REQUEST_INIT;
     request.unique_identifier.text = id;
-    kmip_destroy_response response = {0};
+    kmip_destroy_response response = KMIP_DESTROY_RESPONSE_INIT;
     CHECK(kmip_destroy(client, &request, &response, NULL) == KMIP_STATUS_OK);
     kmip_response_free(&response);
 }
@@ -119,7 +119,7 @@ static void what_the_server_speaks(kmip_client *client)
     part("discover");
     /* [discover] */
     kmip_discover_versions_request request = KMIP_DISCOVER_VERSIONS_REQUEST_INIT;
-    kmip_discover_versions_response response = {0};
+    kmip_discover_versions_response response = KMIP_DISCOVER_VERSIONS_RESPONSE_INIT;
     if (kmip_discover_versions(client, &request, &response, &error) == KMIP_STATUS_OK) {
         for (size_t i = 0; i < response.protocol_versions.count; i++) {
             /* A Protocol Version is a structure, read as an item: two Integers. */
@@ -198,7 +198,7 @@ static char *what_the_caller_gives(kmip_client *client)
     request.object_type = KMIP_OBJECT_TYPE_SYMMETRIC_KEY;
     request.attributes = attributes; /* the request points to the list: it owns nothing */
 
-    kmip_create_response response = {0};
+    kmip_create_response response = KMIP_CREATE_RESPONSE_INIT;
     kmip_status status = kmip_create(client, &request, &response, &error);
     kmip_attributes_free(attributes); /* the call returned: the library kept nothing of it */
     /* [/memory-request] */
@@ -217,7 +217,7 @@ static void what_a_response_owns(kmip_client *client, const char *id)
     kmip_get_request request = KMIP_GET_REQUEST_INIT;
     request.unique_identifier.text = id;
 
-    kmip_get_response response = {0}; /* from zero: freeing it is right whatever happens */
+    kmip_get_response response = KMIP_GET_RESPONSE_INIT; /* freeing it is right whatever happens */
     char *kept = NULL;
     if (kmip_get(client, &request, &response, &error) == KMIP_STATUS_OK) {
         /* These two point into the response. */
@@ -245,7 +245,7 @@ static void what_an_error_owns(kmip_client *client)
     kmip_error *error = NULL; /* always starts null */
     kmip_get_request request = KMIP_GET_REQUEST_INIT;
     request.unique_identifier.text = "no-such-object";
-    kmip_get_response response = {0};
+    kmip_get_response response = KMIP_GET_RESPONSE_INIT;
 
     kmip_status status = kmip_get(client, &request, &response, &error);
     if (status != KMIP_STATUS_OK) {
@@ -264,7 +264,7 @@ static void what_a_getter_returns(kmip_client *client, const char *id)
 {
     kmip_get_request request = KMIP_GET_REQUEST_INIT;
     request.unique_identifier.text = id;
-    kmip_get_response response = {0};
+    kmip_get_response response = KMIP_GET_RESPONSE_INIT;
     CHECK(kmip_get(client, &request, &response, NULL) == KMIP_STATUS_OK);
     part("memory-getters");
     /* [memory-getters] */
@@ -314,18 +314,18 @@ static void what_a_buffer_holds(kmip_client *client, const char *id)
     kmip_error *error = NULL;
     kmip_get_request request = KMIP_GET_REQUEST_INIT;
     request.unique_identifier.text = id;
-    kmip_get_response response = {0};
+    kmip_get_response response = KMIP_GET_RESPONSE_INIT;
     CHECK(kmip_get(client, &request, &response, NULL) == KMIP_STATUS_OK);
     part("memory-buffer");
     /* [memory-buffer] */
-    kmip_buffer key = {0};
+    kmip_buffer key = KMIP_BUFFER_INIT;
     if (kmip_object_key_bytes(response.object, kmip_client_version(client), &key, &error) ==
         KMIP_STATUS_OK) {
         printf("%zu bytes of key\n", key.len);
     }
     kmip_response_free(&response); /* the buffer is a copy: it does not need the response */
     kmip_buffer_free(&key);        /* overwritten with zeros, then freed */
-    /* `key` is {NULL, 0} again: freeing it twice does nothing. */
+    /* `key` is empty again (its size kept): freeing it twice does nothing. */
     /* [/memory-buffer] */
     CHECK(error == NULL && key.data == NULL && key.len == 0);
     kmip_buffer_free(&key);
@@ -342,7 +342,7 @@ static void what_a_batch_owns(kmip_client *client, const char *id)
 
     kmip_batch *batch = kmip_batch_new(client); /* the client is the batch's for now */
     kmip_batch_results *results = NULL;
-    kmip_get_response response = {0};
+    kmip_get_response response = KMIP_GET_RESPONSE_INIT;
     size_t receipt = 0;
     if (kmip_batch_add_get(batch, &request, &receipt, &error) == KMIP_STATUS_OK &&
         kmip_batch_send(batch, &results, &error) == KMIP_STATUS_OK &&
@@ -435,7 +435,7 @@ static void report(kmip_status status, const kmip_error *error)
 static void the_errors(kmip_client *client, kmip_options options)
 {
     kmip_error *error = NULL;
-    kmip_get_response response = {0};
+    kmip_get_response response = KMIP_GET_RESPONSE_INIT;
 
     /* The server refuses. */
     part("errors-server");
@@ -491,7 +491,7 @@ static void the_errors(kmip_client *client, kmip_options options)
 static void requests_refused_before_sending(kmip_client *client)
 {
     kmip_error *error = NULL;
-    kmip_create_response response = {0};
+    kmip_create_response response = KMIP_CREATE_RESPONSE_INIT;
 
     /* An attribute whose value has the wrong type (docs/c/messages.md). */
     part("attribute-type");
@@ -537,7 +537,7 @@ static void a_vendors_names(void)
     names.vendor_names = true;        /* and written, instead of hexadecimal */
 
     kmip_item *item = kmip_item_structure(KMIP_COSMIAN_TAG_CERTIFICATE_ATTRIBUTES);
-    kmip_buffer json = {0};
+    kmip_buffer json = KMIP_BUFFER_INIT;
     if (kmip_item_encode_naming(item, KMIP_ENCODING_JSON, &names, &json, &error) ==
         KMIP_STATUS_OK) {
         printf("%.*s\n", (int)json.len, (const char *)json.data);
@@ -663,7 +663,7 @@ static void the_text_of_a_trace(kmip_client *client, const char *id)
     CHECK(kmip_client_set_trace(client, print_exchange, NULL, NULL) == KMIP_STATUS_OK);
     kmip_get_request request = KMIP_GET_REQUEST_INIT;
     request.unique_identifier.text = id;
-    kmip_get_response response = {0};
+    kmip_get_response response = KMIP_GET_RESPONSE_INIT;
     CHECK(kmip_get(client, &request, &response, NULL) == KMIP_STATUS_OK);
     kmip_response_free(&response);
     CHECK(kmip_client_set_trace(client, NULL, NULL, NULL) == KMIP_STATUS_OK);
@@ -721,7 +721,7 @@ static void seeing_what_happens(kmip_options options)
     /* [/preview] */
     CHECK(status == KMIP_STATUS_OK && error == NULL);
 
-    kmip_create_response created = {0};
+    kmip_create_response created = KMIP_CREATE_RESPONSE_INIT;
     CHECK(kmip_create(client, &request, &created, &error) == KMIP_STATUS_OK);
     kmip_attributes_free(attributes);
     char *id = strdup(created.unique_identifier.text);
@@ -731,7 +731,7 @@ static void seeing_what_happens(kmip_options options)
     /* [raw] */
     kmip_get_request get = KMIP_GET_REQUEST_INIT;
     get.unique_identifier.text = id;
-    kmip_get_response got = {0};
+    kmip_get_response got = KMIP_GET_RESPONSE_INIT;
     if (kmip_get(client, &get, &got, &error) == KMIP_STATUS_OK) {
         /* The message as it arrived, byte for byte: this one has the key in it. */
         printf("%zu bytes of TTLV\n", got.raw_ttlv.len);
@@ -783,7 +783,7 @@ static void *worker(void *argument)
         }
         /* One unit of work with it, as with any other client. */
         kmip_discover_versions_request request = KMIP_DISCOVER_VERSIONS_REQUEST_INIT;
-        kmip_discover_versions_response response = {0};
+        kmip_discover_versions_response response = KMIP_DISCOVER_VERSIONS_RESPONSE_INIT;
         kmip_discover_versions(client, &request, &response, NULL);
         kmip_response_free(&response);
         /* Back to the pool, still connected. */

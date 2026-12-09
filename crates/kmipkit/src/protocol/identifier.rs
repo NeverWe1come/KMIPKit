@@ -23,6 +23,7 @@ use crate::ttlv::{Ttlv, Value};
 /// Specification: *Unique Identifier* attribute in KMIP 2.0, 2.1 and 3.0;
 /// *Link* (2.0, 2.1) and *Links* (3.0).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum Identifier {
     /// The unique identifier the server gave the object.
     Id(String),

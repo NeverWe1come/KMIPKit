@@ -34,6 +34,7 @@ public record ImportResponse(
 
     /** The layout of {@code kmip_import_response}. */
     static final StructLayout LAYOUT = Layouts.struct("kmip_import_response",
+        JAVA_LONG.withName("size"),
         ADDRESS.withName("owner"),
         Structs.KMIP_ID.withName("unique_identifier"),
         Structs.KMIP_BYTES.withName("raw_ttlv"),

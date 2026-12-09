@@ -168,50 +168,42 @@ class ReentryTest {
             .timeout(Duration.ofSeconds(10));
     }
 
-    /** Closing a listener waits for the accept in progress, which still has it. */
+    /**
+     * Closing a listener interrupts the accept in progress, and returns only
+     * once that accept, which still had the listener, has returned.
+     */
     @Test
-    void closingAListenerWaitsForAccept() throws Exception {
+    void closingAListenerInterruptsAndWaitsForAccept() throws Exception {
         TestServer test = TestServer.get();
         Listener listener = Listener.bind(listenerOptions(test));
-        int port = listener.port();
         AtomicReference<Object> accepted = new AtomicReference<>();
-        // Each end stays open until the other is done: a connection closed
-        // while the other end is still in the handshake cuts it short.
-        CountDownLatch connected = new CountDownLatch(1);
-        CountDownLatch answered = new CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicBoolean acceptReturned = new java.util.concurrent.atomic.AtomicBoolean();
+        java.util.concurrent.atomic.AtomicBoolean returnedFirst = new java.util.concurrent.atomic.AtomicBoolean();
         Thread accepting = new Thread(() -> {
             try (Connection connection = listener.accept()) {
                 accepted.set(connection.toString());
-                answered.countDown();
-                connected.await(10, TimeUnit.SECONDS);
-            } catch (InterruptedException failure) {
-                Thread.currentThread().interrupt();
             } catch (RuntimeException failure) {
                 accepted.set(failure);
             } finally {
-                answered.countDown();
+                acceptReturned.set(true);
             }
         }, "accepting");
         accepting.setDaemon(true);
         accepting.start();
         Thread.sleep(300);
-        Thread closer = new Thread(listener::close, "closer");
+        Thread closer = new Thread(() -> {
+            listener.close();
+            returnedFirst.set(acceptReturned.get());
+        }, "closer");
         closer.setDaemon(true);
         closer.start();
-        closer.join(500);
-        assertTrue(closer.isAlive(), "close() returned while accept() was using the listener");
-        // A server connects: the accept returns, then the close.
-        try (Client server = Client.connect(test.options().port(port).versions(KmipVersion.V2_1))) {
-            assertEquals(KmipVersion.V2_1, server.version());
-            assertTrue(answered.await(10, TimeUnit.SECONDS), "accept() did not return");
-        } finally {
-            connected.countDown();
-        }
-        accepting.join(10_000);
-        closer.join(10_000);
-        assertFalse(closer.isAlive(), "close() did not return after accept()");
+        closer.join(5_000);
+        accepting.join(5_000);
+        assertFalse(closer.isAlive(), "close() did not return");
+        assertTrue(returnedFirst.get(), "close() returned while accept() was using the listener");
         assertTrue(listener.toString().contains("closed"));
-        assertTrue(accepted.get() instanceof String, String.valueOf(accepted.get()));
+        KmipException closed = assertInstanceOf(KmipException.class, accepted.get());
+        assertEquals(ErrorKind.LISTENER_CLOSED, closed.kind());
     }
 
     /**

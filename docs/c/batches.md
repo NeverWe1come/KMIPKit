@@ -39,8 +39,8 @@ activate.unique_identifier.number = KMIP_UNIQUE_IDENTIFIER_ID_PLACEHOLDER;
 kmip_batch *batch = kmip_batch_new(client);
 kmip_batch_results *results = NULL;
 size_t created = 0, activated = 0;
-kmip_create_response key_made = {0};
-kmip_activate_response key_active = {0};
+kmip_create_response key_made = KMIP_CREATE_RESPONSE_INIT;
+kmip_activate_response key_active = KMIP_ACTIVATE_RESPONSE_INIT;
 if (kmip_batch_add_create(batch, &create, &created, &error) == KMIP_STATUS_OK &&
     kmip_batch_add_activate(batch, &activate, &activated, &error) == KMIP_STATUS_OK &&
     kmip_batch_send(batch, &results, &error) == KMIP_STATUS_OK) {   /* one message */
@@ -149,7 +149,7 @@ static void on_batch(void *user, kmip_status status, const kmip_batch_results *r
         return;
     }
     /* The results live only during this call; a response read from them is ours. */
-    kmip_create_response created = {0};
+    kmip_create_response created = KMIP_CREATE_RESPONSE_INIT;
     if (kmip_batch_get_create(results, *receipt, &created, NULL) == KMIP_STATUS_OK) {
         printf("created %s\n", created.unique_identifier.text);
     }
@@ -182,7 +182,7 @@ lets it, with an *Asynchronous Indicator* in a `kmip_call`
 ```c
 kmip_create_request request = KMIP_CREATE_REQUEST_INIT;
 request.object_type = KMIP_OBJECT_TYPE_SYMMETRIC_KEY;
-kmip_create_response created = {0};
+kmip_create_response created = KMIP_CREATE_RESPONSE_INIT;
 
 kmip_call call = KMIP_CALL_INIT;
 call.asynchronous = KMIP_ASYNCHRONOUS_INDICATOR_OPTIONAL;
@@ -201,7 +201,7 @@ if (status == KMIP_STATUS_PENDING) {
     kmip_poll_request poll = KMIP_POLL_REQUEST_INIT;
     poll.asynchronous_correlation_value.data = value;
     poll.asynchronous_correlation_value.len = len;
-    kmip_poll_response polled = {0};
+    kmip_poll_response polled = KMIP_POLL_RESPONSE_INIT;
     for (;;) {
         /* ... wait a moment ... */
         status = kmip_poll(client, &poll, &polled, &error);

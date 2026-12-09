@@ -95,6 +95,7 @@ class kmip_bytes_list(Structure):
 
 class kmip_buffer(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("data", POINTER(c_uint8)),
         ("len", c_size_t),
     ]
@@ -144,6 +145,7 @@ class kmip_naming(Structure):
 
 class kmip_retry(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("attempts", c_uint32),
         ("delay_ms", c_uint64),
         ("backoff", c_uint32),
@@ -154,6 +156,7 @@ class kmip_retry(Structure):
 
 class kmip_vendor(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("product", c_char_p),
         ("versioned", c_bool),
         ("major", c_uint16),
@@ -171,6 +174,7 @@ class kmip_vendor_list(Structure):
 
 class kmip_event(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("kind", c_uint32),
         ("text", c_char_p),
         ("message", c_char_p),
@@ -255,6 +259,7 @@ class kmip_settings(Structure):
 
 class kmip_profile_entry(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("setting", c_char_p),
         ("value", c_uint32),
         ("value_name", c_char_p),
@@ -270,6 +275,7 @@ class kmip_profile_entry(Structure):
 
 class kmip_transport(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("user", c_void_p),
         ("exchange", CFUNCTYPE(None, c_void_p, c_void_p, c_size_t, c_void_p)),
         ("close", CFUNCTYPE(None, c_void_p)),
@@ -308,6 +314,7 @@ class kmip_activate_request(Structure):
 
 class kmip_activate_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("unique_identifier", kmip_id),
         ("raw_ttlv", kmip_bytes),
@@ -328,6 +335,7 @@ class kmip_add_attribute_request(Structure):
 
 class kmip_add_attribute_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("unique_identifier", kmip_id),
         ("raw_ttlv", kmip_bytes),
@@ -350,6 +358,7 @@ class kmip_adjust_attribute_request(Structure):
 
 class kmip_adjust_attribute_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("unique_identifier", kmip_id),
         ("raw_ttlv", kmip_bytes),
@@ -369,6 +378,7 @@ class kmip_archive_request(Structure):
 
 class kmip_archive_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("unique_identifier", kmip_id),
         ("raw_ttlv", kmip_bytes),
@@ -388,6 +398,7 @@ class kmip_cancel_request(Structure):
 
 class kmip_cancel_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("asynchronous_correlation_value", kmip_bytes),
         ("cancellation_result", c_uint32),
@@ -412,6 +423,7 @@ class kmip_certify_request(Structure):
 
 class kmip_certify_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("unique_identifier", kmip_id),
         ("raw_ttlv", kmip_bytes),
@@ -434,6 +446,7 @@ class kmip_check_request(Structure):
 
 class kmip_check_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("unique_identifier", kmip_id),
         ("usage_limits_count", POINTER(c_int64)),
@@ -458,6 +471,7 @@ class kmip_create_request(Structure):
 
 class kmip_create_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("object_type", c_uint32),
         ("unique_identifier", kmip_id),
@@ -480,6 +494,7 @@ class kmip_create_credential_request(Structure):
 
 class kmip_create_credential_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("unique_identifier", kmip_id),
         ("raw_ttlv", kmip_bytes),
@@ -499,6 +514,7 @@ class kmip_create_group_request(Structure):
 
 class kmip_create_group_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("unique_identifier", kmip_id),
         ("raw_ttlv", kmip_bytes),
@@ -524,6 +540,7 @@ class kmip_create_key_pair_request(Structure):
 
 class kmip_create_key_pair_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("private_key_unique_identifier", kmip_id),
         ("public_key_unique_identifier", kmip_id),
@@ -551,6 +568,7 @@ class kmip_create_split_key_request(Structure):
 
 class kmip_create_split_key_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("unique_identifiers", kmip_id_list),
         ("raw_ttlv", kmip_bytes),
@@ -570,6 +588,7 @@ class kmip_create_user_request(Structure):
 
 class kmip_create_user_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("unique_identifier", kmip_id),
         ("raw_ttlv", kmip_bytes),
@@ -591,6 +610,7 @@ class kmip_deactivate_request(Structure):
 
 class kmip_deactivate_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("unique_identifier", kmip_id),
         ("raw_ttlv", kmip_bytes),
@@ -613,6 +633,7 @@ class kmip_decapsulate_request(Structure):
 
 class kmip_decapsulate_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("unique_identifier", kmip_id),
         ("raw_ttlv", kmip_bytes),
@@ -640,6 +661,7 @@ class kmip_decrypt_request(Structure):
 
 class kmip_decrypt_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("unique_identifier", kmip_id),
         ("data", kmip_bytes),
@@ -664,6 +686,7 @@ class kmip_delegated_login_request(Structure):
 
 class kmip_delegated_login_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("ticket", c_void_p),
         ("raw_ttlv", kmip_bytes),
@@ -685,6 +708,7 @@ class kmip_delete_attribute_request(Structure):
 
 class kmip_delete_attribute_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("unique_identifier", kmip_id),
         ("raw_ttlv", kmip_bytes),
@@ -708,6 +732,7 @@ class kmip_derive_key_request(Structure):
 
 class kmip_derive_key_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("unique_identifier", kmip_id),
         ("raw_ttlv", kmip_bytes),
@@ -727,6 +752,7 @@ class kmip_destroy_request(Structure):
 
 class kmip_destroy_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("unique_identifier", kmip_id),
         ("raw_ttlv", kmip_bytes),
@@ -746,6 +772,7 @@ class kmip_discover_versions_request(Structure):
 
 class kmip_discover_versions_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("protocol_versions", kmip_item_list),
         ("raw_ttlv", kmip_bytes),
@@ -767,6 +794,7 @@ class kmip_encapsulate_request(Structure):
 
 class kmip_encapsulate_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("unique_identifier", kmip_id),
         ("data", kmip_bytes),
@@ -794,6 +822,7 @@ class kmip_encrypt_request(Structure):
 
 class kmip_encrypt_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("unique_identifier", kmip_id),
         ("data", kmip_bytes),
@@ -821,6 +850,7 @@ class kmip_export_request(Structure):
 
 class kmip_export_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("object_type", c_uint32),
         ("unique_identifier", kmip_id),
@@ -847,6 +877,7 @@ class kmip_get_request(Structure):
 
 class kmip_get_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("object_type", c_uint32),
         ("unique_identifier", kmip_id),
@@ -868,6 +899,7 @@ class kmip_get_attribute_list_request(Structure):
 
 class kmip_get_attribute_list_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("unique_identifier", kmip_id),
         ("attribute_references", kmip_item_list),
@@ -889,6 +921,7 @@ class kmip_get_attributes_request(Structure):
 
 class kmip_get_attributes_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("unique_identifier", kmip_id),
         ("attributes", c_void_p),
@@ -908,6 +941,7 @@ class kmip_get_constraints_request(Structure):
 
 class kmip_get_constraints_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("constraints", c_void_p),
         ("raw_ttlv", kmip_bytes),
@@ -928,6 +962,7 @@ class kmip_get_usage_allocation_request(Structure):
 
 class kmip_get_usage_allocation_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("unique_identifier", kmip_id),
         ("raw_ttlv", kmip_bytes),
@@ -951,6 +986,7 @@ class kmip_hash_request(Structure):
 
 class kmip_hash_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("data", kmip_bytes),
         ("correlation_value", kmip_bytes),
@@ -976,6 +1012,7 @@ class kmip_import_request(Structure):
 
 class kmip_import_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("unique_identifier", kmip_id),
         ("raw_ttlv", kmip_bytes),
@@ -996,6 +1033,7 @@ class kmip_interop_request(Structure):
 
 class kmip_interop_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("raw_ttlv", kmip_bytes),
         ("raw_json", kmip_bytes),
@@ -1018,6 +1056,7 @@ class kmip_join_split_key_request(Structure):
 
 class kmip_join_split_key_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("unique_identifier", kmip_id),
         ("raw_ttlv", kmip_bytes),
@@ -1042,6 +1081,7 @@ class kmip_locate_request(Structure):
 
 class kmip_locate_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("located_items", POINTER(c_int32)),
         ("unique_identifiers", kmip_id_list),
@@ -1062,6 +1102,7 @@ class kmip_log_request(Structure):
 
 class kmip_log_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("raw_ttlv", kmip_bytes),
         ("raw_json", kmip_bytes),
@@ -1082,6 +1123,7 @@ class kmip_login_request(Structure):
 
 class kmip_login_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("ticket", c_void_p),
         ("raw_ttlv", kmip_bytes),
@@ -1101,6 +1143,7 @@ class kmip_logout_request(Structure):
 
 class kmip_logout_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("raw_ttlv", kmip_bytes),
         ("raw_json", kmip_bytes),
@@ -1124,6 +1167,7 @@ class kmip_mac_request(Structure):
 
 class kmip_mac_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("unique_identifier", kmip_id),
         ("mac_data", kmip_bytes),
@@ -1151,6 +1195,7 @@ class kmip_mac_verify_request(Structure):
 
 class kmip_mac_verify_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("unique_identifier", kmip_id),
         ("validity_indicator", c_uint32),
@@ -1174,6 +1219,7 @@ class kmip_modify_attribute_request(Structure):
 
 class kmip_modify_attribute_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("unique_identifier", kmip_id),
         ("raw_ttlv", kmip_bytes),
@@ -1195,6 +1241,7 @@ class kmip_notify_request(Structure):
 
 class kmip_notify_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("raw_ttlv", kmip_bytes),
         ("raw_json", kmip_bytes),
@@ -1213,6 +1260,7 @@ class kmip_obliterate_request(Structure):
 
 class kmip_obliterate_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("raw_ttlv", kmip_bytes),
         ("raw_json", kmip_bytes),
@@ -1231,6 +1279,7 @@ class kmip_obtain_lease_request(Structure):
 
 class kmip_obtain_lease_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("unique_identifier", kmip_id),
         ("lease_time", c_uint32),
@@ -1251,6 +1300,7 @@ class kmip_ping_request(Structure):
 
 class kmip_ping_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("raw_ttlv", kmip_bytes),
         ("raw_json", kmip_bytes),
@@ -1272,6 +1322,7 @@ class kmip_pkcs11_request(Structure):
 
 class kmip_pkcs11_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("interface", c_char_p),
         ("function", c_uint32),
@@ -1295,6 +1346,7 @@ class kmip_poll_request(Structure):
 
 class kmip_poll_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("fields", kmip_item_list),
         ("raw_ttlv", kmip_bytes),
@@ -1314,6 +1366,7 @@ class kmip_process_request(Structure):
 
 class kmip_process_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("asynchronous_correlation_value", kmip_bytes),
         ("raw_ttlv", kmip_bytes),
@@ -1337,6 +1390,7 @@ class kmip_put_request(Structure):
 
 class kmip_put_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("raw_ttlv", kmip_bytes),
         ("raw_json", kmip_bytes),
@@ -1356,6 +1410,7 @@ class kmip_query_request(Structure):
 
 class kmip_query_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("operations", kmip_u32_list),
         ("object_types", kmip_u32_list),
@@ -1390,6 +1445,7 @@ class kmip_query_asynchronous_requests_request(Structure):
 
 class kmip_query_asynchronous_requests_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("asynchronous_requests", kmip_item_list),
         ("raw_ttlv", kmip_bytes),
@@ -1415,6 +1471,7 @@ class kmip_re_certify_request(Structure):
 
 class kmip_re_certify_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("unique_identifier", kmip_id),
         ("raw_ttlv", kmip_bytes),
@@ -1437,6 +1494,7 @@ class kmip_re_key_request(Structure):
 
 class kmip_re_key_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("unique_identifier", kmip_id),
         ("raw_ttlv", kmip_bytes),
@@ -1463,6 +1521,7 @@ class kmip_re_key_key_pair_request(Structure):
 
 class kmip_re_key_key_pair_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("private_key_unique_identifier", kmip_id),
         ("public_key_unique_identifier", kmip_id),
@@ -1484,6 +1543,7 @@ class kmip_re_provision_request(Structure):
 
 class kmip_re_provision_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("unique_identifier", kmip_id),
         ("raw_ttlv", kmip_bytes),
@@ -1503,6 +1563,7 @@ class kmip_recover_request(Structure):
 
 class kmip_recover_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("unique_identifier", kmip_id),
         ("raw_ttlv", kmip_bytes),
@@ -1525,6 +1586,7 @@ class kmip_register_request(Structure):
 
 class kmip_register_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("unique_identifier", kmip_id),
         ("raw_ttlv", kmip_bytes),
@@ -1546,6 +1608,7 @@ class kmip_revoke_request(Structure):
 
 class kmip_revoke_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("unique_identifier", kmip_id),
         ("raw_ttlv", kmip_bytes),
@@ -1565,6 +1628,7 @@ class kmip_rng_retrieve_request(Structure):
 
 class kmip_rng_retrieve_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("data", kmip_bytes),
         ("raw_ttlv", kmip_bytes),
@@ -1584,6 +1648,7 @@ class kmip_rng_seed_request(Structure):
 
 class kmip_rng_seed_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("data_length", c_int32),
         ("raw_ttlv", kmip_bytes),
@@ -1604,6 +1669,7 @@ class kmip_set_attribute_request(Structure):
 
 class kmip_set_attribute_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("unique_identifier", kmip_id),
         ("raw_ttlv", kmip_bytes),
@@ -1623,6 +1689,7 @@ class kmip_set_constraints_request(Structure):
 
 class kmip_set_constraints_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("raw_ttlv", kmip_bytes),
         ("raw_json", kmip_bytes),
@@ -1641,6 +1708,7 @@ class kmip_set_defaults_request(Structure):
 
 class kmip_set_defaults_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("raw_ttlv", kmip_bytes),
         ("raw_json", kmip_bytes),
@@ -1659,6 +1727,7 @@ class kmip_set_endpoint_role_request(Structure):
 
 class kmip_set_endpoint_role_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("endpoint_role", c_uint32),
         ("raw_ttlv", kmip_bytes),
@@ -1684,6 +1753,7 @@ class kmip_sign_request(Structure):
 
 class kmip_sign_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("unique_identifier", kmip_id),
         ("signature_data", kmip_bytes),
@@ -1712,6 +1782,7 @@ class kmip_signature_verify_request(Structure):
 
 class kmip_signature_verify_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("unique_identifier", kmip_id),
         ("validity_indicator", c_uint32),
@@ -1736,6 +1807,7 @@ class kmip_validate_request(Structure):
 
 class kmip_validate_response(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("owner", c_void_p),
         ("validity_indicator", c_uint32),
         ("raw_ttlv", kmip_bytes),
@@ -1748,6 +1820,7 @@ class kmip_validate_response(Structure):
 
 class kmip_handler(Structure):
     _fields_ = [
+        ("size", c_size_t),
         ("user", c_void_p),
         ("on_put", CFUNCTYPE(c_uint32, c_void_p, POINTER(kmip_put_request), c_void_p)),
         ("on_notify", CFUNCTYPE(c_uint32, c_void_p, POINTER(kmip_notify_request), c_void_p)),
@@ -1921,6 +1994,7 @@ FUNCTIONS: dict[str, tuple[Any, tuple[Any, ...]]] = {
     "kmip_async_pool_free": (None, (c_void_p,)),
     "kmip_async_send": (c_uint32, (c_void_p, c_uint32, c_void_p, kmip_completion, c_void_p, POINTER(c_void_p))),
     "kmip_async_send_with": (c_uint32, (c_void_p, c_uint32, c_void_p, POINTER(kmip_call), kmip_completion, c_void_p, POINTER(c_void_p))),
+    "kmip_async_send_raw": (c_uint32, (c_void_p, c_uint32, c_void_p, POINTER(kmip_call), kmip_completion, c_void_p, POINTER(c_void_p))),
     "kmip_async_request_validate": (c_uint32, (c_void_p, c_uint32, c_void_p, POINTER(kmip_call), POINTER(c_void_p))),
     "kmip_async_request_preview": (c_uint32, (c_void_p, c_uint32, c_void_p, POINTER(kmip_call), POINTER(c_void_p), POINTER(c_void_p))),
     "kmip_async_batch_new": (c_void_p, (c_void_p,)),
@@ -1931,6 +2005,7 @@ FUNCTIONS: dict[str, tuple[Any, tuple[Any, ...]]] = {
     "kmip_listener_bind": (c_uint32, (POINTER(kmip_listener_options), POINTER(c_void_p), POINTER(c_void_p))),
     "kmip_listener_port": (c_uint16, (c_void_p,)),
     "kmip_listener_accept": (c_uint32, (c_void_p, POINTER(c_void_p), POINTER(c_void_p))),
+    "kmip_listener_close": (None, (c_void_p,)),
     "kmip_listener_free": (None, (c_void_p,)),
     "kmip_connection_peer": (c_void_p, (c_void_p,)),
     "kmip_connection_peer_certificate": (None, (c_void_p, POINTER(kmip_buffer))),
@@ -1949,6 +2024,7 @@ ASYNCHRONOUS = frozenset(
         "kmip_async_pool_free",
         "kmip_async_send",
         "kmip_async_send_with",
+        "kmip_async_send_raw",
         "kmip_async_request_validate",
         "kmip_async_request_preview",
         "kmip_async_batch_new",
@@ -1969,6 +2045,7 @@ KMIP_STATUS_NOT_PERFORMED = 0x9
 KMIP_STATUS_POOL_TIMEOUT = 0xa
 KMIP_STATUS_NO_COMMON_VERSION = 0xb
 KMIP_STATUS_HTTP = 0xc
+KMIP_STATUS_LISTENER_CLOSED = 0xd
 KMIP_STATUS_OK = 0x0
 KMIP_STATUS_INVALID_ARGUMENT = 0x64
 KMIP_STATUS_INTERNAL = 0x65

@@ -119,7 +119,7 @@ public final class Handler {
         Session session = new Session(this);
         MemorySegment user = Upcalls.register(session);
         try (Marshal marshal = new Marshal()) {
-            MemorySegment handler = marshal.allocate(Structs.KMIP_HANDLER);
+            MemorySegment handler = marshal.sized(Structs.KMIP_HANDLER);
             handler.set(ADDRESS, USER, user);
             handler.set(ADDRESS, ON_PUT, onPut == null ? MemorySegment.NULL : Upcalls.Handlers.PUT);
             handler.set(ADDRESS, ON_NOTIFY, onNotify == null ? MemorySegment.NULL : Upcalls.Handlers.NOTIFY);

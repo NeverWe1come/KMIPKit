@@ -36,6 +36,7 @@ public record CancelResponse(
 
     /** The layout of {@code kmip_cancel_response}. */
     static final StructLayout LAYOUT = Layouts.struct("kmip_cancel_response",
+        JAVA_LONG.withName("size"),
         ADDRESS.withName("owner"),
         Structs.KMIP_BYTES.withName("asynchronous_correlation_value"),
         JAVA_INT.withName("cancellation_result"),

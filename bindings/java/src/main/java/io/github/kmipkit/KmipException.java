@@ -38,14 +38,19 @@ public class KmipException extends RuntimeException {
      * @param message what happened
      */
     public KmipException(ErrorKind kind, String message) {
+        this(kind, message, null);
+    }
+
+    /** An error of the binding itself, with a hint. */
+    KmipException(ErrorKind kind, String message, String hint) {
         super(message);
         this.kind = Objects.requireNonNull(kind, "kind");
-        this.hint = null;
+        this.hint = hint;
         this.resultStatus = 0;
         this.resultReason = 0;
         this.resultMessage = null;
         this.correlationValue = new byte[0];
-        this.nothingWasSent = kind == ErrorKind.INVALID_ARGUMENT;
+        this.nothingWasSent = kind == ErrorKind.INVALID_ARGUMENT || kind == ErrorKind.LISTENER_CLOSED;
         this.connectionFailure = false;
         this.notInVersion = false;
     }

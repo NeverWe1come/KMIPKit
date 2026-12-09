@@ -447,16 +447,22 @@ pub(crate) fn encoding(number: u32) -> Result<Encoding, Failure> {
     }
 }
 
+/// An encoding of a later Rust library that `encoding` never gives.
+fn unknown_encoding() -> Failure {
+    Failure::argument("the encoding is not one of KMIP_ENCODING_*")
+}
+
 fn codec_failure(error: impl std::fmt::Display) -> Failure {
     Failure::argument(error.to_string())
 }
 
 /// Writes an item in one of the three encodings: the bytes of TTLV, or the
-/// UTF-8 text of JSON or XML (with no zero byte at the end). `out` is for
-/// the caller to free with `kmip_buffer_free`.
+/// UTF-8 text of JSON or XML (with no zero byte at the end). `out`, from
+/// `KMIP_BUFFER_INIT`, is for the caller to free with `kmip_buffer_free`.
 ///
 /// # Safety
-/// `out` points to a `kmip_buffer`; `error` is null or a place for a pointer.
+/// `out` points to a `kmip_buffer` with at least `size` bytes; `error` is
+/// null or a place for a pointer.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_item_encode(
     item: *const kmip_item,
@@ -470,13 +476,13 @@ pub unsafe extern "C" fn kmip_item_encode(
             Encoding::Ttlv => ttlv::encode(item).map_err(codec_failure)?,
             Encoding::Json => json::encode(item).map_err(codec_failure)?.into_bytes(),
             Encoding::Xml => xml::encode(item).map_err(codec_failure)?.into_bytes(),
+            _ => return Err(unknown_encoding()),
         };
         if out.is_null() {
             return Err(Failure::argument("out is required"));
         }
-        // SAFETY: the caller gave a place for a buffer.
-        unsafe { out.write(kmip_buffer::new(bytes)) };
-        Ok(())
+        // SAFETY: the caller gave a buffer (from KMIP_BUFFER_INIT).
+        unsafe { kmip_buffer::give(out, bytes) }
     })
 }
 
@@ -503,6 +509,7 @@ pub unsafe extern "C" fn kmip_item_decode(
             Encoding::Ttlv => ttlv::decode(&bytes).map_err(codec_failure)?,
             Encoding::Json => json::decode(text()?).map_err(codec_failure)?,
             Encoding::Xml => xml::decode(text()?).map_err(codec_failure)?,
+            _ => return Err(unknown_encoding()),
         };
         if out.is_null() {
             return Err(Failure::argument("out is required"));
@@ -568,18 +575,18 @@ pub(crate) unsafe fn naming(naming: *const kmip_naming) -> Result<Naming, Failur
             })?,
         );
     }
-    Ok(Naming {
-        vendors,
-        vendor_names: naming.vendor_names,
-        hexadecimal_enumerations: naming.hexadecimal_enumerations,
-        hexadecimal_tags: naming.hexadecimal_tags,
-        mask_numbers: naming.mask_numbers,
-        hexadecimal_numbers: naming.hexadecimal_numbers,
-        hexadecimal_date_times: naming.hexadecimal_date_times,
-        structure_types: naming.structure_types,
-        xml_namespace: naming.xml_namespace,
-        strict_reading: naming.strict_reading,
-    })
+    let mut names = Naming::default();
+    names.vendors = vendors;
+    names.vendor_names = naming.vendor_names;
+    names.hexadecimal_enumerations = naming.hexadecimal_enumerations;
+    names.hexadecimal_tags = naming.hexadecimal_tags;
+    names.mask_numbers = naming.mask_numbers;
+    names.hexadecimal_numbers = naming.hexadecimal_numbers;
+    names.hexadecimal_date_times = naming.hexadecimal_date_times;
+    names.structure_types = naming.structure_types;
+    names.xml_namespace = naming.xml_namespace;
+    names.strict_reading = naming.strict_reading;
+    Ok(names)
 }
 
 /// `kmip_item_encode` with the names said by `names` (null: those of the
@@ -607,13 +614,13 @@ pub unsafe extern "C" fn kmip_item_encode_naming(
             Encoding::Xml => xml::encode_naming(item, &names)
                 .map_err(codec_failure)?
                 .into_bytes(),
+            _ => return Err(unknown_encoding()),
         };
         if out.is_null() {
             return Err(Failure::argument("out is required"));
         }
-        // SAFETY: the caller gave a place for a buffer.
-        unsafe { out.write(kmip_buffer::new(bytes)) };
-        Ok(())
+        // SAFETY: the caller gave a buffer (from KMIP_BUFFER_INIT).
+        unsafe { kmip_buffer::give(out, bytes) }
     })
 }
 
@@ -643,6 +650,7 @@ pub unsafe extern "C" fn kmip_item_decode_naming(
                 json::decode_naming(text()?, &limits, &names).map_err(codec_failure)?
             }
             Encoding::Xml => xml::decode_naming(text()?, &limits, &names).map_err(codec_failure)?,
+            _ => return Err(unknown_encoding()),
         };
         if out.is_null() {
             return Err(Failure::argument("out is required"));
@@ -743,8 +751,9 @@ pub unsafe extern "C" fn kmip_value_name(tag: u32, value: u32) -> *const c_char 
 /// Material* of a Symmetric Key, a Secret Data, a key in PKCS #8... as long
 /// as it is not wrapped. `object` is the item of a response (`object` of
 /// Get, for example), `version` the one of the client that got it
-/// (`kmip_client_version`), and `out` receives a copy to free with
-/// `kmip_buffer_free`. Fails if the object has no such bytes.
+/// (`kmip_client_version`), and `out` (from `KMIP_BUFFER_INIT`) receives a
+/// copy to free with `kmip_buffer_free`. Fails if the object has no such
+/// bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_object_key_bytes(
     object: *const kmip_item,
@@ -764,8 +773,7 @@ pub unsafe extern "C" fn kmip_object_key_bytes(
         if out.is_null() {
             return Err(Failure::argument("out is required"));
         }
-        // SAFETY: the caller gave a place for a buffer.
-        unsafe { out.write(kmip_buffer::new(bytes.to_vec())) };
-        Ok(())
+        // SAFETY: the caller gave a buffer (from KMIP_BUFFER_INIT).
+        unsafe { kmip_buffer::give(out, bytes.to_vec()) }
     })
 }

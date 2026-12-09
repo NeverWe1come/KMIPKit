@@ -105,7 +105,7 @@ public final class Client implements Operations, AutoCloseable {
         Objects.requireNonNull(transport, "transport");
         MemorySegment user = Upcalls.register(transport);
         try (Marshal marshal = new Marshal()) {
-            MemorySegment structure = marshal.allocate(Structs.KMIP_TRANSPORT);
+            MemorySegment structure = marshal.sized(Structs.KMIP_TRANSPORT);
             structure.set(ADDRESS, Layouts.offset(Structs.KMIP_TRANSPORT, "user"), user);
             structure.set(ADDRESS, Layouts.offset(Structs.KMIP_TRANSPORT, "exchange"),
                 Upcalls.Transports.EXCHANGE);

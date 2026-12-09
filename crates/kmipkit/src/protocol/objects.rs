@@ -81,6 +81,7 @@ macro_rules! managed_objects {
         ///
         /// See the [module documentation](self).
         #[derive(Debug, Clone, PartialEq, Eq)]
+        #[non_exhaustive]
         pub enum ManagedObject {
             $( $(#[$doc])* $name($value), )*
         }
@@ -574,6 +575,7 @@ impl KeyValue {
 /// one variant for each *Transparent* format. The numbers are big integers
 /// (see the [module documentation](self)), named as in the specification.
 #[derive(Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum KeyMaterial {
     /// Raw, Opaque, PKCS#1, PKCS#8, X.509, ECPrivateKey, PKCS#12, PKCS#10 and
     /// vendor formats that are a Byte String.

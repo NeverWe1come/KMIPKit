@@ -234,6 +234,10 @@ fn listen(
                 assert!(connection.peer_certificate().is_some());
                 s2c::serve(&mut connection, &mut handler)
             });
+            // As a program would: nobody connected yet, accept again.
+            if matches!(&end, Err(error) if listener::is_accept_timeout(error)) {
+                continue;
+            }
             if ends.send(end).is_err() {
                 break;
             }
@@ -445,7 +449,111 @@ fn accept_can_give_up_after_a_time_and_accept_again() {
     assert_eq!(serving.join().unwrap().unwrap(), End::Closed);
     assert_eq!(handler.seen(), SEEN[..1]);
 
-    // Without a timeout, accept is not given up (the default).
+    // Unless told otherwise, accept gives up after 5 minutes.
+    assert_eq!(listener::DEFAULT_ACCEPT_TIMEOUT, Duration::from_secs(300));
     let debug = format!("{:?}", listener_config(&certificates));
+    assert!(debug.contains("accept_timeout: Some(300s)"), "{debug}");
+    let debug = format!("{:?}", listener_config(&certificates).accept_timeout(None));
     assert!(debug.contains("accept_timeout: None"), "{debug}");
+}
+
+#[test]
+fn closing_the_listener_interrupts_an_accept_that_waits() {
+    let certificates = Certificates::new();
+    // With no accept timeout, and with the default one: neither waits for
+    // a server once the listener is closed.
+    for config in [
+        listener_config(&certificates).accept_timeout(None),
+        listener_config(&certificates),
+    ] {
+        let listener = Arc::new(Listener::bind("127.0.0.1:0", &config).unwrap());
+        let accepting = {
+            let listener = Arc::clone(&listener);
+            thread::spawn(move || {
+                let result = listener.accept();
+                (result, Instant::now())
+            })
+        };
+        thread::sleep(Duration::from_millis(100));
+        assert!(
+            !accepting.is_finished(),
+            "accept returned with nobody connecting"
+        );
+        let closed = Instant::now();
+        listener.close();
+        let (result, returned) = accepting.join().unwrap();
+        let took = returned.saturating_duration_since(closed);
+        assert!(took < Duration::from_secs(1), "{took:?}");
+        let error = result.unwrap_err();
+        assert!(
+            matches!(error, transport::Error::ListenerClosed),
+            "{error:?}"
+        );
+        assert!(!listener::is_accept_timeout(&error));
+        assert!(listener.is_closed());
+
+        // From then on, accept returns it at once; closing again does nothing.
+        listener.close();
+        let started = Instant::now();
+        let again = listener.accept().unwrap_err();
+        assert!(
+            matches!(again, transport::Error::ListenerClosed),
+            "{again:?}"
+        );
+        assert!(started.elapsed() < Duration::from_millis(500));
+
+        let error = Error::Transport(error);
+        assert_eq!(error.kind(), ErrorKind::ListenerClosed);
+        assert_eq!(error.kind().code(), 13);
+        assert!(error.nothing_was_sent());
+        assert_eq!(error.to_string(), "the listener was closed");
+        assert!(error.hint().unwrap().contains("stop accepting"));
+    }
+}
+
+#[test]
+fn a_serving_loop_goes_on_after_accept_timeouts_and_stops_when_closed() {
+    let certificates = Certificates::new();
+    let config = listener_config(&certificates).accept_timeout(Some(Duration::from_millis(50)));
+    let listener = Arc::new(Listener::bind("127.0.0.1:0", &config).unwrap());
+    let port = listener.local_addr().unwrap().port();
+    let handler = Recorder::default();
+    let (timeouts_seen, timeouts) = mpsc::channel();
+    let serving = {
+        let listener = Arc::clone(&listener);
+        let mut handler = handler.clone();
+        thread::spawn(move || -> Result<usize, transport::Error> {
+            let mut served = 0;
+            loop {
+                let mut connection = match listener.accept() {
+                    Ok(connection) => connection,
+                    Err(error) if listener::is_accept_timeout(&error) => {
+                        let _ = timeouts_seen.send(());
+                        continue;
+                    }
+                    Err(transport::Error::ListenerClosed) => return Ok(served),
+                    Err(error) => return Err(error),
+                };
+                s2c::serve(&mut connection, &mut handler)?;
+                served += 1;
+            }
+        })
+    };
+    // Several timeouts pass with nobody connecting; the loop goes on.
+    for _ in 0..3 {
+        timeouts.recv_timeout(Duration::from_secs(10)).unwrap();
+    }
+    let mut client = Client::builder("localhost")
+        .port(port)
+        .tls(certificates.config())
+        .version(Version::V2_1)
+        .connect()
+        .unwrap();
+    client.send(&put("key-1")).unwrap();
+    drop(client);
+    // Still serving after the connection, and more timeouts.
+    timeouts.recv_timeout(Duration::from_secs(10)).unwrap();
+    listener.close();
+    assert_eq!(serving.join().unwrap().unwrap(), 1);
+    assert_eq!(handler.seen(), SEEN[..1]);
 }

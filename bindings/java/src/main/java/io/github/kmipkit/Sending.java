@@ -22,7 +22,7 @@ final class Sending {
     static <R extends Response> R send(MemorySegment client, Request<R> request, Call call) {
         try (Marshal marshal = new Marshal()) {
             MemorySegment structure = request.write(marshal);
-            MemorySegment response = marshal.allocate(request.responseLayout());
+            MemorySegment response = marshal.sized(request.responseLayout());
             MemorySegment error = marshal.pointer();
             int status = Native.kmip_send_with(
                 client, request.operation(), structure, Call.write(marshal, call), response, error);

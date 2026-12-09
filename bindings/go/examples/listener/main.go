@@ -87,10 +87,19 @@ func run() error {
 	handler := &kmipkit.Handler{OnPut: onPut, OnNotify: onNotify}
 	for {
 		connection, err := listener.Accept()
+		if errors.Is(err, kmipkit.StatusTimeout) {
+			// Nobody connected in the accept timeout (5 minutes unless told
+			// otherwise): the listener is still usable, accept again.
+			continue
+		}
 		if errors.Is(err, kmipkit.StatusTLS) {
 			// A peer that was not accepted: the listener is still usable.
 			fmt.Fprintln(os.Stderr, "not accepted:", err)
 			continue
+		}
+		if errors.Is(err, kmipkit.StatusListenerClosed) {
+			// Another goroutine closed it: the end of accepting.
+			return nil
 		}
 		if err != nil {
 			return err

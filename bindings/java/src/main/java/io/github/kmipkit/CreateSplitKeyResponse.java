@@ -34,6 +34,7 @@ public record CreateSplitKeyResponse(
 
     /** The layout of {@code kmip_create_split_key_response}. */
     static final StructLayout LAYOUT = Layouts.struct("kmip_create_split_key_response",
+        JAVA_LONG.withName("size"),
         ADDRESS.withName("owner"),
         Structs.KMIP_ID_LIST.withName("unique_identifiers"),
         Structs.KMIP_BYTES.withName("raw_ttlv"),

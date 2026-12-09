@@ -32,6 +32,7 @@ public record PingResponse(
 
     /** The layout of {@code kmip_ping_response}. */
     static final StructLayout LAYOUT = Layouts.struct("kmip_ping_response",
+        JAVA_LONG.withName("size"),
         ADDRESS.withName("owner"),
         Structs.KMIP_BYTES.withName("raw_ttlv"),
         Structs.KMIP_BYTES.withName("raw_json"),

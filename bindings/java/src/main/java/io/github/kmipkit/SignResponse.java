@@ -38,6 +38,7 @@ public record SignResponse(
 
     /** The layout of {@code kmip_sign_response}. */
     static final StructLayout LAYOUT = Layouts.struct("kmip_sign_response",
+        JAVA_LONG.withName("size"),
         ADDRESS.withName("owner"),
         Structs.KMIP_ID.withName("unique_identifier"),
         Structs.KMIP_BYTES.withName("signature_data"),

@@ -38,6 +38,7 @@ public record DecryptResponse(
 
     /** The layout of {@code kmip_decrypt_response}. */
     static final StructLayout LAYOUT = Layouts.struct("kmip_decrypt_response",
+        JAVA_LONG.withName("size"),
         ADDRESS.withName("owner"),
         Structs.KMIP_ID.withName("unique_identifier"),
         Structs.KMIP_BYTES.withName("data"),

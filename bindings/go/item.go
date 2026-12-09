@@ -606,7 +606,7 @@ func EncodeNaming(item *Item, encoding Encoding, naming *Naming) ([]byte, error)
 	if a.err != nil {
 		return nil, a.err
 	}
-	var out C.kmip_buffer
+	out := newBuffer()
 	var failure *C.kmip_error
 	status := C.kmip_item_encode_naming(c, C.uint32_t(encoding), names, &out, &failure)
 	if status != C.KMIP_STATUS_OK {
@@ -652,7 +652,7 @@ func ObjectKeyBytes(object *Item, version Version) (Secret, error) {
 	if a.err != nil {
 		return nil, a.err
 	}
-	var out C.kmip_buffer
+	out := newBuffer()
 	var failure *C.kmip_error
 	status := C.kmip_object_key_bytes(c, C.uint32_t(version), &out, &failure)
 	if status != C.KMIP_STATUS_OK {

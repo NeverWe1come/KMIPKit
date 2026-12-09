@@ -34,6 +34,7 @@ public record AdjustAttributeResponse(
 
     /** The layout of {@code kmip_adjust_attribute_response}. */
     static final StructLayout LAYOUT = Layouts.struct("kmip_adjust_attribute_response",
+        JAVA_LONG.withName("size"),
         ADDRESS.withName("owner"),
         Structs.KMIP_ID.withName("unique_identifier"),
         Structs.KMIP_BYTES.withName("raw_ttlv"),

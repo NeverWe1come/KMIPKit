@@ -18,7 +18,7 @@ are in [troubleshooting](rust/troubleshooting.md).
 
 ## 0. The kind of error
 
-`Error::kind()` says which of twelve kinds a failure is: what a program
+`Error::kind()` says which of thirteen kinds a failure is: what a program
 decides by before, or instead of, looking inside the error.
 
 | Number | `ErrorKind` | What happened | Was anything sent? | What to do |
@@ -35,6 +35,7 @@ decides by before, or instead of, looking inside the error.
 | 10 | `PoolTimeout` | Every connection of the pool was in use for too long. | No. | A larger pool, a longer wait, or clients given back sooner. |
 | 11 | `NoCommonVersion` | The server speaks none of the client's KMIP versions. | Only *Discover Versions*. | The server is KMIP 1.x, or the client was limited to versions it lacks. |
 | 12 | `Http` | The HTTPS request was not answered with a KMIP message: a status other than 200. | Perhaps. | Check the path and the port; a proxy or a gateway may have answered instead of the server. |
+| 13 | `ListenerClosed` | A listener (a program that receives what a server sends) was closed, perhaps from another thread while `accept` waited. | No. | Stop accepting; bind a new listener to accept again. |
 
 "Perhaps" is the case that needs care: the request may have reached the
 server and been performed. The library never sends such a request again by
@@ -173,10 +174,10 @@ dropped ([secrets.md](secrets.md)).
 For a response the library refuses to read, the trace shows it (it is
 traced before it is interpreted), and `kmipkit::codec::xml::encode` of a
 tree gives the standard XML form with everything in it. `Client::send_raw`
-sends a request and gives the payload of its response as a tree, unread,
-with every attribute where the server put it
-([profiles](profiles.md#what-a-raw-send-gives); the other languages have it
-too).
+(and `aio::Client::send_raw`, without blocking) sends a request and gives
+the payload of its response as a tree, unread, with every attribute where
+the server put it ([profiles](profiles.md#what-a-raw-send-gives); the other
+languages have it too, on their asynchronous pools as well).
 
 ## For contributors
 

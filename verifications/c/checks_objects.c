@@ -509,7 +509,7 @@ static bool secret_create_and_get(session *s, const void *argument)
     kmip_create_request request = KMIP_CREATE_REQUEST_INIT;
     request.object_type = KMIP_OBJECT_TYPE_SECRET_DATA;
     request.attributes = attributes;
-    kmip_create_response created = {0};
+    kmip_create_response created = KMIP_CREATE_RESPONSE_INIT;
     if (!GO(s, "Create", kmip_create, &request, &created)) {
         return false;
     }
@@ -713,7 +713,7 @@ static bool pgp_create_get_register(session *s, const void *argument)
     kmip_create_request request = KMIP_CREATE_REQUEST_INIT;
     request.object_type = KMIP_OBJECT_TYPE_PGP_KEY;
     request.attributes = attributes;
-    kmip_create_response created = {0};
+    kmip_create_response created = KMIP_CREATE_RESPONSE_INIT;
     if (!GO(s, "Create", kmip_create, &request, &created)) {
         return false;
     }
@@ -830,7 +830,7 @@ static bool vendor_attribute(session *s, const void *argument)
     kmip_create_request request = KMIP_CREATE_REQUEST_INIT;
     request.object_type = KMIP_OBJECT_TYPE_SYMMETRIC_KEY;
     request.attributes = attributes;
-    kmip_create_response created = {0};
+    kmip_create_response created = KMIP_CREATE_RESPONSE_INIT;
     if (!GO(s, "Create", kmip_create, &request, &created)) {
         return false;
     }
@@ -845,7 +845,7 @@ static bool vendor_attribute(session *s, const void *argument)
     asked.unique_identifier.text = id;
     asked.attribute_references.items = references;
     asked.attribute_references.count = 1;
-    kmip_get_attributes_response answer = {0};
+    kmip_get_attributes_response answer = KMIP_GET_ATTRIBUTES_RESPONSE_INIT;
     if (!GO(s, "Get Attributes", kmip_get_attributes, &asked, &answer)) {
         return false;
     }
@@ -873,7 +873,7 @@ static bool credential_in_header(session *s, const void *argument)
     kmip_query_request request = KMIP_QUERY_REQUEST_INIT;
     request.query_functions.items = functions;
     request.query_functions.count = 1;
-    kmip_query_response answer = {0};
+    kmip_query_response answer = KMIP_QUERY_RESPONSE_INIT;
     bool answered = GO(s, "Query", kmip_query, &request, &answer);
     /* The next check does not inherit the credential. */
     session_reconnect(s);
@@ -897,7 +897,7 @@ static bool nonce_from_client(session *s, const void *argument)
     request.cryptographic_parameters =
         kit_mode(s, KMIP_CRYPTOGRAPHIC_ALGORITHM_AES, KMIP_BLOCK_CIPHER_MODE_GCM, 0);
     request.iv_counter_nonce = iv;
-    kmip_encrypt_response encrypted = {0};
+    kmip_encrypt_response encrypted = KMIP_ENCRYPT_RESPONSE_INIT;
     if (!GO(s, "Encrypt", kmip_encrypt, &request, &encrypted)) {
         return false;
     }
@@ -931,7 +931,7 @@ static bool additional_data(session *s, const void *argument)
     request.cryptographic_parameters =
         kit_mode(s, KMIP_CRYPTOGRAPHIC_ALGORITHM_AES, KMIP_BLOCK_CIPHER_MODE_GCM, 0);
     request.authenticated_encryption_additional_data = aad;
-    kmip_encrypt_response encrypted = {0};
+    kmip_encrypt_response encrypted = KMIP_ENCRYPT_RESPONSE_INIT;
     if (!GO(s, "Encrypt", kmip_encrypt, &request, &encrypted)) {
         return false;
     }
@@ -959,7 +959,7 @@ static bool additional_data(session *s, const void *argument)
     again.iv_counter_nonce = iv;
     again.authenticated_encryption_tag = tag;
     again.authenticated_encryption_additional_data = text_bytes("another header");
-    kmip_decrypt_response decrypted = {0};
+    kmip_decrypt_response decrypted = KMIP_DECRYPT_RESPONSE_INIT;
     if (GO(s, "Decrypt with other additional data", kmip_decrypt, &again, &decrypted)) {
         return fail_wrong(s, "Decrypt accepted other additional data");
     }
@@ -982,7 +982,7 @@ static bool hash_in_parts(session *s, const void *argument)
     first_request.cryptographic_parameters = parameters;
     first_request.data = data_of(text_bytes("a"));
     first_request.init_indicator = &YES;
-    kmip_hash_response first = {0};
+    kmip_hash_response first = KMIP_HASH_RESPONSE_INIT;
     if (!GO(s, "Hash (Init)", kmip_hash, &first_request, &first)) {
         return false;
     }
@@ -994,7 +994,7 @@ static bool hash_in_parts(session *s, const void *argument)
     middle_request.cryptographic_parameters = parameters;
     middle_request.data = data_of(text_bytes("b"));
     middle_request.correlation_value = correlation;
-    kmip_hash_response middle = {0};
+    kmip_hash_response middle = KMIP_HASH_RESPONSE_INIT;
     if (!GO(s, "Hash (middle)", kmip_hash, &middle_request, &middle)) {
         return false;
     }
@@ -1003,7 +1003,7 @@ static bool hash_in_parts(session *s, const void *argument)
     last_request.data = data_of(text_bytes("c"));
     last_request.correlation_value = correlation;
     last_request.final_indicator = &YES;
-    kmip_hash_response last = {0};
+    kmip_hash_response last = KMIP_HASH_RESPONSE_INIT;
     if (!GO(s, "Hash (Final)", kmip_hash, &last_request, &last)) {
         return false;
     }
@@ -1032,7 +1032,7 @@ static bool mac_in_parts(session *s, const void *argument)
     first_request.data = data_of(text_bytes("one "));
     first_request.cryptographic_parameters = parameters;
     first_request.init_indicator = &YES;
-    kmip_mac_response first = {0};
+    kmip_mac_response first = KMIP_MAC_RESPONSE_INIT;
     if (!GO(s, "MAC (Init)", kmip_mac, &first_request, &first)) {
         return false;
     }
@@ -1045,7 +1045,7 @@ static bool mac_in_parts(session *s, const void *argument)
     middle_request.data = data_of(text_bytes("two "));
     middle_request.cryptographic_parameters = parameters;
     middle_request.correlation_value = correlation;
-    kmip_mac_response middle = {0};
+    kmip_mac_response middle = KMIP_MAC_RESPONSE_INIT;
     if (!GO(s, "MAC (middle)", kmip_mac, &middle_request, &middle)) {
         return false;
     }
@@ -1055,7 +1055,7 @@ static bool mac_in_parts(session *s, const void *argument)
     last_request.cryptographic_parameters = parameters;
     last_request.correlation_value = correlation;
     last_request.final_indicator = &YES;
-    kmip_mac_response last = {0};
+    kmip_mac_response last = KMIP_MAC_RESPONSE_INIT;
     if (!GO(s, "MAC (Final)", kmip_mac, &last_request, &last)) {
         return false;
     }
@@ -1094,7 +1094,7 @@ static bool cipher_in_parts(session *s, const void *argument)
     first_request.cryptographic_parameters = parameters;
     first_request.iv_counter_nonce = iv;
     first_request.init_indicator = &YES;
-    kmip_encrypt_response first = {0};
+    kmip_encrypt_response first = KMIP_ENCRYPT_RESPONSE_INIT;
     if (!GO(s, "Encrypt (Init)", kmip_encrypt, &first_request, &first)) {
         return false;
     }
@@ -1108,7 +1108,7 @@ static bool cipher_in_parts(session *s, const void *argument)
     last_request.cryptographic_parameters = parameters;
     last_request.correlation_value = first.correlation_value;
     last_request.final_indicator = &YES;
-    kmip_encrypt_response last = {0};
+    kmip_encrypt_response last = KMIP_ENCRYPT_RESPONSE_INIT;
     if (!GO(s, "Encrypt (Final)", kmip_encrypt, &last_request, &last)) {
         return false;
     }
@@ -1133,7 +1133,7 @@ static bool cipher_in_parts(session *s, const void *argument)
     first_back.cryptographic_parameters = parameters;
     first_back.iv_counter_nonce = iv;
     first_back.init_indicator = &YES;
-    kmip_decrypt_response first_plain = {0};
+    kmip_decrypt_response first_plain = KMIP_DECRYPT_RESPONSE_INIT;
     if (!GO(s, "Decrypt (Init)", kmip_decrypt, &first_back, &first_plain)) {
         return false;
     }
@@ -1147,7 +1147,7 @@ static bool cipher_in_parts(session *s, const void *argument)
     last_back.cryptographic_parameters = parameters;
     last_back.correlation_value = first_plain.correlation_value;
     last_back.final_indicator = &YES;
-    kmip_decrypt_response last_plain = {0};
+    kmip_decrypt_response last_plain = KMIP_DECRYPT_RESPONSE_INIT;
     if (!GO(s, "Decrypt (Final)", kmip_decrypt, &last_back, &last_plain)) {
         return false;
     }
@@ -1943,7 +1943,7 @@ static bool compressed_point(session *s, const void *argument)
     request.unique_identifier.text = public_id;
     request.key_format_type = KMIP_KEY_FORMAT_TYPE_TRANSPARENT_EC_PUBLIC_KEY;
     request.key_compression_type = c->compression;
-    kmip_get_response got = {0};
+    kmip_get_response got = KMIP_GET_RESPONSE_INIT;
     if (!GO(s, "Get", kmip_get, &request, &got)) {
         return false;
     }
@@ -2055,7 +2055,7 @@ static bool import_pkcs12(session *s, kmip_bytes archive, const char *linked,
     request.object_type = KMIP_OBJECT_TYPE_PRIVATE_KEY;
     request.attributes = attributes;
     request.object = object;
-    kmip_import_response answer = {0};
+    kmip_import_response answer = KMIP_IMPORT_RESPONSE_INIT;
     if (!GO(s, "Import", kmip_import, &request, &answer)) {
         return false;
     }
@@ -2175,7 +2175,7 @@ static bool verify_with_certificate(session *s, const void *argument)
     request.cryptographic_parameters =
         kit_padded(s, KMIP_CRYPTOGRAPHIC_ALGORITHM_RSA, KMIP_PADDING_METHOD_PKCS1_V1_5,
                    KMIP_HASHING_ALGORITHM_SHA_256);
-    kmip_signature_verify_response verified = {0};
+    kmip_signature_verify_response verified = KMIP_SIGNATURE_VERIFY_RESPONSE_INIT;
     if (!GO(s, "Signature Verify", kmip_signature_verify, &request, &verified)) {
         return false;
     }

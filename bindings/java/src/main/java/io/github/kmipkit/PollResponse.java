@@ -35,6 +35,7 @@ public record PollResponse(
 
     /** The layout of {@code kmip_poll_response}. */
     static final StructLayout LAYOUT = Layouts.struct("kmip_poll_response",
+        JAVA_LONG.withName("size"),
         ADDRESS.withName("owner"),
         Structs.KMIP_ITEM_LIST.withName("fields"),
         Structs.KMIP_BYTES.withName("raw_ttlv"),

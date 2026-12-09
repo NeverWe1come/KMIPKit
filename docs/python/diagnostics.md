@@ -183,6 +183,8 @@ response object: the trace has it, since each message is traced before it
 is read. `client.send_raw(request)` returns the payload of a response as an
 item without reading it, for a server that answers what KMIP does not say:
 every attribute is in it, whatever `unreadable_attributes` says.
+`await pool.send_raw(request)` of an `AsyncPool` does the same without
+blocking.
 
 ## The versions in use
 

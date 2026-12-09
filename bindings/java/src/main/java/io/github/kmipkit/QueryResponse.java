@@ -63,6 +63,7 @@ public record QueryResponse(
 
     /** The layout of {@code kmip_query_response}. */
     static final StructLayout LAYOUT = Layouts.struct("kmip_query_response",
+        JAVA_LONG.withName("size"),
         ADDRESS.withName("owner"),
         Structs.KMIP_U32_LIST.withName("operations"),
         Structs.KMIP_U32_LIST.withName("object_types"),

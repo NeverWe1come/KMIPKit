@@ -184,6 +184,7 @@ def _results(results: int, receipts: list[tuple[int, Request[Any]]]) -> BatchRes
     for receipt, request in receipts:
         response_class = request._RESPONSE
         c_response = response_class._C()
+        c_response.size = sizeof(response_class._C)  # as its _INIT macro sets it
         error = c_void_p()
         status = c.kmip_batch_get(
             results, receipt, request.OPERATION, byref(c_response), byref(error)

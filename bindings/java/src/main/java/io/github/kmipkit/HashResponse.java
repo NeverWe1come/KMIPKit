@@ -36,6 +36,7 @@ public record HashResponse(
 
     /** The layout of {@code kmip_hash_response}. */
     static final StructLayout LAYOUT = Layouts.struct("kmip_hash_response",
+        JAVA_LONG.withName("size"),
         ADDRESS.withName("owner"),
         Structs.KMIP_BYTES.withName("data"),
         Structs.KMIP_BYTES.withName("correlation_value"),

@@ -16,6 +16,7 @@ use crate::ttlv::{self, Limits};
 /// How messages are written on the connection. Every KMIP server speaks TTLV;
 /// JSON and XML are optional profiles.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub enum Encoding {
     /// The binary encoding of the specification (*Message Encoding*).
     #[default]

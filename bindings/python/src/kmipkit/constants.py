@@ -161,6 +161,10 @@ class Status(IntEnum):
     #: HTTP status other than 200 (a wrong path, a proxy that wants
     #: credentials), or something that is not HTTP.
     HTTP = 0xc
+    #: The listener was closed (`kmip_listener_close`) before or while
+    #: `kmip_listener_accept` waited for a server: not a failure, the end of accepting.
+    #: Nothing was sent.
+    LISTENER_CLOSED = 0xd
     #: The caller gave something the ABI cannot use: a null pointer where one
     #: is required, text that is not UTF-8, a number that names nothing.
     INVALID_ARGUMENT = 0x64

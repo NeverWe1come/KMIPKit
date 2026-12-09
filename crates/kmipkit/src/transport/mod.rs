@@ -119,7 +119,11 @@ impl<T: Transport + ?Sized> Transport for Box<T> {
 }
 
 /// A failure to exchange a message.
+///
+/// The enum is `#[non_exhaustive]`: a `match` on it needs a `_` arm, and a
+/// variant added later is not a breaking change.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum Error {
     /// A setting is not usable: an unreadable or invalid certificate or key
     /// file, a rejected cipher list...
@@ -155,6 +159,12 @@ pub enum Error {
     /// The server did not answer the HTTP request with a KMIP message: a
     /// status other than 200, or not HTTP at all.
     Http(String),
+    /// The [`Listener`](listener::Listener) was closed
+    /// ([`Listener::close`](listener::Listener::close)): what
+    /// [`accept`](listener::Listener::accept) returns from then on,
+    /// including an `accept` that was waiting. Not a failure: the end of
+    /// accepting.
+    ListenerClosed,
 }
 
 impl fmt::Display for Error {
@@ -169,6 +179,7 @@ impl fmt::Display for Error {
                 write!(f, "not a KMIP message in {}: {error}", encoding.name())
             }
             Error::Http(reason) => write!(f, "HTTP request failed: {reason}"),
+            Error::ListenerClosed => f.write_str("the listener was closed"),
         }
     }
 }
@@ -179,9 +190,11 @@ impl std::error::Error for Error {
             Error::Io(error) => Some(error),
             Error::Framing(error) => Some(error),
             Error::DecodeText { error, .. } => Some(error),
-            Error::Configuration(_) | Error::Handshake(_) | Error::Encoding(_) | Error::Http(_) => {
-                None
-            }
+            Error::Configuration(_)
+            | Error::Handshake(_)
+            | Error::Encoding(_)
+            | Error::Http(_)
+            | Error::ListenerClosed => None,
         }
     }
 }

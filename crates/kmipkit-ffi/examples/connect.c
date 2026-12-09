@@ -70,12 +70,12 @@ static kmip_status example(kmip_error **error)
 
     /*
      * A response is a structure the library fills. What its fields point to
-     * lives until kmip_response_free; starting from zero, freeing it is
-     * right whether the call worked or not.
+     * lives until kmip_response_free; starting from its _INIT macro, freeing
+     * it is right whether the call worked or not.
      */
     kmip_discover_versions_request discover = KMIP_DISCOVER_VERSIONS_REQUEST_INIT;
-    kmip_discover_versions_response versions = {0};
-    kmip_query_response answer = {0};
+    kmip_discover_versions_response versions = KMIP_DISCOVER_VERSIONS_RESPONSE_INIT;
+    kmip_query_response answer = KMIP_QUERY_RESPONSE_INIT;
     status = kmip_discover_versions(client, &discover, &versions, error);
     if (status != KMIP_STATUS_OK) {
         goto done;

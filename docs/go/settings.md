@@ -340,7 +340,7 @@ with the same fields as `CallOptions`, besides its own two
 | `HTTPS` | false: straight over TLS | Whether messages arrive as HTTPS `POST` requests, each in the encoding its `Content-Type` says. |
 | `HTTPSPath` | `/kmip` | The path of those requests. |
 | `Timeout` | 30 seconds | How long to wait for each read and write, and so for a server's next request. Negative waits for ever. |
-| `AcceptTimeout` | 0: for as long as it takes | How long `listener.Accept()` waits for a server to connect before it fails with `StatusTimeout`; the listener is still usable. Negative is the same as 0. |
+| `AcceptTimeout` | 0: 5 minutes | How long `listener.Accept()` waits for a server to connect before it fails with `StatusTimeout` (hint: "accept again"); the listener is still usable, and a loop that serves accepts again. Negative: for as long as it takes. `listener.Close()` interrupts the wait either way. |
 | `MaxMessageSize` | 16 MiB | The largest request read. |
 | `MaxDepth` | 64 levels | The most deeply nested request read. |
 | `InsecureAcceptAnyone` | false | Accepts any peer, with or without a certificate. Whoever reaches the port can then push keys to the program. Only for tests. |

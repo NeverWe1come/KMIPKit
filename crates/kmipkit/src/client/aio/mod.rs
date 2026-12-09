@@ -19,6 +19,7 @@ use crate::protocol::message::{RequestMessage, ResponseMessage};
 use crate::protocol::operations::{Operation, RawMessages};
 use crate::transport::aio::{AsyncHttpsTransport, AsyncTlsTransport, AsyncTransport};
 use crate::transport::{self, Received};
+use crate::ttlv::Ttlv;
 use crate::vendors::Product;
 
 /// A connection to a KMIP server that does not block a thread while it
@@ -164,6 +165,54 @@ impl Client {
         options: &CallOptions,
     ) -> Result<O::Response, Error> {
         self.send_one(request, options).await
+    }
+
+    /// Sends a request built by hand and returns the payload of the
+    /// response as the server sent it, without reading it: what
+    /// [`Client::send_raw`](crate::Client::send_raw) of the synchronous
+    /// client does, with the same guarantee. The payload is a *Response
+    /// Payload* structure with every field the server put in it: nothing is
+    /// taken out or rewritten, and [`UnreadableAttributes::Keep`] does not
+    /// set attributes apart here, whoever says it (the call, the connection
+    /// or its profile). Only the encoding is read: the settings of JSON and
+    /// XML still say how the message is written and read. The request is
+    /// checked and sent as always, and a refusal of the server is
+    /// [`Error::Server`] as always.
+    ///
+    /// ```no_run
+    /// # async fn example(client: &mut kmipkit::aio::Client) -> Result<(), kmipkit::Error> {
+    /// use kmipkit::client::CallOptions;
+    /// use kmipkit::protocol::operations::GetAttributesRequest;
+    /// use kmipkit::protocol::Identifier;
+    ///
+    /// let request = GetAttributesRequest {
+    ///     unique_identifier: Some(Identifier::from("1")),
+    ///     attribute_references: Vec::new(),
+    /// };
+    /// let payload = client.send_raw(&request, &CallOptions::new()).await?;
+    /// for field in payload.children() {
+    ///     println!("{}", field.tag);
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn send_raw<O: Operation>(
+        &mut self,
+        request: &O,
+        options: &CallOptions,
+    ) -> Result<Ttlv, Error> {
+        let result = self.exchange_raw(request, options).await;
+        self.core.traced(result)
+    }
+
+    async fn exchange_raw<O: Operation>(
+        &mut self,
+        request: &O,
+        options: &CallOptions,
+    ) -> Result<Ttlv, Error> {
+        let message = self.core.message(request, true, options)?;
+        let (response, _raw) = self.round_trip(&message, &options.settings).await?;
+        self.core.payload::<O>(&response)
     }
 
     /// Checks a request built by hand without sending it: what

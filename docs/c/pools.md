@@ -58,7 +58,7 @@ static void *worker(void *argument)
         }
         /* One unit of work with it, as with any other client. */
         kmip_discover_versions_request request = KMIP_DISCOVER_VERSIONS_REQUEST_INIT;
-        kmip_discover_versions_response response = {0};
+        kmip_discover_versions_response response = KMIP_DISCOVER_VERSIONS_RESPONSE_INIT;
         kmip_discover_versions(client, &request, &response, NULL);
         kmip_response_free(&response);
         /* Back to the pool, still connected. */
@@ -218,6 +218,7 @@ The rules a completion function lives by:
 | `kmip_async_pool_version` | The KMIP version the pool speaks. |
 | `kmip_async_pool_size`, `kmip_async_pool_idle`, `kmip_async_pool_in_flight` | How many connections it may have, how many are open and free, and how many requests wait for their answer. |
 | `kmip_async_send`, `kmip_async_send_with` | What every `kmip_async_<operation>` calls: the operation as a number, and with a `kmip_call` ([more than the fields of a request](messages.md#more-than-the-fields-of-a-request)). |
+| `kmip_async_send_raw` | `kmip_send_raw` through the pool: the completion's `response` is the payload as the server sent it, a `const kmip_item *` lent for the call ([diagnostics](diagnostics.md#the-payload-as-the-server-wrote-it)). |
 | `kmip_async_request_validate`, `kmip_async_request_preview` | Check and describe a request as the pool would send it ([diagnostics](diagnostics.md#checking-and-seeing-a-request-before-sending-it)). They wait for a connection of the pool, without sending anything on it. |
 | `kmip_async_batch_new`, `kmip_async_batch_send` | A batch through the pool ([batches](batches.md#without-waiting)). |
 

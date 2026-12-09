@@ -796,9 +796,9 @@ fn go_structure(
          \tc := (*{c_type})(a.alloc(C.sizeof_kmip_{}_{kind}))",
         operation.snake
     );
-    if !response {
-        let _ = writeln!(out, "\tc.size = C.sizeof_kmip_{}_{kind}", operation.snake);
-    }
+    // Every structure starts with its size, a response too (the library
+    // writes only the fields that fit in it).
+    let _ = writeln!(out, "\tc.size = C.sizeof_kmip_{}_{kind}", operation.snake);
     for field in fields {
         let value = format!("r.{}", field.go_name);
         let _ = writeln!(
@@ -840,8 +840,10 @@ fn go_structure(
     let _ = writeln!(
         out,
         "func (*{name}) newC(a *arena) unsafe.Pointer {{\n\
-         \treturn a.alloc(C.sizeof_kmip_{}_{kind})\n}}\n",
-        operation.snake
+         \tc := (*{c_type})(a.alloc(C.sizeof_kmip_{snake}_{kind}))\n\
+         \tc.size = C.sizeof_kmip_{snake}_{kind}\n\
+         \treturn unsafe.Pointer(c)\n}}\n",
+        snake = operation.snake
     );
 
     let _ = writeln!(

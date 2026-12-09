@@ -21,7 +21,7 @@ the Go package: the same steps, the same output. The guide of the package is
 | [`async_pool`](async_pool/main.go) | The asynchronous pool: many requests in flight, collected from a channel. |
 | [`profiles`](profiles/main.go) | Two servers that need different things, with the same code: one as KMIP says, one with its server profile (Cosmian KMS 5.30.0); one request with a setting of its own. |
 | [`diagnostics`](diagnostics/main.go) | Trace the messages, preview and validate a request before sending it, read the hint of an error. |
-| [`listener`](listener/main.go) | Be the end a server connects to: accept its connections and answer its *Put* and *Notify*. Runs until stopped; uses nothing of the others. |
+| [`listener`](listener/main.go) | Be the end a server connects to: accept its connections and answer its *Put* and *Notify*. Runs until stopped (five minutes with no server is `StatusTimeout`, and it accepts again; `StatusListenerClosed` ends it); uses nothing of the others. |
 
 ## Building them
 

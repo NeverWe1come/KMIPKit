@@ -412,6 +412,9 @@ fn write_enum(out: &mut String, table: &Table, doc: &str) -> Result<String, Stri
 
     let _ = writeln!(out, "/// {doc}");
     let _ = writeln!(out, "#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]");
+    // A later version of KMIP adds values: a `match` outside the crate
+    // needs a `_` arm, so that adding them is not a breaking change.
+    let _ = writeln!(out, "#[non_exhaustive]");
     let _ = writeln!(out, "pub enum {type_name} {{");
     for (entry, variant) in table.entries.values().zip(&variants) {
         let _ = writeln!(

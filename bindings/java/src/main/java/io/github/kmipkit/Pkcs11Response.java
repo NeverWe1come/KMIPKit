@@ -42,6 +42,7 @@ public record Pkcs11Response(
 
     /** The layout of {@code kmip_pkcs11_response}. */
     static final StructLayout LAYOUT = Layouts.struct("kmip_pkcs11_response",
+        JAVA_LONG.withName("size"),
         ADDRESS.withName("owner"),
         ADDRESS.withName("interface"),
         JAVA_INT.withName("function"),

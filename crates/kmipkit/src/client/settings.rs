@@ -27,6 +27,7 @@ use super::Error;
 
 /// How KMIP's tags are written in JSON and XML.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+#[non_exhaustive]
 pub enum TagNames {
     /// By name (`"ActivationDate"`), as the examples and test cases of KMIP
     /// do.
@@ -40,6 +41,7 @@ pub enum TagNames {
 
 /// How the values of KMIP's enumerations are written in JSON and XML.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+#[non_exhaustive]
 pub enum EnumerationNames {
     /// By name (`"SymmetricKey"`, `"SHA_256"`), as the examples and test
     /// cases of KMIP do.
@@ -53,6 +55,7 @@ pub enum EnumerationNames {
 /// How a mask (*Cryptographic Usage Mask*, *Storage Status Mask*...) is
 /// written in JSON and XML.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+#[non_exhaustive]
 pub enum MaskNames {
     /// By the names of its bits (`"Encrypt|Decrypt"` in JSON,
     /// `"Encrypt Decrypt"` in XML), as every mask of KMIP's test cases is.
@@ -65,6 +68,7 @@ pub enum MaskNames {
 
 /// How the items of vendors are written in JSON and XML.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+#[non_exhaustive]
 pub enum ExtensionNames {
     /// In hexadecimal, as the KMIP Profiles say for what they give no name
     /// to. Every server must read it.
@@ -81,6 +85,7 @@ pub enum ExtensionNames {
 /// Date-Time Extended and Boolean values. XML Schema gives each of those
 /// one form, so XML does not change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+#[non_exhaustive]
 pub enum JsonNumbers {
     /// As JSON numbers and booleans (`10`, `true`); a Long Integer beyond
     /// ±2^52, which a JSON number cannot hold exactly, is a hexadecimal
@@ -94,6 +99,7 @@ pub enum JsonNumbers {
 
 /// How Date-Time values are written in JSON. XML has one form.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+#[non_exhaustive]
 pub enum JsonDateTimes {
     /// As ISO 8601 text in UTC (`"2001-01-01T10:00:00+00:00"`).
     #[default]
@@ -104,6 +110,7 @@ pub enum JsonDateTimes {
 
 /// Whether a structure is written with its type in JSON and XML.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+#[non_exhaustive]
 pub enum StructureTypes {
     /// Without it: the KMIP Profiles make it optional, and the messages of
     /// their test cases leave it out.
@@ -116,6 +123,7 @@ pub enum StructureTypes {
 
 /// Whether the root element of an XML message is in KMIP's namespace.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+#[non_exhaustive]
 pub enum XmlNamespace {
     /// In no namespace, as the messages of KMIP's test cases are.
     #[default]
@@ -129,6 +137,7 @@ pub enum XmlNamespace {
 /// How strictly a response in JSON or XML is read. Whatever this says,
 /// every form the KMIP Profiles define is read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+#[non_exhaustive]
 pub enum TextReading {
     /// Two forms the Profiles do not define are read too: an enumeration
     /// value or mask bit whose name differs from KMIP's only in underscores
@@ -147,6 +156,7 @@ pub enum TextReading {
 /// one that does not exist in the KMIP version of the response, or is not
 /// encoded as KMIP defines.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+#[non_exhaustive]
 pub enum UnreadableAttributes {
     /// The response fails ([`Error::InvalidResponse`], or
     /// [`Error::UnreadableAttributes`] when the rest could be read): it is
@@ -162,6 +172,7 @@ pub enum UnreadableAttributes {
 /// What the agreement on the KMIP version (*Discover Versions*, asked in
 /// the newest version first) makes of an answer it cannot read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+#[non_exhaustive]
 pub enum Negotiation {
     /// It counts as a refusal of the version the question was asked in,
     /// and the next version is tried. A server that speaks KMIP answers a

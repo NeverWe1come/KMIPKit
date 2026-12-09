@@ -33,8 +33,8 @@ from . import _convert, _ffi, _library
 from ._life import Life
 from ._values import set_field
 from .constants import EndpointRole, ResultReason, ServeEnd
-from .errors import check
-from .item import Naming, _take_buffer, _take_string
+from .errors import ListenerClosed, check
+from .item import Naming, _new_buffer, _take_buffer, _take_string
 from .operations import NotifyRequest, PutRequest, QueryRequest, QueryResponse
 
 _log = logging.getLogger("kmipkit")
@@ -110,6 +110,7 @@ class _Functions:
         self.answer = _convert.Keep()
         fields: dict[str, Any] = {name: kind for name, kind, *_ in _ffi.kmip_handler._fields_}
         self.c = _ffi.kmip_handler()
+        self.c.size = sizeof(_ffi.kmip_handler)
         if _defines(handler, "on_put"):
             self.c.on_put = fields["on_put"](self._put)
         if _defines(handler, "on_notify"):
@@ -202,7 +203,7 @@ def respond(handler: Handler, request: bytes) -> tuple[bytes, EndpointRole]:
     functions = _Functions(handler)
     keep = _convert.Keep()
     given = keep.data(request, True, "request")
-    reply = _ffi.kmip_buffer()
+    reply = _new_buffer()
     role = c_uint32()
     error = c_void_p()
     try:
@@ -245,7 +246,9 @@ class ListenerOptions:
         accept_timeout_ms: How long `Listener.accept` waits for a server to
             connect, in milliseconds, before it raises `TimeoutFailure`
             (no other failure of `accept` does); the listener is still
-            usable. 0, the default, or negative: for as long as it takes.
+            usable: a loop that serves accepts again. 0, the default: 5
+            minutes; negative: for as long as it takes. `Listener.close`
+            interrupts the wait either way.
         max_message_size: The largest message accepted, in bytes. 0: the default.
         max_depth: The deepest nesting accepted. 0: the default.
         naming: How the responses are written in JSON and XML, how strictly
@@ -336,7 +339,7 @@ class Connection:
     @property
     def peer_certificate(self) -> bytes | None:
         """The certificate the server presented, in DER, or None."""
-        out = _ffi.kmip_buffer()
+        out = _new_buffer()
         with self._life.call() as handle:
             _lib().kmip_connection_peer_certificate(handle, byref(out))
         found = _take_buffer(out)
@@ -365,12 +368,22 @@ class Connection:
 class Listener:
     """A port servers connect to. Several threads may use it at once.
 
-    `close` waits for the calls in progress: an `accept` returns only when a
-    server connects (or its handshake fails), or when the
-    `ListenerOptions.accept_timeout_ms` passes, so closing a listener another
-    thread is accepting on waits until then. Nothing else interrupts an
-    accept: a thread that must be able to stop accepts with a timeout and
-    looks, after each `TimeoutFailure`, whether it should.
+    `accept` waits for `ListenerOptions.accept_timeout_ms` (5 minutes unless
+    told otherwise) and then raises `TimeoutFailure`: nothing is wrong, and a
+    loop that serves accepts again. `close`, from any thread, interrupts an
+    `accept` that waits within a few milliseconds: it raises
+    `ListenerClosed`, and so does every `accept` after it, which is where
+    such a loop ends::
+
+        while True:
+            try:
+                connection = listener.accept()
+            except kmipkit.TimeoutFailure:
+                continue  # nobody connected in the accept timeout: accept again
+            except kmipkit.ListenerClosed:
+                break  # another thread closed it: the end
+            with connection:
+                connection.serve(handler)
     """
 
     def __init__(self, options: ListenerOptions) -> None:
@@ -398,17 +411,35 @@ class Listener:
         """Waits for a server to connect and does the TLS handshake with it.
 
         Raises `TimeoutFailure` if no server connected within
-        `ListenerOptions.accept_timeout_ms`; the listener is still usable."""
+        `ListenerOptions.accept_timeout_ms` (5 minutes by default); the
+        listener is still usable: accept again. Raises `ListenerClosed` once
+        the listener is closed, before or while this waits: the end of
+        accepting."""
         connection = c_void_p()
         error = c_void_p()
-        with self._life.call() as handle:
-            status = _lib().kmip_listener_accept(handle, byref(connection), byref(error))
+        try:
+            with self._life.call() as handle:
+                status = _lib().kmip_listener_accept(handle, byref(connection), byref(error))
+        except ValueError:
+            # The only ValueError here is the one of a closed listener.
+            raise _closed() from None
         check(status, error)
         assert connection.value is not None
         return Connection(connection.value, self)
 
     def close(self) -> None:
-        """Stops listening, after the calls in progress (see the class)."""
+        """Stops listening: an `accept` that waits, in any thread, is
+        interrupted within a few milliseconds (it raises `ListenerClosed`),
+        this waits for it to return, and the port is released. Every
+        `accept` after it raises the same. The connections already accepted
+        are not touched. Closing twice does nothing."""
+        try:
+            with self._life.call() as handle:
+                # Interrupts the accepts in progress, so that closing, which
+                # waits for them, does not wait long.
+                _lib().kmip_listener_close(handle)
+        except ValueError:
+            pass  # closed already, or being closed
         self._life.close()
         self._finalizer.detach()
 
@@ -417,6 +448,19 @@ class Listener:
 
     def __exit__(self, *exception: object) -> None:
         self.close()
+
+
+def _closed() -> ListenerClosed:
+    """What an accept on a closed listener raises, as the library says it."""
+    from .constants import Status
+
+    return ListenerClosed(
+        "the listener was closed",
+        kind=Status.LISTENER_CLOSED,
+        hint="the listener was closed (`Listener.close`): stop accepting. "
+        "To accept again, bind a new listener.",
+        nothing_was_sent=True,
+    )
 
 
 __all__ = ["Connection", "Handler", "Listener", "ListenerOptions", "Refusal", "respond"]

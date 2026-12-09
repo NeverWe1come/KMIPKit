@@ -54,6 +54,7 @@ use crate::ttlv::TagId;
 /// A tree that is not a valid KMIP message for its version, or a value that
 /// cannot be written in the requested version.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Error {
     /// An item has a different tag from the one expected at that place.
     WrongTag {

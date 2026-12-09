@@ -312,7 +312,7 @@ the system choose one, which `listener.port()` then says.
 | `encoding(Encoding)` | `TTLV` | The encoding of the messages, straight over TLS. |
 | `https(String)` | straight over TLS | Messages arrive as HTTPS `POST` requests to this path (null: `/kmip`), each in the encoding its `Content-Type` says. |
 | `timeout(Duration)` | 30 seconds | How long to wait for each read and write, and so for a server's next request. Negative waits for ever; zero is refused. |
-| `acceptTimeout(Duration)` | for as long as it takes | How long `listener.accept()` waits for a server to connect before it throws `TIMEOUT`; the listener is still usable. Negative waits for ever; zero is refused. |
+| `acceptTimeout(Duration)` | 5 minutes | How long `listener.accept()` waits for a server to connect before it throws `TIMEOUT` (hint: "accept again"); the listener is still usable, and a loop that serves accepts again. Negative waits for ever; zero is refused. `listener.close()` interrupts the wait either way. |
 | `maxMessageSize(long)` | 16 MiB | The largest request read. |
 | `maxDepth(long)` | 64 levels | The most deeply nested request read. |
 | `insecureAcceptAnyone(boolean)` | false | Accepts any peer, with or without a certificate. Whoever reaches the port can then push keys to the program. Only for tests. |

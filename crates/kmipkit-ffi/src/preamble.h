@@ -17,7 +17,7 @@
  *
  *       kmip_error *error = NULL;
  *       kmip_get_request request = KMIP_GET_REQUEST_INIT;
- *       kmip_get_response response = {0};
+ *       kmip_get_response response = KMIP_GET_RESPONSE_INIT;
  *       request.unique_identifier.text = "a-key";
  *       if (kmip_get(client, &request, &response, &error) == KMIP_STATUS_OK) {
  *           ... response.object ...
@@ -34,11 +34,24 @@
  *
  * THE RULES
  *
- *   Structures the caller fills (requests, options) start with their size:
- *   always start from the _INIT macro, which sets it and leaves the rest at
- *   zero. Zero or null means "not given": the library's default, or an
- *   optional field that is absent. For an optional number or boolean, which
- *   has no spare value, the field is a pointer: null if absent.
+ *   Every structure the caller allocates starts with its size, so that the
+ *   library can grow it: those the caller fills (requests, options,
+ *   kmip_retry, kmip_vendor, kmip_transport, kmip_handler) and those the
+ *   library fills (responses, kmip_settings, kmip_buffer). Always start
+ *   from the _INIT macro, which sets it and leaves the rest at zero; each
+ *   element of an array of kmip_vendor has it too. Only the values held
+ *   inside another structure (kmip_bytes, kmip_id, kmip_data, the lists)
+ *   have none: they grow with the structure that holds them.
+ *   The library reads, and writes, only as many bytes as `size` says: a
+ *   field a structure of an older header does not have is taken as zero
+ *   when read, and is not written. A size that is not set (0, as {0}
+ *   leaves it) is refused with KMIP_STATUS_INVALID_ARGUMENT. Zero or null
+ *   means "not given": the library's default, or an optional field that is
+ *   absent. For an optional number or boolean, which has no spare value,
+ *   the field is a pointer: null if absent. The structures the library
+ *   makes and lends (kmip_event, kmip_profile_entry, a response given to a
+ *   completion) have their size set by it, which says which fields they
+ *   have.
  *
  *   What the caller gives is only read during the call. Nothing given is
  *   kept, except where a function says it takes ownership (kmip_item_add,
@@ -48,8 +61,8 @@
  *
  *   What the library gives belongs to an object the caller frees:
  *     - the fields of a response, to the response: kmip_response_free. A
- *       response starts at zero ({0}), so that freeing it is right whether
- *       the call filled it or not;
+ *       response starts from its _INIT macro, so that freeing it is right
+ *       whether the call filled it or not;
  *     - a kmip_buffer: kmip_buffer_free; a char *: kmip_string_free;
  *     - a const pointer returned by a getter, to the object it was got from.
  *   What a function of the caller is called with (an event, a response, an

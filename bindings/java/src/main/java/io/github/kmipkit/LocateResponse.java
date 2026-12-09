@@ -36,6 +36,7 @@ public record LocateResponse(
 
     /** The layout of {@code kmip_locate_response}. */
     static final StructLayout LAYOUT = Layouts.struct("kmip_locate_response",
+        JAVA_LONG.withName("size"),
         ADDRESS.withName("owner"),
         ADDRESS.withName("located_items"),
         Structs.KMIP_ID_LIST.withName("unique_identifiers"),

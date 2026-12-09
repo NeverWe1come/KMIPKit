@@ -305,6 +305,10 @@ payload = client.send_raw(request)        # the payload of the response as an It
 | `validate_request(request, call=None)` | Every check `send` makes before sending, and nothing sent ([diagnostics](diagnostics.md#checking-and-seeing-a-request-before-sending-it)). |
 | `preview_request(request, call=None)` | The whole message as text, without the values that may be secret. Nothing sent. |
 
+`AsyncPool` has the same four, as coroutines: `await pool.send_raw(request,
+call)` gives the payload with the same guarantee, nothing set apart
+whatever `unreadable_attributes` says.
+
 `kmipkit.operations.REQUESTS` maps the number of every operation
 (`Operation.GET`) to its request class, and every request class has its
 operation as `OPERATION`.

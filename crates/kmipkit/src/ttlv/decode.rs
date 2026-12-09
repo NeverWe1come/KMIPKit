@@ -6,7 +6,16 @@ use super::{HEADER_LEN, InvalidTag, TagId, Ttlv, Value, padding};
 use crate::spec::{Enumeration, ItemType};
 
 /// Bounds that protect the decoder against hostile or broken input.
+///
+/// It is `#[non_exhaustive]`, so that a bound added later is not a breaking
+/// change: start from `Limits::default()` and change the fields wanted.
+///
+/// ```
+/// let mut limits = kmipkit::ttlv::Limits::default();
+/// limits.max_message_size = 1024 * 1024;
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Limits {
     /// Largest accepted message, in bytes, including its header.
     pub max_message_size: usize,
@@ -62,6 +71,7 @@ pub fn message_length(header: &[u8; HEADER_LEN], limits: &Limits) -> Result<usiz
 
 /// Error returned by the decoder: what went wrong and where.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct DecodeError {
     /// Byte offset in the input where the problem was found.
     pub offset: usize,
@@ -71,6 +81,7 @@ pub struct DecodeError {
 
 /// The kinds of [`DecodeError`].
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum DecodeErrorKind {
     /// The input ends in the middle of an item.
     Truncated,

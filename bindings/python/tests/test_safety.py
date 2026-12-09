@@ -294,16 +294,16 @@ def test_closing_a_pool_waits_for_a_get_in_progress() -> None:
     assert lines[2] == "after: the pool is closed"
 
 
-def test_closing_a_listener_waits_for_an_accept_in_progress(servers: Servers) -> None:
+def test_closing_a_listener_interrupts_and_waits_for_an_accept_in_progress(
+    servers: Servers,
+) -> None:
     output = clean(
         isolated(
             """
-            import socket
             _, ca, certificate, key = sys.argv[1:5]
             listener = Listener(ListenerOptions(
                 address="127.0.0.1:0", certificate_file=certificate, key_file=key, ca_file=ca,
                 timeout_ms=2000))
-            port = listener.port
             out = []
             def accept():
                 try:
@@ -313,30 +313,26 @@ def test_closing_a_listener_waits_for_an_accept_in_progress(servers: Servers) ->
             accepting = threading.Thread(target=accept)
             accepting.start()
             time.sleep(0.3)
-            closed = threading.Event()
-            def close():
-                listener.close()
-                closed.set()
-            threading.Thread(target=close).start()
-            time.sleep(0.3)
-            print("closed while accepting:", closed.is_set())
-            # Someone connects and goes: the accept returns, then the close.
-            socket.create_connection(("127.0.0.1", port)).close()
+            # Closing interrupts the accept, and frees the listener only once
+            # the call of the library has returned (the Life of the listener
+            # waits for it): the thread is then done within moments.
+            started = time.monotonic()
+            listener.close()
             accepting.join(10)
-            print("closed after:", closed.wait(10))
+            print("interrupted at once:", time.monotonic() - started < 1.0)
             print([type(o).__name__ for o in out])
             try:
                 listener.accept()
-            except ValueError as error:
-                print("after:", error)
+            except kmipkit.ListenerClosed as error:
+                print("after:", error.message)
             """,
             servers,
         )
     )
     lines = output.splitlines()
-    assert lines[:2] == ["closed while accepting: False", "closed after: True"]
-    assert "Connection" not in lines[2]
-    assert lines[3] == "after: the listener is closed"
+    assert lines[0] == "interrupted at once: True"
+    assert lines[1] == "['ListenerClosed']"
+    assert lines[2] == "after: the listener was closed"
 
 
 def test_a_life_waits_for_its_calls() -> None:

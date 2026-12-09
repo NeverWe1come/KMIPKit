@@ -24,7 +24,7 @@ static kmip_status print_state(kmip_client *client, const char *key, kmip_error 
     request.unique_identifier.text = key;
     request.attribute_references.items = wanted;
     request.attribute_references.count = 1;
-    kmip_get_attributes_response read = {0};
+    kmip_get_attributes_response read = KMIP_GET_ATTRIBUTES_RESPONSE_INIT;
     kmip_status status = kmip_get_attributes(client, &request, &read, error);
     if (status == KMIP_STATUS_OK) {
         uint32_t value = 0;
@@ -69,7 +69,7 @@ static kmip_status example(kmip_client *client, kmip_error **error)
     kmip_create_request create = KMIP_CREATE_REQUEST_INIT;
     create.object_type = KMIP_OBJECT_TYPE_SYMMETRIC_KEY;
     create.attributes = attributes;
-    kmip_create_response created = {0};
+    kmip_create_response created = KMIP_CREATE_RESPONSE_INIT;
     status = kmip_create(client, &create, &created, error);
     /* What a request points to is only read during the call. */
     kmip_attributes_free(attributes);
@@ -90,7 +90,7 @@ static kmip_status example(kmip_client *client, kmip_error **error)
     kmip_attributes_add_name(named, name, KMIP_NAME_TYPE_UNINTERPRETED_TEXT_STRING);
     kmip_locate_request locate = KMIP_LOCATE_REQUEST_INIT;
     locate.attributes = named;
-    kmip_locate_response found = {0};
+    kmip_locate_response found = KMIP_LOCATE_RESPONSE_INIT;
     status = kmip_locate(client, &locate, &found, error);
     kmip_attributes_free(named);
     if (status != KMIP_STATUS_OK) {
@@ -104,7 +104,7 @@ static kmip_status example(kmip_client *client, kmip_error **error)
     /* 3. Activate: from now on the key can be used. */
     kmip_activate_request activate = KMIP_ACTIVATE_REQUEST_INIT;
     activate.unique_identifier.text = key;
-    kmip_activate_response activated = {0};
+    kmip_activate_response activated = KMIP_ACTIVATE_RESPONSE_INIT;
     status = kmip_activate(client, &activate, &activated, error);
     if (status != KMIP_STATUS_OK) {
         goto done;
@@ -121,7 +121,7 @@ static kmip_status example(kmip_client *client, kmip_error **error)
      */
     kmip_re_key_request re_key = KMIP_RE_KEY_REQUEST_INIT;
     re_key.unique_identifier.text = key;
-    kmip_re_key_response replaced = {0};
+    kmip_re_key_response replaced = KMIP_RE_KEY_RESPONSE_INIT;
     status = kmip_re_key(client, &re_key, &replaced, error);
     if (status != KMIP_STATUS_OK) {
         goto done;
@@ -137,7 +137,7 @@ static kmip_status example(kmip_client *client, kmip_error **error)
         kmip_revoke_request revoke = KMIP_REVOKE_REQUEST_INIT;
         revoke.unique_identifier.text = both[i];
         revoke.revocation_reason = reason;
-        kmip_revoke_response revoked = {0};
+        kmip_revoke_response revoked = KMIP_REVOKE_RESPONSE_INIT;
         /* The replacement may not have been activated by the server. */
         if (kmip_revoke(client, &revoke, &revoked, NULL) == KMIP_STATUS_OK) {
             kmip_response_free(&revoked);
@@ -146,7 +146,7 @@ static kmip_status example(kmip_client *client, kmip_error **error)
 
         kmip_destroy_request destroy = KMIP_DESTROY_REQUEST_INIT;
         destroy.unique_identifier.text = both[i];
-        kmip_destroy_response destroyed = {0};
+        kmip_destroy_response destroyed = KMIP_DESTROY_RESPONSE_INIT;
         status = kmip_destroy(client, &destroy, &destroyed, error);
         if (status == KMIP_STATUS_OK) {
             printf("destroyed %s\n", both[i]);

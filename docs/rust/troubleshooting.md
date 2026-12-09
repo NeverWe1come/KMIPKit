@@ -328,6 +328,9 @@ let payload = client.send_raw(&request, &CallOptions::new())?;
 println!("{}", kmipkit::codec::describe(&payload)); // byte strings hidden
 ```
 
+The asynchronous client has the same, `kmipkit::aio::Client::send_raw`,
+with the same guarantee: `client.send_raw(&request, &options).await`.
+
 These settings are off by default because the default is what KMIP says;
 the server's profile (`ClientBuilder::profile`) sets those it needs, and
 [profiles.md](../profiles.md) lists every point where servers differ.

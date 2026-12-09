@@ -368,6 +368,11 @@ pub(crate) mod put {
                 number: *index,
                 ..NO_ID
             },
+            _ => {
+                return Err(Failure::argument(
+                    "a form of identifier the C ABI has no kind for",
+                ));
+            }
         })
     }
 
@@ -584,6 +589,11 @@ pub(crate) mod put {
             }
             Some(Data::OutputOf(operation)) => other(KMIP_DATA_OUTPUT_OF, operation.value() as i32),
             Some(Data::Index(index)) => other(KMIP_DATA_INDEX, *index),
+            Some(_) => {
+                return Err(Failure::argument(
+                    "a form of data the C ABI has no kind for",
+                ));
+            }
             None => other(KMIP_DATA_BYTES, 0),
         })
     }

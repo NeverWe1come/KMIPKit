@@ -66,8 +66,8 @@ static kmip_status example(kmip_client *client, const char *wrapping_key, const 
     }
 
     kmip_item *wrapping = specification(client, wrapping_key);
-    kmip_get_response wrapped = {0};
-    kmip_get_response plain = {0};
+    kmip_get_response wrapped = KMIP_GET_RESPONSE_INIT;
+    kmip_get_response plain = KMIP_GET_RESPONSE_INIT;
 
     kmip_get_request get = KMIP_GET_REQUEST_INIT;
     get.unique_identifier.text = data_key;
@@ -110,7 +110,7 @@ static kmip_status example(kmip_client *client, const char *wrapping_key, const 
         goto done;
     }
     /* The bytes of the key, whatever the format the server sent it in. */
-    kmip_buffer bytes = {0};
+    kmip_buffer bytes = KMIP_BUFFER_INIT;
     status = kmip_object_key_bytes(plain.object, kmip_client_version(client), &bytes, error);
     if (status != KMIP_STATUS_OK) {
         goto done;

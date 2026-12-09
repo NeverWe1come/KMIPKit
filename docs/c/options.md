@@ -30,8 +30,11 @@ seconds of patience, and one repetition of the requests that only read.
 
 ```c
 static const uint32_t versions[] = {KMIP_VERSION_2_1, KMIP_VERSION_2_0};
-static const kmip_vendor vendors[] = {{.product = "Cosmian KMS"}};
-kmip_retry retry = {.attempts = 3, .delay_ms = 100};
+/* An element of a static array cannot start from KMIP_VENDOR_INIT: it sets the size as it does. */
+static const kmip_vendor vendors[] = {{.size = sizeof(kmip_vendor), .product = "Cosmian KMS"}};
+kmip_retry retry = KMIP_RETRY_INIT;
+retry.attempts = 3;
+retry.delay_ms = 100;
 
 kmip_options settings = KMIP_OPTIONS_INIT;
 settings.host = "kms.example.com";
@@ -83,9 +86,10 @@ Guide: [connecting](connecting.md).
 | `max_delay_ms` | 0: the default, 30 seconds | `Retry::max_delay` |
 | `also` | None | `Retry::also`: a list of `KMIP_OPERATION_*` |
 
-`kmip_retry` has no `_INIT` macro: `{0}`, or the fields wanted, is how it
-starts. A `kmip_retry` with every field zero means "never try again",
-which is not the default: the default is a null `retry`.
+`kmip_retry` starts from `KMIP_RETRY_INIT`, which sets its `size`; a
+`size` of 0 is `KMIP_STATUS_INVALID_ARGUMENT`. A `kmip_retry` with every
+other field zero means "never try again", which is not the default: the
+default is a null `retry`.
 
 What is sent again and what is not:
 [connections.md](../connections.md#what-is-sent-again-and-what-is-not).
@@ -186,6 +190,7 @@ thread, and is never freed.
 
 | Field of `kmip_profile_entry` | What it is |
 |---|---|
+| `size` | `sizeof(kmip_profile_entry)` of the library that made it, set by the library: a field added in a later release is there only if `size` reaches it. |
 | `setting` | The setting, as the fields above name it: `"mask_names"`, `"negotiation"`. |
 | `value`, `value_name` | The value: its constant (`KMIP_MASK_NAMES_NUMBER`), and its name as [profiles.md](../profiles.md#profiles) writes it (`"Number"`). |
 | `since`, `until` | The versions of the product that need it; `until` is null if the later ones the profile knows need it too. |
@@ -215,6 +220,7 @@ later release may add fields at the end of the structure.
 
 | Field | Default | Meaning |
 |---|---|---|
+| `size` | `KMIP_VENDOR_INIT` sets it | `sizeof(kmip_vendor)`. In a list, every element has it, the same: the library steps through the array by it. |
 | `product` | none: required | The product, by full name or first word. |
 | `versioned` | `false`: any version | Whether the version below is given. |
 | `major`, `minor`, `patch` | | The version of the product. |
@@ -276,20 +282,23 @@ Given to `kmip_listener_bind`
 | `encoding` | `KMIP_ENCODING_TTLV` |
 | `https`, `https_path` | `false`; `/kmip` |
 | `timeout_ms` | 30 seconds |
-| `accept_timeout_ms` | 0: `kmip_listener_accept` waits for as long as it takes |
+| `accept_timeout_ms` | 0: `kmip_listener_accept` waits 5 minutes, then returns `KMIP_STATUS_TIMEOUT` (accept again); negative: for as long as it takes. `kmip_listener_close` interrupts it either way |
 | `max_message_size`, `max_depth` | 16 MiB, 64 levels |
 | `naming` | null: the forms of the standard, KMIP's names only. A `kmip_naming`: how the answers are written, how the requests are read |
 
 ## The structures of functions
 
-Three structures hold functions of the program instead of settings. They
-have no `_INIT` macro: a designated initialiser leaves the rest null.
+Three structures hold functions of the program instead of settings. Each
+starts with its `size`, as every other structure does: a transport and a
+handler start from `KMIP_TRANSPORT_INIT` and `KMIP_HANDLER_INIT`, and the
+functions are set after; the library makes and lends `kmip_event`, with
+its `size` set.
 
 | Structure | Fields | Guide |
 |---|---|---|
-| `kmip_transport` | `user`, `exchange`, `close` | [A transport of your own](connecting.md#a-transport-of-your-own) |
-| `kmip_handler` | `user`, `on_put`, `on_notify`, `on_query` | [The handler](server-requests.md#the-handler) |
-| `kmip_event` | `kind`, `text`, `message`, `elapsed_us`, `host`, `port`, `attempt`, `attempts`, `error`, `hint`: filled by the library, read by a trace function | [A trace of every exchange](diagnostics.md#a-trace-of-every-exchange) |
+| `kmip_transport` | `size`, `user`, `exchange`, `close` | [A transport of your own](connecting.md#a-transport-of-your-own) |
+| `kmip_handler` | `size`, `user`, `on_put`, `on_notify`, `on_query` | [The handler](server-requests.md#the-handler) |
+| `kmip_event` | `size`, `kind`, `text`, `message`, `elapsed_us`, `host`, `port`, `attempt`, `attempts`, `error`, `hint`: filled by the library, read by a trace function | [A trace of every exchange](diagnostics.md#a-trace-of-every-exchange) |
 
 ## What is not a setting
 

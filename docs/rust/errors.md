@@ -2,7 +2,7 @@
 
 Part of the [Rust guide](../rust.md). Every call returns
 `Result<_, kmipkit::Error>`. This page is how a Rust program reads that
-error. The twelve kinds, what causes each and what to do about it are the
+error. The thirteen kinds, what causes each and what to do about it are the
 same in every language and live in
 [diagnostics.md](../diagnostics.md#0-the-kind-of-error); hints, previews
 and traces are there too.
@@ -25,7 +25,7 @@ if let Err(error) = client.get(&id).send() {
 }
 ```
 
-`ErrorKind` is the stable part: twelve kinds, each with a number that never
+`ErrorKind` is the stable part: thirteen kinds, each with a number that never
 changes (`kind.code()`), the same in every language. Decide by the kind
 first; look inside the error only for what the kind does not say.
 
@@ -103,6 +103,7 @@ can be added without breaking programs.
 | `Transport(transport::Error::Framing(_))` | `InvalidResponse` | What arrived does not start like a KMIP message on this port (TTLV spoken to an HTTPS port), or is larger than the limit. |
 | `Transport(transport::Error::Encoding(_))` | `InvalidRequest` | The request cannot be written in the connection's JSON or XML: XML cannot hold control characters but tab, line feed and carriage return. Nothing was sent; TTLV holds every request. |
 | `Transport(transport::Error::Http(_))` | `Http` | The HTTPS request was answered with a status other than 200, or with something that is not HTTP. |
+| `Transport(transport::Error::ListenerClosed)` | `ListenerClosed` | A listener was closed (`Listener::close`), perhaps while `accept` waited in another thread. Nothing was sent: stop accepting ([answering the server](server-requests.md#stopping)). |
 | `InvalidRequest(protocol::Error)` | `InvalidRequest` | The request cannot be written in the connection's KMIP version. `protocol::Error::NotInVersion` says what the version lacks. |
 | `Encode(_)` | `InvalidRequest` | The request is too large or too deeply nested to encode. |
 | `NotInProduct { what, product, version }` | `InvalidRequest` | The request uses something of a vendor that the declared version of its product does not have ([vendors.md](../vendors.md#the-version-of-the-product)). |
@@ -116,6 +117,11 @@ can be added without breaking programs.
 | `NotPerformed` | `NotPerformed` | A request of a batch the server skipped after an earlier one failed. |
 | `PoolTimeout { waited }` | `PoolTimeout` | Every connection of the pool was in use for as long as `pool_wait` allows. |
 | `NoCommonVersion { server }` | `NoCommonVersion` | The server offers none of the KMIP versions the client may speak. `server` is what it offers. |
+
+`transport::Error` is `#[non_exhaustive]` too: a `match` on it needs a `_`
+arm. A listener's accept timeout is `transport::Error::Io` (kind `Timeout`),
+told apart from a read that timed out by `listener::is_accept_timeout`: it
+is not a failure, and a loop that serves accepts again.
 
 A transport used on its own (`Transport::exchange`) reports a JSON or XML message it cannot read as
 `transport::Error::DecodeText`; a client turns that into

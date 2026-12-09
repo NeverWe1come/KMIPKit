@@ -89,6 +89,7 @@ impl Item for AttributeReference {
 /// *Adjustment Value*: the amount of an *Adjust Attribute*, in the type of
 /// the attribute adjusted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum AdjustmentValue {
     /// For Integer attributes.
     Integer(i32),
@@ -197,6 +198,7 @@ impl Item for KeyWrappingSpecification {
 /// the same batch, so that it never leaves the server (for example, to
 /// decrypt with one key and encrypt with another).
 #[derive(Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Data {
     /// The data.
     Bytes(Secret<Vec<u8>>),
@@ -265,6 +267,7 @@ structure! {
 
 /// *Lease Time* of a ticket: how long it lasts, or when it ends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum LeaseTime {
     /// The ticket lasts this many seconds.
     Interval(u32),

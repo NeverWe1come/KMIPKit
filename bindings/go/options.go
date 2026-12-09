@@ -430,6 +430,7 @@ func (a *arena) count(name string, n int) C.size_t {
 
 func (a *arena) vendor(vendor Vendor) C.kmip_vendor {
 	return C.kmip_vendor{
+		size:      C.sizeof_kmip_vendor, // as KMIP_VENDOR_INIT sets it, in a list too
 		product:   a.cText(vendor.Product),
 		versioned: C.bool(vendor.Versioned),
 		major:     C.uint16_t(vendor.Major),
@@ -499,6 +500,7 @@ func (a *arena) options(options *Options) (*C.kmip_options, cgo.Handle) {
 	}
 	if retry := options.Retry; retry != nil {
 		r := (*C.kmip_retry)(a.alloc(C.sizeof_kmip_retry))
+		r.size = C.sizeof_kmip_retry
 		r.attempts = C.uint32_t(retry.Attempts)
 		r.delay_ms = a.delay("Retry.Delay", retry.Delay)
 		r.backoff = C.uint32_t(retry.Backoff)

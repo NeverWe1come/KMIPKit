@@ -2,6 +2,7 @@ package io.github.kmipkit;
 
 import static java.lang.foreign.ValueLayout.ADDRESS;
 import static java.lang.foreign.ValueLayout.JAVA_BOOLEAN;
+import static java.lang.foreign.ValueLayout.JAVA_LONG;
 import static java.lang.foreign.ValueLayout.JAVA_SHORT;
 
 import java.lang.foreign.MemorySegment;
@@ -54,6 +55,8 @@ public record Vendor(String product, boolean versioned, int major, int minor, in
     }
 
     void write(Marshal marshal, MemorySegment structure, long offset) {
+        // Each element of a list starts with its size too (kmip_vendor).
+        structure.set(JAVA_LONG, offset, Structs.KMIP_VENDOR.byteSize());
         structure.set(ADDRESS, offset + PRODUCT, marshal.cText(product, "Vendor.product"));
         structure.set(JAVA_BOOLEAN, offset + VERSIONED, versioned);
         structure.set(JAVA_SHORT, offset + MAJOR, (short) major);
@@ -62,7 +65,7 @@ public record Vendor(String product, boolean versioned, int major, int minor, in
     }
 
     MemorySegment write(Marshal marshal) {
-        MemorySegment structure = marshal.allocate(Structs.KMIP_VENDOR);
+        MemorySegment structure = marshal.sized(Structs.KMIP_VENDOR);
         write(marshal, structure, 0);
         return structure;
     }

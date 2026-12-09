@@ -41,7 +41,9 @@ func (r *ActivateRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*ActivateRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_activate_request)
+	c := (*C.kmip_activate_request)(a.alloc(C.sizeof_kmip_activate_request))
+	c.size = C.sizeof_kmip_activate_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -66,6 +68,7 @@ func (*ActivateResponse) Op() Operation { return OperationActivate }
 
 func (r *ActivateResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_activate_response)(a.alloc(C.sizeof_kmip_activate_response))
+	c.size = C.sizeof_kmip_activate_response
 	c.unique_identifier = a.id(r.UniqueIdentifier)
 	c.extensions = a.items(r.Extensions)
 	c.unread_attributes = a.items(r.UnreadAttributes)
@@ -79,7 +82,9 @@ func (r *ActivateResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*ActivateResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_activate_response)
+	c := (*C.kmip_activate_response)(a.alloc(C.sizeof_kmip_activate_response))
+	c.size = C.sizeof_kmip_activate_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -130,7 +135,9 @@ func (r *AddAttributeRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*AddAttributeRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_add_attribute_request)
+	c := (*C.kmip_add_attribute_request)(a.alloc(C.sizeof_kmip_add_attribute_request))
+	c.size = C.sizeof_kmip_add_attribute_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -155,6 +162,7 @@ func (*AddAttributeResponse) Op() Operation { return OperationAddAttribute }
 
 func (r *AddAttributeResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_add_attribute_response)(a.alloc(C.sizeof_kmip_add_attribute_response))
+	c.size = C.sizeof_kmip_add_attribute_response
 	c.unique_identifier = a.id(r.UniqueIdentifier)
 	c.extensions = a.items(r.Extensions)
 	c.unread_attributes = a.items(r.UnreadAttributes)
@@ -168,7 +176,9 @@ func (r *AddAttributeResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*AddAttributeResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_add_attribute_response)
+	c := (*C.kmip_add_attribute_response)(a.alloc(C.sizeof_kmip_add_attribute_response))
+	c.size = C.sizeof_kmip_add_attribute_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -230,7 +240,9 @@ func (r *AdjustAttributeRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*AdjustAttributeRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_adjust_attribute_request)
+	c := (*C.kmip_adjust_attribute_request)(a.alloc(C.sizeof_kmip_adjust_attribute_request))
+	c.size = C.sizeof_kmip_adjust_attribute_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -256,6 +268,7 @@ func (*AdjustAttributeResponse) Op() Operation { return OperationAdjustAttribute
 
 func (r *AdjustAttributeResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_adjust_attribute_response)(a.alloc(C.sizeof_kmip_adjust_attribute_response))
+	c.size = C.sizeof_kmip_adjust_attribute_response
 	c.unique_identifier = a.id(r.UniqueIdentifier)
 	c.extensions = a.items(r.Extensions)
 	c.unread_attributes = a.items(r.UnreadAttributes)
@@ -269,7 +282,9 @@ func (r *AdjustAttributeResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*AdjustAttributeResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_adjust_attribute_response)
+	c := (*C.kmip_adjust_attribute_response)(a.alloc(C.sizeof_kmip_adjust_attribute_response))
+	c.size = C.sizeof_kmip_adjust_attribute_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -314,7 +329,9 @@ func (r *ArchiveRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*ArchiveRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_archive_request)
+	c := (*C.kmip_archive_request)(a.alloc(C.sizeof_kmip_archive_request))
+	c.size = C.sizeof_kmip_archive_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -339,6 +356,7 @@ func (*ArchiveResponse) Op() Operation { return OperationArchive }
 
 func (r *ArchiveResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_archive_response)(a.alloc(C.sizeof_kmip_archive_response))
+	c.size = C.sizeof_kmip_archive_response
 	c.unique_identifier = a.id(r.UniqueIdentifier)
 	c.extensions = a.items(r.Extensions)
 	c.unread_attributes = a.items(r.UnreadAttributes)
@@ -352,7 +370,9 @@ func (r *ArchiveResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*ArchiveResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_archive_response)
+	c := (*C.kmip_archive_response)(a.alloc(C.sizeof_kmip_archive_response))
+	c.size = C.sizeof_kmip_archive_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -395,7 +415,9 @@ func (r *CancelRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*CancelRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_cancel_request)
+	c := (*C.kmip_cancel_request)(a.alloc(C.sizeof_kmip_cancel_request))
+	c.size = C.sizeof_kmip_cancel_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -423,6 +445,7 @@ func (*CancelResponse) Op() Operation { return OperationCancel }
 
 func (r *CancelResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_cancel_response)(a.alloc(C.sizeof_kmip_cancel_response))
+	c.size = C.sizeof_kmip_cancel_response
 	c.asynchronous_correlation_value = a.bytes(r.AsynchronousCorrelationValue)
 	c.cancellation_result = C.uint32_t(r.CancellationResult)
 	c.extensions = a.items(r.Extensions)
@@ -438,7 +461,9 @@ func (r *CancelResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*CancelResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_cancel_response)
+	c := (*C.kmip_cancel_response)(a.alloc(C.sizeof_kmip_cancel_response))
+	c.size = C.sizeof_kmip_cancel_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -509,7 +534,9 @@ func (r *CertifyRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*CertifyRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_certify_request)
+	c := (*C.kmip_certify_request)(a.alloc(C.sizeof_kmip_certify_request))
+	c.size = C.sizeof_kmip_certify_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -534,6 +561,7 @@ func (*CertifyResponse) Op() Operation { return OperationCertify }
 
 func (r *CertifyResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_certify_response)(a.alloc(C.sizeof_kmip_certify_response))
+	c.size = C.sizeof_kmip_certify_response
 	c.unique_identifier = a.id(r.UniqueIdentifier)
 	c.extensions = a.items(r.Extensions)
 	c.unread_attributes = a.items(r.UnreadAttributes)
@@ -547,7 +575,9 @@ func (r *CertifyResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*CertifyResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_certify_response)
+	c := (*C.kmip_certify_response)(a.alloc(C.sizeof_kmip_certify_response))
+	c.size = C.sizeof_kmip_certify_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -610,7 +640,9 @@ func (r *CheckRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*CheckRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_check_request)
+	c := (*C.kmip_check_request)(a.alloc(C.sizeof_kmip_check_request))
+	c.size = C.sizeof_kmip_check_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -649,6 +681,7 @@ func (*CheckResponse) Op() Operation { return OperationCheck }
 
 func (r *CheckResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_check_response)(a.alloc(C.sizeof_kmip_check_response))
+	c.size = C.sizeof_kmip_check_response
 	c.unique_identifier = a.id(r.UniqueIdentifier)
 	c.usage_limits_count = a.optionalInt64(r.UsageLimitsCount)
 	c.cryptographic_usage_mask = optionalMask(a, r.CryptographicUsageMask)
@@ -668,7 +701,9 @@ func (r *CheckResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*CheckResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_check_response)
+	c := (*C.kmip_check_response)(a.alloc(C.sizeof_kmip_check_response))
+	c.size = C.sizeof_kmip_check_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -723,7 +758,9 @@ func (r *CreateRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*CreateRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_create_request)
+	c := (*C.kmip_create_request)(a.alloc(C.sizeof_kmip_create_request))
+	c.size = C.sizeof_kmip_create_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -751,6 +788,7 @@ func (*CreateResponse) Op() Operation { return OperationCreate }
 
 func (r *CreateResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_create_response)(a.alloc(C.sizeof_kmip_create_response))
+	c.size = C.sizeof_kmip_create_response
 	c.object_type = C.uint32_t(r.ObjectType)
 	c.unique_identifier = a.id(r.UniqueIdentifier)
 	c.extensions = a.items(r.Extensions)
@@ -766,7 +804,9 @@ func (r *CreateResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*CreateResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_create_response)
+	c := (*C.kmip_create_response)(a.alloc(C.sizeof_kmip_create_response))
+	c.size = C.sizeof_kmip_create_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -821,7 +861,9 @@ func (r *CreateCredentialRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*CreateCredentialRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_create_credential_request)
+	c := (*C.kmip_create_credential_request)(a.alloc(C.sizeof_kmip_create_credential_request))
+	c.size = C.sizeof_kmip_create_credential_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -847,6 +889,7 @@ func (*CreateCredentialResponse) Op() Operation { return OperationCreateCredenti
 
 func (r *CreateCredentialResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_create_credential_response)(a.alloc(C.sizeof_kmip_create_credential_response))
+	c.size = C.sizeof_kmip_create_credential_response
 	c.unique_identifier = a.id(r.UniqueIdentifier)
 	c.extensions = a.items(r.Extensions)
 	c.unread_attributes = a.items(r.UnreadAttributes)
@@ -860,7 +903,9 @@ func (r *CreateCredentialResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*CreateCredentialResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_create_credential_response)
+	c := (*C.kmip_create_credential_response)(a.alloc(C.sizeof_kmip_create_credential_response))
+	c.size = C.sizeof_kmip_create_credential_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -903,7 +948,9 @@ func (r *CreateGroupRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*CreateGroupRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_create_group_request)
+	c := (*C.kmip_create_group_request)(a.alloc(C.sizeof_kmip_create_group_request))
+	c.size = C.sizeof_kmip_create_group_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -928,6 +975,7 @@ func (*CreateGroupResponse) Op() Operation { return OperationCreateGroup }
 
 func (r *CreateGroupResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_create_group_response)(a.alloc(C.sizeof_kmip_create_group_response))
+	c.size = C.sizeof_kmip_create_group_response
 	c.unique_identifier = a.id(r.UniqueIdentifier)
 	c.extensions = a.items(r.Extensions)
 	c.unread_attributes = a.items(r.UnreadAttributes)
@@ -941,7 +989,9 @@ func (r *CreateGroupResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*CreateGroupResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_create_group_response)
+	c := (*C.kmip_create_group_response)(a.alloc(C.sizeof_kmip_create_group_response))
+	c.size = C.sizeof_kmip_create_group_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -1023,7 +1073,9 @@ func (r *CreateKeyPairRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*CreateKeyPairRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_create_key_pair_request)
+	c := (*C.kmip_create_key_pair_request)(a.alloc(C.sizeof_kmip_create_key_pair_request))
+	c.size = C.sizeof_kmip_create_key_pair_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -1054,6 +1106,7 @@ func (*CreateKeyPairResponse) Op() Operation { return OperationCreateKeyPair }
 
 func (r *CreateKeyPairResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_create_key_pair_response)(a.alloc(C.sizeof_kmip_create_key_pair_response))
+	c.size = C.sizeof_kmip_create_key_pair_response
 	c.private_key_unique_identifier = a.id(r.PrivateKeyUniqueIdentifier)
 	c.public_key_unique_identifier = a.id(r.PublicKeyUniqueIdentifier)
 	c.extensions = a.items(r.Extensions)
@@ -1069,7 +1122,9 @@ func (r *CreateKeyPairResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*CreateKeyPairResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_create_key_pair_response)
+	c := (*C.kmip_create_key_pair_response)(a.alloc(C.sizeof_kmip_create_key_pair_response))
+	c.size = C.sizeof_kmip_create_key_pair_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -1152,7 +1207,9 @@ func (r *CreateSplitKeyRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*CreateSplitKeyRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_create_split_key_request)
+	c := (*C.kmip_create_split_key_request)(a.alloc(C.sizeof_kmip_create_split_key_request))
+	c.size = C.sizeof_kmip_create_split_key_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -1177,6 +1234,7 @@ func (*CreateSplitKeyResponse) Op() Operation { return OperationCreateSplitKey }
 
 func (r *CreateSplitKeyResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_create_split_key_response)(a.alloc(C.sizeof_kmip_create_split_key_response))
+	c.size = C.sizeof_kmip_create_split_key_response
 	c.unique_identifiers = a.ids(r.UniqueIdentifiers)
 	c.extensions = a.items(r.Extensions)
 	c.unread_attributes = a.items(r.UnreadAttributes)
@@ -1190,7 +1248,9 @@ func (r *CreateSplitKeyResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*CreateSplitKeyResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_create_split_key_response)
+	c := (*C.kmip_create_split_key_response)(a.alloc(C.sizeof_kmip_create_split_key_response))
+	c.size = C.sizeof_kmip_create_split_key_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -1233,7 +1293,9 @@ func (r *CreateUserRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*CreateUserRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_create_user_request)
+	c := (*C.kmip_create_user_request)(a.alloc(C.sizeof_kmip_create_user_request))
+	c.size = C.sizeof_kmip_create_user_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -1258,6 +1320,7 @@ func (*CreateUserResponse) Op() Operation { return OperationCreateUser }
 
 func (r *CreateUserResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_create_user_response)(a.alloc(C.sizeof_kmip_create_user_response))
+	c.size = C.sizeof_kmip_create_user_response
 	c.unique_identifier = a.id(r.UniqueIdentifier)
 	c.extensions = a.items(r.Extensions)
 	c.unread_attributes = a.items(r.UnreadAttributes)
@@ -1271,7 +1334,9 @@ func (r *CreateUserResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*CreateUserResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_create_user_response)
+	c := (*C.kmip_create_user_response)(a.alloc(C.sizeof_kmip_create_user_response))
+	c.size = C.sizeof_kmip_create_user_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -1327,7 +1392,9 @@ func (r *DeactivateRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*DeactivateRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_deactivate_request)
+	c := (*C.kmip_deactivate_request)(a.alloc(C.sizeof_kmip_deactivate_request))
+	c.size = C.sizeof_kmip_deactivate_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -1352,6 +1419,7 @@ func (*DeactivateResponse) Op() Operation { return OperationDeactivate }
 
 func (r *DeactivateResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_deactivate_response)(a.alloc(C.sizeof_kmip_deactivate_response))
+	c.size = C.sizeof_kmip_deactivate_response
 	c.unique_identifier = a.id(r.UniqueIdentifier)
 	c.extensions = a.items(r.Extensions)
 	c.unread_attributes = a.items(r.UnreadAttributes)
@@ -1365,7 +1433,9 @@ func (r *DeactivateResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*DeactivateResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_deactivate_response)
+	c := (*C.kmip_deactivate_response)(a.alloc(C.sizeof_kmip_deactivate_response))
+	c.size = C.sizeof_kmip_deactivate_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -1426,7 +1496,9 @@ func (r *DecapsulateRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*DecapsulateRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_decapsulate_request)
+	c := (*C.kmip_decapsulate_request)(a.alloc(C.sizeof_kmip_decapsulate_request))
+	c.size = C.sizeof_kmip_decapsulate_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -1453,6 +1525,7 @@ func (*DecapsulateResponse) Op() Operation { return OperationDecapsulate }
 
 func (r *DecapsulateResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_decapsulate_response)(a.alloc(C.sizeof_kmip_decapsulate_response))
+	c.size = C.sizeof_kmip_decapsulate_response
 	c.unique_identifier = a.id(r.UniqueIdentifier)
 	c.extensions = a.items(r.Extensions)
 	c.unread_attributes = a.items(r.UnreadAttributes)
@@ -1466,7 +1539,9 @@ func (r *DecapsulateResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*DecapsulateResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_decapsulate_response)
+	c := (*C.kmip_decapsulate_response)(a.alloc(C.sizeof_kmip_decapsulate_response))
+	c.size = C.sizeof_kmip_decapsulate_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -1565,7 +1640,9 @@ func (r *DecryptRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*DecryptRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_decrypt_request)
+	c := (*C.kmip_decrypt_request)(a.alloc(C.sizeof_kmip_decrypt_request))
+	c.size = C.sizeof_kmip_decrypt_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -1602,6 +1679,7 @@ func (*DecryptResponse) Op() Operation { return OperationDecrypt }
 
 func (r *DecryptResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_decrypt_response)(a.alloc(C.sizeof_kmip_decrypt_response))
+	c.size = C.sizeof_kmip_decrypt_response
 	c.unique_identifier = a.id(r.UniqueIdentifier)
 	c.data = a.bytes(r.Data)
 	c.correlation_value = a.bytes(r.CorrelationValue)
@@ -1619,7 +1697,9 @@ func (r *DecryptResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*DecryptResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_decrypt_response)
+	c := (*C.kmip_decrypt_response)(a.alloc(C.sizeof_kmip_decrypt_response))
+	c.size = C.sizeof_kmip_decrypt_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -1682,7 +1762,9 @@ func (r *DelegatedLoginRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*DelegatedLoginRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_delegated_login_request)
+	c := (*C.kmip_delegated_login_request)(a.alloc(C.sizeof_kmip_delegated_login_request))
+	c.size = C.sizeof_kmip_delegated_login_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -1710,6 +1792,7 @@ func (*DelegatedLoginResponse) Op() Operation { return OperationDelegatedLogin }
 
 func (r *DelegatedLoginResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_delegated_login_response)(a.alloc(C.sizeof_kmip_delegated_login_response))
+	c.size = C.sizeof_kmip_delegated_login_response
 	c.ticket = a.item(r.Ticket)
 	c.extensions = a.items(r.Extensions)
 	c.unread_attributes = a.items(r.UnreadAttributes)
@@ -1723,7 +1806,9 @@ func (r *DelegatedLoginResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*DelegatedLoginResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_delegated_login_response)
+	c := (*C.kmip_delegated_login_response)(a.alloc(C.sizeof_kmip_delegated_login_response))
+	c.size = C.sizeof_kmip_delegated_login_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -1782,7 +1867,9 @@ func (r *DeleteAttributeRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*DeleteAttributeRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_delete_attribute_request)
+	c := (*C.kmip_delete_attribute_request)(a.alloc(C.sizeof_kmip_delete_attribute_request))
+	c.size = C.sizeof_kmip_delete_attribute_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -1808,6 +1895,7 @@ func (*DeleteAttributeResponse) Op() Operation { return OperationDeleteAttribute
 
 func (r *DeleteAttributeResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_delete_attribute_response)(a.alloc(C.sizeof_kmip_delete_attribute_response))
+	c.size = C.sizeof_kmip_delete_attribute_response
 	c.unique_identifier = a.id(r.UniqueIdentifier)
 	c.extensions = a.items(r.Extensions)
 	c.unread_attributes = a.items(r.UnreadAttributes)
@@ -1821,7 +1909,9 @@ func (r *DeleteAttributeResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*DeleteAttributeResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_delete_attribute_response)
+	c := (*C.kmip_delete_attribute_response)(a.alloc(C.sizeof_kmip_delete_attribute_response))
+	c.size = C.sizeof_kmip_delete_attribute_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -1885,7 +1975,9 @@ func (r *DeriveKeyRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*DeriveKeyRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_derive_key_request)
+	c := (*C.kmip_derive_key_request)(a.alloc(C.sizeof_kmip_derive_key_request))
+	c.size = C.sizeof_kmip_derive_key_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -1911,6 +2003,7 @@ func (*DeriveKeyResponse) Op() Operation { return OperationDeriveKey }
 
 func (r *DeriveKeyResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_derive_key_response)(a.alloc(C.sizeof_kmip_derive_key_response))
+	c.size = C.sizeof_kmip_derive_key_response
 	c.unique_identifier = a.id(r.UniqueIdentifier)
 	c.extensions = a.items(r.Extensions)
 	c.unread_attributes = a.items(r.UnreadAttributes)
@@ -1924,7 +2017,9 @@ func (r *DeriveKeyResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*DeriveKeyResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_derive_key_response)
+	c := (*C.kmip_derive_key_response)(a.alloc(C.sizeof_kmip_derive_key_response))
+	c.size = C.sizeof_kmip_derive_key_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -1969,7 +2064,9 @@ func (r *DestroyRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*DestroyRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_destroy_request)
+	c := (*C.kmip_destroy_request)(a.alloc(C.sizeof_kmip_destroy_request))
+	c.size = C.sizeof_kmip_destroy_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -1994,6 +2091,7 @@ func (*DestroyResponse) Op() Operation { return OperationDestroy }
 
 func (r *DestroyResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_destroy_response)(a.alloc(C.sizeof_kmip_destroy_response))
+	c.size = C.sizeof_kmip_destroy_response
 	c.unique_identifier = a.id(r.UniqueIdentifier)
 	c.extensions = a.items(r.Extensions)
 	c.unread_attributes = a.items(r.UnreadAttributes)
@@ -2007,7 +2105,9 @@ func (r *DestroyResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*DestroyResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_destroy_response)
+	c := (*C.kmip_destroy_response)(a.alloc(C.sizeof_kmip_destroy_response))
+	c.size = C.sizeof_kmip_destroy_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -2053,7 +2153,9 @@ func (r *DiscoverVersionsRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*DiscoverVersionsRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_discover_versions_request)
+	c := (*C.kmip_discover_versions_request)(a.alloc(C.sizeof_kmip_discover_versions_request))
+	c.size = C.sizeof_kmip_discover_versions_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -2080,6 +2182,7 @@ func (*DiscoverVersionsResponse) Op() Operation { return OperationDiscoverVersio
 
 func (r *DiscoverVersionsResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_discover_versions_response)(a.alloc(C.sizeof_kmip_discover_versions_response))
+	c.size = C.sizeof_kmip_discover_versions_response
 	c.protocol_versions = a.items(r.ProtocolVersions)
 	c.extensions = a.items(r.Extensions)
 	c.unread_attributes = a.items(r.UnreadAttributes)
@@ -2093,7 +2196,9 @@ func (r *DiscoverVersionsResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*DiscoverVersionsResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_discover_versions_response)
+	c := (*C.kmip_discover_versions_response)(a.alloc(C.sizeof_kmip_discover_versions_response))
+	c.size = C.sizeof_kmip_discover_versions_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -2150,7 +2255,9 @@ func (r *EncapsulateRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*EncapsulateRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_encapsulate_request)
+	c := (*C.kmip_encapsulate_request)(a.alloc(C.sizeof_kmip_encapsulate_request))
+	c.size = C.sizeof_kmip_encapsulate_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -2179,6 +2286,7 @@ func (*EncapsulateResponse) Op() Operation { return OperationEncapsulate }
 
 func (r *EncapsulateResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_encapsulate_response)(a.alloc(C.sizeof_kmip_encapsulate_response))
+	c.size = C.sizeof_kmip_encapsulate_response
 	c.unique_identifier = a.id(r.UniqueIdentifier)
 	c.data = a.bytes(r.Data)
 	c.extensions = a.items(r.Extensions)
@@ -2194,7 +2302,9 @@ func (r *EncapsulateResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*EncapsulateResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_encapsulate_response)
+	c := (*C.kmip_encapsulate_response)(a.alloc(C.sizeof_kmip_encapsulate_response))
+	c.size = C.sizeof_kmip_encapsulate_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -2288,7 +2398,9 @@ func (r *EncryptRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*EncryptRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_encrypt_request)
+	c := (*C.kmip_encrypt_request)(a.alloc(C.sizeof_kmip_encrypt_request))
+	c.size = C.sizeof_kmip_encrypt_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -2333,6 +2445,7 @@ func (*EncryptResponse) Op() Operation { return OperationEncrypt }
 
 func (r *EncryptResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_encrypt_response)(a.alloc(C.sizeof_kmip_encrypt_response))
+	c.size = C.sizeof_kmip_encrypt_response
 	c.unique_identifier = a.id(r.UniqueIdentifier)
 	c.data = a.bytes(r.Data)
 	c.iv_counter_nonce = a.bytes(r.IvCounterNonce)
@@ -2354,7 +2467,9 @@ func (r *EncryptResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*EncryptResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_encrypt_response)
+	c := (*C.kmip_encrypt_response)(a.alloc(C.sizeof_kmip_encrypt_response))
+	c.size = C.sizeof_kmip_encrypt_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -2425,7 +2540,9 @@ func (r *ExportRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*ExportRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_export_request)
+	c := (*C.kmip_export_request)(a.alloc(C.sizeof_kmip_export_request))
+	c.size = C.sizeof_kmip_export_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -2460,6 +2577,7 @@ func (*ExportResponse) Op() Operation { return OperationExport }
 
 func (r *ExportResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_export_response)(a.alloc(C.sizeof_kmip_export_response))
+	c.size = C.sizeof_kmip_export_response
 	c.object_type = C.uint32_t(r.ObjectType)
 	c.unique_identifier = a.id(r.UniqueIdentifier)
 	c.attributes = a.attributes(r.Attributes)
@@ -2479,7 +2597,9 @@ func (r *ExportResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*ExportResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_export_response)
+	c := (*C.kmip_export_response)(a.alloc(C.sizeof_kmip_export_response))
+	c.size = C.sizeof_kmip_export_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -2551,7 +2671,9 @@ func (r *GetRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*GetRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_get_request)
+	c := (*C.kmip_get_request)(a.alloc(C.sizeof_kmip_get_request))
+	c.size = C.sizeof_kmip_get_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -2583,6 +2705,7 @@ func (*GetResponse) Op() Operation { return OperationGet }
 
 func (r *GetResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_get_response)(a.alloc(C.sizeof_kmip_get_response))
+	c.size = C.sizeof_kmip_get_response
 	c.object_type = C.uint32_t(r.ObjectType)
 	c.unique_identifier = a.id(r.UniqueIdentifier)
 	c.object = a.item(r.Object)
@@ -2600,7 +2723,9 @@ func (r *GetResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*GetResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_get_response)
+	c := (*C.kmip_get_response)(a.alloc(C.sizeof_kmip_get_response))
+	c.size = C.sizeof_kmip_get_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -2646,7 +2771,9 @@ func (r *GetAttributeListRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*GetAttributeListRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_get_attribute_list_request)
+	c := (*C.kmip_get_attribute_list_request)(a.alloc(C.sizeof_kmip_get_attribute_list_request))
+	c.size = C.sizeof_kmip_get_attribute_list_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -2675,6 +2802,7 @@ func (*GetAttributeListResponse) Op() Operation { return OperationGetAttributeLi
 
 func (r *GetAttributeListResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_get_attribute_list_response)(a.alloc(C.sizeof_kmip_get_attribute_list_response))
+	c.size = C.sizeof_kmip_get_attribute_list_response
 	c.unique_identifier = a.id(r.UniqueIdentifier)
 	c.attribute_references = a.items(r.AttributeReferences)
 	c.extensions = a.items(r.Extensions)
@@ -2690,7 +2818,9 @@ func (r *GetAttributeListResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*GetAttributeListResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_get_attribute_list_response)
+	c := (*C.kmip_get_attribute_list_response)(a.alloc(C.sizeof_kmip_get_attribute_list_response))
+	c.size = C.sizeof_kmip_get_attribute_list_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -2743,7 +2873,9 @@ func (r *GetAttributesRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*GetAttributesRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_get_attributes_request)
+	c := (*C.kmip_get_attributes_request)(a.alloc(C.sizeof_kmip_get_attributes_request))
+	c.size = C.sizeof_kmip_get_attributes_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -2772,6 +2904,7 @@ func (*GetAttributesResponse) Op() Operation { return OperationGetAttributes }
 
 func (r *GetAttributesResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_get_attributes_response)(a.alloc(C.sizeof_kmip_get_attributes_response))
+	c.size = C.sizeof_kmip_get_attributes_response
 	c.unique_identifier = a.id(r.UniqueIdentifier)
 	c.attributes = a.attributes(r.Attributes)
 	c.extensions = a.items(r.Extensions)
@@ -2787,7 +2920,9 @@ func (r *GetAttributesResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*GetAttributesResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_get_attributes_response)
+	c := (*C.kmip_get_attributes_response)(a.alloc(C.sizeof_kmip_get_attributes_response))
+	c.size = C.sizeof_kmip_get_attributes_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -2828,7 +2963,9 @@ func (r *GetConstraintsRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*GetConstraintsRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_get_constraints_request)
+	c := (*C.kmip_get_constraints_request)(a.alloc(C.sizeof_kmip_get_constraints_request))
+	c.size = C.sizeof_kmip_get_constraints_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -2854,6 +2991,7 @@ func (*GetConstraintsResponse) Op() Operation { return OperationGetConstraints }
 
 func (r *GetConstraintsResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_get_constraints_response)(a.alloc(C.sizeof_kmip_get_constraints_response))
+	c.size = C.sizeof_kmip_get_constraints_response
 	c.constraints = a.item(r.Constraints)
 	c.extensions = a.items(r.Extensions)
 	c.unread_attributes = a.items(r.UnreadAttributes)
@@ -2867,7 +3005,9 @@ func (r *GetConstraintsResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*GetConstraintsResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_get_constraints_response)
+	c := (*C.kmip_get_constraints_response)(a.alloc(C.sizeof_kmip_get_constraints_response))
+	c.size = C.sizeof_kmip_get_constraints_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -2919,7 +3059,9 @@ func (r *GetUsageAllocationRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*GetUsageAllocationRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_get_usage_allocation_request)
+	c := (*C.kmip_get_usage_allocation_request)(a.alloc(C.sizeof_kmip_get_usage_allocation_request))
+	c.size = C.sizeof_kmip_get_usage_allocation_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -2944,6 +3086,7 @@ func (*GetUsageAllocationResponse) Op() Operation { return OperationGetUsageAllo
 
 func (r *GetUsageAllocationResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_get_usage_allocation_response)(a.alloc(C.sizeof_kmip_get_usage_allocation_response))
+	c.size = C.sizeof_kmip_get_usage_allocation_response
 	c.unique_identifier = a.id(r.UniqueIdentifier)
 	c.extensions = a.items(r.Extensions)
 	c.unread_attributes = a.items(r.UnreadAttributes)
@@ -2957,7 +3100,9 @@ func (r *GetUsageAllocationResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*GetUsageAllocationResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_get_usage_allocation_response)
+	c := (*C.kmip_get_usage_allocation_response)(a.alloc(C.sizeof_kmip_get_usage_allocation_response))
+	c.size = C.sizeof_kmip_get_usage_allocation_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -3028,7 +3173,9 @@ func (r *HashRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*HashRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_hash_request)
+	c := (*C.kmip_hash_request)(a.alloc(C.sizeof_kmip_hash_request))
+	c.size = C.sizeof_kmip_hash_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -3060,6 +3207,7 @@ func (*HashResponse) Op() Operation { return OperationHash }
 
 func (r *HashResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_hash_response)(a.alloc(C.sizeof_kmip_hash_response))
+	c.size = C.sizeof_kmip_hash_response
 	c.data = a.bytes(r.Data)
 	c.correlation_value = a.bytes(r.CorrelationValue)
 	c.extensions = a.items(r.Extensions)
@@ -3075,7 +3223,9 @@ func (r *HashResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*HashResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_hash_response)
+	c := (*C.kmip_hash_response)(a.alloc(C.sizeof_kmip_hash_response))
+	c.size = C.sizeof_kmip_hash_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -3149,7 +3299,9 @@ func (r *ImportRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*ImportRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_import_request)
+	c := (*C.kmip_import_request)(a.alloc(C.sizeof_kmip_import_request))
+	c.size = C.sizeof_kmip_import_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -3175,6 +3327,7 @@ func (*ImportResponse) Op() Operation { return OperationImport }
 
 func (r *ImportResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_import_response)(a.alloc(C.sizeof_kmip_import_response))
+	c.size = C.sizeof_kmip_import_response
 	c.unique_identifier = a.id(r.UniqueIdentifier)
 	c.extensions = a.items(r.Extensions)
 	c.unread_attributes = a.items(r.UnreadAttributes)
@@ -3188,7 +3341,9 @@ func (r *ImportResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*ImportResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_import_response)
+	c := (*C.kmip_import_response)(a.alloc(C.sizeof_kmip_import_response))
+	c.size = C.sizeof_kmip_import_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -3236,7 +3391,9 @@ func (r *InteropRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*InteropRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_interop_request)
+	c := (*C.kmip_interop_request)(a.alloc(C.sizeof_kmip_interop_request))
+	c.size = C.sizeof_kmip_interop_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -3258,6 +3415,7 @@ func (*InteropResponse) Op() Operation { return OperationInterop }
 
 func (r *InteropResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_interop_response)(a.alloc(C.sizeof_kmip_interop_response))
+	c.size = C.sizeof_kmip_interop_response
 	c.extensions = a.items(r.Extensions)
 	c.unread_attributes = a.items(r.UnreadAttributes)
 	return unsafe.Pointer(c)
@@ -3269,7 +3427,9 @@ func (r *InteropResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*InteropResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_interop_response)
+	c := (*C.kmip_interop_response)(a.alloc(C.sizeof_kmip_interop_response))
+	c.size = C.sizeof_kmip_interop_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -3336,7 +3496,9 @@ func (r *JoinSplitKeyRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*JoinSplitKeyRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_join_split_key_request)
+	c := (*C.kmip_join_split_key_request)(a.alloc(C.sizeof_kmip_join_split_key_request))
+	c.size = C.sizeof_kmip_join_split_key_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -3361,6 +3523,7 @@ func (*JoinSplitKeyResponse) Op() Operation { return OperationJoinSplitKey }
 
 func (r *JoinSplitKeyResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_join_split_key_response)(a.alloc(C.sizeof_kmip_join_split_key_response))
+	c.size = C.sizeof_kmip_join_split_key_response
 	c.unique_identifier = a.id(r.UniqueIdentifier)
 	c.extensions = a.items(r.Extensions)
 	c.unread_attributes = a.items(r.UnreadAttributes)
@@ -3374,7 +3537,9 @@ func (r *JoinSplitKeyResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*JoinSplitKeyResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_join_split_key_response)
+	c := (*C.kmip_join_split_key_response)(a.alloc(C.sizeof_kmip_join_split_key_response))
+	c.size = C.sizeof_kmip_join_split_key_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -3451,7 +3616,9 @@ func (r *LocateRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*LocateRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_locate_request)
+	c := (*C.kmip_locate_request)(a.alloc(C.sizeof_kmip_locate_request))
+	c.size = C.sizeof_kmip_locate_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -3481,6 +3648,7 @@ func (*LocateResponse) Op() Operation { return OperationLocate }
 
 func (r *LocateResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_locate_response)(a.alloc(C.sizeof_kmip_locate_response))
+	c.size = C.sizeof_kmip_locate_response
 	c.located_items = a.optionalInt32(r.LocatedItems)
 	c.unique_identifiers = a.ids(r.UniqueIdentifiers)
 	c.extensions = a.items(r.Extensions)
@@ -3496,7 +3664,9 @@ func (r *LocateResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*LocateResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_locate_response)
+	c := (*C.kmip_locate_response)(a.alloc(C.sizeof_kmip_locate_response))
+	c.size = C.sizeof_kmip_locate_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -3539,7 +3709,9 @@ func (r *LogRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*LogRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_log_request)
+	c := (*C.kmip_log_request)(a.alloc(C.sizeof_kmip_log_request))
+	c.size = C.sizeof_kmip_log_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -3561,6 +3733,7 @@ func (*LogResponse) Op() Operation { return OperationLog }
 
 func (r *LogResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_log_response)(a.alloc(C.sizeof_kmip_log_response))
+	c.size = C.sizeof_kmip_log_response
 	c.extensions = a.items(r.Extensions)
 	c.unread_attributes = a.items(r.UnreadAttributes)
 	return unsafe.Pointer(c)
@@ -3572,7 +3745,9 @@ func (r *LogResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*LogResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_log_response)
+	c := (*C.kmip_log_response)(a.alloc(C.sizeof_kmip_log_response))
+	c.size = C.sizeof_kmip_log_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -3628,7 +3803,9 @@ func (r *LoginRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*LoginRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_login_request)
+	c := (*C.kmip_login_request)(a.alloc(C.sizeof_kmip_login_request))
+	c.size = C.sizeof_kmip_login_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -3655,6 +3832,7 @@ func (*LoginResponse) Op() Operation { return OperationLogin }
 
 func (r *LoginResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_login_response)(a.alloc(C.sizeof_kmip_login_response))
+	c.size = C.sizeof_kmip_login_response
 	c.ticket = a.item(r.Ticket)
 	c.extensions = a.items(r.Extensions)
 	c.unread_attributes = a.items(r.UnreadAttributes)
@@ -3668,7 +3846,9 @@ func (r *LoginResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*LoginResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_login_response)
+	c := (*C.kmip_login_response)(a.alloc(C.sizeof_kmip_login_response))
+	c.size = C.sizeof_kmip_login_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -3713,7 +3893,9 @@ func (r *LogoutRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*LogoutRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_logout_request)
+	c := (*C.kmip_logout_request)(a.alloc(C.sizeof_kmip_logout_request))
+	c.size = C.sizeof_kmip_logout_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -3735,6 +3917,7 @@ func (*LogoutResponse) Op() Operation { return OperationLogout }
 
 func (r *LogoutResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_logout_response)(a.alloc(C.sizeof_kmip_logout_response))
+	c.size = C.sizeof_kmip_logout_response
 	c.extensions = a.items(r.Extensions)
 	c.unread_attributes = a.items(r.UnreadAttributes)
 	return unsafe.Pointer(c)
@@ -3746,7 +3929,9 @@ func (r *LogoutResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*LogoutResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_logout_response)
+	c := (*C.kmip_logout_response)(a.alloc(C.sizeof_kmip_logout_response))
+	c.size = C.sizeof_kmip_logout_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -3825,7 +4010,9 @@ func (r *MacRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*MacRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_mac_request)
+	c := (*C.kmip_mac_request)(a.alloc(C.sizeof_kmip_mac_request))
+	c.size = C.sizeof_kmip_mac_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -3862,6 +4049,7 @@ func (*MacResponse) Op() Operation { return OperationMAC }
 
 func (r *MacResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_mac_response)(a.alloc(C.sizeof_kmip_mac_response))
+	c.size = C.sizeof_kmip_mac_response
 	c.unique_identifier = a.id(r.UniqueIdentifier)
 	c.mac_data = a.bytes(r.MacData)
 	c.correlation_value = a.bytes(r.CorrelationValue)
@@ -3879,7 +4067,9 @@ func (r *MacResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*MacResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_mac_response)
+	c := (*C.kmip_mac_response)(a.alloc(C.sizeof_kmip_mac_response))
+	c.size = C.sizeof_kmip_mac_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -3964,7 +4154,9 @@ func (r *MacVerifyRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*MacVerifyRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_mac_verify_request)
+	c := (*C.kmip_mac_verify_request)(a.alloc(C.sizeof_kmip_mac_verify_request))
+	c.size = C.sizeof_kmip_mac_verify_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -4001,6 +4193,7 @@ func (*MacVerifyResponse) Op() Operation { return OperationMACVerify }
 
 func (r *MacVerifyResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_mac_verify_response)(a.alloc(C.sizeof_kmip_mac_verify_response))
+	c.size = C.sizeof_kmip_mac_verify_response
 	c.unique_identifier = a.id(r.UniqueIdentifier)
 	c.validity_indicator = C.uint32_t(r.ValidityIndicator)
 	c.correlation_value = a.bytes(r.CorrelationValue)
@@ -4018,7 +4211,9 @@ func (r *MacVerifyResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*MacVerifyResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_mac_verify_response)
+	c := (*C.kmip_mac_verify_response)(a.alloc(C.sizeof_kmip_mac_verify_response))
+	c.size = C.sizeof_kmip_mac_verify_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -4076,7 +4271,9 @@ func (r *ModifyAttributeRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*ModifyAttributeRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_modify_attribute_request)
+	c := (*C.kmip_modify_attribute_request)(a.alloc(C.sizeof_kmip_modify_attribute_request))
+	c.size = C.sizeof_kmip_modify_attribute_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -4102,6 +4299,7 @@ func (*ModifyAttributeResponse) Op() Operation { return OperationModifyAttribute
 
 func (r *ModifyAttributeResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_modify_attribute_response)(a.alloc(C.sizeof_kmip_modify_attribute_response))
+	c.size = C.sizeof_kmip_modify_attribute_response
 	c.unique_identifier = a.id(r.UniqueIdentifier)
 	c.extensions = a.items(r.Extensions)
 	c.unread_attributes = a.items(r.UnreadAttributes)
@@ -4115,7 +4313,9 @@ func (r *ModifyAttributeResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*ModifyAttributeResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_modify_attribute_response)
+	c := (*C.kmip_modify_attribute_response)(a.alloc(C.sizeof_kmip_modify_attribute_response))
+	c.size = C.sizeof_kmip_modify_attribute_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -4171,7 +4371,9 @@ func (r *NotifyRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*NotifyRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_notify_request)
+	c := (*C.kmip_notify_request)(a.alloc(C.sizeof_kmip_notify_request))
+	c.size = C.sizeof_kmip_notify_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -4194,6 +4396,7 @@ func (*NotifyResponse) Op() Operation { return OperationNotify }
 
 func (r *NotifyResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_notify_response)(a.alloc(C.sizeof_kmip_notify_response))
+	c.size = C.sizeof_kmip_notify_response
 	c.extensions = a.items(r.Extensions)
 	c.unread_attributes = a.items(r.UnreadAttributes)
 	return unsafe.Pointer(c)
@@ -4205,7 +4408,9 @@ func (r *NotifyResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*NotifyResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_notify_response)
+	c := (*C.kmip_notify_response)(a.alloc(C.sizeof_kmip_notify_response))
+	c.size = C.sizeof_kmip_notify_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -4248,7 +4453,9 @@ func (r *ObliterateRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*ObliterateRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_obliterate_request)
+	c := (*C.kmip_obliterate_request)(a.alloc(C.sizeof_kmip_obliterate_request))
+	c.size = C.sizeof_kmip_obliterate_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -4270,6 +4477,7 @@ func (*ObliterateResponse) Op() Operation { return OperationObliterate }
 
 func (r *ObliterateResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_obliterate_response)(a.alloc(C.sizeof_kmip_obliterate_response))
+	c.size = C.sizeof_kmip_obliterate_response
 	c.extensions = a.items(r.Extensions)
 	c.unread_attributes = a.items(r.UnreadAttributes)
 	return unsafe.Pointer(c)
@@ -4281,7 +4489,9 @@ func (r *ObliterateResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*ObliterateResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_obliterate_response)
+	c := (*C.kmip_obliterate_response)(a.alloc(C.sizeof_kmip_obliterate_response))
+	c.size = C.sizeof_kmip_obliterate_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -4326,7 +4536,9 @@ func (r *ObtainLeaseRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*ObtainLeaseRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_obtain_lease_request)
+	c := (*C.kmip_obtain_lease_request)(a.alloc(C.sizeof_kmip_obtain_lease_request))
+	c.size = C.sizeof_kmip_obtain_lease_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -4359,6 +4571,7 @@ func (*ObtainLeaseResponse) Op() Operation { return OperationObtainLease }
 
 func (r *ObtainLeaseResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_obtain_lease_response)(a.alloc(C.sizeof_kmip_obtain_lease_response))
+	c.size = C.sizeof_kmip_obtain_lease_response
 	c.unique_identifier = a.id(r.UniqueIdentifier)
 	c.lease_time = C.uint32_t(r.LeaseTime)
 	c.last_change_date = C.int64_t(r.LastChangeDate)
@@ -4376,7 +4589,9 @@ func (r *ObtainLeaseResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*ObtainLeaseResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_obtain_lease_response)
+	c := (*C.kmip_obtain_lease_response)(a.alloc(C.sizeof_kmip_obtain_lease_response))
+	c.size = C.sizeof_kmip_obtain_lease_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -4416,7 +4631,9 @@ func (r *PingRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*PingRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_ping_request)
+	c := (*C.kmip_ping_request)(a.alloc(C.sizeof_kmip_ping_request))
+	c.size = C.sizeof_kmip_ping_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -4438,6 +4655,7 @@ func (*PingResponse) Op() Operation { return OperationPing }
 
 func (r *PingResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_ping_response)(a.alloc(C.sizeof_kmip_ping_response))
+	c.size = C.sizeof_kmip_ping_response
 	c.extensions = a.items(r.Extensions)
 	c.unread_attributes = a.items(r.UnreadAttributes)
 	return unsafe.Pointer(c)
@@ -4449,7 +4667,9 @@ func (r *PingResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*PingResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_ping_response)
+	c := (*C.kmip_ping_response)(a.alloc(C.sizeof_kmip_ping_response))
+	c.size = C.sizeof_kmip_ping_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -4513,7 +4733,9 @@ func (r *Pkcs11Request) fromC(p unsafe.Pointer) {
 }
 
 func (*Pkcs11Request) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_pkcs11_request)
+	c := (*C.kmip_pkcs11_request)(a.alloc(C.sizeof_kmip_pkcs11_request))
+	c.size = C.sizeof_kmip_pkcs11_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -4556,6 +4778,7 @@ func (*Pkcs11Response) Op() Operation { return OperationPKCS11 }
 
 func (r *Pkcs11Response) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_pkcs11_response)(a.alloc(C.sizeof_kmip_pkcs11_response))
+	c.size = C.sizeof_kmip_pkcs11_response
 	c._interface = a.optionalText(r.Interface)
 	c.function = C.uint32_t(r.Function)
 	c.correlation_value = a.bytes(r.CorrelationValue)
@@ -4577,7 +4800,9 @@ func (r *Pkcs11Response) fromC(p unsafe.Pointer) {
 }
 
 func (*Pkcs11Response) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_pkcs11_response)
+	c := (*C.kmip_pkcs11_response)(a.alloc(C.sizeof_kmip_pkcs11_response))
+	c.size = C.sizeof_kmip_pkcs11_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -4621,7 +4846,9 @@ func (r *PollRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*PollRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_poll_request)
+	c := (*C.kmip_poll_request)(a.alloc(C.sizeof_kmip_poll_request))
+	c.size = C.sizeof_kmip_poll_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -4647,6 +4874,7 @@ func (*PollResponse) Op() Operation { return OperationPoll }
 
 func (r *PollResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_poll_response)(a.alloc(C.sizeof_kmip_poll_response))
+	c.size = C.sizeof_kmip_poll_response
 	c.fields = a.items(r.Fields)
 	c.extensions = a.items(r.Extensions)
 	c.unread_attributes = a.items(r.UnreadAttributes)
@@ -4660,7 +4888,9 @@ func (r *PollResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*PollResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_poll_response)
+	c := (*C.kmip_poll_response)(a.alloc(C.sizeof_kmip_poll_response))
+	c.size = C.sizeof_kmip_poll_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -4704,7 +4934,9 @@ func (r *ProcessRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*ProcessRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_process_request)
+	c := (*C.kmip_process_request)(a.alloc(C.sizeof_kmip_process_request))
+	c.size = C.sizeof_kmip_process_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -4730,6 +4962,7 @@ func (*ProcessResponse) Op() Operation { return OperationProcess }
 
 func (r *ProcessResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_process_response)(a.alloc(C.sizeof_kmip_process_response))
+	c.size = C.sizeof_kmip_process_response
 	c.asynchronous_correlation_value = a.bytes(r.AsynchronousCorrelationValue)
 	c.extensions = a.items(r.Extensions)
 	c.unread_attributes = a.items(r.UnreadAttributes)
@@ -4743,7 +4976,9 @@ func (r *ProcessResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*ProcessResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_process_response)
+	c := (*C.kmip_process_response)(a.alloc(C.sizeof_kmip_process_response))
+	c.size = C.sizeof_kmip_process_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -4810,7 +5045,9 @@ func (r *PutRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*PutRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_put_request)
+	c := (*C.kmip_put_request)(a.alloc(C.sizeof_kmip_put_request))
+	c.size = C.sizeof_kmip_put_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -4833,6 +5070,7 @@ func (*PutResponse) Op() Operation { return OperationPut }
 
 func (r *PutResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_put_response)(a.alloc(C.sizeof_kmip_put_response))
+	c.size = C.sizeof_kmip_put_response
 	c.extensions = a.items(r.Extensions)
 	c.unread_attributes = a.items(r.UnreadAttributes)
 	return unsafe.Pointer(c)
@@ -4844,7 +5082,9 @@ func (r *PutResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*PutResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_put_response)
+	c := (*C.kmip_put_response)(a.alloc(C.sizeof_kmip_put_response))
+	c.size = C.sizeof_kmip_put_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -4893,7 +5133,9 @@ func (r *QueryRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*QueryRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_query_request)
+	c := (*C.kmip_query_request)(a.alloc(C.sizeof_kmip_query_request))
+	c.size = C.sizeof_kmip_query_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -4972,6 +5214,7 @@ func (*QueryResponse) Op() Operation { return OperationQuery }
 
 func (r *QueryResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_query_response)(a.alloc(C.sizeof_kmip_query_response))
+	c.size = C.sizeof_kmip_query_response
 	c.operations = u32List(a, r.Operations)
 	c.object_types = u32List(a, r.ObjectTypes)
 	c.vendor_identification = a.optionalText(r.VendorIdentification)
@@ -5013,7 +5256,9 @@ func (r *QueryResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*QueryResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_query_response)
+	c := (*C.kmip_query_response)(a.alloc(C.sizeof_kmip_query_response))
+	c.size = C.sizeof_kmip_query_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -5071,7 +5316,9 @@ func (r *QueryAsynchronousRequestsRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*QueryAsynchronousRequestsRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_query_asynchronous_requests_request)
+	c := (*C.kmip_query_asynchronous_requests_request)(a.alloc(C.sizeof_kmip_query_asynchronous_requests_request))
+	c.size = C.sizeof_kmip_query_asynchronous_requests_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -5098,6 +5345,7 @@ func (*QueryAsynchronousRequestsResponse) Op() Operation { return OperationQuery
 
 func (r *QueryAsynchronousRequestsResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_query_asynchronous_requests_response)(a.alloc(C.sizeof_kmip_query_asynchronous_requests_response))
+	c.size = C.sizeof_kmip_query_asynchronous_requests_response
 	c.asynchronous_requests = a.items(r.AsynchronousRequests)
 	c.extensions = a.items(r.Extensions)
 	c.unread_attributes = a.items(r.UnreadAttributes)
@@ -5111,7 +5359,9 @@ func (r *QueryAsynchronousRequestsResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*QueryAsynchronousRequestsResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_query_asynchronous_requests_response)
+	c := (*C.kmip_query_asynchronous_requests_response)(a.alloc(C.sizeof_kmip_query_asynchronous_requests_response))
+	c.size = C.sizeof_kmip_query_asynchronous_requests_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -5197,7 +5447,9 @@ func (r *ReCertifyRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*ReCertifyRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_re_certify_request)
+	c := (*C.kmip_re_certify_request)(a.alloc(C.sizeof_kmip_re_certify_request))
+	c.size = C.sizeof_kmip_re_certify_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -5222,6 +5474,7 @@ func (*ReCertifyResponse) Op() Operation { return OperationReCertify }
 
 func (r *ReCertifyResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_re_certify_response)(a.alloc(C.sizeof_kmip_re_certify_response))
+	c.size = C.sizeof_kmip_re_certify_response
 	c.unique_identifier = a.id(r.UniqueIdentifier)
 	c.extensions = a.items(r.Extensions)
 	c.unread_attributes = a.items(r.UnreadAttributes)
@@ -5235,7 +5488,9 @@ func (r *ReCertifyResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*ReCertifyResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_re_certify_response)
+	c := (*C.kmip_re_certify_response)(a.alloc(C.sizeof_kmip_re_certify_response))
+	c.size = C.sizeof_kmip_re_certify_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -5300,7 +5555,9 @@ func (r *ReKeyRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*ReKeyRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_re_key_request)
+	c := (*C.kmip_re_key_request)(a.alloc(C.sizeof_kmip_re_key_request))
+	c.size = C.sizeof_kmip_re_key_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -5325,6 +5582,7 @@ func (*ReKeyResponse) Op() Operation { return OperationReKey }
 
 func (r *ReKeyResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_re_key_response)(a.alloc(C.sizeof_kmip_re_key_response))
+	c.size = C.sizeof_kmip_re_key_response
 	c.unique_identifier = a.id(r.UniqueIdentifier)
 	c.extensions = a.items(r.Extensions)
 	c.unread_attributes = a.items(r.UnreadAttributes)
@@ -5338,7 +5596,9 @@ func (r *ReKeyResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*ReKeyResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_re_key_response)
+	c := (*C.kmip_re_key_response)(a.alloc(C.sizeof_kmip_re_key_response))
+	c.size = C.sizeof_kmip_re_key_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -5427,7 +5687,9 @@ func (r *ReKeyKeyPairRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*ReKeyKeyPairRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_re_key_key_pair_request)
+	c := (*C.kmip_re_key_key_pair_request)(a.alloc(C.sizeof_kmip_re_key_key_pair_request))
+	c.size = C.sizeof_kmip_re_key_key_pair_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -5457,6 +5719,7 @@ func (*ReKeyKeyPairResponse) Op() Operation { return OperationReKeyKeyPair }
 
 func (r *ReKeyKeyPairResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_re_key_key_pair_response)(a.alloc(C.sizeof_kmip_re_key_key_pair_response))
+	c.size = C.sizeof_kmip_re_key_key_pair_response
 	c.private_key_unique_identifier = a.id(r.PrivateKeyUniqueIdentifier)
 	c.public_key_unique_identifier = a.id(r.PublicKeyUniqueIdentifier)
 	c.extensions = a.items(r.Extensions)
@@ -5472,7 +5735,9 @@ func (r *ReKeyKeyPairResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*ReKeyKeyPairResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_re_key_key_pair_response)
+	c := (*C.kmip_re_key_key_pair_response)(a.alloc(C.sizeof_kmip_re_key_key_pair_response))
+	c.size = C.sizeof_kmip_re_key_key_pair_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -5522,7 +5787,9 @@ func (r *ReProvisionRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*ReProvisionRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_re_provision_request)
+	c := (*C.kmip_re_provision_request)(a.alloc(C.sizeof_kmip_re_provision_request))
+	c.size = C.sizeof_kmip_re_provision_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -5549,6 +5816,7 @@ func (*ReProvisionResponse) Op() Operation { return OperationReProvision }
 
 func (r *ReProvisionResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_re_provision_response)(a.alloc(C.sizeof_kmip_re_provision_response))
+	c.size = C.sizeof_kmip_re_provision_response
 	c.unique_identifier = a.id(r.UniqueIdentifier)
 	c.extensions = a.items(r.Extensions)
 	c.unread_attributes = a.items(r.UnreadAttributes)
@@ -5562,7 +5830,9 @@ func (r *ReProvisionResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*ReProvisionResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_re_provision_response)
+	c := (*C.kmip_re_provision_response)(a.alloc(C.sizeof_kmip_re_provision_response))
+	c.size = C.sizeof_kmip_re_provision_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -5607,7 +5877,9 @@ func (r *RecoverRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*RecoverRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_recover_request)
+	c := (*C.kmip_recover_request)(a.alloc(C.sizeof_kmip_recover_request))
+	c.size = C.sizeof_kmip_recover_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -5632,6 +5904,7 @@ func (*RecoverResponse) Op() Operation { return OperationRecover }
 
 func (r *RecoverResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_recover_response)(a.alloc(C.sizeof_kmip_recover_response))
+	c.size = C.sizeof_kmip_recover_response
 	c.unique_identifier = a.id(r.UniqueIdentifier)
 	c.extensions = a.items(r.Extensions)
 	c.unread_attributes = a.items(r.UnreadAttributes)
@@ -5645,7 +5918,9 @@ func (r *RecoverResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*RecoverResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_recover_response)
+	c := (*C.kmip_recover_response)(a.alloc(C.sizeof_kmip_recover_response))
+	c.size = C.sizeof_kmip_recover_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -5706,7 +5981,9 @@ func (r *RegisterRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*RegisterRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_register_request)
+	c := (*C.kmip_register_request)(a.alloc(C.sizeof_kmip_register_request))
+	c.size = C.sizeof_kmip_register_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -5732,6 +6009,7 @@ func (*RegisterResponse) Op() Operation { return OperationRegister }
 
 func (r *RegisterResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_register_response)(a.alloc(C.sizeof_kmip_register_response))
+	c.size = C.sizeof_kmip_register_response
 	c.unique_identifier = a.id(r.UniqueIdentifier)
 	c.extensions = a.items(r.Extensions)
 	c.unread_attributes = a.items(r.UnreadAttributes)
@@ -5745,7 +6023,9 @@ func (r *RegisterResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*RegisterResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_register_response)
+	c := (*C.kmip_register_response)(a.alloc(C.sizeof_kmip_register_response))
+	c.size = C.sizeof_kmip_register_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -5804,7 +6084,9 @@ func (r *RevokeRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*RevokeRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_revoke_request)
+	c := (*C.kmip_revoke_request)(a.alloc(C.sizeof_kmip_revoke_request))
+	c.size = C.sizeof_kmip_revoke_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -5829,6 +6111,7 @@ func (*RevokeResponse) Op() Operation { return OperationRevoke }
 
 func (r *RevokeResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_revoke_response)(a.alloc(C.sizeof_kmip_revoke_response))
+	c.size = C.sizeof_kmip_revoke_response
 	c.unique_identifier = a.id(r.UniqueIdentifier)
 	c.extensions = a.items(r.Extensions)
 	c.unread_attributes = a.items(r.UnreadAttributes)
@@ -5842,7 +6125,9 @@ func (r *RevokeResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*RevokeResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_revoke_response)
+	c := (*C.kmip_revoke_response)(a.alloc(C.sizeof_kmip_revoke_response))
+	c.size = C.sizeof_kmip_revoke_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -5885,7 +6170,9 @@ func (r *RngRetrieveRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*RngRetrieveRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_rng_retrieve_request)
+	c := (*C.kmip_rng_retrieve_request)(a.alloc(C.sizeof_kmip_rng_retrieve_request))
+	c.size = C.sizeof_kmip_rng_retrieve_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -5910,6 +6197,7 @@ func (*RngRetrieveResponse) Op() Operation { return OperationRNGRetrieve }
 
 func (r *RngRetrieveResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_rng_retrieve_response)(a.alloc(C.sizeof_kmip_rng_retrieve_response))
+	c.size = C.sizeof_kmip_rng_retrieve_response
 	c.data = a.bytes(r.Data)
 	c.extensions = a.items(r.Extensions)
 	c.unread_attributes = a.items(r.UnreadAttributes)
@@ -5923,7 +6211,9 @@ func (r *RngRetrieveResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*RngRetrieveResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_rng_retrieve_response)
+	c := (*C.kmip_rng_retrieve_response)(a.alloc(C.sizeof_kmip_rng_retrieve_response))
+	c.size = C.sizeof_kmip_rng_retrieve_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -5967,7 +6257,9 @@ func (r *RngSeedRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*RngSeedRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_rng_seed_request)
+	c := (*C.kmip_rng_seed_request)(a.alloc(C.sizeof_kmip_rng_seed_request))
+	c.size = C.sizeof_kmip_rng_seed_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -5992,6 +6284,7 @@ func (*RngSeedResponse) Op() Operation { return OperationRNGSeed }
 
 func (r *RngSeedResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_rng_seed_response)(a.alloc(C.sizeof_kmip_rng_seed_response))
+	c.size = C.sizeof_kmip_rng_seed_response
 	c.data_length = C.int32_t(r.DataLength)
 	c.extensions = a.items(r.Extensions)
 	c.unread_attributes = a.items(r.UnreadAttributes)
@@ -6005,7 +6298,9 @@ func (r *RngSeedResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*RngSeedResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_rng_seed_response)
+	c := (*C.kmip_rng_seed_response)(a.alloc(C.sizeof_kmip_rng_seed_response))
+	c.size = C.sizeof_kmip_rng_seed_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -6056,7 +6351,9 @@ func (r *SetAttributeRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*SetAttributeRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_set_attribute_request)
+	c := (*C.kmip_set_attribute_request)(a.alloc(C.sizeof_kmip_set_attribute_request))
+	c.size = C.sizeof_kmip_set_attribute_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -6081,6 +6378,7 @@ func (*SetAttributeResponse) Op() Operation { return OperationSetAttribute }
 
 func (r *SetAttributeResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_set_attribute_response)(a.alloc(C.sizeof_kmip_set_attribute_response))
+	c.size = C.sizeof_kmip_set_attribute_response
 	c.unique_identifier = a.id(r.UniqueIdentifier)
 	c.extensions = a.items(r.Extensions)
 	c.unread_attributes = a.items(r.UnreadAttributes)
@@ -6094,7 +6392,9 @@ func (r *SetAttributeResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*SetAttributeResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_set_attribute_response)
+	c := (*C.kmip_set_attribute_response)(a.alloc(C.sizeof_kmip_set_attribute_response))
+	c.size = C.sizeof_kmip_set_attribute_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -6138,7 +6438,9 @@ func (r *SetConstraintsRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*SetConstraintsRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_set_constraints_request)
+	c := (*C.kmip_set_constraints_request)(a.alloc(C.sizeof_kmip_set_constraints_request))
+	c.size = C.sizeof_kmip_set_constraints_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -6160,6 +6462,7 @@ func (*SetConstraintsResponse) Op() Operation { return OperationSetConstraints }
 
 func (r *SetConstraintsResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_set_constraints_response)(a.alloc(C.sizeof_kmip_set_constraints_response))
+	c.size = C.sizeof_kmip_set_constraints_response
 	c.extensions = a.items(r.Extensions)
 	c.unread_attributes = a.items(r.UnreadAttributes)
 	return unsafe.Pointer(c)
@@ -6171,7 +6474,9 @@ func (r *SetConstraintsResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*SetConstraintsResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_set_constraints_response)
+	c := (*C.kmip_set_constraints_response)(a.alloc(C.sizeof_kmip_set_constraints_response))
+	c.size = C.sizeof_kmip_set_constraints_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -6216,7 +6521,9 @@ func (r *SetDefaultsRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*SetDefaultsRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_set_defaults_request)
+	c := (*C.kmip_set_defaults_request)(a.alloc(C.sizeof_kmip_set_defaults_request))
+	c.size = C.sizeof_kmip_set_defaults_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -6238,6 +6545,7 @@ func (*SetDefaultsResponse) Op() Operation { return OperationSetDefaults }
 
 func (r *SetDefaultsResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_set_defaults_response)(a.alloc(C.sizeof_kmip_set_defaults_response))
+	c.size = C.sizeof_kmip_set_defaults_response
 	c.extensions = a.items(r.Extensions)
 	c.unread_attributes = a.items(r.UnreadAttributes)
 	return unsafe.Pointer(c)
@@ -6249,7 +6557,9 @@ func (r *SetDefaultsResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*SetDefaultsResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_set_defaults_response)
+	c := (*C.kmip_set_defaults_response)(a.alloc(C.sizeof_kmip_set_defaults_response))
+	c.size = C.sizeof_kmip_set_defaults_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -6292,7 +6602,9 @@ func (r *SetEndpointRoleRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*SetEndpointRoleRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_set_endpoint_role_request)
+	c := (*C.kmip_set_endpoint_role_request)(a.alloc(C.sizeof_kmip_set_endpoint_role_request))
+	c.size = C.sizeof_kmip_set_endpoint_role_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -6317,6 +6629,7 @@ func (*SetEndpointRoleResponse) Op() Operation { return OperationSetEndpointRole
 
 func (r *SetEndpointRoleResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_set_endpoint_role_response)(a.alloc(C.sizeof_kmip_set_endpoint_role_response))
+	c.size = C.sizeof_kmip_set_endpoint_role_response
 	c.endpoint_role = C.uint32_t(r.EndpointRole)
 	c.extensions = a.items(r.Extensions)
 	c.unread_attributes = a.items(r.UnreadAttributes)
@@ -6330,7 +6643,9 @@ func (r *SetEndpointRoleResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*SetEndpointRoleResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_set_endpoint_role_response)
+	c := (*C.kmip_set_endpoint_role_response)(a.alloc(C.sizeof_kmip_set_endpoint_role_response))
+	c.size = C.sizeof_kmip_set_endpoint_role_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -6415,7 +6730,9 @@ func (r *SignRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*SignRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_sign_request)
+	c := (*C.kmip_sign_request)(a.alloc(C.sizeof_kmip_sign_request))
+	c.size = C.sizeof_kmip_sign_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -6452,6 +6769,7 @@ func (*SignResponse) Op() Operation { return OperationSign }
 
 func (r *SignResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_sign_response)(a.alloc(C.sizeof_kmip_sign_response))
+	c.size = C.sizeof_kmip_sign_response
 	c.unique_identifier = a.id(r.UniqueIdentifier)
 	c.signature_data = a.bytes(r.SignatureData)
 	c.correlation_value = a.bytes(r.CorrelationValue)
@@ -6469,7 +6787,9 @@ func (r *SignResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*SignResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_sign_response)
+	c := (*C.kmip_sign_response)(a.alloc(C.sizeof_kmip_sign_response))
+	c.size = C.sizeof_kmip_sign_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -6560,7 +6880,9 @@ func (r *SignatureVerifyRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*SignatureVerifyRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_signature_verify_request)
+	c := (*C.kmip_signature_verify_request)(a.alloc(C.sizeof_kmip_signature_verify_request))
+	c.size = C.sizeof_kmip_signature_verify_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -6602,6 +6924,7 @@ func (*SignatureVerifyResponse) Op() Operation { return OperationSignatureVerify
 
 func (r *SignatureVerifyResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_signature_verify_response)(a.alloc(C.sizeof_kmip_signature_verify_response))
+	c.size = C.sizeof_kmip_signature_verify_response
 	c.unique_identifier = a.id(r.UniqueIdentifier)
 	c.validity_indicator = C.uint32_t(r.ValidityIndicator)
 	c.data = a.bytes(r.Data)
@@ -6621,7 +6944,9 @@ func (r *SignatureVerifyResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*SignatureVerifyResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_signature_verify_response)
+	c := (*C.kmip_signature_verify_response)(a.alloc(C.sizeof_kmip_signature_verify_response))
+	c.size = C.sizeof_kmip_signature_verify_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret
@@ -6678,7 +7003,9 @@ func (r *ValidateRequest) fromC(p unsafe.Pointer) {
 }
 
 func (*ValidateRequest) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_validate_request)
+	c := (*C.kmip_validate_request)(a.alloc(C.sizeof_kmip_validate_request))
+	c.size = C.sizeof_kmip_validate_request
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the request holds that may be secret
@@ -6703,6 +7030,7 @@ func (*ValidateResponse) Op() Operation { return OperationValidate }
 
 func (r *ValidateResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_validate_response)(a.alloc(C.sizeof_kmip_validate_response))
+	c.size = C.sizeof_kmip_validate_response
 	c.validity_indicator = C.uint32_t(r.ValidityIndicator)
 	c.extensions = a.items(r.Extensions)
 	c.unread_attributes = a.items(r.UnreadAttributes)
@@ -6716,7 +7044,9 @@ func (r *ValidateResponse) fromC(p unsafe.Pointer) {
 }
 
 func (*ValidateResponse) newC(a *arena) unsafe.Pointer {
-	return a.alloc(C.sizeof_kmip_validate_response)
+	c := (*C.kmip_validate_response)(a.alloc(C.sizeof_kmip_validate_response))
+	c.size = C.sizeof_kmip_validate_response
+	return unsafe.Pointer(c)
 }
 
 // Wipe overwrites with zeros what the response holds that may be secret

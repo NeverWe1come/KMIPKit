@@ -205,10 +205,10 @@ static kmip_status use(kmip_client *client, kmip_error **error)
     get.key_format_type = KMIP_KEY_FORMAT_TYPE_RAW;
     kmip_call call = KMIP_CALL_INIT;
     call.unreadable_attributes = KMIP_UNREADABLE_ATTRIBUTES_KEEP;
-    kmip_get_response got = {0};
+    kmip_get_response got = KMIP_GET_RESPONSE_INIT;
     status = kmip_send_with(client, KMIP_OPERATION_GET, &get, &call, &got, error);
     if (status == KMIP_STATUS_OK) {
-        kmip_buffer bytes = {0};
+        kmip_buffer bytes = KMIP_BUFFER_INIT;
         status = kmip_object_key_bytes(got.object, kmip_client_version(client), &bytes, error);
         if (status == KMIP_STATUS_OK) {
             printf("  created a key of %zu bits and read it back\n", 8 * bytes.len);
@@ -380,7 +380,7 @@ version is agreed, and what differs between them, is in
 <!-- c-example: crates/kmipkit-ffi/tests/c/guide.c#discover -->
 ```c
 kmip_discover_versions_request request = KMIP_DISCOVER_VERSIONS_REQUEST_INIT;
-kmip_discover_versions_response response = {0};
+kmip_discover_versions_response response = KMIP_DISCOVER_VERSIONS_RESPONSE_INIT;
 if (kmip_discover_versions(client, &request, &response, &error) == KMIP_STATUS_OK) {
     for (size_t i = 0; i < response.protocol_versions.count; i++) {
         /* A Protocol Version is a structure, read as an item: two Integers. */
@@ -410,7 +410,7 @@ kmip_query_request request = KMIP_QUERY_REQUEST_INIT;
 request.query_functions.items = functions;
 request.query_functions.count = 2;
 
-kmip_query_response response = {0};
+kmip_query_response response = KMIP_QUERY_RESPONSE_INIT;
 if (kmip_query(client, &request, &response, &error) == KMIP_STATUS_OK) {
     for (size_t i = 0; i < response.operations.count; i++) {
         const char *name = kmip_value_name(KMIP_TAG_OPERATION, response.operations.items[i]);
@@ -433,7 +433,10 @@ kmip_response_free(&response);
 
 ```c
 static const uint32_t also[] = {KMIP_OPERATION_ENCRYPT};
-kmip_retry retry = {.attempts = 4, .delay_ms = 100, .max_delay_ms = 2000};
+kmip_retry retry = KMIP_RETRY_INIT;
+retry.attempts = 4;
+retry.delay_ms = 100;
+retry.max_delay_ms = 2000;
 retry.also.items = also; /* repeating Encrypt is harmless for this program */
 retry.also.count = 1;
 
@@ -509,7 +512,10 @@ static void close_tunnel(void *user)
 
 static kmip_status connect_over(struct tunnel *tunnel, kmip_client **client, kmip_error **error)
 {
-    kmip_transport transport = {.user = tunnel, .exchange = exchange, .close = close_tunnel};
+    kmip_transport transport = KMIP_TRANSPORT_INIT;
+    transport.user = tunnel;
+    transport.exchange = exchange;
+    transport.close = close_tunnel;
     /* A version, or 0 to ask the server which. */
     return kmip_client_over(&transport, KMIP_VERSION_2_1, client, error);
 }
@@ -520,7 +526,7 @@ static kmip_status connect_over(struct tunnel *tunnel, kmip_client **client, kmi
 | `exchange` | Called by the thread that uses the client, once for each message. It calls `kmip_reply_set` or `kmip_reply_fail` before returning. |
 | `close` | Called once: when the client is freed, or by `kmip_client_over` itself if it fails. May be null. |
 | `user` | Given to both. It must stay valid until `close` has been called. |
-| The `kmip_transport` structure | Read during `kmip_client_over`; it can be a local variable. |
+| The `kmip_transport` structure | Started from `KMIP_TRANSPORT_INIT`, which sets its `size`. Read during `kmip_client_over`; it can be a local variable. |
 
 Such a client is not a TLS connection, so the settings of `kmip_options`
 do not apply to it; the transport does its own waiting and its own

@@ -34,6 +34,7 @@ public record CreateCredentialResponse(
 
     /** The layout of {@code kmip_create_credential_response}. */
     static final StructLayout LAYOUT = Layouts.struct("kmip_create_credential_response",
+        JAVA_LONG.withName("size"),
         ADDRESS.withName("owner"),
         Structs.KMIP_ID.withName("unique_identifier"),
         Structs.KMIP_BYTES.withName("raw_ttlv"),

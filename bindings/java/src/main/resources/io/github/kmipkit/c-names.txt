@@ -791,6 +791,7 @@ KMIP_STATUS_INTERNAL	ErrorKind.INTERNAL
 KMIP_STATUS_INVALID_ARGUMENT	ErrorKind.INVALID_ARGUMENT
 KMIP_STATUS_INVALID_REQUEST	ErrorKind.INVALID_REQUEST
 KMIP_STATUS_INVALID_RESPONSE	ErrorKind.INVALID_RESPONSE
+KMIP_STATUS_LISTENER_CLOSED	ErrorKind.LISTENER_CLOSED
 KMIP_STATUS_NOT_PERFORMED	ErrorKind.NOT_PERFORMED
 KMIP_STATUS_NO_COMMON_VERSION	ErrorKind.NO_COMMON_VERSION
 KMIP_STATUS_PENDING	ErrorKind.PENDING
@@ -1371,6 +1372,7 @@ kmip_async_revoke	AsyncPool.revoke
 kmip_async_rng_retrieve	AsyncPool.rngRetrieve
 kmip_async_rng_seed	AsyncPool.rngSeed
 kmip_async_send	AsyncPool.send
+kmip_async_send_raw	AsyncPool.sendRaw
 kmip_async_send_with	AsyncPool.send
 kmip_async_set_attribute	AsyncPool.setAttribute
 kmip_async_set_constraints	AsyncPool.setConstraints
@@ -1694,6 +1696,7 @@ kmip_join_split_key_response	JoinSplitKeyResponse
 kmip_library_version	Kmip.libraryVersion()
 kmip_listener_accept	Listener.accept()
 kmip_listener_bind	Listener.bind
+kmip_listener_close	Listener.close()
 kmip_listener_options	ListenerOptions
 kmip_listener_options.accept_timeout_ms	ListenerOptions.acceptTimeout
 kmip_listener_options.ca_file	ListenerOptions.caFile

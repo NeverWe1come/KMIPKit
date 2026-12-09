@@ -74,6 +74,7 @@ macro_rules! attributes {
         ///
         /// See the [module documentation](self).
         #[derive(Debug, Clone, PartialEq, Eq)]
+        #[non_exhaustive]
         pub enum Attribute {
             $( $(#[$doc])* $name($value), )*
             /// A vendor attribute, in the standard *Attribute* structure.

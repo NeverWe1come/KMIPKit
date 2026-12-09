@@ -34,6 +34,7 @@ public record GetConstraintsResponse(
 
     /** The layout of {@code kmip_get_constraints_response}. */
     static final StructLayout LAYOUT = Layouts.struct("kmip_get_constraints_response",
+        JAVA_LONG.withName("size"),
         ADDRESS.withName("owner"),
         ADDRESS.withName("constraints"),
         Structs.KMIP_BYTES.withName("raw_ttlv"),

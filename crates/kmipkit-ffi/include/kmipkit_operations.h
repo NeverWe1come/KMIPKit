@@ -56,6 +56,11 @@ typedef struct kmip_activate_request {
  * The response payload of *Activate*.
  */
 typedef struct kmip_activate_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
@@ -73,6 +78,14 @@ typedef struct kmip_activate_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_activate_response;
+
+/** A `kmip_activate_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_ACTIVATE_RESPONSE_INIT \
+    ([] { kmip_activate_response value = kmip_activate_response(); value.size = sizeof(kmip_activate_response); return value; }())
+#else
+#define KMIP_ACTIVATE_RESPONSE_INIT { .size = sizeof(kmip_activate_response) }
+#endif
 
 /** Sends *Activate* and waits for the answer. */
 static inline kmip_status kmip_activate(kmip_client *client,
@@ -140,6 +153,11 @@ typedef struct kmip_add_attribute_request {
  * The response payload of *Add Attribute*.
  */
 typedef struct kmip_add_attribute_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
@@ -157,6 +175,14 @@ typedef struct kmip_add_attribute_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_add_attribute_response;
+
+/** A `kmip_add_attribute_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_ADD_ATTRIBUTE_RESPONSE_INIT \
+    ([] { kmip_add_attribute_response value = kmip_add_attribute_response(); value.size = sizeof(kmip_add_attribute_response); return value; }())
+#else
+#define KMIP_ADD_ATTRIBUTE_RESPONSE_INIT { .size = sizeof(kmip_add_attribute_response) }
+#endif
 
 /** Sends *AddAttribute* and waits for the answer. */
 static inline kmip_status kmip_add_attribute(kmip_client *client,
@@ -234,6 +260,11 @@ typedef struct kmip_adjust_attribute_request {
  * The response payload of *Adjust Attribute*.
  */
 typedef struct kmip_adjust_attribute_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
@@ -251,6 +282,14 @@ typedef struct kmip_adjust_attribute_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_adjust_attribute_response;
+
+/** A `kmip_adjust_attribute_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_ADJUST_ATTRIBUTE_RESPONSE_INIT \
+    ([] { kmip_adjust_attribute_response value = kmip_adjust_attribute_response(); value.size = sizeof(kmip_adjust_attribute_response); return value; }())
+#else
+#define KMIP_ADJUST_ATTRIBUTE_RESPONSE_INIT { .size = sizeof(kmip_adjust_attribute_response) }
+#endif
 
 /** Sends *AdjustAttribute* and waits for the answer. */
 static inline kmip_status kmip_adjust_attribute(kmip_client *client,
@@ -313,6 +352,11 @@ typedef struct kmip_archive_request {
  * The response payload of *Archive*.
  */
 typedef struct kmip_archive_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
@@ -330,6 +374,14 @@ typedef struct kmip_archive_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_archive_response;
+
+/** A `kmip_archive_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_ARCHIVE_RESPONSE_INIT \
+    ([] { kmip_archive_response value = kmip_archive_response(); value.size = sizeof(kmip_archive_response); return value; }())
+#else
+#define KMIP_ARCHIVE_RESPONSE_INIT { .size = sizeof(kmip_archive_response) }
+#endif
 
 /** Sends *Archive* and waits for the answer. */
 static inline kmip_status kmip_archive(kmip_client *client,
@@ -390,6 +442,11 @@ typedef struct kmip_cancel_request {
  * The response payload of *Cancel*.
  */
 typedef struct kmip_cancel_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
@@ -412,6 +469,14 @@ typedef struct kmip_cancel_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_cancel_response;
+
+/** A `kmip_cancel_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_CANCEL_RESPONSE_INIT \
+    ([] { kmip_cancel_response value = kmip_cancel_response(); value.size = sizeof(kmip_cancel_response); return value; }())
+#else
+#define KMIP_CANCEL_RESPONSE_INIT { .size = sizeof(kmip_cancel_response) }
+#endif
 
 /** Sends *Cancel* and waits for the answer. */
 static inline kmip_status kmip_cancel(kmip_client *client,
@@ -496,6 +561,11 @@ typedef struct kmip_certify_request {
  * The response payload of *Certify*.
  */
 typedef struct kmip_certify_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
@@ -513,6 +583,14 @@ typedef struct kmip_certify_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_certify_response;
+
+/** A `kmip_certify_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_CERTIFY_RESPONSE_INIT \
+    ([] { kmip_certify_response value = kmip_certify_response(); value.size = sizeof(kmip_certify_response); return value; }())
+#else
+#define KMIP_CERTIFY_RESPONSE_INIT { .size = sizeof(kmip_certify_response) }
+#endif
 
 /** Sends *Certify* and waits for the answer. */
 static inline kmip_status kmip_certify(kmip_client *client,
@@ -590,6 +668,11 @@ typedef struct kmip_check_request {
  * The response payload of *Check*.
  */
 typedef struct kmip_check_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
@@ -624,6 +707,14 @@ typedef struct kmip_check_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_check_response;
+
+/** A `kmip_check_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_CHECK_RESPONSE_INIT \
+    ([] { kmip_check_response value = kmip_check_response(); value.size = sizeof(kmip_check_response); return value; }())
+#else
+#define KMIP_CHECK_RESPONSE_INIT { .size = sizeof(kmip_check_response) }
+#endif
 
 /** Sends *Check* and waits for the answer. */
 static inline kmip_status kmip_check(kmip_client *client,
@@ -695,6 +786,11 @@ typedef struct kmip_create_request {
  * The response payload of *Create*.
  */
 typedef struct kmip_create_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
@@ -717,6 +813,14 @@ typedef struct kmip_create_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_create_response;
+
+/** A `kmip_create_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_CREATE_RESPONSE_INIT \
+    ([] { kmip_create_response value = kmip_create_response(); value.size = sizeof(kmip_create_response); return value; }())
+#else
+#define KMIP_CREATE_RESPONSE_INIT { .size = sizeof(kmip_create_response) }
+#endif
 
 /** Sends *Create* and waits for the answer. */
 static inline kmip_status kmip_create(kmip_client *client,
@@ -788,6 +892,11 @@ typedef struct kmip_create_credential_request {
  * The response payload of *Create Credential*.
  */
 typedef struct kmip_create_credential_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
@@ -805,6 +914,14 @@ typedef struct kmip_create_credential_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_create_credential_response;
+
+/** A `kmip_create_credential_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_CREATE_CREDENTIAL_RESPONSE_INIT \
+    ([] { kmip_create_credential_response value = kmip_create_credential_response(); value.size = sizeof(kmip_create_credential_response); return value; }())
+#else
+#define KMIP_CREATE_CREDENTIAL_RESPONSE_INIT { .size = sizeof(kmip_create_credential_response) }
+#endif
 
 /** Sends *CreateCredential* and waits for the answer. */
 static inline kmip_status kmip_create_credential(kmip_client *client,
@@ -865,6 +982,11 @@ typedef struct kmip_create_group_request {
  * The response payload of *Create Group*.
  */
 typedef struct kmip_create_group_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
@@ -882,6 +1004,14 @@ typedef struct kmip_create_group_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_create_group_response;
+
+/** A `kmip_create_group_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_CREATE_GROUP_RESPONSE_INIT \
+    ([] { kmip_create_group_response value = kmip_create_group_response(); value.size = sizeof(kmip_create_group_response); return value; }())
+#else
+#define KMIP_CREATE_GROUP_RESPONSE_INIT { .size = sizeof(kmip_create_group_response) }
+#endif
 
 /** Sends *CreateGroup* and waits for the answer. */
 static inline kmip_status kmip_create_group(kmip_client *client,
@@ -975,6 +1105,11 @@ typedef struct kmip_create_key_pair_request {
  * The response payload of *Create Key Pair*.
  */
 typedef struct kmip_create_key_pair_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
@@ -996,6 +1131,14 @@ typedef struct kmip_create_key_pair_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_create_key_pair_response;
+
+/** A `kmip_create_key_pair_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_CREATE_KEY_PAIR_RESPONSE_INIT \
+    ([] { kmip_create_key_pair_response value = kmip_create_key_pair_response(); value.size = sizeof(kmip_create_key_pair_response); return value; }())
+#else
+#define KMIP_CREATE_KEY_PAIR_RESPONSE_INIT { .size = sizeof(kmip_create_key_pair_response) }
+#endif
 
 /** Sends *CreateKeyPair* and waits for the answer. */
 static inline kmip_status kmip_create_key_pair(kmip_client *client,
@@ -1091,6 +1234,11 @@ typedef struct kmip_create_split_key_request {
  * The response payload of *Create Split Key*.
  */
 typedef struct kmip_create_split_key_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
@@ -1108,6 +1256,14 @@ typedef struct kmip_create_split_key_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_create_split_key_response;
+
+/** A `kmip_create_split_key_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_CREATE_SPLIT_KEY_RESPONSE_INIT \
+    ([] { kmip_create_split_key_response value = kmip_create_split_key_response(); value.size = sizeof(kmip_create_split_key_response); return value; }())
+#else
+#define KMIP_CREATE_SPLIT_KEY_RESPONSE_INIT { .size = sizeof(kmip_create_split_key_response) }
+#endif
 
 /** Sends *CreateSplitKey* and waits for the answer. */
 static inline kmip_status kmip_create_split_key(kmip_client *client,
@@ -1168,6 +1324,11 @@ typedef struct kmip_create_user_request {
  * The response payload of *Create User*.
  */
 typedef struct kmip_create_user_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
@@ -1185,6 +1346,14 @@ typedef struct kmip_create_user_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_create_user_response;
+
+/** A `kmip_create_user_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_CREATE_USER_RESPONSE_INIT \
+    ([] { kmip_create_user_response value = kmip_create_user_response(); value.size = sizeof(kmip_create_user_response); return value; }())
+#else
+#define KMIP_CREATE_USER_RESPONSE_INIT { .size = sizeof(kmip_create_user_response) }
+#endif
 
 /** Sends *CreateUser* and waits for the answer. */
 static inline kmip_status kmip_create_user(kmip_client *client,
@@ -1256,6 +1425,11 @@ typedef struct kmip_deactivate_request {
  * The response payload of *Deactivate*.
  */
 typedef struct kmip_deactivate_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
@@ -1273,6 +1447,14 @@ typedef struct kmip_deactivate_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_deactivate_response;
+
+/** A `kmip_deactivate_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_DEACTIVATE_RESPONSE_INIT \
+    ([] { kmip_deactivate_response value = kmip_deactivate_response(); value.size = sizeof(kmip_deactivate_response); return value; }())
+#else
+#define KMIP_DEACTIVATE_RESPONSE_INIT { .size = sizeof(kmip_deactivate_response) }
+#endif
 
 /** Sends *Deactivate* and waits for the answer. */
 static inline kmip_status kmip_deactivate(kmip_client *client,
@@ -1348,6 +1530,11 @@ typedef struct kmip_decapsulate_request {
  * The response payload of *Decapsulate*.
  */
 typedef struct kmip_decapsulate_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
@@ -1365,6 +1552,14 @@ typedef struct kmip_decapsulate_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_decapsulate_response;
+
+/** A `kmip_decapsulate_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_DECAPSULATE_RESPONSE_INIT \
+    ([] { kmip_decapsulate_response value = kmip_decapsulate_response(); value.size = sizeof(kmip_decapsulate_response); return value; }())
+#else
+#define KMIP_DECAPSULATE_RESPONSE_INIT { .size = sizeof(kmip_decapsulate_response) }
+#endif
 
 /** Sends *Decapsulate* and waits for the answer. */
 static inline kmip_status kmip_decapsulate(kmip_client *client,
@@ -1473,6 +1668,11 @@ typedef struct kmip_decrypt_request {
  * The response payload of *Decrypt*.
  */
 typedef struct kmip_decrypt_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
@@ -1503,6 +1703,14 @@ typedef struct kmip_decrypt_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_decrypt_response;
+
+/** A `kmip_decrypt_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_DECRYPT_RESPONSE_INIT \
+    ([] { kmip_decrypt_response value = kmip_decrypt_response(); value.size = sizeof(kmip_decrypt_response); return value; }())
+#else
+#define KMIP_DECRYPT_RESPONSE_INIT { .size = sizeof(kmip_decrypt_response) }
+#endif
 
 /** Sends *Decrypt* and waits for the answer. */
 static inline kmip_status kmip_decrypt(kmip_client *client,
@@ -1579,6 +1787,11 @@ typedef struct kmip_delegated_login_request {
  * The response payload of *Delegated Login*.
  */
 typedef struct kmip_delegated_login_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
@@ -1597,6 +1810,14 @@ typedef struct kmip_delegated_login_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_delegated_login_response;
+
+/** A `kmip_delegated_login_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_DELEGATED_LOGIN_RESPONSE_INIT \
+    ([] { kmip_delegated_login_response value = kmip_delegated_login_response(); value.size = sizeof(kmip_delegated_login_response); return value; }())
+#else
+#define KMIP_DELEGATED_LOGIN_RESPONSE_INIT { .size = sizeof(kmip_delegated_login_response) }
+#endif
 
 /** Sends *DelegatedLogin* and waits for the answer. */
 static inline kmip_status kmip_delegated_login(kmip_client *client,
@@ -1670,6 +1891,11 @@ typedef struct kmip_delete_attribute_request {
  * The response payload of *Delete Attribute*.
  */
 typedef struct kmip_delete_attribute_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
@@ -1687,6 +1913,14 @@ typedef struct kmip_delete_attribute_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_delete_attribute_response;
+
+/** A `kmip_delete_attribute_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_DELETE_ATTRIBUTE_RESPONSE_INIT \
+    ([] { kmip_delete_attribute_response value = kmip_delete_attribute_response(); value.size = sizeof(kmip_delete_attribute_response); return value; }())
+#else
+#define KMIP_DELETE_ATTRIBUTE_RESPONSE_INIT { .size = sizeof(kmip_delete_attribute_response) }
+#endif
 
 /** Sends *DeleteAttribute* and waits for the answer. */
 static inline kmip_status kmip_delete_attribute(kmip_client *client,
@@ -1766,6 +2000,11 @@ typedef struct kmip_derive_key_request {
  * The response payload of *Derive Key*.
  */
 typedef struct kmip_derive_key_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
@@ -1783,6 +2022,14 @@ typedef struct kmip_derive_key_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_derive_key_response;
+
+/** A `kmip_derive_key_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_DERIVE_KEY_RESPONSE_INIT \
+    ([] { kmip_derive_key_response value = kmip_derive_key_response(); value.size = sizeof(kmip_derive_key_response); return value; }())
+#else
+#define KMIP_DERIVE_KEY_RESPONSE_INIT { .size = sizeof(kmip_derive_key_response) }
+#endif
 
 /** Sends *DeriveKey* and waits for the answer. */
 static inline kmip_status kmip_derive_key(kmip_client *client,
@@ -1845,6 +2092,11 @@ typedef struct kmip_destroy_request {
  * The response payload of *Destroy*.
  */
 typedef struct kmip_destroy_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
@@ -1862,6 +2114,14 @@ typedef struct kmip_destroy_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_destroy_response;
+
+/** A `kmip_destroy_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_DESTROY_RESPONSE_INIT \
+    ([] { kmip_destroy_response value = kmip_destroy_response(); value.size = sizeof(kmip_destroy_response); return value; }())
+#else
+#define KMIP_DESTROY_RESPONSE_INIT { .size = sizeof(kmip_destroy_response) }
+#endif
 
 /** Sends *Destroy* and waits for the answer. */
 static inline kmip_status kmip_destroy(kmip_client *client,
@@ -1925,6 +2185,11 @@ typedef struct kmip_discover_versions_request {
  * The response payload of *Discover Versions*.
  */
 typedef struct kmip_discover_versions_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
@@ -1944,6 +2209,14 @@ typedef struct kmip_discover_versions_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_discover_versions_response;
+
+/** A `kmip_discover_versions_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_DISCOVER_VERSIONS_RESPONSE_INIT \
+    ([] { kmip_discover_versions_response value = kmip_discover_versions_response(); value.size = sizeof(kmip_discover_versions_response); return value; }())
+#else
+#define KMIP_DISCOVER_VERSIONS_RESPONSE_INIT { .size = sizeof(kmip_discover_versions_response) }
+#endif
 
 /** Sends *DiscoverVersions* and waits for the answer. */
 static inline kmip_status kmip_discover_versions(kmip_client *client,
@@ -2015,6 +2288,11 @@ typedef struct kmip_encapsulate_request {
  * The response payload of *Encapsulate*.
  */
 typedef struct kmip_encapsulate_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
@@ -2036,6 +2314,14 @@ typedef struct kmip_encapsulate_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_encapsulate_response;
+
+/** A `kmip_encapsulate_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_ENCAPSULATE_RESPONSE_INIT \
+    ([] { kmip_encapsulate_response value = kmip_encapsulate_response(); value.size = sizeof(kmip_encapsulate_response); return value; }())
+#else
+#define KMIP_ENCAPSULATE_RESPONSE_INIT { .size = sizeof(kmip_encapsulate_response) }
+#endif
 
 /** Sends *Encapsulate* and waits for the answer. */
 static inline kmip_status kmip_encapsulate(kmip_client *client,
@@ -2139,6 +2425,11 @@ typedef struct kmip_encrypt_request {
  * The response payload of *Encrypt*.
  */
 typedef struct kmip_encrypt_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
@@ -2179,6 +2470,14 @@ typedef struct kmip_encrypt_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_encrypt_response;
+
+/** A `kmip_encrypt_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_ENCRYPT_RESPONSE_INIT \
+    ([] { kmip_encrypt_response value = kmip_encrypt_response(); value.size = sizeof(kmip_encrypt_response); return value; }())
+#else
+#define KMIP_ENCRYPT_RESPONSE_INIT { .size = sizeof(kmip_encrypt_response) }
+#endif
 
 /** Sends *Encrypt* and waits for the answer. */
 static inline kmip_status kmip_encrypt(kmip_client *client,
@@ -2262,6 +2561,11 @@ typedef struct kmip_export_request {
  * The response payload of *Export*.
  */
 typedef struct kmip_export_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
@@ -2293,6 +2597,14 @@ typedef struct kmip_export_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_export_response;
+
+/** A `kmip_export_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_EXPORT_RESPONSE_INIT \
+    ([] { kmip_export_response value = kmip_export_response(); value.size = sizeof(kmip_export_response); return value; }())
+#else
+#define KMIP_EXPORT_RESPONSE_INIT { .size = sizeof(kmip_export_response) }
+#endif
 
 /** Sends *Export* and waits for the answer. */
 static inline kmip_status kmip_export(kmip_client *client,
@@ -2376,6 +2688,11 @@ typedef struct kmip_get_request {
  * The response payload of *Get*.
  */
 typedef struct kmip_get_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
@@ -2403,6 +2720,14 @@ typedef struct kmip_get_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_get_response;
+
+/** A `kmip_get_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_GET_RESPONSE_INIT \
+    ([] { kmip_get_response value = kmip_get_response(); value.size = sizeof(kmip_get_response); return value; }())
+#else
+#define KMIP_GET_RESPONSE_INIT { .size = sizeof(kmip_get_response) }
+#endif
 
 /** Sends *Get* and waits for the answer. */
 static inline kmip_status kmip_get(kmip_client *client,
@@ -2465,6 +2790,11 @@ typedef struct kmip_get_attribute_list_request {
  * The response payload of *Get Attribute List*.
  */
 typedef struct kmip_get_attribute_list_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
@@ -2487,6 +2817,14 @@ typedef struct kmip_get_attribute_list_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_get_attribute_list_response;
+
+/** A `kmip_get_attribute_list_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_GET_ATTRIBUTE_LIST_RESPONSE_INIT \
+    ([] { kmip_get_attribute_list_response value = kmip_get_attribute_list_response(); value.size = sizeof(kmip_get_attribute_list_response); return value; }())
+#else
+#define KMIP_GET_ATTRIBUTE_LIST_RESPONSE_INIT { .size = sizeof(kmip_get_attribute_list_response) }
+#endif
 
 /** Sends *GetAttributeList* and waits for the answer. */
 static inline kmip_status kmip_get_attribute_list(kmip_client *client,
@@ -2555,6 +2893,11 @@ typedef struct kmip_get_attributes_request {
  * The response payload of *Get Attributes*.
  */
 typedef struct kmip_get_attributes_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
@@ -2577,6 +2920,14 @@ typedef struct kmip_get_attributes_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_get_attributes_response;
+
+/** A `kmip_get_attributes_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_GET_ATTRIBUTES_RESPONSE_INIT \
+    ([] { kmip_get_attributes_response value = kmip_get_attributes_response(); value.size = sizeof(kmip_get_attributes_response); return value; }())
+#else
+#define KMIP_GET_ATTRIBUTES_RESPONSE_INIT { .size = sizeof(kmip_get_attributes_response) }
+#endif
 
 /** Sends *GetAttributes* and waits for the answer. */
 static inline kmip_status kmip_get_attributes(kmip_client *client,
@@ -2633,6 +2984,11 @@ typedef struct kmip_get_constraints_request {
  * The response payload of *Get Constraints*.
  */
 typedef struct kmip_get_constraints_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
@@ -2651,6 +3007,14 @@ typedef struct kmip_get_constraints_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_get_constraints_response;
+
+/** A `kmip_get_constraints_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_GET_CONSTRAINTS_RESPONSE_INIT \
+    ([] { kmip_get_constraints_response value = kmip_get_constraints_response(); value.size = sizeof(kmip_get_constraints_response); return value; }())
+#else
+#define KMIP_GET_CONSTRAINTS_RESPONSE_INIT { .size = sizeof(kmip_get_constraints_response) }
+#endif
 
 /** Sends *GetConstraints* and waits for the answer. */
 static inline kmip_status kmip_get_constraints(kmip_client *client,
@@ -2718,6 +3082,11 @@ typedef struct kmip_get_usage_allocation_request {
  * The response payload of *Get Usage Allocation*.
  */
 typedef struct kmip_get_usage_allocation_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
@@ -2735,6 +3104,14 @@ typedef struct kmip_get_usage_allocation_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_get_usage_allocation_response;
+
+/** A `kmip_get_usage_allocation_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_GET_USAGE_ALLOCATION_RESPONSE_INIT \
+    ([] { kmip_get_usage_allocation_response value = kmip_get_usage_allocation_response(); value.size = sizeof(kmip_get_usage_allocation_response); return value; }())
+#else
+#define KMIP_GET_USAGE_ALLOCATION_RESPONSE_INIT { .size = sizeof(kmip_get_usage_allocation_response) }
+#endif
 
 /** Sends *GetUsageAllocation* and waits for the answer. */
 static inline kmip_status kmip_get_usage_allocation(kmip_client *client,
@@ -2819,6 +3196,11 @@ typedef struct kmip_hash_request {
  * The response payload of *Hash*.
  */
 typedef struct kmip_hash_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
@@ -2843,6 +3225,14 @@ typedef struct kmip_hash_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_hash_response;
+
+/** A `kmip_hash_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_HASH_RESPONSE_INIT \
+    ([] { kmip_hash_response value = kmip_hash_response(); value.size = sizeof(kmip_hash_response); return value; }())
+#else
+#define KMIP_HASH_RESPONSE_INIT { .size = sizeof(kmip_hash_response) }
+#endif
 
 /** Sends *Hash* and waits for the answer. */
 static inline kmip_status kmip_hash(kmip_client *client,
@@ -2929,6 +3319,11 @@ typedef struct kmip_import_request {
  * The response payload of *Import*.
  */
 typedef struct kmip_import_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
@@ -2946,6 +3341,14 @@ typedef struct kmip_import_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_import_response;
+
+/** A `kmip_import_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_IMPORT_RESPONSE_INIT \
+    ([] { kmip_import_response value = kmip_import_response(); value.size = sizeof(kmip_import_response); return value; }())
+#else
+#define KMIP_IMPORT_RESPONSE_INIT { .size = sizeof(kmip_import_response) }
+#endif
 
 /** Sends *Import* and waits for the answer. */
 static inline kmip_status kmip_import(kmip_client *client,
@@ -3011,6 +3414,11 @@ typedef struct kmip_interop_request {
  * The response payload of *Interop*: empty.
  */
 typedef struct kmip_interop_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /** The response as it arrived, if it was TTLV; `data` null otherwise. */
@@ -3024,6 +3432,14 @@ typedef struct kmip_interop_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_interop_response;
+
+/** A `kmip_interop_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_INTEROP_RESPONSE_INIT \
+    ([] { kmip_interop_response value = kmip_interop_response(); value.size = sizeof(kmip_interop_response); return value; }())
+#else
+#define KMIP_INTEROP_RESPONSE_INIT { .size = sizeof(kmip_interop_response) }
+#endif
 
 /** Sends *Interop* and waits for the answer. */
 static inline kmip_status kmip_interop(kmip_client *client,
@@ -3105,6 +3521,11 @@ typedef struct kmip_join_split_key_request {
  * The response payload of *Join Split Key*.
  */
 typedef struct kmip_join_split_key_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
@@ -3122,6 +3543,14 @@ typedef struct kmip_join_split_key_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_join_split_key_response;
+
+/** A `kmip_join_split_key_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_JOIN_SPLIT_KEY_RESPONSE_INIT \
+    ([] { kmip_join_split_key_response value = kmip_join_split_key_response(); value.size = sizeof(kmip_join_split_key_response); return value; }())
+#else
+#define KMIP_JOIN_SPLIT_KEY_RESPONSE_INIT { .size = sizeof(kmip_join_split_key_response) }
+#endif
 
 /** Sends *JoinSplitKey* and waits for the answer. */
 static inline kmip_status kmip_join_split_key(kmip_client *client,
@@ -3211,6 +3640,11 @@ typedef struct kmip_locate_request {
  * The response payload of *Locate*.
  */
 typedef struct kmip_locate_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
@@ -3234,6 +3668,14 @@ typedef struct kmip_locate_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_locate_response;
+
+/** A `kmip_locate_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_LOCATE_RESPONSE_INIT \
+    ([] { kmip_locate_response value = kmip_locate_response(); value.size = sizeof(kmip_locate_response); return value; }())
+#else
+#define KMIP_LOCATE_RESPONSE_INIT { .size = sizeof(kmip_locate_response) }
+#endif
 
 /** Sends *Locate* and waits for the answer. */
 static inline kmip_status kmip_locate(kmip_client *client,
@@ -3294,6 +3736,11 @@ typedef struct kmip_log_request {
  * The response payload of *Log*: empty.
  */
 typedef struct kmip_log_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /** The response as it arrived, if it was TTLV; `data` null otherwise. */
@@ -3307,6 +3754,14 @@ typedef struct kmip_log_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_log_response;
+
+/** A `kmip_log_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_LOG_RESPONSE_INIT \
+    ([] { kmip_log_response value = kmip_log_response(); value.size = sizeof(kmip_log_response); return value; }())
+#else
+#define KMIP_LOG_RESPONSE_INIT { .size = sizeof(kmip_log_response) }
+#endif
 
 /** Sends *Log* and waits for the answer. */
 static inline kmip_status kmip_log(kmip_client *client,
@@ -3378,6 +3833,11 @@ typedef struct kmip_login_request {
  * The response payload of *Login*.
  */
 typedef struct kmip_login_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
@@ -3396,6 +3856,14 @@ typedef struct kmip_login_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_login_response;
+
+/** A `kmip_login_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_LOGIN_RESPONSE_INIT \
+    ([] { kmip_login_response value = kmip_login_response(); value.size = sizeof(kmip_login_response); return value; }())
+#else
+#define KMIP_LOGIN_RESPONSE_INIT { .size = sizeof(kmip_login_response) }
+#endif
 
 /** Sends *Login* and waits for the answer. */
 static inline kmip_status kmip_login(kmip_client *client,
@@ -3457,6 +3925,11 @@ typedef struct kmip_logout_request {
  * The response payload of *Logout*: empty.
  */
 typedef struct kmip_logout_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /** The response as it arrived, if it was TTLV; `data` null otherwise. */
@@ -3470,6 +3943,14 @@ typedef struct kmip_logout_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_logout_response;
+
+/** A `kmip_logout_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_LOGOUT_RESPONSE_INIT \
+    ([] { kmip_logout_response value = kmip_logout_response(); value.size = sizeof(kmip_logout_response); return value; }())
+#else
+#define KMIP_LOGOUT_RESPONSE_INIT { .size = sizeof(kmip_logout_response) }
+#endif
 
 /** Sends *Logout* and waits for the answer. */
 static inline kmip_status kmip_logout(kmip_client *client,
@@ -3561,6 +4042,11 @@ typedef struct kmip_mac_request {
  * The response payload of *MAC*.
  */
 typedef struct kmip_mac_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
@@ -3591,6 +4077,14 @@ typedef struct kmip_mac_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_mac_response;
+
+/** A `kmip_mac_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_MAC_RESPONSE_INIT \
+    ([] { kmip_mac_response value = kmip_mac_response(); value.size = sizeof(kmip_mac_response); return value; }())
+#else
+#define KMIP_MAC_RESPONSE_INIT { .size = sizeof(kmip_mac_response) }
+#endif
 
 /** Sends *Mac* and waits for the answer. */
 static inline kmip_status kmip_mac(kmip_client *client,
@@ -3687,6 +4181,11 @@ typedef struct kmip_mac_verify_request {
  * The response payload of *MAC Verify*.
  */
 typedef struct kmip_mac_verify_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
@@ -3717,6 +4216,14 @@ typedef struct kmip_mac_verify_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_mac_verify_response;
+
+/** A `kmip_mac_verify_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_MAC_VERIFY_RESPONSE_INIT \
+    ([] { kmip_mac_verify_response value = kmip_mac_verify_response(); value.size = sizeof(kmip_mac_verify_response); return value; }())
+#else
+#define KMIP_MAC_VERIFY_RESPONSE_INIT { .size = sizeof(kmip_mac_verify_response) }
+#endif
 
 /** Sends *MacVerify* and waits for the answer. */
 static inline kmip_status kmip_mac_verify(kmip_client *client,
@@ -3790,6 +4297,11 @@ typedef struct kmip_modify_attribute_request {
  * The response payload of *Modify Attribute*.
  */
 typedef struct kmip_modify_attribute_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
@@ -3807,6 +4319,14 @@ typedef struct kmip_modify_attribute_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_modify_attribute_response;
+
+/** A `kmip_modify_attribute_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_MODIFY_ATTRIBUTE_RESPONSE_INIT \
+    ([] { kmip_modify_attribute_response value = kmip_modify_attribute_response(); value.size = sizeof(kmip_modify_attribute_response); return value; }())
+#else
+#define KMIP_MODIFY_ATTRIBUTE_RESPONSE_INIT { .size = sizeof(kmip_modify_attribute_response) }
+#endif
 
 /** Sends *ModifyAttribute* and waits for the answer. */
 static inline kmip_status kmip_modify_attribute(kmip_client *client,
@@ -3878,6 +4398,11 @@ typedef struct kmip_notify_request {
  * The response payload of *Notify*: empty.
  */
 typedef struct kmip_notify_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /** The response as it arrived, if it was TTLV; `data` null otherwise. */
@@ -3891,6 +4416,14 @@ typedef struct kmip_notify_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_notify_response;
+
+/** A `kmip_notify_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_NOTIFY_RESPONSE_INIT \
+    ([] { kmip_notify_response value = kmip_notify_response(); value.size = sizeof(kmip_notify_response); return value; }())
+#else
+#define KMIP_NOTIFY_RESPONSE_INIT { .size = sizeof(kmip_notify_response) }
+#endif
 
 /** Sends *Notify* and waits for the answer. */
 static inline kmip_status kmip_notify(kmip_client *client,
@@ -3951,6 +4484,11 @@ typedef struct kmip_obliterate_request {
  * The response payload of *Obliterate*: empty.
  */
 typedef struct kmip_obliterate_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /** The response as it arrived, if it was TTLV; `data` null otherwise. */
@@ -3964,6 +4502,14 @@ typedef struct kmip_obliterate_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_obliterate_response;
+
+/** A `kmip_obliterate_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_OBLITERATE_RESPONSE_INIT \
+    ([] { kmip_obliterate_response value = kmip_obliterate_response(); value.size = sizeof(kmip_obliterate_response); return value; }())
+#else
+#define KMIP_OBLITERATE_RESPONSE_INIT { .size = sizeof(kmip_obliterate_response) }
+#endif
 
 /** Sends *Obliterate* and waits for the answer. */
 static inline kmip_status kmip_obliterate(kmip_client *client,
@@ -4026,6 +4572,11 @@ typedef struct kmip_obtain_lease_request {
  * The response payload of *Obtain Lease*.
  */
 typedef struct kmip_obtain_lease_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
@@ -4053,6 +4604,14 @@ typedef struct kmip_obtain_lease_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_obtain_lease_response;
+
+/** A `kmip_obtain_lease_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_OBTAIN_LEASE_RESPONSE_INIT \
+    ([] { kmip_obtain_lease_response value = kmip_obtain_lease_response(); value.size = sizeof(kmip_obtain_lease_response); return value; }())
+#else
+#define KMIP_OBTAIN_LEASE_RESPONSE_INIT { .size = sizeof(kmip_obtain_lease_response) }
+#endif
 
 /** Sends *ObtainLease* and waits for the answer. */
 static inline kmip_status kmip_obtain_lease(kmip_client *client,
@@ -4109,6 +4668,11 @@ typedef struct kmip_ping_request {
  * The response payload of *Ping*: empty.
  */
 typedef struct kmip_ping_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /** The response as it arrived, if it was TTLV; `data` null otherwise. */
@@ -4122,6 +4686,14 @@ typedef struct kmip_ping_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_ping_response;
+
+/** A `kmip_ping_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_PING_RESPONSE_INIT \
+    ([] { kmip_ping_response value = kmip_ping_response(); value.size = sizeof(kmip_ping_response); return value; }())
+#else
+#define KMIP_PING_RESPONSE_INIT { .size = sizeof(kmip_ping_response) }
+#endif
 
 /** Sends *Ping* and waits for the answer. */
 static inline kmip_status kmip_ping(kmip_client *client,
@@ -4200,6 +4772,11 @@ typedef struct kmip_pkcs11_request {
  * The response payload of *PKCS#11*.
  */
 typedef struct kmip_pkcs11_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
@@ -4239,6 +4816,14 @@ typedef struct kmip_pkcs11_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_pkcs11_response;
+
+/** A `kmip_pkcs11_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_PKCS11_RESPONSE_INIT \
+    ([] { kmip_pkcs11_response value = kmip_pkcs11_response(); value.size = sizeof(kmip_pkcs11_response); return value; }())
+#else
+#define KMIP_PKCS11_RESPONSE_INIT { .size = sizeof(kmip_pkcs11_response) }
+#endif
 
 /** Sends *Pkcs11* and waits for the answer. */
 static inline kmip_status kmip_pkcs11(kmip_client *client,
@@ -4300,6 +4885,11 @@ typedef struct kmip_poll_request {
  * polled, not yet read.
  */
 typedef struct kmip_poll_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
@@ -4317,6 +4907,14 @@ typedef struct kmip_poll_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_poll_response;
+
+/** A `kmip_poll_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_POLL_RESPONSE_INIT \
+    ([] { kmip_poll_response value = kmip_poll_response(); value.size = sizeof(kmip_poll_response); return value; }())
+#else
+#define KMIP_POLL_RESPONSE_INIT { .size = sizeof(kmip_poll_response) }
+#endif
 
 /** Sends *Poll* and waits for the answer. */
 static inline kmip_status kmip_poll(kmip_client *client,
@@ -4377,6 +4975,11 @@ typedef struct kmip_process_request {
  * The response payload of *Process*.
  */
 typedef struct kmip_process_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
@@ -4395,6 +4998,14 @@ typedef struct kmip_process_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_process_response;
+
+/** A `kmip_process_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_PROCESS_RESPONSE_INIT \
+    ([] { kmip_process_response value = kmip_process_response(); value.size = sizeof(kmip_process_response); return value; }())
+#else
+#define KMIP_PROCESS_RESPONSE_INIT { .size = sizeof(kmip_process_response) }
+#endif
 
 /** Sends *Process* and waits for the answer. */
 static inline kmip_status kmip_process(kmip_client *client,
@@ -4476,6 +5087,11 @@ typedef struct kmip_put_request {
  * The response payload of *Put*: empty.
  */
 typedef struct kmip_put_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /** The response as it arrived, if it was TTLV; `data` null otherwise. */
@@ -4489,6 +5105,14 @@ typedef struct kmip_put_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_put_response;
+
+/** A `kmip_put_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_PUT_RESPONSE_INIT \
+    ([] { kmip_put_response value = kmip_put_response(); value.size = sizeof(kmip_put_response); return value; }())
+#else
+#define KMIP_PUT_RESPONSE_INIT { .size = sizeof(kmip_put_response) }
+#endif
 
 /** Sends *Put* and waits for the answer. */
 static inline kmip_status kmip_put(kmip_client *client,
@@ -4556,6 +5180,11 @@ typedef struct kmip_query_request {
  * Function* and is absent or empty if it was not asked.
  */
 typedef struct kmip_query_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
@@ -4645,6 +5274,14 @@ typedef struct kmip_query_response {
     kmip_item_list unread_attributes;
 } kmip_query_response;
 
+/** A `kmip_query_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_QUERY_RESPONSE_INIT \
+    ([] { kmip_query_response value = kmip_query_response(); value.size = sizeof(kmip_query_response); return value; }())
+#else
+#define KMIP_QUERY_RESPONSE_INIT { .size = sizeof(kmip_query_response) }
+#endif
+
 /** Sends *Query* and waits for the answer. */
 static inline kmip_status kmip_query(kmip_client *client,
     const kmip_query_request *request, kmip_query_response *response,
@@ -4710,6 +5347,11 @@ typedef struct kmip_query_asynchronous_requests_request {
  * The response payload of *Query Asynchronous Requests*.
  */
 typedef struct kmip_query_asynchronous_requests_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
@@ -4728,6 +5370,14 @@ typedef struct kmip_query_asynchronous_requests_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_query_asynchronous_requests_response;
+
+/** A `kmip_query_asynchronous_requests_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_QUERY_ASYNCHRONOUS_REQUESTS_RESPONSE_INIT \
+    ([] { kmip_query_asynchronous_requests_response value = kmip_query_asynchronous_requests_response(); value.size = sizeof(kmip_query_asynchronous_requests_response); return value; }())
+#else
+#define KMIP_QUERY_ASYNCHRONOUS_REQUESTS_RESPONSE_INIT { .size = sizeof(kmip_query_asynchronous_requests_response) }
+#endif
 
 /** Sends *QueryAsynchronousRequests* and waits for the answer. */
 static inline kmip_status kmip_query_asynchronous_requests(kmip_client *client,
@@ -4824,6 +5474,11 @@ typedef struct kmip_re_certify_request {
  * The response payload of *Re-certify*.
  */
 typedef struct kmip_re_certify_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
@@ -4841,6 +5496,14 @@ typedef struct kmip_re_certify_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_re_certify_response;
+
+/** A `kmip_re_certify_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_RE_CERTIFY_RESPONSE_INIT \
+    ([] { kmip_re_certify_response value = kmip_re_certify_response(); value.size = sizeof(kmip_re_certify_response); return value; }())
+#else
+#define KMIP_RE_CERTIFY_RESPONSE_INIT { .size = sizeof(kmip_re_certify_response) }
+#endif
 
 /** Sends *ReCertify* and waits for the answer. */
 static inline kmip_status kmip_re_certify(kmip_client *client,
@@ -4920,6 +5583,11 @@ typedef struct kmip_re_key_request {
  * The response payload of *Re-key*.
  */
 typedef struct kmip_re_key_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
@@ -4937,6 +5605,14 @@ typedef struct kmip_re_key_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_re_key_response;
+
+/** A `kmip_re_key_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_RE_KEY_RESPONSE_INIT \
+    ([] { kmip_re_key_response value = kmip_re_key_response(); value.size = sizeof(kmip_re_key_response); return value; }())
+#else
+#define KMIP_RE_KEY_RESPONSE_INIT { .size = sizeof(kmip_re_key_response) }
+#endif
 
 /** Sends *ReKey* and waits for the answer. */
 static inline kmip_status kmip_re_key(kmip_client *client,
@@ -5036,6 +5712,11 @@ typedef struct kmip_re_key_key_pair_request {
  * The response payload of *Re-key Key Pair*.
  */
 typedef struct kmip_re_key_key_pair_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
@@ -5057,6 +5738,14 @@ typedef struct kmip_re_key_key_pair_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_re_key_key_pair_response;
+
+/** A `kmip_re_key_key_pair_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_RE_KEY_KEY_PAIR_RESPONSE_INIT \
+    ([] { kmip_re_key_key_pair_response value = kmip_re_key_key_pair_response(); value.size = sizeof(kmip_re_key_key_pair_response); return value; }())
+#else
+#define KMIP_RE_KEY_KEY_PAIR_RESPONSE_INIT { .size = sizeof(kmip_re_key_key_pair_response) }
+#endif
 
 /** Sends *ReKeyKeyPair* and waits for the answer. */
 static inline kmip_status kmip_re_key_key_pair(kmip_client *client,
@@ -5123,6 +5812,11 @@ typedef struct kmip_re_provision_request {
  * The response payload of *Re-Provision*.
  */
 typedef struct kmip_re_provision_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
@@ -5141,6 +5835,14 @@ typedef struct kmip_re_provision_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_re_provision_response;
+
+/** A `kmip_re_provision_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_RE_PROVISION_RESPONSE_INIT \
+    ([] { kmip_re_provision_response value = kmip_re_provision_response(); value.size = sizeof(kmip_re_provision_response); return value; }())
+#else
+#define KMIP_RE_PROVISION_RESPONSE_INIT { .size = sizeof(kmip_re_provision_response) }
+#endif
 
 /** Sends *ReProvision* and waits for the answer. */
 static inline kmip_status kmip_re_provision(kmip_client *client,
@@ -5203,6 +5905,11 @@ typedef struct kmip_recover_request {
  * The response payload of *Recover*.
  */
 typedef struct kmip_recover_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
@@ -5220,6 +5927,14 @@ typedef struct kmip_recover_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_recover_response;
+
+/** A `kmip_recover_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_RECOVER_RESPONSE_INIT \
+    ([] { kmip_recover_response value = kmip_recover_response(); value.size = sizeof(kmip_recover_response); return value; }())
+#else
+#define KMIP_RECOVER_RESPONSE_INIT { .size = sizeof(kmip_recover_response) }
+#endif
 
 /** Sends *Recover* and waits for the answer. */
 static inline kmip_status kmip_recover(kmip_client *client,
@@ -5296,6 +6011,11 @@ typedef struct kmip_register_request {
  * The response payload of *Register*.
  */
 typedef struct kmip_register_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
@@ -5313,6 +6033,14 @@ typedef struct kmip_register_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_register_response;
+
+/** A `kmip_register_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_REGISTER_RESPONSE_INIT \
+    ([] { kmip_register_response value = kmip_register_response(); value.size = sizeof(kmip_register_response); return value; }())
+#else
+#define KMIP_REGISTER_RESPONSE_INIT { .size = sizeof(kmip_register_response) }
+#endif
 
 /** Sends *Register* and waits for the answer. */
 static inline kmip_status kmip_register(kmip_client *client,
@@ -5387,6 +6115,11 @@ typedef struct kmip_revoke_request {
  * The response payload of *Revoke*.
  */
 typedef struct kmip_revoke_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
@@ -5404,6 +6137,14 @@ typedef struct kmip_revoke_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_revoke_response;
+
+/** A `kmip_revoke_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_REVOKE_RESPONSE_INIT \
+    ([] { kmip_revoke_response value = kmip_revoke_response(); value.size = sizeof(kmip_revoke_response); return value; }())
+#else
+#define KMIP_REVOKE_RESPONSE_INIT { .size = sizeof(kmip_revoke_response) }
+#endif
 
 /** Sends *Revoke* and waits for the answer. */
 static inline kmip_status kmip_revoke(kmip_client *client,
@@ -5464,6 +6205,11 @@ typedef struct kmip_rng_retrieve_request {
  * The response payload of *RNG Retrieve*.
  */
 typedef struct kmip_rng_retrieve_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
@@ -5481,6 +6227,14 @@ typedef struct kmip_rng_retrieve_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_rng_retrieve_response;
+
+/** A `kmip_rng_retrieve_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_RNG_RETRIEVE_RESPONSE_INIT \
+    ([] { kmip_rng_retrieve_response value = kmip_rng_retrieve_response(); value.size = sizeof(kmip_rng_retrieve_response); return value; }())
+#else
+#define KMIP_RNG_RETRIEVE_RESPONSE_INIT { .size = sizeof(kmip_rng_retrieve_response) }
+#endif
 
 /** Sends *RngRetrieve* and waits for the answer. */
 static inline kmip_status kmip_rng_retrieve(kmip_client *client,
@@ -5541,6 +6295,11 @@ typedef struct kmip_rng_seed_request {
  * The response payload of *RNG Seed*.
  */
 typedef struct kmip_rng_seed_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
@@ -5558,6 +6317,14 @@ typedef struct kmip_rng_seed_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_rng_seed_response;
+
+/** A `kmip_rng_seed_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_RNG_SEED_RESPONSE_INIT \
+    ([] { kmip_rng_seed_response value = kmip_rng_seed_response(); value.size = sizeof(kmip_rng_seed_response); return value; }())
+#else
+#define KMIP_RNG_SEED_RESPONSE_INIT { .size = sizeof(kmip_rng_seed_response) }
+#endif
 
 /** Sends *RngSeed* and waits for the answer. */
 static inline kmip_status kmip_rng_seed(kmip_client *client,
@@ -5625,6 +6392,11 @@ typedef struct kmip_set_attribute_request {
  * The response payload of *Set Attribute*.
  */
 typedef struct kmip_set_attribute_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
@@ -5642,6 +6414,14 @@ typedef struct kmip_set_attribute_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_set_attribute_response;
+
+/** A `kmip_set_attribute_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_SET_ATTRIBUTE_RESPONSE_INIT \
+    ([] { kmip_set_attribute_response value = kmip_set_attribute_response(); value.size = sizeof(kmip_set_attribute_response); return value; }())
+#else
+#define KMIP_SET_ATTRIBUTE_RESPONSE_INIT { .size = sizeof(kmip_set_attribute_response) }
+#endif
 
 /** Sends *SetAttribute* and waits for the answer. */
 static inline kmip_status kmip_set_attribute(kmip_client *client,
@@ -5703,6 +6483,11 @@ typedef struct kmip_set_constraints_request {
  * The response payload of *Set Constraints*: empty.
  */
 typedef struct kmip_set_constraints_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /** The response as it arrived, if it was TTLV; `data` null otherwise. */
@@ -5716,6 +6501,14 @@ typedef struct kmip_set_constraints_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_set_constraints_response;
+
+/** A `kmip_set_constraints_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_SET_CONSTRAINTS_RESPONSE_INIT \
+    ([] { kmip_set_constraints_response value = kmip_set_constraints_response(); value.size = sizeof(kmip_set_constraints_response); return value; }())
+#else
+#define KMIP_SET_CONSTRAINTS_RESPONSE_INIT { .size = sizeof(kmip_set_constraints_response) }
+#endif
 
 /** Sends *SetConstraints* and waits for the answer. */
 static inline kmip_status kmip_set_constraints(kmip_client *client,
@@ -5778,6 +6571,11 @@ typedef struct kmip_set_defaults_request {
  * The response payload of *Set Defaults*: empty.
  */
 typedef struct kmip_set_defaults_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /** The response as it arrived, if it was TTLV; `data` null otherwise. */
@@ -5791,6 +6589,14 @@ typedef struct kmip_set_defaults_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_set_defaults_response;
+
+/** A `kmip_set_defaults_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_SET_DEFAULTS_RESPONSE_INIT \
+    ([] { kmip_set_defaults_response value = kmip_set_defaults_response(); value.size = sizeof(kmip_set_defaults_response); return value; }())
+#else
+#define KMIP_SET_DEFAULTS_RESPONSE_INIT { .size = sizeof(kmip_set_defaults_response) }
+#endif
 
 /** Sends *SetDefaults* and waits for the answer. */
 static inline kmip_status kmip_set_defaults(kmip_client *client,
@@ -5852,6 +6658,11 @@ typedef struct kmip_set_endpoint_role_request {
  * The response payload of *Set Endpoint Role*.
  */
 typedef struct kmip_set_endpoint_role_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
@@ -5870,6 +6681,14 @@ typedef struct kmip_set_endpoint_role_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_set_endpoint_role_response;
+
+/** A `kmip_set_endpoint_role_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_SET_ENDPOINT_ROLE_RESPONSE_INIT \
+    ([] { kmip_set_endpoint_role_response value = kmip_set_endpoint_role_response(); value.size = sizeof(kmip_set_endpoint_role_response); return value; }())
+#else
+#define KMIP_SET_ENDPOINT_ROLE_RESPONSE_INIT { .size = sizeof(kmip_set_endpoint_role_response) }
+#endif
 
 /** Sends *SetEndpointRole* and waits for the answer. */
 static inline kmip_status kmip_set_endpoint_role(kmip_client *client,
@@ -5966,6 +6785,11 @@ typedef struct kmip_sign_request {
  * The response payload of *Sign*.
  */
 typedef struct kmip_sign_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
@@ -5996,6 +6820,14 @@ typedef struct kmip_sign_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_sign_response;
+
+/** A `kmip_sign_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_SIGN_RESPONSE_INIT \
+    ([] { kmip_sign_response value = kmip_sign_response(); value.size = sizeof(kmip_sign_response); return value; }())
+#else
+#define KMIP_SIGN_RESPONSE_INIT { .size = sizeof(kmip_sign_response) }
+#endif
 
 /** Sends *Sign* and waits for the answer. */
 static inline kmip_status kmip_sign(kmip_client *client,
@@ -6097,6 +6929,11 @@ typedef struct kmip_signature_verify_request {
  * The response payload of *Signature Verify*.
  */
 typedef struct kmip_signature_verify_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
@@ -6133,6 +6970,14 @@ typedef struct kmip_signature_verify_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_signature_verify_response;
+
+/** A `kmip_signature_verify_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_SIGNATURE_VERIFY_RESPONSE_INIT \
+    ([] { kmip_signature_verify_response value = kmip_signature_verify_response(); value.size = sizeof(kmip_signature_verify_response); return value; }())
+#else
+#define KMIP_SIGNATURE_VERIFY_RESPONSE_INIT { .size = sizeof(kmip_signature_verify_response) }
+#endif
 
 /** Sends *SignatureVerify* and waits for the answer. */
 static inline kmip_status kmip_signature_verify(kmip_client *client,
@@ -6204,6 +7049,11 @@ typedef struct kmip_validate_request {
  * The response payload of *Validate*.
  */
 typedef struct kmip_validate_response {
+    /**
+     * sizeof this structure: set by the _INIT macro. The library writes
+     * only the fields that fit in it.
+     */
+    size_t size;
     /** What the fields point into: freed by kmip_response_free. */
     kmip_owner *owner;
     /**
@@ -6222,6 +7072,14 @@ typedef struct kmip_validate_response {
     /** The attributes the library could not read (see `unreadable_attributes`). */
     kmip_item_list unread_attributes;
 } kmip_validate_response;
+
+/** A `kmip_validate_response` ready to be filled. */
+#ifdef __cplusplus
+#define KMIP_VALIDATE_RESPONSE_INIT \
+    ([] { kmip_validate_response value = kmip_validate_response(); value.size = sizeof(kmip_validate_response); return value; }())
+#else
+#define KMIP_VALIDATE_RESPONSE_INIT { .size = sizeof(kmip_validate_response) }
+#endif
 
 /** Sends *Validate* and waits for the answer. */
 static inline kmip_status kmip_validate(kmip_client *client,

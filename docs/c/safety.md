@@ -75,10 +75,13 @@ writing and reading are separate waits, and a retry starts again. To
 bound a whole call, use a shorter `timeout_ms` and a `kmip_retry` of
 zero attempts ([waiting](options.md#waiting)).
 
-Three functions wait without limit unless told otherwise:
-`kmip_pool_get` (until `pool_wait_ms`, which is for ever by default),
-`kmip_listener_accept` (for ever: nothing interrupts it) and
+Two functions wait without limit unless told otherwise: `kmip_pool_get`
+(until `pool_wait_ms`, which is for ever by default) and
 `kmip_async_pool_free` (until every request given has been answered).
+`kmip_listener_accept` waits 5 minutes by default (`accept_timeout_ms`;
+negative is for ever), and `kmip_listener_close` or `kmip_listener_free`
+from another thread interrupts it within a few milliseconds
+([stopping](server-requests.md#what-the-listener-accepts)).
 
 A request that is in flight cannot be cancelled, with either pool.
 
@@ -91,7 +94,7 @@ A request that is in flight cannot be cancelled, with either pool.
 | A `kmip_client` from `kmip_client_over` | The transport's `close` is called. |
 | `kmip_pool` | Its connections are closed. **The clients it lent are freed first.** |
 | `kmip_async_pool` | It waits until every request has been answered and its function has returned, then closes the connections and stops its thread. |
-| `kmip_listener` | It stops listening. **No thread may be inside `kmip_listener_accept` with it.** A connection it accepted is separate, and lives on. |
+| `kmip_listener` | It stops listening. A thread inside `kmip_listener_accept` with it is interrupted (`KMIP_STATUS_LISTENER_CLOSED`), and the free waits for that call to return; no thread may start one after the free. A connection it accepted is separate, and lives on. |
 | `kmip_connection` | The connection is closed. |
 | `kmip_batch` | Nothing is sent. A batch is sent through its client, so the client is freed after the last use of the batch. |
 | A response, a `kmip_buffer` | The bytes are overwritten with zeros, then freed ([below](#secrets)). |

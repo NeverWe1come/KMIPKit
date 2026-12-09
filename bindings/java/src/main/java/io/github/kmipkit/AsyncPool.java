@@ -181,6 +181,70 @@ public final class AsyncPool implements AsyncOperations, AutoCloseable {
         return future;
     }
 
+    /**
+     * {@link #sendRaw(Request, Call)} without a call.
+     *
+     * @param request the request
+     * @return the payload, when it arrives
+     */
+    public CompletableFuture<Item> sendRaw(Request<?> request) {
+        return sendRaw(request, null);
+    }
+
+    /**
+     * {@link Client#sendRaw(Request, Call)} without waiting: sends a request
+     * and gives the payload of the response as the server sent it, without
+     * reading it: a <em>Response Payload</em> item with its fields (none if
+     * the server sent no payload). For a response the library would refuse
+     * to read ({@link ErrorKind#INVALID_RESPONSE}), to see what a server that
+     * does not follow KMIP answered. The request is checked and sent as
+     * always, and a refusal of the server is an error as always. Nothing is
+     * taken out of the payload or rewritten: {@link UnreadableAttributes#KEEP}
+     * does not set attributes apart here, whether the call, the pool or its
+     * profile says it; the settings of JSON and XML still say how the message
+     * is written and read.
+     *
+     * @param request the request; it is copied, and can be changed afterwards
+     * @param call what it is sent with, or null
+     * @return the payload, when it arrives; a future that failed with a
+     *     {@link KmipException} if the request could not be sent or the server
+     *     refused it
+     */
+    public CompletableFuture<Item> sendRaw(Request<?> request, Call call) {
+        CompletableFuture<Item> future = new CompletableFuture<>();
+        MemorySegment user = Upcalls.register((Upcalls.Completion) (status, payload, error) -> {
+            // The payload lives only during this call: read now, deliver later.
+            Item value = null;
+            Throwable failure = null;
+            try {
+                if (status == 0) {
+                    value = Item.read(payload);
+                } else {
+                    failure = KmipException.lent(status, error);
+                }
+            } catch (Throwable unread) {
+                failure = unread;
+            }
+            deliver(future, value, failure);
+        });
+        try {
+            shared(pool -> {
+                try (Marshal marshal = new Marshal()) {
+                    MemorySegment error = marshal.pointer();
+                    int status = Native.kmip_async_send_raw(pool, request.operation(), request.write(marshal),
+                        Call.write(marshal, call), Upcalls.Completions.FUNCTION, user, error);
+                    // If the call itself fails, the function is never called.
+                    KmipException.check(status, error);
+                }
+                return null;
+            });
+        } catch (RuntimeException failure) {
+            Upcalls.unregister(user);
+            future.completeExceptionally(failure);
+        }
+        return future;
+    }
+
     CompletableFuture<BatchResults> sendBatch(MemorySegment batch, List<Receipt<?>> receipts) {
         CompletableFuture<BatchResults> future = new CompletableFuture<>();
         MemorySegment user = Upcalls.register((Upcalls.Completion) (status, results, error) -> {

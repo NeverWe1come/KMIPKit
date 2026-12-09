@@ -8,9 +8,9 @@ of this repository behind a C header, and the door every other language
 takes: the Java, Python and Go bindings are built on it.
 
 ```c
-kmip_get_request request = KMIP_GET_REQUEST_INIT;   /* a request starts from its macro */
+kmip_get_request request = KMIP_GET_REQUEST_INIT;   /* a request starts from its macro, */
 request.unique_identifier.text = key;
-kmip_get_response response = {0};                   /* a response, from zero */
+kmip_get_response response = KMIP_GET_RESPONSE_INIT; /* a response too */
 if (kmip_get(client, &request, &response, &error) == KMIP_STATUS_OK) {
     printf("a %s\n", kmip_value_name(KMIP_TAG_OBJECT_TYPE, response.object_type));
 }
@@ -109,11 +109,11 @@ static kmip_status run(kmip_client *client, kmip_error **error)
                              KMIP_CRYPTOGRAPHIC_USAGE_MASK_ENCRYPT |
                                  KMIP_CRYPTOGRAPHIC_USAGE_MASK_DECRYPT);
 
-    /* A request starts from its _INIT macro; a response, from zero. */
+    /* A request starts from its _INIT macro, and so does a response. */
     kmip_create_request create = KMIP_CREATE_REQUEST_INIT;
     create.object_type = KMIP_OBJECT_TYPE_SYMMETRIC_KEY;
     create.attributes = attributes;
-    kmip_create_response created = {0};
+    kmip_create_response created = KMIP_CREATE_RESPONSE_INIT;
     kmip_status status = kmip_create(client, &create, &created, error);
     /* What a request points to is only read during the call. */
     kmip_attributes_free(attributes);
@@ -130,10 +130,10 @@ static kmip_status run(kmip_client *client, kmip_error **error)
      */
     kmip_get_request get = KMIP_GET_REQUEST_INIT;
     get.unique_identifier = id;
-    kmip_get_response got = {0};
+    kmip_get_response got = KMIP_GET_RESPONSE_INIT;
     status = kmip_get(client, &get, &got, error);
     if (status == KMIP_STATUS_OK) {
-        kmip_buffer key = {0};
+        kmip_buffer key = KMIP_BUFFER_INIT;
         kmip_object_key_bytes(got.object, kmip_client_version(client), &key, NULL);
         printf("read it back: %zu bytes of key\n", key.len);
         kmip_buffer_free(&key);
@@ -141,7 +141,7 @@ static kmip_status run(kmip_client *client, kmip_error **error)
 
         kmip_destroy_request destroy = KMIP_DESTROY_REQUEST_INIT;
         destroy.unique_identifier = id;
-        kmip_destroy_response destroyed = {0};
+        kmip_destroy_response destroyed = KMIP_DESTROY_RESPONSE_INIT;
         status = kmip_destroy(client, &destroy, &destroyed, error);
         if (status == KMIP_STATUS_OK) {
             printf("destroyed %s\n", id.text);
@@ -256,7 +256,7 @@ There is one pattern, and the sixty-six operations follow it:
 ```c
 kmip_destroy_request request = KMIP_DESTROY_REQUEST_INIT; /* the request of the operation */
 request.unique_identifier.text = key;                     /* its fields, as KMIP names them */
-kmip_destroy_response response = {0};                     /* the response, filled by the library */
+kmip_destroy_response response = KMIP_DESTROY_RESPONSE_INIT;                     /* the response, filled by the library */
 kmip_status status = kmip_destroy(client, &request, &response, &error); /* one function each */
 if (status != KMIP_STATUS_OK) {
     fprintf(stderr, "%s: %s\n", kmip_status_name(status), kmip_error_message(error));
@@ -273,10 +273,11 @@ kmip_response_free(&response);                            /* right whether it wo
   `_INIT` macro, which sets its size; zero or null in a field means "not
   given". The library only reads it during the call.
 - **A response** is a structure the library fills, with the fields the
-  specification gives that operation. It starts at zero and owns
-  everything its fields point to, until `kmip_response_free`
+  specification gives that operation. It starts from its `_INIT` macro too,
+  which sets its size: the library writes only the fields that fit in it.
+  It owns everything its fields point to, until `kmip_response_free`
   ([memory](c/memory.md)).
-- **A status** says whether it worked and, if not, which of fourteen kinds
+- **A status** says whether it worked and, if not, which of fifteen kinds
   of failure it was; the `kmip_error` says the rest, with a hint of what to
   check ([errors](c/errors.md)).
 - **A structure of KMIP** that is not a plain field (*Cryptographic

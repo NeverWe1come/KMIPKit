@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.kmipkit.spec.CryptographicAlgorithm;
+import io.github.kmipkit.spec.ItemType;
 import io.github.kmipkit.spec.ObjectType;
 import io.github.kmipkit.spec.Tag;
 import io.github.kmipkit.spec.UniqueIdentifier;
@@ -83,6 +84,46 @@ class AsyncPoolTest {
         BatchResults results = batched.get(30, TimeUnit.SECONDS);
         assertEquals(2, results.size());
         assertEquals(results.get(created).uniqueIdentifier(), results.get(gone).uniqueIdentifier());
+    }
+
+    /**
+     * A raw send through the pool gives the payload as the server sent it:
+     * the attribute the server of the test writes against KMIP (a Short Unique
+     * Identifier as a Text String) is there, whether nobody, the call or the
+     * pool's settings say to keep such attributes apart.
+     */
+    @Test
+    void aRawSendGivesThePayloadWhole() throws Exception {
+        String id;
+        try (Client client = Client.connect(TestServer.get().options())) {
+            id = ClientTest.createKey(client, "java-async-raw");
+        }
+        GetAttributesRequest attributesOf = new GetAttributesRequest().uniqueIdentifier(id);
+        Call keep = new Call().unreadableAttributes(UnreadableAttributes.KEEP);
+        try (AsyncPool kept = AsyncPool.open(TestServer.get().options()
+                .unreadableAttributes(UnreadableAttributes.KEEP), 1);
+             AsyncPool pool = AsyncPool.open(TestServer.get().options(), 2)) {
+            List<CompletableFuture<Item>> payloads = List.of(
+                pool.sendRaw(attributesOf),
+                pool.sendRaw(attributesOf, keep),
+                kept.sendRaw(attributesOf));
+            for (CompletableFuture<Item> payload : payloads) {
+                Item item = payload.get(30, TimeUnit.SECONDS);
+                assertEquals(Tag.RESPONSE_PAYLOAD, item.tag());
+                Item shortId = item.child(Tag.ATTRIBUTES).child(Tag.SHORT_UNIQUE_IDENTIFIER);
+                assertEquals(ItemType.TEXT_STRING, shortId.type());
+            }
+            // A typed answer does set it apart.
+            assertEquals(1, kept.getAttributes(attributesOf).get(30, TimeUnit.SECONDS)
+                .unreadAttributes().size());
+            // A refusal of the server is an error as always.
+            CompletionException refused = assertThrows(CompletionException.class,
+                () -> pool.sendRaw(new GetRequest().uniqueIdentifier("no-such-object")).join());
+            assertEquals(ErrorKind.SERVER, assertInstanceOf(KmipException.class, refused.getCause()).kind());
+            Item got = pool.sendRaw(new GetRequest().uniqueIdentifier(id)).get(30, TimeUnit.SECONDS);
+            assertEquals(ObjectType.SYMMETRIC_KEY, got.child(Tag.OBJECT_TYPE).enumerationValue());
+            pool.destroy(new DestroyRequest().uniqueIdentifier(id)).get(30, TimeUnit.SECONDS);
+        }
     }
 
     @Test

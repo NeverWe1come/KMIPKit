@@ -170,6 +170,11 @@ class HttpError(KmipError):
     """The HTTPS server did not answer with a KMIP message."""
 
 
+class ListenerClosed(KmipError):
+    """`Listener.accept` on a listener that was closed (`Listener.close`),
+    before or while it waited. Not a failure: the end of accepting."""
+
+
 class InvalidArgument(KmipError):
     """The library was given something it cannot use."""
 
@@ -191,6 +196,7 @@ _CLASSES: dict[Status, type[KmipError]] = {
     Status.POOL_TIMEOUT: PoolTimeout,
     Status.NO_COMMON_VERSION: NoCommonVersion,
     Status.HTTP: HttpError,
+    Status.LISTENER_CLOSED: ListenerClosed,
     Status.INVALID_ARGUMENT: InvalidArgument,
     Status.INTERNAL: InternalError,
 }

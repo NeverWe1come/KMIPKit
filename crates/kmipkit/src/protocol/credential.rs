@@ -44,6 +44,7 @@ use crate::ttlv::{Ttlv, Value};
 /// Passwords and ticket values are [`Secret`]s: erased from memory when
 /// dropped, and not shown by `{:?}`, by a preview or by a trace.
 #[derive(Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Credential {
     /// *Username and Password*.
     UsernameAndPassword {

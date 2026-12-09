@@ -171,6 +171,91 @@ class ServeTest {
         }
     }
 
+    private static ListenerOptions listening(TestServer test) {
+        return new ListenerOptions("127.0.0.1:0")
+            .certificateFile(test.file("server.pem"))
+            .keyFile(test.file("server.key"))
+            .caFile(test.file("ca.pem"))
+            .timeout(java.time.Duration.ofSeconds(10));
+    }
+
+    /**
+     * Closing the listener interrupts an accept that waits, quickly, with the
+     * default accept timeout (5 minutes) and with none; every accept after it
+     * says the same.
+     */
+    @Test
+    void closingInterruptsAnAcceptThatWaits() throws Exception {
+        TestServer test = TestServer.get();
+        for (java.time.Duration timeout : new java.time.Duration[] {null, java.time.Duration.ofSeconds(-1)}) {
+            Listener listener = Listener.bind(listening(test).acceptTimeout(timeout));
+            CompletableFuture<KmipException> accepting = CompletableFuture.supplyAsync(
+                () -> assertThrows(KmipException.class, listener::accept));
+            Thread.sleep(100);
+            long closing = System.nanoTime();
+            listener.close();
+            KmipException closed = accepting.get(5, TimeUnit.SECONDS);
+            assertTrue(System.nanoTime() - closing < 1_000_000_000L);
+            assertEquals(ErrorKind.LISTENER_CLOSED, closed.kind());
+            assertTrue(closed.nothingWasSent());
+            assertTrue(closed.hint().contains("stop accepting"), closed.hint());
+            assertTrue(closed.hint().contains("Listener.close()"), closed.hint());
+            KmipException after = assertThrows(KmipException.class, listener::accept);
+            assertEquals(ErrorKind.LISTENER_CLOSED, after.kind());
+            assertTrue(after.hint().contains("stop accepting"), after.hint());
+            listener.close();
+        }
+    }
+
+    /** A loop that serves goes on after accept timeouts and ends when the listener is closed. */
+    @Test
+    void aServingLoopSurvivesTimeoutsAndEndsWhenClosed() throws Exception {
+        TestServer test = TestServer.get();
+        Received received = new Received();
+        AtomicInteger timeouts = new AtomicInteger();
+        AtomicInteger served = new AtomicInteger();
+        Listener listener = Listener.bind(listening(test).acceptTimeout(java.time.Duration.ofMillis(50)));
+        try {
+            CompletableFuture<ErrorKind> loop = CompletableFuture.supplyAsync(() -> {
+                while (true) {
+                    Connection connection;
+                    try {
+                        connection = listener.accept();
+                    } catch (KmipException e) {
+                        if (e.kind() == ErrorKind.TIMEOUT) {
+                            assertTrue(e.hint().contains("accept again"), e.hint());
+                            timeouts.incrementAndGet();
+                            continue;
+                        }
+                        return e.kind();
+                    }
+                    try (connection) {
+                        connection.serve(received.handler());
+                        served.incrementAndGet();
+                    }
+                }
+            });
+            long deadline = System.nanoTime() + 10_000_000_000L;
+            while (timeouts.get() < 3 && System.nanoTime() < deadline) {
+                Thread.sleep(10);
+            }
+            assertTrue(timeouts.get() >= 3, "timeouts: " + timeouts.get());
+            try (Client server = Client.connect(test.options().port(listener.port()).versions(KmipVersion.V2_1))) {
+                sendAsServer(server, received);
+            }
+            int before = timeouts.get();
+            while (timeouts.get() <= before && System.nanoTime() < deadline) {
+                Thread.sleep(10);
+            }
+            listener.close();
+            assertEquals(ErrorKind.LISTENER_CLOSED, loop.get(5, TimeUnit.SECONDS));
+            assertEquals(1, served.get());
+            assertTrue(timeouts.get() > before);
+        } finally {
+            listener.close();
+        }
+    }
+
     /** An encrypted key needs its passphrase; an accept can give up and be tried again. */
     @Test
     void encryptedKeyAndAcceptTimeout() {
@@ -190,6 +275,8 @@ class ServeTest {
                 long started = System.nanoTime();
                 KmipException timedOut = assertThrows(KmipException.class, listener::accept);
                 assertEquals(ErrorKind.TIMEOUT, timedOut.kind());
+                assertTrue(timedOut.hint().contains("accept again"), timedOut.hint());
+                assertTrue(timedOut.hint().contains("ListenerOptions.acceptTimeout"), timedOut.hint());
                 assertTrue(System.nanoTime() - started >= 90_000_000L);
             }
         }

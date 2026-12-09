@@ -96,6 +96,7 @@ impl Ttlv {
 
 /// The value of a TTLV item. Each variant is one KMIP item type.
 #[derive(Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Value {
     /// Other items, in order.
     Structure(Vec<Ttlv>),

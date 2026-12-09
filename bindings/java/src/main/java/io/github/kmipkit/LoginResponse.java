@@ -34,6 +34,7 @@ public record LoginResponse(
 
     /** The layout of {@code kmip_login_response}. */
     static final StructLayout LAYOUT = Layouts.struct("kmip_login_response",
+        JAVA_LONG.withName("size"),
         ADDRESS.withName("owner"),
         ADDRESS.withName("ticket"),
         Structs.KMIP_BYTES.withName("raw_ttlv"),

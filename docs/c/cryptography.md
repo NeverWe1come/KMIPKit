@@ -40,8 +40,8 @@ encrypt.data.len = sizeof plaintext - 1;
 encrypt.authenticated_encryption_additional_data.data = (const uint8_t *)context;
 encrypt.authenticated_encryption_additional_data.len = sizeof context - 1;
 
-kmip_encrypt_response encrypted = {0};
-kmip_decrypt_response decrypted = {0};
+kmip_encrypt_response encrypted = KMIP_ENCRYPT_RESPONSE_INIT;
+kmip_decrypt_response decrypted = KMIP_DECRYPT_RESPONSE_INIT;
 if (built && kmip_encrypt(client, &encrypt, &encrypted, &error) == KMIP_STATUS_OK) {
     /*
      * Three things come back and all three are needed to decrypt: the
@@ -101,8 +101,8 @@ sign.unique_identifier.text = private_key;
 sign.cryptographic_parameters = parameters;
 sign.data.data = (const uint8_t *)document;
 sign.data.len = sizeof document - 1;
-kmip_sign_response signature = {0};
-kmip_signature_verify_response verified = {0};
+kmip_sign_response signature = KMIP_SIGN_RESPONSE_INIT;
+kmip_signature_verify_response verified = KMIP_SIGNATURE_VERIFY_RESPONSE_INIT;
 if (built && kmip_sign(client, &sign, &signature, &error) == KMIP_STATUS_OK) {
     kmip_signature_verify_request verify = KMIP_SIGNATURE_VERIFY_REQUEST_INIT;
     verify.unique_identifier.text = public_key;
@@ -136,8 +136,8 @@ kmip_mac_request mac = KMIP_MAC_REQUEST_INIT;
 mac.unique_identifier.text = key;
 mac.data.data = (const uint8_t *)message;
 mac.data.len = sizeof message - 1;
-kmip_mac_response made = {0};
-kmip_mac_verify_response checked = {0};
+kmip_mac_response made = KMIP_MAC_RESPONSE_INIT;
+kmip_mac_verify_response checked = KMIP_MAC_VERIFY_RESPONSE_INIT;
 if (kmip_mac(client, &mac, &made, &error) == KMIP_STATUS_OK) {
     kmip_mac_verify_request verify = KMIP_MAC_VERIFY_REQUEST_INIT;
     verify.unique_identifier.text = key;
@@ -157,7 +157,7 @@ kmip_item_add(sha256, kmip_item_enumeration(KMIP_TAG_HASHING_ALGORITHM,
 kmip_hash_request hash = KMIP_HASH_REQUEST_INIT;
 hash.cryptographic_parameters = sha256;
 hash.data = mac.data;
-kmip_hash_response digest = {0};
+kmip_hash_response digest = KMIP_HASH_RESPONSE_INIT;
 if (kmip_hash(client, &hash, &digest, &error) == KMIP_STATUS_OK) {
     printf("%zu bytes of digest\n", digest.data.len);
 }
@@ -167,7 +167,7 @@ kmip_item_free(sha256);
 /* Random bytes from the server's generator. */
 kmip_rng_retrieve_request random = KMIP_RNG_RETRIEVE_REQUEST_INIT;
 random.data_length = 32;
-kmip_rng_retrieve_response bytes = {0};
+kmip_rng_retrieve_response bytes = KMIP_RNG_RETRIEVE_RESPONSE_INIT;
 if (kmip_rng_retrieve(client, &random, &bytes, &error) == KMIP_STATUS_OK) {
     printf("%zu random bytes\n", bytes.data.len);
 }
@@ -193,8 +193,8 @@ first.unique_identifier.text = key;
 first.data.data = (const uint8_t *)"part one, ";
 first.data.len = 10;
 first.init_indicator = &yes;                 /* more follows */
-kmip_encrypt_response one = {0};
-kmip_encrypt_response two = {0};
+kmip_encrypt_response one = KMIP_ENCRYPT_RESPONSE_INIT;
+kmip_encrypt_response two = KMIP_ENCRYPT_RESPONSE_INIT;
 if (kmip_encrypt(client, &first, &one, &error) == KMIP_STATUS_OK &&
     one.correlation_value.data != NULL) {    /* null: the server does not stream */
     kmip_encrypt_request last = KMIP_ENCRYPT_REQUEST_INIT;

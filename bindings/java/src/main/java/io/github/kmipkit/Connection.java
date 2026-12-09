@@ -47,10 +47,10 @@ public final class Connection implements AutoCloseable {
     public byte[] peerCertificate() {
         return with(connection -> {
             try (Marshal marshal = new Marshal()) {
-                MemorySegment buffer = marshal.allocate(Structs.KMIP_BUFFER);
+                MemorySegment buffer = marshal.sized(Structs.KMIP_BUFFER);
                 Native.kmip_connection_peer_certificate(connection, buffer);
                 try {
-                    byte[] der = Read.bytes(buffer, 0);
+                    byte[] der = Read.buffer(buffer);
                     return der == null || der.length == 0 ? null : der;
                 } finally {
                     Native.kmip_buffer_free(buffer);

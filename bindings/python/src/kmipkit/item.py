@@ -65,6 +65,14 @@ def _take_string(pointer: int | None) -> str | None:
         _lib().kmip_string_free(pointer)
 
 
+def _new_buffer() -> _ffi.kmip_buffer:
+    """An empty `kmip_buffer` for the library to fill, with its size set as
+    `KMIP_BUFFER_INIT` sets it: the library writes only what fits in it."""
+    buffer = _ffi.kmip_buffer()
+    buffer.size = _sizeof(_ffi.kmip_buffer)
+    return buffer
+
+
 def _take_buffer(buffer: _ffi.kmip_buffer) -> bytes:
     """The bytes of a `kmip_buffer`, copied and freed (erased)."""
     try:
@@ -480,7 +488,7 @@ class Item:
     def encode(self, encoding: int = Encoding.TTLV, naming: Naming | None = None) -> bytes:
         """The item in TTLV, or the UTF-8 text of JSON or XML."""
         encoding = number(encoding, c_uint32, "the encoding")
-        out = _ffi.kmip_buffer()
+        out = _new_buffer()
         error = c_void_p()
         if naming is None:
             status = _lib().kmip_item_encode(self._handle, encoding, byref(out), byref(error))
@@ -499,7 +507,7 @@ class Item:
         long as it is not wrapped. `version` is the one of the client that
         got it (`client.version`)."""
         version = number(version, c_uint32, "the version")
-        out = _ffi.kmip_buffer()
+        out = _new_buffer()
         error = c_void_p()
         status = _lib().kmip_object_key_bytes(self._handle, version, byref(out), byref(error))
         check(status, error)

@@ -54,14 +54,26 @@ draft, and will follow the standard if it changes.
 
 ## Written to grow without breaking
 
-Three types are `#[non_exhaustive]`, so that a new variant is not a
-breaking change. A `match` on them needs a `_` arm:
+The public enumerations and structs that a later release can foreseeably
+grow are `#[non_exhaustive]`, so that a new variant or field is not a
+breaking change. A `match` on one of these enums needs a `_` arm; a struct
+among them cannot be written as a literal outside the crate, and is made
+from its constructor or `default()` and changed field by field:
 
 | Type | What may be added |
 |---|---|
-| `kmipkit::Error` | A variant. |
-| `kmipkit::ErrorKind` | A kind, with the next number. |
+| `kmipkit::Error`, `kmipkit::ErrorKind` | A variant; a kind, with the next number. |
 | `kmipkit::client::Event` | An event of the trace. |
+| `kmipkit::transport::Error` | A way for an exchange to fail (`ListenerClosed` was one). |
+| `protocol::Error`, `codec::Error` (made with `codec::Error::new`), `profiles::Error` | A failure; a field. |
+| `ttlv::{EncodeError, DecodeError, DecodeErrorKind, Value}` | A failure; a TTLV type of a later KMIP. |
+| `ttlv::Limits`, `codec::Naming`, `client::{Settings, CallOptions}` | A bound or a setting (from `default()` / `CallOptions::new()`). |
+| `Version`, `transport::{TlsVersion, Encoding}` | A KMIP version, a TLS version, an encoding. |
+| The settings enums (`TagNames`, `MaskNames`, `EnumerationNames`, `ExtensionNames`, `JsonNumbers`, `JsonDateTimes`, `StructureTypes`, `XmlNamespace`, `TextReading`, `UnreadableAttributes`, `Negotiation`) and `profiles::{Setting, Note, Entry, Table}` | A form a server needs. |
+| `client::Connection` | A transport. |
+| `s2c::{End, Refusal, Reply}` | An end of a request a server sends; a field. |
+| `protocol::{Credential, Identifier, ManagedObject, KeyMaterial, Attribute, AdjustmentValue, Data, LeaseTime, EphemeralSetting}` | A kind of credential, object, key material or attribute a later KMIP adds. |
+| Every enumeration of `kmipkit::spec`, and `Tag` (generated) | A value a later KMIP version adds. |
 
 ```rust
 use kmipkit::ErrorKind;
@@ -73,11 +85,18 @@ match error.kind() {
 }
 ```
 
-The other public enums and structs are not marked so
-(`transport::Error`, `protocol::Error`, the request and response types
-with public fields): adding to one of them is a breaking change, and
-while the version is 0.x a MINOR release can make it. The enumerations of `kmipkit::spec` grow
-when a KMIP version adds values.
+Left exhaustive on purpose, because a program builds them as literals or
+destructures them and what they hold is fixed:
+
+| Type | Why |
+|---|---|
+| The request and response payload structs of `kmipkit::protocol` | Their fields are those of the specification's payload; a program reads them by field and destructures them, and the builders make them. They change only when KMIP changes a payload, which only a new KMIP version does. Supporting another version is a MINOR release when the payloads stay as they are ([releases](../releases.md#what-a-version-number-says)); a version that adds a field to an existing payload changes what a program sends and reads, and is released as a breaking change (MAJOR; a MINOR that says so while the version is 0.x). `#[non_exhaustive]` would cost every program its struct literals and patterns to spare a break that such a version brings anyway. |
+| `protocol::{KeyValue, AttributeReference}`, `spec::Enumerated<T>` | A value with a fixed shape (a known value or a raw number; bytes or a structure) that a program matches on both ways. |
+| `transport::Received`, `ttlv::Ttlv` | A tag, a type and a value: the TTLV item itself, which has no more parts. |
+| The vendor tables (`vendors::{Vendor, TagEntry, ValueEntry, Life, Since}`) and `profiles::{Product, ProductVersion}` | Rows of generated tables, written as literals by the generator. |
+
+Adding to one of these is a breaking change, and while the version is 0.x
+a MINOR release can make it.
 
 ## Features
 

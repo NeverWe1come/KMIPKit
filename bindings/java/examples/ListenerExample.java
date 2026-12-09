@@ -96,6 +96,15 @@ public final class ListenerExample {
                 try {
                     connection = listener.accept();
                 } catch (KmipException error) {
+                    if (error.kind() == ErrorKind.TIMEOUT) {
+                        // Nobody connected in the accept timeout (5 minutes
+                        // unless told otherwise): accept again.
+                        continue;
+                    }
+                    if (error.kind() == ErrorKind.LISTENER_CLOSED) {
+                        // Another thread closed it: the end of accepting.
+                        return;
+                    }
                     if (error.kind() != ErrorKind.TLS) {
                         throw error;
                     }

@@ -237,9 +237,11 @@ follows KMIP writes those forms, and reading them harms none
 
 A raw send (`Client::send_raw` in Rust, `kmip_send_raw` in C,
 `Client.sendRaw` in Java, `Client.send_raw` in Python, `Client.SendRaw` in
-Go) gives the payload of the response as the server sent it, for a server
-the library will not read. No setting rewrites it, whoever says it (the
-call, the connection or its profile):
+Go, and without waiting `aio::Client::send_raw`, `kmip_async_send_raw`,
+`AsyncPool.sendRaw`, `AsyncPool.send_raw`, `AsyncPool.SendRaw` and
+`AsyncPool.GoRaw`) gives the payload of the response as the server sent it,
+for a server the library will not read. No setting rewrites it, whoever
+says it (the call, the connection, the pool or its profile):
 
 | Setting | In a raw send |
 |---|---|

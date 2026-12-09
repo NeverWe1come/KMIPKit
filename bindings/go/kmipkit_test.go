@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -814,8 +815,121 @@ func TestListenerAcceptTimeout(t *testing.T) {
 	for range 2 {
 		_, err = listener.Accept()
 		expect(t, errors.Is(err, kmipkit.StatusTimeout) && errors.As(err, &failure) &&
-			strings.Contains(failure.Hint, "accept again"), fmt.Sprint("accept timeout: ", err))
+			strings.Contains(failure.Hint, "accept again") &&
+			strings.Contains(failure.Hint, "ListenerOptions.AcceptTimeout"), fmt.Sprint("accept timeout: ", err))
 	}
+}
+
+func listening(s *testServer, acceptTimeout time.Duration) *kmipkit.ListenerOptions {
+	return &kmipkit.ListenerOptions{
+		Address:         "127.0.0.1:0",
+		CertificateFile: s.file("server.pem"),
+		KeyFile:         s.file("server.key"),
+		CAFile:          s.file("ca.pem"),
+		Timeout:         10 * time.Second,
+		AcceptTimeout:   acceptTimeout,
+	}
+}
+
+// Close interrupts an Accept that waits, quickly, with the default accept
+// timeout (5 minutes) and with none; every Accept after it says the same.
+func TestListenerCloseInterruptsAccept(t *testing.T) {
+	s := needServer(t)
+	for _, timeout := range []time.Duration{0, -1} {
+		listener, err := kmipkit.Listen(listening(s, timeout))
+		if err != nil {
+			t.Fatalf("listen: %v", err)
+		}
+		type accepted struct {
+			err      error
+			returned time.Time
+		}
+		result := make(chan accepted, 1)
+		go func() {
+			connection, err := listener.Accept()
+			if connection != nil {
+				connection.Close()
+			}
+			result <- accepted{err, time.Now()}
+		}()
+		time.Sleep(100 * time.Millisecond)
+		closing := time.Now()
+		expect(t, listener.Close() == nil, "close")
+		var end accepted
+		select {
+		case end = <-result:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("timeout %v: Close did not interrupt Accept", timeout)
+		}
+		var failure *kmipkit.Error
+		expect(t, end.returned.Sub(closing) < time.Second, fmt.Sprint("interrupted at once: ", end.returned.Sub(closing)))
+		expect(t, errors.Is(end.err, kmipkit.StatusListenerClosed) && errors.As(end.err, &failure) &&
+			failure.NothingWasSent && strings.Contains(failure.Hint, "stop accepting") &&
+			strings.Contains(failure.Hint, "Listener.Close"), fmt.Sprint("closed: ", end.err))
+		_, err = listener.Accept()
+		expect(t, errors.Is(err, kmipkit.StatusListenerClosed) && errors.As(err, &failure) &&
+			strings.Contains(failure.Hint, "stop accepting"), fmt.Sprint("after close: ", err))
+		expect(t, listener.Close() == nil, "close twice")
+	}
+}
+
+// A loop that serves goes on after accept timeouts and ends when the
+// listener is closed.
+func TestListenerServingLoop(t *testing.T) {
+	s := needServer(t)
+	listener, err := kmipkit.Listen(listening(s, 50*time.Millisecond))
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	defer listener.Close()
+	r := &received{}
+	var timeouts, served atomic.Int32
+	ended := make(chan error, 1)
+	go func() {
+		for {
+			connection, err := listener.Accept()
+			var failure *kmipkit.Error
+			if errors.Is(err, kmipkit.StatusTimeout) && errors.As(err, &failure) &&
+				strings.Contains(failure.Hint, "accept again") {
+				timeouts.Add(1)
+				continue
+			}
+			if err != nil {
+				ended <- err
+				return
+			}
+			if _, err := connection.Serve(r.handler()); err == nil {
+				served.Add(1)
+			}
+			connection.Close()
+		}
+	}()
+	deadline := time.Now().Add(10 * time.Second)
+	for timeouts.Load() < 3 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	expect(t, timeouts.Load() >= 3, fmt.Sprint("timeouts: ", timeouts.Load()))
+	options := s.options()
+	options.Port = listener.Port()
+	options.Versions = []kmipkit.Version{kmipkit.Version21}
+	server, err := kmipkit.Connect(options)
+	if err != nil {
+		t.Fatalf("connect to the listener: %v", err)
+	}
+	sendAsServer(t, server, r)
+	server.Close()
+	before := timeouts.Load()
+	for timeouts.Load() <= before && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	expect(t, listener.Close() == nil, "close")
+	select {
+	case err := <-ended:
+		expect(t, errors.Is(err, kmipkit.StatusListenerClosed), fmt.Sprint("the loop ended: ", err))
+	case <-time.After(5 * time.Second):
+		t.Fatal("the loop did not end")
+	}
+	expect(t, served.Load() == 1 && timeouts.Load() > before, "served once, between timeouts")
 }
 
 // Every operation has a response, and every request type crosses to C and

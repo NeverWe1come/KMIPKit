@@ -55,7 +55,25 @@ final class Read {
         return pointer.reinterpret(length).toArray(JAVA_BYTE);
     }
 
-    /** A {@code kmip_bytes} or {@code kmip_buffer} at {@code offset}. */
+    /** Where the {@code data} and {@code len} of a {@code kmip_buffer} are: after its {@code size}. */
+    static final long BUFFER_DATA = Layouts.offset(Structs.KMIP_BUFFER, "data");
+    private static final long BUFFER_LEN = Layouts.offset(Structs.KMIP_BUFFER, "len");
+
+    /** The bytes of a {@code kmip_buffer}; null if it has none. */
+    static byte[] buffer(MemorySegment buffer) {
+        return cBytes(buffer.get(ADDRESS, BUFFER_DATA), buffer.get(JAVA_LONG, BUFFER_LEN));
+    }
+
+    /** Overwrites with zeros the bytes of a {@code kmip_buffer}, before it is freed. */
+    static void wipeBuffer(MemorySegment buffer) {
+        MemorySegment data = buffer.get(ADDRESS, BUFFER_DATA);
+        long length = buffer.get(JAVA_LONG, BUFFER_LEN);
+        if (!data.equals(MemorySegment.NULL)) {
+            data.reinterpret(length).fill((byte) 0);
+        }
+    }
+
+    /** A {@code kmip_bytes} at {@code offset}. */
     static byte[] bytes(MemorySegment structure, long offset) {
         return cBytes(structure.get(ADDRESS, offset + BYTES_DATA), structure.get(JAVA_LONG, offset + BYTES_LEN));
     }

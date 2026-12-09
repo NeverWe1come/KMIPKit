@@ -1540,17 +1540,24 @@ mod docs_rust_server_requests_2 {
         let mut client: Client = todo!();
         let key: kmipkit::protocol::Identifier = todo!();
         let certificate: kmipkit::protocol::Identifier = todo!();
+        let error: kmipkit::Error = todo!();
         let mut handler = AnyHandler;
         let listener: kmipkit::transport::listener::Listener = todo!();
         use kmipkit::s2c;
-        use kmipkit::transport::listener::{Listener, ListenerConfig};
+        use kmipkit::transport::Error;
+        use kmipkit::transport::listener::{Listener, ListenerConfig, is_accept_timeout};
 
         let config = ListenerConfig::new()
             .identity_files("client.pem", "client.key")   // the certificate this end presents
             .ca_file("kms-ca.pem");                       // who signed the servers to accept
         let listener = Listener::bind("0.0.0.0:5696", &config)?;
         loop {
-            let mut connection = listener.accept()?;      // waits for a server
+            let mut connection = match listener.accept() {    // waits for a server
+                Ok(connection) => connection,
+                Err(error) if is_accept_timeout(&error) => continue, // nobody in 5 minutes
+                Err(Error::ListenerClosed) => break,                 // listener.close()
+                Err(error) => return Err(error.into()),
+            };
             let end = s2c::serve(&mut connection, &mut handler)?;   // until it closes
         }
         Ok(())
@@ -1563,13 +1570,21 @@ mod docs_rust_server_requests_3 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let error: kmipkit::Error = todo!();
         let mut handler = AnyHandler;
         let new_handler = || AnyHandler;
         let listener: kmipkit::transport::listener::Listener = todo!();
         use kmipkit::s2c;
+        use kmipkit::transport::Error;
+        use kmipkit::transport::listener::is_accept_timeout;
 
         loop {
-            let mut connection = listener.accept()?;
+            let mut connection = match listener.accept() {
+                Ok(connection) => connection,
+                Err(error) if is_accept_timeout(&error) => continue,
+                Err(Error::ListenerClosed) => break,
+                Err(error) => return Err(error.into()),
+            };
             std::thread::spawn(move || {
                 let mut handler = new_handler();
                 let _ = s2c::serve(&mut connection, &mut handler);
@@ -1590,27 +1605,34 @@ mod docs_rust_server_requests_4 {
         let error: kmipkit::Error = todo!();
         let mut handler = AnyHandler;
         let listener: kmipkit::transport::listener::Listener = todo!();
-        use std::sync::atomic::{AtomicBool, Ordering};
-        use std::time::Duration;
+        use std::sync::Arc;
 
         use kmipkit::s2c;
+        use kmipkit::transport::Error;
         use kmipkit::transport::listener::{Listener, ListenerConfig, is_accept_timeout};
 
         let config = ListenerConfig::new()
             .identity_files("client-cert.pem", "client-key.pem")
-            .ca_file("kms-ca.pem")
-            .accept_timeout(Some(Duration::from_millis(500)));
-        let listener = Listener::bind("0.0.0.0:5696", &config)?;
-        let stop = AtomicBool::new(false); // another thread sets it
-        while !stop.load(Ordering::Relaxed) {
-            let mut connection = match listener.accept() {
-                Ok(connection) => connection,
-                Err(error) if is_accept_timeout(&error) => continue, // nobody connected
-                Err(kmipkit::transport::Error::Handshake(_)) => continue, // not accepted
-                Err(error) => return Err(error.into()),
-            };
-            s2c::serve(&mut connection, &mut handler)?;
-        }
+            .ca_file("kms-ca.pem");
+        let listener = Arc::new(Listener::bind("0.0.0.0:5696", &config)?);
+        let serving = {
+            let listener = Arc::clone(&listener);
+            std::thread::spawn(move || -> Result<(), Error> {
+                loop {
+                    let mut connection = match listener.accept() {
+                        Ok(connection) => connection,
+                        Err(error) if is_accept_timeout(&error) => continue, // nobody connected
+                        Err(Error::Handshake(_)) => continue,                // not accepted
+                        Err(Error::ListenerClosed) => return Ok(()),         // closed: stop
+                        Err(error) => return Err(error),
+                    };
+                    s2c::serve(&mut connection, &mut handler)?;
+                }
+            })
+        };
+        // ... later, from this thread:
+        listener.close();
+        serving.join().unwrap()?;
         Ok(())
     }
 }
@@ -1628,6 +1650,7 @@ mod docs_rust_server_requests_5 {
         match client.serve(&mut handler)? {
             End::RolesRestored => { /* the client can send requests again */ }
             End::Closed => { /* the server closed the connection */ }
+            _ => { /* End is #[non_exhaustive]: a later release may add an end */ }
         }
         Ok(())
     }

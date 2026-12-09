@@ -138,7 +138,7 @@ static kmip_status example(kmip_client *client, const char *private_key, const c
     kmip_certify_request certify = KMIP_CERTIFY_REQUEST_INIT;
     certify.unique_identifier.text = public_key;
     certify.attributes = attributes;
-    kmip_certify_response certified = {0};
+    kmip_certify_response certified = KMIP_CERTIFY_RESPONSE_INIT;
     status = kmip_certify(client, &certify, &certified, error);
     kmip_attributes_free(attributes);
     if (status != KMIP_STATUS_OK) {
@@ -151,7 +151,7 @@ static kmip_status example(kmip_client *client, const char *private_key, const c
     /* A certificate is a managed object like a key: Get returns it, in DER. */
     kmip_get_request get = KMIP_GET_REQUEST_INIT;
     get.unique_identifier.text = *certificate;
-    kmip_get_response got = {0};
+    kmip_get_response got = KMIP_GET_RESPONSE_INIT;
     status = kmip_get(client, &get, &got, error);
     if (status != KMIP_STATUS_OK) {
         return status;
@@ -187,7 +187,7 @@ static kmip_status with_key_pair(kmip_client *client, kmip_error **error)
     request.common_attributes = common;
     request.private_key_attributes = for_private;
     request.public_key_attributes = for_public;
-    kmip_create_key_pair_response pair = {0};
+    kmip_create_key_pair_response pair = KMIP_CREATE_KEY_PAIR_RESPONSE_INIT;
     kmip_status status = kmip_create_key_pair(client, &request, &pair, error);
     kmip_attributes_free(common);
     kmip_attributes_free(for_private);

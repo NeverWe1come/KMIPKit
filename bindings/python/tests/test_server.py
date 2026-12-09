@@ -7,6 +7,7 @@ import asyncio
 import dataclasses
 import gc
 import threading
+import time
 from collections.abc import Iterator
 
 import pytest
@@ -299,6 +300,7 @@ def test_a_listener_can_give_up_waiting(servers: Servers) -> None:
             with pytest.raises(kmipkit.TimeoutFailure) as waited:
                 listener.accept()
             assert "accept again" in (waited.value.hint or "")
+            assert "ListenerOptions.accept_timeout_ms" in (waited.value.hint or "")
 
 
 def test_a_forgotten_client_is_closed(servers: Servers) -> None:
@@ -425,6 +427,131 @@ def test_listener(servers: Servers) -> None:
             send_as_server(server, received)
         thread.join()
     assert ended == [ServeEnd.CLOSED]
+
+
+def listening(servers: Servers, **changes: object) -> ListenerOptions:
+    base = ListenerOptions(
+        address="127.0.0.1:0",
+        certificate_file=servers.server_certificate,
+        key_file=servers.server_key,
+        ca_file=servers.ca,
+        timeout_ms=10_000,
+    )
+    return dataclasses.replace(base, **changes)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("accept_timeout_ms", [0, -1])
+def test_closing_interrupts_an_accept_that_waits(servers: Servers, accept_timeout_ms: int) -> None:
+    """With the default accept timeout (5 minutes) and with none."""
+    listener = Listener(listening(servers, accept_timeout_ms=accept_timeout_ms))
+    raised: list[BaseException] = []
+    returned: list[float] = []
+
+    def accept() -> None:
+        try:
+            listener.accept()
+        except BaseException as error:  # noqa: BLE001
+            raised.append(error)
+        returned.append(time.monotonic())
+
+    thread = threading.Thread(target=accept)
+    thread.start()
+    time.sleep(0.1)
+    closing = time.monotonic()
+    listener.close()
+    thread.join(5)
+    assert not thread.is_alive()
+    assert returned and returned[0] - closing < 1.0
+    assert len(raised) == 1 and isinstance(raised[0], kmipkit.ListenerClosed)
+    closed = raised[0]
+    assert closed.kind == Status.LISTENER_CLOSED and closed.nothing_was_sent
+    assert "stop accepting" in (closed.hint or "")
+    assert "Listener.close" in (closed.hint or "")
+    with pytest.raises(kmipkit.ListenerClosed) as after:
+        listener.accept()
+    assert after.value.kind == Status.LISTENER_CLOSED
+    assert "stop accepting" in (after.value.hint or "")
+    listener.close()
+
+
+def test_a_serving_loop_survives_timeouts_and_ends_when_closed(servers: Servers) -> None:
+    received = Received()
+    timeouts: list[int] = []
+    served: list[ServeEnd] = []
+    ended: list[BaseException] = []
+    with Listener(listening(servers, accept_timeout_ms=50)) as listener:
+
+        def serve() -> None:
+            while True:
+                try:
+                    connection = listener.accept()
+                except kmipkit.TimeoutFailure as timeout:
+                    assert "accept again" in (timeout.hint or "")
+                    timeouts.append(1)
+                    continue
+                except kmipkit.ListenerClosed as closed:
+                    ended.append(closed)
+                    return
+                with connection:
+                    served.append(connection.serve(received))
+
+        thread = threading.Thread(target=serve)
+        thread.start()
+        deadline = time.monotonic() + 10
+        while len(timeouts) < 3 and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert len(timeouts) >= 3
+        with Client(options(servers, port=listener.port, versions=[Version.V2_1])) as server:
+            send_as_server(server, received)
+        before = len(timeouts)
+        while len(timeouts) <= before and time.monotonic() < deadline:
+            time.sleep(0.01)
+        listener.close()
+        thread.join(5)
+        assert not thread.is_alive()
+    assert served == [ServeEnd.CLOSED]
+    assert len(timeouts) > before
+    assert len(ended) == 1
+
+
+def test_async_raw_send_gives_the_payload_whole(servers: Servers) -> None:
+    """The attribute the server of the test writes against KMIP (a Short
+    Unique Identifier as a Text String) is there, whether nobody, the call or
+    the pool's settings say to keep such attributes apart."""
+    with Client(options(servers)) as client:
+        key = create_key(client, "python-async-raw")
+    attributes_of = operations.GetAttributesRequest(unique_identifier=key)
+    keep = Call(unreadable_attributes=UnreadableAttributes.KEEP)
+
+    async def run() -> None:
+        kept_options = options(servers, unreadable_attributes=UnreadableAttributes.KEEP)
+        async with (
+            await AsyncPool.connect(options(servers), 2) as pool,
+            await AsyncPool.connect(kept_options, 1) as kept,
+        ):
+            payloads = await asyncio.gather(
+                pool.send_raw(attributes_of),
+                pool.send_raw(attributes_of, keep),
+                kept.send_raw(attributes_of),
+            )
+            for payload in payloads:
+                assert payload.tag == Tag.RESPONSE_PAYLOAD
+                attributes = payload.child(Tag.ATTRIBUTES)
+                assert attributes is not None
+                short_id = attributes.child(Tag.SHORT_UNIQUE_IDENTIFIER)
+                assert short_id is not None and short_id.type == ItemType.TEXT_STRING
+            # A typed answer does set it apart.
+            typed = await kept.get_attributes(unique_identifier=key)
+            assert len(typed.unread_attributes) == 1
+            with pytest.raises(kmipkit.ServerError):
+                await pool.send_raw(operations.GetRequest(unique_identifier="no-such-object"))
+            got = await pool.send_raw(operations.GetRequest(unique_identifier=key))
+            object_type = got.child(Tag.OBJECT_TYPE)
+            assert object_type is not None and object_type.value == ObjectType.SYMMETRIC_KEY
+            await pool.destroy(unique_identifier=key)
+
+    asyncio.run(run())
+    assert servers.stored() == 0
 
 
 def test_async_pool(servers: Servers) -> None:

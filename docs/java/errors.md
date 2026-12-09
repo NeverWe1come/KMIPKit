@@ -105,7 +105,7 @@ the server answered Operation Failed (Operation Not Supported): Activate is not 
 |---|---|---|---|
 | `CONFIGURATION` | 1 | A setting cannot be used: a file that cannot be read, a certificate or key that is not PEM, a cipher list OpenSSL refuses. | No. |
 | `CONNECTION` | 2 | The connection could not be opened, or was lost while in use. | Perhaps. |
-| `TIMEOUT` | 3 | The server did not answer in the time allowed. | Perhaps. |
+| `TIMEOUT` | 3 | The server did not answer in the time allowed. From `listener.accept()`: no server connected in the accept timeout (5 minutes by default); the listener is still usable, accept again. | Perhaps (nothing, from `accept()`). |
 | `TLS` | 4 | The TLS handshake failed: a certificate one end did not accept, or no shared version or cipher suite. | No. |
 | `INVALID_REQUEST` | 5 | The request cannot be written in the connection's KMIP version or in its XML (a control character in a text), is too large, or uses what the declared product lacks. | No. |
 | `INVALID_RESPONSE` | 6 | What arrived is not a valid KMIP response to the request. | Yes. |
@@ -115,10 +115,11 @@ the server answered Operation Failed (Operation Not Supported): Activate is not 
 | `POOL_TIMEOUT` | 10 | Every connection of the pool was in use for as long as `poolWait` allows. | No. |
 | `NO_COMMON_VERSION` | 11 | The server offers none of the KMIP versions the client may speak. | Only *Discover Versions*. |
 | `HTTP` | 12 | The HTTPS request was answered with a status other than 200, or with something that is not HTTP. | Perhaps. |
+| `LISTENER_CLOSED` | 13 | `listener.accept()` on a listener that was closed (`listener.close()`), before or while it waited. Not a failure: the end of accepting. | No. |
 | `INVALID_ARGUMENT` | 100 | The binding was given something it cannot pass on: no host in the options, a field the operation requires left out (`objectType: is required`, the setter's name), a text with a NUL character (U+0000), an item whose tag is not one, a product the library has no tables for. | No. |
 | `INTERNAL` | 101 | A defect of the library: it panicked, and the panic was caught at the C boundary. | Not known. |
 
-The first twelve are the library's, the same in every language; what to do
+The first thirteen are the library's, the same in every language; what to do
 about each is in
 [diagnostics.md](../diagnostics.md#0-the-kind-of-error). The last two exist
 only across the C ABI. `INVALID_ARGUMENT` is a mistake of the program;
@@ -137,7 +138,7 @@ Java programs expect:
 
 | Exception | When |
 |---|---|
-| `IllegalStateException` | Using a `Client`, `Pool`, `AsyncPool`, `Batch`, `Listener` or `Connection` after it was closed (`the client is closed`). Using or closing an object from a function the library called during a call of that same object ([safety](safety.md#functions-the-library-calls)). `batch.send()` on a batch of an `AsyncPool`, `sendAsync()` on one of a `Client`. |
+| `IllegalStateException` | Using a `Client`, `Pool`, `AsyncPool`, `Batch`, `Listener` or `Connection` after it was closed (`the client is closed`), except `listener.accept()`, which throws a `KmipException` of kind `LISTENER_CLOSED`. Using or closing an object from a function the library called during a call of that same object ([safety](safety.md#functions-the-library-calls)). `batch.send()` on a batch of an `AsyncPool`, `sendAsync()` on one of a `Client`. |
 | `NullPointerException` | A null where a value is required: a null request, null options. |
 | `IllegalArgumentException` | A `timeout` or `connectTimeout` of zero; a port outside 0 to 65535; a negative number or duration in a `Retry`; a `Receipt` given to the results of another batch. |
 | `UnsupportedOperationException` | A function the loaded native library does not have: the library is older than the jar. |

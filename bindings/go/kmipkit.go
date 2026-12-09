@@ -90,7 +90,9 @@ const (
 	// broke. The server may have received the request.
 	StatusConnection Status = C.KMIP_STATUS_CONNECTION
 	// StatusTimeout: the server did not answer in time. It may have
-	// received the request.
+	// received the request. From Listener.Accept: no server connected in
+	// ListenerOptions.AcceptTimeout (5 minutes by default); the listener is
+	// still usable, accept again.
 	StatusTimeout Status = C.KMIP_STATUS_TIMEOUT
 	// StatusTLS: the TLS handshake failed. Nothing was sent.
 	StatusTLS Status = C.KMIP_STATUS_TLS
@@ -115,6 +117,10 @@ const (
 	StatusNoCommonVersion Status = C.KMIP_STATUS_NO_COMMON_VERSION
 	// StatusHTTP: the HTTPS server did not answer with a KMIP message.
 	StatusHTTP Status = C.KMIP_STATUS_HTTP
+	// StatusListenerClosed: Listener.Accept on a listener that was closed
+	// (Listener.Close), before or while it waited. Not a failure: the end
+	// of accepting. Nothing was sent.
+	StatusListenerClosed Status = C.KMIP_STATUS_LISTENER_CLOSED
 	// StatusInvalidArgument: the caller gave something the library cannot
 	// use. Nothing was sent.
 	StatusInvalidArgument Status = C.KMIP_STATUS_INVALID_ARGUMENT
@@ -248,6 +254,12 @@ func goText(text *C.char) string {
 func takeText(text *C.char) string {
 	defer C.kmip_string_free(text)
 	return goText(text)
+}
+
+// newBuffer is an empty kmip_buffer for the library to fill, with its size
+// set as KMIP_BUFFER_INIT sets it: the library writes only what fits in it.
+func newBuffer() C.kmip_buffer {
+	return C.kmip_buffer{size: C.sizeof_kmip_buffer}
 }
 
 // takeBuffer is a buffer of the library as Go bytes; it is erased and freed.

@@ -248,7 +248,7 @@ static bool several_operations(session *s, const void *argument)
     if (!ensure(s, count == 3, "%zu answers for 3 requests", count)) {
         return false;
     }
-    kmip_create_response first = {0}, second = {0};
+    kmip_create_response first = KMIP_CREATE_RESPONSE_INIT, second = KMIP_CREATE_RESPONSE_INIT;
     answer first_answer = get_create(s, results, first_receipt, &first);
     if (!answered(first_answer)) {
         return fail_answer(s, "Create (1st)", first_answer);
@@ -257,7 +257,7 @@ static bool several_operations(session *s, const void *argument)
     if (!answered(second_answer)) {
         return fail_answer(s, "Create (2nd)", second_answer);
     }
-    kmip_query_response queried = {0};
+    kmip_query_response queried = KMIP_QUERY_RESPONSE_INIT;
     status = kmip_batch_get_query(results, query_receipt, &queried, &error);
     if (status != KMIP_STATUS_OK) {
         return fail_step(s, "Query", status, error);
@@ -293,7 +293,7 @@ static const char *response_as_json(session *s, const kmip_batch_results *result
         return NULL;
     }
     keep_item(s, message);
-    kmip_buffer written = {0};
+    kmip_buffer written = KMIP_BUFFER_INIT;
     if (kmip_item_encode(message, KMIP_ENCODING_JSON, &written, NULL) != KMIP_STATUS_OK) {
         return NULL;
     }
@@ -325,7 +325,7 @@ static bool id_placeholder(session *s, const void *argument)
     if (!send_batch(s, "Batch", batch, &results)) {
         return false;
     }
-    kmip_create_response created = {0};
+    kmip_create_response created = KMIP_CREATE_RESPONSE_INIT;
     answer created_answer = get_create(s, results, created_receipt, &created);
     if (!answered(created_answer)) {
         return fail_answer(s, "Create", created_answer);
@@ -333,7 +333,7 @@ static bool id_placeholder(session *s, const void *argument)
     const char *id = created.unique_identifier.text;
     track(s, id);
 
-    kmip_activate_response activated = {0};
+    kmip_activate_response activated = KMIP_ACTIVATE_RESPONSE_INIT;
     kmip_error *error = NULL;
     kmip_status status = kmip_batch_get_activate(results, activated_receipt, &activated, &error);
     if (status != KMIP_STATUS_OK) {
@@ -345,7 +345,7 @@ static bool id_placeholder(session *s, const void *argument)
     }
     keep_response(s, &activated);
 
-    kmip_get_response key = {0};
+    kmip_get_response key = KMIP_GET_RESPONSE_INIT;
     answer got_answer = get_get(s, results, got_receipt, &key);
     if (!answered(got_answer)) {
         return fail_answer(s, "Get", got_answer);
@@ -390,8 +390,10 @@ static bool send_with_a_failure(session *s, uint32_t option, with_a_failure *out
         return false;
     }
     memset(out, 0, sizeof *out);
+    out->first_created = (kmip_create_response)KMIP_CREATE_RESPONSE_INIT;
+    out->last_created = (kmip_create_response)KMIP_CREATE_RESPONSE_INIT;
     out->first = get_create(s, results, first_receipt, &out->first_created);
-    kmip_get_response missing = {0};
+    kmip_get_response missing = KMIP_GET_RESPONSE_INIT;
     out->failed = get_get(s, results, missing_receipt, &missing);
     out->last = get_create(s, results, last_receipt, &out->last_created);
     return true;
@@ -469,13 +471,13 @@ static bool undo(session *s, const void *argument)
     if (!send_batch(s, "Batch", batch, &results)) {
         return false;
     }
-    kmip_create_response created = {0};
+    kmip_create_response created = KMIP_CREATE_RESPONSE_INIT;
     answer created_answer = get_create(s, results, created_receipt, &created);
     if (answered(created_answer)) {
         track(s, created.unique_identifier.text);
     }
     note(s, "the Create that was undone: %s", describe(s, created_answer));
-    kmip_get_response missing = {0};
+    kmip_get_response missing = KMIP_GET_RESPONSE_INIT;
     answer failed = get_get(s, results, missing_receipt, &missing);
     if (!ensure(s, refused(failed), "Get of an object that does not exist: %s",
                 describe(s, failed))) {
@@ -491,7 +493,7 @@ static bool undo(session *s, const void *argument)
     kmip_attributes_add_name(wanted, name, 0);
     kmip_locate_request request = KMIP_LOCATE_REQUEST_INIT;
     request.attributes = wanted;
-    kmip_locate_response found = {0};
+    kmip_locate_response found = KMIP_LOCATE_RESPONSE_INIT;
     if (!GO(s, "Locate", kmip_locate, &request, &found)) {
         return false;
     }
@@ -561,7 +563,7 @@ static bool asynchronous_create(session *s, const void *argument)
 
     /* Whatever goes wrong here is the answer to the Create, which the check
      * looks at itself: it does not go through GO(). */
-    kmip_create_response created = {0};
+    kmip_create_response created = KMIP_CREATE_RESPONSE_INIT;
     kmip_error *error = NULL;
     kmip_status status =
         kmip_send_with(client, KMIP_OPERATION_CREATE, &request, &call, &created, &error);

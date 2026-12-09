@@ -42,7 +42,7 @@ static kmip_status example(kmip_client *client, kmip_error **error)
      */
     char *key = NULL;
     char *preview = NULL;
-    kmip_create_response created = {0};
+    kmip_create_response created = KMIP_CREATE_RESPONSE_INIT;
     kmip_status status =
         kmip_request_preview(client, KMIP_OPERATION_CREATE, &create, NULL, &preview, error);
     if (status == KMIP_STATUS_OK) {
@@ -67,7 +67,7 @@ static kmip_status example(kmip_client *client, kmip_error **error)
     kmip_get_request by_name = KMIP_GET_REQUEST_INIT;
     by_name.unique_identifier.kind = KMIP_ID_NAME;
     by_name.unique_identifier.text = "backups";
-    kmip_get_response got = {0};
+    kmip_get_response got = KMIP_GET_RESPONSE_INIT;
     kmip_error *refusal = NULL;
     kmip_status refused = kmip_request_validate(client, KMIP_OPERATION_GET, &by_name, NULL, &refusal);
     if (refused != KMIP_STATUS_OK) {

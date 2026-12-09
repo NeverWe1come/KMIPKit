@@ -65,6 +65,16 @@ The first release, not yet made. What it has:
   JSON or XML and is not KMIP in that encoding (kind `InvalidResponse`).
 - `transport::Error::DecodeText { encoding, error }`: the same failure, as a
   transport used on its own reports it.
+- `aio::Client::send_raw`: the raw send of the asynchronous client, with the
+  same guarantee as `Client::send_raw` (the payload as the server sent it;
+  only the encoding is read; `UnreadableAttributes::Keep` never applies).
+- `Listener::close` and `Listener::is_closed`: closing interrupts an
+  `accept` that waits, in any thread, within a few milliseconds, and it and
+  every later `accept` fail with the new `transport::Error::ListenerClosed`
+  (kind `ErrorKind::ListenerClosed`, number 13, nothing sent; hint "stop
+  accepting"). The listener looks every 10 ms, with no `unsafe`.
+- `listener::DEFAULT_ACCEPT_TIMEOUT`, 5 minutes: the default of
+  `ListenerConfig::accept_timeout`.
 
 ### Changed
 
@@ -74,8 +84,8 @@ The first release, not yet made. What it has:
 - `Client::send_with`, `validate_request` and `preview_request` (and the
   asynchronous ones) take a `&CallOptions` instead of an indicator and a
   list of extensions.
-- `codec::Naming` has a field for each form; a struct literal needs
-  `..Naming::default()`.
+- `codec::Naming` has a field for each form; it is `#[non_exhaustive]`
+  (below): it is made with `Naming::default()` and changed field by field.
 - A JSON or XML response that cannot be read is `Error::DecodeText`, with
   the other responses that cannot be read, and its text reads `the response
   is not valid KMIP JSON: ...`; it was
@@ -89,6 +99,24 @@ The first release, not yet made. What it has:
 - A JSON or XML message larger than `Limits::max_message_size` on a TLS
   stream is `transport::Error::Framing` (`DecodeErrorKind::TooLarge`), as a
   TTLV one is; it was `transport::Error::Encoding`.
+- **Breaking.** `ListenerConfig::accept_timeout` is 5 minutes by default
+  (`listener::DEFAULT_ACCEPT_TIMEOUT`); it was `None`, waiting for as long
+  as it takes. `.accept_timeout(None)` restores that. A loop that serves
+  treats `listener::is_accept_timeout(&error)` as "accept again" (its hint
+  says so); the examples, the guide and the tests do.
+- **Breaking.** `#[non_exhaustive]` on the public enumerations and structs
+  that will grow: `transport::Error`, `protocol::Error`,
+  `ttlv::{EncodeError, DecodeError, DecodeErrorKind, Value}`,
+  `ttlv::Limits`, `codec::{Naming, Error}`, `Version`, the generated
+  enumerations of the specification and `Tag`, `s2c::{End, Refusal, Reply}`,
+  `client::{Connection, EphemeralSetting}`, `transport::{TlsVersion,
+  Encoding}`, the settings enums (`TagNames` ... `Negotiation`),
+  `protocol::{Credential, Identifier, ManagedObject, KeyMaterial,
+  Attribute, AdjustmentValue, Data, LeaseTime}` and `profiles::{Note,
+  Entry, Table}`. A `match` outside the crate needs a `_` arm; `Limits` and
+  `Naming` are built from `default()` and changed field by field;
+  `codec::Error` is built with `codec::Error::new(path, message)`.
+  Which types were left exhaustive and why is in docs/rust/stability.md.
 
 ### Fixed
 

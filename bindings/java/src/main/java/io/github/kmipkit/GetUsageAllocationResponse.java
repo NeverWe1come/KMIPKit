@@ -34,6 +34,7 @@ public record GetUsageAllocationResponse(
 
     /** The layout of {@code kmip_get_usage_allocation_response}. */
     static final StructLayout LAYOUT = Layouts.struct("kmip_get_usage_allocation_response",
+        JAVA_LONG.withName("size"),
         ADDRESS.withName("owner"),
         Structs.KMIP_ID.withName("unique_identifier"),
         Structs.KMIP_BYTES.withName("raw_ttlv"),

@@ -133,18 +133,26 @@ int main(void)
     fflush(stdout);
 
     /* on_query is left null: the library answers Query itself. */
-    kmip_handler handler = {.on_put = on_put, .on_notify = on_notify};
+    kmip_handler handler = KMIP_HANDLER_INIT;
+    handler.on_put = on_put;
+    handler.on_notify = on_notify;
     for (;;) {
         kmip_connection *connection = NULL;
         status = kmip_listener_accept(listener, &connection, &error);
-        if (status == KMIP_STATUS_TLS) {
-            /* A peer that was not accepted: the listener is still usable. */
-            fprintf(stderr, "not accepted: %s\n", name_or(kmip_error_message(error), "?"));
+        if (status == KMIP_STATUS_TIMEOUT || status == KMIP_STATUS_TLS) {
+            /* Nobody connected in the accept timeout (5 minutes unless told
+             * otherwise), or a peer that was not accepted: the listener is
+             * still usable, accept again. */
+            if (status == KMIP_STATUS_TLS) {
+                fprintf(stderr, "not accepted: %s\n", name_or(kmip_error_message(error), "?"));
+            }
             kmip_error_free(error);
             error = NULL;
             continue;
         }
         if (status != KMIP_STATUS_OK) {
+            /* KMIP_STATUS_LISTENER_CLOSED: another thread closed it, the end
+             * of accepting; anything else is a failure. */
             break;
         }
         char *peer = kmip_connection_peer(connection);
@@ -168,10 +176,13 @@ int main(void)
         kmip_connection_free(connection);
     }
 
-    fprintf(stderr, "error: %s\n", name_or(kmip_error_message(error), "no details"));
+    int closed = status == KMIP_STATUS_LISTENER_CLOSED;
+    if (!closed) {
+        fprintf(stderr, "error: %s\n", name_or(kmip_error_message(error), "no details"));
+    }
     kmip_error_free(error);
     kmip_listener_free(listener);
-    return EXIT_FAILURE;
+    return closed ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 ```
 
@@ -200,7 +211,8 @@ test's.
 ### The handler
 
 A `kmip_handler` is three functions and a `user` pointer given to each.
-A function that is null is answered by the library: *Put* and *Notify*
+It starts from `KMIP_HANDLER_INIT`, which sets its `size`, as every
+structure does. A function that is null is answered by the library: *Put* and *Notify*
 are refused as not supported, *Query* gets the library's own answer.
 
 ```c
@@ -247,7 +259,7 @@ authority gets in**: what arrives here is key material to trust.
 | `encoding` | TTLV | The encoding of the messages, straight over TLS: a `KMIP_ENCODING_*`. |
 | `https`, `https_path` | straight over TLS; `/kmip` | Messages arrive as HTTPS `POST` requests to that path. |
 | `timeout_ms` | 30 seconds | How long to wait for a server to speak, and so for its next request. Negative: for ever. |
-| `accept_timeout_ms` | 0: for as long as it takes | How long `kmip_listener_accept` waits for a server to connect before it returns `KMIP_STATUS_TIMEOUT`. Negative is the same as 0. |
+| `accept_timeout_ms` | 0: 5 minutes | How long `kmip_listener_accept` waits for a server to connect before it returns `KMIP_STATUS_TIMEOUT`, after which the listener is still usable: accept again. Negative: for as long as it takes. Either way `kmip_listener_close` interrupts the wait. |
 | `max_message_size`, `max_depth` | 16 MiB, 64 levels | The largest and most deeply nested request read. |
 | `naming` | null: the forms of the standard | In JSON and XML, a `kmip_naming`: the forms the answers are written in, how strictly the requests are read, and which products' names are understood ([options](options.md#names-in-json-and-xml-kmip_naming)). |
 | `insecure_accept_anyone` | `false` | Accepts any peer, with or without a certificate. Whoever reaches the port can then push keys to the program. Only for tests. |
@@ -256,33 +268,40 @@ authority gets in**: what arrives here is key material to trust.
 |---|---|
 | `kmip_listener_bind` | Starts listening. |
 | `kmip_listener_port` | The port it listens at. |
-| `kmip_listener_accept` | Waits for a server to connect and does the TLS handshake with it. It waits for as long as it takes, or for `accept_timeout_ms` and then returns `KMIP_STATUS_TIMEOUT`. |
+| `kmip_listener_accept` | Waits for a server to connect and does the TLS handshake with it. It waits for `accept_timeout_ms` (5 minutes unless told otherwise) and then returns `KMIP_STATUS_TIMEOUT`: accept again. Once the listener is closed it returns `KMIP_STATUS_LISTENER_CLOSED`. |
 | `kmip_connection_peer` | The address of the server that connected, to free with `kmip_string_free`. |
 | `kmip_connection_peer_certificate` | The certificate it presented, in DER, in a `kmip_buffer`: to tell servers apart. |
 | `kmip_connection_serve` | Answers what the server sends until it closes the connection or gives the roles back. `how` receives which: `KMIP_SERVE_END_CLOSED` or `KMIP_SERVE_END_ROLES_RESTORED`. |
-| `kmip_connection_free`, `kmip_listener_free` | Close the connection; stop listening. |
+| `kmip_listener_close` | Interrupts a `kmip_listener_accept` that waits, in any thread, within a few milliseconds: it returns `KMIP_STATUS_LISTENER_CLOSED`, and so does every call after it. The connections already accepted are not touched. |
+| `kmip_connection_free`, `kmip_listener_free` | Close the connection; stop listening and free the listener (interrupting an accept that waits, as `kmip_listener_close` does, and waiting for it to return). |
 
 A server that is not accepted makes `kmip_listener_accept` fail with
-`KMIP_STATUS_TLS`; the listener is still usable, and the example goes on
-to the next connection.
+`KMIP_STATUS_TLS`, and an accept timeout with `KMIP_STATUS_TIMEOUT` (no
+other failure of `kmip_listener_accept` has that status, and its hint says
+"accept again"): the listener is still usable either way, and the example
+goes on to the next connection. A loop that serves treats both as "accept
+again", and `KMIP_STATUS_LISTENER_CLOSED` as the end.
 
-**Stopping.** The listener must not be freed while a thread waits in
-`kmip_listener_accept`. The simplest way to stop such a thread is to give
-the listener an `accept_timeout_ms`: the call then returns
-`KMIP_STATUS_TIMEOUT` when no server connected in that time (no other
-failure of `kmip_listener_accept` has that status), the listener is still
-usable, and the thread looks at a flag of the program before it accepts
-again:
+**Stopping.** `kmip_listener_close` stops a thread that accepts: the
+call that waits returns `KMIP_STATUS_LISTENER_CLOSED` within a few
+milliseconds (the library looks every 10 ms), whatever `accept_timeout_ms`
+says, and so does every call after it. The thread ends its loop there; the
+program waits for it, then frees the listener:
 
 ```c
-static void accept_until_told(kmip_listener *listener, const volatile int *stop)
+#include <pthread.h>
+
+static void *accept_until_closed(void *argument)
 {
-    /* The listener was bound with `accept_timeout_ms = 500`. */
-    while (!*stop) {
+    const kmip_listener *listener = argument;
+    for (;;) {
         kmip_connection *connection = NULL;
         kmip_status status = kmip_listener_accept(listener, &connection, NULL);
         if (status == KMIP_STATUS_TIMEOUT) {
-            continue; /* nobody connected: look at the flag again */
+            continue; /* nobody connected in the accept timeout: accept again */
+        }
+        if (status == KMIP_STATUS_LISTENER_CLOSED) {
+            return NULL; /* closed by another thread: the end */
         }
         if (status == KMIP_STATUS_OK) {
             /* ... kmip_connection_serve(connection, &handler, NULL, NULL) ... */
@@ -290,13 +309,20 @@ static void accept_until_told(kmip_listener *listener, const volatile int *stop)
         }
     }
 }
+
+static void stop(kmip_listener *listener, pthread_t accepting)
+{
+    kmip_listener_close(listener);
+    pthread_join(accepting, NULL);
+    kmip_listener_free(listener);
+}
 ```
 
-Without `accept_timeout_ms`, nothing interrupts the call. A program then
-sets its flag, connects to the port itself and closes that connection: the
-call returns `KMIP_STATUS_TLS`, as for any peer that was not accepted, and
-the thread sees the flag. Either way, the listener is freed when the call
-has returned.
+`kmip_listener_free` also interrupts a call that waits, and waits for it to
+return before it frees; what it cannot do is stop a thread from starting
+another call with a listener already freed. That is why the thread is
+joined between the two. A handshake already under way when the listener is
+closed is finished first; it has the `timeout_ms` of the options.
 
 ### More than one server at a time
 
@@ -320,7 +346,8 @@ static void *serve_one(void *argument)
 {
     kmip_connection *connection = argument;
     /* The handler is read on every request: it lives as long as the call. */
-    kmip_handler handler = {.on_put = on_put_for_all};
+    kmip_handler handler = KMIP_HANDLER_INIT;
+    handler.on_put = on_put_for_all;
     kmip_connection_serve(connection, &handler, NULL, NULL);
     kmip_connection_free(connection);
     return NULL;
@@ -328,15 +355,21 @@ static void *serve_one(void *argument)
 
 static void accept_all(const kmip_listener *listener)
 {
-    kmip_connection *connection = NULL;
-    while (kmip_listener_accept(listener, &connection, NULL) == KMIP_STATUS_OK) {
+    for (;;) {
+        kmip_connection *connection = NULL;
+        kmip_status status = kmip_listener_accept(listener, &connection, NULL);
+        if (status == KMIP_STATUS_TIMEOUT || status == KMIP_STATUS_TLS) {
+            continue; /* accept again */
+        }
+        if (status != KMIP_STATUS_OK) {
+            return; /* KMIP_STATUS_LISTENER_CLOSED: the end */
+        }
         pthread_t thread;
         if (pthread_create(&thread, NULL, serve_one, connection) == 0) {
             pthread_detach(thread);
         } else {
             kmip_connection_free(connection);
         }
-        connection = NULL;
     }
 }
 ```
@@ -363,7 +396,8 @@ static uint32_t on_notify(void *user, const kmip_notify_request *notification,
 
 static kmip_status wait_for_news(kmip_client *client, kmip_error **error)
 {
-    kmip_handler handler = {.on_notify = on_notify};
+    kmip_handler handler = KMIP_HANDLER_INIT;
+    handler.on_notify = on_notify;
     uint32_t how = 0;
     kmip_status status = kmip_client_serve(client, &handler, &how, error);
     if (status == KMIP_STATUS_OK && how == KMIP_SERVE_END_ROLES_RESTORED) {
@@ -419,7 +453,7 @@ static kmip_status answer_one(const kmip_handler *handler, const uint8_t *messag
                               kmip_error **error)
 {
     kmip_bytes request = {message, len};   /* one whole request message, in TTLV */
-    kmip_buffer reply = {0};
+    kmip_buffer reply = KMIP_BUFFER_INIT;
     uint32_t role = 0;                     /* KMIP_ENDPOINT_ROLE_* after this request */
     kmip_status status = kmip_respond(handler, request, &reply, &role, error);
     if (status == KMIP_STATUS_OK) {

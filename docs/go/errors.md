@@ -130,7 +130,7 @@ hint: the server does not offer what the request asks. `Client.Query` with `Quer
 | `StatusOK` | 0 | `OK` | Not a failure: no `*Error` has it. | |
 | `StatusConfiguration` | 1 | `CONFIGURATION` | A setting cannot be used: a file that cannot be read, a certificate or key that is not PEM, a cipher list OpenSSL refuses. | No. |
 | `StatusConnection` | 2 | `CONNECTION` | The connection could not be opened, or was lost while in use. | Perhaps. |
-| `StatusTimeout` | 3 | `TIMEOUT` | The server did not answer in the time allowed. | Perhaps. |
+| `StatusTimeout` | 3 | `TIMEOUT` | The server did not answer in the time allowed. From `listener.Accept()`: no server connected in the `AcceptTimeout` (5 minutes by default); the listener is still usable, accept again. | Perhaps (nothing, from `Accept`). |
 | `StatusTLS` | 4 | `TLS` | The TLS handshake failed: a certificate one end did not accept, or no shared version or cipher suite. | No. |
 | `StatusInvalidRequest` | 5 | `INVALID_REQUEST` | The request cannot be written in the connection's KMIP version or in its XML (a control character in a text), is too large, or uses what the declared product lacks. | No. |
 | `StatusInvalidResponse` | 6 | `INVALID_RESPONSE` | What arrived is not a valid KMIP response to the request. | Yes. |
@@ -140,10 +140,11 @@ hint: the server does not offer what the request asks. `Client.Query` with `Quer
 | `StatusPoolTimeout` | 10 | `POOL_TIMEOUT` | Every connection of the pool was in use for as long as `Options.PoolWait` allows. | No. |
 | `StatusNoCommonVersion` | 11 | `NO_COMMON_VERSION` | The server offers none of the KMIP versions the client may speak. | Only *Discover Versions*. |
 | `StatusHTTP` | 12 | `HTTP` | The HTTPS request was answered with a status other than 200, or with something that is not HTTP. | Perhaps. |
-| `StatusInvalidArgument` | 100 | `INVALID_ARGUMENT` | The program gave something that cannot be passed on: no host in the options, a field the operation requires left out, a text with a zero byte, a nil request, a response of another operation, a negative size, a product the library has no tables for, an object used after `Close`. | No. |
+| `StatusListenerClosed` | 13 | `LISTENER_CLOSED` | `listener.Accept()` on a listener that was closed (`listener.Close()`), before or while it waited. Not a failure: the end of accepting. | No. |
+| `StatusInvalidArgument` | 100 | `INVALID_ARGUMENT` | The program gave something that cannot be passed on: no host in the options, a field the operation requires left out, a text with a zero byte, a nil request, a response of another operation, a negative size, a product the library has no tables for, an object used after `Close` (except `listener.Accept()`, which fails with `StatusListenerClosed`). | No. |
 | `StatusInternal` | 101 | `INTERNAL` | A defect of the library: it panicked, and the panic was caught at the C boundary. | Not known. |
 
-The first twelve are the library's, the same in every language; what to do
+The first thirteen are the library's, the same in every language; what to do
 about each is in
 [diagnostics.md](../diagnostics.md#0-the-kind-of-error). The last two exist
 only across the C ABI. `StatusInvalidArgument` is a mistake of the program;

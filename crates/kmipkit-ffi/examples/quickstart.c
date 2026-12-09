@@ -32,11 +32,11 @@ static kmip_status run(kmip_client *client, kmip_error **error)
                              KMIP_CRYPTOGRAPHIC_USAGE_MASK_ENCRYPT |
                                  KMIP_CRYPTOGRAPHIC_USAGE_MASK_DECRYPT);
 
-    /* A request starts from its _INIT macro; a response, from zero. */
+    /* A request starts from its _INIT macro, and so does a response. */
     kmip_create_request create = KMIP_CREATE_REQUEST_INIT;
     create.object_type = KMIP_OBJECT_TYPE_SYMMETRIC_KEY;
     create.attributes = attributes;
-    kmip_create_response created = {0};
+    kmip_create_response created = KMIP_CREATE_RESPONSE_INIT;
     kmip_status status = kmip_create(client, &create, &created, error);
     /* What a request points to is only read during the call. */
     kmip_attributes_free(attributes);
@@ -53,10 +53,10 @@ static kmip_status run(kmip_client *client, kmip_error **error)
      */
     kmip_get_request get = KMIP_GET_REQUEST_INIT;
     get.unique_identifier = id;
-    kmip_get_response got = {0};
+    kmip_get_response got = KMIP_GET_RESPONSE_INIT;
     status = kmip_get(client, &get, &got, error);
     if (status == KMIP_STATUS_OK) {
-        kmip_buffer key = {0};
+        kmip_buffer key = KMIP_BUFFER_INIT;
         kmip_object_key_bytes(got.object, kmip_client_version(client), &key, NULL);
         printf("read it back: %zu bytes of key\n", key.len);
         kmip_buffer_free(&key);
@@ -64,7 +64,7 @@ static kmip_status run(kmip_client *client, kmip_error **error)
 
         kmip_destroy_request destroy = KMIP_DESTROY_REQUEST_INIT;
         destroy.unique_identifier = id;
-        kmip_destroy_response destroyed = {0};
+        kmip_destroy_response destroyed = KMIP_DESTROY_RESPONSE_INIT;
         status = kmip_destroy(client, &destroy, &destroyed, error);
         if (status == KMIP_STATUS_OK) {
             printf("destroyed %s\n", id.text);

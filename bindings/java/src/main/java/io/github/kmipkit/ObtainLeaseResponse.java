@@ -38,6 +38,7 @@ public record ObtainLeaseResponse(
 
     /** The layout of {@code kmip_obtain_lease_response}. */
     static final StructLayout LAYOUT = Layouts.struct("kmip_obtain_lease_response",
+        JAVA_LONG.withName("size"),
         ADDRESS.withName("owner"),
         Structs.KMIP_ID.withName("unique_identifier"),
         JAVA_INT.withName("lease_time"),

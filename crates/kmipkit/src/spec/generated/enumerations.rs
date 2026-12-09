@@ -10,6 +10,7 @@ use crate::version::{Version, VersionSet};
 ///
 /// Defined in KMIP 2.0, 2.1, 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum AdjustmentType {
     /// `Increment` (KMIP 2.0, 2.1, 3.0).
     Increment,
@@ -37,6 +38,7 @@ impl Enumeration for AdjustmentType {
 ///
 /// Defined in KMIP 2.0, 2.1, 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum AlternativeNameType {
     /// `Uninterpreted Text String` (KMIP 2.0, 2.1, 3.0).
     UninterpretedTextString,
@@ -76,6 +78,7 @@ impl Enumeration for AlternativeNameType {
 ///
 /// Defined in KMIP 2.0, 2.1, 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum AsynchronousIndicator {
     /// `Mandatory` (KMIP 2.0, 2.1, 3.0).
     Mandatory,
@@ -103,6 +106,7 @@ impl Enumeration for AsynchronousIndicator {
 ///
 /// Defined in KMIP 2.0, 2.1, 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum AttestationType {
     /// `TPM Quote` (KMIP 2.0, 2.1, 3.0).
     TpmQuote,
@@ -130,6 +134,7 @@ impl Enumeration for AttestationType {
 ///
 /// Defined in KMIP 2.0, 2.1, 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum BatchErrorContinuationOption {
     /// `Continue` (KMIP 2.0, 2.1, 3.0).
     Continue,
@@ -157,6 +162,7 @@ impl Enumeration for BatchErrorContinuationOption {
 ///
 /// Defined in KMIP 2.0, 2.1, 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum BlockCipherMode {
     /// `CBC` (KMIP 2.0, 2.1, 3.0).
     Cbc,
@@ -229,6 +235,7 @@ impl Enumeration for BlockCipherMode {
 ///
 /// Defined in KMIP 2.0, 2.1, 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum CancellationResult {
     /// `Canceled` (KMIP 2.0, 2.1, 3.0).
     Canceled,
@@ -262,6 +269,7 @@ impl Enumeration for CancellationResult {
 ///
 /// Defined in KMIP 2.0, 2.1, 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum CertificateRequestType {
     /// `CRMF` (KMIP 2.0, 2.1, 3.0).
     Crmf,
@@ -289,6 +297,7 @@ impl Enumeration for CertificateRequestType {
 ///
 /// Defined in KMIP 2.0, 2.1, 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum CertificateType {
     /// `X.509` (KMIP 2.0, 2.1, 3.0).
     X509,
@@ -313,6 +322,7 @@ impl Enumeration for CertificateType {
 ///
 /// Defined in KMIP 2.0, 2.1, 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum ClientRegistrationMethod {
     /// `Unspecified` (KMIP 2.0, 2.1, 3.0).
     Unspecified,
@@ -346,6 +356,7 @@ impl Enumeration for ClientRegistrationMethod {
 ///
 /// Defined in KMIP 2.0, 2.1, 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum CredentialType {
     /// `Username and Password` (KMIP 2.0, 2.1, 3.0).
     UsernameAndPassword,
@@ -388,6 +399,7 @@ impl Enumeration for CredentialType {
 ///
 /// Defined in KMIP 2.0, 2.1, 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum CryptographicAlgorithm {
     /// `DES` (KMIP 2.0, 2.1, 3.0).
     Des,
@@ -685,6 +697,7 @@ impl Enumeration for CryptographicAlgorithm {
 ///
 /// Defined in KMIP 2.0, 2.1, 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum DrbgAlgorithm {
     /// `Unspecified` (KMIP 2.0, 2.1, 3.0).
     Unspecified,
@@ -718,6 +731,7 @@ impl Enumeration for DrbgAlgorithm {
 ///
 /// Defined in KMIP 2.0, 2.1, 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum Data {
     /// `Decrypt` (KMIP 2.0, 2.1, 3.0).
     Decrypt,
@@ -763,6 +777,7 @@ impl Enumeration for Data {
 ///
 /// Defined in KMIP 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum DeactivationReasonCode {
     /// `Unspecified` (KMIP 3.0).
     Unspecified,
@@ -793,6 +808,7 @@ impl Enumeration for DeactivationReasonCode {
 ///
 /// Defined in KMIP 2.0, 2.1, 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum DerivationMethod {
     /// `PBKDF2` (KMIP 2.0, 2.1, 3.0).
     Pbkdf2,
@@ -841,6 +857,7 @@ impl Enumeration for DerivationMethod {
 ///
 /// Defined in KMIP 2.0, 2.1, 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum DestroyAction {
     /// `Unspecified` (KMIP 2.0, 2.1, 3.0).
     Unspecified,
@@ -880,6 +897,7 @@ impl Enumeration for DestroyAction {
 ///
 /// Defined in KMIP 2.0, 2.1, 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum DigitalSignatureAlgorithm {
     /// `MD2 with RSA Encryption` (KMIP 2.0, 2.1, 3.0).
     Md2WithRsaEncryption,
@@ -955,6 +973,7 @@ impl Enumeration for DigitalSignatureAlgorithm {
 ///
 /// Defined in KMIP 2.0, 2.1, 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum EncodingOption {
     /// `No Encoding` (KMIP 2.0, 2.1, 3.0).
     NoEncoding,
@@ -979,6 +998,7 @@ impl Enumeration for EncodingOption {
 ///
 /// Defined in KMIP 2.0, 2.1, 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum EndpointRole {
     /// `Client` (KMIP 2.0, 2.1, 3.0).
     Client,
@@ -1003,6 +1023,7 @@ impl Enumeration for EndpointRole {
 ///
 /// Defined in KMIP 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum Ephemeral {
     /// `Data` (KMIP 3.0).
     Data,
@@ -1030,6 +1051,7 @@ impl Enumeration for Ephemeral {
 ///
 /// Defined in KMIP 2.0, 2.1, 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum Fips186Variation {
     /// `Unspecified` (KMIP 2.0, 2.1, 3.0).
     Unspecified,
@@ -1069,6 +1091,7 @@ impl Enumeration for Fips186Variation {
 ///
 /// Defined in KMIP 2.0, 2.1, 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum HashingAlgorithm {
     /// `MD2` (KMIP 2.0, 2.1, 3.0).
     Md2,
@@ -1138,6 +1161,7 @@ impl Enumeration for HashingAlgorithm {
 ///
 /// Defined in KMIP 2.0, 2.1, 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum InteropFunction {
     /// `Begin` (KMIP 2.0, 2.1, 3.0).
     Begin,
@@ -1165,6 +1189,7 @@ impl Enumeration for InteropFunction {
 ///
 /// Defined in KMIP 2.0, 2.1, 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum ItemType {
     /// `Structure` (KMIP 2.0, 2.1, 3.0).
     Structure,
@@ -1225,6 +1250,7 @@ impl Enumeration for ItemType {
 ///
 /// Defined in KMIP 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum KemAlgorithm {
     /// `RSASVE` (KMIP 3.0).
     Rsasve,
@@ -1252,6 +1278,7 @@ impl Enumeration for KemAlgorithm {
 ///
 /// Defined in KMIP 2.0, 2.1, 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum KeyCompressionType {
     /// `EC Public Key Type Uncompressed` (KMIP 2.0, 2.1, 3.0).
     EcPublicKeyTypeUncompressed,
@@ -1282,6 +1309,7 @@ impl Enumeration for KeyCompressionType {
 ///
 /// Defined in KMIP 2.0, 2.1, 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum KeyFormatType {
     /// `Raw` (KMIP 2.0, 2.1, 3.0).
     Raw,
@@ -1354,6 +1382,7 @@ impl Enumeration for KeyFormatType {
 ///
 /// Defined in KMIP 2.0, 2.1, 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum KeyRoleType {
     /// `BDK` (KMIP 2.0, 2.1, 3.0).
     Bdk,
@@ -1444,6 +1473,7 @@ impl Enumeration for KeyRoleType {
 ///
 /// Defined in KMIP 2.0, 2.1, 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum KeyValueLocationType {
     /// `Uninterpreted Text String` (KMIP 2.0, 2.1, 3.0).
     UninterpretedTextString,
@@ -1468,6 +1498,7 @@ impl Enumeration for KeyValueLocationType {
 ///
 /// Defined in KMIP 2.0, 2.1, 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum KeyWrapType {
     /// `Not Wrapped` (KMIP 2.0, 2.1, 3.0).
     NotWrapped,
@@ -1492,6 +1523,7 @@ impl Enumeration for KeyWrapType {
 ///
 /// Defined in KMIP 2.0, 2.1.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum LinkType {
     /// `Certificate Link` (KMIP 2.0, 2.1).
     CertificateLink,
@@ -1552,6 +1584,7 @@ impl Enumeration for LinkType {
 ///
 /// Defined in KMIP 2.0, 2.1, 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum MaskGenerator {
     /// `MGF1` (KMIP 2.0, 2.1, 3.0).
     Mgf1,
@@ -1573,6 +1606,7 @@ impl Enumeration for MaskGenerator {
 ///
 /// Defined in KMIP 2.0, 2.1, 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum NistKeyType {
     /// `Private signature key` (KMIP 2.0, 2.1, 3.0).
     PrivateSignatureKey,
@@ -1648,6 +1682,7 @@ impl Enumeration for NistKeyType {
 ///
 /// Defined in KMIP 2.0, 2.1.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum NameType {
     /// `Uninterpreted Text String` (KMIP 2.0, 2.1).
     UninterpretedTextString,
@@ -1672,6 +1707,7 @@ impl Enumeration for NameType {
 ///
 /// Defined in KMIP 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum OtpAlgorithm {
     /// `HOTP` (KMIP 3.0).
     Hotp,
@@ -1696,6 +1732,7 @@ impl Enumeration for OtpAlgorithm {
 ///
 /// Defined in KMIP 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum ObjectClass {
     /// `User` (KMIP 3.0).
     User,
@@ -1720,6 +1757,7 @@ impl Enumeration for ObjectClass {
 ///
 /// Defined in KMIP 2.0, 2.1.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum ObjectGroupMember {
     /// `Group Member Fresh` (KMIP 2.0, 2.1).
     GroupMemberFresh,
@@ -1744,6 +1782,7 @@ impl Enumeration for ObjectGroupMember {
 ///
 /// Defined in KMIP 2.0, 2.1, 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum ObjectType {
     /// `Certificate` (KMIP 2.0, 2.1, 3.0).
     Certificate,
@@ -1807,6 +1846,7 @@ impl Enumeration for ObjectType {
 ///
 /// Defined in KMIP 2.0, 2.1, 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum Operation {
     /// `Create` (KMIP 2.0, 2.1, 3.0).
     Create,
@@ -2023,6 +2063,7 @@ impl Enumeration for Operation {
 ///
 /// Defined in KMIP 2.0, 2.1, 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum PaddingMethod {
     /// `None` (KMIP 2.0, 2.1, 3.0).
     None,
@@ -2071,6 +2112,7 @@ impl Enumeration for PaddingMethod {
 ///
 /// Defined in KMIP 2.1, 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum ProcessingStage {
     /// `Submitted` (KMIP 2.1, 3.0).
     Submitted,
@@ -2098,6 +2140,7 @@ impl Enumeration for ProcessingStage {
 ///
 /// Defined in KMIP 2.0, 2.1, 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum ProfileName {
     /// `Complete Server Basic` (KMIP 2.0, 2.1, 3.0).
     CompleteServerBasic,
@@ -2227,6 +2270,7 @@ impl Enumeration for ProfileName {
 ///
 /// Defined in KMIP 2.0, 2.1, 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum ProtectionLevel {
     /// `High` (KMIP 2.0, 2.1, 3.0).
     High,
@@ -2251,6 +2295,7 @@ impl Enumeration for ProtectionLevel {
 ///
 /// Defined in KMIP 2.0, 2.1, 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum PutFunction {
     /// `New` (KMIP 2.0, 2.1, 3.0).
     New,
@@ -2275,6 +2320,7 @@ impl Enumeration for PutFunction {
 ///
 /// Defined in KMIP 2.0, 2.1, 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum QueryFunction {
     /// `Query Operations` (KMIP 2.0, 2.1, 3.0).
     QueryOperations,
@@ -2338,6 +2384,7 @@ impl Enumeration for QueryFunction {
 ///
 /// Defined in KMIP 2.0, 2.1, 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum RngAlgorithm {
     /// `Unspecified` (KMIP 2.0, 2.1, 3.0).
     Unspecified,
@@ -2374,6 +2421,7 @@ impl Enumeration for RngAlgorithm {
 ///
 /// Defined in KMIP 2.0, 2.1, 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum RngMode {
     /// `Unspecified` (KMIP 2.0, 2.1, 3.0).
     Unspecified,
@@ -2401,6 +2449,7 @@ impl Enumeration for RngMode {
 ///
 /// Defined in KMIP 2.0, 2.1, 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum RecommendedCurve {
     /// `P-192` (KMIP 2.0, 2.1, 3.0).
     P192,
@@ -2656,6 +2705,7 @@ impl Enumeration for RecommendedCurve {
 ///
 /// Defined in KMIP 2.0, 2.1, 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum ResultReason {
     /// `Item Not Found` (KMIP 2.0, 2.1, 3.0).
     ItemNotFound,
@@ -2890,6 +2940,7 @@ impl Enumeration for ResultReason {
 ///
 /// Defined in KMIP 2.0, 2.1, 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum ResultStatus {
     /// `Success` (KMIP 2.0, 2.1, 3.0).
     Success,
@@ -2920,6 +2971,7 @@ impl Enumeration for ResultStatus {
 ///
 /// Defined in KMIP 2.0, 2.1, 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum RevocationReasonCode {
     /// `Unspecified` (KMIP 2.0, 2.1, 3.0).
     Unspecified,
@@ -2968,6 +3020,7 @@ impl Enumeration for RevocationReasonCode {
 ///
 /// Defined in KMIP 2.1.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum RotateNameType {
     /// `Uninterpreted Text String` (KMIP 2.1).
     UninterpretedTextString,
@@ -2992,6 +3045,7 @@ impl Enumeration for RotateNameType {
 ///
 /// Defined in KMIP 2.0, 2.1, 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum SecretDataType {
     /// `Password` (KMIP 2.0, 2.1, 3.0).
     Password,
@@ -3016,6 +3070,7 @@ impl Enumeration for SecretDataType {
 ///
 /// Defined in KMIP 2.0, 2.1, 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum ShreddingAlgorithm {
     /// `Unspecified` (KMIP 2.0, 2.1, 3.0).
     Unspecified,
@@ -3043,6 +3098,7 @@ impl Enumeration for ShreddingAlgorithm {
 ///
 /// Defined in KMIP 2.0, 2.1, 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum SplitKeyMethod {
     /// `XOR` (KMIP 2.0, 2.1, 3.0).
     Xor,
@@ -3073,6 +3129,7 @@ impl Enumeration for SplitKeyMethod {
 ///
 /// Defined in KMIP 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum SplitKeyPolynomial {
     /// `Polynomial-283` (KMIP 3.0).
     Polynomial283,
@@ -3097,6 +3154,7 @@ impl Enumeration for SplitKeyPolynomial {
 ///
 /// Defined in KMIP 2.0, 2.1, 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum State {
     /// `Pre-Active` (KMIP 2.0, 2.1, 3.0).
     PreActive,
@@ -3133,6 +3191,7 @@ impl Enumeration for State {
 ///
 /// Defined in KMIP 2.0, 2.1, 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum TicketType {
     /// `Login` (KMIP 2.0, 2.1, 3.0).
     Login,
@@ -3154,6 +3213,7 @@ impl Enumeration for TicketType {
 ///
 /// Defined in KMIP 2.0, 2.1, 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum UniqueIdentifier {
     /// `ID Placeholder` (KMIP 2.0, 2.1, 3.0).
     IdPlaceholder,
@@ -3235,6 +3295,7 @@ impl Enumeration for UniqueIdentifier {
 ///
 /// Defined in KMIP 2.0, 2.1, 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum UnwrapMode {
     /// `Unspecified` (KMIP 2.0, 2.1, 3.0).
     Unspecified,
@@ -3262,6 +3323,7 @@ impl Enumeration for UnwrapMode {
 ///
 /// Defined in KMIP 2.0, 2.1, 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum UsageLimitsUnit {
     /// `Byte` (KMIP 2.0, 2.1, 3.0).
     Byte,
@@ -3286,6 +3348,7 @@ impl Enumeration for UsageLimitsUnit {
 ///
 /// Defined in KMIP 2.0, 2.1, 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum ValidationAuthorityType {
     /// `Unspecified` (KMIP 2.0, 2.1, 3.0).
     Unspecified,
@@ -3313,6 +3376,7 @@ impl Enumeration for ValidationAuthorityType {
 ///
 /// Defined in KMIP 2.0, 2.1, 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum ValidationType {
     /// `Unspecified` (KMIP 2.0, 2.1, 3.0).
     Unspecified,
@@ -3346,6 +3410,7 @@ impl Enumeration for ValidationType {
 ///
 /// Defined in KMIP 2.0, 2.1, 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum ValidityIndicator {
     /// `Valid` (KMIP 2.0, 2.1, 3.0).
     Valid,
@@ -3373,6 +3438,7 @@ impl Enumeration for ValidityIndicator {
 ///
 /// Defined in KMIP 2.0, 2.1, 3.0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum WrappingMethod {
     /// `Encrypt` (KMIP 2.0, 2.1, 3.0).
     Encrypt,

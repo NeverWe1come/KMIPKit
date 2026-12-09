@@ -53,6 +53,7 @@ fn the_raw_message_is_the_one_received(key: &GetResponse, version: Version, enco
             assert_eq!(filled, [false, false, true]);
             codec::xml::decode(key.raw_xml.text().unwrap()).unwrap()
         }
+        other => panic!("no test of {other:?}"),
     };
     let message = ResponseMessage::decode(&tree).unwrap();
     let payload = message.batch_items[0].payload.as_ref().unwrap();

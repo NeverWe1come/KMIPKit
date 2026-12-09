@@ -54,6 +54,9 @@ impl kmip_client {
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub struct kmip_retry {
+    /// `sizeof` this structure, from its `_INIT` macro: the library reads
+    /// no more of it than that, and takes the rest as not given.
+    pub size: usize,
     /// How many times more, at most. 0: never.
     pub attempts: u32,
     /// How long to wait before the first, in milliseconds.
@@ -71,6 +74,10 @@ pub struct kmip_retry {
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub struct kmip_vendor {
+    /// `sizeof` this structure, from its `_INIT` macro (each element of a list
+    /// too, alike): the library reads
+    /// no more of it than that, and takes the rest as not given.
+    pub size: usize,
     /// The product: `"Cosmian KMS"`, or its first word.
     pub product: *const c_char,
     /// Whether the version below is given.
@@ -83,10 +90,15 @@ pub struct kmip_vendor {
     pub patch: u16,
 }
 
-/// What a client does, told to the trace function.
+/// What a client does, told to the trace function. The library makes it
+/// and lends it for the call; a later release may add fields at its end.
 #[repr(C)]
 #[derive(Debug)]
 pub struct kmip_event {
+    /// `sizeof(kmip_event)` of the library that made it: a field that does
+    /// not fit in it is not there (a program built with a newer header than
+    /// the library reads a field only if `offsetof` it is below `size`).
+    pub size: usize,
     /// `KMIP_EVENT_*`.
     pub kind: u32,
     /// The event as text for a log: what Rust's trace prints. Its first
@@ -392,6 +404,7 @@ impl Tracer {
         let pointer = |text: &Option<CString>| text.as_ref().map_or(ptr::null(), |t| t.as_ptr());
         let (mut message, mut host, mut error, mut hint) = (None, None, None, None);
         let mut told = kmip_event {
+            size: size_of::<kmip_event>(),
             kind: 0,
             text: text.as_ptr(),
             message: ptr::null(),
@@ -714,6 +727,11 @@ unsafe impl Sync for kmip_profile {}
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub struct kmip_profile_entry {
+    /// `sizeof(kmip_profile_entry)` of the library that made it: a field
+    /// that does not fit in it is not there (a program built with a newer
+    /// header than the library reads a field only if `offsetof` it is below
+    /// `size`).
+    pub size: usize,
     /// The setting, as `kmip_options` and docs/profiles.md name it:
     /// `"mask_names"`, `"negotiation"`...
     pub setting: *const c_char,
@@ -792,6 +810,7 @@ impl kmip_profile {
                 let (value, value_name) = setting_number(entry.setting);
                 let note = &entry.note;
                 kmip_profile_entry {
+                    size: size_of::<kmip_profile_entry>(),
                     setting: memory::static_text(entry.setting.name()),
                     value,
                     value_name: memory::static_text(value_name),
@@ -962,6 +981,8 @@ pub unsafe extern "C" fn kmip_profile_negotiation(profile: *const kmip_profile) 
         |negotiation| match negotiation {
             Negotiation::UnreadableIsRefusal => KMIP_NEGOTIATION_UNREADABLE_IS_REFUSAL,
             Negotiation::OnlyRefusals => KMIP_NEGOTIATION_ONLY_REFUSALS,
+            // A choice of a later library that this header has no number for.
+            _ => 0,
         },
     )
 }
@@ -1084,9 +1105,11 @@ pub(crate) unsafe fn builder(options: *const kmip_options) -> Result<ClientBuild
         (None, Some(_)) => return Err(Failure::argument("password needs username")),
         (None, None) => {}
     }
-    // SAFETY: a list of the caller.
-    for vendor in unsafe { options.vendors.values() } {
-        builder = builder.vendor(product(vendor).map_err(|f| named("vendors", f))?);
+    // SAFETY: a list of the caller, of structures that start with their size.
+    for vendor in
+        unsafe { memory::sized_values(&options.vendors) }.map_err(|f| named("vendors", f))?
+    {
+        builder = builder.vendor(product(&vendor).map_err(|f| named("vendors", f))?);
     }
     // SAFETY: the texts of the options are null or C text.
     if let Some(profile) = unsafe { profile(options.profile_product, options.profile_version) }
@@ -1115,8 +1138,9 @@ pub(crate) unsafe fn builder(options: *const kmip_options) -> Result<ClientBuild
     )? {
         builder = builder.negotiation(negotiation);
     }
-    // SAFETY: null or a `kmip_retry` of the caller.
-    if let Some(given) = unsafe { options.retry.as_ref() } {
+    if !options.retry.is_null() {
+        // SAFETY: a `kmip_retry` of the caller, which starts with its size.
+        let given = unsafe { memory::sized(options.retry) }.map_err(|f| named("retry", f))?;
         let mut retry = Retry::times(given.attempts).delay(Duration::from_millis(given.delay_ms));
         if given.backoff != 0 {
             retry = retry.backoff(given.backoff);
@@ -1224,10 +1248,12 @@ pub unsafe extern "C" fn kmip_client_add_vendor(
     guard(error, || {
         // SAFETY: the caller's promise (kmipkit.h).
         let client = unsafe { kmip_client::of(client) }?;
-        // SAFETY: null or a `kmip_vendor` of the caller.
-        let vendor =
-            unsafe { vendor.as_ref() }.ok_or_else(|| Failure::argument("vendor is required"))?;
-        client.add_vendor(product(vendor)?);
+        if vendor.is_null() {
+            return Err(Failure::argument("vendor is required"));
+        }
+        // SAFETY: a `kmip_vendor` of the caller, which starts with its size.
+        let vendor = unsafe { memory::sized(vendor) }?;
+        client.add_vendor(product(&vendor)?);
         Ok(())
     })
 }
@@ -1442,6 +1468,9 @@ pub unsafe extern "C" fn kmip_reply_fail(reply: *mut kmip_reply, message: *const
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub struct kmip_transport {
+    /// `sizeof` this structure, from its `_INIT` macro: the library reads
+    /// no more of it than that, and takes the rest as not given.
+    pub size: usize,
     /// Given to the functions as their first argument.
     pub user: *mut c_void,
     /// Sends one request message (TTLV) and leaves the response in `reply`
@@ -1494,13 +1523,20 @@ pub unsafe extern "C" fn kmip_client_over(
     error: *mut *mut kmip_error,
 ) -> kmip_status {
     guard(error, || {
-        // SAFETY: null or a `kmip_transport` of the caller.
-        let transport = unsafe { transport.as_ref() }
-            .filter(|transport| transport.exchange.is_some())
-            .ok_or_else(|| {
-                Failure::argument("a transport with an exchange function is required")
-            })?;
-        let transport = Foreign(*transport);
+        if transport.is_null() {
+            return Err(Failure::argument(
+                "a transport with an exchange function is required",
+            ));
+        }
+        // SAFETY: a `kmip_transport` of the caller, which starts with its
+        // size.
+        let transport = unsafe { memory::sized(transport) }?;
+        if transport.exchange.is_none() {
+            return Err(Failure::argument(
+                "a transport with an exchange function is required",
+            ));
+        }
+        let transport = Foreign(transport);
         let connected = match version_number {
             0 => Client::negotiate(transport)?,
             number => Client::over(transport, version(number)?),
@@ -1513,6 +1549,7 @@ pub unsafe extern "C" fn kmip_client_over(
 
 pub(crate) fn vendor(product_name: *const c_char) -> Option<&'static Vendor> {
     let vendor = kmip_vendor {
+        size: size_of::<kmip_vendor>(),
         product: product_name,
         versioned: false,
         major: 0,

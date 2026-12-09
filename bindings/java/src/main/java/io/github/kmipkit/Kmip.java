@@ -174,19 +174,15 @@ public final class Kmip {
         Objects.requireNonNull(object, "object");
         MemorySegment pointer = object.toNative();
         try (Marshal marshal = new Marshal()) {
-            MemorySegment buffer = marshal.allocate(Structs.KMIP_BUFFER);
+            MemorySegment buffer = marshal.sized(Structs.KMIP_BUFFER);
             MemorySegment error = marshal.pointer();
             int status = Native.kmip_object_key_bytes(pointer, version.number(), buffer, error);
             try {
                 KmipException.check(status, error);
-                return Read.bytes(buffer, 0);
+                return Read.buffer(buffer);
             } finally {
                 // The key's bytes do not stay in memory the library gave.
-                MemorySegment data = buffer.get(ADDRESS, 0);
-                long length = buffer.get(JAVA_LONG, ADDRESS.byteSize());
-                if (!data.equals(MemorySegment.NULL)) {
-                    data.reinterpret(length).fill((byte) 0);
-                }
+                Read.wipeBuffer(buffer);
                 Native.kmip_buffer_free(buffer);
             }
         } finally {
@@ -252,13 +248,13 @@ public final class Kmip {
         return handler.with((marshal, structure) -> {
             MemorySegment message = marshal.allocate(Structs.KMIP_BYTES);
             marshal.bytes(message, 0, request);
-            MemorySegment reply = marshal.allocate(Structs.KMIP_BUFFER);
+            MemorySegment reply = marshal.sized(Structs.KMIP_BUFFER);
             MemorySegment role = marshal.allocate(JAVA_INT);
             MemorySegment error = marshal.pointer();
             int status = Native.kmip_respond(structure, message, reply, role, error);
             try {
                 KmipException.check(status, error);
-                return new Reply(Read.bytes(reply, 0), role.get(JAVA_INT, 0));
+                return new Reply(Read.buffer(reply), role.get(JAVA_INT, 0));
             } finally {
                 Native.kmip_buffer_free(reply);
             }

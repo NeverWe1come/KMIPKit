@@ -51,7 +51,7 @@ static void *work(void *argument)
         encrypt.cryptographic_parameters = parameters;
         encrypt.data.data = (const uint8_t *)text;
         encrypt.data.len = (size_t)length;
-        kmip_encrypt_response encrypted = {0};
+        kmip_encrypt_response encrypted = KMIP_ENCRYPT_RESPONSE_INIT;
         worker->status = kmip_encrypt(client, &encrypt, &encrypted, &worker->error);
         kmip_response_free(&encrypted);
         /* Freeing a client of a pool gives its connection back. */
@@ -76,7 +76,9 @@ static kmip_status example(kmip_error **error)
      * many times and how long to wait: here three, after 100, 200 and 400
      * milliseconds.
      */
-    kmip_retry retry = {.attempts = 3, .delay_ms = 100};
+    kmip_retry retry = KMIP_RETRY_INIT;
+    retry.attempts = 3;
+    retry.delay_ms = 100;
     kmip_options options = common_options();
     options.retry = &retry;
     kmip_pool *pool = NULL;

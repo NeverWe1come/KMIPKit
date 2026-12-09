@@ -33,7 +33,7 @@ pages are Rust; each guide says how its language spells them.
 | [platforms.md](platforms.md) | What each language needs, and the systems and versions that are tested. |
 | [configuration.md](configuration.md) | Every setting of a client, its default and when to change it. |
 | [connections.md](connections.md) | What happens when a connection drops, what is sent again and what never is, pools, threads, asynchronous code. |
-| [diagnostics.md](diagnostics.md) | Why something fails: the twelve kinds of error, hints, validating and previewing a request, traces. |
+| [diagnostics.md](diagnostics.md) | Why something fails: the thirteen kinds of error, hints, validating and previewing a request, traces. |
 | [secrets.md](secrets.md) | What is erased from memory and when, and what is not. |
 | [vendors.md](vendors.md) | Using what a vendor's product adds to KMIP. |
 | [versioning.md](versioning.md) | How one code base handles KMIP 2.0, 2.1 and 3.0. |

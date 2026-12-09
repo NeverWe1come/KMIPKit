@@ -68,18 +68,27 @@ and accepts the connections the server opens:
 
 ```rust
 use kmipkit::s2c;
-use kmipkit::transport::listener::{Listener, ListenerConfig};
+use kmipkit::transport::Error;
+use kmipkit::transport::listener::{Listener, ListenerConfig, is_accept_timeout};
 
 let config = ListenerConfig::new()
     .identity_files("client.pem", "client.key")   // the certificate this end presents
     .ca_file("kms-ca.pem");                       // who signed the servers to accept
 let listener = Listener::bind("0.0.0.0:5696", &config)?;
 loop {
-    let mut connection = listener.accept()?;      // waits for a server
+    let mut connection = match listener.accept() {    // waits for a server
+        Ok(connection) => connection,
+        Err(error) if is_accept_timeout(&error) => continue, // nobody in 5 minutes
+        Err(Error::ListenerClosed) => break,                 // listener.close()
+        Err(error) => return Err(error.into()),
+    };
     let end = s2c::serve(&mut connection, &mut handler)?;   // until it closes
 }
 ```
 
+`accept` waits at most 5 minutes for a server to connect (the
+`accept_timeout`, below). That timeout is not a failure: the listener is
+still usable, and a loop that serves accepts again, as this one does.
 `s2c::serve` reads each request, calls the handler, writes the response and
 returns when the server closes the connection. An object that arrives in a
 *Put* is key material: its bytes are erased from memory when the request is
@@ -100,8 +109,8 @@ of that authority gets in**: what arrives here is key material to trust.
 | `.encoding(Encoding::..)` | TTLV | The encoding of the messages, straight over TLS. |
 | `.https()`, `.https_path(path)` | straight over TLS | Messages arrive as HTTPS `POST` requests to `/kmip` or `path`, each in the encoding its `Content-Type` says. |
 | `.timeout(Some(d))` / `None` | 30 seconds | How long to wait for each read and write, and so for a server's next request. `None` waits for ever. |
-| `.accept_timeout(Some(d))` / `None` | `None`: for as long as it takes | How long `listener.accept()` waits for a server to connect before it fails with a timeout. The listener is still usable. |
-| `.limits(Limits { .. })` | 16 MiB, 64 levels | The largest and most deeply nested request read. |
+| `.accept_timeout(Some(d))` / `None` | 5 minutes (`listener::DEFAULT_ACCEPT_TIMEOUT`) | How long `listener.accept()` waits for a server to connect before it fails with a timeout (`is_accept_timeout`). The listener is still usable: accept again. `None` waits for as long as it takes; closing the listener interrupts it either way ([stopping](#stopping)). |
+| `.limits(limits)` | 16 MiB, 64 levels | The largest and most deeply nested request read: `Limits::default()` with the fields changed. |
 | `.insecure_accept_anyone()` | off | Accepts any peer, with or without a certificate. Whoever reaches the port can then push keys to the program. Only for tests. |
 
 TLS is 1.2 or later, with the cipher suites of Mozilla's "intermediate"
@@ -120,9 +129,16 @@ of its own:
 
 ```rust
 use kmipkit::s2c;
+use kmipkit::transport::Error;
+use kmipkit::transport::listener::is_accept_timeout;
 
 loop {
-    let mut connection = listener.accept()?;
+    let mut connection = match listener.accept() {
+        Ok(connection) => connection,
+        Err(error) if is_accept_timeout(&error) => continue,
+        Err(Error::ListenerClosed) => break,
+        Err(error) => return Err(error.into()),
+    };
     std::thread::spawn(move || {
         let mut handler = new_handler();
         let _ = s2c::serve(&mut connection, &mut handler);
@@ -132,39 +148,53 @@ loop {
 
 ### Stopping
 
-`accept` waits for as long as it takes, unless the listener has an
-`accept_timeout`: it then fails when no server connected in that time, the
-listener is still usable, and the loop can look at a flag before it
-accepts again. `is_accept_timeout` tells that failure from the others:
+`listener.close()` stops a listener from any thread: an `accept` that waits
+returns `transport::Error::ListenerClosed` within a few milliseconds (the
+listener looks every 10 ms), and every `accept` after it returns that at
+once. It is the end of accepting, not a failure and not a timeout. A
+handshake already under way is finished first, and the connections already
+accepted are not touched; the port is released when the listener is
+dropped. Share the listener in an `Arc` to close it from another thread:
 
 ```rust
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::sync::Arc;
 
 use kmipkit::s2c;
+use kmipkit::transport::Error;
 use kmipkit::transport::listener::{Listener, ListenerConfig, is_accept_timeout};
 
 let config = ListenerConfig::new()
     .identity_files("client-cert.pem", "client-key.pem")
-    .ca_file("kms-ca.pem")
-    .accept_timeout(Some(Duration::from_millis(500)));
-let listener = Listener::bind("0.0.0.0:5696", &config)?;
-let stop = AtomicBool::new(false); // another thread sets it
-while !stop.load(Ordering::Relaxed) {
-    let mut connection = match listener.accept() {
-        Ok(connection) => connection,
-        Err(error) if is_accept_timeout(&error) => continue, // nobody connected
-        Err(kmipkit::transport::Error::Handshake(_)) => continue, // not accepted
-        Err(error) => return Err(error.into()),
-    };
-    s2c::serve(&mut connection, &mut handler)?;
-}
+    .ca_file("kms-ca.pem");
+let listener = Arc::new(Listener::bind("0.0.0.0:5696", &config)?);
+let serving = {
+    let listener = Arc::clone(&listener);
+    std::thread::spawn(move || -> Result<(), Error> {
+        loop {
+            let mut connection = match listener.accept() {
+                Ok(connection) => connection,
+                Err(error) if is_accept_timeout(&error) => continue, // nobody connected
+                Err(Error::Handshake(_)) => continue,                // not accepted
+                Err(Error::ListenerClosed) => return Ok(()),         // closed: stop
+                Err(error) => return Err(error),
+            };
+            s2c::serve(&mut connection, &mut handler)?;
+        }
+    })
+};
+// ... later, from this thread:
+listener.close();
+serving.join().unwrap()?;
 ```
 
-Inside a `kmipkit::Error` (`Error::Transport`, as the C ABI and the
-bindings see it), the timeout is of the [kind](errors.md) `Timeout`, and no
-other failure of `accept` is. Without an `accept_timeout`, a program that must
-stop a thread waiting in `accept` connects to the port itself.
+The accept timeout (5 minutes unless told otherwise) is something else: it
+bounds how long one `accept` waits with nothing to show for it, and
+`is_accept_timeout` tells it from the other failures. Inside a
+`kmipkit::Error` (`Error::Transport`, as the C ABI and the bindings see it),
+the timeout is of the [kind](errors.md) `Timeout`, and no other failure of
+`accept` is; a closed listener is of the kind `ListenerClosed`. Each comes
+with a hint: "accept again" for the timeout, "stop accepting" for the
+closed listener.
 
 ## On the client's own connection
 
@@ -178,6 +208,7 @@ use kmipkit::s2c::End;
 match client.serve(&mut handler)? {
     End::RolesRestored => { /* the client can send requests again */ }
     End::Closed => { /* the server closed the connection */ }
+    _ => { /* End is #[non_exhaustive]: a later release may add an end */ }
 }
 ```
 

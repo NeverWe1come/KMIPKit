@@ -34,6 +34,7 @@ public record RngSeedResponse(
 
     /** The layout of {@code kmip_rng_seed_response}. */
     static final StructLayout LAYOUT = Layouts.struct("kmip_rng_seed_response",
+        JAVA_LONG.withName("size"),
         ADDRESS.withName("owner"),
         JAVA_INT.withName("data_length"),
         Structs.KMIP_BYTES.withName("raw_ttlv"),

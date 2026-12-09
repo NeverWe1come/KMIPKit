@@ -39,7 +39,7 @@ kmip_attributes_add_mask(attributes, KMIP_TAG_CRYPTOGRAPHIC_USAGE_MASK,
 kmip_create_request request = KMIP_CREATE_REQUEST_INIT;
 request.object_type = KMIP_OBJECT_TYPE_SYMMETRIC_KEY;
 request.attributes = attributes;
-kmip_create_response created = {0};
+kmip_create_response created = KMIP_CREATE_RESPONSE_INIT;
 char made[128] = "";
 if (kmip_create(client, &request, &created, &error) == KMIP_STATUS_OK) {
     /* The identifier belongs to the response: copy it to keep it. */
@@ -54,7 +54,7 @@ kmip_attributes_free(attributes);
 ```c
 kmip_activate_request request = KMIP_ACTIVATE_REQUEST_INIT;
 request.unique_identifier.text = key;
-kmip_activate_response activated = {0};
+kmip_activate_response activated = KMIP_ACTIVATE_RESPONSE_INIT;
 kmip_status status = kmip_activate(client, &request, &activated, &error);
 kmip_response_free(&activated);
 ```
@@ -66,7 +66,7 @@ decrypt old data.
 ```c
 kmip_re_key_request request = KMIP_RE_KEY_REQUEST_INIT;
 request.unique_identifier.text = key;
-kmip_re_key_response replaced = {0};
+kmip_re_key_response replaced = KMIP_RE_KEY_RESPONSE_INIT;
 if (kmip_re_key(client, &request, &replaced, &error) == KMIP_STATUS_OK) {
     printf("%s is replaced by %s\n", key, replaced.unique_identifier.text);
 }
@@ -87,7 +87,7 @@ kmip_item_add(reason, kmip_item_text(KMIP_TAG_REVOCATION_MESSAGE, "the contract 
 kmip_revoke_request revoke = KMIP_REVOKE_REQUEST_INIT;
 revoke.unique_identifier.text = key;
 revoke.revocation_reason = reason;
-kmip_revoke_response revoked = {0};
+kmip_revoke_response revoked = KMIP_REVOKE_RESPONSE_INIT;
 kmip_status status = kmip_revoke(client, &revoke, &revoked, &error);
 kmip_response_free(&revoked);
 kmip_item_free(reason);
@@ -95,7 +95,7 @@ kmip_item_free(reason);
 if (status == KMIP_STATUS_OK) {
     kmip_destroy_request destroy = KMIP_DESTROY_REQUEST_INIT;
     destroy.unique_identifier.text = key;
-    kmip_destroy_response destroyed = {0};
+    kmip_destroy_response destroyed = KMIP_DESTROY_RESPONSE_INIT;
     status = kmip_destroy(client, &destroy, &destroyed, &error);
     kmip_response_free(&destroyed);
 }
@@ -127,7 +127,7 @@ kmip_create_key_pair_request request = KMIP_CREATE_KEY_PAIR_REQUEST_INIT;
 request.common_attributes = common;
 request.private_key_attributes = for_private;
 request.public_key_attributes = for_public;
-kmip_create_key_pair_response pair = {0};
+kmip_create_key_pair_response pair = KMIP_CREATE_KEY_PAIR_RESPONSE_INIT;
 if (kmip_create_key_pair(client, &request, &pair, &error) == KMIP_STATUS_OK) {
     printf("private %s, public %s\n", pair.private_key_unique_identifier.text,
            pair.public_key_unique_identifier.text);
@@ -158,7 +158,7 @@ kmip_get_attributes_request request = KMIP_GET_ATTRIBUTES_REQUEST_INIT;
 request.unique_identifier.text = key;
 request.attribute_references.items = wanted;
 request.attribute_references.count = 2;
-kmip_get_attributes_response read = {0};
+kmip_get_attributes_response read = KMIP_GET_ATTRIBUTES_RESPONSE_INIT;
 if (kmip_get_attributes(client, &request, &read, &error) == KMIP_STATUS_OK) {
     uint32_t value = 0;
     int32_t bits = 0;
@@ -193,7 +193,7 @@ kmip_item *group = kmip_item_text(KMIP_TAG_OBJECT_GROUP, "payments");
 kmip_add_attribute_request request = KMIP_ADD_ATTRIBUTE_REQUEST_INIT;
 request.unique_identifier.text = key;
 request.new_attribute = group;
-kmip_add_attribute_response added = {0};
+kmip_add_attribute_response added = KMIP_ADD_ATTRIBUTE_RESPONSE_INIT;
 kmip_status status = kmip_add_attribute(client, &request, &added, &error);
 kmip_response_free(&added);
 kmip_item_free(group);
@@ -216,7 +216,7 @@ kmip_attributes_add_enumeration(wanted, KMIP_TAG_OBJECT_TYPE, KMIP_OBJECT_TYPE_S
 
 kmip_locate_request request = KMIP_LOCATE_REQUEST_INIT;
 request.attributes = wanted;
-kmip_locate_response found = {0};
+kmip_locate_response found = KMIP_LOCATE_RESPONSE_INIT;
 if (kmip_locate(client, &request, &found, &error) == KMIP_STATUS_OK) {
     for (size_t i = 0; i < found.unique_identifiers.count; i++) {
         printf("%s\n", found.unique_identifiers.items[i].text);
@@ -244,8 +244,8 @@ neither.
 ```c
 kmip_get_request request = KMIP_GET_REQUEST_INIT;
 request.unique_identifier.text = key;
-kmip_get_response got = {0};
-kmip_buffer bytes = {0};
+kmip_get_response got = KMIP_GET_RESPONSE_INIT;
+kmip_buffer bytes = KMIP_BUFFER_INIT;
 if (kmip_get(client, &request, &got, &error) == KMIP_STATUS_OK &&
     kmip_object_key_bytes(got.object, kmip_client_version(client), &bytes, &error) ==
         KMIP_STATUS_OK) {
@@ -284,7 +284,7 @@ built &= kmip_item_add(wrapping, information);
 kmip_get_request request = KMIP_GET_REQUEST_INIT;
 request.unique_identifier.text = key;
 request.key_wrapping_specification = wrapping;
-kmip_get_response wrapped = {0};
+kmip_get_response wrapped = KMIP_GET_RESPONSE_INIT;
 if (built && kmip_get(client, &request, &wrapped, &error) == KMIP_STATUS_OK) {
     /* The Key Value of a wrapped key is a Byte String. */
     const kmip_item *block = kmip_item_child(wrapped.object, KMIP_TAG_KEY_BLOCK);
@@ -325,7 +325,7 @@ kmip_register_request request = KMIP_REGISTER_REQUEST_INIT;
 request.object_type = KMIP_OBJECT_TYPE_SYMMETRIC_KEY;
 request.object = object;
 request.attributes = attributes;
-kmip_register_response registered = {0};
+kmip_register_response registered = KMIP_REGISTER_RESPONSE_INIT;
 if (built && kmip_register(client, &request, &registered, &error) == KMIP_STATUS_OK) {
     printf("registered %s\n", registered.unique_identifier.text);
 }
@@ -354,7 +354,7 @@ kmip_attributes_add_text(subject, KMIP_TAG_CERTIFICATE_SUBJECT_O, "Example");
 kmip_certify_request certify = KMIP_CERTIFY_REQUEST_INIT;
 certify.unique_identifier.text = public_key;
 certify.attributes = subject;
-kmip_certify_response certified = {0};
+kmip_certify_response certified = KMIP_CERTIFY_RESPONSE_INIT;
 kmip_status status = kmip_certify(client, &certify, &certified, &error);
 kmip_attributes_free(subject);
 
@@ -362,7 +362,7 @@ if (status == KMIP_STATUS_OK) {
     /* A certificate is a managed object like a key: Get returns it, in DER. */
     kmip_get_request get = KMIP_GET_REQUEST_INIT;
     get.unique_identifier = certified.unique_identifier;
-    kmip_get_response got = {0};
+    kmip_get_response got = KMIP_GET_RESPONSE_INIT;
     if (kmip_get(client, &get, &got, &error) == KMIP_STATUS_OK &&
         got.object_type == KMIP_OBJECT_TYPE_CERTIFICATE) {
         kmip_bytes der =

@@ -488,3 +488,109 @@ async fn json_and_xml_straight_over_tls() {
         assert!(key.raw_ttlv.is_empty());
     }
 }
+
+/// Gives the same response to every request, without a network.
+struct Canned(Vec<u8>);
+
+impl kmipkit::aio::AsyncTransport for Canned {
+    fn exchange_keeping_text<'a>(&'a mut self, _request: &'a [u8]) -> kmipkit::aio::Exchange<'a> {
+        let ttlv = self.0.clone();
+        Box::pin(async move { Ok(kmipkit::transport::Received { ttlv, text: None }) })
+    }
+}
+
+#[tokio::test]
+async fn a_raw_send_gives_the_payload_whole_whatever_the_settings_say() {
+    use kmipkit::client::{CallOptions, UnreadableAttributes};
+    use kmipkit::protocol::attributes::Attribute;
+    use kmipkit::protocol::message::{ResponseBatchItem, ResponseHeader, ResponseMessage};
+    use kmipkit::protocol::operations::GetAttributesRequest;
+    use kmipkit::spec::{Operation, ResultReason, ResultStatus, Tag};
+    use kmipkit::ttlv::{self, Ttlv, Value};
+
+    let version = Version::V2_0;
+    let encoded = |item: ResponseBatchItem| {
+        let message = ResponseMessage {
+            header: ResponseHeader::new(version, 0),
+            batch_items: vec![item],
+        };
+        ttlv::encode(&message.encode().unwrap()).unwrap()
+    };
+    // A Short Unique Identifier and a Rotate Generation are not attributes
+    // of KMIP 2.0: a typed response sets them apart, a raw one does not.
+    let short_id = Ttlv::new(Tag::ShortUniqueIdentifier, Value::TextString("ab12".into()));
+    let later = Ttlv::new(Tag::RotateGeneration, Value::Integer(1));
+    let good = Attribute::CryptographicLength(256).encode(version).unwrap();
+    let id = Ttlv::new(Tag::UniqueIdentifier, Value::TextString("id-1".into()));
+    let attributes = Ttlv::structure(Tag::Attributes, vec![short_id.clone(), good, later.clone()]);
+    let fields = vec![id, attributes];
+    let item = ResponseBatchItem::success(Operation::GetAttributes, fields.clone());
+    let whole = Ttlv::structure(Tag::ResponsePayload, fields);
+    let request = GetAttributesRequest {
+        unique_identifier: Some("id-1".into()),
+        attribute_references: Vec::new(),
+    };
+
+    let mut client = Client::over(Canned(encoded(item.clone())), version);
+    let none = CallOptions::new();
+    assert_eq!(client.send_raw(&request, &none).await.unwrap(), whole);
+    let keep = none
+        .clone()
+        .unreadable_attributes(UnreadableAttributes::Keep);
+    assert_eq!(client.send_raw(&request, &keep).await.unwrap(), whole);
+    client.set_unreadable_attributes(UnreadableAttributes::Keep);
+    assert_eq!(client.send_raw(&request, &none).await.unwrap(), whole);
+    // A typed send with the same client does set them apart.
+    let read = client.send(&request).await.unwrap();
+    assert_eq!(read.unread_attributes, [short_id, later]);
+
+    // A refusal is one, as always.
+    let refused = ResponseBatchItem {
+        result_status: ResultStatus::OperationFailed.into(),
+        result_reason: Some(ResultReason::ItemNotFound.into()),
+        result_message: Some("no object id-1".into()),
+        payload: None,
+        ..item
+    };
+    let mut client = Client::over(Canned(encoded(refused)), version);
+    assert!(matches!(
+        client.send_raw(&request, &none).await,
+        Err(Error::Server { .. })
+    ));
+}
+
+#[tokio::test]
+async fn a_raw_send_goes_through_a_pool_over_tls() {
+    use kmipkit::client::CallOptions;
+    use kmipkit::protocol::operations::GetRequest;
+    use kmipkit::spec::Tag;
+
+    let certificates = Certificates::new();
+    let server = serve(&certificates, 0);
+    let pool = builder(&certificates, &server).pool_async(2);
+    let mut client = pool.get().await.unwrap();
+    let created = client.create_aes_key(256).send().await.unwrap();
+    let request = GetRequest {
+        unique_identifier: Some(created.unique_identifier.clone()),
+        key_format_type: None,
+        key_wrap_type: None,
+        key_compression_type: None,
+        key_wrapping_specification: None,
+    };
+    let payload = client
+        .send_raw(&request, &CallOptions::new())
+        .await
+        .unwrap();
+    assert_eq!(
+        payload.tag,
+        kmipkit::ttlv::TagId::from(Tag::ResponsePayload)
+    );
+    let symmetric_key = kmipkit::ttlv::TagId::from(Tag::SymmetricKey);
+    assert!(
+        payload
+            .children()
+            .iter()
+            .any(|field| field.tag == symmetric_key),
+        "{payload:?}"
+    );
+}

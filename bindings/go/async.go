@@ -139,12 +139,15 @@ type Pending struct {
 	Response Response
 	// Results are the results of a batch.
 	Results *BatchResults
+	// Payload is the payload of a raw send (GoRaw), as the server sent it.
+	Payload *Item
 	// Err is nil if the request succeeded.
 	Err error
 	// Done receives the Pending when it is answered.
 	Done chan *Pending
 
 	batch *sentBatch
+	raw   bool
 	// mu makes the answer and the abandonment of a Send whose context
 	// ended exclusive: an abandoned Pending's response is not written.
 	mu        sync.Mutex
@@ -301,6 +304,62 @@ func (p *AsyncPool) SendWith(ctx context.Context, request Request, response Resp
 	return wait(ctx, pending)
 }
 
+// GoRaw is Client.SendRaw without waiting, as Go is Send: when the answer
+// arrives, the Pending, with its Payload, is sent on done. The payload is
+// the server's as it sent it, without reading it: a Response Payload item
+// with its fields. Nothing is taken out of it or rewritten:
+// UnreadableAttributesKeep does not set attributes apart here, whether the
+// call, the pool or its profile says it; the settings of JSON and XML still
+// say how the message is written and read. A refusal of the server is an
+// error as always. options may be nil.
+func (p *AsyncPool) GoRaw(request Request, options *CallOptions, done chan *Pending) (*Pending, error) {
+	if err := check(nil, request, nil); err != nil {
+		return nil, err
+	}
+	pending := &Pending{Request: request, Done: pendingChannel(done), raw: true}
+	err := p.with(func(pool *C.kmip_async_pool) error {
+		a := newArena()
+		defer a.free()
+		r := request.toC(a)
+		call := a.call(options)
+		if a.err != nil {
+			return a.err
+		}
+		handle := cgo.NewHandle(pending)
+		var failure *C.kmip_error
+		status := C.kmipkit_go_async_send_raw(pool, C.uint32_t(request.Op()), r, call,
+			C.uintptr_t(handle), &failure)
+		if status != C.KMIP_STATUS_OK {
+			// The completion function is never called then.
+			handle.Delete()
+			return newError(status, failure)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return pending, nil
+}
+
+// SendRaw is Client.SendRaw through the pool: it sends the request and
+// waits for the payload of the response as the server sent it (see GoRaw),
+// or for the end of the context (then the request goes on and its answer
+// is dropped).
+func (p *AsyncPool) SendRaw(ctx context.Context, request Request, options *CallOptions) (*Item, error) {
+	if err := check(ctx, request, nil); err != nil {
+		return nil, err
+	}
+	pending, err := p.GoRaw(request, options, nil)
+	if err != nil {
+		return nil, err
+	}
+	if err := wait(ctx, pending); err != nil {
+		return nil, err
+	}
+	return pending.Payload, nil
+}
+
 // GoBatch sends a batch without waiting; the Pending, with its Results, is
 // sent on done when the answer arrives, as for Go.
 func (p *AsyncPool) GoBatch(batch *Batch, done chan *Pending) (*Pending, error) {
@@ -411,6 +470,9 @@ func goCompletion(user C.uintptr_t, status C.kmip_status, response unsafe.Pointe
 	pending.complete(func() {
 		if status != C.KMIP_STATUS_OK {
 			pending.Err = readError(status, failure)
+		} else if pending.raw {
+			// The payload of kmip_async_send_raw, lent for this call: copied.
+			pending.Payload = getItem((*C.kmip_item)(response))
 		} else if pending.Response != nil {
 			pending.Response.fromC(response)
 		}

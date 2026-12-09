@@ -254,15 +254,10 @@ fn vendor_names_in_json_and_xml() {
     let curve = Ttlv::new(Tag::RecommendedCurve, Value::Enumeration(0x8000_0001));
     let item = cosmian::Tag::CertificateAttributes.structure(vec![curve.clone()]);
     let nobody = Naming::default();
-    let reading = Naming {
-        vendors: vec![&cosmian::VENDOR],
-        vendor_names: false,
-        ..Naming::default()
-    };
-    let writing = Naming {
-        vendor_names: true,
-        ..reading.clone()
-    };
+    let mut reading = Naming::default();
+    reading.vendors = vec![&cosmian::VENDOR];
+    let mut writing = reading.clone();
+    writing.vendor_names = true;
 
     // Written in hexadecimal unless told otherwise, as the Profiles say.
     let hexadecimal = concat!(
@@ -305,11 +300,9 @@ fn vendor_names_in_json_and_xml() {
     assert!(xml::decode(xml_named).is_err());
 
     // Each vendor's names are its own: the first of the list that has one.
-    let both = Naming {
-        vendors: vec![&EXAMPLE, &cosmian::VENDOR],
-        vendor_names: true,
-        ..Naming::default()
-    };
+    let mut both = Naming::default();
+    both.vendors = vec![&EXAMPLE, &cosmian::VENDOR];
+    both.vendor_names = true;
     let text = json::encode_naming(&item, &both).unwrap();
     assert!(text.contains(r#""tag":"Tenant""#) && text.contains("ExampleCurve"));
     assert_eq!(json::decode_naming(named, &limits, &both).unwrap(), item);
@@ -321,11 +314,9 @@ fn a_name_kmip_uses_stays_with_kmip() {
     // gives to another value: the table leaves the vendor's without a name.
     let algorithm = cosmian::CryptographicAlgorithm::X25519MlKem768;
     assert_eq!(algorithm.entry().wire_name, "");
-    let names = Naming {
-        vendors: vec![&cosmian::VENDOR],
-        vendor_names: true,
-        ..Naming::default()
-    };
+    let mut names = Naming::default();
+    names.vendors = vec![&cosmian::VENDOR];
+    names.vendor_names = true;
     let item = Ttlv::new(
         Tag::CryptographicAlgorithm,
         Value::Enumeration(algorithm.value()),

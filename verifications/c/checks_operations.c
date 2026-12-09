@@ -121,7 +121,7 @@ static bool create_aes(session *s, int32_t bits, const char *name, kmip_item *ex
     kmip_create_request request = KMIP_CREATE_REQUEST_INIT;
     request.object_type = KMIP_OBJECT_TYPE_SYMMETRIC_KEY;
     request.attributes = attributes;
-    kmip_create_response created = {0};
+    kmip_create_response created = KMIP_CREATE_RESPONSE_INIT;
     if (!GO(s, "Create", kmip_create, &request, &created)) {
         return false;
     }
@@ -155,7 +155,7 @@ static bool discover_without_list(session *s, const void *argument)
 {
     (void)argument;
     kmip_discover_versions_request request = KMIP_DISCOVER_VERSIONS_REQUEST_INIT;
-    kmip_discover_versions_response answer = {0};
+    kmip_discover_versions_response answer = KMIP_DISCOVER_VERSIONS_RESPONSE_INIT;
     if (!GO(s, "Discover Versions", kmip_discover_versions, &request, &answer)) {
         return false;
     }
@@ -190,7 +190,7 @@ static bool discover_with_list(session *s, const void *argument)
     kmip_discover_versions_request request = KMIP_DISCOVER_VERSIONS_REQUEST_INIT;
     request.protocol_versions.items = versions;
     request.protocol_versions.count = VERSION_COUNT;
-    kmip_discover_versions_response answer = {0};
+    kmip_discover_versions_response answer = KMIP_DISCOVER_VERSIONS_RESPONSE_INIT;
     if (!GO(s, "Discover Versions", kmip_discover_versions, &request, &answer)) {
         return false;
     }
@@ -218,7 +218,7 @@ static bool query_main(session *s, const void *argument)
         KMIP_QUERY_FUNCTION_QUERY_OBJECTS,
         KMIP_QUERY_FUNCTION_QUERY_SERVER_INFORMATION,
     };
-    kmip_query_response answer = {0};
+    kmip_query_response answer = KMIP_QUERY_RESPONSE_INIT;
     if (!query(s, "Query", functions, sizeof functions / sizeof functions[0], &answer)) {
         return false;
     }
@@ -269,14 +269,14 @@ static const query_function OTHER_QUERIES[] = {
 static bool query_other(session *s, const void *argument)
 {
     const query_function *asked = argument;
-    kmip_query_response answer = {0};
+    kmip_query_response answer = KMIP_QUERY_RESPONSE_INIT;
     return query(s, "Query", &asked->function, 1, &answer);
 }
 
 static bool query_base_object(session *s, const void *argument)
 {
     const query_function *asked = argument;
-    kmip_query_response answer = {0};
+    kmip_query_response answer = KMIP_QUERY_RESPONSE_INIT;
     if (!query(s, "Query", &asked->function, 1, &answer)) {
         return false;
     }
@@ -306,7 +306,7 @@ static bool ping_plain(session *s, const void *argument)
 {
     (void)argument;
     kmip_ping_request request = KMIP_PING_REQUEST_INIT;
-    kmip_ping_response answer = {0};
+    kmip_ping_response answer = KMIP_PING_RESPONSE_INIT;
     return GO(s, "Ping", kmip_ping, &request, &answer);
 }
 
@@ -315,7 +315,7 @@ static bool log_message(session *s, const void *argument)
     (void)argument;
     kmip_log_request request = KMIP_LOG_REQUEST_INIT;
     request.log_message = "kmipkit-interop: a line for the server's log";
-    kmip_log_response answer = {0};
+    kmip_log_response answer = KMIP_LOG_RESPONSE_INIT;
     return GO(s, "Log", kmip_log, &request, &answer);
 }
 
@@ -421,7 +421,7 @@ static bool revoke_compromise_date(session *s, const void *argument)
     request.unique_identifier.text = id;
     request.revocation_reason = reason;
     request.compromise_occurrence_date = &(int64_t){1700000000};
-    kmip_revoke_response revoked = {0};
+    kmip_revoke_response revoked = KMIP_REVOKE_RESPONSE_INIT;
     if (!GO(s, "Revoke", kmip_revoke, &request, &revoked)) {
         return false;
     }
@@ -433,7 +433,7 @@ static bool destroy(session *s, const char *id)
 {
     kmip_destroy_request request = KMIP_DESTROY_REQUEST_INIT;
     request.unique_identifier.text = id;
-    kmip_destroy_response destroyed = {0};
+    kmip_destroy_response destroyed = KMIP_DESTROY_RESPONSE_INIT;
     return GO(s, "Destroy", kmip_destroy, &request, &destroyed);
 }
 
@@ -510,7 +510,7 @@ static bool locate_by_name(session *s, const void *argument)
     (void)argument;
     const char *name = new_name(s);
     const char *id = NULL;
-    kmip_locate_response found = {0};
+    kmip_locate_response found = KMIP_LOCATE_RESPONSE_INIT;
     if (!create_aes(s, 128, name, NULL, &id) || !locate(s, named(s, name), NULL, NULL, &found)) {
         return false;
     }
@@ -531,7 +531,7 @@ static bool locate_by_several(session *s, const void *argument)
     kmip_attributes_add_enumeration(all, KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM,
                                     KMIP_CRYPTOGRAPHIC_ALGORITHM_AES);
     kmip_attributes_add_integer(all, KMIP_TAG_CRYPTOGRAPHIC_LENGTH, 192);
-    kmip_locate_response found = {0};
+    kmip_locate_response found = KMIP_LOCATE_RESPONSE_INIT;
     if (!locate(s, all, NULL, NULL, &found)) {
         return false;
     }
@@ -541,7 +541,7 @@ static bool locate_by_several(session *s, const void *argument)
     }
     kmip_attributes *other_length = named(s, name);
     kmip_attributes_add_integer(other_length, KMIP_TAG_CRYPTOGRAPHIC_LENGTH, 256);
-    kmip_locate_response none = {0};
+    kmip_locate_response none = KMIP_LOCATE_RESPONSE_INIT;
     if (!locate(s, other_length, NULL, NULL, &none)) {
         return false;
     }
@@ -563,7 +563,7 @@ static bool locate_pages(session *s, const void *argument)
     kmip_attributes *by_group = keep_attributes(s);
     kmip_attributes_add_text(by_group, KMIP_TAG_OBJECT_GROUP, group);
 
-    kmip_locate_response all = {0};
+    kmip_locate_response all = KMIP_LOCATE_RESPONSE_INIT;
     if (!locate(s, by_group, NULL, NULL, &all)) {
         return false;
     }
@@ -571,7 +571,7 @@ static bool locate_pages(session *s, const void *argument)
                 all.unique_identifiers.count)) {
         return false;
     }
-    kmip_locate_response first = {0};
+    kmip_locate_response first = KMIP_LOCATE_RESPONSE_INIT;
     if (!locate(s, by_group, &(int32_t){2}, NULL, &first)) {
         return false;
     }
@@ -584,7 +584,7 @@ static bool locate_pages(session *s, const void *argument)
     } else {
         note(s, "Located Items: None");
     }
-    kmip_locate_response rest = {0};
+    kmip_locate_response rest = KMIP_LOCATE_RESPONSE_INIT;
     if (!locate(s, by_group, &(int32_t){2}, &(int32_t){2}, &rest)) {
         return false;
     }
@@ -611,7 +611,7 @@ static bool locate_by_state(session *s, const void *argument)
     }
     kmip_attributes *in_active = named(s, name);
     kmip_attributes_add_enumeration(in_active, KMIP_TAG_STATE, KMIP_STATE_ACTIVE);
-    kmip_locate_response active = {0};
+    kmip_locate_response active = KMIP_LOCATE_RESPONSE_INIT;
     if (!locate(s, in_active, NULL, NULL, &active)) {
         return false;
     }
@@ -621,7 +621,7 @@ static bool locate_by_state(session *s, const void *argument)
     }
     kmip_attributes *in_pre_active = named(s, name);
     kmip_attributes_add_enumeration(in_pre_active, KMIP_TAG_STATE, KMIP_STATE_PRE_ACTIVE);
-    kmip_locate_response pre = {0};
+    kmip_locate_response pre = KMIP_LOCATE_RESPONSE_INIT;
     if (!locate(s, in_pre_active, NULL, NULL, &pre)) {
         return false;
     }
@@ -639,7 +639,7 @@ static bool check_usage_mask(session *s, const void *argument)
     kmip_check_request request = KMIP_CHECK_REQUEST_INIT;
     request.unique_identifier.text = id;
     request.cryptographic_usage_mask = &(uint32_t){KMIP_CRYPTOGRAPHIC_USAGE_MASK_ENCRYPT};
-    kmip_check_response allowed = {0};
+    kmip_check_response allowed = KMIP_CHECK_RESPONSE_INIT;
     if (!GO(s, "Check", kmip_check, &request, &allowed)) {
         return false;
     }
@@ -651,7 +651,7 @@ static bool check_usage_mask(session *s, const void *argument)
     /* KMIP: if the check fails, the response carries the value that
      * would pass (2.1 §6.1.8). */
     request.cryptographic_usage_mask = &(uint32_t){KMIP_CRYPTOGRAPHIC_USAGE_MASK_SIGN};
-    kmip_check_response answer = {0};
+    kmip_check_response answer = KMIP_CHECK_RESPONSE_INIT;
     if (GO(s, "Check", kmip_check, &request, &answer)) {
         if (answer.cryptographic_usage_mask != NULL) {
             const char *bits =
@@ -761,7 +761,7 @@ static bool export_symmetric(session *s, const void *argument)
         object = out.object;
         attributes = out.attributes;
     } else {
-        kmip_export_response answer = {0};
+        kmip_export_response answer = KMIP_EXPORT_RESPONSE_INIT;
         if (!GO(s, "Export", kmip_export, &request, &answer)) {
             return false;
         }
@@ -838,7 +838,7 @@ static bool import_exported(session *s, const void *argument)
             break;
         }
     }
-    kmip_import_response imported = {0};
+    kmip_import_response imported = KMIP_IMPORT_RESPONSE_INIT;
     if (!import(s, "Import", new_id, out.object, attributes, NULL, &imported)) {
         return false;
     }
@@ -875,12 +875,12 @@ static bool import_replace_existing(session *s, const void *argument)
 {
     (void)argument;
     const char *new_id = new_name(s);
-    kmip_import_response first = {0};
+    kmip_import_response first = KMIP_IMPORT_RESPONSE_INIT;
     if (!import(s, "Import", new_id, seeded_key(s, 4), aes_256_attributes(s), NULL, &first)) {
         return false;
     }
     track(s, first.unique_identifier.text);
-    kmip_import_response again = {0};
+    kmip_import_response again = KMIP_IMPORT_RESPONSE_INIT;
     if (import(s, "Import again without Replace Existing", new_id, seeded_key(s, 5),
                aes_256_attributes(s), NULL, &again)) {
         return fail_wrong(
@@ -892,7 +892,7 @@ static bool import_replace_existing(session *s, const void *argument)
     note(s, "a second Import without Replace Existing: %s", refusal_reason(s));
     forgive(s);
 
-    kmip_import_response replaced = {0};
+    kmip_import_response replaced = KMIP_IMPORT_RESPONSE_INIT;
     if (!import(s, "Import with Replace Existing", new_id, seeded_key(s, 5),
                 aes_256_attributes(s), &(bool){true}, &replaced)) {
         return false;
@@ -1015,7 +1015,7 @@ static bool get_attribute_list(session *s, const void *argument)
     }
     kmip_get_attribute_list_request request = KMIP_GET_ATTRIBUTE_LIST_REQUEST_INIT;
     request.unique_identifier.text = id;
-    kmip_get_attribute_list_response list = {0};
+    kmip_get_attribute_list_response list = KMIP_GET_ATTRIBUTE_LIST_RESPONSE_INIT;
     if (!GO(s, "Get Attribute List", kmip_get_attribute_list, &request, &list)) {
         return false;
     }
@@ -1060,7 +1060,7 @@ static bool add_attribute(session *s, const char *id, const kmip_item *attribute
     kmip_add_attribute_request request = KMIP_ADD_ATTRIBUTE_REQUEST_INIT;
     request.unique_identifier.text = id;
     request.new_attribute = attribute;
-    kmip_add_attribute_response added = {0};
+    kmip_add_attribute_response added = KMIP_ADD_ATTRIBUTE_RESPONSE_INIT;
     return GO(s, "Add Attribute", kmip_add_attribute, &request, &added);
 }
 
@@ -1070,7 +1070,7 @@ static bool set_attribute(session *s, const char *id, const kmip_item *attribute
     kmip_set_attribute_request request = KMIP_SET_ATTRIBUTE_REQUEST_INIT;
     request.unique_identifier.text = id;
     request.new_attribute = attribute;
-    kmip_set_attribute_response set = {0};
+    kmip_set_attribute_response set = KMIP_SET_ATTRIBUTE_RESPONSE_INIT;
     return GO(s, "Set Attribute", kmip_set_attribute, &request, &set);
 }
 
@@ -1082,7 +1082,7 @@ static bool modify_attribute(session *s, const char *id, const kmip_item *curren
     request.unique_identifier.text = id;
     request.current_attribute = current;
     request.new_attribute = new_value;
-    kmip_modify_attribute_response modified = {0};
+    kmip_modify_attribute_response modified = KMIP_MODIFY_ATTRIBUTE_RESPONSE_INIT;
     return GO(s, "Modify Attribute", kmip_modify_attribute, &request, &modified);
 }
 
@@ -1094,7 +1094,7 @@ static bool delete_attribute(session *s, const char *id, const kmip_item *curren
     request.unique_identifier.text = id;
     request.current_attribute = current;
     request.attribute_reference = reference;
-    kmip_delete_attribute_response deleted = {0};
+    kmip_delete_attribute_response deleted = KMIP_DELETE_ATTRIBUTE_RESPONSE_INIT;
     return GO(s, "Delete Attribute", kmip_delete_attribute, &request, &deleted);
 }
 
@@ -1243,7 +1243,7 @@ static bool adjust_interval(session *s, const void *argument)
     request.attribute_reference = keep_item(s, make_reference(KMIP_TAG_PROTECTION_PERIOD));
     request.adjustment_type = KMIP_ADJUSTMENT_TYPE_INCREMENT;
     request.adjustment_value = keep_item(s, kmip_item_interval(KMIP_TAG_ADJUSTMENT_VALUE, 5));
-    kmip_adjust_attribute_response adjusted = {0};
+    kmip_adjust_attribute_response adjusted = KMIP_ADJUST_ATTRIBUTE_RESPONSE_INIT;
     const kmip_item *found = NULL;
     if (!GO(s, "Adjust Attribute", kmip_adjust_attribute, &request, &adjusted) ||
         !kit_attribute(s, id, KMIP_TAG_PROTECTION_PERIOD, &found)) {
@@ -1319,7 +1319,7 @@ static bool encrypt_gcm(session *s, const void *argument)
     request.unique_identifier.text = id;
     request.cryptographic_parameters = gcm(s);
     request.data = data_of(plaintext);
-    kmip_encrypt_response encrypted = {0};
+    kmip_encrypt_response encrypted = KMIP_ENCRYPT_RESPONSE_INIT;
     if (!GO(s, "Encrypt", kmip_encrypt, &request, &encrypted)) {
         return false;
     }
@@ -1362,7 +1362,7 @@ static bool decrypt_gcm(session *s, const void *argument)
     request.data = data_of(ciphertext);
     request.iv_counter_nonce = iv;
     request.authenticated_encryption_tag = tag;
-    kmip_decrypt_response decrypted = {0};
+    kmip_decrypt_response decrypted = KMIP_DECRYPT_RESPONSE_INIT;
     if (!GO(s, "Decrypt", kmip_decrypt, &request, &decrypted)) {
         return false;
     }
@@ -1391,7 +1391,7 @@ static bool sign_pss(session *s, const void *argument)
     request.unique_identifier.text = private_id;
     request.cryptographic_parameters = pss_sha256(s);
     request.data = data_of(data);
-    kmip_sign_response signed_data = {0};
+    kmip_sign_response signed_data = KMIP_SIGN_RESPONSE_INIT;
     if (!GO(s, "Sign", kmip_sign, &request, &signed_data)) {
         return false;
     }
@@ -1465,7 +1465,7 @@ static bool signature_verify_pss(session *s, const void *argument)
     request.cryptographic_parameters = pss_sha256(s);
     request.data = data_of(data);
     request.signature_data = signature;
-    kmip_signature_verify_response verified = {0};
+    kmip_signature_verify_response verified = KMIP_SIGNATURE_VERIFY_RESPONSE_INIT;
     if (!GO(s, "Signature Verify", kmip_signature_verify, &request, &verified)) {
         return false;
     }
@@ -1476,7 +1476,7 @@ static bool signature_verify_pss(session *s, const void *argument)
     }
     request.cryptographic_parameters = pss_sha256(s);
     request.data = data_of(text_bytes("signed by someone else"));
-    kmip_signature_verify_response altered = {0};
+    kmip_signature_verify_response altered = KMIP_SIGNATURE_VERIFY_RESPONSE_INIT;
     bool answered = GO(s, "Signature Verify of altered data", kmip_signature_verify, &request,
                        &altered);
     return expect_invalid(s, "Signature Verify of altered data", answered,
@@ -1503,7 +1503,7 @@ static bool mac_hmac(session *s, const void *argument)
     request.unique_identifier.text = id;
     request.cryptographic_parameters = hmac_sha256(s);
     request.data = data_of(data);
-    kmip_mac_response mac = {0};
+    kmip_mac_response mac = KMIP_MAC_RESPONSE_INIT;
     if (!GO(s, "MAC", kmip_mac, &request, &mac)) {
         return false;
     }
@@ -1535,7 +1535,7 @@ static bool mac_verify_hmac(session *s, const void *argument)
     request.cryptographic_parameters = hmac_sha256(s);
     request.data = data_of(data);
     request.mac_data = mac;
-    kmip_mac_verify_response verified = {0};
+    kmip_mac_verify_response verified = KMIP_MAC_VERIFY_RESPONSE_INIT;
     if (!GO(s, "MAC Verify", kmip_mac_verify, &request, &verified)) {
         return false;
     }
@@ -1546,7 +1546,7 @@ static bool mac_verify_hmac(session *s, const void *argument)
     }
     request.cryptographic_parameters = hmac_sha256(s);
     request.data = data_of(text_bytes("something else"));
-    kmip_mac_verify_response altered = {0};
+    kmip_mac_verify_response altered = KMIP_MAC_VERIFY_RESPONSE_INIT;
     bool answered = GO(s, "MAC Verify of altered data", kmip_mac_verify, &request, &altered);
     return expect_invalid(s, "MAC Verify of altered data", answered, altered.validity_indicator);
 }
@@ -1560,7 +1560,7 @@ static bool hash_sha256(session *s, const void *argument)
     kmip_hash_request request = KMIP_HASH_REQUEST_INIT;
     request.cryptographic_parameters = kit_parameters(s, &parameters);
     request.data = data_of(data);
-    kmip_hash_response hashed = {0};
+    kmip_hash_response hashed = KMIP_HASH_RESPONSE_INIT;
     if (!GO(s, "Hash", kmip_hash, &request, &hashed)) {
         return false;
     }
@@ -1577,7 +1577,7 @@ static bool rng_retrieve_twice(session *s, const void *argument)
     (void)argument;
     kmip_rng_retrieve_request request = KMIP_RNG_RETRIEVE_REQUEST_INIT;
     request.data_length = 32;
-    kmip_rng_retrieve_response first = {0}, second = {0};
+    kmip_rng_retrieve_response first = KMIP_RNG_RETRIEVE_RESPONSE_INIT, second = KMIP_RNG_RETRIEVE_RESPONSE_INIT;
     if (!GO(s, "RNG Retrieve", kmip_rng_retrieve, &request, &first) ||
         !GO(s, "RNG Retrieve", kmip_rng_retrieve, &request, &second)) {
         return false;
@@ -1595,7 +1595,7 @@ static bool rng_seed_32(session *s, const void *argument)
     (void)argument;
     kmip_rng_seed_request request = KMIP_RNG_SEED_REQUEST_INIT;
     request.data = kit_bytes(s, 11, 32);
-    kmip_rng_seed_response seeded = {0};
+    kmip_rng_seed_response seeded = KMIP_RNG_SEED_RESPONSE_INIT;
     if (!GO(s, "RNG Seed", kmip_rng_seed, &request, &seeded)) {
         return false;
     }
@@ -1693,7 +1693,7 @@ static bool derive_key_pbkdf2(session *s, const void *argument)
     request.derivation_method = KMIP_DERIVATION_METHOD_PBKDF2;
     request.derivation_parameters = parameters;
     request.attributes = aes_256_attributes(s);
-    kmip_derive_key_response derived = {0};
+    kmip_derive_key_response derived = KMIP_DERIVE_KEY_RESPONSE_INIT;
     if (!GO(s, "Derive Key", kmip_derive_key, &request, &derived)) {
         return false;
     }
@@ -1715,7 +1715,7 @@ static bool re_key(session *s, const char *old, const uint32_t *offset, const ch
     kmip_re_key_request request = KMIP_RE_KEY_REQUEST_INIT;
     request.unique_identifier.text = old;
     request.offset = offset;
-    kmip_re_key_response answer = {0};
+    kmip_re_key_response answer = KMIP_RE_KEY_RESPONSE_INIT;
     if (!GO(s, "Re-key", kmip_re_key, &request, &answer)) {
         return false;
     }
@@ -1736,7 +1736,7 @@ static bool re_key_active(session *s, const void *argument)
     }
     kmip_get_request get = KMIP_GET_REQUEST_INIT;
     get.unique_identifier.text = new_id;
-    kmip_get_response got = {0};
+    kmip_get_response got = KMIP_GET_RESPONSE_INIT;
     if (!GO(s, "Get the new key", kmip_get, &get, &got)) {
         return false;
     }
@@ -1805,7 +1805,7 @@ static bool re_key_key_pair_rsa(session *s, const void *argument)
     }
     kmip_re_key_key_pair_request request = KMIP_RE_KEY_KEY_PAIR_REQUEST_INIT;
     request.private_key_unique_identifier.text = private_id;
-    kmip_re_key_key_pair_response answer = {0};
+    kmip_re_key_key_pair_response answer = KMIP_RE_KEY_KEY_PAIR_RESPONSE_INIT;
     if (!GO(s, "Re-key Key Pair", kmip_re_key_key_pair, &request, &answer)) {
         return false;
     }
@@ -1949,7 +1949,7 @@ static bool certify(session *s, const char *step, const char *public_id,
     request.certificate_request_type = certificate_request_type;
     request.certificate_request_value = certificate_request;
     request.attributes = attributes;
-    kmip_certify_response certified = {0};
+    kmip_certify_response certified = KMIP_CERTIFY_RESPONSE_INIT;
     if (!GO(s, step, kmip_certify, &request, &certified)) {
         return false;
     }
@@ -2102,7 +2102,7 @@ static bool re_certify_self_signed(session *s, const void *argument)
     }
     kmip_re_certify_request request = KMIP_RE_CERTIFY_REQUEST_INIT;
     request.unique_identifier.text = certificate;
-    kmip_re_certify_response answer = {0};
+    kmip_re_certify_response answer = KMIP_RE_CERTIFY_RESPONSE_INIT;
     if (!GO(s, "Re-certify", kmip_re_certify, &request, &answer)) {
         return false;
     }
@@ -2120,7 +2120,7 @@ static bool re_certify_self_signed(session *s, const void *argument)
 /* Validate, and what the server must say of a valid self-signed certificate. */
 static bool validate(session *s, const kmip_validate_request *request)
 {
-    kmip_validate_response answer = {0};
+    kmip_validate_response answer = KMIP_VALIDATE_RESPONSE_INIT;
     if (!GO(s, "Validate", kmip_validate, request, &answer)) {
         return false;
     }
@@ -2226,7 +2226,7 @@ static bool create_split_key(session *s, const split_method *how, const char *of
     request.split_key_threshold = how->threshold;
     request.split_key_method = how->method;
     request.attributes = attributes;
-    kmip_create_split_key_response created = {0};
+    kmip_create_split_key_response created = KMIP_CREATE_SPLIT_KEY_RESPONSE_INIT;
     if (!GO(s, "Create Split Key", kmip_create_split_key, &request, &created)) {
         return false;
     }
@@ -2312,7 +2312,7 @@ static bool join_split_key(session *s, const void *argument)
     request.unique_identifiers.items = chosen;
     request.unique_identifiers.count = count;
     request.attributes = aes_256_attributes(s);
-    kmip_join_split_key_response joined_key = {0};
+    kmip_join_split_key_response joined_key = KMIP_JOIN_SPLIT_KEY_RESPONSE_INIT;
     if (!GO(s, "Join Split Key", kmip_join_split_key, &request, &joined_key)) {
         return false;
     }
@@ -2369,7 +2369,7 @@ static const kmip_item *ticket_credential(session *s, const kmip_item *ticket)
  * gives it once the ticket is the credential. */
 static bool query_with_ticket(session *s)
 {
-    kmip_query_response answer = {0};
+    kmip_query_response answer = KMIP_QUERY_RESPONSE_INIT;
     return query(s, "Query with the ticket",
                  &(uint32_t){KMIP_QUERY_FUNCTION_QUERY_SERVER_INFORMATION}, 1, &answer);
 }
@@ -2379,7 +2379,7 @@ static bool logout(session *s, const kmip_item *ticket)
 {
     kmip_logout_request request = KMIP_LOGOUT_REQUEST_INIT;
     request.ticket = ticket;
-    kmip_logout_response answer = {0};
+    kmip_logout_response answer = KMIP_LOGOUT_RESPONSE_INIT;
     return GO(s, "Logout", kmip_logout, &request, &answer);
 }
 
@@ -2389,7 +2389,7 @@ static bool login_ticket(session *s, const void *argument)
     kmip_login_request request = KMIP_LOGIN_REQUEST_INIT;
     request.lease_time = keep_item(s, kmip_item_interval(KMIP_TAG_LEASE_TIME, 60));
     request.request_count = &(int32_t){5};
-    kmip_login_response answer = {0};
+    kmip_login_response answer = KMIP_LOGIN_RESPONSE_INIT;
     if (!GO(s, "Login", kmip_login, &request, &answer)) {
         return false;
     }
@@ -2412,7 +2412,7 @@ static bool logout_ticket(session *s, const void *argument)
 {
     (void)argument;
     kmip_login_request request = KMIP_LOGIN_REQUEST_INIT;
-    kmip_login_response answer = {0};
+    kmip_login_response answer = KMIP_LOGIN_RESPONSE_INIT;
     if (!GO(s, "Login", kmip_login, &request, &answer)) {
         return false;
     }
@@ -2445,7 +2445,7 @@ static bool delegated_login(session *s, const void *argument)
     kmip_item_add(rights, right);
     kmip_delegated_login_request request = KMIP_DELEGATED_LOGIN_REQUEST_INIT;
     request.rights = rights;
-    kmip_delegated_login_response answer = {0};
+    kmip_delegated_login_response answer = KMIP_DELEGATED_LOGIN_RESPONSE_INIT;
     return GO(s, "Delegated Login", kmip_delegated_login, &request, &answer);
 }
 
@@ -2454,7 +2454,7 @@ static bool set_constraints(session *s, const char *step, const kmip_item *const
 {
     kmip_set_constraints_request request = KMIP_SET_CONSTRAINTS_REQUEST_INIT;
     request.constraints = constraints;
-    kmip_set_constraints_response answer = {0};
+    kmip_set_constraints_response answer = KMIP_SET_CONSTRAINTS_RESPONSE_INIT;
     return GO(s, step, kmip_set_constraints, &request, &answer);
 }
 
@@ -2462,7 +2462,7 @@ static bool set_constraints(session *s, const char *step, const kmip_item *const
 static bool get_constraints(session *s, const kmip_item **constraints)
 {
     kmip_get_constraints_request request = KMIP_GET_CONSTRAINTS_REQUEST_INIT;
-    kmip_get_constraints_response answer = {0};
+    kmip_get_constraints_response answer = KMIP_GET_CONSTRAINTS_RESPONSE_INIT;
     if (!GO(s, "Get Constraints", kmip_get_constraints, &request, &answer)) {
         return false;
     }
@@ -2533,7 +2533,7 @@ static bool set_defaults(session *s, const char *step, const kmip_item *defaults
 {
     kmip_set_defaults_request request = KMIP_SET_DEFAULTS_REQUEST_INIT;
     request.defaults_information = defaults;
-    kmip_set_defaults_response answer = {0};
+    kmip_set_defaults_response answer = KMIP_SET_DEFAULTS_RESPONSE_INIT;
     return GO(s, step, kmip_set_defaults, &request, &answer);
 }
 
@@ -2595,7 +2595,7 @@ static bool archive_active(session *s, const void *argument)
     }
     kmip_archive_request request = KMIP_ARCHIVE_REQUEST_INIT;
     request.unique_identifier.text = id;
-    kmip_archive_response answer = {0};
+    kmip_archive_response answer = KMIP_ARCHIVE_RESPONSE_INIT;
     return GO(s, "Archive", kmip_archive, &request, &answer);
 }
 
@@ -2608,7 +2608,7 @@ static bool recover_key(session *s, const void *argument)
     }
     kmip_recover_request request = KMIP_RECOVER_REQUEST_INIT;
     request.unique_identifier.text = id;
-    kmip_recover_response answer = {0};
+    kmip_recover_response answer = KMIP_RECOVER_RESPONSE_INIT;
     return GO(s, "Recover", kmip_recover, &request, &answer);
 }
 
@@ -2621,7 +2621,7 @@ static bool obtain_lease(session *s, const void *argument)
     }
     kmip_obtain_lease_request request = KMIP_OBTAIN_LEASE_REQUEST_INIT;
     request.unique_identifier.text = id;
-    kmip_obtain_lease_response answer = {0};
+    kmip_obtain_lease_response answer = KMIP_OBTAIN_LEASE_RESPONSE_INIT;
     return GO(s, "Obtain Lease", kmip_obtain_lease, &request, &answer);
 }
 
@@ -2640,7 +2640,7 @@ static bool get_usage_allocation(session *s, const void *argument)
     kmip_get_usage_allocation_request request = KMIP_GET_USAGE_ALLOCATION_REQUEST_INIT;
     request.unique_identifier.text = id;
     request.usage_limits_count = 10;
-    kmip_get_usage_allocation_response answer = {0};
+    kmip_get_usage_allocation_response answer = KMIP_GET_USAGE_ALLOCATION_RESPONSE_INIT;
     return GO(s, "Get Usage Allocation", kmip_get_usage_allocation, &request, &answer);
 }
 
@@ -2649,7 +2649,7 @@ static bool cancel_unknown(session *s, const void *argument)
     (void)argument;
     kmip_cancel_request request = KMIP_CANCEL_REQUEST_INIT;
     request.asynchronous_correlation_value = kit_bytes(s, 14, 8);
-    kmip_cancel_response answer = {0};
+    kmip_cancel_response answer = KMIP_CANCEL_RESPONSE_INIT;
     return GO(s, "Cancel", kmip_cancel, &request, &answer);
 }
 
@@ -2658,7 +2658,7 @@ static bool poll_unknown(session *s, const void *argument)
     (void)argument;
     kmip_poll_request request = KMIP_POLL_REQUEST_INIT;
     request.asynchronous_correlation_value = kit_bytes(s, 14, 8);
-    kmip_poll_response answer = {0};
+    kmip_poll_response answer = KMIP_POLL_RESPONSE_INIT;
     return GO(s, "Poll", kmip_poll, &request, &answer);
 }
 
@@ -2667,7 +2667,7 @@ static bool process_unknown(session *s, const void *argument)
     (void)argument;
     kmip_process_request request = KMIP_PROCESS_REQUEST_INIT;
     request.asynchronous_correlation_value = kit_bytes(s, 14, 8);
-    kmip_process_response answer = {0};
+    kmip_process_response answer = KMIP_PROCESS_RESPONSE_INIT;
     return GO(s, "Process", kmip_process, &request, &answer);
 }
 
@@ -2676,7 +2676,7 @@ static bool query_asynchronous_requests(session *s, const void *argument)
     (void)argument;
     kmip_query_asynchronous_requests_request request =
         KMIP_QUERY_ASYNCHRONOUS_REQUESTS_REQUEST_INIT;
-    kmip_query_asynchronous_requests_response answer = {0};
+    kmip_query_asynchronous_requests_response answer = KMIP_QUERY_ASYNCHRONOUS_REQUESTS_RESPONSE_INIT;
     return GO(s, "Query Asynchronous Requests", kmip_query_asynchronous_requests, &request,
               &answer);
 }
@@ -2689,7 +2689,7 @@ static bool notify_from_client(session *s, const void *argument)
     kmip_notify_request request = KMIP_NOTIFY_REQUEST_INIT;
     request.unique_identifier.text = "kmipkit-interop-notify";
     request.attributes = attributes;
-    kmip_notify_response answer = {0};
+    kmip_notify_response answer = KMIP_NOTIFY_RESPONSE_INIT;
     return GO(s, "Notify", kmip_notify, &request, &answer);
 }
 
@@ -2701,7 +2701,7 @@ static bool put_from_client(session *s, const void *argument)
     request.put_function = KMIP_PUT_FUNCTION_NEW;
     request.object =
         kit_symmetric_key(s, kit_bytes(s, 15, 16), KMIP_CRYPTOGRAPHIC_ALGORITHM_AES, 128);
-    kmip_put_response answer = {0};
+    kmip_put_response answer = KMIP_PUT_RESPONSE_INIT;
     return GO(s, "Put", kmip_put, &request, &answer);
 }
 
@@ -2710,7 +2710,7 @@ static bool set_endpoint_role(session *s, const void *argument)
     (void)argument;
     kmip_set_endpoint_role_request request = KMIP_SET_ENDPOINT_ROLE_REQUEST_INIT;
     request.endpoint_role = KMIP_ENDPOINT_ROLE_SERVER;
-    kmip_set_endpoint_role_response answer = {0};
+    kmip_set_endpoint_role_response answer = KMIP_SET_ENDPOINT_ROLE_RESPONSE_INIT;
     bool agreed = GO(s, "Set Endpoint Role", kmip_set_endpoint_role, &request, &answer);
     /* If the server agreed, the connection is now the other way
      * round. */
@@ -2726,7 +2726,7 @@ static bool pkcs11_initialize(session *s, const void *argument)
     enum { C_INITIALIZE = 1 };
     kmip_pkcs11_request request = KMIP_PKCS11_REQUEST_INIT;
     request.function = C_INITIALIZE;
-    kmip_pkcs11_response answer = {0};
+    kmip_pkcs11_response answer = KMIP_PKCS11_RESPONSE_INIT;
     return GO(s, "PKCS#11", kmip_pkcs11, &request, &answer);
 }
 
@@ -2736,7 +2736,7 @@ static bool interop_begin(session *s, const void *argument)
     kmip_interop_request request = KMIP_INTEROP_REQUEST_INIT;
     request.interop_function = KMIP_INTEROP_FUNCTION_BEGIN;
     request.interop_identifier = "kmipkit-interop";
-    kmip_interop_response answer = {0};
+    kmip_interop_response answer = KMIP_INTEROP_RESPONSE_INIT;
     return GO(s, "Interop", kmip_interop, &request, &answer);
 }
 
@@ -2756,7 +2756,7 @@ static bool re_provision(session *s, const void *argument)
                   kmip_item_bytes(KMIP_TAG_CERTIFICATE_REQUEST_VALUE, der.data, der.len));
     kmip_re_provision_request request = KMIP_RE_PROVISION_REQUEST_INIT;
     request.certificate_request = certificate_request;
-    kmip_re_provision_response answer = {0};
+    kmip_re_provision_response answer = KMIP_RE_PROVISION_RESPONSE_INIT;
     return GO(s, "Re-Provision", kmip_re_provision, &request, &answer);
 }
 

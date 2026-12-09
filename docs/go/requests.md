@@ -355,6 +355,17 @@ func whatTheServerSaid(ctx context.Context, client *kmipkit.Client, id string) e
 }
 ```
 
+`AsyncPool.SendRaw` does the same through an asynchronous pool, with the
+same guarantee, and `AsyncPool.GoRaw` without waiting: the `Pending` it
+returns has the payload in `Payload` when it is sent on its channel.
+
+The names follow those of the pool's other calls: `Go` sends without
+waiting and `Send` waits for it, so `GoRaw` is the raw `Go` and `SendRaw`
+the raw `Send`. C has one function for both, `kmip_async_send_raw`, as it
+has `kmip_async_send_with` for `Go` and `Send`; a message or a hint of the
+library that names it reads `AsyncPool.GoRaw` in Go, the call that is
+the same as the C one (it gives a completion, not an answer).
+
 ## Names
 
 Tags, enumeration values and mask bits are typed constants, generated from

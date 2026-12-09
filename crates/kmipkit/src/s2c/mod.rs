@@ -95,6 +95,7 @@ pub trait Handler {
 /// Why a request of the server is refused: what the response carries as
 /// *Result Reason* and *Result Message*.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Refusal {
     /// *Result Reason*.
     pub reason: ResultReason,
@@ -114,6 +115,7 @@ impl Refusal {
 
 /// The response to a request message, and the role this end has after it.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Reply {
     /// The encoded response message.
     pub message: Vec<u8>,
@@ -125,6 +127,7 @@ pub struct Reply {
 
 /// Why [`serve`] returned.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum End {
     /// The server closed the connection.
     Closed,

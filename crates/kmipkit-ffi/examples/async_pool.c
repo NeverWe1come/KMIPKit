@@ -145,7 +145,9 @@ static kmip_status example(struct progress *progress, kmip_error **error)
      * means the same. The first connection is opened now, to agree with the
      * server on the version of KMIP.
      */
-    kmip_retry retry = {.attempts = 3, .delay_ms = 100};
+    kmip_retry retry = KMIP_RETRY_INIT;
+    retry.attempts = 3;
+    retry.delay_ms = 100;
     kmip_options options = common_options();
     options.retry = &retry;
     kmip_async_pool *pool = NULL;

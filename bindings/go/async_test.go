@@ -71,3 +71,62 @@ func TestAsync(t *testing.T) {
 	_, err = pool.Get(soon, ask)
 	expect(t, errors.Is(err, context.Canceled), "cancelled")
 }
+
+// A raw send through the pool gives the payload as the server sent it: the
+// attribute the server of the test writes against KMIP (a Short Unique
+// Identifier as a Text String) is there, whether nobody, the call or the
+// pool's settings say to keep such attributes apart.
+func TestAsyncSendRaw(t *testing.T) {
+	s := needServer(t)
+	client, err := kmipkit.Connect(s.options())
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	id := createKey(t, client, "go-async-raw")
+	client.Close()
+	pool, err := kmipkit.NewAsyncPool(s.options(), 2)
+	if err != nil {
+		t.Fatalf("asynchronous pool: %v", err)
+	}
+	defer pool.Close()
+	keptOptions := s.options()
+	keptOptions.UnreadableAttributes = kmipkit.UnreadableAttributesKeep
+	kept, err := kmipkit.NewAsyncPool(keptOptions, 1)
+	if err != nil {
+		t.Fatalf("asynchronous pool that keeps: %v", err)
+	}
+	defer kept.Close()
+
+	attributesOf := &kmipkit.GetAttributesRequest{UniqueIdentifier: kmipkit.TextID(id)}
+	keep := &kmipkit.CallOptions{UnreadableAttributes: kmipkit.UnreadableAttributesKeep}
+	done := make(chan *kmipkit.Pending, 3)
+	for _, sent := range []struct {
+		pool    *kmipkit.AsyncPool
+		options *kmipkit.CallOptions
+	}{{pool, nil}, {pool, keep}, {kept, nil}} {
+		_, err := sent.pool.GoRaw(attributesOf, sent.options, done)
+		expect(t, err == nil, fmt.Sprint("go raw: ", err))
+	}
+	for range 3 {
+		pending := <-done
+		expect(t, pending.Err == nil && pending.Payload != nil &&
+			pending.Payload.Tag == kmipkit.TagResponsePayload, fmt.Sprint("raw payload: ", pending.Err))
+		if pending.Payload == nil {
+			continue
+		}
+		shortID := pending.Payload.Child(kmipkit.TagAttributes).Child(kmipkit.TagShortUniqueIdentifier)
+		expect(t, shortID != nil && shortID.Type == kmipkit.ItemTypeTextString, "raw keeps every attribute")
+	}
+	// A typed answer does set it apart.
+	read, err := kept.GetAttributes(ctx, attributesOf)
+	expect(t, err == nil && len(read.UnreadAttributes) == 1, fmt.Sprint("typed sets it apart: ", err))
+
+	payload, err := pool.SendRaw(ctx, &kmipkit.GetRequest{UniqueIdentifier: kmipkit.TextID(id)}, nil)
+	expect(t, err == nil && payload.Child(kmipkit.TagSymmetricKey) != nil, fmt.Sprint("send raw: ", err))
+	_, err = pool.SendRaw(ctx, &kmipkit.GetRequest{UniqueIdentifier: kmipkit.TextID("no-such-object")}, nil)
+	expect(t, errors.Is(err, kmipkit.StatusServer), "raw refused")
+	_, err = pool.SendRaw(ctx, &kmipkit.GetRequest{UniqueIdentifier: kmipkit.ID{Kind: 77}}, nil)
+	expect(t, errors.Is(err, kmipkit.StatusInvalidArgument), "unreadable request")
+	_, err = pool.Destroy(ctx, &kmipkit.DestroyRequest{UniqueIdentifier: kmipkit.TextID(id)})
+	expect(t, err == nil, "destroy")
+}

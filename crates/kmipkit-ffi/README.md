@@ -6,9 +6,9 @@ KMIP server create, store, hand out and use keys, certificates and secrets;
 the Java, Python and Go bindings of this repository are built on it.
 
 ```c
-kmip_get_request request = KMIP_GET_REQUEST_INIT;   /* a request starts from its macro */
+kmip_get_request request = KMIP_GET_REQUEST_INIT;   /* a request starts from its macro, */
 request.unique_identifier.text = key;
-kmip_get_response response = {0};                   /* a response, from zero */
+kmip_get_response response = KMIP_GET_RESPONSE_INIT; /* a response too */
 if (kmip_get(client, &request, &response, &error) == KMIP_STATUS_OK) {
     printf("%s\n", kmip_value_name(KMIP_TAG_OBJECT_TYPE, response.object_type));
 } else {

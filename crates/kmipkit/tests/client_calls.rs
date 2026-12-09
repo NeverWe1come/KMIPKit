@@ -471,10 +471,10 @@ fn errors_say_what_may_fix_them() {
     );
     let unread = Error::DecodeText {
         encoding: transport::Encoding::Json,
-        error: kmipkit::codec::Error {
-            path: "ResponseMessage/BatchItem/ResponsePayload/OpaqueObject/OpaqueDataType".into(),
-            message: "no enumeration names are known for this tag".into(),
-        },
+        error: kmipkit::codec::Error::new(
+            "ResponseMessage/BatchItem/ResponsePayload/OpaqueObject/OpaqueDataType",
+            "no enumeration names are known for this tag",
+        ),
     };
     assert_eq!(
         unread.to_string(),

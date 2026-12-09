@@ -34,6 +34,7 @@ public record ProcessResponse(
 
     /** The layout of {@code kmip_process_response}. */
     static final StructLayout LAYOUT = Layouts.struct("kmip_process_response",
+        JAVA_LONG.withName("size"),
         ADDRESS.withName("owner"),
         Structs.KMIP_BYTES.withName("asynchronous_correlation_value"),
         Structs.KMIP_BYTES.withName("raw_ttlv"),

@@ -108,7 +108,9 @@ and with which certificate, not where the server is:
 | `KMIP_CERT`, `KMIP_KEY` | PEM files with the certificate it presents and its key. | required |
 | `KMIP_CA` | PEM file with the authority that signed the certificates of the servers to accept. | required |
 
-It runs until it is stopped ([answering the server](../../../docs/c/server-requests.md)).
+It runs until it is stopped: five minutes with no server is
+`KMIP_STATUS_TIMEOUT`, after which it accepts again, and
+`KMIP_STATUS_LISTENER_CLOSED` ends it ([answering the server](../../../docs/c/server-requests.md)).
 
 Every example removes what it creates. When one fails it prints the kind of
 error and what happened, the reason the server gave if it was the server
@@ -123,9 +125,9 @@ example.
 What the header says at its top is all there is to know; the examples show
 it at work:
 
-- A request is a structure that starts from its `_INIT` macro; a response is
-  a structure that starts at zero and is freed with `kmip_response_free`,
-  whether the call filled it or not.
+- A request is a structure that starts from its `_INIT` macro; so is a
+  response, which is freed with `kmip_response_free` whether the call filled
+  it or not.
 - A function that can fail returns a `kmip_status` and leaves the details in
   a `kmip_error`, freed with `kmip_error_free`.
 - The attributes of an object are a list (`kmip_attributes`). A structure of

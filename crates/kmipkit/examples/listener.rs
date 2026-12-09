@@ -25,7 +25,7 @@ use kmipkit::protocol::operations::{NotifyRequest, PutRequest};
 use kmipkit::s2c::{self, Handler, Refusal};
 use kmipkit::spec::Enumeration;
 use kmipkit::transport;
-use kmipkit::transport::listener::{Listener, ListenerConfig};
+use kmipkit::transport::listener::{self, Listener, ListenerConfig};
 
 /// What this program does with what a server sends: it prints it. A real
 /// one would store the object, or drop its copy of what changed.
@@ -87,11 +87,16 @@ fn run() -> Result<(), transport::Error> {
     loop {
         let mut connection = match listener.accept() {
             Ok(connection) => connection,
+            // Nobody connected in the accept timeout (5 minutes unless told
+            // otherwise): not a failure, accept again.
+            Err(error) if listener::is_accept_timeout(&error) => continue,
             // A peer that was not accepted: the listener is still usable.
             Err(transport::Error::Handshake(reason)) => {
                 eprintln!("not accepted: {reason}");
                 continue;
             }
+            // `listener.close()`, from another thread: the end.
+            Err(transport::Error::ListenerClosed) => return Ok(()),
             Err(error) => return Err(error),
         };
         println!("connection from {}", connection.peer_addr()?);

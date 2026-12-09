@@ -137,7 +137,7 @@ impl kmip_error {
 
 /// What the library's hints call by its Rust name, and what the header
 /// calls it. The longer names come first: one may contain another.
-const NAMES_IN_C: [(&str, &str); 28] = [
+const NAMES_IN_C: [(&str, &str); 30] = [
     (
         "`.mask_names(MaskNames::Number)`",
         "`mask_names = KMIP_MASK_NAMES_NUMBER` in `kmip_options` or `kmip_call`",
@@ -187,6 +187,11 @@ const NAMES_IN_C: [(&str, &str); 28] = [
         "`ListenerConfig::key_passphrase`",
         "`kmip_listener_options.key_passphrase`",
     ),
+    (
+        "`ListenerConfig::accept_timeout`",
+        "`kmip_listener_options.accept_timeout_ms`",
+    ),
+    ("`Listener::close`", "`kmip_listener_close`"),
     ("`TlsConfig`", "`kmip_options`"),
     ("`identity_files`", "`certificate_file` and `key_file`"),
     ("`max_delay`", "`max_delay_ms`"),
@@ -395,6 +400,7 @@ mod tests {
             Error::Transport(transport::Error::Configuration(
                 "cannot decrypt the private key with the passphrase: bad decrypt".into(),
             )),
+            Error::Transport(transport::Error::ListenerClosed),
         ];
         let mut hints = 0;
         for failure in failures {
@@ -414,7 +420,7 @@ mod tests {
                 assert!(!hint.contains(rust), "{rust} in: {hint}");
             }
         }
-        assert!(hints >= 11, "{hints} hints");
+        assert!(hints >= 12, "{hints} hints");
     }
 
     /// A connection refused, or a host without an address: nothing left.

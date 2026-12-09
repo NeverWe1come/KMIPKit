@@ -30,10 +30,19 @@ under the table says so.
 | [0020](0020-the-bindings.md) | The bindings: a generated layer and a small runtime over the C ABI | Accepted |
 | [0021](0021-versions-and-releases.md) | Versions and releases: one line per package, an ABI number, tags made by CI | Accepted |
 | [0022](0022-server-profiles-and-settings-precedence.md) | Server profiles, and the settings of a call before the connection's | Accepted |
+| [0023](0023-listener-close-sized-outputs-non-exhaustive.md) | A listener can be closed and waits 5 minutes; every structure starts with its size; types that grow are non-exhaustive | Accepted |
 
 No record has been superseded. [0022](0022-server-profiles-and-settings-precedence.md)
 amends [0017](0017-client-decisions-are-settings.md): a call may make the
 decisions that concern only its own message.
+[0023](0023-listener-close-sized-outputs-non-exhaustive.md) amends
+[0019](0019-the-c-abi.md) and [0021](0021-versions-and-releases.md)
+(every structure a pointer is passed to starts with `size`: responses,
+`kmip_buffer`, the lent structures, `kmip_retry`, `kmip_vendor`,
+`kmip_transport` and `kmip_handler` too)
+and rule 4 of [0015](0015-async-is-a-second-client.md) (more types are
+`#[non_exhaustive]`), and applies [0017](0017-client-decisions-are-settings.md)
+to the listener's accept timeout (5 minutes by default).
 
 ## By question
 
@@ -45,9 +54,10 @@ decisions that concern only its own message.
 | How are three KMIP versions one code base? | [0004](0004-generic-enums-with-version-metadata.md), [0006](0006-request-response-per-operation.md) |
 | What does the library do with a server that is not strict? | [0013](0013-standard-first-flexible-on-request.md), [0022](0022-server-profiles-and-settings-precedence.md), [0012](0012-vendor-extensions.md), [0016](0016-verification-is-its-own-project.md) |
 | What happens to a request when the connection drops? | [0014](0014-connections-reconnect-retry-pool.md) |
+| How does a program stop a listener? | [0023](0023-listener-close-sized-outputs-non-exhaustive.md) |
 | How are secrets handled in memory? | [0011](0011-erase-secrets-with-zeroize.md) |
 | How do the asynchronous client, C and the other languages relate to the Rust library? | [0007](0007-synchronous-first-io-free-core.md), [0015](0015-async-is-a-second-client.md), [0019](0019-the-c-abi.md), [0020](0020-the-bindings.md) |
-| What is stable? | [0018](0018-errors-have-a-kind-with-a-number.md), [0017](0017-client-decisions-are-settings.md), [0021](0021-versions-and-releases.md), and [governance](../evaluating/governance.md#stability) |
+| What is stable? | [0018](0018-errors-have-a-kind-with-a-number.md), [0017](0017-client-decisions-are-settings.md), [0021](0021-versions-and-releases.md), [0023](0023-listener-close-sized-outputs-non-exhaustive.md), and [governance](../evaluating/governance.md#stability) |
 | How are versions numbered, and how is a release made? | [0021](0021-versions-and-releases.md), [releases](../releases.md) |
 | How are changes made and reviewed? | [0009](0009-commit-directly-to-master.md) |
 
@@ -70,6 +80,10 @@ Not changes of a decision, but things an old record could not know:
   cipher suites follow the profile strictly. It is still open: the default
   is OpenSSL's, and a program can set its own
   ([configuration.md](../configuration.md#what-is-accepted)).
+- [0018](0018-errors-have-a-kind-with-a-number.md) counts twelve kinds.
+  There are thirteen: `ListenerClosed` (13) was added with
+  [0023](0023-listener-close-sized-outputs-non-exhaustive.md), with the
+  next number, as 0018 says.
 - [0016](0016-verification-is-its-own-project.md) describes one
   verification program. There are five, one per language
   ([`verifications/`](../../verifications/README.md)).

@@ -34,6 +34,7 @@ public record SetEndpointRoleResponse(
 
     /** The layout of {@code kmip_set_endpoint_role_response}. */
     static final StructLayout LAYOUT = Layouts.struct("kmip_set_endpoint_role_response",
+        JAVA_LONG.withName("size"),
         ADDRESS.withName("owner"),
         JAVA_INT.withName("endpoint_role"),
         Structs.KMIP_BYTES.withName("raw_ttlv"),

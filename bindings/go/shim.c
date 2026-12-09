@@ -27,13 +27,17 @@ kmip_status kmipkit_go_set_trace(kmip_client *client, uintptr_t handle, kmip_err
 kmip_status kmipkit_go_client_over(uintptr_t handle, uint32_t version, kmip_client **client,
                                    kmip_error **error)
 {
-    kmip_transport transport = {(void *)handle, kmipkit_go_exchange, kmipkit_go_close};
+    kmip_transport transport = KMIP_TRANSPORT_INIT;
+    transport.user = (void *)handle;
+    transport.exchange = kmipkit_go_exchange;
+    transport.close = kmipkit_go_close;
     return kmip_client_over(&transport, version, client, error);
 }
 
 void kmipkit_go_handler(kmip_handler *handler, uintptr_t handle, int on_put, int on_notify,
                         int on_query)
 {
+    handler->size = sizeof *handler;
     handler->user = (void *)handle;
     handler->on_put = on_put ? kmipkit_go_on_put : NULL;
     handler->on_notify = on_notify ? kmipkit_go_on_notify : NULL;
@@ -79,6 +83,14 @@ kmip_status kmipkit_go_async_send(const kmip_async_pool *pool, uint32_t operatio
 {
     return kmip_async_send_with(pool, operation, request, call, kmipkit_go_completion,
                                 (void *)handle, error);
+}
+
+kmip_status kmipkit_go_async_send_raw(const kmip_async_pool *pool, uint32_t operation,
+                                      const void *request, const kmip_call *call,
+                                      uintptr_t handle, kmip_error **error)
+{
+    return kmip_async_send_raw(pool, operation, request, call, kmipkit_go_completion,
+                               (void *)handle, error);
 }
 
 kmip_status kmipkit_go_async_batch_send(const kmip_async_pool *pool, kmip_batch *batch,

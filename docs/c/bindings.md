@@ -48,12 +48,13 @@ generic function with the number of the operation:
 | `kmip_batch_get_<operation>` | `kmip_batch_get(results, receipt, operation, &response, &error)` | |
 | `kmip_async_<operation>` | `kmip_async_send(pool, operation, &request, completion, user, &error)` | |
 | The same with a `kmip_call` | `kmip_async_send_with(pool, operation, &request, &call, completion, user, &error)` | |
+| The payload unread, without waiting | `kmip_async_send_raw(pool, operation, &request, &call, completion, user, &error)` | The completion's `response` is a `const kmip_item *`. |
 
 ```c
 /* What kmip_get(client, &request, &response, &error) is. */
 kmip_get_request request = KMIP_GET_REQUEST_INIT;
 request.unique_identifier.text = key;
-kmip_get_response response = {0};
+kmip_get_response response = KMIP_GET_RESPONSE_INIT;
 kmip_status status = kmip_send(client, KMIP_OPERATION_GET, &request, &response, &error);
 kmip_response_free(&response);
 ```
@@ -63,10 +64,12 @@ operation number to say which structures they are. A binding that gives
 the response structure of another operation corrupts memory; the
 generated code of the three bindings pairs them by construction.
 
-`kmip_request_validate`, `kmip_request_preview` and `kmip_send_raw` take
-the same operation number and request, and `kmip_response_free` takes any
-response: every response structure starts with `owner`, which is what it
-frees.
+`kmip_request_validate`, `kmip_request_preview`, `kmip_send_raw` and
+`kmip_async_send_raw` take the same operation number and request, and
+`kmip_response_free` takes any response: every response structure starts
+with `size` and then `owner`, which is what it frees. A binding allocates
+a response with `size` set to the `sizeof` of its layout, as the `_INIT`
+macro does; the library writes only the fields that fit in it.
 
 ## The layout of the structures
 
@@ -87,16 +90,20 @@ checks they are what the Rust source generates.
 | `kmip_id`, `kmip_data` | A text or a number, with a `kind` that says which ([identifiers](messages.md#identifiers-kmip_id), [data](messages.md#data-kmip_data)). |
 | `kmip_u32_list`, `kmip_text_list`... | `{ items; size_t count; }` ([lists](messages.md#lists)). |
 | An optional number | A pointer to one; null is absent. |
-| `size` (first field) | Of every request, `kmip_options`, `kmip_listener_options`, `kmip_call` and `kmip_naming`. The binding sets it to the size of the structure as its own layout has it, as the `_INIT` macro does in C. |
-| `owner` (first field) | Of every response: what its other fields point into, freed by `kmip_response_free`. |
+| `size` (first field) | Of every structure passed by pointer (the values inside a structure, `kmip_bytes`, `kmip_id`, `kmip_data`, the lists, have none): every request and response, `kmip_buffer`, `kmip_options`, `kmip_listener_options`, `kmip_call`, `kmip_naming`, `kmip_settings`, `kmip_retry`, `kmip_vendor` (each element of a list), `kmip_transport`, `kmip_handler`, and the lent `kmip_event` and `kmip_profile_entry`. The binding sets it, in what it gives the library, to the size of the structure as its own layout has it, as the `_INIT` macro does in C; in what the library lends, the library has set it. |
+| `owner` (second field, after `size`) | Of every response: what its other fields point into, freed by `kmip_response_free`. |
 
 **What `size` buys.** The library reads only `size` bytes of a structure
-that has it and takes the rest as zero, which means "not given". So a
+that has it and takes the rest as zero, which means "not given", and
+writes only the fields of a response or a buffer that fit in `size`. So a
 binding generated against an older header keeps working with a newer
-library, as long as only fields at the end were added. Responses, and the
-structures of functions (`kmip_transport`, `kmip_handler`), have no `size`
-and are written whole: a field added to one of them is a change of the
-ABI, and `KMIP_ABI_VERSION` changes with it. So a binding checks the ABI
+library, as long as only fields at the end were added. A `size` of 0, or
+one too small for what the library must write, is
+`KMIP_STATUS_INVALID_ARGUMENT`: a binding that forgets to set it fails at
+once rather than corrupting memory. The values held inside a structure
+(`kmip_bytes`, `kmip_id`, `kmip_data`, the lists) have no `size`: a field
+added to one of them is a change of the ABI, and `KMIP_ABI_VERSION`
+changes with it. So a binding checks the ABI
 when it loads the library, and works with the release of the headers it
 was generated against or a newer one of the same ABI
 ([releases](../releases.md#the-abi-of-the-c-library),
@@ -168,7 +175,7 @@ must live](safety.md#callbacks-and-how-long-they-must-live)).
 
 ## Errors and their words
 
-A status is a number that does not change meaning: 1 to 12 are the kinds
+A status is a number that does not change meaning: 1 to 13 are the kinds
 of error of every language, 100 and 101 the ABI's own
 ([every status](errors.md#every-status)). A binding maps them to its
 language's errors and keeps the number, the message, the hint, whether

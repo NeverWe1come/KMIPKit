@@ -43,8 +43,8 @@ static kmip_status example(kmip_client *client, const char *key, kmip_error **er
     const char context[] = "customer 42";
     const char other_context[] = "customer 43";
 
-    kmip_encrypt_response encrypted = {0};
-    kmip_decrypt_response decrypted = {0};
+    kmip_encrypt_response encrypted = KMIP_ENCRYPT_RESPONSE_INIT;
+    kmip_decrypt_response decrypted = KMIP_DECRYPT_RESPONSE_INIT;
 
     kmip_encrypt_request encrypt = KMIP_ENCRYPT_REQUEST_INIT;
     encrypt.unique_identifier.text = key;

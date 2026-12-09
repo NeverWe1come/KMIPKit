@@ -13,22 +13,27 @@ use std::thread;
 use kmipkit::Error;
 use kmipkit::aio::Pool;
 use kmipkit::protocol::operations::{Operation, Response};
+use kmipkit::ttlv::Ttlv;
 use tokio::runtime::{Builder, Handle};
 use tokio::sync::oneshot;
 
 use crate::batch::{self, kmip_batch, kmip_batch_results};
 use crate::client::{self, kmip_options};
 use crate::convert::Context;
+use crate::item::kmip_item;
 use crate::memory::kmip_owner;
 use crate::operations::{self, Asked, Structure, Visitor, kmip_call};
 use crate::status::{Failure, KMIP_STATUS_OK, guard, kmip_error, kmip_status};
 
 /// Called when a request is answered, on the thread of the pool, with the
 /// `user` given with the request: `status` says how it went; if it went
-/// well `response` points to the response structure of the operation, and
-/// if not `error` has the details. Both live only during the call: what is
-/// to be kept is copied (`kmip_error_clone` for the error), and nothing is
-/// freed. `user` must stay valid until the function has been called.
+/// well `response` points to the response structure of the operation (a
+/// `const kmip_item *`, the payload, for `kmip_async_send_raw`), and if
+/// not `error` has the details. Both live only during the call: what is
+/// to be kept is copied (`kmip_item_clone` for a payload,
+/// `kmip_error_clone` for the error), and nothing is freed. A response
+/// structure has its `size` set by the library. `user` must stay valid
+/// until the function has been called.
 pub type kmip_completion =
     Option<unsafe extern "C" fn(*mut c_void, kmip_status, *const c_void, *const kmip_error)>;
 
@@ -136,6 +141,18 @@ impl Completion<Callback> {
                 (self.function)(self.user, KMIP_STATUS_OK, response.cast(), std::ptr::null());
             },
             Err(failure) => self.fail(failure),
+        }
+    }
+
+    fn complete_raw(self, result: Result<Ttlv, Error>) {
+        match result {
+            // SAFETY: the function the caller gave, with the user it gave;
+            // the payload lives until it returns.
+            Ok(payload) => unsafe {
+                let payload: *const kmip_item = &payload;
+                (self.function)(self.user, KMIP_STATUS_OK, payload.cast(), std::ptr::null());
+            },
+            Err(error) => self.fail(Failure::from(error)),
         }
     }
 }
@@ -253,6 +270,8 @@ struct Launch<'a> {
     request: *const c_void,
     call: *const kmip_call,
     completion: Completion<Callback>,
+    /// The payload as the server sent it, not the response structure.
+    raw: bool,
 }
 
 impl Visitor for Launch<'_> {
@@ -271,12 +290,21 @@ impl Visitor for Launch<'_> {
             unsafe { operations::called::<Rq>(self.request, self.call, context) }?;
         let (connections, completion) = (self.pool.pool.clone(), self.completion);
         let flight = self.pool.in_flight.one_more();
+        let raw = self.raw;
         self.pool.runtime.spawn(async move {
-            let result = async {
-                let mut client = connections.get().await?;
-                client.send_with(&request, &call.options).await
-            };
-            completion.complete::<Rs>(result.await, context);
+            if raw {
+                let result = async {
+                    let mut client = connections.get().await?;
+                    client.send_raw(&request, &call.options).await
+                };
+                completion.complete_raw(result.await);
+            } else {
+                let result = async {
+                    let mut client = connections.get().await?;
+                    client.send_with(&request, &call.options).await
+                };
+                completion.complete::<Rs>(result.await, context);
+            }
             drop(flight);
         });
         Ok(())
@@ -324,6 +352,69 @@ pub unsafe extern "C" fn kmip_async_send_with(
     user: *mut c_void,
     error: *mut *mut kmip_error,
 ) -> kmip_status {
+    // SAFETY: the caller's promises, passed on.
+    unsafe {
+        launch(
+            pool_pointer,
+            operation,
+            request,
+            call,
+            completion,
+            user,
+            false,
+            error,
+        )
+    }
+}
+
+/// `kmip_send_raw` without waiting: sends a request as
+/// `kmip_async_send_with` does, and `completion` receives the payload of
+/// the response as the server sent it, without reading it, as its
+/// `response`: a `const kmip_item *` (a *Response Payload* item with its
+/// fields) that lives only during the call; `kmip_item_clone` keeps it.
+/// Nothing is taken out of the payload or rewritten:
+/// `KMIP_UNREADABLE_ATTRIBUTES_KEEP` does not set attributes apart here,
+/// whether the call, the pool or its profile says it; the settings of JSON
+/// and XML still say how the message is written and read. A refusal of the
+/// server is an error as always. `call` may be null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_async_send_raw(
+    pool_pointer: *const kmip_async_pool,
+    operation: u32,
+    request: *const c_void,
+    call: *const kmip_call,
+    completion: kmip_completion,
+    user: *mut c_void,
+    error: *mut *mut kmip_error,
+) -> kmip_status {
+    // SAFETY: the caller's promises, passed on.
+    unsafe {
+        launch(
+            pool_pointer,
+            operation,
+            request,
+            call,
+            completion,
+            user,
+            true,
+            error,
+        )
+    }
+}
+
+/// # Safety
+/// As the functions above.
+#[allow(clippy::too_many_arguments)]
+unsafe fn launch(
+    pool_pointer: *const kmip_async_pool,
+    operation: u32,
+    request: *const c_void,
+    call: *const kmip_call,
+    completion: kmip_completion,
+    user: *mut c_void,
+    raw: bool,
+    error: *mut *mut kmip_error,
+) -> kmip_status {
     guard(error, || {
         let pool = pool(pool_pointer)?;
         let function =
@@ -335,6 +426,7 @@ pub unsafe extern "C" fn kmip_async_send_with(
                 request,
                 call,
                 completion: Completion { function, user },
+                raw,
             },
         )?
     })

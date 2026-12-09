@@ -148,7 +148,7 @@ func Respond(h *Handler, request []byte) (reply []byte, role EndpointRole, err e
 		a := newArena()
 		defer a.free()
 		message := a.bytes(nonNil(request))
-		var out C.kmip_buffer
+		out := newBuffer()
 		var after C.uint32_t
 		var failure *C.kmip_error
 		if status := C.kmip_respond(handler, message, &out, &after, &failure); status != C.KMIP_STATUS_OK {
@@ -202,8 +202,9 @@ type ListenerOptions struct {
 	Timeout time.Duration
 	// AcceptTimeout is how long Accept waits for a server to connect before
 	// it fails with an error of kind StatusTimeout (no other failure of
-	// Accept has that kind); the listener is still usable. 0, the default,
-	// or negative: for as long as it takes.
+	// Accept has that kind); the listener is still usable: a loop that
+	// serves accepts again. 0, the default: 5 minutes; negative: for as
+	// long as it takes. Close interrupts the wait either way.
 	AcceptTimeout time.Duration
 	// MaxMessageSize is the largest message accepted. 0: the default;
 	// negative is refused.
@@ -219,6 +220,28 @@ type ListenerOptions struct {
 
 // Listener is a port servers connect to. It can be used by several
 // goroutines at once.
+//
+// Accept waits for ListenerOptions.AcceptTimeout (5 minutes unless told
+// otherwise) and then fails with an error of kind StatusTimeout: nothing is
+// wrong, and a loop that serves accepts again. Close, from any goroutine,
+// interrupts an Accept that waits within a few milliseconds: it fails with
+// an error of kind StatusListenerClosed, and so does every Accept after it,
+// which is where such a loop ends:
+//
+//	for {
+//		connection, err := listener.Accept()
+//		if errors.Is(err, kmipkit.StatusTimeout) {
+//			continue // nobody connected in the accept timeout: accept again
+//		}
+//		if errors.Is(err, kmipkit.StatusListenerClosed) {
+//			return nil // another goroutine closed it: the end
+//		}
+//		if err != nil {
+//			return err
+//		}
+//		_, err = connection.Serve(handler)
+//		connection.Close()
+//	}
 type Listener struct {
 	mu       sync.RWMutex
 	listener *C.kmip_listener
@@ -278,14 +301,16 @@ func (l *Listener) Port() uint16 {
 }
 
 // Accept waits for a server to connect and does the TLS handshake with it.
-// It waits for as long as no one connects, or for ListenerOptions.AcceptTimeout
-// and then fails with an error of kind StatusTimeout, after which the
-// listener is still usable; Close waits for it (see Close).
+// It waits for ListenerOptions.AcceptTimeout (5 minutes by default) and then
+// fails with an error of kind StatusTimeout, after which the listener is
+// still usable: accept again. Once the listener is closed, before or while
+// this waits, it fails with an error of kind StatusListenerClosed: the end
+// of accepting.
 func (l *Listener) Accept() (*Connection, error) {
 	l.mu.RLock()
 	defer l.mu.RUnlock()
 	if l.listener == nil {
-		return nil, errClosed("listener")
+		return nil, errListenerClosed()
 	}
 	var connection *C.kmip_connection
 	var failure *C.kmip_error
@@ -297,17 +322,19 @@ func (l *Listener) Accept() (*Connection, error) {
 	return c, nil
 }
 
-// Close stops listening. Closing twice does nothing.
-//
-// Close waits for an Accept in progress to return, and Accept returns only
-// when something connects to the port or its AcceptTimeout passes: nothing
-// else interrupts it (ListenerOptions.Timeout counts only once a server is
-// connected). A program that stops accepting stops calling Accept: with an
-// AcceptTimeout, the goroutine that accepts looks after each timeout whether
-// it should stop; without one, the program wakes the Accept in progress by
-// connecting to Port itself (a TCP connection it closes at once: Accept
-// then fails with the handshake), before calling Close.
+// Close stops listening: an Accept that waits, in any goroutine, is
+// interrupted within a few milliseconds (it fails with an error of kind
+// StatusListenerClosed), Close waits for it to return, and the port is
+// released. Every Accept after it fails the same way. The connections
+// already accepted are not touched. Closing twice does nothing.
 func (l *Listener) Close() error {
+	// Interrupts the accepts in progress, which hold the read lock...
+	l.mu.RLock()
+	if l.listener != nil {
+		C.kmip_listener_close(l.listener)
+	}
+	l.mu.RUnlock()
+	// ...so that the write lock, which waits for them, is soon had.
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.listener != nil {
@@ -316,6 +343,18 @@ func (l *Listener) Close() error {
 		l.listener = nil
 	}
 	return nil
+}
+
+// errListenerClosed is what Accept on a closed listener fails with, as the
+// library says it.
+func errListenerClosed() *Error {
+	return &Error{
+		Kind:    StatusListenerClosed,
+		Message: "the listener was closed",
+		Hint: "the listener was closed (`Listener.Close`): stop accepting. " +
+			"To accept again, bind a new listener.",
+		NothingWasSent: true,
+	}
 }
 
 // Connection is a server that connected. Its methods take turns.
@@ -352,7 +391,7 @@ func (c *Connection) Peer() string {
 func (c *Connection) PeerCertificate() []byte {
 	var der []byte
 	_ = c.with(func(connection *C.kmip_connection) error {
-		var out C.kmip_buffer
+		out := newBuffer()
 		C.kmip_connection_peer_certificate(connection, &out)
 		der = takeBuffer(&out)
 		return nil

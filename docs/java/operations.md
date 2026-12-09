@@ -187,7 +187,7 @@ client.notify(new NotifyRequest()                                               
 |---|---|
 | Several requests in one message | `client.batch()` ([batches](batches.md)) |
 | Any request, with a `Call` (asynchronous indicator, vendor fields, the settings of that request) | `client.send(request, call)` ([a call](requests.md#more-than-the-fields-a-call)) |
-| A response the library does not read into a record | `client.sendRaw(request, call)` ([requests](requests.md#a-response-the-library-will-not-read)) |
+| A response the library does not read into a record | `client.sendRaw(request, call)`, `pool.sendRaw(request, call)` of an `AsyncPool` ([requests](requests.md#a-response-the-library-will-not-read)) |
 | A check or a preview without sending | `client.validateRequest(request)`, `client.previewRequest(request)` ([diagnostics](diagnostics.md#checking-and-seeing-a-request-before-sending-it)) |
 | The key of a managed object as bytes | `client.keyBytes(object)` ([keys](keys.md#getting-keys-in-and-out)) |
 | An identifier inside an item, typed for the connection's version | `client.uniqueIdentifier(tag, text)` ([items](requests.md#items-any-structure-of-kmip)) |

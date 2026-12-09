@@ -86,6 +86,13 @@ public enum ErrorKind {
     HTTP(12),
 
     /**
+     * The listener was closed ({@code kmip_listener_close}) before or while
+     * {@code kmip_listener_accept} waited for a server: not a failure, the end of accepting.
+     * Nothing was sent.
+     */
+    LISTENER_CLOSED(13),
+
+    /**
      * The caller gave something the ABI cannot use: a null pointer where one
      * is required, text that is not UTF-8, a number that names nothing.
      */

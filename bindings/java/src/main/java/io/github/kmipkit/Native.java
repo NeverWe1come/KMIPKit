@@ -31,7 +31,8 @@ final class Native {
 
     /**
      * Frees a buffer the library filled, erasing it first, and empties the
-     * structure. Null and an empty structure are accepted.
+     * structure. Null, a structure never filled and one whose {@code size} is not
+     * set are accepted.
      */
     static void kmip_buffer_free(MemorySegment buffer) {
         try {
@@ -759,8 +760,8 @@ final class Native {
 
     /**
      * Writes an item in one of the three encodings: the bytes of TTLV, or the
-     * UTF-8 text of JSON or XML (with no zero byte at the end). {@code out} is for
-     * the caller to free with {@code kmip_buffer_free}.
+     * UTF-8 text of JSON or XML (with no zero byte at the end). {@code out}, from
+     * {@code KMIP_BUFFER_INIT}, is for the caller to free with {@code kmip_buffer_free}.
      */
     static int kmip_item_encode(MemorySegment item, int encodingNumber, MemorySegment out, MemorySegment error) {
         try {
@@ -922,8 +923,9 @@ final class Native {
      * Material* of a Symmetric Key, a Secret Data, a key in PKCS #8... as long
      * as it is not wrapped. {@code object} is the item of a response ({@code object} of
      * Get, for example), {@code version} the one of the client that got it
-     * ({@code kmip_client_version}), and {@code out} receives a copy to free with
-     * {@code kmip_buffer_free}. Fails if the object has no such bytes.
+     * ({@code kmip_client_version}), and {@code out} (from {@code KMIP_BUFFER_INIT}) receives a
+     * copy to free with {@code kmip_buffer_free}. Fails if the object has no such
+     * bytes.
      */
     static int kmip_object_key_bytes(MemorySegment object, int version, MemorySegment out, MemorySegment error) {
         try {
@@ -1850,8 +1852,9 @@ final class Native {
     /**
      * Frees what a response structure points to and clears its {@code owner}. The
      * other fields are left as they were and must not be used afterwards.
-     * {@code response} is a pointer to any {@code kmip_*_response}; null, and a structure
-     * never filled whose {@code owner} is null, are accepted.
+     * {@code response} is a pointer to any {@code kmip_*_response}; null, a structure
+     * never filled (from its {@code _INIT} macro, or {@code {0}}) and one whose {@code size} is
+     * too small for the library to have filled it are accepted.
      */
     static void kmip_response_free(MemorySegment response) {
         try {
@@ -2174,6 +2177,31 @@ final class Native {
         }
     }
 
+    private static final MethodHandle KMIP_ASYNC_SEND_RAW =
+        Library.function("kmip_async_send_raw", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS));
+
+    /**
+     * {@code kmip_send_raw} without waiting: sends a request as
+     * {@code kmip_async_send_with} does, and {@code completion} receives the payload of
+     * the response as the server sent it, without reading it, as its
+     * {@code response}: a {@code const kmip_item *} (a <em>Response Payload</em> item with its
+     * fields) that lives only during the call; {@code kmip_item_clone} keeps it.
+     * Nothing is taken out of the payload or rewritten:
+     * {@code KMIP_UNREADABLE_ATTRIBUTES_KEEP} does not set attributes apart here,
+     * whether the call, the pool or its profile says it; the settings of JSON
+     * and XML still say how the message is written and read. A refusal of the
+     * server is an error as always. {@code call} may be null.
+     *
+     * Only in a library built with its feature {@code async} (the default).
+     */
+    static int kmip_async_send_raw(MemorySegment poolPointer, int operation, MemorySegment request, MemorySegment call, MemorySegment completion, MemorySegment user, MemorySegment error) {
+        try {
+            return (int) KMIP_ASYNC_SEND_RAW.invokeExact(poolPointer, operation, request, call, completion, user, error);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
     private static final MethodHandle KMIP_ASYNC_REQUEST_VALIDATE =
         Library.function("kmip_async_request_validate", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
 
@@ -2279,9 +2307,10 @@ final class Native {
 
     /**
      * The answer to one request message of a server, for whoever carries the
-     * messages on its own: {@code request} is the message in TTLV, {@code reply} receives
-     * the response (to free with {@code kmip_buffer_free}) and {@code role} (may be null)
-     * the role the client has after it, a {@code KMIP_ENDPOINT_ROLE_*}.
+     * messages on its own: {@code request} is the message in TTLV, {@code reply} (from
+     * {@code KMIP_BUFFER_INIT}) receives the response (to free with
+     * {@code kmip_buffer_free}) and {@code role} (may be null) the role the client has
+     * after it, a {@code KMIP_ENDPOINT_ROLE_*}.
      */
     static int kmip_respond(MemorySegment handlerPointer, MemorySegment request, MemorySegment reply, MemorySegment role, MemorySegment error) {
         try {
@@ -2327,14 +2356,15 @@ final class Native {
      * Waits for a server to connect and does the TLS handshake with it.
      * {@code connection} receives it, to free with {@code kmip_connection_free}.
      *
-     * It waits for as long as {@code accept_timeout_ms} of the options says, and
-     * then returns {@code KMIP_STATUS_TIMEOUT} (no other failure of this function
-     * has that status); the listener is still usable, and the next call waits
-     * again. Without {@code accept_timeout_ms} it waits for as long as it takes, and
-     * nothing interrupts it. The listener must not be freed while a thread
-     * waits here: a program that wants to stop such a thread sets
-     * {@code accept_timeout_ms}, or connects to the port itself, and frees the
-     * listener when the call has returned.
+     * It waits for as long as {@code accept_timeout_ms} of the options says (5
+     * minutes unless told otherwise), and then returns {@code KMIP_STATUS_TIMEOUT}
+     * (no other failure of this function has that status). That is not a
+     * failure: the listener is still usable, and a loop that serves servers
+     * calls this again. Once the listener is closed ({@code kmip_listener_close},
+     * or {@code kmip_listener_free} from another thread), a call that waits returns
+     * {@code KMIP_STATUS_LISTENER_CLOSED} within a few milliseconds, and so does
+     * every call after it: the end of accepting. A handshake already under
+     * way is finished first (it has the {@code timeout_ms} of the options).
      */
     static int kmip_listener_accept(MemorySegment listenerPointer, MemorySegment connection, MemorySegment error) {
         try {
@@ -2344,12 +2374,34 @@ final class Native {
         }
     }
 
+    private static final MethodHandle KMIP_LISTENER_CLOSE =
+        Library.function("kmip_listener_close", FunctionDescriptor.ofVoid(ADDRESS));
+
+    /**
+     * Closes the listener without freeing it: a {@code kmip_listener_accept} that
+     * waits, in any thread, returns {@code KMIP_STATUS_LISTENER_CLOSED} within a few
+     * milliseconds, and every call after it returns that at once. The
+     * connections already accepted are not touched. Closing twice does
+     * nothing; null is accepted. The port is released by {@code kmip_listener_free}.
+     */
+    static void kmip_listener_close(MemorySegment listenerPointer) {
+        try {
+            KMIP_LISTENER_CLOSE.invokeExact(listenerPointer);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
     private static final MethodHandle KMIP_LISTENER_FREE =
         Library.function("kmip_listener_free", FunctionDescriptor.ofVoid(ADDRESS));
 
     /**
-     * Stops listening, once no thread is inside {@code kmip_listener_accept} with
-     * it. Null is accepted.
+     * Stops listening and frees the listener. A thread waiting in
+     * {@code kmip_listener_accept} with it is interrupted first (that call returns
+     * {@code KMIP_STATUS_LISTENER_CLOSED}), and this waits for it to return. No
+     * thread may start {@code kmip_listener_accept} with the listener once this is
+     * called: to stop a thread that accepts in a loop, {@code kmip_listener_close},
+     * then wait for the thread, then free. Null is accepted.
      */
     static void kmip_listener_free(MemorySegment listener) {
         try {
@@ -2379,7 +2431,8 @@ final class Native {
 
     /**
      * The certificate the server presented, in DER, to tell servers apart;
-     * {@code out} (to free with {@code kmip_buffer_free}) is left empty if it gave none.
+     * {@code out} (from {@code KMIP_BUFFER_INIT}, to free with {@code kmip_buffer_free}) is left
+     * empty if it gave none, and as it was if its {@code size} is not set.
      */
     static void kmip_connection_peer_certificate(MemorySegment connectionPointer, MemorySegment out) {
         try {
@@ -2434,10 +2487,13 @@ final class Native {
     /**
      * Called when a request is answered, on the thread of the pool, with the
      * {@code user} given with the request: {@code status} says how it went; if it went
-     * well {@code response} points to the response structure of the operation, and
-     * if not {@code error} has the details. Both live only during the call: what is
-     * to be kept is copied ({@code kmip_error_clone} for the error), and nothing is
-     * freed. {@code user} must stay valid until the function has been called.
+     * well {@code response} points to the response structure of the operation (a
+     * {@code const kmip_item *}, the payload, for {@code kmip_async_send_raw}), and if
+     * not {@code error} has the details. Both live only during the call: what is
+     * to be kept is copied ({@code kmip_item_clone} for a payload,
+     * {@code kmip_error_clone} for the error), and nothing is freed. A response
+     * structure has its {@code size} set by the library. {@code user} must stay valid
+     * until the function has been called.
      */
     static final FunctionDescriptor KMIP_COMPLETION =
         FunctionDescriptor.ofVoid(ADDRESS, JAVA_INT, ADDRESS, ADDRESS);
@@ -2629,6 +2685,7 @@ final class Native {
         "kmip_async_pool_free",
         "kmip_async_send",
         "kmip_async_send_with",
+        "kmip_async_send_raw",
         "kmip_async_request_validate",
         "kmip_async_request_preview",
         "kmip_async_batch_new",
@@ -2639,6 +2696,7 @@ final class Native {
         "kmip_listener_bind",
         "kmip_listener_port",
         "kmip_listener_accept",
+        "kmip_listener_close",
         "kmip_listener_free",
         "kmip_connection_peer",
         "kmip_connection_peer_certificate",

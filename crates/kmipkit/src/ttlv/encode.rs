@@ -51,6 +51,7 @@ fn encoded_length(item: &Ttlv, depth: usize, max_depth: usize) -> Result<usize, 
 
 /// Error returned by [`encode`].
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum EncodeError {
     /// Structures are nested deeper than the limit.
     TooDeep {

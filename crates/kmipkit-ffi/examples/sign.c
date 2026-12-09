@@ -42,7 +42,7 @@ static kmip_status verify(kmip_client *client, const char *public_key,
     request.data.data = (const uint8_t *)data;
     request.data.len = strlen(data);
     request.signature_data = signature;
-    kmip_signature_verify_response verified = {0};
+    kmip_signature_verify_response verified = KMIP_SIGNATURE_VERIFY_RESPONSE_INIT;
     kmip_status status = kmip_signature_verify(client, &request, &verified, error);
     if (status == KMIP_STATUS_OK) {
         *valid = verified.validity_indicator == KMIP_VALIDITY_INDICATOR_VALID;
@@ -70,7 +70,7 @@ static kmip_status example(kmip_client *client, const char *private_key, const c
     sign.cryptographic_parameters = parameters;
     sign.data.data = (const uint8_t *)document;
     sign.data.len = strlen(document);
-    kmip_sign_response signed_ = {0};
+    kmip_sign_response signed_ = KMIP_SIGN_RESPONSE_INIT;
     status = kmip_sign(client, &sign, &signed_, error);
     if (status != KMIP_STATUS_OK) {
         goto done;
@@ -131,7 +131,7 @@ static kmip_status with_key_pair(kmip_client *client, kmip_error **error)
     request.common_attributes = common;
     request.private_key_attributes = for_private;
     request.public_key_attributes = for_public;
-    kmip_create_key_pair_response pair = {0};
+    kmip_create_key_pair_response pair = KMIP_CREATE_KEY_PAIR_RESPONSE_INIT;
     kmip_status status = kmip_create_key_pair(client, &request, &pair, error);
     kmip_attributes_free(common);
     kmip_attributes_free(for_private);

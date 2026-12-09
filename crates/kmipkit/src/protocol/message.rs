@@ -109,6 +109,7 @@ pub struct RequestBatchItem {
 /// The *Ephemeral* field of a request batch item, which changes type between
 /// versions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum EphemeralSetting {
     /// KMIP 2.0 and 2.1: a Boolean; true asks the server not to return the
     /// *Data* output of the operation.

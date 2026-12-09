@@ -103,7 +103,7 @@ it*: the library cannot know, so it does not assume it.
 |---|---|---|---|
 | `.versions([...])` | 2.0, 2.1 and 3.0 | The KMIP versions the client may agree on with the server: the newest both have. | The program must not speak one of them, for example 3.0 while it is a draft. |
 | `.version(v)` | agreed with the server | One KMIP version, without asking. | The server does not answer *Discover Versions*, or a test needs a fixed one. |
-| `.limits(Limits { max_message_size, max_depth })` | 16 MiB, 64 levels | The largest and most deeply nested response read. | Responses are legitimately larger (a *Locate* of very many objects), or a tighter bound is wanted. |
+| `.limits(limits)` (`Limits::default()` with `max_message_size` or `max_depth` changed) | 16 MiB, 64 levels | The largest and most deeply nested response read. | Responses are legitimately larger (a *Locate* of very many objects), or a tighter bound is wanted. |
 | `TlsConfig::minimum_version(TlsVersion::...)` | TLS 1.2 | The oldest TLS accepted. KMIP allows none older, so none is offered. | Only TLS 1.3 is allowed. |
 | `TlsConfig::cipher_list` / `cipher_suites` | OpenSSL's | The TLS 1.2 cipher suites and the TLS 1.3 ones. | A policy names the suites allowed. |
 | `TlsConfig::ca_file`, `server_name`, `insecure_skip_verification` | the system's authorities; the host; verify | How the server's certificate is verified. | See [the first table](#where-the-server-is-and-who-the-client-is). |
@@ -161,13 +161,20 @@ authorities.
 The settings of a listener (`ListenerConfig`), for a program that receives
 what a server sends, are in
 [Answering the server](rust/server-requests.md#what-the-listener-accepts).
-Two of them are decisions with a default like those above:
+Three of them are decisions with a default like those above:
 
 | Setting | Default | What it decides | Change it when |
 |---|---|---|---|
-| `ListenerConfig::accept_timeout(Some(d))` / `None` | `None`: `accept` waits for as long as it takes | How long `Listener::accept` waits for a server to connect before it fails with a timeout (`listener::is_accept_timeout`). The listener stays usable. | The thread that accepts must be able to stop, or do something else between connections. |
+| `ListenerConfig::accept_timeout(Some(d))` / `None` | 5 minutes (`listener::DEFAULT_ACCEPT_TIMEOUT`); C `accept_timeout_ms` 0, Java `acceptTimeout` null, Python `accept_timeout_ms` 0, Go `AcceptTimeout` 0 | How long `Listener::accept` waits for a server to connect before it fails with a timeout (`listener::is_accept_timeout`). The listener stays usable: a loop that serves accepts again. `None` (a negative value in C, Python and Go, a negative duration in Java) waits for as long as it takes. | The thread that accepts must do something else between connections more often, or a server connects rarely and the timeouts are noise. To stop a listener, close it instead: that does not wait for the timeout. |
 | `ListenerConfig::key_passphrase(text)` | none: an encrypted PEM key is an error of `bind` | The passphrase of the listener's encrypted PEM key. | As for the client. |
 | `ListenerConfig::naming(Naming)` | the forms of the standard, KMIP's names only | How the answers are written in JSON and XML, how strictly the requests are read, and which vendors' names are understood ([profiles.md](profiles.md)). `Settings::naming` makes one from a client's settings. | The server reads only some forms, as for the client. |
+
+Closing a listener (`Listener::close`, `kmip_listener_close`, `close()` /
+`Close()` in the bindings) is not a setting: it interrupts an `accept` that
+waits, in any thread, within about 10 ms (the listener looks that often),
+and that `accept` and every later one fail with the kind `ListenerClosed`
+(13). A loop that serves ends there ([decision
+0023](decisions/0023-listener-close-sized-outputs-non-exhaustive.md)).
 
 ## Loading the library (bindings)
 
@@ -204,6 +211,14 @@ Not everything fixed is a decision of the client's:
   headers, is refused.
 - **`TCP_NODELAY`**, always on: a KMIP request is one small write that must
   leave at once.
+- **How often a listener looks for a connection or a close**: every 10 ms.
+  It bounds how long `close` takes to interrupt an `accept`, and keeps the
+  library without `unsafe`.
+- **The `size` at the start of every C structure** a program gives or the
+  library writes into (requests, options, `kmip_retry`, `kmip_vendor`,
+  `kmip_transport`, `kmip_handler`, responses, `kmip_buffer`): it is
+  how the ABI grows without breaking, not a choice. Start each from its
+  `_INIT` macro ([C memory](c/memory.md)).
 
 If you need one of these changed, that is a reason to open an issue, not to
 fork: the rule is that a decision of the client's is a setting

@@ -126,7 +126,7 @@ pub fn generate(root: &Path) -> Result<String, String> {
 
 /// What the documentation of the kinds of error calls by its Rust name, and
 /// what the header calls it.
-const STATUS_NAMES_IN_C: [(&str, &str); 7] = [
+const STATUS_NAMES_IN_C: [(&str, &str); 9] = [
     (
         "[`ClientBuilder::retry`](super::ClientBuilder::retry)",
         "`kmip_options.retry`",
@@ -140,6 +140,8 @@ const STATUS_NAMES_IN_C: [(&str, &str); 7] = [
     ("`Error::Pending`", "`kmip_error_correlation_value`"),
     (" (`Error::NotPerformed`)", ""),
     (" ([`Error::NotPerformed`])", ""),
+    ("`Listener::close`", "`kmip_listener_close`"),
+    ("`accept` waited", "`kmip_listener_accept` waited"),
 ];
 
 /// The statuses that are the kinds of error of the library: the numbers of
@@ -496,6 +498,10 @@ fn list(out: &mut String, element: &str) {
     }
 }
 
+/// The structures that start with their size and that only the library
+/// makes: no `_INIT` macro for them.
+const LENT: [&str; 2] = ["kmip_event", "kmip_profile_entry"];
+
 fn write(out: &mut String, documented: &Documented) -> Result<(), String> {
     match &documented.item {
         Item::Opaque(_) => {}
@@ -515,7 +521,11 @@ fn write(out: &mut String, documented: &Documented) -> Result<(), String> {
                 let _ = writeln!(out, "    {};", declarator(rust_type, field)?);
             }
             let _ = writeln!(out, "}} {name};\n");
-            if fields.first().is_some_and(|(_, field, _)| field == "size") {
+            // A structure the library makes and lends has its size too, so
+            // that a program can tell which fields it has; nobody starts one.
+            if fields.first().is_some_and(|(_, field, _)| field == "size")
+                && !LENT.contains(&name.as_str())
+            {
                 let _ = writeln!(
                     out,
                     "/** A `{name}` with nothing set. */\n{}",

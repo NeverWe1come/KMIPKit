@@ -275,7 +275,8 @@ A call waits for the server for `timeout_ms` (30 seconds by default) for
 each read and write, and Ctrl+C is not seen until it returns
 ([concurrency](concurrency.md#a-call-cannot-be-interrupted)). A `Pool.get`
 waits for ever unless `pool_wait_ms` says otherwise, and a listener's
-`accept` until a server connects. A trace shows the last thing that
+`accept` 5 minutes unless `accept_timeout_ms` says otherwise (another
+thread can end it at once with `listener.close()`). A trace shows the last thing that
 happened ([diagnostics](diagnostics.md#a-trace-of-every-exchange)); in a
 program that is stuck, `py-spy dump --pid` shows where each thread is
 (and a program started with `python -X faulthandler` prints it when sent

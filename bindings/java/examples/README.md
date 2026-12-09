@@ -135,7 +135,9 @@ java --enable-native-access=ALL-UNNAMED -Dkmipkit.library.path=../../target/debu
      -cp target/kmipkit-0.1.0.jar examples/ListenerExample.java
 ```
 
-It runs until it is stopped.
+It runs until it is stopped: five minutes with no server is an accept
+timeout (`TIMEOUT`), after which it accepts again, and a closed listener
+(`LISTENER_CLOSED`) ends it.
 [Answering the server](../../../docs/java/server-requests.md) explains it.
 
 ## How they read

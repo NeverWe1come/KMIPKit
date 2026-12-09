@@ -522,13 +522,13 @@ public final class Item {
     public byte[] encode(Encoding encoding, Naming naming) {
         MemorySegment pointer = toNative();
         try (Marshal marshal = new Marshal()) {
-            MemorySegment buffer = marshal.allocate(Structs.KMIP_BUFFER);
+            MemorySegment buffer = marshal.sized(Structs.KMIP_BUFFER);
             MemorySegment error = marshal.pointer();
             MemorySegment names = naming == null ? MemorySegment.NULL : naming.write(marshal);
             int status = Native.kmip_item_encode_naming(pointer, encoding.number(), names, buffer, error);
             KmipException.check(status, error);
             try {
-                byte[] bytes = Read.bytes(buffer, 0);
+                byte[] bytes = Read.buffer(buffer);
                 return bytes == null ? new byte[0] : bytes;
             } finally {
                 Native.kmip_buffer_free(buffer);

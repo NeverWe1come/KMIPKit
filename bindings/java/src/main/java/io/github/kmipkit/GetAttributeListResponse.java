@@ -36,6 +36,7 @@ public record GetAttributeListResponse(
 
     /** The layout of {@code kmip_get_attribute_list_response}. */
     static final StructLayout LAYOUT = Layouts.struct("kmip_get_attribute_list_response",
+        JAVA_LONG.withName("size"),
         ADDRESS.withName("owner"),
         Structs.KMIP_ID.withName("unique_identifier"),
         Structs.KMIP_ITEM_LIST.withName("attribute_references"),

@@ -44,7 +44,7 @@ public final class BatchResults {
     private static <R extends Response> Object outcome(MemorySegment results, Receipt<R> receipt) {
         Request<R> request = receipt.request();
         try (Marshal marshal = new Marshal()) {
-            MemorySegment response = marshal.allocate(request.responseLayout());
+            MemorySegment response = marshal.sized(request.responseLayout());
             MemorySegment error = marshal.pointer();
             int status = Native.kmip_batch_get(results, receipt.number(), request.operation(), response, error);
             try {

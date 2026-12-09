@@ -32,6 +32,7 @@ public record PutResponse(
 
     /** The layout of {@code kmip_put_response}. */
     static final StructLayout LAYOUT = Layouts.struct("kmip_put_response",
+        JAVA_LONG.withName("size"),
         ADDRESS.withName("owner"),
         Structs.KMIP_BYTES.withName("raw_ttlv"),
         Structs.KMIP_BYTES.withName("raw_json"),

@@ -506,7 +506,7 @@ fn rust_structure(out: &mut String, snake: &str, payload: &Payload, response: bo
     let _ = writeln!(out, "#[repr(C)]\n#[derive(Debug, Clone, Copy)]");
     let _ = writeln!(out, "pub struct {name} {{");
     out.push_str(if response {
-        "pub owner: *mut kmip_owner,\n"
+        "pub size: usize,\npub owner: *mut kmip_owner,\n"
     } else {
         "pub size: usize,\n"
     });
@@ -582,9 +582,10 @@ fn rust_structure(out: &mut String, snake: &str, payload: &Payload, response: bo
              self.extensions = put::items(&rust.extensions, owner, context)?;\n\
              self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;\n",
         );
-    } else {
-        out.push_str("self.size = size_of::<Self>();\n");
     }
+    // A structure the library fills says how much of it there is, whether
+    // the caller's or one the library lends.
+    out.push_str("self.size = size_of::<Self>();\n");
     out.push_str("Ok(())\n}\n}\n\n");
 }
 
@@ -698,7 +699,12 @@ fn c_structure(
     c_comment(out, "", &payload.docs);
     let _ = writeln!(out, "typedef struct {name} {{");
     out.push_str(if response {
-        "    /** What the fields point into: freed by kmip_response_free. */\n    \
+        "    /**\n     \
+         * sizeof this structure: set by the _INIT macro. The library writes\n     \
+         * only the fields that fit in it.\n     \
+         */\n    \
+         size_t size;\n    \
+         /** What the fields point into: freed by kmip_response_free. */\n    \
          kmip_owner *owner;\n"
     } else {
         "    /** sizeof this structure: set by the _INIT macro. */\n    size_t size;\n"
@@ -732,13 +738,12 @@ fn c_structure(
         );
     }
     let _ = writeln!(out, "}} {name};\n");
-    if !response {
-        let _ = writeln!(
-            out,
-            "/** A `{name}` with nothing set. */\n{}",
-            init_macro(&name)
-        );
-    }
+    let what = if response {
+        "ready to be filled"
+    } else {
+        "with nothing set"
+    };
+    let _ = writeln!(out, "/** A `{name}` {what}. */\n{}", init_macro(&name));
     Ok(())
 }
 

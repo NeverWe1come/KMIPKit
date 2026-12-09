@@ -59,6 +59,11 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   give changes on a connected client (not only `unreadable_attributes`), for
   the calls that start after it; on a client lent by a pool, until it is
   given back.
+- `AsyncPool.send_raw(request, call=None)`: the raw send as a coroutine,
+  the payload as the server sent it, with the same guarantee as
+  `Client.send_raw`.
+- `ListenerClosed` (kind `Status.LISTENER_CLOSED`, 13): what
+  `Listener.accept()` raises once the listener is closed.
 
 ### Changed
 
@@ -73,6 +78,20 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   `InvalidResponse`. A request that cannot be written in XML (a control
   character in a text) is `InvalidRequest`, and nothing was sent; it was
   an invalid response.
+- `Listener.close()` interrupts an `accept()` that waits, in any thread,
+  within a few milliseconds (it raises `ListenerClosed`), then waits for it
+  and releases the port; it used to wait until a server connected or the
+  accept timeout passed. `accept()` on a closed listener raises
+  `ListenerClosed`; it raised `ValueError`.
+- `ListenerOptions.accept_timeout_ms`: 0, the default, is now 5 minutes;
+  negative waits for as long as it takes (it was 0 or negative). A
+  `TimeoutFailure` from `accept()` is "accept again"; the examples and the
+  guide do so.
+- The `ctypes` structures of every response, of `kmip_buffer`,
+  `kmip_event`, `kmip_profile_entry`, `kmip_retry`, `kmip_vendor`,
+  `kmip_transport` and `kmip_handler` start with `size`, as the C ABI's now
+  do; the package sets it on what it gives the library (each vendor of a
+  list too).
 
 ### Fixed
 

@@ -13,7 +13,7 @@ kmip_get_request request = KMIP_GET_REQUEST_INIT;   /* its size set, the rest ze
 request.unique_identifier.text = id;
 request.key_format_type = KMIP_KEY_FORMAT_TYPE_RAW;
 
-kmip_get_response response = {0};                   /* filled by the library */
+kmip_get_response response = KMIP_GET_RESPONSE_INIT;                   /* filled by the library */
 if (kmip_get(client, &request, &response, &error) == KMIP_STATUS_OK) {
     printf("%s\n", kmip_value_name(KMIP_TAG_OBJECT_TYPE, response.object_type));
 }
@@ -69,7 +69,7 @@ int32_t most = 10;
 kmip_locate_request request = KMIP_LOCATE_REQUEST_INIT;
 request.maximum_items = &most;     /* null: no Maximum Items in the request */
 
-kmip_locate_response response = {0};
+kmip_locate_response response = KMIP_LOCATE_RESPONSE_INIT;
 if (kmip_locate(client, &request, &response, &error) == KMIP_STATUS_OK) {
     if (response.located_items != NULL) {      /* the server may not say */
         printf("%d in all\n", (int)*response.located_items);
@@ -96,7 +96,7 @@ of the program; in a response, into the response.
 | `kmip_bytes_list` | Byte strings (`kmip_bytes`) |
 | `kmip_id_list` | Identifiers (`kmip_id`) |
 | `kmip_item_list` | Items (`const kmip_item *`) |
-| `kmip_vendor_list` | Products, in `kmip_options` only (`kmip_vendor`) |
+| `kmip_vendor_list` | Products, in `kmip_options` only (`kmip_vendor`, each element starting with its `size`, the same in all) |
 
 ### Identifiers: `kmip_id`
 
@@ -236,7 +236,7 @@ Each attribute is an item:
 ```c
 kmip_get_attributes_request request = KMIP_GET_ATTRIBUTES_REQUEST_INIT;
 request.unique_identifier.text = id;
-kmip_get_attributes_response response = {0};
+kmip_get_attributes_response response = KMIP_GET_ATTRIBUTES_RESPONSE_INIT;
 if (kmip_get_attributes(client, &request, &response, &error) == KMIP_STATUS_OK) {
     uint32_t state = 0;
     if (kmip_item_get_enumeration(kmip_attributes_get(response.attributes, KMIP_TAG_STATE),
@@ -286,7 +286,7 @@ request.cryptographic_parameters = parameters;   /* the request points to it */
 request.data.data = (const uint8_t *)"attack at dawn";
 request.data.len = 14;
 
-kmip_encrypt_response response = {0};
+kmip_encrypt_response response = KMIP_ENCRYPT_RESPONSE_INIT;
 if (built && kmip_encrypt(client, &request, &response, &error) == KMIP_STATUS_OK) {
     printf("%zu bytes of ciphertext\n", response.data.len);
 }
@@ -380,7 +380,7 @@ connection: to store one, or to read a message captured elsewhere.
 
 ```c
 kmip_item *item = kmip_item_text(KMIP_TAG_OBJECT_GROUP, "payments");
-kmip_buffer json = {0};
+kmip_buffer json = KMIP_BUFFER_INIT;
 if (kmip_item_encode(item, KMIP_ENCODING_JSON, &json, &error) == KMIP_STATUS_OK) {
     printf("%.*s\n", (int)json.len, (const char *)json.data);  /* no zero byte at its end */
 
@@ -414,7 +414,7 @@ a request may be written and read in forms of its own. They are given in a
 ```c
 kmip_create_request request = KMIP_CREATE_REQUEST_INIT;
 request.object_type = KMIP_OBJECT_TYPE_SYMMETRIC_KEY;
-kmip_create_response response = {0};
+kmip_create_response response = KMIP_CREATE_RESPONSE_INIT;
 
 kmip_call call = KMIP_CALL_INIT;
 call.asynchronous = KMIP_ASYNCHRONOUS_INDICATOR_OPTIONAL;
@@ -427,6 +427,7 @@ kmip_response_free(&response);
 (`KMIP_OPERATION_*`) and the two structures as `void *`: the compiler
 cannot check that they are the ones of that operation, so prefer the typed
 function when there is no `kmip_call` to give. `kmip_request_validate`,
-`kmip_request_preview`, `kmip_send_raw`, `kmip_async_send_with` and
-`kmip_async_request_validate` take a `kmip_call` too; null is the same as
+`kmip_request_preview`, `kmip_send_raw`, `kmip_async_send_with`,
+`kmip_async_send_raw` and `kmip_async_request_validate` take a `kmip_call`
+too; null is the same as
 `KMIP_CALL_INIT`.

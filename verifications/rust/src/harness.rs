@@ -749,10 +749,7 @@ mod tests {
     fn errors_are_classified_by_their_kind() {
         let unreadable = Error::DecodeText {
             encoding: transport::Encoding::Json,
-            error: kmipkit::codec::Error {
-                path: "ResponseMessage".into(),
-                message: "x".into(),
-            },
+            error: kmipkit::codec::Error::new("ResponseMessage", "x"),
         };
         assert_eq!(unreadable.kind(), ErrorKind::InvalidResponse);
         assert_eq!(

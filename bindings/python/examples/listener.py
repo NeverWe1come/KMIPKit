@@ -24,7 +24,17 @@ from __future__ import annotations
 import os
 import sys
 
-from kmipkit import Handler, KmipError, Listener, ListenerOptions, TlsError, tag_name, value_name
+from kmipkit import (
+    Handler,
+    KmipError,
+    Listener,
+    ListenerClosed,
+    ListenerOptions,
+    TimeoutFailure,
+    TlsError,
+    tag_name,
+    value_name,
+)
 from kmipkit.constants import Tag
 from kmipkit.operations import NotifyRequest, PutRequest
 
@@ -82,10 +92,17 @@ def main() -> int:
             while True:
                 try:
                     connection = listener.accept()
+                except TimeoutFailure:
+                    # Nobody connected in the accept timeout (5 minutes unless
+                    # told otherwise): the listener is still usable, accept again.
+                    continue
                 except TlsError as refused:
                     # A peer that was not accepted: the listener is still usable.
                     print(f"not accepted: {refused.message}", file=sys.stderr)
                     continue
+                except ListenerClosed:
+                    # Another thread closed it: the end of accepting.
+                    return 0
                 with connection:
                     print(f"connection from {connection.peer}")
                     sys.stdout.flush()

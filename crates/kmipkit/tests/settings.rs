@@ -221,10 +221,8 @@ fn a_newer_tls_can_be_required() {
 fn the_largest_response_is_set_on_the_builder() {
     let certificates = Certificates::new();
     let server = serve(&certificates, 0);
-    let small = Limits {
-        max_message_size: 64,
-        ..Limits::default()
-    };
+    let mut small = Limits::default();
+    small.max_message_size = 64;
     let mut client = builder(&certificates, &server)
         .limits(small)
         .connect()
@@ -319,10 +317,8 @@ mod asynchronous {
             .unwrap();
         client.create_aes_key(256).send().await.unwrap();
         client.create_aes_key(256).send().await.unwrap();
-        let small = Limits {
-            max_message_size: 64,
-            ..Limits::default()
-        };
+        let mut small = Limits::default();
+        small.max_message_size = 64;
         let mut client = builder(&certificates, &server)
             .limits(small)
             .connect_async()

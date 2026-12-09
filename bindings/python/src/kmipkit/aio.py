@@ -30,7 +30,7 @@ from ._core import Call, Request, Response
 from ._life import Life
 from ._values import number
 from .errors import check, error_from
-from .item import _take_string
+from .item import Item, _take_string
 from .operations import AsyncOperations
 
 if TYPE_CHECKING:
@@ -90,10 +90,17 @@ def _deliver(user: int | None, read: Any) -> None:
         _on_pool_thread.active = False
 
 
+# What a raw send waits for, in place of a response class: the payload.
+_RAW = object()
+
+
 def _on_completion(user: int | None, status: int, response: int | None, error: int | None) -> None:
     def read(response_class: Any) -> Any:
         if status != 0:
             return error_from(status, error)
+        if response_class is _RAW:
+            # The payload of kmip_async_send_raw, lent for this call: copied.
+            return Item._copy_of(response)
         c_response = response_class._C.from_address(response)
         # The structure lives only during this call: everything is copied.
         return _convert.payload_from_c(response_class, c_response)
@@ -276,6 +283,45 @@ class AsyncPool(AsyncOperations):
             check(status, error)
         response: _R = await future
         return response
+
+    async def send_raw(self, request: Request[Any], call: Call | None = None) -> Item:
+        """`Client.send_raw` without blocking: sends a request and gives the
+        payload of the response as the server wrote it, as an item, without
+        reading it: to see what a server that does not follow KMIP answered.
+        A refusal of the server is a `KmipError` as always.
+
+        Nothing is taken out of the payload or rewritten:
+        `UnreadableAttributes.KEEP` does not set attributes apart here,
+        whether the call, the pool or its profile says it; the settings of
+        JSON and XML still say how the message is written and read."""
+        _convert.check_request(request)
+        keep = _convert.Keep()
+        error = c_void_p()
+        ticket = 0
+        try:
+            c_request = _convert.request_to_c(request, keep)
+            c_call = _convert.call_to_c(call, keep)
+            ticket, future = self._register(_RAW)
+            with self._life.call() as handle:
+                status = _lib().kmip_async_send_raw(
+                    handle,
+                    request.OPERATION,
+                    byref(c_request),
+                    c_call,
+                    _COMPLETION,
+                    ticket,
+                    byref(error),
+                )
+        except BaseException:
+            self._forget(ticket)
+            raise
+        finally:
+            keep.wipe()
+        if status != 0:
+            self._forget(ticket)
+            check(status, error)
+        payload: Item = await future
+        return payload
 
     async def send_batch(self, batch: Batch) -> BatchResults:
         """Sends a batch without blocking and waits for its results."""

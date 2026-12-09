@@ -143,7 +143,7 @@ static char *identify(transport t, uint32_t version, server_identity *server)
     }
 
     kmip_discover_versions_request discover = KMIP_DISCOVER_VERSIONS_REQUEST_INIT;
-    kmip_discover_versions_response discovered = {0};
+    kmip_discover_versions_response discovered = KMIP_DISCOVER_VERSIONS_RESPONSE_INIT;
     if (kmip_discover_versions(client, &discover, &discovered, NULL) == KMIP_STATUS_OK) {
         text listed = {0};
         text_add(&listed, "");
@@ -163,7 +163,7 @@ static char *identify(transport t, uint32_t version, server_identity *server)
     kmip_query_request query = KMIP_QUERY_REQUEST_INIT;
     query.query_functions.items = functions;
     query.query_functions.count = 1;
-    kmip_query_response answer = {0};
+    kmip_query_response answer = KMIP_QUERY_RESPONSE_INIT;
     if (kmip_query(client, &query, &answer, NULL) == KMIP_STATUS_OK) {
         if (answer.vendor_identification != NULL) {
             free(server->vendor);

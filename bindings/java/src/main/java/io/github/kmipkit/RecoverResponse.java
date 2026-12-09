@@ -34,6 +34,7 @@ public record RecoverResponse(
 
     /** The layout of {@code kmip_recover_response}. */
     static final StructLayout LAYOUT = Layouts.struct("kmip_recover_response",
+        JAVA_LONG.withName("size"),
         ADDRESS.withName("owner"),
         Structs.KMIP_ID.withName("unique_identifier"),
         Structs.KMIP_BYTES.withName("raw_ttlv"),

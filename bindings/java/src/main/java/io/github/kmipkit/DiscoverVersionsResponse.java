@@ -34,6 +34,7 @@ public record DiscoverVersionsResponse(
 
     /** The layout of {@code kmip_discover_versions_response}. */
     static final StructLayout LAYOUT = Layouts.struct("kmip_discover_versions_response",
+        JAVA_LONG.withName("size"),
         ADDRESS.withName("owner"),
         Structs.KMIP_ITEM_LIST.withName("protocol_versions"),
         Structs.KMIP_BYTES.withName("raw_ttlv"),

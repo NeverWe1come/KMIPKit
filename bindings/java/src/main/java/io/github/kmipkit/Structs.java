@@ -57,8 +57,10 @@ final class Structs {
 
     /**
      * Bytes the library allocated and the caller frees ({@code kmip_buffer_free}).
+     * The caller starts it with {@code KMIP_BUFFER_INIT}.
      */
     static final StructLayout KMIP_BUFFER = Layouts.struct("kmip_buffer",
+        JAVA_LONG.withName("size"),
         ADDRESS.withName("data"),
         JAVA_LONG.withName("len"));
 
@@ -109,6 +111,7 @@ final class Structs {
      * When to send a request again after the connection failed.
      */
     static final StructLayout KMIP_RETRY = Layouts.struct("kmip_retry",
+        JAVA_LONG.withName("size"),
         JAVA_INT.withName("attempts"),
         JAVA_LONG.withName("delay_ms"),
         JAVA_INT.withName("backoff"),
@@ -119,6 +122,7 @@ final class Structs {
      * A product of a vendor the server is, so that its extensions have names.
      */
     static final StructLayout KMIP_VENDOR = Layouts.struct("kmip_vendor",
+        JAVA_LONG.withName("size"),
         ADDRESS.withName("product"),
         JAVA_BOOLEAN.withName("versioned"),
         JAVA_SHORT.withName("major"),
@@ -133,9 +137,11 @@ final class Structs {
         JAVA_LONG.withName("count"));
 
     /**
-     * What a client does, told to the trace function.
+     * What a client does, told to the trace function. The library makes it
+     * and lends it for the call; a later release may add fields at its end.
      */
     static final StructLayout KMIP_EVENT = Layouts.struct("kmip_event",
+        JAVA_LONG.withName("size"),
         JAVA_INT.withName("kind"),
         ADDRESS.withName("text"),
         ADDRESS.withName("message"),
@@ -230,6 +236,7 @@ final class Structs {
      * later release may add fields at its end.
      */
     static final StructLayout KMIP_PROFILE_ENTRY = Layouts.struct("kmip_profile_entry",
+        JAVA_LONG.withName("size"),
         ADDRESS.withName("setting"),
         JAVA_INT.withName("value"),
         ADDRESS.withName("value_name"),
@@ -245,6 +252,7 @@ final class Structs {
      * A way of the caller's own to carry messages (a tunnel, a test double...).
      */
     static final StructLayout KMIP_TRANSPORT = Layouts.struct("kmip_transport",
+        JAVA_LONG.withName("size"),
         ADDRESS.withName("user"),
         ADDRESS.withName("exchange"),
         ADDRESS.withName("close"));
@@ -274,6 +282,7 @@ final class Structs {
      * with; what the structures point to lives only during the call.
      */
     static final StructLayout KMIP_HANDLER = Layouts.struct("kmip_handler",
+        JAVA_LONG.withName("size"),
         ADDRESS.withName("user"),
         ADDRESS.withName("on_put"),
         ADDRESS.withName("on_notify"),

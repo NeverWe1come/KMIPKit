@@ -56,6 +56,12 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   client already connected (on a client lent by a `Pool`, until it is
   given back). The example `examples/profiles`: two servers that need
   different things, with the same code.
+- `AsyncPool.SendRaw(ctx, request, options)` and `AsyncPool.GoRaw(request,
+  options, done)`: the raw send through the asynchronous pool, with the same
+  guarantee as `Client.SendRaw`; `Pending.Payload` holds the payload of
+  `GoRaw`.
+- `StatusListenerClosed` (13): what `Listener.Accept()` fails with once the
+  listener is closed.
 
 ### Changed
 
@@ -67,6 +73,18 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   `StatusInvalidResponse`. A request that cannot be written in XML (a
   control character in a text) is `StatusInvalidRequest`, and nothing was
   sent; it was an invalid response.
+- `Listener.Close()` interrupts an `Accept()` that waits, in any goroutine,
+  within a few milliseconds (it fails with `StatusListenerClosed`), then
+  waits for it and releases the port; it used to wait until a server
+  connected or the accept timeout passed. `Accept()` on a closed listener
+  fails with `StatusListenerClosed`; it failed with `StatusInvalidArgument`.
+- `ListenerOptions.AcceptTimeout`: 0, the default, is now 5 minutes;
+  negative waits for as long as it takes (it was 0 or negative). A
+  `StatusTimeout` from `Accept()` is "accept again"; the examples and the
+  guide do so.
+- The responses, buffers, retries, vendors (each of a list), transports
+  and handlers the module gives the library have their `size` set, as the
+  C ABI now requires.
 
 ### Fixed
 

@@ -56,6 +56,7 @@ pub mod activate {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_activate_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub unique_identifier: kmip_id,
         pub raw_ttlv: kmip_bytes,
@@ -93,6 +94,7 @@ pub mod activate {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -150,6 +152,7 @@ pub mod add_attribute {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_add_attribute_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub unique_identifier: kmip_id,
         pub raw_ttlv: kmip_bytes,
@@ -187,6 +190,7 @@ pub mod add_attribute {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -272,6 +276,7 @@ pub mod adjust_attribute {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_adjust_attribute_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub unique_identifier: kmip_id,
         pub raw_ttlv: kmip_bytes,
@@ -309,6 +314,7 @@ pub mod adjust_attribute {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -361,6 +367,7 @@ pub mod archive {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_archive_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub unique_identifier: kmip_id,
         pub raw_ttlv: kmip_bytes,
@@ -398,6 +405,7 @@ pub mod archive {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -455,6 +463,7 @@ pub mod cancel {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_cancel_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub asynchronous_correlation_value: kmip_bytes,
         pub cancellation_result: u32,
@@ -500,6 +509,7 @@ pub mod cancel {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -582,6 +592,7 @@ pub mod certify {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_certify_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub unique_identifier: kmip_id,
         pub raw_ttlv: kmip_bytes,
@@ -619,6 +630,7 @@ pub mod certify {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -688,6 +700,7 @@ pub mod check {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_check_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub unique_identifier: kmip_id,
         pub usage_limits_count: *const i64,
@@ -741,6 +754,7 @@ pub mod check {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -807,6 +821,7 @@ pub mod create {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_create_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub object_type: u32,
         pub unique_identifier: kmip_id,
@@ -848,6 +863,7 @@ pub mod create {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -914,6 +930,7 @@ pub mod create_credential {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_create_credential_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub unique_identifier: kmip_id,
         pub raw_ttlv: kmip_bytes,
@@ -951,6 +968,7 @@ pub mod create_credential {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -1004,6 +1022,7 @@ pub mod create_group {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_create_group_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub unique_identifier: kmip_id,
         pub raw_ttlv: kmip_bytes,
@@ -1041,6 +1060,7 @@ pub mod create_group {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -1141,6 +1161,7 @@ pub mod create_key_pair {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_create_key_pair_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub private_key_unique_identifier: kmip_id,
         pub public_key_unique_identifier: kmip_id,
@@ -1187,6 +1208,7 @@ pub mod create_key_pair {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -1273,6 +1295,7 @@ pub mod create_split_key {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_create_split_key_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub unique_identifiers: kmip_list<kmip_id>,
         pub raw_ttlv: kmip_bytes,
@@ -1310,6 +1333,7 @@ pub mod create_split_key {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -1363,6 +1387,7 @@ pub mod create_user {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_create_user_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub unique_identifier: kmip_id,
         pub raw_ttlv: kmip_bytes,
@@ -1400,6 +1425,7 @@ pub mod create_user {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -1470,6 +1496,7 @@ pub mod deactivate {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_deactivate_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub unique_identifier: kmip_id,
         pub raw_ttlv: kmip_bytes,
@@ -1507,6 +1534,7 @@ pub mod deactivate {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -1581,6 +1609,7 @@ pub mod decapsulate {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_decapsulate_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub unique_identifier: kmip_id,
         pub raw_ttlv: kmip_bytes,
@@ -1618,6 +1647,7 @@ pub mod decapsulate {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -1725,6 +1755,7 @@ pub mod decrypt {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_decrypt_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub unique_identifier: kmip_id,
         pub data: kmip_bytes,
@@ -1770,6 +1801,7 @@ pub mod decrypt {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -1855,6 +1887,7 @@ pub mod delegated_login {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_delegated_login_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub ticket: *const kmip_item,
         pub raw_ttlv: kmip_bytes,
@@ -1892,6 +1925,7 @@ pub mod delegated_login {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -1964,6 +1998,7 @@ pub mod delete_attribute {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_delete_attribute_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub unique_identifier: kmip_id,
         pub raw_ttlv: kmip_bytes,
@@ -2001,6 +2036,7 @@ pub mod delete_attribute {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -2081,6 +2117,7 @@ pub mod derive_key {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_derive_key_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub unique_identifier: kmip_id,
         pub raw_ttlv: kmip_bytes,
@@ -2118,6 +2155,7 @@ pub mod derive_key {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -2170,6 +2208,7 @@ pub mod destroy {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_destroy_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub unique_identifier: kmip_id,
         pub raw_ttlv: kmip_bytes,
@@ -2207,6 +2246,7 @@ pub mod destroy {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -2268,6 +2308,7 @@ pub mod discover_versions {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_discover_versions_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub protocol_versions: kmip_list<*const kmip_item>,
         pub raw_ttlv: kmip_bytes,
@@ -2314,6 +2355,7 @@ pub mod discover_versions {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -2385,6 +2427,7 @@ pub mod encapsulate {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_encapsulate_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub unique_identifier: kmip_id,
         pub data: kmip_bytes,
@@ -2425,6 +2468,7 @@ pub mod encapsulate {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -2524,6 +2568,7 @@ pub mod encrypt {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_encrypt_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub unique_identifier: kmip_id,
         pub data: kmip_bytes,
@@ -2581,6 +2626,7 @@ pub mod encrypt {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -2671,6 +2717,7 @@ pub mod export {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_export_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub object_type: u32,
         pub unique_identifier: kmip_id,
@@ -2720,6 +2767,7 @@ pub mod export {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -2809,6 +2857,7 @@ pub mod get {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_get_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub object_type: u32,
         pub unique_identifier: kmip_id,
@@ -2854,6 +2903,7 @@ pub mod get {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -2907,6 +2957,7 @@ pub mod get_attribute_list {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_get_attribute_list_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub unique_identifier: kmip_id,
         pub attribute_references: kmip_list<*const kmip_item>,
@@ -2957,6 +3008,7 @@ pub mod get_attribute_list {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -3024,6 +3076,7 @@ pub mod get_attributes {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_get_attributes_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub unique_identifier: kmip_id,
         pub attributes: *const kmip_attributes,
@@ -3065,6 +3118,7 @@ pub mod get_attributes {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -3112,6 +3166,7 @@ pub mod get_constraints {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_get_constraints_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub constraints: *const kmip_item,
         pub raw_ttlv: kmip_bytes,
@@ -3158,6 +3213,7 @@ pub mod get_constraints {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -3214,6 +3270,7 @@ pub mod get_usage_allocation {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_get_usage_allocation_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub unique_identifier: kmip_id,
         pub raw_ttlv: kmip_bytes,
@@ -3251,6 +3308,7 @@ pub mod get_usage_allocation {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -3330,6 +3388,7 @@ pub mod hash {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_hash_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub data: kmip_bytes,
         pub correlation_value: kmip_bytes,
@@ -3371,6 +3430,7 @@ pub mod hash {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -3449,6 +3509,7 @@ pub mod import {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_import_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub unique_identifier: kmip_id,
         pub raw_ttlv: kmip_bytes,
@@ -3486,6 +3547,7 @@ pub mod import {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -3543,6 +3605,7 @@ pub mod interop {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_interop_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub raw_ttlv: kmip_bytes,
         pub raw_json: kmip_bytes,
@@ -3576,6 +3639,7 @@ pub mod interop {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -3651,6 +3715,7 @@ pub mod join_split_key {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_join_split_key_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub unique_identifier: kmip_id,
         pub raw_ttlv: kmip_bytes,
@@ -3688,6 +3753,7 @@ pub mod join_split_key {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -3764,6 +3830,7 @@ pub mod locate {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_locate_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub located_items: *const i32,
         pub unique_identifiers: kmip_list<kmip_id>,
@@ -3805,6 +3872,7 @@ pub mod locate {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -3855,6 +3923,7 @@ pub mod log {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_log_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub raw_ttlv: kmip_bytes,
         pub raw_json: kmip_bytes,
@@ -3888,6 +3957,7 @@ pub mod log {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -3968,6 +4038,7 @@ pub mod login {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_login_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub ticket: *const kmip_item,
         pub raw_ttlv: kmip_bytes,
@@ -4005,6 +4076,7 @@ pub mod login {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -4057,6 +4129,7 @@ pub mod logout {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_logout_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub raw_ttlv: kmip_bytes,
         pub raw_json: kmip_bytes,
@@ -4090,6 +4163,7 @@ pub mod logout {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -4173,6 +4247,7 @@ pub mod mac {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_mac_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub unique_identifier: kmip_id,
         pub mac_data: kmip_bytes,
@@ -4218,6 +4293,7 @@ pub mod mac {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -4306,6 +4382,7 @@ pub mod mac_verify {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_mac_verify_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub unique_identifier: kmip_id,
         pub validity_indicator: u32,
@@ -4352,6 +4429,7 @@ pub mod mac_verify {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -4414,6 +4492,7 @@ pub mod modify_attribute {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_modify_attribute_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub unique_identifier: kmip_id,
         pub raw_ttlv: kmip_bytes,
@@ -4451,6 +4530,7 @@ pub mod modify_attribute {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -4522,6 +4602,7 @@ pub mod notify {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_notify_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub raw_ttlv: kmip_bytes,
         pub raw_json: kmip_bytes,
@@ -4555,6 +4636,7 @@ pub mod notify {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -4607,6 +4689,7 @@ pub mod obliterate {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_obliterate_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub raw_ttlv: kmip_bytes,
         pub raw_json: kmip_bytes,
@@ -4640,6 +4723,7 @@ pub mod obliterate {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -4692,6 +4776,7 @@ pub mod obtain_lease {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_obtain_lease_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub unique_identifier: kmip_id,
         pub lease_time: u32,
@@ -4737,6 +4822,7 @@ pub mod obtain_lease {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -4782,6 +4868,7 @@ pub mod ping {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_ping_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub raw_ttlv: kmip_bytes,
         pub raw_json: kmip_bytes,
@@ -4815,6 +4902,7 @@ pub mod ping {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -4879,6 +4967,7 @@ pub mod pkcs11 {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_pkcs11_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub interface: *const c_char,
         pub function: u32,
@@ -4932,6 +5021,7 @@ pub mod pkcs11 {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -4991,6 +5081,7 @@ pub mod poll {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_poll_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub fields: kmip_list<*const kmip_item>,
         pub raw_ttlv: kmip_bytes,
@@ -5028,6 +5119,7 @@ pub mod poll {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -5082,6 +5174,7 @@ pub mod process {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_process_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub asynchronous_correlation_value: kmip_bytes,
         pub raw_ttlv: kmip_bytes,
@@ -5123,6 +5216,7 @@ pub mod process {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -5201,6 +5295,7 @@ pub mod put {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_put_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub raw_ttlv: kmip_bytes,
         pub raw_json: kmip_bytes,
@@ -5234,6 +5329,7 @@ pub mod put {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -5309,6 +5405,7 @@ pub mod query {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_query_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub operations: kmip_list<u32>,
         pub object_types: kmip_list<u32>,
@@ -5483,6 +5580,7 @@ pub mod query {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -5561,6 +5659,7 @@ pub mod query_asynchronous_requests {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_query_asynchronous_requests_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub asynchronous_requests: kmip_list<*const kmip_item>,
         pub raw_ttlv: kmip_bytes,
@@ -5609,6 +5708,7 @@ pub mod query_asynchronous_requests {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -5703,6 +5803,7 @@ pub mod re_certify {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_re_certify_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub unique_identifier: kmip_id,
         pub raw_ttlv: kmip_bytes,
@@ -5740,6 +5841,7 @@ pub mod re_certify {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -5810,6 +5912,7 @@ pub mod re_key {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_re_key_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub unique_identifier: kmip_id,
         pub raw_ttlv: kmip_bytes,
@@ -5847,6 +5950,7 @@ pub mod re_key {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -5955,6 +6059,7 @@ pub mod re_key_key_pair {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_re_key_key_pair_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub private_key_unique_identifier: kmip_id,
         pub public_key_unique_identifier: kmip_id,
@@ -6001,6 +6106,7 @@ pub mod re_key_key_pair {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -6076,6 +6182,7 @@ pub mod re_provision {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_re_provision_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub unique_identifier: kmip_id,
         pub raw_ttlv: kmip_bytes,
@@ -6113,6 +6220,7 @@ pub mod re_provision {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -6165,6 +6273,7 @@ pub mod recover {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_recover_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub unique_identifier: kmip_id,
         pub raw_ttlv: kmip_bytes,
@@ -6202,6 +6311,7 @@ pub mod recover {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -6276,6 +6386,7 @@ pub mod register {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_register_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub unique_identifier: kmip_id,
         pub raw_ttlv: kmip_bytes,
@@ -6313,6 +6424,7 @@ pub mod register {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -6389,6 +6501,7 @@ pub mod revoke {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_revoke_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub unique_identifier: kmip_id,
         pub raw_ttlv: kmip_bytes,
@@ -6426,6 +6539,7 @@ pub mod revoke {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -6478,6 +6592,7 @@ pub mod rng_retrieve {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_rng_retrieve_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub data: kmip_bytes,
         pub raw_ttlv: kmip_bytes,
@@ -6514,6 +6629,7 @@ pub mod rng_retrieve {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -6565,6 +6681,7 @@ pub mod rng_seed {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_rng_seed_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub data_length: i32,
         pub raw_ttlv: kmip_bytes,
@@ -6602,6 +6719,7 @@ pub mod rng_seed {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -6659,6 +6777,7 @@ pub mod set_attribute {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_set_attribute_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub unique_identifier: kmip_id,
         pub raw_ttlv: kmip_bytes,
@@ -6696,6 +6815,7 @@ pub mod set_attribute {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -6757,6 +6877,7 @@ pub mod set_constraints {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_set_constraints_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub raw_ttlv: kmip_bytes,
         pub raw_json: kmip_bytes,
@@ -6790,6 +6911,7 @@ pub mod set_constraints {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -6851,6 +6973,7 @@ pub mod set_defaults {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_set_defaults_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub raw_ttlv: kmip_bytes,
         pub raw_json: kmip_bytes,
@@ -6884,6 +7007,7 @@ pub mod set_defaults {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -6937,6 +7061,7 @@ pub mod set_endpoint_role {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_set_endpoint_role_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub endpoint_role: u32,
         pub raw_ttlv: kmip_bytes,
@@ -6974,6 +7099,7 @@ pub mod set_endpoint_role {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -7061,6 +7187,7 @@ pub mod sign {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_sign_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub unique_identifier: kmip_id,
         pub signature_data: kmip_bytes,
@@ -7106,6 +7233,7 @@ pub mod sign {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -7199,6 +7327,7 @@ pub mod signature_verify {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_signature_verify_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub unique_identifier: kmip_id,
         pub validity_indicator: u32,
@@ -7249,6 +7378,7 @@ pub mod signature_verify {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }
@@ -7320,6 +7450,7 @@ pub mod validate {
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
     pub struct kmip_validate_response {
+        pub size: usize,
         pub owner: *mut kmip_owner,
         pub validity_indicator: u32,
         pub raw_ttlv: kmip_bytes,
@@ -7357,6 +7488,7 @@ pub mod validate {
             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);
             self.extensions = put::items(&rust.extensions, owner, context)?;
             self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;
+            self.size = size_of::<Self>();
             Ok(())
         }
     }

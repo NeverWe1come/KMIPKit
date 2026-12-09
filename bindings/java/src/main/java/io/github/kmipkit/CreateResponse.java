@@ -36,6 +36,7 @@ public record CreateResponse(
 
     /** The layout of {@code kmip_create_response}. */
     static final StructLayout LAYOUT = Layouts.struct("kmip_create_response",
+        JAVA_LONG.withName("size"),
         ADDRESS.withName("owner"),
         JAVA_INT.withName("object_type"),
         Structs.KMIP_ID.withName("unique_identifier"),
