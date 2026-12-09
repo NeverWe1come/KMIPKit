@@ -6,7 +6,10 @@
  *
  * The environment says where the server is and where the certificates are:
  * KMIP_TEST_PORT, KMIP_TEST_CA, KMIP_TEST_CERT, KMIP_TEST_KEY, and for the
- * listener of this program KMIP_TEST_SERVER_CERT and KMIP_TEST_SERVER_KEY.
+ * listener of this program KMIP_TEST_SERVER_CERT and KMIP_TEST_SERVER_KEY;
+ * the same keys encrypted are KMIP_TEST_ENCRYPTED_KEY and
+ * KMIP_TEST_ENCRYPTED_SERVER_KEY, with the passphrase
+ * KMIP_TEST_KEY_PASSPHRASE.
  */
 
 /* strdup */
@@ -715,13 +718,34 @@ static void test_connection_errors(void)
     kmip_error_free(error);
     error = NULL;
 
-    /* Nobody listens on port 1. */
+    /* Nobody listens on port 1: the request never left. */
     kmip_options closed = options();
     closed.port = 1;
     CHECK(kmip_connect(&closed, &client, &error) == KMIP_STATUS_CONNECTION);
     CHECK(kmip_error_is_connection_failure(error));
+    CHECK(kmip_error_nothing_was_sent(error));
     kmip_error_free(error);
+    error = NULL;
     CHECK(client == NULL);
+
+    /* An encrypted key: without its passphrase an error at once, never a
+     * question on the terminal; with it, a connection. */
+    kmip_options encrypted = options();
+    encrypted.key_file = env("KMIP_TEST_ENCRYPTED_KEY");
+    CHECK(kmip_connect(&encrypted, &client, &error) == KMIP_STATUS_CONFIGURATION);
+    CHECK(strstr(kmip_error_message(error), "encrypted") != NULL);
+    CHECK(kmip_error_hint(error) != NULL &&
+          strstr(kmip_error_hint(error), "kmip_options.key_passphrase") != NULL);
+    kmip_error_free(error);
+    error = NULL;
+    encrypted.key_passphrase = "wrong";
+    CHECK(kmip_connect(&encrypted, &client, &error) == KMIP_STATUS_CONFIGURATION);
+    kmip_error_free(error);
+    error = NULL;
+    encrypted.key_passphrase = env("KMIP_TEST_KEY_PASSPHRASE");
+    OK(kmip_connect(&encrypted, &client, &error));
+    kmip_client_free(client);
+    client = NULL;
 
     /* An older caller, whose structure ends before the newest fields. */
     kmip_options older = options();
@@ -962,6 +986,30 @@ static void test_listener(void)
     CHECK(listening.status == KMIP_STATUS_OK);
     CHECK(listening.how == KMIP_SERVE_END_CLOSED);
     kmip_listener_free(listening.listener);
+
+    /* An encrypted key needs its passphrase; an accept can give up. */
+    kmip_listener_options timed = listen;
+    timed.key_file = env("KMIP_TEST_ENCRYPTED_SERVER_KEY");
+    kmip_listener *waiting = NULL;
+    kmip_error *error = NULL;
+    CHECK(kmip_listener_bind(&timed, &waiting, &error) == KMIP_STATUS_CONFIGURATION);
+    CHECK(kmip_error_hint(error) != NULL &&
+          strstr(kmip_error_hint(error), "kmip_listener_options.key_passphrase") != NULL);
+    kmip_error_free(error);
+    error = NULL;
+    timed.key_passphrase = env("KMIP_TEST_KEY_PASSPHRASE");
+    timed.accept_timeout_ms = 100;
+    OK(kmip_listener_bind(&timed, &waiting, &error));
+    kmip_connection *nobody = NULL;
+    CHECK(kmip_listener_accept(waiting, &nobody, &error) == KMIP_STATUS_TIMEOUT);
+    CHECK(nobody == NULL);
+    CHECK(kmip_error_hint(error) != NULL && strstr(kmip_error_hint(error), "accept again") != NULL);
+    kmip_error_free(error);
+    error = NULL;
+    /* Still usable: it times out again rather than failing otherwise. */
+    CHECK(kmip_listener_accept(waiting, &nobody, &error) == KMIP_STATUS_TIMEOUT);
+    kmip_error_free(error);
+    kmip_listener_free(waiting);
 }
 
 /* --- Without waiting ---------------------------------------------------------- */

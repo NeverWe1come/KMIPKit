@@ -27,3 +27,28 @@ func TestInGo(t *testing.T) {
 		}
 	}
 }
+
+// What the library says of an argument, with the names of Go: the fields
+// it begins with, and a group of constants (KMIP_ENCODING_*).
+func TestArgumentInGo(t *testing.T) {
+	cases := []struct{ c, goText string }{
+		{"object_type: is required", "ObjectType: is required"},
+		{"unique_identifier: has no text", "UniqueIdentifier: has no text"},
+		{"key_wrapping_specification: unique_identifier: has no text",
+			"KeyWrappingSpecification: UniqueIdentifier: has no text"},
+		{"ca_file: not UTF-8", "CAFile: not UTF-8"},
+		{"host is required", "host is required"},
+		{"not one of KMIP_ENCODING_*", "not one of Encoding*"},
+		{"asynchronous_correlation_value: is required", "AsynchronousCorrelationValue: is required"},
+		{"not one of KMIP_ASYNCHRONOUS_INDICATOR_*", "not one of AsynchronousIndicator*"},
+		{"not one of KMIP_TLS_*", "not one of TLS*"},
+		{"not one of KMIP_VERSION_*", "not one of Version*"},
+		// A word that is not a field stays, and so does what follows it.
+		{"no_such_thing: object_type", "no_such_thing: object_type"},
+	}
+	for _, c := range cases {
+		if got := argumentInGo(c.c); got != c.goText {
+			t.Errorf("argumentInGo(%q)\n got %q\nwant %q", c.c, got, c.goText)
+		}
+	}
+}

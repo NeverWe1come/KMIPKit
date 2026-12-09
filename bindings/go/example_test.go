@@ -185,10 +185,10 @@ func ExampleStructure() {
 		kmipkit.Enumeration(kmipkit.TagBlockCipherMode, kmipkit.BlockCipherModeGCM),
 		kmipkit.Enumeration(kmipkit.TagCryptographicAlgorithm, kmipkit.CryptographicAlgorithmAES),
 		kmipkit.Integer(kmipkit.TagTagLength, 16))
-	fmt.Print(parameters)
+	fmt.Println(parameters)
 
 	key := kmipkit.ByteString(kmipkit.TagKeyMaterial, []byte{1, 2, 3, 4})
-	fmt.Print(key)
+	fmt.Println(key)
 	// Output:
 	// CryptographicParameters
 	//   BlockCipherMode: GCM

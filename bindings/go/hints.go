@@ -3,6 +3,7 @@ package kmipkit
 import (
 	"regexp"
 	"strings"
+	"sync"
 )
 
 // cIdentifier is a name of the C ABI in a text of the library: a function
@@ -36,6 +37,13 @@ func goNameOf(name string) string {
 	if goName, ok := goNames[name]; ok {
 		return goName
 	}
+	// The constants of a group, as the library writes them: KMIP_ENCODING_*
+	// (the * stays after it) is Encoding*.
+	if strings.HasPrefix(name, "KMIP_") && strings.HasSuffix(name, "_") {
+		if goName, ok := goGroups()[name]; ok {
+			return goName
+		}
+	}
 	// A field the table does not have, of a structure it has.
 	if structure, field, ok := strings.Cut(name, "."); ok {
 		if goName, ok := goNames[structure]; ok {
@@ -43,4 +51,97 @@ func goNameOf(name string) string {
 		}
 	}
 	return name
+}
+
+// goGroups are the prefixes of the constants of the C ABI (KMIP_ENCODING_)
+// and what the Go names of those constants begin with (Encoding): the
+// longest beginning they share, without the digits it may end with
+// (TLS12 and TLS13 are TLS).
+var goGroups = sync.OnceValue(func() map[string]string {
+	groups := make(map[string]string)
+	for _, pair := range goNamesTable {
+		c, goName := pair[0], pair[1]
+		if !strings.HasPrefix(c, "KMIP_") {
+			continue
+		}
+		for end := len("KMIP_"); end < len(c); end++ {
+			if c[end] != '_' {
+				continue
+			}
+			prefix := c[:end+1]
+			if shared, ok := groups[prefix]; ok {
+				groups[prefix] = sharedBeginning(shared, goName)
+			} else {
+				groups[prefix] = goName
+			}
+		}
+	}
+	for prefix, shared := range groups {
+		shared = strings.TrimRight(shared, "0123456789")
+		if shared == "" {
+			delete(groups, prefix)
+		} else {
+			groups[prefix] = shared
+		}
+	}
+	return groups
+})
+
+func sharedBeginning(a, b string) string {
+	n := 0
+	for n < len(a) && n < len(b) && a[n] == b[n] {
+		n++
+	}
+	return a[:n]
+}
+
+// goFields are the fields of the structures of the C ABI and their Go
+// names: object_type is ObjectType, ca_file is CAFile. A field that two
+// structures name differently in Go is left out.
+var goFields = sync.OnceValue(func() map[string]string {
+	fields := make(map[string]string)
+	ambiguous := make(map[string]bool)
+	for _, pair := range goNamesTable {
+		c, goName := pair[0], pair[1]
+		_, cField, isField := strings.Cut(c, ".")
+		_, goField, goIsField := strings.Cut(goName, ".")
+		if !isField || !goIsField || ambiguous[cField] {
+			continue
+		}
+		if known, ok := fields[cField]; ok && known != goField {
+			delete(fields, cField)
+			ambiguous[cField] = true
+			continue
+		}
+		fields[cField] = goField
+	}
+	return fields
+})
+
+// leadingField is a field of a structure at the start of a message: what
+// the library writes before the colon when a field cannot be used.
+var leadingField = regexp.MustCompile(`^([a-z][a-z0-9]*(?:_[a-z0-9]+)*): `)
+
+// argumentInGo is the message of an invalid argument in Go: the fields it
+// begins with ("object_type: is required", "a: b: ...") by their Go names
+// (ObjectType), then the rest as inGo writes it.
+func argumentInGo(text string) string {
+	var out strings.Builder
+	for {
+		found := leadingField.FindStringSubmatch(text)
+		if found == nil || strings.HasPrefix(found[1], "kmip_") {
+			break
+		}
+		name := found[1]
+		if goName, ok := goFields()[name]; ok {
+			name = goName
+		} else if bare, ok := goNames[name]; ok && !strings.Contains(bare, ".") {
+			name = bare
+		}
+		out.WriteString(name)
+		out.WriteString(": ")
+		text = text[len(found[0]):]
+	}
+	out.WriteString(inGo(text))
+	return out.String()
 }

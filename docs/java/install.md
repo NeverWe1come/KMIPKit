@@ -163,7 +163,7 @@ like:
 
 ```text
 $ java --illegal-native-access=deny -cp kmipkit-0.1.0.jar:app.jar app.Main
-Exception in thread "main" java.lang.ExceptionInInitializerError
+Exception in thread "main" java.lang.UnsatisfiedLinkError: native access is denied to KMIPKit: start Java with --enable-native-access=ALL-UNNAMED, or =io.github.kmipkit for a jar on the module path (docs/java/install.md#native-access)
 Caused by: java.lang.IllegalCallerException: Illegal native access from an unnamed module (file:/app/lib/kmipkit-0.1.0.jar)
 ```
 
@@ -201,9 +201,16 @@ directory of OpenSSL's DLLs in `PATH`
 (`C:\Program Files\OpenSSL\bin` in the project's tests).
 
 Only 64-bit systems are supported: the binding refuses to load on a 32-bit
-JVM. A library of another version than the jar is not detected when loading:
-build both from the same commit. A function the library lacks throws
+JVM. The library must be of the jar's version (`Kmip.libraryVersion()`):
+one of another version is refused when it is loaded, unless the system
+property `kmipkit.library.checkVersion` is `false`
+([troubleshooting](troubleshooting.md#the-library-is-of-another-version)).
+Every commit is `0.1.0` before a first release, so build both from the
+same commit. A function the library lacks throws
 `UnsupportedOperationException` when it is called.
+
+A library that cannot be used fails no class of the binding: every use of
+it throws the same `UnsatisfiedLinkError`, which names the file and why.
 
 When it is not found, see
 [troubleshooting](troubleshooting.md#unsatisfiedlinkerror-the-library-is-not-found).

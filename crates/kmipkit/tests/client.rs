@@ -292,3 +292,15 @@ fn transport_failures_are_reported() {
         Err(Error::Transport(_))
     ));
 }
+
+/// The fake server of the tests keeps working past 255 objects, as the
+/// test server that the bindings' suites share must.
+#[test]
+fn the_fake_server_creates_more_than_255_objects() {
+    let mut client = Client::over(Shared::new(&[Version::V2_1]), Version::V2_1);
+    let mut last = None;
+    for _ in 0..300 {
+        last = Some(client.create_aes_key(128).send().unwrap().unique_identifier);
+    }
+    assert_eq!(last, Some(Identifier::from("fake-300")));
+}

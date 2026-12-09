@@ -13,7 +13,9 @@ import "C"
 
 import (
 	"fmt"
+	"log/slog"
 	"runtime/cgo"
+	"runtime/debug"
 	"unsafe"
 )
 
@@ -73,12 +75,30 @@ func refuse(refusal *C.kmip_refusal, state *handlerState, r *Refusal) C.uint32_t
 	return C.uint32_t(reason)
 }
 
+// handlerFailed is what the server is told when a handler's function
+// panics. The value of the panic may say what only this side should know (a
+// path, a key), so it is not sent: it goes to the log (handlerPanicked).
+const handlerFailed = "the client failed to handle the request"
+
+// handlerPanicked logs the panic of a handler's function, with its stack, on
+// the default slog logger (slog.SetDefault says where it goes), at Error.
+// A variable, so that the tests can see what is logged.
+var handlerPanicked = func(value any, stack []byte) {
+	slog.Error("a handler failed; the request is refused",
+		"package", "kmipkit", "panic", value, "stack", string(stack))
+}
+
 // recovered turns a panic of a handler's function into a refusal.
 func recovered(refusal *C.kmip_refusal, state *handlerState, reason *C.uint32_t) {
 	if failure := recover(); failure != nil {
+		func() {
+			// A logger that panics does not cross into the library either.
+			defer func() { _ = recover() }()
+			handlerPanicked(failure, debug.Stack())
+		}()
 		*reason = refuse(refusal, state, &Refusal{
 			Reason:  ResultReasonGeneralFailure,
-			Message: fmt.Sprint("the handler panicked: ", failure),
+			Message: handlerFailed,
 		})
 	}
 }

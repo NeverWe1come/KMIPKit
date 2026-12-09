@@ -23,7 +23,7 @@ import java.util.function.Consumer;
  * {@link KmipRefusal} refuses it with its reason and message, and one that
  * throws anything else refuses it as a General Failure with a fixed message
  * (what was thrown may say more than the server should know: it is logged
- * instead, on the {@link System.Logger} {@code io.github.kmipkit}). What is not set is answered as the
+ * instead, at {@code ERROR} on the {@link System.Logger} {@code io.github.kmipkit}). What is not set is answered as the
  * library does without a handler: a Put or a Notify is refused as not
  * supported, a Query receives the library's answer. Set the functions before
  * serving; then the handler can serve several connections at once, with the
@@ -197,7 +197,7 @@ public final class Handler {
         } catch (Throwable failure) {
             // Nothing may escape into C: the server learns that it failed,
             // not why (the text may hold what only this side should see).
-            LOGGER.log(System.Logger.Level.WARNING, "a handler's function failed", failure);
+            LOGGER.log(System.Logger.Level.ERROR, "a handler failed; the request is refused", failure);
             setMessage(refusal, UNEXPECTED);
             return ResultReason.GENERAL_FAILURE;
         }

@@ -74,7 +74,7 @@ Give it in one of three ways:
 
 | Options | Format |
 |---|---|
-| `certificate_file` and `key_file` | PEM files: the certificate (followed by its chain, if the server needs it) and its private key, not encrypted. |
+| `certificate_file` and `key_file` | PEM files: the certificate (followed by its chain, if the server needs it) and its private key. An encrypted key needs `key_passphrase`. |
 | `certificate_pem` and `key_pem` | The same, in memory. |
 | `pkcs12` and `pkcs12_password` | The bytes of a PKCS #12 archive (`.p12`, `.pfx`) with the certificate and key, and its password. |
 
@@ -121,17 +121,30 @@ with Client(settings) as client:
 connected with a PKCS #12 archive: True
 ```
 
-A private key in PEM that is encrypted with a passphrase cannot be given:
-there is no option for its passphrase, and OpenSSL asks for it on the
-terminal (`Enter PEM pass phrase:`), which blocks a program that has one
-and fails one that has none. Decrypt it
-(`openssl pkey -in encrypted.key -out client.key`) or put it in a PKCS #12
-archive. The key and certificate formats that work, and the messages of
-those that do not, are in
+A private key in PEM that is encrypted with a passphrase
+(`BEGIN ENCRYPTED PRIVATE KEY`) needs it in `key_passphrase`:
+
+```python
+import os
+
+from kmipkit import Options
+
+encrypted = Options(
+    host="kms.example.com",
+    certificate_file="client.pem",
+    key_file="client-encrypted.key",
+    key_passphrase=os.environ["KMIP_KEY_PASSPHRASE"],
+)
+```
+
+Without it, an encrypted key is a `ConfigurationError` when connecting,
+with a hint that names the option: nothing asks for the passphrase on the
+terminal. A key that is not encrypted ignores it. The key and certificate
+formats that work, and the messages of those that do not, are in
 [troubleshooting](troubleshooting.md#the-certificate-or-key-cannot-be-read).
 
-`key_pem`, `pkcs12` and `pkcs12_password` are left out of the `repr` of
-`Options`. The copies of `key_pem` and `pkcs12` handed to the library are
+`key_pem`, `pkcs12`, `pkcs12_password` and `key_passphrase` are left out of
+the `repr` of `Options`. The copies of `key_pem` and `pkcs12` handed to the library are
 erased once the client is made; the password, a `str`, cannot be
 ([secrets](safety.md#secrets)).
 

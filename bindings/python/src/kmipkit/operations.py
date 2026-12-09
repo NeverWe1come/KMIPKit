@@ -3105,7 +3105,7 @@ class Operations:
         new_attribute: Item | None = None,
         call: Call | None = None,
     ) -> AddAttributeResponse:
-        """Sends *AddAttribute* and waits for the answer: `AddAttributeRequest` has its fields."""
+        """Sends *Add Attribute* and waits for the answer: `AddAttributeRequest` has its fields."""
         return self.send(AddAttributeRequest(unique_identifier=unique_identifier, new_attribute=new_attribute), call)
 
     def adjust_attribute(
@@ -3117,7 +3117,7 @@ class Operations:
         adjustment_value: Item | None = None,
         call: Call | None = None,
     ) -> AdjustAttributeResponse:
-        """Sends *AdjustAttribute* and waits for the answer: `AdjustAttributeRequest` has its fields."""
+        """Sends *Adjust Attribute* and waits for the answer: `AdjustAttributeRequest` has its fields."""
         return self.send(AdjustAttributeRequest(unique_identifier=unique_identifier, attribute_reference=attribute_reference, adjustment_type=adjustment_type, adjustment_value=adjustment_value), call)
 
     def archive(
@@ -3182,7 +3182,7 @@ class Operations:
         credential: Item | None = None,
         call: Call | None = None,
     ) -> CreateCredentialResponse:
-        """Sends *CreateCredential* and waits for the answer: `CreateCredentialRequest` has its fields."""
+        """Sends *Create Credential* and waits for the answer: `CreateCredentialRequest` has its fields."""
         return self.send(CreateCredentialRequest(credential_type=credential_type, attributes=attributes, credential=credential), call)
 
     def create_group(
@@ -3191,7 +3191,7 @@ class Operations:
         attributes: Attributes | None = None,
         call: Call | None = None,
     ) -> CreateGroupResponse:
-        """Sends *CreateGroup* and waits for the answer: `CreateGroupRequest` has its fields."""
+        """Sends *Create Group* and waits for the answer: `CreateGroupRequest` has its fields."""
         return self.send(CreateGroupRequest(attributes=attributes), call)
 
     def create_key_pair(
@@ -3206,7 +3206,7 @@ class Operations:
         seed: Bytes | None = None,
         call: Call | None = None,
     ) -> CreateKeyPairResponse:
-        """Sends *CreateKeyPair* and waits for the answer: `CreateKeyPairRequest` has its fields."""
+        """Sends *Create Key Pair* and waits for the answer: `CreateKeyPairRequest` has its fields."""
         return self.send(CreateKeyPairRequest(common_attributes=common_attributes, private_key_attributes=private_key_attributes, public_key_attributes=public_key_attributes, common_protection_storage_masks=common_protection_storage_masks, private_protection_storage_masks=private_protection_storage_masks, public_protection_storage_masks=public_protection_storage_masks, seed=seed), call)
 
     def create_split_key(
@@ -3222,7 +3222,7 @@ class Operations:
         protection_storage_masks: Sequence[int] | None = None,
         call: Call | None = None,
     ) -> CreateSplitKeyResponse:
-        """Sends *CreateSplitKey* and waits for the answer: `CreateSplitKeyRequest` has its fields."""
+        """Sends *Create Split Key* and waits for the answer: `CreateSplitKeyRequest` has its fields."""
         return self.send(CreateSplitKeyRequest(object_type=object_type, unique_identifier=unique_identifier, split_key_parts=split_key_parts, split_key_threshold=split_key_threshold, split_key_method=split_key_method, prime_field_size=prime_field_size, attributes=attributes, protection_storage_masks=protection_storage_masks), call)
 
     def create_user(
@@ -3231,7 +3231,7 @@ class Operations:
         attributes: Attributes | None = None,
         call: Call | None = None,
     ) -> CreateUserResponse:
-        """Sends *CreateUser* and waits for the answer: `CreateUserRequest` has its fields."""
+        """Sends *Create User* and waits for the answer: `CreateUserRequest` has its fields."""
         return self.send(CreateUserRequest(attributes=attributes), call)
 
     def deactivate(
@@ -3283,7 +3283,7 @@ class Operations:
         rights: Item | None = None,
         call: Call | None = None,
     ) -> DelegatedLoginResponse:
-        """Sends *DelegatedLogin* and waits for the answer: `DelegatedLoginRequest` has its fields."""
+        """Sends *Delegated Login* and waits for the answer: `DelegatedLoginRequest` has its fields."""
         return self.send(DelegatedLoginRequest(lease_time=lease_time, request_count=request_count, usage_limits=usage_limits, rights=rights), call)
 
     def delete_attribute(
@@ -3294,7 +3294,7 @@ class Operations:
         attribute_reference: Item | None = None,
         call: Call | None = None,
     ) -> DeleteAttributeResponse:
-        """Sends *DeleteAttribute* and waits for the answer: `DeleteAttributeRequest` has its fields."""
+        """Sends *Delete Attribute* and waits for the answer: `DeleteAttributeRequest` has its fields."""
         return self.send(DeleteAttributeRequest(unique_identifier=unique_identifier, current_attribute=current_attribute, attribute_reference=attribute_reference), call)
 
     def derive_key(
@@ -3307,7 +3307,7 @@ class Operations:
         attributes: Attributes | None = None,
         call: Call | None = None,
     ) -> DeriveKeyResponse:
-        """Sends *DeriveKey* and waits for the answer: `DeriveKeyRequest` has its fields."""
+        """Sends *Derive Key* and waits for the answer: `DeriveKeyRequest` has its fields."""
         return self.send(DeriveKeyRequest(object_type=object_type, unique_identifiers=unique_identifiers, derivation_method=derivation_method, derivation_parameters=derivation_parameters, attributes=attributes), call)
 
     def destroy(
@@ -3325,7 +3325,7 @@ class Operations:
         protocol_versions: Sequence[Item] | None = None,
         call: Call | None = None,
     ) -> DiscoverVersionsResponse:
-        """Sends *DiscoverVersions* and waits for the answer: `DiscoverVersionsRequest` has its fields."""
+        """Sends *Discover Versions* and waits for the answer: `DiscoverVersionsRequest` has its fields."""
         return self.send(DiscoverVersionsRequest(protocol_versions=protocol_versions), call)
 
     def encapsulate(
@@ -3387,7 +3387,7 @@ class Operations:
         unique_identifier: str | Id | None = None,
         call: Call | None = None,
     ) -> GetAttributeListResponse:
-        """Sends *GetAttributeList* and waits for the answer: `GetAttributeListRequest` has its fields."""
+        """Sends *Get Attribute List* and waits for the answer: `GetAttributeListRequest` has its fields."""
         return self.send(GetAttributeListRequest(unique_identifier=unique_identifier), call)
 
     def get_attributes(
@@ -3397,7 +3397,7 @@ class Operations:
         attribute_references: Sequence[Item] | None = None,
         call: Call | None = None,
     ) -> GetAttributesResponse:
-        """Sends *GetAttributes* and waits for the answer: `GetAttributesRequest` has its fields."""
+        """Sends *Get Attributes* and waits for the answer: `GetAttributesRequest` has its fields."""
         return self.send(GetAttributesRequest(unique_identifier=unique_identifier, attribute_references=attribute_references), call)
 
     def get_constraints(
@@ -3405,7 +3405,7 @@ class Operations:
         *,
         call: Call | None = None,
     ) -> GetConstraintsResponse:
-        """Sends *GetConstraints* and waits for the answer: `GetConstraintsRequest` has its fields."""
+        """Sends *Get Constraints* and waits for the answer: `GetConstraintsRequest` has its fields."""
         return self.send(GetConstraintsRequest(), call)
 
     def get_usage_allocation(
@@ -3415,7 +3415,7 @@ class Operations:
         usage_limits_count: int = 0,
         call: Call | None = None,
     ) -> GetUsageAllocationResponse:
-        """Sends *GetUsageAllocation* and waits for the answer: `GetUsageAllocationRequest` has its fields."""
+        """Sends *Get Usage Allocation* and waits for the answer: `GetUsageAllocationRequest` has its fields."""
         return self.send(GetUsageAllocationRequest(unique_identifier=unique_identifier, usage_limits_count=usage_limits_count), call)
 
     def hash(
@@ -3465,7 +3465,7 @@ class Operations:
         protection_storage_masks: Sequence[int] | None = None,
         call: Call | None = None,
     ) -> JoinSplitKeyResponse:
-        """Sends *JoinSplitKey* and waits for the answer: `JoinSplitKeyRequest` has its fields."""
+        """Sends *Join Split Key* and waits for the answer: `JoinSplitKeyRequest` has its fields."""
         return self.send(JoinSplitKeyRequest(object_type=object_type, unique_identifiers=unique_identifiers, secret_data_type=secret_data_type, attributes=attributes, protection_storage_masks=protection_storage_masks), call)
 
     def locate(
@@ -3522,7 +3522,7 @@ class Operations:
         final_indicator: bool | None = None,
         call: Call | None = None,
     ) -> MacResponse:
-        """Sends *Mac* and waits for the answer: `MacRequest` has its fields."""
+        """Sends *MAC* and waits for the answer: `MacRequest` has its fields."""
         return self.send(MacRequest(unique_identifier=unique_identifier, cryptographic_parameters=cryptographic_parameters, data=data, correlation_value=correlation_value, init_indicator=init_indicator, final_indicator=final_indicator), call)
 
     def mac_verify(
@@ -3537,7 +3537,7 @@ class Operations:
         final_indicator: bool | None = None,
         call: Call | None = None,
     ) -> MacVerifyResponse:
-        """Sends *MacVerify* and waits for the answer: `MacVerifyRequest` has its fields."""
+        """Sends *MAC Verify* and waits for the answer: `MacVerifyRequest` has its fields."""
         return self.send(MacVerifyRequest(unique_identifier=unique_identifier, cryptographic_parameters=cryptographic_parameters, data=data, mac_data=mac_data, correlation_value=correlation_value, init_indicator=init_indicator, final_indicator=final_indicator), call)
 
     def modify_attribute(
@@ -3548,7 +3548,7 @@ class Operations:
         new_attribute: Item | None = None,
         call: Call | None = None,
     ) -> ModifyAttributeResponse:
-        """Sends *ModifyAttribute* and waits for the answer: `ModifyAttributeRequest` has its fields."""
+        """Sends *Modify Attribute* and waits for the answer: `ModifyAttributeRequest` has its fields."""
         return self.send(ModifyAttributeRequest(unique_identifier=unique_identifier, current_attribute=current_attribute, new_attribute=new_attribute), call)
 
     def notify(
@@ -3577,7 +3577,7 @@ class Operations:
         unique_identifier: str | Id | None = None,
         call: Call | None = None,
     ) -> ObtainLeaseResponse:
-        """Sends *ObtainLease* and waits for the answer: `ObtainLeaseRequest` has its fields."""
+        """Sends *Obtain Lease* and waits for the answer: `ObtainLeaseRequest` has its fields."""
         return self.send(ObtainLeaseRequest(unique_identifier=unique_identifier), call)
 
     def ping(
@@ -3597,7 +3597,7 @@ class Operations:
         input_parameters: Bytes | None = None,
         call: Call | None = None,
     ) -> Pkcs11Response:
-        """Sends *Pkcs11* and waits for the answer: `Pkcs11Request` has its fields."""
+        """Sends *PKCS#11* and waits for the answer: `Pkcs11Request` has its fields."""
         return self.send(Pkcs11Request(interface=interface, function=function, correlation_value=correlation_value, input_parameters=input_parameters), call)
 
     def poll(
@@ -3648,7 +3648,7 @@ class Operations:
         operations: Item | None = None,
         call: Call | None = None,
     ) -> QueryAsynchronousRequestsResponse:
-        """Sends *QueryAsynchronousRequests* and waits for the answer: `QueryAsynchronousRequestsRequest` has its fields."""
+        """Sends *Query Asynchronous Requests* and waits for the answer: `QueryAsynchronousRequestsRequest` has its fields."""
         return self.send(QueryAsynchronousRequestsRequest(asynchronous_correlation_values=asynchronous_correlation_values, operations=operations), call)
 
     def re_certify(
@@ -3663,7 +3663,7 @@ class Operations:
         protection_storage_masks: Sequence[int] | None = None,
         call: Call | None = None,
     ) -> ReCertifyResponse:
-        """Sends *ReCertify* and waits for the answer: `ReCertifyRequest` has its fields."""
+        """Sends *Re-certify* and waits for the answer: `ReCertifyRequest` has its fields."""
         return self.send(ReCertifyRequest(unique_identifier=unique_identifier, certificate_request_unique_identifier=certificate_request_unique_identifier, certificate_request_type=certificate_request_type, certificate_request_value=certificate_request_value, offset=offset, attributes=attributes, protection_storage_masks=protection_storage_masks), call)
 
     def re_key(
@@ -3675,7 +3675,7 @@ class Operations:
         protection_storage_masks: Sequence[int] | None = None,
         call: Call | None = None,
     ) -> ReKeyResponse:
-        """Sends *ReKey* and waits for the answer: `ReKeyRequest` has its fields."""
+        """Sends *Re-key* and waits for the answer: `ReKeyRequest` has its fields."""
         return self.send(ReKeyRequest(unique_identifier=unique_identifier, offset=offset, attributes=attributes, protection_storage_masks=protection_storage_masks), call)
 
     def re_key_key_pair(
@@ -3691,7 +3691,7 @@ class Operations:
         public_protection_storage_masks: Sequence[int] | None = None,
         call: Call | None = None,
     ) -> ReKeyKeyPairResponse:
-        """Sends *ReKeyKeyPair* and waits for the answer: `ReKeyKeyPairRequest` has its fields."""
+        """Sends *Re-key Key Pair* and waits for the answer: `ReKeyKeyPairRequest` has its fields."""
         return self.send(ReKeyKeyPairRequest(private_key_unique_identifier=private_key_unique_identifier, offset=offset, common_attributes=common_attributes, private_key_attributes=private_key_attributes, public_key_attributes=public_key_attributes, common_protection_storage_masks=common_protection_storage_masks, private_protection_storage_masks=private_protection_storage_masks, public_protection_storage_masks=public_protection_storage_masks), call)
 
     def re_provision(
@@ -3701,7 +3701,7 @@ class Operations:
         certificate: Item | None = None,
         call: Call | None = None,
     ) -> ReProvisionResponse:
-        """Sends *ReProvision* and waits for the answer: `ReProvisionRequest` has its fields."""
+        """Sends *Re-Provision* and waits for the answer: `ReProvisionRequest` has its fields."""
         return self.send(ReProvisionRequest(certificate_request=certificate_request, certificate=certificate), call)
 
     def recover(
@@ -3742,7 +3742,7 @@ class Operations:
         data_length: int = 0,
         call: Call | None = None,
     ) -> RngRetrieveResponse:
-        """Sends *RngRetrieve* and waits for the answer: `RngRetrieveRequest` has its fields."""
+        """Sends *RNG Retrieve* and waits for the answer: `RngRetrieveRequest` has its fields."""
         return self.send(RngRetrieveRequest(data_length=data_length), call)
 
     def rng_seed(
@@ -3751,7 +3751,7 @@ class Operations:
         data: Bytes | None = None,
         call: Call | None = None,
     ) -> RngSeedResponse:
-        """Sends *RngSeed* and waits for the answer: `RngSeedRequest` has its fields."""
+        """Sends *RNG Seed* and waits for the answer: `RngSeedRequest` has its fields."""
         return self.send(RngSeedRequest(data=data), call)
 
     def set_attribute(
@@ -3761,7 +3761,7 @@ class Operations:
         new_attribute: Item | None = None,
         call: Call | None = None,
     ) -> SetAttributeResponse:
-        """Sends *SetAttribute* and waits for the answer: `SetAttributeRequest` has its fields."""
+        """Sends *Set Attribute* and waits for the answer: `SetAttributeRequest` has its fields."""
         return self.send(SetAttributeRequest(unique_identifier=unique_identifier, new_attribute=new_attribute), call)
 
     def set_constraints(
@@ -3770,7 +3770,7 @@ class Operations:
         constraints: Item | None = None,
         call: Call | None = None,
     ) -> SetConstraintsResponse:
-        """Sends *SetConstraints* and waits for the answer: `SetConstraintsRequest` has its fields."""
+        """Sends *Set Constraints* and waits for the answer: `SetConstraintsRequest` has its fields."""
         return self.send(SetConstraintsRequest(constraints=constraints), call)
 
     def set_defaults(
@@ -3779,7 +3779,7 @@ class Operations:
         defaults_information: Item | None = None,
         call: Call | None = None,
     ) -> SetDefaultsResponse:
-        """Sends *SetDefaults* and waits for the answer: `SetDefaultsRequest` has its fields."""
+        """Sends *Set Defaults* and waits for the answer: `SetDefaultsRequest` has its fields."""
         return self.send(SetDefaultsRequest(defaults_information=defaults_information), call)
 
     def set_endpoint_role(
@@ -3788,7 +3788,7 @@ class Operations:
         endpoint_role: int = 0,
         call: Call | None = None,
     ) -> SetEndpointRoleResponse:
-        """Sends *SetEndpointRole* and waits for the answer: `SetEndpointRoleRequest` has its fields."""
+        """Sends *Set Endpoint Role* and waits for the answer: `SetEndpointRoleRequest` has its fields."""
         return self.send(SetEndpointRoleRequest(endpoint_role=endpoint_role), call)
 
     def sign(
@@ -3819,7 +3819,7 @@ class Operations:
         final_indicator: bool | None = None,
         call: Call | None = None,
     ) -> SignatureVerifyResponse:
-        """Sends *SignatureVerify* and waits for the answer: `SignatureVerifyRequest` has its fields."""
+        """Sends *Signature Verify* and waits for the answer: `SignatureVerifyRequest` has its fields."""
         return self.send(SignatureVerifyRequest(unique_identifier=unique_identifier, cryptographic_parameters=cryptographic_parameters, data=data, digested_data=digested_data, signature_data=signature_data, correlation_value=correlation_value, init_indicator=init_indicator, final_indicator=final_indicator), call)
 
     def validate(
@@ -3856,7 +3856,7 @@ class AsyncOperations:
         new_attribute: Item | None = None,
         call: Call | None = None,
     ) -> AddAttributeResponse:
-        """Sends *AddAttribute* without blocking: `AddAttributeRequest` has its fields."""
+        """Sends *Add Attribute* without blocking: `AddAttributeRequest` has its fields."""
         return await self.send(AddAttributeRequest(unique_identifier=unique_identifier, new_attribute=new_attribute), call)
 
     async def adjust_attribute(
@@ -3868,7 +3868,7 @@ class AsyncOperations:
         adjustment_value: Item | None = None,
         call: Call | None = None,
     ) -> AdjustAttributeResponse:
-        """Sends *AdjustAttribute* without blocking: `AdjustAttributeRequest` has its fields."""
+        """Sends *Adjust Attribute* without blocking: `AdjustAttributeRequest` has its fields."""
         return await self.send(AdjustAttributeRequest(unique_identifier=unique_identifier, attribute_reference=attribute_reference, adjustment_type=adjustment_type, adjustment_value=adjustment_value), call)
 
     async def archive(
@@ -3933,7 +3933,7 @@ class AsyncOperations:
         credential: Item | None = None,
         call: Call | None = None,
     ) -> CreateCredentialResponse:
-        """Sends *CreateCredential* without blocking: `CreateCredentialRequest` has its fields."""
+        """Sends *Create Credential* without blocking: `CreateCredentialRequest` has its fields."""
         return await self.send(CreateCredentialRequest(credential_type=credential_type, attributes=attributes, credential=credential), call)
 
     async def create_group(
@@ -3942,7 +3942,7 @@ class AsyncOperations:
         attributes: Attributes | None = None,
         call: Call | None = None,
     ) -> CreateGroupResponse:
-        """Sends *CreateGroup* without blocking: `CreateGroupRequest` has its fields."""
+        """Sends *Create Group* without blocking: `CreateGroupRequest` has its fields."""
         return await self.send(CreateGroupRequest(attributes=attributes), call)
 
     async def create_key_pair(
@@ -3957,7 +3957,7 @@ class AsyncOperations:
         seed: Bytes | None = None,
         call: Call | None = None,
     ) -> CreateKeyPairResponse:
-        """Sends *CreateKeyPair* without blocking: `CreateKeyPairRequest` has its fields."""
+        """Sends *Create Key Pair* without blocking: `CreateKeyPairRequest` has its fields."""
         return await self.send(CreateKeyPairRequest(common_attributes=common_attributes, private_key_attributes=private_key_attributes, public_key_attributes=public_key_attributes, common_protection_storage_masks=common_protection_storage_masks, private_protection_storage_masks=private_protection_storage_masks, public_protection_storage_masks=public_protection_storage_masks, seed=seed), call)
 
     async def create_split_key(
@@ -3973,7 +3973,7 @@ class AsyncOperations:
         protection_storage_masks: Sequence[int] | None = None,
         call: Call | None = None,
     ) -> CreateSplitKeyResponse:
-        """Sends *CreateSplitKey* without blocking: `CreateSplitKeyRequest` has its fields."""
+        """Sends *Create Split Key* without blocking: `CreateSplitKeyRequest` has its fields."""
         return await self.send(CreateSplitKeyRequest(object_type=object_type, unique_identifier=unique_identifier, split_key_parts=split_key_parts, split_key_threshold=split_key_threshold, split_key_method=split_key_method, prime_field_size=prime_field_size, attributes=attributes, protection_storage_masks=protection_storage_masks), call)
 
     async def create_user(
@@ -3982,7 +3982,7 @@ class AsyncOperations:
         attributes: Attributes | None = None,
         call: Call | None = None,
     ) -> CreateUserResponse:
-        """Sends *CreateUser* without blocking: `CreateUserRequest` has its fields."""
+        """Sends *Create User* without blocking: `CreateUserRequest` has its fields."""
         return await self.send(CreateUserRequest(attributes=attributes), call)
 
     async def deactivate(
@@ -4034,7 +4034,7 @@ class AsyncOperations:
         rights: Item | None = None,
         call: Call | None = None,
     ) -> DelegatedLoginResponse:
-        """Sends *DelegatedLogin* without blocking: `DelegatedLoginRequest` has its fields."""
+        """Sends *Delegated Login* without blocking: `DelegatedLoginRequest` has its fields."""
         return await self.send(DelegatedLoginRequest(lease_time=lease_time, request_count=request_count, usage_limits=usage_limits, rights=rights), call)
 
     async def delete_attribute(
@@ -4045,7 +4045,7 @@ class AsyncOperations:
         attribute_reference: Item | None = None,
         call: Call | None = None,
     ) -> DeleteAttributeResponse:
-        """Sends *DeleteAttribute* without blocking: `DeleteAttributeRequest` has its fields."""
+        """Sends *Delete Attribute* without blocking: `DeleteAttributeRequest` has its fields."""
         return await self.send(DeleteAttributeRequest(unique_identifier=unique_identifier, current_attribute=current_attribute, attribute_reference=attribute_reference), call)
 
     async def derive_key(
@@ -4058,7 +4058,7 @@ class AsyncOperations:
         attributes: Attributes | None = None,
         call: Call | None = None,
     ) -> DeriveKeyResponse:
-        """Sends *DeriveKey* without blocking: `DeriveKeyRequest` has its fields."""
+        """Sends *Derive Key* without blocking: `DeriveKeyRequest` has its fields."""
         return await self.send(DeriveKeyRequest(object_type=object_type, unique_identifiers=unique_identifiers, derivation_method=derivation_method, derivation_parameters=derivation_parameters, attributes=attributes), call)
 
     async def destroy(
@@ -4076,7 +4076,7 @@ class AsyncOperations:
         protocol_versions: Sequence[Item] | None = None,
         call: Call | None = None,
     ) -> DiscoverVersionsResponse:
-        """Sends *DiscoverVersions* without blocking: `DiscoverVersionsRequest` has its fields."""
+        """Sends *Discover Versions* without blocking: `DiscoverVersionsRequest` has its fields."""
         return await self.send(DiscoverVersionsRequest(protocol_versions=protocol_versions), call)
 
     async def encapsulate(
@@ -4138,7 +4138,7 @@ class AsyncOperations:
         unique_identifier: str | Id | None = None,
         call: Call | None = None,
     ) -> GetAttributeListResponse:
-        """Sends *GetAttributeList* without blocking: `GetAttributeListRequest` has its fields."""
+        """Sends *Get Attribute List* without blocking: `GetAttributeListRequest` has its fields."""
         return await self.send(GetAttributeListRequest(unique_identifier=unique_identifier), call)
 
     async def get_attributes(
@@ -4148,7 +4148,7 @@ class AsyncOperations:
         attribute_references: Sequence[Item] | None = None,
         call: Call | None = None,
     ) -> GetAttributesResponse:
-        """Sends *GetAttributes* without blocking: `GetAttributesRequest` has its fields."""
+        """Sends *Get Attributes* without blocking: `GetAttributesRequest` has its fields."""
         return await self.send(GetAttributesRequest(unique_identifier=unique_identifier, attribute_references=attribute_references), call)
 
     async def get_constraints(
@@ -4156,7 +4156,7 @@ class AsyncOperations:
         *,
         call: Call | None = None,
     ) -> GetConstraintsResponse:
-        """Sends *GetConstraints* without blocking: `GetConstraintsRequest` has its fields."""
+        """Sends *Get Constraints* without blocking: `GetConstraintsRequest` has its fields."""
         return await self.send(GetConstraintsRequest(), call)
 
     async def get_usage_allocation(
@@ -4166,7 +4166,7 @@ class AsyncOperations:
         usage_limits_count: int = 0,
         call: Call | None = None,
     ) -> GetUsageAllocationResponse:
-        """Sends *GetUsageAllocation* without blocking: `GetUsageAllocationRequest` has its fields."""
+        """Sends *Get Usage Allocation* without blocking: `GetUsageAllocationRequest` has its fields."""
         return await self.send(GetUsageAllocationRequest(unique_identifier=unique_identifier, usage_limits_count=usage_limits_count), call)
 
     async def hash(
@@ -4216,7 +4216,7 @@ class AsyncOperations:
         protection_storage_masks: Sequence[int] | None = None,
         call: Call | None = None,
     ) -> JoinSplitKeyResponse:
-        """Sends *JoinSplitKey* without blocking: `JoinSplitKeyRequest` has its fields."""
+        """Sends *Join Split Key* without blocking: `JoinSplitKeyRequest` has its fields."""
         return await self.send(JoinSplitKeyRequest(object_type=object_type, unique_identifiers=unique_identifiers, secret_data_type=secret_data_type, attributes=attributes, protection_storage_masks=protection_storage_masks), call)
 
     async def locate(
@@ -4273,7 +4273,7 @@ class AsyncOperations:
         final_indicator: bool | None = None,
         call: Call | None = None,
     ) -> MacResponse:
-        """Sends *Mac* without blocking: `MacRequest` has its fields."""
+        """Sends *MAC* without blocking: `MacRequest` has its fields."""
         return await self.send(MacRequest(unique_identifier=unique_identifier, cryptographic_parameters=cryptographic_parameters, data=data, correlation_value=correlation_value, init_indicator=init_indicator, final_indicator=final_indicator), call)
 
     async def mac_verify(
@@ -4288,7 +4288,7 @@ class AsyncOperations:
         final_indicator: bool | None = None,
         call: Call | None = None,
     ) -> MacVerifyResponse:
-        """Sends *MacVerify* without blocking: `MacVerifyRequest` has its fields."""
+        """Sends *MAC Verify* without blocking: `MacVerifyRequest` has its fields."""
         return await self.send(MacVerifyRequest(unique_identifier=unique_identifier, cryptographic_parameters=cryptographic_parameters, data=data, mac_data=mac_data, correlation_value=correlation_value, init_indicator=init_indicator, final_indicator=final_indicator), call)
 
     async def modify_attribute(
@@ -4299,7 +4299,7 @@ class AsyncOperations:
         new_attribute: Item | None = None,
         call: Call | None = None,
     ) -> ModifyAttributeResponse:
-        """Sends *ModifyAttribute* without blocking: `ModifyAttributeRequest` has its fields."""
+        """Sends *Modify Attribute* without blocking: `ModifyAttributeRequest` has its fields."""
         return await self.send(ModifyAttributeRequest(unique_identifier=unique_identifier, current_attribute=current_attribute, new_attribute=new_attribute), call)
 
     async def notify(
@@ -4328,7 +4328,7 @@ class AsyncOperations:
         unique_identifier: str | Id | None = None,
         call: Call | None = None,
     ) -> ObtainLeaseResponse:
-        """Sends *ObtainLease* without blocking: `ObtainLeaseRequest` has its fields."""
+        """Sends *Obtain Lease* without blocking: `ObtainLeaseRequest` has its fields."""
         return await self.send(ObtainLeaseRequest(unique_identifier=unique_identifier), call)
 
     async def ping(
@@ -4348,7 +4348,7 @@ class AsyncOperations:
         input_parameters: Bytes | None = None,
         call: Call | None = None,
     ) -> Pkcs11Response:
-        """Sends *Pkcs11* without blocking: `Pkcs11Request` has its fields."""
+        """Sends *PKCS#11* without blocking: `Pkcs11Request` has its fields."""
         return await self.send(Pkcs11Request(interface=interface, function=function, correlation_value=correlation_value, input_parameters=input_parameters), call)
 
     async def poll(
@@ -4399,7 +4399,7 @@ class AsyncOperations:
         operations: Item | None = None,
         call: Call | None = None,
     ) -> QueryAsynchronousRequestsResponse:
-        """Sends *QueryAsynchronousRequests* without blocking: `QueryAsynchronousRequestsRequest` has its fields."""
+        """Sends *Query Asynchronous Requests* without blocking: `QueryAsynchronousRequestsRequest` has its fields."""
         return await self.send(QueryAsynchronousRequestsRequest(asynchronous_correlation_values=asynchronous_correlation_values, operations=operations), call)
 
     async def re_certify(
@@ -4414,7 +4414,7 @@ class AsyncOperations:
         protection_storage_masks: Sequence[int] | None = None,
         call: Call | None = None,
     ) -> ReCertifyResponse:
-        """Sends *ReCertify* without blocking: `ReCertifyRequest` has its fields."""
+        """Sends *Re-certify* without blocking: `ReCertifyRequest` has its fields."""
         return await self.send(ReCertifyRequest(unique_identifier=unique_identifier, certificate_request_unique_identifier=certificate_request_unique_identifier, certificate_request_type=certificate_request_type, certificate_request_value=certificate_request_value, offset=offset, attributes=attributes, protection_storage_masks=protection_storage_masks), call)
 
     async def re_key(
@@ -4426,7 +4426,7 @@ class AsyncOperations:
         protection_storage_masks: Sequence[int] | None = None,
         call: Call | None = None,
     ) -> ReKeyResponse:
-        """Sends *ReKey* without blocking: `ReKeyRequest` has its fields."""
+        """Sends *Re-key* without blocking: `ReKeyRequest` has its fields."""
         return await self.send(ReKeyRequest(unique_identifier=unique_identifier, offset=offset, attributes=attributes, protection_storage_masks=protection_storage_masks), call)
 
     async def re_key_key_pair(
@@ -4442,7 +4442,7 @@ class AsyncOperations:
         public_protection_storage_masks: Sequence[int] | None = None,
         call: Call | None = None,
     ) -> ReKeyKeyPairResponse:
-        """Sends *ReKeyKeyPair* without blocking: `ReKeyKeyPairRequest` has its fields."""
+        """Sends *Re-key Key Pair* without blocking: `ReKeyKeyPairRequest` has its fields."""
         return await self.send(ReKeyKeyPairRequest(private_key_unique_identifier=private_key_unique_identifier, offset=offset, common_attributes=common_attributes, private_key_attributes=private_key_attributes, public_key_attributes=public_key_attributes, common_protection_storage_masks=common_protection_storage_masks, private_protection_storage_masks=private_protection_storage_masks, public_protection_storage_masks=public_protection_storage_masks), call)
 
     async def re_provision(
@@ -4452,7 +4452,7 @@ class AsyncOperations:
         certificate: Item | None = None,
         call: Call | None = None,
     ) -> ReProvisionResponse:
-        """Sends *ReProvision* without blocking: `ReProvisionRequest` has its fields."""
+        """Sends *Re-Provision* without blocking: `ReProvisionRequest` has its fields."""
         return await self.send(ReProvisionRequest(certificate_request=certificate_request, certificate=certificate), call)
 
     async def recover(
@@ -4493,7 +4493,7 @@ class AsyncOperations:
         data_length: int = 0,
         call: Call | None = None,
     ) -> RngRetrieveResponse:
-        """Sends *RngRetrieve* without blocking: `RngRetrieveRequest` has its fields."""
+        """Sends *RNG Retrieve* without blocking: `RngRetrieveRequest` has its fields."""
         return await self.send(RngRetrieveRequest(data_length=data_length), call)
 
     async def rng_seed(
@@ -4502,7 +4502,7 @@ class AsyncOperations:
         data: Bytes | None = None,
         call: Call | None = None,
     ) -> RngSeedResponse:
-        """Sends *RngSeed* without blocking: `RngSeedRequest` has its fields."""
+        """Sends *RNG Seed* without blocking: `RngSeedRequest` has its fields."""
         return await self.send(RngSeedRequest(data=data), call)
 
     async def set_attribute(
@@ -4512,7 +4512,7 @@ class AsyncOperations:
         new_attribute: Item | None = None,
         call: Call | None = None,
     ) -> SetAttributeResponse:
-        """Sends *SetAttribute* without blocking: `SetAttributeRequest` has its fields."""
+        """Sends *Set Attribute* without blocking: `SetAttributeRequest` has its fields."""
         return await self.send(SetAttributeRequest(unique_identifier=unique_identifier, new_attribute=new_attribute), call)
 
     async def set_constraints(
@@ -4521,7 +4521,7 @@ class AsyncOperations:
         constraints: Item | None = None,
         call: Call | None = None,
     ) -> SetConstraintsResponse:
-        """Sends *SetConstraints* without blocking: `SetConstraintsRequest` has its fields."""
+        """Sends *Set Constraints* without blocking: `SetConstraintsRequest` has its fields."""
         return await self.send(SetConstraintsRequest(constraints=constraints), call)
 
     async def set_defaults(
@@ -4530,7 +4530,7 @@ class AsyncOperations:
         defaults_information: Item | None = None,
         call: Call | None = None,
     ) -> SetDefaultsResponse:
-        """Sends *SetDefaults* without blocking: `SetDefaultsRequest` has its fields."""
+        """Sends *Set Defaults* without blocking: `SetDefaultsRequest` has its fields."""
         return await self.send(SetDefaultsRequest(defaults_information=defaults_information), call)
 
     async def set_endpoint_role(
@@ -4539,7 +4539,7 @@ class AsyncOperations:
         endpoint_role: int = 0,
         call: Call | None = None,
     ) -> SetEndpointRoleResponse:
-        """Sends *SetEndpointRole* without blocking: `SetEndpointRoleRequest` has its fields."""
+        """Sends *Set Endpoint Role* without blocking: `SetEndpointRoleRequest` has its fields."""
         return await self.send(SetEndpointRoleRequest(endpoint_role=endpoint_role), call)
 
     async def sign(
@@ -4570,7 +4570,7 @@ class AsyncOperations:
         final_indicator: bool | None = None,
         call: Call | None = None,
     ) -> SignatureVerifyResponse:
-        """Sends *SignatureVerify* without blocking: `SignatureVerifyRequest` has its fields."""
+        """Sends *Signature Verify* without blocking: `SignatureVerifyRequest` has its fields."""
         return await self.send(SignatureVerifyRequest(unique_identifier=unique_identifier, cryptographic_parameters=cryptographic_parameters, data=data, digested_data=digested_data, signature_data=signature_data, correlation_value=correlation_value, init_indicator=init_indicator, final_indicator=final_indicator), call)
 
     async def validate(
@@ -4606,7 +4606,7 @@ class BatchOperations:
         unique_identifier: str | Id | None = None,
         new_attribute: Item | None = None,
     ) -> Receipt[AddAttributeResponse]:
-        """Adds *AddAttribute* to the batch: `AddAttributeRequest` has its fields."""
+        """Adds *Add Attribute* to the batch: `AddAttributeRequest` has its fields."""
         return self.add(AddAttributeRequest(unique_identifier=unique_identifier, new_attribute=new_attribute))
 
     def adjust_attribute(
@@ -4617,7 +4617,7 @@ class BatchOperations:
         adjustment_type: int = 0,
         adjustment_value: Item | None = None,
     ) -> Receipt[AdjustAttributeResponse]:
-        """Adds *AdjustAttribute* to the batch: `AdjustAttributeRequest` has its fields."""
+        """Adds *Adjust Attribute* to the batch: `AdjustAttributeRequest` has its fields."""
         return self.add(AdjustAttributeRequest(unique_identifier=unique_identifier, attribute_reference=attribute_reference, adjustment_type=adjustment_type, adjustment_value=adjustment_value))
 
     def archive(
@@ -4676,7 +4676,7 @@ class BatchOperations:
         attributes: Attributes | None = None,
         credential: Item | None = None,
     ) -> Receipt[CreateCredentialResponse]:
-        """Adds *CreateCredential* to the batch: `CreateCredentialRequest` has its fields."""
+        """Adds *Create Credential* to the batch: `CreateCredentialRequest` has its fields."""
         return self.add(CreateCredentialRequest(credential_type=credential_type, attributes=attributes, credential=credential))
 
     def create_group(
@@ -4684,7 +4684,7 @@ class BatchOperations:
         *,
         attributes: Attributes | None = None,
     ) -> Receipt[CreateGroupResponse]:
-        """Adds *CreateGroup* to the batch: `CreateGroupRequest` has its fields."""
+        """Adds *Create Group* to the batch: `CreateGroupRequest` has its fields."""
         return self.add(CreateGroupRequest(attributes=attributes))
 
     def create_key_pair(
@@ -4698,7 +4698,7 @@ class BatchOperations:
         public_protection_storage_masks: Sequence[int] | None = None,
         seed: Bytes | None = None,
     ) -> Receipt[CreateKeyPairResponse]:
-        """Adds *CreateKeyPair* to the batch: `CreateKeyPairRequest` has its fields."""
+        """Adds *Create Key Pair* to the batch: `CreateKeyPairRequest` has its fields."""
         return self.add(CreateKeyPairRequest(common_attributes=common_attributes, private_key_attributes=private_key_attributes, public_key_attributes=public_key_attributes, common_protection_storage_masks=common_protection_storage_masks, private_protection_storage_masks=private_protection_storage_masks, public_protection_storage_masks=public_protection_storage_masks, seed=seed))
 
     def create_split_key(
@@ -4713,7 +4713,7 @@ class BatchOperations:
         attributes: Attributes | None = None,
         protection_storage_masks: Sequence[int] | None = None,
     ) -> Receipt[CreateSplitKeyResponse]:
-        """Adds *CreateSplitKey* to the batch: `CreateSplitKeyRequest` has its fields."""
+        """Adds *Create Split Key* to the batch: `CreateSplitKeyRequest` has its fields."""
         return self.add(CreateSplitKeyRequest(object_type=object_type, unique_identifier=unique_identifier, split_key_parts=split_key_parts, split_key_threshold=split_key_threshold, split_key_method=split_key_method, prime_field_size=prime_field_size, attributes=attributes, protection_storage_masks=protection_storage_masks))
 
     def create_user(
@@ -4721,7 +4721,7 @@ class BatchOperations:
         *,
         attributes: Attributes | None = None,
     ) -> Receipt[CreateUserResponse]:
-        """Adds *CreateUser* to the batch: `CreateUserRequest` has its fields."""
+        """Adds *Create User* to the batch: `CreateUserRequest` has its fields."""
         return self.add(CreateUserRequest(attributes=attributes))
 
     def deactivate(
@@ -4769,7 +4769,7 @@ class BatchOperations:
         usage_limits: Item | None = None,
         rights: Item | None = None,
     ) -> Receipt[DelegatedLoginResponse]:
-        """Adds *DelegatedLogin* to the batch: `DelegatedLoginRequest` has its fields."""
+        """Adds *Delegated Login* to the batch: `DelegatedLoginRequest` has its fields."""
         return self.add(DelegatedLoginRequest(lease_time=lease_time, request_count=request_count, usage_limits=usage_limits, rights=rights))
 
     def delete_attribute(
@@ -4779,7 +4779,7 @@ class BatchOperations:
         current_attribute: Item | None = None,
         attribute_reference: Item | None = None,
     ) -> Receipt[DeleteAttributeResponse]:
-        """Adds *DeleteAttribute* to the batch: `DeleteAttributeRequest` has its fields."""
+        """Adds *Delete Attribute* to the batch: `DeleteAttributeRequest` has its fields."""
         return self.add(DeleteAttributeRequest(unique_identifier=unique_identifier, current_attribute=current_attribute, attribute_reference=attribute_reference))
 
     def derive_key(
@@ -4791,7 +4791,7 @@ class BatchOperations:
         derivation_parameters: Item | None = None,
         attributes: Attributes | None = None,
     ) -> Receipt[DeriveKeyResponse]:
-        """Adds *DeriveKey* to the batch: `DeriveKeyRequest` has its fields."""
+        """Adds *Derive Key* to the batch: `DeriveKeyRequest` has its fields."""
         return self.add(DeriveKeyRequest(object_type=object_type, unique_identifiers=unique_identifiers, derivation_method=derivation_method, derivation_parameters=derivation_parameters, attributes=attributes))
 
     def destroy(
@@ -4807,7 +4807,7 @@ class BatchOperations:
         *,
         protocol_versions: Sequence[Item] | None = None,
     ) -> Receipt[DiscoverVersionsResponse]:
-        """Adds *DiscoverVersions* to the batch: `DiscoverVersionsRequest` has its fields."""
+        """Adds *Discover Versions* to the batch: `DiscoverVersionsRequest` has its fields."""
         return self.add(DiscoverVersionsRequest(protocol_versions=protocol_versions))
 
     def encapsulate(
@@ -4864,7 +4864,7 @@ class BatchOperations:
         *,
         unique_identifier: str | Id | None = None,
     ) -> Receipt[GetAttributeListResponse]:
-        """Adds *GetAttributeList* to the batch: `GetAttributeListRequest` has its fields."""
+        """Adds *Get Attribute List* to the batch: `GetAttributeListRequest` has its fields."""
         return self.add(GetAttributeListRequest(unique_identifier=unique_identifier))
 
     def get_attributes(
@@ -4873,13 +4873,13 @@ class BatchOperations:
         unique_identifier: str | Id | None = None,
         attribute_references: Sequence[Item] | None = None,
     ) -> Receipt[GetAttributesResponse]:
-        """Adds *GetAttributes* to the batch: `GetAttributesRequest` has its fields."""
+        """Adds *Get Attributes* to the batch: `GetAttributesRequest` has its fields."""
         return self.add(GetAttributesRequest(unique_identifier=unique_identifier, attribute_references=attribute_references))
 
     def get_constraints(
         self,
     ) -> Receipt[GetConstraintsResponse]:
-        """Adds *GetConstraints* to the batch: `GetConstraintsRequest` has its fields."""
+        """Adds *Get Constraints* to the batch: `GetConstraintsRequest` has its fields."""
         return self.add(GetConstraintsRequest())
 
     def get_usage_allocation(
@@ -4888,7 +4888,7 @@ class BatchOperations:
         unique_identifier: str | Id | None = None,
         usage_limits_count: int = 0,
     ) -> Receipt[GetUsageAllocationResponse]:
-        """Adds *GetUsageAllocation* to the batch: `GetUsageAllocationRequest` has its fields."""
+        """Adds *Get Usage Allocation* to the batch: `GetUsageAllocationRequest` has its fields."""
         return self.add(GetUsageAllocationRequest(unique_identifier=unique_identifier, usage_limits_count=usage_limits_count))
 
     def hash(
@@ -4934,7 +4934,7 @@ class BatchOperations:
         attributes: Attributes | None = None,
         protection_storage_masks: Sequence[int] | None = None,
     ) -> Receipt[JoinSplitKeyResponse]:
-        """Adds *JoinSplitKey* to the batch: `JoinSplitKeyRequest` has its fields."""
+        """Adds *Join Split Key* to the batch: `JoinSplitKeyRequest` has its fields."""
         return self.add(JoinSplitKeyRequest(object_type=object_type, unique_identifiers=unique_identifiers, secret_data_type=secret_data_type, attributes=attributes, protection_storage_masks=protection_storage_masks))
 
     def locate(
@@ -4986,7 +4986,7 @@ class BatchOperations:
         init_indicator: bool | None = None,
         final_indicator: bool | None = None,
     ) -> Receipt[MacResponse]:
-        """Adds *Mac* to the batch: `MacRequest` has its fields."""
+        """Adds *MAC* to the batch: `MacRequest` has its fields."""
         return self.add(MacRequest(unique_identifier=unique_identifier, cryptographic_parameters=cryptographic_parameters, data=data, correlation_value=correlation_value, init_indicator=init_indicator, final_indicator=final_indicator))
 
     def mac_verify(
@@ -5000,7 +5000,7 @@ class BatchOperations:
         init_indicator: bool | None = None,
         final_indicator: bool | None = None,
     ) -> Receipt[MacVerifyResponse]:
-        """Adds *MacVerify* to the batch: `MacVerifyRequest` has its fields."""
+        """Adds *MAC Verify* to the batch: `MacVerifyRequest` has its fields."""
         return self.add(MacVerifyRequest(unique_identifier=unique_identifier, cryptographic_parameters=cryptographic_parameters, data=data, mac_data=mac_data, correlation_value=correlation_value, init_indicator=init_indicator, final_indicator=final_indicator))
 
     def modify_attribute(
@@ -5010,7 +5010,7 @@ class BatchOperations:
         current_attribute: Item | None = None,
         new_attribute: Item | None = None,
     ) -> Receipt[ModifyAttributeResponse]:
-        """Adds *ModifyAttribute* to the batch: `ModifyAttributeRequest` has its fields."""
+        """Adds *Modify Attribute* to the batch: `ModifyAttributeRequest` has its fields."""
         return self.add(ModifyAttributeRequest(unique_identifier=unique_identifier, current_attribute=current_attribute, new_attribute=new_attribute))
 
     def notify(
@@ -5036,7 +5036,7 @@ class BatchOperations:
         *,
         unique_identifier: str | Id | None = None,
     ) -> Receipt[ObtainLeaseResponse]:
-        """Adds *ObtainLease* to the batch: `ObtainLeaseRequest` has its fields."""
+        """Adds *Obtain Lease* to the batch: `ObtainLeaseRequest` has its fields."""
         return self.add(ObtainLeaseRequest(unique_identifier=unique_identifier))
 
     def ping(
@@ -5053,7 +5053,7 @@ class BatchOperations:
         correlation_value: Bytes | None = None,
         input_parameters: Bytes | None = None,
     ) -> Receipt[Pkcs11Response]:
-        """Adds *Pkcs11* to the batch: `Pkcs11Request` has its fields."""
+        """Adds *PKCS#11* to the batch: `Pkcs11Request` has its fields."""
         return self.add(Pkcs11Request(interface=interface, function=function, correlation_value=correlation_value, input_parameters=input_parameters))
 
     def poll(
@@ -5099,7 +5099,7 @@ class BatchOperations:
         asynchronous_correlation_values: Item | None = None,
         operations: Item | None = None,
     ) -> Receipt[QueryAsynchronousRequestsResponse]:
-        """Adds *QueryAsynchronousRequests* to the batch: `QueryAsynchronousRequestsRequest` has its fields."""
+        """Adds *Query Asynchronous Requests* to the batch: `QueryAsynchronousRequestsRequest` has its fields."""
         return self.add(QueryAsynchronousRequestsRequest(asynchronous_correlation_values=asynchronous_correlation_values, operations=operations))
 
     def re_certify(
@@ -5113,7 +5113,7 @@ class BatchOperations:
         attributes: Attributes | None = None,
         protection_storage_masks: Sequence[int] | None = None,
     ) -> Receipt[ReCertifyResponse]:
-        """Adds *ReCertify* to the batch: `ReCertifyRequest` has its fields."""
+        """Adds *Re-certify* to the batch: `ReCertifyRequest` has its fields."""
         return self.add(ReCertifyRequest(unique_identifier=unique_identifier, certificate_request_unique_identifier=certificate_request_unique_identifier, certificate_request_type=certificate_request_type, certificate_request_value=certificate_request_value, offset=offset, attributes=attributes, protection_storage_masks=protection_storage_masks))
 
     def re_key(
@@ -5124,7 +5124,7 @@ class BatchOperations:
         attributes: Attributes | None = None,
         protection_storage_masks: Sequence[int] | None = None,
     ) -> Receipt[ReKeyResponse]:
-        """Adds *ReKey* to the batch: `ReKeyRequest` has its fields."""
+        """Adds *Re-key* to the batch: `ReKeyRequest` has its fields."""
         return self.add(ReKeyRequest(unique_identifier=unique_identifier, offset=offset, attributes=attributes, protection_storage_masks=protection_storage_masks))
 
     def re_key_key_pair(
@@ -5139,7 +5139,7 @@ class BatchOperations:
         private_protection_storage_masks: Sequence[int] | None = None,
         public_protection_storage_masks: Sequence[int] | None = None,
     ) -> Receipt[ReKeyKeyPairResponse]:
-        """Adds *ReKeyKeyPair* to the batch: `ReKeyKeyPairRequest` has its fields."""
+        """Adds *Re-key Key Pair* to the batch: `ReKeyKeyPairRequest` has its fields."""
         return self.add(ReKeyKeyPairRequest(private_key_unique_identifier=private_key_unique_identifier, offset=offset, common_attributes=common_attributes, private_key_attributes=private_key_attributes, public_key_attributes=public_key_attributes, common_protection_storage_masks=common_protection_storage_masks, private_protection_storage_masks=private_protection_storage_masks, public_protection_storage_masks=public_protection_storage_masks))
 
     def re_provision(
@@ -5148,7 +5148,7 @@ class BatchOperations:
         certificate_request: Item | None = None,
         certificate: Item | None = None,
     ) -> Receipt[ReProvisionResponse]:
-        """Adds *ReProvision* to the batch: `ReProvisionRequest` has its fields."""
+        """Adds *Re-Provision* to the batch: `ReProvisionRequest` has its fields."""
         return self.add(ReProvisionRequest(certificate_request=certificate_request, certificate=certificate))
 
     def recover(
@@ -5185,7 +5185,7 @@ class BatchOperations:
         *,
         data_length: int = 0,
     ) -> Receipt[RngRetrieveResponse]:
-        """Adds *RngRetrieve* to the batch: `RngRetrieveRequest` has its fields."""
+        """Adds *RNG Retrieve* to the batch: `RngRetrieveRequest` has its fields."""
         return self.add(RngRetrieveRequest(data_length=data_length))
 
     def rng_seed(
@@ -5193,7 +5193,7 @@ class BatchOperations:
         *,
         data: Bytes | None = None,
     ) -> Receipt[RngSeedResponse]:
-        """Adds *RngSeed* to the batch: `RngSeedRequest` has its fields."""
+        """Adds *RNG Seed* to the batch: `RngSeedRequest` has its fields."""
         return self.add(RngSeedRequest(data=data))
 
     def set_attribute(
@@ -5202,7 +5202,7 @@ class BatchOperations:
         unique_identifier: str | Id | None = None,
         new_attribute: Item | None = None,
     ) -> Receipt[SetAttributeResponse]:
-        """Adds *SetAttribute* to the batch: `SetAttributeRequest` has its fields."""
+        """Adds *Set Attribute* to the batch: `SetAttributeRequest` has its fields."""
         return self.add(SetAttributeRequest(unique_identifier=unique_identifier, new_attribute=new_attribute))
 
     def set_constraints(
@@ -5210,7 +5210,7 @@ class BatchOperations:
         *,
         constraints: Item | None = None,
     ) -> Receipt[SetConstraintsResponse]:
-        """Adds *SetConstraints* to the batch: `SetConstraintsRequest` has its fields."""
+        """Adds *Set Constraints* to the batch: `SetConstraintsRequest` has its fields."""
         return self.add(SetConstraintsRequest(constraints=constraints))
 
     def set_defaults(
@@ -5218,7 +5218,7 @@ class BatchOperations:
         *,
         defaults_information: Item | None = None,
     ) -> Receipt[SetDefaultsResponse]:
-        """Adds *SetDefaults* to the batch: `SetDefaultsRequest` has its fields."""
+        """Adds *Set Defaults* to the batch: `SetDefaultsRequest` has its fields."""
         return self.add(SetDefaultsRequest(defaults_information=defaults_information))
 
     def set_endpoint_role(
@@ -5226,7 +5226,7 @@ class BatchOperations:
         *,
         endpoint_role: int = 0,
     ) -> Receipt[SetEndpointRoleResponse]:
-        """Adds *SetEndpointRole* to the batch: `SetEndpointRoleRequest` has its fields."""
+        """Adds *Set Endpoint Role* to the batch: `SetEndpointRoleRequest` has its fields."""
         return self.add(SetEndpointRoleRequest(endpoint_role=endpoint_role))
 
     def sign(
@@ -5255,7 +5255,7 @@ class BatchOperations:
         init_indicator: bool | None = None,
         final_indicator: bool | None = None,
     ) -> Receipt[SignatureVerifyResponse]:
-        """Adds *SignatureVerify* to the batch: `SignatureVerifyRequest` has its fields."""
+        """Adds *Signature Verify* to the batch: `SignatureVerifyRequest` has its fields."""
         return self.add(SignatureVerifyRequest(unique_identifier=unique_identifier, cryptographic_parameters=cryptographic_parameters, data=data, digested_data=digested_data, signature_data=signature_data, correlation_value=correlation_value, init_indicator=init_indicator, final_indicator=final_indicator))
 
     def validate(

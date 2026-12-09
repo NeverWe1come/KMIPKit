@@ -441,7 +441,9 @@ pub(crate) fn encoding(number: u32) -> Result<Encoding, Failure> {
         KMIP_ENCODING_TTLV => Ok(Encoding::Ttlv),
         KMIP_ENCODING_JSON => Ok(Encoding::Json),
         KMIP_ENCODING_XML => Ok(Encoding::Xml),
-        _ => Err(Failure::argument("the encoding is not a KMIP_ENCODING_*")),
+        _ => Err(Failure::argument(
+            "the encoding is not one of KMIP_ENCODING_*",
+        )),
     }
 }
 

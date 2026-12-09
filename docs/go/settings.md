@@ -46,11 +46,12 @@ made, and one `Options` can make several.
 | `CAFile` | the authorities OpenSSL finds on the system | A PEM file with who may have signed the server's certificate. Then only those are trusted. |
 | `CAPEM` | | The same, in memory. |
 | `CertificateFile` | none | The certificate the client presents (with its chain), a PEM file. |
-| `KeyFile` | none | Its private key, a PEM file, not encrypted. |
+| `KeyFile` | none | Its private key, a PEM file. |
 | `CertificatePEM` | none | The certificate, in memory. |
 | `KeyPEM` | none | The key, in memory: a `Secret`. |
 | `PKCS12` | none | Certificate and key as a PKCS #12 archive: a `Secret`. |
 | `PKCS12Password` | none | The archive's password: a `SecretText`. |
+| `KeyPassphrase` | none: an encrypted key is `StatusConfiguration` when connecting | The passphrase of the PEM private key, if it is encrypted: a `SecretText`. Nothing asks for it on the terminal. |
 | `ServerName` | the host | The name the server's certificate must have. |
 | `InsecureSkipVerification` | false: verify | Whether the server's certificate is checked at all. Only for tests. |
 | `Username` | none | A *Username and Password* credential sent with every request. Other credentials: `client.AddCredential`. |
@@ -185,12 +186,14 @@ On a client lent by a `Pool` they last until it is given back.
 | `KeyPEM` | | The key, in memory. |
 | `PKCS12` | | Both as a PKCS #12 archive. |
 | `PKCS12Password` | | The archive's password. |
+| `KeyPassphrase` | none: an encrypted key is `StatusConfiguration` from `Listen` | The passphrase of the PEM private key, if it is encrypted. |
 | `CAFile` | none: required, in one of the two forms | The authorities whose servers are accepted, a PEM file. |
 | `CAPEM` | | The same, in memory. |
 | `Encoding` | `EncodingTTLV` | The encoding of the messages, straight over TLS. |
 | `HTTPS` | false: straight over TLS | Whether messages arrive as HTTPS `POST` requests, each in the encoding its `Content-Type` says. |
 | `HTTPSPath` | `/kmip` | The path of those requests. |
 | `Timeout` | 30 seconds | How long to wait for each read and write, and so for a server's next request. Negative waits for ever. |
+| `AcceptTimeout` | 0: for as long as it takes | How long `listener.Accept()` waits for a server to connect before it fails with `StatusTimeout`; the listener is still usable. Negative is the same as 0. |
 | `MaxMessageSize` | 16 MiB | The largest request read. |
 | `MaxDepth` | 64 levels | The most deeply nested request read. |
 | `InsecureAcceptAnyone` | false | Accepts any peer, with or without a certificate. Whoever reaches the port can then push keys to the program. Only for tests. |
@@ -210,7 +213,7 @@ specification's names only.
 ## What printing shows
 
 `fmt` prints an `Options` as any struct, except the secrets: `KeyPEM`,
-`PKCS12`, `PKCS12Password` and `Password` print as `<redacted>`
+`PKCS12`, `PKCS12Password`, `KeyPassphrase` and `Password` print as `<redacted>`
 ([secrets](safety.md#secrets)). `encoding/json` cannot encode an `Options`
 at all, because `Trace` is a function (even when `nil`): a configuration
 file is read into a struct of your own and copied into `Options`.

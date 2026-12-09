@@ -22,8 +22,11 @@ interface the package is built on has its own page,
 The package describes every function and structure of the native library
 to `ctypes` from a table generated from the C headers
 ([internals](internals.md#how-it-is-made)). When it loads a library, it
-checks that every function it declares is there, and refuses a library
-that lacks one. It cannot check the layout of the structures: a library
+checks that every function it declares is there and that its version is
+the package's, and refuses a library that lacks one or is of another
+version (`load_library(check_version=False)` takes it anyway). Every
+commit is `0.1.0` for now, so the version does not tell two commits
+apart, and nothing can check the layout of the structures: a library
 built from another commit, whose structures gained or lost a field, loads
 and then reads or writes memory wrongly. Until there is a release with a
 compatibility promise, **install the package and build the library from

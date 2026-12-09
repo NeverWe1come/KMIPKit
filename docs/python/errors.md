@@ -78,9 +78,10 @@ sent: True
 - The messages and hints are written by the library for every language;
   the names of the C interface in them (`kmip_locate`,
   `kmip_options.timeout_ms`) are replaced with what Python calls the same
-  thing (`Client.locate`, `Options.timeout_ms`). What the server wrote is
-  never changed. `kmipkit.errors.in_python(text)` does the same to any text
-  of the library.
+  thing (`Client.locate`, `Options.timeout_ms`), and a group of constants
+  (`not one of KMIP_ENCODING_*`) by its enumeration (`not one of Encoding.*`). What
+  the server wrote is never changed. `kmipkit.errors.in_python(text)` does
+  the same to any text of the library.
 - An error can be pickled, with all its attributes: it survives
   `multiprocessing` and `concurrent.futures.ProcessPoolExecutor`.
 - `KmipError(message, kind=..., ...)` can be raised by a program too (a
@@ -140,10 +141,10 @@ ValueError: the client is closed
 
 | Exception | Raised when |
 |---|---|
-| `TypeError` | A value of the wrong type: a `str` where bytes go, a number where a `bool` goes, an `Item()` built directly. |
-| `ValueError` | A value out of range for its field, a zero byte in a text, an object used after `close()`. |
+| `TypeError` | A value of the wrong type: a `str` where bytes go, a number where a `bool` goes, a `bool` where a number goes (`True` is not taken as `1`), an `Item()` built directly. |
+| `ValueError` | A value out of range for its field or argument (a tag, an encoding, a version, `Batch.error_continuation`: what C would cut to 32 bits), a zero byte in a text, an object used after `close()`. |
 | `RuntimeError` | An object used from a function it is calling (a trace, a transport, a handler); an `AsyncPool` closed from its own thread; a library without the asynchronous pool; `load_library` after the library was loaded. |
-| `OSError` | The native library cannot be loaded, or is not the one the package was generated for ([troubleshooting](troubleshooting.md#the-library-is-not-found)). |
+| `OSError` | The native library cannot be loaded, is not the one the package was generated for, or is of another version ([troubleshooting](troubleshooting.md#the-library-is-not-found)). |
 
 ## In a traceback and in a log
 

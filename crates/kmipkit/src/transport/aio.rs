@@ -95,12 +95,31 @@ async fn timed<T>(
     }
 }
 
+/// Connects to the first address of `host` that accepts, as
+/// `TcpStream::connect` does, with the error of a host that has no address
+/// told apart as the synchronous transports tell it.
+async fn connect_tcp(host: &str, port: u16) -> io::Result<TcpStream> {
+    let addresses = tokio::net::lookup_host((host, port))
+        .await
+        .map_err(|error| super::tls::unresolved(host, error))?;
+    let mut last_error = None;
+    for address in addresses {
+        match TcpStream::connect(address).await {
+            Ok(stream) => return Ok(stream),
+            Err(error) => last_error = Some(error),
+        }
+    }
+    Err(last_error.unwrap_or_else(|| {
+        io::Error::new(io::ErrorKind::NotFound, format!("{host} has no address"))
+    }))
+}
+
 /// Opens a TCP connection to `host:port` and completes the TLS handshake
 /// on it.
 async fn open(host: &str, port: u16, config: &TlsConfig) -> Result<SslStream<TcpStream>, Error> {
     let session = config.session(host)?;
     let timeout = config.time_allowed();
-    let tcp = timed(config.time_to_connect(), TcpStream::connect((host, port))).await?;
+    let tcp = timed(config.time_to_connect(), connect_tcp(host, port)).await?;
     tcp.set_nodelay(true)?;
     let mut stream =
         SslStream::new(session, tcp).map_err(|e| Error::Configuration(e.to_string()))?;

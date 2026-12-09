@@ -283,7 +283,11 @@ public final class AsyncPool implements AsyncOperations, AutoCloseable {
     }
 
     /**
-     * How many requests are waiting for their answer.
+     * How many requests and batches sent with this pool are not finished. A
+     * request counts until the library's completion function, which
+     * completes its future, has returned: code that waits on the future can
+     * run while the count still includes it, and the count drops right
+     * after.
      *
      * @return how many
      */

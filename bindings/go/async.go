@@ -92,7 +92,11 @@ func (p *AsyncPool) Close() error {
 // Version is the version of KMIP the pool speaks.
 func (p *AsyncPool) Version() Version { return p.version }
 
-// InFlight is how many requests are waiting for their answer.
+// InFlight is how many requests and batches sent with the pool are not
+// finished. A request counts until the library's completion function, which
+// hands its answer to the waiting call, has returned: the call can resume
+// while the count still includes it, and the count drops right after. For a
+// gauge of the load, not for synchronising: Close waits for every request.
 func (p *AsyncPool) InFlight() int {
 	return p.count(func(pool *C.kmip_async_pool) C.size_t { return C.kmip_async_pool_in_flight(pool) })
 }

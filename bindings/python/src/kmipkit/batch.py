@@ -20,12 +20,13 @@ library cannot write is an error of `send_batch`, before anything is sent.
 
 from __future__ import annotations
 
-from ctypes import byref, c_size_t, c_void_p, string_at
+from ctypes import byref, c_size_t, c_uint32, c_void_p, string_at
 from dataclasses import dataclass, field
 from typing import Any, TypeVar
 
 from . import _convert, _library
 from ._core import Receipt, Request, Response
+from ._values import number
 from .constants import Encoding
 from .errors import KmipError, check, error_from
 from .operations import BatchOperations
@@ -102,15 +103,17 @@ def _fill(batch: Batch, handle: int) -> list[tuple[int, Request[Any]]]:
     """Adds the requests of `batch` to the C batch `handle`; their receipts."""
     c = _lib()
     receipts = []
-    if batch.error_continuation:
+    error_continuation = number(batch.error_continuation, c_uint32, "Batch.error_continuation")
+    asynchronous = number(batch.asynchronous, c_uint32, "Batch.asynchronous")
+    if error_continuation:
         error = c_void_p()
         check(
-            c.kmip_batch_set_error_continuation(handle, batch.error_continuation, byref(error)),
+            c.kmip_batch_set_error_continuation(handle, error_continuation, byref(error)),
             error,
         )
-    if batch.asynchronous:
+    if asynchronous:
         error = c_void_p()
-        check(c.kmip_batch_set_asynchronous(handle, batch.asynchronous, byref(error)), error)
+        check(c.kmip_batch_set_asynchronous(handle, asynchronous, byref(error)), error)
     for request in batch.requests:
         keep = _convert.Keep()
         c_request = _convert.request_to_c(request, keep)

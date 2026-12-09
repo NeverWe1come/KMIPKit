@@ -57,6 +57,7 @@ settings.unreadable_attributes = KMIP_UNREADABLE_ATTRIBUTES_KEEP;
 | `certificate_file` and `key_file` | No client certificate | `TlsConfig::identity_files` |
 | `certificate_pem` and `key_pem` | | `TlsConfig::identity_pem` |
 | `pkcs12` and `pkcs12_password` | | `TlsConfig::identity_pkcs12` |
+| `key_passphrase` | Null: an encrypted PEM key is `KMIP_STATUS_CONFIGURATION` | `TlsConfig::key_passphrase` |
 | `server_name` | `host` | `TlsConfig::server_name` |
 | `insecure_skip_verification` | `false`: verify | `TlsConfig::insecure_skip_verification` |
 | `username` and `password` | No credential | `.credential`, for a user name and password. Any other credential: `kmip_client_add_credential`. |
@@ -170,11 +171,13 @@ Given to `kmip_listener_bind`
 |---|---|
 | `address` | none: required |
 | `certificate_file` and `key_file`, or `certificate_pem` and `key_pem`, or `pkcs12` and `pkcs12_password` | none: one of the three is required |
+| `key_passphrase` | null: an encrypted PEM key is `KMIP_STATUS_CONFIGURATION` |
 | `ca_file`, `ca_pem` | none: required, unless `insecure_accept_anyone` |
 | `insecure_accept_anyone` | `false` |
 | `encoding` | `KMIP_ENCODING_TTLV` |
 | `https`, `https_path` | `false`; `/kmip` |
 | `timeout_ms` | 30 seconds |
+| `accept_timeout_ms` | 0: `kmip_listener_accept` waits for as long as it takes |
 | `max_message_size`, `max_depth` | 16 MiB, 64 levels |
 
 ## The structures of functions
@@ -191,10 +194,8 @@ have no `_INIT` macro: a designated initialiser leaves the rest null.
 ## What is not a setting
 
 The same things as in every language
-([what is not a setting](../configuration.md#what-is-not-a-setting)). Two
-more are the header's:
+([what is not a setting](../configuration.md#what-is-not-a-setting)). One
+more is the header's:
 
-- **The pass phrase of an encrypted PEM key.** There is no field for it:
-  decrypt the key, or use a PKCS #12 archive.
 - **The thread of an asynchronous pool.** There is one, and the library
   starts it; its name, priority and affinity are not settings.

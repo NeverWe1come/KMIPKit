@@ -38,7 +38,7 @@ the server may have done it:
 match client.create_aes_key(256).name("backups").send() {
     Ok(created) => println!("{}", created.unique_identifier),
     // The request never left: asking again cannot make a second key.
-    Err(error) if error.kind().nothing_was_sent() => return Err(error.into()),
+    Err(error) if error.nothing_was_sent() => return Err(error.into()),
     // The connection failed or timed out half way. Was it made? The name tells.
     Err(error) if error.is_connection_failure() => {
         let found = client.locate().name("backups").send()?;
@@ -47,6 +47,13 @@ match client.create_aes_key(256).name("backups").send() {
     Err(error) => return Err(error.into()),
 }
 ```
+
+`error.nothing_was_sent()` is what the kind says
+(`error.kind().nothing_was_sent()`: `Configuration`, `Tls`,
+`InvalidRequest`, `PoolTimeout`), and also true of a connection that never
+opened: nothing listened at the address, or the host name has no address.
+Those two are of the kind `Connection`, like a connection lost half way,
+which may have carried the request.
 
 The library already repeats what is safe to repeat
 ([connections.md](../connections.md#what-is-sent-again-and-what-is-not)):

@@ -12,7 +12,7 @@ use std::net::{TcpListener, TcpStream};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use certificates::Certificates;
 use kmipkit::protocol::attributes::Attribute;
@@ -27,10 +27,10 @@ use kmipkit::s2c::{self, End, Handler, Refusal};
 use kmipkit::spec::{
     CryptographicAlgorithm, EndpointRole, Operation, PutFunction, QueryFunction, ResultReason, Tag,
 };
-use kmipkit::transport::listener::{Listener, ListenerConfig};
+use kmipkit::transport::listener::{self, Listener, ListenerConfig};
 use kmipkit::transport::tls::TlsConfig;
 use kmipkit::transport::{self, Encoding, Transport};
-use kmipkit::{Client, Error, Version, ttlv};
+use kmipkit::{Client, Error, ErrorKind, Version, ttlv};
 use openssl::ssl::{SslStream, SslVersion};
 
 /// Records what the server sent, in order; refuses the object `"refused"`.
@@ -366,4 +366,79 @@ fn a_listener_needs_a_certificate_and_an_authority() {
     let open = Listener::bind("127.0.0.1:0", &identity().insecure_accept_anyone()).unwrap();
     assert!(format!("{open:?}").contains("127.0.0.1"));
     assert!(!format!("{:?}", identity()).contains("PRIVATE"));
+}
+
+#[test]
+fn a_listener_key_can_be_encrypted() {
+    let certificates = Certificates::new();
+    let encrypted = || {
+        ListenerConfig::new()
+            .identity_pem(
+                certificates.server.certificate_pem(),
+                certificates.server.encrypted_key_pem(),
+            )
+            .ca_pem(certificates.authority.certificate_pem())
+    };
+    match Listener::bind("127.0.0.1:0", &encrypted()) {
+        Err(transport::Error::Configuration(reason)) => {
+            assert!(reason.contains("encrypted"), "{reason}");
+        }
+        other => panic!("{other:?}"),
+    }
+    let config = encrypted().key_passphrase(certificates::KEY_PASSPHRASE);
+    assert!(!format!("{config:?}").contains(certificates::KEY_PASSPHRASE));
+    let handler = Recorder::default();
+    let (port, ends) = listen(config, handler.clone());
+    let mut client = Client::builder("localhost")
+        .port(port)
+        .tls(certificates.config())
+        .version(Version::V2_1)
+        .connect()
+        .unwrap();
+    client.send(&put("key-1")).unwrap();
+    drop(client);
+    assert_eq!(ends.recv().unwrap().unwrap(), End::Closed);
+}
+
+#[test]
+fn accept_can_give_up_after_a_time_and_accept_again() {
+    let certificates = Certificates::new();
+    let config = listener_config(&certificates).accept_timeout(Some(Duration::from_millis(200)));
+    let listener = Listener::bind("127.0.0.1:0", &config).unwrap();
+    let port = listener.local_addr().unwrap().port();
+
+    let started = Instant::now();
+    let error = listener.accept().unwrap_err();
+    let waited = started.elapsed();
+    assert!(listener::is_accept_timeout(&error), "{error:?}");
+    assert!(waited >= Duration::from_millis(200), "{waited:?}");
+    assert!(waited < Duration::from_secs(5), "{waited:?}");
+    let error = Error::Transport(error);
+    assert_eq!(error.kind(), ErrorKind::Timeout);
+    assert!(error.hint().unwrap().contains("accept again"));
+
+    // Still usable: a server that connects now is accepted, and its
+    // connection blocks as usual, with the read and write timeout.
+    let handler = Recorder::default();
+    let serving = {
+        let mut handler = handler.clone();
+        thread::spawn(move || {
+            let mut connection = listener.accept().unwrap();
+            s2c::serve(&mut connection, &mut handler)
+        })
+    };
+    let mut client = Client::builder("localhost")
+        .port(port)
+        .tls(certificates.config())
+        .version(Version::V2_1)
+        .connect()
+        .unwrap();
+    client.send(&put("key-1")).unwrap();
+    drop(client);
+    assert_eq!(serving.join().unwrap().unwrap(), End::Closed);
+    assert_eq!(handler.seen(), SEEN[..1]);
+
+    // Without a timeout, accept is not given up (the default).
+    let debug = format!("{:?}", listener_config(&certificates));
+    assert!(debug.contains("accept_timeout: None"), "{debug}");
 }

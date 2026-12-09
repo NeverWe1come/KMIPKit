@@ -128,7 +128,7 @@ fake-28 fake-28
 
 | | |
 |---|---|
-| `Batch(error_continuation=0, asynchronous=0)` | What the server does after a failure (`BatchErrorContinuationOption`: `STOP`, `CONTINUE`, `UNDO`; 0, the server's default, which KMIP says is `STOP`), and whether it may answer later (`AsynchronousIndicator`). Both are attributes of the batch too, and `batch.requests` is the list. |
+| `Batch(error_continuation=0, asynchronous=0)` | What the server does after a failure (`BatchErrorContinuationOption`: `STOP`, `CONTINUE`, `UNDO`; 0, the server's default, which KMIP says is `STOP`), and whether it may answer later (`AsynchronousIndicator`). Both are attributes of the batch too, checked when it is sent: a number that is not of 32 bits is a `ValueError`, `True` a `TypeError`. `batch.requests` is the list. |
 | `batch.add(request)` and the methods of the operations | Add one request; give its `Receipt`, which knows its index and its type. |
 | `len(batch)` | How many requests it has. |
 | `client.send_batch(batch)`, `await async_pool.send_batch(batch)` | Send it; a request the library cannot write is an error of `send_batch`, before anything is sent. The batch can be sent again. |

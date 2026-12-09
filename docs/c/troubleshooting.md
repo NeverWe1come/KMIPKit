@@ -29,7 +29,7 @@ hint is often the answer ([what an error says](errors.md#what-an-error-says)).
 | `KMIP_STATUS_TLS` with `certificate verify failed` | [The server's certificate is not trusted](#the-servers-certificate-is-not-trusted), [The name in the certificate is not the host](#the-name-in-the-certificate-is-not-the-host) |
 | `KMIP_STATUS_CONNECTION` with `unexpected EOF`, or an alert, right after connecting | [The server does not accept the client](#the-server-does-not-accept-the-client) |
 | `KMIP_STATUS_CONFIGURATION`: `cannot read ...`, `invalid private key` | [The certificate or key files cannot be read](#the-certificate-or-key-files-cannot-be-read) |
-| `KMIP_STATUS_CONNECTION`: `Connection refused`, `failed to lookup address information` | [Nothing answers](#nothing-answers) |
+| `KMIP_STATUS_CONNECTION`: `Connection refused`, `cannot find the address of` | [Nothing answers](#nothing-answers) |
 | `KMIP_STATUS_TIMEOUT`, `Connection reset by peer`, `KMIP_STATUS_HTTP` with `404 Not Found` | [The first request hangs, or the server closes the connection](#the-first-request-hangs-or-the-server-closes-the-connection) |
 | `KMIP_STATUS_NO_COMMON_VERSION`, or *Invalid Message* when connecting | [No KMIP version in common](#no-kmip-version-in-common) |
 | `KMIP_STATUS_INVALID_ARGUMENT`: `the size field of the structure is not set` | [A structure that did not start from its macro](#a-structure-that-did-not-start-from-its-macro) |
@@ -213,7 +213,8 @@ nothing was sent: true
 |---|---|
 | `cannot read <file>` | The path is wrong, or the program may not read the file. A relative path is relative to where the program runs. |
 | `invalid private key`, `invalid certificate`, `no certificate in the PEM` | The file is not what the field wants: a key in DER (convert it with `openssl pkey -inform DER -in key.der -out key.pem`), a PKCS #12 archive (give its bytes to `pkcs12` instead), or the certificate given twice. |
-| `Enter PEM pass phrase:` on the terminal, and the program waits | The PEM key is encrypted. There is no field for its pass phrase, so OpenSSL asks on the terminal; without one, connecting fails with `invalid private key`. Decrypt the key (`openssl pkey -in client.key -out client.clear.key`) or use a PKCS #12 archive and `pkcs12_password`. |
+| `the private key is encrypted and no passphrase was given for it` | The PEM key is encrypted: give its passphrase in `key_passphrase` ([connecting](connecting.md)). Nothing is asked on the terminal. |
+| `cannot decrypt the private key with the passphrase` | `key_passphrase` is not the key's, or the key file is not the one meant. |
 | `invalid identity` with OpenSSL's `key values mismatch` | The key is not the one of the certificate. |
 
 The two fields of a pair go together: `certificate_file` without
@@ -221,15 +222,16 @@ The two fields of a pair go together: `certificate_file` without
 
 ### Nothing answers
 
-`KMIP_STATUS_CONNECTION`: `Connection refused`, or `failed to lookup
-address information` for a host name that does not resolve. To a port
-where nothing listens:
+`KMIP_STATUS_CONNECTION`: `Connection refused`, or `cannot find the
+address of <host>` for a host name that does not resolve (its hint says to
+check the name and the DNS). In both, nothing left the program:
+`kmip_error_nothing_was_sent` is true. To a port where nothing listens:
 
 <!-- c-output: guide#trouble-refused -->
 ```text
 status: CONNECTION
 hint: nothing listens there: check the host and the port (5696 is KMIP over TLS; HTTPS usually has another).
-nothing was sent: false
+nothing was sent: true
 ```
 
 Check `host` and `port`. 5696 is KMIP over TLS; a server that also takes
@@ -248,7 +250,7 @@ HTTPS (with `timeout_ms` at one second):
 <!-- c-output: guide#trouble-https-port -->
 ```text
 status: TIMEOUT
-hint: the server did not answer in time: `kmip_options.timeout_ms` sets how long to wait (30 seconds unless told otherwise).
+hint: the server did not answer in time: `kmip_options.timeout_ms` sets how long to wait (30 seconds unless told otherwise). If the port is the server's HTTPS one, the server may be waiting for an HTTP request: `kmip_options.https`.
 nothing was sent: false
 ```
 

@@ -294,7 +294,7 @@ func TestKeyLifecycle(t *testing.T) {
 	_, err = client.Get(ctx, &kmipkit.GetRequest{UniqueIdentifier: kmipkit.ID{Kind: 77}})
 	var failure *kmipkit.Error
 	expect(t, errors.As(err, &failure) && failure.Kind == kmipkit.StatusInvalidArgument &&
-		strings.Contains(failure.Message, "unique_identifier") && failure.NothingWasSent, "wrong request")
+		strings.HasPrefix(failure.Message, "UniqueIdentifier: ") && failure.NothingWasSent, "wrong request: "+fmt.Sprint(err))
 
 	// What the server refuses comes back with its reason.
 	missing := &kmipkit.GetRequest{UniqueIdentifier: kmipkit.TextID("no-such-object")}
@@ -506,6 +506,20 @@ func TestConnectionErrors(t *testing.T) {
 	closed.Port = 1
 	_, err = kmipkit.Connect(closed)
 	expect(t, errors.As(err, &failure) && failure.Kind == kmipkit.StatusConnection && failure.ConnectionFailure, "closed port")
+	expect(t, failure.NothingWasSent, "nothing was sent to a closed port")
+
+	// An encrypted key needs its passphrase, and nothing asks for it.
+	encrypted := s.options()
+	encrypted.KeyFile = s.file("client-encrypted.key")
+	_, err = kmipkit.Connect(encrypted)
+	expect(t, errors.As(err, &failure) && failure.Kind == kmipkit.StatusConfiguration &&
+		strings.Contains(failure.Hint, "Options.KeyPassphrase"), fmt.Sprint("no passphrase: ", err))
+	encrypted.KeyPassphrase = "not it"
+	_, err = kmipkit.Connect(encrypted)
+	expect(t, errors.Is(err, kmipkit.StatusConfiguration), "wrong passphrase")
+	encrypted.KeyPassphrase = kmipkit.SecretText(testKeyPassphrase)
+	expect(t, !strings.Contains(fmt.Sprintf("%v %+v", encrypted, *encrypted), testKeyPassphrase), "printed passphrase")
+	s.connect(t, encrypted).Close()
 
 	// Every setting crosses: these are accepted by the library.
 	full := s.options()
@@ -670,15 +684,26 @@ func TestTransportAndHandler(t *testing.T) {
 	expect(t, err != nil && strings.Contains(err.Error(), "panicked"), fmt.Sprint("panicking transport: ", err))
 	panicking.Close()
 
-	// A handler that panics refuses, it does not crash.
-	broken := &kmipkit.Handler{OnPut: func(*kmipkit.PutRequest) *kmipkit.Refusal { panic("oops") }}
+	// A handler that panics refuses, it does not crash. The server is told
+	// a fixed message, not the value of the panic, which is logged here.
+	var logged []any
+	var stack []byte
+	defer kmipkit.SetHandlerPanicked(func(value any, at []byte) {
+		logged = append(logged, value)
+		stack = at
+	})()
+	broken := &kmipkit.Handler{OnPut: func(*kmipkit.PutRequest) *kmipkit.Refusal { panic("oops: /secret/path") }}
 	server, err = kmipkit.ClientOver(&loopBack{handler: broken}, kmipkit.Version21)
 	if err != nil {
 		t.Fatalf("client over: %v", err)
 	}
 	_, err = server.Put(ctx, &kmipkit.PutRequest{UniqueIdentifier: kmipkit.TextID("x"), PutFunction: kmipkit.PutFunctionNew, Object: symmetricKey()})
 	var failure *kmipkit.Error
-	expect(t, errors.As(err, &failure) && failure.ResultReason == kmipkit.ResultReasonGeneralFailure && strings.Contains(failure.ResultMessage, "oops"), fmt.Sprint("panicking handler: ", err))
+	expect(t, errors.As(err, &failure) && failure.ResultReason == kmipkit.ResultReasonGeneralFailure &&
+		failure.ResultMessage == "the client failed to handle the request", fmt.Sprint("panicking handler: ", err))
+	expect(t, !strings.Contains(err.Error(), "secret"), "the value of the panic is not sent: "+err.Error())
+	expect(t, len(logged) == 1 && logged[0] == "oops: /secret/path" && strings.Contains(string(stack), "TestTransportAndHandler"),
+		fmt.Sprint("the panic is logged with its stack: ", logged))
 	server.Close()
 }
 
@@ -736,6 +761,37 @@ func TestListener(t *testing.T) {
 	end := <-result
 	expect(t, end.err == nil && end.how == kmipkit.ServeEndClosed, fmt.Sprint("served: ", end.err))
 	expect(t, strings.HasPrefix(end.peer, "127.0.0.1:") && len(end.certificate) > 100, "peer")
+}
+
+// The passphrase of client-encrypted.key, which the test server writes.
+const testKeyPassphrase = "kmipkit test passphrase"
+
+// A listener's key can be encrypted, and Accept can give up after a time
+// and be called again.
+func TestListenerAcceptTimeout(t *testing.T) {
+	s := needServer(t)
+	options := &kmipkit.ListenerOptions{
+		Address:         "127.0.0.1:0",
+		CertificateFile: s.file("client.pem"),
+		KeyFile:         s.file("client-encrypted.key"),
+		CAFile:          s.file("ca.pem"),
+	}
+	_, err := kmipkit.Listen(options)
+	var failure *kmipkit.Error
+	expect(t, errors.As(err, &failure) && failure.Kind == kmipkit.StatusConfiguration &&
+		strings.Contains(failure.Hint, "ListenerOptions.KeyPassphrase"), fmt.Sprint("no passphrase: ", err))
+	options.KeyPassphrase = kmipkit.SecretText(testKeyPassphrase)
+	options.AcceptTimeout = 50 * time.Millisecond
+	listener, err := kmipkit.Listen(options)
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	defer listener.Close()
+	for range 2 {
+		_, err = listener.Accept()
+		expect(t, errors.Is(err, kmipkit.StatusTimeout) && errors.As(err, &failure) &&
+			strings.Contains(failure.Hint, "accept again"), fmt.Sprint("accept timeout: ", err))
+	}
 }
 
 // Every operation has a response, and every request type crosses to C and

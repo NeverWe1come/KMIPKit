@@ -200,7 +200,9 @@ def _text(value: bytes | None) -> str | None:
     return None if value is None else value.decode("utf-8", "replace")
 
 
-_C_NAME = re.compile(r"\bkmip_[a-z0-9_]+(?:\.[a-z0-9_]+)?|\bKMIP_[A-Z0-9_]+")
+# A function, a structure or its field, a constant, or a group of constants
+# as the library writes one: `KMIP_ENCODING_*`, any `KMIP_ENCODING_` one.
+_C_NAME = re.compile(r"\bkmip_[a-z0-9_]+(?:\.[a-z0-9_]+)?|\bKMIP_[A-Z0-9_]*[A-Z0-9](?:_\*)?")
 _PREFIXES = sorted(CONSTANT_PREFIXES.items(), key=lambda item: -len(item[0]))
 
 
@@ -208,6 +210,10 @@ def _python_name(match: re.Match[str]) -> str:
     name = match.group(0)
     if name in NAMES:
         return NAMES[name]
+    if name.endswith("_*"):
+        # Any member of the enumeration: `Encoding.*`.
+        enumeration = CONSTANT_PREFIXES.get(name[:-1])
+        return f"{enumeration}.*" if enumeration else name
     for prefix, enumeration in _PREFIXES:
         member = name[len(prefix) :]
         if name.startswith(prefix) and hasattr(getattr(constants, enumeration), member):

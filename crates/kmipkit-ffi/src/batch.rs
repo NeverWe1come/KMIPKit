@@ -177,8 +177,9 @@ pub unsafe extern "C" fn kmip_batch_set_error_continuation(
     error: *mut *mut kmip_error,
 ) -> kmip_status {
     guard(error, || {
-        let option = BatchErrorContinuationOption::from_value(option)
-            .ok_or_else(|| Failure::argument("not a KMIP_BATCH_ERROR_CONTINUATION_OPTION_*"))?;
+        let option = BatchErrorContinuationOption::from_value(option).ok_or_else(|| {
+            Failure::argument("not one of KMIP_BATCH_ERROR_CONTINUATION_OPTION_*")
+        })?;
         batch(batch_pointer)?.on_error = Some(option);
         Ok(())
     })
@@ -193,7 +194,7 @@ pub unsafe extern "C" fn kmip_batch_set_asynchronous(
 ) -> kmip_status {
     guard(error, || {
         let indicator = AsynchronousIndicator::from_value(indicator)
-            .ok_or_else(|| Failure::argument("not a KMIP_ASYNCHRONOUS_INDICATOR_*"))?;
+            .ok_or_else(|| Failure::argument("not one of KMIP_ASYNCHRONOUS_INDICATOR_*"))?;
         batch(batch_pointer)?.asynchronous = Some(indicator);
         Ok(())
     })

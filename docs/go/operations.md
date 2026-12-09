@@ -15,8 +15,8 @@ The fields of a request are those of the specification; `go doc` of each
 request type says which fields KMIP requires and what each one is. The
 compiler does not see a required field that was left out; the library
 does, before sending: `client.Create(ctx, &kmipkit.CreateRequest{})`
-returns `kmipkit: INVALID_ARGUMENT: object_type: is required` (the name is
-the C ABI's).
+returns `kmipkit: INVALID_ARGUMENT: ObjectType: is required`, which names
+the field of the request.
 
 An operation the connection's KMIP version does not have is refused before
 anything is sent, with an `*Error` whose `NotInVersion` is true

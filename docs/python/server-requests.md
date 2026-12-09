@@ -175,11 +175,12 @@ A `Handler` is subclassed with the methods of the operations to answer:
   byte in the message becomes a space; a reason that is not a number of 32
   bits becomes *General Failure*.
 - **Any other exception** is answered as *General Failure* with a fixed
-  message, `the client could not handle the request`: its own text is not
-  sent, because it may tell the server what it should not know. It is
-  logged, with its traceback, to the logger `kmipkit` at `ERROR`
-  (`a handler failed; the request is refused`). Whatever the handler does,
-  the library gets a defined answer and the connection goes on.
+  message, `the client failed to handle the request`, the same in every
+  language: its own text is not sent, because it may tell the server what
+  it should not know. It is logged, with its traceback, to the logger
+  `kmipkit` at `ERROR` (`a handler failed; the request is refused`).
+  Whatever the handler does, the library gets a defined answer and the
+  connection goes on.
 - A method runs on the thread that called `serve`, and cannot use or close
   the `Connection` or `Client` that is serving (`RuntimeError`).
 
@@ -191,17 +192,19 @@ A `Handler` is subclassed with the methods of the operations to answer:
 |---|---|---|
 | `address` | required | Where to listen: `"0.0.0.0:5697"`, `"127.0.0.1:0"` (any free port; `listener.port` says which). |
 | `certificate_file` and `key_file`, or `certificate_pem` and `key_pem`, or `pkcs12` and `pkcs12_password` | required | The certificate the listener presents, as for a client ([connecting](connecting.md#who-the-client-is-mutual-tls)). |
+| `key_passphrase` | `None`: an encrypted key is a `ConfigurationError` of `Listener` | The passphrase of the PEM private key, if it is encrypted. |
 | `ca_file` or `ca_pem` | required, unless `insecure_accept_anyone` | The authorities whose servers are accepted: what connects must present a certificate they signed. |
 | `insecure_accept_anyone` | `False` | Accept whoever connects, with or without a certificate. For tests. |
 | `encoding` | `Encoding.TTLV` | The encoding the servers speak. |
 | `https`, `https_path` | `False`, `/kmip` | Expect the messages in HTTPS POST requests, at that path. |
 | `timeout_ms` | the library's (30 s) | How long to wait for a server to speak; negative: for ever. |
+| `accept_timeout_ms` | `0`: for as long as it takes | How long `accept` waits for a server to connect before it raises `TimeoutFailure`; the listener is still usable. Negative is the same as 0. |
 | `max_message_size`, `max_depth` | the library's (16 MiB, 64) | The largest and most deeply nested message accepted. |
 
 A listener accepts only servers whose certificate the authority signed:
 what arrives is key material, to be trusted only from a server the program
-trusts. `key_pem`, `pkcs12` and `pkcs12_password` are left out of the
-`repr` of `ListenerOptions`.
+trusts. `key_pem`, `pkcs12`, `pkcs12_password` and `key_passphrase` are
+left out of the `repr` of `ListenerOptions`.
 
 ## More than one server, and stopping
 
@@ -244,10 +247,32 @@ def start(listener: Listener, handler: Handler, threads: int) -> list[threading.
 ```
 
 **Stopping**: `listener.close()` waits for the calls in progress on it, and
-an `accept` returns only when a server connects (or its handshake fails):
-the native library has no way to interrupt it. A program that must stop
-promptly closes the listener after connecting to it once itself, or runs
-the accepting threads as daemons and lets the process end. The same holds
+an `accept` returns only when a server connects (or its handshake fails),
+or when `accept_timeout_ms` passes: nothing else interrupts it. A program
+that must stop promptly gives the listener an `accept_timeout_ms` and has
+the accepting thread look, after each `TimeoutFailure`, whether to stop:
+
+```python
+import threading
+
+from kmipkit import Handler, Listener, TimeoutFailure, TlsError
+
+
+def serve_until(stop: threading.Event, listener: Listener, handler: Handler) -> None:
+    # The listener was made with ListenerOptions(..., accept_timeout_ms=500).
+    while not stop.is_set():
+        try:
+            connection = listener.accept()
+        except TimeoutFailure:
+            continue  # nobody connected: look at `stop` again
+        except TlsError:
+            continue  # not accepted
+        with connection:
+            connection.serve(handler)
+```
+
+Without one, it closes the listener after connecting to it once itself, or
+runs the accepting threads as daemons and lets the process end. The same holds
 for `Connection.close()` and a `serve` in progress, which ends when the
 server closes the connection or `timeout_ms` passes without a request.
 

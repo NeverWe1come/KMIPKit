@@ -179,7 +179,8 @@ final class Structs {
         ADDRESS.withName("retry"),
         JAVA_INT.withName("connection"),
         ADDRESS.withName("trace"),
-        ADDRESS.withName("trace_user"));
+        ADDRESS.withName("trace_user"),
+        ADDRESS.withName("key_passphrase"));
 
     /**
      * A way of the caller's own to carry messages (a tunnel, a test double...).
@@ -229,6 +230,8 @@ final class Structs {
         ADDRESS.withName("https_path"),
         JAVA_LONG.withName("timeout_ms"),
         JAVA_LONG.withName("max_message_size"),
-        JAVA_LONG.withName("max_depth"));
+        JAVA_LONG.withName("max_depth"),
+        ADDRESS.withName("key_passphrase"),
+        JAVA_LONG.withName("accept_timeout_ms"));
 
 }

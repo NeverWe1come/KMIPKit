@@ -94,13 +94,18 @@ class Naming:
     def _c(self, keep: list[Any]) -> _ffi.kmip_naming:
         naming = _ffi.kmip_naming()
         naming.size = _sizeof(_ffi.kmip_naming)
+        if isinstance(self.vendors, (str, bytes)):
+            # A str is a sequence too: of letters, none of them a product.
+            raise TypeError("Naming.vendors is a sequence of names, not one name")
+        vendor_names = flag(self.vendor_names, "Naming.vendor_names")
+        hexadecimal = flag(self.hexadecimal_enumerations, "Naming.hexadecimal_enumerations")
         if self.vendors:
             texts = (c_char_p * len(self.vendors))(*(_text(v) for v in self.vendors))
             keep.append(texts)
             naming.vendors.items = texts
             naming.vendors.count = len(self.vendors)
-        naming.vendor_names = self.vendor_names
-        naming.hexadecimal_enumerations = self.hexadecimal_enumerations
+        naming.vendor_names = vendor_names
+        naming.hexadecimal_enumerations = hexadecimal
         return naming
 
 
@@ -438,6 +443,7 @@ class Item:
 
     def encode(self, encoding: int = Encoding.TTLV, naming: Naming | None = None) -> bytes:
         """The item in TTLV, or the UTF-8 text of JSON or XML."""
+        encoding = number(encoding, c_uint32, "the encoding")
         out = _ffi.kmip_buffer()
         error = c_void_p()
         if naming is None:
@@ -456,6 +462,7 @@ class Item:
         Material* of a Symmetric Key, a Secret Data, a key in PKCS #8... as
         long as it is not wrapped. `version` is the one of the client that
         got it (`client.version`)."""
+        version = number(version, c_uint32, "the version")
         out = _ffi.kmip_buffer()
         error = c_void_p()
         status = _lib().kmip_object_key_bytes(self._handle, version, byref(out), byref(error))
@@ -488,7 +495,7 @@ class Item:
 def tag_name(tag: int) -> str | None:
     """The name of a tag in the specification (`"Unique Identifier"`), or None
     if the standard does not define it."""
-    name = _lib().kmip_tag_name(tag)
+    name = _lib().kmip_tag_name(_tag(tag))
     return None if name is None else bytes(name).decode("utf-8")
 
 
@@ -496,7 +503,7 @@ def value_name(tag: int, value: int) -> str | None:
     """The name the specification gives to a value of the enumeration the tag
     holds (`"Active"` for `Tag.STATE` and `State.ACTIVE`), or to one bit of
     the mask it holds; None if it does not define it."""
-    name = _lib().kmip_value_name(tag, value)
+    name = _lib().kmip_value_name(_tag(tag), number(value, c_uint32, "the value"))
     return None if name is None else bytes(name).decode("utf-8")
 
 
@@ -508,12 +515,12 @@ def mask_describe(tag: int, bits: int) -> str | None:
 
 def tag_in_version(tag: int, version: int) -> bool:
     """Whether the specification of `version` defines the tag."""
-    return bool(_lib().kmip_tag_in_version(tag, version))
+    return bool(_lib().kmip_tag_in_version(_tag(tag), number(version, c_uint32, "the version")))
 
 
 def status_name(status: int) -> str | None:
     """The name of a status (`"TIMEOUT"`), or None if the number is not one."""
-    name = _lib().kmip_status_name(status)
+    name = _lib().kmip_status_name(number(status, c_uint32, "the status"))
     return None if name is None else bytes(name).decode("utf-8")
 
 
@@ -546,7 +553,7 @@ def vendor_tag(product: str, name: str) -> int:
 def vendor_value(product: str, tag: int, name: str) -> int:
     """The number of a value a vendor adds to the enumeration of the standard
     tag `tag`; 0 if it is not known."""
-    value: int = _lib().kmip_vendor_value(_text(product), tag, _text(name))
+    value: int = _lib().kmip_vendor_value(_text(product), _tag(tag), _text(name))
     return value
 
 

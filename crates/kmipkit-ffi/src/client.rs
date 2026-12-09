@@ -133,7 +133,8 @@ pub struct kmip_options {
     pub ca_pem: kmip_bytes,
     /// The client's certificate (and its chain), a PEM file.
     pub certificate_file: *const c_char,
-    /// The client's private key, a PEM file.
+    /// The client's private key, a PEM file. If it is encrypted,
+    /// `key_passphrase` is required.
     pub key_file: *const c_char,
     /// The client's certificate, in memory.
     pub certificate_pem: kmip_bytes,
@@ -195,6 +196,11 @@ pub struct kmip_options {
     pub trace: kmip_trace_function,
     /// What that function is given as its first argument.
     pub trace_user: *mut c_void,
+    /// The passphrase of the private key of `key_file` or `key_pem`, if it
+    /// is encrypted. Null, the default: an encrypted key fails with
+    /// `KMIP_STATUS_CONFIGURATION`; the library never asks for it on the
+    /// terminal. A PKCS #12 archive has `pkcs12_password` instead.
+    pub key_passphrase: *const c_char,
 }
 
 /// KMIP 2.0.
@@ -246,7 +252,7 @@ pub const KMIP_EVENT_FAILED: u32 = 5;
 /// The version a number of the header (`KMIP_VERSION_*`) names.
 pub(crate) fn version(number: u32) -> Result<Version, Failure> {
     Version::from_parts((number >> 8) as i32, (number & 0xff) as i32)
-        .ok_or_else(|| Failure::argument("the version is not a KMIP_VERSION_*"))
+        .ok_or_else(|| Failure::argument("the version is not one of KMIP_VERSION_*"))
 }
 
 /// The number of the header for a version.
@@ -418,6 +424,9 @@ pub(crate) unsafe fn builder(options: *const kmip_options) -> Result<ClientBuild
         let password = text(options.pkcs12_password)?.unwrap_or_default();
         tls = tls.identity_pkcs12(archive, password);
     }
+    if let Some(passphrase) = text(options.key_passphrase)? {
+        tls = tls.key_passphrase(passphrase);
+    }
     if let Some(name) = text(options.server_name)? {
         tls = tls.server_name(name);
     }
@@ -434,7 +443,11 @@ pub(crate) unsafe fn builder(options: *const kmip_options) -> Result<ClientBuild
         0 => tls,
         KMIP_TLS_1_2 => tls.minimum_version(TlsVersion::Tls12),
         KMIP_TLS_1_3 => tls.minimum_version(TlsVersion::Tls13),
-        _ => return Err(Failure::argument("minimum_tls_version is not a KMIP_TLS_*")),
+        _ => {
+            return Err(Failure::argument(
+                "minimum_tls_version is not one of KMIP_TLS_*",
+            ));
+        }
     };
 
     let mut builder = Client::builder(host).tls(tls);
@@ -496,7 +509,7 @@ pub(crate) unsafe fn builder(options: *const kmip_options) -> Result<ClientBuild
         KMIP_EXTENSION_NAMES_HEXADECIMAL => builder.extension_names(ExtensionNames::Hexadecimal),
         _ => {
             return Err(Failure::argument(
-                "extension_names is not a KMIP_EXTENSION_NAMES_*",
+                "extension_names is not one of KMIP_EXTENSION_NAMES_*",
             ));
         }
     };
@@ -508,7 +521,7 @@ pub(crate) unsafe fn builder(options: *const kmip_options) -> Result<ClientBuild
         }
         _ => {
             return Err(Failure::argument(
-                "enumeration_names is not a KMIP_ENUMERATION_NAMES_*",
+                "enumeration_names is not one of KMIP_ENUMERATION_NAMES_*",
             ));
         }
     };
@@ -522,7 +535,7 @@ pub(crate) unsafe fn builder(options: *const kmip_options) -> Result<ClientBuild
         }
         _ => {
             return Err(Failure::argument(
-                "unreadable_attributes is not a KMIP_UNREADABLE_ATTRIBUTES_*",
+                "unreadable_attributes is not one of KMIP_UNREADABLE_ATTRIBUTES_*",
             ));
         }
     };
@@ -538,7 +551,7 @@ pub(crate) unsafe fn builder(options: *const kmip_options) -> Result<ClientBuild
         // SAFETY: a list of the caller.
         for operation in unsafe { given.also.values() } {
             let operation = spec::Operation::from_value(*operation)
-                .ok_or_else(|| Failure::argument("retry.also: not a KMIP_OPERATION_*"))?;
+                .ok_or_else(|| Failure::argument("retry.also: not one of KMIP_OPERATION_*"))?;
             retry = retry.also([operation]);
         }
         builder = builder.retry(retry);
@@ -547,7 +560,11 @@ pub(crate) unsafe fn builder(options: *const kmip_options) -> Result<ClientBuild
         0 => builder,
         KMIP_CONNECTION_PERSISTENT => builder.connection(Connection::Persistent),
         KMIP_CONNECTION_PER_REQUEST => builder.connection(Connection::PerRequest),
-        _ => return Err(Failure::argument("connection is not a KMIP_CONNECTION_*")),
+        _ => {
+            return Err(Failure::argument(
+                "connection is not one of KMIP_CONNECTION_*",
+            ));
+        }
     };
     if let Some(trace) = tracer(options.trace, options.trace_user) {
         builder = builder.trace(trace);
@@ -654,7 +671,7 @@ pub unsafe extern "C" fn kmip_client_set_unreadable_attributes(
             0 | KMIP_UNREADABLE_ATTRIBUTES_FAIL => UnreadableAttributes::Fail,
             KMIP_UNREADABLE_ATTRIBUTES_KEEP => UnreadableAttributes::Keep,
             _ => {
-                return Err(Failure::argument("not a KMIP_UNREADABLE_ATTRIBUTES_*"));
+                return Err(Failure::argument("not one of KMIP_UNREADABLE_ATTRIBUTES_*"));
             }
         });
         Ok(())

@@ -38,7 +38,9 @@ pub struct FakeServer {
     /// Every request message received, oldest first.
     pub received: Vec<RequestMessage>,
     objects: HashMap<String, ManagedObject>,
-    created: u8,
+    /// How many objects were created: each one's identifier and the byte
+    /// its key repeats.
+    created: u64,
     /// The ID Placeholder: the object of the last request of the batch that
     /// had one.
     placeholder: Option<String>,
@@ -140,7 +142,7 @@ impl FakeServer {
         };
         self.created += 1;
         let id = format!("fake-{}", self.created);
-        let key = vec![self.created; length as usize / 8];
+        let key = vec![self.created.to_le_bytes()[0]; length as usize / 8];
         let key = KeyBlock::raw(key, CryptographicAlgorithm::Aes, length);
         self.objects
             .insert(id.clone(), ManagedObject::SymmetricKey(key));

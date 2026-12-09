@@ -28,8 +28,8 @@ if let Err(error) = client.get(&id).send() {
 | `Could not find directory of OpenSSL installation` when building | [The build does not find OpenSSL](#the-build-does-not-find-openssl) |
 | `certificate verify failed` | [The server's certificate is not trusted](#the-servers-certificate-is-not-trusted), [The name in the certificate is not the host](#the-name-in-the-certificate-is-not-the-host) |
 | `alert certificate required`, `alert unknown ca`, `alert bad certificate` | [The server does not accept the client](#the-server-does-not-accept-the-client) |
-| `Enter PEM pass phrase:`, `invalid private key`, `cannot read ...` | [The certificate or key files cannot be read](#the-certificate-or-key-files-cannot-be-read) |
-| `Connection refused`, `failed to lookup address information` | [Nothing answers](#nothing-answers) |
+| `the private key is encrypted`, `cannot decrypt the private key`, `invalid private key`, `cannot read ...` | [The certificate or key files cannot be read](#the-certificate-or-key-files-cannot-be-read) |
+| `Connection refused`, `cannot find the address of` | [Nothing answers](#nothing-answers) |
 | The first request waits and then fails, or `Connection reset by peer`, `unexpected end of file`, `404 Not Found` | [The first request hangs, or the server closes the connection](#the-first-request-hangs-or-the-server-closes-the-connection) |
 | `the server supports no KMIP version this client speaks` | [No KMIP version in common](#no-kmip-version-in-common) |
 | `... does not exist in KMIP 2.1` | [The request is not of the connection's version](#the-request-is-not-of-the-connections-version) |
@@ -157,7 +157,8 @@ error: invalid transport settings: invalid private key: error:1E08010C:DECODER r
 |---|---|
 | `cannot read <path>` | The path is wrong or the program may not read the file. A relative path is relative to where the program runs. |
 | `invalid private key ... No supported data to decode` | The file is not a PEM private key: the certificate was given twice, or the key is in DER. Convert it with `openssl pkey -inform DER -in key.der -out key.pem`. |
-| `Enter PEM pass phrase:` on the terminal, and the program waits | The PEM key is encrypted. The library has no setting for its pass phrase, so OpenSSL asks on the terminal; without a terminal, connecting fails with `invalid private key ... problems getting password`. Decrypt the key (`openssl pkey -in client.key -out client.clear.key`) or use a PKCS#12 archive with `identity_pkcs12`. |
+| `the private key is encrypted and no passphrase was given for it` | The PEM key is encrypted: give its passphrase with `TlsConfig::key_passphrase` ([Connecting](connecting.md#who-the-client-is-mutual-tls)). Nothing is asked on the terminal. |
+| `cannot decrypt the private key with the passphrase` | The passphrase is not the key's, or the key file is not the one meant. |
 
 ## Nothing answers
 
@@ -167,11 +168,15 @@ hint: nothing listens there: check the host and the port (5696 is KMIP over TLS;
 ```
 
 ```text
-error: connection failed: failed to lookup address information: Name or service not known
+error: connection failed: cannot find the address of kms.example.invalid: failed to lookup address information: Name or service not known
+hint: the name of the host has no address: check the host name, and that this machine's DNS (or hosts file) knows it.
 ```
 
 The first is a wrong port, a server that is not running, or a firewall that
-refuses. The second is a host name that does not resolve. A firewall that
+refuses. The second is a host name that does not resolve (the error is of
+the `io::ErrorKind` `NotFound`; the text after the colon is the system's).
+In both, nothing was sent: `error.nothing_was_sent()` is true, and asking
+again is safe whatever the operation. A firewall that
 drops packets without refusing gives neither: `connect()` waits for the
 connection timeout (30 seconds unless told otherwise) and fails with the
 kind `Timeout`. `connect_timeout` makes that shorter
@@ -189,9 +194,9 @@ travels in two ways, each usually on its own port, and in three encodings:
 | Sends JSON or XML (`.encoding(..)`) | Reads only TTLV | `connection failed: unexpected end of file` |
 | Sends HTTPS to a path the server does not have | Is HTTPS | `HTTP request failed: the server answered 404 Not Found`, kind `Http` |
 
-The hint of the first case speaks only of the timeout: when the very first
-request to a server times out, look at the port and the transport before
-making the timeout longer.
+The hint of the first case names both the timeout and HTTPS: when the very
+first request to a server times out, look at the port and the transport
+before making the timeout longer.
 
 What to do: find out from the server's documentation which port takes what,
 and say it in the builder ([Connecting](connecting.md#https-json-and-xml)):
@@ -268,7 +273,7 @@ if client.version() >= Version::V3_0 {
 
 ```text
 error: the server answered Operation Failed (Operation Not Supported): Activate is not supported
-hint: `client.query([QueryFunction::QueryOperations])` lists what the server supports.
+hint: the server does not offer what the request asks. `client.query([QueryFunction::QueryOperations])` lists the operations it has; if Query is what it refused, its documentation is where to look.
 ```
 
 ```text

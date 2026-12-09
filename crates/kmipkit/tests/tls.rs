@@ -204,8 +204,82 @@ fn the_server_can_require_a_client_certificate() {
                 .tls(config)
                 .connect();
             assert!(matches!(result, Err(Error::Transport(_))), "{result:?}");
+            // However the refusal arrives (an alert, the end of the
+            // connection), the hint names the client certificate.
+            let error = result.unwrap_err();
+            let hint = error.hint().unwrap_or_default();
+            assert!(hint.contains("identity_files"), "{tls:?}: {error:?} {hint}");
         }
     }
+}
+
+#[test]
+fn an_encrypted_private_key_needs_its_passphrase() {
+    let certificates = Certificates::new();
+    let port = serve(&certificates, SslVersion::TLS1_3);
+    let trust = || TlsConfig::new().ca_pem(certificates.authority.certificate_pem());
+    let connect = |config: TlsConfig| {
+        Client::builder("localhost")
+            .port(port)
+            .tls(config)
+            .version(Version::V2_1)
+            .connect()
+            .and_then(|mut client| client.discover_versions().send())
+    };
+    let certificate = certificates.client.certificate_pem();
+    for key in [
+        certificates.client.encrypted_key_pem(),
+        certificates.client.encrypted_key_pem_traditional(),
+    ] {
+        let encrypted = trust().identity_pem(certificate.clone(), key);
+        connect(
+            encrypted
+                .clone()
+                .key_passphrase(certificates::KEY_PASSPHRASE),
+        )
+        .unwrap();
+
+        // Without the passphrase: an error at once, never a question on
+        // the terminal.
+        let error = connect(encrypted.clone()).unwrap_err();
+        assert!(
+            matches!(&error, Error::Transport(transport::Error::Configuration(reason))
+                if reason.contains("encrypted")),
+            "{error:?}"
+        );
+        assert!(error.hint().unwrap().contains("key_passphrase"));
+        assert!(error.kind().nothing_was_sent());
+
+        let wrong = connect(encrypted.key_passphrase("wrong")).unwrap_err();
+        assert!(
+            matches!(&wrong, Error::Transport(transport::Error::Configuration(reason))
+                if reason.contains("passphrase")),
+            "{wrong:?}"
+        );
+        assert!(wrong.hint().unwrap().contains("check the passphrase"));
+    }
+    // A key that is not encrypted does not need one, and ignores it.
+    connect(certificates.config().key_passphrase("unused")).unwrap();
+
+    // From files, too.
+    let directory =
+        std::env::temp_dir().join(format!("kmipkit-tls-passphrase-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let file = |name: &str, contents: Vec<u8>| {
+        let path = directory.join(name);
+        std::fs::write(&path, contents).unwrap();
+        path
+    };
+    let files = trust()
+        .identity_files(
+            file("cert.pem", certificate),
+            file("key.pem", certificates.client.encrypted_key_pem()),
+        )
+        .key_passphrase(certificates::KEY_PASSPHRASE);
+    let debug = format!("{files:?}");
+    assert!(!debug.contains(certificates::KEY_PASSPHRASE), "{debug}");
+    connect(files).unwrap();
+    std::fs::remove_dir_all(&directory).unwrap();
 }
 
 #[test]
@@ -292,6 +366,20 @@ fn invalid_settings_are_reported_before_connecting() {
         matches!(refused, Err(transport::Error::Io(_))),
         "{refused:?}"
     );
+    // Nothing listened: the request cannot have left.
+    assert!(Error::Transport(refused.unwrap_err()).nothing_was_sent());
+
+    // A name no DNS has (RFC 6761 keeps `.invalid` for that).
+    let unknown = TlsTransport::connect("no-such-host.invalid", 5696, &TlsConfig::new());
+    let unknown = Error::Transport(unknown.unwrap_err());
+    assert!(
+        matches!(&unknown, Error::Transport(transport::Error::Io(error))
+            if error.kind() == std::io::ErrorKind::NotFound
+                && error.to_string().contains("no-such-host.invalid")),
+        "{unknown:?}"
+    );
+    assert!(unknown.hint().unwrap().contains("DNS"));
+    assert!(unknown.nothing_was_sent());
 
     let debug = format!("{:?}", TlsConfig::new().identity_pkcs12(vec![1], "hunter2"));
     assert!(!debug.contains("hunter2"), "{debug}");

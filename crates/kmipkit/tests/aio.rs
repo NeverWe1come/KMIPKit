@@ -211,6 +211,20 @@ async fn nothing_is_repeated_when_the_server_is_gone() {
         .unwrap_err();
     assert!(error.is_connection_failure(), "{error:?}");
     assert!(error.hint().unwrap().contains("port"));
+    assert!(error.nothing_was_sent());
+
+    // A host no DNS knows (RFC 6761 keeps `.invalid` for that).
+    let unknown = Client::builder("no-such-host.invalid")
+        .tls(certificates.config())
+        .connect_async()
+        .await
+        .unwrap_err();
+    assert!(
+        unknown.to_string().contains("no-such-host.invalid"),
+        "{unknown}"
+    );
+    assert!(unknown.hint().unwrap().contains("DNS"), "{unknown:?}");
+    assert!(unknown.nothing_was_sent());
 }
 
 #[tokio::test]

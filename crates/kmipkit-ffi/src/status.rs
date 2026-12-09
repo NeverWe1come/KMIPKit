@@ -106,7 +106,7 @@ impl kmip_error {
         let kind = error.kind();
         let mut details = kmip_error::plain(kind.code(), &error.to_string());
         details.hint = error.hint().map(|hint| memory::c_string(&in_c(&hint)));
-        details.nothing_was_sent = kind.nothing_was_sent();
+        details.nothing_was_sent = error.nothing_was_sent();
         details.connection_failure = error.is_connection_failure();
         details.not_in_version = matches!(
             error,
@@ -133,7 +133,7 @@ impl kmip_error {
 
 /// What the library's hints call by its Rust name, and what the header
 /// calls it. The longer names come first: one may contain another.
-const NAMES_IN_C: [(&str, &str); 24] = [
+const NAMES_IN_C: [(&str, &str); 26] = [
     (
         "`.unreadable_attributes(UnreadableAttributes::Keep)`",
         "`unreadable_attributes = KMIP_UNREADABLE_ATTRIBUTES_KEEP` in `kmip_options`",
@@ -167,6 +167,14 @@ const NAMES_IN_C: [(&str, &str); 24] = [
         "`certificate_file` and `key_file` of `kmip_options`",
     ),
     ("`TlsConfig::timeout`", "`kmip_options.timeout_ms`"),
+    (
+        "`TlsConfig::key_passphrase`",
+        "`kmip_options.key_passphrase`",
+    ),
+    (
+        "`ListenerConfig::key_passphrase`",
+        "`kmip_listener_options.key_passphrase`",
+    ),
     ("`TlsConfig`", "`kmip_options`"),
     ("`identity_files`", "`certificate_file` and `key_file`"),
     ("`max_delay`", "`max_delay_ms`"),
@@ -359,6 +367,13 @@ mod tests {
             Error::Transport(transport::Error::Io(
                 io::ErrorKind::ConnectionRefused.into(),
             )),
+            Error::Transport(transport::Error::Io(io::ErrorKind::NotFound.into())),
+            Error::Transport(transport::Error::Configuration(
+                "the private key is encrypted and no passphrase was given for it".into(),
+            )),
+            Error::Transport(transport::Error::Configuration(
+                "cannot decrypt the private key with the passphrase: bad decrypt".into(),
+            )),
         ];
         let mut hints = 0;
         for failure in failures {
@@ -367,10 +382,29 @@ mod tests {
             };
             let hint = hint.to_string_lossy().into_owned();
             hints += 1;
-            for rust in ["::", "client.", "ClientBuilder", "TlsConfig", "kmipkit"] {
+            for rust in [
+                "::",
+                "client.",
+                "ClientBuilder",
+                "TlsConfig",
+                "ListenerConfig",
+                "kmipkit",
+            ] {
                 assert!(!hint.contains(rust), "{rust} in: {hint}");
             }
         }
-        assert!(hints >= 8, "{hints} hints");
+        assert!(hints >= 11, "{hints} hints");
+    }
+
+    /// A connection refused, or a host without an address: nothing left.
+    #[test]
+    fn a_connection_that_never_opened_sent_nothing() {
+        for kind in [io::ErrorKind::ConnectionRefused, io::ErrorKind::NotFound] {
+            let error = kmip_error::of(&Error::Transport(transport::Error::Io(kind.into())));
+            assert!(error.nothing_was_sent, "{kind:?}");
+            assert!(error.connection_failure, "{kind:?}");
+        }
+        let lost = Error::Transport(transport::Error::Io(io::ErrorKind::ConnectionReset.into()));
+        assert!(!kmip_error::of(&lost).nothing_was_sent);
     }
 }

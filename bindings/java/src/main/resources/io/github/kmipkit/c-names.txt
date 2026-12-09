@@ -1269,6 +1269,7 @@ extension_names	ClientOptions.extensionNames
 https_path	ClientOptions.httpsPath
 insecure_skip_verification	ClientOptions.insecureSkipVerification
 key_file	ClientOptions.keyFile
+key_passphrase	ClientOptions.keyPassphrase
 key_pem	ClientOptions.keyPem
 kmip_activate	Client.activate
 kmip_activate_request	ActivateRequest
@@ -1663,6 +1664,7 @@ kmip_library_version	Kmip.libraryVersion()
 kmip_listener_accept	Listener.accept()
 kmip_listener_bind	Listener.bind
 kmip_listener_options	ListenerOptions
+kmip_listener_options.accept_timeout_ms	ListenerOptions.acceptTimeout
 kmip_listener_options.ca_file	ListenerOptions.caFile
 kmip_listener_options.ca_pem	ListenerOptions.caPem
 kmip_listener_options.certificate_file	ListenerOptions.certificateFile
@@ -1671,6 +1673,7 @@ kmip_listener_options.encoding	ListenerOptions.encoding
 kmip_listener_options.https	ListenerOptions.https
 kmip_listener_options.insecure_accept_anyone	ListenerOptions.insecureAcceptAnyone
 kmip_listener_options.key_file	ListenerOptions.keyFile
+kmip_listener_options.key_passphrase	ListenerOptions.keyPassphrase
 kmip_listener_options.key_pem	ListenerOptions.keyPem
 kmip_listener_options.max_depth	ListenerOptions.maxDepth
 kmip_listener_options.max_message_size	ListenerOptions.maxMessageSize
@@ -1730,6 +1733,7 @@ kmip_options.https	ClientOptions.https
 kmip_options.https_path	ClientOptions.httpsPath
 kmip_options.insecure_skip_verification	ClientOptions.insecureSkipVerification
 kmip_options.key_file	ClientOptions.keyFile
+kmip_options.key_passphrase	ClientOptions.keyPassphrase
 kmip_options.key_pem	ClientOptions.keyPem
 kmip_options.max_depth	ClientOptions.maxDepth
 kmip_options.max_message_size	ClientOptions.maxMessageSize

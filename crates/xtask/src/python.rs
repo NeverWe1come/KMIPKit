@@ -144,6 +144,8 @@ struct Operation {
     member: String,
     /// `Create`, the variant of `spec::Operation`.
     variant: String,
+    /// `Add Attribute`, the name in the specification.
+    title: String,
     /// `create`, the module of `generated.rs` and the C names.
     snake: String,
     request: Payload,
@@ -727,10 +729,10 @@ fn operations(
         let mut found = None;
         for entry in table.entries.values() {
             if ident::camel("Operation", &entry.name)? == variant {
-                found = Some(member("Operation", &entry.name)?);
+                found = Some((member("Operation", &entry.name)?, entry.name.clone()));
             }
         }
-        let member = found.ok_or_else(|| format!("spec: no operation `{variant}`"))?;
+        let (member, title) = found.ok_or_else(|| format!("spec: no operation `{variant}`"))?;
         let payload = |kind: &str| -> Result<Payload, String> {
             let name = format!("kmip_{snake}_{kind}");
             let structure = structures
@@ -773,6 +775,7 @@ fn operations(
         operations.push(Operation {
             member,
             variant: variant.to_string(),
+            title,
             request: payload("request")?,
             response: payload("response")?,
             snake,
@@ -1017,6 +1020,7 @@ fn operations_module(operations: &[Operation]) -> Result<String, String> {
                 ));
             }
             let v = &operation.variant;
+            let title = &operation.title;
             let returns = if batch {
                 format!("Receipt[{v}Response]")
             } else {
@@ -1037,11 +1041,11 @@ fn operations_module(operations: &[Operation]) -> Result<String, String> {
             }
             let _ = writeln!(out, "    ) -> {returns}:");
             let what = if batch {
-                format!("Adds *{v}* to the batch: `{v}Request` has its fields.")
+                format!("Adds *{title}* to the batch: `{v}Request` has its fields.")
             } else if prefix.is_empty() {
-                format!("Sends *{v}* and waits for the answer: `{v}Request` has its fields.")
+                format!("Sends *{title}* and waits for the answer: `{v}Request` has its fields.")
             } else {
-                format!("Sends *{v}* without blocking: `{v}Request` has its fields.")
+                format!("Sends *{title}* without blocking: `{v}Request` has its fields.")
             };
             let _ = writeln!(out, "        \"\"\"{what}\"\"\"");
             let built = format!("{v}Request({})", arguments.join(", "));

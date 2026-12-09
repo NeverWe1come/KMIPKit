@@ -79,14 +79,6 @@ func onNotify(notification *kmipkit.NotifyRequest) *kmipkit.Refusal {
 	return nil
 }
 
-// ended names how a connection ended.
-func ended(how kmipkit.ServeEnd) string {
-	if how == kmipkit.ServeEndRolesRestored {
-		return "RolesRestored"
-	}
-	return "Closed"
-}
-
 func required(name string) string {
 	value := os.Getenv(name)
 	if value == "" {
@@ -138,7 +130,7 @@ func run() error {
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "the connection failed:", err)
 		} else {
-			fmt.Println("the connection ended:", ended(how))
+			fmt.Println("the connection ended:", how)
 		}
 		connection.Close()
 	}
@@ -169,13 +161,14 @@ listening on 127.0.0.1:15696
 connection from 127.0.0.1:41822
 put: key-1 (New, Symmetric Key, 32 bytes of key)
 notify: key-1 (1 attributes changed, 0 deleted)
-the connection ended: Closed
+the connection ended: CLOSED
 ```
 
 `connection.Serve(handler)` reads each request, calls the handler, writes
 the response and returns when the server closes the connection
 (`ServeEndClosed`) or gives the roles back (`ServeEndRolesRestored`).
-`ServeEnd` has no `String` method: the example names the two itself.
+A `ServeEnd` prints as `CLOSED` or `ROLES_RESTORED`, the names Java and
+Python give them.
 
 ### What a handler's function does
 
@@ -183,12 +176,16 @@ the response and returns when the server closes the connection
 |---|---|
 | returns `nil` | Success. |
 | returns `&kmipkit.Refusal{Reason: ..., Message: ...}` | *Operation Failed* with that *Result Reason* (a `kmipkit.ResultReason`; `0` is *General Failure*) and message. |
-| panics | *Operation Failed*, *General Failure*, with the message `the handler panicked: ` and the value of the panic. The connection goes on. |
+| panics | *Operation Failed*, *General Failure*, with the fixed message `the client failed to handle the request`. The connection goes on. |
 | was not set (`nil`) | *Put* and *Notify*: *Operation Not Supported*. *Query*: the library's own answer. |
 
-The value of a panic is sent to the server as it is: a function that may
-panic with something the server should not see (a path, a key) recovers
-itself and returns a `Refusal` of its own.
+The value of a panic may say what the server should not know (a path, a
+key), so it is not sent. It is logged instead, with the stack of the
+panic, on the default `log/slog` logger at `Error`: the message
+`a handler failed; the request is refused` and the attributes
+`package=kmipkit`, `panic` (the value) and `stack`. `slog.SetDefault`
+says where that goes. A function that wants the server to read a reason
+returns a `Refusal` of its own.
 
 The request a function receives (`*kmipkit.PutRequest`,
 `*kmipkit.NotifyRequest`) is Go memory: it stays valid after the function
@@ -260,9 +257,37 @@ as many threads as servers connected.
 `listener.Accept()` and `connection.Serve(...)` wait in C and cannot be
 interrupted, by a context or otherwise. `listener.Close()` from another
 goroutine waits for the `Accept` in progress to return, which happens when
-a server connects or a handshake fails; `connection.Close()` waits for
-`Serve` to end. A program that must stop at a given moment stops calling
-`Accept` and wakes the one in progress by connecting to its own port:
+a server connects, a handshake fails, or the `AcceptTimeout` passes;
+`connection.Close()` waits for `Serve` to end.
+
+`AcceptTimeout` is the simplest way to stop: `Accept` then fails with
+`StatusTimeout` when no server connected in that time (no other failure of
+`Accept` has that kind), the listener is still usable, and the loop looks
+at the context before it accepts again:
+
+```go
+func acceptUntilDone(ctx context.Context, listener *kmipkit.Listener, handler *kmipkit.Handler) error {
+	// The listener was made with AcceptTimeout: 500 * time.Millisecond.
+	for ctx.Err() == nil {
+		connection, err := listener.Accept()
+		if errors.Is(err, kmipkit.StatusTimeout) || errors.Is(err, kmipkit.StatusTLS) {
+			continue // nobody connected, or a peer that was not accepted
+		}
+		if err != nil {
+			return err
+		}
+		if _, err := connection.Serve(handler); err != nil {
+			log.Printf("%s: %v", connection.Peer(), err)
+		}
+		connection.Close()
+	}
+	return listener.Close()
+}
+```
+
+Without an `AcceptTimeout`, a program that must stop at a given moment
+stops calling `Accept` and wakes the one in progress by connecting to its
+own port:
 
 ```go
 func stopListening(listener *kmipkit.Listener) error {

@@ -170,7 +170,8 @@ type Options struct {
 	CAPEM []byte
 	// CertificateFile is the client's certificate (and its chain), a PEM file.
 	CertificateFile string
-	// KeyFile is the client's private key, a PEM file.
+	// KeyFile is the client's private key, a PEM file. If it is encrypted,
+	// KeyPassphrase is its passphrase.
 	KeyFile string
 	// CertificatePEM is the client's certificate, in memory.
 	CertificatePEM []byte
@@ -181,6 +182,11 @@ type Options struct {
 	// PKCS12Password is the password of the archive. It prints as
 	// <redacted>.
 	PKCS12Password SecretText
+	// KeyPassphrase is the passphrase of the private key of KeyFile or
+	// KeyPEM, if it is encrypted. "": an encrypted key is an error of kind
+	// StatusConfiguration when connecting; nothing asks for it on the
+	// terminal. It prints as <redacted>.
+	KeyPassphrase SecretText
 	// ServerName is the name the server's certificate must have, if not Host.
 	ServerName string
 	// InsecureSkipVerification does not verify the server's certificate.
@@ -318,6 +324,7 @@ func (a *arena) options(options *Options) (*C.kmip_options, cgo.Handle) {
 	c.key_pem = a.bytes(options.KeyPEM)
 	c.pkcs12 = a.bytes(options.PKCS12)
 	c.pkcs12_password = a.cTextOrNil(string(options.PKCS12Password))
+	c.key_passphrase = a.cTextOrNil(string(options.KeyPassphrase))
 	c.server_name = a.cTextOrNil(options.ServerName)
 	c.insecure_skip_verification = C.bool(options.InsecureSkipVerification)
 	c.cipher_list = a.cTextOrNil(options.CipherList)

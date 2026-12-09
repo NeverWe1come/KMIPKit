@@ -41,7 +41,7 @@ What a program needs to know is short:
 | `client` | The response message as the server sent it, which every response keeps in `raw_ttlv`, `raw_json` or `raw_xml` | `Raw` (`protocol/operations/raw.rs`) holds it in a shared `Secret`: erased when the last response read from that message is dropped. The copies made on the way (the TTLV a JSON or XML message is converted to, the HTTP body) are erased as soon as they are read. |
 | `s2c` | The encoded request received from the server | `Zeroizing<Vec<u8>>` in `s2c::serve`. |
 | `transport` | What is written to the connection; the JSON or XML text received | `Encoding::write` returns `Zeroizing`; `Encoding::read` erases the text. |
-| `transport` | The PEM data and PKCS#12 archive of the TLS identity, and its password | `Zeroizing` in `TlsConfig` and `ListenerConfig`, and in every copy read from them. |
+| `transport` | The PEM data and PKCS#12 archive of the TLS identity, its password, and the passphrase of an encrypted PEM key | `Zeroizing` in `TlsConfig` and `ListenerConfig`, and in every copy read from them. `Debug` says only whether they are set. |
 
 ### The secret fields
 
@@ -83,6 +83,9 @@ erases) or a slice or array (which it copies: the original is the caller's).
   the slice or array a `Secret` was built from.
 - **OpenSSL's memory**: TLS records and the parsed private key. OpenSSL
   cleanses its own buffers when it frees them.
+- **The copy the `openssl` crate makes of a password**: it turns the
+  PKCS#12 password and the passphrase of a PEM key into a `CString` to give
+  them to OpenSSL, and frees it without erasing it.
 - **JSON and XML**: the text is built in strings that grow, and parsed by
   `serde_json` and `roxmltree`, which keep their own copies. The final text
   is erased; those intermediate copies are not. Use TTLV where this matters.

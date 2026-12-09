@@ -78,7 +78,8 @@ use crate::protocol::{self, Enumerated};
 use crate::s2c;
 use crate::spec::{self, AsynchronousIndicator, EndpointRole, ResultReason, ResultStatus};
 use crate::transport::https::{DEFAULT_PATH, HttpsTransport};
-use crate::transport::tls::{DEFAULT_PORT, TlsConfig, TlsTransport};
+use crate::transport::listener;
+use crate::transport::tls::{self, DEFAULT_PORT, TlsConfig, TlsTransport};
 use crate::transport::{self, Encoding, Transport};
 use crate::ttlv::{self, Limits, TagId};
 use crate::vendors::{Product, ProductVersion};
@@ -315,35 +316,95 @@ impl Error {
     pub fn is_connection_failure(&self) -> bool {
         matches!(self, Error::Transport(transport::Error::Io(_)))
     }
+
+    /// Whether it is certain that the request never left: the server
+    /// cannot have done anything, and asking again is safe whatever the
+    /// operation.
+    ///
+    /// It is what [`ErrorKind::nothing_was_sent`] says of the kind, and
+    /// also true of a connection that could not be opened at all: nothing
+    /// listened at the address (*connection refused*) or the name of the
+    /// host has no address. A connection that timed out or was lost may
+    /// have carried the request, so those are false.
+    ///
+    /// ```
+    /// use std::io;
+    /// use kmipkit::{Error, ErrorKind, transport};
+    ///
+    /// let refused = Error::Transport(transport::Error::Io(io::ErrorKind::ConnectionRefused.into()));
+    /// assert_eq!(refused.kind(), ErrorKind::Connection);
+    /// assert!(!refused.kind().nothing_was_sent()); // a lost connection is a Connection too
+    /// assert!(refused.nothing_was_sent());
+    /// ```
+    pub fn nothing_was_sent(&self) -> bool {
+        self.kind().nothing_was_sent()
+            || matches!(
+                self,
+                Error::Transport(transport::Error::Io(error)) if never_connected(error)
+            )
+    }
+}
+
+/// Whether a failure of the connection is one that only opening it can
+/// have: the request was never written.
+fn never_connected(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::ConnectionRefused | io::ErrorKind::NotFound
+    )
 }
 
 fn transport_hint(error: &transport::Error) -> Option<String> {
     let hint = match error {
+        transport::Error::Configuration(reason)
+            if reason.starts_with(tls::ENCRYPTED_KEY_WITHOUT_PASSPHRASE) =>
+        {
+            "give the passphrase of the key (`TlsConfig::key_passphrase`; for a listener, \
+             `ListenerConfig::key_passphrase`). The library never asks for it on the terminal."
+        }
+        transport::Error::Configuration(reason) if reason.starts_with(tls::KEY_NOT_DECRYPTED) => {
+            "check the passphrase given for the key (`TlsConfig::key_passphrase`; for a \
+             listener, `ListenerConfig::key_passphrase`), and that the key file is the right one."
+        }
         transport::Error::Configuration(_) => {
             "check the files given to `TlsConfig`: PEM certificates and keys, or a PKCS#12 \
              archive with its password."
+        }
+        transport::Error::Io(_) if listener::is_accept_timeout(error) => {
+            "no server connected in the time the listener's accept timeout allows; the \
+             listener is still usable: accept again to wait longer."
         }
         transport::Error::Io(error) => match error.kind() {
             io::ErrorKind::ConnectionRefused => {
                 "nothing listens there: check the host and the port (5696 is KMIP over TLS; \
                  HTTPS usually has another)."
             }
+            io::ErrorKind::NotFound => {
+                "the name of the host has no address: check the host name, and that this \
+                 machine's DNS (or hosts file) knows it."
+            }
             io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => {
                 "the server did not answer in time: `TlsConfig::timeout` sets how long to \
-                 wait (30 seconds unless told otherwise)."
+                 wait (30 seconds unless told otherwise). If the port is the server's HTTPS \
+                 one, the server may be waiting for an HTTP request: `ClientBuilder::https`."
             }
             io::ErrorKind::UnexpectedEof
             | io::ErrorKind::ConnectionReset
             | io::ErrorKind::ConnectionAborted
             | io::ErrorKind::BrokenPipe => {
                 "the server closed the connection. If it happens on the first request, it may \
-                 not speak this transport or encoding on this port (`ClientBuilder::https`, \
-                 `ClientBuilder::encoding`), or it may want a client certificate \
-                 (`TlsConfig::identity_files`)."
+                 want a client certificate (`TlsConfig::identity_files`) or not accept this \
+                 one, or it may not speak this transport or encoding on this port \
+                 (`ClientBuilder::https`, `ClientBuilder::encoding`)."
             }
             // TLS 1.3 tells the client that its certificate was not
-            // accepted after the handshake, when it first reads.
-            _ if error.to_string().contains("certificate") => {
+            // accepted after the handshake, when it first reads: an alert
+            // such as "certificate required" or "unknown ca".
+            _ if {
+                let text = error.to_string();
+                text.contains("certificate") || text.contains(" alert ")
+            } =>
+            {
                 "the server did not accept the client's certificate, or wants one: \
                  `TlsConfig::identity_files`."
             }
@@ -389,7 +450,9 @@ fn server_hint(reason: Option<&Enumerated<ResultReason>>, message: Option<&str>)
     };
     let hint = match reason {
         ResultReason::OperationNotSupported | ResultReason::FeatureNotSupported => {
-            "`client.query([QueryFunction::QueryOperations])` lists what the server supports."
+            "the server does not offer what the request asks. \
+             `client.query([QueryFunction::QueryOperations])` lists the operations it has; \
+             if Query is what it refused, its documentation is where to look."
         }
         ResultReason::AuthenticationNotSuccessful | ResultReason::PermissionDenied => {
             "the server identifies the client by its TLS certificate \

@@ -18,6 +18,9 @@ use openssl::x509::extension::{
 };
 use openssl::x509::{X509, X509NameBuilder};
 
+/// The passphrase of the encrypted keys of the tests.
+pub const KEY_PASSPHRASE: &str = "kmipkit test passphrase";
+
 /// A certificate and its private key.
 pub struct Identity {
     pub certificate: X509,
@@ -31,6 +34,29 @@ impl Identity {
 
     pub fn key_pem(&self) -> Vec<u8> {
         self.key.private_key_to_pem_pkcs8().unwrap()
+    }
+
+    /// The key in PEM, encrypted with [`KEY_PASSPHRASE`] (PKCS #8).
+    pub fn encrypted_key_pem(&self) -> Vec<u8> {
+        self.key
+            .private_key_to_pem_pkcs8_passphrase(
+                openssl::symm::Cipher::aes_256_cbc(),
+                KEY_PASSPHRASE.as_bytes(),
+            )
+            .unwrap()
+    }
+
+    /// The key in PEM, encrypted with [`KEY_PASSPHRASE`] in OpenSSL's older
+    /// form (`Proc-Type: 4,ENCRYPTED`).
+    pub fn encrypted_key_pem_traditional(&self) -> Vec<u8> {
+        self.key
+            .ec_key()
+            .unwrap()
+            .private_key_to_pem_passphrase(
+                openssl::symm::Cipher::aes_256_cbc(),
+                KEY_PASSPHRASE.as_bytes(),
+            )
+            .unwrap()
     }
 }
 

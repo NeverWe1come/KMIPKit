@@ -44,6 +44,7 @@ is the library's default. The options are read when a `Client`, `Pool` or
 | `certificateFile(Path)`, `keyFile(Path)` | none | The certificate the client presents (with its chain) and its private key, PEM files. |
 | `certificatePem(byte[])`, `keyPem(byte[])` | none | The same, in memory. |
 | `pkcs12(byte[], String)` | none | The same as a PKCS#12 archive and its password (null if it has none). |
+| `keyPassphrase(String)` | none: an encrypted key is `CONFIGURATION` when connecting | The passphrase of the PEM private key, if it is encrypted. Nothing asks for it on the terminal. |
 | `serverName(String)` | the host | The name the server's certificate must have. |
 | `insecureSkipVerification(boolean)` | false: verify | Whether the server's certificate is checked at all. Only for tests. |
 | `credential(String, String)` | none | A *Username and Password* credential sent with every request; the password may be null. Other credentials: `client.addCredential`. |
@@ -174,11 +175,13 @@ the system choose one, which `listener.port()` then says.
 | `certificateFile(Path)`, `keyFile(Path)` | none: required, in one of the three forms | The certificate and private key this end presents, PEM files. |
 | `certificatePem(byte[])`, `keyPem(byte[])` | | The same, in memory. |
 | `pkcs12(byte[], String)` | | The same as a PKCS#12 archive and its password. |
+| `keyPassphrase(String)` | none: an encrypted key is `CONFIGURATION` from `bind` | The passphrase of the PEM private key, if it is encrypted. |
 | `caFile(Path)` | none: required, in one of the two forms | The authorities whose servers are accepted, a PEM file. |
 | `caPem(byte[])` | | The same, in memory. |
 | `encoding(Encoding)` | `TTLV` | The encoding of the messages, straight over TLS. |
 | `https(String)` | straight over TLS | Messages arrive as HTTPS `POST` requests to this path (null: `/kmip`), each in the encoding its `Content-Type` says. |
 | `timeout(Duration)` | 30 seconds | How long to wait for each read and write, and so for a server's next request. Negative waits for ever; zero is refused. |
+| `acceptTimeout(Duration)` | for as long as it takes | How long `listener.accept()` waits for a server to connect before it throws `TIMEOUT`; the listener is still usable. Negative waits for ever; zero is refused. |
 | `maxMessageSize(long)` | 16 MiB | The largest request read. |
 | `maxDepth(long)` | 64 levels | The most deeply nested request read. |
 | `insecureAcceptAnyone(boolean)` | false | Accepts any peer, with or without a certificate. Whoever reaches the port can then push keys to the program. Only for tests. |
@@ -189,7 +192,7 @@ the system choose one, which `listener.port()` then says.
 setting except the secrets, which are only said to be there:
 
 ```text
-ClientOptions[..., keyPem=<set>, pkcs12=<set>, ..., username=ana, password=<set>, ...]
+ClientOptions[..., keyPem=<set>, pkcs12=<set>, keyPassphrase=<set>, ..., username=ana, password=<set>, ...]
 ```
 
 An item in a `Call` or anywhere else prints as items do: sizes of bytes

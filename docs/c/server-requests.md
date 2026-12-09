@@ -242,10 +242,12 @@ authority gets in**: what arrives here is key material to trust.
 |---|---|---|
 | `address` | none: required | Where to listen: `"0.0.0.0:5696"`. Port 0 lets the system choose; `kmip_listener_port` says which it chose. |
 | `certificate_file` and `key_file`, or `certificate_pem` and `key_pem`, or `pkcs12` and `pkcs12_password` | none: required | The certificate and private key this end presents. |
+| `key_passphrase` | null: an encrypted PEM key is `KMIP_STATUS_CONFIGURATION` | The passphrase of the private key, if it is encrypted. Nothing asks for it on the terminal. |
 | `ca_file`, `ca_pem` | none: required | The authorities whose servers are accepted. |
 | `encoding` | TTLV | The encoding of the messages, straight over TLS: a `KMIP_ENCODING_*`. |
 | `https`, `https_path` | straight over TLS; `/kmip` | Messages arrive as HTTPS `POST` requests to that path. |
 | `timeout_ms` | 30 seconds | How long to wait for a server to speak, and so for its next request. Negative: for ever. |
+| `accept_timeout_ms` | 0: for as long as it takes | How long `kmip_listener_accept` waits for a server to connect before it returns `KMIP_STATUS_TIMEOUT`. Negative is the same as 0. |
 | `max_message_size`, `max_depth` | 16 MiB, 64 levels | The largest and most deeply nested request read. |
 | `insecure_accept_anyone` | `false` | Accepts any peer, with or without a certificate. Whoever reaches the port can then push keys to the program. Only for tests. |
 
@@ -253,7 +255,7 @@ authority gets in**: what arrives here is key material to trust.
 |---|---|
 | `kmip_listener_bind` | Starts listening. |
 | `kmip_listener_port` | The port it listens at. |
-| `kmip_listener_accept` | Waits for a server to connect and does the TLS handshake with it. It waits for as long as it takes. |
+| `kmip_listener_accept` | Waits for a server to connect and does the TLS handshake with it. It waits for as long as it takes, or for `accept_timeout_ms` and then returns `KMIP_STATUS_TIMEOUT`. |
 | `kmip_connection_peer` | The address of the server that connected, to free with `kmip_string_free`. |
 | `kmip_connection_peer_certificate` | The certificate it presented, in DER, in a `kmip_buffer`: to tell servers apart. |
 | `kmip_connection_serve` | Answers what the server sends until it closes the connection or gives the roles back. `how` receives which: `KMIP_SERVE_END_CLOSED` or `KMIP_SERVE_END_ROLES_RESTORED`. |
@@ -263,12 +265,37 @@ A server that is not accepted makes `kmip_listener_accept` fail with
 `KMIP_STATUS_TLS`; the listener is still usable, and the example goes on
 to the next connection.
 
-**Stopping.** Nothing interrupts `kmip_listener_accept`, and the listener
-must not be freed while a thread waits in it. A program that wants to stop
-such a thread sets a flag, connects to the port itself and closes that
-connection: the call returns `KMIP_STATUS_TLS`, as for any peer that was
-not accepted, and the thread sees the flag. The listener is freed when the
-call has returned.
+**Stopping.** The listener must not be freed while a thread waits in
+`kmip_listener_accept`. The simplest way to stop such a thread is to give
+the listener an `accept_timeout_ms`: the call then returns
+`KMIP_STATUS_TIMEOUT` when no server connected in that time (no other
+failure of `kmip_listener_accept` has that status), the listener is still
+usable, and the thread looks at a flag of the program before it accepts
+again:
+
+```c
+static void accept_until_told(kmip_listener *listener, const volatile int *stop)
+{
+    /* The listener was bound with `accept_timeout_ms = 500`. */
+    while (!*stop) {
+        kmip_connection *connection = NULL;
+        kmip_status status = kmip_listener_accept(listener, &connection, NULL);
+        if (status == KMIP_STATUS_TIMEOUT) {
+            continue; /* nobody connected: look at the flag again */
+        }
+        if (status == KMIP_STATUS_OK) {
+            /* ... kmip_connection_serve(connection, &handler, NULL, NULL) ... */
+            kmip_connection_free(connection);
+        }
+    }
+}
+```
+
+Without `accept_timeout_ms`, nothing interrupts the call. A program then
+sets its flag, connects to the port itself and closes that connection: the
+call returns `KMIP_STATUS_TLS`, as for any peer that was not accepted, and
+the thread sees the flag. Either way, the listener is freed when the call
+has returned.
 
 ### More than one server at a time
 

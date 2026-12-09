@@ -10,7 +10,7 @@ race detector.
 | | Needed | Why |
 |---|---|---|
 | Go | 1.24 or later (`go.mod` says `go 1.24`) | `runtime.AddCleanup`, which frees what a forgotten client holds, appeared in 1.24. CI tests 1.24 and the newest Go. |
-| cgo and a C compiler | `gcc` or `clang`; on Windows, MinGW-w64's GCC | The package calls the native library through cgo. Without a C compiler Go turns cgo off by itself, and the package does not build ([what is seen](troubleshooting.md#undefined-kmipkitconnect-cgo-is-off)). |
+| cgo and a C compiler | `gcc` or `clang`; on Windows, MinGW-w64's GCC | The package calls the native library through cgo. Without a C compiler Go turns cgo off by itself, and the package does not build ([what is seen](troubleshooting.md#kmipkit-needs-cgo-cgo-is-off)). |
 | The native library | `kmipkit_c` and its headers, built from this repository | It is the client: the Go package is its interface. Building it needs Rust 1.94 or later and OpenSSL 3 with its headers ([platforms.md](../platforms.md#what-every-language-needs)). |
 | pkg-config | on Linux and macOS, unless the tag `kmipkit_manual` is used | How the package finds the library and its headers ([below](#how-the-native-library-is-found)). |
 | At run time | `libkmipkit_c` (unless linked statically) and OpenSSL 3's `libssl` and `libcrypto` | What the program loads when it starts. |
@@ -238,9 +238,9 @@ The questions a reviewer asks of any cgo dependency, answered for this one.
 
 The package cannot be built without cgo: it is the native library. With
 cgo off (explicitly, by cross-compiling, or because Go found no C compiler)
-the files that use it are left out and what remains does not have
-`Connect`; the build fails with `undefined: kmipkit.Connect` in the code
-that uses it. A program that must build with `CGO_ENABLED=0` (for a
+the files that use it are left out, and the one file left in their place
+([`nocgo.go`](../../bindings/go/nocgo.go)) stops the build with
+`kmipkit needs cgo: set CGO_ENABLED=1 and install a C compiler`. A program that must build with `CGO_ENABLED=0` (for a
 `scratch` image, say) cannot use this package
 ([when not to use it](../evaluating/adoption.md#when-not-to-use-it)).
 

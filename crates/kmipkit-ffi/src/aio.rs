@@ -208,7 +208,12 @@ pub unsafe extern "C" fn kmip_async_pool_version(pool_pointer: *const kmip_async
     pool(pool_pointer).map_or(0, |pool| client::version_number(pool.context.version))
 }
 
-/// How many requests are waiting for their answer.
+/// How many requests and batches sent with this pool are not finished: a
+/// request counts from the moment it is sent until its completion function
+/// has returned, not until its answer arrives. A program that waits in its
+/// own way for the completion function (a condition variable, a future that
+/// the function completes) can therefore resume while the count still
+/// includes that request; it drops right after the function returns.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_async_pool_in_flight(pool_pointer: *const kmip_async_pool) -> usize {
     pool(pool_pointer).map_or(0, |pool| *pool.in_flight.count())

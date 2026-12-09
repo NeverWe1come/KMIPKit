@@ -41,8 +41,8 @@ kind first; look at the rest only for what the kind does not say.
 | Field of `Error` | Gives |
 |---|---|
 | `Kind` | The `Status`. |
-| `Message` | What happened, as text for a person. |
-| `Hint` | What may fix it, or `""`. |
+| `Message` | What happened, as text for a person. The library writes it for every language; the binding puts the Go names in it (`Client.Locate`, `Options.Timeout`, a field of a request such as `ObjectType`, `Encoding*` for any `Encoding`). What the server wrote is never changed. |
+| `Hint` | What may fix it, or `""`, with the Go names too. |
 | `ResultStatus` | What the server said, for `StatusServer`: its *Result Status*; 0 otherwise. |
 | `ResultReason` | Its *Result Reason* (`kmipkit.ResultReasonItemNotFound`...), which prints as its name; 0 otherwise. |
 | `ResultMessage` | Its *Result Message*; `""` otherwise. |
@@ -120,7 +120,7 @@ by the reason. An operation the server does not have reads:
 <!-- go-error: not-supported -->
 ```text
 error: kmipkit: SERVER: the server answered Operation Failed (Operation Not Supported): Activate is not supported
-hint: `Client.Query` with `QueryFunctionQueryOperations` lists what the server supports.
+hint: the server does not offer what the request asks. `Client.Query` with `QueryFunctionQueryOperations` lists the operations it has; if Query is what it refused, its documentation is where to look.
 ```
 
 ## Every kind
@@ -185,7 +185,7 @@ hint: the connection speaks the KMIP version `Client.Version` says, agreed with 
 |---|---|
 | `context.Canceled`, `context.DeadlineExceeded` | The context of the call had ended before it was sent, or ended while an `AsyncPool` call waited ([what a context does](concurrency.md#what-a-context-does)). Returned as the context gives it, not wrapped. |
 | a panic: `kmipkit: the done channel of an asynchronous request is unbuffered` | `AsyncPool.Go` or `GoBatch` given an unbuffered channel: a mistake in the program, found the first time it runs. |
-| a build error: `undefined: kmipkit.Connect` | The package was built without cgo ([troubleshooting](troubleshooting.md#undefined-kmipkitconnect-cgo-is-off)). |
+| a build error: `kmipkit needs cgo` | The package was built without cgo ([troubleshooting](troubleshooting.md#kmipkit-needs-cgo-cgo-is-off)). |
 
 A `*kmipkit.Refusal` is not an error of the library: it is what a function
 of a `Handler` returns to refuse a request of the server
@@ -223,7 +223,8 @@ writes them without ([secrets](safety.md#secrets)). They do carry the
 server's *Result Message*, identifiers of objects, host names and paths of
 certificate files.
 
-Printing a `Status` with `fmt` takes its `Error` method, not `String`, as
-`fmt` does for every value that is an `error`: `fmt.Println(failure.Kind)`
-prints `kmipkit: SERVER`. For the name alone, `failure.Kind.String()`
-gives `SERVER`; `%d` gives the number.
+A `Status` is an `error` (so that `errors.Is` can take it), and `fmt`
+prints an `error` with its `Error` method rather than `String`: the two
+return the same name, so `fmt.Println(failure.Kind)` prints `SERVER`, as
+`failure.Kind.String()` does; `%d` gives the number. The `kmipkit: `
+prefix is that of an `*Error`, whose `Error()` also has the message.

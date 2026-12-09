@@ -130,6 +130,10 @@ class Options:
         key_pem: The client's private key, in memory.
         pkcs12: The client's certificate and key as a PKCS #12 archive.
         pkcs12_password: The password of the archive.
+        key_passphrase: The passphrase of the private key of `key_file` or
+            `key_pem`, if it is encrypted. None: an encrypted key is a
+            `ConfigurationError` when connecting; nothing asks for it on
+            the terminal.
         server_name: The name the server's certificate must have, if not `host`.
         insecure_skip_verification: Do not verify the server's certificate.
             For tests only.
@@ -173,6 +177,7 @@ class Options:
     key_pem: bytes | None = field(default=None, repr=False)
     pkcs12: bytes | None = field(default=None, repr=False)
     pkcs12_password: str | None = field(default=None, repr=False)
+    key_passphrase: str | None = field(default=None, repr=False)
     server_name: str | None = None
     insecure_skip_verification: bool = False
     cipher_list: str | None = None
@@ -279,7 +284,14 @@ def options_to_c(options: Options, keep: _convert.Keep) -> tuple[Any, Any]:
         raise TypeError(f"expected Options, not {type(options).__name__}")
     c = _ffi.kmip_options()
     c.size = sizeof(_ffi.kmip_options)
-    for name in ("host", "pkcs12_password", "server_name", "cipher_list", "cipher_suites"):
+    for name in (
+        "host",
+        "pkcs12_password",
+        "key_passphrase",
+        "server_name",
+        "cipher_list",
+        "cipher_suites",
+    ):
         value = getattr(options, name)
         if value is not None:
             setattr(c, name, keep.text(value, f"Options.{name}"))

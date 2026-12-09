@@ -61,7 +61,7 @@ The certificate and its private key are given in one of three forms:
 
 ```rust
 // Two PEM files: the certificate (followed by its chain, if any) and its
-// private key, not encrypted.
+// private key.
 let tls = TlsConfig::new().identity_files("client.pem", "client.key");
 
 // The same, held in memory.
@@ -72,11 +72,23 @@ let archive = std::fs::read("client.p12")?;
 let tls = TlsConfig::new().identity_pkcs12(archive, "the password");
 ```
 
-A private key in an encrypted PEM file is not supported: the library has no
-setting for its pass phrase, so OpenSSL asks for it on the terminal if the
-program has one, and connecting fails if it has not. Decrypt the key, or
-use PKCS#12, which carries its password. The key and the password are erased
-from memory when the configuration is dropped ([secrets.md](../secrets.md)).
+A PEM private key that is encrypted (`BEGIN ENCRYPTED PRIVATE KEY`, or
+`Proc-Type: 4,ENCRYPTED` in OpenSSL's older form) needs its passphrase:
+
+```rust
+let passphrase = std::env::var("KMIP_KEY_PASSPHRASE")?;
+let tls = TlsConfig::new()
+    .identity_files("client.pem", "client-encrypted.key")
+    .key_passphrase(passphrase);
+```
+
+Without `key_passphrase`, an encrypted key is an error of `connect()` at
+once, of the kind `Configuration`, with a hint that names the setting. The
+library never lets OpenSSL ask for the passphrase on the terminal, which
+would block a program that has one. A key that is not encrypted ignores the
+passphrase. The key, the password and the passphrase are erased from memory
+when the configuration is dropped ([secrets.md](../secrets.md)), and `{:?}`
+shows none of them.
 
 Files are read when connecting, not when `TlsConfig` is built, so a file
 that is missing or not PEM is an error of `connect()`, of the kind

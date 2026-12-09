@@ -32,11 +32,12 @@
 
 use std::fmt;
 use std::io::{BufRead, BufReader, Write};
-use std::net::{SocketAddr, TcpListener, ToSocketAddrs};
+use std::net::{SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use openssl::ssl::{SslAcceptor, SslMethod, SslStream, SslVerifyMode};
+use zeroize::Zeroizing;
 
 use super::https::{DEFAULT_PATH, Rest, read_line};
 use super::tls::{Identity, Pem, trust_store};
@@ -56,15 +57,19 @@ enum Framing {
 
 /// How to accept connections from servers: who we are, whom to accept.
 ///
-/// The defaults are: messages in TTLV straight over TLS (1.2 or later), and
-/// a 30 second wait for each read and write on a connection.
+/// The defaults are: messages in TTLV straight over TLS (1.2 or later), a
+/// 30 second wait for each read and write on a connection, and
+/// [`Listener::accept`] waiting for as long as it takes for a server to
+/// connect.
 #[derive(Clone)]
 pub struct ListenerConfig {
     identity: Option<Identity>,
+    key_passphrase: Option<Zeroizing<String>>,
     authorities: Vec<Pem>,
     verify: bool,
     framing: Framing,
     timeout: Option<Duration>,
+    accept_timeout: Option<Duration>,
     limits: Limits,
 }
 
@@ -79,16 +84,20 @@ impl ListenerConfig {
     pub fn new() -> ListenerConfig {
         ListenerConfig {
             identity: None,
+            key_passphrase: None,
             authorities: Vec::new(),
             verify: true,
             framing: Framing::Tls(Encoding::Ttlv),
             timeout: Some(Duration::from_secs(30)),
+            accept_timeout: None,
             limits: Limits::default(),
         }
     }
 
     /// Presents the certificate in a PEM file (followed by its chain, if
-    /// any) with the private key in another, not encrypted.
+    /// any) with the private key in another. If the key is encrypted,
+    /// [`key_passphrase`](ListenerConfig::key_passphrase) gives its
+    /// passphrase.
     pub fn identity_files(
         mut self,
         certificates: impl Into<PathBuf>,
@@ -121,6 +130,15 @@ impl ListenerConfig {
         password: impl Into<String>,
     ) -> ListenerConfig {
         self.identity = Some(Identity::pkcs12(archive, password));
+        self
+    }
+
+    /// The passphrase of the private key of the PEM identity, when it is
+    /// encrypted, as [`TlsConfig::key_passphrase`](super::tls::TlsConfig::key_passphrase)
+    /// says: without it an encrypted key is an error of [`Listener::bind`],
+    /// and nothing asks for it on the terminal.
+    pub fn key_passphrase(mut self, passphrase: impl Into<String>) -> ListenerConfig {
+        self.key_passphrase = Some(Zeroizing::new(passphrase.into()));
         self
     }
 
@@ -171,6 +189,19 @@ impl ListenerConfig {
         self
     }
 
+    /// How long [`Listener::accept`] waits for a server to connect before
+    /// it fails with a timeout ([`is_accept_timeout`]); `None`, the default,
+    /// waits for as long as it takes. The listener is still usable after
+    /// the timeout: the next `accept` waits again.
+    ///
+    /// The handshake with a server that connected is not part of this
+    /// time: it has the [`timeout`](ListenerConfig::timeout) of the reads
+    /// and writes.
+    pub fn accept_timeout(mut self, timeout: Option<Duration>) -> ListenerConfig {
+        self.accept_timeout = timeout;
+        self
+    }
+
     /// The largest request accepted (see [`Limits`]).
     pub fn limits(mut self, limits: Limits) -> ListenerConfig {
         self.limits = limits;
@@ -188,7 +219,10 @@ impl ListenerConfig {
                 "a listener needs a certificate".into(),
             ));
         };
-        identity.apply(&mut builder)?;
+        identity.apply(
+            &mut builder,
+            self.key_passphrase.as_deref().map(String::as_str),
+        )?;
         if self.verify {
             if self.authorities.is_empty() {
                 return Err(Error::Configuration(
@@ -207,9 +241,11 @@ impl fmt::Debug for ListenerConfig {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ListenerConfig")
             .field("identity", &self.identity.is_some())
+            .field("key_passphrase", &self.key_passphrase.is_some())
             .field("authorities", &self.authorities.len())
             .field("verify", &self.verify)
             .field("timeout", &self.timeout)
+            .field("accept_timeout", &self.accept_timeout)
             .field("limits", &self.limits)
             .finish_non_exhaustive()
     }
@@ -225,9 +261,14 @@ pub struct Listener {
 impl Listener {
     /// Starts listening on `address`, such as `"0.0.0.0:5696"`.
     pub fn bind(address: impl ToSocketAddrs, config: &ListenerConfig) -> Result<Listener, Error> {
+        let acceptor = config.acceptor()?;
+        let tcp = TcpListener::bind(address)?;
+        // With a time limit the socket does not block, and `accept` polls
+        // it: the standard library has no accept with a timeout.
+        tcp.set_nonblocking(config.accept_timeout.is_some())?;
         Ok(Listener {
-            acceptor: config.acceptor()?,
-            tcp: TcpListener::bind(address)?,
+            acceptor,
+            tcp,
             config: config.clone(),
         })
     }
@@ -239,10 +280,15 @@ impl Listener {
     }
 
     /// Waits for a server to connect and completes the TLS handshake with
-    /// it. A server that is not accepted is [`Error::Handshake`]; the
-    /// listener is still usable.
+    /// it. A server that is not accepted is [`Error::Handshake`]; no server
+    /// in the [`accept_timeout`](ListenerConfig::accept_timeout), if there
+    /// is one, is an [`Error::Io`] of kind `TimedOut`
+    /// ([`is_accept_timeout`]). The listener is still usable after either.
     pub fn accept(&self) -> Result<Connection, Error> {
-        let (tcp, _) = self.tcp.accept()?;
+        let tcp = match self.config.accept_timeout {
+            None => self.tcp.accept()?.0,
+            Some(limit) => self.accept_within(limit)?,
+        };
         tcp.set_read_timeout(self.config.timeout)?;
         tcp.set_write_timeout(self.config.timeout)?;
         tcp.set_nodelay(true)?;
@@ -257,6 +303,72 @@ impl Listener {
             pending: None,
             open: true,
         })
+    }
+
+    /// Waits for a connection on the socket, which does not block, for at
+    /// most `limit`.
+    fn accept_within(&self, limit: Duration) -> Result<TcpStream, Error> {
+        let started = Instant::now();
+        loop {
+            match self.tcp.accept() {
+                Ok((tcp, _)) => {
+                    // Some systems give the accepted socket the listening
+                    // one's mode: the connection blocks, with its timeouts.
+                    tcp.set_nonblocking(false)?;
+                    return Ok(tcp);
+                }
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::Interrupted
+                    ) => {}
+                Err(error) => return Err(error.into()),
+            }
+            let waited = started.elapsed();
+            if waited >= limit {
+                return Err(Error::Io(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    NoServerConnected(limit),
+                )));
+            }
+            std::thread::sleep(POLL_INTERVAL.min(limit - waited));
+        }
+    }
+}
+
+/// How often a listener with an accept timeout looks for a connection.
+const POLL_INTERVAL: Duration = Duration::from_millis(10);
+
+/// What [`Listener::accept`] fails with when no server connected in the
+/// time allowed: the inner error of its [`Error::Io`].
+#[derive(Debug)]
+struct NoServerConnected(Duration);
+
+impl fmt::Display for NoServerConnected {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "no server connected in {:?}", self.0)
+    }
+}
+
+impl std::error::Error for NoServerConnected {}
+
+/// Whether `error` is [`Listener::accept`] giving up because no server
+/// connected within the [`accept_timeout`](ListenerConfig::accept_timeout):
+/// nothing went wrong, and the listener can accept again.
+///
+/// ```
+/// use kmipkit::transport::listener::is_accept_timeout;
+/// use kmipkit::transport::Error;
+///
+/// let lost = Error::Io(std::io::ErrorKind::TimedOut.into());
+/// assert!(!is_accept_timeout(&lost)); // a read that timed out, not accept
+/// ```
+pub fn is_accept_timeout(error: &Error) -> bool {
+    match error {
+        Error::Io(error) => error
+            .get_ref()
+            .is_some_and(|inner| inner.is::<NoServerConnected>()),
+        _ => false,
     }
 }
 

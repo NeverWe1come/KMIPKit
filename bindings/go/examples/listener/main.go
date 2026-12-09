@@ -50,14 +50,6 @@ func onNotify(notification *kmipkit.NotifyRequest) *kmipkit.Refusal {
 	return nil
 }
 
-// ended names how a connection ended.
-func ended(how kmipkit.ServeEnd) string {
-	if how == kmipkit.ServeEndRolesRestored {
-		return "RolesRestored"
-	}
-	return "Closed"
-}
-
 func required(name string) string {
 	value := os.Getenv(name)
 	if value == "" {
@@ -109,7 +101,7 @@ func run() error {
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "the connection failed:", err)
 		} else {
-			fmt.Println("the connection ended:", ended(how))
+			fmt.Println("the connection ended:", how)
 		}
 		connection.Close()
 	}

@@ -24,15 +24,15 @@ does; the hint is often the answer
 | `no matching versions for query "upgrade"`, `unknown object format 'sha256'` | [The module cannot be fetched](#the-module-cannot-be-fetched) |
 | `Package kmipkit was not found in the pkg-config search path`, `exec: "pkg-config": executable file not found` | [pkg-config does not find the library](#pkg-config-does-not-find-the-library) |
 | `fatal error: kmipkit.h: No such file or directory`, `cannot find -lkmipkit_c` | [The build tag kmipkit_manual without its flags](#the-build-tag-kmipkit_manual-without-its-flags) |
-| `undefined: kmipkit.Connect`, `undefined: kmipkit.Options`... | [undefined: kmipkit.Connect: cgo is off](#undefined-kmipkitconnect-cgo-is-off) |
+| `kmipkit needs cgo: set CGO_ENABLED=1 and install a C compiler` | [kmipkit needs cgo: cgo is off](#kmipkit-needs-cgo-cgo-is-off) |
 | `undefined reference to kmip_async_pool_new` | [The library has no asynchronous pool](#the-library-has-no-asynchronous-pool) |
 | The program still links to the library it was built with before | [The build cache kept the old flags](#the-build-cache-kept-the-old-flags) |
 | `error while loading shared libraries: libkmipkit_c.so.0`, `Library not loaded`, a Windows program that exits at once | [The library is not found when the program starts](#the-library-is-not-found-when-the-program-starts) |
 | `Could not find directory of OpenSSL installation` while building the library | [The build does not find OpenSSL](#the-build-does-not-find-openssl) |
 | `certificate verify failed` | [The server's certificate is not trusted](#the-servers-certificate-is-not-trusted), [the name in the certificate is not the host](#the-name-in-the-certificate-is-not-the-host) |
 | `alert certificate required`, `alert unknown ca`, `unexpected EOF` when connecting | [The server does not accept the client](#the-server-does-not-accept-the-client) |
-| `cannot read ...`, `invalid private key` | [The certificate or key files cannot be read](#the-certificate-or-key-files-cannot-be-read) |
-| `Connection refused`, `failed to lookup address information` | [Nothing answers](#nothing-answers) |
+| `cannot read ...`, `invalid private key`, `the private key is encrypted` | [The certificate or key files cannot be read](#the-certificate-or-key-files-cannot-be-read) |
+| `Connection refused`, `cannot find the address of` | [Nothing answers](#nothing-answers) |
 | The first request waits and then fails, `Connection reset by peer`, `unexpected end of file`, `404 Not Found` | [The first request fails or hangs](#the-first-request-fails-or-hangs) |
 | `... does not exist in KMIP 2.1`, `NO_COMMON_VERSION` | [The KMIP version](#the-kmip-version) |
 | `Operation Not Supported`, `Item Not Found`, `Permission Denied` | [The server refuses](#the-server-refuses) |
@@ -101,23 +101,23 @@ the file itself). Without the second, the link fails with `cannot find
 `GOFLAGS` holds for every go command run with that environment, those of
 an IDE and a test included.
 
-## undefined: kmipkit.Connect: cgo is off
+## kmipkit needs cgo: cgo is off
 
 ```text
-# example.com/app
-./main.go:25:24: undefined: kmipkit.Error
-./main.go:36:22: undefined: kmipkit.Options
-./main.go:56:25: undefined: kmipkit.Connect
+# github.com/NeverWe1come/KMIPKit-Final/bindings/go
+/home/you/KMIPKit-Final/bindings/go/nocgo.go:10:13: cannot use "kmipkit needs cgo: set CGO_ENABLED=1 and install a C compiler" (untyped string constant) as int value in variable declaration
 ```
 
-Every file of the package uses cgo, so without cgo the package is empty
-and every name of it is undefined. Go turns cgo off when
+Every file of the package that calls the library uses cgo, so without cgo
+they are all left out. One file is built only then,
+[`nocgo.go`](../../bindings/go/nocgo.go), and it does not compile on
+purpose: its error is the message above. Go turns cgo off when
 `CGO_ENABLED=0` is set, when `GOOS` or `GOARCH` differ from the host's
 (cross-compiling), and when it finds no C compiler (`CC`, else `gcc` or
 `clang`). `go env CGO_ENABLED` says which; install a C compiler, or set
-`CGO_ENABLED=1` ([what cgo costs](install.md#what-cgo-costs)). The message
-names nothing of cgo: that is how Go reports a package whose every file
-was left out.
+`CGO_ENABLED=1` ([what cgo costs](install.md#what-cgo-costs)). The path in
+the message is where the module is: a clone, as above with a `replace`, or
+the module cache (`go env GOMODCACHE`).
 
 ## The library has no asynchronous pool
 
@@ -268,7 +268,8 @@ hint: check the files given to `Options`: PEM certificates and keys, or a PKCS#1
 |---|---|
 | `cannot read <path>` | The path is wrong, or the program may not read the file. A relative path is relative to the working directory of the process, not to the source file or the binary. |
 | `invalid private key ... No supported data to decode` | The file is not a PEM private key: the certificate given twice, or a key in DER (`openssl pkey -inform DER -in key.der -out key.pem`). |
-| `Enter PEM pass phrase:` on the terminal, and the program waits | The key is encrypted; there is no setting for its pass phrase. Decrypt it (`openssl pkey -in client.key -out client.clear.key`) or use PKCS #12 (`PKCS12`, `PKCS12Password`). |
+| `the private key is encrypted and no passphrase was given for it` | The PEM key is encrypted: give its passphrase in `KeyPassphrase` ([connecting](connecting.md)). Nothing is asked on the terminal. |
+| `cannot decrypt the private key with the passphrase` | `KeyPassphrase` is not the key's, or the key file is not the one meant. |
 | A key from `crypto/tls`, an HSM or a cloud KMS (a `crypto.Signer`) | Not usable: the library needs the private key as PEM or PKCS #12 ([it is not crypto/tls](connecting.md#it-is-not-cryptotls)). |
 
 ## Nothing answers
@@ -280,11 +281,13 @@ hint: nothing listens there: check the host and the port (5696 is KMIP over TLS;
 ```
 
 ```text
-error: kmipkit: CONNECTION: connection failed: failed to lookup address information: Name or service not known
+error: kmipkit: CONNECTION: connection failed: cannot find the address of kms.example.invalid: failed to lookup address information: Name or service not known
+hint: the name of the host has no address: check the host name, and that this machine's DNS (or hosts file) knows it.
 ```
 
 The first is a wrong port, a server that is not running, or a firewall that
-refuses. The second is a host name that does not resolve; names are
+refuses. In both, nothing left the program (`NothingWasSent` is true). The
+second is a host name that does not resolve; names are
 resolved by the system's resolver in C, not by Go's (`GODEBUG=netdns` does
 not apply). A firewall that drops packets without refusing gives neither:
 `Connect` waits for the connection timeout (30 seconds unless told
@@ -310,13 +313,13 @@ What each prints, with its hint:
 <!-- go-error-hint: wrong-port -->
 ```text
 error: kmipkit: TIMEOUT: connection failed: Resource temporarily unavailable (os error 11)
-hint: the server did not answer in time: `Options.Timeout` sets how long to wait (30 seconds unless told otherwise).
+hint: the server did not answer in time: `Options.Timeout` sets how long to wait (30 seconds unless told otherwise). If the port is the server's HTTPS one, the server may be waiting for an HTTP request: `Options.HTTPS`.
 ```
 
 <!-- go-error-hint: closed -->
 ```text
 error: kmipkit: CONNECTION: connection failed: Connection reset by peer (os error 104)
-hint: the server closed the connection. If it happens on the first request, it may not speak this transport or encoding on this port (`Options.HTTPS`, `Options.Encoding`), or it may want a client certificate (`CertificateFile` and `KeyFile` of `Options`).
+hint: the server closed the connection. If it happens on the first request, it may want a client certificate (`CertificateFile` and `KeyFile` of `Options`) or not accept this one, or it may not speak this transport or encoding on this port (`Options.HTTPS`, `Options.Encoding`).
 ```
 
 <!-- go-error: not-found -->
@@ -325,9 +328,9 @@ error: kmipkit: HTTP: HTTP request failed: the server answered 404 Not Found
 hint: check the path (`Options.HTTPSPath`) and that the server takes this encoding over HTTPS (`Options.Encoding`).
 ```
 
-The hint of the first speaks only of the timeout: when the very first
-request to a server times out, look at the port and the transport before
-making the timeout longer. Find out from the server's documentation which
+The hint of the first names both the timeout and HTTPS: when the very
+first request to a server times out, look at the port and the transport
+before making the timeout longer. Find out from the server's documentation which
 port takes what, and say it
 ([connecting](connecting.md#https-json-and-xml)).
 

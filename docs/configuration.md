@@ -51,6 +51,7 @@ read.
 | `.tls(TlsConfig)` | the system's authorities, no client certificate | Everything about TLS: the rows of `TlsConfig` below. | Almost always: a KMIP server usually has a private authority and wants a client certificate. |
 | `TlsConfig::ca_file(path)` / `ca_pem(bytes)` | the system's authorities | Who may have signed the server's certificate. | The server's certificate comes from a private authority. |
 | `TlsConfig::identity_files(cert, key)` / `identity_pem` / `identity_pkcs12` | none | The certificate the client presents. | The server identifies clients by certificate (most do). |
+| `TlsConfig::key_passphrase(text)` | none: an encrypted PEM key is an error at once | The passphrase of an encrypted PEM private key. The library never lets OpenSSL ask for it on the terminal. | The key file is encrypted (`BEGIN ENCRYPTED PRIVATE KEY`). A PKCS#12 archive has its own password instead. |
 | `TlsConfig::server_name(name)` | the host | The name the server's certificate must have. | Connecting by IP address or through a tunnel. |
 | `TlsConfig::insecure_skip_verification()` | verify | Whether the server's certificate is checked at all. | Only in a test with throwaway certificates. |
 | `.credential(Credential)` | none | A KMIP credential sent with every request. | The server wants a user name and password, or another credential, besides or instead of the certificate. |
@@ -138,6 +139,25 @@ authorities.
 The settings of a listener (`ListenerConfig`), for a program that receives
 what a server sends, are in
 [Answering the server](rust/server-requests.md#what-the-listener-accepts).
+Two of them are decisions with a default like those above:
+
+| Setting | Default | What it decides | Change it when |
+|---|---|---|---|
+| `ListenerConfig::accept_timeout(Some(d))` / `None` | `None`: `accept` waits for as long as it takes | How long `Listener::accept` waits for a server to connect before it fails with a timeout (`listener::is_accept_timeout`). The listener stays usable. | The thread that accepts must be able to stop, or do something else between connections. |
+| `ListenerConfig::key_passphrase(text)` | none: an encrypted PEM key is an error of `bind` | The passphrase of the listener's encrypted PEM key. | As for the client. |
+
+## Loading the library (bindings)
+
+A binding that loads the C library at run time checks that it is of the
+binding's own version, and refuses it otherwise:
+
+| Setting | Default | What it decides | Change it when |
+|---|---|---|---|
+| Java: system property `kmipkit.library.checkVersion=false` | `true` | Whether a library of another version is refused when it is loaded ([Java install](java/install.md)). | Testing a library built apart on purpose. |
+| Python: `load_library(path, check_version=False)` | `True` | The same, for Python ([Python install](python/install.md)). | The same. |
+
+Before a first release every commit says `0.1.0`, so the check cannot tell
+two builds apart: build the library and the binding from the same commit.
 
 ## What is not a setting
 

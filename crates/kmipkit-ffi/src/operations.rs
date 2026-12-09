@@ -159,7 +159,7 @@ impl Call {
         let asynchronous = match call.asynchronous {
             0 => None,
             indicator => Some(AsynchronousIndicator::from_value(indicator).ok_or_else(|| {
-                Failure::argument("asynchronous: not a KMIP_ASYNCHRONOUS_INDICATOR_*")
+                Failure::argument("asynchronous: not one of KMIP_ASYNCHRONOUS_INDICATOR_*")
             })?),
         };
         let extensions = crate::convert::get::items(&call.extensions, context)

@@ -113,17 +113,19 @@ pub(super) enum Identity {
 /// ```
 ///
 /// The files are read when connecting, not here: a file that is missing or
-/// is not PEM is an error of `connect()`. A private key in an encrypted PEM
-/// file is not supported (there is no setting for its pass phrase); a
-/// PKCS#12 archive carries its password
-/// ([`identity_pkcs12`](TlsConfig::identity_pkcs12)).
+/// is not PEM is an error of `connect()`. A PEM private key that is
+/// encrypted needs its passphrase
+/// ([`key_passphrase`](TlsConfig::key_passphrase)); a PKCS#12 archive
+/// carries its password ([`identity_pkcs12`](TlsConfig::identity_pkcs12)).
+/// The library never asks for a passphrase on the terminal.
 ///
-/// The key, the archive and the password are erased from memory when the
-/// configuration is dropped, and `{:?}` shows none of them.
+/// The key, the archive, the password and the passphrase are erased from
+/// memory when the configuration is dropped, and `{:?}` shows none of them.
 #[derive(Clone)]
 pub struct TlsConfig {
     authorities: Vec<Pem>,
     identity: Option<Identity>,
+    key_passphrase: Option<Zeroizing<String>>,
     server_name: Option<String>,
     verify: bool,
     cipher_list: Option<String>,
@@ -159,6 +161,7 @@ impl TlsConfig {
         TlsConfig {
             authorities: Vec::new(),
             identity: None,
+            key_passphrase: None,
             server_name: None,
             verify: true,
             cipher_list: None,
@@ -185,7 +188,8 @@ impl TlsConfig {
     }
 
     /// Presents the client certificate in a PEM file (followed by its chain,
-    /// if any) with the private key in another, not encrypted.
+    /// if any) with the private key in another. If the key is encrypted,
+    /// [`key_passphrase`](TlsConfig::key_passphrase) gives its passphrase.
     pub fn identity_files(
         mut self,
         certificates: impl Into<PathBuf>,
@@ -219,6 +223,21 @@ impl TlsConfig {
         password: impl Into<String>,
     ) -> TlsConfig {
         self.identity = Some(Identity::pkcs12(archive, password));
+        self
+    }
+
+    /// The passphrase of the private key of
+    /// [`identity_files`](TlsConfig::identity_files) or
+    /// [`identity_pem`](TlsConfig::identity_pem), when the key is encrypted
+    /// (`BEGIN ENCRYPTED PRIVATE KEY`, or `Proc-Type: 4,ENCRYPTED`). A key
+    /// that is not encrypted ignores it, and so does a PKCS#12 archive,
+    /// which has its own password.
+    ///
+    /// Without it, the default, an encrypted key is an error of
+    /// `connect()` at once: OpenSSL is never left to ask for the passphrase
+    /// on the terminal.
+    pub fn key_passphrase(mut self, passphrase: impl Into<String>) -> TlsConfig {
+        self.key_passphrase = Some(Zeroizing::new(passphrase.into()));
         self
     }
 
@@ -359,7 +378,10 @@ impl TlsConfig {
             builder.set_cert_store(trust_store(&self.authorities)?);
         }
         if let Some(identity) = &self.identity {
-            identity.apply(&mut builder)?;
+            identity.apply(
+                &mut builder,
+                self.key_passphrase.as_deref().map(String::as_str),
+            )?;
         }
         if !self.verify {
             builder.set_verify(SslVerifyMode::NONE);
@@ -401,16 +423,25 @@ impl Identity {
     }
 
     /// Makes this the certificate and key a TLS context presents.
-    pub(super) fn apply(&self, builder: &mut SslContextBuilder) -> Result<(), Error> {
+    /// `passphrase` is that of a PEM key, if it is encrypted.
+    pub(super) fn apply(
+        &self,
+        builder: &mut SslContextBuilder,
+        passphrase: Option<&str>,
+    ) -> Result<(), Error> {
         match self {
             Identity::Pem { certificates, key } => {
                 let chain = X509::stack_from_pem(&certificates.read()?)
                     .map_err(invalid("invalid certificate"))?;
-                let key = PKey::private_key_from_pem(&key.read()?)
-                    .map_err(invalid("invalid private key"))?;
+                let key = private_key(&key.read()?, passphrase)?;
                 set_identity(builder, chain, &key)
             }
             Identity::Pkcs12 { archive, password } => {
+                if password.contains('\0') {
+                    return Err(Error::Configuration(
+                        "the password of the PKCS#12 archive contains a NUL character".into(),
+                    ));
+                }
                 let parsed = Pkcs12::from_der(archive)
                     .and_then(|archive| archive.parse2(password))
                     .map_err(invalid("invalid PKCS#12 archive"))?;
@@ -423,6 +454,51 @@ impl Identity {
             }
         }
     }
+}
+
+/// The start of the error for an encrypted PEM key given without its
+/// passphrase; the hint of the error looks for it.
+pub(crate) const ENCRYPTED_KEY_WITHOUT_PASSPHRASE: &str =
+    "the private key is encrypted and no passphrase was given for it";
+
+/// The start of the error for an encrypted PEM key its passphrase does not
+/// decrypt; the hint of the error looks for it.
+pub(crate) const KEY_NOT_DECRYPTED: &str = "cannot decrypt the private key with the passphrase";
+
+/// Whether a PEM private key is encrypted: PKCS #8 (`ENCRYPTED PRIVATE
+/// KEY`, RFC 5958) or OpenSSL's older form, which says so in a header
+/// (`Proc-Type: 4,ENCRYPTED`, RFC 1421).
+fn is_encrypted(pem: &[u8]) -> bool {
+    let has = |text: &[u8]| pem.windows(text.len()).any(|window| window == text);
+    has(b"-----BEGIN ENCRYPTED PRIVATE KEY-----") || has(b"Proc-Type: 4,ENCRYPTED")
+}
+
+/// Reads a PEM private key, decrypted with `passphrase` if it is encrypted.
+///
+/// OpenSSL always receives a passphrase, empty when there is none: given
+/// none at all, it would ask for one on the terminal, which blocks a
+/// program that has one and fails in one that has not. An encrypted key
+/// without a passphrase is an error before OpenSSL is asked anything.
+fn private_key(pem: &[u8], passphrase: Option<&str>) -> Result<PKey<Private>, Error> {
+    let encrypted = is_encrypted(pem);
+    if encrypted && passphrase.is_none() {
+        return Err(Error::Configuration(
+            ENCRYPTED_KEY_WITHOUT_PASSPHRASE.to_string(),
+        ));
+    }
+    let passphrase = passphrase.unwrap_or_default();
+    if passphrase.contains('\0') {
+        return Err(Error::Configuration(
+            "the passphrase of the private key contains a NUL character".into(),
+        ));
+    }
+    PKey::private_key_from_pem_passphrase(pem, passphrase.as_bytes()).map_err(|error| {
+        if encrypted {
+            Error::Configuration(format!("{KEY_NOT_DECRYPTED}: {error}"))
+        } else {
+            Error::Configuration(format!("invalid private key: {error}"))
+        }
+    })
 }
 
 /// Uses the first certificate of `chain` as the one presented and sends the
@@ -453,6 +529,7 @@ impl fmt::Debug for TlsConfig {
         f.debug_struct("TlsConfig")
             .field("authorities", &self.authorities.len())
             .field("identity", &self.identity.is_some())
+            .field("key_passphrase", &self.key_passphrase.is_some())
             .field("server_name", &self.server_name)
             .field("verify", &self.verify)
             .field("cipher_list", &self.cipher_list)
@@ -483,17 +560,28 @@ const OPENSSL_UNEXPECTED_EOF: i32 = 294;
 /// so in TLS first. Many do. OpenSSL reports it as the end of the stream or
 /// as an error of its own depending on its version (4 always as an error),
 /// and the library treats both alike.
+///
+/// A write can also find the connection closed, and the `openssl` crate
+/// then gives a system call error without its cause, which prints as
+/// "unexpected EOF": that is the same thing. A server that wants a client
+/// certificate and was given none often ends that way, right after the
+/// handshake.
 pub(super) fn closed_without_notice(error: &std::io::Error) -> bool {
-    error
+    let Some(tls) = error
         .get_ref()
         .and_then(|inner| inner.downcast_ref::<openssl::ssl::Error>())
-        .and_then(openssl::ssl::Error::ssl_error)
-        .is_some_and(|stack| {
-            stack.errors().iter().any(|error| {
-                error.library_code() == OPENSSL_TLS_LIBRARY
-                    && error.reason_code() == OPENSSL_UNEXPECTED_EOF
-            })
+    else {
+        return false;
+    };
+    if tls.code() == openssl::ssl::ErrorCode::SYSCALL && tls.io_error().is_none() {
+        return true;
+    }
+    tls.ssl_error().is_some_and(|stack| {
+        stack.errors().iter().any(|error| {
+            error.library_code() == OPENSSL_TLS_LIBRARY
+                && error.reason_code() == OPENSSL_UNEXPECTED_EOF
         })
+    })
 }
 
 /// An open TLS connection to a KMIP server.
@@ -606,10 +694,23 @@ impl Write for Socket {
     }
 }
 
+/// What finding the addresses of a host failed with, as an error of kind
+/// `NotFound` that names the host: the system's own kind for it is not one
+/// a program can test, and differs between systems.
+pub(super) fn unresolved(host: &str, error: io::Error) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::NotFound,
+        format!("cannot find the address of {host}: {error}"),
+    )
+}
+
 /// Connects to the first address of `host` that accepts.
 fn connect_tcp(host: &str, port: u16, timeout: Option<Duration>) -> Result<TcpStream, Error> {
     let mut last_error = None;
-    for address in (host, port).to_socket_addrs()? {
+    let addresses = (host, port)
+        .to_socket_addrs()
+        .map_err(|error| unresolved(host, error))?;
+    for address in addresses {
         let attempt = match timeout {
             Some(timeout) => TcpStream::connect_timeout(&address, timeout),
             None => TcpStream::connect(address),

@@ -32,6 +32,7 @@ from kmipkit import (
     Handler,
     Id,
     Item,
+    Naming,
     Options,
     Pool,
     Refusal,
@@ -42,6 +43,7 @@ from kmipkit import (
 from kmipkit._core import Request, Response
 from kmipkit._life import Life
 from kmipkit.constants import (
+    Encoding,
     ObjectType,
     Operation,
     ResultReason,
@@ -517,8 +519,9 @@ def test_a_failing_handler_does_not_tell_the_server_why(
     status, reason, text = _notify_reply(_refusing(KeyError("the secret path /etc/keys")))
     assert status not in (None, 0)
     assert reason == ResultReason.GENERAL_FAILURE
-    assert text is not None and "secret" not in text
+    assert text == "the client failed to handle the request"
     assert "the secret path" in caplog.text
+    assert "a handler failed; the request is refused" in caplog.text
 
 
 # ---------------------------------------------------------------------------
@@ -554,6 +557,66 @@ def test_numbers_out_of_range_are_refused() -> None:
     vendor = kmipkit.Vendor("x", (1, 70000, 0))
     with pytest.raises(ValueError, match=r"Vendor\.version"):
         kmipkit.client.options_to_c(Options(host="h", vendors=[vendor]), keep)
+
+
+def test_the_numbers_of_the_functions_are_refused_out_of_range() -> None:
+    """What C would take modulo 2**32, or a bool taken as 1: refused before
+    it crosses, as the fields of the requests are."""
+    item = Item.integer(Tag.CRYPTOGRAPHIC_LENGTH, 128)
+    for call, match in (
+        (lambda: kmipkit.tag_name(2**32 + int(Tag.UNIQUE_IDENTIFIER)), r"tag"),
+        (lambda: kmipkit.tag_name(-1), r"tag"),
+        (lambda: kmipkit.value_name(Tag.STATE, 2**32 + 2), r"value"),
+        (lambda: kmipkit.value_name(2**32 + int(Tag.STATE), 2), r"tag"),
+        (lambda: kmipkit.tag_in_version(Tag.NAME, 2**32 + 0x0201), r"version"),
+        (lambda: kmipkit.status_name(2**32 + 3), r"status"),
+        (lambda: kmipkit.vendor_value("cosmian", 2**32, "x"), r"tag"),
+        (lambda: item.encode(2**32 + 1), r"encoding"),
+        (lambda: Item.decode(b"", 2**32), r"encoding"),
+        (lambda: item.key_bytes(2**32 + 0x0201), r"version"),
+    ):
+        with pytest.raises(ValueError, match=match):
+            call()
+    flag: Any = True
+    for call, match in (
+        (lambda: kmipkit.tag_name(flag), r"tag"),
+        (lambda: kmipkit.value_name(Tag.STATE, flag), r"value"),
+        (lambda: kmipkit.status_name(flag), r"status"),
+        (lambda: item.encode(flag), r"encoding"),
+        (lambda: Item.decode(b"", flag), r"encoding"),
+        (lambda: kmipkit.tag_in_version(Tag.NAME, flag), r"version"),
+    ):
+        with pytest.raises(TypeError, match=match):
+            call()
+
+
+@pytest.mark.parametrize(
+    ("changes", "error", "match"),
+    [
+        ({"error_continuation": 2**32 + 1}, ValueError, r"Batch\.error_continuation"),
+        ({"error_continuation": -1}, ValueError, r"Batch\.error_continuation"),
+        ({"asynchronous": 2**32 + 1}, ValueError, r"Batch\.asynchronous"),
+        ({"asynchronous": True}, TypeError, r"Batch\.asynchronous"),
+        ({"error_continuation": True}, TypeError, r"Batch\.error_continuation"),
+    ],
+)
+def test_the_numbers_of_a_batch_are_refused_out_of_range(
+    changes: dict[str, Any], error: type[Exception], match: str
+) -> None:
+    batch = Batch(**changes)
+    batch.add(operations.QueryRequest())
+    with Client.over(_Nowhere(), Version.V2_1) as client, pytest.raises(error, match=match):
+        client.send_batch(batch)
+
+
+def test_the_flags_of_a_naming_are_flags() -> None:
+    item = Item.integer(Tag.CRYPTOGRAPHIC_LENGTH, 128)
+    with pytest.raises(TypeError, match=r"Naming\.vendor_names"):
+        item.encode(Encoding.JSON, Naming(vendor_names=1))  # type: ignore[arg-type]
+    with pytest.raises(TypeError, match=r"Naming\.hexadecimal_enumerations"):
+        item.encode(Encoding.JSON, Naming(hexadecimal_enumerations="yes"))  # type: ignore[arg-type]
+    with pytest.raises(TypeError, match=r"Naming\.vendors"):
+        item.encode(Encoding.JSON, Naming(vendors="cosmian"))
 
 
 def test_flags_and_bytes_are_of_their_type() -> None:

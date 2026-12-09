@@ -9,6 +9,7 @@ import "C"
 import (
 	"runtime"
 	"runtime/cgo"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -49,6 +50,18 @@ const (
 	// connection is the client's again.
 	ServeEndRolesRestored ServeEnd = C.KMIP_SERVE_END_ROLES_RESTORED
 )
+
+// String is "CLOSED" or "ROLES_RESTORED", the names of the C ABI without
+// KMIP_SERVE_END_, as Status has them; another number is "SERVE_END n".
+func (e ServeEnd) String() string {
+	switch e {
+	case ServeEndClosed:
+		return "CLOSED"
+	case ServeEndRolesRestored:
+		return "ROLES_RESTORED"
+	}
+	return "SERVE_END " + strconv.FormatUint(uint64(e), 10)
+}
 
 // handlerState is a Handler while it serves, with the C memory its last
 // answer is written in. The library reads that memory after the function
@@ -154,7 +167,8 @@ type ListenerOptions struct {
 	Address string
 	// CertificateFile is the listener's certificate (and its chain), PEM.
 	CertificateFile string
-	// KeyFile is its private key, PEM.
+	// KeyFile is its private key, PEM. If it is encrypted, KeyPassphrase is
+	// its passphrase.
 	KeyFile string
 	// CertificatePEM is the certificate, in memory.
 	CertificatePEM []byte
@@ -165,6 +179,11 @@ type ListenerOptions struct {
 	// PKCS12Password is the password of the archive. It prints as
 	// <redacted>.
 	PKCS12Password SecretText
+	// KeyPassphrase is the passphrase of the private key of KeyFile or
+	// KeyPEM, if it is encrypted. "": an encrypted key is an error of kind
+	// StatusConfiguration from Listen; nothing asks for it on the terminal.
+	// It prints as <redacted>.
+	KeyPassphrase SecretText
 	// CAFile is a file with the CAs whose servers are accepted, PEM.
 	CAFile string
 	// CAPEM is the same, in memory.
@@ -181,6 +200,11 @@ type ListenerOptions struct {
 	// Timeout is how long to wait for a server to speak. 0: the default;
 	// negative: for ever.
 	Timeout time.Duration
+	// AcceptTimeout is how long Accept waits for a server to connect before
+	// it fails with an error of kind StatusTimeout (no other failure of
+	// Accept has that kind); the listener is still usable. 0, the default,
+	// or negative: for as long as it takes.
+	AcceptTimeout time.Duration
 	// MaxMessageSize is the largest message accepted. 0: the default;
 	// negative is refused.
 	MaxMessageSize int
@@ -213,6 +237,7 @@ func Listen(options *ListenerOptions) (*Listener, error) {
 	c.key_pem = a.bytes(options.KeyPEM)
 	c.pkcs12 = a.bytes(options.PKCS12)
 	c.pkcs12_password = a.cTextOrNil(string(options.PKCS12Password))
+	c.key_passphrase = a.cTextOrNil(string(options.KeyPassphrase))
 	c.ca_file = a.cTextOrNil(options.CAFile)
 	c.ca_pem = a.bytes(options.CAPEM)
 	c.insecure_accept_anyone = C.bool(options.InsecureAcceptAnyone)
@@ -220,6 +245,7 @@ func Listen(options *ListenerOptions) (*Listener, error) {
 	c.https = C.bool(options.HTTPS)
 	c.https_path = a.cTextOrNil(options.HTTPSPath)
 	c.timeout_ms = milliseconds(options.Timeout)
+	c.accept_timeout_ms = milliseconds(options.AcceptTimeout)
 	c.max_message_size = a.count("ListenerOptions.MaxMessageSize", options.MaxMessageSize)
 	c.max_depth = a.count("ListenerOptions.MaxDepth", options.MaxDepth)
 	if a.err != nil {
@@ -247,7 +273,9 @@ func (l *Listener) Port() uint16 {
 }
 
 // Accept waits for a server to connect and does the TLS handshake with it.
-// It waits for as long as no one connects; Close waits for it (see Close).
+// It waits for as long as no one connects, or for ListenerOptions.AcceptTimeout
+// and then fails with an error of kind StatusTimeout, after which the
+// listener is still usable; Close waits for it (see Close).
 func (l *Listener) Accept() (*Connection, error) {
 	l.mu.RLock()
 	defer l.mu.RUnlock()
@@ -267,12 +295,13 @@ func (l *Listener) Accept() (*Connection, error) {
 // Close stops listening. Closing twice does nothing.
 //
 // Close waits for an Accept in progress to return, and Accept returns only
-// when something connects to the port: the library has no way to
-// interrupt it (ListenerOptions.Timeout counts only once a server is
-// connected). A program that stops accepting stops calling Accept, or
-// wakes the Accept in progress by connecting to Port itself (a TCP
-// connection it closes at once: Accept then fails with the handshake),
-// before calling Close.
+// when something connects to the port or its AcceptTimeout passes: nothing
+// else interrupts it (ListenerOptions.Timeout counts only once a server is
+// connected). A program that stops accepting stops calling Accept: with an
+// AcceptTimeout, the goroutine that accepts looks after each timeout whether
+// it should stop; without one, the program wakes the Accept in progress by
+// connecting to Port itself (a TCP connection it closes at once: Accept
+// then fails with the handshake), before calling Close.
 func (l *Listener) Close() error {
 	l.mu.Lock()
 	defer l.mu.Unlock()

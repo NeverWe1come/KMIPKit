@@ -33,6 +33,7 @@
 //! ```
 
 mod datetime;
+mod debug;
 mod describe;
 pub mod json;
 pub mod xml;

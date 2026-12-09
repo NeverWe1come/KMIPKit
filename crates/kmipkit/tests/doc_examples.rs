@@ -552,7 +552,7 @@ mod docs_rust_connecting_3 {
         let certificate_pem: Vec<u8> = todo!();
         let key_pem: Vec<u8> = todo!();
         // Two PEM files: the certificate (followed by its chain, if any) and its
-        // private key, not encrypted.
+        // private key.
         let tls = TlsConfig::new().identity_files("client.pem", "client.key");
 
         // The same, held in memory.
@@ -572,6 +572,23 @@ mod docs_rust_connecting_4 {
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
         let tls: TlsConfig = todo!();
+        let mut client: Client = todo!();
+        let key: kmipkit::protocol::Identifier = todo!();
+        let passphrase = std::env::var("KMIP_KEY_PASSPHRASE")?;
+        let tls = TlsConfig::new()
+            .identity_files("client.pem", "client-encrypted.key")
+            .key_passphrase(passphrase);
+        Ok(())
+    }
+}
+
+/// `docs/rust/connecting.md`, example 5.
+#[rustfmt::skip]
+mod docs_rust_connecting_5 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let tls: TlsConfig = todo!();
         use kmipkit::transport::tls::TlsVersion;
 
         let tls = TlsConfig::new()
@@ -583,9 +600,9 @@ mod docs_rust_connecting_4 {
     }
 }
 
-/// `docs/rust/connecting.md`, example 5.
+/// `docs/rust/connecting.md`, example 6.
 #[rustfmt::skip]
-mod docs_rust_connecting_5 {
+mod docs_rust_connecting_6 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -603,9 +620,9 @@ mod docs_rust_connecting_5 {
     }
 }
 
-/// `docs/rust/connecting.md`, example 6.
+/// `docs/rust/connecting.md`, example 7.
 #[rustfmt::skip]
-mod docs_rust_connecting_6 {
+mod docs_rust_connecting_7 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -624,9 +641,9 @@ mod docs_rust_connecting_6 {
     }
 }
 
-/// `docs/rust/connecting.md`, example 7.
+/// `docs/rust/connecting.md`, example 8.
 #[rustfmt::skip]
-mod docs_rust_connecting_7 {
+mod docs_rust_connecting_8 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -640,9 +657,9 @@ mod docs_rust_connecting_7 {
     }
 }
 
-/// `docs/rust/connecting.md`, example 8.
+/// `docs/rust/connecting.md`, example 9.
 #[rustfmt::skip]
-mod docs_rust_connecting_8 {
+mod docs_rust_connecting_9 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -659,9 +676,9 @@ mod docs_rust_connecting_8 {
     }
 }
 
-/// `docs/rust/connecting.md`, example 9.
+/// `docs/rust/connecting.md`, example 10.
 #[rustfmt::skip]
-mod docs_rust_connecting_9 {
+mod docs_rust_connecting_10 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -850,7 +867,7 @@ mod docs_rust_errors_2 {
         match client.create_aes_key(256).name("backups").send() {
             Ok(created) => println!("{}", created.unique_identifier),
             // The request never left: asking again cannot make a second key.
-            Err(error) if error.kind().nothing_was_sent() => return Err(error.into()),
+            Err(error) if error.nothing_was_sent() => return Err(error.into()),
             // The connection failed or timed out half way. Was it made? The name tells.
             Err(error) if error.is_connection_failure() => {
                 let found = client.locate().name("backups").send()?;
@@ -1479,6 +1496,42 @@ mod docs_rust_server_requests_3 {
 /// `docs/rust/server-requests.md`, example 4.
 #[rustfmt::skip]
 mod docs_rust_server_requests_4 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        let key: kmipkit::protocol::Identifier = todo!();
+        let error: kmipkit::Error = todo!();
+        let mut handler = AnyHandler;
+        let listener: kmipkit::transport::listener::Listener = todo!();
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::time::Duration;
+
+        use kmipkit::s2c;
+        use kmipkit::transport::listener::{Listener, ListenerConfig, is_accept_timeout};
+
+        let config = ListenerConfig::new()
+            .identity_files("client-cert.pem", "client-key.pem")
+            .ca_file("kms-ca.pem")
+            .accept_timeout(Some(Duration::from_millis(500)));
+        let listener = Listener::bind("0.0.0.0:5696", &config)?;
+        let stop = AtomicBool::new(false); // another thread sets it
+        while !stop.load(Ordering::Relaxed) {
+            let mut connection = match listener.accept() {
+                Ok(connection) => connection,
+                Err(error) if is_accept_timeout(&error) => continue, // nobody connected
+                Err(kmipkit::transport::Error::Handshake(_)) => continue, // not accepted
+                Err(error) => return Err(error.into()),
+            };
+            s2c::serve(&mut connection, &mut handler)?;
+        }
+        Ok(())
+    }
+}
+
+/// `docs/rust/server-requests.md`, example 5.
+#[rustfmt::skip]
+mod docs_rust_server_requests_5 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {

@@ -95,10 +95,12 @@ of that authority gets in**: what arrives here is key material to trust.
 | Setting (`ListenerConfig`) | Default | What it decides |
 |---|---|---|
 | `.identity_files(..)`, `.identity_pem(..)`, `.identity_pkcs12(..)` | none: required | The certificate and private key this end presents. |
+| `.key_passphrase(text)` | none: an encrypted PEM key is an error of `bind` | The passphrase of the private key, if it is encrypted. Nothing asks for it on the terminal. |
 | `.ca_file(..)`, `.ca_pem(..)` | none: required | The authorities whose servers are accepted. May be called several times. |
 | `.encoding(Encoding::..)` | TTLV | The encoding of the messages, straight over TLS. |
 | `.https()`, `.https_path(path)` | straight over TLS | Messages arrive as HTTPS `POST` requests to `/kmip` or `path`, each in the encoding its `Content-Type` says. |
 | `.timeout(Some(d))` / `None` | 30 seconds | How long to wait for each read and write, and so for a server's next request. `None` waits for ever. |
+| `.accept_timeout(Some(d))` / `None` | `None`: for as long as it takes | How long `listener.accept()` waits for a server to connect before it fails with a timeout. The listener is still usable. |
 | `.limits(Limits { .. })` | 16 MiB, 64 levels | The largest and most deeply nested request read. |
 | `.insecure_accept_anyone()` | off | Accepts any peer, with or without a certificate. Whoever reaches the port can then push keys to the program. Only for tests. |
 
@@ -127,6 +129,42 @@ loop {
     });
 }
 ```
+
+### Stopping
+
+`accept` waits for as long as it takes, unless the listener has an
+`accept_timeout`: it then fails when no server connected in that time, the
+listener is still usable, and the loop can look at a flag before it
+accepts again. `is_accept_timeout` tells that failure from the others:
+
+```rust
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use kmipkit::s2c;
+use kmipkit::transport::listener::{Listener, ListenerConfig, is_accept_timeout};
+
+let config = ListenerConfig::new()
+    .identity_files("client-cert.pem", "client-key.pem")
+    .ca_file("kms-ca.pem")
+    .accept_timeout(Some(Duration::from_millis(500)));
+let listener = Listener::bind("0.0.0.0:5696", &config)?;
+let stop = AtomicBool::new(false); // another thread sets it
+while !stop.load(Ordering::Relaxed) {
+    let mut connection = match listener.accept() {
+        Ok(connection) => connection,
+        Err(error) if is_accept_timeout(&error) => continue, // nobody connected
+        Err(kmipkit::transport::Error::Handshake(_)) => continue, // not accepted
+        Err(error) => return Err(error.into()),
+    };
+    s2c::serve(&mut connection, &mut handler)?;
+}
+```
+
+Inside a `kmipkit::Error` (`Error::Transport`, as the C ABI and the
+bindings see it), the timeout is of the [kind](errors.md) `Timeout`, and no
+other failure of `accept` is. Without an `accept_timeout`, a program that must
+stop a thread waiting in `accept` connects to the port itself.
 
 ## On the client's own connection
 

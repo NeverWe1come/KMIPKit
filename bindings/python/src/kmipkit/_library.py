@@ -11,7 +11,8 @@ Where it is looked for, in this order:
    (`LD_LIBRARY_PATH`, `DYLD_LIBRARY_PATH`, `PATH`...).
 
 Once loaded, every function is declared with the types of the header
-(`_ffi.FUNCTIONS`), so that ctypes converts the arguments as C expects.
+(`_ffi.FUNCTIONS`), so that ctypes converts the arguments as C expects, and
+the version of the library must be the package's (`VERSION`).
 """
 
 from __future__ import annotations
@@ -27,6 +28,10 @@ from typing import Any
 from . import _ffi
 
 ENVIRONMENT = "KMIPKIT_LIBRARY"
+
+#: The version of the package, which is that of the library it was made
+#: with (`kmip_library_version()`): `kmipkit.__version__`.
+VERSION = "0.1.0"
 
 _lock = threading.Lock()
 _library: ctypes.CDLL | None = None
@@ -87,14 +92,33 @@ def _declare(library: ctypes.CDLL) -> bool:
     return asynchronous
 
 
-def load_library(path: str | os.PathLike[str] | None = None) -> None:
+def _version_problem(library: ctypes.CDLL) -> str | None:
+    """Why the library is not of the version of the package, or None."""
+    found = library.kmip_library_version()
+    text = found.decode("utf-8", "replace") if found else "unknown"
+    if text == VERSION:
+        return None
+    return (
+        f"it is version {text} of the KMIPKit library, and this package is version "
+        f"{VERSION}: use the library built from the same commit as the package, or "
+        "kmipkit.load_library(check_version=False) to load it anyway"
+    )
+
+
+def load_library(path: str | os.PathLike[str] | None = None, *, check_version: bool = True) -> None:
     """Loads the C library from `path`, or from where it is looked for.
 
     Not needed: the library is loaded the first time it is used. A program
     calls this first to say which file to use, or to find out at start that
     it cannot be found. Calling it again after the library is loaded fails,
     unless it names nothing.
+
+    The library must be of the version of the package (`__version__`,
+    `library_version()`): another one raises `OSError`, unless
+    `check_version` is False.
     """
+    if not isinstance(check_version, bool):
+        raise TypeError(f"check_version is True or False, not {type(check_version).__name__}")
     global _library, _asynchronous  # noqa: PLW0603 - loaded once, for the process
     with _lock:
         if _library is not None:
@@ -108,7 +132,11 @@ def load_library(path: str | os.PathLike[str] | None = None) -> None:
             except OSError as error:
                 problems.append(f"{candidate}: {error}")
                 continue
-            _asynchronous = _declare(library)
+            asynchronous = _declare(library)
+            problem = _version_problem(library) if check_version else None
+            if problem is not None:
+                raise OSError(f"{library._name}: {problem}")
+            _asynchronous = asynchronous
             _library = library
             return
         raise OSError(

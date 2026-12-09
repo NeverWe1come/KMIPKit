@@ -78,7 +78,7 @@ The certificate and its private key are given in one of three forms:
 
 ```java
 // Two PEM files: the certificate (followed by its chain, if any) and its
-// private key, not encrypted.
+// private key.
 ClientOptions files = new ClientOptions().host("kms.example.com")
     .certificateFile(Path.of("client.pem"))
     .keyFile(Path.of("client.key"));
@@ -96,18 +96,28 @@ ClientOptions pkcs12 = new ClientOptions().host("kms.example.com")
     .pkcs12(archive, "the password");
 ```
 
-A private key in an encrypted PEM file is not supported: there is no setting
-for its pass phrase, so OpenSSL asks for it on the terminal if the program
-has one, and connecting fails if it has not. Decrypt the key, or use
-PKCS#12, which carries its password.
+A PEM private key that is encrypted (`BEGIN ENCRYPTED PRIVATE KEY`) needs
+its passphrase:
+
+```java
+ClientOptions encrypted = new ClientOptions().host("kms.example.com")
+    .certificateFile(Path.of("client.pem"))
+    .keyFile(Path.of("client-encrypted.key"))
+    .keyPassphrase(System.getenv("KMIP_KEY_PASSPHRASE"));
+```
+
+Without `keyPassphrase`, an encrypted key is a `KmipException` of kind
+`CONFIGURATION` at once, with a hint that names the setting: nothing asks
+for the passphrase on the terminal. A key that is not encrypted ignores
+it.
 
 Files are read when connecting, not when the options are built, so a file
 that is missing or not PEM is a `KmipException` of `Client.connect`, of the
 kind `CONFIGURATION`.
 
-`ClientOptions` keeps what it was given (the arrays are copied, the password
-is a `String`) for as long as it is reachable, and `toString()` shows none
-of it ([secrets](safety.md#secrets)).
+`ClientOptions` keeps what it was given (the arrays are copied, the
+password and the passphrase are `String`s) for as long as it is reachable,
+and `toString()` shows none of it ([secrets](safety.md#secrets)).
 
 ## TLS versions and cipher suites
 

@@ -57,8 +57,11 @@ found` ([install](install.md#building-the-library)).
 **A library that is not the one the package was generated for** (an older
 build, another project's `kmipkit_c`) loads but lacks a function:
 `OSError: ... has no function kmip_...: it is not the KMIPKit library this
-package was generated for`. Rebuild it from the same checkout as the
-package.
+package was generated for`. One of another version is refused too:
+`OSError: ...: it is version 0.2.0 of the KMIPKit library, and this package
+is version 0.1.0: use the library built from the same commit as the
+package, or kmipkit.load_library(check_version=False) to load it anyway`.
+Rebuild it from the same checkout as the package.
 
 ## The server's certificate is not trusted
 
@@ -143,13 +146,13 @@ CONFIGURATION: invalid transport settings: invalid PKCS#12 archive: error:118000
 hint: check the files given to `Options`: PEM certificates and keys, or a PKCS#12 archive with its password.
 ```
 
-**A private key encrypted with a passphrase** cannot be given: there is no
-option for its passphrase, and OpenSSL asks for it on the terminal
-(`Enter PEM pass phrase:`), which blocks a program that has one, and
-otherwise fails with `CONFIGURATION: invalid transport settings: invalid
-private key: ... problems getting password ...`. Decrypt the key
-(`openssl pkey -in encrypted.key -out client.key`) or put certificate and
-key in a PKCS #12 archive.
+**A private key encrypted with a passphrase** needs it in
+`key_passphrase` ([connecting](connecting.md#who-the-client-is-mutual-tls)).
+Without it, connecting fails at once, and nothing is asked on the terminal:
+`CONFIGURATION: invalid transport settings: the private key is encrypted
+and no passphrase was given for it`, with a hint that names
+`Options.key_passphrase`. A passphrase that is not the key's fails with
+`cannot decrypt the private key with the passphrase`.
 
 ## Nothing answers, or the connection is closed
 
@@ -161,10 +164,12 @@ CONNECTION: connection failed: Connection refused (os error 111)
 hint: nothing listens there: check the host and the port (5696 is KMIP over TLS; HTTPS usually has another).
 ```
 
-A name that cannot be resolved has no hint: on Linux it reads
-`CONNECTION: connection failed: failed to lookup address information: Name
-or service not known`. Check the spelling of `host`, and that the machine
-can resolve it (`getent hosts kms.example.com`).
+A name that cannot be resolved reads, on Linux, `CONNECTION: connection
+failed: cannot find the address of kms.example.com: failed to lookup
+address information: Name or service not known`, and its hint says to
+check the name and the DNS. Check the spelling of `host`, and that the
+machine can resolve it (`getent hosts kms.example.com`). In both cases
+nothing left the program: `nothing_was_sent` is true.
 
 TTLV over TLS sent to a port that expects HTTPS: the server waits for an
 HTTP request that never comes, and the client for an answer, until the
@@ -173,7 +178,7 @@ timeout (here half a second):
 <!-- python-output: guide#tls-to-https -->
 ```text
 TIMEOUT: connection failed: Resource temporarily unavailable (os error 11)
-hint: the server did not answer in time: `Options.timeout_ms` sets how long to wait (30 seconds unless told otherwise).
+hint: the server did not answer in time: `Options.timeout_ms` sets how long to wait (30 seconds unless told otherwise). If the port is the server's HTTPS one, the server may be waiting for an HTTP request: `Options.https`.
 ```
 
 HTTPS sent to a port that expects TTLV: the server cannot read the request
@@ -182,7 +187,7 @@ and closes the connection:
 <!-- python-output: guide#https-to-tls -->
 ```text
 CONNECTION: connection failed: Connection reset by peer (os error 104)
-hint: the server closed the connection. If it happens on the first request, it may not speak this transport or encoding on this port (`Options.https`, `Options.encoding`), or it may want a client certificate (`certificate_file` and `key_file` of `Options`).
+hint: the server closed the connection. If it happens on the first request, it may want a client certificate (`certificate_file` and `key_file` of `Options`) or not accept this one, or it may not speak this transport or encoding on this port (`Options.https`, `Options.encoding`).
 ```
 
 Ask the server's administrator which port speaks what: 5696 is KMIP's port
@@ -197,7 +202,7 @@ A server implements a part of KMIP. The test server of the repository has
 <!-- python-output: guide#not-supported -->
 ```text
 SERVER: the server answered Operation Failed (Operation Not Supported): Encrypt is not supported (result reason: OPERATION_NOT_SUPPORTED)
-hint: `Client.query` with `QueryFunction.QUERY_OPERATIONS` lists what the server supports.
+hint: the server does not offer what the request asks. `Client.query` with `QueryFunction.QUERY_OPERATIONS` lists the operations it has; if Query is what it refused, its documentation is where to look.
 ```
 
 `client.query(query_functions=[QueryFunction.QUERY_OPERATIONS])` lists

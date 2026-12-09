@@ -14,7 +14,7 @@ is what they mean for a Java program.
 | Releases | None. No tag, no jar on Maven Central or any other repository, no hosted Javadoc. |
 | Changelog | None. The history is the commit log. |
 | Compatibility promise | None for the Java interface before a first release: it can change from one commit to the next. |
-| The jar and the native library | Two files from one commit. Nothing checks, when the library is loaded, that they are from the same one. |
+| The jar and the native library | Two files from one commit. When the library is loaded, the jar refuses one of another version (`-Dkmipkit.library.checkVersion=false` turns that off); before a first release every commit is `0.1.0`, so nothing tells two commits apart ([troubleshooting](troubleshooting.md#the-library-is-of-another-version)). |
 
 So a version of the binding is a commit. Every build from the clone says
 `0.1.0`; the commit it was built from is what tells two of them apart:

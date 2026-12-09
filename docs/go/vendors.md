@@ -95,10 +95,10 @@ func vendorAttribute(ctx context.Context, client *kmipkit.Client, key kmipkit.ID
 	}
 	tag, _ := kmipkit.VendorTag("Cosmian KMS", "CertificateAttributes")
 	if fromVendor := read.Attributes.Get(tag); fromVendor != nil {
-		fmt.Print(fromVendor)
+		fmt.Println(fromVendor)
 	}
 	for _, field := range read.Extensions {
-		fmt.Print(field)
+		fmt.Println(field)
 	}
 	return nil
 }

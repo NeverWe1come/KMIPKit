@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 	"unsafe"
 )
@@ -305,7 +306,8 @@ func wipeItems(items []*Item) {
 }
 
 // String is the item as text for a person, as the library describes it:
-// names instead of numbers, one item per line. Byte strings, big integers
+// names instead of numbers, one item per line, with no newline after the
+// last. Byte strings, big integers
 // and passwords are left out: an item that holds a key can be printed.
 func (i *Item) String() string {
 	if i == nil {
@@ -319,7 +321,8 @@ func (i *Item) String() string {
 	if a.err != nil {
 		return "<" + a.err.Error() + ">"
 	}
-	return takeText(C.kmip_item_describe(item))
+	// The library ends its description with a newline; a String does not.
+	return strings.TrimSuffix(takeText(C.kmip_item_describe(item)), "\n")
 }
 
 // GoString is String, for %#v: the fields would show the bytes.

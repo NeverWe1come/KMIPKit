@@ -69,9 +69,22 @@ static void identity_from_archive(kmip_options *options, const uint8_t *archive,
 ```
 
 The two fields of a pair go together: one without the other is
-`KMIP_STATUS_INVALID_ARGUMENT`. A PEM key that is encrypted has no field
-for its pass phrase: decrypt it first, or use the archive
-([troubleshooting](troubleshooting.md#the-certificate-or-key-files-cannot-be-read)).
+`KMIP_STATUS_INVALID_ARGUMENT`. A PEM key that is encrypted needs its
+passphrase in `key_passphrase`:
+
+```c
+static void encrypted_key(kmip_options *options, const char *passphrase)
+{
+    options->certificate_file = "client.pem";
+    options->key_file = "client-encrypted.key"; /* BEGIN ENCRYPTED PRIVATE KEY */
+    options->key_passphrase = passphrase;     /* from where the program keeps secrets */
+}
+```
+
+Without it, connecting fails at once with `KMIP_STATUS_CONFIGURATION`
+and a hint that names the field; nothing asks for the passphrase on the
+terminal ([troubleshooting](troubleshooting.md#the-certificate-or-key-files-cannot-be-read)).
+A key that is not encrypted ignores it.
 
 ## TLS versions and cipher suites
 

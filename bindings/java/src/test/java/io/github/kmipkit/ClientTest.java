@@ -288,10 +288,23 @@ class ClientTest {
         assertTrue(tls.nothingWasSent());
         assertNotNull(tls.hint());
 
-        // Nobody listens on port 1.
+        // Nobody listens on port 1: the request never left.
         KmipException closed = assertThrows(KmipException.class, () -> Client.connect(server.options().port(1)));
         assertEquals(ErrorKind.CONNECTION, closed.kind());
         assertTrue(closed.isConnectionFailure());
+        assertTrue(closed.nothingWasSent());
+
+        // An encrypted key: without its passphrase an error at once, never a
+        // question on the terminal; with it, a connection.
+        ClientOptions encrypted = server.options().keyFile(server.file("client-encrypted.key"));
+        KmipException locked = assertThrows(KmipException.class, () -> Client.connect(encrypted));
+        assertEquals(ErrorKind.CONFIGURATION, locked.kind());
+        assertTrue(locked.hint().contains("ClientOptions.keyPassphrase"), locked.hint());
+        encrypted.keyPassphrase("kmipkit test passphrase");
+        assertFalse(encrypted.toString().contains("kmipkit test passphrase"), encrypted.toString());
+        try (Client opened = Client.connect(encrypted)) {
+            assertNotNull(opened.version());
+        }
 
         // A closed client says so, whatever is asked.
         Client client = Client.connect(server.options());

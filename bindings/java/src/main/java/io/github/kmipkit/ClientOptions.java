@@ -29,7 +29,7 @@ import java.util.function.Consumer;
  *
  * <p>The options are read when a client or pool is made; changing them
  * afterwards changes nothing that exists. {@link #toString()} does not show
- * the password, the private key or the PKCS #12 archive.
+ * the password, the private key, its passphrase or the PKCS #12 archive.
  */
 public final class ClientOptions {
     private static final long SIZE = offset("size");
@@ -67,6 +67,7 @@ public final class ClientOptions {
     private static final long CONNECTION = offset("connection");
     private static final long TRACE = offset("trace");
     private static final long TRACE_USER = offset("trace_user");
+    private static final long KEY_PASSPHRASE = offset("key_passphrase");
 
     private static long offset(String name) {
         return Layouts.offset(Structs.KMIP_OPTIONS, name);
@@ -82,6 +83,7 @@ public final class ClientOptions {
     private byte[] keyPem;
     private byte[] pkcs12;
     private String pkcs12Password;
+    private String keyPassphrase;
     private String serverName;
     private boolean insecureSkipVerification;
     private String cipherList;
@@ -168,7 +170,8 @@ public final class ClientOptions {
     }
 
     /**
-     * The client's private key, a PEM file.
+     * The client's private key, a PEM file. If it is encrypted,
+     * {@link #keyPassphrase} gives its passphrase.
      *
      * @param file the file
      * @return these options
@@ -210,6 +213,22 @@ public final class ClientOptions {
     public ClientOptions pkcs12(byte[] archive, String password) {
         this.pkcs12 = archive == null ? null : archive.clone();
         this.pkcs12Password = password;
+        return this;
+    }
+
+    /**
+     * The passphrase of the private key of {@link #keyFile} or
+     * {@link #keyPem}, when it is encrypted. Without it (null, the default)
+     * an encrypted key is a {@link KmipException} of kind
+     * {@link ErrorKind#CONFIGURATION} when connecting: nothing asks for it
+     * on the terminal. A key that is not encrypted ignores it; a PKCS #12
+     * archive has its own password ({@link #pkcs12}).
+     *
+     * @param passphrase the passphrase, or null
+     * @return these options
+     */
+    public ClientOptions keyPassphrase(String passphrase) {
+        this.keyPassphrase = passphrase;
         return this;
     }
 
@@ -539,6 +558,7 @@ public final class ClientOptions {
         marshal.bytes(o, KEY_PEM, keyPem);
         marshal.bytes(o, PKCS12, pkcs12);
         o.set(ADDRESS, PKCS12_PASSWORD, marshal.cText(pkcs12Password, "ClientOptions.pkcs12Password"));
+        o.set(ADDRESS, KEY_PASSPHRASE, marshal.cText(keyPassphrase, "ClientOptions.keyPassphrase"));
         o.set(ADDRESS, SERVER_NAME, marshal.cText(serverName, "ClientOptions.serverName"));
         o.set(JAVA_BOOLEAN, INSECURE, insecureSkipVerification);
         o.set(ADDRESS, CIPHER_LIST, marshal.cText(cipherList, "ClientOptions.cipherList"));
@@ -591,6 +611,7 @@ public final class ClientOptions {
             "certificatePem", certificatePem,
             "keyPem", keyPem == null ? null : "<set>",
             "pkcs12", pkcs12 == null ? null : "<set>",
+            "keyPassphrase", keyPassphrase == null ? null : "<set>",
             "serverName", serverName,
             "insecureSkipVerification", insecureSkipVerification ? true : null,
             "https", https ? true : null,

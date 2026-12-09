@@ -23,14 +23,16 @@ hint is often the answer ([exceptions](errors.md#three-questions-three-methods))
 | `unknown object format 'sha256'`, or a tool that cannot fetch the repository | [The repository cannot be cloned or fetched](#the-repository-cannot-be-cloned-or-fetched) |
 | `Could not find directory of OpenSSL installation` while building | [The build does not find OpenSSL](#the-build-does-not-find-openssl) |
 | `Detected JDK version ... is not in the allowed range [22,)`, `UnsupportedClassVersionError` | [The Java is too old](#the-java-is-too-old) |
-| `UnsatisfiedLinkError: cannot find the KMIPKit library`, `... which is not a file`, `NoClassDefFoundError: Could not initialize class io.github.kmipkit.Native` | [UnsatisfiedLinkError: the library is not found](#unsatisfiedlinkerror-the-library-is-not-found) |
+| `UnsatisfiedLinkError: cannot find the KMIPKit library`, `... which is not a file` | [UnsatisfiedLinkError: the library is not found](#unsatisfiedlinkerror-the-library-is-not-found) |
+| `UnsatisfiedLinkError: ... which cannot be loaded as a library` | [The library is found but cannot be loaded](#the-library-is-found-but-cannot-be-loaded) |
+| `UnsatisfiedLinkError: the KMIPKit library is version ...` | [The library is of another version](#the-library-is-of-another-version) |
 | `IllegalArgumentException: Cannot open library` | [The library is found but cannot be loaded](#the-library-is-found-but-cannot-be-loaded) |
-| `WARNING: A restricted method in java.lang.foreign.SymbolLookup has been called`, `IllegalCallerException: Illegal native access` | [The native-access warning](#the-native-access-warning) |
+| `WARNING: A restricted method in java.lang.foreign.SymbolLookup has been called`, `UnsatisfiedLinkError: native access is denied to KMIPKit` | [The native-access warning](#the-native-access-warning) |
 | `UnsupportedOperationException: the KMIPKit library has no function ...` | [The library is older than the jar](#the-library-is-older-than-the-jar) |
 | `certificate verify failed` | [The server's certificate is not trusted](#the-servers-certificate-is-not-trusted), [the name in the certificate is not the host](#the-name-in-the-certificate-is-not-the-host) |
 | `alert certificate required`, `alert unknown ca`, `unexpected EOF` when connecting | [The server does not accept the client](#the-server-does-not-accept-the-client) |
 | `cannot read ...`, `invalid private key`, a JKS key store | [The certificate or key files cannot be read](#the-certificate-or-key-files-cannot-be-read) |
-| `Connection refused`, `failed to lookup address information` | [Nothing answers](#nothing-answers) |
+| `Connection refused`, `cannot find the address of` | [Nothing answers](#nothing-answers) |
 | The first request waits and then fails, `Connection reset by peer`, `unexpected end of file`, `404 Not Found` | [The first request fails or hangs](#the-first-request-fails-or-hangs) |
 | `... does not exist in KMIP 2.1`, `the server supports no KMIP version this client speaks` | [The KMIP version](#the-kmip-version) |
 | `Operation Not Supported`, `Item Not Found`, `Permission Denied` | [The server refuses](#the-server-refuses) |
@@ -111,22 +113,24 @@ differs by system: `libkmipkit_c.so`, `libkmipkit_c.dylib`,
 `kmipkit_c.dll`. The order in which the places are tried is in
 [installing](install.md#finding-the-native-library).
 
-After the first `UnsatisfiedLinkError`, every later use of the binding in
-the same JVM throws
-`java.lang.NoClassDefFoundError: Could not initialize class io.github.kmipkit.Native`.
-That one says nothing of the cause: look for the first error in the log.
+The library is looked for once per JVM. When it cannot be used, every use
+of the binding in that JVM, the first and every later one, throws an
+`UnsatisfiedLinkError` with the same message: which file, and why. What
+is pure Java (`ClientOptions`, the requests) is built without it.
 
 ## The library is found but cannot be loaded
 
 ```text
-Exception in thread "main" java.lang.ExceptionInInitializerError
-	at io.github.kmipkit.Native.<clinit>(Native.java:30)
+Exception in thread "main" java.lang.UnsatisfiedLinkError: the system property kmipkit.library.path names /opt/app/lib/libkmipkit_c.so, which cannot be loaded as a library: libssl.so.3: cannot open shared object file: No such file or directory (docs/java/troubleshooting.md#the-library-is-found-but-cannot-be-loaded)
+	at io.github.kmipkit.Library.failure(Library.java:214)
 	...
 Caused by: java.lang.IllegalArgumentException: Cannot open library: /opt/app/lib/libkmipkit_c.so
 ```
 
-The file exists, and the system's loader refused it. Java does not say why;
-the usual causes:
+The file exists, and the system's loader refused it. What follows the
+second colon is the loader's reason (here OpenSSL 3 is not found; a file
+that is not a library at all gives `file too short` or
+`invalid ELF header`). The usual causes:
 
 | Cause | How to see it |
 |---|---|
@@ -137,6 +141,30 @@ the usual causes:
 
 A 32-bit JVM is refused before any of this:
 `UnsatisfiedLinkError: KMIPKit for Java needs a 64-bit system`.
+
+The JVM may print a warning before the error, `You have loaded library
+... which might have disabled stack guard`: HotSpot says it of any file
+it cannot read as a library. The error after it is the one that says
+why.
+
+## The library is of another version
+
+```text
+Exception in thread "main" java.lang.UnsatisfiedLinkError: the KMIPKit library is version 0.2.0, and this jar is version 0.1.0: use the library built from the same commit as the jar, or -Dkmipkit.library.checkVersion=false to use it anyway (docs/java/troubleshooting.md#the-library-is-of-another-version)
+```
+
+When it loads the library, the jar asks it its version
+(`kmip_library_version()`) and refuses one that is not its own: a jar and
+a library of two versions may not agree on the layout of a structure,
+which would show as wrong values, not as an error. Build both from the
+same commit. `-Dkmipkit.library.checkVersion=false` uses the library
+anyway, for who knows that the two agree.
+
+Before a first release every commit is version `0.1.0`, so this check
+does not tell two commits apart: a library that is older than the jar is
+seen when the jar calls a function it does not have
+([below](#the-library-is-older-than-the-jar)), and a structure that
+changed is not seen at all ([stability](stability.md)).
 
 ## The native-access warning
 
@@ -151,11 +179,11 @@ WARNING: Restricted methods will be blocked in a future release unless native ac
 ```
 
 With `--illegal-native-access=deny` (Java 24 and later), and in a future
-Java by default, it is an error instead:
+Java by default, it is an error instead, at every use of the binding:
 
 ```text
-Exception in thread "main" java.lang.ExceptionInInitializerError
-	at io.github.kmipkit.Native.<clinit>(Native.java:30)
+Exception in thread "main" java.lang.UnsatisfiedLinkError: native access is denied to KMIPKit: start Java with --enable-native-access=ALL-UNNAMED, or =io.github.kmipkit for a jar on the module path (docs/java/install.md#native-access)
+	at io.github.kmipkit.Library.failure(Library.java:214)
 	...
 Caused by: java.lang.IllegalCallerException: Illegal native access from an unnamed module (file:/app/lib/kmipkit-0.1.0.jar)
 ```
@@ -274,7 +302,8 @@ hint: check the files given to `ClientOptions`: PEM certificates and keys, or a 
 |---|---|
 | `cannot read <path>` | The path is wrong, or the program may not read the file. A relative path is relative to where the JVM was started. |
 | `invalid private key ... No supported data to decode` | The file is not a PEM private key: the certificate given twice, or a key in DER (`openssl pkey -inform DER -in key.der -out key.pem`). |
-| `Enter PEM pass phrase:` on the terminal, and the program waits | The key is encrypted; there is no setting for its pass phrase. Decrypt it (`openssl pkey -in client.key -out client.clear.key`) or use PKCS#12 (`.pkcs12(bytes, password)`). |
+| `the private key is encrypted and no passphrase was given for it` | The PEM key is encrypted: give its passphrase with `keyPassphrase` ([connecting](connecting.md)). Nothing is asked on the terminal. |
+| `cannot decrypt the private key with the passphrase` | The passphrase is not the key's, or the key file is not the one meant. |
 | The certificates are in a JKS or JCEKS key store | Not read. `keytool -importkeystore -srckeystore client.jks -destkeystore client.p12 -deststoretype PKCS12` makes a PKCS#12 archive, which `.pkcs12(...)` takes. |
 
 ## Nothing answers
@@ -286,11 +315,13 @@ hint: nothing listens there: check the host and the port (5696 is KMIP over TLS;
 ```
 
 ```text
-error: connection failed: failed to lookup address information: Name or service not known
+error: connection failed: cannot find the address of kms.example.invalid: failed to lookup address information: Name or service not known
+hint: the name of the host has no address: check the host name, and that this machine's DNS (or hosts file) knows it.
 ```
 
 The first is a wrong port, a server that is not running, or a firewall that
-refuses. The second is a host name that does not resolve. A firewall that
+refuses. The second is a host name that does not resolve. In both, nothing
+left the program: `nothingWasSent()` is true. A firewall that
 drops packets without refusing gives neither: `Client.connect` waits for
 the connection timeout (30 seconds unless told otherwise) and fails with
 the kind `TIMEOUT`; `.connectTimeout(Duration.ofSeconds(2))` makes that
@@ -315,13 +346,13 @@ What each prints, with its hint:
 <!-- error-hint: wrong-port -->
 ```text
 error: connection failed: Resource temporarily unavailable (os error 11)
-hint: the server did not answer in time: `ClientOptions.timeout` sets how long to wait (30 seconds unless told otherwise).
+hint: the server did not answer in time: `ClientOptions.timeout` sets how long to wait (30 seconds unless told otherwise). If the port is the server's HTTPS one, the server may be waiting for an HTTP request: `ClientOptions.https`.
 ```
 
 <!-- error-hint: closed -->
 ```text
 error: connection failed: Connection reset by peer (os error 104)
-hint: the server closed the connection. If it happens on the first request, it may not speak this transport or encoding on this port (`ClientOptions.https`, `ClientOptions.encoding`), or it may want a client certificate (`ClientOptions.certificateFile` and `ClientOptions.keyFile`).
+hint: the server closed the connection. If it happens on the first request, it may want a client certificate (`ClientOptions.certificateFile` and `ClientOptions.keyFile`) or not accept this one, or it may not speak this transport or encoding on this port (`ClientOptions.https`, `ClientOptions.encoding`).
 ```
 
 <!-- error: not-found -->
@@ -330,9 +361,9 @@ error: HTTP request failed: the server answered 404 Not Found
 hint: check the path (`ClientOptions.httpsPath`) and that the server takes this encoding over HTTPS (`ClientOptions.encoding`).
 ```
 
-The hint of the first speaks only of the timeout: when the very first
-request to a server times out, look at the port and the transport before
-making the timeout longer. Find out from the server's documentation which
+The hint of the first names both the timeout and HTTPS: when the very
+first request to a server times out, look at the port and the transport
+before making the timeout longer. Find out from the server's documentation which
 port takes what, and say it
 ([connecting](connecting.md#https-json-and-xml)):
 
@@ -376,7 +407,7 @@ answer *Discover Versions* is given one version, which asks nothing:
 <!-- error: not-supported -->
 ```text
 error: the server answered Operation Failed (Operation Not Supported): Activate is not supported
-hint: `Client.query` with `QueryFunction.QUERY_OPERATIONS` lists what the server supports.
+hint: the server does not offer what the request asks. `Client.query` with `QueryFunction.QUERY_OPERATIONS` lists the operations it has; if Query is what it refused, its documentation is where to look.
 ```
 
 <!-- error: not-found-object -->

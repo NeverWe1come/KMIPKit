@@ -330,7 +330,7 @@ func whatTheServerSaid(ctx context.Context, client *kmipkit.Client, id string) e
 	if err != nil {
 		return err
 	}
-	fmt.Print(payload)
+	fmt.Println(payload)
 	return nil
 }
 ```

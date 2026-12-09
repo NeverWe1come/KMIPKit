@@ -232,11 +232,53 @@ def test_connection_errors(servers: Servers) -> None:
     with pytest.raises(kmipkit.ConnectionFailure) as closed:
         Client(options(servers, port=1))
     assert closed.value.is_connection_failure
+    # Nothing listened: the request never left.
+    assert closed.value.nothing_was_sent
     client = Client(options(servers))
     client.close()
     client.close()
     with pytest.raises(ValueError):
         client.discover_versions()
+
+
+ENCRYPTED_KEY_PASSPHRASE = "kmipkit test passphrase"
+
+
+def test_an_encrypted_key_needs_its_passphrase(servers: Servers) -> None:
+    encrypted = servers.key.parent / "client-encrypted.key"
+    with pytest.raises(kmipkit.ConfigurationError) as missing:
+        Client(options(servers, key_file=encrypted))
+    assert "no passphrase" in missing.value.message
+    assert "Options.key_passphrase" in (missing.value.hint or "")
+    assert missing.value.nothing_was_sent
+    with pytest.raises(kmipkit.ConfigurationError) as wrong:
+        Client(options(servers, key_file=encrypted, key_passphrase="not it"))
+    assert "cannot decrypt" in wrong.value.message
+    settings = options(servers, key_file=encrypted, key_passphrase=ENCRYPTED_KEY_PASSPHRASE)
+    assert ENCRYPTED_KEY_PASSPHRASE not in repr(settings)
+    with Client(settings) as client:
+        assert client.discover_versions()
+
+
+def test_a_listener_can_give_up_waiting(servers: Servers) -> None:
+    listen = ListenerOptions(
+        address="127.0.0.1:0",
+        certificate_file=servers.certificate,
+        key_file=servers.key.parent / "client-encrypted.key",
+        ca_file=servers.ca,
+    )
+    with pytest.raises(kmipkit.ConfigurationError) as missing:
+        Listener(listen)
+    assert "ListenerOptions.key_passphrase" in (missing.value.hint or "")
+    listen = dataclasses.replace(
+        listen, key_passphrase=ENCRYPTED_KEY_PASSPHRASE, accept_timeout_ms=50
+    )
+    assert ENCRYPTED_KEY_PASSPHRASE not in repr(listen)
+    with Listener(listen) as listener:
+        for _ in range(2):  # the listener is still usable after a timeout
+            with pytest.raises(kmipkit.TimeoutFailure) as waited:
+                listener.accept()
+            assert "accept again" in (waited.value.hint or "")
 
 
 def test_a_forgotten_client_is_closed(servers: Servers) -> None:

@@ -1802,7 +1802,12 @@ final class Native {
         Library.function("kmip_async_pool_in_flight", FunctionDescriptor.of(JAVA_LONG, ADDRESS));
 
     /**
-     * How many requests are waiting for their answer.
+     * How many requests and batches sent with this pool are not finished: a
+     * request counts from the moment it is sent until its completion function
+     * has returned, not until its answer arrives. A program that waits in its
+     * own way for the completion function (a condition variable, a future that
+     * the function completes) can therefore resume while the count still
+     * includes that request; it drops right after the function returns.
      *
      * Only in a library built with its feature {@code async} (the default).
      */
@@ -2055,10 +2060,14 @@ final class Native {
      * Waits for a server to connect and does the TLS handshake with it.
      * {@code connection} receives it, to free with {@code kmip_connection_free}.
      *
-     * It waits for as long as it takes: nothing interrupts it. The listener
-     * must not be freed while a thread waits here; a program that wants to stop
-     * such a thread connects to the port itself, and frees the listener when
-     * the call has returned.
+     * It waits for as long as {@code accept_timeout_ms} of the options says, and
+     * then returns {@code KMIP_STATUS_TIMEOUT} (no other failure of this function
+     * has that status); the listener is still usable, and the next call waits
+     * again. Without {@code accept_timeout_ms} it waits for as long as it takes, and
+     * nothing interrupts it. The listener must not be freed while a thread
+     * waits here: a program that wants to stop such a thread sets
+     * {@code accept_timeout_ms}, or connects to the port itself, and frees the
+     * listener when the call has returned.
      */
     static int kmip_listener_accept(MemorySegment listenerPointer, MemorySegment connection, MemorySegment error) {
         try {

@@ -214,6 +214,7 @@ class kmip_options(Structure):
         ("connection", c_uint32),
         ("trace", kmip_trace_function),
         ("trace_user", c_void_p),
+        ("key_passphrase", c_char_p),
     ]
 
 
@@ -1713,6 +1714,8 @@ class kmip_listener_options(Structure):
         ("timeout_ms", c_int64),
         ("max_message_size", c_size_t),
         ("max_depth", c_size_t),
+        ("key_passphrase", c_char_p),
+        ("accept_timeout_ms", c_int64),
     ]
 
 

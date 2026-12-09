@@ -115,7 +115,7 @@ the server answered Operation Failed (Operation Not Supported): Activate is not 
 | `POOL_TIMEOUT` | 10 | Every connection of the pool was in use for as long as `poolWait` allows. | No. |
 | `NO_COMMON_VERSION` | 11 | The server offers none of the KMIP versions the client may speak. | Only *Discover Versions*. |
 | `HTTP` | 12 | The HTTPS request was answered with a status other than 200, or with something that is not HTTP. | Perhaps. |
-| `INVALID_ARGUMENT` | 100 | The binding was given something it cannot pass on: no host in the options, a field the operation requires left out (`object_type: is required`, in the C ABI's names), a text with a NUL character (U+0000), an item whose tag is not one, a product the library has no tables for. | No. |
+| `INVALID_ARGUMENT` | 100 | The binding was given something it cannot pass on: no host in the options, a field the operation requires left out (`objectType: is required`, the setter's name), a text with a NUL character (U+0000), an item whose tag is not one, a product the library has no tables for. | No. |
 | `INTERNAL` | 101 | A defect of the library: it panicked, and the panic was caught at the C boundary. | Not known. |
 
 The first twelve are the library's, the same in every language; what to do
@@ -140,9 +140,7 @@ Java programs expect:
 | `NullPointerException` | A null where a value is required: a null request, null options. |
 | `IllegalArgumentException` | A `timeout` or `connectTimeout` of zero; a port outside 0 to 65535; a negative number or duration in a `Retry`; a `Receipt` given to the results of another batch. |
 | `UnsupportedOperationException` | A function the loaded native library does not have: the library is older than the jar. |
-| `UnsatisfiedLinkError` | The native library was not found, or is not a file ([troubleshooting](troubleshooting.md#unsatisfiedlinkerror-the-library-is-not-found)). |
-| `NoClassDefFoundError: Could not initialize class io.github.kmipkit.Native` | Every later use in the same JVM after an `UnsatisfiedLinkError`: the first error is the one that says why. |
-| `ExceptionInInitializerError` caused by `IllegalCallerException` | Native access is denied ([native access](install.md#native-access)). |
+| `UnsatisfiedLinkError` | The native library cannot be used: it was not found, is not a file, cannot be loaded as a library, is of another version than the jar, or native access is denied ([troubleshooting](troubleshooting.md#unsatisfiedlinkerror-the-library-is-not-found)). Every use of the binding in that JVM throws the same, with the file and the reason. |
 
 From an `AsyncPool`, a `KmipException` arrives as the cause of a
 `CompletionException` (`join()`) or an `ExecutionException` (`get()`)
@@ -162,9 +160,12 @@ people and may change between versions: do not match on it.
 
 The library writes its messages and hints once, for all languages, and the
 binding rewrites the names in them into Java's: a hint says
-`ClientOptions.caFile`, `ClientOptions.timeout`, `Client.locate`. A name
-with no Java equivalent stays as the C ABI has it (`kmip_...`); that is a
-gap to report, not a different error.
+`ClientOptions.caFile`, `ClientOptions.timeout`, `Client.locate`; the
+message of an `INVALID_ARGUMENT` names the field it is about by its setter
+(`objectType: is required`); a group of constants is its class
+(`not one of Encoding.*` for the C ABI's `KMIP_ENCODING_*`). A name with no Java
+equivalent stays as the C ABI has it (`kmip_...`); that is a gap to
+report, not a different error.
 
 ## What is not an exception
 

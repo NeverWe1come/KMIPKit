@@ -85,7 +85,7 @@ def _defines(handler: Handler, name: str) -> bool:
 
 # What the server is told when a handler fails with something other than a
 # `Refusal`: the exception's text may say what the server should not know.
-_FAILED = "the client could not handle the request"
+_FAILED = "the client failed to handle the request"
 
 
 def _refusal_message(message: object) -> bytes:
@@ -228,6 +228,10 @@ class ListenerOptions:
         key_pem: The private key, in memory.
         pkcs12: Certificate and key as a PKCS #12 archive.
         pkcs12_password: The password of the archive.
+        key_passphrase: The passphrase of the private key of `key_file` or
+            `key_pem`, if it is encrypted. None: an encrypted key is a
+            `ConfigurationError` of `Listener.bind`; nothing asks for it on
+            the terminal.
         ca_file: A file with the CAs whose servers are accepted, in PEM.
         ca_pem: The same, in memory.
         insecure_accept_anyone: Accept whoever connects, with or without a
@@ -238,6 +242,10 @@ class ListenerOptions:
             when `https` is True.
         timeout_ms: How long to wait for a server to speak, in milliseconds.
             0: the default; negative: for ever.
+        accept_timeout_ms: How long `Listener.accept` waits for a server to
+            connect, in milliseconds, before it raises `TimeoutFailure`
+            (no other failure of `accept` does); the listener is still
+            usable. 0, the default, or negative: for as long as it takes.
         max_message_size: The largest message accepted, in bytes. 0: the default.
         max_depth: The deepest nesting accepted. 0: the default.
     """
@@ -249,6 +257,7 @@ class ListenerOptions:
     key_pem: bytes | None = field(default=None, repr=False)
     pkcs12: bytes | None = field(default=None, repr=False)
     pkcs12_password: str | None = field(default=None, repr=False)
+    key_passphrase: str | None = field(default=None, repr=False)
     ca_file: str | os.PathLike[str] | None = None
     ca_pem: bytes | None = None
     insecure_accept_anyone: bool = False
@@ -256,6 +265,7 @@ class ListenerOptions:
     https: bool = False
     https_path: str | None = None
     timeout_ms: int = 0
+    accept_timeout_ms: int = 0
     max_message_size: int = 0
     max_depth: int = 0
 
@@ -279,7 +289,7 @@ def _listener_options(options: ListenerOptions, keep: _convert.Keep) -> Any:
         value = getattr(options, name)
         if value is not None:
             setattr(c, name, keep.data(value, secret, f"ListenerOptions.{name}"))
-    for name in ("pkcs12_password", "https_path"):
+    for name in ("pkcs12_password", "key_passphrase", "https_path"):
         value = getattr(options, name)
         if value is not None:
             setattr(c, name, keep.text(value, f"ListenerOptions.{name}"))
@@ -288,6 +298,7 @@ def _listener_options(options: ListenerOptions, keep: _convert.Keep) -> Any:
         "encoding",
         "https",
         "timeout_ms",
+        "accept_timeout_ms",
         "max_message_size",
         "max_depth",
     ):
@@ -344,9 +355,11 @@ class Listener:
     """A port servers connect to. Several threads may use it at once.
 
     `close` waits for the calls in progress: an `accept` returns only when a
-    server connects (or its handshake fails), so closing a listener another
-    thread is accepting on waits until then. The C library has no way to
-    interrupt an accept.
+    server connects (or its handshake fails), or when the
+    `ListenerOptions.accept_timeout_ms` passes, so closing a listener another
+    thread is accepting on waits until then. Nothing else interrupts an
+    accept: a thread that must be able to stop accepts with a timeout and
+    looks, after each `TimeoutFailure`, whether it should.
     """
 
     def __init__(self, options: ListenerOptions) -> None:
@@ -371,7 +384,10 @@ class Listener:
         return port
 
     def accept(self) -> Connection:
-        """Waits for a server to connect and does the TLS handshake with it."""
+        """Waits for a server to connect and does the TLS handshake with it.
+
+        Raises `TimeoutFailure` if no server connected within
+        `ListenerOptions.accept_timeout_ms`; the listener is still usable."""
         connection = c_void_p()
         error = c_void_p()
         with self._life.call() as handle:

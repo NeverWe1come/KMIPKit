@@ -32,6 +32,8 @@ public final class ListenerOptions {
     private static final long TIMEOUT = offset("timeout_ms");
     private static final long MAX_MESSAGE_SIZE = offset("max_message_size");
     private static final long MAX_DEPTH = offset("max_depth");
+    private static final long KEY_PASSPHRASE = offset("key_passphrase");
+    private static final long ACCEPT_TIMEOUT = offset("accept_timeout_ms");
 
     private static long offset(String field) {
         return Layouts.offset(Structs.KMIP_LISTENER_OPTIONS, field);
@@ -44,6 +46,7 @@ public final class ListenerOptions {
     private byte[] keyPem;
     private byte[] pkcs12;
     private String pkcs12Password;
+    private String keyPassphrase;
     private Path caFile;
     private byte[] caPem;
     private boolean insecureAcceptAnyone;
@@ -51,6 +54,7 @@ public final class ListenerOptions {
     private boolean https;
     private String httpsPath;
     private Duration timeout;
+    private Duration acceptTimeout;
     private long maxMessageSize;
     private long maxDepth;
 
@@ -75,7 +79,8 @@ public final class ListenerOptions {
     }
 
     /**
-     * Its private key, a PEM file.
+     * Its private key, a PEM file. If it is encrypted,
+     * {@link #keyPassphrase} gives its passphrase.
      *
      * @param path the file
      * @return these options
@@ -117,6 +122,21 @@ public final class ListenerOptions {
     public ListenerOptions pkcs12(byte[] archive, String password) {
         this.pkcs12 = Show.copy(archive);
         this.pkcs12Password = password;
+        return this;
+    }
+
+    /**
+     * The passphrase of the private key of {@link #keyFile} or
+     * {@link #keyPem}, when it is encrypted. Without it (null, the default)
+     * an encrypted key is a {@link KmipException} of kind
+     * {@link ErrorKind#CONFIGURATION} from {@link Listener#bind}: nothing
+     * asks for it on the terminal.
+     *
+     * @param passphrase the passphrase, or null
+     * @return these options
+     */
+    public ListenerOptions keyPassphrase(String passphrase) {
+        this.keyPassphrase = passphrase;
         return this;
     }
 
@@ -191,6 +211,22 @@ public final class ListenerOptions {
     }
 
     /**
+     * How long {@link Listener#accept} waits for a server to connect before
+     * it throws a {@link KmipException} of kind {@link ErrorKind#TIMEOUT}
+     * (no other failure of {@code accept} has that kind); the listener is
+     * still usable, and the next {@code accept} waits again. Null, the
+     * default, or negative: for as long as it takes. Zero is refused.
+     *
+     * @param timeout the time
+     * @return these options
+     * @throws IllegalArgumentException if it is zero
+     */
+    public ListenerOptions acceptTimeout(Duration timeout) {
+        this.acceptTimeout = ClientOptions.notZero(timeout, "acceptTimeout");
+        return this;
+    }
+
+    /**
      * The largest message accepted, in bytes.
      *
      * @param bytes the size
@@ -231,6 +267,7 @@ public final class ListenerOptions {
         marshal.bytes(o, KEY_PEM, keyPem);
         marshal.bytes(o, PKCS12, pkcs12);
         o.set(ADDRESS, PKCS12_PASSWORD, marshal.cText(pkcs12Password, "ListenerOptions.pkcs12Password"));
+        o.set(ADDRESS, KEY_PASSPHRASE, marshal.cText(keyPassphrase, "ListenerOptions.keyPassphrase"));
         o.set(ADDRESS, CA_FILE, marshal.cText(path(caFile), "ListenerOptions.caFile"));
         marshal.bytes(o, CA_PEM, caPem);
         o.set(JAVA_BOOLEAN, INSECURE, insecureAcceptAnyone);
@@ -240,6 +277,7 @@ public final class ListenerOptions {
         o.set(JAVA_LONG, TIMEOUT, millis(timeout));
         o.set(JAVA_LONG, MAX_MESSAGE_SIZE, maxMessageSize);
         o.set(JAVA_LONG, MAX_DEPTH, maxDepth);
+        o.set(JAVA_LONG, ACCEPT_TIMEOUT, millis(acceptTimeout));
         return o;
     }
 
@@ -252,6 +290,7 @@ public final class ListenerOptions {
             "certificatePem", certificatePem,
             "keyPem", keyPem == null ? null : "<set>",
             "pkcs12", pkcs12 == null ? null : "<set>",
+            "keyPassphrase", keyPassphrase == null ? null : "<set>",
             "caFile", caFile,
             "caPem", caPem,
             "insecureAcceptAnyone", insecureAcceptAnyone ? true : null,
@@ -259,6 +298,7 @@ public final class ListenerOptions {
             "https", https ? true : null,
             "httpsPath", httpsPath,
             "timeout", timeout,
+            "acceptTimeout", acceptTimeout,
             "maxMessageSize", maxMessageSize == 0 ? null : maxMessageSize,
             "maxDepth", maxDepth == 0 ? null : maxDepth);
     }

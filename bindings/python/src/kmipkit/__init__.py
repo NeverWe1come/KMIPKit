@@ -41,6 +41,7 @@ docs/python.md in the repository.
 
 from __future__ import annotations
 
+from . import _library
 from ._core import Call, DataSource, Id, Receipt, Request, Response
 from ._library import load_library
 from .aio import AsyncPool
@@ -80,7 +81,7 @@ from .item import (
 )
 from .serve import Connection, Handler, Listener, ListenerOptions, Refusal, respond
 
-__version__ = "0.1.0"
+__version__ = _library.VERSION
 
 __all__ = [
     "AsyncPool",

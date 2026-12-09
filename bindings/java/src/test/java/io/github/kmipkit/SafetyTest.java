@@ -76,12 +76,38 @@ class SafetyTest {
         Handler handler = new Handler().onPut(put -> {
             throw new IllegalStateException("the database password is hunter2");
         });
+        // What is thrown is logged here, on java.util.logging, where
+        // System.Logger goes by default.
+        java.util.logging.Logger log = java.util.logging.Logger.getLogger("io.github.kmipkit");
+        List<java.util.logging.LogRecord> records = new java.util.concurrent.CopyOnWriteArrayList<>();
+        java.util.logging.Handler capture = new java.util.logging.Handler() {
+            @Override
+            public void publish(java.util.logging.LogRecord record) {
+                records.add(record);
+            }
+
+            @Override
+            public void flush() {}
+
+            @Override
+            public void close() {}
+        };
+        log.addHandler(capture);
         try (Client server = loopBack(handler)) {
             KmipException refused = assertThrows(KmipException.class, () -> server.put(new PutRequest()
                 .uniqueIdentifier("k").putFunction(PutFunction.NEW).object(ServeTest.symmetricKey())));
             assertEquals(ResultReason.GENERAL_FAILURE, refused.resultReason());
             assertEquals(Handler.UNEXPECTED, refused.resultMessage());
+            assertEquals("the client failed to handle the request", refused.resultMessage(),
+                "the same message as Python and Go");
+            assertFalse(refused.getMessage().contains("hunter2"), refused.getMessage());
+        } finally {
+            log.removeHandler(capture);
         }
+        assertEquals(1, records.size(), "logged once");
+        assertEquals(java.util.logging.Level.SEVERE, records.get(0).getLevel());
+        assertEquals("a handler failed; the request is refused", records.get(0).getMessage());
+        assertEquals("the database password is hunter2", records.get(0).getThrown().getMessage());
     }
 
     // ---- Transports and events

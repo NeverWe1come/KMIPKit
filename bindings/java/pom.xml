@@ -117,6 +117,8 @@
           <argLine>-Xmx512m --enable-native-access=ALL-UNNAMED "-Dkmipkit.library.path=${kmipkit.library}"</argLine>
           <systemPropertyVariables>
             <kmipkit.repository>${project.basedir}/../..</kmipkit.repository>
+            <!-- What LoadingTest compares Library.VERSION with. -->
+            <kmipkit.version>${project.version}</kmipkit.version>
           </systemPropertyVariables>
         </configuration>
       </plugin>

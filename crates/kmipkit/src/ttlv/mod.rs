@@ -47,7 +47,11 @@ pub const HEADER_LEN: usize = 8;
 const ALIGNMENT: usize = 8;
 
 /// One TTLV item: a tag and a value.
-#[derive(Debug, Clone, PartialEq, Eq)]
+///
+/// Its `{:?}` form shows the tree with the names of its tags and of its
+/// enumeration values, and every value: bytes in hexadecimal, nothing
+/// hidden (`codec::describe` is the form for logs).
+#[derive(Clone, PartialEq, Eq)]
 pub struct Ttlv {
     /// Which field this item is.
     pub tag: TagId,
@@ -91,7 +95,7 @@ impl Ttlv {
 }
 
 /// The value of a TTLV item. Each variant is one KMIP item type.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum Value {
     /// Other items, in order.
     Structure(Vec<Ttlv>),

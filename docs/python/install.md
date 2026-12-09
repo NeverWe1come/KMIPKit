@@ -88,8 +88,12 @@ HEAD`) and move it on purpose ([stability](stability.md)). The package
 and the library must come from the same commit: the package checks, when it
 loads the library, that every function it declares is there, and refuses a
 library that lacks one (`... has no function kmip_...: it is not the
-KMIPKit library this package was generated for`). It cannot tell a library
-whose functions are all there but changed: build both from one clone.
+KMIPKit library this package was generated for`), or whose version
+(`library_version()`) is not the package's (`... it is version 0.2.0 of the
+KMIPKit library, and this package is version 0.1.0 ...`;
+`load_library(check_version=False)` loads it anyway). Before a first
+release every commit is `0.1.0`, so it cannot tell a library whose
+functions are all there but changed: build both from one clone.
 
 ## How the library is found
 

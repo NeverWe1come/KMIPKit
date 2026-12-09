@@ -275,7 +275,8 @@ pub struct kmip_listener_options {
     pub address: *const c_char,
     /// The listener's certificate (and its chain), a PEM file.
     pub certificate_file: *const c_char,
-    /// Its private key, a PEM file.
+    /// Its private key, a PEM file. If it is encrypted, `key_passphrase` is
+    /// required.
     pub key_file: *const c_char,
     /// The certificate, in memory.
     pub certificate_pem: kmip_bytes,
@@ -304,6 +305,15 @@ pub struct kmip_listener_options {
     pub max_message_size: usize,
     /// The deepest nesting accepted. 0: the default, 64 levels.
     pub max_depth: usize,
+    /// The passphrase of the private key of `key_file` or `key_pem`, if it
+    /// is encrypted. Null, the default: an encrypted key fails with
+    /// `KMIP_STATUS_CONFIGURATION`; the library never asks for it on the
+    /// terminal.
+    pub key_passphrase: *const c_char,
+    /// How long `kmip_listener_accept` waits for a server to connect, in
+    /// milliseconds, before it returns `KMIP_STATUS_TIMEOUT`. 0, the
+    /// default, or negative: for as long as it takes.
+    pub accept_timeout_ms: i64,
 }
 
 /// A port servers connect to. Can be used by several threads at once.
@@ -343,6 +353,9 @@ pub unsafe extern "C" fn kmip_listener_bind(
             let password = text(options.pkcs12_password)?.unwrap_or_default();
             config = config.identity_pkcs12(archive, password);
         }
+        if let Some(passphrase) = text(options.key_passphrase)? {
+            config = config.key_passphrase(passphrase);
+        }
         if let Some(path) = text(options.ca_file)? {
             config = config.ca_file(path);
         }
@@ -365,6 +378,10 @@ pub unsafe extern "C" fn kmip_listener_bind(
             negative if negative < 0 => config.timeout(None),
             positive => config.timeout(Some(std::time::Duration::from_millis(positive as u64))),
         };
+        if options.accept_timeout_ms > 0 {
+            let limit = std::time::Duration::from_millis(options.accept_timeout_ms as u64);
+            config = config.accept_timeout(Some(limit));
+        }
         if options.max_message_size != 0 || options.max_depth != 0 {
             let mut limits = Limits::default();
             if options.max_message_size != 0 {
@@ -406,10 +423,14 @@ pub unsafe extern "C" fn kmip_listener_port(listener_pointer: *const kmip_listen
 /// Waits for a server to connect and does the TLS handshake with it.
 /// `connection` receives it, to free with `kmip_connection_free`.
 ///
-/// It waits for as long as it takes: nothing interrupts it. The listener
-/// must not be freed while a thread waits here; a program that wants to stop
-/// such a thread connects to the port itself, and frees the listener when
-/// the call has returned.
+/// It waits for as long as `accept_timeout_ms` of the options says, and
+/// then returns `KMIP_STATUS_TIMEOUT` (no other failure of this function
+/// has that status); the listener is still usable, and the next call waits
+/// again. Without `accept_timeout_ms` it waits for as long as it takes, and
+/// nothing interrupts it. The listener must not be freed while a thread
+/// waits here: a program that wants to stop such a thread sets
+/// `accept_timeout_ms`, or connects to the port itself, and frees the
+/// listener when the call has returned.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_listener_accept(
     listener_pointer: *const kmip_listener,

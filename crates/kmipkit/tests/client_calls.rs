@@ -389,6 +389,36 @@ fn errors_say_what_may_fix_them() {
     assert!(http.hint().unwrap().contains("https_path"));
     // A hint is not part of the error's text.
     assert!(!handshake.to_string().contains("ca_file"));
+
+    // An operation the server does not have: the hint does not send the
+    // reader back to the same refusal.
+    let unsupported = server(ResultReason::OperationNotSupported, "no")
+        .hint()
+        .unwrap();
+    assert!(unsupported.contains("QueryOperations"), "{unsupported}");
+    assert!(unsupported.contains("documentation"), "{unsupported}");
+
+    let io = |kind: std::io::ErrorKind| Error::Transport(transport::Error::Io(kind.into()));
+    // TTLV spoken to an HTTPS port: the server waits for the rest of an
+    // HTTP request, and the client times out.
+    let timed_out = io(std::io::ErrorKind::TimedOut).hint().unwrap();
+    assert!(timed_out.contains("HTTPS"), "{timed_out}");
+    // A server that wants a client certificate may just close the
+    // connection after the handshake.
+    for kind in [
+        std::io::ErrorKind::UnexpectedEof,
+        std::io::ErrorKind::ConnectionReset,
+    ] {
+        let closed = io(kind).hint().unwrap();
+        assert!(closed.contains("identity_files"), "{closed}");
+    }
+    let unknown_host = io(std::io::ErrorKind::NotFound);
+    assert!(unknown_host.hint().unwrap().contains("DNS"));
+    // A connection that never opened carried nothing.
+    assert!(unknown_host.nothing_was_sent());
+    assert!(io(std::io::ErrorKind::ConnectionRefused).nothing_was_sent());
+    assert!(!io(std::io::ErrorKind::TimedOut).nothing_was_sent());
+    assert!(!io(std::io::ErrorKind::ConnectionReset).nothing_was_sent());
 }
 
 #[test]

@@ -116,7 +116,7 @@ pub(crate) mod get {
             KMIP_ID_NAME => Identifier::Name(needs_text()?),
             KMIP_ID_PLACEHOLDER => Identifier::Placeholder(Enumerated::from_value(c.number as u32)),
             KMIP_ID_INDEX => Identifier::Index(c.number),
-            _ => return Err(Failure::argument("its kind is not a KMIP_ID_*")),
+            _ => return Err(Failure::argument("its kind is not one of KMIP_ID_*")),
         }))
     }
 
@@ -266,7 +266,7 @@ pub(crate) mod get {
             KMIP_DATA_BYTES => bytes.map(Data::from),
             KMIP_DATA_OUTPUT_OF => Some(Data::OutputOf(Enumerated::from_value(c.number as u32))),
             KMIP_DATA_INDEX => Some(Data::Index(c.number)),
-            _ => return Err(Failure::argument("its kind is not a KMIP_DATA_*")),
+            _ => return Err(Failure::argument("its kind is not one of KMIP_DATA_*")),
         })
     }
 

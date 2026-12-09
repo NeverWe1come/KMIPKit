@@ -63,6 +63,37 @@ def test_the_library_is_loaded_with_every_function() -> None:
         kmipkit.load_library("/nowhere/libkmipkit_c.so")
 
 
+def test_a_library_of_another_version_is_refused() -> None:
+    """In a new interpreter whose package says it is another version: the
+    library is refused, unless the check is turned off."""
+    import subprocess
+    import sys
+
+    code = (
+        "import kmipkit, kmipkit._library as l; l.VERSION = '9.9.9'\n"
+        "try:\n"
+        "    kmipkit.load_library()\n"
+        "except OSError as error:\n"
+        "    print('refused:', error)\n"
+        "kmipkit.load_library(check_version=False)\n"
+        "print('loaded:', kmipkit.library_version())\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True
+    )
+    refused, loaded = result.stdout.strip().splitlines()
+    assert refused.startswith("refused: ")
+    assert refused.endswith(
+        ": it is version 0.1.0 of the KMIPKit library, and this package is version 9.9.9: "
+        "use the library built from the same commit as the package, or "
+        "kmipkit.load_library(check_version=False) to load it anyway"
+    )
+    assert loaded == "loaded: 0.1.0"
+    assert kmipkit.__version__ == _library.VERSION == kmipkit.library_version()
+    with pytest.raises(TypeError, match="check_version"):
+        kmipkit.load_library(check_version=1)  # type: ignore[arg-type]
+
+
 def test_names_and_statuses() -> None:
     assert kmipkit.tag_name(Tag.UNIQUE_IDENTIFIER) == "Unique Identifier"
     assert kmipkit.tag_name(0x54FFFF) is None
@@ -288,6 +319,18 @@ def test_c_names_become_python_names() -> None:
     assert in_python("kmip_error_free, KMIP_NO_ASYNC, kmip_options.size") == (
         "kmip_error_free, KMIP_NO_ASYNC, kmip_options.size"
     )
+    # A group of constants, as the library names any of them.
+    assert in_python("not one of KMIP_ENCODING_*; not one of KMIP_VERSION_*; KMIP_NO_SUCH_*") == (
+        "not one of Encoding.*; not one of Version.*; KMIP_NO_SUCH_*"
+    )
+
+
+def test_an_invalid_argument_names_the_python_enumeration() -> None:
+    item = Item.integer(Tag.CRYPTOGRAPHIC_LENGTH, 128)
+    with pytest.raises(kmipkit.InvalidArgument) as refused:
+        item.encode(7)
+    assert "not one of Encoding.*" in str(refused.value)
+    assert "KMIP_" not in str(refused.value)
 
 
 def test_every_python_name_of_the_table_exists() -> None:

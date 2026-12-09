@@ -132,7 +132,9 @@ func (s Status) String() string {
 }
 
 // Error makes a Status an error, so that it can be the target of errors.Is.
-func (s Status) Error() string { return "kmipkit: " + s.String() }
+// It is String: fmt takes Error before String for a value that is an error,
+// and a Status printed is its name either way.
+func (s Status) Error() string { return s.String() }
 
 // Error is the failure of a call: its kind and what is known of it.
 type Error struct {
@@ -197,9 +199,17 @@ func readError(status C.kmip_status, failure *C.kmip_error) *Error {
 		return &Error{Kind: Status(status), Message: Status(status).String()}
 	}
 	correlation := C.kmip_error_correlation_value(failure)
+	kind := Status(C.kmip_error_status(failure))
+	message := goText(C.kmip_error_message(failure))
+	if kind == StatusInvalidArgument {
+		// It may begin with the field it is about, by its name in C.
+		message = argumentInGo(message)
+	} else {
+		message = inGo(message)
+	}
 	return &Error{
-		Kind:              Status(C.kmip_error_status(failure)),
-		Message:           inGo(goText(C.kmip_error_message(failure))),
+		Kind:              kind,
+		Message:           message,
 		Hint:              inGo(goText(C.kmip_error_hint(failure))),
 		ResultStatus:      ResultStatus(C.kmip_error_result_status(failure)),
 		ResultReason:      ResultReason(C.kmip_error_result_reason(failure)),

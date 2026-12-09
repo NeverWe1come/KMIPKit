@@ -16,7 +16,7 @@ of each request class says which fields KMIP requires and what each one
 is. The compiler does not see a required field that was left out; the
 library does, before sending: `client.create(new CreateRequest())` throws a
 `KmipException` of the kind `INVALID_ARGUMENT` that says
-`object_type: is required` (the name is the C ABI's).
+`objectType: is required`, the name of the setter that was not called.
 
 An operation the connection's KMIP version does not have is refused before
 anything is sent, with a `KmipException` whose `isNotInVersion()` is true

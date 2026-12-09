@@ -40,6 +40,36 @@ class CNamesTest {
     }
 
     @Test
+    void aMissingFieldIsNamedByItsSetter() {
+        assertEquals("objectType: is required", CNames.argument("object_type: is required"));
+        assertEquals("keyWrappingSpecification: uniqueIdentifier: has no text",
+            CNames.argument("key_wrapping_specification: unique_identifier: has no text"));
+        assertEquals("ClientOptions.caFile: not UTF-8", CNames.argument("ca_file: not UTF-8"));
+        assertEquals("host is required", CNames.argument("host is required"));
+        assertEquals("Client.locate: x", CNames.argument("kmip_locate: x"));
+        Client client = Client.over(request -> {
+            throw new IllegalStateException("nothing is sent");
+        }, KmipVersion.V2_1);
+        try (client) {
+            KmipException missing = assertThrows(KmipException.class, () -> client.create(new CreateRequest()));
+            assertEquals(ErrorKind.INVALID_ARGUMENT, missing.kind());
+            assertEquals("objectType: is required", missing.getMessage());
+        }
+    }
+
+    @Test
+    void aGroupOfConstantsIsNamedByItsClass() {
+        assertEquals("not one of Encoding.*", CNames.translate("not one of KMIP_ENCODING_*"));
+        assertEquals("not one of KmipVersion.*", CNames.translate("not one of KMIP_VERSION_*"));
+        assertEquals("not one of TlsVersion.*", CNames.translate("not one of KMIP_TLS_*"));
+        assertEquals("not one of AsynchronousIndicator.*", CNames.translate("not one of KMIP_ASYNCHRONOUS_INDICATOR_*"));
+        // KMIP_DATA_ is DataKind and Data: it stays.
+        assertEquals("not one of KMIP_DATA_*", CNames.translate("not one of KMIP_DATA_*"));
+        // Without the *, the prefix is no name.
+        assertEquals("KMIP_ENCODING_ alone", CNames.translate("KMIP_ENCODING_ alone"));
+    }
+
+    @Test
     void theHintOfARequestNotInTheVersionNamesJava() {
         Client client = Client.over(request -> {
             throw new IllegalStateException("nothing is sent");

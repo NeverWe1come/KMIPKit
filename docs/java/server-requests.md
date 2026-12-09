@@ -96,8 +96,10 @@ the response and returns when the server closes the connection.
 | was not set | *Put* and *Notify*: *Operation Not Supported*. *Query*: the library's own answer. |
 
 What a function throws by accident may say what the server should not know
-(a path, a stack trace), so it is not sent: it is logged on the
-`System.Logger` named `io.github.kmipkit`, and the connection goes on.
+(a path, a stack trace), so it is not sent: it is logged, with its stack
+trace, at `ERROR` on the `System.Logger` named `io.github.kmipkit`
+(`a handler failed; the request is refused`), and the connection goes on.
+The fixed message and the log are the same in Python and Go.
 
 The request a function receives (`PutRequest`, `NotifyRequest`) is a copy in
 Java; it stays valid after the function returns. An object that arrives in a
@@ -162,12 +164,41 @@ virtual thread to its carrier
 
 `listener.accept()` and `connection.serve(...)` wait in native code and
 cannot be interrupted. `listener.close()` from another thread waits for the
-`accept()` in progress to return, which happens when a server connects or a
-handshake fails; `connection.close()` waits for `serve` to end. A program
-that must stop at a given moment ends the process, or makes a connection to
-its own port to wake `accept()`. `ListenerOptions.timeout` bounds how long
-`serve` waits for a server's next request (30 seconds unless said
-otherwise): past it, `serve` throws a `KmipException` of the kind `TIMEOUT`.
+`accept()` in progress to return, which happens when a server connects, a
+handshake fails, or the accept timeout passes; `connection.close()` waits
+for `serve` to end.
+
+`ListenerOptions.acceptTimeout` is the simplest way to stop: `accept()`
+then throws a `KmipException` of the kind `TIMEOUT` when no server
+connected in that time (no other failure of `accept` has that kind), the
+listener is still usable, and the loop looks at a flag before it accepts
+again:
+
+```java
+static void acceptUntil(java.util.concurrent.atomic.AtomicBoolean stop, Listener listener, Handler handler) {
+    // The listener was bound with .acceptTimeout(Duration.ofMillis(500)).
+    while (!stop.get()) {
+        Connection connection;
+        try {
+            connection = listener.accept();
+        } catch (KmipException failure) {
+            if (failure.kind() == ErrorKind.TIMEOUT || failure.kind() == ErrorKind.TLS) {
+                continue; // nobody connected, or a peer that was not accepted
+            }
+            throw failure;
+        }
+        try (connection) {
+            connection.serve(handler);
+        }
+    }
+}
+```
+
+Without an accept timeout, a program that must stop at a given moment ends
+the process, or makes a connection to its own port to wake `accept()`.
+`ListenerOptions.timeout` bounds how long `serve` waits for a server's next
+request (30 seconds unless said otherwise): past it, `serve` throws a
+`KmipException` of the kind `TIMEOUT`.
 
 ## On the client's own connection
 

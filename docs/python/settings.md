@@ -32,11 +32,12 @@ made, before anything is sent ([values](safety.md#values)).
 | `ca_file` | `None` | A PEM file of the authorities to trust. With neither this nor `ca_pem`, the system's. |
 | `ca_pem` | `None` | The same, as `bytes`. |
 | `certificate_file` | `None` | The client's certificate (and its chain), a PEM file. |
-| `key_file` | `None` | Its private key, a PEM file not encrypted. |
+| `key_file` | `None` | Its private key, a PEM file. |
 | `certificate_pem` | `None` | The certificate, as `bytes`. |
 | `key_pem` | `None` | The key, as `bytes`. Not in the `repr`. |
 | `pkcs12` | `None` | Certificate and key as the bytes of a PKCS #12 archive. Not in the `repr`. |
 | `pkcs12_password` | `None` | The password of the archive. Not in the `repr`. |
+| `key_passphrase` | `None`: an encrypted key is a `ConfigurationError` when connecting | The passphrase of the PEM private key, if it is encrypted. Nothing asks for it on the terminal. Not in the `repr`. |
 | `server_name` | `None`: `host` | The name the server's certificate must have. |
 | `insecure_skip_verification` | `False` | Do not verify the server's certificate. For tests only. |
 | `minimum_tls_version` | `0`: TLS 1.2 | `TlsVersion.TLS_1_2` or `TlsVersion.TLS_1_3`. |

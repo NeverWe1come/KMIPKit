@@ -88,7 +88,7 @@ The certificate and its private key are given in one of three forms:
 ```go
 func identities(archive []byte, password string) ([]*kmipkit.Options, error) {
 	// Two PEM files: the certificate (followed by its chain, if any) and
-	// its private key, not encrypted.
+	// its private key.
 	files := &kmipkit.Options{Host: "kms.example.com",
 		CertificateFile: "client.pem", KeyFile: "client.key"}
 
@@ -118,10 +118,20 @@ for them ([secrets](safety.md#secrets)). The options hold what they were
 given for as long as they are reachable; the C copy the library reads is
 erased when `Connect` returns.
 
-A private key in an encrypted PEM file is not supported: there is no field
-for its pass phrase, so OpenSSL asks for it on the terminal if the program
-has one, and connecting fails if it has not. Decrypt the key, or use
-PKCS #12, which carries its password.
+A PEM private key that is encrypted (`BEGIN ENCRYPTED PRIVATE KEY`) needs
+its passphrase in `KeyPassphrase`, a `kmipkit.SecretText` too:
+
+```go
+func encryptedKey() *kmipkit.Options {
+	return &kmipkit.Options{Host: "kms.example.com",
+		CertificateFile: "client.pem", KeyFile: "client-encrypted.key",
+		KeyPassphrase: kmipkit.SecretText(os.Getenv("KMIP_KEY_PASSPHRASE"))}
+}
+```
+
+Without it, an encrypted key is an error of kind `StatusConfiguration` at
+once, with a hint that names the field: nothing asks for the passphrase on
+the terminal. A key that is not encrypted ignores it.
 
 Files are read when connecting, not when the options are built, so a file
 that is missing or not PEM is an error of `Connect`, of the kind

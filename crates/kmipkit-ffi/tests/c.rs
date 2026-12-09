@@ -710,8 +710,16 @@ impl Ground {
         write("ca.pem", certificates.authority.certificate_pem());
         write("client.pem", certificates.client.certificate_pem());
         write("client.key", certificates.client.key_pem());
+        write(
+            "client-encrypted.key",
+            certificates.client.encrypted_key_pem(),
+        );
         write("server.pem", certificates.server.certificate_pem());
         write("server.key", certificates.server.key_pem());
+        write(
+            "server-encrypted.key",
+            certificates.server.encrypted_key_pem(),
+        );
         Ground {
             server,
             https_port,
@@ -745,6 +753,12 @@ impl Ground {
             .env("KMIP_TEST_KEY", self.file("client.key"))
             .env("KMIP_TEST_SERVER_CERT", self.file("server.pem"))
             .env("KMIP_TEST_SERVER_KEY", self.file("server.key"))
+            .env("KMIP_TEST_ENCRYPTED_KEY", self.file("client-encrypted.key"))
+            .env(
+                "KMIP_TEST_ENCRYPTED_SERVER_KEY",
+                self.file("server-encrypted.key"),
+            )
+            .env("KMIP_TEST_KEY_PASSPHRASE", certificates::KEY_PASSPHRASE)
             .env("ASAN_OPTIONS", leak_detection())
             .output()
             .unwrap();

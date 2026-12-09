@@ -24,9 +24,12 @@ import java.util.function.Function;
  * <p>It can be used by several threads at once: one accepting while others
  * serve what it accepted. {@link #close()} waits until no thread is in
  * {@link #accept()}: an accept returns when a server connects and its
- * handshake ends (or fails), and the C ABI has no way to interrupt one that
- * waits; to stop a listener whose accepting thread waits, connect to it once
- * after asking that thread to stop, or leave that thread as a daemon.
+ * handshake ends (or fails), or when the
+ * {@link ListenerOptions#acceptTimeout accept timeout} passes, and nothing
+ * else interrupts one that waits. To stop a listener whose accepting thread
+ * waits, give it an accept timeout and let that thread see it must stop
+ * after a timeout; or connect to it once after asking that thread to stop;
+ * or leave that thread as a daemon.
  */
 public final class Listener implements AutoCloseable {
     private final Handle handle;
@@ -75,7 +78,10 @@ public final class Listener implements AutoCloseable {
      * Waits for a server to connect and does the TLS handshake with it.
      *
      * @return the connection, to close when done
-     * @throws KmipException if the handshake fails
+     * @throws KmipException if the handshake fails; of kind
+     *     {@link ErrorKind#TIMEOUT} if no server connected within the
+     *     {@link ListenerOptions#acceptTimeout accept timeout}, after which
+     *     the listener is still usable
      */
     public Connection accept() {
         return shared(listener -> {

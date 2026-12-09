@@ -1116,7 +1116,8 @@ typedef struct kmip_options {
      */
     const char *certificate_file;
     /**
-     * The client's private key, a PEM file.
+     * The client's private key, a PEM file. If it is encrypted,
+     * `key_passphrase` is required.
      */
     const char *key_file;
     /**
@@ -1235,6 +1236,13 @@ typedef struct kmip_options {
      * What that function is given as its first argument.
      */
     void *trace_user;
+    /**
+     * The passphrase of the private key of `key_file` or `key_pem`, if it
+     * is encrypted. Null, the default: an encrypted key fails with
+     * `KMIP_STATUS_CONFIGURATION`; the library never asks for it on the
+     * terminal. A PKCS #12 archive has `pkcs12_password` instead.
+     */
+    const char *key_passphrase;
 } kmip_options;
 
 /** A `kmip_options` with nothing set. */
@@ -1762,7 +1770,12 @@ kmip_status kmip_async_pool_new(
 uint32_t kmip_async_pool_version(const kmip_async_pool *pool_pointer);
 
 /**
- * How many requests are waiting for their answer.
+ * How many requests and batches sent with this pool are not finished: a
+ * request counts from the moment it is sent until its completion function
+ * has returned, not until its answer arrives. A program that waits in its
+ * own way for the completion function (a condition variable, a future that
+ * the function completes) can therefore resume while the count still
+ * includes that request; it drops right after the function returns.
  */
 size_t kmip_async_pool_in_flight(const kmip_async_pool *pool_pointer);
 
@@ -1953,7 +1966,8 @@ typedef struct kmip_listener_options {
      */
     const char *certificate_file;
     /**
-     * Its private key, a PEM file.
+     * Its private key, a PEM file. If it is encrypted, `key_passphrase` is
+     * required.
      */
     const char *key_file;
     /**
@@ -2009,6 +2023,19 @@ typedef struct kmip_listener_options {
      * The deepest nesting accepted. 0: the default, 64 levels.
      */
     size_t max_depth;
+    /**
+     * The passphrase of the private key of `key_file` or `key_pem`, if it
+     * is encrypted. Null, the default: an encrypted key fails with
+     * `KMIP_STATUS_CONFIGURATION`; the library never asks for it on the
+     * terminal.
+     */
+    const char *key_passphrase;
+    /**
+     * How long `kmip_listener_accept` waits for a server to connect, in
+     * milliseconds, before it returns `KMIP_STATUS_TIMEOUT`. 0, the
+     * default, or negative: for as long as it takes.
+     */
+    int64_t accept_timeout_ms;
 } kmip_listener_options;
 
 /** A `kmip_listener_options` with nothing set. */
@@ -2037,10 +2064,14 @@ uint16_t kmip_listener_port(const kmip_listener *listener_pointer);
  * Waits for a server to connect and does the TLS handshake with it.
  * `connection` receives it, to free with `kmip_connection_free`.
  *
- * It waits for as long as it takes: nothing interrupts it. The listener
- * must not be freed while a thread waits here; a program that wants to stop
- * such a thread connects to the port itself, and frees the listener when
- * the call has returned.
+ * It waits for as long as `accept_timeout_ms` of the options says, and
+ * then returns `KMIP_STATUS_TIMEOUT` (no other failure of this function
+ * has that status); the listener is still usable, and the next call waits
+ * again. Without `accept_timeout_ms` it waits for as long as it takes, and
+ * nothing interrupts it. The listener must not be freed while a thread
+ * waits here: a program that wants to stop such a thread sets
+ * `accept_timeout_ms`, or connects to the port itself, and frees the
+ * listener when the call has returned.
  */
 kmip_status kmip_listener_accept(
     const kmip_listener *listener_pointer,

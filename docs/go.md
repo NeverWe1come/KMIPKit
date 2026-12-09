@@ -70,8 +70,8 @@ go get github.com/NeverWe1come/KMIPKit-Final/bindings/go
 repository uses Git's SHA-256 object format, which Go 1.24 cannot read when
 it fetches from Git itself (`GOPROXY=direct`, or a private proxy); Go 1.27
 can ([installing today](go/install.md#installing-today)). Without a C
-compiler, cgo is off and the build fails with `undefined: kmipkit.Connect`
-([troubleshooting](go/troubleshooting.md#undefined-kmipkitconnect-cgo-is-off)).
+compiler, cgo is off and the build fails with `kmipkit needs cgo`
+([troubleshooting](go/troubleshooting.md#kmipkit-needs-cgo-cgo-is-off)).
 
 [Installing and building](go/install.md) has the rest: working from a clone
 with `replace` or a workspace, how the native library is found at build time

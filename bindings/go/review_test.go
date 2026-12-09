@@ -347,3 +347,53 @@ func TestAcceptWokenByAConnectionToItself(t *testing.T) {
 	listener.Close()
 	expect(t, time.Since(start) < time.Second, "Close does not wait then")
 }
+
+// A Status prints as its name, whatever fmt takes of it (Error or String),
+// and a ServeEnd as its name too.
+func TestStatusAndServeEndPrintTheirNames(t *testing.T) {
+	expect(t, fmt.Sprint(kmipkit.StatusServer) == "SERVER", "fmt of a Status: "+fmt.Sprint(kmipkit.StatusServer))
+	expect(t, kmipkit.StatusTimeout.Error() == kmipkit.StatusTimeout.String(), "Error is String")
+	expect(t, fmt.Sprintf("%v %s %d", kmipkit.StatusTimeout, kmipkit.StatusTimeout, kmipkit.StatusTimeout) == "TIMEOUT TIMEOUT 3",
+		fmt.Sprintf("verbs of a Status: %v %s %d", kmipkit.StatusTimeout, kmipkit.StatusTimeout, kmipkit.StatusTimeout))
+	wrapped := fmt.Errorf("wrapped: %w", kmipkit.StatusTimeout)
+	expect(t, errors.Is(wrapped, kmipkit.StatusTimeout), "a Status is still an error for errors.Is")
+	expect(t, kmipkit.ServeEndClosed.String() == "CLOSED" && fmt.Sprint(kmipkit.ServeEndRolesRestored) == "ROLES_RESTORED",
+		"ServeEnd names: "+kmipkit.ServeEndClosed.String()+" "+kmipkit.ServeEndRolesRestored.String())
+	expect(t, kmipkit.ServeEnd(7).String() == "SERVE_END 7", "another ServeEnd: "+kmipkit.ServeEnd(7).String())
+}
+
+// The description of an item has no newline after its last line, and the
+// attributes are one per line, without an empty line between two.
+func TestItemStringHasNoTrailingNewline(t *testing.T) {
+	item := kmipkit.Structure(kmipkit.TagCryptographicParameters,
+		kmipkit.Integer(kmipkit.TagTagLength, 16))
+	expect(t, item.String() == "CryptographicParameters\n  TagLength: 16", fmt.Sprintf("%q", item.String()))
+	expect(t, fmt.Sprint(kmipkit.Integer(kmipkit.TagTagLength, 16)) == "TagLength: 16", "a value alone")
+	attributes := new(kmipkit.Attributes).
+		AddInteger(kmipkit.TagCryptographicLength, 256).
+		AddText(kmipkit.TagObjectGroup, "group")
+	expect(t, !strings.HasSuffix(attributes.String(), "\n") && !strings.Contains(attributes.String(), "\n\n"),
+		fmt.Sprintf("attributes: %q", attributes.String()))
+}
+
+// Without cgo the package does not build, and says why in one line.
+func TestWithoutCgoTheBuildSaysCgoIsNeeded(t *testing.T) {
+	command := goCommand(t, ".", "", "build", ".")
+	command.Env = append(command.Env, "CGO_ENABLED=0")
+	output, err := command.CombinedOutput()
+	expect(t, err != nil && strings.Contains(string(output), "kmipkit needs cgo: set CGO_ENABLED=1 and install a C compiler") &&
+		!strings.Contains(string(output), "undefined:"), "go build without cgo:\n"+string(output))
+}
+
+// A field the operation requires and the request left out is named by its
+// Go name, not by the C ABI's.
+func TestMissingFieldHasItsGoName(t *testing.T) {
+	client, err := kmipkit.ClientOver(failingTransport{}, kmipkit.Version21)
+	if err != nil {
+		t.Fatalf("client over: %v", err)
+	}
+	defer client.Close()
+	_, err = client.Create(ctx, &kmipkit.CreateRequest{})
+	expect(t, errors.Is(err, kmipkit.StatusInvalidArgument) && err.Error() == "kmipkit: INVALID_ARGUMENT: ObjectType: is required",
+		fmt.Sprint("a Create without its object type: ", err))
+}

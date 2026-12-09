@@ -35,6 +35,16 @@ final class CNames {
 
     private static final Map<String, String> NAMES = load();
 
+    /**
+     * The groups of constants, as the library writes any of them
+     * ({@code KMIP_ENCODING_*}): the prefix and the class whose constants
+     * they are ({@code KMIP_ENCODING_} is {@code Encoding}).
+     */
+    private static final Map<String, String> GROUPS = groups(NAMES);
+
+    /** A field the text begins with, as the library names what it refuses. */
+    private static final Pattern LEADING_FIELD = Pattern.compile("^([a-z][a-z0-9]*(?:_[a-z0-9]+)*): ");
+
     private CNames() {}
 
     private static Map<String, String> load() {
@@ -57,6 +67,80 @@ final class CNames {
         return names;
     }
 
+    /**
+     * Each prefix of the constants of the table ({@code KMIP_ENCODING_}) and
+     * the one class its constants are ({@code Encoding}): a constant counts
+     * when its Java name ends with what follows the prefix
+     * ({@code KMIP_ENCODING_TTLV} is {@code Encoding.TTLV},
+     * {@code KMIP_VERSION_2_0} is {@code KmipVersion.V2_0}). A prefix whose
+     * constants are of two classes has none.
+     */
+    private static Map<String, String> groups(Map<String, String> names) {
+        Map<String, String> groups = new HashMap<>();
+        Map<String, Boolean> ambiguous = new HashMap<>();
+        for (Map.Entry<String, String> entry : names.entrySet()) {
+            String c = entry.getKey();
+            int dot = entry.getValue().lastIndexOf('.');
+            if (!c.startsWith("KMIP_") || dot < 0) {
+                continue;
+            }
+            String owner = entry.getValue().substring(0, dot);
+            String member = entry.getValue().substring(dot + 1);
+            for (int end = c.indexOf('_', "KMIP_".length()); end > 0; end = c.indexOf('_', end + 1)) {
+                String prefix = c.substring(0, end + 1);
+                if (!member.endsWith(c.substring(end + 1)) || ambiguous.containsKey(prefix)) {
+                    continue;
+                }
+                String known = groups.putIfAbsent(prefix, owner);
+                if (known != null && !known.equals(owner)) {
+                    groups.remove(prefix);
+                    ambiguous.put(prefix, true);
+                }
+            }
+        }
+        return groups;
+    }
+
+    /**
+     * The message of an invalid argument with the names of Java: the fields
+     * it begins with ({@code object_type: is required}) by the names of
+     * their setters ({@code objectType: is required}), or of the setting
+     * ({@code ClientOptions.caFile}), then the rest as {@link #translate}
+     * writes it.
+     */
+    static String argument(String text) {
+        if (text == null) {
+            return null;
+        }
+        StringBuilder out = new StringBuilder();
+        String rest = text;
+        for (Matcher field = LEADING_FIELD.matcher(rest); field.find(); field = LEADING_FIELD.matcher(rest)) {
+            String c = field.group(1);
+            if (c.startsWith("kmip_")) {
+                break;
+            }
+            String java = NAMES.get(c);
+            out.append(java != null ? java : lowerCamel(c)).append(": ");
+            rest = rest.substring(field.end());
+        }
+        return out + translate(rest);
+    }
+
+    /** {@code unique_identifier}: {@code uniqueIdentifier}, as the setters are named. */
+    private static String lowerCamel(String snake) {
+        StringBuilder out = new StringBuilder();
+        boolean upper = false;
+        for (char c : snake.toCharArray()) {
+            if (c == '_') {
+                upper = true;
+            } else {
+                out.append(upper ? Character.toUpperCase(c) : c);
+                upper = false;
+            }
+        }
+        return out.toString();
+    }
+
     /** The Java name of a C identifier, or null if it has none. */
     static String of(String c) {
         return NAMES.get(c);
@@ -72,6 +156,12 @@ final class CNames {
         while (found.find()) {
             String whole = found.group();
             String java = NAMES.get(whole);
+            if (java == null && whole.endsWith("_") && found.end() < text.length()
+                    && text.charAt(found.end()) == '*') {
+                // Any constant of the group: Encoding.* (the * stays).
+                String owner = GROUPS.get(whole);
+                java = owner == null ? null : owner + ".";
+            }
             if (java == null && found.group(2) != null) {
                 // A field with no name of its own: the structure's, then the field.
                 String structure = NAMES.get(found.group(1));

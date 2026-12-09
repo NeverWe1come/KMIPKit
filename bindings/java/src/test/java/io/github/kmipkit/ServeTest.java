@@ -170,4 +170,28 @@ class ServeTest {
             assertEquals(ServeEnd.CLOSED, served.get(30, TimeUnit.SECONDS));
         }
     }
+
+    /** An encrypted key needs its passphrase; an accept can give up and be tried again. */
+    @Test
+    void encryptedKeyAndAcceptTimeout() {
+        TestServer test = TestServer.get();
+        ListenerOptions options = new ListenerOptions("127.0.0.1:0")
+            .certificateFile(test.file("client.pem"))
+            .keyFile(test.file("client-encrypted.key"))
+            .caFile(test.file("ca.pem"));
+        KmipException locked = assertThrows(KmipException.class, () -> Listener.bind(options));
+        assertEquals(ErrorKind.CONFIGURATION, locked.kind());
+        assertTrue(locked.hint().contains("ListenerOptions.keyPassphrase"), locked.hint());
+        assertThrows(IllegalArgumentException.class, () -> options.acceptTimeout(java.time.Duration.ZERO));
+        options.keyPassphrase("kmipkit test passphrase").acceptTimeout(java.time.Duration.ofMillis(100));
+        assertTrue(!options.toString().contains("kmipkit test passphrase"), options.toString());
+        try (Listener listener = Listener.bind(options)) {
+            for (int attempt = 0; attempt < 2; attempt++) {
+                long started = System.nanoTime();
+                KmipException timedOut = assertThrows(KmipException.class, listener::accept);
+                assertEquals(ErrorKind.TIMEOUT, timedOut.kind());
+                assertTrue(System.nanoTime() - started >= 90_000_000L);
+            }
+        }
+    }
 }
