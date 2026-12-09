@@ -8,7 +8,7 @@ about each discrepancy is in
 - Server: Cosmian KMS 5.30.0 (Docker image, non-FIPS build, mutual TLS), ports
   5696 (TTLV over TLS) and 9998 (HTTPS, path `/kmip`, TTLV and JSON).
 - Client: KMIPKit `master`, KMIP 2.0 and 2.1. First run on 2026-12-07 at commit
-  `a9ff2e3`; run again on 2026-12-08 with every check tried two ways (below),
+  `07c14b1`; run again on 2026-12-08 with every check tried two ways (below),
   and on 2026-12-09 with masks written by name by default (K2).
 - Claims: `README.md` and `documentation/docs` of <https://github.com/Cosmian/kms>
   at tag `5.30.0`, read on 2026-12-07.

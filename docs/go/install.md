@@ -22,7 +22,7 @@ The package imports nothing outside the standard library: `go.mod` has no
 
 Nothing is tagged yet: no release of the module has been made, and `go
 get` resolves a pseudo-version of the default branch
-(`v0.0.0-20261209063103-3cf9b467ce9d`, for the commit of that time). Once
+(`v0.0.0-20261209063103-da95669db7e1`, for the commit of that time). Once
 the module is released it is tagged `bindings/go/v0.1.0`, and
 `go get github.com/NeverWe1come/KMIPKit-Final/bindings/go@v0.1.0` fetches
 it ([releases](../releases.md)). Two things are needed: the Go package,
