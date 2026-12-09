@@ -10,4 +10,5 @@ async_pool
 diagnostics
 quickstart
 batch
+profiles
 listener

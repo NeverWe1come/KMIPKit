@@ -263,6 +263,39 @@ impl kmip_owner {
     }
 }
 
+/// Fills a structure of the caller that starts with its size: as much of
+/// `value` as the caller's structure has room for, after the size, which is
+/// left as the caller set it. A caller with an older (shorter) header gets
+/// the fields it knows; one with a newer header keeps what it set in the
+/// fields this library does not have (zero, from its _INIT macro).
+///
+/// # Safety
+/// `pointer` points to a structure whose first field is its size, with at
+/// least that many writable bytes.
+pub(crate) unsafe fn write_sized<T>(pointer: *mut T, value: &T) -> Result<(), Failure> {
+    if pointer.is_null() {
+        return Err(Failure::argument("the structure is required"));
+    }
+    // SAFETY: the first field of every such structure is a `usize`.
+    let size = unsafe { pointer.cast::<usize>().read_unaligned() };
+    if size < size_of::<usize>() {
+        return Err(Failure::argument(
+            "the size field of the structure is not set: start from its _INIT macro",
+        ));
+    }
+    let start = size_of::<usize>();
+    let end = size.min(size_of::<T>());
+    // SAFETY: both have at least `end` bytes and do not overlap.
+    unsafe {
+        ptr::copy_nonoverlapping(
+            ptr::from_ref(value).cast::<u8>().add(start),
+            pointer.cast::<u8>().add(start),
+            end - start,
+        );
+    }
+    Ok(())
+}
+
 /// Reads a structure the caller declared with an older (shorter) or newer
 /// (longer) header: `size`, its first field, says how much of it there is.
 /// What the caller's structure does not have is zero, which in every

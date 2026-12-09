@@ -39,6 +39,8 @@ from typing import Any
 
 # kmip_client: an opaque handle, a c_void_p.
 
+# kmip_profile: an opaque handle, a c_void_p.
+
 # kmip_pool: an opaque handle, a c_void_p.
 
 # kmip_reply: an opaque handle, a c_void_p.
@@ -232,6 +234,37 @@ class kmip_options(Structure):
         ("negotiation", c_uint32),
         ("profile_product", c_char_p),
         ("profile_version", c_char_p),
+    ]
+
+
+class kmip_settings(Structure):
+    _fields_ = [
+        ("size", c_size_t),
+        ("tag_names", c_uint32),
+        ("enumeration_names", c_uint32),
+        ("mask_names", c_uint32),
+        ("extension_names", c_uint32),
+        ("json_numbers", c_uint32),
+        ("json_date_times", c_uint32),
+        ("structure_types", c_uint32),
+        ("xml_namespace", c_uint32),
+        ("text_reading", c_uint32),
+        ("unreadable_attributes", c_uint32),
+    ]
+
+
+class kmip_profile_entry(Structure):
+    _fields_ = [
+        ("setting", c_char_p),
+        ("value", c_uint32),
+        ("value_name", c_char_p),
+        ("since", c_char_p),
+        ("until", c_char_p),
+        ("date", c_char_p),
+        ("change", c_char_p),
+        ("reason", c_char_p),
+        ("standard", c_char_p),
+        ("tested", c_char_p),
     ]
 
 
@@ -1829,12 +1862,25 @@ FUNCTIONS: dict[str, tuple[Any, tuple[Any, ...]]] = {
     "kmip_attributes_get": (c_void_p, (c_void_p, c_uint32)),
     "kmip_attributes_copy_name": (c_void_p, (c_void_p,)),
     "kmip_profile_check": (c_uint32, (c_char_p, c_char_p, POINTER(c_void_p))),
+    "kmip_profile_count": (c_size_t, ()),
+    "kmip_profile_at": (c_void_p, (c_size_t,)),
+    "kmip_profile_find": (c_uint32, (c_char_p, c_char_p, POINTER(c_void_p), POINTER(c_void_p))),
+    "kmip_profile_product": (c_char_p, (c_void_p,)),
+    "kmip_profile_name": (c_char_p, (c_void_p,)),
+    "kmip_profile_version": (c_char_p, (c_void_p,)),
+    "kmip_profile_vendor": (c_char_p, (c_void_p,)),
+    "kmip_profile_entry_count": (c_size_t, (c_void_p,)),
+    "kmip_profile_entry_at": (POINTER(kmip_profile_entry), (c_void_p, c_size_t)),
+    "kmip_profile_settings": (c_uint32, (c_void_p, POINTER(kmip_settings), POINTER(c_void_p))),
+    "kmip_profile_negotiation": (c_uint32, (c_void_p,)),
     "kmip_connect": (c_uint32, (POINTER(kmip_options), POINTER(c_void_p), POINTER(c_void_p))),
     "kmip_client_free": (None, (c_void_p,)),
     "kmip_client_version": (c_uint32, (c_void_p,)),
     "kmip_client_add_credential": (c_uint32, (c_void_p, c_void_p, POINTER(c_void_p))),
     "kmip_client_add_vendor": (c_uint32, (c_void_p, POINTER(kmip_vendor), POINTER(c_void_p))),
     "kmip_client_set_unreadable_attributes": (c_uint32, (c_void_p, c_uint32, POINTER(c_void_p))),
+    "kmip_client_set_settings": (c_uint32, (c_void_p, POINTER(kmip_settings), POINTER(c_void_p))),
+    "kmip_client_settings": (c_uint32, (c_void_p, POINTER(kmip_settings), POINTER(c_void_p))),
     "kmip_client_set_trace": (c_uint32, (c_void_p, kmip_trace_function, c_void_p, POINTER(c_void_p))),
     "kmip_pool_new": (c_uint32, (POINTER(kmip_options), c_size_t, POINTER(c_void_p), POINTER(c_void_p))),
     "kmip_pool_get": (c_uint32, (c_void_p, POINTER(c_void_p), POINTER(c_void_p))),

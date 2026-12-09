@@ -23,7 +23,8 @@ use kmipkit::spec::RevocationReasonCode;
 use kmipkit::transport::tls::TlsConfig;
 use kmipkit::{Client, Error};
 
-fn variable(name: &str) -> Option<String> {
+/// A variable of the environment, or `None` if it is not set or is empty.
+pub fn variable(name: &str) -> Option<String> {
     env::var(name).ok().filter(|value| !value.is_empty())
 }
 

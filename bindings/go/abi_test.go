@@ -43,6 +43,7 @@ var noWrapper = map[string]string{
 	"kmip_item_decode":                 "kmip_item_decode_naming with a null naming is the same",
 	"kmip_error_clone":                 "an error is copied into an *Error at once and the C error freed",
 	"kmip_batch_results_count":         "the binding knows how many requests it added: one receipt each",
+	"kmip_profile_check":               "kmip_profile_find says the same, and gives the profile",
 }
 
 // readText reads a text file of the repository with its line ends as \n:

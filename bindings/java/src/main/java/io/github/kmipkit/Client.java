@@ -323,6 +323,52 @@ public final class Client implements Operations, AutoCloseable {
     }
 
     /**
+     * Changes the settings of the connection from now on: what
+     * {@code settings} says over what the client had (its options, their
+     * profile, and what it was told since); what it does not say stays as it
+     * was. A {@link Call} or a {@link Batch} still comes before them.
+     *
+     * <p>It takes the client's turn like any call: if another thread is in a
+     * call on this client, it waits for it to end, and the settings apply to
+     * the calls that start after. On a client lent by a {@link Pool} they
+     * last until {@link #close} gives it back: the pool lends the connection
+     * again with its own options. A {@link Pool} and an {@link AsyncPool}
+     * have no settings to change once made, since their threads share them:
+     * a request that needs others says so with a {@link Call}.
+     *
+     * @param settings what changes
+     * @throws KmipException if a value is not one the library knows
+     */
+    public void setSettings(Settings settings) {
+        Objects.requireNonNull(settings, "settings");
+        with(() -> {
+            try (Marshal marshal = new Marshal()) {
+                MemorySegment error = marshal.pointer();
+                KmipException.check(Native.kmip_client_set_settings(pointer(), settings.write(marshal), error), error);
+            }
+            return null;
+        });
+    }
+
+    /**
+     * The settings of the connection: what it was told (its options and
+     * {@link #setSettings}) and, where it was told nothing, what its profile
+     * says. A setting null in the result is the standard's.
+     *
+     * @return the settings
+     */
+    public Settings settings() {
+        return with(() -> {
+            try (Marshal marshal = new Marshal()) {
+                MemorySegment settings = Settings.empty(marshal);
+                MemorySegment error = marshal.pointer();
+                KmipException.check(Native.kmip_client_settings(pointer(), settings, error), error);
+                return Settings.read(settings);
+            }
+        });
+    }
+
+    /**
      * Sets the function told what the client does from now on.
      *
      * @param trace the function, or null for none

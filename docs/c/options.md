@@ -144,6 +144,66 @@ cosmian.mask_names = KMIP_MASK_NAMES_BY_NAME;  /* before the profile */
 
 0 in any of them says nothing: the profile decides, or the standard.
 
+#### Later, on a connected client: `kmip_settings`
+
+The same settings as one structure, for a client already connected and to
+read back what one uses. Its fields are those of the table above of the
+same names, with the same constants; 0 says nothing. The agreement on the
+version (`negotiation`) is not in it: it is made once, when the connection
+opens.
+
+| Function | What it does |
+|---|---|
+| `kmip_client_set_settings` | What the structure says, over what the client had; a field that is 0 stays as it was. A `kmip_call` still comes first. For the requests that start after it, and the connections the client opens again ([connecting](connecting.md#changing-a-client-after-connecting) says who may call it, and what a pool does). |
+| `kmip_client_settings` | Fills the structure with what the client uses: what it was told, and its profile's where it was told nothing; 0 where neither says anything, which is the standard. |
+| `kmip_profile_settings` | Fills it with what a profile sets (below). |
+
+```c
+kmip_settings settings = KMIP_SETTINGS_INIT;   /* the size, and nothing said */
+settings.mask_names = KMIP_MASK_NAMES_NUMBER;  /* from now on, masks as numbers */
+kmip_client_set_settings(client, &settings, &error);
+```
+
+A structure the library fills starts from `KMIP_SETTINGS_INIT` too: its
+`size` says how much room there is, so that a program built with an older
+header gets the fields it knows.
+
+#### The profiles the library has: `kmip_profile`
+
+A `kmip_profile` is one product at one version. The library has them all
+from the start: a pointer to one lives as long as the program, from any
+thread, and is never freed.
+
+| Function | Gives |
+|---|---|
+| `kmip_profile_count`, `kmip_profile_at` | Every profile, one per product and version. |
+| `kmip_profile_find` | The profile of a product (`"Cosmian KMS"`, in any case, or `"cosmian_kms"`) at a version, or an error that names those the library knows. `kmip_profile_check` says the same without the profile. |
+| `kmip_profile_product`, `kmip_profile_version` | `"Cosmian KMS"`, `"5.30.0"`: what `profile_product` and `profile_version` take. |
+| `kmip_profile_name` | The name of its function in Rust: `"cosmian_kms"`. |
+| `kmip_profile_vendor` | The product whose extensions a connection with the profile is told (what `kmip_vendor.product` takes), or null. |
+| `kmip_profile_settings`, `kmip_profile_negotiation` | What it sets, as a `kmip_settings`, and its `KMIP_NEGOTIATION_*` (0 if it says nothing). |
+| `kmip_profile_entry_count`, `kmip_profile_entry_at` | Each setting it sets, with why: a `kmip_profile_entry`. |
+
+| Field of `kmip_profile_entry` | What it is |
+|---|---|
+| `setting` | The setting, as the fields above name it: `"mask_names"`, `"negotiation"`. |
+| `value`, `value_name` | The value: its constant (`KMIP_MASK_NAMES_NUMBER`), and its name as [profiles.md](../profiles.md#profiles) writes it (`"Number"`). |
+| `since`, `until` | The versions of the product that need it; `until` is null if the later ones the profile knows need it too. |
+| `date`, `change`, `reason`, `standard`, `tested` | The note of the setting: when the server was seen doing it, what the setting changes, what the server does, what KMIP says, and the test ([interop.md](../interop.md#marking-code-written-for-a-server)). |
+
+```c
+const kmip_profile *profile = NULL;
+if (kmip_profile_find("Cosmian KMS", "5.30.0", &profile, &error) == KMIP_STATUS_OK) {
+    for (size_t i = 0; i < kmip_profile_entry_count(profile); i++) {
+        const kmip_profile_entry *entry = kmip_profile_entry_at(profile, i);
+        printf("%s: %s, because %s\n", entry->setting, entry->value_name, entry->reason);
+    }
+}
+```
+
+The entry, and every text in it, lives as long as the program too; a
+later release may add fields at the end of the structure.
+
 ### What it tells
 
 | Field | Default | In [configuration.md](../configuration.md#what-it-tells) |

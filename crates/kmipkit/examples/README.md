@@ -17,6 +17,7 @@ any knowledge of the protocol. The guide that explains them is
 | [`pool.rs`](pool.rs) | Share a pool of connections between threads; retries. |
 | [`async_pool.rs`](async_pool.rs) | The asynchronous client (tokio): tasks that share a pool of connections. Run it with `--features tokio`. |
 | [`batch.rs`](batch.rs) | Several requests in one message: a request that uses the object of the one before it, and a batch that goes on after a failure. |
+| [`profiles.rs`](profiles.rs) | Two servers that need different things, with the same code: one as KMIP says, one with its server profile (Cosmian KMS 5.30.0); one request with a setting of its own. |
 | [`diagnostics.rs`](diagnostics.rs) | Trace the messages, preview and validate a request before sending it, read the hint of an error. |
 | [`listener.rs`](listener.rs) | The other direction: listen for a server that connects to push objects (*Put*) and notices (*Notify*). It has its own variables, [below](#the-listener). |
 
@@ -32,6 +33,8 @@ The server is named with environment variables:
 | `KMIP_CERT`, `KMIP_KEY` | PEM files with the client certificate and its private key. | no client certificate |
 | `KMIP_TRACE` | Set to anything to print every message exchanged, without its secrets. | off |
 | `KMIP_VENDOR` | `cosmian`, for `certificate.rs` only. | none |
+| `KMIP_PROFILE` | For `profiles.rs`: the product and version of the second server's profile. | `Cosmian KMS 5.30.0` |
+| `KMIP_PROFILE_PORT`, `KMIP_PROFILE_HTTPS` | For `profiles.rs`: the port of the second server, on `KMIP_HOST`, and whether it speaks HTTPS (then in JSON). | `KMIP_PORT`, TLS |
 
 ```bash
 export KMIP_HOST=kms.example.com KMIP_CA=ca.pem KMIP_CERT=client.pem KMIP_KEY=client.key
@@ -53,7 +56,7 @@ variables, reporting an error, removing an object); it is not an example.
 
 The server the tests of this repository use answers *Create*, *Get*,
 *Destroy* and *Discover Versions*, and nothing else. That is enough for
-`quickstart` and `batch`; the others need a real server.
+`quickstart`, `batch` and `profiles`; the others need a real server.
 
 ```bash
 cargo run -p kmipkit-test-server -- /tmp/kmipkit-certs
@@ -68,6 +71,12 @@ export KMIP_PORT=38797
 export KMIP_CA=/tmp/kmipkit-certs/ca.pem
 export KMIP_CERT=/tmp/kmipkit-certs/client.pem KMIP_KEY=/tmp/kmipkit-certs/client.key
 cargo run -p kmipkit --example quickstart
+```
+
+`profiles` takes its second port, HTTPS, as the second server:
+
+```bash
+KMIP_PROFILE_PORT=<HTTPS port> KMIP_PROFILE_HTTPS=1 cargo run -p kmipkit --example profiles
 ```
 
 ### The listener
@@ -95,4 +104,5 @@ explains it.
 |---|---|---|
 | 2026-12-08 | Cosmian KMS 5.30.0, TTLV over TLS, KMIP 2.1 | `connect`, `key_lifecycle`, `encrypt`, `sign`, `wrap_export`, `certificate`, `pool`, `async_pool` and `diagnostics` pass; `certificate` needs `KMIP_VENDOR=cosmian` (the server reads the subject only from a structure of its own: discrepancy D13 of [`docs/interop/`](../../../docs/interop/README.md)). |
 | 2026-12-09 | The test server of this repository (`kmipkit-test-server`), TTLV over TLS, KMIP 2.1 | `quickstart` and `batch` pass. They were written after the run above and have not been run against a real server. |
+| 2026-12-09 | The test server of this repository, its TLS port and its HTTPS port (JSON) as the second server | `profiles` passes. Written after the run against Cosmian KMS: not run against a real server yet. |
 | 2026-12-09 | The library's own client, sending *Put* and *Notify* | `listener` receives and answers both. No real server that pushes to clients has been tried. |

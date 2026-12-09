@@ -579,6 +579,35 @@ public final class ClientOptions {
     }
 
     /**
+     * Sets what {@code settings} says over what these options said before;
+     * what it does not say stays as it was. The same as calling
+     * {@link #maskNames}, {@link #enumerationNames}... for each setting it
+     * says.
+     *
+     * @param settings the settings
+     * @return these options
+     */
+    public ClientOptions settings(Settings settings) {
+        Objects.requireNonNull(settings, "settings");
+        Settings merged = settings.or(new Settings()
+            .tagNames(tagNames).enumerationNames(enumerationNames).maskNames(maskNames)
+            .extensionNames(extensionNames).jsonNumbers(jsonNumbers).jsonDateTimes(jsonDateTimes)
+            .structureTypes(structureTypes).xmlNamespace(xmlNamespace).textReading(textReading)
+            .unreadableAttributes(unreadableAttributes));
+        tagNames = merged.tagNames();
+        enumerationNames = merged.enumerationNames();
+        maskNames = merged.maskNames();
+        extensionNames = merged.extensionNames();
+        jsonNumbers = merged.jsonNumbers();
+        jsonDateTimes = merged.jsonDateTimes();
+        structureTypes = merged.structureTypes();
+        xmlNamespace = merged.xmlNamespace();
+        textReading = merged.textReading();
+        unreadableAttributes = merged.unreadableAttributes();
+        return this;
+    }
+
+    /**
      * What the agreement on the KMIP version makes of an answer to
      * <em>Discover Versions</em> it cannot read. Default: what the profile
      * says, or a refusal of that version. Only the connection says it: the

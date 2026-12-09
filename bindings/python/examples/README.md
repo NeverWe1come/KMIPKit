@@ -7,10 +7,10 @@ any knowledge of the protocol. They are the examples of the C library
 the Rust library ([`crates/kmipkit/examples`](../../../crates/kmipkit/examples))
 written in Python: the same steps, the same output. The guide of the Python
 package is [`docs/python.md`](../../../docs/python.md), which shows
-`quickstart.py`, `batch.py` and `listener.py` whole, with what they print:
-its tests run them and compare. `profiles.py` has no counterpart in Rust
-and C, whose guides show the same with their own names
-([profiles.md](../../../docs/profiles.md#in-each-language)).
+`quickstart.py`, `batch.py`, `listener.py` and `profiles.py` whole, with
+what they print: its tests run them and compare. `profiles.py` is
+`profiles.rs`, `profiles.c`, `Profiles.java` and `examples/profiles` in the
+other languages ([profiles.md](../../../docs/profiles.md#in-each-language)).
 
 | Example | What it shows |
 |---|---|

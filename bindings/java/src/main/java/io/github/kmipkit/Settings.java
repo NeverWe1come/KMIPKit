@@ -1,0 +1,389 @@
+package io.github.kmipkit;
+
+import static java.lang.foreign.ValueLayout.JAVA_INT;
+import static java.lang.foreign.ValueLayout.JAVA_LONG;
+
+import java.lang.foreign.MemorySegment;
+import java.util.Objects;
+
+/**
+ * The settings of a connection, a call or a profile as one value
+ * ({@code kmip_settings} in C): how a message is written in JSON and XML and
+ * how strictly its response is read, where servers differ (docs/profiles.md).
+ * Each is null when it says nothing about it: the next level decides (a
+ * call, then the connection, then its profile, then the standard).
+ *
+ * <pre>{@code
+ * Settings numbers = new Settings().maskNames(MaskNames.NUMBER);
+ * ClientOptions options = new ClientOptions().host("kms.example.com").settings(numbers);
+ * client.setSettings(new Settings().enumerationNames(EnumerationNames.HEXADECIMAL));
+ * Settings used = client.settings();             // both, and the profile's
+ * }</pre>
+ *
+ * <p>It is immutable: each wither returns a new value. Given to
+ * {@link ClientOptions#settings}, {@link Call#settings}, {@link Batch#settings}
+ * or {@link Client#setSettings}, what it says is set over what was set
+ * before, and what it does not say stays. The agreement on the version
+ * ({@link Negotiation}) is not here: the connection makes it once, when it
+ * opens ({@link ClientOptions#negotiation}).
+ */
+public final class Settings {
+    private static final long SIZE = Layouts.offset(Structs.KMIP_SETTINGS, "size");
+    private static final long TAG_NAMES = Layouts.offset(Structs.KMIP_SETTINGS, "tag_names");
+    private static final long ENUMERATION_NAMES = Layouts.offset(Structs.KMIP_SETTINGS, "enumeration_names");
+    private static final long MASK_NAMES = Layouts.offset(Structs.KMIP_SETTINGS, "mask_names");
+    private static final long EXTENSION_NAMES = Layouts.offset(Structs.KMIP_SETTINGS, "extension_names");
+    private static final long JSON_NUMBERS = Layouts.offset(Structs.KMIP_SETTINGS, "json_numbers");
+    private static final long JSON_DATE_TIMES = Layouts.offset(Structs.KMIP_SETTINGS, "json_date_times");
+    private static final long STRUCTURE_TYPES = Layouts.offset(Structs.KMIP_SETTINGS, "structure_types");
+    private static final long XML_NAMESPACE = Layouts.offset(Structs.KMIP_SETTINGS, "xml_namespace");
+    private static final long TEXT_READING = Layouts.offset(Structs.KMIP_SETTINGS, "text_reading");
+    private static final long UNREADABLE_ATTRIBUTES =
+        Layouts.offset(Structs.KMIP_SETTINGS, "unreadable_attributes");
+
+    private final TagNames tagNames;
+    private final EnumerationNames enumerationNames;
+    private final MaskNames maskNames;
+    private final ExtensionNames extensionNames;
+    private final JsonNumbers jsonNumbers;
+    private final JsonDateTimes jsonDateTimes;
+    private final StructureTypes structureTypes;
+    private final XmlNamespace xmlNamespace;
+    private final TextReading textReading;
+    private final UnreadableAttributes unreadableAttributes;
+
+    /** Settings that say nothing: every choice is left to the next level. */
+    public Settings() {
+        this(null, null, null, null, null, null, null, null, null, null);
+    }
+
+    private Settings(TagNames tagNames, EnumerationNames enumerationNames, MaskNames maskNames,
+            ExtensionNames extensionNames, JsonNumbers jsonNumbers, JsonDateTimes jsonDateTimes,
+            StructureTypes structureTypes, XmlNamespace xmlNamespace, TextReading textReading,
+            UnreadableAttributes unreadableAttributes) {
+        this.tagNames = tagNames;
+        this.enumerationNames = enumerationNames;
+        this.maskNames = maskNames;
+        this.extensionNames = extensionNames;
+        this.jsonNumbers = jsonNumbers;
+        this.jsonDateTimes = jsonDateTimes;
+        this.structureTypes = structureTypes;
+        this.xmlNamespace = xmlNamespace;
+        this.textReading = textReading;
+        this.unreadableAttributes = unreadableAttributes;
+    }
+
+    /**
+     * How the tags of KMIP are written in JSON and XML.
+     *
+     * @return how, or null if these settings say nothing about it
+     */
+    public TagNames tagNames() {
+        return tagNames;
+    }
+
+    /**
+     * These settings, saying how the tags of KMIP are written.
+     *
+     * @param names how, or null to say nothing
+     * @return new settings
+     */
+    public Settings tagNames(TagNames names) {
+        return new Settings(names, enumerationNames, maskNames, extensionNames, jsonNumbers, jsonDateTimes,
+            structureTypes, xmlNamespace, textReading, unreadableAttributes);
+    }
+
+    /**
+     * How the values of enumerations are written in JSON and XML.
+     *
+     * @return how, or null if these settings say nothing about it
+     */
+    public EnumerationNames enumerationNames() {
+        return enumerationNames;
+    }
+
+    /**
+     * These settings, saying how the values of enumerations are written.
+     *
+     * @param names how, or null to say nothing
+     * @return new settings
+     */
+    public Settings enumerationNames(EnumerationNames names) {
+        return new Settings(tagNames, names, maskNames, extensionNames, jsonNumbers, jsonDateTimes,
+            structureTypes, xmlNamespace, textReading, unreadableAttributes);
+    }
+
+    /**
+     * How masks are written in JSON and XML.
+     *
+     * @return how, or null if these settings say nothing about it
+     */
+    public MaskNames maskNames() {
+        return maskNames;
+    }
+
+    /**
+     * These settings, saying how masks are written.
+     *
+     * @param names how, or null to say nothing
+     * @return new settings
+     */
+    public Settings maskNames(MaskNames names) {
+        return new Settings(tagNames, enumerationNames, names, extensionNames, jsonNumbers, jsonDateTimes,
+            structureTypes, xmlNamespace, textReading, unreadableAttributes);
+    }
+
+    /**
+     * How the items of a vendor are written in JSON and XML.
+     *
+     * @return how, or null if these settings say nothing about it
+     */
+    public ExtensionNames extensionNames() {
+        return extensionNames;
+    }
+
+    /**
+     * These settings, saying how the items of a vendor are written.
+     *
+     * @param names how, or null to say nothing
+     * @return new settings
+     */
+    public Settings extensionNames(ExtensionNames names) {
+        return new Settings(tagNames, enumerationNames, maskNames, names, jsonNumbers, jsonDateTimes,
+            structureTypes, xmlNamespace, textReading, unreadableAttributes);
+    }
+
+    /**
+     * How numbers are written in JSON.
+     *
+     * @return how, or null if these settings say nothing about it
+     */
+    public JsonNumbers jsonNumbers() {
+        return jsonNumbers;
+    }
+
+    /**
+     * These settings, saying how numbers are written in JSON.
+     *
+     * @param numbers how, or null to say nothing
+     * @return new settings
+     */
+    public Settings jsonNumbers(JsonNumbers numbers) {
+        return new Settings(tagNames, enumerationNames, maskNames, extensionNames, numbers, jsonDateTimes,
+            structureTypes, xmlNamespace, textReading, unreadableAttributes);
+    }
+
+    /**
+     * How Date-Time values are written in JSON.
+     *
+     * @return how, or null if these settings say nothing about it
+     */
+    public JsonDateTimes jsonDateTimes() {
+        return jsonDateTimes;
+    }
+
+    /**
+     * These settings, saying how Date-Time values are written in JSON.
+     *
+     * @param dateTimes how, or null to say nothing
+     * @return new settings
+     */
+    public Settings jsonDateTimes(JsonDateTimes dateTimes) {
+        return new Settings(tagNames, enumerationNames, maskNames, extensionNames, jsonNumbers, dateTimes,
+            structureTypes, xmlNamespace, textReading, unreadableAttributes);
+    }
+
+    /**
+     * Whether structures are written with their type in JSON and XML.
+     *
+     * @return whether, or null if these settings say nothing about it
+     */
+    public StructureTypes structureTypes() {
+        return structureTypes;
+    }
+
+    /**
+     * These settings, saying whether structures are written with their type.
+     *
+     * @param types whether, or null to say nothing
+     * @return new settings
+     */
+    public Settings structureTypes(StructureTypes types) {
+        return new Settings(tagNames, enumerationNames, maskNames, extensionNames, jsonNumbers, jsonDateTimes,
+            types, xmlNamespace, textReading, unreadableAttributes);
+    }
+
+    /**
+     * Whether an XML message is in KMIP's namespace.
+     *
+     * @return whether, or null if these settings say nothing about it
+     */
+    public XmlNamespace xmlNamespace() {
+        return xmlNamespace;
+    }
+
+    /**
+     * These settings, saying whether an XML message is in KMIP's namespace.
+     *
+     * @param namespace whether, or null to say nothing
+     * @return new settings
+     */
+    public Settings xmlNamespace(XmlNamespace namespace) {
+        return new Settings(tagNames, enumerationNames, maskNames, extensionNames, jsonNumbers, jsonDateTimes,
+            structureTypes, namespace, textReading, unreadableAttributes);
+    }
+
+    /**
+     * How strictly a response in JSON or XML is read.
+     *
+     * @return how, or null if these settings say nothing about it
+     */
+    public TextReading textReading() {
+        return textReading;
+    }
+
+    /**
+     * These settings, saying how strictly a response in JSON or XML is read.
+     *
+     * @param reading how, or null to say nothing
+     * @return new settings
+     */
+    public Settings textReading(TextReading reading) {
+        return new Settings(tagNames, enumerationNames, maskNames, extensionNames, jsonNumbers, jsonDateTimes,
+            structureTypes, xmlNamespace, reading, unreadableAttributes);
+    }
+
+    /**
+     * What to do with an attribute of a response that cannot be read.
+     *
+     * @return what, or null if these settings say nothing about it
+     */
+    public UnreadableAttributes unreadableAttributes() {
+        return unreadableAttributes;
+    }
+
+    /**
+     * These settings, saying what to do with an attribute that cannot be read.
+     *
+     * @param what what, or null to say nothing
+     * @return new settings
+     */
+    public Settings unreadableAttributes(UnreadableAttributes what) {
+        return new Settings(tagNames, enumerationNames, maskNames, extensionNames, jsonNumbers, jsonDateTimes,
+            structureTypes, xmlNamespace, textReading, what);
+    }
+
+    /**
+     * These settings, and those of {@code fallback} for what these do not
+     * say: a call's over its connection's, for instance.
+     *
+     * <pre>{@code
+     * Settings call = new Settings().maskNames(MaskNames.NUMBER);
+     * Settings connection = new Settings().maskNames(MaskNames.BY_NAME).tagNames(TagNames.HEXADECIMAL);
+     * Settings used = call.or(connection);   // maskNames NUMBER, tagNames HEXADECIMAL
+     * }</pre>
+     *
+     * @param fallback what applies where these say nothing
+     * @return new settings
+     */
+    public Settings or(Settings fallback) {
+        Objects.requireNonNull(fallback, "fallback");
+        return new Settings(
+            tagNames != null ? tagNames : fallback.tagNames,
+            enumerationNames != null ? enumerationNames : fallback.enumerationNames,
+            maskNames != null ? maskNames : fallback.maskNames,
+            extensionNames != null ? extensionNames : fallback.extensionNames,
+            jsonNumbers != null ? jsonNumbers : fallback.jsonNumbers,
+            jsonDateTimes != null ? jsonDateTimes : fallback.jsonDateTimes,
+            structureTypes != null ? structureTypes : fallback.structureTypes,
+            xmlNamespace != null ? xmlNamespace : fallback.xmlNamespace,
+            textReading != null ? textReading : fallback.textReading,
+            unreadableAttributes != null ? unreadableAttributes : fallback.unreadableAttributes);
+    }
+
+    /** A {@code kmip_settings} that says what these do. */
+    MemorySegment write(Marshal marshal) {
+        MemorySegment c = marshal.allocate(Structs.KMIP_SETTINGS);
+        c.set(JAVA_LONG, SIZE, Structs.KMIP_SETTINGS.byteSize());
+        c.set(JAVA_INT, TAG_NAMES, tagNames == null ? 0 : tagNames.number());
+        c.set(JAVA_INT, ENUMERATION_NAMES, enumerationNames == null ? 0 : enumerationNames.number());
+        c.set(JAVA_INT, MASK_NAMES, maskNames == null ? 0 : maskNames.number());
+        c.set(JAVA_INT, EXTENSION_NAMES, extensionNames == null ? 0 : extensionNames.number());
+        c.set(JAVA_INT, JSON_NUMBERS, jsonNumbers == null ? 0 : jsonNumbers.number());
+        c.set(JAVA_INT, JSON_DATE_TIMES, jsonDateTimes == null ? 0 : jsonDateTimes.number());
+        c.set(JAVA_INT, STRUCTURE_TYPES, structureTypes == null ? 0 : structureTypes.number());
+        c.set(JAVA_INT, XML_NAMESPACE, xmlNamespace == null ? 0 : xmlNamespace.number());
+        c.set(JAVA_INT, TEXT_READING, textReading == null ? 0 : textReading.number());
+        c.set(JAVA_INT, UNREADABLE_ATTRIBUTES, unreadableAttributes == null ? 0 : unreadableAttributes.number());
+        return c;
+    }
+
+    /** An empty {@code kmip_settings} for the library to fill, its size set. */
+    static MemorySegment empty(Marshal marshal) {
+        MemorySegment c = marshal.allocate(Structs.KMIP_SETTINGS);
+        c.set(JAVA_LONG, SIZE, Structs.KMIP_SETTINGS.byteSize());
+        return c;
+    }
+
+    /** What a {@code kmip_settings} the library filled says. */
+    static Settings read(MemorySegment c) {
+        int tag = c.get(JAVA_INT, TAG_NAMES);
+        int enumeration = c.get(JAVA_INT, ENUMERATION_NAMES);
+        int mask = c.get(JAVA_INT, MASK_NAMES);
+        int extension = c.get(JAVA_INT, EXTENSION_NAMES);
+        int numbers = c.get(JAVA_INT, JSON_NUMBERS);
+        int dateTimes = c.get(JAVA_INT, JSON_DATE_TIMES);
+        int types = c.get(JAVA_INT, STRUCTURE_TYPES);
+        int namespace = c.get(JAVA_INT, XML_NAMESPACE);
+        int reading = c.get(JAVA_INT, TEXT_READING);
+        int unreadable = c.get(JAVA_INT, UNREADABLE_ATTRIBUTES);
+        return new Settings(
+            tag == 0 ? null : TagNames.of(tag),
+            enumeration == 0 ? null : EnumerationNames.of(enumeration),
+            mask == 0 ? null : MaskNames.of(mask),
+            extension == 0 ? null : ExtensionNames.of(extension),
+            numbers == 0 ? null : JsonNumbers.of(numbers),
+            dateTimes == 0 ? null : JsonDateTimes.of(dateTimes),
+            types == 0 ? null : StructureTypes.of(types),
+            namespace == 0 ? null : XmlNamespace.of(namespace),
+            reading == 0 ? null : TextReading.of(reading),
+            unreadable == 0 ? null : UnreadableAttributes.of(unreadable));
+    }
+
+    @Override
+    public boolean equals(Object other) {
+        return other instanceof Settings that
+            && tagNames == that.tagNames
+            && enumerationNames == that.enumerationNames
+            && maskNames == that.maskNames
+            && extensionNames == that.extensionNames
+            && jsonNumbers == that.jsonNumbers
+            && jsonDateTimes == that.jsonDateTimes
+            && structureTypes == that.structureTypes
+            && xmlNamespace == that.xmlNamespace
+            && textReading == that.textReading
+            && unreadableAttributes == that.unreadableAttributes;
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(tagNames, enumerationNames, maskNames, extensionNames, jsonNumbers, jsonDateTimes,
+            structureTypes, xmlNamespace, textReading, unreadableAttributes);
+    }
+
+    /** What these settings say, leaving out what they do not: {@code Settings[maskNames=NUMBER]}. */
+    @Override
+    public String toString() {
+        return Show.structure("Settings",
+            "tagNames", tagNames,
+            "enumerationNames", enumerationNames,
+            "maskNames", maskNames,
+            "extensionNames", extensionNames,
+            "jsonNumbers", jsonNumbers,
+            "jsonDateTimes", jsonDateTimes,
+            "structureTypes", structureTypes,
+            "xmlNamespace", xmlNamespace,
+            "textReading", textReading,
+            "unreadableAttributes", unreadableAttributes);
+    }
+}

@@ -1,8 +1,8 @@
 # Every setting
 
 Part of the [Go guide](../go.md). Every field of `Options`, `Retry`,
-`Vendor`, `Profile`, `CallOptions`, `Batch`, `ListenerOptions` and
-`Naming`, with its default.
+`Vendor`, `Profile`, `Settings`, `CallOptions`, `Batch`, `ListenerOptions`
+and `Naming`, with its default.
 The settings and their defaults are the same in every language:
 [configuration.md](../configuration.md) says what each decides and when to
 change it, with the Rust names; this page is how Go spells them. A test of
@@ -155,10 +155,72 @@ A `Profile`:
 | `Product` | none: required | The product: `"Cosmian KMS"`, in any case. |
 | `Version` | none: required | Its version: `"5.30.0"`. A version the profile was not prepared for is an error. |
 
-`kmipkit.FindProfile(product, version)` makes one, or fails with
+`kmipkit.FindProfile(product, version)` makes one, with the product as
+the library names it (`"Cosmian KMS"` for `"cosmian_kms"`), or fails with
 `StatusInvalidArgument` and a message that names the versions the profile
 knows; a `Profile` written by hand fails the same way when the client is
 made. `profile.String()` is `"Cosmian KMS 5.30.0"`.
+
+`kmipkit.Profiles()` lists every profile the library has, and each says
+what it sets and why:
+
+| `Profile` method | What it gives |
+|---|---|
+| `Name()` | The name of its function in Rust, which `FindProfile` also accepts: `"cosmian_kms"`. |
+| `Vendor()` | The `*Vendor` the connection is told, at the profile's version; `nil` if the library has no extensions of the product. |
+| `Entries()` | A `ProfileEntry` per setting: `Setting` (`"mask_names"`), `Value` (the constant of the setting's own type, `MaskNamesNumber`), `Since` and `Until` (the versions that need it; `Until` is `""` for every later one the profile knows), and `Note`, a `ProfileNote` with why: `Date`, `Change`, `Reason`, `Standard`, `Tested`. |
+| `Settings()` | What it sets, as `Settings`, 0 where it says nothing. |
+| `Negotiation()` | What it says of the agreement on the version, 0 if nothing. |
+
+For a `Profile` the library does not have (one written by hand), each is
+the zero value: `FindProfile` says why.
+
+```go
+func showProfiles() {
+	for _, profile := range kmipkit.Profiles() {
+		fmt.Println(profile)
+		for _, entry := range profile.Entries() {
+			fmt.Printf("  %s = %v (%s): %s\n", entry.Setting, entry.Value, entry.Note.Date, entry.Note.Reason)
+		}
+	}
+}
+```
+
+## Settings as one value
+
+`Settings` holds the ten settings that a connection, a call and a batch
+share, with the same names and types as the fields of `Options` (all but
+`Negotiation`, which belongs to the connection): for a program that reads
+them from its configuration. 0 says nothing.
+
+| `Settings` | Default | What it decides |
+|---|---|---|
+| `TagNames` | 0: nothing said | As the field of `Options`. |
+| `EnumerationNames` | 0 | The same. |
+| `MaskNames` | 0 | The same. |
+| `ExtensionNames` | 0 | The same. |
+| `JSONNumbers` | 0 | The same. |
+| `JSONDateTimes` | 0 | The same. |
+| `StructureTypes` | 0 | The same. |
+| `XMLNamespace` | 0 | The same. |
+| `TextReading` | 0 | The same. |
+| `UnreadableAttributes` | 0 | The same. |
+
+`options.SetSettings(s)`, `callOptions.SetSettings(s)` and
+`batch.SetSettings(s)` set the fields `s` says over what they said; what
+`s` does not say stays. `s.Or(fallback)` is `s`, and `fallback` for what
+`s` does not say: `call.Or(connection)` is what a call uses.
+
+```go
+func fromConfiguration(options *kmipkit.Options, configured kmipkit.Settings) {
+	// What the configuration says, over what the program set.
+	options.SetSettings(configured)
+	// A call that writes masks as numbers, and the rest as configured.
+	call := &kmipkit.CallOptions{}
+	call.SetSettings(kmipkit.Settings{MaskNames: kmipkit.MaskNamesNumber}.Or(configured))
+	_ = call
+}
+```
 
 A `Vendor`:
 
@@ -184,18 +246,31 @@ system's authorities. Finding the native library is the build's business
 
 ## Changing a client that is connected
 
-Four settings can change after `Connect` (of the settings of the table
-above, only `UnreadableAttributes`; for the others, a call can say
-otherwise, [below](#a-call)):
+What can change after `Connect`:
 
 | `Client` | |
 |---|---|
+| `SetSettings(settings)` | The settings of the [table above](#how-the-library-behaves-with-a-server) but `Negotiation`, as one `Settings`: what it says over what the client had; a field that is 0 stays as it was. A call or a batch still comes first ([below](#a-call)). |
+| `Settings()` | The connection's settings now: what it was told, and its profile's where it was told nothing; 0 where neither says anything, the standard. |
+| `SetUnreadableAttributes(choice)` | As the option. |
 | `AddCredential(item)` | One more credential sent with every request from now on. |
 | `AddVendor(vendor)` | One more product the server is. |
-| `SetUnreadableAttributes(choice)` | As the option. |
 | `SetTrace(func)` | Another trace function, or `nil` for none. |
 
-On a client lent by a `Pool` they last until it is given back.
+```go
+func numbersFromNowOn(client *kmipkit.Client) error {
+	// Every request after this writes its masks as numbers.
+	return client.SetSettings(kmipkit.Settings{MaskNames: kmipkit.MaskNamesNumber})
+}
+```
+
+A `Client` makes one call at a time: a change waits for a call another
+goroutine is making on it, and applies to the calls that start after it
+returns. On a client lent by a `Pool` the changes last until `Close` gives
+it back: the pool lends the connection again as its `Options` say. A
+`Pool` and an `AsyncPool` have nothing to change once made, because all
+their goroutines share their settings: a request that needs others says so
+in its `CallOptions` (or its `Batch`), which no other request sees.
 
 ## A call
 

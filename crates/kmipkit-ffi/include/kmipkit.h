@@ -209,6 +209,15 @@ typedef struct kmip_attributes kmip_attributes;
 typedef struct kmip_client kmip_client;
 
 /**
+ * A server profile: one product at one version, and the settings that make
+ * the client work with it. The library has them all from the start and
+ * never frees them: a pointer to one (`kmip_profile_at`,
+ * `kmip_profile_find`) stays valid for as long as the program runs, from
+ * any thread.
+ */
+typedef struct kmip_profile kmip_profile;
+
+/**
  * Connections to one server shared by several threads. Unlike a client, a
  * pool can be used by many threads at once.
  */
@@ -1550,6 +1559,200 @@ typedef struct kmip_options {
 kmip_status kmip_profile_check(const char *product, const char *version, kmip_error **error);
 
 /**
+ * The settings of a connection, a call or a profile as one value: what a
+ * program reads from its configuration, gives to a client already
+ * connected (`kmip_client_set_settings`) or reads back
+ * (`kmip_client_settings`, `kmip_profile_settings`). Each field is the field
+ * of `kmip_options` and `kmip_call` of the same name, with the same
+ * constants; 0 says nothing about it, and the next level decides (a call,
+ * then the connection, then its profile, then the standard:
+ * docs/profiles.md). The agreement on the version (`negotiation`) is not
+ * here: it is made once, when the connection opens.
+ */
+typedef struct kmip_settings {
+    /**
+     * sizeof the structure.
+     */
+    size_t size;
+    /**
+     * `KMIP_TAG_NAMES_*`.
+     */
+    uint32_t tag_names;
+    /**
+     * `KMIP_ENUMERATION_NAMES_*`.
+     */
+    uint32_t enumeration_names;
+    /**
+     * `KMIP_MASK_NAMES_*`.
+     */
+    uint32_t mask_names;
+    /**
+     * `KMIP_EXTENSION_NAMES_*`.
+     */
+    uint32_t extension_names;
+    /**
+     * `KMIP_JSON_NUMBERS_*`.
+     */
+    uint32_t json_numbers;
+    /**
+     * `KMIP_JSON_DATE_TIMES_*`.
+     */
+    uint32_t json_date_times;
+    /**
+     * `KMIP_STRUCTURE_TYPES_*`.
+     */
+    uint32_t structure_types;
+    /**
+     * `KMIP_XML_NAMESPACE_*`.
+     */
+    uint32_t xml_namespace;
+    /**
+     * `KMIP_TEXT_READING_*`.
+     */
+    uint32_t text_reading;
+    /**
+     * `KMIP_UNREADABLE_ATTRIBUTES_*`.
+     */
+    uint32_t unreadable_attributes;
+} kmip_settings;
+
+/** A `kmip_settings` with nothing set. */
+#ifdef __cplusplus
+#define KMIP_SETTINGS_INIT \
+    ([] { kmip_settings value = kmip_settings(); value.size = sizeof(kmip_settings); return value; }())
+#else
+#define KMIP_SETTINGS_INIT { .size = sizeof(kmip_settings) }
+#endif
+
+/**
+ * One setting of a profile, with why the profile sets it: the fields of the
+ * note of `INTEROP` the library keeps with it (docs/interop.md). The
+ * library makes it, and every text in it, once, and never frees them; a
+ * later release may add fields at its end.
+ */
+typedef struct kmip_profile_entry {
+    /**
+     * The setting, as `kmip_options` and docs/profiles.md name it:
+     * `"mask_names"`, `"negotiation"`...
+     */
+    const char *setting;
+    /**
+     * The value the profile gives it: the constant of that setting
+     * (`KMIP_MASK_NAMES_NUMBER`).
+     */
+    uint32_t value;
+    /**
+     * The name of that value, as docs/profiles.md writes it: `"Number"`.
+     */
+    const char *value_name;
+    /**
+     * The first version of the product that needs it: `"5.30.0"`.
+     */
+    const char *since;
+    /**
+     * The last version that needs it, or null if the later ones the
+     * profile knows need it too.
+     */
+    const char *until;
+    /**
+     * When the behaviour of the server was observed, `YYYY-MM-DD`.
+     */
+    const char *date;
+    /**
+     * What the client does with the setting that it would not do without.
+     */
+    const char *change;
+    /**
+     * What the server does, as observed.
+     */
+    const char *reason;
+    /**
+     * What the specification or the KMIP Profiles say, with the section.
+     */
+    const char *standard;
+    /**
+     * The test that shows what the setting does without the server.
+     */
+    const char *tested;
+} kmip_profile_entry;
+
+/**
+ * How many profiles the library has: one per product and version it was
+ * prepared for.
+ */
+size_t kmip_profile_count(void);
+
+/**
+ * The profile at `index` (from 0 to `kmip_profile_count() - 1`), or null
+ * beyond. For a program that lists them, or shows what each sets and why.
+ */
+const kmip_profile *kmip_profile_at(size_t index);
+
+/**
+ * The profile of `product` (`"Cosmian KMS"`, in any case, or the name of
+ * its Rust function, `"cosmian_kms"`) at `version` (`"5.30.0"`), as
+ * `kmip_profile_check` finds it: `profile` receives it, or the error names
+ * the products or the versions the library knows.
+ */
+kmip_status kmip_profile_find(
+    const char *product,
+    const char *version,
+    const kmip_profile **profile_out,
+    kmip_error **error);
+
+/**
+ * The product of the profile, as people call it: `"Cosmian KMS"`. Null if
+ * `profile` is null.
+ */
+const char *kmip_profile_product(const kmip_profile *profile);
+
+/**
+ * The name of the profile's function in Rust, which `kmip_profile_find`
+ * also accepts: `"cosmian_kms"`. Null if `profile` is null.
+ */
+const char *kmip_profile_name(const kmip_profile *profile);
+
+/**
+ * The version of the product: `"5.30.0"`. Null if `profile` is null.
+ */
+const char *kmip_profile_version(const kmip_profile *profile);
+
+/**
+ * The product whose extensions a connection with this profile is told, as
+ * `kmip_vendor.product` names it (`"Cosmian KMS"`), at the profile's
+ * version; null if the library has no extensions of the product, or if
+ * `profile` is null.
+ */
+const char *kmip_profile_vendor(const kmip_profile *profile);
+
+/**
+ * How many settings the profile sets; 0 if `profile` is null.
+ */
+size_t kmip_profile_entry_count(const kmip_profile *profile);
+
+/**
+ * The setting at `index` (from 0 to `kmip_profile_entry_count - 1`), with
+ * why the profile sets it, or null beyond. It lives as long as the
+ * program.
+ */
+const kmip_profile_entry *kmip_profile_entry_at(const kmip_profile *profile, size_t index);
+
+/**
+ * Fills `settings` (from `KMIP_SETTINGS_INIT`) with what the profile sets:
+ * 0 where it says nothing.
+ */
+kmip_status kmip_profile_settings(
+    const kmip_profile *profile,
+    kmip_settings *settings,
+    kmip_error **error);
+
+/**
+ * What the profile says of the agreement on the version of KMIP
+ * (`KMIP_NEGOTIATION_*`); 0 if it says nothing, or if `profile` is null.
+ */
+uint32_t kmip_profile_negotiation(const kmip_profile *profile);
+
+/**
  * Connects to a server: TLS, and unless the options name one version, the
  * agreement on the version of KMIP. `client` receives the connection, to
  * free with `kmip_client_free`.
@@ -1598,6 +1801,35 @@ kmip_status kmip_client_add_vendor(
 kmip_status kmip_client_set_unreadable_attributes(
     kmip_client *client,
     uint32_t unreadable_attributes,
+    kmip_error **error);
+
+/**
+ * Changes the settings of the connection from now on: what `settings` says
+ * over what the client had (its `kmip_options`, their profile, and what it
+ * was told since); a field that is 0 leaves that setting as it was. A call
+ * (`kmip_call`) still comes before them. They apply to the requests that
+ * start after this returns, and to the connections the client opens again.
+ *
+ * Like every function that takes a client, not while another thread uses
+ * it. On a client of a pool (`kmip_pool_get`) they last until it is freed:
+ * the pool lends the connection again with its own options. A pool, and
+ * an asynchronous pool, have no settings to change once made: their
+ * threads share them; a request that needs others says so in its
+ * `kmip_call`.
+ */
+kmip_status kmip_client_set_settings(
+    kmip_client *client,
+    const kmip_settings *settings,
+    kmip_error **error);
+
+/**
+ * Fills `settings` (from `KMIP_SETTINGS_INIT`) with the settings of the
+ * connection: what it was told, and what its profile says where it was not
+ * told anything; 0 where neither says anything, which is the standard.
+ */
+kmip_status kmip_client_settings(
+    kmip_client *client,
+    kmip_settings *settings,
     kmip_error **error);
 
 /**

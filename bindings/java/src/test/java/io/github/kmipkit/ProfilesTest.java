@@ -276,8 +276,10 @@ class ProfilesTest {
         assertEquals("5.30.0", profile.version());
         assertEquals("Cosmian KMS 5.30.0", profile.toString());
         assertEquals(profile, Profile.find("Cosmian KMS", "5.30.0"));
-        // By the name of its function in Rust, as a configuration may say it.
-        assertEquals("cosmian_kms", Profile.find("cosmian_kms", "5.30.0").product());
+        // By the name of its function in Rust, as a configuration may say it:
+        // the same profile, with the product's own name.
+        assertEquals(profile, Profile.find("cosmian_kms", "5.30.0"));
+        assertEquals("Cosmian KMS", Profile.find("cosmian_kms", "5.30.0").product());
 
         KmipException newer = assertThrows(KmipException.class, () -> Profile.find("Cosmian KMS", "5.31.0"));
         assertEquals(ErrorKind.INVALID_ARGUMENT, newer.kind());
@@ -300,6 +302,106 @@ class ProfilesTest {
         }
         assertEquals(Negotiation.ONLY_REFUSALS, Negotiation.of(Abi.NEGOTIATION_ONLY_REFUSALS));
         assertThrows(IllegalArgumentException.class, () -> TextReading.of(7));
+    }
+
+    @Test
+    void everyProfileWithWhatItSetsAndWhy() {
+        List<Profile> all = Profile.all();
+        assertFalse(all.isEmpty());
+        Profile cosmian = Profile.find("Cosmian KMS", "5.30.0");
+        assertTrue(all.contains(cosmian), all.toString());
+        assertEquals("cosmian_kms", cosmian.name());
+        assertEquals(Vendor.of(Cosmian.PRODUCT, 5, 30, 0), cosmian.vendor());
+        assertEquals(Negotiation.UNREADABLE_IS_REFUSAL, cosmian.negotiation());
+
+        List<Profile.Entry> entries = cosmian.entries();
+        Profile.Entry masks = entries.stream().filter(e -> e.setting().equals("mask_names")).findFirst().orElseThrow();
+        assertEquals(MaskNames.NUMBER, masks.value());
+        assertEquals("5.30.0", masks.since());
+        assertEquals(null, masks.until());
+        assertTrue(masks.note().date().matches("\\d{4}-\\d{2}-\\d{2}"), masks.note().date());
+        assertTrue(masks.note().reason().contains("K2"), masks.note().reason());
+        assertNotNull(masks.note().change());
+        assertNotNull(masks.note().standard());
+        assertNotNull(masks.note().tested());
+        assertTrue(entries.stream().anyMatch(e -> e.value() == Negotiation.UNREADABLE_IS_REFUSAL));
+
+        Settings settings = cosmian.settings();
+        assertEquals(MaskNames.NUMBER, settings.maskNames());
+        assertEquals(EnumerationNames.HEXADECIMAL, settings.enumerationNames());
+        assertEquals(UnreadableAttributes.KEEP, settings.unreadableAttributes());
+        assertEquals(null, settings.tagNames());
+    }
+
+    @Test
+    void settingsAreOneValue() {
+        Settings call = new Settings().maskNames(MaskNames.NUMBER);
+        Settings connection = new Settings().maskNames(MaskNames.BY_NAME).tagNames(TagNames.HEXADECIMAL);
+        Settings used = call.or(connection);
+        assertEquals(MaskNames.NUMBER, used.maskNames());
+        assertEquals(TagNames.HEXADECIMAL, used.tagNames());
+        assertEquals(null, used.jsonNumbers());
+        // Immutable: a wither makes a new value.
+        assertEquals(null, new Settings().maskNames());
+        assertEquals(new Settings().maskNames(MaskNames.NUMBER), call);
+        assertEquals(new Settings().maskNames(MaskNames.NUMBER).hashCode(), call.hashCode());
+        assertEquals("Settings[maskNames=NUMBER]", call.toString());
+        assertEquals("Settings[]", new Settings().toString());
+        // Given to options and calls, it sets what it says over what was set.
+        ClientOptions options = new ClientOptions().host("kms").tagNames(TagNames.HEXADECIMAL).settings(call);
+        assertTrue(options.toString().contains("maskNames=NUMBER"), options.toString());
+        assertTrue(options.toString().contains("tagNames=HEXADECIMAL"), options.toString());
+        String shown = new Call().jsonNumbers(JsonNumbers.HEXADECIMAL).settings(call).toString();
+        assertTrue(shown.contains("maskNames=NUMBER") && shown.contains("jsonNumbers=HEXADECIMAL"), shown);
+    }
+
+    @Test
+    void settingsGivenToAConnectedClientApplyToTheCallsAfter() {
+        TestServer test = TestServer.get();
+        try (Client client = Client.connect(test.echoOptions(Encoding.JSON))) {
+            assertEquals(new Settings(), client.settings());
+            client.setSettings(new Settings().maskNames(MaskNames.NUMBER));
+            // A call that says nothing writes as the connection now says.
+            contains(sent(client, null), NUMBERS);
+            // What a setting does not say stays.
+            client.setSettings(new Settings().enumerationNames(EnumerationNames.HEXADECIMAL));
+            String sent = sent(client, null);
+            contains(sent, NUMBERS);
+            contains(sent, HEXADECIMAL);
+            assertEquals(new Settings().maskNames(MaskNames.NUMBER).enumerationNames(EnumerationNames.HEXADECIMAL),
+                client.settings());
+            // A call still comes first.
+            contains(sent(client, new Call().maskNames(MaskNames.BY_NAME)), NAMES);
+        }
+        // The profile's are the connection's where it was told nothing.
+        try (Client client = Client.connect(test.echoOptions(Encoding.JSON)
+                .profile(Profile.find("Cosmian KMS", "5.30.0")).maskNames(MaskNames.BY_NAME))) {
+            Settings settings = client.settings();
+            assertEquals(MaskNames.BY_NAME, settings.maskNames());
+            assertEquals(EnumerationNames.HEXADECIMAL, settings.enumerationNames());
+        }
+        // On a client of a pool, until it goes back.
+        try (Pool pool = Pool.open(test.echoOptions(Encoding.JSON), 1)) {
+            try (Client lent = pool.get()) {
+                lent.setSettings(new Settings().maskNames(MaskNames.NUMBER));
+                contains(sent(lent, null), NUMBERS);
+            }
+            try (Client lent = pool.get()) {
+                assertEquals(null, lent.settings().maskNames());
+                contains(sent(lent, null), NAMES);
+            }
+        }
+    }
+
+    @Test
+    void aBatchTakesSettingsAsOneValue() {
+        TestServer test = TestServer.get();
+        try (Client client = Client.connect(test.echoOptions(Encoding.JSON));
+             Batch batch = client.batch().settings(new Settings().maskNames(MaskNames.NUMBER))) {
+            Receipt<CreateResponse> receipt = batch.add(create());
+            BatchResults results = batch.send();
+            contains(echoed(() -> results.get(receipt)), NUMBERS);
+        }
     }
 
     @Test

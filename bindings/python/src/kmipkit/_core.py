@@ -3,11 +3,25 @@ request is sent with, and the base classes of requests and responses."""
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar, Generic, TypeAlias, TypeVar
 
-from .constants import DataKind, IdKind
+from .constants import (
+    DataKind,
+    EnumerationNames,
+    ExtensionNames,
+    IdKind,
+    JsonDateTimes,
+    JsonNumbers,
+    MaskNames,
+    StructureTypes,
+    TagNames,
+    TextReading,
+    UnreadableAttributes,
+    XmlNamespace,
+)
 
 if TYPE_CHECKING:
     from .item import Item
@@ -133,6 +147,11 @@ class Call:
     text_reading: int = 0
     unreadable_attributes: int = 0
 
+    def with_settings(self, settings: Settings) -> Call:
+        """A copy of this call with what `settings` says over its own
+        settings; what `settings` leaves at 0 stays as it was."""
+        return dataclasses.replace(self, **_given(settings))
+
 
 #: The settings a call, and a batch, can give: the fields of `kmip_call` of
 #: the same names.
@@ -148,6 +167,85 @@ CALL_SETTINGS = (
     "text_reading",
     "unreadable_attributes",
 )
+
+#: The constants of each setting: what a value read from the library becomes.
+SETTING_TYPES: dict[str, type[Any]] = {
+    "tag_names": TagNames,
+    "enumeration_names": EnumerationNames,
+    "mask_names": MaskNames,
+    "extension_names": ExtensionNames,
+    "json_numbers": JsonNumbers,
+    "json_date_times": JsonDateTimes,
+    "structure_types": StructureTypes,
+    "xml_namespace": XmlNamespace,
+    "text_reading": TextReading,
+    "unreadable_attributes": UnreadableAttributes,
+}
+
+
+@dataclass(frozen=True, kw_only=True)
+class Settings:
+    """The settings of a connection, a call or a profile as one value
+    (`kmip_settings` in C): what a program reads from its configuration,
+    gives to a client already connected (`Client.set_settings`), or reads
+    back (`Client.settings`, `Profile.settings`).
+
+    Each field is the field of `Options` and `Call` of the same name, with
+    the same values; 0 says nothing about it, and the next level decides (a
+    call, then the connection, then its profile, then the standard:
+    docs/profiles.md in the repository). `negotiation` is not here: the
+    version is agreed once, when the connection opens (`Options.negotiation`).
+
+        numbers = Settings(mask_names=MaskNames.NUMBER)
+        options = options.with_settings(numbers)
+
+    Attributes:
+        tag_names: `TagNames`.
+        enumeration_names: `EnumerationNames`.
+        mask_names: `MaskNames`.
+        extension_names: `ExtensionNames`.
+        json_numbers: `JsonNumbers`.
+        json_date_times: `JsonDateTimes`.
+        structure_types: `StructureTypes`.
+        xml_namespace: `XmlNamespace`.
+        text_reading: `TextReading`.
+        unreadable_attributes: `UnreadableAttributes`.
+    """
+
+    tag_names: int = 0
+    enumeration_names: int = 0
+    mask_names: int = 0
+    extension_names: int = 0
+    json_numbers: int = 0
+    json_date_times: int = 0
+    structure_types: int = 0
+    xml_namespace: int = 0
+    text_reading: int = 0
+    unreadable_attributes: int = 0
+
+    def or_(self, fallback: Settings) -> Settings:
+        """These settings, and those of `fallback` for what these do not
+        say (`Settings::or` in Rust): a call's settings over a connection's."""
+        if not isinstance(fallback, Settings):
+            raise TypeError(f"expected Settings, not {type(fallback).__name__}")
+        return dataclasses.replace(fallback, **_given(self))
+
+
+def _given(settings: Settings) -> dict[str, Any]:
+    """What `settings` says: its fields that are not 0."""
+    if not isinstance(settings, Settings):
+        raise TypeError(f"expected Settings, not {type(settings).__name__}")
+    return {name: value for name in CALL_SETTINGS if (value := getattr(settings, name))}
+
+
+def read_settings(c: Any) -> Settings:
+    """The `Settings` of a `kmip_settings` the library filled: each value
+    as its constant, 0 where nothing is said."""
+    values: dict[str, int] = {}
+    for name in CALL_SETTINGS:
+        value = int(getattr(c, name))
+        values[name] = SETTING_TYPES[name](value) if value else 0
+    return Settings(**values)
 
 
 _R = TypeVar("_R", bound="Response")

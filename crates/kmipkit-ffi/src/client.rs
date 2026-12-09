@@ -4,6 +4,7 @@
 use std::ffi::{CString, c_char, c_void};
 use std::io;
 use std::ptr;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use kmipkit::client::{
@@ -606,6 +607,365 @@ pub unsafe extern "C" fn kmip_profile_check(
     })
 }
 
+/// The settings of a connection, a call or a profile as one value: what a
+/// program reads from its configuration, gives to a client already
+/// connected (`kmip_client_set_settings`) or reads back
+/// (`kmip_client_settings`, `kmip_profile_settings`). Each field is the field
+/// of `kmip_options` and `kmip_call` of the same name, with the same
+/// constants; 0 says nothing about it, and the next level decides (a call,
+/// then the connection, then its profile, then the standard:
+/// docs/profiles.md). The agreement on the version (`negotiation`) is not
+/// here: it is made once, when the connection opens.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct kmip_settings {
+    /// sizeof the structure.
+    pub size: usize,
+    /// `KMIP_TAG_NAMES_*`.
+    pub tag_names: u32,
+    /// `KMIP_ENUMERATION_NAMES_*`.
+    pub enumeration_names: u32,
+    /// `KMIP_MASK_NAMES_*`.
+    pub mask_names: u32,
+    /// `KMIP_EXTENSION_NAMES_*`.
+    pub extension_names: u32,
+    /// `KMIP_JSON_NUMBERS_*`.
+    pub json_numbers: u32,
+    /// `KMIP_JSON_DATE_TIMES_*`.
+    pub json_date_times: u32,
+    /// `KMIP_STRUCTURE_TYPES_*`.
+    pub structure_types: u32,
+    /// `KMIP_XML_NAMESPACE_*`.
+    pub xml_namespace: u32,
+    /// `KMIP_TEXT_READING_*`.
+    pub text_reading: u32,
+    /// `KMIP_UNREADABLE_ATTRIBUTES_*`.
+    pub unreadable_attributes: u32,
+}
+
+impl kmip_settings {
+    fn numbers(&self) -> SettingNumbers {
+        SettingNumbers {
+            tag_names: self.tag_names,
+            enumeration_names: self.enumeration_names,
+            mask_names: self.mask_names,
+            extension_names: self.extension_names,
+            json_numbers: self.json_numbers,
+            json_date_times: self.json_date_times,
+            structure_types: self.structure_types,
+            xml_namespace: self.xml_namespace,
+            text_reading: self.text_reading,
+            unreadable_attributes: self.unreadable_attributes,
+        }
+    }
+
+    /// The numbers of `settings`: 0 for what they do not say.
+    fn of(settings: &Settings) -> kmip_settings {
+        // The first of the two choices of each is 1, the second 2.
+        fn number<T: PartialEq>(value: Option<T>, first: T) -> u32 {
+            match value {
+                None => 0,
+                Some(value) if value == first => 1,
+                Some(_) => 2,
+            }
+        }
+        kmip_settings {
+            size: size_of::<kmip_settings>(),
+            tag_names: number(settings.tag_names, TagNames::ByName),
+            enumeration_names: number(settings.enumeration_names, EnumerationNames::ByName),
+            mask_names: number(settings.mask_names, MaskNames::ByName),
+            extension_names: number(settings.extension_names, ExtensionNames::ByName),
+            json_numbers: number(settings.json_numbers, JsonNumbers::Number),
+            json_date_times: number(settings.json_date_times, JsonDateTimes::Text),
+            structure_types: number(settings.structure_types, StructureTypes::Omitted),
+            xml_namespace: number(settings.xml_namespace, XmlNamespace::Omitted),
+            text_reading: number(settings.text_reading, TextReading::Lenient),
+            unreadable_attributes: number(
+                settings.unreadable_attributes,
+                UnreadableAttributes::Fail,
+            ),
+        }
+    }
+}
+
+/// A server profile: one product at one version, and the settings that make
+/// the client work with it. The library has them all from the start and
+/// never frees them: a pointer to one (`kmip_profile_at`,
+/// `kmip_profile_find`) stays valid for as long as the program runs, from
+/// any thread.
+pub struct kmip_profile {
+    profile: profiles::Profile,
+    version: CString,
+    entries: Vec<kmip_profile_entry>,
+    /// The versions the entries point to.
+    _texts: Vec<CString>,
+}
+
+// SAFETY: what the pointers of its entries point to is text that is never
+// freed nor changed.
+unsafe impl Send for kmip_profile {}
+// SAFETY: as above; nothing in it changes after it is made.
+unsafe impl Sync for kmip_profile {}
+
+/// One setting of a profile, with why the profile sets it: the fields of the
+/// note of `INTEROP` the library keeps with it (docs/interop.md). The
+/// library makes it, and every text in it, once, and never frees them; a
+/// later release may add fields at its end.
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct kmip_profile_entry {
+    /// The setting, as `kmip_options` and docs/profiles.md name it:
+    /// `"mask_names"`, `"negotiation"`...
+    pub setting: *const c_char,
+    /// The value the profile gives it: the constant of that setting
+    /// (`KMIP_MASK_NAMES_NUMBER`).
+    pub value: u32,
+    /// The name of that value, as docs/profiles.md writes it: `"Number"`.
+    pub value_name: *const c_char,
+    /// The first version of the product that needs it: `"5.30.0"`.
+    pub since: *const c_char,
+    /// The last version that needs it, or null if the later ones the
+    /// profile knows need it too.
+    pub until: *const c_char,
+    /// When the behaviour of the server was observed, `YYYY-MM-DD`.
+    pub date: *const c_char,
+    /// What the client does with the setting that it would not do without.
+    pub change: *const c_char,
+    /// What the server does, as observed.
+    pub reason: *const c_char,
+    /// What the specification or the KMIP Profiles say, with the section.
+    pub standard: *const c_char,
+    /// The test that shows what the setting does without the server.
+    pub tested: *const c_char,
+}
+
+/// The number of a setting of a profile (1 the first choice, 2 the second)
+/// and the name of that value.
+fn setting_number(setting: profiles::Setting) -> (u32, &'static str) {
+    use profiles::Setting as S;
+    fn pick<T: PartialEq>(
+        value: T,
+        first: (T, &'static str),
+        second: &'static str,
+    ) -> (u32, &'static str) {
+        if value == first.0 {
+            (1, first.1)
+        } else {
+            (2, second)
+        }
+    }
+    match setting {
+        S::TagNames(v) => pick(v, (TagNames::ByName, "ByName"), "Hexadecimal"),
+        S::EnumerationNames(v) => pick(v, (EnumerationNames::ByName, "ByName"), "Hexadecimal"),
+        S::MaskNames(v) => pick(v, (MaskNames::ByName, "ByName"), "Number"),
+        S::ExtensionNames(v) => pick(v, (ExtensionNames::ByName, "ByName"), "Hexadecimal"),
+        S::JsonNumbers(v) => pick(v, (JsonNumbers::Number, "Number"), "Hexadecimal"),
+        S::JsonDateTimes(v) => pick(v, (JsonDateTimes::Text, "Text"), "Hexadecimal"),
+        S::StructureTypes(v) => pick(v, (StructureTypes::Omitted, "Omitted"), "Written"),
+        S::XmlNamespace(v) => pick(v, (XmlNamespace::Omitted, "Omitted"), "Written"),
+        S::TextReading(v) => pick(v, (TextReading::Lenient, "Lenient"), "Strict"),
+        S::UnreadableAttributes(v) => pick(v, (UnreadableAttributes::Fail, "Fail"), "Keep"),
+        S::Negotiation(v) => pick(
+            v,
+            (Negotiation::UnreadableIsRefusal, "UnreadableIsRefusal"),
+            "OnlyRefusals",
+        ),
+        // A setting newer than this code: none it does not know is made.
+        _ => (0, ""),
+    }
+}
+
+impl kmip_profile {
+    fn new(profile: profiles::Profile) -> kmip_profile {
+        let mut texts = Vec::new();
+        // The text's bytes are on the heap: the pointer stays as the list
+        // grows.
+        let mut keep = |text: String| {
+            let text = memory::c_string(&text);
+            let pointer = text.as_ptr();
+            texts.push(text);
+            pointer
+        };
+        let entries = profile
+            .entries()
+            .map(|entry| {
+                let (value, value_name) = setting_number(entry.setting);
+                let note = &entry.note;
+                kmip_profile_entry {
+                    setting: memory::static_text(entry.setting.name()),
+                    value,
+                    value_name: memory::static_text(value_name),
+                    since: keep(entry.since.to_string()),
+                    until: entry
+                        .until
+                        .map_or(ptr::null(), |until| keep(until.to_string())),
+                    date: memory::static_text(note.date),
+                    change: memory::static_text(note.change),
+                    reason: memory::static_text(note.reason),
+                    standard: memory::static_text(note.standard),
+                    tested: memory::static_text(note.tested),
+                }
+            })
+            .collect();
+        kmip_profile {
+            version: memory::c_string(&profile.version().to_string()),
+            profile,
+            entries,
+            _texts: texts,
+        }
+    }
+}
+
+/// Every profile of the library, product by product and version by version.
+fn all_profiles() -> &'static [kmip_profile] {
+    static ALL: OnceLock<Vec<kmip_profile>> = OnceLock::new();
+    ALL.get_or_init(|| {
+        let mut all = Vec::new();
+        for table in profiles::ALL {
+            for version in table.versions {
+                if let Ok(profile) = table.at(&version.to_string()) {
+                    all.push(kmip_profile::new(profile));
+                }
+            }
+        }
+        all
+    })
+}
+
+/// How many profiles the library has: one per product and version it was
+/// prepared for.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_profile_count() -> usize {
+    all_profiles().len()
+}
+
+/// The profile at `index` (from 0 to `kmip_profile_count() - 1`), or null
+/// beyond. For a program that lists them, or shows what each sets and why.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_profile_at(index: usize) -> *const kmip_profile {
+    all_profiles().get(index).map_or(ptr::null(), ptr::from_ref)
+}
+
+/// The profile of `product` (`"Cosmian KMS"`, in any case, or the name of
+/// its Rust function, `"cosmian_kms"`) at `version` (`"5.30.0"`), as
+/// `kmip_profile_check` finds it: `profile` receives it, or the error names
+/// the products or the versions the library knows.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_profile_find(
+    product: *const c_char,
+    version: *const c_char,
+    profile_out: *mut *const kmip_profile,
+    error: *mut *mut kmip_error,
+) -> kmip_status {
+    guard(error, || {
+        if product.is_null() || version.is_null() {
+            return Err(Failure::argument("product and version are required"));
+        }
+        if profile_out.is_null() {
+            return Err(Failure::argument("the place for the result is required"));
+        }
+        // SAFETY: C text of the caller (kmipkit.h).
+        let found = unsafe { profile(product, version) }?
+            .and_then(|found| all_profiles().iter().find(|known| known.profile == found))
+            .ok_or_else(|| Failure::argument("the library has no such profile"))?;
+        // SAFETY: the caller gave a place for one pointer.
+        unsafe { profile_out.write(found) };
+        Ok(())
+    })
+}
+
+/// A profile of the caller: null, or one the library gave.
+fn known<'a>(profile: *const kmip_profile) -> Option<&'a kmip_profile> {
+    // SAFETY: null or a profile of `all_profiles`, which lives for ever.
+    unsafe { profile.as_ref() }
+}
+
+/// The product of the profile, as people call it: `"Cosmian KMS"`. Null if
+/// `profile` is null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_profile_product(profile: *const kmip_profile) -> *const c_char {
+    known(profile).map_or(ptr::null(), |p| {
+        memory::static_text(p.profile.product_name())
+    })
+}
+
+/// The name of the profile's function in Rust, which `kmip_profile_find`
+/// also accepts: `"cosmian_kms"`. Null if `profile` is null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_profile_name(profile: *const kmip_profile) -> *const c_char {
+    known(profile).map_or(ptr::null(), |p| {
+        let product = p.profile.product_name();
+        let table = profiles::ALL.iter().find(|table| table.product == product);
+        table.map_or(ptr::null(), |table| memory::static_text(table.name))
+    })
+}
+
+/// The version of the product: `"5.30.0"`. Null if `profile` is null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_profile_version(profile: *const kmip_profile) -> *const c_char {
+    known(profile).map_or(ptr::null(), |p| p.version.as_ptr())
+}
+
+/// The product whose extensions a connection with this profile is told, as
+/// `kmip_vendor.product` names it (`"Cosmian KMS"`), at the profile's
+/// version; null if the library has no extensions of the product, or if
+/// `profile` is null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_profile_vendor(profile: *const kmip_profile) -> *const c_char {
+    known(profile)
+        .and_then(|p| p.profile.product())
+        .map_or(ptr::null(), |product| {
+            memory::static_text(product.vendor.product)
+        })
+}
+
+/// How many settings the profile sets; 0 if `profile` is null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_profile_entry_count(profile: *const kmip_profile) -> usize {
+    known(profile).map_or(0, |p| p.entries.len())
+}
+
+/// The setting at `index` (from 0 to `kmip_profile_entry_count - 1`), with
+/// why the profile sets it, or null beyond. It lives as long as the
+/// program.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_profile_entry_at(
+    profile: *const kmip_profile,
+    index: usize,
+) -> *const kmip_profile_entry {
+    known(profile)
+        .and_then(|p| p.entries.get(index))
+        .map_or(ptr::null(), ptr::from_ref)
+}
+
+/// Fills `settings` (from `KMIP_SETTINGS_INIT`) with what the profile sets:
+/// 0 where it says nothing.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_profile_settings(
+    profile: *const kmip_profile,
+    settings: *mut kmip_settings,
+    error: *mut *mut kmip_error,
+) -> kmip_status {
+    guard(error, || {
+        let profile = known(profile).ok_or_else(|| Failure::argument("profile is required"))?;
+        // SAFETY: a structure of the caller that starts with its size.
+        unsafe { memory::write_sized(settings, &kmip_settings::of(&profile.profile.settings())) }
+    })
+}
+
+/// What the profile says of the agreement on the version of KMIP
+/// (`KMIP_NEGOTIATION_*`); 0 if it says nothing, or if `profile` is null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_profile_negotiation(profile: *const kmip_profile) -> u32 {
+    known(profile).and_then(|p| p.profile.negotiation()).map_or(
+        0,
+        |negotiation| match negotiation {
+            Negotiation::UnreadableIsRefusal => KMIP_NEGOTIATION_UNREADABLE_IS_REFUSAL,
+            Negotiation::OnlyRefusals => KMIP_NEGOTIATION_ONLY_REFUSALS,
+        },
+    )
+}
+
 /// The builder the options describe.
 ///
 /// # Safety
@@ -891,6 +1251,51 @@ pub unsafe extern "C" fn kmip_client_set_unreadable_attributes(
             }
         });
         Ok(())
+    })
+}
+
+/// Changes the settings of the connection from now on: what `settings` says
+/// over what the client had (its `kmip_options`, their profile, and what it
+/// was told since); a field that is 0 leaves that setting as it was. A call
+/// (`kmip_call`) still comes before them. They apply to the requests that
+/// start after this returns, and to the connections the client opens again.
+///
+/// Like every function that takes a client, not while another thread uses
+/// it. On a client of a pool (`kmip_pool_get`) they last until it is freed:
+/// the pool lends the connection again with its own options. A pool, and
+/// an asynchronous pool, have no settings to change once made: their
+/// threads share them; a request that needs others says so in its
+/// `kmip_call`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_client_set_settings(
+    client: *mut kmip_client,
+    settings: *const kmip_settings,
+    error: *mut *mut kmip_error,
+) -> kmip_status {
+    guard(error, || {
+        // SAFETY: the caller's promise (kmipkit.h).
+        let client = unsafe { kmip_client::of(client) }?;
+        // SAFETY: a structure of the caller that starts with its size.
+        let settings: kmip_settings = unsafe { memory::sized(settings) }?;
+        client.set_settings(settings.numbers().settings()?);
+        Ok(())
+    })
+}
+
+/// Fills `settings` (from `KMIP_SETTINGS_INIT`) with the settings of the
+/// connection: what it was told, and what its profile says where it was not
+/// told anything; 0 where neither says anything, which is the standard.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_client_settings(
+    client: *mut kmip_client,
+    settings: *mut kmip_settings,
+    error: *mut *mut kmip_error,
+) -> kmip_status {
+    guard(error, || {
+        // SAFETY: the caller's promise (kmipkit.h).
+        let client = unsafe { kmip_client::of(client) }?;
+        // SAFETY: a structure of the caller that starts with its size.
+        unsafe { memory::write_sized(settings, &kmip_settings::of(&client.settings())) }
     })
 }
 

@@ -406,3 +406,136 @@ func TestAListenerWritesAsItsNamingSays(t *testing.T) {
 		t.Fatalf("serve: %v", err)
 	}
 }
+
+// Every profile the library has, with what it sets and why.
+func TestTheProfilesAreListedWithWhatTheySetAndWhy(t *testing.T) {
+	var cosmian *kmipkit.Profile
+	for _, profile := range kmipkit.Profiles() {
+		expect(t, profile.Product != "" && profile.Version != "" && profile.Name() != "", profile.String())
+		if profile.String() == "Cosmian KMS 5.30.0" {
+			cosmian = profile
+		}
+	}
+	if cosmian == nil {
+		t.Fatal("no profile of Cosmian KMS 5.30.0")
+	}
+	// Found by the name of its function, it has the product's own name.
+	found, err := kmipkit.FindProfile("cosmian_kms", cosmianKMSVersion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expect(t, *found == *cosmian, found.String())
+	expect(t, found.Name() == "cosmian_kms", found.Name())
+	vendor := found.Vendor()
+	expect(t, vendor != nil && *vendor == kmipkit.Vendor{Product: cosmianKMS, Versioned: true, Major: 5, Minor: 30},
+		fmt.Sprint(vendor))
+
+	masks := 0
+	for _, entry := range found.Entries() {
+		expect(t, entry.Setting != "" && entry.Value != nil && entry.Since == cosmianKMSVersion, fmt.Sprint(entry))
+		note := entry.Note
+		expect(t, note.Date != "" && note.Change != "" && note.Reason != "" && note.Standard != "" && note.Tested != "",
+			fmt.Sprint(note))
+		if entry.Setting == "mask_names" {
+			masks++
+			expect(t, entry.Value == kmipkit.MaskNamesNumber && entry.Until == "", fmt.Sprint(entry))
+		}
+		if entry.Setting == "negotiation" {
+			expect(t, entry.Value == kmipkit.NegotiationUnreadableIsRefusal, fmt.Sprint(entry))
+		}
+	}
+	expect(t, masks == 1, "one entry for the masks")
+	settings := found.Settings()
+	expect(t, settings.MaskNames == kmipkit.MaskNamesNumber &&
+		settings.EnumerationNames == kmipkit.EnumerationNamesHexadecimal &&
+		settings.UnreadableAttributes == kmipkit.UnreadableAttributesKeep && settings.TagNames == 0,
+		fmt.Sprint(settings))
+	expect(t, found.Negotiation() == kmipkit.NegotiationUnreadableIsRefusal, "negotiation")
+
+	// One the library does not have says nothing.
+	unknown := kmipkit.Profile{Product: cosmianKMS, Version: "5.31.0"}
+	expect(t, unknown.Name() == "" && unknown.Vendor() == nil && unknown.Entries() == nil &&
+		unknown.Settings() == kmipkit.Settings{} && unknown.Negotiation() == 0, "an unknown profile")
+}
+
+func TestSettingsAreMergedAndSetAsOneValue(t *testing.T) {
+	call := kmipkit.Settings{MaskNames: kmipkit.MaskNamesNumber}
+	connection := kmipkit.Settings{MaskNames: kmipkit.MaskNamesByName, TagNames: kmipkit.TagNamesHexadecimal}
+	used := call.Or(connection)
+	expect(t, used == kmipkit.Settings{MaskNames: kmipkit.MaskNamesNumber, TagNames: kmipkit.TagNamesHexadecimal},
+		fmt.Sprint(used))
+
+	options := kmipkit.Options{TagNames: kmipkit.TagNamesHexadecimal, MaskNames: kmipkit.MaskNamesByName}
+	options.SetSettings(call)
+	expect(t, options.MaskNames == kmipkit.MaskNamesNumber && options.TagNames == kmipkit.TagNamesHexadecimal,
+		"Options.SetSettings")
+	callOptions := kmipkit.CallOptions{JSONNumbers: kmipkit.JSONNumbersHexadecimal}
+	callOptions.SetSettings(call)
+	expect(t, callOptions.MaskNames == kmipkit.MaskNamesNumber &&
+		callOptions.JSONNumbers == kmipkit.JSONNumbersHexadecimal, "CallOptions.SetSettings")
+	batch := kmipkit.NewBatch()
+	batch.SetSettings(connection)
+	expect(t, batch.MaskNames == kmipkit.MaskNamesByName && batch.TagNames == kmipkit.TagNamesHexadecimal,
+		"Batch.SetSettings")
+}
+
+// Settings given to a client already connected: the calls after use them.
+func TestAConnectedClientTakesNewSettings(t *testing.T) {
+	s := needServer(t)
+	client := s.connect(t, echoOptions(s, kmipkit.EncodingJSON))
+	settings, err := client.Settings()
+	expect(t, err == nil && settings == kmipkit.Settings{}, fmt.Sprint(settings, err))
+
+	expect(t, client.SetSettings(kmipkit.Settings{MaskNames: kmipkit.MaskNamesNumber}) == nil, "set")
+	contains(t, sent(t, client, nil), maskNumber, objectTypeByName)
+	// What is 0 stays as it was.
+	expect(t, client.SetSettings(kmipkit.Settings{EnumerationNames: kmipkit.EnumerationNamesHexadecimal}) == nil, "set")
+	contains(t, sent(t, client, nil), maskNumber, objectTypeHex)
+	settings, err = client.Settings()
+	expect(t, err == nil && settings == kmipkit.Settings{MaskNames: kmipkit.MaskNamesNumber,
+		EnumerationNames: kmipkit.EnumerationNamesHexadecimal}, fmt.Sprint(settings, err))
+	// A call still comes first.
+	contains(t, sent(t, client, &kmipkit.CallOptions{MaskNames: kmipkit.MaskNamesByName}), maskNames)
+	// A value that is not one of the constants changes nothing.
+	var failure *kmipkit.Error
+	err = client.SetSettings(kmipkit.Settings{TextReading: 7})
+	expect(t, errors.As(err, &failure) && failure.Kind == kmipkit.StatusInvalidArgument, fmt.Sprint(err))
+	contains(t, sent(t, client, nil), maskNumber)
+
+	// A profile's settings are the connection's where it says nothing.
+	profile, err := kmipkit.FindProfile(cosmianKMS, cosmianKMSVersion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	options := echoOptions(s, kmipkit.EncodingJSON)
+	options.Profile = profile
+	options.MaskNames = kmipkit.MaskNamesByName
+	settings, err = s.connect(t, options).Settings()
+	expect(t, err == nil && settings.MaskNames == kmipkit.MaskNamesByName &&
+		settings.EnumerationNames == kmipkit.EnumerationNamesHexadecimal, fmt.Sprint(settings, err))
+}
+
+// On a client of a pool, the settings last until it goes back.
+func TestALentClientsSettingsLastUntilItGoesBack(t *testing.T) {
+	s := needServer(t)
+	pool, err := kmipkit.NewPool(echoOptions(s, kmipkit.EncodingJSON), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	lent, err := pool.Acquire(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expect(t, lent.SetSettings(kmipkit.Settings{MaskNames: kmipkit.MaskNamesNumber}) == nil, "set")
+	contains(t, sent(t, lent, nil), maskNumber)
+	expect(t, lent.Close() == nil, "close")
+	lent, err = pool.Acquire(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lent.Close()
+	settings, err := lent.Settings()
+	expect(t, err == nil && settings == kmipkit.Settings{}, fmt.Sprint(settings, err))
+	contains(t, sent(t, lent, nil), maskNames)
+}

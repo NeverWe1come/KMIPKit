@@ -46,6 +46,7 @@ from kmipkit import (
     Profile,
     Refusal,
     ServerError,
+    Settings,
     mask_describe,
     operations,
     respond,
@@ -404,6 +405,25 @@ def _call_settings() -> None:
         # [/call-settings]
         client.destroy(unique_identifier=created.unique_identifier)
         print("a key made with its mask as a number")
+
+
+@part
+def _set_settings() -> None:
+    with Client(options) as client:
+        # [set-settings]
+        # From now on, masks as numbers; what Settings leaves at 0 stays as it was.
+        client.set_settings(Settings(mask_names=MaskNames.NUMBER))
+        print(client.settings().mask_names == MaskNames.NUMBER)
+        # [/set-settings]
+
+
+@part
+def _profile_entries() -> None:
+    # [profile-entries]
+    for profile in Profile.all():
+        for entry in profile.entries():
+            print(f"{profile} sets {entry.setting}: {entry.note.reason[:40]}...")
+    # [/profile-entries]
 
 
 # ---------------------------------------------------------------------------

@@ -455,6 +455,46 @@ func (c *Client) SetUnreadableAttributes(what UnreadableAttributes) error {
 	})
 }
 
+// SetSettings changes the settings of the connection from now on: what s
+// says over what the client had (its Options, their profile, and what it
+// was told since); a field of s that is 0 leaves that setting as it was. A
+// call (CallOptions) or a batch still comes before them.
+//
+// A client makes one call at a time: SetSettings waits for a call another
+// goroutine is making on it, and the calls that start after it returns use
+// the new settings. On a client lent by a Pool they last until Close gives
+// it back: the pool lends the connection again with its own Options. A
+// Pool and an AsyncPool have no settings to change once made, because
+// their goroutines share them: a request that needs others says so in its
+// CallOptions.
+func (c *Client) SetSettings(s Settings) error {
+	return c.with(func(client *C.kmip_client) error {
+		settings := settingsToC(s)
+		var failure *C.kmip_error
+		if status := C.kmip_client_set_settings(client, &settings, &failure); status != C.KMIP_STATUS_OK {
+			return newError(status, failure)
+		}
+		return nil
+	})
+}
+
+// Settings are the settings of the connection: what it was told, and what
+// its profile says where it was not told anything; 0 where neither says
+// anything, which is the standard.
+func (c *Client) Settings() (Settings, error) {
+	var got Settings
+	err := c.with(func(client *C.kmip_client) error {
+		settings := C.kmip_settings{size: C.sizeof_kmip_settings}
+		var failure *C.kmip_error
+		if status := C.kmip_client_settings(client, &settings, &failure); status != C.KMIP_STATUS_OK {
+			return newError(status, failure)
+		}
+		got = settingsFromC(&settings)
+		return nil
+	})
+	return got, err
+}
+
 // SetTrace sets the function told what the client does from now on; nil
 // stops tracing. On a client lent by a pool it lasts until the client is
 // given back, as everything set on it: the pool lends the connection again

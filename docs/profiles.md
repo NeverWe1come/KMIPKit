@@ -28,7 +28,9 @@ What a message uses is decided, the most specific first, by:
    `preview_request`); the asynchronous client has the same. In C,
    `kmip_call` and `kmip_batch_set_call`.
 2. **The connection**: `Client::builder(host)` and the pools made from it,
-   or `Client::set_settings` later. In C, `kmip_options`.
+   or `Client::set_settings` later
+   ([on a live connection](#changing-the-settings-of-a-live-connection)).
+   In C, `kmip_options`, or `kmip_client_set_settings` later.
 3. **The server's profile**, if the connection has one
    (`ClientBuilder::profile`; in C, `profile_product` and `profile_version`
    of `kmip_options`).
@@ -74,12 +76,20 @@ language say more: [C](c/options.md#how-the-library-behaves-with-a-server),
 
 | | Rust | C | Java | Python | Go |
 |---|---|---|---|---|---|
-| A profile | `profiles::find(product, version)` | `kmip_profile_check(product, version, &error)` | `Profile.find(product, version)` | `Profile.find(product, version)` | `kmipkit.FindProfile(product, version)` |
+| Every profile | `profiles::ALL` | `kmip_profile_count()`, `kmip_profile_at(i)` | `Profile.all()` | `Profile.all()` | `kmipkit.Profiles()` |
+| A profile | `profiles::find(product, version)` | `kmip_profile_find(product, version, &profile, &error)`, or `kmip_profile_check` | `Profile.find(product, version)` | `Profile.find(product, version)` | `kmipkit.FindProfile(product, version)` |
+| ...what it sets, and why | `profile.entries()`: `Entry`, `Note` | `kmip_profile_entry_count`, `kmip_profile_entry_at`: `kmip_profile_entry` | `profile.entries()`: `Profile.Entry`, `Profile.Note` | `profile.entries()`: `ProfileEntry`, `ProfileNote` | `profile.Entries()`: `ProfileEntry`, `ProfileNote` |
+| ...as settings | `profile.settings()`, `profile.negotiation()` | `kmip_profile_settings`, `kmip_profile_negotiation` | `profile.settings()`, `profile.negotiation()` | `profile.settings()`, `profile.negotiation()` | `profile.Settings()`, `profile.Negotiation()` |
+| ...its name and product | `profile.product_name()`, `profile.version()`, `profile.product()` | `kmip_profile_product`, `kmip_profile_version`, `kmip_profile_name`, `kmip_profile_vendor` | `product()`, `version()`, `name()`, `vendor()` | `product`, `version`, `name()`, `vendor()` | `Product`, `Version`, `Name()`, `Vendor()` |
 | ...for a connection | `.profile(p)` | `profile_product`, `profile_version` of `kmip_options` | `ClientOptions.profile(p)` | `Options(profile=p)` | `Options.Profile` |
 | The connection's settings | `Client::builder(host).mask_names(..)` | fields of `kmip_options` | `ClientOptions.maskNames(..)` | `Options(mask_names=..)` | `Options.MaskNames` |
 | A call's settings | `client.create(..).mask_names(..)`, `CallOptions` | fields of `kmip_call` | `Call.maskNames(..)`, given to `send`, `validateRequest`, `previewRequest` | `Call(mask_names=..)`, the `call=` of every operation | `CallOptions.MaskNames`, given to `SendWith`, `ValidateRequest`, `PreviewRequest` |
 | A batch's settings | `client.batch().mask_names(..)` | `kmip_batch_set_call` | `Batch.maskNames(..)` | `Batch(mask_names=..)` | `Batch.MaskNames` |
+| The settings as one value | `Settings`, `Settings::or` | `kmip_settings` | `Settings`, `Settings.or` | `Settings`, `Settings.or_` | `Settings`, `Settings.Or` |
+| ...given to a connection, a call, a batch | `.settings(s)` of the builder, `Call`, `Batch`, `CallOptions` | the fields of `kmip_options`, `kmip_call` | `ClientOptions.settings(s)`, `Call.settings(s)`, `Batch.settings(s)` | `Options.with_settings(s)`, `Call.with_settings(s)`, `Batch.set_settings(s)` | `Options.SetSettings(s)`, `CallOptions.SetSettings(s)`, `Batch.SetSettings(s)` |
+| A client already connected | `client.set_settings(s)`, `client.settings()` | `kmip_client_set_settings`, `kmip_client_settings` | `client.setSettings(s)`, `client.settings()` | `client.set_settings(s)`, `client.settings()` | `client.SetSettings(s)`, `client.Settings()` |
 | A listener's forms | `ListenerConfig::naming(Naming)` | `naming` of `kmip_listener_options` | `ListenerOptions.naming(Naming)` | `ListenerOptions(naming=Naming(..))` | `ListenerOptions.Naming` |
+| Two servers, one with a profile, and a call with a setting of its own | [`profiles.rs`](../crates/kmipkit/examples/profiles.rs) | [`profiles.c`](../crates/kmipkit-ffi/examples/profiles.c) | [`Profiles.java`](../bindings/java/examples/Profiles.java) | [`profiles.py`](../bindings/python/examples/profiles.py) | [`examples/profiles`](../bindings/go/examples/profiles/main.go) |
 
 The settings, with the values of each (the default first):
 
@@ -103,12 +113,32 @@ listener, and for encoding an item by hand) says the same with flags, as
 `kmip_naming` does: `mask_numbers`, `hexadecimal_tags`... in each
 language's spelling.
 
-What Rust has and the other languages do not, because the C ABI does not
-offer it yet: the list of the profiles (`profiles::ALL`) and the notes of
-each (`Profile::entries`), which [the tables below](#profiles) and
-`profiles/` give instead; `Settings` as one value (each language sets the
-fields one by one); and changing the settings of a client already connected
-(`Client::set_settings`), except `unreadable_attributes`.
+A value of an entry is the language's own: `Setting::MaskNames(MaskNames::Number)`
+in Rust, `KMIP_MASK_NAMES_NUMBER` (with `value_name` `"Number"`) in C,
+`MaskNames.NUMBER` in Java and Python, `MaskNamesNumber` in Go. The note is
+the same text everywhere.
+
+### Changing the settings of a live connection
+
+`set_settings` (in each language's spelling) changes the settings of one
+connection: what it says comes over what the connection had, what it does
+not say stays, and a call still comes first. It applies to the calls that
+start after it returns, and to the connections the client opens again.
+
+- **A client** serves one call at a time. In C the caller keeps that rule,
+  as for every function that takes a `kmip_client`; Java, Python and Go
+  hold a lock, so a change made from another thread waits for the call in
+  progress and is never seen half-way by one.
+- **A client lent by a pool** keeps the change until it goes back to the
+  pool, which lends it again as the pool's options say: the next borrower
+  never sees what the last one set.
+- **A pool and an asynchronous pool** have no settings to change once made.
+  Their threads (tasks, goroutines) share them, and what a request would
+  use would depend on when it ran. A request that needs other settings says
+  so itself: a call, or a batch.
+
+Negotiation is not among them: the version is agreed once, when the
+connection opens.
 
 ## Profiles
 
@@ -141,7 +171,8 @@ product's vendor tables: the connection is then told the product, as
 
 `profiles/cosmian-kms/settings.csv`. Every row has the date, what the
 setting changes, what the server does, what the standard says and the test;
-`Profile::entries` gives them to a program.
+`Profile::entries` gives them to a program, and so does every language
+([in each language](#in-each-language)).
 
 | Setting | Value | Why |
 |---|---|---|

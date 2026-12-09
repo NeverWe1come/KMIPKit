@@ -44,6 +44,20 @@ The first release, not yet made. ABI 1. What it has:
   `kmip_listener_options` a `naming`; with their `KMIP_*` constants,
   `kmip_profile_check` and `kmip_batch_set_call`. The fields are at the end
   of their structures, and 0 says nothing: `KMIP_ABI_VERSION` stays 1.
+- What Rust has of the profiles and the settings, so that every binding has
+  it too: `kmip_profile_count`, `kmip_profile_at` and `kmip_profile_find`
+  (every profile, and one by product and version, as a `kmip_profile` that
+  lives as long as the program); `kmip_profile_product`,
+  `kmip_profile_version`, `kmip_profile_name`, `kmip_profile_vendor`;
+  `kmip_profile_entry_count` and `kmip_profile_entry_at` (each setting with
+  its note: `kmip_profile_entry`); `kmip_profile_settings` and
+  `kmip_profile_negotiation`; the settings as one structure, `kmip_settings`
+  (`KMIP_SETTINGS_INIT`), which `kmip_client_set_settings` gives to a
+  client already connected and `kmip_client_settings` reads back. Only
+  functions and structures are added: `KMIP_ABI_VERSION` stays 1.
+- The example `profiles.c`: two servers, one with the profile of Cosmian
+  KMS 5.30.0, the same code for both, and a request with a setting of its
+  own.
 
 ### Changed
 

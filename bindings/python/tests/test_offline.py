@@ -38,6 +38,8 @@ NOT_WRAPPED = {
     "kmip_error_clone": "errors are copied into a KmipError",
     # kmip_item_get_text gives the same text without a copy to free.
     "kmip_item_copy_text": "Item.get_text reads it without a copy",
+    # kmip_profile_find says the same and gives the profile found.
+    "kmip_profile_check": "Profile.find calls kmip_profile_find",
 }
 
 

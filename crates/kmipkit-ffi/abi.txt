@@ -236,8 +236,10 @@ function kmip_client_add_vendor(kmip_client *, const kmip_vendor *, kmip_error *
 function kmip_client_free(kmip_client *) -> void
 function kmip_client_over(const kmip_transport *, uint32_t, kmip_client **, kmip_error **) -> kmip_status
 function kmip_client_serve(kmip_client *, const kmip_handler *, uint32_t *, kmip_error **) -> kmip_status
+function kmip_client_set_settings(kmip_client *, const kmip_settings *, kmip_error **) -> kmip_status
 function kmip_client_set_trace(kmip_client *, kmip_trace_function, void *, kmip_error **) -> kmip_status
 function kmip_client_set_unreadable_attributes(kmip_client *, uint32_t, kmip_error **) -> kmip_status
+function kmip_client_settings(kmip_client *, kmip_settings *, kmip_error **) -> kmip_status
 function kmip_client_version(kmip_client *) -> uint32_t
 function-type kmip_completion(void *, kmip_status, const void *, const kmip_error *) -> void
 function kmip_connect(const kmip_options *, kmip_client **, kmip_error **) -> kmip_status
@@ -983,7 +985,30 @@ struct kmip_process_response
     kmip_bytes raw_xml
     kmip_item_list extensions
     kmip_item_list unread_attributes
+opaque kmip_profile
+function kmip_profile_at(size_t) -> const kmip_profile *
 function kmip_profile_check(const char *, const char *, kmip_error **) -> kmip_status
+function kmip_profile_count() -> size_t
+struct kmip_profile_entry
+    const char * setting
+    uint32_t value
+    const char * value_name
+    const char * since
+    const char * until
+    const char * date
+    const char * change
+    const char * reason
+    const char * standard
+    const char * tested
+function kmip_profile_entry_at(const kmip_profile *, size_t) -> const kmip_profile_entry *
+function kmip_profile_entry_count(const kmip_profile *) -> size_t
+function kmip_profile_find(const char *, const char *, const kmip_profile **, kmip_error **) -> kmip_status
+function kmip_profile_name(const kmip_profile *) -> const char *
+function kmip_profile_negotiation(const kmip_profile *) -> uint32_t
+function kmip_profile_product(const kmip_profile *) -> const char *
+function kmip_profile_settings(const kmip_profile *, kmip_settings *, kmip_error **) -> kmip_status
+function kmip_profile_vendor(const kmip_profile *) -> const char *
+function kmip_profile_version(const kmip_profile *) -> const char *
 struct-sized kmip_put_request
     size_t size
     kmip_id unique_identifier
@@ -1219,6 +1244,18 @@ struct kmip_set_endpoint_role_response
     kmip_bytes raw_xml
     kmip_item_list extensions
     kmip_item_list unread_attributes
+struct-sized kmip_settings
+    size_t size
+    uint32_t tag_names
+    uint32_t enumeration_names
+    uint32_t mask_names
+    uint32_t extension_names
+    uint32_t json_numbers
+    uint32_t json_date_times
+    uint32_t structure_types
+    uint32_t xml_namespace
+    uint32_t text_reading
+    uint32_t unreadable_attributes
 struct-sized kmip_sign_request
     size_t size
     kmip_id unique_identifier

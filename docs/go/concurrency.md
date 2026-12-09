@@ -205,6 +205,12 @@ func createAndActivate(ctx context.Context, pool *kmipkit.Pool, request *kmipkit
   many are open and free.
 - **`Pool.Close`** closes the pool. A client still lent keeps working; the
   pool's memory goes when the last one is given back.
+- **What is changed on a lent client** (`SetSettings`, `SetTrace`,
+  `AddCredential`...) is that borrower's until `Close`: the next one gets
+  the connection as the pool's `Options` say. The pool itself, which all
+  its goroutines share, has no settings to change once made; a request
+  that needs others says so in its `CallOptions`
+  ([settings](settings.md#changing-a-client-that-is-connected)).
 
 When a connection breaks, which requests are sent again, and how a pool
 opens new ones is in

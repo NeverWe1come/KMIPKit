@@ -46,3 +46,19 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   `XMLNamespace` and `StrictReading` of `Naming`. Masks are written by the
   names of their bits in JSON and XML unless told (`MaskNamesNumber`, or
   the Cosmian KMS profile), as the C library now does.
+- Everything the Rust library has of profiles and settings: `Profiles()`
+  lists the profiles of the library, and each `Profile` says what it sets
+  and why (`Name`, `Vendor`, `Entries` with `ProfileEntry` and
+  `ProfileNote`, `Settings`, `Negotiation`); `Settings`, the ten settings
+  of a connection, a call and a batch as one value, with `Settings.Or`,
+  `Options.SetSettings`, `CallOptions.SetSettings` and `Batch.SetSettings`;
+  `Client.SetSettings` and `Client.Settings`, to change the settings of a
+  client already connected (on a client lent by a `Pool`, until it is
+  given back). The example `examples/profiles`: two servers that need
+  different things, with the same code.
+
+### Changed
+
+- `FindProfile` gives the product as the library names it
+  (`"Cosmian KMS"` for `"cosmian_kms"` or `"cosmian kms"`), so that two
+  profiles found by different spellings are equal.

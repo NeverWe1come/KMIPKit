@@ -11,6 +11,7 @@ again) is the same in every language and is in
 | Whether other threads run while a request waits | [The GIL](#the-gil) |
 | Whether a call can be stopped, by Ctrl+C or otherwise | [A call cannot be interrupted](#a-call-cannot-be-interrupted) |
 | How to serve many threads | [Several threads: a pool](#several-threads-a-pool) |
+| Whether the settings of a client in use can change | [Changing the settings of a client](#changing-the-settings-of-a-client) |
 | How to use it from `asyncio` | [asyncio: the asynchronous pool](#asyncio-the-asynchronous-pool) |
 | What a cancelled coroutine does to its request | [Cancelling](#cancelling) |
 | On which thread a trace, a transport or a handler runs | [Which thread runs your functions](#which-thread-runs-your-functions) |
@@ -22,6 +23,20 @@ A `Client` is one connection and sends one request at a time. Several
 threads may share one: it has a lock, and a thread that calls while another
 is in a call waits for it. That is correct but serial; to send from several
 threads at once, give each its own connection with a [pool](#several-threads-a-pool).
+
+## Changing the settings of a client
+
+`Client.set_settings` (and `set_unreadable_attributes`, `add_vendor`,
+`set_trace`) takes the same lock as a call: called while another thread is
+in a call on that client, it waits for the call to end, and what it sets
+applies to the calls that start after it returns. A call never sees half of
+it. On a client lent by a `Pool`, what is set lasts until the client is
+given back: the next thread gets the connection as the pool's `Options`
+say. A `Pool` and an `AsyncPool` themselves have no settings to change once
+made: every thread or task shares them, and a change would reach whichever
+requests happened to be in flight. A request that needs other settings says
+so itself, with `call=Call(...)`
+([settings](settings.md#changing-a-client-that-is-connected)).
 
 ## The GIL
 

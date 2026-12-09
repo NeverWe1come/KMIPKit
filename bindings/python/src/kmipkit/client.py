@@ -14,6 +14,7 @@ same time. `aio.AsyncPool` sends without blocking, with `asyncio`.
 
 from __future__ import annotations
 
+import dataclasses
 import os
 import threading
 import weakref
@@ -23,11 +24,12 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol, TypeVar
 
 from . import _convert, _ffi, _library
-from ._core import Call, Request, Response
+from ._core import CALL_SETTINGS, SETTING_TYPES, Call, Request, Response, Settings, read_settings
+from ._core import _given as _given_settings
 from ._life import Life
 from ._values import buffer, number, set_field, wipe
 from ._values import text as c_text
-from .constants import EventKind, ServeEnd
+from .constants import EventKind, Negotiation, ServeEnd
 from .errors import check, in_python
 from .item import Item, _take_string
 from .operations import Operations
@@ -114,18 +116,98 @@ Trace = Callable[[Event], None]
 
 
 @dataclass(frozen=True)
-class Profile:
-    """A server's profile: one product at one version, whose settings the
-    library keeps (docs/profiles.md in the repository). Given to
-    `Options.profile`, its settings apply where the options say nothing
-    (0), and the product is declared as `Options.vendors` would.
-
-    Made with `Profile.find`, which says at once if the library has no
-    profile for it; one made directly is checked when it connects.
+class ProfileNote:
+    """Why a profile sets a setting: the fields of the `INTEROP` note the
+    library keeps with it (docs/interop.md in the repository).
 
     Attributes:
-        product: The product, as people call it: `"Cosmian KMS"` (in any
-            case, or the name of its Rust function, `"cosmian_kms"`).
+        date: When the behaviour of the server was observed, `YYYY-MM-DD`.
+        change: What the client does with the setting that it would not do
+            without.
+        reason: What the server does, as observed.
+        standard: What the specification or the KMIP Profiles say, with the
+            section.
+        tested: The test that shows what the setting does without the server.
+    """
+
+    date: str
+    change: str
+    reason: str
+    standard: str
+    tested: str
+
+
+@dataclass(frozen=True)
+class ProfileEntry:
+    """One setting of a profile (`kmip_profile_entry` in C), with why.
+
+    Attributes:
+        setting: The setting, as `Options` names it: `"mask_names"`,
+            `"negotiation"`...
+        value: The value the profile gives it: the member of that setting's
+            constants (`MaskNames.NUMBER`).
+        since: The first version of the product that needs it: `"5.30.0"`.
+        until: The last version that needs it, or None if the later ones the
+            profile knows need it too.
+        note: Why: the server's behaviour, the standard and the test.
+    """
+
+    setting: str
+    value: int
+    since: str
+    until: str | None
+    note: ProfileNote
+
+
+def _profile_text(value: bytes | None) -> str:
+    return value.decode("utf-8") if value is not None else ""
+
+
+def _profile_handles() -> list[int]:
+    """The library's profiles; each lives as long as the program."""
+    lib = _lib()
+    return [lib.kmip_profile_at(index) for index in range(lib.kmip_profile_count())]
+
+
+def _profile_of(handle: int) -> Profile:
+    lib = _lib()
+    return Profile(
+        _profile_text(lib.kmip_profile_product(handle)),
+        _profile_text(lib.kmip_profile_version(handle)),
+    )
+
+
+def _find_profile(product: str, version: str) -> int:
+    """The library's profile of `product` at `version`."""
+    found = c_void_p()
+    error = c_void_p()
+    check(
+        _lib().kmip_profile_find(
+            c_text(product, "Profile.product"),
+            c_text(version, "Profile.version"),
+            byref(found),
+            byref(error),
+        ),
+        error,
+    )
+    assert found.value is not None
+    return found.value
+
+
+@dataclass(frozen=True)
+class Profile:
+    """A server's profile: one product at one version, whose settings the
+    library keeps (`kmip_profile` in C; docs/profiles.md in the
+    repository). Given to `Options.profile`, its settings apply where the
+    options say nothing (0), and the product is declared as
+    `Options.vendors` would.
+
+    Made with `Profile.find`, which says at once if the library has no
+    profile for it, or listed with `Profile.all`; one made directly is
+    checked when it connects, and by the methods that read it.
+
+    Attributes:
+        product: The product, as people call it: `"Cosmian KMS"`.
         version: Its version: `"5.30.0"`. Only the versions the profile was
             prepared for are known.
     """
@@ -134,22 +216,86 @@ class Profile:
     version: str
 
     @classmethod
+    def all(cls) -> list[Profile]:
+        """Every profile the library has, one per product and version
+        (`profiles::ALL` in Rust)."""
+        return [_profile_of(handle) for handle in _profile_handles()]
+
+    @classmethod
     def find(cls, product: str, version: str) -> Profile:
-        """The profile of `product` at `version`. Raises `InvalidArgument`,
-        whose message names the products or the versions the library knows,
-        if it has none: a newer version may have fixed what the profile
-        works around, or broken something else, and only the program can
-        decide to use the profile of another one."""
+        """The profile of `product` at `version`: the product as people call
+        it (`"Cosmian KMS"`, in any case) or the name of its Rust function
+        (`"cosmian_kms"`); the profile found has the product's own name.
+        Raises `InvalidArgument`, whose message names the products or the
+        versions the library knows, if it has none: a newer version may have
+        fixed what the profile works around, or broken something else, and
+        only the program can decide to use the profile of another one."""
+        return _profile_of(_find_profile(product, version))
+
+    def _handle(self) -> int:
+        return _find_profile(self.product, self.version)
+
+    def name(self) -> str:
+        """The name of its function in Rust, which `find` also accepts:
+        `"cosmian_kms"`."""
+        for handle in _profile_handles():
+            if _profile_of(handle) == self:
+                return _profile_text(_lib().kmip_profile_name(handle))
+        # Not one the library has: `find` says why.
+        Profile.find(self.product, self.version)
+        raise AssertionError("find raises for a profile the library does not have")
+
+    def vendor(self) -> Vendor | None:
+        """The product whose extensions a connection with this profile is
+        told, at the profile's version (as `Options.vendors` would), or None
+        if the library has no extensions of it."""
+        handle = self._handle()
+        product = _lib().kmip_profile_vendor(handle)
+        if product is None:
+            return None
+        major, minor, patch = (int(part) for part in self.version.split("."))
+        return Vendor(_profile_text(product), (major, minor, patch))
+
+    def entries(self) -> list[ProfileEntry]:
+        """What the profile sets, each setting with why."""
+        lib = _lib()
+        handle = self._handle()
+        entries = []
+        for index in range(lib.kmip_profile_entry_count(handle)):
+            c = lib.kmip_profile_entry_at(handle, index).contents
+            setting = _profile_text(c.setting)
+            kind = SETTING_TYPES.get(setting, Negotiation if setting == "negotiation" else None)
+            value = int(c.value)
+            entries.append(
+                ProfileEntry(
+                    setting=setting,
+                    value=kind(value) if kind is not None else value,
+                    since=_profile_text(c.since),
+                    until=None if c.until is None else _profile_text(c.until),
+                    note=ProfileNote(
+                        date=_profile_text(c.date),
+                        change=_profile_text(c.change),
+                        reason=_profile_text(c.reason),
+                        standard=_profile_text(c.standard),
+                        tested=_profile_text(c.tested),
+                    ),
+                )
+            )
+        return entries
+
+    def settings(self) -> Settings:
+        """What the profile sets, as `Settings`: 0 where it says nothing."""
+        c = _ffi.kmip_settings()
+        c.size = sizeof(_ffi.kmip_settings)
         error = c_void_p()
-        check(
-            _lib().kmip_profile_check(
-                c_text(product, "Profile.product"),
-                c_text(version, "Profile.version"),
-                byref(error),
-            ),
-            error,
-        )
-        return cls(product, version)
+        check(_lib().kmip_profile_settings(self._handle(), byref(c), byref(error)), error)
+        return read_settings(c)
+
+    def negotiation(self) -> int:
+        """What the profile says of the agreement on the KMIP version
+        (`Negotiation`), or 0 if it says nothing."""
+        value = _lib().kmip_profile_negotiation(self._handle())
+        return Negotiation(value) if value else 0
 
     def __str__(self) -> str:
         return f"{self.product} {self.version}"
@@ -272,6 +418,12 @@ class Options:
     connection: int = 0
     trace: Trace | None = None
 
+    def with_settings(self, settings: Settings) -> Options:
+        """A copy of these options with what `settings` says over their own
+        settings (`ClientBuilder::settings` in Rust); what `settings` leaves
+        at 0 stays as it was."""
+        return dataclasses.replace(self, **_given_settings(settings))
+
 
 def _path(value: str | os.PathLike[str] | None, keep: _convert.Keep, what: str) -> bytes | None:
     if value is None:
@@ -344,6 +496,17 @@ def _trace_function(trace: Trace | None) -> Any:
         )
 
     return _ffi.kmip_trace_function(called)
+
+
+def _settings_to_c(settings: Settings) -> Any:
+    """A `kmip_settings` from `settings`, each value checked."""
+    if not isinstance(settings, Settings):
+        raise TypeError(f"expected Settings, not {type(settings).__name__}")
+    c = _ffi.kmip_settings()
+    c.size = sizeof(_ffi.kmip_settings)
+    for name in CALL_SETTINGS:
+        set_field(c, name, getattr(settings, name), f"Settings.{name}")
+    return c
 
 
 def options_to_c(options: Options, keep: _convert.Keep) -> tuple[Any, Any]:
@@ -723,6 +886,38 @@ class Client(Operations):
         with self._life.call() as handle:
             status = _lib().kmip_client_set_unreadable_attributes(handle, value, byref(error))
         check(status, error)
+
+    def set_settings(self, settings: Settings) -> None:
+        """Changes the settings of the connection from now on: what
+        `settings` says over what the client had (its `Options`, their
+        profile, and what it was told since); what `settings` leaves at 0
+        stays as it was, and a `Call` still comes first.
+
+        One call at a time: if another thread is in a call on this client,
+        this waits for it to end, and the new settings apply to the calls
+        that start after it returns, and to the connections the client opens
+        again. On a client lent by a `Pool` they last until it is given
+        back: the pool lends it again with its own options. A `Pool` and an
+        `AsyncPool` have no settings to change once made, since their
+        threads share them: a request that needs others says so with
+        `call=Call(...)`."""
+        c = _settings_to_c(settings)
+        error = c_void_p()
+        with self._life.call() as handle:
+            status = _lib().kmip_client_set_settings(handle, byref(c), byref(error))
+        check(status, error)
+
+    def settings(self) -> Settings:
+        """The settings of the connection: what it was told and, where it
+        was told nothing, what its profile says; 0 where neither says
+        anything, which is the standard."""
+        c = _ffi.kmip_settings()
+        c.size = sizeof(_ffi.kmip_settings)
+        error = c_void_p()
+        with self._life.call() as handle:
+            status = _lib().kmip_client_settings(handle, byref(c), byref(error))
+        check(status, error)
+        return read_settings(c)
 
     def set_trace(self, trace: Trace | None) -> None:
         """Sets the function told what the client does from now on (None:

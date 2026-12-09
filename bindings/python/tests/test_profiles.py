@@ -32,6 +32,9 @@ from kmipkit import (
     Options,
     Pool,
     Profile,
+    ProfileEntry,
+    Settings,
+    Vendor,
     operations,
 )
 from kmipkit.constants import (
@@ -263,6 +266,97 @@ def test_a_profile_knows_only_the_versions_it_was_prepared_for() -> None:
     assert "Cosmian KMS" in other.value.message
     with pytest.raises(TypeError, match=r"Profile\.version"):
         Profile.find("Cosmian KMS", 5)  # type: ignore[arg-type]
+
+
+def test_every_profile_is_listed_with_what_it_sets_and_why() -> None:
+    profiles = Profile.all()
+    cosmian = Profile.find("cosmian_kms", "5.30.0")
+    # The product's own name, however it was asked for.
+    assert cosmian == Profile("Cosmian KMS", "5.30.0") == Profile.find("COSMIAN KMS", "5.30.0")
+    assert cosmian in profiles
+    assert cosmian.name() == "cosmian_kms"
+    assert cosmian.vendor() == Vendor("Cosmian KMS", (5, 30, 0))
+    entries = cosmian.entries()
+    masks = [entry for entry in entries if entry.setting == "mask_names"]
+    assert len(masks) == 1
+    mask = masks[0]
+    assert isinstance(mask, ProfileEntry)
+    assert mask.value is MaskNames.NUMBER
+    assert (mask.since, mask.until) == ("5.30.0", None)
+    assert mask.note.date and mask.note.change and mask.note.reason
+    assert "§5.5.1.6.4" in mask.note.standard and mask.note.tested
+    negotiation = next(entry for entry in entries if entry.setting == "negotiation")
+    assert negotiation.value is Negotiation.UNREADABLE_IS_REFUSAL
+    assert cosmian.settings() == Settings(
+        mask_names=MaskNames.NUMBER,
+        enumeration_names=EnumerationNames.HEXADECIMAL,
+        extension_names=ExtensionNames.BY_NAME,
+        unreadable_attributes=UnreadableAttributes.KEEP,
+        text_reading=TextReading.LENIENT,
+    )
+    assert cosmian.negotiation() is Negotiation.UNREADABLE_IS_REFUSAL
+    # One made directly is read only if the library has it.
+    with pytest.raises(kmipkit.InvalidArgument):
+        Profile("Cosmian KMS", "5.31.0").entries()
+
+
+def test_settings_are_one_value() -> None:
+    call = Settings(mask_names=MaskNames.NUMBER)
+    connection = Settings(mask_names=MaskNames.BY_NAME, tag_names=TagNames.HEXADECIMAL)
+    used = call.or_(connection)
+    assert used.mask_names == MaskNames.NUMBER
+    assert used.tag_names == TagNames.HEXADECIMAL
+    assert used.json_numbers == 0  # nobody said: the standard
+    with pytest.raises(TypeError):
+        call.or_("connection")  # type: ignore[arg-type]
+    # Over the settings of options, a call and a batch: what it leaves at 0 stays.
+    options = Options(host="h", mask_names=MaskNames.BY_NAME, json_numbers=JsonNumbers.HEXADECIMAL)
+    told = options.with_settings(call)
+    assert (told.mask_names, told.json_numbers) == (MaskNames.NUMBER, JsonNumbers.HEXADECIMAL)
+    assert options.mask_names == MaskNames.BY_NAME, "a copy"
+    assert Call(text_reading=TextReading.STRICT).with_settings(call) == Call(
+        text_reading=TextReading.STRICT, mask_names=MaskNames.NUMBER
+    )
+    batch = Batch(tag_names=TagNames.HEXADECIMAL)
+    batch.set_settings(call)
+    assert (batch.mask_names, batch.tag_names) == (MaskNames.NUMBER, TagNames.HEXADECIMAL)
+
+
+def test_settings_change_on_a_connected_client(servers: Servers) -> None:
+    with Client(echo_options(servers)) as client:
+        assert client.settings() == Settings()
+        client.set_settings(Settings(mask_names=MaskNames.NUMBER))
+        # A call that says nothing writes as the connection now says.
+        sent = create(client)
+        assert NUMBERS in sent and BY_NAME in sent, sent
+        # What is 0 stays as it was.
+        client.set_settings(Settings(enumeration_names=EnumerationNames.HEXADECIMAL))
+        sent = create(client)
+        assert NUMBERS in sent and HEXADECIMAL in sent, sent
+        assert client.settings() == Settings(
+            mask_names=MaskNames.NUMBER, enumeration_names=EnumerationNames.HEXADECIMAL
+        )
+        # A call still comes first.
+        assert NAMES in create(client, Call(mask_names=MaskNames.BY_NAME))
+        with pytest.raises(kmipkit.InvalidArgument):
+            client.set_settings(Settings(text_reading=7))
+        with pytest.raises(ValueError, match=r"Settings\.mask_names"):
+            client.set_settings(Settings(mask_names=-1))
+    # With a profile, the client's settings are what it was told, then the profile's.
+    profile = Profile.find("Cosmian KMS", "5.30.0")
+    with Client(echo_options(servers, profile=profile, mask_names=MaskNames.BY_NAME)) as client:
+        told = dataclasses.replace(profile.settings(), mask_names=MaskNames.BY_NAME)
+        assert client.settings() == told
+
+
+def test_a_client_of_a_pool_has_its_settings_until_it_goes_back(servers: Servers) -> None:
+    with Pool(echo_options(servers), 1) as pool:
+        with pool.get() as lent:
+            lent.set_settings(Settings(mask_names=MaskNames.NUMBER))
+            assert NUMBERS in create(lent)
+        with pool.get() as lent:
+            assert lent.settings() == Settings()
+            assert NAMES in create(lent)
 
 
 def test_a_profile_made_directly_is_checked_when_it_connects(servers: Servers) -> None:

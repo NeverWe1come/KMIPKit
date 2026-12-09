@@ -19,6 +19,7 @@ the Go package: the same steps, the same output. The guide of the package is
 | [`batch`](batch/main.go) | Several requests in one message: create a key and read it back in one round trip (the ID Placeholder); each request's own outcome. |
 | [`pool`](pool/main.go) | Share a pool of connections between goroutines; retries. |
 | [`async_pool`](async_pool/main.go) | The asynchronous pool: many requests in flight, collected from a channel. |
+| [`profiles`](profiles/main.go) | Two servers that need different things, with the same code: one as KMIP says, one with its server profile (Cosmian KMS 5.30.0); one request with a setting of its own. |
 | [`diagnostics`](diagnostics/main.go) | Trace the messages, preview and validate a request before sending it, read the hint of an error. |
 | [`listener`](listener/main.go) | Be the end a server connects to: accept its connections and answer its *Put* and *Notify*. Runs until stopped; uses nothing of the others. |
 
@@ -55,6 +56,8 @@ Rust and C examples:
 | `KMIP_CERT`, `KMIP_KEY` | PEM files with the client certificate and its private key. | no client certificate |
 | `KMIP_TRACE` | Set to anything to print every message exchanged, without its secrets. | off |
 | `KMIP_VENDOR` | `cosmian`, for `certificate` only. | none |
+| `KMIP_PROFILE` | For `profiles`: the product and version of the second server's profile. | `Cosmian KMS 5.30.0` |
+| `KMIP_PROFILE_PORT`, `KMIP_PROFILE_HTTPS` | For `profiles`: the port of the second server, on `KMIP_HOST`, and whether it speaks HTTPS (then in JSON). | `KMIP_PORT`, TLS |
 
 `quickstart` and `listener` read only the variables they need; the second
 reads its own:
@@ -66,9 +69,10 @@ reads its own:
 | `KMIP_CA` | PEM file with the authority that signed the certificates of the servers to accept. | required |
 
 Without a server of your own, the test server of the repository answers
-`quickstart` and `batch` (it has *Create*, *Get*, *Destroy* and *Discover
-Versions* only): [the first request](../../../docs/go.md#the-first-request)
-says how to start it, and shows what the two print.
+`quickstart`, `batch` and `profiles` (it has *Create*, *Get*, *Destroy* and
+*Discover Versions* only; its HTTPS port is the second server of
+`profiles`): [the first request](../../../docs/go.md#the-first-request)
+says how to start it, and shows what the quickstart prints.
 
 ```bash
 export KMIP_HOST=kms.example.com KMIP_CA=ca.pem KMIP_CERT=client.pem KMIP_KEY=client.key
@@ -89,4 +93,4 @@ object); it is not an example.
 | Date | Server | Result |
 |---|---|---|
 | 2026-12-08 | Cosmian KMS 5.30.0, TTLV over TLS, KMIP 2.1 | All pass; `certificate` needs `KMIP_VENDOR=cosmian` (the server reads the subject only from a structure of its own: discrepancy D13 of `docs/interop/`). `quickstart`, `batch` and `listener` did not exist yet. |
-| every change | The test server of the repository, in the tests of the binding | `quickstart` and `batch` run and print what [the guide](../../../docs/go.md#the-first-request) shows; a test plays a server against `listener`. |
+| every change | The test server of the repository, in the tests of the binding | `quickstart`, `batch` and `profiles` run and print what [the guide](../../../docs/go.md#the-first-request) shows; a test plays a server against `listener`. |

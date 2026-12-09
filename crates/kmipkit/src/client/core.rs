@@ -35,6 +35,10 @@ pub(crate) struct Core {
     pub(crate) products: Vec<Product>,
     /// The settings of the connection: the builder's, then its profile's.
     pub(crate) settings: Settings,
+    /// Whether how JSON and XML are written was changed after the
+    /// transport was made (`set_settings`): every exchange then tells the
+    /// transport, which otherwise writes as it was told when it was made.
+    pub(crate) text_changed: bool,
     pub(crate) limits: Limits,
 }
 
@@ -60,6 +64,7 @@ impl Core {
             credentials: Vec::new(),
             products: Vec::new(),
             settings: Settings::new(),
+            text_changed: false,
             limits: Limits::default(),
         }
     }
@@ -80,6 +85,7 @@ impl Core {
         self.credentials = std::mem::take(&mut builder.credentials);
         self.products = builder.all_products();
         self.settings = builder.connection_settings();
+        self.text_changed = false;
         self.retry = builder.retry.clone();
         self.limits = builder.tls_settings().response_limits();
         self.connection = builder.connection;
@@ -87,12 +93,18 @@ impl Core {
     }
 
     /// How the transport writes and reads one exchange whose call has
-    /// `settings`: `None` if they say nothing about JSON and XML, so that
-    /// the transport does as the connection says.
+    /// `settings`: `None` if neither they nor a later change of the
+    /// connection's say anything about JSON and XML, so that the transport
+    /// does as it was told when it was made.
     pub(crate) fn naming_for(&self, settings: &Settings) -> Option<codec::Naming> {
-        settings
-            .changes_text()
+        (settings.changes_text() || self.text_changed)
             .then(|| settings.or(self.settings).naming(&self.products))
+    }
+
+    /// The settings of the connection from now on, over those it had.
+    pub(crate) fn set_settings(&mut self, settings: Settings) {
+        self.text_changed |= settings.changes_text();
+        self.settings = settings.or(self.settings);
     }
 
     /// Tells the trace about the error of a call, if it failed.

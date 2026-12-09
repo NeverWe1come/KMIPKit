@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from typing import Any, TypeVar
 
 from . import _convert, _ffi, _library
-from ._core import CALL_SETTINGS, Receipt, Request, Response
+from ._core import CALL_SETTINGS, Receipt, Request, Response, Settings, _given
 from ._values import number, set_field
 from .constants import Encoding
 from .errors import KmipError, check, error_from
@@ -87,6 +87,12 @@ class Batch(BatchOperations):
         self.xml_namespace = xml_namespace
         self.text_reading = text_reading
         self.unreadable_attributes = unreadable_attributes
+
+    def set_settings(self, settings: Settings) -> None:
+        """Sets what `settings` says over the batch's own settings, in
+        place; what `settings` leaves at 0 stays as it was."""
+        for name, value in _given(settings).items():
+            setattr(self, name, value)
 
     def add(self, request: Request[_R]) -> Receipt[_R]:
         """Adds a request; returns what its result is asked for with."""

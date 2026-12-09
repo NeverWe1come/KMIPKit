@@ -122,6 +122,174 @@ options.encoding = KMIP_ENCODING_JSON;  /* or KMIP_ENCODING_XML; TTLV if not sai
 Nothing else in the program changes: the operations and their structures
 are the same whatever carries them.
 
+## A server's profile
+
+The library writes what KMIP says unless told otherwise. What a known
+server needs beyond that is its **profile**: the settings that one product
+at one version needs, each with its reason
+([profiles.md](../profiles.md#profiles)). It is chosen per connection, by
+the product and its version (`profile_product` and `profile_version` of
+`kmip_options`); a field of the options comes before it, and a field of
+`kmip_call` before both ([every setting](options.md#how-the-library-behaves-with-a-server)).
+
+A program that talks to several servers makes one client for each, each
+with its server's profile, and the same calls go to all of them: it never
+asks which server it is talking to. `profiles.c` does it with two servers,
+one as KMIP says and one with the profile of Cosmian KMS 5.30.0, and one
+request with a setting of its own:
+
+<!-- c-example: crates/kmipkit-ffi/examples/profiles.c -->
+```c
+/*
+ * Talk to two servers that need different things, with the same code.
+ *
+ * Each server gets its own kmip_options; one of them a server profile, the
+ * settings the library keeps for a product at a version (masks written as
+ * numbers, enumeration values in hexadecimal... for Cosmian KMS 5.30.0).
+ * The code that uses them never asks which server it talks to. One request
+ * then says something of its own, before what its connection says.
+ *
+ *   KMIP_PROFILE_PORT=9998 KMIP_PROFILE_HTTPS=1 KMIP_PROFILE="Cosmian KMS 5.30.0" \
+ *       ./profiles
+ *
+ * The first server is the one KMIP_HOST, KMIP_PORT... name, taken as one
+ * that follows KMIP. The second is on the same host, at KMIP_PROFILE_PORT
+ * (the same port if not set; with KMIP_PROFILE_HTTPS set, in HTTPS and
+ * JSON), with the profile KMIP_PROFILE names: the product and its version
+ * (Cosmian KMS 5.30.0 if not set).
+ */
+
+#include "common.h"
+
+/*
+ * The profile KMIP_PROFILE names. A profile the library does not have, or
+ * a version it was not prepared for, is an error here, before anything is
+ * sent: its message names the versions the library knows. The profile
+ * lives as long as the program.
+ */
+static kmip_status find_profile(const kmip_profile **profile, kmip_error **error)
+{
+    const char *named = common_variable("KMIP_PROFILE");
+    char product[128];
+    snprintf(product, sizeof product, "%s", named != NULL ? named : "Cosmian KMS 5.30.0");
+    /* The version is the last word. */
+    char *space = strrchr(product, ' ');
+    const char *version = "";
+    if (space != NULL) {
+        *space = '\0';
+        version = space + 1;
+    }
+    return kmip_profile_find(product, version, profile, error);
+}
+
+/* The same work, whatever the server: create a key, read it back, destroy it. */
+static kmip_status use(kmip_client *client, kmip_error **error)
+{
+    char name[64];
+    common_unique_name(name, sizeof name, "profiles");
+    char *key = NULL;
+    kmip_status status = common_create_aes_key(
+        client, name, KMIP_CRYPTOGRAPHIC_USAGE_MASK_ENCRYPT | KMIP_CRYPTOGRAPHIC_USAGE_MASK_DECRYPT,
+        &key, error);
+    if (status != KMIP_STATUS_OK) {
+        return status;
+    }
+
+    /*
+     * One request may say more than its connection: this one keeps apart
+     * the attributes of the answer it cannot read, instead of failing
+     * (KMIP_UNREADABLE_ATTRIBUTES_KEEP), whatever the server's profile says.
+     */
+    kmip_get_request get = KMIP_GET_REQUEST_INIT;
+    get.unique_identifier.text = key;
+    get.key_format_type = KMIP_KEY_FORMAT_TYPE_RAW;
+    kmip_call call = KMIP_CALL_INIT;
+    call.unreadable_attributes = KMIP_UNREADABLE_ATTRIBUTES_KEEP;
+    kmip_get_response got = {0};
+    status = kmip_send_with(client, KMIP_OPERATION_GET, &get, &call, &got, error);
+    if (status == KMIP_STATUS_OK) {
+        kmip_buffer bytes = {0};
+        status = kmip_object_key_bytes(got.object, kmip_client_version(client), &bytes, error);
+        if (status == KMIP_STATUS_OK) {
+            printf("  created a key of %zu bits and read it back\n", 8 * bytes.len);
+        }
+        kmip_buffer_free(&bytes);
+        kmip_response_free(&got);
+    }
+    common_retire(client, key);
+    free(key);
+    return status;
+}
+
+int main(void)
+{
+    kmip_error *error = NULL;
+    const kmip_profile *profile = NULL;
+    kmip_status status = find_profile(&profile, &error);
+    if (status != KMIP_STATUS_OK) {
+        return common_report(status, error);
+    }
+
+    /* Each server, by what the program calls it, with its options. */
+    kmip_options standard = common_options();
+    kmip_options profiled = common_options();
+    profiled.profile_product = kmip_profile_product(profile);
+    profiled.profile_version = kmip_profile_version(profile);
+    const char *port = common_variable("KMIP_PROFILE_PORT");
+    if (port != NULL) {
+        char *end = NULL;
+        unsigned long number = strtoul(port, &end, 10);
+        if (*end != '\0' || number == 0 || number > 65535) {
+            fprintf(stderr, "KMIP_PROFILE_PORT is not a port number: %s\n", port);
+            return EXIT_FAILURE;
+        }
+        profiled.port = (uint16_t)number;
+    }
+    if (common_variable("KMIP_PROFILE_HTTPS") != NULL) {
+        profiled.https = true;
+        profiled.encoding = KMIP_ENCODING_JSON;
+    }
+    char profiled_name[160];
+    snprintf(profiled_name, sizeof profiled_name, "%s %s", kmip_profile_product(profile),
+             kmip_profile_version(profile));
+    struct {
+        const char *name;
+        const kmip_options *options;
+    } servers[] = {{"the standard", &standard}, {profiled_name, &profiled}};
+
+    for (size_t i = 0; i < sizeof servers / sizeof servers[0]; i++) {
+        printf("%s:\n", servers[i].name);
+        kmip_client *client = NULL;
+        status = kmip_connect(servers[i].options, &client, &error);
+        if (status == KMIP_STATUS_OK) {
+            status = use(client, &error);
+        }
+        kmip_client_free(client);
+        if (status != KMIP_STATUS_OK) {
+            return common_report(status, error);
+        }
+    }
+    return EXIT_SUCCESS;
+}
+```
+
+Against the test server of the repository, its HTTPS port as the second
+server (`KMIP_PROFILE_PORT=<HTTPS port> KMIP_PROFILE_HTTPS=1`), it prints:
+
+<!-- c-output: profiles -->
+```text
+the standard:
+  created a key of 256 bits and read it back
+Cosmian KMS 5.30.0:
+  created a key of 256 bits and read it back
+```
+
+`kmip_profile_find` knows only the versions the profile was prepared for:
+any other is `KMIP_STATUS_INVALID_ARGUMENT`, whose message names the ones
+it knows, for the program to choose one explicitly. The profiles the
+library has, what each sets and why, are
+[listed in options](options.md#the-profiles-the-library-has-kmip_profile).
+
 ## A user name and password, or another credential
 
 ```c
@@ -296,10 +464,16 @@ A client is for one thread at a time. For several threads, see
 | `kmip_client_add_credential` | Adds a credential sent with every request from now on. |
 | `kmip_client_add_vendor` | Tells the client one more product the server is ([vendors](vendors.md)). |
 | `kmip_client_set_unreadable_attributes` | What is done with attributes the library cannot read: `KMIP_UNREADABLE_ATTRIBUTES_FAIL` or `KMIP_UNREADABLE_ATTRIBUTES_KEEP`. |
+| `kmip_client_set_settings` | Every setting of how messages are written and read, as one `kmip_settings` ([options](options.md#later-on-a-connected-client-kmip_settings)): a field that is 0 stays as it was. `kmip_client_settings` reads them back. |
 | `kmip_client_set_trace` | Sets, or with a null function removes, the function told what the client does ([diagnostics](diagnostics.md#a-trace-of-every-exchange)). |
 
-On a client lent by a pool these last until the client goes back to the
-pool.
+Each applies to the requests that start after it returns. Like every
+function that takes a client, none is called while another thread uses
+that client. On a client lent by a pool they last until the client goes
+back to the pool, which lends it again with its own options. A pool and an
+asynchronous pool have nothing to change once made: their threads share
+their options, and a request that needs other settings says so in its
+`kmip_call`.
 
 ## A transport of your own
 

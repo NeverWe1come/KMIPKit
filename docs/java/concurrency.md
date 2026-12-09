@@ -24,11 +24,11 @@ Every other object of the binding:
 
 | | From several threads at once |
 |---|---|
-| `Client` | Safe; one request at a time. |
+| `Client` | Safe; one request at a time. `setSettings` and the other changes wait their turn like a request, and apply to the requests that start after. |
 | `Pool`, `AsyncPool` | Safe: that is what they are for. |
 | `Batch` | Its methods are synchronized, but a batch is built and sent by one piece of code: do not share it. |
 | `ClientOptions`, `ListenerOptions`, `Call`, `Handler`, a request, `Attributes` | Plain mutable objects with no lock. Build them in one thread; once built and no longer changed, any thread may read them. |
-| A response, `Item`, `Id`, `Retry`, `Vendor`, `Event` | Immutable. (The `byte[]` a response returns is the response's own array: a thread that changes it changes it for all.) |
+| A response, `Item`, `Id`, `Retry`, `Vendor`, `Event`, `Settings`, `Profile` | Immutable. (The `byte[]` a response returns is the response's own array: a thread that changes it changes it for all.) |
 | `Listener`, `Connection` | One thread accepts; each connection is served by one thread ([answering the server](server-requests.md#more-than-one-server-at-a-time)). |
 
 ## A request cannot be interrupted
@@ -81,9 +81,11 @@ static List<Item> fetchAll(ClientOptions options, List<String> keys) throws Exce
   itself when next used.
 - Hold a client for one unit of work, not for the life of a thread, or the
   other threads wait.
-- What is changed on a lent client (`addCredential`, `addVendor`,
-  `setTrace`, `setUnreadableAttributes`) lasts until it is given back: the
-  next borrower has the pool's settings.
+- What is changed on a lent client (`setSettings`, `addCredential`,
+  `addVendor`, `setTrace`, `setUnreadableAttributes`) lasts until it is
+  given back: the next borrower has the pool's settings. The pool itself
+  (and an `AsyncPool`) has no settings to change once opened: its threads
+  share them, and a request that needs others says so with a `Call`.
 - `pool.size()` is the most connections it may have; `pool.idle()` how many
   are open and not in use.
 - Closing the pool closes the clients it lent first, waiting for a request

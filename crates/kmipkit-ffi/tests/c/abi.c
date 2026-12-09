@@ -1326,6 +1326,128 @@ static void test_profiles_and_settings(void)
     kmip_client_free(standard);
 }
 
+static void test_profile_list_and_live_settings(void)
+{
+    const char *numbers = "\"CryptographicUsageMask\",\"type\":\"Integer\",\"value\":12}";
+    const char *names = "\"value\":\"Encrypt|Decrypt\"}";
+    const char *hexadecimal = "\"type\":\"Enumeration\",\"value\":\"0x00000002\"}";
+    kmip_error *error = NULL;
+
+    /* Every profile, with what it sets and why. */
+    CHECK(kmip_profile_count() >= 1);
+    CHECK(kmip_profile_at(kmip_profile_count()) == NULL);
+    const kmip_profile *cosmian = NULL;
+    for (size_t i = 0; i < kmip_profile_count(); i++) {
+        const kmip_profile *profile = kmip_profile_at(i);
+        CHECK(profile != NULL && kmip_profile_product(profile) != NULL);
+        CHECK(kmip_profile_version(profile) != NULL && kmip_profile_name(profile) != NULL);
+        if (strcmp(kmip_profile_product(profile), "Cosmian KMS") == 0 &&
+            strcmp(kmip_profile_version(profile), "5.30.0") == 0) {
+            cosmian = profile;
+        }
+    }
+    CHECK(cosmian != NULL);
+    const kmip_profile *found = NULL;
+    OK(kmip_profile_find("cosmian_kms", "5.30.0", &found, &error));
+    CHECK(found == cosmian);
+    CHECK(strcmp(kmip_profile_name(found), "cosmian_kms") == 0);
+    CHECK(strcmp(kmip_profile_vendor(found), "Cosmian KMS") == 0);
+    CHECK(kmip_profile_find("Cosmian KMS", "5.31.0", &found, &error) ==
+          KMIP_STATUS_INVALID_ARGUMENT);
+    CHECK(error != NULL && strstr(kmip_error_message(error), "5.30.0") != NULL);
+    kmip_error_free(error);
+    error = NULL;
+    CHECK(kmip_profile_product(NULL) == NULL && kmip_profile_entry_count(NULL) == 0);
+
+    int masks = 0;
+    for (size_t i = 0; i < kmip_profile_entry_count(cosmian); i++) {
+        const kmip_profile_entry *entry = kmip_profile_entry_at(cosmian, i);
+        CHECK(entry != NULL && entry->setting != NULL && entry->value != 0);
+        CHECK(entry->since != NULL && entry->date != NULL && entry->reason != NULL);
+        CHECK(entry->change != NULL && entry->standard != NULL && entry->tested != NULL);
+        if (strcmp(entry->setting, "mask_names") == 0) {
+            masks++;
+            CHECK(entry->value == KMIP_MASK_NAMES_NUMBER);
+            CHECK(strcmp(entry->value_name, "Number") == 0);
+            CHECK(strcmp(entry->since, "5.30.0") == 0 && entry->until == NULL);
+        }
+    }
+    CHECK(masks == 1);
+    CHECK(kmip_profile_entry_at(cosmian, kmip_profile_entry_count(cosmian)) == NULL);
+    kmip_settings settings = KMIP_SETTINGS_INIT;
+    OK(kmip_profile_settings(cosmian, &settings, &error));
+    CHECK(settings.mask_names == KMIP_MASK_NAMES_NUMBER);
+    CHECK(settings.enumeration_names == KMIP_ENUMERATION_NAMES_HEXADECIMAL);
+    CHECK(settings.unreadable_attributes == KMIP_UNREADABLE_ATTRIBUTES_KEEP);
+    CHECK(settings.tag_names == 0);
+    CHECK(kmip_profile_negotiation(cosmian) == KMIP_NEGOTIATION_UNREADABLE_IS_REFUSAL);
+    /* A structure without its size is refused, not overrun. */
+    kmip_settings unsized = {0};
+    CHECK(kmip_profile_settings(cosmian, &unsized, &error) == KMIP_STATUS_INVALID_ARGUMENT);
+    kmip_error_free(error);
+    error = NULL;
+
+    /* Settings given to a client already connected: the calls after use them. */
+    kmip_client *client = echo_client(options(), KMIP_ENCODING_JSON);
+    OK(kmip_client_settings(client, &settings, &error));
+    CHECK(settings.mask_names == 0 && settings.enumeration_names == 0);
+    kmip_settings numbers_please = KMIP_SETTINGS_INIT;
+    numbers_please.mask_names = KMIP_MASK_NAMES_NUMBER;
+    OK(kmip_client_set_settings(client, &numbers_please, &error));
+    char *sent = echoed_create(client, NULL);
+    CHECK(strstr(sent, numbers) != NULL);
+    free(sent);
+    /* What is 0 stays as it was. */
+    kmip_settings hexadecimal_please = KMIP_SETTINGS_INIT;
+    hexadecimal_please.enumeration_names = KMIP_ENUMERATION_NAMES_HEXADECIMAL;
+    OK(kmip_client_set_settings(client, &hexadecimal_please, &error));
+    sent = echoed_create(client, NULL);
+    CHECK(strstr(sent, numbers) != NULL && strstr(sent, hexadecimal) != NULL);
+    free(sent);
+    OK(kmip_client_settings(client, &settings, &error));
+    CHECK(settings.mask_names == KMIP_MASK_NAMES_NUMBER);
+    CHECK(settings.enumeration_names == KMIP_ENUMERATION_NAMES_HEXADECIMAL);
+    /* A call still comes first. */
+    kmip_call by_name = KMIP_CALL_INIT;
+    by_name.mask_names = KMIP_MASK_NAMES_BY_NAME;
+    sent = echoed_create(client, &by_name);
+    CHECK(strstr(sent, names) != NULL);
+    free(sent);
+    /* A value that is not one of the constants changes nothing. */
+    kmip_settings wrong = KMIP_SETTINGS_INIT;
+    wrong.text_reading = 7;
+    CHECK(kmip_client_set_settings(client, &wrong, &error) == KMIP_STATUS_INVALID_ARGUMENT);
+    kmip_error_free(error);
+    error = NULL;
+    kmip_client_free(client);
+
+    /* On a client of a pool, until it goes back. */
+    kmip_options opts = options();
+    static const uint32_t version[] = {KMIP_VERSION_2_1};
+    opts.port = (uint16_t)atoi(env("KMIP_TEST_ECHO_PORT"));
+    opts.encoding = KMIP_ENCODING_JSON;
+    opts.versions.items = version;
+    opts.versions.count = 1;
+    kmip_pool *pool = NULL;
+    OK(kmip_pool_new(&opts, 1, &pool, &error));
+    kmip_client *lent = NULL;
+    OK(kmip_pool_get(pool, &lent, &error));
+    OK(kmip_client_set_settings(lent, &numbers_please, &error));
+    sent = echoed_create(lent, NULL);
+    CHECK(strstr(sent, numbers) != NULL);
+    free(sent);
+    kmip_client_free(lent);
+    lent = NULL;
+    OK(kmip_pool_get(pool, &lent, &error));
+    OK(kmip_client_settings(lent, &settings, &error));
+    CHECK(settings.mask_names == 0);
+    sent = echoed_create(lent, NULL);
+    CHECK(strstr(sent, names) != NULL);
+    free(sent);
+    kmip_client_free(lent);
+    kmip_pool_free(pool);
+}
+
 int main(void)
 {
     test_names_and_statuses();
@@ -1340,6 +1462,7 @@ int main(void)
     test_listener();
     test_async();
     test_profiles_and_settings();
+    test_profile_list_and_live_settings();
     if (failures != 0) {
         fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;

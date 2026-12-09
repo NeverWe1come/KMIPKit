@@ -1222,6 +1222,174 @@ final class Native {
         }
     }
 
+    private static final MethodHandle KMIP_PROFILE_COUNT =
+        Library.function("kmip_profile_count", FunctionDescriptor.of(JAVA_LONG));
+
+    /**
+     * How many profiles the library has: one per product and version it was
+     * prepared for.
+     */
+    static long kmip_profile_count() {
+        try {
+            return (long) KMIP_PROFILE_COUNT.invokeExact();
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_PROFILE_AT =
+        Library.function("kmip_profile_at", FunctionDescriptor.of(ADDRESS, JAVA_LONG));
+
+    /**
+     * The profile at {@code index} (from 0 to {@code kmip_profile_count() - 1}), or null
+     * beyond. For a program that lists them, or shows what each sets and why.
+     */
+    static MemorySegment kmip_profile_at(long index) {
+        try {
+            return (MemorySegment) KMIP_PROFILE_AT.invokeExact(index);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_PROFILE_FIND =
+        Library.function("kmip_profile_find", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS));
+
+    /**
+     * The profile of {@code product} ({@code "Cosmian KMS"}, in any case, or the name of
+     * its Rust function, {@code "cosmian_kms"}) at {@code version} ({@code "5.30.0"}), as
+     * {@code kmip_profile_check} finds it: {@code profile} receives it, or the error names
+     * the products or the versions the library knows.
+     */
+    static int kmip_profile_find(MemorySegment product, MemorySegment version, MemorySegment profileOut, MemorySegment error) {
+        try {
+            return (int) KMIP_PROFILE_FIND.invokeExact(product, version, profileOut, error);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_PROFILE_PRODUCT =
+        Library.function("kmip_profile_product", FunctionDescriptor.of(ADDRESS, ADDRESS));
+
+    /**
+     * The product of the profile, as people call it: {@code "Cosmian KMS"}. Null if
+     * {@code profile} is null.
+     */
+    static MemorySegment kmip_profile_product(MemorySegment profile) {
+        try {
+            return (MemorySegment) KMIP_PROFILE_PRODUCT.invokeExact(profile);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_PROFILE_NAME =
+        Library.function("kmip_profile_name", FunctionDescriptor.of(ADDRESS, ADDRESS));
+
+    /**
+     * The name of the profile's function in Rust, which {@code kmip_profile_find}
+     * also accepts: {@code "cosmian_kms"}. Null if {@code profile} is null.
+     */
+    static MemorySegment kmip_profile_name(MemorySegment profile) {
+        try {
+            return (MemorySegment) KMIP_PROFILE_NAME.invokeExact(profile);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_PROFILE_VERSION =
+        Library.function("kmip_profile_version", FunctionDescriptor.of(ADDRESS, ADDRESS));
+
+    /**
+     * The version of the product: {@code "5.30.0"}. Null if {@code profile} is null.
+     */
+    static MemorySegment kmip_profile_version(MemorySegment profile) {
+        try {
+            return (MemorySegment) KMIP_PROFILE_VERSION.invokeExact(profile);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_PROFILE_VENDOR =
+        Library.function("kmip_profile_vendor", FunctionDescriptor.of(ADDRESS, ADDRESS));
+
+    /**
+     * The product whose extensions a connection with this profile is told, as
+     * {@code kmip_vendor.product} names it ({@code "Cosmian KMS"}), at the profile's
+     * version; null if the library has no extensions of the product, or if
+     * {@code profile} is null.
+     */
+    static MemorySegment kmip_profile_vendor(MemorySegment profile) {
+        try {
+            return (MemorySegment) KMIP_PROFILE_VENDOR.invokeExact(profile);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_PROFILE_ENTRY_COUNT =
+        Library.function("kmip_profile_entry_count", FunctionDescriptor.of(JAVA_LONG, ADDRESS));
+
+    /**
+     * How many settings the profile sets; 0 if {@code profile} is null.
+     */
+    static long kmip_profile_entry_count(MemorySegment profile) {
+        try {
+            return (long) KMIP_PROFILE_ENTRY_COUNT.invokeExact(profile);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_PROFILE_ENTRY_AT =
+        Library.function("kmip_profile_entry_at", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_LONG));
+
+    /**
+     * The setting at {@code index} (from 0 to {@code kmip_profile_entry_count - 1}), with
+     * why the profile sets it, or null beyond. It lives as long as the
+     * program.
+     */
+    static MemorySegment kmip_profile_entry_at(MemorySegment profile, long index) {
+        try {
+            return (MemorySegment) KMIP_PROFILE_ENTRY_AT.invokeExact(profile, index);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_PROFILE_SETTINGS =
+        Library.function("kmip_profile_settings", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+
+    /**
+     * Fills {@code settings} (from {@code KMIP_SETTINGS_INIT}) with what the profile sets:
+     * 0 where it says nothing.
+     */
+    static int kmip_profile_settings(MemorySegment profile, MemorySegment settings, MemorySegment error) {
+        try {
+            return (int) KMIP_PROFILE_SETTINGS.invokeExact(profile, settings, error);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_PROFILE_NEGOTIATION =
+        Library.function("kmip_profile_negotiation", FunctionDescriptor.of(JAVA_INT, ADDRESS));
+
+    /**
+     * What the profile says of the agreement on the version of KMIP
+     * ({@code KMIP_NEGOTIATION_*}); 0 if it says nothing, or if {@code profile} is null.
+     */
+    static int kmip_profile_negotiation(MemorySegment profile) {
+        try {
+            return (int) KMIP_PROFILE_NEGOTIATION.invokeExact(profile);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
     private static final MethodHandle KMIP_CONNECT =
         Library.function("kmip_connect", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
 
@@ -1313,6 +1481,47 @@ final class Native {
     static int kmip_client_set_unreadable_attributes(MemorySegment client, int unreadableAttributes, MemorySegment error) {
         try {
             return (int) KMIP_CLIENT_SET_UNREADABLE_ATTRIBUTES.invokeExact(client, unreadableAttributes, error);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_CLIENT_SET_SETTINGS =
+        Library.function("kmip_client_set_settings", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+
+    /**
+     * Changes the settings of the connection from now on: what {@code settings} says
+     * over what the client had (its {@code kmip_options}, their profile, and what it
+     * was told since); a field that is 0 leaves that setting as it was. A call
+     * ({@code kmip_call}) still comes before them. They apply to the requests that
+     * start after this returns, and to the connections the client opens again.
+     *
+     * Like every function that takes a client, not while another thread uses
+     * it. On a client of a pool ({@code kmip_pool_get}) they last until it is freed:
+     * the pool lends the connection again with its own options. A pool, and
+     * an asynchronous pool, have no settings to change once made: their
+     * threads share them; a request that needs others says so in its
+     * {@code kmip_call}.
+     */
+    static int kmip_client_set_settings(MemorySegment client, MemorySegment settings, MemorySegment error) {
+        try {
+            return (int) KMIP_CLIENT_SET_SETTINGS.invokeExact(client, settings, error);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_CLIENT_SETTINGS =
+        Library.function("kmip_client_settings", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+
+    /**
+     * Fills {@code settings} (from {@code KMIP_SETTINGS_INIT}) with the settings of the
+     * connection: what it was told, and what its profile says where it was not
+     * told anything; 0 where neither says anything, which is the standard.
+     */
+    static int kmip_client_settings(MemorySegment client, MemorySegment settings, MemorySegment error) {
+        try {
+            return (int) KMIP_CLIENT_SETTINGS.invokeExact(client, settings, error);
         } catch (Throwable failure) {
             throw Library.rethrow(failure);
         }
@@ -2357,12 +2566,25 @@ final class Native {
         "kmip_attributes_get",
         "kmip_attributes_copy_name",
         "kmip_profile_check",
+        "kmip_profile_count",
+        "kmip_profile_at",
+        "kmip_profile_find",
+        "kmip_profile_product",
+        "kmip_profile_name",
+        "kmip_profile_version",
+        "kmip_profile_vendor",
+        "kmip_profile_entry_count",
+        "kmip_profile_entry_at",
+        "kmip_profile_settings",
+        "kmip_profile_negotiation",
         "kmip_connect",
         "kmip_client_free",
         "kmip_client_version",
         "kmip_client_add_credential",
         "kmip_client_add_vendor",
         "kmip_client_set_unreadable_attributes",
+        "kmip_client_set_settings",
+        "kmip_client_settings",
         "kmip_client_set_trace",
         "kmip_pool_new",
         "kmip_pool_get",

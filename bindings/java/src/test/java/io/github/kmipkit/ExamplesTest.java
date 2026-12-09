@@ -41,7 +41,8 @@ import org.junit.jupiter.api.Test;
  *   <li>The ones the fake server of the tests can answer are run against it,
  *       each in a Java of its own as a reader would run it, and print what
  *       the guide shows after {@code <!-- output: Name -->}: the quickstart,
- *       the batch and the listener.
+ *       the batch, the profiles (with the HTTPS port of the same server as
+ *       the second server) and the listener.
  * </ul>
  */
 class ExamplesTest {
@@ -75,8 +76,8 @@ class ExamplesTest {
 
     @Test
     void theExamplesCompile() {
-        // Common.java and the twelve examples: the same twelve as in Rust and C.
-        assertEquals(13, sources.size(), sources::toString);
+        // Common.java and the thirteen examples: the same thirteen as in Rust and C.
+        assertEquals(14, sources.size(), sources::toString);
     }
 
     @Test
@@ -129,7 +130,12 @@ class ExamplesTest {
     }
 
     private static void runsAsShown(String example, String page) throws IOException, InterruptedException {
-        Process process = java(example, server(TestServer.get())).start();
+        runsAsShown(example, page, server(TestServer.get()));
+    }
+
+    private static void runsAsShown(String example, String page, Map<String, String> variables)
+            throws IOException, InterruptedException {
+        Process process = java(example, variables).start();
         String output;
         try (BufferedReader out = new BufferedReader(
                 new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
@@ -149,6 +155,16 @@ class ExamplesTest {
     @Test
     void theBatchPrintsWhatTheGuideShows() throws Exception {
         runsAsShown("BatchExample", "docs/java/batches.md");
+    }
+
+    /** Two servers: the TLS port of the test server, and its HTTPS port with the profile of Cosmian KMS. */
+    @Test
+    void theProfilesPrintWhatTheGuideShows() throws Exception {
+        TestServer test = TestServer.get();
+        Map<String, String> variables = new java.util.HashMap<>(server(test));
+        variables.put("KMIP_PROFILE_PORT", String.valueOf(test.httpsPort));
+        variables.put("KMIP_PROFILE_HTTPS", "1");
+        runsAsShown("Profiles", "docs/java/connecting.md", variables);
     }
 
     /** The listener example in a Java of its own; this test plays the server that pushes to it. */

@@ -54,6 +54,8 @@ The first release, not yet made. What it has:
   write and read one exchange in other forms; `ListenerConfig::naming`.
 - The hint of a refusal that sounds like a server that does not read a form
   names the setting and the profiles.
+- The example `profiles.rs`: two servers, one with the profile of Cosmian
+  KMS 5.30.0, the same code for both, and a call with a setting of its own.
 
 ### Changed
 
@@ -65,3 +67,10 @@ The first release, not yet made. What it has:
   list of extensions.
 - `codec::Naming` has a field for each form; a struct literal needs
   `..Naming::default()`.
+
+### Fixed
+
+- `Client::set_settings` (and the asynchronous one): what it changes of how
+  JSON and XML are written now applies to every call after it, also one
+  that says nothing of its own and the connections opened again; before,
+  only a call with a setting of its own used it.

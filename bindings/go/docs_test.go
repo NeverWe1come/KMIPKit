@@ -368,7 +368,7 @@ func buildExamples(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	build := goCommand(t, ".", "", "build", "-o", dir+string(filepath.Separator),
-		"./examples/quickstart", "./examples/batch", "./examples/listener")
+		"./examples/quickstart", "./examples/batch", "./examples/profiles", "./examples/listener")
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("the examples do not build:\n%s", out)
 	}
@@ -392,9 +392,9 @@ func example(dir, name string, variables ...string) *exec.Cmd {
 	return command
 }
 
-// TestDocumentationOutputs runs the quickstart, the batch and the listener
-// against the test server and compares what they print with what the
-// guide shows.
+// TestDocumentationOutputs runs the quickstart, the batch, the profiles
+// and the listener against the test server and compares what they print
+// with what the guide shows.
 func TestDocumentationOutputs(t *testing.T) {
 	s := needServer(t)
 	dir := buildExamples(t)
@@ -405,8 +405,16 @@ func TestDocumentationOutputs(t *testing.T) {
 		"KMIP_CERT=" + s.file("client.pem"),
 		"KMIP_KEY=" + s.file("client.key"),
 	}
-	for name, page := range map[string]string{"quickstart": "docs/go.md", "batch": "docs/go/batches.md"} {
-		out, err := example(dir, name, server...).Output()
+	// profiles: the TLS server and, as the second, the HTTPS one (JSON).
+	twoServers := append(append([]string{}, server...),
+		"KMIP_PROFILE_PORT="+strconv.Itoa(int(s.httpsPort)), "KMIP_PROFILE_HTTPS=1")
+	for name, page := range map[string]string{"quickstart": "docs/go.md", "batch": "docs/go/batches.md",
+		"profiles": "docs/go/connecting.md"} {
+		environment := server
+		if name == "profiles" {
+			environment = twoServers
+		}
+		out, err := example(dir, name, environment...).Output()
 		if err != nil {
 			t.Fatalf("%s failed: %v\n%s", name, err, out)
 		}
@@ -766,7 +774,7 @@ func TestDocumentationLists(t *testing.T) {
 	listed(t, "docs/go/errors.md", fieldsOf(kmipkit.Error{}), "every field of Error")
 
 	for _, settings := range []any{kmipkit.Options{}, kmipkit.Retry{}, kmipkit.Vendor{}, kmipkit.Profile{},
-		kmipkit.CallOptions{}, kmipkit.Batch{}, kmipkit.ListenerOptions{}, kmipkit.Naming{}} {
+		kmipkit.CallOptions{}, kmipkit.Batch{}, kmipkit.ListenerOptions{}, kmipkit.Naming{}, kmipkit.Settings{}} {
 		listed(t, "docs/go/settings.md", fieldsOf(settings), reflect.TypeOf(settings).Name())
 	}
 

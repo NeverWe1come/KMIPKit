@@ -44,9 +44,23 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   `hexadecimalDateTimes`, `structureTypes`, `xmlNamespace` and
   `strictReading`, and `ListenerOptions.naming` gives them to a listener.
   The hints that name a setting or a profile name the Java ones.
+- Everything the Rust library has of profiles and settings: `Profile.all()`;
+  `Profile.name()`, `vendor()`, `entries()` (each a `Profile.Entry` with the
+  setting, its value, the versions that need it and a `Profile.Note` with
+  the reason), `settings()` and `negotiation()`; `Settings`, the ten
+  settings as one immutable value, with `or`; `ClientOptions.settings`,
+  `Call.settings` and `Batch.settings`; `Client.setSettings` and
+  `Client.settings()`, to change and read the settings of a client already
+  connected (on a client lent by a pool, until it is given back).
+- `examples/Profiles.java`: two servers, one with the profile of Cosmian
+  KMS 5.30.0, the same code for both, and one request with a setting of its
+  own.
 
 ### Changed
 
+- `Profile.find` gives the product by its own name whatever name it was
+  given: `Profile.find("cosmian_kms", "5.30.0").product()` is
+  `"Cosmian KMS"`, and equals `Profile.find("Cosmian KMS", "5.30.0")`.
 - Masks are written by the names of their bits in JSON and XML, as in
   KMIP's test cases, as the C library now does: `.maskNames(MaskNames.NUMBER)`,
   or the profile of Cosmian KMS, writes their numbers.

@@ -224,6 +224,18 @@ public final class Batch implements AutoCloseable {
     }
 
     /**
+     * Sets what {@code settings} says for the message of the batch, over what
+     * was set before; what it does not say stays as it was
+     * ({@link Call#settings}).
+     *
+     * @param settings the settings
+     * @return this batch
+     */
+    public synchronized Batch settings(Settings settings) {
+        return with(new Call().settings(Objects.requireNonNull(settings, "settings")));
+    }
+
+    /**
      * Adds a request.
      *
      * @param <R> the response of its operation

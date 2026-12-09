@@ -214,8 +214,10 @@ impl fmt::Debug for Pool {
 /// the pool when dropped.
 ///
 /// What is changed on it (`set_trace`, `add_credential`, `add_vendor`,
-/// `set_unreadable_attributes`) lasts until then: the next to take the
-/// connection gets it as the pool's builder says.
+/// `set_unreadable_attributes`, `set_settings`) lasts until then: the next
+/// to take the connection gets it as the pool's builder says. The pool
+/// itself has no settings to change: they are its builder's, which every
+/// thread shares, and a call that needs others says so itself.
 pub struct PooledClient {
     client: Option<Client>,
     shared: Arc<Shared>,

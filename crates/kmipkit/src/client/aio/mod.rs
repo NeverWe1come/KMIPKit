@@ -118,7 +118,7 @@ impl Client {
     /// The settings of the connection from now on, over those it had: see
     /// [`Client::set_settings`](crate::Client::set_settings).
     pub fn set_settings(&mut self, settings: Settings) {
-        self.core.settings = settings.or(self.core.settings);
+        self.core.set_settings(settings);
     }
 
     /// The settings of the connection: see

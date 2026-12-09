@@ -20,6 +20,7 @@ binding is [`docs/java.md`](../../../docs/java.md).
 | [`PoolExample.java`](PoolExample.java) | Share a pool of connections between threads; retries. |
 | [`AsyncPoolExample.java`](AsyncPoolExample.java) | The asynchronous pool: requests in flight as `CompletableFuture`s, without a thread waiting for each. |
 | [`BatchExample.java`](BatchExample.java) | Several requests in one message: a request that uses the object of the one before it, and a batch that goes on after a failure. |
+| [`Profiles.java`](Profiles.java) | Two servers that need different things, with the same code: one as KMIP says, one with its server profile (Cosmian KMS 5.30.0); one request with a setting of its own. |
 | [`Diagnostics.java`](Diagnostics.java) | Trace the messages, preview and validate a request before sending it, read the hint of an error. |
 | [`ListenerExample.java`](ListenerExample.java) | The other direction: listen for a server that connects to push objects (*Put*) and notices (*Notify*). It has its own variables, [below](#the-listener). |
 
@@ -64,6 +65,8 @@ Rust and C examples:
 | `KMIP_CERT`, `KMIP_KEY` | PEM files with the client certificate and its private key. | no client certificate |
 | `KMIP_TRACE` | Set to anything to print every message exchanged, without its secrets. | off |
 | `KMIP_VENDOR` | `cosmian`, for `Certificate.java` only ([below](#why-certificatejava-needs-kmip_vendor-on-cosmian-kms)). | none |
+| `KMIP_PROFILE` | For `Profiles.java`: the product and version of the second server's profile. | `Cosmian KMS 5.30.0` |
+| `KMIP_PROFILE_PORT`, `KMIP_PROFILE_HTTPS` | For `Profiles.java`: the port of the second server, on `KMIP_HOST`, and whether it speaks HTTPS (then in JSON). | `KMIP_PORT`, TLS |
 
 ```bash
 export KMIP_HOST=kms.example.com KMIP_CA=ca.pem KMIP_CERT=client.pem KMIP_KEY=client.key
@@ -83,8 +86,8 @@ not an example. `Quickstart.java` and `ListenerExample.java` do not use it.
 
 The server the tests of this repository use answers *Create*, *Get*,
 *Destroy* and *Discover Versions*, and nothing else. That is enough for
-`Quickstart` and `BatchExample`; the others need a real server. From the
-root of the repository:
+`Quickstart`, `BatchExample` and `Profiles` (its HTTPS port as the second
+server); the others need a real server. From the root of the repository:
 
 ```bash
 cargo run -p kmipkit-test-server -- /tmp/kmipkit-certs
@@ -103,9 +106,17 @@ java --enable-native-access=ALL-UNNAMED -Dkmipkit.library.path=../../target/debu
      -cp target/kmipkit-0.1.0.jar examples/Quickstart.java
 ```
 
-What `Quickstart` and `BatchExample` print there is in the guide
-([the first request](../../../docs/java.md#the-first-request),
-[batches](../../../docs/java/batches.md#several-requests-in-one-message)).
+What `Quickstart`, `BatchExample` and `Profiles` print there is in the
+guide ([the first request](../../../docs/java.md#the-first-request),
+[batches](../../../docs/java/batches.md#several-requests-in-one-message),
+[a server's profile](../../../docs/java/connecting.md#a-servers-profile)).
+For `Profiles`, the second server is the HTTPS port of the same test server:
+
+```bash
+KMIP_PROFILE_PORT=<HTTPS port> KMIP_PROFILE_HTTPS=1 \
+java --enable-native-access=ALL-UNNAMED -Dkmipkit.library.path=../../target/debug/libkmipkit_c.so \
+     -cp target/kmipkit-0.1.0.jar examples/Profiles.java
+```
 
 ### The listener
 
@@ -153,7 +164,8 @@ It runs until it is stopped.
 
 The tests of the binding (`ExamplesTest`) compile every example with every
 warning an error, check that the table above lists each, and run
-`Quickstart`, `BatchExample` and `ListenerExample` against the test server,
+`Quickstart`, `BatchExample`, `Profiles` (with the HTTPS port of the same
+server as its second server) and `ListenerExample` against the test server,
 each in a JVM of its own, comparing what they print with what the guide
 shows. The others need a real server: the table below is when they last
 ran against one.
@@ -182,4 +194,5 @@ Certify.
 |---|---|---|
 | 2026-12-08 | Cosmian KMS 5.30.0, TTLV over TLS, KMIP 2.1 | `Connect`, `KeyLifecycle`, `Encrypt`, `Sign`, `WrapExport`, `Certificate`, `PoolExample`, `AsyncPoolExample` and `Diagnostics` pass; `Certificate.java` run with `KMIP_VENDOR=cosmian` (the server reads the subject only from a structure of its own: discrepancy D13 of [`docs/interop/`](../../../docs/interop/README.md)). |
 | 2026-12-09 | The test server of this repository (`kmipkit-test-server`), TTLV over TLS, KMIP 2.1 | `Quickstart` and `BatchExample` pass, on every run of the tests. They were written after the run above and have not been run against a real server. |
+| 2026-12-09 | The test server of this repository: TTLV over TLS, and JSON over HTTPS with the profile of Cosmian KMS 5.30.0 | `Profiles` passes, on every run of the tests. It has not been run against a real Cosmian KMS. |
 | 2026-12-09 | The binding's own client, sending *Put* and *Notify* | `ListenerExample` receives and answers both, on every run of the tests. No real server that pushes to clients has been tried. |

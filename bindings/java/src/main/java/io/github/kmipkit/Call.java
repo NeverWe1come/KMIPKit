@@ -226,6 +226,34 @@ public final class Call {
         return this;
     }
 
+    /**
+     * Sets what {@code settings} says over what this call said before; what
+     * it does not say stays as it was. The same as calling {@link #maskNames},
+     * {@link #enumerationNames}... for each setting it says.
+     *
+     * @param settings the settings
+     * @return this call
+     */
+    public Call settings(Settings settings) {
+        Objects.requireNonNull(settings, "settings");
+        Settings merged = settings.or(new Settings()
+            .tagNames(tagNames).enumerationNames(enumerationNames).maskNames(maskNames)
+            .extensionNames(extensionNames).jsonNumbers(jsonNumbers).jsonDateTimes(jsonDateTimes)
+            .structureTypes(structureTypes).xmlNamespace(xmlNamespace).textReading(textReading)
+            .unreadableAttributes(unreadableAttributes));
+        tagNames = merged.tagNames();
+        enumerationNames = merged.enumerationNames();
+        maskNames = merged.maskNames();
+        extensionNames = merged.extensionNames();
+        jsonNumbers = merged.jsonNumbers();
+        jsonDateTimes = merged.jsonDateTimes();
+        structureTypes = merged.structureTypes();
+        xmlNamespace = merged.xmlNamespace();
+        textReading = merged.textReading();
+        unreadableAttributes = merged.unreadableAttributes();
+        return this;
+    }
+
     MemorySegment write(Marshal marshal) {
         MemorySegment structure = marshal.allocate(Structs.KMIP_CALL);
         structure.set(JAVA_LONG, SIZE, Structs.KMIP_CALL.byteSize());

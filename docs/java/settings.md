@@ -140,7 +140,21 @@ for throws `KmipException` of kind `INVALID_ARGUMENT`, whose message names
 the versions it knows: a newer server may have fixed what the profile works
 around, or broken something else, so only the program can decide to use
 the profile of another version. `profile.product()` and `profile.version()`
-are what was found; `toString()` is `"Cosmian KMS 5.30.0"`.
+are what was found, with the product's own name whatever name was given
+(`"Cosmian KMS"` for `"cosmian_kms"`); `toString()` is `"Cosmian KMS 5.30.0"`.
+
+What a profile is, a program can read: every one of them, what each sets
+and why (the fields of the note the library keeps with each setting,
+[profiles.md](../profiles.md#profiles)).
+
+| `Profile` | |
+|---|---|
+| `Profile.all()` | Every profile the library has, one per product and version. |
+| `name()` | The name of its function in Rust, which `find` also accepts: `"cosmian_kms"`. |
+| `vendor()` | The product the connection is told, at the profile's version (`Vendor.of("Cosmian KMS", 5, 30, 0)`), or null if the library has no extensions of it. |
+| `entries()` | What it sets: a list of `Profile.Entry`, each `setting()` (`"mask_names"`), `value()` (the constant: `MaskNames.NUMBER`), `since()` and `until()` (the versions that need it; `until()` null for every later one the profile knows), and `note()`: a `Profile.Note` with `date()`, `change()`, `reason()`, `standard()` and `tested()`. |
+| `settings()` | The same as one [`Settings`](#settings-as-one-value), null where it says nothing. |
+| `negotiation()` | What it says of the agreement on the version, or null. |
 
 | `ClientOptions` | Default | What it decides |
 |---|---|---|
@@ -157,12 +171,38 @@ are what was found; `toString()` is `"Cosmian KMS 5.30.0"`.
 | `negotiation(Negotiation)` | `UNREADABLE_IS_REFUSAL` | Whether an answer to *Discover Versions* that cannot be read is a refusal of that version (the next is tried) or ends the agreement (`ONLY_REFUSALS`). The connection's only: the version is agreed once. |
 | `vendor(Vendor)` | none, or the profile's | Which product the server is. It adds one: call it once per product ([vendor extensions](vendors.md)). |
 | `extensionNames(ExtensionNames)` | `HEXADECIMAL` | In JSON and XML, whether a vendor's items are written in hexadecimal or by the product's names (`BY_NAME`). |
+| `settings(Settings)` | | Sets the ten settings above that are not `profile`, `negotiation` or `vendor` at once, from one [`Settings`](#settings-as-one-value): what it says over what was set. |
 
 The default of each is what applies when neither a call, nor the options,
 nor the profile says anything; null leaves it to the next level. Each value
 is an enum with the number the C ABI gives it (`MaskNames.NUMBER.number()`,
 `MaskNames.of(2)`). Over TTLV only `textReading` and `unreadableAttributes`
 change anything: TTLV has one form.
+
+### Settings as one value
+
+`Settings` holds the ten settings that a connection, a call and a batch
+share (all of the table above but `profile`, `negotiation` and `vendor`),
+for a program that reads them from its configuration or passes them
+around. It is immutable: `new Settings()` says nothing, and each wither
+returns a new value; the getters of the same names (`maskNames()`) give
+the value or null.
+
+```java
+static Client numbers(ClientOptions options, Call call) {
+    Settings numbers = new Settings().maskNames(MaskNames.NUMBER).enumerationNames(EnumerationNames.HEXADECIMAL);
+    call.settings(numbers);                              // what it says, over what the call said
+    Settings used = new Settings().maskNames(MaskNames.BY_NAME).or(numbers);   // maskNames BY_NAME
+    return Client.connect(options.settings(used));       // the same for the options
+}
+```
+
+| | |
+|---|---|
+| `ClientOptions.settings(Settings)`, `Call.settings(Settings)`, `Batch.settings(Settings)` | Set what the settings say over what was set; what they do not say stays. |
+| `or(Settings fallback)` | These settings, and those of `fallback` for what these do not say. |
+| `Client.setSettings(Settings)`, `Client.settings()` | The connection's, later ([below](#changing-a-client-that-is-connected)). |
+| `Profile.settings()` | What a profile sets. |
 
 ## What it tells
 
@@ -179,19 +219,35 @@ own business, and does read one of each:
 
 ## Changing a client that is connected
 
-Four settings can change after `Client.connect`; the settings of how the
-library behaves with a server, except `unreadableAttributes`, cannot (the C
-ABI has no way to change them yet): a call or a batch says otherwise for
-its own message.
+After `Client.connect`, these change the client from now on; a call or a
+batch still says otherwise for its own message. What belongs to the
+connection itself (TLS, the transport, the encoding, the version and
+`negotiation`) does not change.
 
 | `Client` | |
 |---|---|
+| `setSettings(Settings)` | The settings of how the library behaves with a server: what it says over what the client had (its options, their profile, what it was told since); what it does not say stays. |
+| `settings()` | The settings of the connection: what it was told, and its profile's where it was told nothing. Null in it is the standard. |
 | `addCredential(Item)` | One more credential sent with every request from now on. |
 | `addVendor(Vendor)` | One more product the server is. |
-| `setUnreadableAttributes(UnreadableAttributes)` | As the option. |
+| `setUnreadableAttributes(UnreadableAttributes)` | As the option; the same as `setSettings(new Settings().unreadableAttributes(..))`. |
 | `setTrace(Consumer<Event>)` | Another trace function, or null for none. |
 
-On a client lent by a `Pool` they last until it is given back.
+```java
+static void numbersFromNowOn(Client client, CreateRequest request) {
+    client.setSettings(new Settings().maskNames(MaskNames.NUMBER));
+    client.create(request);                                   // masks as numbers
+    client.send(request, new Call().maskNames(MaskNames.BY_NAME));   // a call still comes first
+}
+```
+
+A client is used by one call at a time: a change waits for a call another
+thread is making on it to end, and applies to the calls that start after.
+On a client lent by a `Pool` the changes last until it is closed, which
+gives it back: the pool lends the connection again with its own options. A
+`Pool` and an `AsyncPool` have nothing to change once made, since all their
+threads share them: a request that needs other settings says so with a
+`Call` ([concurrency](concurrency.md)).
 
 ## A call
 
@@ -214,6 +270,7 @@ On a client lent by a `Pool` they last until it is given back.
 | `xmlNamespace(XmlNamespace)` | null: the connection's | The same. |
 | `textReading(TextReading)` | null: the connection's | The same, for the response to this request. |
 | `unreadableAttributes(UnreadableAttributes)` | null: the connection's | The same, for the response to this request. |
+| `settings(Settings)` | | Sets the ten above at once, from one [`Settings`](#settings-as-one-value): what it says over what the call said. |
 
 A call cannot change what belongs to the connection, which every call
 shares: TLS, the transport, the encoding, and the agreement on the version
@@ -231,7 +288,8 @@ static CreateResponse createWithNumbers(Client client, CreateRequest request) {
 A `Batch` is one message, and takes the settings of a call for it: the
 same setters, `tagNames`, `enumerationNames`, `maskNames`,
 `extensionNames`, `jsonNumbers`, `jsonDateTimes`, `structureTypes`,
-`xmlNamespace`, `textReading` and `unreadableAttributes`, which return the
+`xmlNamespace`, `textReading` and `unreadableAttributes`, and
+`settings(Settings)` for them all at once, which return the
 batch ([batches](batches.md#the-settings-of-a-batch)). Each comes before
 the connection's for the batch's message, adds to those given before, and
 stays for the next time the batch is sent.

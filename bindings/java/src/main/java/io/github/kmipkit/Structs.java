@@ -200,6 +200,48 @@ final class Structs {
         ADDRESS.withName("profile_version"));
 
     /**
+     * The settings of a connection, a call or a profile as one value: what a
+     * program reads from its configuration, gives to a client already
+     * connected ({@code kmip_client_set_settings}) or reads back
+     * ({@code kmip_client_settings}, {@code kmip_profile_settings}). Each field is the field
+     * of {@code kmip_options} and {@code kmip_call} of the same name, with the same
+     * constants; 0 says nothing about it, and the next level decides (a call,
+     * then the connection, then its profile, then the standard:
+     * docs/profiles.md). The agreement on the version ({@code negotiation}) is not
+     * here: it is made once, when the connection opens.
+     */
+    static final StructLayout KMIP_SETTINGS = Layouts.struct("kmip_settings",
+        JAVA_LONG.withName("size"),
+        JAVA_INT.withName("tag_names"),
+        JAVA_INT.withName("enumeration_names"),
+        JAVA_INT.withName("mask_names"),
+        JAVA_INT.withName("extension_names"),
+        JAVA_INT.withName("json_numbers"),
+        JAVA_INT.withName("json_date_times"),
+        JAVA_INT.withName("structure_types"),
+        JAVA_INT.withName("xml_namespace"),
+        JAVA_INT.withName("text_reading"),
+        JAVA_INT.withName("unreadable_attributes"));
+
+    /**
+     * One setting of a profile, with why the profile sets it: the fields of the
+     * note of {@code INTEROP} the library keeps with it (docs/interop.md). The
+     * library makes it, and every text in it, once, and never frees them; a
+     * later release may add fields at its end.
+     */
+    static final StructLayout KMIP_PROFILE_ENTRY = Layouts.struct("kmip_profile_entry",
+        ADDRESS.withName("setting"),
+        JAVA_INT.withName("value"),
+        ADDRESS.withName("value_name"),
+        ADDRESS.withName("since"),
+        ADDRESS.withName("until"),
+        ADDRESS.withName("date"),
+        ADDRESS.withName("change"),
+        ADDRESS.withName("reason"),
+        ADDRESS.withName("standard"),
+        ADDRESS.withName("tested"));
+
+    /**
      * A way of the caller's own to carry messages (a tunnel, a test double...).
      */
     static final StructLayout KMIP_TRANSPORT = Layouts.struct("kmip_transport",

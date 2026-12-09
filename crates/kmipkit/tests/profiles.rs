@@ -221,11 +221,21 @@ fn a_call_comes_before_the_connection_which_comes_before_the_profile() {
         .connect()
         .unwrap();
     client.set_settings(Settings::new().mask_names(MaskNames::Number));
-    // The transport was made before: a call that says nothing writes as it
-    // was told then, one that says something writes with every setting of
-    // the connection.
+    // A call that says nothing writes as the connection now says, and so
+    // does one that says something else.
+    let sent = create(&mut client, Settings::new());
+    assert!(sent.contains(numbers), "{sent}");
     let sent = create(&mut client, Settings::new().tag_names(TagNames::ByName));
     assert!(sent.contains(numbers), "{sent}");
+    // What it does not say stays; a call still comes first.
+    client.set_settings(Settings::new().enumeration_names(EnumerationNames::Hexadecimal));
+    let sent = create(&mut client, Settings::new());
+    assert!(
+        sent.contains(numbers) && sent.contains(hexadecimal),
+        "{sent}"
+    );
+    let sent = create(&mut client, Settings::new().mask_names(MaskNames::ByName));
+    assert!(sent.contains(names), "{sent}");
 }
 
 #[test]

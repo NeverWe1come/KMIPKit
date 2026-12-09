@@ -6,7 +6,8 @@ any knowledge of the protocol. They are the examples of the Rust library
 ([`crates/kmipkit/examples`](../../kmipkit/examples)) written against the C
 header, [`kmipkit.h`](../include/kmipkit.h): the same names, the same steps, the
 same output. The guide of the C API is [`docs/c-abi.md`](../../../docs/c-abi.md),
-which shows `quickstart.c`, `batch.c` and `listener.c` with what they print.
+which shows `quickstart.c`, `batch.c`, `listener.c` and `profiles.c` with what
+they print.
 
 | Example | What it shows |
 |---|---|
@@ -20,6 +21,7 @@ which shows `quickstart.c`, `batch.c` and `listener.c` with what they print.
 | [`pool.c`](pool.c) | Share a pool of connections between threads; retries. |
 | [`async_pool.c`](async_pool.c) | The asynchronous pool: requests that do not block, answered through a function. |
 | [`batch.c`](batch.c) | Several requests in one message: create a key and read it back in one round trip; each request has its own outcome. |
+| [`profiles.c`](profiles.c) | Two servers that need different things, with the same code: one as KMIP says, one with its server profile (Cosmian KMS 5.30.0); one request with a setting of its own. |
 | [`diagnostics.c`](diagnostics.c) | Trace the messages, preview and validate a request before sending it, read the hint of an error. |
 | [`listener.c`](listener.c) | The other direction: listen for a server, and answer the *Put* and *Notify* it sends. Uses nothing of the others. |
 
@@ -79,6 +81,8 @@ Rust examples:
 | `KMIP_CERT`, `KMIP_KEY` | PEM files with the client certificate and its private key. | no client certificate |
 | `KMIP_TRACE` | Set to anything to print every message exchanged, without its secrets. | off |
 | `KMIP_VENDOR` | `cosmian`, for `certificate.c` only. | none |
+| `KMIP_PROFILE` | For `profiles.c`: the product and version of the second server's profile. | `Cosmian KMS 5.30.0` |
+| `KMIP_PROFILE_PORT`, `KMIP_PROFILE_HTTPS` | For `profiles.c`: the port of the second server, on `KMIP_HOST`, and whether it speaks HTTPS (then in JSON). | `KMIP_PORT`, TLS |
 
 ```bash
 export KMIP_HOST=kms.example.com KMIP_CA=ca.pem KMIP_CERT=client.pem KMIP_KEY=client.key
@@ -89,9 +93,11 @@ export KMIP_HOST=kms.example.com KMIP_CA=ca.pem KMIP_CERT=client.pem KMIP_KEY=cl
 ./key_lifecycle
 ```
 
-`quickstart` and `batch` need only *Create*, *Get*, *Destroy* and
-*Discover Versions*, so they also run against the test server of the
-repository ([no KMIP server at hand](../../../docs/c-abi.md#no-kmip-server-at-hand)).
+`quickstart`, `batch` and `profiles` need only *Create*, *Get*, *Destroy*
+and *Discover Versions*, so they also run against the test server of the
+repository ([no KMIP server at hand](../../../docs/c-abi.md#no-kmip-server-at-hand)),
+`profiles` with its HTTPS port as the second server
+(`KMIP_PROFILE_PORT=<HTTPS port> KMIP_PROFILE_HTTPS=1`).
 
 `listener` is the end a server connects to, so it is told where to listen
 and with which certificate, not where the server is:
@@ -131,8 +137,8 @@ it at work:
 
 ## Tested against
 
-`cargo test -p kmipkit-ffi` runs `quickstart`, `batch` and `listener`
-against the test server of the repository, under the sanitizers, and
+`cargo test -p kmipkit-ffi` runs `quickstart`, `batch`, `profiles` and
+`listener` against the test server of the repository, under the sanitizers, and
 compares what they print with the guide; the other examples are built by
 CI with `make` and CMake, and run only against a real server, by hand.
 
@@ -140,3 +146,4 @@ CI with `make` and CMake, and run only against a real server, by hand.
 |---|---|---|
 | 2026-12-08 | Cosmian KMS 5.30.0, TTLV over TLS, KMIP 2.1 | The nine examples then written (all but `quickstart`, `batch` and `listener`) pass, also under `-fsanitize=address,undefined` with leak detection; `certificate` needs `KMIP_VENDOR=cosmian` (the server reads the subject only from a structure of its own: discrepancy D13 of `docs/interop/`). |
 | 2026-12-09 | The test server of the repository (`kmipkit-test-server`) | `quickstart` and `batch` pass, also under `-fsanitize=address,undefined` with leak detection. `quickstart`, `batch` and `listener` were written after the run against Cosmian KMS and have not been run against a real server. |
+| 2026-12-09 | The test server of the repository, its TLS port and its HTTPS port (JSON) as the second server | `profiles` passes, also under the sanitizers. Written after the run against Cosmian KMS: not run against a real server yet. |

@@ -788,6 +788,12 @@ impl Ground {
     /// Runs an example against the server, as its README says to, and
     /// gives what it printed.
     fn run_example(&self, name: &str) -> String {
+        self.run_example_with(name, &[])
+    }
+
+    /// The same, with more variables: `profiles` is given the HTTPS server
+    /// as its second server.
+    fn run_example_with(&self, name: &str, more: &[(&str, String)]) -> String {
         let output = Command::new(self.example(name))
             .env("KMIP_HOST", "localhost")
             .env("KMIP_PORT", self.server.port.to_string())
@@ -795,6 +801,8 @@ impl Ground {
             .env("KMIP_CERT", self.file("client.pem"))
             .env("KMIP_KEY", self.file("client.key"))
             .env_remove("KMIP_TRACE")
+            .env_remove("KMIP_PROFILE")
+            .envs(more.iter().map(|(name, value)| (*name, value)))
             .env("ASAN_OPTIONS", leak_detection())
             .output()
             .unwrap();
@@ -908,7 +916,8 @@ fn the_abi_works_from_a_c_program() {
 ///   nothing leaks. `guide#name` is what its part `name` printed.
 /// - The examples that need no more than the server of the tests has
 ///   (*Create*, *Get*, *Destroy*, *Discover Versions*): `quickstart`, the
-///   first request of the guide, and `batch`.
+///   first request of the guide, `batch`, and `profiles`, whose second
+///   server is the HTTPS one, in JSON.
 /// - `listener`, which is sent a *Put* and a *Notify* by this library's
 ///   own client.
 #[test]
@@ -920,15 +929,22 @@ fn the_programs_run_and_print_what_the_guide_shows() {
     let printed = |name: &str| {
         // A server of its own for each: the first object of each is `fake-1`.
         let ground = Ground::new(&format!("c-example-{name}"));
-        let printed = if name == "listener" {
-            ground.run_listener()
-        } else {
-            ground.run_example(name)
+        let printed = match name {
+            "listener" => ground.run_listener(),
+            "profiles" => ground.run_example_with(
+                name,
+                &[
+                    ("KMIP_PROFILE_PORT", ground.https_port.to_string()),
+                    ("KMIP_PROFILE_HTTPS", "1".to_string()),
+                ],
+            ),
+            _ => ground.run_example(name),
         };
         assert_eq!(ground.stored(), 0, "{name} left objects behind");
         printed
     };
-    let programs = ["quickstart", "batch", "listener"].map(|name| (name, printed(name)));
+    let programs =
+        ["quickstart", "batch", "profiles", "listener"].map(|name| (name, printed(name)));
     let count = keep_blocks(
         "c-output",
         "text",
@@ -941,7 +957,7 @@ fn the_programs_run_and_print_what_the_guide_shows() {
         },
         &|said, real| without_numbers(said) == without_numbers(real),
     );
-    assert!(count >= 3, "the guide shows what the examples print");
+    assert!(count >= 4, "the guide shows what the examples print");
 }
 
 #[test]

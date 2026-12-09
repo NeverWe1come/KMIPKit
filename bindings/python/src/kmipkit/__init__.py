@@ -24,6 +24,8 @@ What is where:
                          fields of the request as keyword arguments.
     Profile, Call        A server's profile, for its connection; the
                          settings of one call, before the connection's.
+    Settings             The settings as one value: for Options, a Call,
+                         a Batch, or a client already connected.
     Pool, AsyncPool      Connections shared by threads; the same for asyncio.
     Batch                Several requests in one message.
     Attributes, Item     The attributes of an object; any structure of KMIP.
@@ -43,12 +45,24 @@ docs/python.md in the repository.
 
 from __future__ import annotations
 
-from ._core import Call, DataSource, Id, Receipt, Request, Response
+from ._core import Call, DataSource, Id, Receipt, Request, Response, Settings
 from ._library import load_library
 from .aio import AsyncPool
 from .attributes import Attributes
 from .batch import Batch, BatchResults
-from .client import Client, Event, Options, Pool, Profile, Retry, Trace, Transport, Vendor
+from .client import (
+    Client,
+    Event,
+    Options,
+    Pool,
+    Profile,
+    ProfileEntry,
+    ProfileNote,
+    Retry,
+    Trace,
+    Transport,
+    Vendor,
+)
 from .errors import (
     ConfigurationError,
     ConnectionFailure,
@@ -119,12 +133,15 @@ __all__ = [
     "Pool",
     "PoolTimeout",
     "Profile",
+    "ProfileEntry",
+    "ProfileNote",
     "Receipt",
     "Refusal",
     "Request",
     "Response",
     "Retry",
     "ServerError",
+    "Settings",
     "TimeoutFailure",
     "TlsError",
     "Trace",

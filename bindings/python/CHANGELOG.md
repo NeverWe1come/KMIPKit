@@ -50,9 +50,20 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   `Options` or `Call` and `Profile.find` as Python has them.
 - `examples/profiles.py`: two servers, one with its profile, and one call
   with a setting of its own.
+- What a profile is, as Rust has it: `Profile.all()`, and `name()`,
+  `vendor()`, `entries()` (each a `ProfileEntry` with its `ProfileNote`:
+  date, change, reason, standard, test), `settings()` and `negotiation()`.
+- `Settings`, the settings as one value, with `or_`; `Options.with_settings`,
+  `Call.with_settings` and `Batch.set_settings`.
+- `Client.set_settings` and `Client.settings()`: every setting a call can
+  give changes on a connected client (not only `unreadable_attributes`), for
+  the calls that start after it; on a client lent by a pool, until it is
+  given back.
 
 ### Changed
 
+- `Profile.find` gives the profile with the product's own name:
+  `Profile.find("cosmian_kms", "5.30.0") == Profile("Cosmian KMS", "5.30.0")`.
 - Masks are written by the names of their bits in JSON, as in XML and in
   KMIP's test cases, since the C library writes them so by default: a
   program that relied on numbers sets `mask_names=MaskNames.NUMBER` or the

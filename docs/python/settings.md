@@ -12,6 +12,7 @@ is what it is, and when to change it, is in
 | [`Retry`](#retry) | When to send a request again after the connection failed. | `Options.retry` |
 | [`Vendor`](#vendor) | A product the server is. | `Options.vendors`, `Client.add_vendor` |
 | [`Profile`](#profile) | A server product at a version, whose settings the library keeps. | `Options.profile` |
+| [`Settings`](#settings-as-one-value) | The settings of `Options`, a `Call` or a profile as one value. | `Options.with_settings`, `Call.with_settings`, `Batch.set_settings`, `Client.set_settings` |
 | [`Call`](#call) | What one request is sent with besides its fields, and its own settings. | `call=` of every operation |
 | [`Batch`](#batch) | What the server does with a batch, and the batch's own settings. | `Client.send_batch` |
 | [`ListenerOptions`](server-requests.md#what-the-listener-accepts) | Where servers connect to. | `Listener` |
@@ -100,10 +101,35 @@ decides. Every point, and the same names in the other languages:
 | `max_depth` | `0`: 64 | The deepest nesting of structures read. |
 | `trace` | `None` | A function given an `Event` for every exchange ([diagnostics](diagnostics.md#a-trace-of-every-exchange)). `Client.set_trace` changes it later. |
 
-Of these, only `unreadable_attributes` (`Client.set_unreadable_attributes`),
-`vendors` (`Client.add_vendor`) and `trace` (`Client.set_trace`) can change
-after the client is made: the C library has no way yet to change the others
-on a connected client. A call or a batch says otherwise for itself.
+Of these, the ten that a [`Call`](#call) also has (`tag_names` to
+`unreadable_attributes`) change on a connected client with
+`Client.set_settings` ([below](#changing-a-client-that-is-connected)),
+`vendors` with `Client.add_vendor` and `trace` with `Client.set_trace`. The
+rest belongs to the connection, which is open already: TLS, the transport,
+the version and `negotiation`. A call or a batch says otherwise for itself.
+
+### Changing a client that is connected
+
+<!-- python-example: bindings/python/tests/guide.py#set-settings -->
+```python
+# From now on, masks as numbers; what Settings leaves at 0 stays as it was.
+client.set_settings(Settings(mask_names=MaskNames.NUMBER))
+print(client.settings().mask_names == MaskNames.NUMBER)
+```
+
+| Method | Says |
+|---|---|
+| `Client.set_settings(settings)` | What the [`Settings`](#settings-as-one-value) say, over what the client had (its `Options`, their profile, and what it was told since). A `Call` still comes first. `Client.set_unreadable_attributes(value)` is the same for that one setting. |
+| `Client.settings()` | The client's settings now, as `Settings`: what it was told and, where it was told nothing, its profile's; `0` where neither says anything, which is the standard. |
+
+A client is used by one call at a time: `set_settings` from another thread
+waits for the call in progress, and the new settings apply to the calls
+that start after it returns, and to the connections the client opens again.
+On a client lent by a `Pool` they last until it is given back: the pool
+lends it again with its own `Options`. A `Pool` and an `AsyncPool` have no
+settings to change once made, since every thread or task shares them: a
+request that needs others says so with `call=Call(...)`
+([concurrency](concurrency.md#changing-the-settings-of-a-client)).
 
 ### What `repr` shows
 
@@ -152,13 +178,46 @@ A server product at one version, whose settings the library keeps
 
 | | Says |
 |---|---|
-| `Profile.find(product, version)` | The profile, or `InvalidArgument` if the library has none: the message names the products it has or the versions it knows, and suggests the nearest older one to ask for explicitly. The product is its name in any case (`"Cosmian KMS"`) or its Rust function's (`"cosmian_kms"`). |
-| `product` | The product, as given. |
-| `version` | The version, as given: `"5.30.0"`. |
+| `Profile.find(product, version)` | The profile, or `InvalidArgument` if the library has none: the message names the products it has or the versions it knows, and suggests the nearest older one to ask for explicitly. The product is its name in any case (`"Cosmian KMS"`) or its Rust function's (`"cosmian_kms"`); the profile found has the product's own name. |
+| `Profile.all()` | Every profile the library has, one per product and version. |
+| `product` | The product, as people call it: `"Cosmian KMS"`. |
+| `version` | The version: `"5.30.0"`. |
+| `name()` | The name of its Rust function, which `find` also accepts: `"cosmian_kms"`. |
+| `vendor()` | The product whose extensions the connection is told, at the profile's version (`Vendor("Cosmian KMS", (5, 30, 0))`), or `None`. |
+| `entries()` | What it sets, each a `ProfileEntry`: `setting` (`"mask_names"`), `value` (`MaskNames.NUMBER`), `since` and `until` (the versions of the product that need it; `until` is `None` when the later ones do too), and `note`, a `ProfileNote` with why: `date`, `change`, `reason`, `standard`, `tested`. |
+| `settings()` | What it sets, as [`Settings`](#settings-as-one-value). |
+| `negotiation()` | What it says of the agreement on the version (`Negotiation`), or `0`. |
 | `str(profile)` | `Cosmian KMS 5.30.0`. |
 
+<!-- python-example: bindings/python/tests/guide.py#profile-entries -->
+```python
+for profile in Profile.all():
+    for entry in profile.entries():
+        print(f"{profile} sets {entry.setting}: {entry.note.reason[:40]}...")
+```
+
 A `Profile` made directly, without `find`, is checked when the client is
-made: an unknown one is `InvalidArgument` then, `Options.profile: ...`.
+made: an unknown one is `InvalidArgument` then, `Options.profile: ...`;
+its methods raise the same.
+
+## Settings as one value
+
+`Settings` holds the ten settings that a call can also give (`tag_names`,
+`enumeration_names`, `mask_names`, `extension_names`, `json_numbers`,
+`json_date_times`, `structure_types`, `xml_namespace`, `text_reading`,
+`unreadable_attributes`), each `0` or the value of the field of `Options` of
+the same name: for a program that reads them from its configuration. A
+frozen dataclass; `negotiation` is not in it, since the version is agreed
+once, when the connection opens.
+
+| | Says |
+|---|---|
+| `settings.or_(fallback)` | These settings, and those of `fallback` for what these leave at `0`: a call's over a connection's. |
+| `options.with_settings(settings)` | A copy of the `Options` with what `settings` says over its fields. |
+| `call.with_settings(settings)` | The same for a [`Call`](#call). |
+| `batch.set_settings(settings)` | The same for a [`Batch`](#batch), in place. |
+| `client.set_settings(settings)`, `client.settings()` | A connected client's ([above](#changing-a-client-that-is-connected)). |
+| `profile.settings()` | What a profile sets. |
 
 ## Call
 

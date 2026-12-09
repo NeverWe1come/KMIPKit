@@ -863,12 +863,14 @@ impl Client {
     }
 
     /// The settings of the connection from now on, over those it had: see
-    /// [`ClientBuilder::settings`]. For a client over a transport made by
-    /// hand ([`Client::over`]), what changes how JSON and XML are written
-    /// counts only where a call sets something of its own: the transport
-    /// otherwise writes as it was told when it was made.
+    /// [`ClientBuilder::settings`]. What `settings` does not say stays as it
+    /// was; a call still comes first. They apply to the calls that start
+    /// after this, and to the connections opened again later.
+    ///
+    /// On a client of a [`Pool`] they last until it goes back to the pool,
+    /// which lends it again as its builder says.
     pub fn set_settings(&mut self, settings: Settings) {
-        self.core.settings = settings.or(self.core.settings);
+        self.core.set_settings(settings);
     }
 
     /// The settings of the connection: what it was told and, for what it

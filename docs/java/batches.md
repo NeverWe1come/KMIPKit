@@ -114,7 +114,9 @@ is the same, sent with `batch.sendAsync()`, which returns a
 A batch is one message, and says how it is written as a `Call` does, with
 the same setters on the batch: `tagNames`, `enumerationNames`, `maskNames`,
 `extensionNames`, `jsonNumbers`, `jsonDateTimes`, `structureTypes`,
-`xmlNamespace`, `textReading` and `unreadableAttributes`. They come before
+`xmlNamespace`, `textReading` and `unreadableAttributes`, or all of them
+from one [`Settings`](settings.md#settings-as-one-value) with
+`settings(Settings)`. They come before
 the connection's settings and its profile, for this batch only
 ([profiles.md](../profiles.md#in-each-language)):
 
