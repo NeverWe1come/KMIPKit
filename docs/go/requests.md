@@ -201,7 +201,7 @@ method (or the function that builds the item) which type its value has:
 | `AddText` | a Text String | *Object Group*, *Contact Information* |
 | `AddBytes` | a Byte String | |
 | `AddDateTime`, `AddInterval` | a Date Time, an Interval in seconds | *Activation Date*, *Lease Time* |
-| `AddName(name, type)` | the *Name* attribute | written as the connection's version writes a Name: a structure in 2.x, a text in 3.0 |
+| `AddName(name, type)` | the *Name* attribute | written as the connection's version writes a Name: a structure in 2.x, a text in 3.0; a type of 0 is `NameTypeUninterpretedTextString`, what `WithName` adds |
 | `AddRaw(item)` | any item, sent unchecked | what a server reads its own way |
 
 The library checks each attribute against the specification when the

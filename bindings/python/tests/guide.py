@@ -621,9 +621,9 @@ def _shortcuts() -> None:
         got = client.get(key, key_format_type=KeyFormatType.RAW)
         print(f"{key}: {len(got.object.key_bytes(client.version))} bytes")
 
-        # The request a shortcut builds, without sending it: what a batch
-        # keeps (Rust: .request(), .validate(), .preview()).
-        request = Batch().create_aes_key(256, name="backups").request
+        # The request a shortcut builds, without sending it (Rust:
+        # .into_request()), checked and shown (Rust: .validate(), .preview()).
+        request = operations.create_aes_key_request(256, name="backups")
         client.validate_request(request)
         print(client.preview_request(request))
         client.destroy(key)
@@ -857,7 +857,7 @@ def _https_to_tls() -> None:
 def _not_supported() -> None:
     with Client(options) as client:
         try:
-            client.encrypt(unique_identifier="fake-0", data=b"the data")
+            client.sign("fake-0", b"the data")
         except KmipError as error:
             failed(error)
 

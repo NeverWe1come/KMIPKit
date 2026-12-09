@@ -94,12 +94,12 @@ starts another thread for the other goroutines. Which calls:
 |---|---|
 | `Connect`, `NewAsyncPool` | the TCP connection, TLS, *Discover Versions*: `NewAsyncPool` opens its first connection to agree on the version. `NewPool` opens nothing. |
 | Every operation of a `Client` or a `Pool`, `Send`, `SendBatch`, `SendRaw`, `Serve` | the answer, up to `Options.Timeout` per read or write |
-| `Pool.Acquire` (and the methods of a `Pool`) | a free connection, up to `Options.PoolWait`, then the request |
+| `Pool.Acquire` (and the methods of a `Pool`, its `ValidateRequest` and `PreviewRequest` too) | a free connection, up to `Options.PoolWait`, then the request |
 | `Client.Close` | the TLS close, a short write |
 | `AsyncPool.Close` | every request in flight to be answered |
 | `Listener.Accept` | the next connection and its TLS handshake, up to `ListenerOptions.AcceptTimeout` (5 minutes by default); `Listener.Close` interrupts it within a few milliseconds |
 | `Connection.Serve` | the server's requests, until it ends the connection |
-| **Not** in C | `AsyncPool.Go`, `AsyncPool.Send`, `AsyncPool.GoRaw`, `AsyncPool.SendRaw` (wait on a channel), `ValidateRequest`, `PreviewRequest`, building requests, `Encode`, `Decode` (short C calls that return at once) |
+| **Not** in C | `AsyncPool.Go`, `AsyncPool.Send`, `AsyncPool.GoRaw`, `AsyncPool.SendRaw` (wait on a channel), `ValidateRequest` and `PreviewRequest` of a `Client`, building requests, `Encode`, `Decode` (short C calls that return at once) |
 
 So: **a goroutine waiting in a `Client` or `Pool` call holds an OS thread.**
 A thousand goroutines sending through a `Pool` of ten connections are ten
@@ -204,6 +204,11 @@ takes the requests the others build, as a `Client` does.
   may be much later: until then the pool has one connection fewer.
 - **`Size`** is the most connections the pool may have, **`Idle`** how
   many are open and free.
+- **`ValidateRequest` and `PreviewRequest`** are those of a client
+  ([diagnostics](diagnostics.md#checking-and-seeing-a-request-before-sending-it))
+  on a connection of the pool: each takes one, waiting as `Acquire` does,
+  checks against its KMIP version without sending anything, and gives it
+  back. Rust, Java and Python do the same on a client the pool lends.
 - **`Pool.Close`** closes the pool. A client still lent keeps working; the
   pool's memory goes when the last one is given back.
 - **What is changed on a lent client** (`SetSettings`, `SetTrace`,

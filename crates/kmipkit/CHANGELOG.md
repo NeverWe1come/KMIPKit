@@ -117,6 +117,13 @@ The first release, not yet made. What it has:
   `register(object)` fills the type as Rust's does.
 - `docs/shortcuts.md`: every shortcut of the client, what each fills, and
   how it is written in C, Java, Python and Go (decision 0028).
+- The fake server of the tests, and so `kmipkit-test-server`, which the
+  tests of every binding run against, carries out *Register*, *Locate*,
+  *Activate*, *Revoke*, *Add*, *Set*, *Modify* and *Delete Attribute*,
+  *Encrypt* and *Decrypt* besides *Create*, *Get*, *Get Attributes* and
+  *Destroy*: objects in memory with their attributes and state, and a
+  XOR with the key for a cipher ([docs/testing.md](../../docs/testing.md#the-fake-server)).
+  Test code only: nothing of the crate changes.
 
 ### Changed
 

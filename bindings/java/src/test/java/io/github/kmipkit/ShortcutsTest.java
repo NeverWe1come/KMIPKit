@@ -23,6 +23,7 @@ import io.github.kmipkit.spec.PaddingMethod;
 import io.github.kmipkit.spec.ResultReason;
 import io.github.kmipkit.spec.RevocationReasonCode;
 import io.github.kmipkit.spec.SecretDataType;
+import io.github.kmipkit.spec.State;
 import io.github.kmipkit.spec.StorageStatusMask;
 import io.github.kmipkit.spec.Tag;
 import io.github.kmipkit.spec.UniqueIdentifier;
@@ -53,10 +54,14 @@ import org.junit.jupiter.api.Test;
  * <p>A shortcut and the request form are compared three ways: the request
  * objects (their text), the previews on a TLS connection, and the document
  * the echo server of kmipkit-test-server received in JSON (every field and
- * byte, as it arrived). The test server itself does only <em>Create</em>,
- * <em>Get</em>, <em>Get Attributes</em>, <em>Destroy</em> and <em>Discover
- * Versions</em>: the other operations are sent to it and it refuses each by
- * its name, which shows the message went through.
+ * byte, as it arrived). The test server itself carries out <em>Create</em>,
+ * <em>Register</em>, <em>Get</em>, <em>Get Attributes</em>,
+ * <em>Locate</em>, <em>Activate</em>, <em>Revoke</em>, <em>Destroy</em>,
+ * <em>Add</em>, <em>Set</em>, <em>Modify</em> and <em>Delete
+ * Attribute</em>, <em>Encrypt</em> and <em>Decrypt</em> (a XOR with the
+ * key): each of those shortcuts makes a round trip. The other operations
+ * are sent to it and it refuses each by its name, which shows the message
+ * went through.
  */
 class ShortcutsTest {
     private static final byte[] DATA = "the invoice of March".getBytes(java.nio.charset.StandardCharsets.UTF_8);
@@ -458,23 +463,12 @@ class ShortcutsTest {
             assertEquals(1, attributes.unreadAttributes().size());
 
             // What the test server does not do is sent, and refused by name.
-            Item reason = Structures.revocationReason(RevocationReasonCode.CESSATION_OF_OPERATION);
             List<Shortcut<?, ?, ?>> notDone = List.of(
                 client.createKeyPair(CryptographicAlgorithm.RSA, 2048).usage(CryptographicUsageMask.SIGN,
                     CryptographicUsageMask.VERIFY),
-                client.register(symmetricKey()).name("java-shortcuts-registered"),
-                client.locate().name("java-shortcuts-key"),
-                client.activate(id),
-                client.revoke(id, reason),
-                client.addAttribute(id, Structures.name("java-shortcuts-alias")),
-                client.setAttribute(id, contact("security@example.com")),
-                client.modifyAttribute(id, contact("security@example.com")),
-                client.deleteAttribute(id, Tag.CONTACT_INFORMATION),
                 client.reKey(id),
                 client.reKeyKeyPair(id),
                 client.certify(id),
-                client.encrypt(id, DATA).parameters(gcm()).additionalData(OTHER),
-                client.decrypt(id, DATA).parameters(gcm()).iv(IV).tag(OTHER).additionalData(OTHER),
                 client.sign(id, DATA),
                 client.signatureVerify(id, DATA, OTHER),
                 client.mac(id, DATA),
@@ -486,6 +480,60 @@ class ShortcutsTest {
 
             DestroyResponse destroyed = client.destroy(id).send();
             assertEquals(id, destroyed.uniqueIdentifier().text());
+        }
+    }
+
+    @Test
+    void theLifeOfAKeyWithTheShortcutsTheTestServerCarriesOut() {
+        TestServer server = TestServer.get();
+        try (Client client = Client.connect(server.options())) {
+            Call keep = new Call().unreadableAttributes(UnreadableAttributes.KEEP);
+            Function<Id, Integer> stateOf = key -> client.getAttributes(key).attribute(Tag.STATE).call(keep).send()
+                .attributes().first(Tag.STATE).enumerationValue();
+            Function<Id, List<String>> contactsOf = key -> client.getAttributes(key)
+                .attribute(Tag.CONTACT_INFORMATION).call(keep).send()
+                .attributes().all(Tag.CONTACT_INFORMATION).stream().map(Item::textValue).toList();
+
+            // register(object).name(...), then locate().name(...).
+            byte[] material = new byte[32];
+            Arrays.fill(material, (byte) 0x5A);
+            Item key = Structures.symmetricKey(Structures.keyBlock(KeyFormatType.RAW, material,
+                CryptographicAlgorithm.AES, 256));
+            Id registered = client.register(key)
+                .name("java-shortcuts-registered")
+                .usage(CryptographicUsageMask.ENCRYPT | CryptographicUsageMask.DECRYPT)
+                .send().uniqueIdentifier();
+            assertEquals(List.of(registered),
+                client.locate().name("java-shortcuts-registered").maximumItems(5).send().uniqueIdentifiers());
+
+            // activate(id).
+            assertEquals(State.PRE_ACTIVE, stateOf.apply(registered));
+            assertEquals(registered, client.activate(registered).send().uniqueIdentifier());
+            assertEquals(State.ACTIVE, stateOf.apply(registered));
+
+            // encrypt, then decrypt what it gave: the test server's cipher (a XOR
+            // with the key) ignores the parameters, which are sent all the same.
+            byte[] encrypted = client.encrypt(registered, DATA).parameters(gcm()).iv(IV).additionalData(OTHER)
+                .send().data();
+            assertFalse(Arrays.equals(DATA, encrypted));
+            assertArrayEquals(DATA, client.decrypt(registered, encrypted).parameters(gcm()).iv(IV).tag(OTHER)
+                .additionalData(OTHER).send().data());
+
+            // addAttribute, modifyAttribute(...).replacing(...), setAttribute, deleteAttribute.
+            client.addAttribute(registered, contact("a@example.com")).send();
+            assertEquals(List.of("a@example.com"), contactsOf.apply(registered));
+            client.modifyAttribute(registered, contact("b@example.com")).replacing(contact("a@example.com")).send();
+            assertEquals(List.of("b@example.com"), contactsOf.apply(registered));
+            client.setAttribute(registered, contact("c@example.com")).send();
+            assertEquals(List.of("c@example.com"), contactsOf.apply(registered));
+            client.deleteAttribute(registered, Tag.CONTACT_INFORMATION).send();
+            assertEquals(List.of(), contactsOf.apply(registered));
+
+            // revoke(id, reason).
+            client.revoke(registered, Structures.revocationReason(RevocationReasonCode.CESSATION_OF_OPERATION))
+                .send();
+            assertEquals(State.DEACTIVATED, stateOf.apply(registered));
+            client.destroy(registered).send();
         }
     }
 
@@ -510,7 +558,7 @@ class ShortcutsTest {
             assertEquals(IdKind.TEXT, done.get(30, TimeUnit.SECONDS).uniqueIdentifier().kind());
 
             CompletionException failure = assertThrows(CompletionException.class,
-                () -> pool.activate("java-shortcuts-none").send().join());
+                () -> pool.reKey("java-shortcuts-none").send().join());
             assertEquals(ResultReason.OPERATION_NOT_SUPPORTED,
                 assertInstanceOf(KmipException.class, failure.getCause()).resultReason());
 
@@ -610,7 +658,49 @@ class ShortcutsTest {
             assertThrows(NullPointerException.class, () -> client.encrypt("k", null));
             assertThrows(NullPointerException.class, () -> client.revoke("k", null));
             assertThrows(NullPointerException.class, () -> client.register((Item) null));
+            assertThrows(NullPointerException.class, () -> client.register((RegisterRequest) null));
+            assertThrows(NullPointerException.class, () -> client.get((GetRequest) null));
         }
+    }
+
+    /**
+     * A shortcut and the request form of the same operation are two methods of
+     * one name ({@code register(Item)}, {@code register(RegisterRequest)}), and
+     * Java cannot choose between them for a {@code null} written as is: that
+     * does not compile, which is what docs/java/shortcuts.md says. Neither call
+     * takes null; with a cast, each throws (above).
+     */
+    @Test
+    void aNullLiteralNamesNoMethod() throws java.io.IOException {
+        javax.tools.JavaCompiler compiler = javax.tools.ToolProvider.getSystemJavaCompiler();
+        assertNotNull(compiler, "the tests run on a JDK");
+        java.nio.file.Path directory = java.nio.file.Files.createTempDirectory("kmipkit-null");
+        java.nio.file.Path source = directory.resolve("Wrong.java");
+        java.nio.file.Files.writeString(source, """
+            import io.github.kmipkit.Client;
+
+            class Wrong {
+                void wrong(Client client) {
+                    client.register(null);
+                    client.get(null);
+                }
+            }
+            """);
+        javax.tools.DiagnosticCollector<javax.tools.JavaFileObject> diagnostics = new javax.tools.DiagnosticCollector<>();
+        try (javax.tools.StandardJavaFileManager files = compiler.getStandardFileManager(diagnostics, null, null)) {
+            List<String> options = List.of(
+                "-classpath", System.getProperty("java.class.path"),
+                "-d", directory.toString());
+            boolean compiled = compiler.getTask(new java.io.StringWriter(), files, diagnostics, options, null,
+                files.getJavaFileObjectsFromPaths(List.of(source))).call();
+            assertFalse(compiled);
+        }
+        List<String> messages = diagnostics.getDiagnostics().stream()
+            .map(diagnostic -> diagnostic.getLineNumber() + ": " + diagnostic.getMessage(java.util.Locale.ROOT))
+            .toList();
+        assertEquals(2, messages.size(), messages::toString);
+        assertTrue(messages.get(0).startsWith("5: reference to register is ambiguous"), messages::toString);
+        assertTrue(messages.get(1).startsWith("6: reference to get is ambiguous"), messages::toString);
     }
 
     /** Every start the list names, and only them, in Java's order of the list (for the page of the guide). */

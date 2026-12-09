@@ -92,9 +92,10 @@ not an example. `Quickstart.java` and `ListenerExample.java` do not use it.
 ### Without a KMIP server
 
 The server the tests of this repository use answers *Create*, *Get*,
-*Destroy* and *Discover Versions*, and nothing else. That is enough for
+*Destroy* and *Discover Versions*, and a few operations more
+([which](../../../docs/testing.md#the-fake-server)). That is enough for
 `Quickstart`, `BatchExample` and `Profiles` (its HTTPS port as the second
-server); the others need a real server. From the root of the repository:
+server); the others are written for a real server. From the root of the repository:
 
 ```bash
 cargo run -p kmipkit-test-server -- /tmp/kmipkit-certs

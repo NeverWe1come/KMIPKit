@@ -240,8 +240,9 @@ server of this repository answers.
 ### No KMIP server at hand?
 
 The repository has the one its tests use. It answers *Create*, *Get*,
-*Destroy* and *Discover Versions* and nothing else, which is what this
-program needs. In the clone:
+*Destroy* and *Discover Versions*, which is what this program needs, and a
+few operations more, keeping its objects in memory
+([which](testing.md#the-fake-server)). In the clone:
 
 ```bash
 cargo run -p kmipkit-test-server -- /tmp/kmipkit-certs

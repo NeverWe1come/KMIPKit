@@ -1,12 +1,29 @@
 //! A minimal KMIP server for tests, written with the same `protocol` types
-//! as the client: it keeps symmetric keys in memory and answers Create, Get,
-//! Get Attributes, Destroy and Discover Versions.
+//! as the client: it keeps objects in memory, each with its attributes and
+//! its state, and answers Create (of symmetric keys), Register, Get, Get
+//! Attributes, Locate, Activate, Revoke, Destroy, Add, Set, Modify and
+//! Delete Attribute, Encrypt, Decrypt and Discover Versions. Any other
+//! operation is refused with *Operation Not Supported*.
+//!
+//! It is a test server, not a key manager: it checks no permission and no
+//! rule of the states (a key is destroyed or used whatever its state), and
+//! its Encrypt and Decrypt are the same reversible transformation, each
+//! byte of the data XOR the byte of the key at the same position (the key
+//! repeated): what decrypts what it encrypted, and nothing more. The
+//! cryptographic parameters, the IV, the additional data and the tag are
+//! read and ignored.
 //!
 //! Its answer to Get Attributes does not follow KMIP on purpose: beside the
 //! *Cryptographic Length* of the key, it has a *Short Unique Identifier*
 //! written as a Text String (KMIP says Byte String), as Cosmian KMS 5.30.0
 //! sends it. That is what the tests of `UnreadableAttributes` and of the
-//! raw sends of every language read.
+//! raw sends of every language read. Those two are in every answer; the
+//! other attributes of the object (*Object Type*, *State*, those it was
+//! made with and those added since) only when asked for by their
+//! *Attribute Reference*.
+//!
+//! Locate finds the objects that have every attribute of the request, equal
+//! (a *Name*, an *Object Type*, a *State*...), in the order they were made.
 //!
 //! It is a [`Transport`] itself (requests are handled in place, without a
 //! network), and `tls.rs` puts it behind a real TLS listener.
@@ -15,6 +32,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+use kmipkit::Secret;
 use kmipkit::Version;
 use kmipkit::protocol::attributes::Attribute;
 use kmipkit::protocol::message::{
@@ -22,14 +40,19 @@ use kmipkit::protocol::message::{
 };
 use kmipkit::protocol::objects::{KeyBlock, ManagedObject};
 use kmipkit::protocol::operations::{
-    CreateRequest, CreateResponse, DestroyRequest, DestroyResponse, DiscoverVersionsRequest,
-    DiscoverVersionsResponse, GetAttributesRequest, GetAttributesResponse, GetRequest, GetResponse,
-    Payload, ProtocolVersion,
+    ActivateRequest, ActivateResponse, AddAttributeRequest, AddAttributeResponse,
+    AttributeReference, CreateRequest, CreateResponse, Data, DecryptRequest, DecryptResponse,
+    DeleteAttributeRequest, DeleteAttributeResponse, DestroyRequest, DestroyResponse,
+    DiscoverVersionsRequest, DiscoverVersionsResponse, EncryptRequest, EncryptResponse,
+    GetAttributesRequest, GetAttributesResponse, GetRequest, GetResponse, LocateRequest,
+    LocateResponse, ModifyAttributeRequest, ModifyAttributeResponse, Payload, ProtocolVersion,
+    RegisterRequest, RegisterResponse, RevokeRequest, RevokeResponse, SetAttributeRequest,
+    SetAttributeResponse,
 };
 use kmipkit::protocol::{Error, Identifier};
 use kmipkit::spec::{
     BatchErrorContinuationOption, CryptographicAlgorithm, Operation, ResultReason, ResultStatus,
-    Tag,
+    RevocationReasonCode, State, Tag,
 };
 use kmipkit::transport::{self, Transport};
 use kmipkit::ttlv::{self, Ttlv, Value};
@@ -45,9 +68,9 @@ pub struct FakeServer {
     pub advertised: Option<Vec<ProtocolVersion>>,
     /// Every request message received, oldest first.
     pub received: Vec<RequestMessage>,
-    objects: HashMap<String, ManagedObject>,
-    /// How many objects were created: each one's identifier and the byte
-    /// its key repeats.
+    objects: HashMap<String, Stored>,
+    /// How many objects were made (created or registered): each one's
+    /// identifier, and the byte the key of a created one repeats.
     created: u64,
     /// The ID Placeholder: the object of the last request of the batch that
     /// had one.
@@ -56,6 +79,29 @@ pub struct FakeServer {
 
 /// Why a batch item failed: reason and message.
 type Failure = (ResultReason, String);
+
+/// An object the server keeps.
+struct Stored {
+    /// When it was made: the number of its identifier.
+    number: u64,
+    object: ManagedObject,
+    /// The attributes it was made with, and those added since.
+    attributes: Vec<Attribute>,
+    state: State,
+}
+
+impl Stored {
+    /// Every attribute of the object: its *Object Type* and *State*, then
+    /// those it keeps.
+    fn all_attributes(&self) -> Vec<Attribute> {
+        let mut all = vec![
+            Attribute::ObjectType(self.object.object_type().into()),
+            Attribute::State(self.state.into()),
+        ];
+        all.extend(self.attributes.iter().cloned());
+        all
+    }
+}
 
 impl FakeServer {
     /// A server that accepts `versions`, the preferred one first.
@@ -119,9 +165,19 @@ impl FakeServer {
         let fields = &item.payload;
         let payload = match item.operation.known() {
             Some(Operation::Create) => self.create(fields, version),
+            Some(Operation::Register) => self.register(fields, version),
             Some(Operation::Get) => self.get(fields, version),
             Some(Operation::GetAttributes) => self.get_attributes(fields, version),
+            Some(Operation::Locate) => self.locate(fields, version),
+            Some(Operation::Activate) => self.activate(fields, version),
+            Some(Operation::Revoke) => self.revoke(fields, version),
             Some(Operation::Destroy) => self.destroy(fields, version),
+            Some(Operation::AddAttribute) => self.add_attribute(fields, version),
+            Some(Operation::SetAttribute) => self.set_attribute(fields, version),
+            Some(Operation::ModifyAttribute) => self.modify_attribute(fields, version),
+            Some(Operation::DeleteAttribute) => self.delete_attribute(fields, version),
+            Some(Operation::Encrypt) => self.encrypt(fields, version),
+            Some(Operation::Decrypt) => self.decrypt(fields, version),
             Some(Operation::DiscoverVersions) => self.discover_versions(fields, version),
             _ => Err((
                 ResultReason::OperationNotSupported,
@@ -149,13 +205,9 @@ impl FakeServer {
                 "Create needs a Cryptographic Length".into(),
             ));
         };
-        self.created += 1;
-        let id = format!("fake-{}", self.created);
-        let key = vec![self.created.to_le_bytes()[0]; length as usize / 8];
+        let key = vec![(self.created + 1).to_le_bytes()[0]; length as usize / 8];
         let key = KeyBlock::raw(key, CryptographicAlgorithm::Aes, length);
-        self.objects
-            .insert(id.clone(), ManagedObject::SymmetricKey(key));
-        self.placeholder = Some(id.clone());
+        let id = self.store(ManagedObject::SymmetricKey(key), request.attributes);
         let response = CreateResponse {
             object_type: request.object_type,
             unique_identifier: id.into(),
@@ -171,7 +223,7 @@ impl FakeServer {
     fn get(&mut self, fields: &[Ttlv], version: Version) -> Result<Vec<Ttlv>, Failure> {
         let request = GetRequest::decode(fields, version).map_err(invalid)?;
         let id = self.target(request.unique_identifier)?;
-        let object = self.objects.get(&id).ok_or_else(|| not_found(&id))?;
+        let object = &self.object(&id)?.object;
         let response = GetResponse {
             object_type: object.object_type().into(),
             unique_identifier: id.into(),
@@ -185,19 +237,31 @@ impl FakeServer {
         response.encode(version).map_err(invalid)
     }
 
-    /// Every attribute of the key it knows, whatever was asked, and one
-    /// that is not as KMIP defines it (see the module).
+    /// The length of the key and one attribute that is not as KMIP defines
+    /// it (see the module), whatever was asked; then those asked for.
     fn get_attributes(&mut self, fields: &[Ttlv], version: Version) -> Result<Vec<Ttlv>, Failure> {
         let request = GetAttributesRequest::decode(fields, version).map_err(invalid)?;
         let id = self.target(request.unique_identifier)?;
-        let object = self.objects.get(&id).ok_or_else(|| not_found(&id))?;
-        let length = object.key_bytes().map_or(0, |key| key.len() * 8);
+        let stored = self.object(&id)?;
+        let length = stored.object.key_bytes().map_or(0, |key| key.len() * 8);
+        let mut attributes = vec![
+            Attribute::CryptographicLength(i32::try_from(length).unwrap_or(i32::MAX)),
+            Attribute::Other(unreadable_attribute(&id)),
+        ];
+        let all = stored.all_attributes();
+        for reference in &request.attribute_references {
+            let AttributeReference::Standard(tag) = reference else {
+                continue;
+            };
+            if tag.known() == Some(Tag::CryptographicLength) {
+                continue;
+            }
+            let asked = all.iter().filter(|attribute| attribute.tag() == *tag);
+            attributes.extend(asked.cloned());
+        }
         let response = GetAttributesResponse {
             unique_identifier: id.clone().into(),
-            attributes: vec![
-                Attribute::CryptographicLength(i32::try_from(length).unwrap_or(i32::MAX)),
-                Attribute::Other(unreadable_attribute(&id)),
-            ],
+            attributes,
             raw_ttlv: Default::default(),
             raw_json: Default::default(),
             raw_xml: Default::default(),
@@ -220,6 +284,267 @@ impl FakeServer {
             unread_attributes: Vec::new(),
         };
         response.encode(version).map_err(invalid)
+    }
+
+    fn register(&mut self, fields: &[Ttlv], version: Version) -> Result<Vec<Ttlv>, Failure> {
+        let request = RegisterRequest::decode(fields, version).map_err(invalid)?;
+        let id = self.store(request.object, request.attributes);
+        let response = RegisterResponse {
+            unique_identifier: id.into(),
+            raw_ttlv: Default::default(),
+            raw_json: Default::default(),
+            raw_xml: Default::default(),
+            extensions: Vec::new(),
+            unread_attributes: Vec::new(),
+        };
+        response.encode(version).map_err(invalid)
+    }
+
+    /// The objects that have every attribute of the request, oldest first,
+    /// from *Offset Items* and at most *Maximum Items* of them.
+    fn locate(&mut self, fields: &[Ttlv], version: Version) -> Result<Vec<Ttlv>, Failure> {
+        let request = LocateRequest::decode(fields, version).map_err(invalid)?;
+        let mut found: Vec<(u64, &String)> = self
+            .objects
+            .iter()
+            .filter(|(_, stored)| {
+                let all = stored.all_attributes();
+                request.attributes.iter().all(|wanted| all.contains(wanted))
+            })
+            .map(|(id, stored)| (stored.number, id))
+            .collect();
+        found.sort();
+        let located = found.len();
+        let offset = usize::try_from(request.offset_items.unwrap_or(0)).unwrap_or(0);
+        let maximum = request
+            .maximum_items
+            .and_then(|maximum| usize::try_from(maximum).ok())
+            .unwrap_or(usize::MAX);
+        let response = LocateResponse {
+            located_items: Some(i32::try_from(located).unwrap_or(i32::MAX)),
+            unique_identifiers: found
+                .into_iter()
+                .skip(offset)
+                .take(maximum)
+                .map(|(_, id)| id.clone().into())
+                .collect(),
+            ..Default::default()
+        };
+        response.encode(version).map_err(invalid)
+    }
+
+    fn activate(&mut self, fields: &[Ttlv], version: Version) -> Result<Vec<Ttlv>, Failure> {
+        let request = ActivateRequest::decode(fields, version).map_err(invalid)?;
+        let id = self.target(request.unique_identifier)?;
+        self.object_mut(&id)?.state = State::Active;
+        let response = ActivateResponse {
+            unique_identifier: id.into(),
+            raw_ttlv: Default::default(),
+            raw_json: Default::default(),
+            raw_xml: Default::default(),
+            extensions: Vec::new(),
+            unread_attributes: Vec::new(),
+        };
+        response.encode(version).map_err(invalid)
+    }
+
+    /// *Compromised* for a compromise, *Deactivated* for any other reason.
+    fn revoke(&mut self, fields: &[Ttlv], version: Version) -> Result<Vec<Ttlv>, Failure> {
+        let request = RevokeRequest::decode(fields, version).map_err(invalid)?;
+        let id = self.target(request.unique_identifier)?;
+        let compromised = request.revocation_reason.is_some_and(|reason| {
+            matches!(
+                reason.code.known(),
+                Some(RevocationReasonCode::KeyCompromise | RevocationReasonCode::CaCompromise)
+            )
+        });
+        self.object_mut(&id)?.state = if compromised {
+            State::Compromised
+        } else {
+            State::Deactivated
+        };
+        let response = RevokeResponse {
+            unique_identifier: id.into(),
+            raw_ttlv: Default::default(),
+            raw_json: Default::default(),
+            raw_xml: Default::default(),
+            extensions: Vec::new(),
+            unread_attributes: Vec::new(),
+        };
+        response.encode(version).map_err(invalid)
+    }
+
+    fn add_attribute(&mut self, fields: &[Ttlv], version: Version) -> Result<Vec<Ttlv>, Failure> {
+        let request = AddAttributeRequest::decode(fields, version).map_err(invalid)?;
+        let id = self.target(request.unique_identifier)?;
+        self.object_mut(&id)?.attributes.push(request.new_attribute);
+        let response = AddAttributeResponse {
+            unique_identifier: id.into(),
+            raw_ttlv: Default::default(),
+            raw_json: Default::default(),
+            raw_xml: Default::default(),
+            extensions: Vec::new(),
+            unread_attributes: Vec::new(),
+        };
+        response.encode(version).map_err(invalid)
+    }
+
+    /// Every instance of the attribute is replaced by the one given.
+    fn set_attribute(&mut self, fields: &[Ttlv], version: Version) -> Result<Vec<Ttlv>, Failure> {
+        let request = SetAttributeRequest::decode(fields, version).map_err(invalid)?;
+        let id = self.target(request.unique_identifier)?;
+        let attributes = &mut self.object_mut(&id)?.attributes;
+        let tag = request.new_attribute.tag();
+        attributes.retain(|attribute| attribute.tag() != tag);
+        attributes.push(request.new_attribute);
+        let response = SetAttributeResponse {
+            unique_identifier: id.into(),
+            raw_ttlv: Default::default(),
+            raw_json: Default::default(),
+            raw_xml: Default::default(),
+            extensions: Vec::new(),
+            unread_attributes: Vec::new(),
+        };
+        response.encode(version).map_err(invalid)
+    }
+
+    /// Replaces the instance equal to *Current Attribute*, or without it
+    /// the first of the same tag.
+    fn modify_attribute(
+        &mut self,
+        fields: &[Ttlv],
+        version: Version,
+    ) -> Result<Vec<Ttlv>, Failure> {
+        let request = ModifyAttributeRequest::decode(fields, version).map_err(invalid)?;
+        let id = self.target(request.unique_identifier)?;
+        let attributes = &mut self.object_mut(&id)?.attributes;
+        let tag = request.new_attribute.tag();
+        let position = match &request.current_attribute {
+            Some(current) => attributes.iter().position(|attribute| attribute == current),
+            None => attributes
+                .iter()
+                .position(|attribute| attribute.tag() == tag),
+        };
+        let Some(position) = position else {
+            return Err(no_instance(&id));
+        };
+        attributes[position] = request.new_attribute;
+        let response = ModifyAttributeResponse {
+            unique_identifier: id.into(),
+            raw_ttlv: Default::default(),
+            raw_json: Default::default(),
+            raw_xml: Default::default(),
+            extensions: Vec::new(),
+            unread_attributes: Vec::new(),
+        };
+        response.encode(version).map_err(invalid)
+    }
+
+    /// Removes the instance equal to *Current Attribute*, or every instance
+    /// of the standard attribute of *Attribute Reference*.
+    fn delete_attribute(
+        &mut self,
+        fields: &[Ttlv],
+        version: Version,
+    ) -> Result<Vec<Ttlv>, Failure> {
+        let request = DeleteAttributeRequest::decode(fields, version).map_err(invalid)?;
+        let id = self.target(request.unique_identifier)?;
+        let attributes = &mut self.object_mut(&id)?.attributes;
+        let before = attributes.len();
+        match (&request.current_attribute, &request.attribute_reference) {
+            (Some(current), _) => {
+                if let Some(position) = attributes.iter().position(|a| a == current) {
+                    attributes.remove(position);
+                }
+            }
+            (None, Some(AttributeReference::Standard(tag))) => {
+                attributes.retain(|attribute| attribute.tag() != *tag);
+            }
+            (None, _) => {
+                return Err((
+                    ResultReason::InvalidField,
+                    "Delete Attribute needs a Current Attribute or a standard Attribute Reference"
+                        .into(),
+                ));
+            }
+        }
+        if attributes.len() == before {
+            return Err(no_instance(&id));
+        }
+        let response = DeleteAttributeResponse {
+            unique_identifier: id.into(),
+            raw_ttlv: Default::default(),
+            raw_json: Default::default(),
+            raw_xml: Default::default(),
+            extensions: Vec::new(),
+            unread_attributes: Vec::new(),
+        };
+        response.encode(version).map_err(invalid)
+    }
+
+    fn encrypt(&mut self, fields: &[Ttlv], version: Version) -> Result<Vec<Ttlv>, Failure> {
+        let request = EncryptRequest::decode(fields, version).map_err(invalid)?;
+        let id = self.target(request.unique_identifier)?;
+        let data = self.transform(&id, request.data)?;
+        let response = EncryptResponse {
+            unique_identifier: Some(id.into()),
+            data: Some(Secret::new(data)),
+            ..Default::default()
+        };
+        response.encode(version).map_err(invalid)
+    }
+
+    fn decrypt(&mut self, fields: &[Ttlv], version: Version) -> Result<Vec<Ttlv>, Failure> {
+        let request = DecryptRequest::decode(fields, version).map_err(invalid)?;
+        let id = self.target(request.unique_identifier)?;
+        let data = self.transform(&id, request.data)?;
+        let response = DecryptResponse {
+            unique_identifier: Some(id.into()),
+            data: Some(Secret::new(data)),
+            ..Default::default()
+        };
+        response.encode(version).map_err(invalid)
+    }
+
+    /// What Encrypt and Decrypt both answer (see the module): each byte of
+    /// `data` XOR the byte of the key of `id` at the same position.
+    fn transform(&self, id: &str, data: Option<Data>) -> Result<Vec<u8>, Failure> {
+        let key = self.object(id)?.object.key_bytes().unwrap_or_default();
+        if key.is_empty() {
+            return Err((ResultReason::InvalidField, format!("{id} has no key")));
+        }
+        let Some(Data::Bytes(data)) = data else {
+            return Err((ResultReason::InvalidField, "the Data is missing".into()));
+        };
+        Ok(data
+            .iter()
+            .zip(key.iter().cycle())
+            .map(|(byte, key)| byte ^ key)
+            .collect())
+    }
+
+    /// Keeps a new object, as the one the ID Placeholder stands for: its
+    /// identifier.
+    fn store(&mut self, object: ManagedObject, attributes: Vec<Attribute>) -> String {
+        self.created += 1;
+        let id = format!("fake-{}", self.created);
+        let stored = Stored {
+            number: self.created,
+            object,
+            attributes,
+            state: State::PreActive,
+        };
+        self.objects.insert(id.clone(), stored);
+        self.placeholder = Some(id.clone());
+        id
+    }
+
+    fn object(&self, id: &str) -> Result<&Stored, Failure> {
+        self.objects.get(id).ok_or_else(|| not_found(id))
+    }
+
+    fn object_mut(&mut self, id: &str) -> Result<&mut Stored, Failure> {
+        self.objects.get_mut(id).ok_or_else(|| not_found(id))
     }
 
     /// The identifier of the object a request acts on.
@@ -274,6 +599,13 @@ pub fn unreadable_attribute(id: &str) -> Ttlv {
 
 fn not_found(id: &str) -> Failure {
     (ResultReason::ItemNotFound, format!("no object {id}"))
+}
+
+fn no_instance(id: &str) -> Failure {
+    (
+        ResultReason::AttributeInstanceNotFound,
+        format!("{id} has no such attribute"),
+    )
 }
 
 fn invalid(error: Error) -> Failure {

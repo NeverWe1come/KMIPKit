@@ -407,7 +407,7 @@ answer *Discover Versions* is given one version, which asks nothing:
 
 <!-- error: not-supported -->
 ```text
-error: the server answered Operation Failed (Operation Not Supported): Activate is not supported
+error: the server answered Operation Failed (Operation Not Supported): Check is not supported
 hint: the server does not offer what the request asks. `Client.query` with `QueryFunction.QUERY_OPERATIONS` lists the operations it has; if Query is what it refused, its documentation is where to look.
 ```
 

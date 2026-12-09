@@ -7,7 +7,9 @@ Each is:
   arguments plus `call=` ([`Call`](requests.md#more-than-the-fields-call)),
   and returns the response; the operations the Rust client has a
   shortcut for (the list is below) take the arguments of its call first,
-  by position, in its order ([shortcuts](shortcuts.md));
+  by position, in its order, required as in Rust ([shortcuts](shortcuts.md)),
+  and each is also a function of `kmipkit.operations` that returns the
+  request without sending it (`operations.get_request(key)`);
 - a coroutine of `AsyncPool` with the same name and arguments
   (`await pool.get(...)`);
 - a method of `Batch` with the same name and arguments, which adds the
@@ -37,7 +39,7 @@ signature_data)` and `mac_verify(unique_identifier, data, mac_data)`.
 and `create_aes_key(length)`. Those that make objects take `name=`, and
 *Create*, *Create Key Pair* and *Register* `usage=`
 ([what they fill](shortcuts.md#what-a-shortcut-fills)). Every other
-operation is its method with the fields by name. Every field is optional in Python and
+operation is its method with the fields by name. Every field but those arguments is optional in Python and
 defaults to "not given" (`None`, or `0` for an enumeration KMIP requires):
 what KMIP requires is checked by the library before the
 request is sent, in the version of the connection. A request for an

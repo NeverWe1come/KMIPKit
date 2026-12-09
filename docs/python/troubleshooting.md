@@ -211,11 +211,12 @@ perhaps another `https_path`.
 ## The server does not do that
 
 A server implements a part of KMIP. The test server of the repository has
-*Create*, *Get*, *Destroy* and *Discover Versions* only:
+the life of a key, its attributes, *Locate*, *Encrypt* and *Decrypt*
+([which](../testing.md#the-fake-server)), and no *Sign*:
 
 <!-- python-output: guide#not-supported -->
 ```text
-SERVER: the server answered Operation Failed (Operation Not Supported): Encrypt is not supported (result reason: OPERATION_NOT_SUPPORTED)
+SERVER: the server answered Operation Failed (Operation Not Supported): Sign is not supported (result reason: OPERATION_NOT_SUPPORTED)
 hint: the server does not offer what the request asks. `Client.query` with `QueryFunction.QUERY_OPERATIONS` lists the operations it has; if Query is what it refused, its documentation is where to look.
 ```
 

@@ -41,7 +41,7 @@ arguments do not say. They are the same in every language.
 | `create_aes_key(length)` | *Create* | as `create_symmetric_key`, with the algorithm *AES* |
 | `create_key_pair(algorithm, length)` | *Create Key Pair* | *Cryptographic Algorithm* and *Cryptographic Length* in the *Common Attributes* (both keys) |
 | `register(object)` | *Register* | *Object Type*, read from the object (a *Symmetric Key* object is of type *Symmetric Key*) |
-| `.name(text)` | the calls that take attributes | the attribute *Name*, of type *Uninterpreted Text String*; for a key pair, in the common attributes |
+| `.name(text)` | the calls that take attributes | the attribute *Name*, of type *Uninterpreted Text String*; for a key pair, in the common attributes. A *Name* added to a list of attributes without its type (type 0 in C, Go, Java and Python) is the same |
 | `.usage(mask)` | *Create*, *Register* | the attribute *Cryptographic Usage Mask* |
 | `.usage(private, public)` | *Create Key Pair* | a *Cryptographic Usage Mask* in the *Private Key Attributes* and one in the *Public Key Attributes* |
 | `.attribute(tag)` | *Get Attributes* | an *Attribute Reference* to that standard attribute |
@@ -126,4 +126,19 @@ request its shortcut builds (each guide shows how).
 Each binding tests every shortcut against the test server of the
 repository and checks that the request it builds is the one the request
 form builds: `ShortcutsTest` in Java, `tests/test_shortcuts.py` in Python,
-`shortcuts_test.go` in Go, and the C tests of `crates/kmipkit-ffi`.
+`shortcuts_test.go` in Go, and the C tests of `crates/kmipkit-ffi`. The
+test server carries out *Create*, *Register*, *Get*, *Get Attributes*,
+*Locate*, *Activate*, *Revoke*, *Destroy*, *Add*, *Set*, *Modify* and
+*Delete Attribute*, *Encrypt* and *Decrypt* ([testing](testing.md#the-fake-server)),
+and each binding makes a round trip with each of those shortcuts; the
+others (*Create Key Pair*, *Re-key*, *Re-key Key Pair*, *Certify*, *Sign*,
+*Signature Verify*, *MAC*, *MAC Verify*) it reads and refuses as not
+supported, which shows the message went through, and Python makes their
+round trips with a server in memory.
+
+A shortcut is the same in every binding: it takes the arguments the Rust
+call takes, all of them required, and fills the same defaults. Where a
+language adds something, it is a convenience over the same request (an
+identifier as a `String` or an `Id` in Java; a tag or an item where an
+*Attribute Reference* goes, and `object_type=` for an object the library
+does not know, in Python); each binding's page says so.

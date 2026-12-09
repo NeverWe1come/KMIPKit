@@ -540,7 +540,7 @@ func errorCases(s *testServer) map[string]func() error {
 			return connect(with(func(o *kmipkit.Options) { o.Password = "pass\x00word" }))
 		},
 		"not-in-version":   send(&kmipkit.DeactivateRequest{UniqueIdentifier: kmipkit.TextID("x")}),
-		"not-supported":    send(&kmipkit.ActivateRequest{UniqueIdentifier: kmipkit.TextID("nothing")}),
+		"not-supported":    send(&kmipkit.CheckRequest{UniqueIdentifier: kmipkit.TextID("nothing")}),
 		"not-found-object": send(&kmipkit.GetRequest{UniqueIdentifier: kmipkit.TextID("nothing")}),
 		"pool": func() error {
 			pool, err := kmipkit.NewPool(with(func(o *kmipkit.Options) { o.PoolWait = 200 * time.Millisecond }), 1)

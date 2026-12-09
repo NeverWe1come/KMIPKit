@@ -21,9 +21,9 @@ key = created.unique_identifier
 got = client.get(key, key_format_type=KeyFormatType.RAW)
 print(f"{key}: {len(got.object.key_bytes(client.version))} bytes")
 
-# The request a shortcut builds, without sending it: what a batch
-# keeps (Rust: .request(), .validate(), .preview()).
-request = Batch().create_aes_key(256, name="backups").request
+# The request a shortcut builds, without sending it (Rust:
+# .into_request()), checked and shown (Rust: .validate(), .preview()).
+request = operations.create_aes_key_request(256, name="backups")
 client.validate_request(request)
 print(client.preview_request(request))
 client.destroy(key)
@@ -62,15 +62,16 @@ A `Pool` lends clients, which have them.
 |---|---|
 | Find the Python of a Rust call | [The starts](#the-starts), [what refines a call](#what-refines-a-call) |
 | Know what a shortcut adds to the request | [What a shortcut fills](#what-a-shortcut-fills) |
-| Batch, send without blocking, let the server answer later, preview | [With batches, asyncio, Call and previews](#with-batches-asyncio-call-and-previews) |
+| Get the request without sending it; batch, send without blocking, let the server answer later, preview | [With batches, asyncio, Call and previews](#with-batches-asyncio-call-and-previews) |
 | Give a field no shortcut has | [A field no shortcut has](#a-field-no-shortcut-has) |
 
 ## The starts
 
 The 24 calls every binding has ([shortcuts.md](../shortcuts.md#the-starts)).
 The arguments of the Rust call come first, by position or by name (the
-names are those of the fields of the request); everything else is a
-keyword. `key`, `data` and the rest are what the Rust call takes.
+names are those of the fields of the request), and are required, as in
+Rust; everything else is a keyword. `key`, `data` and the rest are what the
+Rust call takes.
 
 | Rust | Python | Operation |
 |---|---|---|
@@ -101,8 +102,11 @@ keyword. `key`, `data` and the rest are what the Rust call takes.
 
 By name, the arguments are the fields: `encrypt(unique_identifier=key,
 data=data)` is `encrypt(key, data)`, and `create_key_pair` takes
-`algorithm=` and `length=`. A program written before the shortcuts, with
-every argument by name, works as it did: a method sends the same request
+`algorithm=` and `length=`. Leaving one out is a `TypeError`, as leaving it
+out of the Rust call does not compile. Where the field of the request may
+be absent, `None` leaves it out (`client.delete_attribute(key, None,
+current_attribute=value)` deletes by value instead of by tag), as the
+request form does; a method sends the same request as the request form
 when given no `name=` or `usage=`.
 
 The other forty calls of Rust (`check`, `export`, `derive_key`, `query`...)
@@ -143,7 +147,7 @@ the request, named as the specification names them.
 | `.extension_field(item)` | every call | `call=Call(extensions=[item])` |
 | a setting of the call (`.mask_names(...)`...) | every call | `call=Call(mask_names=MaskNames.NUMBER)` ([settings](settings.md#call)) |
 | `.send()` | every call | the method itself: it sends and returns the response |
-| `.request()`, `.into_request()` | every call | `Batch().create_aes_key(256).request`: [below](#validate-and-preview) |
+| `.request()`, `.into_request()` | every call | `operations.create_aes_key_request(256)`, the function of each start: [below](#the-request-without-sending-it) |
 | `.validate()`, `.preview()` | every call | `client.validate_request(request)`, `client.preview_request(request)` |
 | `.with(change)` | every call | the keyword of the field, or the [request form](requests.md#requests-as-objects) |
 
@@ -189,10 +193,11 @@ What is particular to Python:
   given after its own; one given with `add_raw` stays sent as it is. When
   it adds nothing (no `name=`, no `usage=`), the request holds the list
   given, as before.
-- **`create_key_pair(algorithm, length)`**: either may be left out (`None`),
-  to give the algorithm and the length in `common_attributes` instead, as a
-  program written before the shortcuts does. `usage=` is a pair, private
-  then public: a single mask is a `TypeError`.
+- **`create_key_pair(algorithm, length)`** takes both, as Rust does; they
+  start the `common_attributes`. A *Create Key Pair* without them (the
+  algorithm in a template, a vendor's attributes) is the request form,
+  `client.send(CreateKeyPairRequest(common_attributes=...))`. `usage=` is a
+  pair, private then public: a single mask is a `TypeError`.
 - **`register(object)`** reads the *Object Type* from the object
   (`SymmetricKey(...).to_item()` is a *Symmetric Key*). `object_type=`
   given says it instead, for an item that is not a managed object the
@@ -264,14 +269,34 @@ client.create_aes_key(
 )
 ```
 
-### Validate and preview
+### The request without sending it
 
-Rust validates and previews a call without sending it. In Python a request
-is validated and previewed by the client (`validate_request`,
-`preview_request`); the request a shortcut builds is the one a batch keeps
-in its receipt, `receipt.request`, so `Batch().create_aes_key(256).request`
-is Rust's `client.create_aes_key(256).into_request()`. The first program of
-this page does it.
+Each of the 24 starts is also a function of `kmipkit.operations`, named
+after its method with `_request`, that takes the same arguments and
+returns the request the method would send, without sending it: Rust's
+`.into_request()`, Go's `New...Request`. The request is then what any
+request is: sent (`client.send`), checked (`client.validate_request`, Rust's
+`.validate()`), shown (`client.preview_request`, Rust's `.preview()`),
+kept, or added to a batch (`batch.add`). The first program of this page
+does it.
+
+```python
+from kmipkit import operations
+
+request = operations.encrypt_request(key, data)
+client.validate_request(request)   # raises what sending would, sends nothing
+print(client.preview_request(request))
+response = client.send(request)    # an EncryptResponse
+```
+
+| Rust | Python |
+|---|---|
+| `client.create_aes_key(256).name("k").into_request()` | `operations.create_aes_key_request(256, name="k")` |
+| `client.encrypt(&key, data).into_request()` | `operations.encrypt_request(key, data)` |
+| `call.validate()`, `call.preview()` | `client.validate_request(request)`, `client.preview_request(request)`; on the asynchronous pool, `await pool.validate_request(request)` |
+
+A batch keeps the same request in the receipt its method gives:
+`Batch().create_aes_key(256).request`.
 
 ## A field no shortcut has
 
@@ -286,9 +311,13 @@ place and send it in another, or add it to a batch with `batch.add`
 
 `bindings/python/tests/test_shortcuts.py` checks that the 24 starts are
 methods of `Client`, `AsyncPool` and `Batch` with Rust's arguments in
-Rust's order, compares the preview of the request each builds (with every
-refinement of this page) with the one the request form builds, and makes
-round trips: with the test server of the repository (*Create*, *Get*, *Get
-Attributes*, *Destroy*, a batch, the asynchronous pool), and, for the
-operations that server does not have, with a server in memory behind
+Rust's order, required, and functions of `kmipkit.operations` with the
+same parameters; compares the preview of the request each builds (with
+every refinement of this page), by the method and by the function, with
+the one the request form builds; and makes round trips: with the test
+server of the repository (*Create*, *Register*, *Get*, *Get Attributes*,
+*Locate* by name, *Activate*, *Revoke*, *Destroy*, *Add*, *Set*, *Modify*
+and *Delete Attribute*, *Encrypt* and *Decrypt*, a batch, the asynchronous
+pool), and, for the operations that server does not have (key pairs,
+*Re-key*, *Certify*, *Sign*, *MAC*), with a server in memory behind
 `Client.over`.

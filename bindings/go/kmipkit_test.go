@@ -387,7 +387,7 @@ func TestKeyLifecycle(t *testing.T) {
 	expect(t, client.SetUnreadableAttributes(kmipkit.UnreadableAttributesFail) == nil, "fail")
 
 	// An operation the server does not have.
-	_, err = client.Activate(ctx, &kmipkit.ActivateRequest{UniqueIdentifier: kmipkit.TextID(id)})
+	_, err = client.Check(ctx, &kmipkit.CheckRequest{UniqueIdentifier: kmipkit.TextID(id)})
 	expect(t, errors.As(err, &failure) && failure.ResultReason == kmipkit.ResultReasonOperationNotSupported && failure.Hint != "", "not supported")
 
 	// A context that is done stops the call before it is sent.

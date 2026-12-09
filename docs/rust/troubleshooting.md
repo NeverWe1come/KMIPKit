@@ -257,7 +257,7 @@ if client.version() >= Version::V3_0 {
 ## The server refuses
 
 ```text
-error: the server answered Operation Failed (Operation Not Supported): Activate is not supported
+error: the server answered Operation Failed (Operation Not Supported): Check is not supported
 hint: the server does not offer what the request asks. `client.query([QueryFunction::QueryOperations])` lists the operations it has; if Query is what it refused, its documentation is where to look.
 ```
 

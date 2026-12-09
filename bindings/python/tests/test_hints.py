@@ -296,7 +296,8 @@ def test_a_missing_field_is_refused_before_sending_in_python_names() -> None:
         Client.over(server, Version.V2_1) as client,
         pytest.raises(kmipkit.InvalidArgument) as refused,
     ):
-        client.create(attributes=Attributes())
+        # 0: no Object Type, which the library refuses by its Python name.
+        client.create(0, attributes=Attributes())
     assert server.sent == []
     error = refused.value
     assert error.nothing_was_sent

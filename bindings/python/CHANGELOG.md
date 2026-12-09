@@ -118,11 +118,16 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   length)` and `create_aes_key(length)`. `register(object)` reads the
   *Object Type* from the object when `object_type` is not given, and
   `delete_attribute` and `get_attributes` take the tag of a standard
-  attribute where an *Attribute Reference* goes. A call written with every
-  argument by name sends the same request as before. Each docstring names
-  the Rust call; docs/python/shortcuts.md maps every Rust call and
-  refinement to its Python, and tests/test_shortcuts.py checks each
-  against the request form. The examples and the guide use them; the
+  attribute where an *Attribute Reference* goes. The arguments of the Rust
+  call are required, as in Rust (`None` leaves a field out where the
+  request may lack it). Each start is also a function of
+  `kmipkit.operations` that returns the request without sending it, Rust's
+  `.into_request()`: `operations.create_aes_key_request(256, name="k")`,
+  `operations.encrypt_request(key, data)`... (24 functions), to validate,
+  preview, keep or batch. Each docstring names the Rust call;
+  docs/python/shortcuts.md maps every Rust call and refinement to its
+  Python, and tests/test_shortcuts.py checks each against the request form
+  and makes a round trip with each the test server carries out. The examples and the guide use them; the
   request form stays, in `examples/diagnostics.py` and
   docs/python/requests.md.
 - `Attributes.add_usage(bits)`: the attribute *Cryptographic Usage Mask*
@@ -130,6 +135,15 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
 
 ### Changed
 
+- **Breaking.** The methods of the 24 shortcuts require the arguments of
+  the Rust call, as Rust, Java and Go do: `create(object_type)`,
+  `create_key_pair(algorithm, length)` (both were optional), `register(object)`,
+  `get(unique_identifier)`, `encrypt(unique_identifier, data)`... A call
+  that left one out (`client.create(attributes=...)`) is a `TypeError`;
+  pass the value, or `None` where the field may be absent
+  (`client.delete_attribute(key, None, current_attribute=value)`), or send
+  the request form. A *Create Key Pair* without algorithm and length is
+  `client.send(CreateKeyPairRequest(...))`.
 - Renamed `Item.byte_string` to `Item.bytes` (a Byte String; `get_bytes()`
   reads it). There is no alias: `Item.byte_string(tag, data)` becomes
   `Item.bytes(tag, data)`.

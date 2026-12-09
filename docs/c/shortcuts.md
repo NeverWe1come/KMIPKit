@@ -112,4 +112,8 @@ An identifier is `request.unique_identifier.text = id` (a `kmip_id`,
 
 The header documents each. The functions are tested, with the request
 each fills compared with the one written field by field, in
-`crates/kmipkit-ffi/tests/c/abi.c` (`test_shortcuts`).
+`crates/kmipkit-ffi/tests/c/abi.c` (`test_shortcuts`); `test_shortcuts_round_trip`
+sends what they fill to the test server: a key registered with
+`kmip_register_request_set_object`, found by name, activated, used to
+encrypt and decrypt, given an attribute and deleted by the reference of
+`kmip_item_attribute_reference`, revoked and destroyed.

@@ -3,11 +3,12 @@ package kmipkit_test
 // The shortcuts of the Rust client (shortcuts.go, docs/go/shortcuts.md):
 // each builds the request the request form builds, field for field and as
 // sent (its preview); each is sent to the test server, which carries out
-// Create, Get, Get Attributes and Destroy and answers Operation Not
-// Supported to the others (it has read the message then); every start of
-// docs/shortcuts.md marked "all" is in the package under the name
-// docs/go/shortcuts.md gives it; and an option given to a request it does
-// not refine does not compile.
+// Create, Register, Get, Get Attributes, Locate, Activate, Revoke,
+// Destroy, Add, Set, Modify and Delete Attribute, Encrypt and Decrypt, and
+// answers Operation Not Supported to the others (it has read the message
+// then); every start of docs/shortcuts.md marked "all" is in the package
+// under the name docs/go/shortcuts.md gives it; and an option given to a
+// request it does not refine does not compile.
 
 import (
 	"bytes"
@@ -269,9 +270,24 @@ func TestShortcutsEdges(t *testing.T) {
 	}
 }
 
+// TestShortcutsNameType checks that a Name added without its type is the
+// Name WithName adds, as Rust's `.name(text)` writes it: of type
+// Uninterpreted Text String, in the list and in the message.
+func TestShortcutsNameType(t *testing.T) {
+	untyped := kmipkit.NewAttributes().AddName("k", 0)
+	typed := kmipkit.NewAttributes().AddName("k", kmipkit.NameTypeUninterpretedTextString)
+	expect(t, reflect.DeepEqual(untyped, typed), "AddName(name, 0) is AddName(name, NameTypeUninterpretedTextString)")
+	s := needServer(t)
+	client := s.connect(t, s.options())
+	shortcut, err := client.PreviewRequest(kmipkit.NewCreateRequest(kmipkit.ObjectTypeSymmetricKey, kmipkit.WithName("k")), nil)
+	expect(t, err == nil && strings.Contains(shortcut, "NameType: UninterpretedTextString"), shortcut)
+	form, err := client.PreviewRequest(&kmipkit.CreateRequest{ObjectType: kmipkit.ObjectTypeSymmetricKey, Attributes: untyped}, nil)
+	expect(t, err == nil && form == shortcut, "the same message:\n"+form+"\n"+shortcut)
+}
+
 // TestShortcutsAgainstTheServer sends the requests the shortcuts build:
-// a key's life with those the test server carries out, and the others,
-// which it reads and refuses as not supported.
+// a key's life with those the test server carries out, one round trip for
+// each, and the others, which it reads and refuses as not supported.
 func TestShortcutsAgainstTheServer(t *testing.T) {
 	s := needServer(t)
 	client := s.connect(t, s.options())
@@ -300,32 +316,89 @@ func TestShortcutsAgainstTheServer(t *testing.T) {
 	expect(t, client.SendWith(ctx, kmipkit.NewGetRequest(other.UniqueIdentifier), &response, call) == nil &&
 		response.UniqueIdentifier == other.UniqueIdentifier, "SendWith")
 
+	// The round trips of the shortcuts the test server carries out.
+	stateOf := func(id kmipkit.ID) kmipkit.State {
+		var read kmipkit.GetAttributesResponse
+		err := client.SendWith(ctx, kmipkit.NewGetAttributesRequest(id, kmipkit.WithAttributeReference(kmipkit.TagState)),
+			&read, &kmipkit.CallOptions{UnreadableAttributes: kmipkit.UnreadableAttributesKeep})
+		state, _ := read.Attributes.Get(kmipkit.TagState).AsEnumeration()
+		expect(t, err == nil, fmt.Sprint("the state: ", err))
+		return kmipkit.State(state)
+	}
+	contactsOf := func(id kmipkit.ID) []string {
+		var read kmipkit.GetAttributesResponse
+		err := client.SendWith(ctx, kmipkit.NewGetAttributesRequest(id, kmipkit.WithAttributeReference(kmipkit.TagContactInformation)),
+			&read, &kmipkit.CallOptions{UnreadableAttributes: kmipkit.UnreadableAttributesKeep})
+		expect(t, err == nil, fmt.Sprint("the contacts: ", err))
+		var texts []string
+		for i := range read.Attributes.Len() {
+			if item := read.Attributes.At(i); item.Tag == kmipkit.TagContactInformation {
+				text, _ := item.AsText()
+				texts = append(texts, text)
+			}
+		}
+		return texts
+	}
+	contact := func(text string) *kmipkit.Item { return kmipkit.Text(kmipkit.TagContactInformation, text) }
+
+	// register(object).name(...), then locate().name(...).
+	key := kmipkit.SymmetricKey{KeyBlock: kmipkit.KeyBlock{KeyFormatType: kmipkit.KeyFormatTypeRaw,
+		KeyMaterial: bytes.Repeat([]byte{0x5A}, 32), CryptographicAlgorithm: kmipkit.CryptographicAlgorithmAES,
+		CryptographicLength: 256}}.Item()
+	registered, err := client.Register(ctx, kmipkit.NewRegisterRequest(key, kmipkit.WithName("go-registered"),
+		kmipkit.WithUsage(encryptDecrypt)))
+	if err != nil {
+		t.Fatalf("register: %v", err)
+	}
+	found, err := client.Locate(ctx, kmipkit.NewLocateRequest(kmipkit.WithName("go-registered"), kmipkit.WithMaximumItems(5)))
+	expect(t, err == nil && len(found.UniqueIdentifiers) == 1 && found.UniqueIdentifiers[0] == registered.UniqueIdentifier,
+		fmt.Sprint("locate: ", err))
+
+	// activate(id).
+	expect(t, stateOf(id) == kmipkit.StatePreActive, "pre-active")
+	_, err = client.Activate(ctx, kmipkit.NewActivateRequest(id))
+	expect(t, err == nil && stateOf(id) == kmipkit.StateActive, fmt.Sprint("activate: ", err))
+
+	// encrypt(id, data), decrypt(id, what it gave), with the key
+	// registered: the test server's cipher (a XOR with the key) ignores the
+	// parameters, which are sent all the same.
+	gcm := kmipkit.CryptographicParameters{BlockCipherMode: kmipkit.BlockCipherModeGCM}.Item()
+	encrypted, err := client.Encrypt(ctx, kmipkit.NewEncryptRequest(registered.UniqueIdentifier, []byte("pay 100"), kmipkit.WithParameters(gcm),
+		kmipkit.WithIV(make([]byte, 12)), kmipkit.WithAdditionalData([]byte("aad"))))
+	expect(t, err == nil && len(encrypted.Data) == 7 && !bytes.Equal(encrypted.Data, []byte("pay 100")), fmt.Sprint("encrypt: ", err))
+	if err == nil {
+		decrypted, err := client.Decrypt(ctx, kmipkit.NewDecryptRequest(registered.UniqueIdentifier, encrypted.Data, kmipkit.WithParameters(gcm),
+			kmipkit.WithIV(make([]byte, 12)), kmipkit.WithAdditionalData([]byte("aad")), kmipkit.WithTag(make([]byte, 16))))
+		expect(t, err == nil && bytes.Equal(decrypted.Data, []byte("pay 100")), fmt.Sprint("decrypt: ", err))
+	}
+
+	// add_attribute, modify_attribute(...).replacing(...), set_attribute,
+	// delete_attribute(id, tag).
+	_, err = client.AddAttribute(ctx, kmipkit.NewAddAttributeRequest(id, contact("a@example.com")))
+	expect(t, err == nil && reflect.DeepEqual(contactsOf(id), []string{"a@example.com"}), fmt.Sprint("add: ", err))
+	_, err = client.ModifyAttribute(ctx, kmipkit.NewModifyAttributeRequest(id, contact("b@example.com"),
+		kmipkit.WithReplacing(contact("a@example.com"))))
+	expect(t, err == nil && reflect.DeepEqual(contactsOf(id), []string{"b@example.com"}), fmt.Sprint("modify: ", err))
+	_, err = client.SetAttribute(ctx, kmipkit.NewSetAttributeRequest(id, contact("c@example.com")))
+	expect(t, err == nil && reflect.DeepEqual(contactsOf(id), []string{"c@example.com"}), fmt.Sprint("set: ", err))
+	_, err = client.DeleteAttribute(ctx, kmipkit.NewDeleteAttributeRequest(id, kmipkit.TagContactInformation))
+	expect(t, err == nil && len(contactsOf(id)) == 0, fmt.Sprint("delete: ", err))
+
+	// revoke(id, reason).
+	reason := kmipkit.RevocationReason{Code: kmipkit.RevocationReasonCodeCessationOfOperation}.Item()
+	_, err = client.Revoke(ctx, kmipkit.NewRevokeRequest(id, reason))
+	expect(t, err == nil && stateOf(id) == kmipkit.StateDeactivated, fmt.Sprint("revoke: ", err))
+	_, err = client.Destroy(ctx, kmipkit.NewDestroyRequest(registered.UniqueIdentifier))
+	expect(t, err == nil, fmt.Sprint("destroy the registered key: ", err))
+
 	// The operations the test server does not carry out: it read each
 	// message, and says so.
-	reason := kmipkit.RevocationReason{Code: kmipkit.RevocationReasonCodeCessationOfOperation}.Item()
-	contact := kmipkit.Text(kmipkit.TagContactInformation, "security@example.com")
-	gcm := kmipkit.CryptographicParameters{BlockCipherMode: kmipkit.BlockCipherModeGCM}.Item()
-	key := kmipkit.SymmetricKey{KeyBlock: kmipkit.KeyBlock{KeyFormatType: kmipkit.KeyFormatTypeRaw,
-		KeyMaterial: make(kmipkit.Secret, 32), CryptographicAlgorithm: kmipkit.CryptographicAlgorithmAES,
-		CryptographicLength: 256}}.Item()
 	for _, request := range []kmipkit.Request{
 		kmipkit.NewCreateKeyPairRequest(kmipkit.CryptographicAlgorithmRSA, 2048, kmipkit.WithName("go-pair"),
 			kmipkit.WithKeyPairUsage(signOnly, verifyOnly)),
-		kmipkit.NewRegisterRequest(key, kmipkit.WithName("go-registered"), kmipkit.WithUsage(encryptDecrypt)),
-		kmipkit.NewLocateRequest(kmipkit.WithName("go-shortcut-key"), kmipkit.WithMaximumItems(1)),
-		kmipkit.NewActivateRequest(id),
-		kmipkit.NewRevokeRequest(id, reason, kmipkit.WithCompromisedAt(1700000000)),
-		kmipkit.NewAddAttributeRequest(id, contact),
-		kmipkit.NewSetAttributeRequest(id, contact),
-		kmipkit.NewModifyAttributeRequest(id, contact, kmipkit.WithReplacing(contact)),
-		kmipkit.NewDeleteAttributeRequest(id, kmipkit.TagContactInformation),
 		kmipkit.NewReKeyRequest(id, kmipkit.WithName("go-rekeyed")),
 		kmipkit.NewReKeyKeyPairRequest(id),
 		kmipkit.NewCertifyRequest(id, kmipkit.WithName("go-certificate")),
-		kmipkit.NewEncryptRequest(id, []byte("data"), kmipkit.WithParameters(gcm), kmipkit.WithIV(make([]byte, 12)),
-			kmipkit.WithAdditionalData([]byte("aad"))),
-		kmipkit.NewDecryptRequest(id, []byte("data"), kmipkit.WithParameters(gcm), kmipkit.WithIV(make([]byte, 12)),
-			kmipkit.WithAdditionalData([]byte("aad")), kmipkit.WithTag(make([]byte, 16))),
 		kmipkit.NewSignRequest(id, []byte("data"), kmipkit.WithFirstPart()),
 		kmipkit.NewSignatureVerifyRequest(id, []byte("data"), []byte("signature"), kmipkit.WithLastPart()),
 		kmipkit.NewMACRequest(id, []byte("data")),
@@ -355,6 +428,17 @@ func TestShortcutsAgainstTheServer(t *testing.T) {
 		t.Fatalf("pool: %v", err)
 	}
 	defer pool.Close()
+	// Validated and previewed through the pool as through a client.
+	request := kmipkit.NewAESKeyRequest(192, kmipkit.WithName("go-shortcut-pool"))
+	expect(t, pool.ValidateRequest(request, nil) == nil, "pool.ValidateRequest")
+	preview, err := pool.PreviewRequest(request, nil)
+	expect(t, err == nil && strings.Contains(preview, "go-shortcut-pool"), fmt.Sprint("pool.PreviewRequest: ", err))
+	var failure *kmipkit.Error
+	err = pool.ValidateRequest(kmipkit.NewGetRequest(kmipkit.NameID("k")), nil)
+	expect(t, errors.As(err, &failure) && failure.NothingWasSent, fmt.Sprint("a name is KMIP 3.0: ", err))
+	_, err = pool.PreviewRequest(nil, nil)
+	expect(t, err != nil, "no request")
+	expect(t, pool.Idle() == 1, "the connection is given back")
 	pooled, err := pool.CreateAESKey(ctx, 192, kmipkit.WithName("go-shortcut-pool"))
 	expect(t, err == nil, fmt.Sprint("pool.CreateAESKey: ", err))
 	if err == nil {

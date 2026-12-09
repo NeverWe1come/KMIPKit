@@ -719,3 +719,134 @@ fn attributes_are_given_by_variant_or_by_method_alike() {
     let list = Vec::new().name("backups").sensitive(true);
     assert_eq!(list.len(), 2);
 }
+
+#[test]
+fn the_test_server_carries_out_the_shortcuts_the_bindings_test() {
+    // What the test server of the bindings (crates/kmipkit-test-server)
+    // answers besides Create, Get, Get Attributes and Destroy, in every
+    // version it speaks.
+    for version in [Version::V2_1, Version::V3_0] {
+        let shared = Shared::new(&[version]);
+        let mut client = Client::over(shared.clone(), version);
+        // Its answer to Get Attributes has one attribute against KMIP.
+        client.set_unreadable_attributes(UnreadableAttributes::Keep);
+        let state = |client: &mut Client, id: &Identifier| {
+            let read = client
+                .get_attributes(id.clone())
+                .attribute(Tag::State)
+                .send()
+                .unwrap();
+            read.attributes
+                .iter()
+                .find_map(|attribute| match attribute {
+                    Attribute::State(state) => state.known(),
+                    _ => None,
+                })
+        };
+
+        let key = KeyBlock::raw(vec![0x5A; 16], CryptographicAlgorithm::Aes, 128);
+        let registered = client
+            .register(ManagedObject::SymmetricKey(key))
+            .name("rust-registered")
+            .send()
+            .unwrap()
+            .unique_identifier;
+        let created = client
+            .create_aes_key(256)
+            .name("rust-created")
+            .send()
+            .unwrap()
+            .unique_identifier;
+        let found = client.locate().name("rust-registered").send().unwrap();
+        assert_eq!(found.unique_identifiers, vec![registered.clone()]);
+        assert_eq!(client.locate().send().unwrap().unique_identifiers.len(), 2);
+        assert_eq!(
+            client
+                .locate()
+                .maximum_items(1)
+                .offset_items(1)
+                .send()
+                .unwrap()
+                .unique_identifiers,
+            vec![created.clone()]
+        );
+
+        assert_eq!(
+            state(&mut client, &created),
+            Some(kmipkit::spec::State::PreActive)
+        );
+        client.activate(created.clone()).send().unwrap();
+        assert_eq!(
+            state(&mut client, &created),
+            Some(kmipkit::spec::State::Active)
+        );
+
+        let encrypted = client
+            .encrypt(created.clone(), b"pay 100".to_vec())
+            .send()
+            .unwrap();
+        let ciphertext = encrypted.data.unwrap().to_vec();
+        assert_ne!(ciphertext, b"pay 100");
+        let decrypted = client.decrypt(created.clone(), ciphertext).send().unwrap();
+        assert_eq!(decrypted.data.unwrap().to_vec(), b"pay 100");
+
+        let contact = |text: &str| Attribute::ContactInformation(text.into());
+        let contacts = |client: &mut Client| {
+            let read = client
+                .get_attributes(created.clone())
+                .attribute(Tag::ContactInformation)
+                .send()
+                .unwrap();
+            read.attributes
+                .into_iter()
+                .filter(|a| a.tag().known() == Some(Tag::ContactInformation))
+                .collect::<Vec<_>>()
+        };
+        client
+            .add_attribute(created.clone(), contact("a"))
+            .send()
+            .unwrap();
+        client
+            .modify_attribute(created.clone(), contact("b"))
+            .replacing(contact("a"))
+            .send()
+            .unwrap();
+        assert_eq!(contacts(&mut client), vec![contact("b")]);
+        client
+            .set_attribute(created.clone(), contact("c"))
+            .send()
+            .unwrap();
+        assert_eq!(contacts(&mut client), vec![contact("c")]);
+        client
+            .delete_attribute(created.clone(), Tag::ContactInformation)
+            .send()
+            .unwrap();
+        assert!(contacts(&mut client).is_empty());
+        assert!(
+            client
+                .delete_attribute(created.clone(), Tag::ContactInformation)
+                .send()
+                .is_err()
+        );
+
+        let reason = RevocationReason {
+            code: RevocationReasonCode::CessationOfOperation.into(),
+            message: None,
+        };
+        client.revoke(created.clone(), reason).send().unwrap();
+        assert_eq!(
+            state(&mut client, &created),
+            Some(kmipkit::spec::State::Deactivated)
+        );
+
+        // What it does not carry out, it reads and refuses.
+        assert!(matches!(
+            client.check(created.clone()).send(),
+            Err(Error::Server { reason: Some(reason), .. })
+                if reason.known() == Some(ResultReason::OperationNotSupported)
+        ));
+        client.destroy(created).send().unwrap();
+        client.destroy(registered).send().unwrap();
+        assert_eq!(shared.0.lock().unwrap().stored(), 0);
+    }
+}

@@ -115,8 +115,9 @@ the version (except *Notify* and *Put*, which only servers send).
 
 ## The fake server
 
-`tests/fake/mod.rs` is a KMIP server in about two hundred lines: it decodes
-requests and encodes responses with `protocol`, and keeps keys in memory. It is
+`tests/fake/mod.rs` is a KMIP server in about six hundred lines: it decodes
+requests and encodes responses with `protocol`, and keeps objects in memory
+with their attributes and state. It is
 not an independent implementation, so it proves nothing about encoding (the
 vectors do that); it exists to test what the vectors cannot: the client's
 behaviour over a conversation (negotiation, credentials, error reporting) and
@@ -142,10 +143,16 @@ of the key passphrase setting), prints `ready <TLS port> <HTTPS port>`
 (KMIP 2.1 in TTLV over TLS on the first; KMIP 3.0 and 2.1 over HTTPS on the
 second), and answers each line it reads on its standard input with
 `stored <n>`, the number of objects it holds, so that a test can tell it
-cleaned up. It ends when its input is closed. It answers *Create*, *Get*,
-*Destroy* and *Discover Versions*, and refuses everything else with
-*Operation Not Supported*. It is not a KMIP server to use for anything
-else.
+cleaned up. It ends when its input is closed. It answers *Create* (of
+symmetric keys), *Register*, *Get*, *Get Attributes*, *Locate*,
+*Activate*, *Revoke*, *Destroy*, *Add*, *Set*, *Modify* and *Delete
+Attribute*, *Encrypt*, *Decrypt* and *Discover Versions*, and refuses
+everything else with *Operation Not Supported*. It keeps its objects in
+memory, checks no permission and no rule of the states, and its *Encrypt*
+and *Decrypt* are the same XOR of the data with the key: enough to see a
+round trip, nothing more. It is not a KMIP server to use for anything
+else; what it does exactly is in the comment at the top of
+`crates/kmipkit/tests/fake/mod.rs`.
 
 With `--echo` after the directory, it also starts a third server and prints
 its port on a second line, `echo <port>`, after the first (which stays the

@@ -12,9 +12,11 @@ starts null, and `key`, `id`, `public_key` and `wrapping_key` identifiers
 [`crates/kmipkit-ffi/examples`](../../crates/kmipkit-ffi/examples/README.md)
 and run against any KMIP server.
 
-The test server of the repository answers only *Create*, *Get*, *Destroy*
-and *Discover Versions*, so of this page it runs the first section's
-*Create* and *Destroy*. The rest was run against a real server
+The test server of the repository answers *Create*, *Get*, *Destroy*,
+*Discover Versions* and a few operations more
+([which](../testing.md#the-fake-server)); it is what the tests run the
+first section's *Create* and *Destroy* against. The rest was run against a
+real server
 ([which, and when](../../crates/kmipkit-ffi/examples/README.md#tested-against));
 every fragment here is compiled by the tests.
 

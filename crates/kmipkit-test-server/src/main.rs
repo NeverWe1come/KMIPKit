@@ -2,6 +2,11 @@
 //! program: what the tests of every binding (Java, Python, Go) run against.
 //! KMIP 2.1 over TLS, and KMIP 3.0 (and 2.1) over HTTPS; the same ones
 //! `crates/kmipkit-ffi/tests/c.rs` runs the C program of the C ABI against.
+//! What they answer, and how (objects in memory, no rule of the states, an
+//! Encrypt that is a XOR with the key), is in the documentation of
+//! `crates/kmipkit/tests/fake/mod.rs`: Create, Register, Get, Get
+//! Attributes, Locate, Activate, Revoke, Destroy, Add, Set, Modify and
+//! Delete Attribute, Encrypt, Decrypt and Discover Versions.
 //!
 //! `kmipkit-test-server <directory>` writes the certificates there (ca.pem,
 //! client.pem, client.key, server.pem, server.key, and the client's key

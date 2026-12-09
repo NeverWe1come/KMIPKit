@@ -25,8 +25,8 @@ the same declarations as the Rust and C ones: the fields have the names of
 the specification in snake case, and each class's docstring says what each
 field is. A method of the client takes the request's fields as keyword
 arguments, and those of the Rust client's shortcuts also by position, in
-the order of the Rust call (`client.encrypt(key, data)`:
-[shortcuts](shortcuts.md)); the response is a frozen dataclass.
+the order of the Rust call and required as there (`client.encrypt(key,
+data)`: [shortcuts](shortcuts.md)); the response is a frozen dataclass.
 
 | Field of KMIP | In a request | In a response |
 |---|---|---|
@@ -392,7 +392,9 @@ request is made in one place and sent in another (a queue of work, a
 request kept to send again), to validate or preview it before sending it,
 or for a field no shortcut covers; for the rest, the method of the
 operation (and its [shortcut](shortcuts.md)) is shorter and builds the
-same request. [`diagnostics.py`](../../bindings/python/examples/diagnostics.py)
+same request, and the function of a shortcut
+(`operations.encrypt_request(key, data)`) gives the request it would send
+([without sending it](shortcuts.md#the-request-without-sending-it)). [`diagnostics.py`](../../bindings/python/examples/diagnostics.py)
 is the example written in this form.
 
 ```python
@@ -498,10 +500,13 @@ over it, its tests and its examples. What mypy sees:
 
 - Every method of an operation has its arguments typed as the fields are
   (`unique_identifier: str | Id | None`, `data: bytes | bytearray |
-  memoryview | DataSource | None`) and returns its response class. A
-  shortcut's own arguments are typed too: `name: str | None`, `usage: int |
-  None` (a pair, `tuple[int, int] | None`, for a key pair), and a tag or an
-  item where an *Attribute Reference* goes.
+  memoryview | DataSource | None`) and returns its response class; the
+  arguments of a Rust call have no default, so that leaving one out is a
+  mypy error (and a `TypeError`). A shortcut's own arguments are typed
+  too: `name: str | None`, `usage: int | None` (a pair, `tuple[int, int] |
+  None`, for a key pair), and a tag or an item where an *Attribute
+  Reference* goes. The function of a shortcut
+  (`operations.create_aes_key_request`) returns its request class.
 - `send(request)` is generic: `Request[_R]` gives `_R`. A batch's
   `Receipt[_R]` gives `_R` from `BatchResults.get`.
 - Enumerations are typed as `int`, so that a vendor's value or a value of a

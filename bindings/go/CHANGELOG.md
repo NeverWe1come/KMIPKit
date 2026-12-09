@@ -53,6 +53,9 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   given to a request it does not refine does not compile); and the methods
   `CreateAESKey` and `CreateSymmetricKey` of `Client`, `Pool` and
   `AsyncPool`. The examples and the guide use them.
+- `Pool.ValidateRequest(request, options)` and `Pool.PreviewRequest(request,
+  options)`: those of `Client` and `AsyncPool`, on a connection the pool
+  takes for the check and gives back; nothing is sent.
 - `ABI`, `ABIVersion()`, `LibraryVersion()` and `ModuleVersion`.
 - Server profiles and the settings of a connection, a call and a batch
   ([docs/profiles.md](../../docs/profiles.md)): `Profile` and
@@ -114,6 +117,10 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
 
 ### Changed
 
+- `Attributes.AddName(name, 0)` keeps the type it is written with,
+  `NameTypeUninterpretedTextString`, as `WithName` does: the two lists are
+  now equal as Go values (`reflect.DeepEqual`), as their messages already
+  were.
 - Renamed, with no alias kept (every doc, example and test follows):
   - the item constructors `TextString` → `Text` and `ByteString` → `Bytes`
     (the `ItemType` constants keep the type's name: `ItemTypeTextString`);

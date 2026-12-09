@@ -55,8 +55,10 @@ variables, reporting an error, removing an object); it is not an example.
 ### Without a KMIP server
 
 The server the tests of this repository use answers *Create*, *Get*,
-*Destroy* and *Discover Versions*, and nothing else. That is enough for
-`quickstart`, `batch` and `profiles`; the others need a real server.
+*Destroy* and *Discover Versions*, and a few operations more
+([which](../../../docs/testing.md#the-fake-server)). That is enough for
+`quickstart`, `batch` and `profiles`; the others are written for a real
+server.
 
 ```bash
 cargo run -p kmipkit-test-server -- /tmp/kmipkit-certs

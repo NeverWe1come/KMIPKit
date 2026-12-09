@@ -139,7 +139,7 @@ reason. Two messages as they read:
 
 ```text
 the server answered Operation Failed (Item Not Found): no object nothing
-the server answered Operation Failed (Operation Not Supported): Activate is not supported
+the server answered Operation Failed (Operation Not Supported): Check is not supported
 ```
 
 ## Every kind

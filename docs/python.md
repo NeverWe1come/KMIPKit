@@ -204,8 +204,9 @@ server of this repository answers.
 ### No KMIP server at hand?
 
 The repository has the one its tests use. It answers *Create*, *Get*,
-*Destroy* and *Discover Versions* and nothing else, which is what this
-program needs. In the clone:
+*Destroy* and *Discover Versions*, which is what this program needs, and a
+few operations more, keeping its objects in memory
+([which](testing.md#the-fake-server)). In the clone:
 
 ```bash
 cargo run -p kmipkit-test-server -- /tmp/kmipkit-certs
@@ -258,10 +259,11 @@ got = client.send(request)                              # a GetResponse, and myp
   of the request as keyword arguments, and `call=`
   ([what a call adds](python/requests.md#more-than-the-fields-call)). The
   24 operations the Rust client has a shortcut for take the arguments of
-  the Rust call first, in its order (`client.encrypt(key, data)`), and
-  `name=` and `usage=` where Rust has `.name` and `.usage`;
-  `create_symmetric_key` and `create_aes_key` are two more
-  ([shortcuts](python/shortcuts.md)).
+  the Rust call first, in its order and required (`client.encrypt(key,
+  data)`), and `name=` and `usage=` where Rust has `.name` and `.usage`;
+  `create_symmetric_key` and `create_aes_key` are two more; and
+  `operations.encrypt_request(key, data)`, one function per shortcut,
+  gives the request without sending it ([shortcuts](python/shortcuts.md)).
 - **A response** is a frozen dataclass with the fields the specification
   gives that operation: `response.unique_identifier`, `response.object`,
   `response.data`. It is a copy in Python's memory and outlives the client.

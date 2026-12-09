@@ -203,8 +203,9 @@ The identifier is whatever the server chose; `fake-1` is what the test
 server of this repository answers.
 
 **No KMIP server at hand?** The repository has the one its tests use. It
-answers *Create*, *Get*, *Destroy* and *Discover Versions* and nothing else,
-which is what this program needs. In a clone of the repository:
+answers *Create*, *Get*, *Destroy* and *Discover Versions*, which is what
+this program needs, and a few operations more, keeping its objects in
+memory ([which](testing.md#the-fake-server)). In a clone of the repository:
 
 ```bash
 cargo run -p kmipkit-test-server -- /tmp/kmipkit-certs

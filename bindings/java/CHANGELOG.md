@@ -108,7 +108,10 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   `firstPart`...), and every one has `send`, `request`, `with`, `call`,
   `asynchronous`, `extensionField`, `validate` and `preview`. They build
   the request of the request form, with the same defaults as Rust. The
-  examples use them; `Diagnostics.java` keeps the request form.
+  examples use them; `Diagnostics.java` keeps the request form. A start
+  shares its name with the method of the request form where Rust's does
+  (`register(Item)`, `register(RegisterRequest)`): a `null` literal there
+  does not compile, and docs/java/shortcuts.md says so.
 
 ### Changed
 

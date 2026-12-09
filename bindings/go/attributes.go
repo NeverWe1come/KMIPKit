@@ -98,10 +98,16 @@ func (a *Attributes) AddInterval(tag Tag, seconds uint32) *Attributes {
 	return a.Add(Interval(tag, seconds))
 }
 
-// AddName adds the attribute Name: the text and its type (Uninterpreted
-// Text String if nameType is 0). The library writes it as the version of
-// the connection writes a Name: a structure in KMIP 2.x, a text in 3.0.
+// AddName adds the attribute Name: the text and its type. A nameType of 0
+// is NameTypeUninterpretedTextString, as WithName and Rust's `.name(text)`
+// write it: AddName(name, 0) and AddName(name,
+// NameTypeUninterpretedTextString) add the same attribute. The library
+// writes it as the version of the connection writes a Name: a structure
+// in KMIP 2.x, a text in 3.0.
 func (a *Attributes) AddName(name string, nameType NameType) *Attributes {
+	if nameType == 0 {
+		nameType = NameTypeUninterpretedTextString
+	}
 	a.entries = append(a.entries, attribute{item: Text(TagName, name), name: true, nameType: nameType})
 	return a
 }

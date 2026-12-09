@@ -242,10 +242,12 @@ const USAGE: Parameter = Parameter {
 
 /// A shortcut of the Rust client as a method of the operations (decision
 /// 0028 of docs/decisions; the list is docs/shortcuts.md): the method of an operation takes the
-/// arguments of Rust's call in its order, positional or keyword, and the
-/// other fields as keywords, as every method does; `name=` and `usage=`
-/// stand for Rust's `.name` and `.usage`. What a shortcut fills is
-/// computed by `_shortcuts.py`, written by hand.
+/// arguments of Rust's call in its order, positional or keyword, and
+/// required as Rust requires them, and the other fields as keywords, as
+/// every method does; `name=` and `usage=` stand for Rust's `.name` and
+/// `.usage`. Each also is a function of the module, `<method>_request`,
+/// that returns the request without sending it (Rust's `.into_request()`).
+/// What a shortcut fills is computed by `_shortcuts.py`, written by hand.
 struct Shortcut {
     /// The method: the operation's own (`create`), or one more
     /// (`create_aes_key`).
@@ -383,13 +385,13 @@ const SHORTCUTS: &[Shortcut] = &[
         leading: &[
             Parameter {
                 name: "algorithm",
-                annotation: "int | None",
-                default: "None",
+                annotation: "int",
+                default: "",
             },
             Parameter {
                 name: "length",
-                annotation: "int | None",
-                default: "None",
+                annotation: "int",
+                default: "",
             },
         ],
         trailing: &[
@@ -1338,7 +1340,9 @@ fn operations_module(operations: &[Operation]) -> Result<String, String> {
          The methods of the operations the Rust client has a shortcut for take the\n\
          arguments of Rust's call in its order (`client.encrypt(key, data)`) and fill\n\
          what it fills (`name=`, `usage=`); `create_symmetric_key` and\n\
-         `create_aes_key` are two more (docs/python/shortcuts.md).\n\n\
+         `create_aes_key` are two more (docs/python/shortcuts.md). Each of them is\n\
+         also a function of this module that returns the request without sending\n\
+         it: `encrypt_request(key, data)`, `create_aes_key_request(256, name=\"k\")`.\n\n\
          Generated from the C ABI, which is generated from the Rust declarations of\n\
          the payloads (`kmipkit::protocol::operations`): the same fields, names and\n\
          documentation.\n\"\"\"\n\n\
@@ -1422,7 +1426,12 @@ fn operations_module(operations: &[Operation]) -> Result<String, String> {
         ),
     ];
     for (class, doc, prefix, wait) in flavours {
-        let batch = class == "BatchOperations";
+        let flavour = if class == "BatchOperations" {
+            Flavour::Batch
+        } else {
+            Flavour::Send
+        };
+        let batch = flavour == Flavour::Batch;
         let _ = writeln!(out, "\n\nclass {class}:\n    \"\"\"{doc}\"\"\"\n");
         if batch {
             out.push_str(
@@ -1453,8 +1462,31 @@ fn operations_module(operations: &[Operation]) -> Result<String, String> {
                         operation.variant
                     ));
                 }
-                operation_method_code(&mut out, operation, &method, shortcut, prefix, wait, batch)?;
+                operation_method_code(
+                    &mut out, operation, &method, shortcut, prefix, wait, flavour,
+                )?;
             }
+        }
+    }
+
+    // The request of each shortcut, without sending it.
+    out.push_str(
+        "\n\n# The request each shortcut sends, without sending it: Rust's\n\
+         # `.into_request()`, to validate, preview, keep or batch it.\n",
+    );
+    let mut functions = Vec::new();
+    for operation in operations {
+        for shortcut in SHORTCUTS.iter().filter(|s| s.operation == operation.snake) {
+            operation_method_code(
+                &mut out,
+                operation,
+                shortcut.method,
+                Some(shortcut),
+                "",
+                "",
+                Flavour::Request,
+            )?;
+            functions.push(format!("{}_request", shortcut.method));
         }
     }
     for shortcut in SHORTCUTS {
@@ -1469,6 +1501,7 @@ fn operations_module(operations: &[Operation]) -> Result<String, String> {
     let mut all = String::from(
         "\n__all__ = [\n    \"AsyncOperations\",\n    \"BatchOperations\",\n    \"Operations\",\n    \"REQUESTS\",\n",
     );
+    names.extend(functions);
     names.sort();
     for name in names {
         let _ = writeln!(all, "    \"{name}\",");
@@ -1478,9 +1511,21 @@ fn operations_module(operations: &[Operation]) -> Result<String, String> {
     Ok(out)
 }
 
+/// What the code of an operation does with the request it builds.
+#[derive(Clone, Copy, PartialEq)]
+enum Flavour {
+    /// A method that sends it (of the client, or a coroutine of the pool).
+    Send,
+    /// A method of the batch, which adds it.
+    Batch,
+    /// A function of the module, which returns it: only for a shortcut.
+    Request,
+}
+
 /// The method of an operation in one flavour (`prefix` is `async ` for the
-/// asynchronous pool, `wait` its `await `; a batch adds instead of sending),
-/// with what its shortcut changes, if it has one.
+/// asynchronous pool, `wait` its `await `; a batch adds instead of sending;
+/// the function of a shortcut returns its request), with what its shortcut
+/// changes, if it has one.
 fn operation_method_code(
     out: &mut String,
     operation: &Operation,
@@ -1488,16 +1533,29 @@ fn operation_method_code(
     shortcut: Option<&Shortcut>,
     prefix: &str,
     wait: &str,
-    batch: bool,
+    flavour: Flavour,
 ) -> Result<(), String> {
     let v = &operation.variant;
     let title = &operation.title;
     let fields = &operation.request.fields;
-    let returns = if batch {
-        format!("Receipt[{v}Response]")
+    let batch = flavour != Flavour::Send;
+    let request = flavour == Flavour::Request;
+    // A method is in a class; the function of a shortcut is not.
+    let (head, pad) = if request {
+        ("", "    ")
     } else {
-        format!("{v}Response")
+        ("    ", "        ")
     };
+    let returns = match flavour {
+        Flavour::Send => format!("{v}Response"),
+        Flavour::Batch => format!("Receipt[{v}Response]"),
+        Flavour::Request => format!("{v}Request"),
+    };
+    if request && shortcut.is_none() {
+        return Err(format!(
+            "{method}: only a shortcut has a function of its request"
+        ));
+    }
     let none = plain("", "", &[]);
     let shortcut_or_none = shortcut.unwrap_or(&none);
     for name in shortcut_or_none
@@ -1525,26 +1583,36 @@ fn operation_method_code(
             ));
         }
     }
-    let declared = |field: &PayloadField| -> Result<String, String> {
+    // A field the Rust call takes is required, as in Rust; it may still be
+    // None where the request's field may (the field is then left out).
+    let declared = |field: &PayloadField, required: bool| -> Result<String, String> {
         let (python, default) = python_type(field, false)?;
         let python = shortcut_or_none
             .accepts
             .iter()
             .find(|(name, _)| *name == field.name)
             .map_or(python, |(_, accepted)| (*accepted).to_string());
-        Ok(format!("        {}: {python} = {default},\n", field.name))
+        if required {
+            Ok(format!("{pad}{}: {python},\n", field.name))
+        } else {
+            Ok(format!("{pad}{}: {python} = {default},\n", field.name))
+        }
     };
     let parameter = |parameter: &Parameter| {
         if parameter.default.is_empty() {
-            format!("        {}: {},\n", parameter.name, parameter.annotation)
+            format!("{pad}{}: {},\n", parameter.name, parameter.annotation)
         } else {
             format!(
-                "        {}: {} = {},\n",
+                "{pad}{}: {} = {},\n",
                 parameter.name, parameter.annotation, parameter.default
             )
         }
     };
-    let _ = write!(out, "\n    {prefix}def {method}(\n        self,\n");
+    if request {
+        let _ = write!(out, "\n\ndef {method}_request(\n");
+    } else {
+        let _ = write!(out, "\n    {prefix}def {method}(\n        self,\n");
+    }
     for each in shortcut_or_none.leading {
         out.push_str(&parameter(each));
     }
@@ -1553,7 +1621,7 @@ fn operation_method_code(
             .iter()
             .find(|field| field.name == *name)
             .ok_or("unreachable")?;
-        out.push_str(&declared(field)?);
+        out.push_str(&declared(field, true)?);
     }
     let keywords: Vec<&PayloadField> = fields
         .iter()
@@ -1563,10 +1631,10 @@ fn operation_method_code(
         })
         .collect();
     if !batch || !keywords.is_empty() || !shortcut_or_none.trailing.is_empty() {
-        out.push_str("        *,\n");
+        let _ = writeln!(out, "{pad}*,");
     }
     for field in keywords {
-        out.push_str(&declared(field)?);
+        out.push_str(&declared(field, false)?);
     }
     for each in shortcut_or_none.trailing {
         out.push_str(&parameter(each));
@@ -1574,7 +1642,23 @@ fn operation_method_code(
     if !batch {
         out.push_str("        call: Call | None = None,\n");
     }
-    let _ = writeln!(out, "    ) -> {returns}:");
+    let _ = writeln!(out, "{head}) -> {returns}:");
+    if let (true, Some(shortcut)) = (request, shortcut) {
+        let rust = shortcut.rust;
+        let mut lines = vec![
+            format!("The *{title}* request of `client.{method}`, without sending it."),
+            String::new(),
+            format!("Rust: `{rust}.into_request()`. The arguments are those of"),
+            format!("`client.{method}`; send the request with `client.send`, check it"),
+            "with `client.validate_request`, see it with `client.preview_request`,".to_string(),
+            "or add it to a batch with `batch.add`.".to_string(),
+        ];
+        if !shortcut.doc.is_empty() {
+            lines.push(String::new());
+            lines.extend(shortcut.doc.iter().map(|line| (*line).to_string()));
+        }
+        docstring(out, pad, &lines);
+    }
     let what = if batch {
         format!("Adds *{title}* to the batch: `{v}Request` has its fields.")
     } else if prefix.is_empty() {
@@ -1583,6 +1667,7 @@ fn operation_method_code(
         format!("Sends *{title}* without blocking: `{v}Request` has its fields.")
     };
     match shortcut {
+        _ if request => {}
         None => {
             let _ = writeln!(out, "        \"\"\"{what}\"\"\"");
         }
@@ -1618,7 +1703,9 @@ fn operation_method_code(
         })
         .collect();
     let built = format!("{v}Request({})", arguments.join(", "));
-    if batch {
+    if request {
+        let _ = writeln!(out, "    return {built}");
+    } else if batch {
         let _ = writeln!(out, "        return self.add({built})");
     } else {
         let _ = writeln!(out, "        return {wait}self.send({built}, call)");

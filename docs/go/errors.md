@@ -125,7 +125,7 @@ by the reason. An operation the server does not have reads:
 
 <!-- go-error: not-supported -->
 ```text
-error: kmipkit: SERVER: the server answered Operation Failed (Operation Not Supported): Activate is not supported
+error: kmipkit: SERVER: the server answered Operation Failed (Operation Not Supported): Check is not supported
 hint: the server does not offer what the request asks. `Client.Query` with `QueryFunctionQueryOperations` lists the operations it has; if Query is what it refused, its documentation is where to look.
 ```
 

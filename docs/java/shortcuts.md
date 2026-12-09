@@ -65,7 +65,17 @@ covers ([below](#a-field-no-shortcut-covers)).
 
 The 24 of [shortcuts.md](../shortcuts.md#the-starts), the requests
 programs write most. Each takes Rust's arguments in Rust's order; where
-Rust takes an identifier, Java takes a `String` or an `Id`.
+Rust takes an identifier, Java takes a `String` or an `Id`. None takes
+`null`: it throws `NullPointerException` before anything is sent.
+
+A start has the name of the operation's method of the request form when
+Rust's call does (`register(Item)` and `register(RegisterRequest)`,
+`get(String)`, `get(Id)` and `get(GetRequest)`): Java chooses by the type
+of the argument, so the common calls are written as in Rust. A `null`
+written as is has no type to choose by, and `client.register(null)` does
+not compile (*reference to register is ambiguous*); neither method would
+take it anyway. A variable that may be null has its type, and chooses:
+`client.register(object)` with `Item object` is the shortcut.
 
 | Rust | Java | Returns, from a `Client` |
 |---|---|---|
@@ -270,8 +280,13 @@ A variable of a shortcut is written with its class, as above
 every start, with every refinement, to the echo server of the repository's
 test server, and checks that the document it received is the one the
 request form sends; it compares the requests and their previews too, from
-a `Client` and from an `AsyncPool`. It creates, reads and destroys keys
-with shortcuts against the test server, alone and in a batch, and checks
+a `Client` and from an `AsyncPool`. It makes a round trip with each
+shortcut the test server carries out (*Create*, *Register*, *Get*, *Get
+Attributes*, *Locate* by name, *Activate*, *Revoke*, *Destroy*, *Add*,
+*Set*, *Modify* and *Delete Attribute*, *Encrypt* and *Decrypt*), alone
+and in a batch, sends the others (key pairs, *Re-key*, *Certify*, *Sign*,
+*MAC*) to be refused by name, checks that a `null` literal does not
+compile where a start and the request form share a name, and checks
 that the 24 starts and the refinements of
 [shortcuts.md](../shortcuts.md#every-shortcut-of-the-rust-client) are
 here under their Rust names. `GuideTest` checks that this page lists each

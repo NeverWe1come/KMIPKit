@@ -93,8 +93,9 @@ the top of each guide.
 ### Try it now, without a KMIP server
 
 The repository has the small server its own tests use. It answers *Create*,
-*Get*, *Destroy* and *Discover Versions* and keeps its keys in memory: enough
-for a first request. You need Rust and OpenSSL's headers (on Debian and
+*Get*, *Destroy*, *Discover Versions* and a few operations more
+([which](docs/testing.md#the-fake-server)), and keeps its keys in memory:
+enough for a first request. You need Rust and OpenSSL's headers (on Debian and
 Ubuntu, the packages `libssl-dev` and `pkg-config`).
 
 ```bash

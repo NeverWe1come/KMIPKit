@@ -168,6 +168,37 @@ func (p *Pool) SendWith(ctx context.Context, request Request, response Response,
 	return client.SendWith(ctx, request, response, options)
 }
 
+// ValidateRequest is Client.ValidateRequest for a request that would go
+// through the pool: it takes a connection (waiting for one as Acquire
+// does), checks the request against it without sending anything, and
+// gives it back. options may be nil.
+func (p *Pool) ValidateRequest(request Request, options *CallOptions) error {
+	if err := check(nil, request, nil); err != nil {
+		return err
+	}
+	client, err := p.take(true)
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+	return client.ValidateRequest(request, options)
+}
+
+// PreviewRequest is Client.PreviewRequest for a request that would go
+// through the pool, with a connection taken as ValidateRequest takes it.
+// Nothing is sent. options may be nil.
+func (p *Pool) PreviewRequest(request Request, options *CallOptions) (string, error) {
+	if err := check(nil, request, nil); err != nil {
+		return "", err
+	}
+	client, err := p.take(true)
+	if err != nil {
+		return "", err
+	}
+	defer client.Close()
+	return client.PreviewRequest(request, options)
+}
+
 // Close closes the pool. The C pool goes once every client it lent has been
 // given back. Closing twice does nothing.
 func (p *Pool) Close() error {

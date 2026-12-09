@@ -555,10 +555,10 @@ static void test_key_lifecycle(void)
     OK(kmip_client_set_unreadable_attributes(client, KMIP_UNREADABLE_ATTRIBUTES_FAIL, &error));
 
     /* An operation the server does not have. */
-    kmip_activate_request activate = KMIP_ACTIVATE_REQUEST_INIT;
-    activate.unique_identifier.text = id;
-    kmip_activate_response activated = KMIP_ACTIVATE_RESPONSE_INIT;
-    CHECK(kmip_activate(client, &activate, &activated, &error) == KMIP_STATUS_SERVER);
+    kmip_check_request check = KMIP_CHECK_REQUEST_INIT;
+    check.unique_identifier.text = id;
+    kmip_check_response checked_key = KMIP_CHECK_RESPONSE_INIT;
+    CHECK(kmip_check(client, &check, &checked_key, &error) == KMIP_STATUS_SERVER);
     CHECK(kmip_error_result_reason(error) == KMIP_RESULT_REASON_OPERATION_NOT_SUPPORTED);
     CHECK(kmip_error_hint(error) != NULL);
     kmip_error_free(error);
@@ -2437,6 +2437,144 @@ static void test_shortcuts(void)
     kmip_client_free(client);
 }
 
+/* The state of the object `id`, as Get Attributes reads it with the reference of
+ * kmip_item_attribute_reference; 0 if it could not be read. */
+static uint32_t state_of(kmip_client *client, const char *id)
+{
+    kmip_item *reference = kmip_item_attribute_reference(KMIP_TAG_STATE);
+    const kmip_item *references[] = {reference};
+    kmip_get_attributes_request get = KMIP_GET_ATTRIBUTES_REQUEST_INIT;
+    get.unique_identifier.text = id;
+    get.attribute_references.items = references;
+    get.attribute_references.count = 1;
+    kmip_get_attributes_response read = KMIP_GET_ATTRIBUTES_RESPONSE_INIT;
+    uint32_t state = 0;
+    OK(kmip_get_attributes(client, &get, &read, &error));
+    if (read.owner != NULL) {
+        kmip_item_get_enumeration(kmip_attributes_get(read.attributes, KMIP_TAG_STATE), &state);
+    }
+    kmip_response_free(&read);
+    kmip_item_free(reference);
+    return state;
+}
+
+/* The shortcuts the test server carries out, sent: register (kmip_register_request_set_object),
+ * then locate by name, activate, encrypt and decrypt, an attribute added and deleted by its
+ * reference (kmip_item_attribute_reference), revoke and destroy. */
+static void test_shortcuts_round_trip(void)
+{
+    kmip_error *error = NULL;
+    kmip_options opts = options();
+    kmip_client *client = NULL;
+    OK(kmip_connect(&opts, &client, &error));
+    if (client == NULL) {
+        return;
+    }
+    /* The test server answers Get Attributes with one attribute written against KMIP. */
+    OK(kmip_client_set_unreadable_attributes(client, KMIP_UNREADABLE_ATTRIBUTES_KEEP, &error));
+
+    kmip_attributes *named = kmip_attributes_new();
+    CHECK(kmip_attributes_add_name(named, "abi-round-trip", 0));
+    CHECK(kmip_attributes_add_usage(named, KMIP_CRYPTOGRAPHIC_USAGE_MASK_ENCRYPT |
+                                               KMIP_CRYPTOGRAPHIC_USAGE_MASK_DECRYPT));
+    kmip_item *key = symmetric_key();
+    kmip_register_request registering = KMIP_REGISTER_REQUEST_INIT;
+    OK(kmip_register_request_set_object(&registering, named, key, &error));
+    kmip_register_response registered = KMIP_REGISTER_RESPONSE_INIT;
+    OK(kmip_register(client, &registering, &registered, &error));
+    kmip_attributes_free(named);
+    kmip_item_free(key);
+    if (registered.owner == NULL) {
+        kmip_client_free(client);
+        return;
+    }
+    char *id = strdup(registered.unique_identifier.text);
+    kmip_response_free(&registered);
+
+    /* locate().name("abi-round-trip") */
+    kmip_attributes *by_name = kmip_attributes_new();
+    CHECK(kmip_attributes_add_name(by_name, "abi-round-trip", 0));
+    kmip_locate_request locate = KMIP_LOCATE_REQUEST_INIT;
+    locate.attributes = by_name;
+    kmip_locate_response located = KMIP_LOCATE_RESPONSE_INIT;
+    OK(kmip_locate(client, &locate, &located, &error));
+    CHECK(located.unique_identifiers.count == 1 &&
+          strcmp(located.unique_identifiers.items[0].text, id) == 0);
+    kmip_response_free(&located);
+    kmip_attributes_free(by_name);
+
+    /* activate(id) */
+    kmip_activate_request activate = KMIP_ACTIVATE_REQUEST_INIT;
+    activate.unique_identifier.text = id;
+    kmip_activate_response activated = KMIP_ACTIVATE_RESPONSE_INIT;
+    OK(kmip_activate(client, &activate, &activated, &error));
+    kmip_response_free(&activated);
+    CHECK(state_of(client, id) == KMIP_STATE_ACTIVE);
+
+    /* encrypt(id, data), then decrypt(id, what it gave) */
+    static const uint8_t plain[] = "pay 100";
+    kmip_encrypt_request encrypt = KMIP_ENCRYPT_REQUEST_INIT;
+    encrypt.unique_identifier.text = id;
+    encrypt.data.data = plain;
+    encrypt.data.len = sizeof plain - 1;
+    kmip_encrypt_response encrypted = KMIP_ENCRYPT_RESPONSE_INIT;
+    OK(kmip_encrypt(client, &encrypt, &encrypted, &error));
+    if (encrypted.owner != NULL) {
+        CHECK(encrypted.data.len == sizeof plain - 1 &&
+              memcmp(encrypted.data.data, plain, sizeof plain - 1) != 0);
+        kmip_decrypt_request decrypt = KMIP_DECRYPT_REQUEST_INIT;
+        decrypt.unique_identifier.text = id;
+        decrypt.data.data = encrypted.data.data;
+        decrypt.data.len = encrypted.data.len;
+        kmip_decrypt_response decrypted = KMIP_DECRYPT_RESPONSE_INIT;
+        OK(kmip_decrypt(client, &decrypt, &decrypted, &error));
+        CHECK(decrypted.owner != NULL && decrypted.data.len == sizeof plain - 1 &&
+              memcmp(decrypted.data.data, plain, sizeof plain - 1) == 0);
+        kmip_response_free(&decrypted);
+    }
+    kmip_response_free(&encrypted);
+
+    /* add_attribute(id, contact), then delete_attribute(id, Contact Information) */
+    kmip_item *contact = kmip_item_text(KMIP_TAG_CONTACT_INFORMATION, "security@example.com");
+    kmip_add_attribute_request add = KMIP_ADD_ATTRIBUTE_REQUEST_INIT;
+    add.unique_identifier.text = id;
+    add.new_attribute = contact;
+    kmip_add_attribute_response added = KMIP_ADD_ATTRIBUTE_RESPONSE_INIT;
+    OK(kmip_add_attribute(client, &add, &added, &error));
+    kmip_response_free(&added);
+    kmip_item_free(contact);
+    kmip_item *reference = kmip_item_attribute_reference(KMIP_TAG_CONTACT_INFORMATION);
+    kmip_delete_attribute_request delete = KMIP_DELETE_ATTRIBUTE_REQUEST_INIT;
+    delete.unique_identifier.text = id;
+    delete.attribute_reference = reference;
+    kmip_delete_attribute_response deleted = KMIP_DELETE_ATTRIBUTE_RESPONSE_INIT;
+    OK(kmip_delete_attribute(client, &delete, &deleted, &error));
+    kmip_response_free(&deleted);
+    /* Deleted: a second time, there is none. */
+    kmip_delete_attribute_response none = KMIP_DELETE_ATTRIBUTE_RESPONSE_INIT;
+    CHECK(kmip_delete_attribute(client, &delete, &none, &error) == KMIP_STATUS_SERVER);
+    CHECK(kmip_error_result_reason(error) == KMIP_RESULT_REASON_ATTRIBUTE_INSTANCE_NOT_FOUND);
+    kmip_error_free(error);
+    error = NULL;
+    kmip_item_free(reference);
+
+    /* revoke(id, reason) */
+    kmip_item *reason =
+        kmip_item_revocation_reason(KMIP_REVOCATION_REASON_CODE_CESSATION_OF_OPERATION, NULL);
+    kmip_revoke_request revoke = KMIP_REVOKE_REQUEST_INIT;
+    revoke.unique_identifier.text = id;
+    revoke.revocation_reason = reason;
+    kmip_revoke_response revoked = KMIP_REVOKE_RESPONSE_INIT;
+    OK(kmip_revoke(client, &revoke, &revoked, &error));
+    kmip_response_free(&revoked);
+    kmip_item_free(reason);
+    CHECK(state_of(client, id) == KMIP_STATE_DEACTIVATED);
+
+    destroy_key(client, id);
+    free(id);
+    kmip_client_free(client);
+}
+
 int main(void)
 {
     test_names_and_statuses();
@@ -2459,6 +2597,7 @@ int main(void)
     test_unread_answer();
     test_structures_from_named_fields();
     test_shortcuts();
+    test_shortcuts_round_trip();
     if (failures != 0) {
         fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;

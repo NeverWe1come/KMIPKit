@@ -172,7 +172,7 @@ class ClientTest {
 
             // An operation the server does not have.
             KmipException unsupported = assertThrows(KmipException.class,
-                () -> client.activate(new ActivateRequest().uniqueIdentifier(id)));
+                () -> client.check(new CheckRequest().uniqueIdentifier(id)));
             assertEquals(ResultReason.OPERATION_NOT_SUPPORTED, unsupported.resultReason());
             assertNotNull(unsupported.hint());
 

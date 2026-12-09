@@ -193,8 +193,9 @@ Exactly what Rust's calls fill, listed in
   `CommonAttributes` with the same two. The options add after them, in
   their order.
 - `WithName` adds the *Name* as `Attributes.AddName(text,
-  kmipkit.NameTypeUninterpretedTextString)` does: a structure in KMIP 2.x,
-  a text in 3.0, as the connection writes a name.
+  kmipkit.NameTypeUninterpretedTextString)` does, or `AddName(text, 0)`,
+  the same: a structure in KMIP 2.x, a text in 3.0, as the connection
+  writes a name.
 - `WithUsage` adds `kmipkit.Mask(kmipkit.TagCryptographicUsageMask, mask)`.
   `WithKeyPairUsage(private, public)` adds one to `PrivateKeyAttributes`
   and one to `PublicKeyAttributes`.
@@ -258,7 +259,11 @@ func checkFirst(client *kmipkit.Client) error {
 }
 ```
 
-An `AsyncPool` has the methods too: `pool.CreateAESKey(ctx, 256, ...)`
+`ValidateRequest` and `PreviewRequest` are methods of a `Pool` and of an
+`AsyncPool` too, with the same arguments: the pool's take one of its
+connections for the check, sending nothing
+([pools](concurrency.md#several-goroutines-a-pool)). An `AsyncPool` has
+the methods of the shortcuts too: `pool.CreateAESKey(ctx, 256, ...)`
 waits for the answer while the pool's thread carries the request
 ([the asynchronous pool](concurrency.md#the-asynchronous-pool)).
 
@@ -316,9 +321,13 @@ func softwareProtectedKey(ctx context.Context, client *kmipkit.Client) (*kmipkit
 `bindings/go/shortcuts_test.go`, against the test server of the
 repository: every start with every option, compared with the request form
 both as a Go value and as the message each would send; each sent to the
-server (it carries out *Create*, *Get*, *Get Attributes* and *Destroy*, and
-reads and refuses the others as not supported); a batch, a `Pool` and an
-`AsyncPool` (`shortcuts_async_test.go`); that every start of
+server, with a round trip for each it carries out (*Create*, *Register*,
+*Get*, *Get Attributes*, *Locate* by name, *Activate*, *Revoke*,
+*Destroy*, *Add*, *Set*, *Modify* and *Delete Attribute*, *Encrypt* and
+*Decrypt*), and the others (key pairs, *Re-key*, *Certify*, *Sign*, *MAC*)
+read and refused as not supported; a batch, a `Pool` (with its
+`ValidateRequest` and `PreviewRequest`) and an `AsyncPool`
+(`shortcuts_async_test.go`); that every start of
 [shortcuts.md](../shortcuts.md) marked "all" is in the package, with its
 Rust name in its documentation and a row in this page; and that options
 given to requests they do not refine do not compile. `go doc` shows each

@@ -307,7 +307,7 @@ class GuideTest {
         });
         cases.put("not-supported", () -> {
             try (Client client = Client.connect(server.options())) {
-                client.activate(new ActivateRequest().uniqueIdentifier("nothing"));
+                client.check(new CheckRequest().uniqueIdentifier("nothing"));
             }
         });
         cases.put("not-found-object", () -> {

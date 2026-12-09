@@ -96,8 +96,9 @@ client.modify_attribute(
     Item.text(Tag.OBJECT_GROUP, "audit-2026"),
     current_attribute=Item.text(Tag.OBJECT_GROUP, "audit"),  # Rust: .replacing(...)
 )
-client.delete_attribute(key, current_attribute=Item.text(Tag.OBJECT_GROUP, "audit-2026"))
 client.delete_attribute(key, Tag.CONTACT_INFORMATION)       # every value of an attribute, by tag
+# One value: no reference (None), the value itself.
+client.delete_attribute(key, None, current_attribute=Item.text(Tag.OBJECT_GROUP, "audit-2026"))
 ```
 
 An *Attribute Reference*, what `attribute_references` and

@@ -4,10 +4,13 @@ asynchronous pool and of the batch that takes Rust's arguments in Rust's
 order, builds the request the request form builds, and sends it.
 
 Each start is compared with the request form by the preview of both, on a
-client of the test server; then the round trips. The test server has
-*Create*, *Get*, *Get Attributes* and *Destroy*; the other operations go to
-a server in memory behind `Client.over`, which answers as a server would and
-keeps what it received.
+client of the test server, and so is the function of the module that
+returns its request (`operations.create_aes_key_request`); then the round
+trips. The test server carries out *Create*, *Register*, *Get*, *Get
+Attributes*, *Locate*, *Activate*, *Revoke*, *Destroy*, *Add*, *Set*,
+*Modify* and *Delete Attribute*, *Encrypt* and *Decrypt* (a XOR with the
+key); the other operations go to a server in memory behind `Client.over`,
+which answers as a server would and keeps what it received.
 """
 
 from __future__ import annotations
@@ -38,6 +41,7 @@ from kmipkit import (
     Request,
     RevocationReason,
     SymmetricKey,
+    operations,
 )
 from kmipkit.constants import (
     AsynchronousIndicator,
@@ -54,6 +58,7 @@ from kmipkit.constants import (
     PaddingMethod,
     ResultStatus,
     RevocationReasonCode,
+    State,
     Tag,
     UnreadableAttributes,
     ValidityIndicator,
@@ -541,6 +546,64 @@ def test_a_shortcut_builds_the_request_of_the_request_form(
     assert client.preview_request(built) == client.preview_request(form())
 
 
+class Requests:
+    """What a shortcut of `SAME` is given instead of a batch: each method is
+    the function of the module that returns its request
+    (`operations.create_aes_key_request`)."""
+
+    def __getattr__(self, method: str) -> Callable[..., Request[Any]]:
+        function: Callable[..., Request[Any]] = getattr(operations, f"{method}_request")
+        return function
+
+
+@pytest.mark.parametrize(
+    ("shortcut", "form"), [(s, f) for _, s, f in SAME], ids=[name for name, _, _ in SAME]
+)
+def test_the_request_of_a_shortcut_without_sending_it(
+    client: Client, shortcut: Shortcut, form: Callable[[], Request[Any]]
+) -> None:
+    built: Any = shortcut(Requests())  # type: ignore[arg-type]
+    assert isinstance(built, type(form()))
+    client.validate_request(built)
+    assert client.preview_request(built) == client.preview_request(form())
+
+
+def test_every_start_has_the_function_of_its_request() -> None:
+    for rust, (python, _) in STARTS.items():
+        function = getattr(operations, f"{python}_request")
+        method = getattr(Batch, python)
+        # The same parameters as the batch's method, without self.
+        wanted = list(inspect.signature(method).parameters.values())[1:]
+        assert list(inspect.signature(function).parameters.values()) == wanted, rust
+        assert f"`client.{rust}(" in (function.__doc__ or ""), rust
+        assert f"{python}_request" in operations.__all__, rust
+
+
+def test_rusts_arguments_are_required() -> None:
+    # As in Rust, Java and Go: what the Rust call takes is not optional.
+    for python, _ in STARTS.values():
+        for function in (getattr(Batch, python), getattr(operations, f"{python}_request")):
+            parameters = inspect.signature(function).parameters.values()
+            positional = [p for p in parameters if p.kind is p.POSITIONAL_OR_KEYWORD]
+            assert all(p.default is p.empty for p in positional if p.name != "self"), python
+    with pytest.raises(TypeError):
+        Batch().create_key_pair()  # type: ignore[call-arg]
+    with pytest.raises(TypeError):
+        operations.encrypt_request("key-1")  # type: ignore[call-arg]
+    # None leaves the field out, as in the request form.
+    assert operations.activate_request(None).unique_identifier is None
+
+
+def test_a_name_without_its_type_is_the_name_of_the_shortcuts(client: Client) -> None:
+    # Rust's `.name(text)` and `name=` write an Uninterpreted Text String;
+    # so does `add_name` without a type, or with 0.
+    shortcut = client.preview_request(operations.create_request(ObjectType.SYMMETRIC_KEY, name="k"))
+    assert "NameType: UninterpretedTextString" in shortcut
+    for attributes in (Attributes().add_name("k"), Attributes().add_name("k", 0)):
+        form = CreateRequest(object_type=ObjectType.SYMMETRIC_KEY, attributes=attributes)
+        assert client.preview_request(form) == shortcut
+
+
 def test_every_start_is_compared_with_the_request_form() -> None:
     compared = {name.split(",")[0].split(" ")[0] for name, _, _ in SAME}
     assert compared == set(STARTS)
@@ -644,6 +707,90 @@ def test_the_shortcuts_of_the_asynchronous_pool(servers: Servers) -> None:
 
     asyncio.run(run())
     assert servers.stored() == 0
+
+
+def keep() -> Call:
+    """The test server answers Get Attributes with one attribute written
+    against KMIP: kept apart."""
+    return Call(unreadable_attributes=UnreadableAttributes.KEEP)
+
+
+def state_of(client: Client, key: str | Id) -> int | None:
+    read = client.get_attributes(key, attribute_references=[Tag.STATE], call=keep())
+    state = read.attributes.get(Tag.STATE)
+    return None if state is None else state.get_enumeration()
+
+
+def contacts_of(client: Client, key: str | Id) -> list[str | None]:
+    read = client.get_attributes(key, attribute_references=[Tag.CONTACT_INFORMATION], call=keep())
+    return [item.get_text() for item in read.attributes.get_all(Tag.CONTACT_INFORMATION)]
+
+
+def contact(text: str) -> Item:
+    return Item.text(Tag.CONTACT_INFORMATION, text)
+
+
+@pytest.fixture
+def registered(servers: Servers, client: Client) -> Iterator[str | Id]:
+    """A key registered with `register(object, name=...)`: destroyed after
+    the test."""
+    key = client.register(aes_key_item(), name="python-registered", usage=ENCRYPT_DECRYPT)
+    yield key.unique_identifier
+    client.destroy(key.unique_identifier)
+    assert servers.stored() == 0
+
+
+def test_register_then_locate_by_name(client: Client, registered: str | Id) -> None:
+    found = client.locate(name="python-registered", maximum_items=5)
+    assert found.unique_identifiers == (registered,)
+    assert not client.locate(name="python-nothing").unique_identifiers
+
+
+def test_activate(client: Client, registered: str | Id) -> None:
+    assert state_of(client, registered) == State.PRE_ACTIVE
+    assert client.activate(registered).unique_identifier == registered
+    assert state_of(client, registered) == State.ACTIVE
+
+
+def test_revoke(client: Client, registered: str | Id) -> None:
+    reason = RevocationReason(RevocationReasonCode.CESSATION_OF_OPERATION).to_item()
+    assert client.revoke(registered, reason).unique_identifier == registered
+    assert state_of(client, registered) == State.DEACTIVATED
+
+
+def test_encrypt_then_decrypt(client: Client, registered: str | Id) -> None:
+    # The test server's cipher (a XOR with the key) ignores the parameters,
+    # which are sent all the same.
+    encrypted = client.encrypt(
+        registered,
+        b"pay 100",
+        cryptographic_parameters=gcm(),
+        iv_counter_nonce=bytes(12),
+        authenticated_encryption_additional_data=b"customer 42",
+    )
+    assert encrypted.data is not None and bytes(encrypted.data) != b"pay 100"
+    decrypted = client.decrypt(
+        registered,
+        encrypted.data,
+        cryptographic_parameters=gcm(),
+        iv_counter_nonce=bytes(12),
+        authenticated_encryption_tag=bytes(16),
+        authenticated_encryption_additional_data=b"customer 42",
+    )
+    assert decrypted.data is not None and bytes(decrypted.data) == b"pay 100"
+
+
+def test_add_modify_set_and_delete_an_attribute(client: Client, registered: str | Id) -> None:
+    client.add_attribute(registered, contact("a@example.com"))
+    assert contacts_of(client, registered) == ["a@example.com"]
+    client.modify_attribute(
+        registered, contact("b@example.com"), current_attribute=contact("a@example.com")
+    )
+    assert contacts_of(client, registered) == ["b@example.com"]
+    client.set_attribute(registered, contact("c@example.com"))
+    assert contacts_of(client, registered) == ["c@example.com"]
+    client.delete_attribute(registered, Tag.CONTACT_INFORMATION)
+    assert contacts_of(client, registered) == []
 
 
 # ---------------------------------------------------------------------------

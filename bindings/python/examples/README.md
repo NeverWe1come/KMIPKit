@@ -67,7 +67,8 @@ export KMIP_PROFILE="Cosmian KMS 5.30.0"     # only if the server is Cosmian KMS
 ```
 
 No KMIP server at hand? The test server of the repository answers *Create*,
-*Get*, *Destroy* and *Discover Versions*, enough for `quickstart.py`,
+*Get*, *Destroy* and *Discover Versions* (and a few operations more:
+[which](../../../docs/testing.md#the-fake-server)), enough for `quickstart.py`,
 `batch.py` and `profiles.py` (its HTTPS port as the second server). It makes its own certificates in the directory given, prints
 `ready <TLS port> <HTTPS port>`, and stops when its standard input closes:
 
