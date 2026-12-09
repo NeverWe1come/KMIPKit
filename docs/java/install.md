@@ -63,17 +63,13 @@ the native library and of the test server
 (`cargo build -p kmipkit-ffi -p kmipkit-test-server`); without the flag,
 `mvn install` runs them ([how it is tested](internals.md#how-it-is-tested)).
 
-The repository uses Git's SHA-256 object format. Git 2.29 or later clones
-it. If cloning fails, see
-[troubleshooting](troubleshooting.md#the-repository-cannot-be-cloned-or-fetched).
-
 ## In a Maven or Gradle project
 
 **Nothing is on Maven Central**, or in any other repository. What works
 today is the local Maven repository of the machine that ran `mvn install`.
-A service or plugin that builds a dependency from its Git address may not
-read this repository at all, because of its object format; and it would
-only build the jar, not the native library.
+Services and plugins that build a dependency from its Git address
+(JitPack, Gradle's source dependencies) were not tried; one that did would
+build only the jar, not the native library.
 
 Maven:
 

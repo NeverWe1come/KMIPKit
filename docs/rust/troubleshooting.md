@@ -24,7 +24,6 @@ if let Err(error) = client.get(&id).send() {
 
 | What is seen | Go to |
 |---|---|
-| `unknown object format 'sha256'` when cargo fetches the repository | [Cargo cannot fetch the repository](#cargo-cannot-fetch-the-repository) |
 | `Could not find directory of OpenSSL installation` when building | [The build does not find OpenSSL](#the-build-does-not-find-openssl) |
 | `certificate verify failed` | [The server's certificate is not trusted](#the-servers-certificate-is-not-trusted), [The name in the certificate is not the host](#the-name-in-the-certificate-is-not-the-host) |
 | `alert certificate required`, `alert unknown ca`, `alert bad certificate` | [The server does not accept the client](#the-server-does-not-accept-the-client) |
@@ -39,22 +38,6 @@ if let Err(error) = client.get(&id).send() {
 | `the listener was closed` from `listener.accept()` | The listener was closed: [stop accepting](server-requests.md#stopping) |
 | `no connection of the pool was free` | [The pool has no free connection](#the-pool-has-no-free-connection) |
 | `no method named name found`, `could not find aio in kmipkit` when compiling | [It does not compile](#it-does-not-compile) |
-
-## Cargo cannot fetch the repository
-
-```text
-Caused by:
-  failed to fetch into: /home/you/.cargo/git/db/KMIPKit-Final-ea649c31c37eb5da
-
-Caused by:
-  unknown object format 'sha256'; class=Repository (6)
-```
-
-This is a `kmipkit = { git = "..." }` line in `Cargo.toml`. The repository
-uses Git's SHA-256 object format and cargo cannot fetch such a repository
-(seen with cargo 1.100; setting `net.git-fetch-with-cli` does not help).
-Clone the repository with Git and depend on the clone by path
-([install](../rust.md#install)).
 
 ## The build does not find OpenSSL
 

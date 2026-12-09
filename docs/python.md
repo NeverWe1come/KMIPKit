@@ -72,12 +72,19 @@ print("package", kmipkit.__version__, "library", kmipkit.library_version())
 package 0.1.0 library 0.1.0
 ```
 
-`pip install git+https://...` of the repository works with Git 2.29 or later
-(the repository uses Git's SHA-256 object format); `uv` cannot fetch it yet.
-Either way the native library is built with cargo. [Installing and
-running](python/install.md) has the rest: what works and what does not, a
-wheel with the library inside, Windows, a build without the asynchronous
-pool, the systems tested.
+The package alone can also be installed from the repository without a
+clone, with pip or uv:
+
+```bash
+python -m pip install "kmipkit @ git+https://github.com/NeverWe1come/KMIPKit-Final#subdirectory=bindings/python"
+```
+
+That brings only the Python package: `import kmipkit` works, and the first
+call that needs the native library (a `Client`, `load_library()`) raises
+`OSError` until the library is built with cargo and found, through
+`KMIPKIT_LIBRARY` as above. [Installing and running](python/install.md) has the
+rest: what works and what does not, a wheel with the library inside,
+Windows, a build without the asynchronous pool, the systems tested.
 
 ## The first request
 

@@ -22,7 +22,8 @@ The package imports nothing outside the standard library: `go.mod` has no
 
 Nothing is tagged yet: no release of the module has been made, and `go
 get` resolves a pseudo-version of the default branch
-(`v0.0.0-20261209063103-da95669db7e1`, for the commit of that time). Once
+(`v0.0.0-20261209174454-8429bc35fa3d` on 2026-12-09, for the commit of
+that time). Once
 the module is released it is tagged `bindings/go/v0.1.0`, and
 `go get github.com/NeverWe1come/KMIPKit-Final/bindings/go@v0.1.0` fetches
 it ([releases](../releases.md)). Two things are needed: the Go package,
@@ -49,9 +50,6 @@ export PKG_CONFIG_PATH=$HOME/.local/lib/pkgconfig    # for go build
 export LD_LIBRARY_PATH=$HOME/.local/lib              # for running, on Linux
 ```
 
-The repository uses Git's SHA-256 object format: cloning needs Git 2.29 or
-later.
-
 ### The package, with go get
 
 ```bash
@@ -59,20 +57,28 @@ go get github.com/NeverWe1come/KMIPKit-Final/bindings/go
 ```
 
 What was tried on 2026-12-09, each from an empty module cache and an empty
-`GOPATH`, then building a program that calls the library:
+`GOPATH`, with Git 2.53, then building a program that calls the library
+against the library of [the section above](#the-native-library):
 
 | Go | How the module is fetched | Result |
 |---|---|---|
 | 1.24.13 | the default proxy (`GOPROXY=https://proxy.golang.org,direct`) | Works. |
-| 1.27.5 | the default proxy | Works. |
-| 1.27.5 | from Git itself (`GOPROXY=direct`) | Works. |
-| 1.24.13 | from Git itself (`GOPROXY=direct`) | Fails: `no matching versions for query "upgrade"`. That Go cannot read a SHA-256 repository. |
+| 1.27.5 | the default proxy | Works, also with `@master`. |
+| 1.24.13 | from Git itself (`GOPROXY=direct`) | Works. |
+| 1.27.5 | from Git itself (`GOPROXY=direct`) | Works, also with `@master`. |
+| 1.24.13 | from Git itself, because of `GOPRIVATE=github.com/NeverWe1come` | Works. |
 
-So `go get` works wherever the public proxy is used. Where it is not (a
-company proxy that fetches from Git, `GOPRIVATE` or `GONOPROXY` covering
-`github.com/NeverWe1come`, `GOPROXY=direct`), it takes a Go that reads
-SHA-256 repositories: 1.27.5 does; 1.25 and 1.26 were not tried. The
-other way works with every Go: a clone, below.
+Each resolved `v0.0.0-20261209174454-8429bc35fa3d`, the last commit of
+`master` then (one earlier query through the proxy still had a commit of
+the repository's old history:
+[troubleshooting](troubleshooting.md#the-module-cannot-be-fetched)). So
+`go get` works through the public proxy and where Go fetches from Git
+itself; 1.25 and 1.26 were not tried, and neither was a company proxy.
+`go get` brings only the Go package: until the native library is
+installed, `go build` stops with `Package kmipkit was not found in the
+pkg-config search path`
+([troubleshooting](troubleshooting.md#pkg-config-does-not-find-the-library)).
+The other way to have the package is a clone, below.
 
 ### The package, from a clone
 

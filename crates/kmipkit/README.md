@@ -64,20 +64,16 @@ There is no `unsafe` code in it (`unsafe_code = "forbid"`).
 
 ## Using it
 
-Until it is published, clone the repository and depend on it by path:
-
-```bash
-git clone https://github.com/NeverWe1come/KMIPKit-Final
-```
+Until it is on crates.io, cargo takes it from the repository:
 
 ```toml
 [dependencies]
-kmipkit = { path = "../KMIPKit-Final/crates/kmipkit" }
+kmipkit = { git = "https://github.com/NeverWe1come/KMIPKit-Final" }
 ```
 
-A cargo `git` dependency does not work today: the repository uses Git's
-SHA-256 object format, which cargo cannot fetch
-([install](../../docs/rust.md#install)).
+`Cargo.lock` then records the commit; `rev = "<commit>"` names one.
+A clone with `kmipkit = { path = "../KMIPKit-Final/crates/kmipkit" }`
+works as well ([install](../../docs/rust.md#install)).
 
 | It needs | |
 |---|---|

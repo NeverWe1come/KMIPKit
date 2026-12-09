@@ -111,6 +111,11 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   `kmip_transport` and `kmip_handler` start with `size`, as the C ABI's now
   do; the package sets it on what it gives the library (each vendor of a
   list too).
+- Installing: the repository's Git history is in SHA-1 now (it was in
+  SHA-256), and `uv pip install` and `uv add` from the Git address work,
+  as `pip install` did (docs/python/install.md). Either brings the package
+  only; the native library is still built with cargo. Every commit has a
+  new name.
 
 ### Fixed
 

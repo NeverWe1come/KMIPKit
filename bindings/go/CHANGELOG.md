@@ -102,6 +102,12 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
 - The responses, buffers, retries, vendors (each of a list), transports
   and handlers the module gives the library have their `size` set, as the
   C ABI now requires.
+- Installing: the repository's Git history is in SHA-1 now (it was in
+  SHA-256), and Go 1.24 fetches the module from Git itself too
+  (`GOPROXY=direct`, `GOPRIVATE`), not only through the proxy
+  (docs/go/install.md). Every commit has a new name, so a new
+  pseudo-version; those of the old history are only in the proxy's cache
+  (docs/go/troubleshooting.md).
 
 ### Fixed
 

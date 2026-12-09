@@ -49,9 +49,6 @@ A program includes only `kmipkit.h`. Without `--release` the same files
 are in `target/debug`, larger and slower; the examples and the tests use
 those.
 
-Cloning needs Git 2.29 or later: the repository uses Git's SHA-256 object
-format.
-
 ## Installed, with pkg-config
 
 The `Makefile` of [`crates/kmipkit-ffi`](../../crates/kmipkit-ffi/Makefile)

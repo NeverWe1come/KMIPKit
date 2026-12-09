@@ -29,8 +29,25 @@ Using it from C, Java, Python or Go: [c-abi.md](c-abi.md),
 
 ## Install
 
-Nothing is published yet, so the crate is used from a clone of the
-repository. Clone it next to your project and depend on it by path:
+Nothing is on crates.io yet, so cargo takes the crate from the repository
+on GitHub:
+
+```toml
+[dependencies]
+kmipkit = { git = "https://github.com/NeverWe1come/KMIPKit-Final" }
+```
+
+Cargo finds the crate `kmipkit` inside the repository by its name, fetches
+the default branch, and records the commit in `Cargo.lock`. Add
+`rev = "<commit>"` to name the commit yourself, or `branch = "master"` to
+say which branch. Tried on 2026-12-09, each in an empty project: cargo
+1.100.1 fetched and built it with no `rev`, with `rev`, with `branch` and
+with `features = ["tokio"]`; cargo 1.94.1, the oldest the crate supports,
+with no `rev`; and `cargo fetch` worked with `net.git-fetch-with-cli =
+true` too (the system's `git`, 2.53).
+
+Or clone the repository next to your project and depend on the clone by
+path, which is what to do to work on the crate itself:
 
 ```bash
 git clone https://github.com/NeverWe1come/KMIPKit-Final
@@ -41,18 +58,14 @@ git clone https://github.com/NeverWe1come/KMIPKit-Final
 kmipkit = { path = "../KMIPKit-Final/crates/kmipkit" }
 ```
 
-For the asynchronous client add `features = ["tokio"]`
+For the asynchronous client add `features = ["tokio"]` to either line
 ([From asynchronous code](connections.md#from-asynchronous-code)).
 
-A cargo dependency on the repository itself (`git = "https://..."`) does
-not work today. The repository uses Git's SHA-256 object format, which
-cargo cannot fetch: it stops with `unknown object format 'sha256'` (seen
-with cargo 1.100). Cloning needs Git 2.29 or later for the same reason.
-
-Until a first release, a version is a commit: note which one your clone
-is at (`git rev-parse HEAD`) and move it on purpose
+Until a first release, a version is a commit: `Cargo.lock` holds the one
+a `git` dependency is at (`source = "git+https://...#<commit>"`), and
+`git rev-parse HEAD` the one of a clone. Move it on purpose
 ([stability](rust/stability.md)). Once the crate is released, its tag
-`rust-vX.Y.Z` can be checked out instead ([releases](releases.md)).
+`rust-vX.Y.Z` names it instead ([releases](releases.md)).
 
 The build needs Rust 1.94 or later, OpenSSL 3.0 or later with its headers,
 and a C compiler. [platforms.md](platforms.md) says what that is on each

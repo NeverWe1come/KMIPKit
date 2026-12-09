@@ -82,13 +82,17 @@ What else works, as tested on 2026-12-09:
 | `pip install path/to/KMIPKit-Final/bindings/python` | yes | A copy of the package; install again after pulling. |
 | `pip install -e path/to/KMIPKit-Final/bindings/python` | yes | Editable: the clone is what is imported. What the tests and the examples use. |
 | A line `./KMIPKit-Final/bindings/python` in `requirements.txt` | yes | pip takes a directory as a requirement. |
-| `pip install "kmipkit @ git+https://github.com/NeverWe1come/KMIPKit-Final#subdirectory=bindings/python"` | with Git 2.29 or later | Tried with pip 26.3 and Git 2.53. pip clones with the system's `git`, which must know Git's SHA-256 object format, the repository's. The native library is still built with cargo. |
-| The same with `uv pip install` or as a `uv add` source | no | uv 0.13.13 stops with `fatal: mismatched algorithms: client sha1; server sha256`. |
+| `pip install "kmipkit @ git+https://github.com/NeverWe1come/KMIPKit-Final#subdirectory=bindings/python"` | yes | Tried with pip 26.3 (Python 3.15, Git 2.53), in an empty virtual environment. pip clones with the system's `git`. It installs the package only: `import kmipkit` works, and the first `Client` or `load_library()` raises `OSError` (`the KMIPKit C library (kmipkit_c) cannot be loaded; ...`) until the native library is [built with cargo](#building-the-library) and [found](#how-the-library-is-found). |
+| The same with `uv pip install`, or `uv add` (a `git` source in `[tool.uv.sources]`) | yes | Tried with uv 0.13.13. The same: the package only. |
+| The same address with a commit, `...KMIPKit-Final@<commit>#subdirectory=bindings/python` | yes | Installs that commit. Tried with uv 0.13.13. |
 | `pip install kmipkit` | no | Nothing is on PyPI. A package of that name there is not this one. |
 
 Until a first release, a version is a commit: note which one your clone
-is at (`git rev-parse HEAD`) and move it on purpose
-([stability](stability.md)).
+is at (`git rev-parse HEAD`), or name it in the Git address (`@<commit>`;
+`uv add` records it in `uv.lock`), and move it on purpose
+([stability](stability.md)). A package installed from Git and a library
+built from a clone come from two places: build the library at the commit
+of the package ([the package and the library](#the-package-and-the-library)).
 
 ### The package and the library
 

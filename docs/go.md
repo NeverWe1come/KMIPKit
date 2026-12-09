@@ -66,11 +66,13 @@ cd your-module
 go get github.com/NeverWe1come/KMIPKit-Final/bindings/go
 ```
 
-`go get` works through the default module proxy with Go 1.24 and later. The
-repository uses Git's SHA-256 object format, which Go 1.24 cannot read when
-it fetches from Git itself (`GOPROXY=direct`, or a private proxy); Go 1.27
-can ([installing today](go/install.md#installing-today)). Without a C
-compiler, cgo is off and the build fails with `kmipkit needs cgo`
+`go get` works with Go 1.24 and later, through the default module proxy
+and from Git itself (`GOPROXY=direct`)
+([installing today](go/install.md#installing-today)). It fetches only the
+Go package: `go build` then needs the native library, found with
+pkg-config, and fails with `Package kmipkit was not found` until it is
+installed ([troubleshooting](go/troubleshooting.md#pkg-config-does-not-find-the-library)).
+Without a C compiler, cgo is off and the build fails with `kmipkit needs cgo`
 ([troubleshooting](go/troubleshooting.md#kmipkit-needs-cgo-cgo-is-off)).
 
 [Installing and building](go/install.md) has the rest: working from a clone

@@ -182,11 +182,11 @@ block a thread while a request is in flight, `kmipkit::aio::Client`
 ([decision 0015](decisions/0015-async-is-a-second-client.md)):
 
 ```toml
-kmipkit = { path = "../KMIPKit-Final/crates/kmipkit", features = ["tokio"] }
+kmipkit = { git = "https://github.com/NeverWe1come/KMIPKit-Final", features = ["tokio"] }
 ```
 
-(The crate is not on crates.io yet, so it is used from a clone:
-[install](rust.md#install).)
+(The crate is not on crates.io yet, so it is taken from the repository, or
+from a clone by path: [install](rust.md#install).)
 
 ```rust
 let mut client = Client::builder("kms.example.com")

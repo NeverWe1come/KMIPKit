@@ -18,7 +18,6 @@ hint is often the answer ([what an error says](errors.md#what-an-error-says)).
 
 | What is seen | Go to |
 |---|---|
-| `unknown object format 'sha256'`, or a tool that cannot fetch the repository | [The repository cannot be fetched](#the-repository-cannot-be-fetched) |
 | `Could not find directory of OpenSSL installation` when cargo builds | [The build does not find OpenSSL](#the-build-does-not-find-openssl) |
 | `kmipkit.h: No such file or directory` | [The compiler does not find the header](#the-compiler-does-not-find-the-header) |
 | `implicit declaration of function 'strdup'` | [strdup is not declared](#strdup-is-not-declared) |
@@ -40,14 +39,6 @@ hint is often the answer ([what an error says](errors.md#what-an-error-says)).
 | A crash, or the sanitizer reports a use after free, a double free or a leak | [The program crashes or leaks](#the-program-crashes-or-leaks) |
 
 ## Building and linking
-
-### The repository cannot be fetched
-
-The repository uses Git's SHA-256 object format. Git 2.29 or later clones
-it; tools that fetch a repository by themselves (cargo's `git`
-dependencies, some package managers and CI actions) may not: cargo stops
-with `unknown object format 'sha256'`. Clone it with Git and build from the
-clone ([install](../c-abi.md#install)).
 
 ### The build does not find OpenSSL
 

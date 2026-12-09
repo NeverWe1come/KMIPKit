@@ -15,9 +15,23 @@ is what they mean for a Rust program.
 | Changelog | [`crates/kmipkit/CHANGELOG.md`](../../crates/kmipkit/CHANGELOG.md); what exists is under *Unreleased*. |
 | Compatibility promise | Semantic Versioning by compatibility. While the version is 0.x, a PATCH never breaks and a MINOR may, saying how in the changelog ([what a version number says](../releases.md#what-a-version-number-says)). Between two releases, the interface can change from one commit to the next. |
 
-Until a first release, a version of `kmipkit` is a commit. A program uses a
-clone of the repository by path ([install](../rust.md#install)), and the
-commit that clone is at is the version it has:
+Until a first release, a version of `kmipkit` is a commit. A program takes
+the crate as a `git` dependency or from a clone by path
+([install](../rust.md#install)), and the version it has is a commit either
+way.
+
+With a `git` dependency, `Cargo.lock` records the commit
+(`source = "git+https://github.com/NeverWe1come/KMIPKit-Final#<commit>"`),
+and the build stays there until `cargo update -p kmipkit` moves it to the
+newest commit of the branch. To make the commit part of `Cargo.toml`
+itself, where a reviewer reads it, name it:
+
+```toml
+[dependencies]
+kmipkit = { git = "https://github.com/NeverWe1come/KMIPKit-Final", rev = "<commit>" }
+```
+
+With a clone, the commit it is at is the version:
 
 ```bash
 git -C ../KMIPKit-Final rev-parse HEAD          # which commit is this
@@ -26,8 +40,6 @@ git -C ../KMIPKit-Final checkout <commit>       # stay at, or go back to, one
 
 `Cargo.lock` does not record the commit of a path dependency, so write it
 down where a reviewer reads it, for example in the project's own README.
-The usual way to pin a commit, a cargo `git` dependency with `rev`, does
-not work with this repository today ([why](../rust.md#install)).
 
 ## What does not change
 

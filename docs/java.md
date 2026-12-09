@@ -50,9 +50,9 @@ cargo build -p kmipkit-ffi                               # target/debug/libkmipk
 mvn -q -f bindings/java/pom.xml install -DskipTests      # bindings/java/target/kmipkit-0.1.0.jar, and into ~/.m2
 ```
 
-The repository uses Git's SHA-256 object format: cloning needs Git 2.29 or
-later, and a tool that fetches a dependency by its Git address may not be
-able to ([what works today](java/install.md#in-a-maven-or-gradle-project)).
+A Maven or Gradle project then depends on what `mvn install` put in the
+local Maven repository
+([how](java/install.md#in-a-maven-or-gradle-project)).
 If the build does not find OpenSSL, see
 [troubleshooting](rust/troubleshooting.md#the-build-does-not-find-openssl).
 

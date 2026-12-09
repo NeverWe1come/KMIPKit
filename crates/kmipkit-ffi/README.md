@@ -68,9 +68,6 @@ Windows (where `cargo build` and CMake are the way) and building without
 the asynchronous pool: [building, installing and
 linking](../../docs/c/building.md).
 
-A git dependency on the repository does not work in every tool: the
-repository uses Git's SHA-256 object format. Clone it and build.
-
 ## Where to go next
 
 | | |

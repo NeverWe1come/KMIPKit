@@ -48,8 +48,9 @@ Two parts: the Go package, which `go get` fetches, and the native library
 `kmipkit_c`, which is built from a clone of the repository (Rust 1.94 and
 OpenSSL 3 with its headers) and found with pkg-config (`kmipkit.pc`), or
 with the build tag `kmipkit_manual` and `CGO_CFLAGS`/`CGO_LDFLAGS`. A C
-compiler is needed, as for any cgo package: without one cgo is off and
-every name of the package is undefined.
+compiler is needed, as for any cgo package: without one Go turns cgo off,
+and the build stops with `kmipkit needs cgo: set CGO_ENABLED=1 and install
+a C compiler`.
 
 ```bash
 git clone https://github.com/NeverWe1come/KMIPKit-Final
@@ -60,9 +61,10 @@ go get github.com/NeverWe1come/KMIPKit-Final/bindings/go
 ```
 
 No version is tagged yet: `go get` resolves a pseudo-version of the
-default branch. It works through the default module proxy; fetching from Git
-itself (`GOPROXY=direct`, a private proxy) needs a Go that reads SHA-256
-repositories (1.27 does, 1.24 does not), or a clone and a `replace`. All
+default branch, through the default module proxy or from Git itself
+(`GOPROXY=direct`), with Go 1.24 and later. It brings only the Go package:
+`go build` needs the native library above, found with pkg-config. A clone
+and a `replace` work as well. All
 of it, with Windows, the build tags, static linking, cross-compiling and
 the race detector, is in
 [installing and building](../../docs/go/install.md).

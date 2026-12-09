@@ -198,8 +198,8 @@ cargo build --release --locked -p kmipkit-ffi
 
 leaves `libkmipkit_c.so` (or `.dylib`, or `kmipkit_c.dll`) and
 `libkmipkit_c.a` in `target/release/`. A Rust program needs no such step:
-it depends on `crates/kmipkit` by path and cargo builds it with the
-program.
+it depends on the crate, as a `git` dependency (the commit is in its
+`Cargo.lock`) or on a clone by path, and cargo builds it with the program.
 
 What you can check on that tree:
 

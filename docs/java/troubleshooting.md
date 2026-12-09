@@ -20,7 +20,6 @@ hint is often the answer ([exceptions](errors.md#three-questions-three-methods))
 
 | What is seen | Go to |
 |---|---|
-| `unknown object format 'sha256'`, or a tool that cannot fetch the repository | [The repository cannot be cloned or fetched](#the-repository-cannot-be-cloned-or-fetched) |
 | `Could not find directory of OpenSSL installation` while building | [The build does not find OpenSSL](#the-build-does-not-find-openssl) |
 | `Detected JDK version ... is not in the allowed range [22,)`, `UnsupportedClassVersionError` | [The Java is too old](#the-java-is-too-old) |
 | `UnsatisfiedLinkError: cannot find the KMIPKit library`, `... which is not a file` | [UnsatisfiedLinkError: the library is not found](#unsatisfiedlinkerror-the-library-is-not-found) |
@@ -42,20 +41,6 @@ hint is often the answer ([exceptions](errors.md#three-questions-three-methods))
 | `no connection of the pool was free` | [The pool has no free connection](#the-pool-has-no-free-connection) |
 | Threads that do not wake up, a program that stops moving | [A thread waits for ever](#a-thread-waits-for-ever) |
 | `# A fatal error has been detected by the Java Runtime Environment` | [The JVM crashes](#the-jvm-crashes) |
-
-## The repository cannot be cloned or fetched
-
-The repository uses Git's SHA-256 object format. Git 2.29 or later clones
-it; an older Git, or a tool that reads repositories with its own Git
-library, does not. Cargo is one of those
-([Rust troubleshooting](../rust/troubleshooting.md#cargo-cannot-fetch-the-repository)).
-Services and plugins that build a Java dependency from a Git address
-(JitPack, Gradle's source dependencies) were not tried; one that could read
-the repository would still build only the jar, not the native library.
-
-What works today: clone it with Git, build both parts, and depend on what
-`mvn install` put in the local Maven repository
-([installing](install.md#in-a-maven-or-gradle-project)).
 
 ## The build does not find OpenSSL
 

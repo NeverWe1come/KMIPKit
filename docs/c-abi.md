@@ -60,10 +60,8 @@ On Debian and Ubuntu what the build needs is
 asynchronous pool and the variables of `make`:
 [building, installing and linking](c/building.md).
 
-Cloning needs Git 2.29 or later: the repository uses Git's SHA-256 object
-format, which is also why tools that fetch a repository as a dependency
-fail on it. Clone it and build. Until a first release, a version is a
-commit: note which one your clone is at (`git rev-parse HEAD`).
+Until a first release, a version is a commit: note which one your clone
+is at (`git rev-parse HEAD`).
 
 ## The first request
 
