@@ -264,8 +264,8 @@ with `curl`: the same batch with `"value":"0x00000001"` answers Success.
 
 **What happens.** Five responses carry an enumeration written with a name that
 is neither the normalized one nor a hexadecimal string. The library reports
-`not a KMIP message` and the check is counted as "library error" (the
-response cannot be read).
+`the response is not valid KMIP JSON` and the check is counted as "library
+error" (the response cannot be read).
 
 | Where | Name sent by the server | Normalized name | Check |
 |---|---|---|---|
@@ -276,7 +276,7 @@ response cannot be read).
 | *Cryptographic Algorithm* of a 3DES key | `THREE_DES` | `DES3`, which the server refuses in a request (D1) | Symmetric key generation, *3DES-168* |
 
 **Evidence.** For example `library error at Get: the response cannot be read:
-not a KMIP message:
+the response is not valid KMIP JSON:
 ResponseMessage/BatchItem/ResponsePayload/PGPKey/KeyBlock/KeyFormatType:
 unknown value "OpenPgpSecretKey"`, and `.../OpaqueObject/OpaqueDataType: no
 enumeration names are known for this tag`. Over TTLV the same checks pass,
@@ -295,10 +295,11 @@ failure was a variant of the transport's error (`transport::Error::Encoding`)
 although the exchange worked and the message arrived whole. Its kind,
 `ErrorKind::InvalidResponse`, is right, and is what the other languages get;
 the verification classifies by the kind since 2026-12-09, so the five reports
-say the same. Resolved after this run: the client now reports it as
+say the same. Resolved: the client reports it as
 `Error::DecodeText`, with the other responses that cannot be read, and its
 text reads `the response is not valid KMIP JSON: ...` instead of
-`not a KMIP message: ...` (the results of this run keep the old text).
+`not a KMIP message: ...`; the results of the run of 2026-12-09 at 17:20
+UTC show the new text, with the same outcomes as the run before it.
 
 ### D4. Tag name `PKCS_12FriendlyName` not recognised
 

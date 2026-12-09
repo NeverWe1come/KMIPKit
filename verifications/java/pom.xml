@@ -34,7 +34,9 @@
   </dependencies>
 
   <build>
-    <finalName>kmipkit-verify</finalName>
+    <!-- The jar of these classes alone; the one to run is
+         target/kmipkit-verify.jar, made by the shade plugin below. -->
+    <finalName>kmipkit-verify-classes</finalName>
     <plugins>
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
@@ -101,6 +103,12 @@
             </goals>
             <configuration>
               <createDependencyReducedPom>false</createDependencyReducedPom>
+              <!-- A file of its own. Written over the project's jar, the
+                   next build found it up to date, kept it, and shaded the
+                   binding into it again: of the two copies of each class,
+                   the old one won, and a battery built after a change of
+                   the binding ran the binding of before. -->
+              <outputFile>${project.build.directory}/kmipkit-verify.jar</outputFile>
             </configuration>
           </execution>
         </executions>

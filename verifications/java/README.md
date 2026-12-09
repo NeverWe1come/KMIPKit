@@ -20,7 +20,10 @@ mvn -B -f verifications/java/pom.xml package                 # target/kmipkit-ve
 ```
 
 Java 22 or later. The jar has the binding inside (maven-shade-plugin), so it
-runs from anywhere with nothing next to it but the C library. Its manifest
+runs from anywhere with nothing next to it but the C library. It is a file
+of its own, next to `kmipkit-verify-classes.jar` (the battery's classes
+alone): each build puts in it the binding installed at that moment, so after
+a change of the binding, install it again and package again. Its manifest
 has `Enable-Native-Access: ALL-UNNAMED`, which Java reads from the jar given
 to `java -jar`: no `--enable-native-access` flag is needed to run it that way
 ([native access](../../docs/java/install.md#native-access)).

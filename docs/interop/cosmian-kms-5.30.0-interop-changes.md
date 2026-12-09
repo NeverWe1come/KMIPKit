@@ -209,7 +209,8 @@ option B only if D1's option A is rejected.
 **Problem.** The server writes `PKCS1v15` (normalized: `PKCS1V1_5`), and names
 of its own for extension values: `CURVEED25519`, `CURVEED448`,
 `OpenPgpSecretKey`, and an *Opaque Data Type*. The library fails to decode the
-whole response ("not a KMIP message"). Affects: *Get* of a key wrapped with
+whole response ("the response is not valid KMIP JSON"; "not a KMIP
+message" before 2026-12-09). Affects: *Get* of a key wrapped with
 RSA PKCS#1 v1.5, of Ed25519 and Ed448 public keys, of PGP keys and of opaque
 objects, over JSON only.
 
