@@ -44,8 +44,8 @@ a clone of the repository. With Rust, a JDK (22 or later) and Maven (3.9 or
 later) installed:
 
 ```bash
-git clone https://github.com/NeverWe1come/KMIPKit-Final
-cd KMIPKit-Final
+git clone https://github.com/NeverWe1come/KMIPKit
+cd KMIPKit
 cargo build -p kmipkit-ffi                               # target/debug/libkmipkit_c.so (.dylib, kmipkit_c.dll)
 mvn -q -f bindings/java/pom.xml install -DskipTests      # bindings/java/target/kmipkit-0.1.0.jar, and into ~/.m2
 ```

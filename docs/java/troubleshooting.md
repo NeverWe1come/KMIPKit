@@ -92,7 +92,7 @@ Exception in thread "main" java.lang.UnsatisfiedLinkError: the system property k
 ```
 
 ```text
-Exception in thread "main" java.lang.UnsatisfiedLinkError: the environment variable KMIPKIT_LIBRARY names /home/you/KMIPKit-Final/target/debug, which is not a file
+Exception in thread "main" java.lang.UnsatisfiedLinkError: the environment variable KMIPKIT_LIBRARY names /home/you/KMIPKit/target/debug, which is not a file
 ```
 
 The property and the variable name the **file**, not its directory, and a

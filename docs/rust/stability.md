@@ -21,21 +21,21 @@ the crate as a `git` dependency or from a clone by path
 way.
 
 With a `git` dependency, `Cargo.lock` records the commit
-(`source = "git+https://github.com/NeverWe1come/KMIPKit-Final#<commit>"`),
+(`source = "git+https://github.com/NeverWe1come/KMIPKit#<commit>"`),
 and the build stays there until `cargo update -p kmipkit` moves it to the
 newest commit of the branch. To make the commit part of `Cargo.toml`
 itself, where a reviewer reads it, name it:
 
 ```toml
 [dependencies]
-kmipkit = { git = "https://github.com/NeverWe1come/KMIPKit-Final", rev = "<commit>" }
+kmipkit = { git = "https://github.com/NeverWe1come/KMIPKit", rev = "<commit>" }
 ```
 
 With a clone, the commit it is at is the version:
 
 ```bash
-git -C ../KMIPKit-Final rev-parse HEAD          # which commit is this
-git -C ../KMIPKit-Final checkout <commit>       # stay at, or go back to, one
+git -C ../KMIPKit rev-parse HEAD          # which commit is this
+git -C ../KMIPKit checkout <commit>       # stay at, or go back to, one
 ```
 
 `Cargo.lock` does not record the commit of a path dependency, so write it

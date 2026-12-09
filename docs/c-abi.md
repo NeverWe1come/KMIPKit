@@ -40,8 +40,8 @@ repository. On Linux and macOS, with Rust, OpenSSL's headers and a C
 compiler installed:
 
 ```bash
-git clone https://github.com/NeverWe1come/KMIPKit-Final
-cd KMIPKit-Final
+git clone https://github.com/NeverWe1come/KMIPKit
+cd KMIPKit
 make -C crates/kmipkit-ffi install PREFIX=$HOME/.local
 ```
 

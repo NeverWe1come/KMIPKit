@@ -11,7 +11,7 @@ bindings over a C ABI at all is
 
 ```text
 bindings/go/
-  go.mod                        module github.com/NeverWe1come/KMIPKit-Final/bindings/go, go 1.24, no require
+  go.mod                        module github.com/NeverWe1come/KMIPKit/bindings/go, go 1.24, no require
   Makefile                      builds the library with cargo, writes .pkgconfig/kmipkit.pc, runs go
   constants_gen.go              generated: every tag, enumeration and mask
   operations_gen.go             generated: a request and a response per operation, and its method

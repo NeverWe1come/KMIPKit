@@ -10,8 +10,8 @@ import (
 	"fmt"
 	"os"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit-Final/bindings/go"
-	"github.com/NeverWe1come/KMIPKit-Final/bindings/go/examples/internal/common"
+	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
+	"github.com/NeverWe1come/KMIPKit/bindings/go/examples/internal/common"
 )
 
 // trace is 1. A trace: every message, as it is exchanged. The text has no

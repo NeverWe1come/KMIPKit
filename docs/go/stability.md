@@ -21,8 +21,8 @@ pseudo-version in `go.mod` names the commit of the package; the native
 library is whatever was built from the clone:
 
 ```bash
-go list -m github.com/NeverWe1come/KMIPKit-Final/bindings/go   # the commit of the package
-git -C KMIPKit-Final rev-parse HEAD                              # the commit the library was built from
+go list -m github.com/NeverWe1come/KMIPKit/bindings/go   # the commit of the package
+git -C KMIPKit rev-parse HEAD                              # the commit the library was built from
 ```
 
 Keep the two the same, the simple way to have a library the package fits,
@@ -102,7 +102,7 @@ removed. Until then:
    does that for the package.
 2. To move, read `git log <old>..<new> -- bindings/go crates/kmipkit-ffi crates/kmipkit`
    in the clone: the commit messages say what changed.
-3. `go get github.com/NeverWe1come/KMIPKit-Final/bindings/go@<commit>` (or
+3. `go get github.com/NeverWe1come/KMIPKit/bindings/go@<commit>` (or
    move the clone), and build the native library again from the same
    commit. The compiler finds what was renamed. What it cannot find is a
    change of behaviour, and those are the commits to read: a default, what

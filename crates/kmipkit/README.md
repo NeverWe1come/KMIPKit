@@ -68,11 +68,11 @@ Until it is on crates.io, cargo takes it from the repository:
 
 ```toml
 [dependencies]
-kmipkit = { git = "https://github.com/NeverWe1come/KMIPKit-Final" }
+kmipkit = { git = "https://github.com/NeverWe1come/KMIPKit" }
 ```
 
 `Cargo.lock` then records the commit; `rev = "<commit>"` names one.
-A clone with `kmipkit = { path = "../KMIPKit-Final/crates/kmipkit" }`
+A clone with `kmipkit = { path = "../KMIPKit/crates/kmipkit" }`
 works as well ([install](../../docs/rust.md#install)).
 
 | It needs | |
@@ -123,7 +123,7 @@ if let Err(error) = client.get(&id).send() {
 | The reference of every type | `cargo doc -p kmipkit --all-features --no-deps --open`, in a clone of the repository. It is not hosted yet. |
 
 The same library is used from C, Java, Python and Go: see the
-[repository](https://github.com/NeverWe1come/KMIPKit-Final).
+[repository](https://github.com/NeverWe1come/KMIPKit).
 
 ## License
 

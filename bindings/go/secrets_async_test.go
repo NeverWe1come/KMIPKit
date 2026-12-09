@@ -2,7 +2,7 @@
 
 package kmipkit_test
 
-import kmipkit "github.com/NeverWe1come/KMIPKit-Final/bindings/go"
+import kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
 
 // asyncValues are the values of the asynchronous pool that hold a response.
 func asyncValues(response kmipkit.Response) map[string]any {

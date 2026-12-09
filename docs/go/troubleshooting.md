@@ -21,7 +21,6 @@ does; the hint is often the answer
 
 | What is seen | Go to |
 |---|---|
-| `invalid version: unknown revision` for a pseudo-version of the module | [The module cannot be fetched](#the-module-cannot-be-fetched) |
 | `Package kmipkit was not found in the pkg-config search path`, `exec: "pkg-config": executable file not found` | [pkg-config does not find the library](#pkg-config-does-not-find-the-library) |
 | `fatal error: kmipkit.h: No such file or directory`, `cannot find -lkmipkit_c` | [The build tag kmipkit_manual without its flags](#the-build-tag-kmipkit_manual-without-its-flags) |
 | `kmipkit needs cgo: set CGO_ENABLED=1 and install a C compiler` | [kmipkit needs cgo: cgo is off](#kmipkit-needs-cgo-cgo-is-off) |
@@ -44,41 +43,10 @@ does; the hint is often the answer
 | Goroutines that do not wake up, a cancelled context that changes nothing, many threads | [A goroutine waits for ever](#a-goroutine-waits-for-ever) |
 | `fatal error: unexpected signal`, `SIGSEGV` | [The program crashes](#the-program-crashes) |
 
-## The module cannot be fetched
-
-```text
-go: github.com/NeverWe1come/KMIPKit-Final/bindings/go@v0.0.0-20261209160456-139f04af39b6: invalid version: unknown revision 139f04af39b6
-```
-
-A pseudo-version written into `go.mod` before 2026-12-09 names a commit
-of the history the repository had until then. That day the repository
-moved from Git's SHA-256 object format to SHA-1, and every commit got a
-new name: the commit is still there, under its new name, and the old
-history is in no public repository. The public proxy (`proxy.golang.org`)
-keeps serving the module at the old pseudo-versions from its cache, so a
-`go.mod` that has one can still be fetched through it; Go fetching from
-Git itself (`GOPROXY=direct`, `GOPRIVATE`, a proxy of your own) stops as
-above. Move the module to a commit of the current history:
-
-```bash
-go get github.com/NeverWe1come/KMIPKit-Final/bindings/go@master
-```
-
-Seen on 2026-12-09 with Go 1.27.5: the error above with `GOPROXY=direct`,
-the same pseudo-version fetched through the proxy, and the `go get` that
-moves it. That day, minutes after the move, one `go get` with no version
-through the proxy still resolved an old pseudo-version,
-`v0.0.0-20261209160456-139f04af39b6`; two minutes later it resolved the
-current commit, `v0.0.0-20261209174454-8429bc35fa3d`.
-
-`go get` brings only the Go package. The native library comes from a
-clone, built with cargo, or, once the C library is released, from the
-archive of a release ([releases](../releases.md)).
-
 ## pkg-config does not find the library
 
 ```text
-# github.com/NeverWe1come/KMIPKit-Final/bindings/go
+# github.com/NeverWe1come/KMIPKit/bindings/go
 # [pkg-config --cflags  -- kmipkit]
 Package kmipkit was not found in the pkg-config search path.
 Perhaps you should add the directory containing `kmipkit.pc'
@@ -93,7 +61,7 @@ of a clone after `make` there
 ([how the library is found](install.md#how-the-native-library-is-found)).
 
 ```text
-github.com/NeverWe1come/KMIPKit-Final/bindings/go: exec: "pkg-config": executable file not found in $PATH
+github.com/NeverWe1come/KMIPKit/bindings/go: exec: "pkg-config": executable file not found in $PATH
 ```
 
 pkg-config itself is not installed (`apt install pkg-config`, `brew
@@ -103,7 +71,7 @@ tag `kmipkit_manual` ([on Windows](install.md#on-windows)).
 ## The build tag kmipkit_manual without its flags
 
 ```text
-# github.com/NeverWe1come/KMIPKit-Final/bindings/go
+# github.com/NeverWe1come/KMIPKit/bindings/go
 bindings/go/options.go:4:10: fatal error: kmipkit.h: No such file or directory
     4 | #include "kmipkit.h"
       |          ^~~~~~~~~~~
@@ -121,8 +89,8 @@ an IDE and a test included.
 ## kmipkit needs cgo: cgo is off
 
 ```text
-# github.com/NeverWe1come/KMIPKit-Final/bindings/go
-/home/you/KMIPKit-Final/bindings/go/nocgo.go:10:13: cannot use "kmipkit needs cgo: set CGO_ENABLED=1 and install a C compiler" (untyped string constant) as int value in variable declaration
+# github.com/NeverWe1come/KMIPKit/bindings/go
+/home/you/KMIPKit/bindings/go/nocgo.go:10:13: cannot use "kmipkit needs cgo: set CGO_ENABLED=1 and install a C compiler" (untyped string constant) as int value in variable declaration
 ```
 
 Every file of the package that calls the library uses cgo, so without cgo

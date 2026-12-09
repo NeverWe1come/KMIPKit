@@ -44,7 +44,7 @@ import (
 	"runtime"
 	"strings"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit-Final/bindings/go"
+	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
 )
 
 // selectedTransports are the transports --transports names; TTLV over TLS,

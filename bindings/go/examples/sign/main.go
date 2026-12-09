@@ -9,8 +9,8 @@ import (
 	"errors"
 	"fmt"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit-Final/bindings/go"
-	"github.com/NeverWe1come/KMIPKit-Final/bindings/go/examples/internal/common"
+	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
+	"github.com/NeverWe1come/KMIPKit/bindings/go/examples/internal/common"
 )
 
 // pss is RSASSA-PSS with SHA-256. Saying it in every request, instead of

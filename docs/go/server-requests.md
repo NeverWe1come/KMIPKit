@@ -54,7 +54,7 @@ import (
 	"os"
 	"strconv"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit-Final/bindings/go"
+	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
 )
 
 // onPut is what this program does with an object a server pushes: it

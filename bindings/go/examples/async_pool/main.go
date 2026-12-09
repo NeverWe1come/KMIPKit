@@ -20,8 +20,8 @@ import (
 	"fmt"
 	"time"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit-Final/bindings/go"
-	"github.com/NeverWe1come/KMIPKit-Final/bindings/go/examples/internal/common"
+	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
+	"github.com/NeverWe1come/KMIPKit/bindings/go/examples/internal/common"
 )
 
 const (

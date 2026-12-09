@@ -12,8 +12,8 @@ import (
 	"context"
 	"fmt"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit-Final/bindings/go"
-	"github.com/NeverWe1come/KMIPKit-Final/bindings/go/examples/internal/common"
+	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
+	"github.com/NeverWe1come/KMIPKit/bindings/go/examples/internal/common"
 )
 
 func printState(ctx context.Context, client *kmipkit.Client, key string) error {

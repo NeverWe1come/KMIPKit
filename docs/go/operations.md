@@ -126,7 +126,7 @@ func retire(ctx context.Context, client *kmipkit.Client, key kmipkit.ID) error {
 | `Interop` | *Interop* | all | the interop function and identifier (for conformance tests) |
 | `SetEndpointRole` | *Set Endpoint Role* | all | `EndpointRole`; `client.Serve` sends it itself ([on the client's own connection](server-requests.md#on-the-clients-own-connection)) |
 
-`go doc github.com/NeverWe1come/KMIPKit-Final/bindings/go.LogoutRequest`
+`go doc github.com/NeverWe1come/KMIPKit/bindings/go.LogoutRequest`
 (and the same for every request) names the fields the rows above call "the
 ticket", "the defaults" and so on.
 

@@ -1,6 +1,6 @@
 # KMIPKit for Go
 
-`github.com/NeverWe1come/KMIPKit-Final/bindings/go` (package `kmipkit`) is
+`github.com/NeverWe1come/KMIPKit/bindings/go` (package `kmipkit`) is
 a client library for [KMIP](kmip.md), the OASIS protocol that key
 management servers (KMS, HSM front ends) speak. A program uses it to have a
 server create, store, hand out and use keys, certificates and secrets,
@@ -58,12 +58,12 @@ package, and the library is built from a clone of the repository with
 cargo. With Go, Rust, OpenSSL's headers and pkg-config installed:
 
 ```bash
-git clone https://github.com/NeverWe1come/KMIPKit-Final
-make -C KMIPKit-Final/crates/kmipkit-ffi install PREFIX=$HOME/.local   # the library, its headers, kmipkit.pc
+git clone https://github.com/NeverWe1come/KMIPKit
+make -C KMIPKit/crates/kmipkit-ffi install PREFIX=$HOME/.local   # the library, its headers, kmipkit.pc
 export PKG_CONFIG_PATH=$HOME/.local/lib/pkgconfig
 export LD_LIBRARY_PATH=$HOME/.local/lib                                  # Linux; not needed on macOS
 cd your-module
-go get github.com/NeverWe1come/KMIPKit-Final/bindings/go
+go get github.com/NeverWe1come/KMIPKit/bindings/go
 ```
 
 `go get` works with Go 1.24 and later, through the default module proxy
@@ -107,7 +107,7 @@ import (
 	"os"
 	"strconv"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit-Final/bindings/go"
+	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
 )
 
 func main() {
@@ -359,9 +359,9 @@ constant. pkg.go.dev shows the same once it has indexed the module; until a
 version is tagged that is not something to count on, so from the module:
 
 ```bash
-go doc github.com/NeverWe1come/KMIPKit-Final/bindings/go
-go doc github.com/NeverWe1come/KMIPKit-Final/bindings/go.CreateRequest
-go doc -all github.com/NeverWe1come/KMIPKit-Final/bindings/go | less
+go doc github.com/NeverWe1come/KMIPKit/bindings/go
+go doc github.com/NeverWe1come/KMIPKit/bindings/go.CreateRequest
+go doc -all github.com/NeverWe1come/KMIPKit/bindings/go | less
 ```
 
 ## Leaving

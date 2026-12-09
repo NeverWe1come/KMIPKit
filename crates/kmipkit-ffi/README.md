@@ -51,8 +51,8 @@ It needs Rust 1.94 or later, OpenSSL 3.0 or later with its headers, and a
 C compiler. On Linux and macOS:
 
 ```bash
-git clone https://github.com/NeverWe1come/KMIPKit-Final
-cd KMIPKit-Final
+git clone https://github.com/NeverWe1come/KMIPKit
+cd KMIPKit
 make -C crates/kmipkit-ffi install PREFIX=$HOME/.local
 export PKG_CONFIG_PATH=$HOME/.local/lib/pkgconfig
 cc -std=c11 program.c $(pkg-config --cflags --libs kmipkit) -Wl,-rpath,$HOME/.local/lib

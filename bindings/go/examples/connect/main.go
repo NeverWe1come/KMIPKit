@@ -15,8 +15,8 @@ import (
 	"strconv"
 	"strings"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit-Final/bindings/go"
-	"github.com/NeverWe1come/KMIPKit-Final/bindings/go/examples/internal/common"
+	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
+	"github.com/NeverWe1come/KMIPKit/bindings/go/examples/internal/common"
 )
 
 // names writes the names of the values of a list, separated by commas.

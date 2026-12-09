@@ -158,7 +158,7 @@ The first release, not yet made. What it has:
   Which types were left exhaustive and why is in docs/rust/stability.md.
 - Installing: the repository's Git history is in SHA-1 now (it was in
   SHA-256), and cargo takes the crate as a `git` dependency,
-  `kmipkit = { git = "https://github.com/NeverWe1come/KMIPKit-Final" }`,
+  `kmipkit = { git = "https://github.com/NeverWe1come/KMIPKit" }`,
   besides a clone by path (docs/rust.md). Every commit has a new name.
 
 ### Fixed

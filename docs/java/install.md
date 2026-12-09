@@ -38,8 +38,8 @@ and the JDK's trust store play no part
 ## Building
 
 ```bash
-git clone https://github.com/NeverWe1come/KMIPKit-Final
-cd KMIPKit-Final
+git clone https://github.com/NeverWe1come/KMIPKit
+cd KMIPKit
 cargo build -p kmipkit-ffi --release                     # target/release/libkmipkit_c.so
 mvn -q -f bindings/java/pom.xml install -DskipTests
 ```

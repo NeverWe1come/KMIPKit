@@ -32,7 +32,7 @@ the operation, in its order, with its names in Go's case, and `go doc` shows
 the documentation of each:
 
 ```bash
-go doc github.com/NeverWe1come/KMIPKit-Final/bindings/go.EncryptRequest
+go doc github.com/NeverWe1come/KMIPKit/bindings/go.EncryptRequest
 ```
 
 What each kind of field of KMIP is in Go:

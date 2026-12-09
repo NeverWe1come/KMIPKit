@@ -182,7 +182,7 @@ block a thread while a request is in flight, `kmipkit::aio::Client`
 ([decision 0015](decisions/0015-async-is-a-second-client.md)):
 
 ```toml
-kmipkit = { git = "https://github.com/NeverWe1come/KMIPKit-Final", features = ["tokio"] }
+kmipkit = { git = "https://github.com/NeverWe1come/KMIPKit", features = ["tokio"] }
 ```
 
 (The crate is not on crates.io yet, so it is taken from the repository, or

@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit-Final/bindings/go"
+	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
 )
 
 // A context that ends while an AsyncPool call waits: either the answer

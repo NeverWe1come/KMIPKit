@@ -34,7 +34,7 @@ on GitHub:
 
 ```toml
 [dependencies]
-kmipkit = { git = "https://github.com/NeverWe1come/KMIPKit-Final" }
+kmipkit = { git = "https://github.com/NeverWe1come/KMIPKit" }
 ```
 
 Cargo finds the crate `kmipkit` inside the repository by its name, fetches
@@ -50,12 +50,12 @@ Or clone the repository next to your project and depend on the clone by
 path, which is what to do to work on the crate itself:
 
 ```bash
-git clone https://github.com/NeverWe1come/KMIPKit-Final
+git clone https://github.com/NeverWe1come/KMIPKit
 ```
 
 ```toml
 [dependencies]
-kmipkit = { path = "../KMIPKit-Final/crates/kmipkit" }
+kmipkit = { path = "../KMIPKit/crates/kmipkit" }
 ```
 
 For the asynchronous client add `features = ["tokio"]` to either line

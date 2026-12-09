@@ -184,8 +184,8 @@ Until a first release there is nothing to download but the source, so
 [releases.md](../releases.md#checking-a-download) says):
 
 ```bash
-git clone https://github.com/NeverWe1come/KMIPKit-Final
-cd KMIPKit-Final
+git clone https://github.com/NeverWe1come/KMIPKit
+cd KMIPKit
 git rev-parse HEAD
 ```
 

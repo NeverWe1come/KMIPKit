@@ -56,7 +56,7 @@ import (
 	"time"
 	"unicode"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit-Final/bindings/go"
+	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
 )
 
 // repository is the root of the repository, from bindings/go.
@@ -203,7 +203,7 @@ import (
 	"sync"
 	"time"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit-Final/bindings/go"
+	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
 )
 
 var (
@@ -247,8 +247,8 @@ func TestDocumentationCompiles(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("go.mod", "module docs\n\ngo 1.24\n\nrequire github.com/NeverWe1come/KMIPKit-Final/bindings/go v0.0.0\n\n"+
-		"replace github.com/NeverWe1come/KMIPKit-Final/bindings/go => "+filepath.ToSlash(binding)+"\n")
+	write("go.mod", "module docs\n\ngo 1.24\n\nrequire github.com/NeverWe1come/KMIPKit/bindings/go v0.0.0\n\n"+
+		"replace github.com/NeverWe1come/KMIPKit/bindings/go => "+filepath.ToSlash(binding)+"\n")
 	blocks := 0
 	for n, page := range docPages(t) {
 		var source strings.Builder
@@ -300,7 +300,7 @@ func TestDocumentationShowsTheExamples(t *testing.T) {
 // TestDocumentationModules compiles (go vet) the quickstart in a module whose go.mod
 // is the block after <!-- go-module: ... -->, and in one whose go.work is
 // the block after <!-- go-work: ... -->, with the path of the clone they
-// show (../KMIPKit-Final/bindings/go) made this binding's.
+// show (../KMIPKit/bindings/go) made this binding's.
 func TestDocumentationModules(t *testing.T) {
 	binding, err := filepath.Abs(".")
 	if err != nil {
@@ -314,7 +314,7 @@ func TestDocumentationModules(t *testing.T) {
 			if module == "" && work == "" {
 				continue
 			}
-			text := strings.ReplaceAll(block.text, "../KMIPKit-Final/bindings/go", filepath.ToSlash(binding))
+			text := strings.ReplaceAll(block.text, "../KMIPKit/bindings/go", filepath.ToSlash(binding))
 			// The real path: on macOS the temporary directory is behind a
 			// symbolic link, and a workspace does not find the module of
 			// the directory it is in when the two paths differ.

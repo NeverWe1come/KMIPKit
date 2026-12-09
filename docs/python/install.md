@@ -79,12 +79,12 @@ What else works, as tested on 2026-12-09:
 
 | How | Works | Notes |
 |---|---|---|
-| `pip install path/to/KMIPKit-Final/bindings/python` | yes | A copy of the package; install again after pulling. |
-| `pip install -e path/to/KMIPKit-Final/bindings/python` | yes | Editable: the clone is what is imported. What the tests and the examples use. |
-| A line `./KMIPKit-Final/bindings/python` in `requirements.txt` | yes | pip takes a directory as a requirement. |
-| `pip install "kmipkit @ git+https://github.com/NeverWe1come/KMIPKit-Final#subdirectory=bindings/python"` | yes | Tried with pip 26.3 (Python 3.15, Git 2.53), in an empty virtual environment. pip clones with the system's `git`. It installs the package only: `import kmipkit` works, and the first `Client` or `load_library()` raises `OSError` (`the KMIPKit C library (kmipkit_c) cannot be loaded; ...`) until the native library is [built with cargo](#building-the-library) and [found](#how-the-library-is-found). |
+| `pip install path/to/KMIPKit/bindings/python` | yes | A copy of the package; install again after pulling. |
+| `pip install -e path/to/KMIPKit/bindings/python` | yes | Editable: the clone is what is imported. What the tests and the examples use. |
+| A line `./KMIPKit/bindings/python` in `requirements.txt` | yes | pip takes a directory as a requirement. |
+| `pip install "kmipkit @ git+https://github.com/NeverWe1come/KMIPKit#subdirectory=bindings/python"` | yes | Tried with pip 26.3 (Python 3.15, Git 2.53), in an empty virtual environment. pip clones with the system's `git`. It installs the package only: `import kmipkit` works, and the first `Client` or `load_library()` raises `OSError` (`the KMIPKit C library (kmipkit_c) cannot be loaded; ...`) until the native library is [built with cargo](#building-the-library) and [found](#how-the-library-is-found). |
 | The same with `uv pip install`, or `uv add` (a `git` source in `[tool.uv.sources]`) | yes | Tried with uv 0.13.13. The same: the package only. |
-| The same address with a commit, `...KMIPKit-Final@<commit>#subdirectory=bindings/python` | yes | Installs that commit. Tried with uv 0.13.13. |
+| The same address with a commit, `...KMIPKit@<commit>#subdirectory=bindings/python` | yes | Installs that commit. Tried with uv 0.13.13. |
 | `pip install kmipkit` | no | Nothing is on PyPI. A package of that name there is not this one. |
 
 Until a first release, a version is a commit: note which one your clone

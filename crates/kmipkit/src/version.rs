@@ -4,7 +4,7 @@
 //! [`Version`] and [`VersionSet`]. See [`docs/versioning.md`] for where each kind
 //! of version difference is allowed to live.
 //!
-//! [`docs/versioning.md`]: https://github.com/NeverWe1come/KMIPKit-Final/blob/master/docs/versioning.md
+//! [`docs/versioning.md`]: https://github.com/NeverWe1come/KMIPKit/blob/master/docs/versioning.md
 
 use std::fmt;
 

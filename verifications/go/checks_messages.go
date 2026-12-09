@@ -12,7 +12,7 @@ package main
 // check often wants to look at an answer that is a failure without failing.
 
 import (
-	kmipkit "github.com/NeverWe1come/KMIPKit-Final/bindings/go"
+	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
 )
 
 // noSuchObject is an identifier no object has.

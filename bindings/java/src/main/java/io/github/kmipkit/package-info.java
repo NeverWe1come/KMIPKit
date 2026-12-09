@@ -78,6 +78,6 @@
  *
  * <p>The guide, with a task guide for each of these and every setting, error
  * and operation, is {@code docs/java.md} in the repository:
- * <a href="https://github.com/NeverWe1come/KMIPKit-Final/blob/master/docs/java.md">github.com/NeverWe1come/KMIPKit-Final</a>.
+ * <a href="https://github.com/NeverWe1come/KMIPKit/blob/master/docs/java.md">github.com/NeverWe1come/KMIPKit</a>.
  */
 package io.github.kmipkit;

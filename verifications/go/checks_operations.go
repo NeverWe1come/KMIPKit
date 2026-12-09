@@ -25,7 +25,7 @@ import (
 	"fmt"
 	"strings"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit-Final/bindings/go"
+	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
 )
 
 // ---- What the checks of this file share ------------------------------------

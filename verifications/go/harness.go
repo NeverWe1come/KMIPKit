@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit-Final/bindings/go"
+	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
 )
 
 // ctx is the context of every request: the run has no deadline of its own

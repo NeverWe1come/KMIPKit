@@ -21,7 +21,7 @@ from the clone says `0.1.0`; the commit it was built from is what tells two
 of them apart:
 
 ```bash
-git -C KMIPKit-Final rev-parse HEAD          # which commit the jar and the library were built from
+git -C KMIPKit rev-parse HEAD          # which commit the jar and the library were built from
 ```
 
 Write it down where a reviewer reads it (the project's README, the image's

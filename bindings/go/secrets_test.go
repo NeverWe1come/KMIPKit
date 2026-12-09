@@ -15,7 +15,7 @@ import (
 	"strings"
 	"testing"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit-Final/bindings/go"
+	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
 )
 
 // marker is the secret: it must appear in no output.

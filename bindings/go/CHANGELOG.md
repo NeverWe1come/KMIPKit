@@ -1,6 +1,6 @@
 # Changelog: the Go module
 
-All notable changes to the Go module `github.com/NeverWe1come/KMIPKit-Final/bindings/go` are written here. The format is
+All notable changes to the Go module `github.com/NeverWe1come/KMIPKit/bindings/go` are written here. The format is
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version
 follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html) by
 compatibility: MAJOR when a program that uses it has to change, MINOR when
@@ -105,9 +105,9 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
 - Installing: the repository's Git history is in SHA-1 now (it was in
   SHA-256), and Go 1.24 fetches the module from Git itself too
   (`GOPROXY=direct`, `GOPRIVATE`), not only through the proxy
-  (docs/go/install.md). Every commit has a new name, so a new
-  pseudo-version; those of the old history are only in the proxy's cache
-  (docs/go/troubleshooting.md).
+  (docs/go/install.md).
+- The module path is `github.com/NeverWe1come/KMIPKit/bindings/go`: the
+  repository is named KMIPKit.
 
 ### Fixed
 

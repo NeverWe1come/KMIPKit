@@ -53,11 +53,11 @@ and the build stops with `kmipkit needs cgo: set CGO_ENABLED=1 and install
 a C compiler`.
 
 ```bash
-git clone https://github.com/NeverWe1come/KMIPKit-Final
-make -C KMIPKit-Final/crates/kmipkit-ffi install PREFIX=$HOME/.local   # the library and kmipkit.pc
+git clone https://github.com/NeverWe1come/KMIPKit
+make -C KMIPKit/crates/kmipkit-ffi install PREFIX=$HOME/.local   # the library and kmipkit.pc
 export PKG_CONFIG_PATH=$HOME/.local/lib/pkgconfig
 export LD_LIBRARY_PATH=$HOME/.local/lib                                  # Linux; not needed on macOS
-go get github.com/NeverWe1come/KMIPKit-Final/bindings/go
+go get github.com/NeverWe1come/KMIPKit/bindings/go
 ```
 
 No version is tagged yet: `go get` resolves a pseudo-version of the

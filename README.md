@@ -95,8 +95,8 @@ for a first request. You need Rust and OpenSSL's headers (on Debian and
 Ubuntu, the packages `libssl-dev` and `pkg-config`).
 
 ```bash
-git clone https://github.com/NeverWe1come/KMIPKit-Final
-cd KMIPKit-Final
+git clone https://github.com/NeverWe1come/KMIPKit
+cd KMIPKit
 cargo run -p kmipkit-test-server -- /tmp/kmipkit-certs
 ```
 

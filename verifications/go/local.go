@@ -32,7 +32,7 @@ import (
 	"os"
 	"unsafe"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit-Final/bindings/go"
+	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
 )
 
 // pkey is an OpenSSL key. Keys of the run (localRSA...) live as long as the

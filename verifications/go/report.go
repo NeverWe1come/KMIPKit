@@ -15,7 +15,7 @@ import (
 	"time"
 	"unicode"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit-Final/bindings/go"
+	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
 )
 
 // serverIdentity is what the server said about itself, for the header.

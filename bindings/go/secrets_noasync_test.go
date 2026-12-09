@@ -2,7 +2,7 @@
 
 package kmipkit_test
 
-import kmipkit "github.com/NeverWe1come/KMIPKit-Final/bindings/go"
+import kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
 
 // Without the asynchronous pool there is no Pending.
 func asyncValues(kmipkit.Response) map[string]any { return nil }

@@ -3,7 +3,7 @@
 //! It needs the feature `tokio`:
 //!
 //! ```toml
-//! kmipkit = { path = "../KMIPKit-Final/crates/kmipkit", features = ["tokio"] }
+//! kmipkit = { path = "../KMIPKit/crates/kmipkit", features = ["tokio"] }
 //! ```
 //!
 //! (The crate is not on crates.io yet, so it is used from a clone of the

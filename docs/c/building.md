@@ -34,8 +34,8 @@ C++11 and C++17 with the same warnings ([C++](#from-c)).
 ## The files
 
 ```bash
-git clone https://github.com/NeverWe1come/KMIPKit-Final
-cd KMIPKit-Final
+git clone https://github.com/NeverWe1come/KMIPKit
+cd KMIPKit
 cargo build --release -p kmipkit-ffi
 ```
 

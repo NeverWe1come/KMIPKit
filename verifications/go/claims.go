@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"strings"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit-Final/bindings/go"
+	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
 )
 
 // claim is what the documentation says about one row, for one KMIP version.

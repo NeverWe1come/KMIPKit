@@ -25,7 +25,7 @@ get` resolves a pseudo-version of the default branch
 (`v0.0.0-20261209174454-8429bc35fa3d` on 2026-12-09, for the commit of
 that time). Once
 the module is released it is tagged `bindings/go/v0.1.0`, and
-`go get github.com/NeverWe1come/KMIPKit-Final/bindings/go@v0.1.0` fetches
+`go get github.com/NeverWe1come/KMIPKit/bindings/go@v0.1.0` fetches
 it ([releases](../releases.md)). Two things are needed: the Go package,
 which `go get` fetches, and the native library, which comes from a clone
 until the C library is released.
@@ -33,8 +33,8 @@ until the C library is released.
 ### The native library
 
 ```bash
-git clone https://github.com/NeverWe1come/KMIPKit-Final
-make -C KMIPKit-Final/crates/kmipkit-ffi install PREFIX=$HOME/.local
+git clone https://github.com/NeverWe1come/KMIPKit
+make -C KMIPKit/crates/kmipkit-ffi install PREFIX=$HOME/.local
 ```
 
 `make install` builds the library for release with cargo and installs the
@@ -53,7 +53,7 @@ export LD_LIBRARY_PATH=$HOME/.local/lib              # for running, on Linux
 ### The package, with go get
 
 ```bash
-go get github.com/NeverWe1come/KMIPKit-Final/bindings/go
+go get github.com/NeverWe1come/KMIPKit/bindings/go
 ```
 
 What was tried on 2026-12-09, each from an empty module cache and an empty
@@ -69,10 +69,7 @@ against the library of [the section above](#the-native-library):
 | 1.24.13 | from Git itself, because of `GOPRIVATE=github.com/NeverWe1come` | Works. |
 
 Each resolved `v0.0.0-20261209174454-8429bc35fa3d`, the last commit of
-`master` then (one earlier query through the proxy still had a commit of
-the repository's old history:
-[troubleshooting](troubleshooting.md#the-module-cannot-be-fetched)). So
-`go get` works through the public proxy and where Go fetches from Git
+`master` then. So `go get` works through the public proxy and where Go fetches from Git
 itself; 1.25 and 1.26 were not tried, and neither was a company proxy.
 `go get` brings only the Go package: until the native library is
 installed, `go build` stops with `Package kmipkit was not found in the
@@ -91,13 +88,13 @@ module example.com/app
 
 go 1.24
 
-require github.com/NeverWe1come/KMIPKit-Final/bindings/go v0.0.0
+require github.com/NeverWe1come/KMIPKit/bindings/go v0.0.0
 
-replace github.com/NeverWe1come/KMIPKit-Final/bindings/go => ../KMIPKit-Final/bindings/go
+replace github.com/NeverWe1come/KMIPKit/bindings/go => ../KMIPKit/bindings/go
 ```
 
 or, to keep `go.mod` free of a local path, a workspace (`go work init .`,
-then `go work use ../KMIPKit-Final/bindings/go`), whose `go.work` is:
+then `go work use ../KMIPKit/bindings/go`), whose `go.work` is:
 
 <!-- go-work: workspace -->
 ```text
@@ -105,7 +102,7 @@ go 1.24
 
 use (
 	.
-	../KMIPKit-Final/bindings/go
+	../KMIPKit/bindings/go
 )
 ```
 

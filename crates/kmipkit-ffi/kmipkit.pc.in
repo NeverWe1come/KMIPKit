@@ -4,7 +4,7 @@ includedir=@INCLUDEDIR@
 
 Name: KMIPKit
 Description: A client of the Key Management Interoperability Protocol (KMIP 2.0, 2.1 and 3.0)
-URL: https://github.com/NeverWe1come/KMIPKit-Final
+URL: https://github.com/NeverWe1come/KMIPKit
 Version: @VERSION@
 Libs: -L${libdir} -lkmipkit_c
 Libs.private: @PRIVATE_LIBS@

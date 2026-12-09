@@ -24,11 +24,11 @@ library handles the versions *of KMIP* is another page:
 | `c` | The C library `kmipkit_c`: crate `kmipkit-ffi`, its headers, prebuilt libraries | [`crates/kmipkit-ffi/Cargo.toml`](../crates/kmipkit-ffi/Cargo.toml) | `c-vX.Y.Z` | [CHANGELOG](../crates/kmipkit-ffi/CHANGELOG.md) |
 | `java` | The jar `io.github.kmipkit:kmipkit` | [`bindings/java/pom.xml`](../bindings/java/pom.xml) | `java-vX.Y.Z` | [CHANGELOG](../bindings/java/CHANGELOG.md) |
 | `python` | The package `kmipkit` | [`bindings/python/pyproject.toml`](../bindings/python/pyproject.toml) and `__version__` | `python-vX.Y.Z` | [CHANGELOG](../bindings/python/CHANGELOG.md) |
-| `go` | The module `github.com/NeverWe1come/KMIPKit-Final/bindings/go` | [`bindings/go/version.go`](../bindings/go/version.go) (`ModuleVersion`) | `bindings/go/vX.Y.Z` | [CHANGELOG](../bindings/go/CHANGELOG.md) |
+| `go` | The module `github.com/NeverWe1come/KMIPKit/bindings/go` | [`bindings/go/version.go`](../bindings/go/version.go) (`ModuleVersion`) | `bindings/go/vX.Y.Z` | [CHANGELOG](../bindings/go/CHANGELOG.md) |
 
 The Go tag has the module's directory in front because Go requires it of a
 module that is not at the root of its repository:
-`go get github.com/NeverWe1come/KMIPKit-Final/bindings/go@v0.1.0` looks
+`go get github.com/NeverWe1come/KMIPKit/bindings/go@v0.1.0` looks
 for the tag `bindings/go/v0.1.0`. The other crates of the workspace
 (xtask, the test server, the verification) are not published, keep the
 workspace's version and are never tagged.
@@ -187,7 +187,7 @@ sha256sum --check --ignore-missing SHA256SUMS
 
 # Where it was built, with the GitHub CLI
 gh attestation verify kmipkit_c-0.1.0-linux-x86_64.tar.gz \
-  --repo NeverWe1come/KMIPKit-Final
+  --repo NeverWe1come/KMIPKit
 ```
 
 `gh attestation verify` succeeds only for a file built by a workflow of

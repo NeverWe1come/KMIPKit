@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit-Final/bindings/go"
+	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
 )
 
 // Connect, create a key, and close. Every value left at zero in Options is

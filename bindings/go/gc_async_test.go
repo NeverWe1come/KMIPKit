@@ -6,7 +6,7 @@ import (
 	"errors"
 	"testing"
 
-	kmipkit "github.com/NeverWe1come/KMIPKit-Final/bindings/go"
+	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
 )
 
 // AsyncPool.Go, Send, GoBatch and the pool's Options.Trace give C handles.
