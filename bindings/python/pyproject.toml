@@ -36,7 +36,7 @@ dev = ["pytest>=8", "ruff>=0.8", "mypy>=1.13"]
 [tool.hatch.build.targets.wheel]
 packages = ["src/kmipkit"]
 # A wheel for one platform also carries the library, in src/kmipkit/_lib/
-# (see docs/python.md, "Wheels"); a pure wheel carries none.
+# (see docs/python/install.md, "Wheels"); a pure wheel carries none.
 artifacts = ["src/kmipkit/_lib/*"]
 
 [tool.hatch.build.targets.sdist]

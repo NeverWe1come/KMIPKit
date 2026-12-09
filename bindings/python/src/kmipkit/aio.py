@@ -202,7 +202,12 @@ class AsyncPool(AsyncOperations):
 
     @property
     def in_flight(self) -> int:
-        """How many requests are waiting for their answer."""
+        """How many requests the pool has taken and not yet finished with: a
+        request counts from the moment it is sent until its answer has been
+        handed over (the coroutine that awaits it is resumed during that
+        hand-over), so it may still count for a moment after the `await`
+        returned. For a gauge of the load, not for synchronising: `aclose`
+        is what waits for every request."""
         with self._life.call() as handle:
             count: int = _lib().kmip_async_pool_in_flight(handle)
         return count

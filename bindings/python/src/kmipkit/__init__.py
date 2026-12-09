@@ -1,5 +1,5 @@
 """KMIPKit for Python: a client of the Key Management Interoperability
-Protocol (KMIP 2.0, 2.1 and 3.0), every operation, over TLS or HTTPS, in
+Protocol (KMIP 2.0, 2.1 and 3.0): every operation, over TLS or HTTPS, in
 TTLV, JSON or XML.
 
     from kmipkit import Attributes, Client, Options
@@ -17,8 +17,26 @@ TTLV, JSON or XML.
                                 attributes=attributes)
         print(created.unique_identifier)
 
-It is the C library of KMIPKit (`kmipkit_c`) called through `ctypes`: the
-guide is docs/python.md in the repository.
+What is where:
+
+    Client, Options      One connection, and how to make it. A method per
+                         operation (client.create, client.get...), with the
+                         fields of the request as keyword arguments.
+    Pool, AsyncPool      Connections shared by threads; the same for asyncio.
+    Batch                Several requests in one message.
+    Attributes, Item     The attributes of an object; any structure of KMIP.
+    KmipError            Every failure of the library, by kind (ServerError,
+                         TlsError, TimeoutFailure...), with a hint.
+    Handler, Listener    Answering what a server sends (Put, Notify, Query).
+    kmipkit.constants    Every tag, enumeration and mask of the specification.
+    kmipkit.operations   The request and response class of every operation.
+    kmipkit.vendors      What each product the library knows adds to KMIP.
+
+The work is done by the native library of KMIPKit (`kmipkit_c`), loaded
+through `ctypes` the first time the package is used: from the path given
+to `load_library`, the environment variable KMIPKIT_LIBRARY, a copy inside
+the package, or the system's loader, in that order. The guide is
+docs/python.md in the repository.
 """
 
 from __future__ import annotations

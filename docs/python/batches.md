@@ -1,0 +1,210 @@
+# Batches and asynchronous operations
+
+A KMIP message carries one or more requests, which the server performs in
+order and answers in one message. That saves round trips, and it lets a
+request act on what the one before it made. And a server may answer a
+request later rather than at once. The program is
+[`batch.py`](../../bindings/python/examples/batch.py):
+
+<!-- python-example: bindings/python/examples/batch.py -->
+```python
+"""Send several requests in one message: a batch.
+
+The server performs the requests of a batch in order and answers them all in
+one message. A request may leave out the object it acts on: the server then
+uses the object of the request before it (the *ID Placeholder*), so a key
+can be created and read, or created and activated, without a round trip in
+between.
+
+    python batch.py
+"""
+
+from __future__ import annotations
+
+import sys
+from typing import Any
+
+from _common import run, unique_name
+
+from kmipkit import Attributes, Batch, BatchResults, Client, Id, Receipt
+from kmipkit.constants import (
+    BatchErrorContinuationOption,
+    CryptographicAlgorithm,
+    CryptographicUsageMask,
+    ObjectType,
+    Tag,
+)
+
+
+def outcome(results: BatchResults, receipt: Receipt[Any]) -> str:
+    """What happened to one request of a batch, in a few words."""
+    error = results.error(receipt)
+    return "done" if error is None else f"refused ({error.message})"
+
+
+def example(client: Client) -> None:
+    # 1. Two requests, one message. Each method of a batch adds the request
+    #    of its operation and gives a receipt. The second names no object:
+    #    it acts on the one the first made.
+    batch = Batch()
+    created = batch.create(
+        object_type=ObjectType.SYMMETRIC_KEY,
+        attributes=Attributes()
+        .add_enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)
+        .add_integer(Tag.CRYPTOGRAPHIC_LENGTH, 256)
+        .add_name(unique_name("batch"))
+        .add_mask(
+            Tag.CRYPTOGRAPHIC_USAGE_MASK,
+            CryptographicUsageMask.ENCRYPT | CryptographicUsageMask.DECRYPT,
+        ),
+    )
+    fetched = batch.get(unique_identifier=Id.placeholder())
+    results = client.send_batch(batch)
+
+    # A receipt remembers the operation, so each answer has its own type.
+    key = results.get(created).unique_identifier
+    material = results.get(fetched).object.key_bytes(client.version)
+    print(f"one message created {key} and returned its {len(material)} bytes")
+
+    # 2. Each request has its own outcome. `send_batch` fails only if the
+    #    message could not be exchanged; a request the server refuses is an
+    #    error of that request alone. By default the server stops at the
+    #    first failure; CONTINUE asks it to go on.
+    batch = Batch(error_continuation=BatchErrorContinuationOption.CONTINUE)
+    destroyed = batch.destroy(unique_identifier=key)
+    fetched_again = batch.get(unique_identifier=key)
+    results = client.send_batch(batch)
+
+    print(f"destroy: {outcome(results, destroyed)}")
+    print(f"get after destroy: {outcome(results, fetched_again)}")
+    # The key must be gone whatever the second request said: `get` raises
+    # the error of the request if it had one.
+    results.get(destroyed)
+
+
+if __name__ == "__main__":
+    sys.exit(run(example))
+```
+
+Against the test server of the repository:
+
+<!-- python-output: batch -->
+```text
+one message created fake-1 and returned its 32 bytes
+destroy: done
+get after destroy: refused (the server answered Operation Failed (Item Not Found): no object fake-1)
+```
+
+| To | Read |
+|---|---|
+| Build, send and read a batch | [Several requests in one message](#several-requests-in-one-message) |
+| Know what a failed request does to the others | [Each request has its own outcome](#each-request-has-its-own-outcome) |
+| Use what one request made in the next | [What one request gives the next](#what-one-request-gives-the-next) |
+| Let the server answer later | [A server that answers later](#a-server-that-answers-later) |
+
+## Several requests in one message
+
+`Batch` is a list of requests. Every operation is a method of it that adds
+the request built from its arguments (`batch.create(...)`,
+`batch.get(...)`) and returns a `Receipt`; `batch.add(request)` adds a
+request object. Nothing is sent until `client.send_batch(batch)`, which
+exchanges the whole batch in one message and returns `BatchResults`:
+
+<!-- python-example: bindings/python/tests/guide.py#batch -->
+```python
+batch = Batch()
+created = batch.create(object_type=ObjectType.SYMMETRIC_KEY, attributes=aes_attributes())
+destroyed = batch.destroy(unique_identifier=Id.placeholder())  # the key just made
+results = client.send_batch(batch)
+print(results.get(created).unique_identifier, results.get(destroyed).unique_identifier)
+print(len(results), "results;", len(results.raw_ttlv or b""), "bytes of TTLV")
+```
+
+<!-- python-output: guide#batch-placeholder -->
+```text
+fake-28 fake-28
+2 results; 264 bytes of TTLV
+```
+
+| | |
+|---|---|
+| `Batch(error_continuation=0, asynchronous=0)` | What the server does after a failure (`BatchErrorContinuationOption`: `STOP`, `CONTINUE`, `UNDO`; 0, the server's default, which KMIP says is `STOP`), and whether it may answer later (`AsynchronousIndicator`). Both are attributes of the batch too, and `batch.requests` is the list. |
+| `batch.add(request)` and the methods of the operations | Add one request; give its `Receipt`, which knows its index and its type. |
+| `len(batch)` | How many requests it has. |
+| `client.send_batch(batch)`, `await async_pool.send_batch(batch)` | Send it; a request the library cannot write is an error of `send_batch`, before anything is sent. The batch can be sent again. |
+| `results.get(receipt)` | That request's response, typed (`Receipt[CreateResponse]` gives a `CreateResponse`), or raises the error it had. |
+| `results.error(receipt)` | That request's error (a `KmipError`), or `None` if it worked. |
+| `len(results)`, `results.raw_ttlv`, `raw_json`, `raw_xml` | How many results; the response message as it arrived. |
+
+## Each request has its own outcome
+
+`send_batch` raises only if the message could not be exchanged (the
+connection, TLS, a response that cannot be read). A request the server
+refuses is the error of that request alone, raised by `results.get` for its
+receipt: a `ServerError` as it would be alone, or `NotPerformed` for a
+request the server skipped because an earlier one failed and the batch says
+`STOP`. A request not performed can be sent again.
+
+A batch is all or nothing only if the server undoes what was done
+(`BatchErrorContinuationOption.UNDO`), and not every server does.
+
+## What one request gives the next
+
+A request of a batch can name what an earlier one of the same batch made:
+
+| Field | Value | Means |
+|---|---|---|
+| *Unique Identifier* | `Id.placeholder()` | The object of the request before: create a key and activate it, or get it, in one message. |
+| *Unique Identifier* | `Id.index(n)` | The `n`th identifier of the batch. |
+| *Data* | `DataSource.output_of(Data.ENCRYPT)` | What an earlier *Encrypt* of the batch output (`Data` names which output: `Data.DECRYPT`, `Data.HASH`, `Data.SIGN_SIGNATURE_DATA`...). |
+| *Data* | `DataSource.index(n)` | The `n`th data of the batch. |
+
+```python
+from kmipkit import Attributes, Batch, DataSource, Id, Item
+from kmipkit.constants import Data, ObjectType
+
+
+def encrypt_twice(first_key: str, parameters: Item) -> bytes | None:
+    # Encrypt with one key, then encrypt the output with a key made in the same message.
+    batch = Batch()
+    batch.encrypt(unique_identifier=first_key, cryptographic_parameters=parameters, data=b"secret")
+    batch.create(object_type=ObjectType.SYMMETRIC_KEY, attributes=Attributes().add_name("second"))
+    batch.activate(unique_identifier=Id.placeholder())
+    outer = batch.encrypt(
+        unique_identifier=Id.placeholder(),
+        cryptographic_parameters=parameters,
+        data=DataSource.output_of(Data.ENCRYPT),
+    )
+    return client.send_batch(batch).get(outer).data
+```
+
+A `DataSource` is not bytes: outside a batch it is refused before it is
+sent. Not every server implements these references; the
+[verification battery](../../verifications/python/README.md) says which
+does.
+
+## A server that answers later
+
+A request sent with `Call(asynchronous=AsynchronousIndicator.OPTIONAL)` (or
+`MANDATORY`) lets the server answer later. If it does, the call raises
+`Pending`, which is not a failure: its `correlation_value` is what *Poll*
+and *Cancel* take.
+
+```python
+from kmipkit import Call, Pending
+from kmipkit.constants import AsynchronousIndicator
+
+try:
+    response = client.re_key(
+        unique_identifier=key, call=Call(asynchronous=AsynchronousIndicator.OPTIONAL)
+    )
+except Pending as pending:
+    polled = client.poll(asynchronous_correlation_value=pending.correlation_value)
+    # polled.fields: the payload of the answer, as items, once the server has it.
+    # client.cancel(asynchronous_correlation_value=...) gives up on it.
+```
+
+A batch says the same with `Batch(asynchronous=...)`.
+`client.query_asynchronous_requests()` (KMIP 2.1 and later) lists what is pending.
+*Poll* returns the payload as items, not read, because the library does not
+know which operation it was: read them with [`Item`](requests.md#items).

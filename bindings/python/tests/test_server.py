@@ -409,6 +409,12 @@ def test_async_pool(servers: Servers) -> None:
             assert (
                 results.get(created).unique_identifier == results.get(destroyed).unique_identifier
             )
+            # The answer is handed over before the pool counts the request
+            # as finished: the count reaches 0 a moment after the await.
+            for _ in range(500):
+                if pool.in_flight == 0:
+                    break
+                await asyncio.sleep(0.01)
             assert pool.in_flight == 0
 
     asyncio.run(run())

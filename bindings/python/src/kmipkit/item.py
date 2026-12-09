@@ -25,7 +25,7 @@ import weakref
 from collections.abc import Callable, Iterator, Sequence
 from ctypes import byref, c_bool, c_char_p, c_int32, c_int64, c_uint32, c_void_p, string_at
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, NoReturn
 
 from . import _ffi, _library
 from ._values import buffer, flag, number, text, wipe
@@ -122,6 +122,14 @@ class Item:
 
     def __init__(self) -> None:
         raise TypeError("items are made with Item.structure(), Item.integer()...")
+
+    def __reduce__(self) -> NoReturn:
+        """Refuses: a pickled item would be the address of this one's
+        native object, which means nothing once this one is gone or in
+        another process."""
+        raise TypeError(
+            "an Item cannot be pickled: send item.encode(Encoding.TTLV) and Item.decode it there"
+        )
 
     @classmethod
     def _own(cls, handle: int | None, what: str = "item") -> Item:

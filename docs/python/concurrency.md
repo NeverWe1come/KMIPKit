@@ -1,0 +1,241 @@
+# Threads and asyncio
+
+How the package behaves with threads, the GIL, callbacks and `asyncio`.
+What happens to the connection itself (reconnecting, retries, what is sent
+again) is the same in every language and is in
+[connections.md](../connections.md).
+
+| To know | Read |
+|---|---|
+| Whether a client can be shared between threads | [One client, one connection](#one-client-one-connection) |
+| Whether other threads run while a request waits | [The GIL](#the-gil) |
+| Whether a call can be stopped, by Ctrl+C or otherwise | [A call cannot be interrupted](#a-call-cannot-be-interrupted) |
+| How to serve many threads | [Several threads: a pool](#several-threads-a-pool) |
+| How to use it from `asyncio` | [asyncio: the asynchronous pool](#asyncio-the-asynchronous-pool) |
+| What a cancelled coroutine does to its request | [Cancelling](#cancelling) |
+| On which thread a trace, a transport or a handler runs | [Which thread runs your functions](#which-thread-runs-your-functions) |
+| Processes | [Processes and fork](#processes-and-fork) |
+
+## One client, one connection
+
+A `Client` is one connection and sends one request at a time. Several
+threads may share one: it has a lock, and a thread that calls while another
+is in a call waits for it. That is correct but serial; to send from several
+threads at once, give each its own connection with a [pool](#several-threads-a-pool).
+
+## The GIL
+
+Each call into the native library releases the GIL for as long as it lasts
+(`ctypes` does so for every function of a `CDLL`): while one thread waits
+for the server, the other threads of the program run Python. A function the
+library calls back (a trace, a transport's `exchange`, a handler's method)
+takes the GIL again to run, and so waits for it like any other Python code.
+
+The free-threaded build of Python (`python3.13t` and later) is not tested.
+
+## A call cannot be interrupted
+
+A call blocks its thread until the server answers, the connection fails, or
+a timeout runs out. Nothing in Python can stop it before that: not
+`KeyboardInterrupt` (Ctrl+C), which Python raises in the main thread only
+after the call returns (and which then replaces the call's own outcome),
+and not another thread. Measured on Linux: with `timeout_ms=3000` and a
+server that never answers, Ctrl+C sent half a second into the call raised
+`KeyboardInterrupt` 3.6 seconds after the call started.
+
+So the timeouts are what bound a call: `timeout_ms` for each read and
+write, `connect_timeout_ms` for connecting, `pool_wait_ms` for waiting for a
+connection of a pool ([settings](settings.md#waiting)). The defaults are
+30 seconds and, for the pool, for ever.
+
+## Several threads: a pool
+
+`Pool(options, size)` keeps up to `size` connections to one server, opened
+as they are needed, and lends them to whichever thread asks:
+
+<!-- python-example: bindings/python/tests/guide.py#pool -->
+```python
+with Pool(dataclasses.replace(options, pool_wait_ms=5_000), 2) as pool:
+
+    def work() -> None:
+        with pool.get() as client:  # waits for a free connection
+            key = client.create(
+                object_type=ObjectType.SYMMETRIC_KEY, attributes=aes_attributes()
+            )
+            client.destroy(unique_identifier=key.unique_identifier)
+        # the connection went back to the pool with the end of `with`
+
+    threads = [threading.Thread(target=work) for _ in range(6)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    # How many it opened depends on timing; never more than its size.
+    print(f"{len(threads)} threads, {pool.size} connections at most:", pool.idle <= pool.size)
+```
+
+<!-- python-output: guide#pool -->
+```text
+6 threads, 2 connections at most: True
+```
+
+| | |
+|---|---|
+| `pool.get()` | A client of the pool, waiting for one if all are in use, for as long as `Options.pool_wait_ms` says (by default for ever); past it, `PoolTimeout`. |
+| `pool.try_get()` | The same without waiting: `None` if every connection is in use. |
+| `client.close()`, or the end of its `with` | Gives the connection back. |
+| `pool.size`, `pool.idle` | How many connections it may have; how many are open and not lent. |
+| `pool.close()`, or the end of its `with` | Gives back what it lent (each client after the call it is in), waits for a `get` in progress, and closes the connections. |
+
+- The first connection agrees the KMIP version with the server; the others
+  speak it without asking.
+- A client whose connection failed is not thrown away: it reconnects when
+  next used.
+- Hold a client for one unit of work, not for the life of a thread, or the
+  other threads wait.
+- A lent client can be changed (`set_trace`, `add_vendor`...); when it is
+  given back, the pool's own settings come back with it, whatever the
+  borrower changed.
+- With `concurrent.futures.ThreadPoolExecutor`, a pool the size of the
+  executor's workers is the usual fit.
+
+[`examples/pool.py`](../../bindings/python/examples/pool.py) is a complete
+program, with retries.
+
+## asyncio: the asynchronous pool
+
+`AsyncPool` sends requests without blocking a thread per request: every
+operation is a coroutine of it, as `send` and `send_batch` are.
+
+<!-- python-example: bindings/python/tests/guide.py#asyncio -->
+```python
+async def create_and_destroy(pool: AsyncPool) -> None:
+    created = await pool.create(
+        object_type=ObjectType.SYMMETRIC_KEY, attributes=aes_attributes()
+    )
+    await pool.destroy(unique_identifier=created.unique_identifier)
+
+async def main() -> None:
+    async with await AsyncPool.connect(options, 4) as pool:
+        await asyncio.gather(*(create_and_destroy(pool) for _ in range(20)))
+        print(f"20 keys made and destroyed over at most {pool.size} connections")
+
+asyncio.run(main())
+```
+
+<!-- python-output: guide#asyncio -->
+```text
+20 keys made and destroyed over at most 4 connections
+```
+
+How it works: the pool has a thread of its own, started by the native
+library, where every request in flight advances (a hundred requests are one
+thread, not a hundred). A coroutine hands its request to that thread and
+returns to the event loop at once; when the answer arrives, it is read and
+converted into Python on the pool's thread and handed to the event loop
+that awaits it (`loop.call_soon_threadsafe`). Nothing of the event loop is
+blocked meanwhile.
+
+| | |
+|---|---|
+| `await AsyncPool.connect(options, size)` | Makes the pool and opens its first connection (agreeing on the version) on another thread. `AsyncPool(options, size)` does the same, blocking. |
+| `await pool.create(...)`, `await pool.send(request)`, `await pool.send_batch(batch)` | A request, without blocking. |
+| `await pool.validate_request(request)`, `await pool.preview_request(request)` | As for a client; they wait for a connection on another thread (`asyncio.to_thread`). |
+| `pool.version`, `pool.size`, `pool.idle`, `pool.in_flight` | The version agreed; the most connections; those open and unused; the requests taken and not yet finished with. |
+| `await pool.aclose()`, or the end of `async with` | Waits for every request in flight (on another thread), closes the connections and stops the pool's thread. `close()` is the same, blocking. |
+
+- A pool can be used from several threads and several event loops at once.
+- `in_flight` counts a request until its answer has been handed over, and
+  the coroutine that awaits it is resumed during that hand-over: right
+  after an `await` it may still count. It is a gauge of the load, not a
+  way to know that everything is done; `aclose` is.
+- A library built without its asynchronous pool
+  ([install](install.md#building-the-library)) makes `AsyncPool` raise
+  `RuntimeError`.
+
+A blocking `Client` or `Pool` in a coroutine blocks the event loop for the
+whole request. If the asynchronous pool is not wanted, run the blocking
+call on a thread, with a `Pool` the size of the requests in flight:
+
+```python
+import asyncio
+
+from kmipkit import Pool
+
+
+async def fetch(pool: Pool, key: str) -> bytes:
+    def blocking() -> bytes:
+        with pool.get() as client:
+            return client.get(unique_identifier=key).object.key_bytes(client.version)
+
+    return await asyncio.to_thread(blocking)
+```
+
+[`examples/async_pool.py`](../../bindings/python/examples/async_pool.py) is
+a complete program.
+
+## Cancelling
+
+A coroutine of the pool that is cancelled (`task.cancel()`,
+`asyncio.wait_for` running out, a `TaskGroup` that fails) does not cancel
+its request: the request was handed to the pool and is sent and answered
+all the same; only the answer is dropped. What it did on the server, it
+did:
+
+```python
+import asyncio
+
+from kmipkit import AsyncPool, Attributes
+from kmipkit.constants import ObjectType
+
+
+async def create_within(pool: AsyncPool, seconds: float) -> str | None:
+    try:
+        created = await asyncio.wait_for(
+            pool.create(object_type=ObjectType.SYMMETRIC_KEY, attributes=Attributes().add_name("k")),
+            seconds,
+        )
+    except asyncio.TimeoutError:
+        # The key may exist all the same: look for it by name before trying again.
+        return None
+    return str(created.unique_identifier)
+```
+
+(`asyncio.TimeoutError` is the built-in `TimeoutError` from Python 3.11;
+on 3.10 it is its own class, so it is the one to catch.) If the event loop is closed while requests are in
+flight, their answers are dropped and nothing is left registered. If an
+answer cannot be converted into Python, the coroutine that awaits it gets
+the exception.
+
+## Which thread runs your functions
+
+| Function | Runs on | While |
+|---|---|---|
+| A trace of a `Client` or a `Pool` (`Options.trace`) | The thread that made the call | the call |
+| A trace of an `AsyncPool` | The pool's own thread | it works on a request |
+| `exchange` and `close` of a transport (`Client.over`) | The thread that made the call, or closed the client | the call |
+| The methods of a `Handler` | The thread that called `serve` (or `respond`) | serving |
+| What resumes a coroutine of an `AsyncPool` | Its event loop, through `call_soon_threadsafe` | |
+
+Rules for all of them:
+
+- A function the library calls cannot use, or close, the object that is
+  calling it: that raises `RuntimeError` (`the client is already in a call
+  on this thread...`). It would deadlock or free what is in use.
+- An `AsyncPool` cannot be closed from its own thread (from a trace of it,
+  or a finalizer the collector runs there): `RuntimeError`.
+- An exception a trace raises does not reach the client: Python reports it
+  through `sys.unraisablehook`, and the request goes on. An exception a
+  transport raises fails that request; one a handler raises refuses the
+  server's request ([answering the server](server-requests.md#what-a-handler-does)).
+- A function given to a client lives as long as the client; one that refers
+  to its client does not keep it alive for ever.
+
+## Processes and fork
+
+Nothing is done about `fork`: a client, pool or listener made before a
+`fork` must not be used in the child (the connection, and the TLS state in
+it, would be shared by two processes). Make them after the fork, or start
+processes with `spawn` (`multiprocessing.set_start_method("spawn")`), the
+default on macOS and Windows: each new process loads the library when it
+first uses the package.

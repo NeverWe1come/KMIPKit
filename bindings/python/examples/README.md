@@ -6,11 +6,14 @@ any knowledge of the protocol. They are the examples of the C library
 ([`crates/kmipkit-ffi/examples`](../../../crates/kmipkit-ffi/examples)) and of
 the Rust library ([`crates/kmipkit/examples`](../../../crates/kmipkit/examples))
 written in Python: the same steps, the same output. The guide of the Python
-package is [`docs/python.md`](../../../docs/python.md).
+package is [`docs/python.md`](../../../docs/python.md), which shows
+`quickstart.py`, `batch.py` and `listener.py` whole, with what they print:
+its tests run them and compare.
 
 | Example | What it shows |
 |---|---|
-| [`connect.py`](connect.py) | Connect with mutual TLS; ask the server which KMIP versions, operations and objects it offers. **Run this first.** |
+| [`quickstart.py`](quickstart.py) | The first request: connect, create a key, read it back, destroy it. One file that uses nothing of the others, to copy as the start of a project. |
+| [`connect.py`](connect.py) | Connect with mutual TLS; ask the server which KMIP versions, operations and objects it offers. **Run this first against a new server.** |
 | [`key_lifecycle.py`](key_lifecycle.py) | Create a key, find it by name, activate it, rotate it, revoke and destroy it. |
 | [`encrypt.py`](encrypt.py) | Encrypt and decrypt (AES-GCM, with additional authenticated data) with a key that never leaves the server. |
 | [`sign.py`](sign.py) | Create a key pair; sign (RSASSA-PSS) on the server and verify. |
@@ -18,6 +21,8 @@ package is [`docs/python.md`](../../../docs/python.md).
 | [`certificate.py`](certificate.py) | Have the server issue an X.509 certificate for a key pair; write it as PEM. Also how a vendor's extension is used. |
 | [`pool.py`](pool.py) | Share a pool of connections between threads; retries. |
 | [`async_pool.py`](async_pool.py) | The asynchronous pool from `asyncio`: requests in flight without blocking the event loop. |
+| [`batch.py`](batch.py) | Several requests in one message: create a key and get it through a placeholder; what a failed request does to the others. |
+| [`listener.py`](listener.py) | Accept the connections a server opens and answer its *Put* and *Notify* with a `Handler`. |
 | [`diagnostics.py`](diagnostics.py) | Trace the messages, preview and validate a request before sending it, read the hint of an error. |
 
 ## Running them
@@ -34,7 +39,7 @@ export KMIPKIT_LIBRARY=$PWD/../../target/debug/libkmipkit_c.so
 `KMIPKIT_LIBRARY` names the library file (`kmipkit_c.dll` on Windows,
 `libkmipkit_c.dylib` on macOS); without it the package looks for a copy of
 its own and then asks the system loader
-([`docs/python.md`](../../../docs/python.md#finding-the-library)).
+([how the library is found](../../../docs/python/install.md#how-the-library-is-found)).
 
 The server is named with environment variables, the same ones as for the
 Rust and C examples:
@@ -47,11 +52,24 @@ Rust and C examples:
 | `KMIP_CERT`, `KMIP_KEY` | PEM files with the client certificate and its private key. | no client certificate |
 | `KMIP_TRACE` | Set to anything to print every message exchanged, without its secrets. | off |
 | `KMIP_VENDOR` | `cosmian`, for `certificate.py` only. | none |
+| `KMIP_LISTEN` | For `listener.py`: the address to listen at. `KMIP_CERT` and `KMIP_KEY` are then the listener's certificate and key, and `KMIP_CA` the authority of the servers it accepts (all three required). | `127.0.0.1:5696` |
 
 ```bash
 export KMIP_HOST=kms.example.com KMIP_CA=ca.pem KMIP_CERT=client.pem KMIP_KEY=client.key
 .venv/bin/python examples/connect.py
 .venv/bin/python examples/key_lifecycle.py
+```
+
+No KMIP server at hand? The test server of the repository answers *Create*,
+*Get*, *Destroy* and *Discover Versions*, enough for `quickstart.py` and
+`batch.py`. It makes its own certificates in the directory given, prints
+`ready <TLS port> <HTTPS port>`, and stops when its standard input closes:
+
+```bash
+cargo run -p kmipkit-test-server -- /tmp/kmipkit-certs     # leave it running; in another terminal:
+KMIP_PORT=<TLS port> KMIP_CA=/tmp/kmipkit-certs/ca.pem \
+    KMIP_CERT=/tmp/kmipkit-certs/client.pem KMIP_KEY=/tmp/kmipkit-certs/client.key \
+    .venv/bin/python examples/quickstart.py
 ```
 
 Every example removes what it creates. When one fails it prints the kind of

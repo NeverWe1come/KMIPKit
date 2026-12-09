@@ -1,0 +1,322 @@
+# Connecting
+
+Everything about a connection is said once, in `Options`, and the
+connection is made when the `Client` is: `Client(options)` opens it, does
+the TLS handshake and agrees on a KMIP version with the server, or raises.
+[`examples/connect.py`](../../bindings/python/examples/connect.py) does
+each step and asks the server what it offers; it is the first thing to run
+against a new server.
+
+```python
+from kmipkit import Client, Options
+
+options = Options(
+    host="kms.example.com",          # the only setting required
+    ca_file="ca.pem",                # whom to trust: the authority that signed the server's certificate
+    certificate_file="client.pem",   # who this client is
+    key_file="client.key",
+)
+with Client(options) as client:      # connected here; closed at the end of the block
+    print(client.version)            # the KMIP version agreed: Version.V2_1 is 0x0201
+```
+
+Every setting, with its default, is in [settings.md](settings.md); this page
+is how to use them. The TLS of the connection is OpenSSL's, inside the
+native library: Python's `ssl` module, its default context and its
+certificate store play no part.
+
+| To | Read |
+|---|---|
+| Trust the server's certificate | [The server's certificate](#the-servers-certificate) |
+| Present a client certificate | [Who the client is: mutual TLS](#who-the-client-is-mutual-tls) |
+| Restrict TLS versions and suites | [TLS versions and cipher suites](#tls-versions-and-cipher-suites) |
+| Use HTTPS, JSON or XML | [HTTPS, JSON and XML](#https-json-and-xml) |
+| Send a user name and password | [A user name and password, or another credential](#a-user-name-and-password-or-another-credential) |
+| Choose the KMIP version | [The KMIP version](#the-kmip-version) |
+| Know what the server supports | [What the server supports](#what-the-server-supports) |
+| Bound the waits; survive a lost connection | [How long to wait, and what happens when the connection is lost](#how-long-to-wait-and-what-happens-when-the-connection-is-lost) |
+| Carry KMIP over something else | [A transport of your own](#a-transport-of-your-own) |
+
+## The server's certificate
+
+The client verifies the server's certificate against the authorities it is
+given, and that the certificate is for the host:
+
+| Option | Says |
+|---|---|
+| `ca_file` | A PEM file with the certificates of the authorities to trust. |
+| `ca_pem` | The same, in memory (`bytes` of PEM). |
+| neither | The authorities of the system, as OpenSSL finds them (`SSL_CERT_FILE`, `SSL_CERT_DIR`, its default directory). |
+| `server_name` | The name the certificate must have, when it is not `host`: connecting by IP address, or through a tunnel. |
+| `insecure_skip_verification=True` | No verification at all. Only for a test with throwaway certificates. |
+
+Paths are `str` or any `os.PathLike` (`pathlib.Path`). A KMIP server
+usually has a private authority: without `ca_file` the handshake fails with
+`TlsError` ([what that looks like](troubleshooting.md#the-servers-certificate-is-not-trusted)).
+
+<!-- python-example: bindings/python/tests/guide.py#server-name -->
+```python
+# Connected by address, the certificate is checked against the name.
+by_address = dataclasses.replace(options, host="127.0.0.1", server_name="localhost")
+with Client(by_address) as client:
+    print("the certificate of localhost, at 127.0.0.1:", client.version == Version.V2_1)
+```
+
+<!-- python-output: guide#server-name -->
+```text
+the certificate of localhost, at 127.0.0.1: True
+```
+
+## Who the client is: mutual TLS
+
+Most KMIP servers identify the user by the certificate the client presents.
+Give it in one of three ways:
+
+| Options | Format |
+|---|---|
+| `certificate_file` and `key_file` | PEM files: the certificate (followed by its chain, if the server needs it) and its private key, not encrypted. |
+| `certificate_pem` and `key_pem` | The same, in memory. |
+| `pkcs12` and `pkcs12_password` | The bytes of a PKCS #12 archive (`.p12`, `.pfx`) with the certificate and key, and its password. |
+
+From memory, for keys that come from a secret store or the environment
+rather than from files:
+
+<!-- python-example: bindings/python/tests/guide.py#in-memory -->
+```python
+# Certificates and key from memory (a secret store, an environment
+# variable) instead of files: the PEM text, as bytes.
+settings = Options(
+    host="localhost",
+    port=port,
+    ca_pem=ca,
+    certificate_pem=certificate,
+    key_pem=key,
+)
+with Client(settings) as client:
+    print("connected with certificates from memory:", client.version == Version.V2_1)
+```
+
+<!-- python-output: guide#in-memory -->
+```text
+connected with certificates from memory: True
+```
+
+A PKCS #12 archive is read as bytes:
+
+<!-- python-example: bindings/python/tests/guide.py#pkcs12 -->
+```python
+settings = Options(
+    host="localhost",
+    port=port,
+    ca_file=ca,
+    pkcs12=archive,  # the bytes of the .p12 or .pfx file
+    pkcs12_password="secret",
+)
+with Client(settings) as client:
+    print("connected with a PKCS #12 archive:", client.version == Version.V2_1)
+```
+
+<!-- python-output: guide#pkcs12 -->
+```text
+connected with a PKCS #12 archive: True
+```
+
+A private key in PEM that is encrypted with a passphrase cannot be given:
+there is no option for its passphrase, and OpenSSL asks for it on the
+terminal (`Enter PEM pass phrase:`), which blocks a program that has one
+and fails one that has none. Decrypt it
+(`openssl pkey -in encrypted.key -out client.key`) or put it in a PKCS #12
+archive. The key and certificate formats that work, and the messages of
+those that do not, are in
+[troubleshooting](troubleshooting.md#the-certificate-or-key-cannot-be-read).
+
+`key_pem`, `pkcs12` and `pkcs12_password` are left out of the `repr` of
+`Options`. The copies of `key_pem` and `pkcs12` handed to the library are
+erased once the client is made; the password, a `str`, cannot be
+([secrets](safety.md#secrets)).
+
+## TLS versions and cipher suites
+
+| Option | Default | Says |
+|---|---|---|
+| `minimum_tls_version` | `0`: TLS 1.2 | `TlsVersion.TLS_1_2` or `TlsVersion.TLS_1_3`. KMIP allows nothing older than 1.2. |
+| `cipher_list` | OpenSSL's | The TLS 1.2 suites, in OpenSSL's syntax (`"ECDHE-ECDSA-AES256-GCM-SHA384"`). |
+| `cipher_suites` | OpenSSL's | The TLS 1.3 suites (`"TLS_AES_256_GCM_SHA384"`). |
+
+```python
+from kmipkit import Options
+from kmipkit.constants import TlsVersion
+
+strict = Options(
+    host="kms.example.com",
+    ca_file="ca.pem",
+    minimum_tls_version=TlsVersion.TLS_1_3,
+    cipher_suites="TLS_AES_256_GCM_SHA384",
+)
+```
+
+A list OpenSSL does not accept is a `ConfigurationError` when the client is
+made.
+
+## HTTPS, JSON and XML
+
+By default the messages are TTLV, straight over TLS. A server may offer
+KMIP in HTTPS requests too (usually on another port), and in JSON or XML:
+
+| Option | Default | Says |
+|---|---|---|
+| `https` | `False` | Send each message in an HTTPS POST request. |
+| `https_path` | `/kmip` | The path of those requests. Only used when `https` is `True`. |
+| `encoding` | `Encoding.TTLV` | `Encoding.JSON` or `Encoding.XML`. |
+
+<!-- python-example: bindings/python/tests/guide.py#https-json -->
+```python
+settings = dataclasses.replace(options, port=https_port, https=True, encoding=Encoding.JSON)
+with Client(settings) as client:
+    version = client.version
+    print(f"HTTPS and JSON, KMIP {version >> 8}.{version & 0xFF}")
+```
+
+<!-- python-output: guide#https-json -->
+```text
+HTTPS and JSON, KMIP 3.0
+```
+
+The test server answers KMIP 3.0 over HTTPS; a real one answers what it
+offers. TTLV is the encoding every KMIP server must have; JSON and XML are
+optional, and a server may take them only over HTTPS. Talking TTLV over TLS
+to an HTTPS port, or the reverse, fails in ways that do not say so at once
+([troubleshooting](troubleshooting.md#nothing-answers-or-the-connection-is-closed)).
+
+## A user name and password, or another credential
+
+```python
+from kmipkit import Client, Item, Options
+from kmipkit.constants import CredentialType, Tag
+
+options = Options(host="kms.example.com", ca_file="ca.pem", username="backup-job", password="...")
+with Client(options) as client:
+    # Any other credential (a device, an attestation, a ticket) is a
+    # Credential structure, sent with every request from now on.
+    device = Item.structure(
+        Tag.CREDENTIAL,
+        Item.enumeration(Tag.CREDENTIAL_TYPE, CredentialType.DEVICE),
+        Item.structure(Tag.CREDENTIAL_VALUE, Item.text(Tag.DEVICE_SERIAL_NUMBER, "SN-0042")),
+    )
+    client.add_credential(device)
+```
+
+`username` and `password` make a *Username and Password* credential sent in
+the header of every request, besides the client certificate (most servers
+want the certificate in any case). The password is not in the `repr` of
+`Options`, and a trace or a preview shows its size, not its value.
+
+## The KMIP version
+
+| `versions` | The client |
+|---|---|
+| empty (the default) | Asks the server (*Discover Versions*) and speaks the newest of 2.0, 2.1 and 3.0 that both have. |
+| several (`[Version.V2_1, Version.V2_0]`) | Agrees on the newest of those the server also has. |
+| one (`[Version.V2_1]`) | Speaks that one, without asking: for a server that does not answer *Discover Versions*. |
+
+`client.version` is the version agreed, as a number: `Version.V2_1` is
+`0x0201`, the major in the high byte and the minor in the low. Every
+request is then checked against that version before it is sent, and what
+it does not have is refused as `InvalidRequest` with `is_not_in_version`
+([versioning](../versioning.md)). A server that speaks none of them raises
+`NoCommonVersion`.
+
+## What the server supports
+
+```python
+from kmipkit import value_name
+from kmipkit.constants import QueryFunction, Tag
+
+answer = client.query(
+    query_functions=[QueryFunction.QUERY_OPERATIONS, QueryFunction.QUERY_OBJECTS]
+)
+print([value_name(Tag.OPERATION, operation) for operation in answer.operations or ()])
+spoken = client.discover_versions().protocol_versions or ()  # items: Protocol Version structures
+```
+
+What a server says it supports and what it does are not always the same:
+the [verification battery](../../verifications/python/README.md) tries
+everything and writes what it found.
+
+## How long to wait, and what happens when the connection is lost
+
+| Option | Default | Says |
+|---|---|---|
+| `timeout_ms` | 30 000 | How long to wait for each read and write, in milliseconds. Negative: for ever. |
+| `connect_timeout_ms` | `timeout_ms` | How long to wait for the connection to open. |
+| `retry` | one more try, at once, of what only reads | When to send a request again after the connection failed (`Retry`). |
+| `connection` | `Connection.PERSISTENT` | One connection kept open, or one per request (`Connection.PER_REQUEST`). |
+
+A connection the server closed, or the network dropped, is opened again by
+the next request, speaking the version agreed the first time. A request
+that may have reached the server is sent again only if it only reads, unless
+`Retry.also` names its operation:
+
+```python
+from kmipkit import Options, Retry
+from kmipkit.constants import Operation
+
+options = Options(
+    host="kms.example.com",
+    ca_file="ca.pem",
+    timeout_ms=10_000,
+    connect_timeout_ms=2_000,
+    retry=Retry(attempts=3, delay_ms=100, also=[Operation.ENCRYPT, Operation.DECRYPT]),
+)
+```
+
+What is sent again and why, and how waits add up, is the same in every
+language: [connections.md](../connections.md). A blocking call cannot be
+interrupted from Python, not even by Ctrl+C: the timeout is what bounds it
+([concurrency](concurrency.md#a-call-cannot-be-interrupted)).
+
+## Closing
+
+A `Client` is closed by the end of its `with` block or by `close()`; a
+closed client raises `ValueError` on the next call, and closing again does
+nothing. A client nobody closed is closed when it is garbage collected.
+What closing waits for, and what happens at the exit of the interpreter, is
+in [safety](safety.md#closing).
+
+## A transport of your own
+
+`Client.over(transport, version)` makes a client that hands each message,
+as TTLV bytes, to an object of the program's, to carry KMIP over something
+the library does not have (a tunnel, a message queue, a test double):
+
+```python
+from collections.abc import Callable
+
+from kmipkit import Client
+from kmipkit.constants import Version
+
+
+class Tunnel:
+    """Carries each message over a channel of the program's own."""
+
+    def __init__(self, send: Callable[[bytes], bytes]) -> None:
+        self.send = send
+
+    def exchange(self, request: bytes) -> bytes:
+        return self.send(request)  # the whole response message, in TTLV
+
+    def close(self) -> None:  # optional: called when the client is closed
+        pass
+
+
+def through(send: Callable[[bytes], bytes]) -> Client:
+    return Client.over(Tunnel(send), Version.V2_1)
+```
+
+- `exchange(request: bytes) -> bytes` is the `Transport` protocol. An
+  exception it raises fails that request as a `ConnectionFailure` whose
+  message is the exception's text. It runs on the thread of the call.
+- `version` is the KMIP version to speak, or `0` to ask the server with a
+  first exchange.
+- Such a client reconnects nothing: the transport is what it was given.
+- `exchange` cannot use the client that called it (`RuntimeError`).

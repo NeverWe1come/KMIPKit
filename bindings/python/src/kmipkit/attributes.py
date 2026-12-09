@@ -25,7 +25,7 @@ from __future__ import annotations
 import weakref
 from collections.abc import Iterator
 from ctypes import c_int32, c_int64, c_uint32
-from typing import Any
+from typing import Any, NoReturn
 
 from . import _library
 from ._values import flag, number
@@ -52,6 +52,12 @@ class Attributes:
         self._finalizer = weakref.finalize(self, _lib().kmip_attributes_free, handle)
         for item in items:
             self.add_item(item)
+
+    def __reduce__(self) -> NoReturn:
+        """Refuses: a pickled list would be the address of this one's
+        native object, which means nothing once this one is gone or in
+        another process."""
+        raise TypeError("Attributes cannot be pickled: send each item encoded (Item.encode)")
 
     @classmethod
     def _copy_of(cls, handle: int | None) -> Attributes | None:

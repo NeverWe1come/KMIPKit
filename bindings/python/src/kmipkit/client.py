@@ -116,7 +116,7 @@ Trace = Callable[[Event], None]
 class Options:
     """Everything that can be said of a connection. Only `host` is required:
     what is 0, empty or None is the default of the library
-    ([configuration.md](../../../../docs/configuration.md)).
+    (docs/configuration.md and docs/python/settings.md in the repository).
 
     Attributes:
         host: The server.

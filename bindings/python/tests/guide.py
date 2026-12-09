@@ -1,0 +1,760 @@
+"""What the guide (docs/python.md and docs/python/) shows running.
+
+Each part is the code between a line `# [name]` and a line `# [/name]`; a
+page shows it after `<!-- python-example: bindings/python/tests/guide.py#name -->`,
+and what it printed after `<!-- python-output: guide#name -->`.
+tests/test_docs.py runs this program against the test servers and checks
+both: the code the guide shows is this code, and what it says it prints is
+what it printed.
+
+    python guide.py <directory of the certificates> <TLS port> <HTTPS port>
+
+Before what each part prints, the program prints a line `[name]`. The parts
+use `options`, the settings of a client of the TLS test server, and
+`directory`, where its certificates are.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import dataclasses
+import logging
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import traceback
+from collections.abc import Callable
+from pathlib import Path
+
+from kmipkit import (
+    AsyncPool,
+    Attributes,
+    Batch,
+    Client,
+    Event,
+    Handler,
+    Id,
+    Item,
+    KmipError,
+    Options,
+    Pool,
+    Refusal,
+    ServerError,
+    mask_describe,
+    operations,
+    respond,
+    value_name,
+)
+from kmipkit.constants import (
+    BlockCipherMode,
+    CryptographicAlgorithm,
+    CryptographicUsageMask,
+    Encoding,
+    EventKind,
+    KeyFormatType,
+    ObjectType,
+    PaddingMethod,
+    PutFunction,
+    ResultReason,
+    Tag,
+    Version,
+)
+from kmipkit.operations import PutRequest
+
+PARTS: list[tuple[str, Callable[[], None]]] = []
+
+
+def part(function: Callable[[], None]) -> Callable[[], None]:
+    """Registers a part, named after its function (`_` as `-`)."""
+    PARTS.append((function.__name__.strip("_").replace("_", "-"), function))
+    return function
+
+
+# Set by main(): the settings of a client of the TLS test server, where the
+# certificates are, and the port of the HTTPS server.
+options = Options(host="localhost")
+directory = Path()
+https_port = 0
+
+
+def aes_attributes() -> Attributes:
+    return (
+        Attributes()
+        .add_enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)
+        .add_integer(Tag.CRYPTOGRAPHIC_LENGTH, 256)
+    )
+
+
+def failed(error: KmipError) -> None:
+    """How the troubleshooting parts print an error: as `str` does."""
+    print(error)
+
+
+# ---------------------------------------------------------------------------
+# Installing
+# ---------------------------------------------------------------------------
+
+
+@part
+def _library_version() -> None:
+    # [library-version]
+    import kmipkit
+
+    kmipkit.load_library()  # finds and loads the C library now, or raises OSError
+    print("package", kmipkit.__version__, "library", kmipkit.library_version())
+    # [/library-version]
+
+
+def child(library: str, cwd: Path) -> None:
+    """Imports the package in a new interpreter told to load `library`, and
+    prints the last line it wrote: the OSError."""
+    environment = dict(os.environ, KMIPKIT_LIBRARY=library)
+    code = "import kmipkit; kmipkit.load_library()"
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=cwd,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    print(result.stderr.strip().splitlines()[-1])
+
+
+@part
+def _not_found() -> None:
+    if sys.platform != "linux":
+        return
+    with tempfile.TemporaryDirectory() as empty:
+        child("lib/libkmipkit_c.so", Path(empty))
+
+
+@part
+def _wrong_machine() -> None:
+    if sys.platform != "linux":
+        return
+    # The start of the library, said to be for arm64 (EM_AARCH64): what an
+    # x86-64 Python finds in a library built for another processor.
+    from kmipkit import _library
+
+    _library.lib()  # loaded, if it was not yet
+    loaded = _library.library_path()
+    assert loaded is not None
+    with open(loaded, "rb") as handle:
+        header = bytearray(handle.read(4096))
+    header[18:20] = (183).to_bytes(2, "little")
+    with tempfile.TemporaryDirectory() as made:
+        (Path(made) / "lib").mkdir()
+        (Path(made) / "lib" / "libkmipkit_c.so").write_bytes(header)
+        child("lib/libkmipkit_c.so", Path(made))
+
+
+# ---------------------------------------------------------------------------
+# How KMIP looks in Python
+# ---------------------------------------------------------------------------
+
+
+@part
+def _items() -> None:
+    # [items]
+    parameters = Item.structure(
+        Tag.CRYPTOGRAPHIC_PARAMETERS,
+        Item.enumeration(Tag.PADDING_METHOD, PaddingMethod.PSS),
+        Item.integer(Tag.SALT_LENGTH, 32),
+    )
+    salt = parameters.child(Tag.SALT_LENGTH)
+    print(salt.get_integer() if salt is not None else None)  # 32
+    for child in parameters:  # copies of the items inside
+        print(child.tag.name if isinstance(child.tag, Tag) else child.tag, child.value)
+    print(parameters.describe())  # names instead of numbers
+    as_json = parameters.encode(Encoding.JSON)  # in any of the three encodings
+    print(as_json.decode())
+    assert Item.decode(as_json, Encoding.JSON) == parameters
+    print(mask_describe(Tag.CRYPTOGRAPHIC_USAGE_MASK, 12))
+    # [/items]
+
+
+@part
+def _attributes() -> None:
+    # [attributes]
+    attributes = (
+        Attributes()
+        .add_enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)
+        .add_integer(Tag.CRYPTOGRAPHIC_LENGTH, 256)
+        .add_mask(Tag.CRYPTOGRAPHIC_USAGE_MASK, CryptographicUsageMask.ENCRYPT)
+        .add_name("backups")
+        .add_text(Tag.OBJECT_GROUP, "finance")
+    )
+    print(attributes)
+    print(len(attributes), Tag.OBJECT_GROUP in attributes, attributes.name)
+    group = attributes.get(Tag.OBJECT_GROUP)
+    print(group.get_text() if group is not None else None)
+    algorithm = attributes.get(Tag.CRYPTOGRAPHIC_ALGORITHM)
+    if algorithm is not None:
+        print(value_name(Tag.CRYPTOGRAPHIC_ALGORITHM, algorithm.get_enumeration() or 0))
+    # [/attributes]
+
+
+class Recorder:
+    """A transport that answers nothing: for a client that only validates
+    and previews."""
+
+    def exchange(self, request: bytes) -> bytes:
+        raise ConnectionError("this client only validates and previews")
+
+
+@part
+def _offline() -> None:
+    # [offline]
+    # A client over a transport that sends nothing: every request can be
+    # validated and previewed in the version given, without a server.
+    client = Client.over(Recorder(), Version.V2_1)
+    parameters = Item.structure(
+        Tag.CRYPTOGRAPHIC_PARAMETERS,
+        Item.enumeration(Tag.BLOCK_CIPHER_MODE, BlockCipherMode.GCM),
+    )
+    encrypt = operations.EncryptRequest(
+        unique_identifier="key-1",
+        cryptographic_parameters=parameters,
+        data=b"the data",
+    )
+    client.validate_request(encrypt)
+    print(client.preview_request(encrypt))
+    client.close()
+    # [/offline]
+
+
+@part
+def _vendors() -> None:
+    # [vendors]
+    from kmipkit import Naming, vendor_tag, vendor_value
+    from kmipkit.vendors import Cosmian
+
+    # A value Cosmian KMS adds to an enumeration of KMIP goes where the
+    # standard values go; a tag of its own makes an item like any other.
+    pair = operations.CreateKeyPairRequest(
+        common_attributes=Attributes().add_enumeration(
+            Tag.CRYPTOGRAPHIC_ALGORITHM, Cosmian.CryptographicAlgorithm.COVERCRYPT
+        )
+    )
+    subject = Item.structure(
+        Cosmian.Tag.CERTIFICATE_ATTRIBUTES,
+        Item.text(Tag.CERTIFICATE_SUBJECT_CN, "payments"),
+    )
+    with Client.over(Recorder(), Version.V2_1) as client:
+        client.validate_request(pair)
+        print(client.preview_request(pair).splitlines()[-1])  # a number: whose is it?
+        client.add_vendor(Cosmian.PRODUCT)  # now the client knows
+        print(client.preview_request(pair).splitlines()[-1])
+
+    # In JSON, a vendor's tag is hexadecimal unless its names are asked for.
+    print(subject.encode(Encoding.JSON).decode())
+    by_name = Naming(vendors=[Cosmian.PRODUCT], vendor_names=True)
+    print(subject.encode(Encoding.JSON, by_name).decode())
+    # The numbers from the names the vendor writes, for a name read at run time.
+    print(hex(vendor_tag("cosmian", "CertificateAttributes")))
+    print(hex(vendor_value("Cosmian KMS", Tag.BLOCK_CIPHER_MODE, "GCMSIV")))
+    # [/vendors]
+
+
+# ---------------------------------------------------------------------------
+# Connecting
+# ---------------------------------------------------------------------------
+
+
+@part
+def _in_memory() -> None:
+    ca = (directory / "ca.pem").read_bytes()
+    certificate = (directory / "client.pem").read_bytes()
+    key = (directory / "client.key").read_bytes()
+    port = options.port
+    # [in-memory]
+    # Certificates and key from memory (a secret store, an environment
+    # variable) instead of files: the PEM text, as bytes.
+    settings = Options(
+        host="localhost",
+        port=port,
+        ca_pem=ca,
+        certificate_pem=certificate,
+        key_pem=key,
+    )
+    with Client(settings) as client:
+        print("connected with certificates from memory:", client.version == Version.V2_1)
+    # [/in-memory]
+
+
+def pkcs12_archive(made: Path) -> bytes | None:
+    """The client's certificate and key as a PKCS #12 archive whose password
+    is `secret`, made with the openssl command, if there is one."""
+    openssl = shutil.which("openssl")
+    if openssl is None:
+        return None
+    archive = made / "client.p12"
+    subprocess.run(
+        [
+            openssl,
+            "pkcs12",
+            "-export",
+            "-in",
+            str(directory / "client.pem"),
+            "-inkey",
+            str(directory / "client.key"),
+            "-passout",
+            "pass:secret",
+            "-out",
+            str(archive),
+        ],
+        check=True,
+        stdin=subprocess.DEVNULL,
+    )
+    return archive.read_bytes()
+
+
+@part
+def _pkcs12() -> None:
+    with tempfile.TemporaryDirectory() as made:
+        archive = pkcs12_archive(Path(made))
+        if archive is None:
+            return
+        port = options.port
+        ca = directory / "ca.pem"
+        # [pkcs12]
+        settings = Options(
+            host="localhost",
+            port=port,
+            ca_file=ca,
+            pkcs12=archive,  # the bytes of the .p12 or .pfx file
+            pkcs12_password="secret",
+        )
+        with Client(settings) as client:
+            print("connected with a PKCS #12 archive:", client.version == Version.V2_1)
+        # [/pkcs12]
+        try:
+            Client(dataclasses.replace(settings, pkcs12_password="wrong"))
+        except KmipError as error:
+            print("[pkcs12-password]")
+            failed(error)
+
+
+@part
+def _https_json() -> None:
+    # [https-json]
+    settings = dataclasses.replace(options, port=https_port, https=True, encoding=Encoding.JSON)
+    with Client(settings) as client:
+        version = client.version
+        print(f"HTTPS and JSON, KMIP {version >> 8}.{version & 0xFF}")
+    # [/https-json]
+
+
+@part
+def _server_name() -> None:
+    # [server-name]
+    # Connected by address, the certificate is checked against the name.
+    by_address = dataclasses.replace(options, host="127.0.0.1", server_name="localhost")
+    with Client(by_address) as client:
+        print("the certificate of localhost, at 127.0.0.1:", client.version == Version.V2_1)
+    # [/server-name]
+
+
+# ---------------------------------------------------------------------------
+# Exceptions
+# ---------------------------------------------------------------------------
+
+
+@part
+def _server_error() -> None:
+    with Client(options) as client:
+        # [server-error]
+        try:
+            client.get(unique_identifier="no-such-key")
+        except ServerError as refused:
+            print(refused)  # the kind, the message, the reason and the hint
+            print(refused.kind.name, refused.result_reason == ResultReason.ITEM_NOT_FOUND)
+            print(refused.result_message)  # the server's own words
+            print("sent:", not refused.nothing_was_sent)
+        # [/server-error]
+
+
+@part
+def _traceback() -> None:
+    try:
+        with Client(options) as client:
+            client.get(unique_identifier="no-such-key")
+    except KmipError as error:
+        # The last lines of the traceback of an error nobody caught.
+        print("".join(traceback.format_exception_only(type(error), error)), end="")
+
+
+@part
+def _values() -> None:
+    # [values]
+    client = Client.over(Recorder(), Version.V2_1)
+    mistakes: list[Callable[[], object]] = [
+        lambda: Client(Options(host="kms.example.com", port=70000)),
+        lambda: Item.integer(Tag.CRYPTOGRAPHIC_LENGTH, 2**40),
+        lambda: Item.boolean(Tag.SENSITIVE, "no"),  # type: ignore[arg-type]
+        lambda: Item.byte_string(Tag.KEY_MATERIAL, 32),  # type: ignore[arg-type]
+        lambda: Attributes().add_text(Tag.OBJECT_GROUP, "a\0b"),
+        lambda: client.get(unique_identifier=7),  # type: ignore[arg-type]
+    ]
+    for mistake in mistakes:
+        try:
+            mistake()
+        except (TypeError, ValueError) as error:
+            print(f"{type(error).__name__}: {error}")
+    client.close()
+    # [/values]
+
+
+@part
+def _closed() -> None:
+    # [closed]
+    client = Client(options)
+    client.close()
+    client.close()  # closing again does nothing
+    try:
+        client.discover_versions()
+    except ValueError as closed:
+        print(f"ValueError: {closed}")
+    # [/closed]
+
+
+# ---------------------------------------------------------------------------
+# Secrets
+# ---------------------------------------------------------------------------
+
+
+@part
+def _repr() -> None:
+    # [repr]
+    settings = Options(
+        host="kms.example.com",
+        username="backup-job",
+        password="correct horse",
+        pkcs12=b"...the archive...",
+        pkcs12_password="battery staple",
+    )
+    print(settings)
+    # [/repr]
+    with Client(options) as client:
+        key = client.create(object_type=ObjectType.SYMMETRIC_KEY, attributes=aes_attributes())
+        identifier = key.unique_identifier
+        print("[repr-response]")
+        # [repr-response]
+        got = client.get(unique_identifier=identifier, key_format_type=KeyFormatType.RAW)
+        print(got)
+        print(got.object.describe())
+        # [/repr-response]
+        client.destroy(unique_identifier=identifier)
+
+
+# ---------------------------------------------------------------------------
+# Diagnostics
+# ---------------------------------------------------------------------------
+
+
+@part
+def _logging() -> None:
+    # [logging]
+    logging.basicConfig(stream=sys.stdout, format="%(levelname)s %(name)s %(message)s")
+    log = logging.getLogger("kms")
+    log.setLevel(logging.DEBUG)
+
+    def trace(event: Event) -> None:
+        # Messages at DEBUG; reconnections, retries and failures at WARNING.
+        # The text has no key material in it.
+        if event.kind in (EventKind.REQUEST, EventKind.RESPONSE):
+            log.debug("%s", event.text)
+        else:
+            log.warning("%s", event.text)
+
+    traced = dataclasses.replace(options, trace=trace)
+    with Client(traced) as client, contextlib.suppress(ServerError):  # the trace tells it
+        client.get(unique_identifier="no-such-key")
+    # [/logging]
+
+
+@part
+def _preview() -> None:
+    with Client(options) as client:
+        # [preview]
+        request = operations.CreateRequest(
+            object_type=ObjectType.SYMMETRIC_KEY,
+            attributes=aes_attributes().add_name("backups"),
+        )
+        client.validate_request(request)  # raises what send would, sends nothing
+        print(client.preview_request(request))
+        # [/preview]
+
+
+@part
+def _not_in_version() -> None:
+    with Client(options) as client:
+        # [not-in-version]
+        by_name = operations.GetRequest(unique_identifier=Id.name("backups"))
+        try:
+            client.validate_request(by_name)
+        except KmipError as refused:
+            print(refused)
+            print("nothing was sent:", refused.nothing_was_sent, refused.is_not_in_version)
+        # [/not-in-version]
+
+
+# ---------------------------------------------------------------------------
+# Threads and asyncio
+# ---------------------------------------------------------------------------
+
+
+@part
+def _pool() -> None:
+    # [pool]
+    with Pool(dataclasses.replace(options, pool_wait_ms=5_000), 2) as pool:
+
+        def work() -> None:
+            with pool.get() as client:  # waits for a free connection
+                key = client.create(
+                    object_type=ObjectType.SYMMETRIC_KEY, attributes=aes_attributes()
+                )
+                client.destroy(unique_identifier=key.unique_identifier)
+            # the connection went back to the pool with the end of `with`
+
+        threads = [threading.Thread(target=work) for _ in range(6)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        # How many it opened depends on timing; never more than its size.
+        print(f"{len(threads)} threads, {pool.size} connections at most:", pool.idle <= pool.size)
+    # [/pool]
+
+
+@part
+def _asyncio() -> None:
+    # [asyncio]
+    async def create_and_destroy(pool: AsyncPool) -> None:
+        created = await pool.create(
+            object_type=ObjectType.SYMMETRIC_KEY, attributes=aes_attributes()
+        )
+        await pool.destroy(unique_identifier=created.unique_identifier)
+
+    async def main() -> None:
+        async with await AsyncPool.connect(options, 4) as pool:
+            await asyncio.gather(*(create_and_destroy(pool) for _ in range(20)))
+            print(f"20 keys made and destroyed over at most {pool.size} connections")
+
+    asyncio.run(main())
+    # [/asyncio]
+
+
+# ---------------------------------------------------------------------------
+# Answering the server
+# ---------------------------------------------------------------------------
+
+
+class LoopBack:
+    """A transport that hands each message to `respond`: a server and a
+    client in one process, for the guide."""
+
+    def __init__(self, handler: Handler) -> None:
+        self.handler = handler
+
+    def exchange(self, request: bytes) -> bytes:
+        response, _role = respond(self.handler, request)
+        return response
+
+
+@part
+def _handler() -> None:
+    # [handler]
+    class Keys(Handler):
+        def __init__(self) -> None:
+            self.received: dict[str, Item] = {}
+
+        def on_put(self, request: PutRequest) -> None:
+            if request.put_function == PutFunction.REPLACE:
+                raise Refusal(ResultReason.PERMISSION_DENIED, "keys are not replaced here")
+            if request.object is not None:
+                # A copy that belongs to Python: it can be kept.
+                self.received[str(request.unique_identifier)] = request.object
+
+    # The server's side of it, in this process: a client whose messages
+    # `respond` answers with the handler.
+    handler = Keys()
+    key = Item.structure(
+        Tag.SYMMETRIC_KEY,
+        Item.structure(
+            Tag.KEY_BLOCK,
+            Item.enumeration(Tag.KEY_FORMAT_TYPE, KeyFormatType.RAW),
+            Item.structure(Tag.KEY_VALUE, Item.byte_string(Tag.KEY_MATERIAL, bytes(32))),
+            Item.enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES),
+            Item.integer(Tag.CRYPTOGRAPHIC_LENGTH, 256),
+        ),
+    )
+    with Client.over(LoopBack(handler), Version.V2_1) as server:
+        server.put(unique_identifier="key-1", put_function=PutFunction.NEW, object=key)
+        try:
+            server.put(
+                unique_identifier="key-2",
+                put_function=PutFunction.REPLACE,
+                replaced_unique_identifier="key-1",
+                object=key,
+            )
+        except ServerError as refused:
+            print(value_name(Tag.RESULT_REASON, refused.result_reason), refused.result_message)
+    print(list(handler.received))
+    # [/handler]
+
+
+# ---------------------------------------------------------------------------
+# Troubleshooting: the first failures, as they are printed
+# ---------------------------------------------------------------------------
+
+
+@part
+def _untrusted() -> None:
+    try:
+        Client(dataclasses.replace(options, ca_file=None))
+    except KmipError as error:
+        failed(error)
+
+
+@part
+def _name_mismatch() -> None:
+    try:
+        Client(dataclasses.replace(options, host="127.0.0.1"))
+    except KmipError as error:
+        failed(error)
+
+
+@part
+def _no_client_certificate() -> None:
+    try:
+        Client(dataclasses.replace(options, certificate_file=None, key_file=None))
+    except KmipError as error:
+        failed(error)
+
+
+@part
+def _key_mismatch() -> None:
+    try:
+        Client(dataclasses.replace(options, key_file=directory / "server.key"))
+    except KmipError as error:
+        failed(error)
+
+
+@part
+def _der() -> None:
+    with tempfile.TemporaryDirectory() as made:
+        der = Path(made) / "ca.der"
+        openssl = shutil.which("openssl")
+        if openssl is None:
+            return
+        subprocess.run(
+            [
+                openssl,
+                "x509",
+                "-in",
+                str(directory / "ca.pem"),
+                "-outform",
+                "DER",
+                "-out",
+                str(der),
+            ],
+            check=True,
+        )
+        try:
+            Client(dataclasses.replace(options, ca_file=der))
+        except KmipError as error:
+            failed(error)
+
+
+@part
+def _missing_file() -> None:
+    try:
+        Client(dataclasses.replace(options, ca_file="/etc/kms/ca.pem"))
+    except KmipError as error:
+        failed(error)
+
+
+@part
+def _refused() -> None:
+    try:
+        Client(dataclasses.replace(options, port=1))
+    except KmipError as error:
+        failed(error)
+
+
+@part
+def _tls_to_https() -> None:
+    try:
+        Client(dataclasses.replace(options, port=https_port, timeout_ms=500))
+    except KmipError as error:
+        failed(error)
+
+
+@part
+def _https_to_tls() -> None:
+    try:
+        Client(dataclasses.replace(options, https=True, timeout_ms=2_000))
+    except KmipError as error:
+        failed(error)
+
+
+@part
+def _not_supported() -> None:
+    with Client(options) as client:
+        try:
+            client.encrypt(unique_identifier="fake-0", data=b"the data")
+        except KmipError as error:
+            failed(error)
+
+
+@part
+def _pool_timeout() -> None:
+    with Pool(dataclasses.replace(options, pool_wait_ms=1), 1) as pool, pool.get():
+        try:
+            pool.get()
+        except KmipError as error:
+            failed(error)
+
+
+@part
+def _batch_placeholder() -> None:
+    with Client(options) as client:
+        # [batch]
+        batch = Batch()
+        created = batch.create(object_type=ObjectType.SYMMETRIC_KEY, attributes=aes_attributes())
+        destroyed = batch.destroy(unique_identifier=Id.placeholder())  # the key just made
+        results = client.send_batch(batch)
+        print(results.get(created).unique_identifier, results.get(destroyed).unique_identifier)
+        print(len(results), "results;", len(results.raw_ttlv or b""), "bytes of TTLV")
+        # [/batch]
+
+
+def main() -> None:
+    global options, directory, https_port  # noqa: PLW0603 - the parts read them
+    directory = Path(sys.argv[1])
+    tls_port, https_port = int(sys.argv[2]), int(sys.argv[3])
+    options = Options(
+        host="localhost",
+        port=tls_port,
+        ca_file=directory / "ca.pem",
+        certificate_file=directory / "client.pem",
+        key_file=directory / "client.key",
+        timeout_ms=10_000,
+    )
+    only = set(sys.argv[4:])
+    for name, run in PARTS:
+        if only and name not in only:
+            continue
+        print(f"[{name}]")
+        run()
+        sys.stdout.flush()
+
+
+if __name__ == "__main__":
+    main()

@@ -3,7 +3,7 @@
 Every failure of the library is a `KmipError`, of the subclass of its kind
 (`ServerError`, `TimeoutFailure`...). Its `kind` is the number of the C
 status, which is the numbered `ErrorKind` of the Rust library and never
-changes ([diagnostics.md](../../../../docs/diagnostics.md)); `message` says
+changes (docs/diagnostics.md in the repository); `message` says
 what happened, `hint` what may fix it, and a server's refusal has its
 *Result Status*, *Result Reason* and *Result Message*.
 

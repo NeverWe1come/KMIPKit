@@ -5,5 +5,5 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 .pytest_cache/
-# The library a platform wheel carries (docs/python.md, "Wheels").
+# The library a platform wheel carries (docs/python/install.md, "Wheels").
 /src/kmipkit/_lib/

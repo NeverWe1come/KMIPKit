@@ -1,0 +1,337 @@
+# Answering the server: Put, Notify, Query
+
+A KMIP server can send requests to a client: *Put* gives it an object (a
+new key, or one that replaces another), *Notify* tells it that attributes
+of an object changed, and *Query* and *Discover Versions* ask what it
+supports. The program says what to do with *Put* and *Notify* in a
+`Handler`; the library answers the rest and writes the responses. The
+requests arrive over a connection the server opens to a `Listener` of the
+program, or over the client's own connection after the two exchange roles.
+
+| To | Read |
+|---|---|
+| Accept the connections a server opens | [A program that listens](#a-program-that-listens) |
+| Know what a handler's methods may do | [What a handler does](#what-a-handler-does) |
+| Choose the address and certificates of the listener | [What the listener accepts](#what-the-listener-accepts) |
+| Serve several servers; stop | [More than one server, and stopping](#more-than-one-server-and-stopping) |
+| Answer on the client's own connection | [On the client's own connection](#on-the-clients-own-connection) |
+| Change the answer to *Query* | [Saying more to Query](#saying-more-to-query) |
+| Answer messages carried some other way | [Message by message](#message-by-message) |
+
+## A program that listens
+
+[`examples/listener.py`](../../bindings/python/examples/listener.py)
+accepts the connections a server opens and prints what it is sent:
+
+<!-- python-example: bindings/python/examples/listener.py -->
+```python
+"""Be the end a KMIP server sends requests to: accept the connections it
+opens and answer its *Put*, *Notify*, *Query* and *Discover Versions*.
+
+A server pushes objects (*Put*) and tells that attributes changed
+(*Notify*) to clients that listen for it. The program says what to do with
+those two; the library answers the rest and writes the responses.
+
+    KMIP_LISTEN=0.0.0.0:5696 KMIP_CERT=client.pem KMIP_KEY=client.key KMIP_CA=kms-ca.pem \\
+        python listener.py
+
+    KMIP_LISTEN            Address and port to listen on.          127.0.0.1:5696
+    KMIP_CERT, KMIP_KEY    PEM files with the certificate this     required
+                           end presents and its key.
+    KMIP_CA                PEM file with the authority that        required
+                           signed the certificates of the servers
+                           to accept.
+
+It runs until it is stopped. Like quickstart.py, it uses nothing of the
+other examples.
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+
+from kmipkit import Handler, KmipError, Listener, ListenerOptions, TlsError, tag_name, value_name
+from kmipkit.constants import Tag
+from kmipkit.operations import NotifyRequest, PutRequest
+
+
+class Print(Handler):
+    """What this program does with what a server sends: it prints it. A real
+    one would store the object, or drop its copy of what changed. A method
+    that returns accepts the request; one that raises `Refusal` refuses it.
+    `on_query` is not defined: the library answers *Query* itself."""
+
+    def on_put(self, request: PutRequest) -> None:
+        # `request.object` holds the key material. It is a copy that
+        # belongs to Python: it can be kept after this method returns.
+        put = request.object
+        material = put.find(Tag.KEY_MATERIAL) if put is not None else None
+        size = len(material.get_bytes() or b"") if material is not None else 0
+        function = value_name(Tag.PUT_FUNCTION, request.put_function) or "?"
+        kind = (tag_name(put.tag) if put is not None else None) or "?"
+        print(f"put: {request.unique_identifier} ({function}, {kind}, {size} bytes of key)")
+        sys.stdout.flush()
+
+    def on_notify(self, request: NotifyRequest) -> None:
+        changed = len(request.attributes) if request.attributes is not None else 0
+        deleted = len(request.deleted_attributes or ())
+        print(
+            f"notify: {request.unique_identifier} ({changed} attributes changed, {deleted} deleted)"
+        )
+        sys.stdout.flush()
+
+
+def required(name: str) -> str:
+    value = os.environ.get(name)
+    if not value:
+        sys.exit(f"error: {name} is not set")
+    return value
+
+
+def main() -> int:
+    # Like any TLS server, the listener presents a certificate. It accepts
+    # only servers whose own certificate is signed by the authority given:
+    # what arrives here is key material to trust.
+    address = os.environ.get("KMIP_LISTEN", "127.0.0.1:5696")
+    options = ListenerOptions(
+        address=address,
+        certificate_file=required("KMIP_CERT"),
+        key_file=required("KMIP_KEY"),
+        ca_file=required("KMIP_CA"),
+    )
+    try:
+        with Listener(options) as listener:
+            # The port is the one asked for, or the one the system chose for port 0.
+            print(f"listening on {address} (port {listener.port})")
+            sys.stdout.flush()
+            handler = Print()
+            while True:
+                try:
+                    connection = listener.accept()
+                except TlsError as refused:
+                    # A peer that was not accepted: the listener is still usable.
+                    print(f"not accepted: {refused.message}", file=sys.stderr)
+                    continue
+                with connection:
+                    print(f"connection from {connection.peer}")
+                    sys.stdout.flush()
+                    # Answers every request until the server closes the connection.
+                    try:
+                        end = connection.serve(handler)
+                        print(f"the connection ended: {end.name}")
+                        sys.stdout.flush()
+                    except KmipError as error:
+                        print(f"the connection failed: {error.message}", file=sys.stderr)
+    except KmipError as error:
+        print(f"error: {error.message}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+```
+
+What it printed in the tests, where this package's own client played the
+server's part on the loopback interface (the addresses and ports are the
+ones of that run):
+
+<!-- python-output: listener -->
+```text
+listening on 127.0.0.1:51989 (port 51989)
+connection from 127.0.0.1:57854
+put: key-1 (New, Symmetric Key, 32 bytes of key)
+notify: key-1 (1 attributes changed, 1 deleted)
+the connection ended: CLOSED
+```
+
+To try it by hand, any certificate and key do for the listener, and the
+authority is the one that signed the certificates of the servers to accept:
+
+```bash
+cargo run -p kmipkit-test-server -- /tmp/kmipkit-certs     # for its certificates
+KMIP_LISTEN=127.0.0.1:5697 KMIP_CERT=/tmp/kmipkit-certs/server.pem \
+    KMIP_KEY=/tmp/kmipkit-certs/server.key KMIP_CA=/tmp/kmipkit-certs/ca.pem \
+    python bindings/python/examples/listener.py
+```
+
+## What a handler does
+
+A `Handler` is subclassed with the methods of the operations to answer:
+
+| Method | Called with | To accept | To refuse |
+|---|---|---|---|
+| `on_put(request)` | a `PutRequest`: `unique_identifier`, `put_function` (`PutFunction.NEW` or `REPLACE`), `replaced_unique_identifier`, `object` (an `Item`), `attributes` | return | raise `Refusal(reason, message)` |
+| `on_notify(request)` | a `NotifyRequest`: `unique_identifier`, `attributes` (the changed ones, with their new values), `deleted_attributes` | return | raise `Refusal` |
+| `on_query(request, version, response)` | a `QueryRequest`, the KMIP version, and the library's answer | return `None`, or another `QueryResponse` ([below](#saying-more-to-query)) | raise `Refusal` |
+
+- A method the handler does not define is refused as not supported (*Put*,
+  *Notify*) or answered by the library (*Query*, *Discover Versions*).
+- What a method receives is a copy in Python's memory: it can be kept
+  after the method returns. The library's own copy of the key material is
+  erased when the method returns.
+- `Refusal(reason, message)` answers with that *Result Reason*
+  (`ResultReason`, default `GENERAL_FAILURE`) and *Result Message*. A zero
+  byte in the message becomes a space; a reason that is not a number of 32
+  bits becomes *General Failure*.
+- **Any other exception** is answered as *General Failure* with a fixed
+  message, `the client could not handle the request`: its own text is not
+  sent, because it may tell the server what it should not know. It is
+  logged, with its traceback, to the logger `kmipkit` at `ERROR`
+  (`a handler failed; the request is refused`). Whatever the handler does,
+  the library gets a defined answer and the connection goes on.
+- A method runs on the thread that called `serve`, and cannot use or close
+  the `Connection` or `Client` that is serving (`RuntimeError`).
+
+## What the listener accepts
+
+`ListenerOptions` says where to listen and whom to accept:
+
+| Option | Default | Says |
+|---|---|---|
+| `address` | required | Where to listen: `"0.0.0.0:5697"`, `"127.0.0.1:0"` (any free port; `listener.port` says which). |
+| `certificate_file` and `key_file`, or `certificate_pem` and `key_pem`, or `pkcs12` and `pkcs12_password` | required | The certificate the listener presents, as for a client ([connecting](connecting.md#who-the-client-is-mutual-tls)). |
+| `ca_file` or `ca_pem` | required, unless `insecure_accept_anyone` | The authorities whose servers are accepted: what connects must present a certificate they signed. |
+| `insecure_accept_anyone` | `False` | Accept whoever connects, with or without a certificate. For tests. |
+| `encoding` | `Encoding.TTLV` | The encoding the servers speak. |
+| `https`, `https_path` | `False`, `/kmip` | Expect the messages in HTTPS POST requests, at that path. |
+| `timeout_ms` | the library's (30 s) | How long to wait for a server to speak; negative: for ever. |
+| `max_message_size`, `max_depth` | the library's (16 MiB, 64) | The largest and most deeply nested message accepted. |
+
+A listener accepts only servers whose certificate the authority signed:
+what arrives is key material, to be trusted only from a server the program
+trusts. `key_pem`, `pkcs12` and `pkcs12_password` are left out of the
+`repr` of `ListenerOptions`.
+
+## More than one server, and stopping
+
+`listener.accept()` waits for a server to connect and does the TLS
+handshake; it returns a `Connection`, whose `serve(handler)` answers until
+the server closes the connection (`ServeEnd.CLOSED`) or gives the roles
+back (`ServeEnd.ROLES_RESTORED`). `connection.peer` is the server's address
+and `connection.peer_certificate` the certificate it presented, in DER.
+
+A server that fails the handshake makes `accept` raise `TlsError`; the
+listener can go on accepting. Several threads may call `accept` on one
+listener, each serving what it got, to serve several servers at once:
+
+```python
+import threading
+
+from kmipkit import Handler, Listener, TlsError
+
+
+def serve_forever(listener: Listener, handler: Handler) -> None:
+    while True:
+        try:
+            connection = listener.accept()
+        except TlsError:
+            continue  # not accepted; the listener is still usable
+        except ValueError:
+            return  # the listener was closed
+        with connection:
+            connection.serve(handler)
+
+
+def start(listener: Listener, handler: Handler, threads: int) -> list[threading.Thread]:
+    started = [
+        threading.Thread(target=serve_forever, args=(listener, handler), daemon=True)
+        for _ in range(threads)
+    ]
+    for thread in started:
+        thread.start()
+    return started
+```
+
+**Stopping**: `listener.close()` waits for the calls in progress on it, and
+an `accept` returns only when a server connects (or its handshake fails):
+the native library has no way to interrupt it. A program that must stop
+promptly closes the listener after connecting to it once itself, or runs
+the accepting threads as daemons and lets the process end. The same holds
+for `Connection.close()` and a `serve` in progress, which ends when the
+server closes the connection or `timeout_ms` passes without a request.
+
+## On the client's own connection
+
+A server may ask a client it is connected to for the roles to be exchanged
+(*Set Endpoint Role*), and then send its requests over the same connection.
+`client.serve(handler)` does that and answers with the handler until the
+server closes the connection or gives the roles back, which it returns.
+Only a connection over TLS can receive the server's requests: over HTTPS,
+or a [transport of the program's](connecting.md#a-transport-of-your-own),
+it raises `ConfigurationError` (`this transport cannot receive requests from
+the server`). A server that takes another role than the one asked makes it
+raise `InvalidResponse`.
+
+## Saying more to Query
+
+The library answers *Query* with what it supports. `on_query` can change
+that answer, with `dataclasses.replace` of the response it is given:
+
+```python
+import dataclasses
+
+from kmipkit import Handler
+from kmipkit.operations import QueryRequest, QueryResponse
+
+
+class Described(Handler):
+    def on_query(
+        self, request: QueryRequest, version: int, response: QueryResponse
+    ) -> QueryResponse | None:
+        return dataclasses.replace(response, vendor_identification="payments-service 4.2")
+```
+
+## Message by message
+
+`respond(handler, message)` answers one request message (TTLV bytes) of a
+server and returns the response message and the role the client has after
+it (`EndpointRole`): for a program that receives the messages its own way.
+Here it answers the messages of a client in the same process, as a
+[transport](connecting.md#a-transport-of-your-own) would carry them:
+
+<!-- python-example: bindings/python/tests/guide.py#handler -->
+```python
+class Keys(Handler):
+    def __init__(self) -> None:
+        self.received: dict[str, Item] = {}
+
+    def on_put(self, request: PutRequest) -> None:
+        if request.put_function == PutFunction.REPLACE:
+            raise Refusal(ResultReason.PERMISSION_DENIED, "keys are not replaced here")
+        if request.object is not None:
+            # A copy that belongs to Python: it can be kept.
+            self.received[str(request.unique_identifier)] = request.object
+
+# The server's side of it, in this process: a client whose messages
+# `respond` answers with the handler.
+handler = Keys()
+key = Item.structure(
+    Tag.SYMMETRIC_KEY,
+    Item.structure(
+        Tag.KEY_BLOCK,
+        Item.enumeration(Tag.KEY_FORMAT_TYPE, KeyFormatType.RAW),
+        Item.structure(Tag.KEY_VALUE, Item.byte_string(Tag.KEY_MATERIAL, bytes(32))),
+        Item.enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES),
+        Item.integer(Tag.CRYPTOGRAPHIC_LENGTH, 256),
+    ),
+)
+with Client.over(LoopBack(handler), Version.V2_1) as server:
+    server.put(unique_identifier="key-1", put_function=PutFunction.NEW, object=key)
+    try:
+        server.put(
+            unique_identifier="key-2",
+            put_function=PutFunction.REPLACE,
+            replaced_unique_identifier="key-1",
+            object=key,
+        )
+    except ServerError as refused:
+        print(value_name(Tag.RESULT_REASON, refused.result_reason), refused.result_message)
+print(list(handler.received))
+```
+
+<!-- python-output: guide#handler -->
+```text
+Permission Denied keys are not replaced here
+['key-1']
+```

@@ -1,0 +1,386 @@
+# How KMIP looks in Python
+
+What a request and a response are made of, and how each piece of KMIP is
+written in Python: fields, identifiers, numbers, bytes, attributes, items
+and the constants of the specification. The task guides use all of it.
+
+| To | Read |
+|---|---|
+| Know what type a field takes and gives | [Fields](#fields) |
+| Name an object | [Identifiers](#identifiers) |
+| Give an object its attributes, or read them | [Attributes](#attributes) |
+| Write or read any structure of KMIP | [Items](#items) |
+| Find a tag, an enumeration value, a mask bit | [Constants](#constants) |
+| Build a request first, send it later | [Requests as objects](#requests-as-objects) |
+| Send a request with more than its fields | [More than the fields: `Call`](#more-than-the-fields-call) |
+| Check and see requests without a server | [Without a server](#without-a-server) |
+| Have mypy check all of it | [Types](#types) |
+
+## Fields
+
+Every operation has a request class and a response class in
+`kmipkit.operations` (`CreateRequest`, `CreateResponse`), generated from
+the same declarations as the Rust and C ones: the fields have the names of
+the specification in snake case, and each class's docstring says what each
+field is. A method of the client takes the request's fields as keyword
+arguments; the response is a frozen dataclass.
+
+| Field of KMIP | In a request | In a response |
+|---|---|---|
+| *Unique Identifier* | `str`, or an `Id` ([below](#identifiers)) | `str` (an `Id` only for the forms that are not text) |
+| A number, an enumeration, a mask | `int`: the enumerations of `kmipkit.constants` are `IntEnum` and `IntFlag`. `0` (or `None` where the field is optional) is "not given". | `int`, or `None` if absent. A plain `int`, not the enumeration: compare with it (`== ObjectType.SYMMETRIC_KEY`) or name it with `value_name`. |
+| A boolean | `bool`, or `None` for "not given" | `bool` or `None` |
+| Text | `str` | `str` or `None` |
+| Bytes (*Data*, *IV/Counter/Nonce*...) | `bytes`, `bytearray` or `memoryview`; *Data* can also be a `DataSource` in a batch ([batches](batches.md#what-one-request-gives-the-next)) | `bytes` or `None` |
+| A date | `int`: seconds since 1970-01-01 UTC | `int` |
+| *Attributes* | `Attributes` | `Attributes` |
+| A structure (*Cryptographic Parameters*, *Revocation Reason*...) | `Item` | `Item` |
+| The object (*Symmetric Key*, *Certificate*...) | `Item` | `Item` |
+| Several of one | any sequence (`list`, `tuple`) | a `tuple` |
+
+Every response also has `raw_ttlv`, `raw_json` and `raw_xml` (the whole
+message as it arrived, in the encoding of the connection; the others are
+`None`), `extensions` (the fields with a vendor's tag) and
+`unread_attributes` (what a lenient client could not read:
+[settings](settings.md#how-the-library-behaves-with-a-server)). None of them
+is in the `repr` of the response.
+
+What a request holds is read when it is sent: the same request can be
+changed and sent again. What a response holds was copied into Python when
+it arrived, so it stays valid after the client is closed.
+
+## Identifiers
+
+Almost every identifier is the text a server returned, given and received
+as a `str`. The other forms the specification allows are made by `Id`:
+
+| Form | Made with | Means |
+|---|---|---|
+| Text | `"5f1c..."` | The object with that identifier. |
+| ID Placeholder | `Id.placeholder()` | In a batch, the object of the request before ([batches](batches.md)). `Id.placeholder(value)` gives another value of the *Unique Identifier* enumeration (`UniqueIdentifier`). |
+| Index | `Id.index(n)` | In a batch, the `n`th identifier of the batch. |
+| Reference | `Id.reference(text)` | KMIP 3.0: a *Reference*. |
+| Name | `Id.name(text)` | KMIP 3.0: the object whose *Name* is the text. |
+
+An `Id` is a frozen dataclass of `kind` (`IdKind.TEXT`,
+`IdKind.REFERENCE`, `IdKind.NAME`, `IdKind.PLACEHOLDER`, `IdKind.INDEX`),
+`text` and `number`. A form the KMIP version of the connection does not
+have is refused before it is sent
+([as here](diagnostics.md#checking-and-seeing-a-request-before-sending-it)).
+Inside an item built by hand, where the library cannot know the version,
+`Item.unique_identifier(tag, text, client.version)` writes an identifier as
+that version does: a Text String before 3.0, an Identifier from 3.0.
+
+## Attributes
+
+`Attributes` is a list of items, each an attribute. Its `add_*` methods
+check that the tag is one the attribute can have with that type, and return
+the list, so that they chain. Whether the KMIP version of the connection has
+the attribute is checked when the request is sent (`InvalidRequest`, with
+`is_not_in_version`).
+
+<!-- python-example: bindings/python/tests/guide.py#attributes -->
+```python
+attributes = (
+    Attributes()
+    .add_enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)
+    .add_integer(Tag.CRYPTOGRAPHIC_LENGTH, 256)
+    .add_mask(Tag.CRYPTOGRAPHIC_USAGE_MASK, CryptographicUsageMask.ENCRYPT)
+    .add_name("backups")
+    .add_text(Tag.OBJECT_GROUP, "finance")
+)
+print(attributes)
+print(len(attributes), Tag.OBJECT_GROUP in attributes, attributes.name)
+group = attributes.get(Tag.OBJECT_GROUP)
+print(group.get_text() if group is not None else None)
+algorithm = attributes.get(Tag.CRYPTOGRAPHIC_ALGORITHM)
+if algorithm is not None:
+    print(value_name(Tag.CRYPTOGRAPHIC_ALGORITHM, algorithm.get_enumeration() or 0))
+```
+
+<!-- python-output: guide#attributes -->
+```text
+<Attributes CRYPTOGRAPHIC_ALGORITHM, CRYPTOGRAPHIC_LENGTH, CRYPTOGRAPHIC_USAGE_MASK, NAME, OBJECT_GROUP>
+5 True backups
+finance
+AES
+```
+
+| Method | Adds an attribute whose value is |
+|---|---|
+| `add_integer(tag, n)` | an Integer (*Cryptographic Length*) |
+| `add_mask(tag, bits)` | a mask (*Cryptographic Usage Mask*, with `CryptographicUsageMask`) |
+| `add_long_integer(tag, n)` | a Long Integer |
+| `add_enumeration(tag, value)` | an Enumeration (*Cryptographic Algorithm*, *Object Type*, *State*) |
+| `add_boolean(tag, flag)` | a Boolean (*Sensitive*, *Extractable*) |
+| `add_text(tag, text)` | a Text String (*Object Group*) |
+| `add_bytes(tag, data)` | a Byte String |
+| `add_date_time(tag, seconds)` | a Date Time (*Activation Date*) |
+| `add_interval(tag, seconds)` | an Interval |
+| `add_name(text, name_type=0)` | the attribute *Name* (an *Uninterpreted Text String* unless `NameType` says otherwise) |
+| `add_item(item)` | any item: a structure (*Cryptographic Parameters*, *Link*, a vendor's attribute) or a value built with `Item` |
+| `add_raw(item)` | any item, sent as it is: not checked against the specification. For what a server accepts that KMIP does not say, and for testing servers. |
+
+`Attributes(*items)` makes a list with copies of the items. What a response
+returns (`client.get_attributes(...).attributes`) reads the same way:
+`len()`, `attributes[i]`, iteration, `tag in attributes`, `get(tag)` (the
+first with that tag, or `None`), `get_all(tag)` and `name` (the text of the
+first *Name*). What is read is a copy: changing it does not change the list.
+
+## Items
+
+An `Item` is a tag, a type and a value, or a structure of items: anything
+the specification defines. It is built with a class method per type and read
+with a getter per type, which returns `None` if the item is not of that
+type.
+
+<!-- python-example: bindings/python/tests/guide.py#items -->
+```python
+parameters = Item.structure(
+    Tag.CRYPTOGRAPHIC_PARAMETERS,
+    Item.enumeration(Tag.PADDING_METHOD, PaddingMethod.PSS),
+    Item.integer(Tag.SALT_LENGTH, 32),
+)
+salt = parameters.child(Tag.SALT_LENGTH)
+print(salt.get_integer() if salt is not None else None)  # 32
+for child in parameters:  # copies of the items inside
+    print(child.tag.name if isinstance(child.tag, Tag) else child.tag, child.value)
+print(parameters.describe())  # names instead of numbers
+as_json = parameters.encode(Encoding.JSON)  # in any of the three encodings
+print(as_json.decode())
+assert Item.decode(as_json, Encoding.JSON) == parameters
+print(mask_describe(Tag.CRYPTOGRAPHIC_USAGE_MASK, 12))
+```
+
+<!-- python-output: guide#items -->
+```text
+32
+PADDING_METHOD 10
+SALT_LENGTH 32
+CryptographicParameters
+  PaddingMethod: PSS
+  SaltLength: 32
+
+{"tag":"CryptographicParameters","value":[{"tag":"PaddingMethod","type":"Enumeration","value":"PSS"},{"tag":"SaltLength","type":"Integer","value":32}]}
+Encrypt | Decrypt
+```
+
+| To build | Use |
+|---|---|
+| A structure, with copies of the items given | `Item.structure(tag, *children)`; `item.add(*children)` adds more and returns the item |
+| Integer, Long Integer, Big Integer | `Item.integer`, `Item.long_integer`, `Item.big_integer` (bytes of the two's complement, or an `int`) |
+| Enumeration, mask, Boolean | `Item.enumeration`, `Item.mask`, `Item.boolean` |
+| Text String, Byte String | `Item.text`, `Item.byte_string` |
+| Date Time, Date Time Extended, Interval | `Item.date_time` (seconds), `Item.date_time_extended` (microseconds), `Item.interval` (seconds) |
+| KMIP 3.0's Identifier, Reference, Name Reference | `Item.identifier`, `Item.reference`, `Item.name_reference` |
+| An object's identifier, typed as a version writes it | `Item.unique_identifier(tag, text, version)` |
+| An item from TTLV, JSON or XML | `Item.decode(data, encoding, naming=None)` |
+
+| To read | Use |
+|---|---|
+| Its tag and type | `item.tag` (a `Tag`, or an `int` for a vendor's), `item.type` (`ItemType`) |
+| A value | `get_integer()`, `get_long_integer()`, `get_enumeration()`, `get_boolean()`, `get_date_time()`, `get_interval()`, `get_text()`, `get_bytes()`; or `value`, whatever the type |
+| What is inside a structure | `len(item)`, `item[i]`, iteration, `child(tag)` (the first directly inside), `children(tag)` (all of them), `find(tag)` (the first at any depth) |
+| The key of an object, whatever its format | `item.key_bytes(version)`: the *Key Material* of a Symmetric Key, a Secret Data, a key in PKCS #8... as long as it is not wrapped |
+| It as text for a person | `item.describe()`: names, and the size instead of every Byte String, Big Integer and password |
+| It encoded | `item.encode(encoding, naming=None)`: TTLV, or the UTF-8 text of JSON or XML |
+
+- What is read from an item (`item[0]`, `child`, `find`, iterating) is a
+  copy: changing it does not change its parent, and the reverse.
+  `item.clone()`, `copy.copy` and `copy.deepcopy` give a copy too.
+- `==` compares tag, type and value all the way down. Items are not
+  hashable.
+- An item is always true (`if parent.child(tag):` means "if there is
+  one"), even a structure with nothing in it.
+- `repr(item)` shows its tag and type, never its value
+  (`<Item SYMMETRIC_KEY Structure of 1>`).
+- `Naming(vendors=..., vendor_names=..., hexadecimal_enumerations=...)`
+  says, for `decode` and `encode` in JSON and XML, which vendors' names are
+  understood, whether their items are written by name, and whether
+  enumerations are written in hexadecimal ([vendors](../vendors.md#json-and-xml)).
+
+`Item()` itself raises `TypeError`: items are made by the class methods.
+
+## Constants
+
+`kmipkit.constants` has every number of KMIP 2.0, 2.1 and 3.0, from the
+tables of the specification (`spec/` in the repository), named as the
+specification names them:
+
+- `Tag`: every tag (`Tag.CRYPTOGRAPHIC_ALGORITHM`).
+- An `IntEnum` per enumeration: `AdjustmentType`, `AlternativeNameType`,
+  `AsynchronousIndicator`, `AttestationType`,
+  `BatchErrorContinuationOption`, `BlockCipherMode`, `CancellationResult`,
+  `CertificateRequestType`, `CertificateType`, `ClientRegistrationMethod`,
+  `CredentialType`, `CryptographicAlgorithm`, `Data`,
+  `DeactivationReasonCode`, `DerivationMethod`, `DestroyAction`,
+  `DigitalSignatureAlgorithm`, `DrbgAlgorithm`, `EncodingOption`,
+  `EndpointRole`, `Ephemeral`, `Fips186Variation`, `HashingAlgorithm`,
+  `InteropFunction`, `ItemType`, `KemAlgorithm`, `KeyCompressionType`,
+  `KeyFormatType`, `KeyRoleType`, `KeyValueLocationType`, `KeyWrapType`,
+  `LinkType`, `MaskGenerator`, `NameType`, `NistKeyType`, `ObjectClass`,
+  `ObjectGroupMember`, `ObjectType`, `Operation`, `OtpAlgorithm`,
+  `PaddingMethod`, `ProcessingStage`, `ProfileName`, `ProtectionLevel`,
+  `PutFunction`, `QueryFunction`, `RecommendedCurve`, `ResultReason`,
+  `ResultStatus`, `RevocationReasonCode`, `RngAlgorithm`, `RngMode`,
+  `RotateNameType`, `SecretDataType`, `ShreddingAlgorithm`,
+  `SplitKeyMethod`, `SplitKeyPolynomial`, `State`, `TicketType`,
+  `UniqueIdentifier`, `UnwrapMode`, `UsageLimitsUnit`,
+  `ValidationAuthorityType`, `ValidationType`, `ValidityIndicator`,
+  `WrappingMethod`.
+- An `IntFlag` per mask: `CryptographicUsageMask`, `ObjectClassMask`,
+  `ProtectionStorageMask`, `StorageStatusMask`.
+- `TAG_EXTENSION_FIRST` and `TAG_EXTENSION_LAST` (`0x540000` to
+  `0x54FFFF`, the tags KMIP leaves to extensions) and
+  `ENUMERATION_EXTENSION_FIRST` (`0x80000000`, where values of extensions
+  start).
+
+A version of KMIP may lack a value an enumeration has in another: the
+library checks it when the request is sent ([versioning](../versioning.md)).
+
+And the numbers of the library itself:
+
+| Enumeration | Members | Used by |
+|---|---|---|
+| `Status` | `Status.OK`, `Status.CONFIGURATION`, `Status.CONNECTION`, `Status.TIMEOUT`, `Status.TLS`, `Status.INVALID_REQUEST`, `Status.INVALID_RESPONSE`, `Status.SERVER`, `Status.PENDING`, `Status.NOT_PERFORMED`, `Status.POOL_TIMEOUT`, `Status.NO_COMMON_VERSION`, `Status.HTTP`, `Status.INVALID_ARGUMENT`, `Status.INTERNAL` | `KmipError.kind` ([exceptions](errors.md)) |
+| `Version` | `Version.V2_0`, `Version.V2_1`, `Version.V3_0`: the major in the high byte, the minor in the low (`0x0201`) | `Options.versions`, `Client.version` |
+| `Encoding` | `Encoding.TTLV`, `Encoding.JSON`, `Encoding.XML` | `Options.encoding`, `Item.encode` |
+| `TlsVersion` | `TlsVersion.TLS_1_2`, `TlsVersion.TLS_1_3` | `Options.minimum_tls_version` |
+| `Connection` | `Connection.PERSISTENT`, `Connection.PER_REQUEST` | `Options.connection` |
+| `EnumerationNames` | `EnumerationNames.BY_NAME`, `EnumerationNames.HEXADECIMAL` | `Options.enumeration_names` |
+| `ExtensionNames` | `ExtensionNames.BY_NAME`, `ExtensionNames.HEXADECIMAL` | `Options.extension_names` |
+| `UnreadableAttributes` | `UnreadableAttributes.FAIL`, `UnreadableAttributes.KEEP` | `Options.unreadable_attributes` |
+| `EventKind` | `EventKind.REQUEST`, `EventKind.RESPONSE`, `EventKind.RECONNECTING`, `EventKind.RETRYING`, `EventKind.FAILED` | `Event.kind` ([diagnostics](diagnostics.md#a-trace-of-every-exchange)) |
+| `ServeEnd` | `ServeEnd.CLOSED`, `ServeEnd.ROLES_RESTORED` | what `serve` returns ([answering the server](server-requests.md)) |
+| `IdKind` | `IdKind.TEXT`, `IdKind.REFERENCE`, `IdKind.NAME`, `IdKind.PLACEHOLDER`, `IdKind.INDEX` | `Id.kind` |
+| `DataKind` | `DataKind.BYTES`, `DataKind.OUTPUT_OF`, `DataKind.INDEX` | `DataSource.kind` |
+
+Names at run time, from the library's tables:
+
+| Function | Gives |
+|---|---|
+| `tag_name(tag)` | The name of a tag in the specification (`"Unique Identifier"`), or `None`. |
+| `value_name(tag, value)` | The name of a value of the enumeration the tag holds (`"Active"` for `Tag.STATE`, `State.ACTIVE`), or of one bit of its mask; `None` if not defined. |
+| `mask_describe(tag, bits)` | The bits of a mask by name, joined with `" \| "`. |
+| `tag_in_version(tag, version)` | Whether the specification of that version defines the tag. |
+| `status_name(status)` | The name of a `Status` (`"TIMEOUT"`). |
+| `library_version()` | The version of the native library. |
+
+A vendor's tags and values are in `kmipkit.vendors` ([vendors](vendors.md)).
+
+## Requests as objects
+
+A method of the client builds the request from its arguments and calls
+`send`. The request can be built first, to keep, check, show, batch or send
+later:
+
+```python
+from kmipkit import operations
+from kmipkit.constants import KeyFormatType
+
+request = operations.GetRequest(unique_identifier=key, key_format_type=KeyFormatType.RAW)
+client.validate_request(request)          # raises what send would; sends nothing
+print(client.preview_request(request))    # the message, without its secrets; sends nothing
+got = client.send(request)                # a GetResponse
+payload = client.send_raw(request)        # the payload of the response as an Item, not read
+```
+
+| Method of `Client` | Does |
+|---|---|
+| `send(request, call=None)` | Sends any request and returns its response, typed as the request's (`GetRequest` gives `GetResponse`). |
+| `send_raw(request, call=None)` | Sends it and returns the payload of the response as an `Item`, without reading it: to see what a server that does not follow KMIP answered. |
+| `validate_request(request, call=None)` | Every check `send` makes before sending, and nothing sent ([diagnostics](diagnostics.md#checking-and-seeing-a-request-before-sending-it)). |
+| `preview_request(request, call=None)` | The whole message as text, without the values that may be secret. Nothing sent. |
+
+`kmipkit.operations.REQUESTS` maps the number of every operation
+(`Operation.GET`) to its request class, and every request class has its
+operation as `OPERATION`.
+
+## More than the fields: `Call`
+
+`Call` says what a request is sent with besides its own fields; every
+method of an operation takes it as `call=`:
+
+```python
+from kmipkit import Call, Item, Pending
+from kmipkit.constants import AsynchronousIndicator
+
+
+def destroy_later(vendor_field: Item) -> None:
+    call = Call(
+        asynchronous=AsynchronousIndicator.OPTIONAL,  # the server may do it later
+        extensions=[vendor_field],                    # a vendor's fields, after the request's
+        values_as_given=True,                         # enumerations sent unchecked
+    )
+    try:
+        client.destroy(unique_identifier=key, call=call)
+    except Pending as pending:
+        client.poll(asynchronous_correlation_value=pending.correlation_value)
+```
+
+| Field | Default | Says |
+|---|---|---|
+| `asynchronous` | `0`: nothing, which a server takes as Prohibited | Whether the server may answer later (`AsynchronousIndicator`); an answer left pending raises `Pending` ([batches](batches.md#a-server-that-answers-later)). |
+| `extensions` | none | Items with a vendor's tag, sent after the fields of the request ([vendors](vendors.md)). |
+| `values_as_given` | `False` | Send enumeration values as the numbers given, without checking that the KMIP version in use defines them. |
+
+## Without a server
+
+`Client.over(transport, version)` makes a client that hands each message to
+an object of the program's ([connecting](connecting.md#a-transport-of-your-own)).
+Over one that sends nothing, every request of every operation can be
+validated and previewed in any version: for tests, and for seeing what a
+request will look like before a server is at hand.
+
+<!-- python-example: bindings/python/tests/guide.py#offline -->
+```python
+# A client over a transport that sends nothing: every request can be
+# validated and previewed in the version given, without a server.
+client = Client.over(Recorder(), Version.V2_1)
+parameters = Item.structure(
+    Tag.CRYPTOGRAPHIC_PARAMETERS,
+    Item.enumeration(Tag.BLOCK_CIPHER_MODE, BlockCipherMode.GCM),
+)
+encrypt = operations.EncryptRequest(
+    unique_identifier="key-1",
+    cryptographic_parameters=parameters,
+    data=b"the data",
+)
+client.validate_request(encrypt)
+print(client.preview_request(encrypt))
+client.close()
+```
+
+<!-- python-output: guide#offline -->
+```text
+RequestMessage
+  RequestHeader
+    ProtocolVersion
+      ProtocolVersionMajor: 2
+      ProtocolVersionMinor: 1
+    BatchCount: 1
+  BatchItem
+    Operation: Encrypt
+    RequestPayload
+      UniqueIdentifier: key-1
+      CryptographicParameters
+        BlockCipherMode: GCM
+      Data: (8 bytes, hidden)
+```
+
+## Types
+
+The package is typed (it ships `py.typed`), and CI runs `mypy --strict`
+over it, its tests and its examples. What mypy sees:
+
+- Every method of an operation has its arguments typed as the fields are
+  (`unique_identifier: str | Id | None`, `data: bytes | bytearray |
+  memoryview | DataSource | None`) and returns its response class.
+- `send(request)` is generic: `Request[_R]` gives `_R`. A batch's
+  `Receipt[_R]` gives `_R` from `BatchResults.get`.
+- Enumerations are typed as `int`, so that a vendor's value or a value of a
+  later version can be given; mypy does not check that a value belongs to
+  the right enumeration. The library does, when the request is sent.
+- Responses are frozen: assigning to a field is a mypy error and a
+  `dataclasses.FrozenInstanceError` at run time; `dataclasses.replace`
+  makes a changed copy.

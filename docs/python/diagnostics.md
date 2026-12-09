@@ -1,0 +1,196 @@
+# Diagnostics
+
+How to find out why something does not work, in the order that usually
+finds it soonest: the exception and its hint, the request checked and seen
+before sending it, a trace of every exchange, and the message as it
+arrived. The same tools in every language are described in
+[diagnostics.md](../diagnostics.md); the first failures people meet, with
+their messages, are in [troubleshooting](troubleshooting.md).
+
+## The exception and its hint
+
+Every `KmipError` says its kind, what happened and, most of the time, what
+may fix it ([exceptions](errors.md#what-a-kmiperror-says)). Read the hint
+first: it names the setting or the method to look at, with its Python name.
+
+## Checking and seeing a request before sending it
+
+`validate_request` makes every check `send` makes and sends nothing:
+whether each field and value exists in the KMIP version of the connection,
+whether the request can be written. `preview_request` gives the whole
+message as text, with its Byte Strings and passwords hidden:
+
+<!-- python-example: bindings/python/tests/guide.py#preview -->
+```python
+request = operations.CreateRequest(
+    object_type=ObjectType.SYMMETRIC_KEY,
+    attributes=aes_attributes().add_name("backups"),
+)
+client.validate_request(request)  # raises what send would, sends nothing
+print(client.preview_request(request))
+```
+
+<!-- python-output: guide#preview -->
+```text
+RequestMessage
+  RequestHeader
+    ProtocolVersion
+      ProtocolVersionMajor: 2
+      ProtocolVersionMinor: 1
+    BatchCount: 1
+  BatchItem
+    Operation: Create
+    RequestPayload
+      ObjectType: SymmetricKey
+      Attributes
+        CryptographicAlgorithm: AES
+        CryptographicLength: 256
+        Name
+          NameValue: backups
+          NameType: UninterpretedTextString
+```
+
+What the version of the connection does not have is refused with
+`is_not_in_version`, before anything is sent:
+
+<!-- python-example: bindings/python/tests/guide.py#not-in-version -->
+```python
+by_name = operations.GetRequest(unique_identifier=Id.name("backups"))
+try:
+    client.validate_request(by_name)
+except KmipError as refused:
+    print(refused)
+    print("nothing was sent:", refused.nothing_was_sent, refused.is_not_in_version)
+```
+
+<!-- python-output: guide#not-in-version -->
+```text
+INVALID_REQUEST: a Name Reference does not exist in KMIP 2.1
+hint: the connection speaks the KMIP version `Client.version` says, agreed with the server when connecting; what the request uses belongs to another.
+nothing was sent: True True
+```
+
+Both work without a server, over a transport that sends nothing
+([requests](requests.md#without-a-server)), and `AsyncPool` has both as
+coroutines.
+
+## A trace of every exchange
+
+`Options(trace=function)`, or `client.set_trace(function)` later, gives the
+function (its type is `kmipkit.Trace`: `Callable[[Event], None]`) an `Event`
+as each thing happens. The package does not log by
+itself: the function decides where the events go. To the standard
+`logging`, for example, with the messages at `DEBUG` and the rest at
+`WARNING`:
+
+<!-- python-example: bindings/python/tests/guide.py#logging -->
+```python
+logging.basicConfig(stream=sys.stdout, format="%(levelname)s %(name)s %(message)s")
+log = logging.getLogger("kms")
+log.setLevel(logging.DEBUG)
+
+def trace(event: Event) -> None:
+    # Messages at DEBUG; reconnections, retries and failures at WARNING.
+    # The text has no key material in it.
+    if event.kind in (EventKind.REQUEST, EventKind.RESPONSE):
+        log.debug("%s", event.text)
+    else:
+        log.warning("%s", event.text)
+
+traced = dataclasses.replace(options, trace=trace)
+with Client(traced) as client, contextlib.suppress(ServerError):  # the trace tells it
+    client.get(unique_identifier="no-such-key")
+```
+
+<!-- python-output: guide#logging -->
+```text
+DEBUG kms kmip: request
+RequestMessage
+  RequestHeader
+    ProtocolVersion
+      ProtocolVersionMajor: 2
+      ProtocolVersionMinor: 1
+    BatchCount: 1
+  BatchItem
+    Operation: Get
+    RequestPayload
+      UniqueIdentifier: no-such-key
+
+DEBUG kms kmip: response after 409.874µs
+ResponseMessage
+  ResponseHeader
+    ProtocolVersion
+      ProtocolVersionMajor: 2
+      ProtocolVersionMinor: 1
+    TimeStamp: 2001-01-01T00:00:00+00:00
+    BatchCount: 1
+  BatchItem
+    Operation: Get
+    ResultStatus: OperationFailed
+    ResultReason: ItemNotFound
+    ResultMessage: no object no-such-key
+
+WARNING kms kmip: failed: the server answered Operation Failed (Item Not Found): no object no-such-key
+kmip: hint: no object has that identifier for this client: `Client.locate` finds objects by name or other attributes.
+```
+
+| `event.kind` | When | Also in the event |
+|---|---|---|
+| `EventKind.REQUEST` | A message is about to be sent. | `message`: the message as text |
+| `EventKind.RESPONSE` | A message arrived. | `message`; `elapsed_us`: how long the server took |
+| `EventKind.RECONNECTING` | The connection is opened again. | `host`, `port` |
+| `EventKind.RETRYING` | A request is sent again after the connection failed. | `attempt`, `attempts`, `error` |
+| `EventKind.FAILED` | A call failed. | `error`, `hint` |
+
+`event.text` is the event in one line, then the message if there is one:
+what the examples above write.
+
+- **What a trace never shows**: every Byte String and Big Integer (keys,
+  plaintext, ciphertext, IVs, signatures) and the passwords of credentials
+  are shown by their size only. Tags, enumeration values, numbers, dates,
+  names and identifiers are shown; if those are sensitive for the program,
+  filter the events.
+- The function runs on the thread that made the call, or on the thread of
+  an `AsyncPool` ([concurrency](concurrency.md#which-thread-runs-your-functions)).
+  It should be quick: the request waits for it.
+- An exception it raises does not reach the call: Python reports it through
+  `sys.unraisablehook` (by default, printed to standard error), and the
+  request goes on.
+- `set_trace(None)` stops tracing. A pool's clients have the pool's trace;
+  `set_trace` on a lent client lasts until it is given back.
+
+## The message as it arrived
+
+Every response keeps the message it was read from, byte for byte:
+`raw_ttlv`, `raw_json` or `raw_xml`, whichever the connection uses (and
+`BatchResults` the same). Unlike a trace, this has everything in it, key
+material included, and it is ordinary `bytes` of Python
+([secrets](safety.md#secrets)). To read a message by eye:
+
+```python
+from kmipkit import Item
+from kmipkit.constants import Encoding, KeyFormatType
+
+got = client.get(unique_identifier=key, key_format_type=KeyFormatType.RAW)
+if got.raw_ttlv is not None:
+    message = Item.decode(got.raw_ttlv, Encoding.TTLV)
+    print(message.describe())                         # Byte Strings hidden
+    print(message.encode(Encoding.XML).decode())      # everything, in KMIP's XML
+```
+
+A response the library refuses to read raises `InvalidResponse` and has no
+response object: the trace has it, since each message is traced before it
+is read. `client.send_raw(request)` returns the payload of a response as an
+item without reading it, for a server that answers what KMIP does not say.
+
+## The versions in use
+
+```python
+import kmipkit
+
+print(kmipkit.__version__, kmipkit.library_version())  # the package, the native library
+```
+
+`kmipkit.__file__` is where the package was imported from;
+`KMIPKIT_LIBRARY` and [how the library is found](install.md#how-the-library-is-found)
+say which native library it loaded.

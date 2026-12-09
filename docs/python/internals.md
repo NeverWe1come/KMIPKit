@@ -1,0 +1,100 @@
+# How the package is made and tested
+
+For a reviewer, and for whoever changes the package. Using it needs none of
+this.
+
+## How it is made
+
+The package is pure Python: `ctypes` calls the C interface of the Rust
+library ([the C guide](../c-abi.md)), and has no dependency outside the
+standard library. Nothing of KMIP is written by hand in it: `cargo xtask
+python` generates five modules of `bindings/python/src/kmipkit` from the C
+headers (which are generated themselves) and the tables of the
+specification.
+
+| Module | What it has | From |
+|---|---|---|
+| `_ffi.py` | The structures, the types of the functions and the signature of every exported function, for `ctypes`. | `crates/kmipkit-ffi/include/*.h` |
+| `constants.py` | `Tag`, every enumeration and mask, and the library's numbers (`Status`, `Encoding`, `Version`...). | `spec/`, `kmipkit.h` |
+| `vendors.py` | A class per vendor. | `vendors/` |
+| `operations.py` | The request and response dataclasses of every operation, and the methods of the client, the asynchronous pool and the batch. | the headers and `crates/kmipkit-ffi/src/generated.rs` |
+| `_names.py` | What Python calls each function, structure, field and constant of the headers, for the messages and hints of the library. | the headers and the modules written by hand |
+
+The generator is `crates/xtask/src/python.rs` and `python_c.rs`;
+`cargo xtask python --check` fails if a generated module is out of date,
+and CI runs it. The rest is written by hand, once for every operation,
+driven by the kind of each field the generated modules declare:
+
+| Module | Does |
+|---|---|
+| `_library.py` | Finds and loads the native library, declares every function from `_ffi.FUNCTIONS`, refuses a library that lacks one. |
+| `_values.py` | Checks each value against its C type before it crosses ([values](safety.md#values)); copies bytes into C buffers and erases them. |
+| `_convert.py` | Converts a request into its C structure and a C response into its dataclass, field by field, from the kind the generated table gives. |
+| `_life.py` | When a native object may be freed: calls in progress counted per thread, closing waits for them, a call from a callback into its own caller refused. |
+| `_core.py` | `Request`, `Response`, `Id`, `DataSource`, `Call`, `Receipt`. |
+| `client.py`, `aio.py`, `batch.py`, `serve.py` | `Client` and `Pool`; `AsyncPool`; `Batch`; `Handler`, `Listener`, `respond`. |
+| `item.py`, `attributes.py` | `Item` and the name functions; `Attributes`. |
+| `errors.py` | `KmipError` and its subclasses, from the library's error; the C names in messages replaced with Python's. |
+
+**How a call goes.** `client.get(unique_identifier=key)` builds a
+`GetRequest`; `_convert` fills a `kmip_get_request` (copying and checking
+every value, the bytes into C buffers kept alive for the call); the call
+releases the GIL while the library sends and waits; the response structure
+is converted into a frozen `GetResponse` (bytes copied into Python, items
+kept as native handles owned by Python), the C response freed (the library
+erases its secrets), and the request's secret buffers zeroed.
+
+**How the asynchronous pool goes.** `await pool.get(...)` hands the C
+request to the library's own thread with a completion function and a
+`Future`; the completion function runs on that thread, converts the
+response, and resolves the future with `loop.call_soon_threadsafe`
+([concurrency](concurrency.md#asyncio-the-asynchronous-pool)).
+
+## The tests
+
+```bash
+cd bindings/python
+uv venv && uv pip install -e . pytest ruff mypy
+.venv/bin/pytest -q          # builds the library and kmipkit-test-server with cargo if needed
+.venv/bin/ruff check . && .venv/bin/ruff format --check . && .venv/bin/mypy
+```
+
+With both already built, `KMIPKIT_LIBRARY` and `KMIPKIT_TEST_SERVER` name
+them and the tests do not call cargo; without cargo and without them, the
+tests that need them are skipped.
+
+| File | Tests |
+|---|---|
+| `tests/test_offline.py` | Every function of the C header is used by the package (or listed with the reason it needs no wrapper); the generated operations match the C structures; items in every type and encoding; attributes, vendors, names; secrets not printed; hints that name what Python has. |
+| `tests/test_server.py` | Against `kmipkit-test-server`, the fake servers the tests of every binding share (`crates/kmipkit-test-server`), over TLS and HTTPS, TTLV and JSON, KMIP 2.1 and 3.0: operations, refusals, batches, the pool from threads, the asynchronous pool, a transport and a handler of Python, a listener. |
+| `tests/test_safety.py` | What must never happen: an item or attribute read before its parent grows, a borrower's trace after the loan, closing under a call in progress (pools, listeners, at the exit of the interpreter), callbacks that use or close their caller, handlers and transports that fail in any way, numbers out of range, secrets printed or left unerased. What could crash runs in a new interpreter. Warnings fail the suite. |
+| `tests/test_docs.py` | This guide: [below](#how-the-guide-is-checked). |
+
+The battery [`verifications/python`](../../verifications/python/README.md)
+runs every check of the Rust battery against a real server, with this
+package.
+
+## How the guide is checked
+
+Every block of Python in `docs/python.md`, `docs/python/*.md`, the
+package's README and the examples' README is checked by
+`tests/test_docs.py`:
+
+| What | How |
+|---|---|
+| A fragment (a ```` ```python ```` block without a marker) | Compiled, then type-checked by mypy (`--check-untyped-defs`, Python 3.10), with the names a page takes as given (`client`, `pool`, `key`, `data`...) declared with their types first. |
+| A block marked `<!-- python-example: path#part -->` | Must be the text of that file, or of the part of it between `# [part]` and `# [/part]`, dedented. The file is a program the tests run, so the code shown has run. |
+| A block marked `<!-- python-output: program#part -->` | Must be what that program printed in the tests (the examples `quickstart`, `batch` and `listener`, and `tests/guide.py`, which has the parts of this guide), against the test server. Compared on Linux, with OpenSSL's file names and line numbers, durations and long numbers left out. |
+| A command in a `bash` block | Every path it names exists. |
+| The public names | Every name the package exports, every member of a class, every enumeration and every member of the library's own enumerations appears in the guide. Every operation has its method, request and response in [the reference](operations.md); every exception and its `Status` in [the exceptions](errors.md). |
+
+`KMIPKIT_WRITE_DOCS=1 pytest tests/test_docs.py` writes the marked blocks
+from the files and the outputs instead of comparing them; the diff is then
+what to review. Windows line endings and paths are normalised before any
+comparison.
+
+## Continuous integration
+
+[`python.yml`](../../.github/workflows/python.yml), on every push to
+`master`, every pull request, and every Monday:
+[install](install.md#where-it-is-tested) has the jobs and systems.

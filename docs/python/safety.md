@@ -1,0 +1,212 @@
+# Safety: closing, native code, values and secrets
+
+What a reviewer asks of a Python package that calls native code: when its
+objects end, what crosses into C and how it is checked, and where secrets
+go. The same questions for the library itself are answered in
+[secrets.md](../secrets.md) and the [C guide](../c-abi.md).
+
+| To know | Read |
+|---|---|
+| When connections end, and what closing waits for | [Closing](#closing) |
+| What runs in native code, and what can crash the process | [Native code](#native-code) |
+| What is refused before it crosses to C | [Values](#values) |
+| What is erased, what `repr` shows, what a log or traceback can show | [Secrets](#secrets) |
+
+## Closing
+
+`Client`, `Pool`, `AsyncPool`, `Listener` and `Connection` hold a native
+object: a connection, its TLS state, a thread. Each is a context manager
+and has `close()`:
+
+```python
+from kmipkit import Client, Pool
+
+with Client(options) as client:       # closed at the end of the block, whatever happens
+    client.discover_versions()
+
+pool = Pool(options, 4)
+try:
+    ...
+finally:
+    pool.close()                      # the same, by hand
+```
+
+- `close()` stops new calls at once (they raise `ValueError: the client is
+  closed`), waits for the calls in progress on other threads, and frees the
+  native object. Closing again does nothing; `client.closed` says whether it
+  is closed.
+- A `Pool` closes the clients it lent (each after the call it is in) before
+  itself. An `AsyncPool` waits for every request in flight
+  ([concurrency](concurrency.md#asyncio-the-asynchronous-pool)).
+- An object nobody closed is closed when the garbage collector takes it,
+  by a `weakref.finalize`, and at the exit of the interpreter. That
+  finalizer waits at most a second for a call in progress (a daemon thread
+  may still be in one at exit); after that the native object is left to
+  the end of the process rather than freed under the call. Closing
+  explicitly is what guarantees that a connection ends when the program
+  says.
+- A function the library is calling (a trace, a transport, a handler)
+  cannot close the object that is calling it: `RuntimeError`.
+- Items, `Attributes` and responses hold no connection: they are freed by
+  the garbage collector like any object, with nothing to close.
+
+## Native code
+
+Every call goes through `ctypes` to the C interface of the library
+(`kmipkit_c`), declared function by function from a table generated with
+the C header ([internals](internals.md)). The library is Rust: a panic
+inside it is caught at the C boundary and becomes an `InternalError`, not
+a crash. What can still end the process is what ends any process with
+native code: a library that is not the one the package was generated for
+(refused when it is loaded, if a function is missing; not detected if a
+signature changed with the same name: the version numbers of the package
+and the library are meant to move together), and a defect in the package
+or the library.
+
+What holds a native object cannot be pickled, since a copy would be an
+address that means nothing once the original is gone or in another
+process: an `Item`, an `Attributes` and a response that holds one refuse
+with `TypeError`; `Client`, `Pool` and the others with `ValueError`. To
+move an item between processes, send `item.encode(Encoding.TTLV)` and
+`Item.decode` it there. Exceptions pickle correctly.
+
+## Values
+
+Every value is checked in Python, before it crosses into C, against the C
+type of the field it goes to; what does not fit is a `TypeError` or a
+`ValueError` naming the field, never a number silently cut short or a text
+silently cut at a zero byte:
+
+<!-- python-example: bindings/python/tests/guide.py#values -->
+```python
+client = Client.over(Recorder(), Version.V2_1)
+mistakes: list[Callable[[], object]] = [
+    lambda: Client(Options(host="kms.example.com", port=70000)),
+    lambda: Item.integer(Tag.CRYPTOGRAPHIC_LENGTH, 2**40),
+    lambda: Item.boolean(Tag.SENSITIVE, "no"),  # type: ignore[arg-type]
+    lambda: Item.byte_string(Tag.KEY_MATERIAL, 32),  # type: ignore[arg-type]
+    lambda: Attributes().add_text(Tag.OBJECT_GROUP, "a\0b"),
+    lambda: client.get(unique_identifier=7),  # type: ignore[arg-type]
+]
+for mistake in mistakes:
+    try:
+        mistake()
+    except (TypeError, ValueError) as error:
+        print(f"{type(error).__name__}: {error}")
+client.close()
+```
+
+<!-- python-output: guide#values -->
+```text
+ValueError: Options.port must be from 0 to 65535, not 70000
+ValueError: an Integer must be from -2147483648 to 2147483647, not 1099511627776
+TypeError: a Boolean is True or False, not str
+TypeError: a Byte String is bytes, bytearray or memoryview, not int
+ValueError: a Text String cannot hold a zero byte
+TypeError: GetRequest.unique_identifier is a str or an Id, not int
+```
+
+| Value | Accepted | Refused |
+|---|---|---|
+| A number | an `int` (an `IntEnum` is one) within the range of its C type | a `bool`, a `float`, out of range |
+| A boolean | `True` or `False` | anything else, `0` and `1` too |
+| A text | a `str` without a zero byte | `bytes`, a zero byte |
+| Bytes | `bytes`, `bytearray`, `memoryview` (contiguous) | `str`, a list of numbers |
+| A path | a `str` or an `os.PathLike` | `bytes` |
+| An identifier | a `str` or an `Id` | a number |
+
+Known exceptions, reported as defects: the numbers given to `tag_name`,
+`value_name`, `Item.encode` and `Item.decode` (the encoding), and
+`Batch.error_continuation` and `Batch.asynchronous` are handed to `ctypes`
+unchecked, which keeps the low 32 bits of a number too large
+(`tag_name(2**32 + Tag.ACTIVATION_DATE)` is `"Activation Date"`) and takes
+`True` as 1. Within range, they behave as documented.
+
+What the library then checks (that a value exists in the version of the
+connection, that a request can be written) raises `InvalidRequest` before
+anything is sent ([diagnostics](diagnostics.md#checking-and-seeing-a-request-before-sending-it)).
+mypy finds most of the type mistakes earlier ([types](requests.md#types)).
+
+## Secrets
+
+### What is erased
+
+Bytes given to the library are copied once into a C buffer, without another
+copy in Python, and handed over; when a field can hold a secret (key
+material, *Data*, `key_pem`, `pkcs12`, passwords inside items), that buffer
+is overwritten with zeros when the call returns. The library erases its own
+copies of every secret when it is done with them, as in every language
+([secrets.md](../secrets.md#what-is-erased-and-when)).
+
+What is in Python's memory is the program's, and Python cannot erase it:
+
+| Python holds | Erased? |
+|---|---|
+| The `bytes` a program passes (`data=b"..."`) | No: an immutable `bytes` cannot be overwritten. Pass a `bytearray` and zero it after the call (`buffer[:] = bytes(len(buffer))`) to leave no copy of the package's. |
+| A `str`: `password`, `pkcs12_password`, `Item.text` | No: neither the `str` nor its UTF-8 copy can be erased. |
+| What a response returns as `bytes` (`DecryptResponse.data`, `key_bytes()`, `get_bytes()`) | No: a new `bytes` object, the program's. The library's copy is erased. |
+| An `Item` (a key in `GetResponse.object`) | Yes: its value lives in the library's memory, erased when the item is collected. Reading it with `get_bytes` or `key_bytes` makes a Python copy. |
+| `raw_ttlv`, `raw_json`, `raw_xml` of a response | No: `bytes`, with everything in the message, key material included. |
+
+### What `repr` shows
+
+The fields that can hold a secret are left out of the `repr` of the
+dataclasses (settings, requests and responses), and an item shows its tag
+and type, never its value:
+
+<!-- python-example: bindings/python/tests/guide.py#repr -->
+```python
+settings = Options(
+    host="kms.example.com",
+    username="backup-job",
+    password="correct horse",
+    pkcs12=b"...the archive...",
+    pkcs12_password="battery staple",
+)
+print(settings)
+```
+
+<!-- python-output: guide#repr -->
+```text
+Options(host='kms.example.com', port=0, ca_file=None, ca_pem=None, certificate_file=None, key_file=None, certificate_pem=None, server_name=None, insecure_skip_verification=False, cipher_list=None, cipher_suites=None, minimum_tls_version=0, https=False, https_path=None, encoding=0, versions=(), timeout_ms=0, connect_timeout_ms=0, max_message_size=0, max_depth=0, pool_wait_ms=0, username='backup-job', vendors=(), extension_names=0, enumeration_names=0, unreadable_attributes=0, retry=None, connection=0, trace=None)
+```
+
+<!-- python-example: bindings/python/tests/guide.py#repr-response -->
+```python
+got = client.get(unique_identifier=identifier, key_format_type=KeyFormatType.RAW)
+print(got)
+print(got.object.describe())
+```
+
+<!-- python-output: guide#repr-response -->
+```text
+GetResponse(object_type=2, unique_identifier='fake-1', object=<Item SYMMETRIC_KEY Structure of 1>)
+SymmetricKey
+  KeyBlock
+    KeyFormatType: Raw
+    KeyValue
+      KeyMaterial: (32 bytes, hidden)
+    CryptographicAlgorithm: AES
+    CryptographicLength: 256
+```
+
+`Attributes` shows the tags it holds. `describe()`, a trace and a preview
+show every Byte String and Big Integer by its size only, and passwords not
+at all ([diagnostics](diagnostics.md#a-trace-of-every-exchange)). The
+raw messages are not in any `repr`.
+
+### In tracebacks and logs
+
+- A `KmipError` holds no key material: the library's messages name tags,
+  values of enumerations and identifiers; the server's *Result Message* is
+  what the server wrote ([exceptions](errors.md#in-a-traceback-and-in-a-log)).
+- A standard traceback shows source lines, not the values of variables.
+  Tools that do show locals (`traceback.TracebackException(...,
+  capture_locals=True)`, some error-reporting services, a debugger) show
+  them through `repr`, so the rules above hold for the package's objects;
+  a program's own `bytes` of a key are shown as they are.
+- The package logs only a handler's unexpected exception
+  ([answering the server](server-requests.md#what-a-handler-does)), with
+  its traceback.
+- `raw_ttlv` and the others, and anything decoded from them with
+  `encode(Encoding.XML)`, are not for a log.

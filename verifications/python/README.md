@@ -9,7 +9,10 @@ server can be compared line by line. What the battery is and how to read its
 report is in [`../README.md`](../README.md).
 
 Its second purpose is to prove the Python package: every check the Rust
-battery makes with the Rust API is made here with the Python one.
+battery makes with the Rust API is made here with the Python one. How the
+package is used is in its guide, [`docs/python.md`](../../docs/python.md);
+how it finds the library named below, in
+[install](../../docs/python/install.md#how-the-library-is-found).
 
 ## Installing
 
@@ -75,6 +78,12 @@ first failure is the one that counts. Code adapted to one server carries an
 ```sh
 .venv/bin/ruff check src && .venv/bin/ruff format --check src && .venv/bin/mypy
 ```
+
+CI (the `checks` and `verifier` jobs of
+[`python.yml`](../../.github/workflows/python.yml)) runs these, installs the
+battery, reads its `--help` and checks that it fails as it should without a
+server. It does not run the battery against a server: that is done by hand,
+below.
 
 ## Tested against
 

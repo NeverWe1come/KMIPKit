@@ -1,0 +1,195 @@
+# Exceptions
+
+Every failure of the library is a `KmipError`, of the subclass of its kind.
+A mistake of the program itself (a value of the wrong type, a client used
+after it was closed) is the usual Python exception instead: `TypeError`,
+`ValueError`, `RuntimeError`, raised before anything crosses into the
+native library.
+
+| To know | Read |
+|---|---|
+| What each exception means, and whether the request reached the server | [The exceptions](#the-exceptions) |
+| What an exception carries | [What a `KmipError` says](#what-a-kmiperror-says) |
+| What the program's own mistakes raise | [The program's mistakes](#the-programs-mistakes) |
+| How it reads in a traceback and in a log | [In a traceback and in a log](#in-a-traceback-and-in-a-log) |
+| What to catch | [What to catch](#what-to-catch) |
+
+## The exceptions
+
+The `kind` of each is a `Status`, the same number in every language and the
+numbered `ErrorKind` of the Rust library ([diagnostics.md](../diagnostics.md)).
+"Reached the server" is what decides whether a request can be sent again
+without thinking.
+
+| Exception | `kind` | Means | Reached the server? |
+|---|---|---|---|
+| `ConfigurationError` | `Status.CONFIGURATION` | A setting cannot be used: a file that is not there, a certificate or key that cannot be read, a cipher list OpenSSL refuses. | No |
+| `ConnectionFailure` | `Status.CONNECTION` | The server cannot be reached (name not found, connection refused), or the connection broke. | `nothing_was_sent` says |
+| `TimeoutFailure` | `Status.TIMEOUT` | The server did not answer in time (`timeout_ms`, `connect_timeout_ms`). | Maybe |
+| `TlsError` | `Status.TLS` | The TLS handshake failed: the server's certificate is not trusted, or not for that name. (Under TLS 1.3 a server refuses the client's certificate after the handshake, so that one is a `ConnectionFailure`: [troubleshooting](troubleshooting.md#the-server-wants-a-client-certificate).) | No |
+| `InvalidRequest` | `Status.INVALID_REQUEST` | The request is not valid KMIP in the version in use (`is_not_in_version`), or uses what the declared product does not have. | No |
+| `InvalidResponse` | `Status.INVALID_RESPONSE` | The answer is not a KMIP response the library can read (`max_message_size`, `max_depth`, an attribute not as KMIP defines it). | Yes: the server may have done what was asked |
+| `ServerError` | `Status.SERVER` | The server refused or failed: `result_reason` says why, `result_message` in its words. | Yes |
+| `Pending` | `Status.PENDING` | Not a failure: the server will do it later; *Poll* with `correlation_value` ([batches](batches.md#a-server-that-answers-later)). | Yes |
+| `NotPerformed` | `Status.NOT_PERFORMED` | In a batch: not done, because an earlier request failed. | Yes, and not done |
+| `PoolTimeout` | `Status.POOL_TIMEOUT` | Every connection of the pool was in use for `pool_wait_ms`. | No |
+| `NoCommonVersion` | `Status.NO_COMMON_VERSION` | The server speaks none of the KMIP versions asked for. | Only *Discover Versions* |
+| `HttpError` | `Status.HTTP` | The HTTPS server answered without a KMIP message: a status other than 200, or what is not HTTP. | Maybe |
+| `InvalidArgument` | `Status.INVALID_ARGUMENT` | The native library was given something it cannot use. The package checks values before they cross, so it is a defect of the package if it happens. | No |
+| `InternalError` | `Status.INTERNAL` | A defect of the native library: it panicked. To report, with the trace. | Maybe |
+
+`Status.OK` is success and is never raised.
+
+## What a `KmipError` says
+
+<!-- python-example: bindings/python/tests/guide.py#server-error -->
+```python
+try:
+    client.get(unique_identifier="no-such-key")
+except ServerError as refused:
+    print(refused)  # the kind, the message, the reason and the hint
+    print(refused.kind.name, refused.result_reason == ResultReason.ITEM_NOT_FOUND)
+    print(refused.result_message)  # the server's own words
+    print("sent:", not refused.nothing_was_sent)
+```
+
+<!-- python-output: guide#server-error -->
+```text
+SERVER: the server answered Operation Failed (Item Not Found): no object no-such-key (result reason: ITEM_NOT_FOUND)
+hint: no object has that identifier for this client: `Client.locate` finds objects by name or other attributes.
+SERVER True
+no object no-such-key
+sent: True
+```
+
+| Attribute | |
+|---|---|
+| `kind` | The `Status`. |
+| `message` | What happened, in English. |
+| `hint` | What may fix it, or `None`. |
+| `result_status`, `result_reason`, `result_message` | The server's *Result Status*, *Result Reason* (`ResultReason`) and *Result Message*: `0`, `0` and `None` if the error is not the server's. |
+| `correlation_value` | For `Pending`, the *Asynchronous Correlation Value*; `b""` otherwise. |
+| `nothing_was_sent` | Whether it is certain that the server received nothing, so that the request can be sent again safely. |
+| `is_connection_failure` | Whether the connection is what failed. |
+| `is_not_in_version` | Whether the request uses what the KMIP version of the connection does not have. |
+
+- `str(error)` is `KIND: message`, the reason if the server gave one, and
+  the hint on a second line. `error.args` is `(message,)`.
+- The messages and hints are written by the library for every language;
+  the names of the C interface in them (`kmip_locate`,
+  `kmip_options.timeout_ms`) are replaced with what Python calls the same
+  thing (`Client.locate`, `Options.timeout_ms`). What the server wrote is
+  never changed. `kmipkit.errors.in_python(text)` does the same to any text
+  of the library.
+- An error can be pickled, with all its attributes: it survives
+  `multiprocessing` and `concurrent.futures.ProcessPoolExecutor`.
+- `KmipError(message, kind=..., ...)` can be raised by a program too (a
+  test double of a client, say); every attribute is a keyword.
+
+## The program's mistakes
+
+What the package refuses before anything crosses into the native library
+([values](safety.md#values)):
+
+<!-- python-example: bindings/python/tests/guide.py#values -->
+```python
+client = Client.over(Recorder(), Version.V2_1)
+mistakes: list[Callable[[], object]] = [
+    lambda: Client(Options(host="kms.example.com", port=70000)),
+    lambda: Item.integer(Tag.CRYPTOGRAPHIC_LENGTH, 2**40),
+    lambda: Item.boolean(Tag.SENSITIVE, "no"),  # type: ignore[arg-type]
+    lambda: Item.byte_string(Tag.KEY_MATERIAL, 32),  # type: ignore[arg-type]
+    lambda: Attributes().add_text(Tag.OBJECT_GROUP, "a\0b"),
+    lambda: client.get(unique_identifier=7),  # type: ignore[arg-type]
+]
+for mistake in mistakes:
+    try:
+        mistake()
+    except (TypeError, ValueError) as error:
+        print(f"{type(error).__name__}: {error}")
+client.close()
+```
+
+<!-- python-output: guide#values -->
+```text
+ValueError: Options.port must be from 0 to 65535, not 70000
+ValueError: an Integer must be from -2147483648 to 2147483647, not 1099511627776
+TypeError: a Boolean is True or False, not str
+TypeError: a Byte String is bytes, bytearray or memoryview, not int
+ValueError: a Text String cannot hold a zero byte
+TypeError: GetRequest.unique_identifier is a str or an Id, not int
+```
+
+And a client used after it was closed:
+
+<!-- python-example: bindings/python/tests/guide.py#closed -->
+```python
+client = Client(options)
+client.close()
+client.close()  # closing again does nothing
+try:
+    client.discover_versions()
+except ValueError as closed:
+    print(f"ValueError: {closed}")
+```
+
+<!-- python-output: guide#closed -->
+```text
+ValueError: the client is closed
+```
+
+| Exception | Raised when |
+|---|---|
+| `TypeError` | A value of the wrong type: a `str` where bytes go, a number where a `bool` goes, an `Item()` built directly. |
+| `ValueError` | A value out of range for its field, a zero byte in a text, an object used after `close()`. |
+| `RuntimeError` | An object used from a function it is calling (a trace, a transport, a handler); an `AsyncPool` closed from its own thread; a library without the asynchronous pool; `load_library` after the library was loaded. |
+| `OSError` | The native library cannot be loaded, or is not the one the package was generated for ([troubleshooting](troubleshooting.md#the-library-is-not-found)). |
+
+## In a traceback and in a log
+
+An error nobody catches ends the program with its type, `str` and hint:
+
+<!-- python-output: guide#traceback -->
+```text
+kmipkit.errors.ServerError: SERVER: the server answered Operation Failed (Item Not Found): no object no-such-key (result reason: ITEM_NOT_FOUND)
+hint: no object has that identifier for this client: `Client.locate` finds objects by name or other attributes.
+```
+
+Nothing in a `KmipError` holds key material: the library's messages name
+tags and identifiers, never values, and the server's *Result Message* is
+what the server chose to write. The arguments of the call that failed are
+not in the exception, and a traceback shows only names and source lines,
+not the values of locals (unless the program logs them with a formatter
+that does: see [secrets](safety.md#in-tracebacks-and-logs)).
+
+The package logs one thing itself: a handler of a server's request that
+raises something other than `Refusal` is logged to the logger `kmipkit` at
+`ERROR`, with its traceback ([answering the server](server-requests.md#what-a-handler-does)).
+Everything else is told to the trace function, if there is one
+([diagnostics](diagnostics.md#a-trace-of-every-exchange)).
+
+## What to catch
+
+```python
+from kmipkit import KmipError, ServerError, TimeoutFailure
+from kmipkit.constants import ResultReason
+
+
+def find_key(identifier: str) -> bytes | None:
+    try:
+        return client.get(unique_identifier=identifier).object.key_bytes(client.version)
+    except ServerError as refused:
+        if refused.result_reason == ResultReason.ITEM_NOT_FOUND:
+            return None
+        raise
+    except TimeoutFailure:
+        # The server may have answered after all; a Get can be asked again.
+        raise
+    except KmipError as error:
+        if error.nothing_was_sent:
+            ...  # safe to send again
+        raise
+```
+
+The library already sends again what only reads, once, after a lost
+connection ([connecting](connecting.md#how-long-to-wait-and-what-happens-when-the-connection-is-lost)).

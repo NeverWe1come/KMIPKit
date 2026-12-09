@@ -302,3 +302,18 @@ def test_every_python_name_of_the_table_exists() -> None:
             owner = getattr(owner, part, None)
     for enumeration in CONSTANT_PREFIXES.values():
         assert hasattr(constants, enumeration), enumeration
+
+
+def test_what_holds_a_native_object_is_not_pickled() -> None:
+    import copy
+    import pickle
+
+    item = Item.text(Tag.NAME_VALUE, "a name")
+    attributes = Attributes(Item.integer(Tag.CRYPTOGRAPHIC_LENGTH, 256))
+    for held in (item, attributes):
+        with pytest.raises(TypeError, match="cannot be pickled"):
+            pickle.dumps(held)
+    # An item copies itself (a clone); a list has no copy of its own.
+    assert copy.deepcopy(item).get_text() == "a name"
+    with pytest.raises(TypeError, match="cannot be pickled"):
+        copy.deepcopy(attributes)
