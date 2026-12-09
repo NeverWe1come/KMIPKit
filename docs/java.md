@@ -31,7 +31,7 @@ static byte[] encryptWithNewKey(ClientOptions options, byte[] data) {
 | **Systems** | 64-bit only. The tests run on Linux x86-64, macOS arm64 and Windows x86-64, with Java 22 and Java 25, on every change ([where it is tested](java/install.md#where-it-is-tested)). |
 | **Brings in** | No Java dependency: the jar uses the module `java.base` and nothing else. One native library, which links to the system's OpenSSL. |
 | **Is not** | Pure Java. A JCA provider or a `KeyStore`: it computes nothing itself, the server does. A KMIP server. |
-| **State** | Version 0.1.0. No release has been made and nothing is on Maven Central: it is built from a clone. Tested against one real server so far ([what was tested](interop.md)). See [stability](java/stability.md). |
+| **State** | Version 0.1.0. No release has been made yet and nothing is on Maven Central: it is built from a clone. Releases are tagged `java-vX.Y.Z`, with a [changelog](../bindings/java/CHANGELOG.md); the jar needs a `kmipkit_c` of the same ABI ([releases](releases.md)). Tested against one real server so far ([what was tested](interop.md)). See [stability](java/stability.md). |
 | **License** | Apache-2.0. |
 
 Using it from another language: [Rust](rust.md), [C](c-abi.md),

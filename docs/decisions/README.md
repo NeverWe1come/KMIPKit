@@ -28,6 +28,7 @@ under the table says so.
 | [0018](0018-errors-have-a-kind-with-a-number.md) | An error has a kind, and the kind has a number | Accepted |
 | [0019](0019-the-c-abi.md) | The C ABI: a function per operation, generated from the Rust source | Accepted |
 | [0020](0020-the-bindings.md) | The bindings: a generated layer and a small runtime over the C ABI | Accepted |
+| [0021](0021-versions-and-releases.md) | Versions and releases: one line per package, an ABI number, tags made by CI | Accepted |
 
 No record has been superseded.
 
@@ -43,7 +44,8 @@ No record has been superseded.
 | What happens to a request when the connection drops? | [0014](0014-connections-reconnect-retry-pool.md) |
 | How are secrets handled in memory? | [0011](0011-erase-secrets-with-zeroize.md) |
 | How do the asynchronous client, C and the other languages relate to the Rust library? | [0007](0007-synchronous-first-io-free-core.md), [0015](0015-async-is-a-second-client.md), [0019](0019-the-c-abi.md), [0020](0020-the-bindings.md) |
-| What is stable? | [0018](0018-errors-have-a-kind-with-a-number.md), [0017](0017-client-decisions-are-settings.md), and [governance](../evaluating/governance.md#stability) |
+| What is stable? | [0018](0018-errors-have-a-kind-with-a-number.md), [0017](0017-client-decisions-are-settings.md), [0021](0021-versions-and-releases.md), and [governance](../evaluating/governance.md#stability) |
+| How are versions numbered, and how is a release made? | [0021](0021-versions-and-releases.md), [releases](../releases.md) |
 | How are changes made and reviewed? | [0009](0009-commit-directly-to-master.md) |
 
 ## Where the repository has moved on

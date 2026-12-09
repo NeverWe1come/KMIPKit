@@ -45,7 +45,7 @@ func encryptWithNewKey(ctx context.Context, options *kmipkit.Options, data []byt
 | **Systems** | 64-bit. The tests run on Linux x86-64 (also with `-race`), macOS arm64 and Windows x86-64, with Go 1.24 and the newest Go, on every change ([where it is tested](go/install.md#where-it-is-tested)). |
 | **Brings in** | No Go module: the package imports the standard library and nothing else. One native library, which links to the system's OpenSSL. |
 | **Is not** | Pure Go: `CGO_ENABLED=0` does not build it ([cgo, what it costs](go/install.md#what-cgo-costs)). A `crypto.Signer` or a `crypto/tls` key store: it computes nothing itself, the server does. A KMIP server. |
-| **State** | Version 0.1.0. No release, no tag: `go get` resolves a pseudo-version of the default branch, and the native library is built from a clone ([installing today](go/install.md#installing-today)). Tested against one real server so far ([what was tested](interop.md)). See [stability](go/stability.md). |
+| **State** | Version 0.1.0 (`kmipkit.ModuleVersion`). No release has been made yet, so no tag: `go get` resolves a pseudo-version of the default branch, and the native library is built from a clone ([installing today](go/install.md#installing-today)). Releases are tagged `bindings/go/vX.Y.Z`, with a [changelog](../bindings/go/CHANGELOG.md); a program needs a `kmipkit_c` of the ABI it was built for ([releases](releases.md)). Tested against one real server so far ([what was tested](interop.md)). See [stability](go/stability.md). |
 | **License** | Apache-2.0. |
 
 Using it from another language: [Rust](rust.md), [C](c-abi.md),

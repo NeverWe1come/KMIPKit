@@ -820,7 +820,28 @@ const char *kmip_tag_name(uint32_t tag);
 bool kmip_tag_in_version(uint32_t tag, uint32_t version);
 
 /**
- * The version of the library (`"0.1.0"`).
+ * The version of the binary interface this header describes. It changes
+ * only when a program compiled against an older header could misbehave
+ * with this library: a function removed or with another signature, a
+ * structure changed other than by a field added at the end of one that
+ * starts with its `size`, a constant of the library that changed its
+ * value. Adding a function, a constant or such a field keeps it. A
+ * program compares it with `kmip_abi_version()` before anything else;
+ * the bindings refuse a library of another ABI. The rule is
+ * docs/decisions/0021-versions-and-releases.md.
+ */
+#define KMIP_ABI_VERSION 1u
+
+/**
+ * The version of the binary interface of the library that is running:
+ * what `KMIP_ABI_VERSION` was when it was built. A program compiled
+ * against a header with another number must not use it.
+ */
+uint32_t kmip_abi_version(void);
+
+/**
+ * The version of the library (`"0.1.0"`), for information: which release
+ * it is. Whether a program can use it is `kmip_abi_version()`.
  */
 const char *kmip_library_version(void);
 

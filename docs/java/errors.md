@@ -126,8 +126,9 @@ only across the C ABI. `INVALID_ARGUMENT` is a mistake of the program;
 ([troubleshooting](troubleshooting.md#what-to-send-in-a-report)).
 
 A number this jar does not know (a kind added by a newer native library)
-is read as `INTERNAL`, and its number is not kept: one more reason to build
-the jar and the native library from the same commit.
+is read as `INTERNAL`, and its number is not kept: one more reason to use
+the native library the jar was generated against (the same commit, or that
+release of `kmipkit_c`), not a newer one, when the kind matters.
 
 ## Exceptions that are not `KmipException`
 
@@ -140,7 +141,7 @@ Java programs expect:
 | `NullPointerException` | A null where a value is required: a null request, null options. |
 | `IllegalArgumentException` | A `timeout` or `connectTimeout` of zero; a port outside 0 to 65535; a negative number or duration in a `Retry`; a `Receipt` given to the results of another batch. |
 | `UnsupportedOperationException` | A function the loaded native library does not have: the library is older than the jar. |
-| `UnsatisfiedLinkError` | The native library cannot be used: it was not found, is not a file, cannot be loaded as a library, is of another version than the jar, or native access is denied ([troubleshooting](troubleshooting.md#unsatisfiedlinkerror-the-library-is-not-found)). Every use of the binding in that JVM throws the same, with the file and the reason. |
+| `UnsatisfiedLinkError` | The native library cannot be used: it was not found, is not a file, cannot be loaded as a library, has another ABI than the jar ([troubleshooting](troubleshooting.md#the-library-has-another-abi)), or native access is denied ([troubleshooting](troubleshooting.md#unsatisfiedlinkerror-the-library-is-not-found)). Every use of the binding in that JVM throws the same, with the file and the reason. |
 
 From an `AsyncPool`, a `KmipException` arrives as the cause of a
 `CompletionException` (`join()`) or an `ExecutionException` (`get()`)

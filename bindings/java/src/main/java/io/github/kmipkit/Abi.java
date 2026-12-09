@@ -69,6 +69,19 @@ public final class Abi {
     public static final int ENCODING_XML = 2;
 
     /**
+     * The version of the binary interface this header describes. It changes
+     * only when a program compiled against an older header could misbehave
+     * with this library: a function removed or with another signature, a
+     * structure changed other than by a field added at the end of one that
+     * starts with its {@code size}, a constant of the library that changed its
+     * value. Adding a function, a constant or such a field keeps it. A
+     * program compares it with {@code kmip_abi_version()} before anything else;
+     * the bindings refuse a library of another ABI. The rule is
+     * docs/decisions/0021-versions-and-releases.md.
+     */
+    public static final int ABI_VERSION = 1;
+
+    /**
      * KMIP 2.0.
      */
     public static final int VERSION_2_0 = 0x0200;

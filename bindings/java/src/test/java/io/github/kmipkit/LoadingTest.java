@@ -93,16 +93,14 @@ class LoadingTest {
     }
 
     @Test
-    void theLibraryIsOfTheVersionOfTheJar() {
-        assertEquals(Library.VERSION, Kmip.libraryVersion());
-        String pom = System.getProperty("kmipkit.version");
-        if (pom != null) {
-            assertEquals(pom, Library.VERSION, "Library.VERSION is the version of pom.xml");
-        }
-        assertNull(Library.versionProblem("0.1.0", "0.1.0"));
-        assertEquals("the KMIPKit library is version 0.2.0, and this jar is version 0.1.0: use the "
-                + "library built from the same commit as the jar, or -Dkmipkit.library.checkVersion=false "
-                + "to use it anyway (docs/java/troubleshooting.md#the-library-is-of-another-version)",
-            Library.versionProblem("0.2.0", "0.1.0"));
+    void theLibraryIsOfTheAbiOfTheJar() {
+        assertEquals(Abi.ABI_VERSION, Kmip.abiVersion());
+        assertTrue(Kmip.libraryVersion().matches("\\d+\\.\\d+\\.\\d+"), Kmip.libraryVersion());
+        assertNull(Library.abiProblem("libkmipkit_c.so", 1, 1));
+        assertEquals("the KMIPKit library /opt/lib/libkmipkit_c.so.2 has ABI 2, and this jar needs "
+                + "ABI 1: use a release of kmipkit_c with ABI 1 (docs/releases.md), or "
+                + "-Dkmipkit.library.checkAbi=false to use it anyway "
+                + "(docs/java/troubleshooting.md#the-library-has-another-abi)",
+            Library.abiProblem("/opt/lib/libkmipkit_c.so.2", 2, 1));
     }
 }

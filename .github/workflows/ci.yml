@@ -40,9 +40,9 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Clippy, with every feature
-        run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+        run: cargo clippy --workspace --all-targets --features kmipkit/tokio --locked -- -D warnings
       - name: Docs
-        run: cargo doc --workspace --no-deps --all-features --locked
+        run: cargo doc --workspace --no-deps --features kmipkit/tokio --locked
         env:
           RUSTDOCFLAGS: -D warnings
       - name: Repository rules
@@ -80,8 +80,10 @@ jobs:
           echo 'OPENSSL_INCLUDE_DIR=C:\Program Files\OpenSSL\include' >> "$GITHUB_ENV"
       - name: Test
         run: cargo test --workspace --locked
-      - name: Test, with every feature
-        run: cargo test --workspace --all-features --locked
+      # Every feature but `vendored-openssl`, which only the release
+      # builds: CI tests against the OpenSSL of each system.
+      - name: Test, with the asynchronous client
+        run: cargo test --workspace --features kmipkit/tokio --locked
 
   c:
     name: C / ${{ matrix.os }}
@@ -149,4 +151,4 @@ jobs:
       - name: Install Rust 1.94
         run: rustup toolchain install 1.94 --profile minimal
       - run: cargo +1.94 build --workspace --locked
-      - run: cargo +1.94 build --workspace --all-features --locked
+      - run: cargo +1.94 build --workspace --features kmipkit/tokio --locked

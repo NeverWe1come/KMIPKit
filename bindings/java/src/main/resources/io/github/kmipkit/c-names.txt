@@ -1271,6 +1271,7 @@ insecure_skip_verification	ClientOptions.insecureSkipVerification
 key_file	ClientOptions.keyFile
 key_passphrase	ClientOptions.keyPassphrase
 key_pem	ClientOptions.keyPem
+kmip_abi_version	Kmip.abiVersion()
 kmip_activate	Client.activate
 kmip_activate_request	ActivateRequest
 kmip_activate_response	ActivateResponse

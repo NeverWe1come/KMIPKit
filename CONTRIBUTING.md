@@ -27,6 +27,7 @@ The task you have probably come for has its own page:
 | Add a check to the verification of a server | [`verifications/README.md`](verifications/README.md#adding-a-check) |
 | Change the C ABI or a binding | [`docs/c-abi.md`](docs/c-abi.md), [`docs/java.md`](docs/java.md), [`docs/python.md`](docs/python.md), [`docs/go.md`](docs/go.md) |
 | Write or run tests | [`docs/testing.md`](docs/testing.md) |
+| Release a package, or change the C ABI | [`docs/releases.md`](docs/releases.md) |
 
 ## What you need
 
@@ -99,6 +100,12 @@ be accepted.
   ([why each](docs/evaluating/supply-chain.md#the-four-that-were-chosen));
   a fifth needs a reason that outweighs what every user then has to
   review, and must pass [`deny.toml`](deny.toml). The bindings have none.
+- **A change says what it changes for users.** A change to a published
+  package (the crate, the C library, Java, Python, Go) adds its line under
+  *Unreleased* in that package's `CHANGELOG.md`, in the same commit. A
+  change that breaks the binary interface of the C library (see
+  [`docs/releases.md`](docs/releases.md#the-abi-of-the-c-library)) says so
+  there, and the next C release gets a new `KMIP_ABI_VERSION`.
 - **Tests are never disabled silently.** No `#[cfg(any())]`, no
   commented-out tests. A known failure is marked
   `#[ignore = "reason and tracking note"]`.
@@ -133,6 +140,35 @@ the oldest Rust supported; checks the dependencies against `deny.toml`
 (`cargo deny check`, if you have
 [cargo-deny](https://github.com/EmbarkStudios/cargo-deny)); and runs the
 fuzzers. See [`docs/testing.md`](docs/testing.md#continuous-integration).
+
+## Releasing
+
+A release is a commit to `master`; CI makes the tag and the GitHub release
+([`docs/releases.md`](docs/releases.md#making-a-release),
+[decision 0021](docs/decisions/0021-versions-and-releases.md)):
+
+1. For each package to release, bump its version by SemVer: MAJOR when a
+   user must change, MINOR when something is added (an operation, a
+   setting, a KMIP version), PATCH for a fix; while it is 0.x, a MINOR may
+   break. The version is in `crates/kmipkit/Cargo.toml`,
+   `crates/kmipkit-ffi/Cargo.toml`, `bindings/java/pom.xml`,
+   `bindings/python/pyproject.toml` with `__version__` in
+   `src/kmipkit/__init__.py`, or `bindings/go/version.go`.
+2. In its `CHANGELOG.md`, move the lines under *Unreleased* to
+   `## [X.Y.Z] - YYYY-MM-DD`, and leave an empty *Unreleased*.
+3. For the C library, if its binary interface broke since its last
+   release, give `KMIP_ABI_VERSION` (in `crates/kmipkit-ffi/src/item.rs`)
+   the next number and run `cargo xtask ffi`, `java`, `python` and `go`.
+   A fix of the core that Python users need is also a PATCH of the Python
+   package, whose wheels carry the library.
+4. `cargo xtask check` (it checks the versions against the changelogs),
+   the local checks above, one commit, push.
+
+When CI, Java, Python, Go and Dependencies pass on that commit,
+`release.yml` tags every package whose version is new and releases it.
+The first release of a package is started by hand:
+`gh workflow run release.yml --ref master -f package=<package> -f publish=true`,
+after a dry run with `publish=false`.
 
 ## Documentation
 

@@ -507,6 +507,11 @@ fn constants(spec: &Spec, declarations: &[Declaration]) -> Result<String, String
         let Declaration::Number { name, value, docs } = declaration else {
             continue;
         };
+        // A number of its own, not of a family: `_ffi.KMIP_ABI_VERSION`,
+        // which `_library.py` compares with the library's.
+        if name == "KMIP_ABI_VERSION" {
+            continue;
+        }
         let (prefix, ..) = LIBRARY_ENUMS
             .iter()
             .filter(|(prefix, ..)| name.starts_with(prefix))

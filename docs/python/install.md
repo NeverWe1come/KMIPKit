@@ -2,8 +2,10 @@
 
 The package `kmipkit` is pure Python; what it calls is a native library,
 `kmipkit_c`, which is the Rust library of this project behind its C ABI.
-Both come from a clone of the repository: nothing is on PyPI, and no wheel
-or prebuilt library is published anywhere.
+Today both come from a clone of the repository: no release has been made
+yet and nothing is on PyPI. The release workflow builds a wheel per
+platform with the library inside ([wheels](#wheels),
+[releases](../releases.md)); none has been published yet.
 
 | To | Read |
 |---|---|
@@ -11,6 +13,7 @@ or prebuilt library is published anywhere.
 | Build the native library | [Building the library](#building-the-library) |
 | Put the package in a project | [Installing the package](#installing-the-package) |
 | Know where the library is looked for, and point at it | [How the library is found](#how-the-library-is-found) |
+| Know which library a package can use | [The package and the library](#the-package-and-the-library) |
 | Ship the library inside the package | [Wheels](#wheels) |
 | Know what is tested | [Where it is tested](#where-it-is-tested) |
 
@@ -83,17 +86,31 @@ What else works, as tested on 2026-12-09:
 | The same with `uv pip install` or as a `uv add` source | no | uv 0.13.13 stops with `fatal: mismatched algorithms: client sha1; server sha256`. |
 | `pip install kmipkit` | no | Nothing is on PyPI. A package of that name there is not this one. |
 
-A version is a commit: note which one your clone is at (`git rev-parse
-HEAD`) and move it on purpose ([stability](stability.md)). The package
-and the library must come from the same commit: the package checks, when it
-loads the library, that every function it declares is there, and refuses a
-library that lacks one (`... has no function kmip_...: it is not the
-KMIPKit library this package was generated for`), or whose version
-(`library_version()`) is not the package's (`... it is version 0.2.0 of the
-KMIPKit library, and this package is version 0.1.0 ...`;
-`load_library(check_version=False)` loads it anyway). Before a first
-release every commit is `0.1.0`, so it cannot tell a library whose
-functions are all there but changed: build both from one clone.
+Until a first release, a version is a commit: note which one your clone
+is at (`git rev-parse HEAD`) and move it on purpose
+([stability](stability.md)).
+
+### The package and the library
+
+The package is generated for one binary interface of the library, its ABI
+(`1` today). When it loads the library, it checks:
+
+- that the library's ABI (`kmip_abi_version()`) is the package's, and
+  refuses one of another (`<file>: it has ABI 2 of the KMIPKit library, and
+  this package needs ABI 1: use a release of kmipkit_c with ABI 1
+  (docs/releases.md), or kmipkit.load_library(check_abi=False) to load it
+  anyway`);
+- that every function it declares is there, and refuses a library that
+  lacks one (`... has no function kmip_...: it is not the KMIPKit library
+  this package was generated for`).
+
+A package and a library work together when they have the same ABI and the
+library is the release the package was generated against, or a newer one
+([releases](../releases.md#the-abi-of-the-c-library)). The versions of the
+two are their own and need not be equal. From a clone, building both from
+the same checkout is the simple way to have that. The check cannot see a
+library that claims the package's ABI and lays out a structure otherwise
+(one built apart from a modified source): build both from one clone.
 
 ## How the library is found
 
@@ -105,12 +122,13 @@ this order, and the first that loads is used:
    else of the package.
 2. The path in the environment variable `KMIPKIT_LIBRARY`.
 3. A copy inside the package, `kmipkit/_lib/` (what a [wheel](#wheels) for
-   one platform would carry).
+   one platform carries).
 4. The system's loader: `ctypes.util.find_library("kmipkit_c")`, then the
-   bare file name (`libkmipkit_c.so` and `libkmipkit_c.so.0`,
-   `libkmipkit_c.dylib`, `kmipkit_c.dll`), which the loader looks for where
-   it always does (`LD_LIBRARY_PATH`, `DYLD_LIBRARY_PATH`, the directories
-   of the system).
+   bare file name (`libkmipkit_c.so` and `libkmipkit_c.so.1`,
+   `libkmipkit_c.dylib` and `libkmipkit_c.1.dylib`, `kmipkit_c.dll`; the
+   number is the package's ABI, the name `make install` gives the library),
+   which the loader looks for where it always does (`LD_LIBRARY_PATH`,
+   `DYLD_LIBRARY_PATH`, the directories of the system).
 
 When none loads, the error says what was tried and why each failed
 ([what that looks like](troubleshooting.md#the-library-is-not-found)).
@@ -135,8 +153,10 @@ print("package", kmipkit.__version__, "library", kmipkit.library_version())
 package 0.1.0 library 0.1.0
 ```
 
-`kmipkit.__version__` is the version of the package, `library_version()`
-that of the library.
+`kmipkit.__version__` is the version of the package (the one in
+`pyproject.toml`), `library_version()` that of the library, and
+`abi_version()` the library's ABI. The two versions are equal here because
+both are at their first, `0.1.0`; they are released apart and need not be.
 
 On Windows, the directory of the library is added to the DLL search path
 (`os.add_dll_directory`) before it is loaded, so that DLLs next to it
@@ -145,15 +165,26 @@ program does.
 
 ## Wheels
 
-None is built or published. The package is laid out for one: a wheel that
-carries the library has it in `src/kmipkit/_lib/` (listed in `.gitignore`)
-when it is built, `hatchling` includes that directory, and step 3 above
-finds it. Tried on 2026-12-09 with `uv build --wheel`, that works, with one
-thing left to whoever builds it: the wheel comes out tagged
-`py3-none-any`, which says it fits every system, while the library inside
-fits one. It has to be given its platform's tag (for example with
-`wheel tags --platform-tag`) before it is shared. No such step exists in
-the repository ([what does not exist](../evaluating/README.md#what-does-not-exist)).
+A wheel for one platform carries the library in `kmipkit/_lib/`, where step
+3 above finds it: `pip install` of the wheel is then all a program needs,
+with no cargo and no OpenSSL to install. The release workflow
+([`release.yml`](../../.github/workflows/release.yml)) builds them for a
+Python release: the sdist (no library), and one wheel per platform, tagged
+`manylinux_2_34_x86_64`, `manylinux_2_34_aarch64`, `macosx_11_0_arm64`,
+`macosx_11_0_x86_64` and `win_amd64`. The library inside each has OpenSSL
+built in, as Python's packaging expects of a wheel
+([OpenSSL in the prebuilt libraries](../releases.md#openssl-in-the-prebuilt-libraries)).
+No release has been made yet, and nothing is on PyPI: once released, a
+wheel is installed from its GitHub release with `pip install <url of the
+wheel>` ([registries](../releases.md#registries)).
+
+A wheel built by hand from the clone works the same way: the library is
+copied to `src/kmipkit/_lib/` (listed in `.gitignore`), and `hatchling`
+includes that directory. `uv build --wheel` then tags the wheel
+`py3-none-any`, which says it fits every system while the library inside
+fits one; the release workflow gives it its platform's tag with
+`wheel tags --platform-tag`, and whoever builds one by hand has to do the
+same before sharing it.
 
 ## Where it is tested
 
@@ -165,6 +196,10 @@ every change and every week:
 | `checks` | Linux | 3.10 | `cargo xtask python --check` (the generated modules are up to date); `ruff check`, `ruff format --check` and `mypy --strict` over the package, its tests and examples, and over the battery. |
 | `test` | Linux, macOS, Windows | 3.10 and 3.15 | The library built with cargo (on Windows, against the runner's OpenSSL, with its DLLs copied next to it); the package installed editable with `uv`; `pytest`: every test of the package, against the test servers. |
 | `verifier` | Linux | 3.10 | The battery of [`verifications/python`](../../verifications/python/README.md) installed, its command line read, and its failure without a server checked. |
+
+For a release, the release workflow also checks the Linux wheels' tags
+with `auditwheel`, and installs the x86-64 one in a fresh virtual
+environment and imports it.
 
 The runners are GitHub's `ubuntu-latest` (x86-64), `macos-latest` (arm64)
 and `windows-latest` (x86-64). What is not tested (other processors, musl,

@@ -9,22 +9,54 @@ and the promises that hold for every language are in
 
 | | Today |
 |---|---|
-| Version | `0.1.0`: `kmip_library_version()`, and `Version` in `kmipkit.pc`. |
-| Releases | None. No tag, no package for any system, no binary to download: the library is built from a clone of the repository ([building](building.md)). |
-| Changelog | None. The history is the commit log. |
-| Compatibility promise | None before a first release: functions, structures and their layout can change from one commit to the next. |
+| Version | `0.1.0`: `kmip_library_version()`, and `Version` in `kmipkit.pc`. Its own line, released as `c-vX.Y.Z` ([releases](../releases.md)). |
+| ABI | `1`: `KMIP_ABI_VERSION` in `kmipkit.h`, `kmip_abi_version()` in the library. |
+| Releases | Built by CI: an archive per platform with the headers, the shared and the static library and `kmipkit.pc`, with checksums, SBOM and provenance ([what a release contains](../releases.md#what-a-release-contains)). None made yet: until then the library is built from a clone ([building](building.md)). No package for a system. |
+| Changelog | [`crates/kmipkit-ffi/CHANGELOG.md`](../../crates/kmipkit-ffi/CHANGELOG.md). |
+| Compatibility promise | The ABI number, below. The API (names, what a function does) may still change in a 0.x MINOR release, and its changelog says how. |
 
-So a version of the library is a commit, and **a program is compiled
-against the headers of the same commit as the library it runs with.**
-Before a first release, nothing checks that for you: a program compiled
-against an older header and run with a newer shared library may misread
-a structure.
+## The ABI number
 
-The shared library that `make install` installs is named
-`libkmipkit_c.so.0.1.0`, and programs look for `libkmipkit_c.so.0` (on
-macOS, `libkmipkit_c.0.dylib`). The `0` is the first number of the
-version. It says nothing yet about compatibility: while there is no
-release, two builds with the same name can differ.
+`KMIP_ABI_VERSION` is the version of the binary interface the header
+describes, and `kmip_abi_version()` that of the library that runs. They
+are integers, and **the number changes only when a program compiled
+against the older header could misbehave with the newer library**: a
+function removed or with another signature, a structure changed other
+than by a field added at the end of one that starts with `size`, a field
+added to a response or to another structure without `size` the program
+allocates, a number of `kmipkit.h` changed. Adding a function, a status, a
+constant or such a field keeps it. The rule in full is in
+[releases](../releases.md#the-abi-of-the-c-library), and the reasons in
+[decision 0021](../decisions/0021-versions-and-releases.md).
+
+A program can check it before anything else:
+
+```c
+if (kmip_abi_version() != KMIP_ABI_VERSION) {
+    fprintf(stderr, "kmipkit_c has ABI %u, this program was built for %u\n",
+            (unsigned)kmip_abi_version(), (unsigned)KMIP_ABI_VERSION);
+    exit(1);
+}
+```
+
+A program of ABI *N* runs with a library of ABI *N* that is the release
+its header came from or newer. An older library of the same ABI may lack
+a function the program calls (the loader refuses to start it) or ignore a
+field it sets.
+
+The installed shared library is named for the ABI: `make install` puts
+the library in `libkmipkit_c.so.1`, which is also its soname, with
+`libkmipkit_c.so` as a link to it (on macOS, `libkmipkit_c.1.dylib`). A
+program linked against it asks the system's loader for
+`libkmipkit_c.so.1`, so it never gets a library of another ABI; two
+releases of one ABI replace each other.
+
+What holds the number: `cargo xtask ffi` writes the interface as a list
+to `crates/kmipkit-ffi/abi.txt` (CI fails if it is not current, so every
+change of the ABI shows in review), and the release of the C library
+fails if that list breaks the one of the last release under the same
+number (`cargo xtask ffi --since`). The Java, Python and Go bindings
+refuse a library of another ABI ([configuration](../configuration.md#loading-the-library-bindings)).
 
 ## What does not change
 
@@ -38,14 +70,15 @@ These are fixed already, and a test or a generator holds each:
 | The header and the library agree | Both are generated from the same Rust source by `cargo xtask ffi`, and CI fails if the committed headers are not what it generates. |
 | The header is valid C99 and C++11 | The tests compile it as C11, C++11 and C++17, with every warning an error. As C99 it was compiled by hand (`-std=c99 -Wpedantic`); no test does it. |
 
-## What is meant to hold from the first release
+## What holds from the first release
 
-[Decision 0019](../decisions/0019-the-c-abi.md) says what the ABI will
-keep once there is a release. It is the plan, not yet a promise:
+What [decision 0019](../decisions/0019-the-c-abi.md) planned, kept by the
+ABI number: within one ABI,
 
-- The numbers of the statuses and of the constants never change.
-- A function keeps its name and its signature.
-- A structure only grows at its end.
+- the numbers of the statuses and of the constants never change;
+- a function keeps its name and its signature;
+- a structure only grows at its end, and only one that starts with `size`
+  (or `kmip_event`, which the library only lends).
 
 ## Written to grow without breaking
 
@@ -74,8 +107,8 @@ header then defines `KMIP_NO_ASYNC`
 
 ## What is not protected today
 
-Four kinds of structure do not have what the ones above have. They are
-the reason the rule "the headers of the same commit" matters:
+Four kinds of structure do not have what the ones above have. A change
+to one of them is a change of the ABI number:
 
 - **A response has no `size`.** The library writes the whole structure
   as it knows it. If a response gains a field, as responses do when KMIP
@@ -86,16 +119,18 @@ the reason the rule "the headers of the same commit" matters:
   have no `size`** either. They cannot grow without breaking programs
   compiled before.
 - **`kmip_event` is read by the program** and filled by the library, so
-  it can grow at its end without harm, as long as programs are not
-  compiled with a newer header than the library they run with.
+  it can grow at its end without harm (and without a new ABI), as long as
+  programs are not compiled with a newer header than the library they run
+  with: the rule "the release of the header or newer".
 - **The `static inline` functions of `kmipkit_operations.h`** are
   compiled into the program. They only call `kmip_send`, `kmip_batch_add`,
   `kmip_batch_get` and `kmip_async_send` with the number of the
   operation, so they do not add to what can break.
 
-There is also no way to ask the library which layout it was built with:
-`kmip_library_version()` gives the version of the library, which is the
-same `0.1.0` at every commit so far.
+Between two commits of `master` the ABI may break more than once before
+the number moves (it moves once per release). A program built from a
+clone is still best compiled against the headers of the same commit as
+the library it runs with.
 
 ## KMIP versions
 
@@ -114,11 +149,10 @@ What is built and tested, and where, is in
 
 Said here so that nobody looks for it:
 
-- A release, a tarball, or a package for a system or for a C package
-  manager (vcpkg, Conan); a CMake package to find the library with
-  (`pkg-config` is what there is).
+- A package for a system or for a C package manager (vcpkg, Conan); a
+  CMake package to find the library with (`pkg-config` is what there
+  is).
 - A symbol version script, or a way to have two versions of the library
   in one process.
-- A deprecation policy, or a list of what changed between two commits
-  other than the commit log.
+- A deprecation policy before 1.0 ([support](../releases.md#what-is-supported)).
 - A C++ wrapper: the header is C, and compiles as C++.

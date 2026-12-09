@@ -7,6 +7,10 @@
 //! What is read is the Rust source of the payloads: the name and type of
 //! each field. So an operation added to the library is in the ABI the next
 //! time this runs, and `--check` (in CI) fails if someone forgot to run it.
+//!
+//! Last, it writes the binary interface the headers describe as a list,
+//! `crates/kmipkit-ffi/abi.txt` (`abi.rs`), and `--since <abi.txt>`
+//! compares the headers with that of an earlier library.
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -88,6 +92,22 @@ pub fn run(root: &Path, check: bool) -> Result<(), String> {
             fs::create_dir_all(dir).map_err(|e| e.to_string())?;
             fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
             println!("wrote {name}");
+        }
+    }
+    // The ABI as a list, read from the headers just written (or, with
+    // `check`, from those on disk, which are then the ones generated).
+    if stale.is_empty() {
+        let path = root.join(crate::abi::FILE);
+        let previous = fs::read_to_string(&path).unwrap_or_default();
+        let surface = crate::abi::surface(root)?;
+        if previous != surface {
+            if check {
+                stale.push(crate::abi::FILE);
+            } else {
+                crate::abi::warn_if_broken(&previous, &surface);
+                fs::write(&path, &surface).map_err(|e| format!("{}: {e}", path.display()))?;
+                println!("wrote {}", crate::abi::FILE);
+            }
         }
     }
     if !stale.is_empty() {

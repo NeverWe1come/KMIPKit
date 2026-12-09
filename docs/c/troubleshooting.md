@@ -25,7 +25,7 @@ hint is often the answer ([what an error says](errors.md#what-an-error-says)).
 | `cannot find -lkmipkit_c`, `undefined reference to 'kmip_send'` | [The linker does not find the library](#the-linker-does-not-find-the-library) |
 | `undefined reference to 'kmip_async_...'` | [A library without the asynchronous pool](#a-library-without-the-asynchronous-pool) |
 | `undefined reference to 'BIO_meth_new'`, `SSL_...`, `pthread_...` | [Linking the static library](#linking-the-static-library) |
-| `error while loading shared libraries: libkmipkit_c.so.0`, `Library not loaded`, `kmipkit_c.dll was not found` | [The program does not find the library when it starts](#the-program-does-not-find-the-library-when-it-starts) |
+| `error while loading shared libraries: libkmipkit_c.so.1`, `Library not loaded`, `kmipkit_c.dll was not found` | [The program does not find the library when it starts](#the-program-does-not-find-the-library-when-it-starts) |
 | `KMIP_STATUS_TLS` with `certificate verify failed` | [The server's certificate is not trusted](#the-servers-certificate-is-not-trusted), [The name in the certificate is not the host](#the-name-in-the-certificate-is-not-the-host) |
 | `KMIP_STATUS_CONNECTION` with `unexpected EOF`, or an alert, right after connecting | [The server does not accept the client](#the-server-does-not-accept-the-client) |
 | `KMIP_STATUS_CONFIGURATION`: `cannot read ...`, `invalid private key` | [The certificate or key files cannot be read](#the-certificate-or-key-files-cannot-be-read) |
@@ -124,11 +124,11 @@ lists them for the system it was installed on
 ### The program does not find the library when it starts
 
 ```text
-./program: error while loading shared libraries: libkmipkit_c.so.0: cannot open shared object file: No such file or directory
+./program: error while loading shared libraries: libkmipkit_c.so.1: cannot open shared object file: No such file or directory
 ```
 
-The program was linked, and the system's loader does not look where the
-library is. `-Wl,-rpath,<directory>` when linking, `sudo ldconfig` after
+The `1` is the ABI the program was built for. The program was linked, and
+the system's loader does not look where the library is. `-Wl,-rpath,<directory>` when linking, `sudo ldconfig` after
 installing into a system prefix, or `LD_LIBRARY_PATH` when running; on
 macOS the message is `Library not loaded` and the variable is
 `DYLD_LIBRARY_PATH`; on Windows `kmipkit_c.dll` goes next to the program or
@@ -386,6 +386,7 @@ Open an issue in the repository with:
 - a trace of the exchange ([diagnostics](diagnostics.md#a-trace-of-every-exchange)):
   it hides keys, data and passwords, but shows names and identifiers, so
   read it before posting it;
-- `kmip_library_version()`, the commit of the clone (`git rev-parse HEAD`),
+- `kmip_library_version()` and `kmip_abi_version()`, the release the
+  library came from or the commit of the clone (`git rev-parse HEAD`),
   `openssl version`, the system and the compiler;
 - the server, its version, and the transport and encoding used.

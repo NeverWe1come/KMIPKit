@@ -2,7 +2,7 @@
 
 Part of the [Rust guide](../rust.md). What can be relied on today, what can
 change, and how to live with that. The project's releases, versions and
-promises that hold for every language are in
+promises that hold for every language are in [releases](../releases.md) and
 [governance](../evaluating/governance.md#releases-and-versions); this page
 is what they mean for a Rust program.
 
@@ -10,14 +10,14 @@ is what they mean for a Rust program.
 
 | | Today |
 |---|---|
-| Version | `0.1.0` in `Cargo.toml`. |
-| Releases | None. No tag, no crate on crates.io, no documentation on docs.rs. |
-| Changelog | None. The history is the commit log. |
-| Compatibility promise | None for the Rust interface before a first release: it can change from one commit to the next. |
+| Version | `0.1.0` in `crates/kmipkit/Cargo.toml`, the crate's own: the C library and the bindings have theirs ([releases](../releases.md#five-packages-five-versions)). |
+| Releases | None made yet. The release workflow builds them, tagged `rust-vX.Y.Z`, with the `.crate` file and an SBOM. Nothing on crates.io (no account yet), no documentation on docs.rs. |
+| Changelog | [`crates/kmipkit/CHANGELOG.md`](../../crates/kmipkit/CHANGELOG.md); what exists is under *Unreleased*. |
+| Compatibility promise | Semantic Versioning by compatibility. While the version is 0.x, a PATCH never breaks and a MINOR may, saying how in the changelog ([what a version number says](../releases.md#what-a-version-number-says)). Between two releases, the interface can change from one commit to the next. |
 
-So a version of `kmipkit` is a commit. A program uses a clone of the
-repository by path ([install](../rust.md#install)), and the commit that
-clone is at is the version it has:
+Until a first release, a version of `kmipkit` is a commit. A program uses a
+clone of the repository by path ([install](../rust.md#install)), and the
+commit that clone is at is the version it has:
 
 ```bash
 git -C ../KMIPKit-Final rev-parse HEAD          # which commit is this
@@ -42,7 +42,7 @@ These are fixed already, and a test or a generator holds each:
 
 ## What can change
 
-Everything else, before a first release: the names of methods and types,
+Everything else, in a MINOR release while the version is 0.x: the names of methods and types,
 what a builder takes, the fields of a response, the variants of an error.
 The shape (a builder, a method per operation, `send`, a response type per
 operation, one `Error` with a kind) is what the examples and the other four
@@ -76,7 +76,7 @@ match error.kind() {
 The other public enums and structs are not marked so
 (`transport::Error`, `protocol::Error`, the request and response types
 with public fields): adding to one of them is a breaking change, and
-before a release it can happen. The enumerations of `kmipkit::spec` grow
+while the version is 0.x a MINOR release can make it. The enumerations of `kmipkit::spec` grow
 when a KMIP version adds values.
 
 ## Features
@@ -107,7 +107,8 @@ failing in the middle of a build.
 ## Moving from one commit to the next
 
 There is no migration guide because there is nothing yet to migrate from.
-Until there are releases and a changelog:
+Once there are releases, the changelog says what a MINOR changed or
+removed. Until then:
 
 1. Stay at a commit, and write down which.
 2. To move, read `git log <old>..<new> -- crates/kmipkit` in the clone: the
@@ -125,9 +126,12 @@ to change ([how](../evaluating/adoption.md#keeping-it-behind-an-interface-of-you
 
 ## What does not exist
 
-- A release, a tag, a crate on crates.io, hosted rustdoc.
-- A changelog, a deprecation policy, or a written promise of semantic
-  versioning. Cargo assumes it of every crate; nothing here states it or
-  checks it yet (no `cargo-semver-checks` or similar in CI).
+- A release or a tag (the release workflow exists; none has been made
+  yet), a crate on crates.io, hosted rustdoc.
+- A deprecation policy before 1.0. From 1.0 on, what is deprecated is said
+  one MINOR before it is removed ([what is supported](../releases.md#what-is-supported)).
+- A check of semantic versioning by a machine: no `cargo-semver-checks` or
+  similar in CI. The rule is written ([releases](../releases.md#what-a-version-number-says));
+  it is kept by review.
 - A long-term-support branch or backports.
 - A policy for raising the minimum Rust version.

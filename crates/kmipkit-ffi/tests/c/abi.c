@@ -123,6 +123,9 @@ static void test_names_and_statuses(void)
     CHECK(!kmip_tag_in_version(0x123456, KMIP_VERSION_2_0));
     CHECK(!kmip_tag_in_version(KMIP_TAG_UNIQUE_IDENTIFIER, 7));
     CHECK(strlen(kmip_library_version()) >= 5);
+    /* The library this program runs with is of the ABI of its header. */
+    CHECK(kmip_abi_version() == KMIP_ABI_VERSION);
+    CHECK(KMIP_ABI_VERSION >= 1);
     CHECK(strcmp(kmip_vendor_product("cosmian"), "Cosmian KMS") == 0);
     CHECK(kmip_vendor_product("no such product") == NULL);
     CHECK(kmip_vendor_product_count() >= 1);

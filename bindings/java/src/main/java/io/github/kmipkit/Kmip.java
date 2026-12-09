@@ -19,12 +19,27 @@ public final class Kmip {
     private Kmip() {}
 
     /**
-     * The version of the library ({@code "0.1.0"}).
+     * The version of the native library ({@code "0.1.0"}), for information:
+     * which release of {@code kmipkit_c} was loaded. Whether this jar can use
+     * it is decided by {@link #abiVersion()}.
      *
      * @return the version
      */
     public static String libraryVersion() {
         return Read.cText(Native.kmip_library_version());
+    }
+
+    /**
+     * The version of the binary interface of the native library that was
+     * loaded. It is {@link Abi#ABI_VERSION}, the one this jar was generated
+     * for: a library of another ABI is refused when it is loaded, unless the
+     * system property {@code kmipkit.library.checkAbi} is {@code false}
+     * (docs/releases.md).
+     *
+     * @return the number
+     */
+    public static int abiVersion() {
+        return Native.kmip_abi_version();
     }
 
     /**

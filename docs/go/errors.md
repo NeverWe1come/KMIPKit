@@ -150,8 +150,9 @@ only across the C ABI. `StatusInvalidArgument` is a mistake of the program;
 `StatusInternal` is a bug to report
 ([troubleshooting](troubleshooting.md#what-to-send-in-a-report)). A number
 this package does not know (a kind added by a newer native library) keeps
-its number and prints as `STATUS 13`: build the package and the native
-library from the same commit.
+its number and prints as `STATUS 13`: build the package against the
+headers of the native library it runs with (the same commit, or that
+release of `kmipkit_c`).
 
 Some of the mistakes of the program, as they read:
 

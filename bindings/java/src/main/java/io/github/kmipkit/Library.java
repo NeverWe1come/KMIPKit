@@ -30,11 +30,14 @@ import java.nio.file.Path;
  *   <li>in the directories of {@code java.library.path}.
  * </ol>
  *
- * <p>The library found must be of the version of this jar ({@link #VERSION}),
- * unless the system property {@value #CHECK_VERSION} is {@code false}.
+ * <p>The library found must have the binary interface this jar was generated
+ * for ({@link Abi#ABI_VERSION}, compared with {@code kmip_abi_version()}),
+ * unless the system property {@value #CHECK_ABI} is {@code false}. Its
+ * version ({@link Kmip#libraryVersion()}) is only information: the jar and
+ * the library are released apart (docs/releases.md).
  *
  * <p>A library that cannot be used (not found, not a library, of another
- * version, native access denied) does not fail the loading of the classes:
+ * ABI, native access denied) does not fail the loading of the classes:
  * every call of a function of it throws an {@link UnsatisfiedLinkError} that
  * says which file and why, the first call and every later one alike.
  */
@@ -47,16 +50,10 @@ final class Library {
     static final String VARIABLE = "KMIPKIT_LIBRARY";
 
     /**
-     * The system property that, {@code false}, lets a library of another
-     * version than the jar's be used.
+     * The system property that, {@code false}, lets a library of another ABI
+     * than the jar's be used.
      */
-    static final String CHECK_VERSION = "kmipkit.library.checkVersion";
-
-    /**
-     * The version of the jar, which the library must have
-     * ({@code kmip_library_version()}): the {@code version} of pom.xml.
-     */
-    static final String VERSION = "0.1.0";
+    static final String CHECK_ABI = "kmipkit.library.checkAbi";
 
     /** The name of the library, without what each system adds to it. */
     static final String NAME = "kmipkit_c";
@@ -85,9 +82,10 @@ final class Library {
         SymbolLookup lookup = null;
         UnsatisfiedLinkError failure = null;
         try {
-            lookup = lookup();
-            String problem = Boolean.parseBoolean(System.getProperty(CHECK_VERSION, "true"))
-                ? versionProblem(lookup) : null;
+            String[] file = new String[1];
+            lookup = lookup(file);
+            String problem = Boolean.parseBoolean(System.getProperty(CHECK_ABI, "true"))
+                ? abiProblem(lookup, file[0]) : null;
             if (problem != null) {
                 lookup = null;
                 failure = new UnsatisfiedLinkError(problem);
@@ -110,7 +108,8 @@ final class Library {
 
     private Library() {}
 
-    private static SymbolLookup lookup() {
+    /** The library, and in {@code file[0]} what to call it in a message. */
+    private static SymbolLookup lookup(String[] file) {
         // The layouts of the ABI are those of a 64-bit system: a size_t is a
         // long, as on every system the JDK's foreign function support runs on.
         MemoryLayout size = LINKER.canonicalLayouts().get("size_t");
@@ -128,13 +127,16 @@ final class Library {
             if (!Files.isRegularFile(path)) {
                 throw new UnsatisfiedLinkError(from + " names " + path + ", which is not a file");
             }
+            file[0] = path.toString();
             return open(path, from);
         }
         try {
+            file[0] = System.mapLibraryName(NAME) + " (found by the system's loader)";
             return SymbolLookup.libraryLookup(System.mapLibraryName(NAME), Arena.global());
         } catch (IllegalArgumentException notFound) {
             try {
                 System.loadLibrary(NAME);
+                file[0] = System.mapLibraryName(NAME) + " (found in java.library.path)";
                 return SymbolLookup.loaderLookup();
             } catch (UnsatisfiedLinkError alsoNotFound) {
                 UnsatisfiedLinkError error = new UnsatisfiedLinkError(
@@ -176,37 +178,37 @@ final class Library {
         }
     }
 
-    /** Why the library is not of the version of the jar, or null. */
-    private static String versionProblem(SymbolLookup lookup) {
-        MemorySegment function = lookup.find("kmip_library_version").orElse(null);
+    /** Why the library, in {@code file}, is not of the ABI of the jar, or null. */
+    private static String abiProblem(SymbolLookup lookup, String file) {
+        MemorySegment function = lookup.find("kmip_abi_version").orElse(null);
         if (function == null) {
-            return "the library found has no function kmip_library_version: it is not the "
-                + "KMIPKit library";
+            return "the library " + file + " has no function kmip_abi_version: it is not the "
+                + "KMIPKit library, or one older than this jar can use (it needs ABI "
+                + Abi.ABI_VERSION + ")";
         }
-        String version;
+        int found;
         try {
-            MemorySegment text = (MemorySegment) LINKER
-                .downcallHandle(function, FunctionDescriptor.of(ValueLayout.ADDRESS))
+            found = (int) LINKER
+                .downcallHandle(function, FunctionDescriptor.of(ValueLayout.JAVA_INT))
                 .invokeExact();
-            version = text.equals(MemorySegment.NULL)
-                ? "unknown" : text.reinterpret(Long.MAX_VALUE).getString(0);
         } catch (Throwable failure) {
             throw rethrow(failure);
         }
-        return versionProblem(version, VERSION);
+        return abiProblem(file, found, Abi.ABI_VERSION);
     }
 
     /**
-     * Why a library of {@code version} cannot be used by a jar of
-     * {@code expected}, or null if it can.
+     * Why the library in {@code file}, of ABI {@code found}, cannot be used by
+     * a jar generated for ABI {@code expected}, or null if it can.
      */
-    static String versionProblem(String version, String expected) {
-        if (version.equals(expected)) {
+    static String abiProblem(String file, int found, int expected) {
+        if (found == expected) {
             return null;
         }
-        return "the KMIPKit library is version " + version + ", and this jar is version " + expected
-            + ": use the library built from the same commit as the jar, or -D" + CHECK_VERSION
-            + "=false to use it anyway (docs/java/troubleshooting.md#the-library-is-of-another-version)";
+        return "the KMIPKit library " + file + " has ABI " + found + ", and this jar needs ABI "
+            + expected + ": use a release of kmipkit_c with ABI " + expected
+            + " (docs/releases.md), or -D" + CHECK_ABI + "=false to use it anyway "
+            + "(docs/java/troubleshooting.md#the-library-has-another-abi)";
     }
 
     /** What every use of a library that cannot be used throws: a new one each time. */

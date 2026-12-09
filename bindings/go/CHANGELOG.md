@@ -1,0 +1,33 @@
+# Changelog: the Go module
+
+All notable changes to the Go module `github.com/NeverWe1come/KMIPKit-Final/bindings/go` are written here. The format is
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version
+follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html) by
+compatibility: MAJOR when a program that uses it has to change, MINOR when
+something is added (an operation, a setting, a KMIP version), PATCH for a
+fix. While the version is 0.x, a MINOR version may break.
+
+A change to the module adds a line under **Unreleased** in the same commit. A
+release moves those lines under a heading with its version and date, and
+bumps the version in `version.go` (`ModuleVersion`); the tag `bindings/go/vX.Y.Z` and the GitHub release are
+then made by the release workflow ([docs/releases.md](../../docs/releases.md)).
+
+The module is compiled against the headers of the C library and runs with
+its shared library: the notes of each release say which release of
+`kmipkit_c` (and which ABI) it needs.
+
+## [Unreleased]
+
+The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
+
+### Added
+
+- Every operation, setting and feature of the C library through cgo:
+  typed requests and responses, clients, pools, the asynchronous pool,
+  batches, items, listeners; contexts and goroutines.
+- Linking with pkg-config, or with `CGO_CFLAGS` and `CGO_LDFLAGS` (tag
+  `kmipkit_manual`); without the asynchronous pool (tag
+  `kmipkit_no_async`).
+- A program built for one ABI stops when it starts with a library of
+  another, saying which file it loaded and both numbers.
+- `ABI`, `ABIVersion()`, `LibraryVersion()` and `ModuleVersion`.

@@ -21,7 +21,7 @@ let encrypted = client.encrypt(&key, b"the data").send()?;
 | **Systems** | Linux, macOS and Windows: the tests run on the three on every change ([where it is tested](platforms.md#where-it-is-tested)). |
 | **Brings in** | Four crates and what they need: `openssl`, `zeroize`, `serde_json` (JSON) and `roxmltree` (XML). With the feature `tokio`, also `tokio` and `tokio-openssl`. |
 | **Is not** | A KMIP server or proxy, a key store, or a cryptography library: it computes nothing itself; the server does. |
-| **State** | Version 0.1.0. No release has been made and the crate is not on crates.io. Tested against one real server so far ([what was tested](interop.md)). See [stability](rust/stability.md). |
+| **State** | Version 0.1.0. No release has been made yet and the crate is not on crates.io; releases are tagged `rust-vX.Y.Z`, with a [changelog](../crates/kmipkit/CHANGELOG.md) ([releases](releases.md)). Tested against one real server so far ([what was tested](interop.md)). See [stability](rust/stability.md). |
 | **License** | Apache-2.0. |
 
 Using it from C, Java, Python or Go: [c-abi.md](c-abi.md),
@@ -49,8 +49,10 @@ not work today. The repository uses Git's SHA-256 object format, which
 cargo cannot fetch: it stops with `unknown object format 'sha256'` (seen
 with cargo 1.100). Cloning needs Git 2.29 or later for the same reason.
 
-A version is a commit: note which one your clone is at (`git rev-parse
-HEAD`) and move it on purpose ([stability](rust/stability.md)).
+Until a first release, a version is a commit: note which one your clone
+is at (`git rev-parse HEAD`) and move it on purpose
+([stability](rust/stability.md)). Once the crate is released, its tag
+`rust-vX.Y.Z` can be checked out instead ([releases](releases.md)).
 
 The build needs Rust 1.94 or later, OpenSSL 3.0 or later with its headers,
 and a C compiler. [platforms.md](platforms.md) says what that is on each

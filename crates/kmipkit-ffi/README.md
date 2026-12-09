@@ -23,8 +23,12 @@ request structure in, a response structure out, a `kmip_status` back.
 
 ## State
 
-Version 0.1.0. **No release has been made**: there is no package and no
-prebuilt binary, and the ABI may change from one commit to the next
+Version 0.1.0, ABI 1 (`KMIP_ABI_VERSION`, `kmip_abi_version()`). **No
+release has been made yet**: there is no package and no prebuilt binary so
+far. Releases are tagged `c-vX.Y.Z` and carry an archive per platform,
+built by CI ([releases](../../docs/releases.md)); what changes is in the
+[changelog](CHANGELOG.md). The ABI number changes only when a program built
+against an older header could no longer use the library
 ([stability](../../docs/c/stability.md)). Tested against one real server so
 far, Cosmian KMS 5.30.0 ([interop](../../docs/interop.md)). It has one
 maintainer.
@@ -54,8 +58,11 @@ cc -std=c11 program.c $(pkg-config --cflags --libs kmipkit) -Wl,-rpath,$HOME/.lo
 ```
 
 The `Makefile` of this directory builds the library for release with cargo
-and installs the headers, `libkmipkit_c.so.0.1.0` (`.dylib` on macOS) with
-its links, `libkmipkit_c.a` and `kmipkit.pc`. Its variables, static linking,
+and installs the headers, `libkmipkit_c.so.1` (named for the ABI;
+`libkmipkit_c.1.dylib` on macOS) with the link `libkmipkit_c.so`,
+`libkmipkit_c.a` and `kmipkit.pc`; `make dist` makes the same as a tree
+that can be moved, and `FEATURES="async vendored-openssl"` builds OpenSSL
+into the library. Its variables, static linking,
 Windows (where `cargo build` and CMake are the way) and building without
 the asynchronous pool: [building, installing and
 linking](../../docs/c/building.md).

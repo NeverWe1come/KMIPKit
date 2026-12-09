@@ -2,6 +2,7 @@
 
 What can be relied on today, and what can change. The project's releases
 and the promises that hold for every language are in
+[releases](../releases.md) and
 [governance](../evaluating/governance.md#releases-and-versions); the C
 interface the package is built on has its own page,
 [C stability](../c/stability.md), and everything said there holds here.
@@ -10,27 +11,34 @@ interface the package is built on has its own page,
 
 | | Today |
 |---|---|
-| Version | `0.1.0`: `kmipkit.__version__`, and `version` in `pyproject.toml`. The native library says `0.1.0` too (`kmipkit.library_version()`), at every commit so far. |
-| Releases | None. Nothing on PyPI, no wheel to download: the package is installed from a clone, with the library built from the same clone ([install](install.md)). |
+| Version | `0.1.0`: `kmipkit.__version__`, and `version` in `pyproject.toml` (`cargo xtask check` fails if they differ). The package's own: the native library has its own version (`kmipkit.library_version()`, `0.1.0` today) and its ABI (`kmipkit.abi_version()`, `1`). |
+| Releases | None made yet. The release workflow builds them, tagged `python-vX.Y.Z`: the sdist, and a wheel per platform with the library inside ([releases](../releases.md#what-a-release-contains)). Nothing on PyPI (no account yet): today the package is installed from a clone, with the library built from the same clone ([install](install.md)). |
 | Classifier | `Development Status :: 3 - Alpha`. |
-| Changelog | None. The history is the commit log. |
-| Compatibility promise | None before a first release: names, signatures and behaviour can change from one commit to the next. |
+| Changelog | [`bindings/python/CHANGELOG.md`](../../bindings/python/CHANGELOG.md); what exists is under *Unreleased*. |
+| Compatibility promise | Semantic Versioning by compatibility. While the version is 0.x, a PATCH never breaks and a MINOR may, saying how in the changelog ([what a version number says](../releases.md#what-a-version-number-says)). Between two releases, names, signatures and behaviour can change from one commit to the next. |
 | Maintainers | One. |
 
-## The package and the library come from the same commit
+## The package and the library
 
 The package describes every function and structure of the native library
 to `ctypes` from a table generated from the C headers
-([internals](internals.md#how-it-is-made)). When it loads a library, it
-checks that every function it declares is there and that its version is
-the package's, and refuses a library that lacks one or is of another
-version (`load_library(check_version=False)` takes it anyway). Every
-commit is `0.1.0` for now, so the version does not tell two commits
-apart, and nothing can check the layout of the structures: a library
-built from another commit, whose structures gained or lost a field, loads
-and then reads or writes memory wrongly. Until there is a release with a
-compatibility promise, **install the package and build the library from
-the same checkout**, and rebuild both together.
+([internals](internals.md#how-it-is-made)), for one binary interface of
+the library, its ABI (`kmipkit._ffi.KMIP_ABI_VERSION`, `1`). When it loads
+a library, it checks that its ABI (`kmip_abi_version()`) is the package's
+and that every function it declares is there, and refuses a library of
+another ABI or that lacks one (`load_library(check_abi=False)` takes a
+library of another ABI anyway;
+[troubleshooting](troubleshooting.md#the-library-is-not-found)).
+
+A package and a library work together when they have the same ABI and the
+library is the release the package was generated against, or a newer one
+([releases](../releases.md#the-abi-of-the-c-library)). A wheel of a
+release carries such a library inside it. From a clone, **install the
+package and build the library from the same checkout**, and rebuild both
+together: that is still the simple way to have it. A library that claims
+the package's ABI and lays out a structure otherwise (built apart from a
+modified source, or loaded with the check turned off) loads and then
+reads or writes memory wrongly; nothing can check that.
 
 ## What does not change
 
@@ -73,9 +81,11 @@ free-threaded build is not tested.
 
 Said here so that nobody looks for it:
 
-- A release, a package on PyPI or a wheel with the library inside (the
-  `pyproject.toml` is ready for it: [install](install.md#wheels)).
-- A deprecation policy, or a list of what changed between two commits
-  other than the commit log.
+- A release (the release workflow exists and builds the wheels; none has
+  been made yet), a package on PyPI (no account yet).
+- A deprecation policy before 1.0 (from 1.0 on, what is deprecated is said
+  one MINOR before it is removed), or a list of what changed between two
+  commits other than the commit log; the changelog lists what changes
+  between releases.
 - A pure-Python implementation, or one that does not need the native
   library.

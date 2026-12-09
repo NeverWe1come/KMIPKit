@@ -12,7 +12,7 @@ review asks for. This page states facts; it is not legal advice.
 | Licences of what the library depends on | MIT or Apache-2.0, every one. No copyleft licence (GPL, LGPL, MPL...) in what is linked. |
 | Is there a `NOTICE` file? | No. |
 | Patents | Apache-2.0 carries a patent grant from each contributor (its section 3). |
-| Does it contain cryptography? | No algorithm of its own. TLS and everything cryptographic it does on the client go through the system's OpenSSL. |
+| Does it contain cryptography? | No algorithm of its own. TLS and everything cryptographic it does on the client go through OpenSSL: the system's, or, in the macOS and Windows libraries and the Python wheels of a release, one built into the library. |
 | Third-party material in the repository | The OASIS test cases and tables extracted from the OASIS specification, under OASIS's terms. They are not part of what a program links. |
 
 ## The licence of KMIPKit
@@ -84,10 +84,16 @@ library nor in what links to it.
 
 ### OpenSSL
 
-KMIPKit links to the OpenSSL of the system it is built on; it does not
-contain or redistribute OpenSSL. OpenSSL 3.0 and later are themselves
-under Apache-2.0. If you distribute OpenSSL with your product, its licence
-is yours to comply with, as for any program that uses TLS.
+Built from source, KMIPKit links to the OpenSSL of the system it is built
+on; it does not contain or redistribute OpenSSL. The exception is the
+feature `vendored-openssl` of the C library, which builds OpenSSL into it:
+the macOS and Windows archives of a release and the Python wheels are made
+so, and contain OpenSSL
+([releases](../releases.md#openssl-in-the-prebuilt-libraries)). No
+release has been made yet. OpenSSL 3.0 and later are themselves under
+Apache-2.0. If you distribute OpenSSL with your product, inside one of
+those files or beside it, its licence is yours to comply with, as for any
+program that uses TLS.
 
 ### The bindings
 
@@ -140,6 +146,10 @@ The facts, checked in the code:
   key (*Get*, *Export*) or send it one (*Register*, *Import*). The library
   then holds that key in memory for as long as the program keeps it
   ([secrets.md](../secrets.md)).
+- **Some prebuilt files carry OpenSSL.** The macOS and Windows archives
+  of a C release and the Python wheels have OpenSSL built into the library
+  ([releases](../releases.md#openssl-in-the-prebuilt-libraries)); a build
+  from source and the Linux archives link the system's.
 - **The verification programs are different.** `verifications/` (the
   programs that test a server) do compute with OpenSSL on their own side,
   to check the server's answers. They are test tools, not part of the

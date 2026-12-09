@@ -57,41 +57,52 @@ def test_every_function_of_the_library_is_used() -> None:
 
 def test_the_library_is_loaded_with_every_function() -> None:
     assert _library.has_async()
-    assert kmipkit.library_version() == "0.1.0"
+    assert re.fullmatch(r"\d+\.\d+\.\d+", kmipkit.library_version())
+    assert kmipkit.abi_version() == _library.ABI == _ffi.KMIP_ABI_VERSION
     assert _library.library_path() is not None
     with pytest.raises(RuntimeError):
         kmipkit.load_library("/nowhere/libkmipkit_c.so")
 
 
-def test_a_library_of_another_version_is_refused() -> None:
-    """In a new interpreter whose package says it is another version: the
-    library is refused, unless the check is turned off."""
+def test_the_version_of_the_package_is_that_of_pyproject() -> None:
+    pyproject = (Path(__file__).parent.parent / "pyproject.toml").read_text()
+    stated = re.search(r'^version = "(.*)"$', pyproject, re.MULTILINE)
+    assert stated is not None
+    assert kmipkit.__version__ == stated.group(1)
+
+
+def test_a_library_of_another_abi_is_refused() -> None:
+    """In a new interpreter whose package says it was generated for another
+    ABI: the library is refused, with its file and both numbers, unless the
+    check is turned off."""
     import subprocess
     import sys
 
     code = (
-        "import kmipkit, kmipkit._library as l; l.VERSION = '9.9.9'\n"
+        "import kmipkit, kmipkit._library as l; l.ABI = 99\n"
         "try:\n"
         "    kmipkit.load_library()\n"
         "except OSError as error:\n"
         "    print('refused:', error)\n"
-        "kmipkit.load_library(check_version=False)\n"
-        "print('loaded:', kmipkit.library_version())\n"
+        "kmipkit.load_library(check_abi=False)\n"
+        "print('loaded:', kmipkit.abi_version())\n"
     )
     result = subprocess.run(
         [sys.executable, "-c", code], capture_output=True, text=True, check=True
     )
     refused, loaded = result.stdout.strip().splitlines()
+    abi = _ffi.KMIP_ABI_VERSION
     assert refused.startswith("refused: ")
+    assert "libkmipkit_c" in refused or "kmipkit_c.dll" in refused, refused
     assert refused.endswith(
-        ": it is version 0.1.0 of the KMIPKit library, and this package is version 9.9.9: "
-        "use the library built from the same commit as the package, or "
-        "kmipkit.load_library(check_version=False) to load it anyway"
+        f": it has ABI {abi} of the KMIPKit library, and this package needs ABI 99: "
+        "use a release of kmipkit_c with ABI 99 (docs/releases.md), or "
+        "kmipkit.load_library(check_abi=False) to load it anyway"
     )
-    assert loaded == "loaded: 0.1.0"
-    assert kmipkit.__version__ == _library.VERSION == kmipkit.library_version()
-    with pytest.raises(TypeError, match="check_version"):
-        kmipkit.load_library(check_version=1)  # type: ignore[arg-type]
+    assert loaded == f"loaded: {abi}"
+    assert _library.abi_problem(abi, abi) is None
+    with pytest.raises(TypeError, match="check_abi"):
+        kmipkit.load_library(check_abi=1)  # type: ignore[arg-type]
 
 
 def test_names_and_statuses() -> None:

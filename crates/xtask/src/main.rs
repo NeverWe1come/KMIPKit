@@ -16,11 +16,17 @@
 //!   constants and operations from the C ABI (see `docs/python.md`).
 //! - `go [--check]`: generates the typed layer of the Go binding (see
 //!   `docs/go.md`).
+//! - `ffi [--check | --since <abi.txt>]`: generates the C ABI; with
+//!   `--since`, fails if it breaks the ABI of an earlier `abi.txt` without
+//!   a new `KMIP_ABI_VERSION` (see `docs/releases.md`).
+//! - `release versions | notes <package>`: the versions, tags and release
+//!   notes of the published packages, for `.github/workflows/release.yml`.
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::{env, fs};
 
+mod abi;
 mod codegen;
 mod csv;
 mod doc_examples;
@@ -35,6 +41,7 @@ mod ident;
 mod java;
 mod python;
 mod python_c;
+mod release;
 mod vendors;
 
 /// The KMIP versions whose specifications are extracted, oldest first. Must
@@ -56,10 +63,15 @@ fn main() -> ExitCode {
             &repo_root(),
             args.get(1).map(String::as_str) == Some("--check"),
         )),
-        Some("ffi") => report(ffi::run(
-            &repo_root(),
-            args.get(1).map(String::as_str) == Some("--check"),
-        )),
+        Some("ffi") => match (args.get(1).map(String::as_str), args.get(2)) {
+            (Some("--since"), Some(old)) => report(abi::since(&repo_root(), Path::new(old))),
+            (Some("--since"), None) => {
+                eprintln!("usage: cargo xtask ffi --since <abi.txt of an earlier library>");
+                ExitCode::FAILURE
+            }
+            (flag, _) => report(ffi::run(&repo_root(), flag == Some("--check"))),
+        },
+        Some("release") => report(release::run(&repo_root(), &args[1..])),
         Some("go") => report(go::run(
             &repo_root(),
             args.get(1).map(String::as_str) == Some("--check"),
@@ -92,14 +104,17 @@ fn print_help() {
     println!(
         "usage: cargo xtask <command>\n\n\
          commands:\n  \
-         check                    run repository rules (no hand-written KMIP tags, every payload fuzzed)\n  \
+         check                    run repository rules (no hand-written KMIP tags, every payload fuzzed, versions and changelogs)\n  \
          extract-spec <docs-dir>  copy the spec tables from the OASIS .docx files into spec/\n  \
          codegen [--check]        generate Rust from spec/ and vendors/ (--check: fail if out of date)\n  \
          ffi [--check]            generate the C ABI of the operations and the C constants (--check: fail if out of date)\n  \
+         ffi --since <abi.txt>    fail if the C ABI breaks that of an earlier library without a new KMIP_ABI_VERSION\n  \
          go [--check]             generate the typed layer of the Go binding (--check: fail if out of date)\n  \
          java [--check]           generate the generated part of the Java binding (--check: fail if out of date)\n  \
          python [--check]         generate the Python binding's ctypes, constants and operations (--check: fail if out of date)\n  \
          doc-examples [--check]   make the examples of the documentation compile (--check: fail if out of date)\n  \
+         release versions         the version and tag of each published package\n  \
+         release notes <package>  the section of the package's changelog for its version\n  \
          help                     show this message"
     );
 }
@@ -144,9 +159,21 @@ fn check() -> ExitCode {
             "fuzz/fuzz_targets/payloads.rs: `{name}` is not in the list of payloads the fuzzer reads"
         );
     }
+    let releases = release::problems(&repo_root());
+    for problem in &releases {
+        eprintln!("{problem}");
+    }
+    if !releases.is_empty() {
+        eprintln!(
+            "check: {} problem(s) of versions and changelogs",
+            releases.len()
+        );
+        return ExitCode::FAILURE;
+    }
     if violations.is_empty() && unfuzzed.is_empty() {
         println!(
-            "check: ok (no hand-written KMIP tags outside generated code; every payload is fuzzed)"
+            "check: ok (no hand-written KMIP tags outside generated code; every payload is fuzzed; \
+             versions and changelogs agree)"
         );
         return ExitCode::SUCCESS;
     }

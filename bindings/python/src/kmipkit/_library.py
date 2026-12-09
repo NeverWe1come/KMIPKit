@@ -12,7 +12,10 @@ Where it is looked for, in this order:
 
 Once loaded, every function is declared with the types of the header
 (`_ffi.FUNCTIONS`), so that ctypes converts the arguments as C expects, and
-the version of the library must be the package's (`VERSION`).
+the binary interface of the library (`kmip_abi_version()`) must be the one
+the package was generated for (`_ffi.KMIP_ABI_VERSION`). The version of the
+library is only information: the package and the library are released
+apart (docs/releases.md).
 """
 
 from __future__ import annotations
@@ -29,9 +32,8 @@ from . import _ffi
 
 ENVIRONMENT = "KMIPKIT_LIBRARY"
 
-#: The version of the package, which is that of the library it was made
-#: with (`kmip_library_version()`): `kmipkit.__version__`.
-VERSION = "0.1.0"
+#: The binary interface of the C library this package was generated for.
+ABI = _ffi.KMIP_ABI_VERSION
 
 _lock = threading.Lock()
 _library: ctypes.CDLL | None = None
@@ -41,9 +43,11 @@ _asynchronous = False
 def _file_names() -> list[str]:
     if sys.platform == "win32":
         return ["kmipkit_c.dll"]
+    # The name an installed library has for its ABI, which the system
+    # keeps when the development link (libkmipkit_c.so) is not installed.
     if sys.platform == "darwin":
-        return ["libkmipkit_c.dylib"]
-    return ["libkmipkit_c.so", "libkmipkit_c.so.0"]
+        return ["libkmipkit_c.dylib", f"libkmipkit_c.{ABI}.dylib"]
+    return ["libkmipkit_c.so", f"libkmipkit_c.so.{ABI}"]
 
 
 def _open(path: str) -> ctypes.CDLL:
@@ -92,20 +96,33 @@ def _declare(library: ctypes.CDLL) -> bool:
     return asynchronous
 
 
-def _version_problem(library: ctypes.CDLL) -> str | None:
-    """Why the library is not of the version of the package, or None."""
-    found = library.kmip_library_version()
-    text = found.decode("utf-8", "replace") if found else "unknown"
-    if text == VERSION:
+def _abi_problem(library: ctypes.CDLL) -> str | None:
+    """Why the library is not of the binary interface of the package, or None."""
+    try:
+        function: Any = library.kmip_abi_version
+    except AttributeError:
+        return (
+            "it has no function kmip_abi_version: it is not the KMIPKit library, or one "
+            f"older than this package can use (it needs ABI {ABI})"
+        )
+    function.restype = ctypes.c_uint32
+    function.argtypes = []
+    return abi_problem(int(function()), ABI)
+
+
+def abi_problem(found: int, expected: int) -> str | None:
+    """Why a library of ABI `found` cannot be used by a package generated for
+    ABI `expected`, or None if it can."""
+    if found == expected:
         return None
     return (
-        f"it is version {text} of the KMIPKit library, and this package is version "
-        f"{VERSION}: use the library built from the same commit as the package, or "
-        "kmipkit.load_library(check_version=False) to load it anyway"
+        f"it has ABI {found} of the KMIPKit library, and this package needs ABI {expected}: "
+        f"use a release of kmipkit_c with ABI {expected} (docs/releases.md), or "
+        "kmipkit.load_library(check_abi=False) to load it anyway"
     )
 
 
-def load_library(path: str | os.PathLike[str] | None = None, *, check_version: bool = True) -> None:
+def load_library(path: str | os.PathLike[str] | None = None, *, check_abi: bool = True) -> None:
     """Loads the C library from `path`, or from where it is looked for.
 
     Not needed: the library is loaded the first time it is used. A program
@@ -113,12 +130,13 @@ def load_library(path: str | os.PathLike[str] | None = None, *, check_version: b
     it cannot be found. Calling it again after the library is loaded fails,
     unless it names nothing.
 
-    The library must be of the version of the package (`__version__`,
-    `library_version()`): another one raises `OSError`, unless
-    `check_version` is False.
+    The library must have the binary interface the package was generated
+    for (`abi_version()`): one of another ABI raises `OSError`, which names
+    the file and both numbers, unless `check_abi` is False. Its version
+    (`library_version()`) is only information.
     """
-    if not isinstance(check_version, bool):
-        raise TypeError(f"check_version is True or False, not {type(check_version).__name__}")
+    if not isinstance(check_abi, bool):
+        raise TypeError(f"check_abi is True or False, not {type(check_abi).__name__}")
     global _library, _asynchronous  # noqa: PLW0603 - loaded once, for the process
     with _lock:
         if _library is not None:
@@ -132,10 +150,12 @@ def load_library(path: str | os.PathLike[str] | None = None, *, check_version: b
             except OSError as error:
                 problems.append(f"{candidate}: {error}")
                 continue
-            asynchronous = _declare(library)
-            problem = _version_problem(library) if check_version else None
+            # Before the functions are declared: a library of another ABI
+            # may lack some, and the number says more than a missing name.
+            problem = _abi_problem(library) if check_abi else None
             if problem is not None:
                 raise OSError(f"{library._name}: {problem}")
+            asynchronous = _declare(library)
             _asynchronous = asynchronous
             _library = library
             return

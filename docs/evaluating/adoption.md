@@ -32,9 +32,10 @@ evidence, not a certificate.
 
 ## When not to use it
 
-- **You need something released and supported today.** There is no
-  release, no package in a registry and one maintainer
-  ([governance](governance.md)). If your policy needs a supplier, a
+- **You need something released and supported today.** No release has
+  been made yet (the workflow that makes them exists), there is no package
+  in a registry, and there is one maintainer
+  ([governance](governance.md), [releases](../releases.md)). If your policy needs a supplier, a
   contract or a stable branch, this is not it yet.
 - **Your server speaks only KMIP 1.x.**
 - **You cannot have OpenSSL.** TLS is OpenSSL's, by decision
@@ -43,7 +44,9 @@ evidence, not a certificate.
   library does not exist.
 - **You need a FIPS-validated client stack with papers.** The library
   uses the OpenSSL of the system and has not been tested with its FIPS
-  provider.
+  provider. The prebuilt macOS and Windows libraries and the Python wheels
+  of a release carry their own OpenSSL, with no FIPS provider
+  ([releases](../releases.md#openssl-in-the-prebuilt-libraries)).
 - **Your key manager is not a KMIP server.** The key services of the large
   cloud providers have their own protocols and SDKs. KMIP is for servers
   that implement it: many HSMs and on-premises key managers.

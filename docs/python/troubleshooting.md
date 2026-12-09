@@ -9,7 +9,7 @@ OpenSSL build). Read the hint first: it names the setting to look at.
 
 | Symptom | Section |
 |---|---|
-| `OSError` at the first use of the package | [The library is not found](#the-library-is-not-found) |
+| `OSError` at the first use of the package, `... has ABI ...` | [The library is not found](#the-library-is-not-found) |
 | `TLS: ... certificate verify failed` | [The server's certificate is not trusted](#the-servers-certificate-is-not-trusted) |
 | `CONNECTION: ... certificate required` | [The server wants a client certificate](#the-server-wants-a-client-certificate) |
 | `CONFIGURATION: invalid transport settings: ...` | [The certificate or key cannot be read](#the-certificate-or-key-cannot-be-read) |
@@ -54,14 +54,25 @@ Python, an arm64 Python under Rosetta on macOS. On Windows the message is
 OpenSSL DLL beside it is `[WinError 126] The specified module could not be
 found` ([install](install.md#building-the-library)).
 
-**A library that is not the one the package was generated for** (an older
-build, another project's `kmipkit_c`) loads but lacks a function:
-`OSError: ... has no function kmip_...: it is not the KMIPKit library this
-package was generated for`. One of another version is refused too:
-`OSError: ...: it is version 0.2.0 of the KMIPKit library, and this package
-is version 0.1.0: use the library built from the same commit as the
-package, or kmipkit.load_library(check_version=False) to load it anyway`.
-Rebuild it from the same checkout as the package.
+**A library of another binary interface** is refused. The package is
+generated for one ABI of the library (`1` today), and a library of another
+gives `OSError: <file>: it has ABI 2 of the KMIPKit library, and this
+package needs ABI 1: use a release of kmipkit_c with ABI 1
+(docs/releases.md), or kmipkit.load_library(check_abi=False) to load it
+anyway`. A file that is not the KMIPKit library, or one too old to have an
+ABI, gives `OSError: <file>: it has no function kmip_abi_version: it is not
+the KMIPKit library, or one older than this package can use (it needs ABI
+1)`.
+
+**A library of the package's ABI but older than it** (an older release or
+build) loads but lacks a function: `OSError: ... has no function kmip_...:
+it is not the KMIPKit library this package was generated for`.
+
+Either way, use a library of the package's ABI, the release the package
+was generated against or newer
+([releases](../releases.md#the-abi-of-the-c-library)), or rebuild it from
+the same checkout as the package. `kmipkit.abi_version()` and
+`kmipkit.library_version()` say what was loaded.
 
 ## The server's certificate is not trusted
 
@@ -240,4 +251,4 @@ program that is stuck, `py-spy dump --pid` shows where each thread is
 [Diagnostics](diagnostics.md) has the tools in the order that finds things
 soonest. The project has one maintainer: when reporting what is wrong,
 give the trace (which shows no key material) and the versions: `python -c "import kmipkit;
-print(kmipkit.__version__, kmipkit.library_version())"`.
+print(kmipkit.__version__, kmipkit.library_version(), kmipkit.abi_version())"`.

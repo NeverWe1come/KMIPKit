@@ -51,8 +51,8 @@ export LD_LIBRARY_PATH=$HOME/.local/lib                                  # Linux
 go get github.com/NeverWe1come/KMIPKit-Final/bindings/go
 ```
 
-No version is tagged: `go get` resolves a pseudo-version of the default
-branch. It works through the default module proxy; fetching from Git
+No version is tagged yet: `go get` resolves a pseudo-version of the
+default branch. It works through the default module proxy; fetching from Git
 itself (`GOPROXY=direct`, a private proxy) needs a Go that reads SHA-256
 repositories (1.27 does, 1.24 does not), or a clone and a `replace`. All
 of it, with Windows, the build tags, static linking, cross-compiling and
@@ -79,8 +79,12 @@ workspace's `crates/kmipkit-test-server`, which they build with cargo.
 
 ## Versions
 
-A release of the module would be a tag `bindings/go/vX.Y.Z` (a module in
-a subdirectory of the repository), following the library: `v0.1.0` would
-be KMIPKit 0.1.0. There is none yet, and no promise of compatibility
-before one ([stability](../../docs/go/stability.md)). Apache-2.0, by the KMIPKit
+The module has its own version, `ModuleVersion` in
+[`version.go`](version.go) (0.1.0), released as a tag `bindings/go/vX.Y.Z`
+(the form Go requires of a module in a subdirectory of the repository) by
+CI ([releases](../../docs/releases.md)); what changes is in the
+[changelog](CHANGELOG.md). No release has been made yet. The C library has
+its own version; what must match is its ABI (`kmipkit.ABI`, 1): a program
+run with a library of another ABI stops when it starts
+([stability](../../docs/go/stability.md)). Apache-2.0, by the KMIPKit
 contributors ([`LICENSE`](LICENSE)).

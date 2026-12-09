@@ -13,6 +13,7 @@ from __future__ import annotations
 
 #: A function, structure or field of `kmipkit.h`: its Python name.
 NAMES: dict[str, str] = {
+    "kmip_abi_version": "kmipkit.abi_version",
     "kmip_activate": "Client.activate",
     "kmip_add_attribute": "Client.add_attribute",
     "kmip_adjust_attribute": "Client.adjust_attribute",

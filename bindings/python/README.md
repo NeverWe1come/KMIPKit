@@ -33,9 +33,12 @@ with Client(options) as client:
 
 ## State
 
-Alpha, version 0.1.0, with one maintainer. There is no release: nothing is
-on PyPI yet, and names can change from one commit to the next until there
-is one ([stability](../../docs/python/stability.md)).
+Alpha, version 0.1.0, with one maintainer. No release has been made yet,
+and nothing is on PyPI. Releases are tagged `python-vX.Y.Z` and built by
+CI, with a wheel per platform that carries the native library
+([releases](../../docs/releases.md)); what changes is in the
+[changelog](CHANGELOG.md). While the version is 0.x, a MINOR release may
+change names ([stability](../../docs/python/stability.md)).
 
 ## Installing
 

@@ -863,11 +863,28 @@ final class Native {
         }
     }
 
+    private static final MethodHandle KMIP_ABI_VERSION =
+        Library.function("kmip_abi_version", FunctionDescriptor.of(JAVA_INT));
+
+    /**
+     * The version of the binary interface of the library that is running:
+     * what {@code KMIP_ABI_VERSION} was when it was built. A program compiled
+     * against a header with another number must not use it.
+     */
+    static int kmip_abi_version() {
+        try {
+            return (int) KMIP_ABI_VERSION.invokeExact();
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
     private static final MethodHandle KMIP_LIBRARY_VERSION =
         Library.function("kmip_library_version", FunctionDescriptor.of(ADDRESS));
 
     /**
-     * The version of the library ({@code "0.1.0"}).
+     * The version of the library ({@code "0.1.0"}), for information: which release
+     * it is. Whether a program can use it is {@code kmip_abi_version()}.
      */
     static MemorySegment kmip_library_version() {
         try {
@@ -2280,6 +2297,7 @@ final class Native {
         "kmip_mask_describe",
         "kmip_tag_name",
         "kmip_tag_in_version",
+        "kmip_abi_version",
         "kmip_library_version",
         "kmip_value_name",
         "kmip_object_key_bytes",

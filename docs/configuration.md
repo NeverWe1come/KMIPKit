@@ -148,16 +148,23 @@ Two of them are decisions with a default like those above:
 
 ## Loading the library (bindings)
 
-A binding that loads the C library at run time checks that it is of the
-binding's own version, and refuses it otherwise:
+A binding that loads the C library at run time checks that it has the
+binary interface the binding was generated for (`kmip_abi_version()`
+against `KMIP_ABI_VERSION` of the header, [releases](releases.md#the-abi-of-the-c-library)),
+and refuses it otherwise, saying which file it loaded, its ABI and the one
+needed. The version of the library is not compared: the binding and the
+library are released apart, and any release of the library of the same
+ABI, as new as the binding's or newer, will do.
 
 | Setting | Default | What it decides | Change it when |
 |---|---|---|---|
-| Java: system property `kmipkit.library.checkVersion=false` | `true` | Whether a library of another version is refused when it is loaded ([Java install](java/install.md)). | Testing a library built apart on purpose. |
-| Python: `load_library(path, check_version=False)` | `True` | The same, for Python ([Python install](python/install.md)). | The same. |
+| Java: system property `kmipkit.library.checkAbi=false` | `true` | Whether a library of another ABI is refused when it is loaded ([Java troubleshooting](java/troubleshooting.md#the-library-has-another-abi)). | Testing a library built apart on purpose, knowing that its structures may not be the jar's. |
+| Python: `load_library(path, check_abi=False)` | `True` | The same, for Python ([Python install](python/install.md)). | The same. |
 
-Before a first release every commit says `0.1.0`, so the check cannot tell
-two builds apart: build the library and the binding from the same commit.
+Go has no such setting: it is compiled against the header, and a program
+started with a library of another ABI stops at once
+([Go troubleshooting](go/troubleshooting.md#the-library-has-another-abi));
+the remedy is to build it against the library's headers.
 
 ## What is not a setting
 

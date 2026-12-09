@@ -8,10 +8,14 @@ Two things make up the binding, and a program needs both:
 | | What | Where it comes from |
 |---|---|---|
 | `kmipkit-0.1.0.jar` | The Java classes. No dependency: the module `java.base` only. | `mvn install` in `bindings/java` |
-| `libkmipkit_c.so` (Linux), `libkmipkit_c.dylib` (macOS), `kmipkit_c.dll` (Windows) | The library itself, in Rust, behind its C ABI. Built for one system and processor. | `cargo build -p kmipkit-ffi` |
+| `libkmipkit_c.so` (Linux), `libkmipkit_c.dylib` (macOS), `kmipkit_c.dll` (Windows) | The library itself, in Rust, behind its C ABI. Built for one system and processor. | `cargo build -p kmipkit-ffi`; or, once the C library is released, the archive of a `kmipkit_c` release for the platform ([releases](../releases.md#what-a-release-contains)) |
 
 The jar does not carry the native library. They are two files, and the JVM
-is told where the second one is.
+is told where the second one is. They are released apart, each with its
+own version: the jar needs a library of the binary interface it was
+generated for (its ABI, `Kmip.abiVersion()`), see
+[the library and the jar](#the-library-and-the-jar). No release of either
+has been made yet.
 
 ## What you need
 
@@ -24,8 +28,10 @@ is told where the second one is.
 | A C compiler | | The Rust build of OpenSSL's bindings needs one. The binding itself has no C code. |
 
 Where the program runs, only two are needed: a Java runtime 22 or later, and
-OpenSSL 3. The native library links to the system's OpenSSL; it does not
-carry one. TLS is done there, not by the JDK: `javax.net.ssl`, `KeyStore`
+OpenSSL 3. The native library built from source links to the system's
+OpenSSL; the macOS and Windows archives of a C release carry it built in
+([OpenSSL in the prebuilt libraries](../releases.md#openssl-in-the-prebuilt-libraries)).
+TLS is done there, not by the JDK: `javax.net.ssl`, `KeyStore`
 and the JDK's trust store play no part
 ([Connecting](connecting.md#it-is-not-the-jdks-tls)).
 
@@ -201,19 +207,30 @@ directory of OpenSSL's DLLs in `PATH`
 (`C:\Program Files\OpenSSL\bin` in the project's tests).
 
 Only 64-bit systems are supported: the binding refuses to load on a 32-bit
-JVM. The library must be of the jar's version (`Kmip.libraryVersion()`):
-one of another version is refused when it is loaded, unless the system
-property `kmipkit.library.checkVersion` is `false`
-([troubleshooting](troubleshooting.md#the-library-is-of-another-version)).
-Every commit is `0.1.0` before a first release, so build both from the
-same commit. A function the library lacks throws
-`UnsupportedOperationException` when it is called.
+JVM.
 
 A library that cannot be used fails no class of the binding: every use of
 it throws the same `UnsatisfiedLinkError`, which names the file and why.
 
 When it is not found, see
 [troubleshooting](troubleshooting.md#unsatisfiedlinkerror-the-library-is-not-found).
+
+### The library and the jar
+
+The jar is generated for one binary interface of the C library, its ABI
+(`Abi.ABI_VERSION`, `1` today). When the library is loaded, the jar asks
+it its ABI (`kmip_abi_version()`) and refuses one of another, unless the
+system property `kmipkit.library.checkAbi` is `false`
+([troubleshooting](troubleshooting.md#the-library-has-another-abi)).
+`Kmip.abiVersion()` gives the ABI of the library loaded, and
+`Kmip.libraryVersion()` its version, for information.
+
+A jar and a library work together when they have the same ABI and the
+library is the release the jar was generated against, or a newer one
+([releases](../releases.md#the-abi-of-the-c-library)). Building both from
+the same commit of a clone is still the simple way to have that. An older
+library of the same ABI may lack a function the jar has: calling it
+throws `UnsupportedOperationException`.
 
 ## The module path
 
@@ -238,8 +255,8 @@ automatic modules.
 | | |
 |---|---|
 | `kmipkit-0.1.0.jar` | With the program's other jars. |
-| The native library | One build per system and processor the program runs on, from the same commit as the jar. |
-| OpenSSL 3 | Installed on the machine or in the image; it is not inside the native library. |
+| The native library | One build per system and processor the program runs on, of the jar's ABI: from the same commit as the jar, or a release of `kmipkit_c` of that ABI, the one the jar was generated against or newer ([the library and the jar](#the-library-and-the-jar)). |
+| OpenSSL 3 | Installed on the machine or in the image; it is not inside a library built from source or a Linux archive of a release. The macOS and Windows archives carry it. |
 | The two flags | `--enable-native-access` and, unless the library is on the system's path, `-Dkmipkit.library.path`. |
 
 On Linux the native library also links to the C library it was built

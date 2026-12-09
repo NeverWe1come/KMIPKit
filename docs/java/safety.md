@@ -143,13 +143,19 @@ What the project does so that the third does not happen:
   sanitizers on Linux and macOS ([testing.md](../testing.md)).
 
 What it cannot rule out: a defect in OpenSSL, and **a native library that
-is not the one the jar was built with**. The jar does not check the
-library's version when it loads it. A function that is missing is
-detected; a structure whose layout changed is not, and using it is
-undefined. Build and ship the two from the same commit.
+does not agree with the jar**. When it loads the library, the jar checks
+its binary interface: a library of another ABI is refused
+([troubleshooting](troubleshooting.md#the-library-has-another-abi)), unless
+`-Dkmipkit.library.checkAbi=false` turns the check off. A function that is
+missing is detected when it is called. A library that claims the jar's ABI
+and lays out a structure otherwise (one built apart from a modified
+source, or with the check turned off) is not detected, and using it is
+undefined. Ship the jar with a library of its ABI, the release it was
+generated against or newer, or both built from the same commit
+([releases](../releases.md#the-abi-of-the-c-library)).
 
-`Kmip.libraryVersion()` says the version of the loaded library, for a
-start-up check or a log line. What to send when reporting a crash is in
+`Kmip.libraryVersion()` says the version of the loaded library and
+`Kmip.abiVersion()` its ABI, for a start-up check or a log line. What to send when reporting a crash is in
 [troubleshooting](troubleshooting.md#the-jvm-crashes).
 
 ## What a server can make the library do

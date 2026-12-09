@@ -25,7 +25,7 @@ hint is often the answer ([exceptions](errors.md#three-questions-three-methods))
 | `Detected JDK version ... is not in the allowed range [22,)`, `UnsupportedClassVersionError` | [The Java is too old](#the-java-is-too-old) |
 | `UnsatisfiedLinkError: cannot find the KMIPKit library`, `... which is not a file` | [UnsatisfiedLinkError: the library is not found](#unsatisfiedlinkerror-the-library-is-not-found) |
 | `UnsatisfiedLinkError: ... which cannot be loaded as a library` | [The library is found but cannot be loaded](#the-library-is-found-but-cannot-be-loaded) |
-| `UnsatisfiedLinkError: the KMIPKit library is version ...` | [The library is of another version](#the-library-is-of-another-version) |
+| `UnsatisfiedLinkError: the KMIPKit library ... has ABI ...`, `... has no function kmip_abi_version` | [The library has another ABI](#the-library-has-another-abi) |
 | `IllegalArgumentException: Cannot open library` | [The library is found but cannot be loaded](#the-library-is-found-but-cannot-be-loaded) |
 | `WARNING: A restricted method in java.lang.foreign.SymbolLookup has been called`, `UnsatisfiedLinkError: native access is denied to KMIPKit` | [The native-access warning](#the-native-access-warning) |
 | `UnsupportedOperationException: the KMIPKit library has no function ...` | [The library is older than the jar](#the-library-is-older-than-the-jar) |
@@ -137,7 +137,7 @@ that is not a library at all gives `file too short` or
 | OpenSSL 3 is not where the system's loader looks. | Linux: `ldd libkmipkit_c.so` shows `libssl.so.3 => not found`. macOS: `otool -L libkmipkit_c.dylib`. Windows: the directory of OpenSSL's DLLs must be in `PATH`. |
 | The library was built for another system or processor than the JVM's (an x86-64 build on an arm64 JVM). | `file libkmipkit_c.so`; `java -XshowSettings:properties -version` shows `os.arch`. |
 | The file is not the library (a download that failed, a symbolic link to nothing). | `file`, `ls -l`. |
-| On Linux, a glibc older than the one the library was built against. | `ldd libkmipkit_c.so` says which `GLIBC_` version is not found. Build on the oldest system it runs on ([what to ship](install.md#what-to-ship)). |
+| On Linux, a glibc older than the one the library was built against. | `ldd libkmipkit_c.so` says which `GLIBC_` version is not found. Build on the oldest system it runs on ([what to ship](install.md#what-to-ship)); the Linux archives of a release need glibc 2.34 or newer ([releases](../releases.md#what-a-release-contains)). |
 
 A 32-bit JVM is refused before any of this:
 `UnsatisfiedLinkError: KMIPKit for Java needs a 64-bit system`.
@@ -147,24 +147,35 @@ The JVM may print a warning before the error, `You have loaded library
 it cannot read as a library. The error after it is the one that says
 why.
 
-## The library is of another version
+## The library has another ABI
 
 ```text
-Exception in thread "main" java.lang.UnsatisfiedLinkError: the KMIPKit library is version 0.2.0, and this jar is version 0.1.0: use the library built from the same commit as the jar, or -Dkmipkit.library.checkVersion=false to use it anyway (docs/java/troubleshooting.md#the-library-is-of-another-version)
+Exception in thread "main" java.lang.UnsatisfiedLinkError: the KMIPKit library /opt/app/lib/libkmipkit_c.so has ABI 2, and this jar needs ABI 1: use a release of kmipkit_c with ABI 1 (docs/releases.md), or -Dkmipkit.library.checkAbi=false to use it anyway (docs/java/troubleshooting.md#the-library-has-another-abi)
 ```
 
-When it loads the library, the jar asks it its version
-(`kmip_library_version()`) and refuses one that is not its own: a jar and
-a library of two versions may not agree on the layout of a structure,
-which would show as wrong values, not as an error. Build both from the
-same commit. `-Dkmipkit.library.checkVersion=false` uses the library
-anyway, for who knows that the two agree.
+The jar is generated for one binary interface of the C library, its ABI
+(`Abi.ABI_VERSION`). When it loads the library, it asks it its ABI
+(`kmip_abi_version()`) and refuses one of another: a jar and a library of
+two ABIs do not agree on the layout of some structure or function, which
+would show as wrong values, not as an error. The message names the file
+loaded and both numbers.
 
-Before a first release every commit is version `0.1.0`, so this check
-does not tell two commits apart: a library that is older than the jar is
-seen when the jar calls a function it does not have
-([below](#the-library-is-older-than-the-jar)), and a structure that
-changed is not seen at all ([stability](stability.md)).
+Use a library of the jar's ABI: a release of `kmipkit_c` with that ABI,
+the one the jar was generated against or newer
+([releases](../releases.md#the-abi-of-the-c-library)), or a library built
+from the same commit as the jar. `-Dkmipkit.library.checkAbi=false` uses
+the library anyway, for who knows that the two agree.
+
+A library with no ABI at all is refused with another message:
+
+```text
+the library /opt/app/lib/libkmipkit_c.so has no function kmip_abi_version: it is not the KMIPKit library, or one older than this jar can use (it needs ABI 1)
+```
+
+The version of the library (`Kmip.libraryVersion()`) is not checked: it
+is information. A library of the same ABI but older than the jar is seen
+when the jar calls a function it does not have
+([below](#the-library-is-older-than-the-jar)).
 
 ## The native-access warning
 
@@ -200,10 +211,12 @@ java.lang.UnsupportedOperationException: the KMIPKit library has no function kmi
 ```
 
 The jar calls a function the loaded library does not export: the library
-was built from an older commit than the jar. Build both from the same
-commit. `Kmip.libraryVersion()` says which version was loaded, but two
-commits of the same version are not told apart; what goes wrong when a
-structure changed between the two is in
+is of the jar's ABI but older than the jar (an older release, or an older
+commit). Use the release of `kmipkit_c` the jar was generated against or a
+newer one of the same ABI, or build both from the same commit.
+`Kmip.libraryVersion()` says which version was loaded; between two
+releases, two commits of the same version are not told apart. What goes
+wrong when a library and a jar do not agree is in
 [safety](safety.md#when-native-code-fails).
 
 ## The server's certificate is not trusted
@@ -488,8 +501,9 @@ A core dump is written only if the system allows it (`ulimit -c unlimited`).
 
 The issue tracker of the repository is where to report. Say:
 
-- The version of the jar and of the native library: `Kmip.libraryVersion()`,
-  and the commit both were built from (`git rev-parse HEAD` in the clone).
+- The version of the jar and of the native library: `Kmip.libraryVersion()`
+  and `Kmip.abiVersion()`, and the releases they came from or the commit
+  both were built from (`git rev-parse HEAD` in the clone).
 - `java -version`, the system and processor, and the OpenSSL the library
   loaded (`openssl version` on the machine).
 - The server, its version, and the KMIP version of the connection

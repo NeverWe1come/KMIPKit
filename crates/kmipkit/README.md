@@ -34,8 +34,11 @@ with the fields the specification gives that operation.
 
 ## State
 
-Version 0.1.0. **No release has been made**: the crate is not on crates.io
-and its interface may change. It is tested against the test cases OASIS
+Version 0.1.0. **No release has been made yet**: the crate is not on
+crates.io, and while the version is 0.x a MINOR release may change its
+interface. Releases are tagged `rust-vX.Y.Z` and built by CI
+([releases](../../docs/releases.md)); what changes is in the
+[changelog](CHANGELOG.md). It is tested against the test cases OASIS
 publishes and against one real server, Cosmian KMS 5.30.0. It has one
 maintainer.
 

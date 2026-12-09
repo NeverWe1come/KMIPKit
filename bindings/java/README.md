@@ -30,7 +30,9 @@ are in [`examples`](examples/README.md).
 
 ## Building
 
-Nothing is published to Maven Central yet. From a clone of the repository,
+Nothing is published to Maven Central yet, and no release has been made
+(releases are tagged `java-vX.Y.Z` and built by CI:
+[releases](../../docs/releases.md)). From a clone of the repository,
 with Rust, OpenSSL 3 and its headers, a JDK 22 or later and Maven 3.9 or
 later:
 
@@ -70,5 +72,7 @@ module path, what to ship, the systems tested.
 | `src/test/java` | The tests: what the C ABI's own test (`crates/kmipkit-ffi/tests/c/abi.c`) does, in Java, and the checks that the examples and the guide say what the binding does. |
 | `examples` | One program per task. |
 
-Licence: Apache-2.0. Version 0.1.0; no release has been made
-([stability](../../docs/java/stability.md)).
+Licence: Apache-2.0. Version 0.1.0; no release has been made yet
+([stability](../../docs/java/stability.md), [changelog](CHANGELOG.md)). The
+jar needs a native library of the ABI it was generated for
+(`Abi.ABI_VERSION`, 1), and refuses one of another when it loads it.

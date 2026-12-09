@@ -12,11 +12,11 @@ the time of writing.
 | How many crates does the Rust library bring? | 19 on Linux: 4 chosen, 15 that those bring. 14 end in your program; 5 only run in the compiler. With the asynchronous client, 6 more. |
 | And the native library every other language loads? | The same 25, and nothing else. |
 | What does each binding add? | Nothing beyond its language's standard library. |
-| What native code? | The system's OpenSSL (`libssl`, `libcrypto`), linked dynamically. KMIPKit does not carry a copy. |
+| What native code? | Built from source, and in the Linux archives of a release: the system's OpenSSL (`libssl`, `libcrypto`), linked dynamically. The macOS and Windows archives of a release and the Python wheels carry OpenSSL built in ([why](../releases.md#openssl-in-the-prebuilt-libraries)). |
 | Where do dependencies come from? | crates.io only. A git or other registry source fails the build of the policy. |
 | Are versions pinned? | `Cargo.lock` is committed and CI builds with `--locked`. |
 | Who watches for vulnerabilities in them? | `cargo-deny`, on every change and every day, against the RustSec advisory database. |
-| Are there prebuilt binaries? | No. Nothing is published; you build from source. So there are no signatures, no SBOM and no provenance attestations either. |
+| Are there prebuilt binaries? | Not yet. The release workflow builds them, with `SHA256SUMS`, an SBOM and a build provenance attestation of each file, but no release has been made: today you build from source ([releases](../releases.md)). |
 
 ## The dependency tree
 
@@ -179,8 +179,9 @@ need; no workflow uses a secret; cargo always runs with `--locked`
 
 ## Building from source and checking what you built
 
-There is nothing to download but the source, so "verifying the artifact"
-is building it:
+Until a first release there is nothing to download but the source, so
+"verifying the artifact" is building it (a release's files are checked as
+[releases.md](../releases.md#checking-a-download) says):
 
 ```bash
 git clone https://github.com/NeverWe1come/KMIPKit-Final
@@ -217,10 +218,18 @@ copies the source of every crate of `Cargo.lock` into `vendor/`.
 
 ## What does not exist
 
+- **A release.** The release workflow
+  ([`release.yml`](../../.github/workflows/release.yml)) exists and
+  attaches to every release `SHA256SUMS`, a CycloneDX SBOM and a build
+  provenance attestation of each file, signed by GitHub
+  (`gh attestation verify` checks it). None has been made yet, so none of
+  these files exists yet, and no tag.
 - **Published packages.** No crate on crates.io, no artifact on Maven
-  Central, no wheel on PyPI, no tagged Go module.
-- **Releases, and anything attached to one.** No tags, no signed
-  artifacts, no checksums, no SBOM, no SLSA provenance. Commits are not
+  Central, no wheel on PyPI: the accounts do not exist yet
+  ([registries](../releases.md#registries)). The Go module is not tagged
+  yet.
+- **Signatures of our own.** The provenance attestations are GitHub's; no
+  file is signed with a GPG or other key of the project. Commits are not
   signed as a rule (`git log --format=%G?` shows it).
 - **Reproducible-build verification.** Nobody has checked that two builds
   of the same commit give the same bytes.
@@ -233,6 +242,6 @@ copies the source of every crate of `Cargo.lock` into `vendor/`.
   Maven's plugins, `hatchling` and the test tools of each binding are
   pinned or bounded in their manifests and not audited by a job.
 
-If your process needs an SBOM today, generate it from the lock file with
-your own tool (for example CycloneDX's cargo plugin); it will list the
-crates of this page.
+If your process needs an SBOM before a first release, generate it from
+the lock file with your own tool (for example CycloneDX's cargo plugin, the
+one the release workflow uses); it will list the crates of this page.

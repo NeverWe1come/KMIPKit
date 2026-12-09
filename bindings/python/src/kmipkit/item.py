@@ -525,8 +525,18 @@ def status_name(status: int) -> str | None:
 
 
 def library_version() -> str:
-    """The version of the C library (`"0.1.0"`)."""
+    """The version of the C library (`"0.1.0"`), for information: which release
+    of `kmipkit_c` was loaded. Whether the package can use it is
+    `abi_version()`."""
     return bytes(_lib().kmip_library_version()).decode("utf-8")
+
+
+def abi_version() -> int:
+    """The binary interface of the C library that was loaded: the one the
+    package was generated for, or the library would have been refused
+    (`load_library(check_abi=False)` lets another one in)."""
+    found: int = _lib().kmip_abi_version()
+    return found
 
 
 def vendor_product(name: str) -> str | None:
@@ -560,6 +570,7 @@ def vendor_value(product: str, tag: int, name: str) -> int:
 __all__ = [
     "Item",
     "Naming",
+    "abi_version",
     "library_version",
     "mask_describe",
     "status_name",

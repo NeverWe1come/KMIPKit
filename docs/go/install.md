@@ -11,20 +11,23 @@ race detector.
 |---|---|---|
 | Go | 1.24 or later (`go.mod` says `go 1.24`) | `runtime.AddCleanup`, which frees what a forgotten client holds, appeared in 1.24. CI tests 1.24 and the newest Go. |
 | cgo and a C compiler | `gcc` or `clang`; on Windows, MinGW-w64's GCC | The package calls the native library through cgo. Without a C compiler Go turns cgo off by itself, and the package does not build ([what is seen](troubleshooting.md#kmipkit-needs-cgo-cgo-is-off)). |
-| The native library | `kmipkit_c` and its headers, built from this repository | It is the client: the Go package is its interface. Building it needs Rust 1.94 or later and OpenSSL 3 with its headers ([platforms.md](../platforms.md#what-every-language-needs)). |
+| The native library | `kmipkit_c` and its headers, of the ABI the package is built for (`kmipkit.ABI`): built from this repository, or, once the C library is released, from the archive of a release ([releases](../releases.md#what-a-release-contains)) | It is the client: the Go package is its interface. Building it needs Rust 1.94 or later and OpenSSL 3 with its headers ([platforms.md](../platforms.md#what-every-language-needs)). |
 | pkg-config | on Linux and macOS, unless the tag `kmipkit_manual` is used | How the package finds the library and its headers ([below](#how-the-native-library-is-found)). |
-| At run time | `libkmipkit_c` (unless linked statically) and OpenSSL 3's `libssl` and `libcrypto` | What the program loads when it starts. |
+| At run time | `libkmipkit_c` (unless linked statically), of the same ABI, and OpenSSL 3's `libssl` and `libcrypto` (unless the library carries OpenSSL, as the macOS and Windows archives of a release do) | What the program loads when it starts. |
 
 The package imports nothing outside the standard library: `go.mod` has no
 `require`.
 
 ## Installing today
 
-Nothing is tagged yet: there is no `v0.1.0` of the module, and `go get`
-resolves a pseudo-version of the default branch
-(`v0.0.0-20261209063103-3cf9b467ce9d`, for the commit of that time). Two
-things are needed: the Go package, which `go get` fetches, and the native
-library, which comes from a clone.
+Nothing is tagged yet: no release of the module has been made, and `go
+get` resolves a pseudo-version of the default branch
+(`v0.0.0-20261209063103-3cf9b467ce9d`, for the commit of that time). Once
+the module is released it is tagged `bindings/go/v0.1.0`, and
+`go get github.com/NeverWe1come/KMIPKit-Final/bindings/go@v0.1.0` fetches
+it ([releases](../releases.md)). Two things are needed: the Go package,
+which `go get` fetches, and the native library, which comes from a clone
+until the C library is released.
 
 ### The native library
 
@@ -34,8 +37,9 @@ make -C KMIPKit-Final/crates/kmipkit-ffi install PREFIX=$HOME/.local
 ```
 
 `make install` builds the library for release with cargo and installs the
-headers, `libkmipkit_c.so` (`.dylib` on macOS) with its version links,
-`libkmipkit_c.a`, and `lib/pkgconfig/kmipkit.pc`
+headers, the shared library named for its ABI (`libkmipkit_c.so.1`, and
+the link `libkmipkit_c.so`; macOS `libkmipkit_c.1.dylib` and
+`libkmipkit_c.dylib`), `libkmipkit_c.a`, and `lib/pkgconfig/kmipkit.pc`
 ([the C guide](../c/building.md) has the details). With the default
 `PREFIX=/usr/local` (and `sudo`), pkg-config and the system's loader
 already look there; under another prefix, say where:
@@ -168,8 +172,13 @@ A program linked with the shared library loads `libkmipkit_c.so`
 it does not start:
 
 ```text
-./app: error while loading shared libraries: libkmipkit_c.so.0: cannot open shared object file: No such file or directory
+./app: error while loading shared libraries: libkmipkit_c.so.1: cannot open shared object file: No such file or directory
 ```
+
+The `1` is the library's ABI: the program asks the loader for a library of
+the ABI it was built for. One that is found but has another ABI stops the
+program when it starts
+([troubleshooting](troubleshooting.md#the-library-has-another-abi)).
 
 | The library is | It is found because |
 |---|---|
@@ -177,6 +186,7 @@ it does not start:
 | under another prefix, on Linux | `LD_LIBRARY_PATH` names the directory |
 | installed with `make install`, on macOS | the library's install name is its full path under the prefix (`make install` sets it), and the linker copies that into the program |
 | in `target/` of the clone | the rpath the repository's `.pc` adds |
+| unpacked from the archive of a release, on Linux | `LD_LIBRARY_PATH` names its `lib/`, or the program was linked with an rpath to it (its `lib/pkgconfig/kmipkit.pc`, which works wherever the archive is unpacked, adds none) |
 | next to the program | an rpath of `$ORIGIN` (Linux), given when building: below |
 | on Windows | its directory, and OpenSSL's, are in `PATH` |
 
@@ -186,10 +196,10 @@ To ship the library next to the program, link with an rpath of `$ORIGIN`:
 export CGO_CFLAGS="-I$HOME/.local/include"
 export CGO_LDFLAGS="-L$HOME/.local/lib -lkmipkit_c -Wl,-rpath,\$ORIGIN"
 go build -tags kmipkit_manual -o dist/app .
-cp $HOME/.local/lib/libkmipkit_c.so.0 dist/
+cp $HOME/.local/lib/libkmipkit_c.so.1 dist/
 ```
 
-The program then finds `libkmipkit_c.so.0` in its own directory wherever
+The program then finds `libkmipkit_c.so.1` in its own directory wherever
 `dist/` is copied (`readelf -d dist/app` shows `RUNPATH [$ORIGIN]`). On
 macOS the install name decides instead (`otool -L app` shows it); moving
 the library next to the program there means changing it
@@ -305,7 +315,7 @@ the number of threads bounded.
 Sizes, measured on Linux x86-64 with Go 1.27.5 and the release library of
 `make install`, for the quickstart: 4.0 MB linked with the shared library
 (a Go program that prints a line is 2.4 MB), plus the 9.9 MB of
-`libkmipkit_c.so.0.1.0` to ship next to it; 17.6 MB with the library linked
+the shared library to ship next to it; 17.6 MB with the library linked
 statically. The library holds the client, the tables of the specification
 and, unless built without it, the tokio runtime of the asynchronous pool;
 OpenSSL stays a shared library of the system.
@@ -315,12 +325,14 @@ OpenSSL stays a shared library of the system.
 A program built against the shared library needs, on the machine where it
 runs:
 
-- `libkmipkit_c.so.0` (macOS: `libkmipkit_c.0.dylib`; Windows:
-  `kmipkit_c.dll`), found as [above](#when-running), or nothing if it was
-  [linked statically](#static-linking);
+- `libkmipkit_c.so.1` (macOS: `libkmipkit_c.1.dylib`; Windows:
+  `kmipkit_c.dll`), of the ABI the program was built for and as new as the
+  headers it was built against, found as [above](#when-running), or
+  nothing if it was [linked statically](#static-linking);
 - OpenSSL 3: `libssl.so.3` and `libcrypto.so.3` (on Windows, OpenSSL's
-  DLLs). Most Linux images have them; a `distroless/base` or `debian-slim`
-  image does, `scratch` and `distroless/static` do not.
+  DLLs), unless the library carries it (the macOS and Windows archives of
+  a release). Most Linux images have them; a `distroless/base` or
+  `debian-slim` image does, `scratch` and `distroless/static` do not.
 
 No configuration file, no environment variable and nothing else: the
 library reads what `Options` gives it and the certificate files named

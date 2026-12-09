@@ -27,7 +27,8 @@ does; the hint is often the answer
 | `kmipkit needs cgo: set CGO_ENABLED=1 and install a C compiler` | [kmipkit needs cgo: cgo is off](#kmipkit-needs-cgo-cgo-is-off) |
 | `undefined reference to kmip_async_pool_new` | [The library has no asynchronous pool](#the-library-has-no-asynchronous-pool) |
 | The program still links to the library it was built with before | [The build cache kept the old flags](#the-build-cache-kept-the-old-flags) |
-| `error while loading shared libraries: libkmipkit_c.so.0`, `Library not loaded`, a Windows program that exits at once | [The library is not found when the program starts](#the-library-is-not-found-when-the-program-starts) |
+| `error while loading shared libraries: libkmipkit_c.so.1`, `Library not loaded`, a Windows program that exits at once | [The library is not found when the program starts](#the-library-is-not-found-when-the-program-starts) |
+| `panic: kmipkit: the C library (...) has ABI ...` when the program starts | [The library has another ABI](#the-library-has-another-abi) |
 | `Could not find directory of OpenSSL installation` while building the library | [The build does not find OpenSSL](#the-build-does-not-find-openssl) |
 | `certificate verify failed` | [The server's certificate is not trusted](#the-servers-certificate-is-not-trusted), [the name in the certificate is not the host](#the-name-in-the-certificate-is-not-the-host) |
 | `alert certificate required`, `alert unknown ca`, `unexpected EOF` when connecting | [The server does not accept the client](#the-server-does-not-accept-the-client) |
@@ -55,8 +56,9 @@ directly; what was tried is in
 it with Git 2.29 or later and point the module at the clone with `replace`
 or a workspace ([from a clone](install.md#the-package-from-a-clone)).
 
-`go get` brings only the Go package. The native library always comes from
-a clone, built with cargo.
+`go get` brings only the Go package. The native library comes from a
+clone, built with cargo, or, once the C library is released, from the
+archive of a release ([releases](../releases.md)).
 
 ## pkg-config does not find the library
 
@@ -143,7 +145,7 @@ do not have the problem.
 ## The library is not found when the program starts
 
 ```text
-./app: error while loading shared libraries: libkmipkit_c.so.0: cannot open shared object file: No such file or directory
+./app: error while loading shared libraries: libkmipkit_c.so.1: cannot open shared object file: No such file or directory
 ```
 
 The program was linked with the shared library, and the system's loader
@@ -168,6 +170,39 @@ On macOS the loader says `Library not loaded` and names the library; on
 Windows the program does not start when `kmipkit_c.dll` or OpenSSL's DLLs
 are neither in `PATH` nor next to it. Neither was reproduced for this
 page.
+
+## The library has another ABI
+
+```text
+panic: kmipkit: the C library (/usr/local/lib/libkmipkit_c.so.1) has ABI 2, and this program was built for ABI 1: run it with a release of kmipkit_c with ABI 1, or build it again against the headers of the library it runs with (docs/go/troubleshooting.md#the-library-has-another-abi)
+
+goroutine 1 [running]:
+...
+```
+
+The package is compiled against the C headers, for their binary
+interface, `kmipkit.ABI`. The shared library is loaded when the program
+starts, and it can be another one than the headers came from: a release
+installed since, another file found first in the library path, a program
+built on one machine and run on another. A library of another ABI would
+misread the structures the package gives it, so the package stops the
+program at once, in its `init`, naming the file loaded and both numbers
+(or `linked into the program` for a static build). There is no switch to
+turn it off.
+
+One of:
+
+- Run the program with a library of its ABI: a release of `kmipkit_c` with
+  that ABI, the one whose headers it was built against or a newer one
+  ([releases](../releases.md#the-abi-of-the-c-library)).
+- Build the program again against the headers of the library it runs
+  with (`go build -a` once if pkg-config finds them:
+  [the build cache](#the-build-cache-kept-the-old-flags)).
+
+`kmipkit.ABIVersion()` is the ABI of the library loaded,
+`kmipkit.LibraryVersion()` its version. A library of the program's ABI but
+older than its headers is seen differently: the loader, or the linker,
+says a function is missing.
 
 ## The build does not find OpenSSL
 
@@ -417,9 +452,10 @@ kind `INTERNAL`.
 
 The issue tracker of the repository is where to report. Say:
 
-- The version of the native library, `kmipkit.LibraryVersion()`, and the
-  commit the package and the library were built from (the pseudo-version
-  in `go.mod`, or `git rev-parse HEAD` in the clone).
+- The version and ABI of the native library, `kmipkit.LibraryVersion()`
+  and `kmipkit.ABIVersion()`, the module's version (`kmipkit.ModuleVersion`,
+  or the pseudo-version in `go.mod`), and the commit the library was built
+  from (`git rev-parse HEAD` in the clone) or its release.
 - `go version`, `go env CGO_ENABLED CC`, the system and processor, and the
   OpenSSL the library loaded (`openssl version` on the machine).
 - The server, its version, and the KMIP version of the connection

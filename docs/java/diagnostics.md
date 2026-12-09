@@ -185,5 +185,6 @@ System.out.println(Kmip.valueName(Tag.STATE, State.PRE_ACTIVE));  // "Pre-Active
 ```
 
 `Kmip.libraryVersion()` is the first thing to print in a start-up log line
-or a bug report: it says which native library the JVM loaded
+or a bug report: it says which native library the JVM loaded, and
+`Kmip.abiVersion()` its binary interface (`1`)
 ([troubleshooting](troubleshooting.md#what-to-send-in-a-report)).

@@ -144,7 +144,7 @@ ValueError: the client is closed
 | `TypeError` | A value of the wrong type: a `str` where bytes go, a number where a `bool` goes, a `bool` where a number goes (`True` is not taken as `1`), an `Item()` built directly. |
 | `ValueError` | A value out of range for its field or argument (a tag, an encoding, a version, `Batch.error_continuation`: what C would cut to 32 bits), a zero byte in a text, an object used after `close()`. |
 | `RuntimeError` | An object used from a function it is calling (a trace, a transport, a handler); an `AsyncPool` closed from its own thread; a library without the asynchronous pool; `load_library` after the library was loaded. |
-| `OSError` | The native library cannot be loaded, is not the one the package was generated for, or is of another version ([troubleshooting](troubleshooting.md#the-library-is-not-found)). |
+| `OSError` | The native library cannot be loaded, is not the one the package was generated for, or has another ABI ([troubleshooting](troubleshooting.md#the-library-is-not-found)). |
 
 ## In a traceback and in a log
 

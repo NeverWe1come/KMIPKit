@@ -101,3 +101,21 @@ func TestEveryABIFunctionIsUsed(t *testing.T) {
 		t.Fatalf("only %d functions read from the header: the pattern is wrong", len(seen))
 	}
 }
+
+// A library of another ABI stops the program with what to do; the one the
+// tests run with is named by its file.
+func TestALibraryOfAnotherABIIsRefused(t *testing.T) {
+	if problem := abiProblem("/opt/lib/libkmipkit_c.so.1", 1, 1); problem != "" {
+		t.Fatalf("the same ABI is refused: %s", problem)
+	}
+	want := "kmipkit: the C library (/opt/lib/libkmipkit_c.so.2) has ABI 2, and this program " +
+		"was built for ABI 1: run it with a release of kmipkit_c with ABI 1, or build it again " +
+		"against the headers of the library it runs with " +
+		"(docs/go/troubleshooting.md#the-library-has-another-abi)"
+	if got := abiProblem("/opt/lib/libkmipkit_c.so.2", 2, 1); got != want {
+		t.Fatalf("got %q\nwant %q", got, want)
+	}
+	if file := libraryFile(); !strings.Contains(file, "kmipkit_c") && file != "linked into the program" {
+		t.Fatalf("the library file: %q", file)
+	}
+}

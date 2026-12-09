@@ -8,13 +8,14 @@ evidence.
 
 ## What every language needs
 
-Nothing is published in a package registry yet, so the library is built
-from this repository, whatever the language:
+No release has been made yet and nothing is published in a package
+registry, so the library is built from this repository, whatever the
+language ([releases](releases.md)):
 
 | | Needed | Why |
 |---|---|---|
 | Rust toolchain | 1.94 or later (the stable channel) | The library is Rust. The oldest version is checked on every change (`msrv` in `ci.yml`). |
-| OpenSSL | 3.0 or later, with its headers and, on Linux and macOS, `pkg-config` | TLS. The library links to the system's OpenSSL; it does not carry one. |
+| OpenSSL | 3.0 or later, with its headers and, on Linux and macOS, `pkg-config` | TLS. The library links to the system's OpenSSL. The feature `vendored-openssl` of `kmipkit-ffi` builds OpenSSL into it instead, which needs `perl` rather than OpenSSL's headers ([C building](c/building.md)). |
 | A C compiler | `cc`, `clang` or MSVC | The build of the `openssl-sys` crate needs one. |
 
 On Debian and Ubuntu those are the packages `build-essential`, `pkg-config`
@@ -37,6 +38,14 @@ C, Java, Python and Go load the native library `kmipkit_c`
 `cargo build -p kmipkit-ffi`. No binding has a dependency outside its
 language's standard library
 ([supply chain](evaluating/supply-chain.md#what-each-binding-adds)).
+
+## Prebuilt libraries of a release
+
+The release workflow builds the C library, and the Python wheels that
+carry it, for Linux x86-64 and arm64 (glibc 2.34 or newer, OpenSSL 3: RHEL
+9, Debian 12, Ubuntu 22.04 and newer), macOS arm64 and x86-64 (11 or
+newer) and Windows x86-64. [releases.md](releases.md#what-a-release-contains)
+has the table and which OpenSSL each uses. No release has been made yet.
 
 ## Where it is tested
 
@@ -65,17 +74,25 @@ JDK, Python or Go that breaks something is seen without a commit.
 
 Said so that nobody has to find out:
 
-- **Other processors and systems.** No job runs on Linux arm64, on 32-bit
-  systems, on musl (Alpine), on the BSDs, on Android or on iOS. Nothing in
-  the code is known to prevent them; nothing proves them either.
+- **Other processors and systems.** No test job runs on Linux arm64, on
+  32-bit systems, on musl (Alpine), on the BSDs, on Android or on iOS.
+  Nothing in the code is known to prevent them; nothing proves them
+  either. (For a release, the release workflow builds the C library for
+  Linux arm64 and macOS x86-64 and runs a small C program with it; the
+  tests do not run there.)
 - **Other TLS libraries.** LibreSSL, BoringSSL and AWS-LC are not tested.
   Neither is OpenSSL 1.1.1 or older, nor OpenSSL's FIPS provider.
-- **A statically linked OpenSSL.** The library links to the system's. The
-  `openssl` crate can build its own (`vendored`); KMIPKit does not turn
-  that on or test it.
+- **OpenSSL built into the library.** The tests without features link the
+  system's. With every feature (`cargo test --workspace --all-features`
+  in `ci.yml`), `vendored-openssl` is on and the Rust and C tests run with
+  the OpenSSL of `Cargo.lock` built in, on the three systems; the Java,
+  Python and Go tests use the system's. The release workflow uses it for
+  macOS, Windows and the wheels, and checks that the result loads.
 - **Real KMIP servers in CI.** The jobs run against the server of the
   tests. One real server has been tested, by hand:
   [Cosmian KMS 5.30.0](interop/README.md).
-- **Prebuilt packages.** There are none: no crate on crates.io, no jar on
-  Maven Central, no wheel on PyPI, no tagged Go module
-  ([governance](evaluating/governance.md#releases-and-versions)).
+- **Prebuilt packages.** None yet: the release workflow builds them, but no
+  release has been made. No crate on crates.io, no jar on Maven Central,
+  no wheel on PyPI (no account exists yet), no tagged Go module
+  ([releases](releases.md),
+  [governance](evaluating/governance.md#releases-and-versions)).

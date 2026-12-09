@@ -235,4 +235,4 @@ func withoutAServer() {
 
 `kmipkit.LibraryVersion()` is the first thing to print in a start-up log
 line or a bug report: it says which native library the program was linked
-with ([troubleshooting](troubleshooting.md#what-to-send-in-a-report)).
+with, and `kmipkit.ABIVersion()` its binary interface (`1`) ([troubleshooting](troubleshooting.md#what-to-send-in-a-report)).

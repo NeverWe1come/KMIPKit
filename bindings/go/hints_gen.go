@@ -1285,6 +1285,7 @@ var goNamesTable = [...][2]string{
 	{"key_pem", "KeyPEM"},
 	{"key_wrap_type", "KeyWrapType"},
 	{"key_wrapping_specification", "KeyWrappingSpecification"},
+	{"kmip_abi_version", "ABIVersion"},
 	{"kmip_activate", "Client.Activate"},
 	{"kmip_activate_request", "ActivateRequest"},
 	{"kmip_activate_request.unique_identifier", "ActivateRequest.UniqueIdentifier"},

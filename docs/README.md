@@ -59,6 +59,7 @@ For whoever approves a dependency: security, legal, architecture, risk.
 | [evaluating/supply-chain.md](evaluating/supply-chain.md) | The dependency tree and why each crate; what each binding adds; building and verifying. |
 | [evaluating/licensing.md](evaluating/licensing.md) | Apache-2.0, the dependencies' licences, third-party content, cryptography. |
 | [evaluating/governance.md](evaluating/governance.md) | Who maintains it, releases and stability, support, privacy. |
+| [releases.md](releases.md) | The versions of each package, the ABI of the C library, what a release contains and how to check a download. |
 | [`SECURITY.md`](../SECURITY.md) | How to report a vulnerability. |
 
 ## I work on it
@@ -77,6 +78,7 @@ For whoever approves a dependency: security, legal, architecture, risk.
 | [testing.md](testing.md) | You write or run tests; you want to know what CI does. |
 | [`fuzz/`](../fuzz/README.md) | You run a fuzzer, or one failed. |
 | [interop.md](interop.md) | You test against a real server, or write code for one. |
+| [releases.md](releases.md) | You make a release, or change a version or the C ABI. |
 | [decisions/](decisions/README.md) | You wonder *why* something is done a certain way. |
 
 ## The documents KMIP is defined by

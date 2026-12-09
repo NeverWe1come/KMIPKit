@@ -35,7 +35,7 @@
 //! | On the wire | TTLV, JSON or XML, straight over TLS (port 5696) or as HTTPS requests. TLS is OpenSSL's. |
 //! | Clients | Blocking ([`Client`]) and, with the feature `tokio`, asynchronous (`kmipkit::aio`). |
 //! | It is not | A KMIP server or a proxy, nor a cryptography library: the server makes and uses the keys. |
-//! | State | Version 0.1.0, not released: the interface may change. |
+//! | State | Version 0.1.0, not released yet; while it is 0.x, a MINOR release may change the interface. |
 //!
 //! The crate is not on crates.io yet. Clone the repository and depend on
 //! it by path (a cargo `git` dependency does not work with it today: see

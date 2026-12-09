@@ -41,7 +41,6 @@ docs/python.md in the repository.
 
 from __future__ import annotations
 
-from . import _library
 from ._core import Call, DataSource, Id, Receipt, Request, Response
 from ._library import load_library
 from .aio import AsyncPool
@@ -68,6 +67,7 @@ from .errors import (
 from .item import (
     Item,
     Naming,
+    abi_version,
     library_version,
     mask_describe,
     status_name,
@@ -81,7 +81,10 @@ from .item import (
 )
 from .serve import Connection, Handler, Listener, ListenerOptions, Refusal, respond
 
-__version__ = _library.VERSION
+#: The version of the package, released as `python-vX.Y.Z`: the `version` of
+#: pyproject.toml (`cargo xtask check` holds them equal). The C library has
+#: its own (`library_version()`); what must match is its ABI (`abi_version()`).
+__version__ = "0.1.0"
 
 __all__ = [
     "AsyncPool",
@@ -124,6 +127,7 @@ __all__ = [
     "Trace",
     "Transport",
     "Vendor",
+    "abi_version",
     "library_version",
     "load_library",
     "mask_describe",

@@ -29,9 +29,18 @@ layer of cgo over it. So:
   goroutines, and the program exits. `recover` does not catch it. None has
   been seen in the tests; what to send if one happens is in
   [troubleshooting](troubleshooting.md#what-to-send-in-a-report).
+- **The library must be of the package's binary interface.** The package
+  is compiled against the C headers of one ABI (`kmipkit.ABI`); when the
+  program starts, a shared library of another ABI stops it with a panic
+  that names the file and both numbers
+  ([troubleshooting](troubleshooting.md#the-library-has-another-abi)),
+  since it would misread the structures the package gives it. A library
+  that claims the package's ABI and lays out a structure otherwise (one
+  built apart from a modified source) is not detected.
 
 `kmipkit.LibraryVersion()` is the version of the native library the
-program was linked with, for a start-up check or a log line.
+program was linked with, and `kmipkit.ABIVersion()` its ABI, for a
+start-up check or a log line.
 
 ## Closing
 

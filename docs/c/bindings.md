@@ -17,7 +17,8 @@ do is added to the ABI, for every language.
 
 | | |
 |---|---|
-| File | `libkmipkit_c.so` (Linux), `libkmipkit_c.dylib` (macOS), `kmipkit_c.dll` (Windows); installed, `libkmipkit_c.so.0` is the name a program asks the loader for ([building](building.md)). |
+| File | `libkmipkit_c.so` (Linux), `libkmipkit_c.dylib` (macOS), `kmipkit_c.dll` (Windows); installed, `libkmipkit_c.so.1` (macOS `libkmipkit_c.1.dylib`) is the name a program asks the loader for, the number being the ABI ([building](building.md)). |
+| ABI | `kmip_abi_version()` returns the number of the binary interface of the library, `KMIP_ABI_VERSION` in the header (`1`). A binding records the number it was generated for and refuses a library of another when it loads it, as the three bindings do ([the ABI](../releases.md#the-abi-of-the-c-library)). |
 | Symbols | Plain C names, `kmip_*`, exported without decoration. 138 in a build with the asynchronous pool. |
 | Initialisation | None. There is no global state: no init or shutdown function, nothing that must be called first, nothing to call at exit. Two parts of a process can use the library without knowing of each other. |
 | Calling convention | The platform's C convention. Every function returns or takes only fixed-width integers, `bool`, `size_t`, pointers and the structures of the header. |
@@ -28,8 +29,9 @@ The three bindings find the library in their own way: a path in an
 environment variable (`KMIPKIT_LIBRARY` for Python; a system property or a
 variable for Java), a copy carried inside the package, then the system's
 loader; Go links it with pkg-config at build time. A binding should let its
-user say where the library is: there is no standard place yet, because
-nothing is packaged.
+user say where the library is: there is no standard place, because
+nothing is packaged for a system, and the archive of a release can be
+unpacked anywhere.
 
 ## One function behind each family
 
@@ -93,9 +95,12 @@ that has it and takes the rest as zero, which means "not given". So a
 binding generated against an older header keeps working with a newer
 library, as long as only fields at the end were added. Responses, and the
 structures of functions (`kmip_transport`, `kmip_handler`), have no `size`
-and are written whole: until there is a release, a binding is generated
-against the headers of the same commit as the library it loads
-([stability](stability.md#what-is-not-protected-today)).
+and are written whole: a field added to one of them is a change of the
+ABI, and `KMIP_ABI_VERSION` changes with it. So a binding checks the ABI
+when it loads the library, and works with the release of the headers it
+was generated against or a newer one of the same ABI
+([releases](../releases.md#the-abi-of-the-c-library),
+[stability](stability.md#what-is-not-protected-today)).
 
 ## Memory across the boundary
 

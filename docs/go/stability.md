@@ -2,7 +2,7 @@
 
 Part of the [Go guide](../go.md). What can be relied on today, what can
 change, and how to live with that. The project's releases, versions and
-promises that hold for every language are in
+promises that hold for every language are in [releases](../releases.md) and
 [governance](../evaluating/governance.md#releases-and-versions); this page
 is what they mean for a Go program.
 
@@ -10,23 +10,24 @@ is what they mean for a Go program.
 
 | | Today |
 |---|---|
-| Version | None of the module: no tag, so `go get` resolves a pseudo-version (`v0.0.0-20261209063103-3cf9b467ce9d`). The native library says `0.1.0` (`kmipkit.LibraryVersion()`), the same as the Rust crates. |
-| Releases | None. No tag of the module (`bindings/go/v0.1.0` would be its form, as it lives in a subdirectory), no prebuilt native library. pkg.go.dev shows the module only if someone asks it to index a pseudo-version. |
-| Changelog | None. The history is the commit log. |
-| Compatibility promise | None for the Go interface before a first release: it can change from one commit to the next. A `v0` module promises nothing in Go's own terms either. |
-| The package and the native library | Two things from one commit. Nothing checks, when the program starts, that they are from the same one: a mismatch shows as a link error (a function that is not there) or as behaviour other than these pages say. |
+| Version | `0.1.0`, the module's own: `ModuleVersion` in `bindings/go/version.go`. It is not tagged yet, so `go get` resolves a pseudo-version (`v0.0.0-20261209063103-3cf9b467ce9d`). The native library has its own version (`kmipkit.LibraryVersion()`, `0.1.0` today) and its ABI (`kmipkit.ABIVersion()`, `1`). |
+| Releases | None made yet. The release workflow tags the module `bindings/go/vX.Y.Z` (the form Go requires of a module in a subdirectory) and makes a GitHub release whose notes say which `kmipkit_c` and which ABI it needs. Once tagged, `go get ...@v0.1.0` fetches it; no registry is involved. pkg.go.dev shows the module only if someone asks it to index a version. |
+| Changelog | [`bindings/go/CHANGELOG.md`](../../bindings/go/CHANGELOG.md); what exists is under *Unreleased*. |
+| Compatibility promise | Semantic Versioning by compatibility. While the version is 0.x, a PATCH never breaks and a MINOR may, saying how in the changelog ([what a version number says](../releases.md#what-a-version-number-says)); a `v0` module promises nothing more in Go's own terms. Between two releases, the interface can change from one commit to the next. |
+| The package and the native library | Compiled against the C headers, for their ABI (`kmipkit.ABI`, `1`). When the program starts, a library of another ABI stops it ([troubleshooting](troubleshooting.md#the-library-has-another-abi)). They work together when they have the same ABI and the library is the release of the headers or newer; an older library of the same ABI shows as a link error (a function that is not there). |
 
-So a version of the binding is a commit. The pseudo-version in `go.mod`
-names the commit of the package; the native library is whatever was built
-from the clone:
+Until a first release, a version of the binding is a commit. The
+pseudo-version in `go.mod` names the commit of the package; the native
+library is whatever was built from the clone:
 
 ```bash
 go list -m github.com/NeverWe1come/KMIPKit-Final/bindings/go   # the commit of the package
 git -C KMIPKit-Final rev-parse HEAD                              # the commit the library was built from
 ```
 
-Keep the two the same, and write the commit down where a reviewer reads it
-(the project's README, the image's labels).
+Keep the two the same, the simple way to have a library the package fits,
+and write the commit down where a reviewer reads it (the project's README,
+the image's labels).
 
 ## What does not change
 
@@ -40,7 +41,7 @@ Keep the two the same, and write the commit down where a reviewer reads it
 
 ## What can change
 
-Everything else, before a first release: the names of types and functions,
+Everything else, in a MINOR release while the version is 0.x: the names of types and functions,
 the fields of a request or a response, what a function returns, the kinds
 of error. The shape (a request struct per operation, a method per
 operation, a response struct, one `*Error` with a kind) is what the
@@ -94,7 +95,8 @@ func advice(err error) string {
 ## Moving from one commit to the next
 
 There is no migration guide because there is nothing yet to migrate from.
-Until there are releases and a changelog:
+Once there are releases, the changelog says what a MINOR changed or
+removed. Until then:
 
 1. Stay at a commit, and write down which: the pseudo-version in `go.mod`
    does that for the package.
@@ -118,15 +120,18 @@ place to change
 
 ## What does not exist
 
-- A release, a tag of the module, a page on pkg.go.dev to count on, signed
-  artifacts.
-- A build of the native library to download, for any system: it is built
-  from a clone ([installing today](install.md#installing-today)).
-- A check, when the program starts, that the native library is the one the
-  package was built for.
-- A changelog, a deprecation policy, or a written promise of semantic
-  versioning; no tool in CI (`apidiff`, `gorelease`) compares the Go
-  interface between commits.
+- A release or a tag of the module (the release workflow exists; none has
+  been made yet), a page on pkg.go.dev to count on, anything signed with a
+  key of the project.
+- A build of the native library to download, until the first release of
+  `kmipkit_c`: it is built from a clone
+  ([installing today](install.md#installing-today)).
+- A check, when the program starts, that the native library is the very
+  build the package was compiled against: the package checks the ABI, not
+  the release.
+- A deprecation policy before 1.0 (from 1.0 on, what is deprecated is said
+  one MINOR before it is removed); no tool in CI (`apidiff`, `gorelease`)
+  compares the Go interface between commits.
 - A long-term-support branch or backports.
 - A policy for raising the minimum Go.
 - Tested cross-compiling, fully static binaries, musl, or Linux on arm64

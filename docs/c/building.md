@@ -1,15 +1,18 @@
 # Building, installing and linking
 
-Part of the [C guide](../c-abi.md). Nothing is published: there is no
-package and no prebuilt binary. The library is built from a clone of the
-repository, with cargo, and a C program links to what that leaves.
+Part of the [C guide](../c-abi.md). No release has been made yet: there
+is no package and no prebuilt binary so far. The library is built from a
+clone of the repository, with cargo, and a C program links to what that
+leaves. A release of the C library (`c-vX.Y.Z`) will carry an archive per
+platform with what `make dist` makes ([below](#a-tree-to-move-make-dist),
+[releases](../releases.md#what-a-release-contains)).
 
 ## What you need
 
 | | Needed | For |
 |---|---|---|
 | Rust | 1.94 or later, with cargo | Building the library. Not needed afterwards: a program that uses the library needs no Rust. |
-| OpenSSL | 3.0 or later, with its headers | TLS. The library links to the system's OpenSSL. |
+| OpenSSL | 3.0 or later, with its headers | TLS. The library links to the system's OpenSSL, unless it is built with OpenSSL inside ([below](#openssl-built-into-the-library)). |
 | A C compiler | `cc`, `gcc`, `clang` or MSVC | Your program, and the build of the `openssl-sys` crate. |
 | pkg-config | On Linux and macOS | The build finds OpenSSL with it; your program can find KMIPKit with it. |
 | make, or CMake 3.21 or later | Optional | `make install`, and building the examples. |
@@ -64,8 +67,8 @@ It installs:
 | File | What |
 |---|---|
 | `include/kmipkit.h`, `kmipkit_operations.h`, `kmipkit_constants.h` | The headers. |
-| `lib/libkmipkit_c.so.0.1.0` | The shared library, with the version in its name. On macOS, `libkmipkit_c.0.1.0.dylib`. |
-| `lib/libkmipkit_c.so.0`, `lib/libkmipkit_c.so` | Links to it. Programs look for the first when they run (it is the library's soname; on macOS, its install name is `lib/libkmipkit_c.0.dylib`); the linker looks for the second. |
+| `lib/libkmipkit_c.so.1` | The shared library, named for its ABI (`KMIP_ABI_VERSION`, `1`), not its version. It is also its soname: what programs look for when they run. On macOS, `libkmipkit_c.1.dylib`, whose install name is `$(LIBDIR)/libkmipkit_c.1.dylib`. |
+| `lib/libkmipkit_c.so` | A link to it, which the linker looks for. On macOS, `libkmipkit_c.dylib`. |
 | `lib/libkmipkit_c.a` | The static library. |
 | `lib/pkgconfig/kmipkit.pc` | What pkg-config reads. |
 
@@ -74,9 +77,11 @@ It installs:
 | `PREFIX` | `/usr/local` | Where to install. |
 | `LIBDIR`, `INCLUDEDIR` | `$(PREFIX)/lib`, `$(PREFIX)/include` | The two directories, when they are not those. |
 | `DESTDIR` | empty | Put before the others, for who builds a package. |
-| `FEATURES` | `async` | `FEATURES=""` builds [without the asynchronous pool](#without-the-asynchronous-pool). |
+| `FEATURES` | `async` | `FEATURES=""` builds [without the asynchronous pool](#without-the-asynchronous-pool); `FEATURES="async vendored-openssl"` builds [OpenSSL into the library](#openssl-built-into-the-library). |
 | `CARGO`, `INSTALL` | `cargo`, `install` | The two programs. |
 | `TARGET` | `target` of the repository | Where cargo builds. |
+| `RUST_TARGET` | empty | A target of Rust to build for, another than the machine's (`x86_64-apple-darwin` on an arm64 Mac). |
+| `DISTDIR` | none | For `make dist` only: the directory it fills ([below](#a-tree-to-move-make-dist)). |
 
 `make -C crates/kmipkit-ffi uninstall` with the same variables removes
 what was installed.
@@ -102,14 +107,31 @@ cc -std=c11 program.c $(pkg-config --cflags --libs kmipkit) -o program
 `pkg-config --cflags --libs kmipkit` gives `-I<prefix>/include
 -L<prefix>/lib -lkmipkit_c`.
 
+Two releases of one ABI install the same file and replace each other;
+a program built for another ABI keeps finding its own
+([the ABI](../releases.md#the-abi-of-the-c-library)). `make uninstall`
+removes what `make install` put there.
+
+### A tree to move: make dist
+
+```bash
+make -C crates/kmipkit-ffi dist DISTDIR=$PWD/dist/kmipkit_c
+```
+
+installs the same files under `DISTDIR`, as a tree that can be moved or
+unpacked anywhere: its `kmipkit.pc` finds the rest from where it is
+(pkg-config's `${pcfiledir}`), and on macOS the library's install name is
+`@rpath/libkmipkit_c.1.dylib`, so a program finds it through its rpath.
+It is what the archive of a release holds.
+
 ### Finding the shared library when the program runs
 
 Linking is not enough: when it starts, the program looks for
-`libkmipkit_c.so.0`. If the prefix is not where the system's loader looks,
-the program stops with
+`libkmipkit_c.so.1`, the library of the ABI it was built for. If the
+prefix is not where the system's loader looks, the program stops with
 
 ```text
-./program: error while loading shared libraries: libkmipkit_c.so.0: cannot open shared object file: No such file or directory
+./program: error while loading shared libraries: libkmipkit_c.so.1: cannot open shared object file: No such file or directory
 ```
 
 Any of these fixes it:
@@ -144,7 +166,10 @@ CoreFoundation`.
 | Size (Linux x86-64, release, not stripped) | A library of about 10 MB | About 17 MB added to the program |
 | Built by the continuous integration | Yes | No: the command above was run by hand on Linux |
 
-Either way OpenSSL is the system's shared library.
+Either way OpenSSL is the system's shared library, unless the library was
+built with it inside ([below](#openssl-built-into-the-library)): the static
+library then needs only the system's own libraries (`Libs.private` in
+`kmipkit.pc` then has no `-lssl -lcrypto`).
 
 ## From the repository, without installing
 
@@ -156,8 +181,24 @@ cc -std=c11 program.c -I crates/kmipkit-ffi/include \
 
 This is how the examples and the tests are built. Use `cargo build` for
 this, not the `Makefile`: the library `make` builds is named to be
-installed (`libkmipkit_c.so.0`), and a program linked to it in `target/`
+installed (`libkmipkit_c.so.1`), and a program linked to it in `target/`
 does not find it there.
+
+## OpenSSL built into the library
+
+```bash
+make -C crates/kmipkit-ffi install PREFIX=$HOME/.local FEATURES="async vendored-openssl"
+cargo build --release -p kmipkit-ffi --features vendored-openssl   # or with cargo
+```
+
+The feature `vendored-openssl` builds OpenSSL from source (the version
+`Cargo.lock` pins) and links it into the library, instead of linking the
+system's. The library then needs no OpenSSL where it runs; the build needs
+Perl rather than OpenSSL's headers. The price: a fix of
+OpenSSL reaches the program only through a new build of the library. The
+macOS and Windows archives of a release are built this way, the Linux ones
+are not
+([why](../releases.md#openssl-in-the-prebuilt-libraries)).
 
 ## macOS
 
@@ -253,9 +294,13 @@ deleter.
 printf("KMIPKit %s\n", kmip_library_version());
 ```
 
-prints `KMIPKit 0.1.0`. The version is the one of the workspace
-(`Cargo.toml`); until there are releases, the commit of the clone is what
-identifies a build ([stability](stability.md)).
+prints `KMIPKit 0.1.0`. The version is the C library's own
+(`crates/kmipkit-ffi/Cargo.toml`, released as `c-vX.Y.Z`);
+`kmip_abi_version()` gives the number of its binary interface, `1`, which
+a program can compare with `KMIP_ABI_VERSION` of the header it was
+compiled with. Until a first release, the commit of the clone is what
+identifies a build ([stability](stability.md),
+[releases](../releases.md)).
 
 If something on this page does not work, see
 [troubleshooting](troubleshooting.md#building-and-linking).

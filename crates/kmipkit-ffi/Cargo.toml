@@ -1,7 +1,9 @@
 [package]
 name = "kmipkit-ffi"
 description = "The C ABI of KMIPKit: the whole library behind a C header."
-version.workspace = true
+# The version of the C library, released as `c-vX.Y.Z` (docs/releases.md).
+# Its ABI has a number of its own: KMIP_ABI_VERSION in src/item.rs.
+version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -17,9 +19,15 @@ default = ["async"]
 # The kmip_async_* functions: requests that do not block the caller, on a
 # thread of the library (tokio). Without it the library does not have them.
 async = ["kmipkit/tokio", "dep:tokio"]
+# OpenSSL built from source and linked into the library, instead of the
+# system's. Off by default; the prebuilt libraries of a release for macOS
+# and Windows, and the Python wheels, are built with it (docs/releases.md).
+vendored-openssl = ["dep:openssl", "openssl/vendored"]
 
 [dependencies]
 kmipkit = { path = "../kmipkit" }
+# Only to turn on its `vendored` feature: the library uses OpenSSL through kmipkit.
+openssl = { version = "0.10", optional = true }
 tokio = { version = "1", default-features = false, features = ["rt", "sync"], optional = true }
 zeroize = "1"
 

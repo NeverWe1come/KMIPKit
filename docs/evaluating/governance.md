@@ -11,8 +11,8 @@ your data. Stated as it is.
 | Who maintains it? | One person, the owner of the repository. |
 | Is there an organisation behind it? | None is named. |
 | How long has it existed? | The history of the repository starts on 2026-12-07. |
-| Is there a release? | No. Version 0.1.0, no tag, no published package, one branch. |
-| What compatibility is promised? | Before a first release, none between commits. A few things are already fixed for good: see [Stability](#stability). |
+| Is there a release? | Not yet. Five packages, each with its own version (all 0.1.0), changelog and tag, released by CI; none has been made, nothing is in a package registry, one branch. |
+| What compatibility is promised? | Semantic Versioning: while a package is 0.x, a PATCH never breaks and a MINOR may. The C library has an ABI number that says whether binaries fit. A few things are already fixed for good: see [Stability](#stability). |
 | What support is there? | The issue tracker of the repository, answered by the maintainer when he can. No contract, no response times. |
 | How do I report a vulnerability? | Privately, as [`SECURITY.md`](../../SECURITY.md) says. |
 | Telemetry, data collection? | None. |
@@ -66,7 +66,7 @@ there is no way to write around it. What limits it:
 
 Every decision that shapes the library has a record in
 [`docs/decisions/`](../decisions/README.md): the context, what was decided
-and what follows from it. There are twenty. A record is never rewritten to
+and what follows from it. There are twenty-one. A record is never rewritten to
 change a decision: a new one supersedes it and both stay, so the history of
 why is in the repository, not in someone's head.
 
@@ -78,24 +78,30 @@ written for one server is marked where it is
 
 ## Releases and versions
 
-What exists today:
+What exists today ([versions and releases](../releases.md) has all of it;
+the reasons are in [decision 0021](../decisions/0021-versions-and-releases.md)):
 
 | | State |
 |---|---|
-| Version | `0.1.0`, the same in the Rust crates, the Java `pom.xml` and the Python `pyproject.toml`. |
-| Tags and releases | None. |
-| Published packages | None: not on crates.io, Maven Central or PyPI; no Go module tag. |
-| Changelog | None. The history is the commit log, whose messages say what changed and why. |
+| Versions | One per published package, each with its own tag: the Rust crate (`rust-vX.Y.Z`), the C library `kmipkit_c` (`c-vX.Y.Z`), Java (`java-vX.Y.Z`), Python (`python-vX.Y.Z`), the Go module (`bindings/go/vX.Y.Z`). All `0.1.0`. Semantic Versioning, by compatibility. |
+| The C library's binary interface | An ABI number of its own, `1` (`KMIP_ABI_VERSION`, `kmip_abi_version()`). It changes only when a program built against an older header could no longer use the library; CI checks it, and every binding refuses a library of another ABI. |
+| Tags and releases | None made yet. Releases are built by the workflow [`release.yml`](../../.github/workflows/release.yml), from a commit of `master` whose checks all passed; the first release of each package is started by hand. |
+| What a release has | The files of the package, `SHA256SUMS`, an SBOM and a build provenance attestation of each file ([what a release contains](../releases.md#what-a-release-contains)). |
+| Published packages | None: not on crates.io, Maven Central or PyPI (the accounts do not exist yet); the Go module will be fetched by its tag once it is tagged ([registries](../releases.md#registries)). |
+| Changelog | One per package, `CHANGELOG.md` next to its version; what exists is under *Unreleased*. |
 | Branches | One, `master`. No stable or long-term-support branch, and so no backports. |
-| Release process | Not written, because none has been made. |
+| Release process | Written: [making a release](../releases.md#making-a-release). |
 
-So today a "version" of KMIPKit is a commit. If you evaluate or use it,
-record the commit you built ([how](supply-chain.md#building-from-source-and-checking-what-you-built)).
+Until the first release, a "version" of KMIPKit is still a commit. If you
+evaluate or use it, record the commit you built
+([how](supply-chain.md#building-from-source-and-checking-what-you-built)).
 
 ## Stability
 
-Before a first release, the interface may change from one commit to the
-next, in every language. What is already fixed, and checked:
+While a package is 0.x, a MINOR release may change its interface, in
+every language, and a PATCH does not ([releases](../releases.md#what-a-version-number-says));
+between two releases, the interface may change from one commit to the
+next. What is already fixed, and checked:
 
 | What | The promise | Where it is written |
 |---|---|---|
@@ -103,6 +109,7 @@ next, in every language. What is already fixed, and checked:
 | The names of KMIP's things | They are the specification's, generated from its tables. They change only if the specification does. | [codegen.md](../codegen.md) |
 | What is sent on the wire by default | What KMIP says. Anything a particular server needs is an option that is off by default, never a change of the default. | [Decision 0013](../decisions/0013-standard-first-flexible-on-request.md) |
 | The C ABI, from the first release on | Numbers of statuses and constants never change; a structure only grows at its end; a function keeps its signature. | [c-abi.md](../c-abi.md) |
+| The ABI number of the C library | Changes only when a program built against an older header could no longer use the library. `cargo xtask ffi --since <old abi.txt>` fails a break under the same number, and the release workflow runs it against the last C release; every binding refuses a library of another ABI. | [Releases](../releases.md#the-abi-of-the-c-library); [decision 0021](../decisions/0021-versions-and-releases.md) |
 | The oldest Rust that builds it | 1.94, built on every change. | `rust-version` in `Cargo.toml`; `msrv` in `ci.yml` |
 
 What is not promised: source compatibility of the Rust API or of any
@@ -117,9 +124,12 @@ interface is under "Stability" there: [Rust](../rust/stability.md),
 - **Questions and bugs:** the issue tracker of the repository on GitHub.
   The maintainer answers when he can.
 - **Vulnerabilities:** privately, see [`SECURITY.md`](../../SECURITY.md).
+- **Which versions:** while the packages are 0.x, the latest release of
+  each gets fixes, as a PATCH of its latest MINOR; no backports to older
+  MINORs ([what is supported](../releases.md#what-is-supported)).
 - **What there is not:** paid support, a support contract, guaranteed
   response or fix times, a mailing list, a chat, security patches for old
-  versions (there are no old versions).
+  versions.
 
 If your policy requires a supplier with a contract behind a dependency,
 this project does not meet it today.

@@ -246,7 +246,7 @@ systems are GitHub's hosted runners for Linux, macOS and Windows
 
 | Workflow | What it checks | Also runs |
 |---|---|---|
-| `ci.yml` | **Checks**, on Linux: format, Clippy with and without every feature (warnings are errors), rustdoc, and the repository rules (`xtask check`, `codegen --check`, `ffi --check`, `doc-examples --check`). **Tests** on Linux, macOS and Windows, with and without every feature. **C** on the three: the library and its examples built as a C program would use them (every warning an error where the compiler is GCC or Clang; `make` and CMake), and, where the system has them, the C verifier, the library installed with `make install` and found with pkg-config, and the library without its asynchronous pool. **The oldest Rust supported** (1.94) builds the workspace. Each system brings its own OpenSSL (3.0, 4.x and 3.x today), so the tests also cover those. | Weekly; by hand on a branch (`gh workflow run ci.yml --ref <branch>`) |
+| `ci.yml` | **Checks**, on Linux: format, Clippy with and without every feature (warnings are errors), rustdoc, and the repository rules (`xtask check`, `codegen --check`, `ffi --check`, `doc-examples --check`). **Tests** on Linux, macOS and Windows, with and without every feature. **C** on the three: the library and its examples built as a C program would use them (every warning an error where the compiler is GCC or Clang; `make` and CMake), and, where the system has them, the C verifier, the library installed with `make install` and found with pkg-config, and the library without its asynchronous pool. **The oldest Rust supported** (1.94) builds the workspace. Each system brings its own OpenSSL (3.0, 4.x and 3.x today), so the tests also cover those; with every feature, `vendored-openssl` builds the OpenSSL of `Cargo.lock` into the library instead, as the prebuilt libraries of a release for macOS and Windows have it ([releases](releases.md#openssl-in-the-prebuilt-libraries)). | Weekly; by hand on a branch (`gh workflow run ci.yml --ref <branch>`) |
 | `java.yml` | The generated classes are up to date (`xtask java --check`); the binding's lint, tests and package on the three systems, with Java 22 and 25; the verification program builds and starts. | Weekly; by hand |
 | `python.yml` | The generated modules are up to date (`xtask python --check`); ruff and mypy; the tests on the three systems, with Python 3.10 and 3.15; the verification program installs and starts. | Weekly; by hand |
 | `go.yml` | The generated files are up to date (`xtask go --check`); gofmt and `go vet`; the tests on the three systems, with Go 1.24 and the current one, and under the race detector on Linux; the examples and the verification program build. | Weekly; by hand |
@@ -254,6 +254,18 @@ systems are GitHub's hosted runners for Linux, macOS and Windows
 | `fuzz.yml` | The fuzzers of `fuzz/`: a minute each on every change, ten every night. | Nightly; by hand |
 | `zizmor.yml` | The workflows themselves: permissions, actions pinned to a commit, injection. | Weekly |
 | `codeql.yml` | CodeQL on the Rust code and on the workflows. | Weekly |
+
+A ninth workflow, [`release.yml`](../.github/workflows/release.yml), checks
+nothing of its own: it makes the releases. It runs when the five above
+that a release waits for (CI, Java, Python, Go, Dependencies) have all
+succeeded on a commit of `master`, or by hand. It compares the C headers
+with those of the last C release (`cargo xtask ffi --since`), builds the
+files of each package to release (the C library on five platforms, each
+tried: a small C program built against it and run, or on Windows the DLL
+loaded; the Python wheels, checked with `auditwheel`
+and the Linux x86-64 one imported), and makes the tags, the GitHub
+releases, the checksums and the attestations
+([releases](releases.md#making-a-release)).
 
 No job has a real KMIP server: the tests run against the fake servers, and
 the verification programs are only built and started. A real server is

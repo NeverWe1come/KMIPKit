@@ -1778,6 +1778,7 @@ FUNCTIONS: dict[str, tuple[Any, tuple[Any, ...]]] = {
     "kmip_mask_describe": (c_void_p, (c_uint32, c_uint32)),
     "kmip_tag_name": (c_char_p, (c_uint32,)),
     "kmip_tag_in_version": (c_bool, (c_uint32, c_uint32)),
+    "kmip_abi_version": (c_uint32, ()),
     "kmip_library_version": (c_char_p, ()),
     "kmip_value_name": (c_char_p, (c_uint32, c_uint32)),
     "kmip_object_key_bytes": (c_uint32, (c_void_p, c_uint32, POINTER(kmip_buffer), POINTER(c_void_p))),
@@ -1906,6 +1907,7 @@ KMIP_DATA_INDEX = 0x2
 KMIP_ENCODING_TTLV = 0x0
 KMIP_ENCODING_JSON = 0x1
 KMIP_ENCODING_XML = 0x2
+KMIP_ABI_VERSION = 0x1
 KMIP_VERSION_2_0 = 0x200
 KMIP_VERSION_2_1 = 0x201
 KMIP_VERSION_3_0 = 0x300

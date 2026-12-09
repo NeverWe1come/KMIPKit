@@ -11,6 +11,9 @@ resolver = "3"
 exclude = ["fuzz"]
 
 [workspace.package]
+# The version of the crates that are not published (xtask, the test server,
+# the verification). The published ones have their own: crates/kmipkit and
+# crates/kmipkit-ffi (docs/releases.md).
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.94"

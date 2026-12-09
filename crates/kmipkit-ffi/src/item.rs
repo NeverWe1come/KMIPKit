@@ -671,7 +671,27 @@ pub unsafe extern "C" fn kmip_tag_in_version(tag: u32, version: u32) -> bool {
     }
 }
 
-/// The version of the library (`"0.1.0"`).
+/// The version of the binary interface this header describes. It changes
+/// only when a program compiled against an older header could misbehave
+/// with this library: a function removed or with another signature, a
+/// structure changed other than by a field added at the end of one that
+/// starts with its `size`, a constant of the library that changed its
+/// value. Adding a function, a constant or such a field keeps it. A
+/// program compares it with `kmip_abi_version()` before anything else;
+/// the bindings refuse a library of another ABI. The rule is
+/// docs/decisions/0021-versions-and-releases.md.
+pub const KMIP_ABI_VERSION: u32 = 1;
+
+/// The version of the binary interface of the library that is running:
+/// what `KMIP_ABI_VERSION` was when it was built. A program compiled
+/// against a header with another number must not use it.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_abi_version() -> u32 {
+    KMIP_ABI_VERSION
+}
+
+/// The version of the library (`"0.1.0"`), for information: which release
+/// it is. Whether a program can use it is `kmip_abi_version()`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_library_version() -> *const c_char {
     memory::static_text(env!("CARGO_PKG_VERSION"))

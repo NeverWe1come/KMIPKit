@@ -26,9 +26,9 @@ reading; nothing is a plan.
   Python and Go. Not a server, not KMIP 1.x, no cryptography on the client
   ([scope](adoption.md#what-it-is-and-what-it-is-not)).
 - **Maturity.** Complete against the specification and its 609 OASIS test
-  cases; young in every other way. Version 0.1.0, no release, history
-  since 2026-12-07, one real server tested (Cosmian KMS 5.30.0). The
-  interface may change before a first release
+  cases; young in every other way. Version 0.1.0, no release made yet,
+  history since 2026-12-07, one real server tested (Cosmian KMS 5.30.0).
+  While the version is 0.x, a MINOR release may change the interface
   ([stability](governance.md#stability)).
 - **Cost to learn.** One call shape for every operation, a guide per
   language that starts from a program that runs, a program per task
@@ -83,9 +83,11 @@ reading; nothing is a plan.
   secrets in workflows, CodeQL and zizmor
   ([policy](supply-chain.md#the-policy-and-who-enforces-it),
   [CI](security.md#what-ci-checks)).
-- **Verifying a build.** There are no binaries to verify: you build the
-  commit you reviewed
+- **Verifying a build.** No release has been made yet, so there are no
+  binaries to verify: you build the commit you reviewed
   ([how](supply-chain.md#building-from-source-and-checking-what-you-built)).
+  A release will carry checksums, an SBOM and a build provenance
+  attestation of each file ([checking a download](../releases.md#checking-a-download)).
 
 ### Legal and open-source office: licence, attribution, patents, export?
 
@@ -115,7 +117,8 @@ reading; nothing is a plan.
   regenerate the library is in the repository.
 - **Support.** The issue tracker, best effort. No contract, no response
   times ([support](governance.md#support)).
-- **Releases.** None; a version is a commit
+- **Releases.** Five packages, each with its own version (all 0.1.0),
+  changelog and tag, built by CI; none released yet
   ([releases](governance.md#releases-and-versions)).
 - **Telemetry.** None. It connects only to the server it is given, reads
   only the certificate files it is given, writes nothing
@@ -131,13 +134,13 @@ the current state is described.
 
 | A reviewer will look for | State today |
 |---|---|
-| A release, a tag, a changelog | None. Version 0.1.0; a version is a commit. [Governance](governance.md#releases-and-versions) |
-| Packages on crates.io, Maven Central, PyPI; a Go module tag | None. Built from source. [Platforms](../platforms.md) |
-| Signed artifacts, checksums, an SBOM, SLSA provenance | None, as there are no artifacts. [Supply chain](supply-chain.md#what-does-not-exist) |
+| A release, a tag | None made yet. The release workflow, the tags and the changelogs exist; the first release of each package is made by hand. [Governance](governance.md#releases-and-versions) |
+| Packages on crates.io, Maven Central, PyPI; a Go module tag | None: no registry account exists yet, and nothing is tagged. Built from source. [Releases](../releases.md#registries) |
+| Signed artifacts, checksums, an SBOM, SLSA provenance | A release will have checksums, an SBOM and a build provenance attestation signed by GitHub; no GPG signatures. None exists until the first release. [Supply chain](supply-chain.md#what-does-not-exist) |
 | A second maintainer; an organisation; adopters | None named. [Governance](governance.md#who-maintains-it) |
 | Review of every change by a second person | No: commits go to `master` directly. [Governance](governance.md#how-changes-are-made) |
 | Stable or long-term-support branches, backports | None. |
-| A compatibility promise | Not before a first release, except what is listed under [Stability](governance.md#stability). |
+| A compatibility promise | SemVer by compatibility: while 0.x, a PATCH never breaks and a MINOR may; the C library's ABI number says whether binaries fit. [Stability](governance.md#stability) |
 | A support contract, response times | None. [Governance](governance.md#support) |
 | An external security audit, a bug bounty | None. [Security](security.md#what-does-not-exist) |
 | A record of vulnerabilities handled | None yet to show. |

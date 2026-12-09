@@ -48,7 +48,10 @@ it:
 Outside what the library defends: the security of the KMIP server; a
 host that is already compromised; the application's own handling of what
 it receives; timing and other side channels of the server's operations;
-vulnerabilities in OpenSSL, which is the system's to patch.
+vulnerabilities in OpenSSL, which is the system's to patch (except where a
+release carries OpenSSL built in: the macOS and Windows libraries and the
+Python wheels, which a new release of KMIPKit patches;
+[releases](../releases.md#openssl-in-the-prebuilt-libraries)).
 
 **The caller is trusted.** The application, and in C the caller of the
 ABI, is inside the trust boundary: the library validates what comes from
@@ -178,8 +181,12 @@ before, and no second person reviews it
 - An external audit, a penetration test or a bug bounty.
 - A history of handled vulnerabilities to judge the response by.
 - Published security advisories (none has been needed).
-- Signed releases, or releases at all
+- A release. The release workflow exists and attaches checksums, an SBOM
+  and a build provenance attestation to every file, but none has been made
+  yet; no file is signed with a key of the project
   ([supply chain](supply-chain.md#what-does-not-exist)).
-- FIPS validation. The library uses whatever OpenSSL the system has; with
-  OpenSSL's FIPS provider it has not been tested.
+- FIPS validation. Built from source, the library uses whatever OpenSSL
+  the system has; with OpenSSL's FIPS provider it has not been tested. The
+  OpenSSL built into the macOS and Windows libraries and the wheels of a
+  release has no FIPS provider.
 - Memory protection beyond erasing: no `mlock`, no guard pages.

@@ -1,0 +1,116 @@
+package kmipkit
+
+/*
+#if !defined(_WIN32) && !defined(__APPLE__)
+#define _GNU_SOURCE
+#endif
+#include <stdlib.h>
+#include <string.h>
+#include "kmipkit.h"
+
+// The file the shared library was loaded from, to free; NULL when it is
+// linked into the program or cannot be told.
+#if defined(_WIN32)
+#include <windows.h>
+static char *kmipkit_go_library_file(void)
+{
+    HMODULE module = GetModuleHandleA("kmipkit_c.dll");
+    char *path;
+    DWORD length;
+    if (module == NULL) {
+        return NULL;
+    }
+    path = malloc(4096);
+    if (path == NULL) {
+        return NULL;
+    }
+    length = GetModuleFileNameA(module, path, 4096);
+    if (length == 0 || length >= 4096) {
+        free(path);
+        return NULL;
+    }
+    return path;
+}
+#elif defined(__APPLE__)
+#include <mach-o/dyld.h>
+static char *kmipkit_go_library_file(void)
+{
+    uint32_t count = _dyld_image_count();
+    for (uint32_t index = 0; index < count; index++) {
+        const char *name = _dyld_get_image_name(index);
+        if (name != NULL && strstr(name, "libkmipkit_c") != NULL) {
+            return strdup(name);
+        }
+    }
+    return NULL;
+}
+#else
+#include <link.h>
+static int kmipkit_go_library_found(struct dl_phdr_info *info, size_t size, void *found)
+{
+    (void)size;
+    if (info->dlpi_name != NULL && strstr(info->dlpi_name, "libkmipkit_c") != NULL) {
+        *(char **)found = strdup(info->dlpi_name);
+        return 1;
+    }
+    return 0;
+}
+static char *kmipkit_go_library_file(void)
+{
+    char *found = NULL;
+    dl_iterate_phdr(kmipkit_go_library_found, &found);
+    return found;
+}
+#endif
+*/
+import "C"
+
+import (
+	"fmt"
+	"unsafe"
+)
+
+// ABI is the version of the binary interface of the C library this package
+// was compiled for: KMIP_ABI_VERSION of the kmipkit.h it was built with. It
+// changes only when the interface changes in a way that breaks programs
+// built against an older one.
+const ABI = uint32(C.KMIP_ABI_VERSION)
+
+// ABIVersion is the version of the binary interface of the C library the
+// program runs with. It is [ABI]: a program whose library has another one
+// stops when it starts (see init).
+func ABIVersion() uint32 { return uint32(C.kmip_abi_version()) }
+
+// The header is read when the program is compiled; the shared library, when
+// it starts, and it can be another one: a newer or older release installed
+// since, or another file found first in the library path. A library of
+// another ABI would misread the structures this package gives it, so the
+// program stops at once, with what to do, rather than fail at random later.
+func init() {
+	if problem := abiProblem(libraryFile(), ABIVersion(), ABI); problem != "" {
+		panic(problem)
+	}
+}
+
+// libraryFile names the shared library the program loaded, or says that it
+// is linked into the program.
+func libraryFile() string {
+	file := C.kmipkit_go_library_file()
+	if file == nil {
+		return "linked into the program"
+	}
+	defer C.free(unsafe.Pointer(file))
+	return C.GoString(file)
+}
+
+// abiProblem is why a library of ABI found cannot be used by a package
+// compiled for ABI expected, or "" if it can.
+func abiProblem(file string, found, expected uint32) string {
+	if found == expected {
+		return ""
+	}
+	return fmt.Sprintf("kmipkit: the C library (%s) has ABI %d, and this program was built "+
+		"for ABI %d: run it with a release of kmipkit_c with ABI %d, or build it again against "+
+		"the headers of the library it runs with (docs/go/troubleshooting.md#the-library-has-another-abi)",
+		file, found, expected, expected)
+}

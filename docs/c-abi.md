@@ -27,7 +27,7 @@ kmip_response_free(&response);                      /* frees what its fields poi
 | **Building the library needs** | Rust 1.94 or later, OpenSSL 3.0 or later with its headers, a C compiler ([building](c/building.md#what-you-need)). |
 | **Systems** | Linux, macOS and Windows: CI builds the library and the examples on the three; the C tests run on Linux and macOS ([where it is tested](platforms.md#where-it-is-tested)). |
 | **Is not** | A KMIP server or proxy, a key store, or a cryptography library: it computes nothing itself; the server does. There is no C++ wrapper: C++ includes the C header. |
-| **State** | Version 0.1.0. No release has been made: no package, no prebuilt binary, and the ABI can change from one commit to the next ([stability](c/stability.md)). Tested against one real server so far ([what was tested](interop.md)). |
+| **State** | Version 0.1.0, ABI 1 (`KMIP_ABI_VERSION`). No release has been made yet: no package and no prebuilt binary so far. Releases are tagged `c-vX.Y.Z` and carry prebuilt libraries for Linux, macOS and Windows, with a [changelog](../crates/kmipkit-ffi/CHANGELOG.md) ([releases](releases.md)); the ABI number changes only when a program built against an older header could no longer use the library ([stability](c/stability.md)). Tested against one real server so far ([what was tested](interop.md)). |
 | **License** | Apache-2.0. |
 
 Using it from Rust, Java, Python or Go: [rust.md](rust.md),
@@ -62,8 +62,8 @@ asynchronous pool and the variables of `make`:
 
 Cloning needs Git 2.29 or later: the repository uses Git's SHA-256 object
 format, which is also why tools that fetch a repository as a dependency
-fail on it. Clone it and build. A version is a commit: note which one your
-clone is at (`git rev-parse HEAD`).
+fail on it. Clone it and build. Until a first release, a version is a
+commit: note which one your clone is at (`git rev-parse HEAD`).
 
 ## The first request
 
@@ -368,8 +368,11 @@ workspace that allows `unsafe`.
 | `src/operations.rs`, `src/batch.rs`, `src/aio.rs` | Sending: alone, in a batch, without waiting. |
 | `src/client.rs`, `src/serve.rs` | Connections, pools, a transport of the caller; listeners and handlers. |
 | `include/*.h` | *Generated.* |
+| `abi.txt` | *Generated.* The interface the headers describe, as a list, and the ABI number: what `cargo xtask ffi --since <old abi.txt>` compares to find a break ([the ABI](releases.md#the-abi-of-the-c-library)). |
+| `Makefile`, `kmipkit.pc.in` | `make install` and `make dist` ([building](c/building.md)). |
+| `CHANGELOG.md` | What changed in the C library, release by release. |
 
-`cargo xtask ffi` generates the three headers and `generated.rs`:
+`cargo xtask ffi` generates the three headers, `generated.rs` and `abi.txt`:
 
 - the structures of the operations, from the declarations of the payloads
   in `crates/kmipkit/src/protocol/operations` (name, type and documentation

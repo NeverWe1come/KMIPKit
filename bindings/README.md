@@ -38,10 +38,19 @@ All three are built the same way
   `validateRequest`, `ValidateRequest`.
 - **Values are copied out of C.** Native memory lives inside one call, and
   what held a secret is erased. Only a connection is a handle.
+- **One ABI, checked when the library is loaded.** Each binding is
+  generated for one binary interface of `kmipkit_c` (`KMIP_ABI_VERSION`)
+  and refuses a library of another, naming the file and both numbers. A
+  binding works with the release of the library it was generated against,
+  or a newer one of the same ABI
+  ([releases](../docs/releases.md#the-abi-of-the-c-library)).
 
 ## Building
 
-None is published in a package registry yet. Each is used from this
+None is published in a package registry yet, and no release has been
+made. Each has its own version, changelog and tag (`java-vX.Y.Z`,
+`python-vX.Y.Z`, `bindings/go/vX.Y.Z`), released by CI
+([releases](../docs/releases.md)). Until then each is used from this
 repository, with the native library built first:
 
 ```bash
