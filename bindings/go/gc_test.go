@@ -185,7 +185,9 @@ func TestServeUnderGCPressure(t *testing.T) {
 		server.Close()
 	}
 	for range goroutines {
-		expect(t, <-served == nil, "served")
+		if err := <-served; err != nil {
+			t.Errorf("served: %v", err)
+		}
 	}
 }
 

@@ -32,7 +32,7 @@
 
 use std::fmt;
 use std::io::{BufRead, BufReader, Write};
-use std::net::{SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
+use std::net::{SocketAddr, TcpListener, ToSocketAddrs};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -248,7 +248,7 @@ impl Listener {
         tcp.set_nodelay(true)?;
         let stream = self
             .acceptor
-            .accept(tcp)
+            .accept(super::tls::Socket(tcp))
             .map_err(|e| Error::Handshake(e.to_string()))?;
         Ok(Connection {
             stream,
@@ -270,7 +270,7 @@ impl fmt::Debug for Listener {
 
 /// A connection a server opened.
 pub struct Connection {
-    stream: SslStream<TcpStream>,
+    stream: SslStream<super::tls::Socket>,
     framing: Framing,
     limits: Limits,
     /// The HTTP request being answered: its encoding and whether the server

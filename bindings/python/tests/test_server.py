@@ -469,8 +469,14 @@ def test_async_loop_closed_with_requests_in_flight(servers: Servers) -> None:
     assert not any(task.done() for task in tasks)
     del tasks
     gc.collect()
-    # Nothing else went wrong: only the unfinished tasks are reported, once each.
-    assert reported == ["Task was destroyed but it is pending!"] * 8
+    # Nothing else went wrong: the unfinished tasks are reported, once each,
+    # and with them the answers that arrived before the loop was closed and
+    # that no task was left to read.
+    assert reported.count("Task was destroyed but it is pending!") == 8
+    assert set(reported) <= {
+        "Task was destroyed but it is pending!",
+        "Future exception was never retrieved",
+    }, reported
 
 
 def test_https_path_alone_keeps_tls(servers: Servers) -> None:

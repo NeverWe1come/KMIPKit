@@ -98,6 +98,10 @@ CONNECTION: connection failed: error:0A00045C:SSL routines:ssl3_read_bytes:tlsv1
 hint: the server did not accept the client's certificate, or wants one: `certificate_file` and `key_file` of `Options`.
 ```
 
+Which side ends first decides the wording: when the server has closed the
+connection before the client reads, the same failure arrives as an
+unexpected end of the connection, without the alert and without the hint.
+
 Give `certificate_file` and `key_file` (or `certificate_pem` and
 `key_pem`, or `pkcs12`). A server that rejects the certificate given (not
 signed by an authority it trusts, or not the user it knows) ends the same

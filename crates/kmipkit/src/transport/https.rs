@@ -22,7 +22,6 @@
 
 use std::fmt;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpStream;
 
 use openssl::ssl::SslStream;
 
@@ -49,7 +48,7 @@ pub struct HttpsTransport {
     encoding: Encoding,
     names: Naming,
     /// `None` after the server closed the connection.
-    stream: Option<SslStream<TcpStream>>,
+    stream: Option<SslStream<super::tls::Socket>>,
 }
 
 impl HttpsTransport {

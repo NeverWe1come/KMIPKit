@@ -205,7 +205,7 @@ def keep(kind: str, real: Callable[[str], str | None], same: Callable[[str, str]
                 lines[block.start : block.end] = wanted.rstrip("\n").split("\n")
                 changed = True
             else:
-                problems.append(f"{block.name}: not what {block.marker[1]} is")
+                problems.append(f"{block.name}: not what {block.marker[1]} is:\n{wanted}")
         if changed:
             document.write_text("\n".join(lines), encoding="utf-8")
     assert not problems, "\n".join(problems) + "\n(KMIPKIT_WRITE_DOCS=1 writes them)"
@@ -356,7 +356,8 @@ def run(arguments: list[str], env: dict[str, str]) -> str:
     result = subprocess.run(
         [sys.executable, *arguments],
         cwd=PYTHON,
-        env=env,
+        # What it prints is read as UTF-8, whatever the console of the system is.
+        env={**env, "PYTHONIOENCODING": "utf-8"},
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -388,7 +389,7 @@ def run_listener(certificates: Path) -> str:
     listener = subprocess.Popen(
         [sys.executable, "examples/listener.py"],
         cwd=PYTHON,
-        env=env,
+        env={**env, "PYTHONIOENCODING": "utf-8"},
         stdout=subprocess.PIPE,
         text=True,
         encoding="utf-8",
@@ -456,7 +457,15 @@ def test_the_programs_run_and_print_what_the_guide_shows(tmp_path: Path) -> None
     if sys.platform != "linux":
         # The programs ran; what they print names what Linux and its OpenSSL say.
         return
-    count = keep("python-output", real, lambda said, now: normalized(said) == normalized(now))
+
+    def same(said: str, now: str) -> bool:
+        if normalized(said) == normalized(now):
+            return True
+        # Which of the two sides ends first decides what a client without a
+        # certificate is told: the page shows one of the two and says so.
+        return "certificate required" in said and now.startswith(("CONNECTION: ", "TLS: "))
+
+    count = keep("python-output", real, same)
     assert count >= 20
 
 

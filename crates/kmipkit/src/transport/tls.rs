@@ -24,10 +24,11 @@
 //! ```
 
 use std::fmt;
-use std::io::Write;
+use std::io::{self, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
+use std::ops::Deref;
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use openssl::error::ErrorStack;
 use openssl::pkcs12::Pkcs12;
@@ -295,7 +296,7 @@ impl TlsConfig {
 
     /// Opens a TCP connection to `host:port` and completes the TLS
     /// handshake on it.
-    pub(super) fn open(&self, host: &str, port: u16) -> Result<SslStream<TcpStream>, Error> {
+    pub(super) fn open(&self, host: &str, port: u16) -> Result<SslStream<Socket>, Error> {
         let connector = self.connector()?;
         let tcp = connect_tcp(host, port, self.time_to_connect())?;
         tcp.set_read_timeout(self.timeout)?;
@@ -307,7 +308,7 @@ impl TlsConfig {
         settings.set_verify_hostname(self.verify);
         let name = self.server_name.as_deref().unwrap_or(host);
         settings
-            .connect(name, tcp)
+            .connect(name, Socket(tcp))
             .map_err(|e| Error::Handshake(e.to_string()))
     }
 
@@ -468,7 +469,7 @@ impl fmt::Debug for TlsConfig {
 /// asks before closing it (the `close_notify` alert, RFC 8446, 6.1). It
 /// does not wait for the other end's: the connection is being dropped, and
 /// what could go wrong no longer matters.
-pub(super) fn say_goodbye(stream: &mut SslStream<TcpStream>) {
+pub(super) fn say_goodbye(stream: &mut SslStream<Socket>) {
     let _ = stream.shutdown();
 }
 
@@ -497,7 +498,7 @@ pub(super) fn closed_without_notice(error: &std::io::Error) -> bool {
 
 /// An open TLS connection to a KMIP server.
 pub struct TlsTransport {
-    stream: SslStream<TcpStream>,
+    stream: SslStream<Socket>,
     encoding: Encoding,
     names: Naming,
     limits: Limits,
@@ -540,6 +541,68 @@ impl TlsTransport {
             .ssl()
             .current_cipher()
             .map(|cipher| cipher.name())
+    }
+}
+
+/// A TCP connection whose reads and writes go on when a signal interrupts
+/// them, so that neither OpenSSL nor the rest of the transport ever sees
+/// the interruption.
+///
+/// A socket with a timeout does not restart by itself a call that a signal
+/// interrupted, whatever the handler asked for, and the program that uses
+/// the library may receive signals at any moment: the runtime of Go sends
+/// them to its own threads, and so may a JVM or a profiler. Without this, a
+/// connection waiting for the other side failed with "Interrupted system
+/// call".
+///
+/// The timeout of the socket still holds: an interrupted call is repeated
+/// only while that time has not passed since the first attempt.
+#[derive(Debug)]
+pub(super) struct Socket(pub(super) TcpStream);
+
+impl Socket {
+    fn uninterrupted<T>(
+        &self,
+        timeout: impl Fn(&TcpStream) -> io::Result<Option<Duration>>,
+        mut call: impl FnMut(&TcpStream) -> io::Result<T>,
+    ) -> io::Result<T> {
+        let started = Instant::now();
+        loop {
+            match call(&self.0) {
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {
+                    if let Ok(Some(limit)) = timeout(&self.0)
+                        && started.elapsed() >= limit
+                    {
+                        return Err(io::ErrorKind::TimedOut.into());
+                    }
+                }
+                result => return result,
+            }
+        }
+    }
+}
+
+impl Deref for Socket {
+    type Target = TcpStream;
+
+    fn deref(&self) -> &TcpStream {
+        &self.0
+    }
+}
+
+impl Read for Socket {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        self.uninterrupted(TcpStream::read_timeout, |mut tcp| tcp.read(buffer))
+    }
+}
+
+impl Write for Socket {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.uninterrupted(TcpStream::write_timeout, |mut tcp| tcp.write(bytes))
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.uninterrupted(TcpStream::write_timeout, |mut tcp| tcp.flush())
     }
 }
 
