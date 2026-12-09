@@ -438,10 +438,8 @@ def _two_servers() -> None:
     }
     for name, settings in servers.items():
         with Client(settings) as client:
-            created = client.create(
-                object_type=ObjectType.SYMMETRIC_KEY, attributes=aes_attributes()
-            )
-            client.destroy(unique_identifier=created.unique_identifier)
+            created = client.create_aes_key(256)
+            client.destroy(created.unique_identifier)
             print(f"{name}: a key made and destroyed")
     # [/two-servers]
 
@@ -449,18 +447,13 @@ def _two_servers() -> None:
 @part
 def _call_settings() -> None:
     usage = CryptographicUsageMask.ENCRYPT | CryptographicUsageMask.DECRYPT
-    attributes = aes_attributes().add_integer(Tag.CRYPTOGRAPHIC_USAGE_MASK, usage)
     settings = dataclasses.replace(options, port=https_port, https=True, encoding=Encoding.JSON)
     with Client(settings) as client:
         # [call-settings]
         # This request writes its masks as numbers; the connection's others stay.
-        created = client.create(
-            object_type=ObjectType.SYMMETRIC_KEY,
-            attributes=attributes,
-            call=Call(mask_names=MaskNames.NUMBER),
-        )
+        created = client.create_aes_key(256, usage=usage, call=Call(mask_names=MaskNames.NUMBER))
         # [/call-settings]
-        client.destroy(unique_identifier=created.unique_identifier)
+        client.destroy(created.unique_identifier)
         print("a key made with its mask as a number")
 
 
@@ -493,7 +486,7 @@ def _server_error() -> None:
     with Client(options) as client:
         # [server-error]
         try:
-            client.get(unique_identifier="no-such-key")
+            client.get("no-such-key")
         except ServerError as refused:
             print(refused)  # the kind, the message, the reason and the hint
             print(refused.kind.name, refused.result_reason == ResultReason.ITEM_NOT_FOUND)
@@ -564,15 +557,14 @@ def _repr() -> None:
     print(settings)
     # [/repr]
     with Client(options) as client:
-        key = client.create(object_type=ObjectType.SYMMETRIC_KEY, attributes=aes_attributes())
-        identifier = key.unique_identifier
+        identifier = client.create_aes_key(256).unique_identifier
         print("[repr-response]")
         # [repr-response]
-        got = client.get(unique_identifier=identifier, key_format_type=KeyFormatType.RAW)
+        got = client.get(identifier, key_format_type=KeyFormatType.RAW)
         print(got)
         print(got.object.describe())
         # [/repr-response]
-        client.destroy(unique_identifier=identifier)
+        client.destroy(identifier)
 
 
 # ---------------------------------------------------------------------------
@@ -597,7 +589,7 @@ def _logging() -> None:
 
     traced = dataclasses.replace(options, trace=trace)
     with Client(traced) as client, contextlib.suppress(ServerError):  # the trace tells it
-        client.get(unique_identifier="no-such-key")
+        client.get("no-such-key")
     # [/logging]
 
 
@@ -612,6 +604,30 @@ def _preview() -> None:
         client.validate_request(request)  # raises what send would, sends nothing
         print(client.preview_request(request))
         # [/preview]
+
+
+@part
+def _shortcuts() -> None:
+    with Client(options) as client:
+        # [shortcuts]
+        # Rust: client.create_aes_key(256).name("backups").usage(ENCRYPT | DECRYPT).send()
+        created = client.create_aes_key(
+            256,
+            name="backups",
+            usage=CryptographicUsageMask.ENCRYPT | CryptographicUsageMask.DECRYPT,
+        )
+        key = created.unique_identifier
+        # Rust: client.get(&key).key_format(KeyFormatType::Raw).send()
+        got = client.get(key, key_format_type=KeyFormatType.RAW)
+        print(f"{key}: {len(got.object.key_bytes(client.version))} bytes")
+
+        # The request a shortcut builds, without sending it: what a batch
+        # keeps (Rust: .request(), .validate(), .preview()).
+        request = Batch().create_aes_key(256, name="backups").request
+        client.validate_request(request)
+        print(client.preview_request(request))
+        client.destroy(key)
+        # [/shortcuts]
 
 
 @part
@@ -661,10 +677,8 @@ def _pool() -> None:
 
         def work() -> None:
             with pool.get() as client:  # waits for a free connection
-                key = client.create(
-                    object_type=ObjectType.SYMMETRIC_KEY, attributes=aes_attributes()
-                )
-                client.destroy(unique_identifier=key.unique_identifier)
+                key = client.create_aes_key(256)
+                client.destroy(key.unique_identifier)
             # the connection went back to the pool with the end of `with`
 
         threads = [threading.Thread(target=work) for _ in range(6)]
@@ -681,10 +695,8 @@ def _pool() -> None:
 def _asyncio() -> None:
     # [asyncio]
     async def create_and_destroy(pool: AsyncPool) -> None:
-        created = await pool.create(
-            object_type=ObjectType.SYMMETRIC_KEY, attributes=aes_attributes()
-        )
-        await pool.destroy(unique_identifier=created.unique_identifier)
+        created = await pool.create_aes_key(256)  # the methods of Client, as coroutines
+        await pool.destroy(created.unique_identifier)
 
     async def main() -> None:
         async with await AsyncPool.connect(options, 4) as pool:
@@ -872,8 +884,8 @@ def _batch_placeholder() -> None:
     with Client(options) as client:
         # [batch]
         batch = Batch()
-        created = batch.create(object_type=ObjectType.SYMMETRIC_KEY, attributes=aes_attributes())
-        destroyed = batch.destroy(unique_identifier=Id.placeholder())  # the key just made
+        created = batch.create_aes_key(256, name="backups")  # adds the request, gives a receipt
+        destroyed = batch.destroy(Id.placeholder())  # the key just made
         results = client.send_batch(batch)
         print(results.get(created).unique_identifier, results.get(destroyed).unique_identifier)
         print(len(results), "results;", len(results.raw_ttlv or b""), "bytes of TTLV")

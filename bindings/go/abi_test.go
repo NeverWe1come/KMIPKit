@@ -45,6 +45,16 @@ var noWrapper = map[string]string{
 	"kmip_batch_results_count":         "the binding knows how many requests it added: one receipt each",
 	"kmip_profile_check":               "kmip_profile_find says the same, and gives the profile",
 	"kmip_version_name":                "Version.String writes a version in Go, major.minor as the library does",
+
+	// The shortcuts of C fill a C request the program declared; Go's
+	// constructors (shortcuts.go) fill the Go request, which crosses to C
+	// whole when it is sent. Only kmip_item_object_type and
+	// kmip_item_attribute_reference, which read or write KMIP, are called.
+	"kmip_attributes_add_usage":                  "WithUsage adds a Mask item in Go, given with kmip_attributes_add_item",
+	"kmip_create_request_set_symmetric_key":      "NewSymmetricKeyRequest fills the Go CreateRequest",
+	"kmip_create_request_set_aes_key":            "NewAESKeyRequest fills the Go CreateRequest",
+	"kmip_create_key_pair_request_set_algorithm": "NewCreateKeyPairRequest fills the Go CreateKeyPairRequest",
+	"kmip_register_request_set_object":           "NewRegisterRequest fills the Go RegisterRequest, its type from kmip_item_object_type",
 }
 
 // readText reads a text file of the repository with its line ends as \n:

@@ -5,7 +5,9 @@ Each is:
 
 - a method of `Client`, which takes the fields of the request as keyword
   arguments plus `call=` ([`Call`](requests.md#more-than-the-fields-call)),
-  and returns the response;
+  and returns the response; the operations the Rust client has a
+  shortcut for (the list is below) take the arguments of its call first,
+  by position, in its order ([shortcuts](shortcuts.md));
 - a coroutine of `AsyncPool` with the same name and arguments
   (`await pool.get(...)`);
 - a method of `Batch` with the same name and arguments, which adds the
@@ -15,7 +17,27 @@ Each is:
   beforehand ([requests](requests.md#requests-as-objects)).
 
 The method is the name of the operation in snake case (`import_` has a `_`:
-`import` is a keyword of Python). Every field is optional in Python and
+`import` is a keyword of Python).
+
+The 22 operations that have a shortcut of the Rust client, and the
+arguments their method takes first: `create(object_type)`,
+`create_key_pair(algorithm, length)`, `register(object)`, `locate()`,
+`get(unique_identifier)`, `get_attributes(unique_identifier)`,
+`activate(unique_identifier)`, `revoke(unique_identifier,
+revocation_reason)`, `destroy(unique_identifier)`,
+`add_attribute(unique_identifier, new_attribute)`,
+`set_attribute(unique_identifier, new_attribute)`,
+`modify_attribute(unique_identifier, new_attribute)`,
+`delete_attribute(unique_identifier, attribute_reference)`,
+`re_key(unique_identifier)`, `re_key_key_pair(private_key_unique_identifier)`,
+`certify(unique_identifier)`, `encrypt`, `decrypt`, `sign` and `mac`
+`(unique_identifier, data)`, `signature_verify(unique_identifier, data,
+signature_data)` and `mac_verify(unique_identifier, data, mac_data)`.
+*Create* has two more methods, `create_symmetric_key(algorithm, length)`
+and `create_aes_key(length)`. Those that make objects take `name=`, and
+*Create*, *Create Key Pair* and *Register* `usage=`
+([what they fill](shortcuts.md#what-a-shortcut-fills)). Every other
+operation is its method with the fields by name. Every field is optional in Python and
 defaults to "not given" (`None`, or `0` for an enumeration KMIP requires):
 what KMIP requires is checked by the library before the
 request is sent, in the version of the connection. A request for an

@@ -114,6 +114,17 @@ The first release, not yet made. ABI 1. What it has:
 - The docs: an active key is revoked before it is destroyed because KMIP
   says so, though not every server checks (Cosmian KMS 5.30.0 destroys
   it); `timeout_ms` and `connect_timeout_ms` say what each bounds.
+- The shortcuts of the Rust client that fill more than their arguments
+  (docs/c/shortcuts.md, decision 0028): `kmip_create_request_set_aes_key`,
+  `kmip_create_request_set_symmetric_key`,
+  `kmip_create_key_pair_request_set_algorithm` (the algorithm and the
+  length first in the list of attributes) and
+  `kmip_register_request_set_object` (the object type read from the
+  object); with `kmip_attributes_add_usage`,
+  `kmip_item_attribute_reference` and `kmip_item_object_type`, which the
+  bindings use for theirs. The quickstart and `key_lifecycle.c` use them;
+  the guide shows the request written field by field too. Functions only:
+  `KMIP_ABI_VERSION` stays 1.
 
 ### Changed
 

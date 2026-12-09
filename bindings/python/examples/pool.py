@@ -37,11 +37,8 @@ def work(pool: Pool, key: str, number: int) -> None:
         # Waits here if the three connections are in use. Leaving the
         # `with` block gives the connection back.
         with pool.get() as client:
-            client.encrypt(
-                unique_identifier=key,
-                cryptographic_parameters=parameters,
-                data=f"message {message} of worker {number}".encode(),
-            )
+            data = f"message {message} of worker {number}".encode()
+            client.encrypt(key, data, cryptographic_parameters=parameters)
 
 
 def example() -> None:
@@ -65,7 +62,7 @@ def example() -> None:
                     unique_name("pool"),
                     CryptographicUsageMask.ENCRYPT | CryptographicUsageMask.DECRYPT,
                 )
-                client.activate(unique_identifier=key)
+                client.activate(key)
 
             started = time.monotonic()
             # The pool is the one thing of the library threads may share. The

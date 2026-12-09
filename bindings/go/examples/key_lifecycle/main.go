@@ -18,12 +18,9 @@ import (
 
 func printState(ctx context.Context, client *kmipkit.Client, key string) error {
 	// Ask for the attributes wanted, by tag; without any, the server returns
-	// all of them. An Attribute Reference is an item: an Enumeration whose
-	// value is the tag of the attribute.
-	read, err := client.GetAttributes(ctx, &kmipkit.GetAttributesRequest{
-		UniqueIdentifier:    kmipkit.TextID(key),
-		AttributeReferences: []*kmipkit.Item{kmipkit.Enumeration(kmipkit.TagAttributeReference, kmipkit.TagState)},
-	})
+	// all of them.
+	read, err := client.GetAttributes(ctx, kmipkit.NewGetAttributesRequest(kmipkit.TextID(key),
+		kmipkit.WithAttributeReference(kmipkit.TagState)))
 	if err != nil {
 		return err
 	}
@@ -47,18 +44,11 @@ func example(ctx context.Context, client *kmipkit.Client) (err error) {
 
 	// 1. Create. The server makes the key; it never has to leave it. The
 	//    usage mask says what the key may do, and the server refuses the
-	//    rest. The attributes of the key are a list, built one by one: the
-	//    tag says which attribute, the function which type its value has.
-	attributes := kmipkit.NewAttributes().
-		Add(kmipkit.Enumeration(kmipkit.TagCryptographicAlgorithm, kmipkit.CryptographicAlgorithmAES)).
-		AddInteger(kmipkit.TagCryptographicLength, 256).
-		AddName(name, kmipkit.NameTypeUninterpretedTextString).
-		Add(kmipkit.Mask(kmipkit.TagCryptographicUsageMask,
-			kmipkit.CryptographicUsageMaskEncrypt|kmipkit.CryptographicUsageMaskDecrypt))
-	created, err := client.Create(ctx, &kmipkit.CreateRequest{
-		ObjectType: kmipkit.ObjectTypeSymmetricKey,
-		Attributes: attributes,
-	})
+	//    rest. CreateAESKey writes the algorithm and the length; each option
+	//    adds an attribute (kmipkit.WithAttribute adds any other).
+	created, err := client.CreateAESKey(ctx, 256,
+		kmipkit.WithName(name),
+		kmipkit.WithUsage(kmipkit.CryptographicUsageMaskEncrypt|kmipkit.CryptographicUsageMaskDecrypt))
 	if err != nil {
 		return err
 	}
@@ -69,9 +59,7 @@ func example(ctx context.Context, client *kmipkit.Client) (err error) {
 	// 2. Find it again. A program usually keeps the name, not the identifier
 	//    the server chose. Locate takes the attributes the objects wanted
 	//    have.
-	found, err := client.Locate(ctx, &kmipkit.LocateRequest{
-		Attributes: kmipkit.NewAttributes().AddName(name, kmipkit.NameTypeUninterpretedTextString),
-	})
+	found, err := client.Locate(ctx, kmipkit.NewLocateRequest(kmipkit.WithName(name)))
 	if err != nil {
 		return err
 	}
@@ -89,7 +77,7 @@ func example(ctx context.Context, client *kmipkit.Client) (err error) {
 
 	// 4. Rotate: a new key with the same attributes replaces this one. The
 	//    server links the two, so the old one can still decrypt old data.
-	replaced, err := client.ReKey(ctx, &kmipkit.ReKeyRequest{UniqueIdentifier: kmipkit.TextID(key)})
+	replaced, err := client.ReKey(ctx, kmipkit.NewReKeyRequest(kmipkit.TextID(key)))
 	if err != nil {
 		return err
 	}
@@ -99,11 +87,8 @@ func example(ctx context.Context, client *kmipkit.Client) (err error) {
 	// 5. Retire both. Revoking says why; an active key cannot be destroyed.
 	for _, id := range []string{key, rotated} {
 		// The replacement may not have been activated by the server.
-		_, _ = client.Revoke(ctx, &kmipkit.RevokeRequest{
-			UniqueIdentifier: kmipkit.TextID(id),
-			RevocationReason: common.RevocationReason("the example is over"),
-		})
-		if _, err = client.Destroy(ctx, &kmipkit.DestroyRequest{UniqueIdentifier: kmipkit.TextID(id)}); err != nil {
+		_, _ = client.Revoke(ctx, kmipkit.NewRevokeRequest(kmipkit.TextID(id), common.RevocationReason("the example is over")))
+		if _, err = client.Destroy(ctx, kmipkit.NewDestroyRequest(kmipkit.TextID(id))); err != nil {
 			return err
 		}
 		fmt.Printf("destroyed %s\n", id)

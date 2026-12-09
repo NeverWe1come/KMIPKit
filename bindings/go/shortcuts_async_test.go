@@ -1,0 +1,59 @@
+//go:build !kmipkit_no_async
+
+package kmipkit_test
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
+)
+
+// The shortcuts through the asynchronous pool: its methods, Go with a
+// request a constructor built, and validating and previewing one.
+func TestShortcutsAsync(t *testing.T) {
+	s := needServer(t)
+	pool, err := kmipkit.NewAsyncPool(s.options(), 2)
+	if err != nil {
+		t.Fatalf("asynchronous pool: %v", err)
+	}
+	defer pool.Close()
+
+	request := kmipkit.NewAESKeyRequest(256, kmipkit.WithName("go-shortcut-async"), kmipkit.WithUsage(encryptDecrypt))
+	expect(t, pool.ValidateRequest(request, nil) == nil, "validate")
+	preview, err := pool.PreviewRequest(request, nil)
+	expect(t, err == nil && strings.Contains(preview, "go-shortcut-async"), fmt.Sprint("preview: ", err))
+
+	created, err := pool.CreateAESKey(ctx, 256, kmipkit.WithName("go-shortcut-async"))
+	expect(t, err == nil, fmt.Sprint("CreateAESKey: ", err))
+	other, err := pool.CreateSymmetricKey(ctx, kmipkit.CryptographicAlgorithmAES, 128)
+	expect(t, err == nil, fmt.Sprint("CreateSymmetricKey: ", err))
+	if created == nil || other == nil {
+		t.FailNow()
+	}
+
+	done := make(chan *kmipkit.Pending, 3)
+	_, err = pool.Go(kmipkit.NewGetRequest(created.UniqueIdentifier), &kmipkit.GetResponse{}, nil, done)
+	expect(t, err == nil, "go")
+	_, err = pool.Go(kmipkit.NewDestroyRequest(created.UniqueIdentifier), &kmipkit.DestroyResponse{}, nil, done)
+	expect(t, err == nil, "go")
+	_, err = pool.Go(kmipkit.NewDestroyRequest(other.UniqueIdentifier), &kmipkit.DestroyResponse{}, nil, done)
+	expect(t, err == nil, "go")
+	got, destroyed := 0, 0
+	for range 3 {
+		pending := <-done
+		if pending.Err != nil {
+			// The Get may arrive after the Destroy of the same key.
+			continue
+		}
+		switch response := pending.Response.(type) {
+		case *kmipkit.GetResponse:
+			expect(t, response.UniqueIdentifier == created.UniqueIdentifier, "got")
+			got++
+		case *kmipkit.DestroyResponse:
+			destroyed++
+		}
+	}
+	expect(t, destroyed == 2 && got <= 1, fmt.Sprint("answers: ", got, destroyed))
+}

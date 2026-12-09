@@ -1,0 +1,115 @@
+# Shortcuts: the Rust calls in C
+
+Part of the [C guide](../c-abi.md). The Rust client writes the requests
+people write most in one line: `client.create_aes_key(256).name("k")
+.usage(ENCRYPT | DECRYPT).send()`. [shortcuts.md](../shortcuts.md) lists
+every such shortcut and what each fills; this page says how each is
+written in C.
+
+In C a request is a structure whose fields the program sets, so most
+shortcuts are already there: Rust's `client.encrypt(key, data).iv(iv)` is
+`unique_identifier`, `data` and `iv_counter_nonce` of a
+`kmip_encrypt_request`. The library has a function only for the shortcuts
+that fill more than their arguments:
+
+```c
+kmip_attributes *attributes = kmip_attributes_new();
+kmip_create_request create = KMIP_CREATE_REQUEST_INIT;
+/* client.create_aes_key(256): a Symmetric Key, AES, 256 bits */
+kmip_status status = kmip_create_request_set_aes_key(&create, attributes, 256, &error);
+kmip_attributes_add_name(attributes, "backups", 0);              /* .name("backups") */
+kmip_attributes_add_usage(attributes, KMIP_CRYPTOGRAPHIC_USAGE_MASK_ENCRYPT |
+                                          KMIP_CRYPTOGRAPHIC_USAGE_MASK_DECRYPT); /* .usage(...) */
+kmip_create_response created = KMIP_CREATE_RESPONSE_INIT;
+if (status == KMIP_STATUS_OK) {
+    status = kmip_create(client, &create, &created, &error);    /* .send() */
+}
+kmip_response_free(&created);
+kmip_attributes_free(attributes);
+```
+
+What the functions have in common:
+
+- **The request is the program's**, declared from its `_INIT` macro, which
+  sets its size. The function fills it; the program then sends it with
+  `kmip_<operation>`, puts it in a batch (`kmip_batch_add_<operation>`) or
+  sends it without waiting (`kmip_async_<operation>`), as any request.
+- **The list of attributes is the program's** (`kmip_attributes_new`).
+  The function puts the attributes it fills first in the list and points
+  the request to it; the program adds the rest before sending and frees the
+  list after.
+- **A refusal is a status**, `KMIP_STATUS_INVALID_ARGUMENT`, with a
+  message: a request not declared from its macro, a null list, an
+  algorithm of 0, an object that is not a managed object. Nothing is sent.
+
+## The starts
+
+| Rust | C |
+|---|---|
+| `client.create(object_type)` | `request.object_type = ...` of a `kmip_create_request` |
+| `client.create_symmetric_key(algorithm, length)` | `kmip_create_request_set_symmetric_key(&request, attributes, algorithm, length, &error)` |
+| `client.create_aes_key(length)` | `kmip_create_request_set_aes_key(&request, attributes, length, &error)` |
+| `client.create_key_pair(algorithm, length)` | `kmip_create_key_pair_request_set_algorithm(&request, common_attributes, algorithm, length, &error)` |
+| `client.register(object)` | `kmip_register_request_set_object(&request, attributes, object, &error)`: the object type is the object's (`kmip_item_object_type`) |
+| `client.locate()` | a `kmip_locate_request` |
+| `client.get(id)` | `unique_identifier` of a `kmip_get_request` |
+| `client.get_attributes(id)` | `unique_identifier` of a `kmip_get_attributes_request` |
+| `client.activate(id)` | `unique_identifier` of a `kmip_activate_request` |
+| `client.revoke(id, reason)` | `unique_identifier` and `revocation_reason` (`kmip_item_revocation_reason`) of a `kmip_revoke_request` |
+| `client.destroy(id)` | `unique_identifier` of a `kmip_destroy_request` |
+| `client.add_attribute(id, attribute)` | `unique_identifier`, `new_attribute` of a `kmip_add_attribute_request` |
+| `client.set_attribute(id, attribute)` | `unique_identifier`, `new_attribute` of a `kmip_set_attribute_request` |
+| `client.modify_attribute(id, attribute)` | `unique_identifier`, `new_attribute` of a `kmip_modify_attribute_request` |
+| `client.delete_attribute(id, tag)` | `unique_identifier`, `attribute_reference = kmip_item_attribute_reference(tag)` of a `kmip_delete_attribute_request` |
+| `client.re_key(id)` | `unique_identifier` of a `kmip_re_key_request` |
+| `client.re_key_key_pair(private_key_id)` | `private_key_unique_identifier` of a `kmip_re_key_key_pair_request` |
+| `client.certify(id)` | `unique_identifier` of a `kmip_certify_request` |
+| `client.encrypt(id, data)` | `unique_identifier`, `data` of a `kmip_encrypt_request` |
+| `client.decrypt(id, data)` | `unique_identifier`, `data` of a `kmip_decrypt_request` |
+| `client.sign(id, data)` | `unique_identifier`, `data` of a `kmip_sign_request` |
+| `client.signature_verify(id, data, signature)` | `unique_identifier`, `data`, `signature_data` of a `kmip_signature_verify_request` |
+| `client.mac(id, data)` | `unique_identifier`, `data` of a `kmip_mac_request` |
+| `client.mac_verify(id, data, mac)` | `unique_identifier`, `data`, `mac_data` of a `kmip_mac_verify_request` |
+
+An identifier is `request.unique_identifier.text = id` (a `kmip_id`,
+[identifiers](messages.md#identifiers-kmip_id)); data is
+`request.data.data` and `request.data.len` (a `kmip_data`,
+[data](messages.md#data-kmip_data)).
+
+## What refines a call
+
+| Rust | C |
+|---|---|
+| `.name(text)` | `kmip_attributes_add_name(attributes, text, 0)` on the list the request points to (the common attributes of a key pair) |
+| `.attribute(attribute)` | `kmip_attributes_add_item(attributes, item)`, or a `kmip_attributes_add_*` by tag |
+| `.usage(mask)` | `kmip_attributes_add_usage(attributes, mask)` |
+| `.usage(private, public)` | `kmip_attributes_add_usage` on two more lists, `private_key_attributes` and `public_key_attributes` of the request |
+| `.private_key_attribute(a)`, `.public_key_attribute(a)` | `kmip_attributes_add_item` on those lists |
+| `.maximum_items(n)`, `.offset_items(n)` | `maximum_items`, `offset_items` (pointers to a number) of the *Locate* request |
+| `.key_format(f)`, `.key_wrap_type(t)`, `.key_compression(t)`, `.wrapped_with(s)` | `key_format_type`, `key_wrap_type`, `key_compression_type`, `key_wrapping_specification` of the *Get* request |
+| `.attribute(tag)` of `get_attributes` | one more `kmip_item_attribute_reference(tag)` in `attribute_references` |
+| `.compromised_at(seconds)` | `compromise_occurrence_date` of the *Revoke* request |
+| `.replacing(current)` | `current_attribute` of the *Modify Attribute* request |
+| `.parameters(p)` | `cryptographic_parameters` (`kmip_item_cryptographic_parameters`) |
+| `.iv(bytes)`, `.additional_data(bytes)`, `.tag(bytes)` | `iv_counter_nonce`, `authenticated_encryption_additional_data`, `authenticated_encryption_tag` |
+| `.first_part()`, `.next_part(value)`, `.last_part()` | `init_indicator`, `correlation_value`, `final_indicator` ([data in several requests](cryptography.md#data-in-several-requests)) |
+| `.asynchronous(i)`, `.extension_field(item)`, a setting of the call | a `kmip_call`, sent with `kmip_send_with` ([more than the fields of a request](messages.md#more-than-the-fields-of-a-request)) |
+| `.validate()`, `.preview()` | `kmip_request_validate`, `kmip_request_preview` ([diagnostics](diagnostics.md)) |
+| `.into_request()`, then a batch | the request itself, given to `kmip_batch_add_<operation>` ([batches](batches.md)) |
+| `.with(change)` | any field of the request |
+
+## The functions
+
+| Function | Fills | Fails when |
+|---|---|---|
+| `kmip_create_request_set_symmetric_key` | `object_type` *Symmetric Key*; *Cryptographic Algorithm* and *Cryptographic Length* first in `attributes`; `attributes` | the request has no size, `attributes` is null, the algorithm is 0 |
+| `kmip_create_request_set_aes_key` | the same, with AES | as above |
+| `kmip_create_key_pair_request_set_algorithm` | *Cryptographic Algorithm* and *Cryptographic Length* first in the common attributes; `common_attributes` | as above |
+| `kmip_register_request_set_object` | `object`, its `object_type`, and `attributes` if not null | the request has no size, `object` is null or not a managed object |
+| `kmip_attributes_add_usage` | the attribute *Cryptographic Usage Mask* | the list is null (false) |
+| `kmip_item_attribute_reference` | an *Attribute Reference* item to a standard attribute | the tag is not a tag (null) |
+| `kmip_item_object_type` | the `KMIP_OBJECT_TYPE_*` of an object item | 0 for anything else |
+
+The header documents each. The functions are tested, with the request
+each fills compared with the one written field by field, in
+`crates/kmipkit-ffi/tests/c/abi.c` (`test_shortcuts`).

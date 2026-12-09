@@ -11,6 +11,23 @@ returns a `CreateResponse`. The methods are those of the interface
 (the interface `AsyncOperations`), each returning a `CompletableFuture` of
 the same record ([the asynchronous pool](concurrency.md#without-blocking-the-asynchronous-pool)).
 
+This page is the request form, which every operation has. Twenty-two of
+the operations also start with a [shortcut](shortcuts.md), named as the
+Rust client's call, that builds the same request from what it always
+needs: *Create* (`client.create(objectType)`,
+`client.createSymmetricKey(algorithm, length)`,
+`client.createAesKey(length)`), *Create Key Pair*
+(`client.createKeyPair(algorithm, length)`), *Register*
+(`client.register(object)`), *Locate* (`client.locate()`), *Get*,
+*Get Attributes*, *Activate*, *Destroy*, *Re-key*, *Re-key Key Pair* and
+*Certify* (`client.get(key)`...), *Revoke* (`client.revoke(key, reason)`),
+*Add Attribute*, *Set Attribute* and *Modify Attribute*
+(`client.addAttribute(key, attribute)`...), *Delete Attribute*
+(`client.deleteAttribute(key, tag)`), *Encrypt*, *Decrypt*, *Sign* and
+*MAC* (`client.encrypt(key, data)`...), *Signature Verify* and *MAC Verify*
+(`client.signatureVerify(key, data, signature)`...). The others have the
+request form only.
+
 The setters of a request are the fields of the specification; the Javadoc
 of each request class says which fields KMIP requires and what each one
 is. The compiler does not see a required field that was left out; the
@@ -183,6 +200,7 @@ client.notify(new NotifyRequest()                                               
 
 | | How |
 |---|---|
+| A request started from what it always needs, as in Rust | `client.createAesKey(256)`, `client.get(key)`... and `.send()` ([shortcuts](shortcuts.md)) |
 | Several requests in one message | `client.batch()` ([batches](batches.md)) |
 | Any request, with a `Call` (asynchronous indicator, vendor fields, the settings of that request) | `client.send(request, call)` ([a call](requests.md#more-than-the-fields-a-call)) |
 | A response the library does not read into a record | `client.sendRaw(request)` or `sendRaw(request, call)`, the same of an `AsyncPool` ([requests](requests.md#a-response-the-library-will-not-read)) |

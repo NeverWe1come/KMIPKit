@@ -26,14 +26,8 @@ from typing import Any
 
 from _common import run, unique_name
 
-from kmipkit import Attributes, Batch, BatchResults, Client, Id, Receipt
-from kmipkit.constants import (
-    BatchErrorContinuationOption,
-    CryptographicAlgorithm,
-    CryptographicUsageMask,
-    ObjectType,
-    Tag,
-)
+from kmipkit import Batch, BatchResults, Client, Id, Receipt
+from kmipkit.constants import BatchErrorContinuationOption, CryptographicUsageMask
 
 
 def outcome(results: BatchResults, receipt: Receipt[Any]) -> str:
@@ -44,21 +38,16 @@ def outcome(results: BatchResults, receipt: Receipt[Any]) -> str:
 
 def example(client: Client) -> None:
     # 1. Two requests, one message. Each method of a batch adds the request
-    #    of its operation and gives a receipt. The second names no object:
-    #    it acts on the one the first made.
+    #    of its operation and gives a receipt: the methods of the client, the
+    #    shortcuts among them. The second names no object: it acts on the
+    #    one the first made.
     batch = Batch()
-    created = batch.create(
-        object_type=ObjectType.SYMMETRIC_KEY,
-        attributes=Attributes()
-        .add_enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)
-        .add_integer(Tag.CRYPTOGRAPHIC_LENGTH, 256)
-        .add_name(unique_name("batch"))
-        .add_mask(
-            Tag.CRYPTOGRAPHIC_USAGE_MASK,
-            CryptographicUsageMask.ENCRYPT | CryptographicUsageMask.DECRYPT,
-        ),
+    created = batch.create_aes_key(
+        256,
+        name=unique_name("batch"),
+        usage=CryptographicUsageMask.ENCRYPT | CryptographicUsageMask.DECRYPT,
     )
-    fetched = batch.get(unique_identifier=Id.placeholder())
+    fetched = batch.get(Id.placeholder())
     results = client.send_batch(batch)
 
     # A receipt remembers the operation, so each answer has its own type.
@@ -71,8 +60,8 @@ def example(client: Client) -> None:
     #    error of that request alone. By default the server stops at the
     #    first failure; CONTINUE asks it to go on.
     batch = Batch(error_continuation=BatchErrorContinuationOption.CONTINUE)
-    destroyed = batch.destroy(unique_identifier=key)
-    fetched_again = batch.get(unique_identifier=key)
+    destroyed = batch.destroy(key)
+    fetched_again = batch.get(key)
     results = client.send_batch(batch)
 
     print(f"destroy: {outcome(results, destroyed)}")
@@ -106,15 +95,17 @@ get after destroy: refused (the server answered Operation Failed (Item Not Found
 
 `Batch` is a list of requests. Every operation is a method of it that adds
 the request built from its arguments (`batch.create(...)`,
-`batch.get(...)`) and returns a `Receipt`; `batch.add(request)` adds a
-request object. Nothing is sent until `client.send_batch(batch)`, which
+`batch.get(...)`) and returns a `Receipt`, the shortcuts of the Rust client
+included (`batch.create_aes_key(256)`, `batch.get(key)`:
+[shortcuts](shortcuts.md)); `batch.add(request)` adds a request object, and
+`receipt.request` is the request a method built. Nothing is sent until `client.send_batch(batch)`, which
 exchanges the whole batch in one message and returns `BatchResults`:
 
 <!-- python-example: bindings/python/tests/guide.py#batch -->
 ```python
 batch = Batch()
-created = batch.create(object_type=ObjectType.SYMMETRIC_KEY, attributes=aes_attributes())
-destroyed = batch.destroy(unique_identifier=Id.placeholder())  # the key just made
+created = batch.create_aes_key(256, name="backups")  # adds the request, gives a receipt
+destroyed = batch.destroy(Id.placeholder())  # the key just made
 results = client.send_batch(batch)
 print(results.get(created).unique_identifier, results.get(destroyed).unique_identifier)
 print(len(results), "results;", len(results.raw_ttlv or b""), "bytes of TTLV")
@@ -122,7 +113,7 @@ print(len(results), "results;", len(results.raw_ttlv or b""), "bytes of TTLV")
 
 <!-- python-output: guide#batch-placeholder -->
 ```text
-fake-29 fake-29
+fake-30 fake-30
 2 results; 264 bytes of TTLV
 ```
 
@@ -161,20 +152,20 @@ A request of a batch can name what an earlier one of the same batch made:
 | *Data* | `DataSource.index(n)` | The `n`th data of the batch. |
 
 ```python
-from kmipkit import Attributes, Batch, DataSource, Id, Item
-from kmipkit.constants import Data, ObjectType
+from kmipkit import Batch, DataSource, Id, Item
+from kmipkit.constants import Data
 
 
 def encrypt_twice(first_key: str, parameters: Item) -> bytes | None:
     # Encrypt with one key, then encrypt the output with a key made in the same message.
     batch = Batch()
-    batch.encrypt(unique_identifier=first_key, cryptographic_parameters=parameters, data=b"secret")
-    batch.create(object_type=ObjectType.SYMMETRIC_KEY, attributes=Attributes().add_name("second"))
-    batch.activate(unique_identifier=Id.placeholder())
+    batch.encrypt(first_key, b"secret", cryptographic_parameters=parameters)
+    batch.create_aes_key(256, name="second")
+    batch.activate(Id.placeholder())
     outer = batch.encrypt(
-        unique_identifier=Id.placeholder(),
+        Id.placeholder(),
+        DataSource.output_of(Data.ENCRYPT),
         cryptographic_parameters=parameters,
-        data=DataSource.output_of(Data.ENCRYPT),
     )
     return client.send_batch(batch).get(outer).data
 ```
@@ -196,9 +187,8 @@ from kmipkit import Call, Pending
 from kmipkit.constants import AsynchronousIndicator
 
 try:
-    response = client.re_key(
-        unique_identifier=key, call=Call(asynchronous=AsynchronousIndicator.OPTIONAL)
-    )
+    # Rust: client.re_key(&key).asynchronous(AsynchronousIndicator::Optional)
+    response = client.re_key(key, call=Call(asynchronous=AsynchronousIndicator.OPTIONAL))
 except Pending as pending:
     polled = client.poll(asynchronous_correlation_value=pending.correlation_value)
     # polled.fields: the payload of the answer, as items, once the server has it.

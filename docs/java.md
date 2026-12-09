@@ -9,13 +9,8 @@ works from any language of the JVM that calls Java (Kotlin, Scala).
 ```java
 static byte[] encryptWithNewKey(ClientOptions options, byte[] data) {
     try (Client client = Client.connect(options)) {
-        Id key = client.create(new CreateRequest()
-            .objectType(ObjectType.SYMMETRIC_KEY)
-            .attributes(new Attributes()
-                .addEnumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)
-                .addInteger(Tag.CRYPTOGRAPHIC_LENGTH, 256)
-                .addName("backups"))).uniqueIdentifier();
-        return client.encrypt(new EncryptRequest().uniqueIdentifier(key).data(data)).data();
+        Id key = client.createAesKey(256).name("backups").send().uniqueIdentifier();
+        return client.encrypt(key, data).send().data();
     }
 }
 ```
@@ -23,7 +18,7 @@ static byte[] encryptWithNewKey(ClientOptions options, byte[] data) {
 | | |
 |---|---|
 | **KMIP** | 2.0, 2.1 and 3.0 (3.0 is still a draft at OASIS). Not 1.x. The version is agreed with the server when connecting. |
-| **Operations** | Every client-to-server operation of those versions is a method of `Client` ([the list](java/operations.md)); the server-to-client ones are answered ([guide](java/server-requests.md)). |
+| **Operations** | Every client-to-server operation of those versions is a method of `Client` that takes its request ([the list](java/operations.md)); the 24 asked most also start with a shortcut named as in Rust, `client.createAesKey(256).name("k").send()` ([shortcuts](java/shortcuts.md)). The server-to-client ones are answered ([guide](java/server-requests.md)). |
 | **On the wire** | TTLV, JSON or XML; straight over TLS (port 5696) or as HTTPS requests. TLS 1.2 and 1.3, by OpenSSL inside the native library, not by the JDK. |
 | **Shape** | A blocking `Client`, closed with try-with-resources. A `Pool` for threads. An `AsyncPool` whose methods return `CompletableFuture`s. |
 | **How it is made** | The Rust library of this project behind its [C ABI](c-abi.md), called through the Foreign Function & Memory API (`java.lang.foreign`). No JNI, and no C code of the binding's own. |
@@ -72,20 +67,13 @@ a new project.
 
 <!-- java-example: bindings/java/examples/Quickstart.java -->
 ```java
-import io.github.kmipkit.Attributes;
 import io.github.kmipkit.Client;
 import io.github.kmipkit.ClientOptions;
-import io.github.kmipkit.CreateRequest;
-import io.github.kmipkit.DestroyRequest;
-import io.github.kmipkit.GetRequest;
 import io.github.kmipkit.GetResponse;
 import io.github.kmipkit.Id;
 import io.github.kmipkit.KmipException;
 import io.github.kmipkit.Profile;
-import io.github.kmipkit.spec.CryptographicAlgorithm;
 import io.github.kmipkit.spec.CryptographicUsageMask;
-import io.github.kmipkit.spec.ObjectType;
-import io.github.kmipkit.spec.Tag;
 import java.nio.file.Path;
 import java.util.Arrays;
 
@@ -155,25 +143,23 @@ public final class Quickstart {
         try (Client client = Client.connect(options)) {
             System.out.println("connected, speaking KMIP " + client.version());
 
-            // The server makes a 256-bit AES key and answers with its identifier.
-            Id id = client.create(new CreateRequest()
-                    .objectType(ObjectType.SYMMETRIC_KEY)
-                    .attributes(new Attributes()
-                        .addEnumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)
-                        .addInteger(Tag.CRYPTOGRAPHIC_LENGTH, 256)
-                        .addMask(Tag.CRYPTOGRAPHIC_USAGE_MASK,
-                            CryptographicUsageMask.ENCRYPT | CryptographicUsageMask.DECRYPT)))
+            // The server makes a 256-bit AES key and answers with its
+            // identifier. A shortcut starts the request, its methods add to
+            // it, send() sends it: the same names as Rust's.
+            Id id = client.createAesKey(256)
+                .usage(CryptographicUsageMask.ENCRYPT | CryptographicUsageMask.DECRYPT)
+                .send()
                 .uniqueIdentifier();
             System.out.println("created " + id);
 
             // Get returns the object. The array is this program's copy of the
             // key: it erases it when it is done with it.
-            GetResponse got = client.get(new GetRequest().uniqueIdentifier(id));
+            GetResponse got = client.get(id).send();
             byte[] bytes = client.keyBytes(got.object());
             System.out.println("read it back: " + bytes.length + " bytes of key");
             Arrays.fill(bytes, (byte) 0);
 
-            client.destroy(new DestroyRequest().uniqueIdentifier(id));
+            client.destroy(id).send();
             System.out.println("destroyed " + id);
         }
     }
@@ -275,30 +261,55 @@ and where to put the native library in a deployment are in
 
 ## How every call is shaped
 
-There is one pattern, and the sixty-odd operations follow it:
+A request is started with a shortcut, refined, and sent:
 
 ```java
 static Id newKey(ClientOptions options) {
     try (Client client = Client.connect(options)) {       // a `Client`: one connection
-        CreateRequest request = new CreateRequest()       // a request class per operation...
-            .objectType(ObjectType.SYMMETRIC_KEY)         // ...with a setter per field of KMIP...
-            .attributes(new Attributes()
-                .addEnumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)
-                .addInteger(Tag.CRYPTOGRAPHIC_LENGTH, 256));
-        CreateResponse response = client.create(request); // ...a method per operation exchanges it...
+        CreateResponse response = client
+            .createAesKey(256)                            // a shortcut starts the request...
+            .name("backups")                              // ...its methods add to it...
+            .send();                                      // ...send() exchanges it...
         return response.uniqueIdentifier();               // ...and returns a response record.
     }
 }
 ```
 
+The shortcuts are the Rust client's calls, with the same names in Java's
+case (`create_aes_key` is `createAesKey`), for the 24 requests programs
+write most ([shortcuts](java/shortcuts.md)). Under each is the request
+form, which every one of the sixty-odd operations has: a request class per
+operation, with a setter per field of KMIP, given to the method of its
+operation. The shortcut above builds exactly this request:
+
+```java
+static Id newKeyFromTheRequestForm(ClientOptions options) {
+    try (Client client = Client.connect(options)) {
+        CreateRequest request = new CreateRequest()       // a request class per operation...
+            .objectType(ObjectType.SYMMETRIC_KEY)         // ...with a setter per field of KMIP...
+            .attributes(new Attributes()
+                .addEnumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)
+                .addInteger(Tag.CRYPTOGRAPHIC_LENGTH, 256)
+                .addName("backups"));
+        CreateResponse response = client.create(request); // ...a method per operation exchanges it.
+        return response.uniqueIdentifier();
+    }
+}
+```
+
+The request form is for an operation with no shortcut (*Query*, *Export*,
+*Derive Key*...), a field no shortcut covers, and code that handles
+requests of any operation ([requests](java/requests.md)).
+
 - **`Client`** is one connection to one server. It is made by
   `Client.connect(options)`; `ClientOptions` is where everything about the
   connection is said, once ([every setting](java/settings.md)). It is
   `AutoCloseable`.
-- **A request** is a plain object: `CreateRequest`, `GetRequest`... Nothing
-  happens until it is given to the client. Before that it can be checked
-  (`client.validateRequest(request)`) and printed
-  (`client.previewRequest(request)`) without a server
+- **A request** is a plain object: `CreateRequest`, `GetRequest`... A
+  shortcut fills one (`.request()` gives it). Nothing happens until it is
+  sent. Before that it can be checked (`.validate()`,
+  `client.validateRequest(request)`) and printed (`.preview()`,
+  `client.previewRequest(request)`) without a server
   ([diagnostics](java/diagnostics.md)).
 - **A response** is a record with the fields the specification gives that
   operation: `response.uniqueIdentifier()`, `response.object()`,
@@ -313,8 +324,8 @@ static Id newKey(ClientOptions options) {
   list ([requests, responses, attributes and items](java/requests.md)).
 
 The names are the specification's in Java's case: *Re-key* is
-`client.reKey(new ReKeyRequest())`, *Unique Identifier* is
-`uniqueIdentifier`. Two names end with `_` because they are keywords of
+`client.reKey(key)` and `client.reKey(new ReKeyRequest())`, *Unique
+Identifier* is `uniqueIdentifier`. Two names end with `_` because they are keywords of
 Java: `client.import_(...)` and `Pkcs11Request.interface_(...)`.
 
 In the pages of this guide, a fragment that is not a whole method takes
@@ -335,7 +346,8 @@ against any KMIP server.
 |---|---|---|
 | Build it, add it to a Maven or Gradle project, start the JVM | [Installing and running](java/install.md) | [`Quickstart.java`](../bindings/java/examples/Quickstart.java) |
 | Connect: TLS, a client certificate, HTTPS, JSON or XML, a user name and password, a KMIP version | [Connecting](java/connecting.md) | [`Connect.java`](../bindings/java/examples/Connect.java) |
-| Build a request, read a response; attributes; any structure of KMIP | [Requests, responses, attributes and items](java/requests.md) | |
+| Write the requests programs write most in one line, as in Rust | [Shortcuts: the Rust calls in Java](java/shortcuts.md) | [`KeyLifecycle.java`](../bindings/java/examples/KeyLifecycle.java) |
+| Build any request, read a response; attributes; any structure of KMIP | [Requests, responses, attributes and items](java/requests.md) | [`Diagnostics.java`](../bindings/java/examples/Diagnostics.java) |
 | Create a key, find it, activate it, rotate it, retire it | [Keys: the life of a key](java/keys.md#the-life-of-a-key) | [`KeyLifecycle.java`](../bindings/java/examples/KeyLifecycle.java) |
 | Read and change attributes; find objects with *Locate* | [Keys: attributes](java/keys.md#attributes) | [`KeyLifecycle.java`](../bindings/java/examples/KeyLifecycle.java) |
 | Store a key you have; take one out, wrapped or in the clear | [Keys: getting keys in and out](java/keys.md#getting-keys-in-and-out) | [`WrapExport.java`](../bindings/java/examples/WrapExport.java) |
@@ -357,6 +369,7 @@ against any KMIP server.
 | Every setting, how Java spells it, its default | [java/settings.md](java/settings.md); when to change each: [configuration.md](configuration.md) |
 | What happens when a connection is lost; what is sent again; pools | [connections.md](connections.md) |
 | Every operation and its method | [java/operations.md](java/operations.md) |
+| Every shortcut, with its Rust name | [java/shortcuts.md](java/shortcuts.md); what each fills: [shortcuts.md](shortcuts.md) |
 | Every exception, its cause and what to do | [java/errors.md](java/errors.md), [diagnostics.md](diagnostics.md#0-the-kind-of-error) |
 | Closing, threads, callbacks, native memory, what a crash looks like | [java/safety.md](java/safety.md) |
 | Secrets in memory and in logs | [java/safety.md](java/safety.md#secrets), [secrets.md](secrets.md) |
@@ -366,7 +379,8 @@ against any KMIP server.
 | Every class, method and constant | The Javadoc, below |
 
 The Javadoc is the reference to search: every operation is a method of
-`Client` (the interface `Operations`), every request and response a class of
+`Client` (the interface `Operations`), every shortcut too (the interface
+`Shortcuts`, the classes it returns), every request and response a class of
 `io.github.kmipkit`, every tag, enumeration and mask of the specification a
 constant of `io.github.kmipkit.spec`. It is not hosted anywhere yet; build it
 from the clone and open `bindings/java/target/reports/apidocs/index.html`:

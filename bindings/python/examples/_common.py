@@ -26,7 +26,6 @@ import sys
 from collections.abc import Callable
 
 from kmipkit import (
-    Attributes,
     Client,
     Event,
     Item,
@@ -36,12 +35,7 @@ from kmipkit import (
     RevocationReason,
     value_name,
 )
-from kmipkit.constants import (
-    CryptographicAlgorithm,
-    ObjectType,
-    RevocationReasonCode,
-    Tag,
-)
+from kmipkit.constants import RevocationReasonCode, Tag
 
 
 def variable(name: str) -> str | None:
@@ -122,16 +116,9 @@ def revocation_reason(message: str | None = None) -> Item:
 
 def create_aes_key(client: Client, name: str, usage: int) -> str:
     """Creates an AES key of 256 bits called `name` that may do what `usage`
-    says (`CryptographicUsageMask`), and gives its identifier.
-    key_lifecycle.py does the same step by step."""
-    attributes = (
-        Attributes()
-        .add_enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)
-        .add_integer(Tag.CRYPTOGRAPHIC_LENGTH, 256)
-        .add_name(name)
-        .add_mask(Tag.CRYPTOGRAPHIC_USAGE_MASK, usage)
-    )
-    created = client.create(object_type=ObjectType.SYMMETRIC_KEY, attributes=attributes)
+    says (`CryptographicUsageMask`), and gives its identifier: the shortcut
+    `client.create_aes_key`, as key_lifecycle.py explains."""
+    created = client.create_aes_key(256, name=name, usage=usage)
     return str(created.unique_identifier)
 
 
@@ -143,8 +130,8 @@ def retire(client: Client, identifier: str | None) -> None:
         return
     # Only an active object needs revoking: the result does not matter.
     with contextlib.suppress(KmipError):
-        client.revoke(unique_identifier=identifier, revocation_reason=revocation_reason())
+        client.revoke(identifier, revocation_reason())
     try:
-        client.destroy(unique_identifier=identifier)
+        client.destroy(identifier)
     except KmipError as error:
         print(f"could not destroy {identifier}: {error.message}", file=sys.stderr)

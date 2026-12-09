@@ -15,6 +15,11 @@ answered. The programs are
 | Data too large for one request | [Data in several requests](#data-in-several-requests) |
 | Give what one operation made to the next | [In a batch](#in-a-batch) |
 
+Each operation is a method whose first arguments are those of the Rust
+client's call, the key and the data (`client.encrypt(key, data)`); the
+rest are its fields by name ([shortcuts](shortcuts.md#what-refines-a-call)
+maps each refinement of Rust to its keyword).
+
 How to compute is a *Cryptographic Parameters* structure:
 `CryptographicParameters(...)` with the fields as keyword arguments, and
 `to_item()` gives the `Item` a request takes
@@ -36,10 +41,11 @@ gcm = CryptographicParameters(
     cryptographic_algorithm=CryptographicAlgorithm.AES,
 ).to_item()
 context = b"customer 42"  # authenticated, not encrypted: decrypting needs the same
+# Rust: client.encrypt(&key, data).parameters(gcm).additional_data(context)
 encrypted = client.encrypt(
-    unique_identifier=key,
+    key,
+    b"the invoice of March",
     cryptographic_parameters=gcm,
-    data=b"the invoice of March",
     authenticated_encryption_additional_data=context,
 )
 # All three are needed to decrypt: store them together. None is secret.
@@ -47,9 +53,9 @@ sealed, iv, tag = encrypted.data, encrypted.iv_counter_nonce, encrypted.authenti
 
 try:
     decrypted = client.decrypt(
-        unique_identifier=key,
+        key,
+        sealed or b"",
         cryptographic_parameters=gcm,
-        data=sealed,
         iv_counter_nonce=iv,
         authenticated_encryption_tag=tag,
         authenticated_encryption_additional_data=context,
@@ -89,12 +95,9 @@ pss = CryptographicParameters(
     hashing_algorithm=HashingAlgorithm.SHA_256,
     cryptographic_algorithm=CryptographicAlgorithm.RSA,
 ).to_item()
-signed = client.sign(unique_identifier=private_key, cryptographic_parameters=pss, data=b"pay 100 to Ana")
+signed = client.sign(private_key, b"pay 100 to Ana", cryptographic_parameters=pss)
 verified = client.signature_verify(
-    unique_identifier=public_key,
-    cryptographic_parameters=pss,
-    data=b"pay 100 to Ana",
-    signature_data=signed.signature_data,
+    public_key, b"pay 100 to Ana", signed.signature_data, cryptographic_parameters=pss
 )
 valid = verified.validity_indicator == ValidityIndicator.VALID
 ```
@@ -112,10 +115,8 @@ from kmipkit import CryptographicParameters
 from kmipkit.constants import CryptographicAlgorithm, HashingAlgorithm, ValidityIndicator
 
 hmac = CryptographicParameters(cryptographic_algorithm=CryptographicAlgorithm.HMAC_SHA256).to_item()
-mac = client.mac(unique_identifier=key, cryptographic_parameters=hmac, data=data).mac_data
-checked = client.mac_verify(
-    unique_identifier=key, cryptographic_parameters=hmac, data=data, mac_data=mac
-)
+mac = client.mac(key, data, cryptographic_parameters=hmac).mac_data
+checked = client.mac_verify(key, data, mac, cryptographic_parameters=hmac)
 assert checked.validity_indicator == ValidityIndicator.VALID
 
 sha256 = CryptographicParameters(hashing_algorithm=HashingAlgorithm.SHA_256).to_item()
@@ -133,7 +134,8 @@ Data too large for one message is sent in parts: the first request says
 `init_indicator=True`, the server answers with a `correlation_value`, each
 following part gives it back, and the last says `final_indicator=True`.
 Every operation on data has the three fields (*Encrypt*, *Decrypt*, *Sign*,
-*Signature Verify*, *MAC*, *MAC Verify*, *Hash*):
+*Signature Verify*, *MAC*, *MAC Verify*, *Hash*); they are Rust's
+`.first_part()`, `.next_part(value)` and `.last_part()`:
 
 ```python
 from kmipkit import Item

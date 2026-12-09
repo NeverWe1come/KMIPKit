@@ -25,6 +25,32 @@ The whole program is
 
 **Create.** The server makes the key; it never has to leave it. The usage
 mask says what the key may do, and the server refuses the rest.
+`kmip_create_request_set_aes_key` fills the request as Rust's
+`client.create_aes_key(256)` does: a *Symmetric Key*, with *Cryptographic
+Algorithm* AES and *Cryptographic Length* 256 first in the list of
+attributes, to which the program adds the rest
+([shortcuts](shortcuts.md)).
+
+```c
+kmip_attributes *attributes = kmip_attributes_new();
+kmip_create_request request = KMIP_CREATE_REQUEST_INIT;
+kmip_status status = kmip_create_request_set_aes_key(&request, attributes, 256, &error);
+kmip_attributes_add_name(attributes, "payments-2027", KMIP_NAME_TYPE_UNINTERPRETED_TEXT_STRING);
+kmip_attributes_add_usage(attributes, KMIP_CRYPTOGRAPHIC_USAGE_MASK_ENCRYPT |
+                                          KMIP_CRYPTOGRAPHIC_USAGE_MASK_DECRYPT);
+
+kmip_create_response created = KMIP_CREATE_RESPONSE_INIT;
+char made[128] = "";
+if (status == KMIP_STATUS_OK &&
+    kmip_create(client, &request, &created, &error) == KMIP_STATUS_OK) {
+    /* The identifier belongs to the response: copy it to keep it. */
+    snprintf(made, sizeof made, "%s", created.unique_identifier.text);
+}
+kmip_response_free(&created);
+kmip_attributes_free(attributes);
+```
+
+Written field by field, the same request is:
 
 ```c
 kmip_attributes *attributes = kmip_attributes_new();
@@ -40,14 +66,13 @@ kmip_create_request request = KMIP_CREATE_REQUEST_INIT;
 request.object_type = KMIP_OBJECT_TYPE_SYMMETRIC_KEY;
 request.attributes = attributes;
 kmip_create_response created = KMIP_CREATE_RESPONSE_INIT;
-char made[128] = "";
-if (kmip_create(client, &request, &created, &error) == KMIP_STATUS_OK) {
-    /* The identifier belongs to the response: copy it to keep it. */
-    snprintf(made, sizeof made, "%s", created.unique_identifier.text);
-}
+kmip_status status = kmip_create(client, &request, &created, &error);
 kmip_response_free(&created);
 kmip_attributes_free(attributes);
 ```
+
+That form reaches every attribute and every field; the shortcut only
+saves the lines every key needs.
 
 **Activate.** A new key is *Pre-Active*; from *Active* on it can be used.
 
@@ -110,23 +135,21 @@ of the request says since when.
 ## A key pair
 
 A key pair is two objects. Each gets its own usage mask; what both share
-goes in the common attributes. The whole program is
+goes in the common attributes. `kmip_create_key_pair_request_set_algorithm`
+puts the algorithm and the length in the common attributes, as Rust's
+`client.create_key_pair(algorithm, length)` does. The whole program is
 [`sign.c`](../../crates/kmipkit-ffi/examples/sign.c).
 
 ```c
 kmip_attributes *common = kmip_attributes_new();
 kmip_attributes *for_private = kmip_attributes_new();
 kmip_attributes *for_public = kmip_attributes_new();
-kmip_attributes_add_enumeration(common, KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM,
-                                KMIP_CRYPTOGRAPHIC_ALGORITHM_RSA);
-kmip_attributes_add_integer(common, KMIP_TAG_CRYPTOGRAPHIC_LENGTH, 2048);
-kmip_attributes_add_mask(for_private, KMIP_TAG_CRYPTOGRAPHIC_USAGE_MASK,
-                         KMIP_CRYPTOGRAPHIC_USAGE_MASK_SIGN);
-kmip_attributes_add_mask(for_public, KMIP_TAG_CRYPTOGRAPHIC_USAGE_MASK,
-                         KMIP_CRYPTOGRAPHIC_USAGE_MASK_VERIFY);
-
 kmip_create_key_pair_request request = KMIP_CREATE_KEY_PAIR_REQUEST_INIT;
-request.common_attributes = common;
+kmip_create_key_pair_request_set_algorithm(&request, common, KMIP_CRYPTOGRAPHIC_ALGORITHM_RSA,
+                                           2048, &error);
+kmip_attributes_add_usage(for_private, KMIP_CRYPTOGRAPHIC_USAGE_MASK_SIGN);
+kmip_attributes_add_usage(for_public, KMIP_CRYPTOGRAPHIC_USAGE_MASK_VERIFY);
+
 request.private_key_attributes = for_private;
 request.public_key_attributes = for_public;
 kmip_create_key_pair_response pair = KMIP_CREATE_KEY_PAIR_RESPONSE_INIT;
@@ -148,12 +171,12 @@ that use them.
 
 **Read.** Ask for the attributes wanted, by tag; without any, the server
 returns all of them. An *Attribute Reference* is an item: an Enumeration
-whose value is the tag of the attribute.
+whose value is the tag of the attribute, which
+`kmip_item_attribute_reference` makes (Rust's `.attribute(Tag::State)`).
 
 ```c
-kmip_item *state = kmip_item_enumeration(KMIP_TAG_ATTRIBUTE_REFERENCE, KMIP_TAG_STATE);
-kmip_item *length =
-    kmip_item_enumeration(KMIP_TAG_ATTRIBUTE_REFERENCE, KMIP_TAG_CRYPTOGRAPHIC_LENGTH);
+kmip_item *state = kmip_item_attribute_reference(KMIP_TAG_STATE);
+kmip_item *length = kmip_item_attribute_reference(KMIP_TAG_CRYPTOGRAPHIC_LENGTH);
 const kmip_item *const wanted[] = {state, length};
 
 kmip_get_attributes_request request = KMIP_GET_ATTRIBUTES_REQUEST_INIT;
@@ -201,9 +224,11 @@ kmip_response_free(&added);
 kmip_item_free(group);
 ```
 
-A *Name* is a structure, not a text: the item of a *Name* is
-`KMIP_TAG_NAME` with a `KMIP_TAG_NAME_VALUE` and a `KMIP_TAG_NAME_TYPE`
-inside.
+A *Name* is a structure, not a text: `kmip_item_name("payments-old")`
+makes the item (`KMIP_TAG_NAME` with a `KMIP_TAG_NAME_VALUE` and a
+`KMIP_TAG_NAME_TYPE` inside). *Delete Attribute* of every value of an
+attribute takes `kmip_item_attribute_reference(tag)` as its
+`attribute_reference`.
 
 ## Finding objects: Locate
 
@@ -316,14 +341,13 @@ kmip_item *object = kmip_item_symmetric_key(block);   /* takes the block */
 bool built = object != NULL;
 
 kmip_attributes *attributes = kmip_attributes_new();
-kmip_attributes_add_mask(attributes, KMIP_TAG_CRYPTOGRAPHIC_USAGE_MASK,
-                         KMIP_CRYPTOGRAPHIC_USAGE_MASK_ENCRYPT |
-                             KMIP_CRYPTOGRAPHIC_USAGE_MASK_DECRYPT);
+kmip_attributes_add_usage(attributes, KMIP_CRYPTOGRAPHIC_USAGE_MASK_ENCRYPT |
+                                          KMIP_CRYPTOGRAPHIC_USAGE_MASK_DECRYPT);
 
+/* The object type is the object's (kmip_item_object_type), as in Rust's register(object). */
 kmip_register_request request = KMIP_REGISTER_REQUEST_INIT;
-request.object_type = KMIP_OBJECT_TYPE_SYMMETRIC_KEY;
-request.object = object;
-request.attributes = attributes;
+built = built && kmip_register_request_set_object(&request, attributes, object, &error) ==
+                     KMIP_STATUS_OK;
 kmip_register_response registered = KMIP_REGISTER_RESPONSE_INIT;
 if (built && kmip_register(client, &request, &registered, &error) == KMIP_STATUS_OK) {
     printf("registered %s\n", registered.unique_identifier.text);

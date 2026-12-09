@@ -12,15 +12,12 @@ Program: [`BatchExample.java`](../../bindings/java/examples/BatchExample.java).
 
 ```java
 try (Batch batch = client.batch()) {
-    // The requests are built as usual and added instead of sent.
-    Receipt<CreateResponse> created = batch.add(new CreateRequest()
-        .objectType(ObjectType.SYMMETRIC_KEY)
-        .attributes(new Attributes()
-            .addEnumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)
-            .addInteger(Tag.CRYPTOGRAPHIC_LENGTH, 256)));
-    // The second names no object: it acts on the one the first made.
-    Receipt<GetResponse> fetched = batch.add(new GetRequest()
-        .uniqueIdentifier(Id.placeholder(UniqueIdentifier.ID_PLACEHOLDER)));
+    // The requests are started as usual and added instead of sent:
+    // request() gives the request a shortcut built.
+    Receipt<CreateResponse> created = batch.add(client.createAesKey(256).request());
+    // The second names the ID Placeholder: it acts on the object the first made.
+    Receipt<GetResponse> fetched = batch.add(
+        client.get(Id.placeholder(UniqueIdentifier.ID_PLACEHOLDER)).request());
 
     BatchResults results = batch.send();            // one message, one answer
 
@@ -42,7 +39,9 @@ get after destroy: refused (the server answered Operation Failed (Item Not Found
 - **`client.batch()`** makes an empty batch. It is `AutoCloseable`; after
   `send()` it is empty and can be filled again.
 - **`batch.add(request)`** returns a `Receipt<R>`, typed by the response of
-  the operation. A request the connection's KMIP version does not have is
+  the operation. The request is one of the request form
+  (`new CreateRequest()...`) or the one a [shortcut](shortcuts.md#in-a-batch)
+  built, `.request()`. A request the connection's KMIP version does not have is
   refused when the batch is sent: `batch.send()` throws, and nothing was
   sent.
 - **`Id.placeholder(UniqueIdentifier.ID_PLACEHOLDER)`** is the *ID
@@ -74,8 +73,8 @@ does with the rest of a batch when a request fails is said on the batch:
 static String outcomes(Client client, String key) {
     try (Batch batch = client.batch()) {
         batch.onError(BatchErrorContinuationOption.CONTINUE);
-        Receipt<DestroyResponse> destroyed = batch.add(new DestroyRequest().uniqueIdentifier(key));
-        Receipt<GetResponse> fetched = batch.add(new GetRequest().uniqueIdentifier(key));
+        Receipt<DestroyResponse> destroyed = batch.add(client.destroy(key).request());
+        Receipt<GetResponse> fetched = batch.add(client.get(key).request());
         BatchResults results = batch.send();
         return results.succeeded(destroyed) + " " + results.succeeded(fetched);
     }
@@ -94,7 +93,8 @@ where the server can.
 - **Credentials** of the client are sent with the batch as with any
   request.
 - **A `Call` does not go into a batch.** `batch.add` takes the request
-  alone; `batch.asynchronous(...)` says for the whole batch whether the
+  alone, and what `.call(...)`, `.asynchronous(...)` and `.extensionField(...)`
+  gave a shortcut is not in it; `batch.asynchronous(...)` says for the whole batch whether the
   server may answer later, and the batch's own setters say how its message
   is written ([below](#the-settings-of-a-batch)).
 - **The raw message.** `results.rawTtlv()` (or `rawJson()`, `rawXml()`) is
@@ -139,7 +139,9 @@ when it is filled and sent again. Over TTLV only `textReading` and
 ## A server that answers later
 
 A server may take a request and perform it later. It does so only when the
-request lets it, with a [`Call`](requests.md#more-than-the-fields-a-call):
+request lets it, with a [`Call`](requests.md#more-than-the-fields-a-call),
+or `.asynchronous(AsynchronousIndicator.OPTIONAL)` on a
+[shortcut](shortcuts.md#what-a-request-is-sent-with):
 
 ```java
 static List<Item> createLater(Client client, CreateRequest request) throws InterruptedException {

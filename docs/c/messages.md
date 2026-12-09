@@ -204,6 +204,7 @@ kmip_attributes_free(attributes);
 |---|---|
 | `kmip_attributes_add_integer` | An Integer (*Cryptographic Length*) |
 | `kmip_attributes_add_mask` | A bit mask (*Cryptographic Usage Mask*): an Integer, given unsigned as the constants are |
+| `kmip_attributes_add_usage` | The attribute *Cryptographic Usage Mask*, without its tag: Rust's `.usage(mask)` ([shortcuts](shortcuts.md)) |
 | `kmip_attributes_add_long_integer` | A Long Integer |
 | `kmip_attributes_add_enumeration` | An Enumeration (*Cryptographic Algorithm*, *State*) |
 | `kmip_attributes_add_boolean` | A Boolean (*Sensitive*, *Extractable*) |
@@ -317,6 +318,7 @@ value that is 0).
 | `kmip_item_cryptographic_parameters(&parameters)` | *Cryptographic Parameters* from a `kmip_cryptographic_parameters` (`KMIP_CRYPTOGRAPHIC_PARAMETERS_INIT`): an enumeration left out with 0, a number or Boolean with a null pointer, bytes with null `data`. The fields of KMIP 3.0 make a request of an older version fail when it is sent. | `cryptographic_parameters` of *Encrypt*, *Decrypt*, *Sign*, *Signature Verify*, *MAC*, *Hash*...; an attribute |
 | `kmip_item_cryptographic_domain_parameters(curve, qlength)` | *Cryptographic Domain Parameters*; 0 leaves either out | An attribute of *Create Key Pair* (`kmip_attributes_add_item`) |
 | `kmip_item_revocation_reason(code, message)` | *Revocation Reason*; `message` may be null | `revocation_reason` of *Revoke* |
+| `kmip_item_attribute_reference(tag)` | *Attribute Reference* to a standard attribute: an Enumeration whose value is the tag | `attribute_reference` of *Delete Attribute*, `attribute_references` of *Get Attributes* |
 | `kmip_item_name(value)` | *Name* of type *Uninterpreted Text String*, sent as the connection's version writes it (a structure in 2.x, text in 3.0) | `new_attribute` of *Add Attribute*, *Modify Attribute*; a list of attributes |
 | `kmip_item_key_block(format, material, len, algorithm, length)` | *Key Block* in the clear; 0 leaves the algorithm or the length out | What the objects below hold |
 | `kmip_item_symmetric_key(block)`, `kmip_item_private_key(block)`, `kmip_item_public_key(block)` | The object around a key block, which they take ([memory](memory.md#the-functions-that-take-what-they-are-given)) | `object` of *Register* |

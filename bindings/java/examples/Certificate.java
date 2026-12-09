@@ -1,10 +1,7 @@
-import io.github.kmipkit.ActivateRequest;
-import io.github.kmipkit.Attributes;
-import io.github.kmipkit.CertifyRequest;
+import io.github.kmipkit.CertifyCall;
+import io.github.kmipkit.CertifyResponse;
 import io.github.kmipkit.Client;
-import io.github.kmipkit.CreateKeyPairRequest;
 import io.github.kmipkit.CreateKeyPairResponse;
-import io.github.kmipkit.GetRequest;
 import io.github.kmipkit.GetResponse;
 import io.github.kmipkit.Item;
 import io.github.kmipkit.spec.CertificateType;
@@ -58,35 +55,31 @@ public final class Certificate {
 
     /** Gives the identifier of what was issued. */
     static String example(Client client, String privateKey, String publicKey) {
-        client.activate(new ActivateRequest().uniqueIdentifier(privateKey));
-        client.activate(new ActivateRequest().uniqueIdentifier(publicKey));
+        client.activate(privateKey).send();
+        client.activate(publicKey).send();
         String commonName = Common.uniqueName("certificate");
 
         // Certify the public key. Without an issuer, the certificate is
         // signed with the private key of the same pair: self-signed.
-        Attributes attributes;
+        CertifyCall<CertifyResponse> certify = client.certify(publicKey);
         if (forCosmian()) {
-            // A vendor's attribute goes in the list as the item it is.
-            attributes = new Attributes().addItem(cosmianSubject(commonName));
+            // A vendor's attribute is added as the item it is.
+            certify.attribute(cosmianSubject(commonName));
         } else {
             // KMIP 2.x: the subject is one attribute per field.
-            attributes = new Attributes()
-                .addEnumeration(Tag.CERTIFICATE_TYPE, CertificateType.X_509)
-                .addText(Tag.CERTIFICATE_SUBJECT_CN, commonName)
-                .addText(Tag.CERTIFICATE_SUBJECT_O, "Example")
-                .addText(Tag.CERTIFICATE_SUBJECT_C, "ES");
+            certify.attribute(Item.enumeration(Tag.CERTIFICATE_TYPE, CertificateType.X_509))
+                .attribute(Item.text(Tag.CERTIFICATE_SUBJECT_CN, commonName))
+                .attribute(Item.text(Tag.CERTIFICATE_SUBJECT_O, "Example"))
+                .attribute(Item.text(Tag.CERTIFICATE_SUBJECT_C, "ES"));
         }
-        String certificate = client.certify(new CertifyRequest()
-                .uniqueIdentifier(publicKey)
-                .attributes(attributes))
-            .uniqueIdentifier().text();
+        String certificate = certify.send().uniqueIdentifier().text();
         System.out.println("issued certificate " + certificate);
         return certificate;
     }
 
     static void show(Client client, String certificate) {
         // A certificate is a managed object like a key: Get returns it, in DER.
-        GetResponse got = client.get(new GetRequest().uniqueIdentifier(certificate));
+        GetResponse got = client.get(certificate).send();
         if (got.objectType() != ObjectType.CERTIFICATE) {
             throw new IllegalStateException(certificate + " is not a certificate");
         }
@@ -95,15 +88,10 @@ public final class Certificate {
     }
 
     static void withKeyPair(Client client) {
-        CreateKeyPairResponse pair = client.createKeyPair(new CreateKeyPairRequest()
-            .commonAttributes(new Attributes()
-                .addEnumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.RSA)
-                .addInteger(Tag.CRYPTOGRAPHIC_LENGTH, 2048))
-            .privateKeyAttributes(new Attributes()
-                .addMask(Tag.CRYPTOGRAPHIC_USAGE_MASK,
-                    CryptographicUsageMask.SIGN | CryptographicUsageMask.CERTIFICATE_SIGN))
-            .publicKeyAttributes(new Attributes()
-                .addMask(Tag.CRYPTOGRAPHIC_USAGE_MASK, CryptographicUsageMask.VERIFY)));
+        CreateKeyPairResponse pair = client.createKeyPair(CryptographicAlgorithm.RSA, 2048)
+            .usage(CryptographicUsageMask.SIGN | CryptographicUsageMask.CERTIFICATE_SIGN,
+                CryptographicUsageMask.VERIFY)
+            .send();
         String privateKey = pair.privateKeyUniqueIdentifier().text();
         String publicKey = pair.publicKeyUniqueIdentifier().text();
         String certificate = null;

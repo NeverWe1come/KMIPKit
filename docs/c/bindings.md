@@ -194,13 +194,21 @@ stay right when the ABI changes.
 
 | Generated from the headers and `spec/` | Written by hand |
 |---|---|
-| The request and response of every operation, the tags, enumerations, masks and vendors' constants, the layout of every C structure, the table of names for the hints. | Loading the library; clients and pools that close in the language's way; errors; the asynchronous pool in the language's idiom; copying values in and out. |
+| The request and response of every operation, the tags, enumerations, masks and vendors' constants, the layout of every C structure, the table of names for the hints. | Loading the library; clients and pools that close in the language's way; errors; the asynchronous pool in the language's idiom; copying values in and out; the shortcuts of the Rust client ([shortcuts.md](../shortcuts.md)). |
 
 `cargo xtask java`, `cargo xtask python` and `cargo xtask go` write the
 generated part; each has `--check`, which CI runs, so an operation added
 to the library reaches a binding by running one command, and cannot be
 forgotten. A new binding is best made the same way: a generator in
 `crates/xtask` that reads the headers, and a small runtime.
+
+The shortcuts ([decision 0028](../decisions/0028-shortcuts-in-every-binding.md))
+are the same set in every binding, written in its idiom over the requests
+it already has. A binding builds its own request objects, so it does not
+call the C functions that fill a C request (`kmip_create_request_set_*`);
+it uses `kmip_item_object_type` for the object type of *Register* and
+`kmip_item_attribute_reference` for an *Attribute Reference*, so that
+those are decided once, by the library.
 
 ## Testing a binding
 

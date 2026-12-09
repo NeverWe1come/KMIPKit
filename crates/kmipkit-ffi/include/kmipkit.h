@@ -1017,6 +1017,22 @@ kmip_item *kmip_item_name(const char *value);
 kmip_item *kmip_item_revocation_reason(uint32_t code, const char *message);
 
 /**
+ * An *Attribute Reference* to a standard attribute, by its tag
+ * (`KMIP_TAG_STATE`...): what *Delete Attribute* and *Adjust Attribute*
+ * take, and each of the `attribute_references` of *Get Attributes*. Null
+ * if `attribute_tag` is not a tag.
+ */
+kmip_item *kmip_item_attribute_reference(uint32_t attribute_tag);
+
+/**
+ * The *Object Type* (`KMIP_OBJECT_TYPE_*`) of a managed object built as
+ * an item (`kmip_item_symmetric_key`, `kmip_item_certificate`...), read
+ * from its tag: what `object_type` of `kmip_register_request` must say for
+ * it. 0 if `object` is null or not a managed object.
+ */
+uint32_t kmip_item_object_type(const kmip_item *object);
+
+/**
  * *Cryptographic Domain Parameters*, what *Create Key Pair* takes for an
  * elliptic curve or a DSA or DH key: a curve (`KMIP_RECOMMENDED_CURVE_*`)
  * and the bit length of Q. 0 leaves either out.
@@ -1383,6 +1399,14 @@ bool kmip_attributes_add_integer(kmip_attributes *attributes, uint32_t tag, int3
  * as the constants of the header are.
  */
 bool kmip_attributes_add_mask(kmip_attributes *attributes, uint32_t tag, uint32_t bits);
+
+/**
+ * Adds the attribute *Cryptographic Usage Mask*: what the new object may
+ * be used for, the `KMIP_CRYPTOGRAPHIC_USAGE_MASK_*` it is given joined
+ * with `|` (`ENCRYPT` and `DECRYPT`, for example). Rust's `.usage(mask)`
+ * of a call (docs/shortcuts.md). False only if the list is null.
+ */
+bool kmip_attributes_add_usage(kmip_attributes *attributes, uint32_t bits);
 
 /**
  * Adds an attribute whose value is a Long Integer.
@@ -3212,6 +3236,92 @@ kmip_status kmip_connection_serve(
  * Closes the connection. Null is accepted.
  */
 void kmip_connection_free(kmip_connection *connection);
+
+/* ---- shortcuts ---- */
+
+/**
+ * Fills `request` as Rust's `client.create_symmetric_key(algorithm,
+ * length)`: a *Create* of a *Symmetric Key* (`object_type`), whose
+ * attributes are those of `attributes` with, put first, *Cryptographic
+ * Algorithm* `algorithm` (`KMIP_CRYPTOGRAPHIC_ALGORITHM_*`) and
+ * *Cryptographic Length* `length` in bits. `request->attributes` then
+ * points to `attributes`, which stays the program's: it adds the name and
+ * the usage (`kmip_attributes_add_name`, `kmip_attributes_add_usage`) and
+ * frees it after the request is sent.
+ *
+ * `request` comes from `KMIP_CREATE_REQUEST_INIT`. Fails with
+ * `KMIP_STATUS_INVALID_ARGUMENT` if it does not, or if `attributes` is
+ * null or `algorithm` 0.
+ */
+kmip_status kmip_create_request_set_symmetric_key(
+    kmip_create_request *request,
+    kmip_attributes *attributes,
+    uint32_t algorithm,
+    int32_t length,
+    kmip_error **error);
+
+/**
+ * Fills `request` as Rust's `client.create_aes_key(length)`:
+ * `kmip_create_request_set_symmetric_key` with
+ * `KMIP_CRYPTOGRAPHIC_ALGORITHM_AES`. `length` is 128, 192 or 256.
+ *
+ * ```c
+ * kmip_attributes *attributes = kmip_attributes_new();
+ * kmip_create_request create = KMIP_CREATE_REQUEST_INIT;
+ * kmip_create_request_set_aes_key(&create, attributes, 256, &error);
+ * kmip_attributes_add_name(attributes, "backups", 0);
+ * kmip_attributes_add_usage(attributes, KMIP_CRYPTOGRAPHIC_USAGE_MASK_ENCRYPT |
+ *                                       KMIP_CRYPTOGRAPHIC_USAGE_MASK_DECRYPT);
+ * kmip_create(client, &create, &created, &error);
+ * kmip_attributes_free(attributes);
+ * ```
+ */
+kmip_status kmip_create_request_set_aes_key(
+    kmip_create_request *request,
+    kmip_attributes *attributes,
+    int32_t length,
+    kmip_error **error);
+
+/**
+ * Fills `request` as Rust's `client.create_key_pair(algorithm, length)`:
+ * a *Create Key Pair* whose common attributes (for both keys) are those of
+ * `common_attributes` with, put first, *Cryptographic Algorithm*
+ * `algorithm` (`KMIP_CRYPTOGRAPHIC_ALGORITHM_RSA`...) and *Cryptographic
+ * Length* `length`. `request->common_attributes` then points to
+ * `common_attributes`, which stays the program's. What each key may be
+ * used for goes in lists of their own, `private_key_attributes` and
+ * `public_key_attributes` (`kmip_attributes_add_usage`): Rust's
+ * `.usage(private, public)`.
+ *
+ * `request` comes from `KMIP_CREATE_KEY_PAIR_REQUEST_INIT`. Fails with
+ * `KMIP_STATUS_INVALID_ARGUMENT` if it does not, or if
+ * `common_attributes` is null or `algorithm` 0.
+ */
+kmip_status kmip_create_key_pair_request_set_algorithm(
+    kmip_create_key_pair_request *request,
+    kmip_attributes *common_attributes,
+    uint32_t algorithm,
+    int32_t length,
+    kmip_error **error);
+
+/**
+ * Fills `request` as Rust's `client.register(object)`: a *Register* of
+ * `object` (`kmip_item_symmetric_key`, `kmip_item_certificate`...), whose
+ * *Object Type* is that of the object (`kmip_item_object_type`), with the
+ * attributes of `attributes` (the name and the usage are added to it with
+ * `kmip_attributes_add_name` and `kmip_attributes_add_usage`; null leaves
+ * `request->attributes` as it was). The object and the list stay the
+ * program's, which frees them after the request is sent.
+ *
+ * `request` comes from `KMIP_REGISTER_REQUEST_INIT`. Fails with
+ * `KMIP_STATUS_INVALID_ARGUMENT` if it does not, or if `object` is null
+ * or not a managed object.
+ */
+kmip_status kmip_register_request_set_object(
+    kmip_register_request *request,
+    kmip_attributes *attributes,
+    const kmip_item *object,
+    kmip_error **error);
 
 #ifdef __cplusplus
 }

@@ -16,19 +16,23 @@ func readmeExample(ctx context.Context) error {
 		return err
 	}
 	defer client.Close()
-	created, err := client.Create(ctx, &kmipkit.CreateRequest{
-		ObjectType: kmipkit.ObjectTypeSymmetricKey,
-		Attributes: kmipkit.NewAttributes().
-			Add(kmipkit.Enumeration(kmipkit.TagCryptographicAlgorithm, kmipkit.CryptographicAlgorithmAES)).
-			AddInteger(kmipkit.TagCryptographicLength, 256),
-	})
+	created, err := client.CreateAESKey(ctx, 256,
+		kmipkit.WithName("backups"),
+		kmipkit.WithUsage(kmipkit.CryptographicUsageMaskEncrypt|kmipkit.CryptographicUsageMaskDecrypt))
 	if err != nil {
 		return err
 	}
-	_, err = client.Activate(ctx, &kmipkit.ActivateRequest{UniqueIdentifier: created.UniqueIdentifier})
+	_, err = client.Activate(ctx, kmipkit.NewActivateRequest(created.UniqueIdentifier))
 	return err
 }
 ```
+
+`CreateAESKey` and `NewActivateRequest` are the Rust client's
+`create_aes_key` and `activate`: the requests programs write most have
+the same shortcuts as in Rust, with Rust's names and defaults
+([shortcuts](../../docs/go/shortcuts.md)). Every request is also a struct
+that can be written whole, with every field of the operation
+([the request form](../../docs/go/requests.md#the-request-form-and-the-shortcuts)).
 
 The library writes what KMIP says. When the server is a product the
 library has a profile for, say so when connecting:

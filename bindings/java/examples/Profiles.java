@@ -2,7 +2,6 @@ import io.github.kmipkit.Call;
 import io.github.kmipkit.Client;
 import io.github.kmipkit.ClientOptions;
 import io.github.kmipkit.Encoding;
-import io.github.kmipkit.GetRequest;
 import io.github.kmipkit.GetResponse;
 import io.github.kmipkit.KmipException;
 import io.github.kmipkit.Profile;
@@ -81,9 +80,10 @@ public final class Profiles {
             // apart the attributes of the answer it cannot read, instead of
             // failing (UnreadableAttributes.KEEP), whatever the server's profile
             // says.
-            GetResponse got = client.send(
-                new GetRequest().uniqueIdentifier(key).keyFormatType(KeyFormatType.RAW),
-                new Call().unreadableAttributes(UnreadableAttributes.KEEP));
+            GetResponse got = client.get(key)
+                .keyFormat(KeyFormatType.RAW)
+                .call(new Call().unreadableAttributes(UnreadableAttributes.KEEP))
+                .send();
             int length = got.object() != null ? client.keyBytes(got.object()).length : 0;
             System.out.println("  created a key of " + 8 * length + " bits and read it back");
         } finally {

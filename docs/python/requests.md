@@ -11,7 +11,8 @@ and the constants of the specification. The task guides use all of it.
 | Give an object its attributes, or read them | [Attributes](#attributes) |
 | Write or read any structure of KMIP | [Items](#items) |
 | Find a tag, an enumeration value, a mask bit | [Constants](#constants) |
-| Build a request first, send it later | [Requests as objects](#requests-as-objects) |
+| Build a request first, send it later; the request form, and when to use it | [Requests as objects](#requests-as-objects) |
+| Write a request as a Rust program does | [Shortcuts: the Rust calls in Python](shortcuts.md) |
 | Send a request with more than its fields | [More than the fields: `Call`](#more-than-the-fields-call) |
 | Check and see requests without a server | [Without a server](#without-a-server) |
 | Have mypy check all of it | [Types](#types) |
@@ -23,7 +24,9 @@ Every operation has a request class and a response class in
 the same declarations as the Rust and C ones: the fields have the names of
 the specification in snake case, and each class's docstring says what each
 field is. A method of the client takes the request's fields as keyword
-arguments; the response is a frozen dataclass.
+arguments, and those of the Rust client's shortcuts also by position, in
+the order of the Rust call (`client.encrypt(key, data)`:
+[shortcuts](shortcuts.md)); the response is a frozen dataclass.
 
 | Field of KMIP | In a request | In a response |
 |---|---|---|
@@ -110,6 +113,7 @@ AES
 |---|---|
 | `add_integer(tag, n)` | an Integer (*Cryptographic Length*) |
 | `add_mask(tag, bits)` | a mask (*Cryptographic Usage Mask*, with `CryptographicUsageMask`) |
+| `add_usage(bits)` | the attribute *Cryptographic Usage Mask*: `add_mask(Tag.CRYPTOGRAPHIC_USAGE_MASK, bits)`, what `usage=` of a shortcut adds |
 | `add_long_integer(tag, n)` | a Long Integer |
 | `add_enumeration(tag, value)` | an Enumeration (*Cryptographic Algorithm*, *Object Type*, *State*) |
 | `add_boolean(tag, flag)` | a Boolean (*Sensitive*, *Extractable*) |
@@ -382,7 +386,14 @@ A vendor's tags and values are in `kmipkit.vendors` ([vendors](vendors.md)).
 
 A method of the client builds the request from its arguments and calls
 `send`. The request can be built first, to keep, check, show, batch or send
-later:
+later: the **request form**, a request class of `kmipkit.operations` with
+every field by its name in the specification. A program writes it when the
+request is made in one place and sent in another (a queue of work, a
+request kept to send again), to validate or preview it before sending it,
+or for a field no shortcut covers; for the rest, the method of the
+operation (and its [shortcut](shortcuts.md)) is shorter and builds the
+same request. [`diagnostics.py`](../../bindings/python/examples/diagnostics.py)
+is the example written in this form.
 
 ```python
 from kmipkit import operations
@@ -487,7 +498,10 @@ over it, its tests and its examples. What mypy sees:
 
 - Every method of an operation has its arguments typed as the fields are
   (`unique_identifier: str | Id | None`, `data: bytes | bytearray |
-  memoryview | DataSource | None`) and returns its response class.
+  memoryview | DataSource | None`) and returns its response class. A
+  shortcut's own arguments are typed too: `name: str | None`, `usage: int |
+  None` (a pair, `tuple[int, int] | None`, for a key pair), and a tag or an
+  item where an *Attribute Reference* goes.
 - `send(request)` is generic: `Request[_R]` gives `_R`. A batch's
   `Receipt[_R]` gives `_R` from `BatchResults.get`.
 - Enumerations are typed as `int`, so that a vendor's value or a value of a

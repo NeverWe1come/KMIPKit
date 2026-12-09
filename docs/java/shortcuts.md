@@ -1,0 +1,278 @@
+# Shortcuts: the Rust calls in Java
+
+Part of the [Java guide](../java.md). The Rust client starts a request with
+a method that takes what the operation always needs, and adds the rest with
+methods of what it returns. `Client` and `AsyncPool` have the same
+shortcuts, with the same names in Java's case
+([decision 0028](../decisions/0028-shortcuts-in-every-binding.md)):
+
+```java
+CreateResponse created = client
+    .createAesKey(256)                  // Create, Symmetric Key, AES, 256 bits
+    .name("backups")                    // + Name
+    .usage(CryptographicUsageMask.ENCRYPT | CryptographicUsageMask.DECRYPT)
+    .send();
+System.out.println("created " + created.uniqueIdentifier());
+```
+
+That is the request form's
+
+```java
+CreateResponse created = client.create(new CreateRequest()
+    .objectType(ObjectType.SYMMETRIC_KEY)
+    .attributes(new Attributes()
+        .addEnumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)
+        .addInteger(Tag.CRYPTOGRAPHIC_LENGTH, 256)
+        .addName("backups")
+        .addMask(Tag.CRYPTOGRAPHIC_USAGE_MASK,
+            CryptographicUsageMask.ENCRYPT | CryptographicUsageMask.DECRYPT)));
+System.out.println("created " + created.uniqueIdentifier());
+```
+
+The shortcut builds that same `CreateRequest`, and what is sent is the
+same, byte for byte. What each shortcut puts in its request besides its
+arguments (here the object type, the algorithm and the length, first in
+the list) is the same in every language, and listed once in
+[shortcuts.md](../shortcuts.md#what-the-shortcuts-fill).
+
+The [request form](requests.md) stays: it has every field of every
+operation, and it is what to use for an operation or a field no shortcut
+covers ([below](#a-field-no-shortcut-covers)).
+
+## How a shortcut is shaped
+
+- **A start** is a method of `Client` (from the interface `Shortcuts`) and
+  of `AsyncPool` (from `AsyncShortcuts`), next to the method of the same
+  operation that takes a request: `client.get(key)` beside
+  `client.get(new GetRequest()...)`. A `Pool` lends `Client`s, which have
+  them.
+- **It returns the request being prepared**: a `CreateCall`, a `GetCall`...
+  (one class per operation that has something to refine; `OperationCall`
+  for the others). Its methods add to the request and return it, so that
+  they chain. Nothing is sent until `.send()`.
+- **What `send()` returns** is the type parameter of the class: the
+  response from a `Client` (`CreateCall<CreateResponse>`), a
+  `CompletableFuture` of it from an `AsyncPool`
+  (`CreateCall<CompletableFuture<CreateResponse>>`).
+- **Arguments** are as in the request form: an identifier is a `String`
+  (what the server gave) or an `Id` (any of its forms, a placeholder of a
+  batch among them); data are `byte[]`; algorithms, masks and tags are the
+  `int` constants of `io.github.kmipkit.spec`; a structure is an `Item`.
+- A shortcut can be sent again, or changed and sent again. It is for one
+  thread at a time, like a request.
+
+## The starts
+
+The 24 of [shortcuts.md](../shortcuts.md#the-starts), the requests
+programs write most. Each takes Rust's arguments in Rust's order; where
+Rust takes an identifier, Java takes a `String` or an `Id`.
+
+| Rust | Java | Returns, from a `Client` |
+|---|---|---|
+| `create(object_type)` | `client.create(objectType)` | `CreateCall<CreateResponse>` |
+| `create_symmetric_key(algorithm, length)` | `client.createSymmetricKey(algorithm, length)` | `CreateCall<CreateResponse>` |
+| `create_aes_key(length)` | `client.createAesKey(length)` | `CreateCall<CreateResponse>` |
+| `create_key_pair(algorithm, length)` | `client.createKeyPair(algorithm, length)` | `CreateKeyPairCall<CreateKeyPairResponse>` |
+| `register(object)` | `client.register(object)`, the object an `Item` (`Structures.symmetricKey(...)`...) | `RegisterCall<RegisterResponse>` |
+| `locate()` | `client.locate()` | `LocateCall<LocateResponse>` |
+| `get(id)` | `client.get(id)` | `GetCall<GetResponse>` |
+| `get_attributes(id)` | `client.getAttributes(id)` | `GetAttributesCall<GetAttributesResponse>` |
+| `activate(id)` | `client.activate(id)` | `OperationCall<ActivateRequest, ActivateResponse>` |
+| `revoke(id, reason)` | `client.revoke(id, reason)`, the reason from `Structures.revocationReason(code)` | `RevokeCall<RevokeResponse>` |
+| `destroy(id)` | `client.destroy(id)` | `OperationCall<DestroyRequest, DestroyResponse>` |
+| `add_attribute(id, attribute)` | `client.addAttribute(id, attribute)` | `OperationCall<AddAttributeRequest, AddAttributeResponse>` |
+| `set_attribute(id, attribute)` | `client.setAttribute(id, attribute)` | `OperationCall<SetAttributeRequest, SetAttributeResponse>` |
+| `modify_attribute(id, attribute)` | `client.modifyAttribute(id, attribute)` | `ModifyAttributeCall<ModifyAttributeResponse>` |
+| `delete_attribute(id, tag)` | `client.deleteAttribute(id, attributeTag)` | `OperationCall<DeleteAttributeRequest, DeleteAttributeResponse>` |
+| `re_key(id)` | `client.reKey(id)` | `ReKeyCall<ReKeyResponse>` |
+| `re_key_key_pair(private_key_id)` | `client.reKeyKeyPair(privateKeyId)` | `OperationCall<ReKeyKeyPairRequest, ReKeyKeyPairResponse>` |
+| `certify(id)` | `client.certify(id)` | `CertifyCall<CertifyResponse>` |
+| `encrypt(id, data)` | `client.encrypt(id, data)` | `EncryptCall<EncryptResponse>` |
+| `decrypt(id, data)` | `client.decrypt(id, data)` | `DecryptCall<DecryptResponse>` |
+| `sign(id, data)` | `client.sign(id, data)` | `SignCall<SignResponse>` |
+| `signature_verify(id, data, signature)` | `client.signatureVerify(id, data, signature)` | `SignatureVerifyCall<SignatureVerifyResponse>` |
+| `mac(id, data)` | `client.mac(id, data)` | `MacCall<MacResponse>` |
+| `mac_verify(id, data, mac)` | `client.macVerify(id, data, mac)` | `MacVerifyCall<MacVerifyResponse>` |
+
+`register` reads the *Object Type* from the object, and refuses an item
+that is not a managed object (`INVALID_ARGUMENT`) before anything is sent.
+`deleteAttribute` and `.attribute(tag)` of *Get Attributes* make the
+*Attribute Reference* from the attribute's tag (`Tag.CONTACT_INFORMATION`).
+
+The other operations of KMIP (*Query*, *Export*, *Derive Key*...) have no
+shortcut in Java: Rust's calls for them, and for the starts above, are in
+[rust/operations.md](../rust/operations.md); in Java they are the request
+form, `client.query(new QueryRequest()...)`, as [operations](operations.md)
+lists.
+
+## The refinements
+
+What adds to a request. Each is on the classes of the Rust calls that have
+it, and nowhere else.
+
+| Rust | Java | On |
+|---|---|---|
+| `.name(text)` | `.name(text)`: a *Name* of type *Uninterpreted Text String* | `CreateCall`, `CreateKeyPairCall` (both keys), `RegisterCall`, `LocateCall` (the name to find), `ReKeyCall`, `CertifyCall` |
+| `.attribute(attribute)` | `.attribute(item)`: one more attribute, as an `Item` | the same |
+| `.usage(mask)` | `.usage(mask)`: the *Cryptographic Usage Mask* | `CreateCall`, `RegisterCall` |
+| `.usage(private, public)` | `.usage(privateMask, publicMask)`: a mask for each key | `CreateKeyPairCall` |
+| `.private_key_attribute(a)`, `.public_key_attribute(a)` | `.privateKeyAttribute(item)`, `.publicKeyAttribute(item)` | `CreateKeyPairCall` |
+| `.maximum_items(n)`, `.offset_items(n)` | `.maximumItems(n)`, `.offsetItems(n)` | `LocateCall` |
+| `.key_format(format)` | `.keyFormat(format)`: *Key Format Type* | `GetCall` |
+| `.key_wrap_type(type)` | `.keyWrapType(type)`: *Key Wrap Type* | `GetCall` |
+| `.key_compression(type)` | `.keyCompression(type)`: *Key Compression Type* | `GetCall` |
+| `.wrapped_with(specification)` | `.wrappedWith(item)`: *Key Wrapping Specification* | `GetCall` |
+| `.attribute(tag)` | `.attribute(attributeTag)`: one more *Attribute Reference* | `GetAttributesCall` |
+| `.compromised_at(seconds)` | `.compromisedAt(seconds)`, or `.compromisedAt(instant)` | `RevokeCall` |
+| `.replacing(current)` | `.replacing(item)`: *Current Attribute* | `ModifyAttributeCall` |
+| `.parameters(parameters)` | `.parameters(item)`: *Cryptographic Parameters*, from `new CryptographicParameters()...item()` | the six cryptographic calls |
+| `.iv(bytes)` | `.iv(bytes)`: *IV/Counter/Nonce* | `EncryptCall`, `DecryptCall` |
+| `.additional_data(bytes)` | `.additionalData(bytes)`: *Authenticated Encryption Additional Data* | `EncryptCall`, `DecryptCall` |
+| `.tag(bytes)` | `.tag(bytes)`: *Authenticated Encryption Tag* | `DecryptCall` |
+| `.first_part()`, `.next_part(value)`, `.last_part()` | `.firstPart()`, `.nextPart(correlationValue)`, `.lastPart()` | the six cryptographic calls |
+
+The attributes a refinement adds come after those the start fills, in the
+order given: `createAesKey(256).name("k").usage(...)` sends the algorithm,
+the length, the name and the mask, in that order.
+
+## What every shortcut has
+
+| Rust | Java | Does |
+|---|---|---|
+| `.send()` | `.send()` | Sends the request with its call: the response, or its future. |
+| `.request()`, `.into_request()` | `.request()` | The request, to put in a [batch](#in-a-batch), send later or keep. It is the object the shortcut fills, not a copy. |
+| `.with(change)` | `.with(request -> ...)` | Changes any field of the request ([below](#a-field-no-shortcut-covers)). |
+| a setting of the call, `.mask_names(...)`... | `.call(call)` | What the request is sent with: a [`Call`](requests.md#more-than-the-fields-a-call). |
+| `.asynchronous(indicator)` | `.asynchronous(indicator)` | The *Asynchronous Indicator* of that call. |
+| `.extension_field(item)` | `.extensionField(item)` | A vendor's field after the request's, in that call. |
+| `.validate()` | `.validate()` | Checks the request without sending it. |
+| `.preview()` | `.preview()` | The message as text, without its secrets. Nothing is sent. |
+
+## Without waiting: an AsyncPool
+
+The same starts on an `AsyncPool` return the same classes, whose `send()`
+returns at once with a `CompletableFuture`:
+
+```java
+static CompletableFuture<DestroyResponse> makeAndDestroy(AsyncPool pool) {
+    return pool.createAesKey(256)
+        .name("backups")
+        .send()                                          // CompletableFuture<CreateResponse>
+        .thenCompose(created -> pool.destroy(created.uniqueIdentifier()).send());
+}
+```
+
+A request that fails gives a future that fails with the `KmipException`
+(`join()` wraps it in a `CompletionException`), as `pool.send(request)`
+does. `validate()` and `preview()` of a shortcut of the pool are those of
+the pool ([concurrency](concurrency.md#without-blocking-the-asynchronous-pool)).
+
+## In a batch
+
+A batch takes requests: `.request()` gives the one a shortcut built.
+
+```java
+try (Batch batch = client.batch()) {
+    Receipt<CreateResponse> created = batch.add(client.createAesKey(256).name("backups").request());
+    Receipt<ActivateResponse> activated = batch.add(
+        client.activate(Id.placeholder(UniqueIdentifier.ID_PLACEHOLDER)).request());
+    BatchResults results = batch.send();
+    results.get(activated);
+    System.out.println("created and activated " + results.get(created).uniqueIdentifier());
+}
+```
+
+What `.call(...)`, `.asynchronous(...)` and `.extensionField(...)` add is
+not in the request: a batch says those for its whole message
+(`batch.asynchronous(...)`, `batch.maskNames(...)`: [batches](batches.md)).
+
+## Checking and previewing
+
+```java
+CreateCall<CreateResponse> call = client.createAesKey(256).name("backups");
+call.validate();                    // can it be sent on this connection?
+System.out.println(call.preview()); // the message, without its secrets
+CreateResponse created = call.send();
+System.out.println("created " + created.uniqueIdentifier());
+```
+
+They are `client.validateRequest(request, call)` and
+`client.previewRequest(request, call)` on the shortcut's request and call
+([diagnostics](diagnostics.md)).
+
+## What a request is sent with
+
+`.call(call)` gives the [`Call`](requests.md#more-than-the-fields-a-call)
+the request is sent with: the settings of this request where servers
+differ, before those of the connection and of its profile
+([profiles.md](../profiles.md#in-each-language)).
+`.asynchronous(indicator)` and `.extensionField(item)` set that call's
+fields, and make one if none was given:
+
+```java
+GetResponse got = client.get(key)
+    .keyFormat(KeyFormatType.RAW)
+    .call(new Call().unreadableAttributes(UnreadableAttributes.KEEP))
+    .send();
+System.out.println(got.unreadAttributes().size() + " attributes kept unread");
+```
+
+`.call(call)` replaces the call given before; what `.asynchronous` and
+`.extensionField` do after it, they do to that `Call` object, which the
+shortcut then holds. `.call(null)` goes back to nothing more than the
+request.
+
+## A field no shortcut covers
+
+Three ways, from the shortest:
+
+- **Any attribute** of the calls that take attributes is `.attribute(item)`:
+  Rust's one method per attribute (`.extractable(false)`) is
+  `.attribute(Item.bool(Tag.EXTRACTABLE, false))`.
+- **Any field** of the request is `.with(request -> ...)`, which gets the
+  request itself: every setter of the [request form](requests.md) is there.
+- **An operation with no shortcut** is the request form.
+
+```java
+CreateResponse created = client.createAesKey(256)
+    .name("backups")
+    .attribute(Item.bool(Tag.SENSITIVE, true))
+    .attribute(Item.text(Tag.OBJECT_GROUP, "finance"))
+    .send();
+LocateResponse archived = client.locate()
+    .name("backups")
+    .with(request -> request.storageStatusMask(StorageStatusMask.ARCHIVAL_STORAGE))
+    .send();
+QueryResponse answer = client.query(new QueryRequest()
+    .queryFunctions(List.of(QueryFunction.QUERY_OPERATIONS)));
+System.out.println(created.uniqueIdentifier() + " " + archived.uniqueIdentifiers() + " "
+    + answer.operations().size());
+```
+
+## The classes
+
+| Class | Is |
+|---|---|
+| `Shortcuts`, `AsyncShortcuts` | The starts, as default methods: of `Client` and of `AsyncPool`. Sealed: only those two implement them. |
+| `Shortcut<Q, T, S>` | What every shortcut has: `send`, `request`, `with`, `call`, `asynchronous`, `extensionField`, `validate`, `preview`. `Q` is the request, `T` what `send()` returns, `S` the class itself. Rust's `kmipkit::client::Call`. |
+| `AttributesCall<Q, T, S>` | `name` and `attribute`, for the calls that take attributes. |
+| `CryptographicCall<Q, T, S>` | `parameters`, `firstPart`, `nextPart`, `lastPart`, for the six cryptographic calls. |
+| `CreateCall<T>`, `CreateKeyPairCall<T>`, `RegisterCall<T>`, `LocateCall<T>`, `GetCall<T>`, `GetAttributesCall<T>`, `RevokeCall<T>`, `ModifyAttributeCall<T>`, `ReKeyCall<T>`, `CertifyCall<T>`, `EncryptCall<T>`, `DecryptCall<T>`, `SignCall<T>`, `SignatureVerifyCall<T>`, `MacCall<T>`, `MacVerifyCall<T>` | One per operation with refinements. |
+| `OperationCall<Q, T>` | The operations with nothing to refine: *Activate*, *Destroy*, *Add Attribute*, *Set Attribute*, *Delete Attribute*, *Re-key Key Pair*. |
+
+A variable of a shortcut is written with its class, as above
+(`CreateCall<CreateResponse> call = client.createAesKey(256)`), or with
+`var`. The Javadoc of each method names its Rust equivalent.
+
+## Where they are tested
+
+`ShortcutsTest` (bindings/java/src/test/java/io/github/kmipkit) sends
+every start, with every refinement, to the echo server of the repository's
+test server, and checks that the document it received is the one the
+request form sends; it compares the requests and their previews too, from
+a `Client` and from an `AsyncPool`. It creates, reads and destroys keys
+with shortcuts against the test server, alone and in a batch, and checks
+that the 24 starts and the refinements of
+[shortcuts.md](../shortcuts.md#every-shortcut-of-the-rust-client) are
+here under their Rust names. `GuideTest` checks that this page lists each
+of them ([how the guide is checked](internals.md#how-the-documentation-is-checked)).

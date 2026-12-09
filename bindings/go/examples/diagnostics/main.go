@@ -23,6 +23,12 @@ func trace(event kmipkit.Event) {
 }
 
 func example(ctx context.Context, client *kmipkit.Client) error {
+	// The request form: the request of an operation with every one of its
+	// fields. This one is what kmipkit.NewAESKeyRequest(256,
+	// kmipkit.WithName(...), kmipkit.WithUsage(...)) builds, the shortcut
+	// the other examples use; the request form is for the fields no
+	// shortcut covers (ProtectionStorageMasks, a request of an operation
+	// without a shortcut...).
 	create := &kmipkit.CreateRequest{
 		ObjectType: kmipkit.ObjectTypeSymmetricKey,
 		Attributes: kmipkit.NewAttributes().
@@ -52,14 +58,14 @@ func example(ctx context.Context, client *kmipkit.Client) error {
 
 	// Something this version of KMIP does not have is found without the
 	// server: before KMIP 3.0 an object cannot be fetched by its name.
-	byName := &kmipkit.GetRequest{UniqueIdentifier: kmipkit.NameID("backups")}
+	byName := kmipkit.NewGetRequest(kmipkit.NameID("backups"))
 	if err := client.ValidateRequest(byName, nil); err != nil {
 		fmt.Printf("--- not valid in KMIP %s ---\n%v\n\n", client.Version(), err)
 	}
 
 	// 3. An error says what happened; its hint, when there is one, what to
 	//    try. The trace has printed both already.
-	_, err = client.Get(ctx, &kmipkit.GetRequest{UniqueIdentifier: kmipkit.TextID("there is no such object")})
+	_, err = client.Get(ctx, kmipkit.NewGetRequest(kmipkit.TextID("there is no such object")))
 	// Errors are data, too: a program can tell them apart.
 	var refusal *kmipkit.Error
 	if errors.As(err, &refusal) {
@@ -78,7 +84,7 @@ func example(ctx context.Context, client *kmipkit.Client) error {
 	// 4. A response keeps the message it was read from, exactly as it
 	//    arrived, for when even the trace is not enough. It holds the key:
 	//    erase it once it is not needed.
-	got, err := client.Get(ctx, &kmipkit.GetRequest{UniqueIdentifier: kmipkit.TextID(key)})
+	got, err := client.Get(ctx, kmipkit.NewGetRequest(kmipkit.TextID(key)))
 	if err != nil {
 		return err
 	}

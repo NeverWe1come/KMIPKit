@@ -94,6 +94,21 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
 - `examples/Quickstart.java` sets the server's profile from
   `KMIP_PROFILE` (`"Cosmian KMS 5.30.0"`); the guide shows setting it in
   its first pages.
+- The shortcuts of the Rust client, with its names in Java's case
+  (`docs/java/shortcuts.md`, decision 0028): the 24 starts of
+  `docs/shortcuts.md` on `Client` (the interface `Shortcuts`) and on
+  `AsyncPool` (`AsyncShortcuts`), from `createAesKey(256)` to
+  `macVerify(id, data, mac)`, each taking an identifier as a `String` or an
+  `Id`; they return `CreateCall`, `GetCall`, `EncryptCall`... (and
+  `OperationCall` for the operations with nothing to refine), generic in
+  what `send()` returns: the response from a `Client`, its
+  `CompletableFuture` from an `AsyncPool`. Their methods are Rust's
+  refinements (`name`, `attribute`, `usage`, `keyFormat`, `wrappedWith`,
+  `compromisedAt`, `parameters`, `iv`, `additionalData`, `tag`,
+  `firstPart`...), and every one has `send`, `request`, `with`, `call`,
+  `asynchronous`, `extensionField`, `validate` and `preview`. They build
+  the request of the request form, with the same defaults as Rust. The
+  examples use them; `Diagnostics.java` keeps the request form.
 
 ### Changed
 

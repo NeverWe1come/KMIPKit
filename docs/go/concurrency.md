@@ -161,10 +161,7 @@ func encryptMany(ctx context.Context, options *kmipkit.Options, key kmipkit.ID, 
 			defer group.Done()
 			// The pool's own methods borrow a connection for one request and
 			// give it back; they wait while all four are in use.
-			_, failures[n] = pool.Encrypt(ctx, &kmipkit.EncryptRequest{
-				UniqueIdentifier: key,
-				Data:             kmipkit.DataBytes(message),
-			})
+			_, failures[n] = pool.Encrypt(ctx, kmipkit.NewEncryptRequest(key, message))
 		}()
 	}
 	group.Wait()
@@ -188,10 +185,14 @@ func createAndActivate(ctx context.Context, pool *kmipkit.Pool, request *kmipkit
 	if err != nil {
 		return kmipkit.ID{}, err
 	}
-	_, err = client.Activate(ctx, &kmipkit.ActivateRequest{UniqueIdentifier: created.UniqueIdentifier})
+	_, err = client.Activate(ctx, kmipkit.NewActivateRequest(created.UniqueIdentifier))
 	return created.UniqueIdentifier, err
 }
 ```
+
+A `Pool` has the methods of the [shortcuts](shortcuts.md) that send
+(`pool.CreateAESKey(ctx, 256, ...)`, `pool.CreateSymmetricKey(...)`), and
+takes the requests the others build, as a `Client` does.
 
 - **`Acquire`** waits as long as `Options.PoolWait` says (no limit by
   default), then fails with `StatusPoolTimeout`
@@ -227,16 +228,17 @@ func encryptAsync(ctx context.Context, options *kmipkit.Options, key kmipkit.ID,
 	defer pool.Close()
 	// As any sender: waits for the answer, and stops waiting when the
 	// context ends.
-	encrypted, err := pool.Encrypt(ctx, &kmipkit.EncryptRequest{
-		UniqueIdentifier: key,
-		Data:             kmipkit.DataBytes(message),
-	})
+	encrypted, err := pool.Encrypt(ctx, kmipkit.NewEncryptRequest(key, message))
 	if err != nil {
 		return nil, err
 	}
 	return encrypted.Data, nil
 }
 ```
+
+Its methods are those of a `Client`, the [shortcuts](shortcuts.md)
+`CreateAESKey` and `CreateSymmetricKey` among them, and `Go` takes the
+request a shortcut builds as any other.
 
 The `AsyncPool` hands each request to the library, which advances all of
 them over its connections on one thread of its own (a tokio runtime in the
@@ -255,7 +257,7 @@ func encryptAll(pool *kmipkit.AsyncPool, key kmipkit.ID, messages [][]byte) ([][
 	done := make(chan *kmipkit.Pending, len(messages))
 	responses := make([]kmipkit.EncryptResponse, len(messages))
 	for n, message := range messages {
-		request := &kmipkit.EncryptRequest{UniqueIdentifier: key, Data: kmipkit.DataBytes(message)}
+		request := kmipkit.NewEncryptRequest(key, message)
 		if _, err := pool.Go(request, &responses[n], nil, done); err != nil {
 			return nil, err // nothing was sent for this one; earlier ones are in flight
 		}

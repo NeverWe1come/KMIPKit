@@ -4,8 +4,12 @@ Complete programs, one per task, that run against any KMIP server. Each is a
 single file meant to be read from top to bottom and copied from; none needs
 any knowledge of the protocol. They are the examples of the Rust library
 ([`crates/kmipkit/examples`](../../../crates/kmipkit/examples)) written with
-the Go package: the same steps, the same output. The guide of the package is
-[`docs/go.md`](../../../docs/go.md).
+the Go package: the same steps, the same output. They write their requests
+with the [shortcuts](../../../docs/go/shortcuts.md), the Rust client's calls
+in Go (`client.CreateAESKey(ctx, 256, kmipkit.WithName(...))`,
+`kmipkit.NewEncryptRequest(key, data, ...)`); `diagnostics` writes one
+request whole, the request form, which reaches every field. The guide of
+the package is [`docs/go.md`](../../../docs/go.md).
 
 | Example | What it shows |
 |---|---|
@@ -20,7 +24,7 @@ the Go package: the same steps, the same output. The guide of the package is
 | [`pool`](pool/main.go) | Share a pool of connections between goroutines; retries. |
 | [`async_pool`](async_pool/main.go) | The asynchronous pool: many requests in flight, collected from a channel. |
 | [`profiles`](profiles/main.go) | Two servers that need different things, with the same code: one as KMIP says, one with its server profile (Cosmian KMS 5.30.0); one request with a setting of its own. |
-| [`diagnostics`](diagnostics/main.go) | Trace the messages, preview and validate a request before sending it, read the hint of an error. |
+| [`diagnostics`](diagnostics/main.go) | Trace the messages, preview and validate a request before sending it, read the hint of an error. The request is written in the request form, every field by hand, beside the shortcut that builds it. |
 | [`listener`](listener/main.go) | Be the end a server connects to: accept its connections and answer its *Put* and *Notify*. Runs until stopped (five minutes with no server is `StatusTimeout`, and it accepts again; `StatusListenerClosed` ends it); uses nothing of the others. |
 
 ## Building them

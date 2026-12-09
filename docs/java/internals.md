@@ -19,6 +19,9 @@ bindings/java/
     spec/, vendors/                                      generated, but for
                                                          vendors/CosmianCertificateAttributes.java
     Client.java, ClientOptions.java, Item.java, ...      written by hand
+    Shortcuts.java, AsyncShortcuts.java, Shortcut.java,
+    CreateCall.java, GetCall.java, ...                   written by hand: the
+                                                         shortcuts (shortcuts.md)
   src/main/resources/io/github/kmipkit/c-names.txt       generated: C name -> Java name
   src/main/javadoc/overview.html                         the front page of the Javadoc
   src/test/java/io/github/kmipkit/                       the tests
@@ -100,6 +103,7 @@ are skipped when cargo is not there.
 | `CNamesTest` | The table of C names is the header's. |
 | `HintNamesTest` | Every hint of the library, as C writes it (`crates/kmipkit-ffi/tests/hints.txt`), read with the names of Java: no `kmip_`, `KMIP_`, `::`, assignment or snake_case name is left, and every `Class.member` it names is public in the jar. |
 | `StructuresTest` | The builders of structures (`CryptographicParameters`, `Structures`, `ProtocolVersion`) and `CosmianCertificateAttributes`, which gives the same item as C's `kmip_item_cosmian_certificate_attributes`; a required field is refused before sending, and a value no version defines is sent as given. |
+| `ShortcutsTest` | Every start and refinement of the [shortcuts](shortcuts.md), from a `Client` and from an `AsyncPool`: the request it builds, its preview and what the echo server receives are those of the same request in the request form; that the 24 starts of [shortcuts.md](../shortcuts.md) are here under their Rust names; a key made, read and destroyed with them, alone and in a batch; what every shortcut has (`with`, `call`, `asynchronous`, `extensionField`, `validate`, `preview`). |
 | `GuideTest`, `ExamplesTest` | The documentation ([below](#how-the-documentation-is-checked)). |
 
 The main code is compiled with `javac -Xlint:all -Werror -Xdoclint:all/protected`:
@@ -131,6 +135,7 @@ Windows.
 | What a program prints, marked `<!-- output: Name -->` | `ExamplesTest` runs the program in a JVM of its own against the test server, as a reader would run it, and compares (identifiers and ports aside). Today: `Quickstart`, `BatchExample`, `ListenerExample`. |
 | An error and its hint, marked `<!-- error: case -->` or `<!-- error-hint: case -->` | `GuideTest` reproduces the case against the test server and compares the hint, and with `error:` the message too. A message with the text of OpenSSL or of the system is marked `error-hint`. |
 | The list of every operation, setting and kind of error | `GuideTest`: [operations](operations.md), [settings](settings.md) and [exceptions](errors.md) name every method of `Operations`, every setter of `ClientOptions`, `ListenerOptions` and `Call`, and every `ErrorKind`. |
+| The list of every shortcut | `GuideTest`: [shortcuts](shortcuts.md) names every start of `Shortcuts` with its Rust name, every public method of the classes they return, and those classes. |
 | A relative link | `GuideTest`: the file exists, and so does the heading it names. |
 | The programs of `examples/` | `ExamplesTest` compiles them all, with every warning an error, and checks that the table of their README lists each. |
 

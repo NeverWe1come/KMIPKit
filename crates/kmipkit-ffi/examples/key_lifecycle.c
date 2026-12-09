@@ -50,25 +50,21 @@ static kmip_status example(kmip_client *client, kmip_error **error)
     /*
      * 1. Create. The server makes the key; it never has to leave it. The
      *    usage mask says what the key may do, and the server refuses the
-     *    rest. The attributes of the key are a list, built one by one: the
-     *    tag says which attribute, the function which type its value has.
+     *    rest. kmip_create_request_set_aes_key fills the request as Rust's
+     *    client.create_aes_key(256) does (a Symmetric Key, AES, 256 bits)
+     *    and points it to the list of attributes, to which the name and
+     *    the usage are added: Rust's .name(name).usage(...).
      */
     kmip_attributes *attributes = kmip_attributes_new();
-    bool added = true;
-    added &= kmip_attributes_add_enumeration(attributes, KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM,
-                                             KMIP_CRYPTOGRAPHIC_ALGORITHM_AES);
-    added &= kmip_attributes_add_integer(attributes, KMIP_TAG_CRYPTOGRAPHIC_LENGTH, 256);
-    added &= kmip_attributes_add_name(attributes, name, KMIP_NAME_TYPE_UNINTERPRETED_TEXT_STRING);
-    added &= kmip_attributes_add_mask(
-        attributes, KMIP_TAG_CRYPTOGRAPHIC_USAGE_MASK,
-        KMIP_CRYPTOGRAPHIC_USAGE_MASK_ENCRYPT | KMIP_CRYPTOGRAPHIC_USAGE_MASK_DECRYPT);
-    if (!added) {
-        fprintf(stderr, "could not build the attributes of the key\n");
-        exit(EXIT_FAILURE);
-    }
     kmip_create_request create = KMIP_CREATE_REQUEST_INIT;
-    create.object_type = KMIP_OBJECT_TYPE_SYMMETRIC_KEY;
-    create.attributes = attributes;
+    status = kmip_create_request_set_aes_key(&create, attributes, 256, error);
+    if (status != KMIP_STATUS_OK) {
+        kmip_attributes_free(attributes);
+        return status;
+    }
+    kmip_attributes_add_name(attributes, name, KMIP_NAME_TYPE_UNINTERPRETED_TEXT_STRING);
+    kmip_attributes_add_usage(attributes, KMIP_CRYPTOGRAPHIC_USAGE_MASK_ENCRYPT |
+                                              KMIP_CRYPTOGRAPHIC_USAGE_MASK_DECRYPT);
     kmip_create_response created = KMIP_CREATE_RESPONSE_INIT;
     status = kmip_create(client, &create, &created, error);
     /* What a request points to is only read during the call. */

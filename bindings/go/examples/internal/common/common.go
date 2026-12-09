@@ -102,15 +102,7 @@ func RevocationReason(message string) *kmipkit.Item {
 // step by step.
 func CreateAESKey(ctx context.Context, client *kmipkit.Client, name string,
 	usage kmipkit.CryptographicUsageMask) (string, error) {
-	attributes := kmipkit.NewAttributes().
-		Add(kmipkit.Enumeration(kmipkit.TagCryptographicAlgorithm, kmipkit.CryptographicAlgorithmAES)).
-		AddInteger(kmipkit.TagCryptographicLength, 256).
-		AddName(name, kmipkit.NameTypeUninterpretedTextString).
-		Add(kmipkit.Mask(kmipkit.TagCryptographicUsageMask, usage))
-	created, err := client.Create(ctx, &kmipkit.CreateRequest{
-		ObjectType: kmipkit.ObjectTypeSymmetricKey,
-		Attributes: attributes,
-	})
+	created, err := client.CreateAESKey(ctx, 256, kmipkit.WithName(name), kmipkit.WithUsage(usage))
 	if err != nil {
 		return "", err
 	}
@@ -119,7 +111,7 @@ func CreateAESKey(ctx context.Context, client *kmipkit.Client, name string,
 
 // Activate activates an object: from then on it can be used.
 func Activate(ctx context.Context, client *kmipkit.Client, id string) error {
-	_, err := client.Activate(ctx, &kmipkit.ActivateRequest{UniqueIdentifier: kmipkit.TextID(id)})
+	_, err := client.Activate(ctx, kmipkit.NewActivateRequest(kmipkit.TextID(id)))
 	return err
 }
 
@@ -131,11 +123,8 @@ func Retire(ctx context.Context, client *kmipkit.Client, id string) {
 		return
 	}
 	// Only an active object needs revoking: the result does not matter.
-	_, _ = client.Revoke(ctx, &kmipkit.RevokeRequest{
-		UniqueIdentifier: kmipkit.TextID(id),
-		RevocationReason: RevocationReason(""),
-	})
-	if _, err := client.Destroy(ctx, &kmipkit.DestroyRequest{UniqueIdentifier: kmipkit.TextID(id)}); err != nil {
+	_, _ = client.Revoke(ctx, kmipkit.NewRevokeRequest(kmipkit.TextID(id), RevocationReason("")))
+	if _, err := client.Destroy(ctx, kmipkit.NewDestroyRequest(kmipkit.TextID(id))); err != nil {
 		fmt.Fprintf(os.Stderr, "could not destroy %s: %v\n", id, err)
 	}
 }

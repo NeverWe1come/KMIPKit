@@ -1042,6 +1042,40 @@ final class Native {
         }
     }
 
+    private static final MethodHandle KMIP_ITEM_ATTRIBUTE_REFERENCE =
+        Library.function("kmip_item_attribute_reference", FunctionDescriptor.of(ADDRESS, JAVA_INT));
+
+    /**
+     * An <em>Attribute Reference</em> to a standard attribute, by its tag
+     * ({@code KMIP_TAG_STATE}...): what <em>Delete Attribute</em> and <em>Adjust Attribute</em>
+     * take, and each of the {@code attribute_references} of <em>Get Attributes</em>. Null
+     * if {@code attribute_tag} is not a tag.
+     */
+    static MemorySegment kmip_item_attribute_reference(int attributeTag) {
+        try {
+            return (MemorySegment) KMIP_ITEM_ATTRIBUTE_REFERENCE.invokeExact(attributeTag);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_ITEM_OBJECT_TYPE =
+        Library.function("kmip_item_object_type", FunctionDescriptor.of(JAVA_INT, ADDRESS));
+
+    /**
+     * The <em>Object Type</em> ({@code KMIP_OBJECT_TYPE_*}) of a managed object built as
+     * an item ({@code kmip_item_symmetric_key}, {@code kmip_item_certificate}...), read
+     * from its tag: what {@code object_type} of {@code kmip_register_request} must say for
+     * it. 0 if {@code object} is null or not a managed object.
+     */
+    static int kmip_item_object_type(MemorySegment object) {
+        try {
+            return (int) KMIP_ITEM_OBJECT_TYPE.invokeExact(object);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
     private static final MethodHandle KMIP_ITEM_CRYPTOGRAPHIC_DOMAIN_PARAMETERS =
         Library.function("kmip_item_cryptographic_domain_parameters", FunctionDescriptor.of(ADDRESS, JAVA_INT, JAVA_INT));
 
@@ -1287,6 +1321,23 @@ final class Native {
     static boolean kmip_attributes_add_mask(MemorySegment attributes, int tag, int bits) {
         try {
             return (boolean) KMIP_ATTRIBUTES_ADD_MASK.invokeExact(attributes, tag, bits);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_ATTRIBUTES_ADD_USAGE =
+        Library.function("kmip_attributes_add_usage", FunctionDescriptor.of(JAVA_BOOLEAN, ADDRESS, JAVA_INT));
+
+    /**
+     * Adds the attribute <em>Cryptographic Usage Mask</em>: what the new object may
+     * be used for, the {@code KMIP_CRYPTOGRAPHIC_USAGE_MASK_*} it is given joined
+     * with {@code |} ({@code ENCRYPT} and {@code DECRYPT}, for example). Rust's {@code .usage(mask)}
+     * of a call (docs/shortcuts.md). False only if the list is null.
+     */
+    static boolean kmip_attributes_add_usage(MemorySegment attributes, int bits) {
+        try {
+            return (boolean) KMIP_ATTRIBUTES_ADD_USAGE.invokeExact(attributes, bits);
         } catch (Throwable failure) {
             throw Library.rethrow(failure);
         }
@@ -2776,6 +2827,108 @@ final class Native {
         }
     }
 
+    private static final MethodHandle KMIP_CREATE_REQUEST_SET_SYMMETRIC_KEY =
+        Library.function("kmip_create_request_set_symmetric_key", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_INT, JAVA_INT, ADDRESS));
+
+    /**
+     * Fills {@code request} as Rust's {@code client.create_symmetric_key(algorithm,}
+     * length){@code : a *Create* of a *Symmetric Key* (}object_type{@code ), whose}
+     * attributes are those of {@code attributes} with, put first, <em>Cryptographic</em>
+     * Algorithm* {@code algorithm} ({@code KMIP_CRYPTOGRAPHIC_ALGORITHM_*}) and
+     * <em>Cryptographic Length</em> {@code length} in bits. {@code request-&gt;attributes} then
+     * points to {@code attributes}, which stays the program's: it adds the name and
+     * the usage ({@code kmip_attributes_add_name}, {@code kmip_attributes_add_usage}) and
+     * frees it after the request is sent.
+     *
+     * {@code request} comes from {@code KMIP_CREATE_REQUEST_INIT}. Fails with
+     * {@code KMIP_STATUS_INVALID_ARGUMENT} if it does not, or if {@code attributes} is
+     * null or {@code algorithm} 0.
+     */
+    static int kmip_create_request_set_symmetric_key(MemorySegment request, MemorySegment attributes, int algorithm, int length, MemorySegment error) {
+        try {
+            return (int) KMIP_CREATE_REQUEST_SET_SYMMETRIC_KEY.invokeExact(request, attributes, algorithm, length, error);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_CREATE_REQUEST_SET_AES_KEY =
+        Library.function("kmip_create_request_set_aes_key", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_INT, ADDRESS));
+
+    /**
+     * Fills {@code request} as Rust's {@code client.create_aes_key(length)}:
+     * {@code kmip_create_request_set_symmetric_key} with
+     * {@code KMIP_CRYPTOGRAPHIC_ALGORITHM_AES}. {@code length} is 128, 192 or 256.
+     *
+     * {@code }{@code c}
+     * kmip_attributes <em>attributes = kmip_attributes_new();</em>
+     * kmip_create_request create = KMIP_CREATE_REQUEST_INIT;
+     * kmip_create_request_set_aes_key(&amp;create, attributes, 256, &amp;error);
+     * kmip_attributes_add_name(attributes, "backups", 0);
+     * kmip_attributes_add_usage(attributes, KMIP_CRYPTOGRAPHIC_USAGE_MASK_ENCRYPT |
+     *                                       KMIP_CRYPTOGRAPHIC_USAGE_MASK_DECRYPT);
+     * kmip_create(client, &amp;create, &amp;created, &amp;error);
+     * kmip_attributes_free(attributes);
+     * {@code }{@code }
+     */
+    static int kmip_create_request_set_aes_key(MemorySegment request, MemorySegment attributes, int length, MemorySegment error) {
+        try {
+            return (int) KMIP_CREATE_REQUEST_SET_AES_KEY.invokeExact(request, attributes, length, error);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_CREATE_KEY_PAIR_REQUEST_SET_ALGORITHM =
+        Library.function("kmip_create_key_pair_request_set_algorithm", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_INT, JAVA_INT, ADDRESS));
+
+    /**
+     * Fills {@code request} as Rust's {@code client.create_key_pair(algorithm, length)}:
+     * a <em>Create Key Pair</em> whose common attributes (for both keys) are those of
+     * {@code common_attributes} with, put first, <em>Cryptographic Algorithm</em>
+     * {@code algorithm} ({@code KMIP_CRYPTOGRAPHIC_ALGORITHM_RSA}...) and <em>Cryptographic</em>
+     * Length* {@code length}. {@code request-&gt;common_attributes} then points to
+     * {@code common_attributes}, which stays the program's. What each key may be
+     * used for goes in lists of their own, {@code private_key_attributes} and
+     * {@code public_key_attributes} ({@code kmip_attributes_add_usage}): Rust's
+     * {@code .usage(private, public)}.
+     *
+     * {@code request} comes from {@code KMIP_CREATE_KEY_PAIR_REQUEST_INIT}. Fails with
+     * {@code KMIP_STATUS_INVALID_ARGUMENT} if it does not, or if
+     * {@code common_attributes} is null or {@code algorithm} 0.
+     */
+    static int kmip_create_key_pair_request_set_algorithm(MemorySegment request, MemorySegment commonAttributes, int algorithm, int length, MemorySegment error) {
+        try {
+            return (int) KMIP_CREATE_KEY_PAIR_REQUEST_SET_ALGORITHM.invokeExact(request, commonAttributes, algorithm, length, error);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_REGISTER_REQUEST_SET_OBJECT =
+        Library.function("kmip_register_request_set_object", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS));
+
+    /**
+     * Fills {@code request} as Rust's {@code client.register(object)}: a <em>Register</em> of
+     * {@code object} ({@code kmip_item_symmetric_key}, {@code kmip_item_certificate}...), whose
+     * <em>Object Type</em> is that of the object ({@code kmip_item_object_type}), with the
+     * attributes of {@code attributes} (the name and the usage are added to it with
+     * {@code kmip_attributes_add_name} and {@code kmip_attributes_add_usage}; null leaves
+     * {@code request-&gt;attributes} as it was). The object and the list stay the
+     * program's, which frees them after the request is sent.
+     *
+     * {@code request} comes from {@code KMIP_REGISTER_REQUEST_INIT}. Fails with
+     * {@code KMIP_STATUS_INVALID_ARGUMENT} if it does not, or if {@code object} is null
+     * or not a managed object.
+     */
+    static int kmip_register_request_set_object(MemorySegment request, MemorySegment attributes, MemorySegment object, MemorySegment error) {
+        try {
+            return (int) KMIP_REGISTER_REQUEST_SET_OBJECT.invokeExact(request, attributes, object, error);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
     // ---- The functions the library calls: what they receive and return.
 
     /**
@@ -2920,6 +3073,8 @@ final class Native {
         "kmip_object_key_bytes",
         "kmip_item_name",
         "kmip_item_revocation_reason",
+        "kmip_item_attribute_reference",
+        "kmip_item_object_type",
         "kmip_item_cryptographic_domain_parameters",
         "kmip_item_cryptographic_parameters",
         "kmip_item_key_block",
@@ -2935,6 +3090,7 @@ final class Native {
         "kmip_attributes_free",
         "kmip_attributes_add_integer",
         "kmip_attributes_add_mask",
+        "kmip_attributes_add_usage",
         "kmip_attributes_add_long_integer",
         "kmip_attributes_add_enumeration",
         "kmip_attributes_add_boolean",
@@ -3025,5 +3181,9 @@ final class Native {
         "kmip_connection_peer",
         "kmip_connection_peer_certificate",
         "kmip_connection_serve",
-        "kmip_connection_free");
+        "kmip_connection_free",
+        "kmip_create_request_set_symmetric_key",
+        "kmip_create_request_set_aes_key",
+        "kmip_create_key_pair_request_set_algorithm",
+        "kmip_register_request_set_object");
 }

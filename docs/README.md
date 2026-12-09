@@ -31,6 +31,7 @@ pages are Rust; each guide says how its language spells them.
 | Read | For |
 |---|---|
 | [platforms.md](platforms.md) | What each language needs, and the systems and versions that are tested. |
+| [shortcuts.md](shortcuts.md) | The short way to write the requests people write most (`create_aes_key(256).name("k")`), in every language, and what each fills. |
 | [configuration.md](configuration.md) | Every setting of a client, its default and when to change it. |
 | [connections.md](connections.md) | What happens when a connection drops, what is sent again and what never is, pools, threads, asynchronous code. |
 | [diagnostics.md](diagnostics.md) | Why something fails: the thirteen kinds of error, hints, validating and previewing a request, traces. |

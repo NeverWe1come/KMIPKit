@@ -1,18 +1,12 @@
-import io.github.kmipkit.ActivateRequest;
-import io.github.kmipkit.Attributes;
 import io.github.kmipkit.Client;
-import io.github.kmipkit.CreateKeyPairRequest;
 import io.github.kmipkit.CreateKeyPairResponse;
 import io.github.kmipkit.CryptographicParameters;
 import io.github.kmipkit.Item;
-import io.github.kmipkit.SignRequest;
 import io.github.kmipkit.SignResponse;
-import io.github.kmipkit.SignatureVerifyRequest;
 import io.github.kmipkit.spec.CryptographicAlgorithm;
 import io.github.kmipkit.spec.CryptographicUsageMask;
 import io.github.kmipkit.spec.HashingAlgorithm;
 import io.github.kmipkit.spec.PaddingMethod;
-import io.github.kmipkit.spec.Tag;
 import io.github.kmipkit.spec.ValidityIndicator;
 import java.nio.charset.StandardCharsets;
 
@@ -35,24 +29,19 @@ public final class Sign {
 
     /** Whether {@code signature} is the signature of {@code data}, as the server says. */
     static boolean verify(Client client, String publicKey, Item parameters, byte[] data, byte[] signature) {
-        return client.signatureVerify(new SignatureVerifyRequest()
-                .uniqueIdentifier(publicKey)
-                .cryptographicParameters(parameters)
-                .data(data)
-                .signatureData(signature))
+        return client.signatureVerify(publicKey, data, signature)
+            .parameters(parameters)
+            .send()
             .validityIndicator() == ValidityIndicator.VALID;
     }
 
     static void example(Client client, String privateKey, String publicKey) {
-        client.activate(new ActivateRequest().uniqueIdentifier(privateKey));
-        client.activate(new ActivateRequest().uniqueIdentifier(publicKey));
+        client.activate(privateKey).send();
+        client.activate(publicKey).send();
         Item parameters = pss();
         byte[] document = "pay 100 to Ana".getBytes(StandardCharsets.UTF_8);
 
-        SignResponse signed = client.sign(new SignRequest()
-            .uniqueIdentifier(privateKey)
-            .cryptographicParameters(parameters)
-            .data(document));
+        SignResponse signed = client.sign(privateKey, document).parameters(parameters).send();
         if (signed.signatureData() == null) {
             throw new IllegalStateException("the server did not return the signature");
         }
@@ -68,16 +57,12 @@ public final class Sign {
 
     static void withKeyPair(Client client) {
         // A key pair is two objects: the private key signs, the public key
-        // verifies. Each gets its own usage mask; what both share goes in the
-        // common attributes.
-        CreateKeyPairResponse pair = client.createKeyPair(new CreateKeyPairRequest()
-            .commonAttributes(new Attributes()
-                .addEnumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.RSA)
-                .addInteger(Tag.CRYPTOGRAPHIC_LENGTH, 2048))
-            .privateKeyAttributes(new Attributes()
-                .addMask(Tag.CRYPTOGRAPHIC_USAGE_MASK, CryptographicUsageMask.SIGN))
-            .publicKeyAttributes(new Attributes()
-                .addMask(Tag.CRYPTOGRAPHIC_USAGE_MASK, CryptographicUsageMask.VERIFY)));
+        // verifies. Each gets its own usage mask (usage: the private key's,
+        // then the public key's); the algorithm and the length go in the
+        // common attributes, which both share.
+        CreateKeyPairResponse pair = client.createKeyPair(CryptographicAlgorithm.RSA, 2048)
+            .usage(CryptographicUsageMask.SIGN, CryptographicUsageMask.VERIFY)
+            .send();
         String privateKey = pair.privateKeyUniqueIdentifier().text();
         String publicKey = pair.publicKeyUniqueIdentifier().text();
         try {

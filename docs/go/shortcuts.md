@@ -1,0 +1,329 @@
+# Shortcuts: the Rust calls in Go
+
+Part of the [Go guide](../go.md). The Rust client writes the requests
+programs send most in one line, `client.create_aes_key(256).name("backups")`;
+the Go binding has the same shortcuts, with Rust's names, in Go's way of
+writing them. What each one fills is the same in every language and is
+listed once, in [shortcuts.md](../shortcuts.md#what-the-shortcuts-fill);
+this page is how Go spells them.
+
+```go
+func backupKey(ctx context.Context, client *kmipkit.Client) (kmipkit.ID, error) {
+	created, err := client.CreateAESKey(ctx, 256,
+		kmipkit.WithName("backups"),
+		kmipkit.WithUsage(kmipkit.CryptographicUsageMaskEncrypt|kmipkit.CryptographicUsageMaskDecrypt))
+	if err != nil {
+		return kmipkit.ID{}, err
+	}
+	return created.UniqueIdentifier, nil
+}
+```
+
+That is Rust's
+`client.create_aes_key(256).name("backups").usage(ENCRYPT | DECRYPT).send()`,
+and the request it sends is the one the
+[request form](requests.md#the-request-form-and-the-shortcuts) builds with
+its fields: *Create* of a *Symmetric Key* with the attributes
+*Cryptographic Algorithm* AES, *Cryptographic Length* 256, *Name*
+`backups` and *Cryptographic Usage Mask* Encrypt | Decrypt, in that order.
+
+## The two forms
+
+Go has no overloading, and the methods named after the operations
+(`client.Create(ctx, *CreateRequest)`) are the request form. So:
+
+- **Every shortcut is a constructor of the request**, named after Rust's
+  call: `kmipkit.NewEncryptRequest(id, data, options...)` is
+  `client.encrypt(id, data)`. It returns the request struct of the
+  operation, which is given to the method of the operation, to `Send`,
+  `SendWith`, `Batch.Add`, `AsyncPool.Go`, `ValidateRequest` and
+  `PreviewRequest`, of a `Client`, a `Pool` or an `AsyncPool` alike.
+- **Rust's refining methods are options**, given after the arguments:
+  `.name("backups")` is `kmipkit.WithName("backups")`. They are applied in
+  the order given, and each adds to the request what Rust's method adds.
+- **Two shortcuts are also methods**, the two whose Rust name is free in
+  Go: `client.CreateAESKey(ctx, length, options...)` and
+  `client.CreateSymmetricKey(ctx, algorithm, length, options...)`, which
+  send `NewAESKeyRequest` and `NewSymmetricKeyRequest` and wait for the
+  answer. `Client`, `Pool` and `AsyncPool` have both.
+
+```go
+func encryptOnce(ctx context.Context, client *kmipkit.Client, key kmipkit.ID, data []byte) ([]byte, error) {
+	encrypted, err := client.Encrypt(ctx, kmipkit.NewEncryptRequest(key, data,
+		kmipkit.WithParameters(kmipkit.CryptographicParameters{
+			BlockCipherMode:        kmipkit.BlockCipherModeGCM,
+			CryptographicAlgorithm: kmipkit.CryptographicAlgorithmAES,
+		}.Item()),
+		kmipkit.WithAdditionalData([]byte("customer 42"))))
+	if err != nil {
+		return nil, err
+	}
+	return encrypted.Data, nil
+}
+```
+
+An identifier is a `kmipkit.ID`, as in every request: `kmipkit.TextID(s)`
+for one kept as text, `created.UniqueIdentifier` as the server returned
+it, `kmipkit.PlaceholderID(...)` in a batch
+([identifiers](requests.md#identifiers)).
+
+## Every start
+
+The 24 calls every binding has ([the list](../shortcuts.md#the-starts)).
+The other operations have no shortcut in Go: their request is written with
+its fields ([every operation](operations.md)).
+
+| Rust | Go | Options |
+|---|---|---|
+| `create(object_type)` | `kmipkit.NewCreateRequest(objectType, ...)` | `CreateOption` |
+| `create_symmetric_key(algorithm, length)` | `kmipkit.NewSymmetricKeyRequest(algorithm, length, ...)`; sent at once: `client.CreateSymmetricKey(ctx, algorithm, length, ...)` | `CreateOption` |
+| `create_aes_key(length)` | `kmipkit.NewAESKeyRequest(length, ...)`; sent at once: `client.CreateAESKey(ctx, length, ...)` | `CreateOption` |
+| `create_key_pair(algorithm, length)` | `kmipkit.NewCreateKeyPairRequest(algorithm, length, ...)` | `CreateKeyPairOption` |
+| `register(object)` | `kmipkit.NewRegisterRequest(object, ...)` | `RegisterOption` |
+| `locate()` | `kmipkit.NewLocateRequest(...)` | `LocateOption` |
+| `get(id)` | `kmipkit.NewGetRequest(id, ...)` | `GetOption` |
+| `get_attributes(id)` | `kmipkit.NewGetAttributesRequest(id, ...)` | `GetAttributesOption` |
+| `activate(id)` | `kmipkit.NewActivateRequest(id)` | |
+| `revoke(id, reason)` | `kmipkit.NewRevokeRequest(id, reason, ...)` | `RevokeOption` |
+| `destroy(id)` | `kmipkit.NewDestroyRequest(id)` | |
+| `add_attribute(id, attribute)` | `kmipkit.NewAddAttributeRequest(id, attribute)` | |
+| `set_attribute(id, attribute)` | `kmipkit.NewSetAttributeRequest(id, attribute)` | |
+| `modify_attribute(id, attribute)` | `kmipkit.NewModifyAttributeRequest(id, attribute, ...)` | `ModifyAttributeOption` |
+| `delete_attribute(id, tag)` | `kmipkit.NewDeleteAttributeRequest(id, tag)` | |
+| `re_key(id)` | `kmipkit.NewReKeyRequest(id, ...)` | `ReKeyOption` |
+| `re_key_key_pair(private_key_id)` | `kmipkit.NewReKeyKeyPairRequest(privateKeyID)` | |
+| `certify(id)` | `kmipkit.NewCertifyRequest(id, ...)` | `CertifyOption` |
+| `encrypt(id, data)` | `kmipkit.NewEncryptRequest(id, data, ...)` | `EncryptOption` |
+| `decrypt(id, data)` | `kmipkit.NewDecryptRequest(id, data, ...)` | `DecryptOption` |
+| `sign(id, data)` | `kmipkit.NewSignRequest(id, data, ...)` | `SignOption` |
+| `signature_verify(id, data, signature)` | `kmipkit.NewSignatureVerifyRequest(id, data, signature, ...)` | `SignatureVerifyOption` |
+| `mac(id, data)` | `kmipkit.NewMACRequest(id, data, ...)` | `MACOption` |
+| `mac_verify(id, data, mac)` | `kmipkit.NewMACVerifyRequest(id, data, mac, ...)` | `MACVerifyOption` |
+
+The arguments have the types of the fields they fill: an `ID`, data and
+signatures as `[]byte`, an attribute, a reason, an object or a wrapping
+specification as an `*Item` (built with the typed structures:
+`RevocationReason{...}.Item()`, `SymmetricKey{...}.Item()`,
+`CryptographicParameters{...}.Item()`; [items](requests.md#items-any-structure-of-kmip)),
+an algorithm as a `CryptographicAlgorithm`, a tag as a `Tag`.
+
+## Every refinement
+
+| Rust | Go | On |
+|---|---|---|
+| `.name(text)` | `kmipkit.WithName(text)` | create, symmetric and AES key, key pair (both keys), register, locate, re-key, certify |
+| `.attribute(attribute)` | `kmipkit.WithAttribute(item)` | the same |
+| `.usage(mask)` | `kmipkit.WithUsage(mask)` | create, symmetric and AES key, register |
+| `.usage(private, public)` | `kmipkit.WithKeyPairUsage(private, public)` | key pair |
+| `.private_key_attribute(a)` | `kmipkit.WithPrivateKeyAttribute(item)` | key pair |
+| `.public_key_attribute(a)` | `kmipkit.WithPublicKeyAttribute(item)` | key pair |
+| `.maximum_items(n)` | `kmipkit.WithMaximumItems(n)` | locate |
+| `.offset_items(n)` | `kmipkit.WithOffsetItems(n)` | locate |
+| `.key_format(format)` | `kmipkit.WithKeyFormat(format)` | get |
+| `.key_wrap_type(type)` | `kmipkit.WithKeyWrapType(wrapType)` | get |
+| `.key_compression(type)` | `kmipkit.WithKeyCompression(compression)` | get |
+| `.wrapped_with(specification)` | `kmipkit.WithWrapping(specification)` | get |
+| `.attribute(tag)` | `kmipkit.WithAttributeReference(tag)` | get attributes |
+| `.compromised_at(seconds)` | `kmipkit.WithCompromisedAt(seconds)` | revoke |
+| `.replacing(current)` | `kmipkit.WithReplacing(current)` | modify attribute |
+| `.parameters(parameters)` | `kmipkit.WithParameters(item)` | the six cryptographic starts |
+| `.iv(bytes)` | `kmipkit.WithIV(iv)` | encrypt, decrypt |
+| `.additional_data(bytes)` | `kmipkit.WithAdditionalData(data)` | encrypt, decrypt |
+| `.tag(bytes)` | `kmipkit.WithTag(tag)` | decrypt |
+| `.first_part()` | `kmipkit.WithFirstPart()` | the six cryptographic starts |
+| `.next_part(value)` | `kmipkit.WithNextPart(correlationValue)` | the six cryptographic starts |
+| `.last_part()` | `kmipkit.WithLastPart()` | the six cryptographic starts |
+
+Rust's `.attribute` is two methods, one for the calls that make objects
+(an attribute) and one for *Get Attributes* (a tag); Go names the second
+`WithAttributeReference`. Rust's methods with an attribute's name
+(`.extractable(false)`, the trait `WithAttributes`) are Rust only: in Go,
+`kmipkit.WithAttribute(kmipkit.Boolean(kmipkit.TagExtractable, false))`.
+
+## An option fits only the requests it refines
+
+Each start takes its own interface of options (`CreateOption`,
+`EncryptOption`...), and each option is a type that has the methods of the
+interfaces it fits:
+
+| An option of type | Returned by | Fits |
+|---|---|---|
+| `AttributeOption` | `WithName`, `WithAttribute` | `CreateOption`, `CreateKeyPairOption`, `RegisterOption`, `LocateOption`, `ReKeyOption`, `CertifyOption` |
+| `UsageOption` | `WithUsage` | `CreateOption`, `RegisterOption` |
+| `CryptographicOption` | `WithParameters`, `WithFirstPart`, `WithNextPart`, `WithLastPart` | `EncryptOption`, `DecryptOption`, `SignOption`, `SignatureVerifyOption`, `MACOption`, `MACVerifyOption` |
+| `CipherOption` | `WithIV`, `WithAdditionalData` | `EncryptOption`, `DecryptOption` |
+| `CreateKeyPairOption` | `WithKeyPairUsage`, `WithPrivateKeyAttribute`, `WithPublicKeyAttribute` | that one |
+| `LocateOption` | `WithMaximumItems`, `WithOffsetItems` | that one |
+| `GetOption` | `WithKeyFormat`, `WithKeyWrapType`, `WithKeyCompression`, `WithWrapping` | that one |
+| `GetAttributesOption` | `WithAttributeReference` | that one |
+| `RevokeOption` | `WithCompromisedAt` | that one |
+| `ModifyAttributeOption` | `WithReplacing` | that one |
+| `DecryptOption` | `WithTag` | that one |
+
+An option given to a request it does not refine does not compile:
+
+```text
+cannot use kmipkit.WithIV(nil) (value of struct type kmipkit.CipherOption) as kmipkit.GetOption value in argument to kmipkit.NewGetRequest: kmipkit.CipherOption does not implement kmipkit.GetOption (missing method applyGet)
+```
+
+The methods of the interfaces are not exported: the options are the
+package's. An option can be kept in a variable and given to several
+requests (an `EncryptOption` and a `DecryptOption` at once, for a
+`CryptographicOption`); a `nil` option is skipped. A list of options of one
+kind is a slice of its interface:
+
+```go
+func certifyWithSubject(ctx context.Context, client *kmipkit.Client, publicKey kmipkit.ID, commonName string) (*kmipkit.CertifyResponse, error) {
+	subject := []kmipkit.CertifyOption{
+		kmipkit.WithAttribute(kmipkit.Enumeration(kmipkit.TagCertificateType, kmipkit.CertificateTypeX509)),
+		kmipkit.WithAttribute(kmipkit.Text(kmipkit.TagCertificateSubjectCN, commonName)),
+	}
+	return client.Certify(ctx, kmipkit.NewCertifyRequest(publicKey, subject...))
+}
+```
+
+## What they fill
+
+Exactly what Rust's calls fill, listed in
+[shortcuts.md](../shortcuts.md#what-the-shortcuts-fill). In Go:
+
+- `NewSymmetricKeyRequest` and `NewAESKeyRequest` set `ObjectType` to
+  `ObjectTypeSymmetricKey` and start `Attributes` with *Cryptographic
+  Algorithm* and *Cryptographic Length*; `NewCreateKeyPairRequest` starts
+  `CommonAttributes` with the same two. The options add after them, in
+  their order.
+- `WithName` adds the *Name* as `Attributes.AddName(text,
+  kmipkit.NameTypeUninterpretedTextString)` does: a structure in KMIP 2.x,
+  a text in 3.0, as the connection writes a name.
+- `WithUsage` adds `kmipkit.Mask(kmipkit.TagCryptographicUsageMask, mask)`.
+  `WithKeyPairUsage(private, public)` adds one to `PrivateKeyAttributes`
+  and one to `PublicKeyAttributes`.
+- `NewRegisterRequest(object)` reads `ObjectType` from the object: a
+  `SymmetricKey{...}.Item()` is `ObjectTypeSymmetricKey`, a
+  `Certificate{...}.Item()` `ObjectTypeCertificate`. An item that is not a
+  managed object leaves it 0, and sending the request fails before
+  anything is sent.
+- `NewDeleteAttributeRequest(id, tag)` and `WithAttributeReference(tag)`
+  write the *Attribute Reference* of that standard attribute. A number
+  that is not a tag is refused when the request is sent
+  (`invalid Attribute Reference: 0x000012 is not a tag`).
+- `WithFirstPart` and `WithLastPart` set `InitIndicator` and
+  `FinalIndicator` to true.
+- A list of attributes no option adds to stays `nil`, as in the request
+  form: a *Locate* without options finds every object; a *Re-key* without
+  them sends no attributes.
+
+## A batch, the asynchronous pool, validating and previewing
+
+A constructor's request is a request: it goes wherever one goes.
+
+```go
+func createAndActivate(ctx context.Context, client *kmipkit.Client) (kmipkit.ID, error) {
+	batch := kmipkit.NewBatch()
+	var created kmipkit.CreateResponse
+	create := batch.Add(kmipkit.NewAESKeyRequest(256, kmipkit.WithName("backups")), &created)
+	activate := batch.Add(kmipkit.NewActivateRequest(kmipkit.PlaceholderID(kmipkit.UniqueIdentifierIDPlaceholder)), nil)
+	results, err := client.SendBatch(ctx, batch)
+	if err != nil {
+		return kmipkit.ID{}, err
+	}
+	return created.UniqueIdentifier, errors.Join(results.Err(create), results.Err(activate))
+}
+
+func manyAtOnce(pool *kmipkit.AsyncPool, key kmipkit.ID, messages [][]byte) error {
+	done := make(chan *kmipkit.Pending, len(messages))
+	for _, message := range messages {
+		if _, err := pool.Go(kmipkit.NewEncryptRequest(key, message), &kmipkit.EncryptResponse{}, nil, done); err != nil {
+			return err
+		}
+	}
+	var failed error
+	for range messages {
+		failed = errors.Join(failed, (<-done).Err)
+	}
+	return failed
+}
+
+func checkFirst(client *kmipkit.Client) error {
+	request := kmipkit.NewAESKeyRequest(256, kmipkit.WithName("backups"))
+	if err := client.ValidateRequest(request, nil); err != nil {
+		return err // what this connection cannot write, found without the server
+	}
+	preview, err := client.PreviewRequest(request, nil)
+	if err != nil {
+		return err
+	}
+	fmt.Println(preview) // the message as it would travel, without its secrets
+	return nil
+}
+```
+
+An `AsyncPool` has the methods too: `pool.CreateAESKey(ctx, 256, ...)`
+waits for the answer while the pool's thread carries the request
+([the asynchronous pool](concurrency.md#the-asynchronous-pool)).
+
+## Settings of a call
+
+What a request is sent with besides its fields (the *Asynchronous
+Indicator*, a vendor's field, how its JSON or XML is written, Rust's
+`.asynchronous(...)`, `.extension_field(...)`, `.mask_names(...)`) is a
+`*kmipkit.CallOptions`, given to `SendWith` with the request the shortcut
+built ([more than the fields](requests.md#more-than-the-fields-calloptions)):
+
+```go
+func getKeepingUnread(ctx context.Context, client *kmipkit.Client, key kmipkit.ID) (*kmipkit.GetResponse, error) {
+	var got kmipkit.GetResponse
+	err := client.SendWith(ctx, kmipkit.NewGetRequest(key, kmipkit.WithKeyFormat(kmipkit.KeyFormatTypeRaw)), &got,
+		&kmipkit.CallOptions{UnreadableAttributes: kmipkit.UnreadableAttributesKeep})
+	return &got, err
+}
+```
+
+`CreateAESKey` and `CreateSymmetricKey` send with nothing more; for a
+setting, send their request, `NewAESKeyRequest(...)`, with `SendWith`.
+
+## A field no shortcut covers
+
+The constructor returns the request struct, whose every field can be set
+before it is sent: Rust's `.with(|request| ...)`. The request form, the
+struct written whole, is the other way
+([the request form](requests.md#the-request-form-and-the-shortcuts)).
+
+```go
+// reEncrypt decrypts with one key and encrypts the result with another, in
+// one message: the plaintext never leaves the server.
+func reEncrypt(oldKey, newKey kmipkit.ID, ciphertext []byte) (*kmipkit.Batch, *kmipkit.EncryptResponse) {
+	batch := kmipkit.NewBatch()
+	batch.Add(kmipkit.NewDecryptRequest(oldKey, ciphertext), nil)
+	// Data an earlier item of the batch produced: the data argument is
+	// bytes, so the field is set on the request.
+	encrypt := kmipkit.NewEncryptRequest(newKey, nil)
+	encrypt.Data = kmipkit.DataOutputOf(kmipkit.DataDecrypt)
+	var encrypted kmipkit.EncryptResponse
+	batch.Add(encrypt, &encrypted)
+	return batch, &encrypted
+}
+
+func softwareProtectedKey(ctx context.Context, client *kmipkit.Client) (*kmipkit.CreateResponse, error) {
+	request := kmipkit.NewAESKeyRequest(256, kmipkit.WithName("backups"))
+	request.ProtectionStorageMasks = []kmipkit.ProtectionStorageMask{kmipkit.ProtectionStorageMaskSoftware}
+	return client.Create(ctx, request)
+}
+```
+
+## Where they are tested
+
+`bindings/go/shortcuts_test.go`, against the test server of the
+repository: every start with every option, compared with the request form
+both as a Go value and as the message each would send; each sent to the
+server (it carries out *Create*, *Get*, *Get Attributes* and *Destroy*, and
+reads and refuses the others as not supported); a batch, a `Pool` and an
+`AsyncPool` (`shortcuts_async_test.go`); that every start of
+[shortcuts.md](../shortcuts.md) marked "all" is in the package, with its
+Rust name in its documentation and a row in this page; and that options
+given to requests they do not refine do not compile. `go doc` shows each
+constructor and option with the Rust call it is:
+
+```bash
+go doc github.com/NeverWe1come/KMIPKit/bindings/go.NewAESKeyRequest
+```

@@ -8,6 +8,13 @@ of the C library ([`crates/kmipkit-ffi/examples`](../../../crates/kmipkit-ffi/ex
 written in Java: the same steps, the same output. The guide of the Java
 binding is [`docs/java.md`](../../../docs/java.md).
 
+They start their requests with the
+[shortcuts](../../../docs/java/shortcuts.md), the Rust client's calls with
+the same names in Java's case: `client.createAesKey(256).name(name).send()`.
+`Diagnostics.java` writes its requests in the request form instead
+(`client.create(new CreateRequest()...)`), the one every operation and every
+field has, and says when to use it.
+
 | Example | What it shows |
 |---|---|
 | [`Quickstart.java`](Quickstart.java) | The first request: connect, have the server make a key, read it back, destroy it. It uses nothing of the other examples, so it can be copied as the main class of a new project. |
@@ -21,7 +28,7 @@ binding is [`docs/java.md`](../../../docs/java.md).
 | [`AsyncPoolExample.java`](AsyncPoolExample.java) | The asynchronous pool: requests in flight as `CompletableFuture`s, without a thread waiting for each. |
 | [`BatchExample.java`](BatchExample.java) | Several requests in one message: a request that uses the object of the one before it, and a batch that goes on after a failure. |
 | [`Profiles.java`](Profiles.java) | Two servers that need different things, with the same code: one as KMIP says, one with its server profile (Cosmian KMS 5.30.0); one request with a setting of its own. |
-| [`Diagnostics.java`](Diagnostics.java) | Trace the messages, preview and validate a request before sending it, read the hint of an error. |
+| [`Diagnostics.java`](Diagnostics.java) | Trace the messages, preview and validate a request before sending it, read the hint of an error. Written in the request form. |
 | [`ListenerExample.java`](ListenerExample.java) | The other direction: listen for a server that connects to push objects (*Put*) and notices (*Notify*). It has its own variables, [below](#the-listener). |
 
 (Four names end with `Example` so that they do not hide the classes of the

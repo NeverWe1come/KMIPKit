@@ -1,7 +1,5 @@
-import io.github.kmipkit.ActivateRequest;
 import io.github.kmipkit.Client;
 import io.github.kmipkit.CryptographicParameters;
-import io.github.kmipkit.GetRequest;
 import io.github.kmipkit.Item;
 import io.github.kmipkit.spec.BlockCipherMode;
 import io.github.kmipkit.spec.CryptographicAlgorithm;
@@ -43,12 +41,10 @@ public final class WrapExport {
     }
 
     static void example(Client client, String wrappingKey, String dataKey) {
-        client.activate(new ActivateRequest().uniqueIdentifier(wrappingKey));
-        client.activate(new ActivateRequest().uniqueIdentifier(dataKey));
+        client.activate(wrappingKey).send();
+        client.activate(dataKey).send();
 
-        Item wrapped = client.get(new GetRequest()
-            .uniqueIdentifier(dataKey)
-            .keyWrappingSpecification(specification(client, wrappingKey))).object();
+        Item wrapped = client.get(dataKey).wrappedWith(specification(client, wrappingKey)).send().object();
         // The object is an item: a Symmetric Key, with a Key Block inside. The
         // Key Value of a wrapped key is a Byte String; of one in the clear, a
         // structure with the Key Material in it.
@@ -71,7 +67,7 @@ public final class WrapExport {
         // For comparison, the same key in the clear. A server lets a key out
         // like this only if it is extractable and not sensitive; many keys
         // should be neither.
-        Item plain = client.get(new GetRequest().uniqueIdentifier(dataKey)).object();
+        Item plain = client.get(dataKey).send().object();
         // The bytes of the key, whatever the format the server sent it in.
         byte[] key = client.keyBytes(plain);
         System.out.println("the key, in the clear: " + key.length + " bytes");

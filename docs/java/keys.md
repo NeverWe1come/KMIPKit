@@ -7,7 +7,9 @@ says how to run them.
 A key on a KMIP server is an *object* with an identifier the server chose,
 a set of *attributes* (its name, algorithm, length, what it may be used
 for) and a *state*. [kmip.md](../kmip.md) explains the model; this page is
-how to work with it from Java.
+how to work with it from Java. The requests are started with the
+[shortcuts](shortcuts.md), named as the Rust client's calls; the operations
+that have none are written in the [request form](requests.md).
 
 ## The life of a key
 
@@ -20,36 +22,29 @@ order.
 ```java
 // 1. Create. The server makes the key; it never has to leave it. The usage
 //    mask says what the key may do, and the server refuses the rest.
-String created = client.create(new CreateRequest()
-        .objectType(ObjectType.SYMMETRIC_KEY)
-        .attributes(new Attributes()
-            .addEnumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)
-            .addInteger(Tag.CRYPTOGRAPHIC_LENGTH, 256)
-            .addName("backups-2026")
-            .addMask(Tag.CRYPTOGRAPHIC_USAGE_MASK,
-                CryptographicUsageMask.ENCRYPT | CryptographicUsageMask.DECRYPT)))
+String created = client.createAesKey(256)
+    .name("backups-2026")
+    .usage(CryptographicUsageMask.ENCRYPT | CryptographicUsageMask.DECRYPT)
+    .send()
     .uniqueIdentifier().text();
 
 // 2. Activate: from now on the key can be used.
-client.activate(new ActivateRequest().uniqueIdentifier(created));
+client.activate(created).send();
 
 // 3. Rotate: a new key with the same attributes replaces this one. The
 //    server links the two, so the old one can still decrypt old data.
-String rotated = client.reKey(new ReKeyRequest().uniqueIdentifier(created))
-    .uniqueIdentifier().text();
+String rotated = client.reKey(created).send().uniqueIdentifier().text();
 
 // 4. Retire. Revoking says why, and makes the key one KMIP lets be
 //    destroyed.
-client.revoke(new RevokeRequest()
-    .uniqueIdentifier(created)
-    .revocationReason(Structures.revocationReason(
-        RevocationReasonCode.CESSATION_OF_OPERATION, "replaced by " + rotated)));
-client.destroy(new DestroyRequest().uniqueIdentifier(created));
+client.revoke(created, Structures.revocationReason(
+    RevocationReasonCode.CESSATION_OF_OPERATION, "replaced by " + rotated)).send();
+client.destroy(created).send();
 ```
 
 - **Revoking** with the reason `KEY_COMPROMISE` (or `CA_COMPROMISE`) leaves
   the key *Compromised*; any other reason leaves it *Deactivated*.
-  `.compromiseOccurrenceDate(seconds)` says when.
+  `.compromisedAt(seconds)` (or an `Instant`) says when.
 - **Destroying** erases the key material; a server may keep the attributes.
   KMIP destroys an object only in the *Pre-Active* or *Deactivated* state
   (KMIP 2.1 §6.1.15), so revoke an active key first: that works on every
@@ -71,24 +66,32 @@ A key pair is two objects. Each gets its own usage mask; what both share
 goes in the common attributes:
 
 ```java
-CreateKeyPairResponse pair = client.createKeyPair(new CreateKeyPairRequest()
-    .commonAttributes(new Attributes()
-        .addEnumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.RSA)
-        .addInteger(Tag.CRYPTOGRAPHIC_LENGTH, 2048))
-    .privateKeyAttributes(new Attributes()
-        .addMask(Tag.CRYPTOGRAPHIC_USAGE_MASK, CryptographicUsageMask.SIGN))
-    .publicKeyAttributes(new Attributes()
-        .addMask(Tag.CRYPTOGRAPHIC_USAGE_MASK, CryptographicUsageMask.VERIFY)));
+// The algorithm and the length go in the common attributes, as does a
+// name; usage gives the private key's mask, then the public key's.
+CreateKeyPairResponse pair = client.createKeyPair(CryptographicAlgorithm.RSA, 2048)
+    .name("signing-2026")
+    .usage(CryptographicUsageMask.SIGN, CryptographicUsageMask.VERIFY)
+    .send();
 Id signingKey = pair.privateKeyUniqueIdentifier();
 Id verifyingKey = pair.publicKeyUniqueIdentifier();
 ```
 
-An elliptic curve pair says its curve with
-`.addEnumeration(Tag.RECOMMENDED_CURVE, RecommendedCurve.P_256)` among the
-common attributes.
+An elliptic curve pair says its curve in the common attributes, with
+*Cryptographic Domain Parameters*:
+
+```java
+CreateKeyPairResponse ec = client.createKeyPair(CryptographicAlgorithm.EC, 256)
+    .attribute(Structures.cryptographicDomainParameters(RecommendedCurve.P_256, 0))
+    .usage(CryptographicUsageMask.SIGN, CryptographicUsageMask.VERIFY)
+    .send();
+System.out.println("private key " + ec.privateKeyUniqueIdentifier());
+```
+
+`.privateKeyAttribute(item)` and `.publicKeyAttribute(item)` add an
+attribute for one key only.
 
 A key derived from another, here with PBKDF2 from a secret the server
-holds:
+holds (*Derive Key* has no shortcut: the request form):
 
 ```java
 Item derivation = Item.structure(Tag.DERIVATION_PARAMETERS,
@@ -121,13 +124,11 @@ section is the operations on an object's attributes.
 **Reading them.**
 
 ```java
-// Only the ones asked for, by tag. Without any, the server returns all. An
-// Attribute Reference is an Enumeration whose value is the attribute's tag.
-Attributes read = client.getAttributes(new GetAttributesRequest()
-    .uniqueIdentifier(key)
-    .attributeReferences(List.of(
-        Item.enumeration(Tag.ATTRIBUTE_REFERENCE, Tag.STATE),
-        Item.enumeration(Tag.ATTRIBUTE_REFERENCE, Tag.NAME)))).attributes();
+// Only the ones asked for, by tag. Without any, the server returns all.
+Attributes read = client.getAttributes(key)
+    .attribute(Tag.STATE)
+    .attribute(Tag.NAME)
+    .send().attributes();
 Item state = read.first(Tag.STATE);
 if (state != null) {
     System.out.println("state: " + Kmip.valueName(Tag.STATE, state.enumerationValue()));
@@ -137,7 +138,8 @@ for (Item attribute : read) {
     System.out.println(attribute.describe());
 }
 
-// Which attributes the object has, without their values.
+// Which attributes the object has, without their values (no shortcut:
+// the request form).
 List<Item> has = client.getAttributeList(new GetAttributeListRequest()
     .uniqueIdentifier(key)).attributeReferences();
 System.out.println(has.size() + " attributes");
@@ -147,26 +149,21 @@ System.out.println(has.size() + " attributes");
 
 ```java
 // One more value of an attribute that can have several.
-client.addAttribute(new AddAttributeRequest()
-    .uniqueIdentifier(key)
-    .newAttribute(Item.text(Tag.OBJECT_GROUP, "finance")));
+client.addAttribute(key, Item.text(Tag.OBJECT_GROUP, "finance")).send();
 // This value, whether the attribute had one or not.
-client.setAttribute(new SetAttributeRequest()
-    .uniqueIdentifier(key)
-    .newAttribute(Item.text(Tag.DESCRIPTION, "nightly backups")));
+client.setAttribute(key, Item.text(Tag.DESCRIPTION, "nightly backups")).send();
 // A Name: a structure in KMIP 2.x and a Text String in 3.0, which
 // Structures.name writes in the form of the connection's version.
-client.addAttribute(new AddAttributeRequest()
-    .uniqueIdentifier(key)
-    .newAttribute(Structures.name("nightly-backups")));
-// Another value for an attribute the object has.
-client.modifyAttribute(new ModifyAttributeRequest()
-    .uniqueIdentifier(key)
-    .newAttribute(Item.text(Tag.CONTACT_INFORMATION, "sec@example.com")));
-// The attribute, with all its values.
-client.deleteAttribute(new DeleteAttributeRequest()
-    .uniqueIdentifier(key)
-    .attributeReference(Item.enumeration(Tag.ATTRIBUTE_REFERENCE, Tag.CONTACT_INFORMATION)));
+client.addAttribute(key, Structures.name("nightly-backups")).send();
+// Another value for an attribute the object has; replacing says which
+// value, for an attribute that has several.
+client.modifyAttribute(key, Item.text(Tag.CONTACT_INFORMATION, "sec@example.com")).send();
+client.modifyAttribute(key, Item.text(Tag.OBJECT_GROUP, "accounting"))
+    .replacing(Item.text(Tag.OBJECT_GROUP, "finance"))
+    .send();
+// The attribute, with all its values: its Attribute Reference is made
+// from its tag.
+client.deleteAttribute(key, Tag.CONTACT_INFORMATION).send();
 ```
 
 What may be changed, and when, is the server's to decide: most attributes
@@ -188,19 +185,18 @@ server chose. *Locate* returns the identifiers of the objects that have
 every attribute given:
 
 ```java
-for (Id found : client.locate(new LocateRequest()
-        .attributes(new Attributes().addName("backups-2026"))).uniqueIdentifiers()) {
+for (Id found : client.locate().name("backups-2026").send().uniqueIdentifiers()) {
     System.out.println(found.text());
 }
 
 // By any attributes; a page at a time.
-LocateResponse page = client.locate(new LocateRequest()
-    .attributes(new Attributes()
-        .addEnumeration(Tag.OBJECT_TYPE, ObjectType.SYMMETRIC_KEY)
-        .addEnumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)
-        .addEnumeration(Tag.STATE, State.ACTIVE))
+LocateResponse page = client.locate()
+    .attribute(Item.enumeration(Tag.OBJECT_TYPE, ObjectType.SYMMETRIC_KEY))
+    .attribute(Item.enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES))
+    .attribute(Item.enumeration(Tag.STATE, State.ACTIVE))
     .maximumItems(50)
-    .offsetItems(100));
+    .offsetItems(100)
+    .send();
 System.out.println(page.uniqueIdentifiers().size() + " of " + page.locatedItems());
 ```
 
@@ -216,7 +212,7 @@ Program: [`WrapExport.java`](../../bindings/java/examples/WrapExport.java).
 only if it is extractable and not sensitive; many keys should be neither.
 
 ```java
-GetResponse got = client.get(new GetRequest().uniqueIdentifier(key));
+GetResponse got = client.get(key).send();
 byte[] bytes = client.keyBytes(got.object());
 System.out.println(bytes.length + " bytes");
 Arrays.fill(bytes, (byte) 0);      // the array is the program's to erase
@@ -226,8 +222,8 @@ Arrays.fill(bytes, (byte) 0);      // the array is the program's to erase
 *Key Block* inside, which has the format, the algorithm and the length.
 `client.keyBytes(object)` gives the key when it came as bytes (the Raw,
 PKCS#1, PKCS#8, X.509 formats...), and throws a `KmipException` when the
-object has none, as a wrapped key has not. `.keyFormatType(KeyFormatType.PKCS_8)`
-on the request asks for a format.
+object has none, as a wrapped key has not. `.keyFormat(KeyFormatType.PKCS_8)`
+asks for a format.
 
 The response holds the key too, in Java's memory, until the garbage
 collector frees it; Java cannot erase it for you
@@ -251,9 +247,7 @@ Item specification = Item.structure(Tag.KEY_WRAPPING_SPECIFICATION,
     // The key bytes alone, not a TTLV structure around them: what any
     // other implementation of RFC 3394 unwraps.
     Item.enumeration(Tag.ENCODING_OPTION, EncodingOption.NO_ENCODING));
-Item wrapped = client.get(new GetRequest()
-    .uniqueIdentifier(key)
-    .keyWrappingSpecification(specification)).object();
+Item wrapped = client.get(key).wrappedWith(specification).send().object();
 // The Key Value of a wrapped key is a Byte String; of one in the clear, a
 // structure with the Key Material in it.
 Item value = wrapped.child(Tag.KEY_BLOCK).child(Tag.KEY_VALUE);
@@ -264,19 +258,17 @@ The wrapping key needs `CryptographicUsageMask.WRAP_KEY`, and must be
 active.
 
 **In.** *Register* stores an object the program has. `Structures` builds
-the objects most programs register around a *Key Block* in the clear:
+the objects most programs register around a *Key Block* in the clear, and
+`register` reads the *Object Type* from the object:
 
 ```java
 byte[] material = new byte[32];    // the key the program has
 Item object = Structures.symmetricKey(Structures.keyBlock(
     KeyFormatType.RAW, material, CryptographicAlgorithm.AES, 256));
-Id registered = client.register(new RegisterRequest()
-    .objectType(ObjectType.SYMMETRIC_KEY)
-    .object(object)
-    .attributes(new Attributes()
-        .addName("imported")
-        .addMask(Tag.CRYPTOGRAPHIC_USAGE_MASK,
-            CryptographicUsageMask.ENCRYPT | CryptographicUsageMask.DECRYPT))).uniqueIdentifier();
+Id registered = client.register(object)
+    .name("imported")
+    .usage(CryptographicUsageMask.ENCRYPT | CryptographicUsageMask.DECRYPT)
+    .send().uniqueIdentifier();
 Arrays.fill(material, (byte) 0);
 ```
 
@@ -291,7 +283,8 @@ keys) are built as the structure the specification gives each, with
 `Item.structure`.
 
 **From one server to another.** *Export* returns an object with all its
-attributes, and *Import* stores it elsewhere under the identifier it had:
+attributes, and *Import* stores it elsewhere under the identifier it had
+(neither has a shortcut: the request form):
 
 ```java
 static void copy(Client from, Client to, String key) {
@@ -315,14 +308,13 @@ issue one for a public key it holds (or for a certificate request);
 ```java
 // Without an issuer, the certificate is signed with the private key of the
 // same pair: self-signed. The subject is one attribute per field.
-Id issued = client.certify(new CertifyRequest()
-    .uniqueIdentifier(publicKey)
-    .attributes(new Attributes()
-        .addEnumeration(Tag.CERTIFICATE_TYPE, CertificateType.X_509)
-        .addText(Tag.CERTIFICATE_SUBJECT_CN, "service.example.com")
-        .addText(Tag.CERTIFICATE_SUBJECT_O, "Example"))).uniqueIdentifier();
+Id issued = client.certify(publicKey)
+    .attribute(Item.enumeration(Tag.CERTIFICATE_TYPE, CertificateType.X_509))
+    .attribute(Item.text(Tag.CERTIFICATE_SUBJECT_CN, "service.example.com"))
+    .attribute(Item.text(Tag.CERTIFICATE_SUBJECT_O, "Example"))
+    .send().uniqueIdentifier();
 
-GetResponse fetched = client.get(new GetRequest().uniqueIdentifier(issued));
+GetResponse fetched = client.get(issued).send();
 if (fetched.objectType() == ObjectType.CERTIFICATE) {
     byte[] der = fetched.object().child(Tag.CERTIFICATE_VALUE).bytesValue();
     System.out.println(der.length + " bytes of DER");
@@ -334,8 +326,8 @@ program that wants an `X509Certificate`.
 
 - `client.reCertify(...)` renews one. `client.validate(...)` asks the server
   to validate a chain, given as certificates or as identifiers.
-- A certificate you already have is stored with `client.register`, as a
-  *Certificate* item: `Structures.certificate(CertificateType.X_509, der)`.
+- A certificate you already have is stored with
+  `client.register(Structures.certificate(CertificateType.X_509, der))`.
 - How a server reads the subject varies. Cosmian KMS 5.30.0 refuses the
   standard attributes above and reads the subject only from a structure of
   its own, which `CosmianCertificateAttributes` builds; the program shows

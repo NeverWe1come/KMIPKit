@@ -99,7 +99,7 @@ def trace(event: Event) -> None:
 
 traced = dataclasses.replace(options, trace=trace)
 with Client(traced) as client, contextlib.suppress(ServerError):  # the trace tells it
-    client.get(unique_identifier="no-such-key")
+    client.get("no-such-key")
 ```
 
 <!-- python-output: guide#logging -->
@@ -171,7 +171,7 @@ material included, and it is ordinary `bytes` of Python
 from kmipkit import Item
 from kmipkit.constants import Encoding, KeyFormatType
 
-got = client.get(unique_identifier=key, key_format_type=KeyFormatType.RAW)
+got = client.get(key, key_format_type=KeyFormatType.RAW)
 if got.raw_ttlv is not None:
     message = Item.decode(got.raw_ttlv, Encoding.TTLV)
     print(message.describe())                         # Byte Strings hidden

@@ -56,7 +56,7 @@ def use(client: Client) -> None:
         # failing (UnreadableAttributes.KEEP), whatever the server's profile
         # says.
         got = client.get(
-            unique_identifier=key,
+            key,
             key_format_type=KeyFormatType.RAW,
             call=Call(unreadable_attributes=UnreadableAttributes.KEEP),
         )

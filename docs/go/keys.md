@@ -6,7 +6,11 @@ use and retires them, stores keys it already has and takes keys out, and
 has certificates issued. The programs are
 [`key_lifecycle`](../../bindings/go/examples/key_lifecycle/main.go),
 [`wrap_export`](../../bindings/go/examples/wrap_export/main.go) and
-[`certificate`](../../bindings/go/examples/certificate/main.go).
+[`certificate`](../../bindings/go/examples/certificate/main.go). The
+requests are written with the [shortcuts](shortcuts.md) (Rust's calls:
+`client.CreateAESKey` is `client.create_aes_key`); each is also a struct
+that can be written whole, [the request form](requests.md#the-request-form-and-the-shortcuts),
+for the fields no shortcut covers.
 
 ## The life of a key
 
@@ -22,42 +26,32 @@ the rule (Cosmian KMS 5.30.0 destroys an active key).
 func lifeOfAKey(ctx context.Context, client *kmipkit.Client, name string) error {
 	// 1. Create. The server makes the key; it never has to leave it. The
 	//    usage mask says what the key may do, and the server refuses the rest.
-	created, err := client.Create(ctx, &kmipkit.CreateRequest{
-		ObjectType: kmipkit.ObjectTypeSymmetricKey,
-		Attributes: kmipkit.NewAttributes().
-			Add(kmipkit.Enumeration(kmipkit.TagCryptographicAlgorithm, kmipkit.CryptographicAlgorithmAES)).
-			AddInteger(kmipkit.TagCryptographicLength, 256).
-			AddName(name, kmipkit.NameTypeUninterpretedTextString).
-			Add(kmipkit.Mask(kmipkit.TagCryptographicUsageMask,
-				kmipkit.CryptographicUsageMaskEncrypt|kmipkit.CryptographicUsageMaskDecrypt)),
-	})
+	created, err := client.CreateAESKey(ctx, 256,
+		kmipkit.WithName(name),
+		kmipkit.WithUsage(kmipkit.CryptographicUsageMaskEncrypt|kmipkit.CryptographicUsageMaskDecrypt))
 	if err != nil {
 		return err
 	}
 	key := created.UniqueIdentifier
 
 	// 2. Activate: from now on the key can be used.
-	if _, err := client.Activate(ctx, &kmipkit.ActivateRequest{UniqueIdentifier: key}); err != nil {
+	if _, err := client.Activate(ctx, kmipkit.NewActivateRequest(key)); err != nil {
 		return err
 	}
 
 	// 3. Rotate: a new key with the same attributes replaces this one. The
 	//    server links the two, so the old one can still decrypt old data.
-	rotated, err := client.ReKey(ctx, &kmipkit.ReKeyRequest{UniqueIdentifier: key})
+	rotated, err := client.ReKey(ctx, kmipkit.NewReKeyRequest(key))
 	if err != nil {
 		return err
 	}
 
 	// 4. Retire both. Revoking says why; many servers refuse to destroy
 	//    an active key.
+	reason := kmipkit.RevocationReason{Code: kmipkit.RevocationReasonCodeCessationOfOperation}.Item()
 	for _, id := range []kmipkit.ID{key, rotated.UniqueIdentifier} {
-		_, _ = client.Revoke(ctx, &kmipkit.RevokeRequest{
-			UniqueIdentifier: id,
-			RevocationReason: kmipkit.RevocationReason{
-				Code: kmipkit.RevocationReasonCodeCessationOfOperation,
-			}.Item(),
-		})
-		if _, err := client.Destroy(ctx, &kmipkit.DestroyRequest{UniqueIdentifier: id}); err != nil {
+		_, _ = client.Revoke(ctx, kmipkit.NewRevokeRequest(id, reason))
+		if _, err := client.Destroy(ctx, kmipkit.NewDestroyRequest(id)); err != nil {
 			return err
 		}
 	}
@@ -69,24 +63,23 @@ The other operations of an object's life: *Archive* and *Recover* move it
 to and from storage the server keeps apart, *Obliterate* (KMIP 3.0) removes
 even its record, *Check* asks whether it may be used for something, and
 *Obtain Lease* asks for a lease to use it. All are methods with the same
-shape ([every operation](operations.md)).
+shape, written with the request form as they have no shortcut
+([every operation](operations.md)). A key that was compromised is revoked
+with `kmipkit.RevocationReasonCodeKeyCompromise` and the date it happened,
+`kmipkit.WithCompromisedAt(seconds)`.
 
 ### Other kinds of key
 
 A key pair is created in one request, with attributes for both halves and
-for each:
+for each: the algorithm and the length, and `WithName` and `WithAttribute`,
+go in the common attributes; `WithKeyPairUsage(private, public)`,
+`WithPrivateKeyAttribute` and `WithPublicKeyAttribute` in those of one key:
 
 ```go
 func rsaKeyPair(ctx context.Context, client *kmipkit.Client) (private, public kmipkit.ID, err error) {
-	pair, err := client.CreateKeyPair(ctx, &kmipkit.CreateKeyPairRequest{
-		CommonAttributes: kmipkit.NewAttributes().
-			Add(kmipkit.Enumeration(kmipkit.TagCryptographicAlgorithm, kmipkit.CryptographicAlgorithmRSA)).
-			AddInteger(kmipkit.TagCryptographicLength, 2048),
-		PrivateKeyAttributes: kmipkit.NewAttributes().
-			Add(kmipkit.Mask(kmipkit.TagCryptographicUsageMask, kmipkit.CryptographicUsageMaskSign)),
-		PublicKeyAttributes: kmipkit.NewAttributes().
-			Add(kmipkit.Mask(kmipkit.TagCryptographicUsageMask, kmipkit.CryptographicUsageMaskVerify)),
-	})
+	pair, err := client.CreateKeyPair(ctx, kmipkit.NewCreateKeyPairRequest(kmipkit.CryptographicAlgorithmRSA, 2048,
+		kmipkit.WithName("signer"),
+		kmipkit.WithKeyPairUsage(kmipkit.CryptographicUsageMaskSign, kmipkit.CryptographicUsageMaskVerify)))
 	if err != nil {
 		return kmipkit.ID{}, kmipkit.ID{}, err
 	}
@@ -94,10 +87,10 @@ func rsaKeyPair(ctx context.Context, client *kmipkit.Client) (private, public km
 }
 ```
 
-An elliptic-curve pair names its curve instead of a length
-(`Enumeration(kmipkit.TagRecommendedCurve, kmipkit.RecommendedCurveP256)`
+An elliptic-curve pair names its curve too
+(`kmipkit.WithAttribute(kmipkit.CryptographicDomainParameters{RecommendedCurve: kmipkit.RecommendedCurveP256}.Item())`
 with `CryptographicAlgorithmECDSA` or `CryptographicAlgorithmEC`); *Re-key
-Key Pair* rotates a pair. A secret that is not a key (a password, a seed)
+Key Pair* rotates a pair, `kmipkit.NewReKeyKeyPairRequest(privateKey)`. A secret that is not a key (a password, a seed)
 is a *Secret Data* object, and which algorithms and lengths a server makes
 is the server's to say (*Query*, or its documentation).
 
@@ -110,19 +103,28 @@ object, and some the client may change later.
 ```go
 func attributesOf(ctx context.Context, client *kmipkit.Client, id kmipkit.ID) error {
 	// Which attributes it has: their names, as Attribute References.
+	// (Get Attribute List has no shortcut: the request form.)
 	list, err := client.GetAttributeList(ctx, &kmipkit.GetAttributeListRequest{UniqueIdentifier: id})
 	if err != nil {
 		return err
 	}
 	fmt.Println(len(list.AttributeReferences), "attributes")
 
-	// Their values: those asked for, or all of them with no reference.
-	read, err := client.GetAttributes(ctx, &kmipkit.GetAttributesRequest{UniqueIdentifier: id})
+	// Their values: all of them...
+	read, err := client.GetAttributes(ctx, kmipkit.NewGetAttributesRequest(id))
 	if err != nil {
 		return err
 	}
 	if name, ok := read.Attributes.Name(); ok {
 		fmt.Println("name:", name)
+	}
+
+	// ...or those asked for, by tag.
+	read, err = client.GetAttributes(ctx, kmipkit.NewGetAttributesRequest(id,
+		kmipkit.WithAttributeReference(kmipkit.TagCryptographicLength),
+		kmipkit.WithAttributeReference(kmipkit.TagState)))
+	if err != nil {
+		return err
 	}
 	if length, ok := read.Attributes.Get(kmipkit.TagCryptographicLength).AsInteger(); ok {
 		fmt.Println("length:", length)
@@ -136,40 +138,30 @@ Changing them, one per request:
 ```go
 func changeAttributes(ctx context.Context, client *kmipkit.Client, id kmipkit.ID) error {
 	// Set: the attribute gets this value, whether it had one or not.
-	if _, err := client.SetAttribute(ctx, &kmipkit.SetAttributeRequest{
-		UniqueIdentifier: id,
-		NewAttribute:     kmipkit.Text(kmipkit.TagContactInformation, "security@example.com"),
-	}); err != nil {
+	contact := kmipkit.Text(kmipkit.TagContactInformation, "security@example.com")
+	if _, err := client.SetAttribute(ctx, kmipkit.NewSetAttributeRequest(id, contact)); err != nil {
 		return err
 	}
 	// Add: one more value of an attribute that can have several.
-	if _, err := client.AddAttribute(ctx, &kmipkit.AddAttributeRequest{
-		UniqueIdentifier: id,
-		NewAttribute:     kmipkit.Text(kmipkit.TagObjectGroup, "backups"),
-	}); err != nil {
+	backups := kmipkit.Text(kmipkit.TagObjectGroup, "backups")
+	if _, err := client.AddAttribute(ctx, kmipkit.NewAddAttributeRequest(id, backups)); err != nil {
 		return err
 	}
 	// A Name: a structure in KMIP 2.x, a text in 3.0; Name writes it, and
 	// the library sends it as the connection's version does.
-	if _, err := client.AddAttribute(ctx, &kmipkit.AddAttributeRequest{
-		UniqueIdentifier: id,
-		NewAttribute:     kmipkit.Name("payroll-2026"),
-	}); err != nil {
+	if _, err := client.AddAttribute(ctx, kmipkit.NewAddAttributeRequest(id, kmipkit.Name("payroll-2026"))); err != nil {
 		return err
 	}
 	// Modify: this value becomes that one.
-	if _, err := client.ModifyAttribute(ctx, &kmipkit.ModifyAttributeRequest{
-		UniqueIdentifier: id,
-		CurrentAttribute: kmipkit.Text(kmipkit.TagObjectGroup, "backups"),
-		NewAttribute:     kmipkit.Text(kmipkit.TagObjectGroup, "archives"),
-	}); err != nil {
+	archives := kmipkit.Text(kmipkit.TagObjectGroup, "archives")
+	if _, err := client.ModifyAttribute(ctx, kmipkit.NewModifyAttributeRequest(id, archives,
+		kmipkit.WithReplacing(backups))); err != nil {
 		return err
 	}
-	// Delete: by its value, or every value by reference.
-	_, err := client.DeleteAttribute(ctx, &kmipkit.DeleteAttributeRequest{
-		UniqueIdentifier:   id,
-		AttributeReference: kmipkit.Enumeration(kmipkit.TagAttributeReference, kmipkit.TagContactInformation),
-	})
+	// Delete: every value, by the tag of the attribute (an Attribute
+	// Reference). One value alone is deleted by giving it as
+	// DeleteAttributeRequest.CurrentAttribute, in the request form.
+	_, err := client.DeleteAttribute(ctx, kmipkit.NewDeleteAttributeRequest(id, kmipkit.TagContactInformation))
 	return err
 }
 ```
@@ -189,9 +181,7 @@ identifier the server chose:
 
 ```go
 func byName(ctx context.Context, client *kmipkit.Client, name string) ([]kmipkit.ID, error) {
-	found, err := client.Locate(ctx, &kmipkit.LocateRequest{
-		Attributes: kmipkit.NewAttributes().AddName(name, kmipkit.NameTypeUninterpretedTextString),
-	})
+	found, err := client.Locate(ctx, kmipkit.NewLocateRequest(kmipkit.WithName(name)))
 	if err != nil {
 		return nil, err
 	}
@@ -199,14 +189,11 @@ func byName(ctx context.Context, client *kmipkit.Client, name string) ([]kmipkit
 }
 
 func activeAESKeys(ctx context.Context, client *kmipkit.Client) ([]kmipkit.ID, error) {
-	limit := int32(100)
-	found, err := client.Locate(ctx, &kmipkit.LocateRequest{
-		MaximumItems: &limit,
-		Attributes: kmipkit.NewAttributes().
-			Add(kmipkit.Enumeration(kmipkit.TagObjectType, kmipkit.ObjectTypeSymmetricKey)).
-			Add(kmipkit.Enumeration(kmipkit.TagCryptographicAlgorithm, kmipkit.CryptographicAlgorithmAES)).
-			Add(kmipkit.Enumeration(kmipkit.TagState, kmipkit.StateActive)),
-	})
+	found, err := client.Locate(ctx, kmipkit.NewLocateRequest(
+		kmipkit.WithMaximumItems(100),
+		kmipkit.WithAttribute(kmipkit.Enumeration(kmipkit.TagObjectType, kmipkit.ObjectTypeSymmetricKey)),
+		kmipkit.WithAttribute(kmipkit.Enumeration(kmipkit.TagCryptographicAlgorithm, kmipkit.CryptographicAlgorithmAES)),
+		kmipkit.WithAttribute(kmipkit.Enumeration(kmipkit.TagState, kmipkit.StateActive))))
 	if err != nil {
 		return nil, err
 	}
@@ -214,7 +201,8 @@ func activeAESKeys(ctx context.Context, client *kmipkit.Client) ([]kmipkit.ID, e
 }
 ```
 
-`MaximumItems` and `OffsetItems` page through many results;
+`WithMaximumItems` and `WithOffsetItems` (the fields `MaximumItems` and
+`OffsetItems`) page through many results;
 `LocatedItems`, when the server says it, is how many there are in all. An
 empty result is not an error. How a server matches (a name exactly, a date
 as a range) is the specification's, and servers differ in what they index:
@@ -227,18 +215,16 @@ rather than an error.
 
 ```go
 func registerAESKey(ctx context.Context, client *kmipkit.Client, material kmipkit.Secret) (kmipkit.ID, error) {
-	registered, err := client.Register(ctx, &kmipkit.RegisterRequest{
-		ObjectType: kmipkit.ObjectTypeSymmetricKey,
-		Attributes: kmipkit.NewAttributes().
-			Add(kmipkit.Mask(kmipkit.TagCryptographicUsageMask,
-				kmipkit.CryptographicUsageMaskEncrypt|kmipkit.CryptographicUsageMaskDecrypt)),
-		Object: kmipkit.SymmetricKey{KeyBlock: kmipkit.KeyBlock{
-			KeyFormatType:          kmipkit.KeyFormatTypeRaw,
-			KeyMaterial:            material,
-			CryptographicAlgorithm: kmipkit.CryptographicAlgorithmAES,
-			CryptographicLength:    int32(8 * len(material)),
-		}}.Item(),
-	})
+	key := kmipkit.SymmetricKey{KeyBlock: kmipkit.KeyBlock{
+		KeyFormatType:          kmipkit.KeyFormatTypeRaw,
+		KeyMaterial:            material,
+		CryptographicAlgorithm: kmipkit.CryptographicAlgorithmAES,
+		CryptographicLength:    int32(8 * len(material)),
+	}}.Item()
+	// The Object Type is read from the object: Symmetric Key.
+	registered, err := client.Register(ctx, kmipkit.NewRegisterRequest(key,
+		kmipkit.WithName("imported"),
+		kmipkit.WithUsage(kmipkit.CryptographicUsageMaskEncrypt|kmipkit.CryptographicUsageMaskDecrypt)))
 	if err != nil {
 		return kmipkit.ID{}, err
 	}
@@ -273,9 +259,10 @@ func otherObjects(privateKeyPKCS8, password []byte, certificateDER []byte) []*km
 }
 ```
 
-Each goes in `RegisterRequest.Object` with its `ObjectType`
-(`ObjectTypePrivateKey`, `ObjectTypePublicKey`, `ObjectTypeSecretData`,
-`ObjectTypeCertificate`). An object of a structure these do not write (a
+`kmipkit.NewRegisterRequest(object)` takes each and sets the `ObjectType`
+that goes with it (`ObjectTypePrivateKey`, `ObjectTypePublicKey`,
+`ObjectTypeSecretData`, `ObjectTypeCertificate`); in the request form,
+they are `RegisterRequest.Object` and `RegisterRequest.ObjectType`. An object of a structure these do not write (a
 wrapped key block, a split key) is built from items as any other structure
 ([items](requests.md#items-any-structure-of-kmip)). The C copy of the
 material is erased when the call returns; the program's own copy is the
@@ -288,7 +275,7 @@ out, whatever format the server sent it in:
 
 ```go
 func keyInTheClear(ctx context.Context, client *kmipkit.Client, id kmipkit.ID) (kmipkit.Secret, error) {
-	got, err := client.Get(ctx, &kmipkit.GetRequest{UniqueIdentifier: id})
+	got, err := client.Get(ctx, kmipkit.NewGetRequest(id))
 	if err != nil {
 		return nil, err
 	}
@@ -308,19 +295,18 @@ func keyWrapped(ctx context.Context, client *kmipkit.Client, id kmipkit.ID, wrap
 	if err != nil {
 		return nil, err
 	}
-	got, err := client.Get(ctx, &kmipkit.GetRequest{
-		UniqueIdentifier: id,
-		KeyWrappingSpecification: kmipkit.Structure(kmipkit.TagKeyWrappingSpecification,
+	got, err := client.Get(ctx, kmipkit.NewGetRequest(id, kmipkit.WithWrapping(
+		kmipkit.Structure(kmipkit.TagKeyWrappingSpecification,
 			kmipkit.Enumeration(kmipkit.TagWrappingMethod, kmipkit.WrappingMethodEncrypt),
 			kmipkit.Structure(kmipkit.TagEncryptionKeyInformation,
 				wrapper,
-				kmipkit.Structure(kmipkit.TagCryptographicParameters,
-					kmipkit.Enumeration(kmipkit.TagBlockCipherMode, kmipkit.BlockCipherModeNISTKeyWrap),
-					kmipkit.Enumeration(kmipkit.TagCryptographicAlgorithm, kmipkit.CryptographicAlgorithmAES))),
+				kmipkit.CryptographicParameters{
+					BlockCipherMode:        kmipkit.BlockCipherModeNISTKeyWrap,
+					CryptographicAlgorithm: kmipkit.CryptographicAlgorithmAES,
+				}.Item()),
 			// The key bytes alone, not a TTLV structure around them: what any
 			// other implementation of RFC 3394 unwraps.
-			kmipkit.Enumeration(kmipkit.TagEncodingOption, kmipkit.EncodingOptionNoEncoding)),
-	})
+			kmipkit.Enumeration(kmipkit.TagEncodingOption, kmipkit.EncodingOptionNoEncoding)))))
 	if err != nil {
 		return nil, err
 	}
@@ -333,8 +319,10 @@ func keyWrapped(ctx context.Context, client *kmipkit.Client, id kmipkit.ID, wrap
 }
 ```
 
-`KeyFormatType` asks for another format (`KeyFormatTypePKCS8`,
-`KeyFormatTypeTransparentSymmetricKey`...). *Export* (KMIP 2.1 and later)
+`kmipkit.WithKeyFormat(...)` asks for another format
+(`KeyFormatTypePKCS8`, `KeyFormatTypeTransparentSymmetricKey`...);
+`WithKeyWrapType` and `WithKeyCompression` set the other two fields of
+*Get* that say how a key comes back. *Export* (KMIP 2.1 and later)
 is *Get* with the attributes of the object besides; *Import* is *Register*
 of what *Export* gave, on the same or another server, keeping the
 identifier.
@@ -346,18 +334,15 @@ public keys it holds:
 
 ```go
 func selfSigned(ctx context.Context, client *kmipkit.Client, publicKey kmipkit.ID) (*x509.Certificate, error) {
-	certified, err := client.Certify(ctx, &kmipkit.CertifyRequest{
-		UniqueIdentifier: publicKey,
-		Attributes: kmipkit.NewAttributes().
-			Add(kmipkit.Enumeration(kmipkit.TagCertificateType, kmipkit.CertificateTypeX509)).
-			AddText(kmipkit.TagCertificateSubjectCN, "backup-service").
-			AddText(kmipkit.TagCertificateSubjectO, "Example"),
-	})
+	certified, err := client.Certify(ctx, kmipkit.NewCertifyRequest(publicKey,
+		kmipkit.WithAttribute(kmipkit.Enumeration(kmipkit.TagCertificateType, kmipkit.CertificateTypeX509)),
+		kmipkit.WithAttribute(kmipkit.Text(kmipkit.TagCertificateSubjectCN, "backup-service")),
+		kmipkit.WithAttribute(kmipkit.Text(kmipkit.TagCertificateSubjectO, "Example"))))
 	if err != nil {
 		return nil, err
 	}
 	// A certificate is a managed object like a key: Get returns it, in DER.
-	got, err := client.Get(ctx, &kmipkit.GetRequest{UniqueIdentifier: certified.UniqueIdentifier})
+	got, err := client.Get(ctx, kmipkit.NewGetRequest(certified.UniqueIdentifier))
 	if err != nil {
 		return nil, err
 	}

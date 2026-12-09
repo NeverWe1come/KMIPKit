@@ -38,10 +38,12 @@ def example(client: Client, key: str) -> None:
     # additional data fails.
     context = b"customer 42"
 
+    # Rust's `client.encrypt(key, plaintext).parameters(...).additional_data(...)`:
+    # the arguments of the Rust call in its order, then the fields by name.
     encrypted = client.encrypt(
-        unique_identifier=key,
+        key,
+        plaintext,
         cryptographic_parameters=parameters,
-        data=plaintext,
         authenticated_encryption_additional_data=context,
     )
     # Three things come back, and all three are needed to decrypt: store them
@@ -59,9 +61,9 @@ def example(client: Client, key: str) -> None:
     )
 
     decrypted = client.decrypt(
-        unique_identifier=key,
+        key,
+        ciphertext,
         cryptographic_parameters=parameters,
-        data=ciphertext,
         iv_counter_nonce=iv,
         authenticated_encryption_tag=tag,
         authenticated_encryption_additional_data=context,
@@ -75,9 +77,9 @@ def example(client: Client, key: str) -> None:
     # With another context the server refuses: the data was tampered with.
     try:
         client.decrypt(
-            unique_identifier=key,
+            key,
+            ciphertext,
             cryptographic_parameters=parameters,
-            data=ciphertext,
             iv_counter_nonce=iv,
             authenticated_encryption_tag=tag,
             authenticated_encryption_additional_data=b"customer 43",
@@ -95,7 +97,7 @@ def with_key(client: Client) -> None:
         CryptographicUsageMask.ENCRYPT | CryptographicUsageMask.DECRYPT,
     )
     try:
-        client.activate(unique_identifier=key)
+        client.activate(key)
         example(client, key)
     finally:
         retire(client, key)

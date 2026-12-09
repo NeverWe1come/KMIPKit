@@ -31,13 +31,17 @@ import java.util.function.Function;
  * }
  * }</pre>
  *
+ * <p>It has the operations of a {@link Client} ({@link AsyncOperations}) and
+ * its shortcuts ({@link AsyncShortcuts}), whose {@code send()} returns the
+ * future: {@code pool.createAesKey(256).name("backups").send()}.
+ *
  * <p>The response is read on the library's thread, and the future is completed
  * on an executor (by default {@link ForkJoinPool#commonPool()}), so that what
  * the caller chains to it never holds up the other answers. Closing the pool
  * waits for every answer. It can be used by several threads at once.
  */
 @SuppressWarnings("restricted")
-public final class AsyncPool implements AsyncOperations, AutoCloseable {
+public final class AsyncPool implements AsyncOperations, AsyncShortcuts, AutoCloseable {
     private final Handle handle;
     private final Executor executor;
     /**

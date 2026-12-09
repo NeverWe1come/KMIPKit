@@ -1,21 +1,13 @@
-import io.github.kmipkit.ActivateRequest;
 import io.github.kmipkit.AsyncPool;
-import io.github.kmipkit.Attributes;
 import io.github.kmipkit.ClientOptions;
-import io.github.kmipkit.CreateRequest;
 import io.github.kmipkit.CryptographicParameters;
-import io.github.kmipkit.DestroyRequest;
 import io.github.kmipkit.EncryptResponse;
-import io.github.kmipkit.EncryptRequest;
 import io.github.kmipkit.Item;
 import io.github.kmipkit.KmipException;
 import io.github.kmipkit.Retry;
-import io.github.kmipkit.RevokeRequest;
 import io.github.kmipkit.spec.BlockCipherMode;
 import io.github.kmipkit.spec.CryptographicAlgorithm;
 import io.github.kmipkit.spec.CryptographicUsageMask;
-import io.github.kmipkit.spec.ObjectType;
-import io.github.kmipkit.spec.Tag;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -26,9 +18,10 @@ import java.util.concurrent.CompletionException;
 /**
  * Use the server without blocking a thread while a request is in flight.
  *
- * <p>The asynchronous pool takes the same options and the same requests as
- * the client of the other examples, and its methods return a
- * {@link CompletableFuture} at once. The pool has a thread of its own that
+ * <p>The asynchronous pool takes the same options, the same requests and the
+ * same shortcuts as the client of the other examples, and what it sends
+ * returns a {@link CompletableFuture} at once: {@code send()} of a shortcut
+ * started on the pool gives the future of the response. The pool has a thread of its own that
  * sends the requests over its connections; a hundred requests in flight are
  * one thread, not a hundred.
  */
@@ -45,10 +38,7 @@ public final class AsyncPoolExample {
         for (int message = 0; message < MESSAGES; message++) {
             byte[] data = ("message " + message + " of task " + number).getBytes(StandardCharsets.UTF_8);
             // Each message is sent when the one before has been answered.
-            previous = previous.thenCompose(answered -> pool.encrypt(new EncryptRequest()
-                .uniqueIdentifier(key)
-                .cryptographicParameters(parameters)
-                .data(data)));
+            previous = previous.thenCompose(answered -> pool.encrypt(key, data).parameters(parameters).send());
         }
         return previous;
     }
@@ -65,17 +55,13 @@ public final class AsyncPoolExample {
                 .cryptographicAlgorithm(CryptographicAlgorithm.AES)
                 .item();
             // join() waits for one answer: here, the key, before anything else.
-            String key = pool.create(new CreateRequest()
-                    .objectType(ObjectType.SYMMETRIC_KEY)
-                    .attributes(new Attributes()
-                        .addEnumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)
-                        .addInteger(Tag.CRYPTOGRAPHIC_LENGTH, 256)
-                        .addName(Common.uniqueName("async"))
-                        .addMask(Tag.CRYPTOGRAPHIC_USAGE_MASK,
-                            CryptographicUsageMask.ENCRYPT | CryptographicUsageMask.DECRYPT)))
+            String key = pool.createAesKey(256)
+                .name(Common.uniqueName("async"))
+                .usage(CryptographicUsageMask.ENCRYPT | CryptographicUsageMask.DECRYPT)
+                .send()
                 .join().uniqueIdentifier().text();
             try {
-                pool.activate(new ActivateRequest().uniqueIdentifier(key)).join();
+                pool.activate(key).send().join();
 
                 // The tasks: all of them are in flight at once, over the
                 // connections of the pool, and no thread waits meanwhile.
@@ -90,11 +76,9 @@ public final class AsyncPoolExample {
             } finally {
                 // Remove the key, whatever happened. Only an active key needs
                 // revoking: the result of that does not matter.
-                pool.revoke(new RevokeRequest()
-                        .uniqueIdentifier(key)
-                        .revocationReason(Common.revocationReason(null)))
+                pool.revoke(key, Common.revocationReason(null)).send()
                     .exceptionally(notActive -> null)
-                    .thenCompose(revoked -> pool.destroy(new DestroyRequest().uniqueIdentifier(key)))
+                    .thenCompose(revoked -> pool.destroy(key).send())
                     .join();
             }
         }

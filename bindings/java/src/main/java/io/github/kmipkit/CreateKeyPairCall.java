@@ -1,0 +1,88 @@
+package io.github.kmipkit;
+
+import io.github.kmipkit.spec.Tag;
+import java.util.Objects;
+
+/**
+ * The shortcut of <em>Create Key Pair</em>: what
+ * {@code createKeyPair(algorithm, length)} returns. {@link #name(String)} and
+ * {@link #attribute(Item)} go to the <em>Common Attributes</em> (both keys);
+ * {@link #privateKeyAttribute(Item)} and {@link #publicKeyAttribute(Item)} to
+ * one key. Rust: {@code Call<CreateKeyPairRequest>}.
+ *
+ * <pre>{@code
+ * CreateKeyPairResponse pair = client.createKeyPair(CryptographicAlgorithm.RSA, 2048)
+ *     .name("signing")
+ *     .usage(CryptographicUsageMask.SIGN, CryptographicUsageMask.VERIFY)
+ *     .send();
+ * }</pre>
+ *
+ * @param <T> what {@link #send()} returns: {@link CreateKeyPairResponse}, or its future
+ */
+public final class CreateKeyPairCall<T> extends AttributesCall<CreateKeyPairRequest, T, CreateKeyPairCall<T>> {
+    CreateKeyPairCall(CreateKeyPairRequest request, Via<CreateKeyPairRequest, T> via) {
+        super(request, via, CreateKeyPairRequest::commonAttributes, CreateKeyPairRequest::commonAttributes);
+    }
+
+    @Override
+    CreateKeyPairCall<T> self() {
+        return this;
+    }
+
+    /**
+     * Adds an attribute for the private key only, to its <em>Private Key
+     * Attributes</em>. Rust: {@code .private_key_attribute(attribute)}.
+     *
+     * @param attribute the attribute
+     * @return this shortcut
+     */
+    public CreateKeyPairCall<T> privateKeyAttribute(Item attribute) {
+        Objects.requireNonNull(attribute, "attribute");
+        privateKey().addItem(attribute);
+        return this;
+    }
+
+    /**
+     * Adds an attribute for the public key only, to its <em>Public Key
+     * Attributes</em>. Rust: {@code .public_key_attribute(attribute)}.
+     *
+     * @param attribute the attribute
+     * @return this shortcut
+     */
+    public CreateKeyPairCall<T> publicKeyAttribute(Item attribute) {
+        Objects.requireNonNull(attribute, "attribute");
+        publicKey().addItem(attribute);
+        return this;
+    }
+
+    /**
+     * Says what each key may be used for: a <em>Cryptographic Usage
+     * Mask</em> in the <em>Private Key Attributes</em> and one in the
+     * <em>Public Key Attributes</em>, for example
+     * {@code CryptographicUsageMask.SIGN} and {@code CryptographicUsageMask.VERIFY}.
+     * Rust: {@code .usage(private, public)}.
+     *
+     * @param privateMask bits of {@link io.github.kmipkit.spec.CryptographicUsageMask} for the private key
+     * @param publicMask the same, for the public key
+     * @return this shortcut
+     */
+    public CreateKeyPairCall<T> usage(int privateMask, int publicMask) {
+        privateKey().addMask(Tag.CRYPTOGRAPHIC_USAGE_MASK, privateMask);
+        publicKey().addMask(Tag.CRYPTOGRAPHIC_USAGE_MASK, publicMask);
+        return this;
+    }
+
+    private Attributes privateKey() {
+        if (request().privateKeyAttributes() == null) {
+            request().privateKeyAttributes(new Attributes());
+        }
+        return request().privateKeyAttributes();
+    }
+
+    private Attributes publicKey() {
+        if (request().publicKeyAttributes() == null) {
+            request().publicKeyAttributes(new Attributes());
+        }
+        return request().publicKeyAttributes();
+    }
+}

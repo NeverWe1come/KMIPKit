@@ -16,8 +16,8 @@ from __future__ import annotations
 import os
 import sys
 
-from kmipkit import Attributes, Client, KmipError, Options, Profile
-from kmipkit.constants import CryptographicAlgorithm, CryptographicUsageMask, ObjectType, Tag
+from kmipkit import Client, KmipError, Options, Profile
+from kmipkit.constants import CryptographicUsageMask
 
 
 def run() -> None:
@@ -47,27 +47,22 @@ def run() -> None:
         version = client.version
         print(f"connected, speaking KMIP {version}")
 
-        # The server makes a 256-bit AES key and answers with its identifier.
-        attributes = (
-            Attributes()
-            .add_enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)
-            .add_integer(Tag.CRYPTOGRAPHIC_LENGTH, 256)
-            .add_mask(
-                Tag.CRYPTOGRAPHIC_USAGE_MASK,
-                CryptographicUsageMask.ENCRYPT | CryptographicUsageMask.DECRYPT,
-            )
+        # The server makes a 256-bit AES key that may encrypt and decrypt,
+        # and answers with its identifier. Rust's
+        # `client.create_aes_key(256).usage(...)`.
+        created = client.create_aes_key(
+            256, usage=CryptographicUsageMask.ENCRYPT | CryptographicUsageMask.DECRYPT
         )
-        created = client.create(object_type=ObjectType.SYMMETRIC_KEY, attributes=attributes)
         key = created.unique_identifier
         print(f"created {key}")
 
         # Get returns the object. The library's copy of the key is erased
         # when the call returns; `key_bytes` is a copy in Python's memory.
-        got = client.get(unique_identifier=key)
+        got = client.get(key)
         material = got.object.key_bytes(version)
         print(f"read it back: {len(material)} bytes of key")
 
-        client.destroy(unique_identifier=key)
+        client.destroy(key)
         print(f"destroyed {key}")
 
 

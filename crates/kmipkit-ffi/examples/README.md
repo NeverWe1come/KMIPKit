@@ -11,7 +11,7 @@ they print.
 
 | Example | What it shows |
 |---|---|
-| [`quickstart.c`](quickstart.c) | The first request: connect, create a key, read it back, destroy it. A whole program that uses nothing of the others: copy it to start a project. |
+| [`quickstart.c`](quickstart.c) | The first request: connect, create a key (with `kmip_create_request_set_aes_key`, Rust's `create_aes_key`: [shortcuts](../../../docs/c/shortcuts.md)), read it back, destroy it. A whole program that uses nothing of the others: copy it to start a project. |
 | [`connect.c`](connect.c) | Connect with mutual TLS; ask the server which KMIP versions, operations and objects it offers. **Run this first** against a server you do not know. |
 | [`key_lifecycle.c`](key_lifecycle.c) | Create a key, find it by name, activate it, rotate it, revoke and destroy it. |
 | [`encrypt.c`](encrypt.c) | Encrypt and decrypt (AES-GCM, with additional authenticated data) with a key that never leaves the server. |

@@ -25,19 +25,16 @@ const (
 )
 
 func work(ctx context.Context, pool *kmipkit.Pool, key string, number int) error {
-	parameters := kmipkit.CryptographicParameters{
+	gcm := kmipkit.WithParameters(kmipkit.CryptographicParameters{
 		BlockCipherMode:        kmipkit.BlockCipherModeGCM,
 		CryptographicAlgorithm: kmipkit.CryptographicAlgorithmAES,
-	}.Item()
+	}.Item())
 	for message := range messages {
 		// The pool's own methods borrow a connection for one request and
 		// give it back: Acquire is for several requests in a row. This
 		// waits if the three connections are in use.
-		_, err := pool.Encrypt(ctx, &kmipkit.EncryptRequest{
-			UniqueIdentifier:        kmipkit.TextID(key),
-			CryptographicParameters: parameters,
-			Data:                    kmipkit.DataBytes(fmt.Appendf(nil, "message %d of worker %d", message, number)),
-		})
+		_, err := pool.Encrypt(ctx, kmipkit.NewEncryptRequest(kmipkit.TextID(key),
+			fmt.Appendf(nil, "message %d of worker %d", message, number), gcm))
 		if err != nil {
 			return err
 		}

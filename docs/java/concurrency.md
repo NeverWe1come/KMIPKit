@@ -56,7 +56,7 @@ static List<Item> fetchAll(ClientOptions options, List<String> keys) throws Exce
         for (String key : keys) {
             objects.add(threads.submit(() -> {
                 try (Client client = pool.get()) { // waits for a free connection; closing gives it back
-                    return client.get(new GetRequest().uniqueIdentifier(key)).object();
+                    return client.get(key).send().object();
                 }
             }));
         }
@@ -132,7 +132,7 @@ carrier is held.
 static void fromVirtualThreads(AsyncPool pool, List<String> keys) {
     try (ExecutorService threads = Executors.newVirtualThreadPerTaskExecutor()) {
         for (String key : keys) {
-            threads.submit(() -> pool.get(new GetRequest().uniqueIdentifier(key)).join().object());
+            threads.submit(() -> pool.get(key).send().join().object());
         }
     }
 }
@@ -147,7 +147,7 @@ while it lasts.
 static Item fetch(Pool pool, Semaphore permits, String key) throws InterruptedException {
     permits.acquire();                 // new Semaphore(pool.size()), shared by all
     try (Client client = pool.get()) {
-        return client.get(new GetRequest().uniqueIdentifier(key)).object();
+        return client.get(key).send().object();
     } finally {
         permits.release();
     }
@@ -167,7 +167,9 @@ An `AsyncPool` sends a request and returns at once with a
 `CompletableFuture` of its response. All the requests in flight advance on
 one thread the library owns: a thousand requests are one thread, not a
 thousand. It has every operation `Client` has, with the same names (the
-interface `AsyncOperations`).
+interface `AsyncOperations`), and the same
+[shortcuts](shortcuts.md#without-waiting-an-asyncpool) (the interface
+`AsyncShortcuts`), whose `send()` returns the future.
 
 ```java
 static void createMany(ClientOptions options, CreateRequest request) {
@@ -175,8 +177,7 @@ static void createMany(ClientOptions options, CreateRequest request) {
         List<CompletableFuture<String>> created = new ArrayList<>();
         for (int i = 0; i < 100; i++) {
             created.add(pool.create(request)
-                .thenCompose(response -> pool.destroy(new DestroyRequest()
-                    .uniqueIdentifier(response.uniqueIdentifier())))
+                .thenCompose(response -> pool.destroy(response.uniqueIdentifier()).send())
                 .thenApply(destroyed -> destroyed.uniqueIdentifier().text()));
         }
         CompletableFuture.allOf(created.toArray(CompletableFuture[]::new)).join();

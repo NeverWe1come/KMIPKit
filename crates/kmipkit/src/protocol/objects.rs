@@ -106,6 +106,19 @@ macro_rules! managed_objects {
                 matches!(tag, $( Tag::$name )|*)
             }
 
+            /// The *Object Type* of the managed object an item with this
+            /// tag is (`Tag::SymmetricKey` gives `ObjectType::SymmetricKey`),
+            /// or `None` if the tag is not that of a managed object. What
+            /// [`object_type`](ManagedObject::object_type) says, for an
+            /// object that is still an item: the bindings use it to fill the
+            /// *Object Type* of *Register* from the object.
+            pub fn object_type_of(tag: Tag) -> Option<ObjectType> {
+                match tag {
+                    $( Tag::$name => Some(ObjectType::$object_type), )*
+                    _ => None,
+                }
+            }
+
             /// Writes the object as one item. Fails if the object, or a value
             /// in it, does not exist in `version`.
             pub fn encode(&self, version: Version) -> Result<Ttlv> {

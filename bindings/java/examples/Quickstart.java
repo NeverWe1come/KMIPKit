@@ -1,17 +1,10 @@
-import io.github.kmipkit.Attributes;
 import io.github.kmipkit.Client;
 import io.github.kmipkit.ClientOptions;
-import io.github.kmipkit.CreateRequest;
-import io.github.kmipkit.DestroyRequest;
-import io.github.kmipkit.GetRequest;
 import io.github.kmipkit.GetResponse;
 import io.github.kmipkit.Id;
 import io.github.kmipkit.KmipException;
 import io.github.kmipkit.Profile;
-import io.github.kmipkit.spec.CryptographicAlgorithm;
 import io.github.kmipkit.spec.CryptographicUsageMask;
-import io.github.kmipkit.spec.ObjectType;
-import io.github.kmipkit.spec.Tag;
 import java.nio.file.Path;
 import java.util.Arrays;
 
@@ -81,25 +74,23 @@ public final class Quickstart {
         try (Client client = Client.connect(options)) {
             System.out.println("connected, speaking KMIP " + client.version());
 
-            // The server makes a 256-bit AES key and answers with its identifier.
-            Id id = client.create(new CreateRequest()
-                    .objectType(ObjectType.SYMMETRIC_KEY)
-                    .attributes(new Attributes()
-                        .addEnumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)
-                        .addInteger(Tag.CRYPTOGRAPHIC_LENGTH, 256)
-                        .addMask(Tag.CRYPTOGRAPHIC_USAGE_MASK,
-                            CryptographicUsageMask.ENCRYPT | CryptographicUsageMask.DECRYPT)))
+            // The server makes a 256-bit AES key and answers with its
+            // identifier. A shortcut starts the request, its methods add to
+            // it, send() sends it: the same names as Rust's.
+            Id id = client.createAesKey(256)
+                .usage(CryptographicUsageMask.ENCRYPT | CryptographicUsageMask.DECRYPT)
+                .send()
                 .uniqueIdentifier();
             System.out.println("created " + id);
 
             // Get returns the object. The array is this program's copy of the
             // key: it erases it when it is done with it.
-            GetResponse got = client.get(new GetRequest().uniqueIdentifier(id));
+            GetResponse got = client.get(id).send();
             byte[] bytes = client.keyBytes(got.object());
             System.out.println("read it back: " + bytes.length + " bytes of key");
             Arrays.fill(bytes, (byte) 0);
 
-            client.destroy(new DestroyRequest().uniqueIdentifier(id));
+            client.destroy(id).send();
             System.out.println("destroyed " + id);
         }
     }

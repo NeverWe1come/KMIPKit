@@ -1,9 +1,9 @@
 """Batches: several operations in one message.
 
     batch = Batch()
-    first = batch.activate(unique_identifier=id)
+    first = batch.activate(id)
     # The object of the previous operation of the batch.
-    second = batch.get_attributes(unique_identifier=Id.placeholder())
+    second = batch.get_attributes(Id.placeholder())
     results = client.send_batch(batch)
     print(len(results.get(second).attributes))
 

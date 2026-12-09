@@ -91,6 +91,11 @@ preview is then written in the forms the call says
 credentials included, without its secrets
 ([what a trace never shows](../diagnostics.md#what-a-trace-never-shows)).
 
+A [shortcut](shortcuts.md#checking-and-previewing) has the two as methods:
+`client.createAesKey(256).name("backups").preview()` prints the same
+message as above, and `.validate()` checks it, with the call the shortcut
+was given.
+
 ## A trace of every exchange
 
 ```java

@@ -4,11 +4,27 @@ Part of the [Java guide](../java.md). How the things of KMIP look in Java:
 the fields of an operation, the attributes of an object, and any structure
 the specification defines.
 
+This page is the request form: a request object per operation, with a
+setter per field, given to the method of its operation. The
+[shortcuts](shortcuts.md) (`client.createAesKey(256).name("k").send()`)
+build the same objects for the 24 requests programs write most, and are
+what the other pages start with. The request form is the one to use:
+
+- for an operation that has no shortcut (*Query*, *Export*, *Import*,
+  *Derive Key*, *Check*, *Poll*...);
+- for a field no shortcut sets, when `.with(request -> ...)` on the shortcut
+  is not simpler;
+- in code that handles requests of any operation, with `client.send(request)`;
+- to build a request in one place and send it in another, or several times.
+
+`bindings/java/examples/Diagnostics.java` is written this way.
+
 ## The pieces
 
 | Java | What it is | In C |
 |---|---|---|
 | `client.create(request)`, `client.get(request)`... | One method per operation (the interface `Operations`). | `kmip_create`... |
+| `client.createAesKey(256)`, `client.get(key)`... | A shortcut: the request of the operation, started as Rust starts it ([shortcuts](shortcuts.md)); `.request()` is that request. | `kmip_create_request_set_aes_key`... |
 | `CreateRequest`, `CreateResponse`... | The request (a class with fluent setters) and the response (a record) of each operation. | `kmip_create_request`... |
 | `client.send(request)`, `client.send(request, call)` | Sends any request; the response has the type the request says. | `kmip_send_with` |
 | `client.sendRaw(request)`, `client.sendRaw(request, call)` | Sends any request and gives the payload of the response unread, as an `Item` ([below](#a-response-the-library-will-not-read)). | `kmip_send_raw` |
@@ -228,6 +244,9 @@ static void later(Client client, String key, Item vendorField) {
 }
 ```
 
+A shortcut takes the same `Call` with `.call(call)`, and sets its
+*Asynchronous Indicator* and fields of a vendor with `.asynchronous(...)`
+and `.extensionField(...)` ([shortcuts](shortcuts.md#what-a-request-is-sent-with)).
 Each of the three is in [settings](settings.md#a-call); a server that
 answers later is in
 [batches and asynchronous operations](batches.md#a-server-that-answers-later).

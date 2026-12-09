@@ -80,15 +80,10 @@ func run(ctx context.Context) error {
 	defer client.Close()
 	fmt.Println("connected, speaking KMIP", client.Version())
 
-	// The server makes a 256-bit AES key and answers with its identifier.
-	created, err := client.Create(ctx, &kmipkit.CreateRequest{
-		ObjectType: kmipkit.ObjectTypeSymmetricKey,
-		Attributes: kmipkit.NewAttributes().
-			Add(kmipkit.Enumeration(kmipkit.TagCryptographicAlgorithm, kmipkit.CryptographicAlgorithmAES)).
-			AddInteger(kmipkit.TagCryptographicLength, 256).
-			Add(kmipkit.Mask(kmipkit.TagCryptographicUsageMask,
-				kmipkit.CryptographicUsageMaskEncrypt|kmipkit.CryptographicUsageMaskDecrypt)),
-	})
+	// The server makes a 256-bit AES key for encrypting and decrypting, and
+	// answers with its identifier.
+	created, err := client.CreateAESKey(ctx, 256,
+		kmipkit.WithUsage(kmipkit.CryptographicUsageMaskEncrypt|kmipkit.CryptographicUsageMaskDecrypt))
 	if err != nil {
 		return err
 	}
@@ -98,7 +93,7 @@ func run(ctx context.Context) error {
 	// Get returns the object. The key is a kmipkit.Secret, which prints as
 	// <redacted>; Wipe overwrites it with zeros once it is not needed, as
 	// Go does not erase the memory it collects.
-	got, err := client.Get(ctx, &kmipkit.GetRequest{UniqueIdentifier: id})
+	got, err := client.Get(ctx, kmipkit.NewGetRequest(id))
 	if err != nil {
 		return err
 	}
@@ -110,7 +105,7 @@ func run(ctx context.Context) error {
 	defer key.Wipe()
 	fmt.Println("read it back:", len(key), "bytes of key")
 
-	if _, err := client.Destroy(ctx, &kmipkit.DestroyRequest{UniqueIdentifier: id}); err != nil {
+	if _, err := client.Destroy(ctx, kmipkit.NewDestroyRequest(id)); err != nil {
 		return err
 	}
 	fmt.Println("destroyed", id)

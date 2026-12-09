@@ -15,9 +15,9 @@ pub const HEADER: &str = "crates/kmipkit-ffi/include/kmipkit.h";
 
 const SOURCE: &str = "crates/kmipkit-ffi/src";
 
-/// The modules, in the order their declarations are written. The last one
-/// needs the structures of the operations, so the header that declares them
-/// is included before it.
+/// The modules, in the order their declarations are written. Those of
+/// `AFTER_OPERATIONS` need the structures of the operations, so the header
+/// that declares them is included before the first of them.
 const MODULES: [&str; 10] = [
     "memory",
     "status",
@@ -30,7 +30,7 @@ const MODULES: [&str; 10] = [
     "batch",
     "aio",
 ];
-const AFTER_OPERATIONS: [&str; 1] = ["serve"];
+const AFTER_OPERATIONS: [&str; 2] = ["serve", "shortcuts"];
 
 /// The lists the structures use: the element in Rust, the name in C and the
 /// element in C.
@@ -101,7 +101,7 @@ pub fn generate(root: &Path) -> Result<String, String> {
     list(&mut out, "*const kmip_item");
 
     for (module, items) in &modules {
-        if AFTER_OPERATIONS.contains(module) {
+        if AFTER_OPERATIONS.first() == Some(module) {
             out.push_str(
                 "#ifdef __cplusplus\n}\n#endif\n\n\
                  #include \"kmipkit_operations.h\"\n\n\

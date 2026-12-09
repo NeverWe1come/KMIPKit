@@ -53,8 +53,8 @@ def print_pem(der: bytes) -> None:
 
 def example(client: Client, private_key: str, public_key: str) -> str:
     """Gives the identifier of what was issued."""
-    client.activate(unique_identifier=private_key)
-    client.activate(unique_identifier=public_key)
+    client.activate(private_key)
+    client.activate(public_key)
     common_name = unique_name("certificate")
 
     # Certify the public key. Without an issuer, the certificate is signed
@@ -71,7 +71,7 @@ def example(client: Client, private_key: str, public_key: str) -> str:
             .add_text(Tag.CERTIFICATE_SUBJECT_O, "Example")
             .add_text(Tag.CERTIFICATE_SUBJECT_C, "ES")
         )
-    certified = client.certify(unique_identifier=public_key, attributes=attributes)
+    certified = client.certify(public_key, attributes=attributes)
     certificate = str(certified.unique_identifier)
     print(f"issued certificate {certificate}")
     return certificate
@@ -79,7 +79,7 @@ def example(client: Client, private_key: str, public_key: str) -> str:
 
 def show(client: Client, certificate: str) -> None:
     # A certificate is a managed object like a key: Get returns it, in DER.
-    got = client.get(unique_identifier=certificate)
+    got = client.get(certificate)
     if got.object_type != ObjectType.CERTIFICATE:
         sys.exit(f"{certificate} is not a certificate")
     value = got.object.child(Tag.CERTIFICATE_VALUE)
@@ -87,16 +87,14 @@ def show(client: Client, certificate: str) -> None:
 
 
 def with_key_pair(client: Client) -> None:
+    # The private key signs the certificate (CERTIFICATE_SIGN); the public
+    # key is the one certified.
     pair = client.create_key_pair(
-        common_attributes=Attributes()
-        .add_enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.RSA)
-        .add_integer(Tag.CRYPTOGRAPHIC_LENGTH, 2048),
-        private_key_attributes=Attributes().add_mask(
-            Tag.CRYPTOGRAPHIC_USAGE_MASK,
+        CryptographicAlgorithm.RSA,
+        2048,
+        usage=(
             CryptographicUsageMask.SIGN | CryptographicUsageMask.CERTIFICATE_SIGN,
-        ),
-        public_key_attributes=Attributes().add_mask(
-            Tag.CRYPTOGRAPHIC_USAGE_MASK, CryptographicUsageMask.VERIFY
+            CryptographicUsageMask.VERIFY,
         ),
     )
     private_key = str(pair.private_key_unique_identifier)

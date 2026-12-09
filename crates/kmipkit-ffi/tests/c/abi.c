@@ -2277,6 +2277,166 @@ static void test_structures_from_named_fields(void)
     kmip_item_free(version);
 }
 
+/* The preview of `request` of `operation` on `client`; the caller frees it. */
+static char *preview(kmip_client *client, uint32_t operation, const void *request)
+{
+    char *text = NULL;
+    OK(kmip_request_preview(client, operation, request, NULL, &text, &error));
+    return text != NULL ? text : strdup("");
+}
+
+/* The shortcuts of Rust that fill more than their arguments (docs/shortcuts.md):
+ * the request each fills is the one written by hand, and it is sent as any other. */
+static void test_shortcuts(void)
+{
+    kmip_options opts = options();
+    kmip_client *client = NULL;
+    OK(kmip_connect(&opts, &client, &error));
+    if (client == NULL) {
+        return;
+    }
+    const uint32_t usage =
+        KMIP_CRYPTOGRAPHIC_USAGE_MASK_ENCRYPT | KMIP_CRYPTOGRAPHIC_USAGE_MASK_DECRYPT;
+
+    /* create_aes_key(256).name("k").usage(...): algorithm and length first, whatever the
+     * list had already, then what the program adds. */
+    kmip_attributes *attributes = kmip_attributes_new();
+    CHECK(kmip_attributes_add_name(attributes, "abi-shortcut", 0));
+    kmip_create_request create = KMIP_CREATE_REQUEST_INIT;
+    OK(kmip_create_request_set_aes_key(&create, attributes, 256, &error));
+    CHECK(kmip_attributes_add_usage(attributes, usage));
+    CHECK(create.object_type == KMIP_OBJECT_TYPE_SYMMETRIC_KEY);
+    CHECK(create.attributes == attributes);
+    CHECK(kmip_attributes_count(attributes) == 4);
+    CHECK(kmip_item_tag(kmip_attributes_at(attributes, 0)) == KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM);
+    CHECK(kmip_item_tag(kmip_attributes_at(attributes, 1)) == KMIP_TAG_CRYPTOGRAPHIC_LENGTH);
+    CHECK(kmip_item_tag(kmip_attributes_at(attributes, 2)) == KMIP_TAG_NAME);
+
+    kmip_attributes *by_hand = kmip_attributes_new();
+    CHECK(kmip_attributes_add_enumeration(by_hand, KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM,
+                                          KMIP_CRYPTOGRAPHIC_ALGORITHM_AES));
+    CHECK(kmip_attributes_add_integer(by_hand, KMIP_TAG_CRYPTOGRAPHIC_LENGTH, 256));
+    CHECK(kmip_attributes_add_name(by_hand, "abi-shortcut", 0));
+    CHECK(kmip_attributes_add_mask(by_hand, KMIP_TAG_CRYPTOGRAPHIC_USAGE_MASK, usage));
+    kmip_create_request written = KMIP_CREATE_REQUEST_INIT;
+    written.object_type = KMIP_OBJECT_TYPE_SYMMETRIC_KEY;
+    written.attributes = by_hand;
+    char *shortcut_text = preview(client, KMIP_OPERATION_CREATE, &create);
+    char *hand_text = preview(client, KMIP_OPERATION_CREATE, &written);
+    CHECK(strcmp(shortcut_text, hand_text) == 0);
+    free(shortcut_text);
+    free(hand_text);
+
+    /* Sent as any request. */
+    kmip_create_response created = KMIP_CREATE_RESPONSE_INIT;
+    OK(kmip_create(client, &create, &created, &error));
+    if (created.owner != NULL) {
+        CHECK(created.object_type == KMIP_OBJECT_TYPE_SYMMETRIC_KEY);
+        destroy_key(client, created.unique_identifier.text);
+    }
+    kmip_response_free(&created);
+
+    /* create_symmetric_key: another algorithm. */
+    kmip_attributes *hmac = kmip_attributes_new();
+    kmip_create_request create_hmac = KMIP_CREATE_REQUEST_INIT;
+    OK(kmip_create_request_set_symmetric_key(&create_hmac, hmac,
+                                             KMIP_CRYPTOGRAPHIC_ALGORITHM_HMAC_SHA256, 256,
+                                             &error));
+    uint32_t algorithm = 0;
+    CHECK(kmip_item_get_enumeration(kmip_attributes_get(hmac, KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM),
+                                    &algorithm) &&
+          algorithm == KMIP_CRYPTOGRAPHIC_ALGORITHM_HMAC_SHA256);
+    kmip_attributes_free(hmac);
+
+    /* What is refused, before anything is sent. */
+    kmip_create_request unsized = {0};
+    kmip_error *refused = NULL;
+    CHECK(kmip_create_request_set_aes_key(&unsized, attributes, 256, &refused) ==
+          KMIP_STATUS_INVALID_ARGUMENT);
+    CHECK(refused != NULL && strstr(kmip_error_message(refused), "_INIT") != NULL);
+    kmip_error_free(refused);
+    CHECK(kmip_create_request_set_aes_key(&create, NULL, 256, NULL) ==
+          KMIP_STATUS_INVALID_ARGUMENT);
+    CHECK(kmip_create_request_set_symmetric_key(&create, attributes, 0, 256, NULL) ==
+          KMIP_STATUS_INVALID_ARGUMENT);
+    kmip_attributes_free(attributes);
+    kmip_attributes_free(by_hand);
+
+    /* create_key_pair(RSA, 2048).usage(SIGN, VERIFY): the common attributes. */
+    kmip_attributes *common = kmip_attributes_new();
+    kmip_attributes *for_private = kmip_attributes_new();
+    kmip_attributes *for_public = kmip_attributes_new();
+    kmip_create_key_pair_request pair = KMIP_CREATE_KEY_PAIR_REQUEST_INIT;
+    OK(kmip_create_key_pair_request_set_algorithm(&pair, common, KMIP_CRYPTOGRAPHIC_ALGORITHM_RSA,
+                                                   2048, &error));
+    CHECK(kmip_attributes_add_usage(for_private, KMIP_CRYPTOGRAPHIC_USAGE_MASK_SIGN));
+    CHECK(kmip_attributes_add_usage(for_public, KMIP_CRYPTOGRAPHIC_USAGE_MASK_VERIFY));
+    pair.private_key_attributes = for_private;
+    pair.public_key_attributes = for_public;
+    CHECK(pair.common_attributes == common && kmip_attributes_count(common) == 2);
+    kmip_attributes *common_by_hand = kmip_attributes_new();
+    CHECK(kmip_attributes_add_enumeration(common_by_hand, KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM,
+                                          KMIP_CRYPTOGRAPHIC_ALGORITHM_RSA));
+    CHECK(kmip_attributes_add_integer(common_by_hand, KMIP_TAG_CRYPTOGRAPHIC_LENGTH, 2048));
+    kmip_create_key_pair_request pair_by_hand = KMIP_CREATE_KEY_PAIR_REQUEST_INIT;
+    pair_by_hand.common_attributes = common_by_hand;
+    pair_by_hand.private_key_attributes = for_private;
+    pair_by_hand.public_key_attributes = for_public;
+    shortcut_text = preview(client, KMIP_OPERATION_CREATE_KEY_PAIR, &pair);
+    hand_text = preview(client, KMIP_OPERATION_CREATE_KEY_PAIR, &pair_by_hand);
+    CHECK(strcmp(shortcut_text, hand_text) == 0);
+    free(shortcut_text);
+    free(hand_text);
+    kmip_attributes_free(common);
+    kmip_attributes_free(common_by_hand);
+    kmip_attributes_free(for_private);
+    kmip_attributes_free(for_public);
+
+    /* register(object): the object type is the object's. */
+    kmip_item *key = symmetric_key();
+    CHECK(kmip_item_object_type(key) == KMIP_OBJECT_TYPE_SYMMETRIC_KEY);
+    CHECK(kmip_item_object_type(NULL) == 0);
+    kmip_item *not_an_object = kmip_item_name("x");
+    CHECK(kmip_item_object_type(not_an_object) == 0);
+    kmip_attributes *named = kmip_attributes_new();
+    CHECK(kmip_attributes_add_name(named, "abi-registered", 0));
+    kmip_register_request registering = KMIP_REGISTER_REQUEST_INIT;
+    OK(kmip_register_request_set_object(&registering, named, key, &error));
+    CHECK(registering.object_type == KMIP_OBJECT_TYPE_SYMMETRIC_KEY);
+    CHECK(registering.object == key && registering.attributes == named);
+    kmip_register_request register_by_hand = KMIP_REGISTER_REQUEST_INIT;
+    register_by_hand.object_type = KMIP_OBJECT_TYPE_SYMMETRIC_KEY;
+    register_by_hand.attributes = named;
+    register_by_hand.object = key;
+    shortcut_text = preview(client, KMIP_OPERATION_REGISTER, &registering);
+    hand_text = preview(client, KMIP_OPERATION_REGISTER, &register_by_hand);
+    CHECK(strcmp(shortcut_text, hand_text) == 0);
+    free(shortcut_text);
+    free(hand_text);
+    /* Null attributes leave those the request had. */
+    OK(kmip_register_request_set_object(&registering, NULL, key, &error));
+    CHECK(registering.attributes == named);
+    CHECK(kmip_register_request_set_object(&registering, named, not_an_object, NULL) ==
+          KMIP_STATUS_INVALID_ARGUMENT);
+    CHECK(kmip_register_request_set_object(&registering, named, NULL, NULL) ==
+          KMIP_STATUS_INVALID_ARGUMENT);
+    kmip_attributes_free(named);
+    kmip_item_free(key);
+    kmip_item_free(not_an_object);
+
+    /* delete_attribute(id, tag) and get_attributes(id).attribute(tag): an Attribute
+     * Reference is the tag, as an enumeration. */
+    kmip_item *reference = kmip_item_attribute_reference(KMIP_TAG_STATE);
+    kmip_item *reference_by_hand =
+        kmip_item_enumeration(KMIP_TAG_ATTRIBUTE_REFERENCE, KMIP_TAG_STATE);
+    CHECK(same_item(reference, reference_by_hand));
+    kmip_item_free(reference);
+    kmip_item_free(reference_by_hand);
+    CHECK(kmip_item_attribute_reference(0x12345678) == NULL);
+
+    kmip_client_free(client);
+}
+
 int main(void)
 {
     test_names_and_statuses();
@@ -2298,6 +2458,7 @@ int main(void)
     test_profile_list_and_live_settings();
     test_unread_answer();
     test_structures_from_named_fields();
+    test_shortcuts();
     if (failures != 0) {
         fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;

@@ -1947,6 +1947,24 @@ mod docs_secrets_1 {
     }
 }
 
+/// `docs/shortcuts.md`, example 1.
+#[rustfmt::skip]
+mod docs_shortcuts_1 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        use kmipkit::spec::CryptographicUsageMask;
+
+        let created = client
+            .create_aes_key(256)                 // Create, Symmetric Key, AES, 256 bits
+            .name("backups")                     // + Name
+            .usage(CryptographicUsageMask::ENCRYPT | CryptographicUsageMask::DECRYPT)
+            .send()?;
+        Ok(())
+    }
+}
+
 /// `docs/vendors.md`, example 1.
 #[rustfmt::skip]
 mod docs_vendors_1 {

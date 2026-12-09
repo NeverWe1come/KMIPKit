@@ -16,14 +16,8 @@ from typing import Any
 
 from _common import run, unique_name
 
-from kmipkit import Attributes, Batch, BatchResults, Client, Id, Receipt
-from kmipkit.constants import (
-    BatchErrorContinuationOption,
-    CryptographicAlgorithm,
-    CryptographicUsageMask,
-    ObjectType,
-    Tag,
-)
+from kmipkit import Batch, BatchResults, Client, Id, Receipt
+from kmipkit.constants import BatchErrorContinuationOption, CryptographicUsageMask
 
 
 def outcome(results: BatchResults, receipt: Receipt[Any]) -> str:
@@ -34,21 +28,16 @@ def outcome(results: BatchResults, receipt: Receipt[Any]) -> str:
 
 def example(client: Client) -> None:
     # 1. Two requests, one message. Each method of a batch adds the request
-    #    of its operation and gives a receipt. The second names no object:
-    #    it acts on the one the first made.
+    #    of its operation and gives a receipt: the methods of the client, the
+    #    shortcuts among them. The second names no object: it acts on the
+    #    one the first made.
     batch = Batch()
-    created = batch.create(
-        object_type=ObjectType.SYMMETRIC_KEY,
-        attributes=Attributes()
-        .add_enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)
-        .add_integer(Tag.CRYPTOGRAPHIC_LENGTH, 256)
-        .add_name(unique_name("batch"))
-        .add_mask(
-            Tag.CRYPTOGRAPHIC_USAGE_MASK,
-            CryptographicUsageMask.ENCRYPT | CryptographicUsageMask.DECRYPT,
-        ),
+    created = batch.create_aes_key(
+        256,
+        name=unique_name("batch"),
+        usage=CryptographicUsageMask.ENCRYPT | CryptographicUsageMask.DECRYPT,
     )
-    fetched = batch.get(unique_identifier=Id.placeholder())
+    fetched = batch.get(Id.placeholder())
     results = client.send_batch(batch)
 
     # A receipt remembers the operation, so each answer has its own type.
@@ -61,8 +50,8 @@ def example(client: Client) -> None:
     #    error of that request alone. By default the server stops at the
     #    first failure; CONTINUE asks it to go on.
     batch = Batch(error_continuation=BatchErrorContinuationOption.CONTINUE)
-    destroyed = batch.destroy(unique_identifier=key)
-    fetched_again = batch.get(unique_identifier=key)
+    destroyed = batch.destroy(key)
+    fetched_again = batch.get(key)
     results = client.send_batch(batch)
 
     print(f"destroy: {outcome(results, destroyed)}")

@@ -7,7 +7,7 @@ An attribute is a value with the tag that says which attribute it is:
         .add_name("payments-2026")
         .add_enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)
         .add_integer(Tag.CRYPTOGRAPHIC_LENGTH, 256)
-        .add_mask(Tag.CRYPTOGRAPHIC_USAGE_MASK, CryptographicUsageMask.ENCRYPT)
+        .add_usage(CryptographicUsageMask.ENCRYPT | CryptographicUsageMask.DECRYPT)
     )
 
 The library checks each attribute against the specification (its type, and
@@ -40,7 +40,7 @@ def _lib() -> Any:
 class Attributes:
     """A list of attributes; each method that adds one returns the list."""
 
-    __slots__ = ("__weakref__", "_finalizer", "_handle")
+    __slots__ = ("__weakref__", "_as_they_are", "_finalizer", "_handle")
 
     def __init__(self, *items: Item) -> None:
         """An empty list, or one with copies of `items` (added with
@@ -50,6 +50,8 @@ class Attributes:
             raise MemoryError("no memory for a list of attributes")
         self._handle: int = handle
         self._finalizer = weakref.finalize(self, _lib().kmip_attributes_free, handle)
+        # The indexes of what `add_raw` added: a copy of the list keeps them so.
+        self._as_they_are: list[int] = []
         for item in items:
             self.add_item(item)
 
@@ -88,6 +90,15 @@ class Attributes:
         with `CryptographicUsageMask`...)."""
         bits = number(bits, c_uint32, "a mask")
         return self._added(_lib().kmip_attributes_add_mask(self._handle, _tag(tag), bits), tag)
+
+    def add_usage(self, bits: int) -> Attributes:
+        """The attribute *Cryptographic Usage Mask*: what the object may be
+        used for, `CryptographicUsageMask.ENCRYPT | CryptographicUsageMask.DECRYPT`
+        for example. Rust's `.usage(mask)` of a call; the same as
+        `add_mask(Tag.CRYPTOGRAPHIC_USAGE_MASK, bits)`."""
+        bits = number(bits, c_uint32, "a usage mask")
+        added = _lib().kmip_attributes_add_usage(self._handle, bits)
+        return self._added(added, Tag.CRYPTOGRAPHIC_USAGE_MASK)
 
     def add_long_integer(self, tag: int, value: int) -> Attributes:
         """An attribute whose value is a Long Integer."""
@@ -160,7 +171,23 @@ class Attributes:
         if not isinstance(item, Item):
             raise TypeError(f"an attribute is an Item, not {type(item).__name__}")
         clone = _lib().kmip_item_clone(item._handle)
-        return self._added(_lib().kmip_attributes_add_raw(self._handle, clone), item.tag)
+        added = self._added(_lib().kmip_attributes_add_raw(self._handle, clone), item.tag)
+        self._as_they_are.append(len(self) - 1)
+        return added
+
+    def _add_copies(self, other: Attributes) -> None:
+        """Adds a copy of every attribute of `other`, in its order; what it
+        has as it is (`add_raw`) stays so."""
+        c = _lib()
+        for index in range(len(other)):
+            clone = c.kmip_item_clone(c.kmip_attributes_at(other._handle, index))
+            if index in other._as_they_are:
+                self._as_they_are.append(len(self))
+                added = c.kmip_attributes_add_raw(self._handle, clone)
+            else:
+                added = c.kmip_attributes_add_item(self._handle, clone)
+            if not added:
+                raise ValueError("an attribute could not be copied")
 
     def __len__(self) -> int:
         count: int = _lib().kmip_attributes_count(self._handle)

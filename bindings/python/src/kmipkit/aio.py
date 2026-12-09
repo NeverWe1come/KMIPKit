@@ -2,7 +2,7 @@
 
     async with await AsyncPool.connect(options, 4) as pool:
         responses = await asyncio.gather(
-            *(pool.get(unique_identifier=id) for id in ids)
+            *(pool.get(id) for id in ids)
         )
 
 A request returns as soon as the library has read it; the answer arrives on

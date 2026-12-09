@@ -18,7 +18,9 @@ import (
 )
 
 // Connect, create a key, and close. Every value left at zero in Options is
-// the library's default.
+// the library's default. CreateAESKey is Rust's client.create_aes_key: the
+// same request as the request form, Create with its fields
+// (ExampleClient_Create).
 func ExampleConnect() {
 	client, err := kmipkit.Connect(&kmipkit.Options{
 		Host:            "kms.example.com",
@@ -31,11 +33,29 @@ func ExampleConnect() {
 	}
 	defer client.Close()
 
+	created, err := client.CreateAESKey(context.Background(), 256)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println("created", created.UniqueIdentifier)
+}
+
+// The request form: every field of the request, for what no shortcut
+// covers (here, ProtectionStorageMasks). Without that field, this request
+// is the one CreateAESKey(ctx, 256, WithName("backups")) sends.
+func ExampleClient_Create() {
+	client, err := kmipkit.Connect(&kmipkit.Options{Host: "kms.example.com", CAFile: "ca.pem"})
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer client.Close()
 	created, err := client.Create(context.Background(), &kmipkit.CreateRequest{
 		ObjectType: kmipkit.ObjectTypeSymmetricKey,
 		Attributes: kmipkit.NewAttributes().
 			Add(kmipkit.Enumeration(kmipkit.TagCryptographicAlgorithm, kmipkit.CryptographicAlgorithmAES)).
-			AddInteger(kmipkit.TagCryptographicLength, 256),
+			AddInteger(kmipkit.TagCryptographicLength, 256).
+			AddName("backups", kmipkit.NameTypeUninterpretedTextString),
+		ProtectionStorageMasks: []kmipkit.ProtectionStorageMask{kmipkit.ProtectionStorageMaskSoftware},
 	})
 	if err != nil {
 		log.Fatal(err)
@@ -43,26 +63,113 @@ func ExampleConnect() {
 	fmt.Println("created", created.UniqueIdentifier)
 }
 
+// A key with a name and what it may be used for: Rust's
+// client.create_aes_key(256).name("backups").usage(ENCRYPT | DECRYPT).
+func ExampleClient_CreateAESKey() {
+	client, err := kmipkit.Connect(&kmipkit.Options{Host: "kms.example.com", CAFile: "ca.pem"})
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer client.Close()
+	created, err := client.CreateAESKey(context.Background(), 256,
+		kmipkit.WithName("backups"),
+		kmipkit.WithUsage(kmipkit.CryptographicUsageMaskEncrypt|kmipkit.CryptographicUsageMaskDecrypt))
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println("created", created.UniqueIdentifier)
+}
+
+// The request a shortcut builds is a request as any other: its fields can
+// be read and changed, and it is sent, batched, validated and previewed.
+// The algorithm and the length come first, then the options in their
+// order.
+func ExampleNewAESKeyRequest() {
+	request := kmipkit.NewAESKeyRequest(256,
+		kmipkit.WithName("backups"),
+		kmipkit.WithUsage(kmipkit.CryptographicUsageMaskEncrypt|kmipkit.CryptographicUsageMaskDecrypt))
+	fmt.Println(request.ObjectType)
+	fmt.Println(request.Attributes)
+	// Output:
+	// Symmetric Key
+	// CryptographicAlgorithm: AES
+	// CryptographicLength: 256
+	// Name: backups
+	// CryptographicUsageMask: Encrypt Decrypt
+}
+
+// A key pair whose private key signs and whose public key verifies; then a
+// signature and its check.
+func ExampleNewCreateKeyPairRequest() {
+	client, err := kmipkit.Connect(&kmipkit.Options{Host: "kms.example.com", CAFile: "ca.pem"})
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer client.Close()
+	ctx := context.Background()
+	pair, err := client.CreateKeyPair(ctx, kmipkit.NewCreateKeyPairRequest(kmipkit.CryptographicAlgorithmRSA, 2048,
+		kmipkit.WithName("signer"),
+		kmipkit.WithKeyPairUsage(kmipkit.CryptographicUsageMaskSign, kmipkit.CryptographicUsageMaskVerify)))
+	if err != nil {
+		log.Fatal(err)
+	}
+	pss := kmipkit.WithParameters(kmipkit.CryptographicParameters{
+		PaddingMethod:    kmipkit.PaddingMethodPSS,
+		HashingAlgorithm: kmipkit.HashingAlgorithmSHA256,
+	}.Item())
+	document := []byte("the contract")
+	signed, err := client.Sign(ctx, kmipkit.NewSignRequest(pair.PrivateKeyUniqueIdentifier, document, pss))
+	if err != nil {
+		log.Fatal(err)
+	}
+	verified, err := client.SignatureVerify(ctx,
+		kmipkit.NewSignatureVerifyRequest(pair.PublicKeyUniqueIdentifier, document, signed.SignatureData, pss))
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(verified.ValidityIndicator)
+}
+
+// Find objects by name: Rust's client.locate().name("backups").
+func ExampleNewLocateRequest() {
+	client, err := kmipkit.Connect(&kmipkit.Options{Host: "kms.example.com", CAFile: "ca.pem"})
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer client.Close()
+	found, err := client.Locate(context.Background(),
+		kmipkit.NewLocateRequest(kmipkit.WithName("backups"), kmipkit.WithMaximumItems(10)))
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(found.UniqueIdentifiers)
+}
+
 // Encrypt with a key that stays on the server. The response's Data is
-// the ciphertext; with GCM, the IV and the tag come back too.
+// the ciphertext; with GCM, the IV and the tag come back too, and Decrypt
+// takes them back.
 func ExampleClient_Encrypt() {
 	client, err := kmipkit.Connect(&kmipkit.Options{Host: "kms.example.com", CAFile: "ca.pem"})
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer client.Close()
-	encrypted, err := client.Encrypt(context.Background(), &kmipkit.EncryptRequest{
-		UniqueIdentifier: kmipkit.TextID("a-key-id"),
-		CryptographicParameters: kmipkit.CryptographicParameters{
-			BlockCipherMode:        kmipkit.BlockCipherModeGCM,
-			CryptographicAlgorithm: kmipkit.CryptographicAlgorithmAES,
-		}.Item(),
-		Data: kmipkit.DataBytes([]byte("the invoice of March")),
-	})
+	ctx := context.Background()
+	key := kmipkit.TextID("a-key-id")
+	gcm := kmipkit.WithParameters(kmipkit.CryptographicParameters{
+		BlockCipherMode:        kmipkit.BlockCipherModeGCM,
+		CryptographicAlgorithm: kmipkit.CryptographicAlgorithmAES,
+	}.Item())
+	encrypted, err := client.Encrypt(ctx, kmipkit.NewEncryptRequest(key, []byte("the invoice of March"), gcm))
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Println(len(encrypted.Data), len(encrypted.IVCounterNonce), len(encrypted.AuthenticatedEncryptionTag))
+	decrypted, err := client.Decrypt(ctx, kmipkit.NewDecryptRequest(key, encrypted.Data, gcm,
+		kmipkit.WithIV(encrypted.IVCounterNonce), kmipkit.WithTag(encrypted.AuthenticatedEncryptionTag)))
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(string(decrypted.Data))
 }
 
 // A pool lends connections to goroutines; its methods named after
@@ -79,7 +186,7 @@ func ExampleNewPool() {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if _, err := pool.Get(context.Background(), &kmipkit.GetRequest{UniqueIdentifier: kmipkit.TextID(id)}); err != nil {
+			if _, err := pool.Get(context.Background(), kmipkit.NewGetRequest(kmipkit.TextID(id))); err != nil {
 				log.Print(err)
 			}
 		}()
@@ -115,15 +222,8 @@ func ExampleBatch() {
 	defer client.Close()
 	batch := kmipkit.NewBatch()
 	var created kmipkit.CreateResponse
-	create := batch.Add(&kmipkit.CreateRequest{
-		ObjectType: kmipkit.ObjectTypeSymmetricKey,
-		Attributes: kmipkit.NewAttributes().
-			Add(kmipkit.Enumeration(kmipkit.TagCryptographicAlgorithm, kmipkit.CryptographicAlgorithmAES)).
-			AddInteger(kmipkit.TagCryptographicLength, 256),
-	}, &created)
-	activate := batch.Add(&kmipkit.ActivateRequest{
-		UniqueIdentifier: kmipkit.PlaceholderID(kmipkit.UniqueIdentifierIDPlaceholder),
-	}, nil)
+	create := batch.Add(kmipkit.NewAESKeyRequest(256), &created)
+	activate := batch.Add(kmipkit.NewActivateRequest(kmipkit.PlaceholderID(kmipkit.UniqueIdentifierIDPlaceholder)), nil)
 	results, err := client.SendBatch(context.Background(), batch)
 	if err != nil {
 		log.Fatal(err)

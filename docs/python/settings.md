@@ -264,11 +264,7 @@ version is agreed once, when the connection opens. No profile sets
 <!-- python-example: bindings/python/tests/guide.py#call-settings -->
 ```python
 # This request writes its masks as numbers; the connection's others stay.
-created = client.create(
-    object_type=ObjectType.SYMMETRIC_KEY,
-    attributes=attributes,
-    call=Call(mask_names=MaskNames.NUMBER),
-)
+created = client.create_aes_key(256, usage=usage, call=Call(mask_names=MaskNames.NUMBER))
 ```
 
 A call that keeps it while the connection does not, and what it prints:

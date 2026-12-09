@@ -43,6 +43,16 @@ impl kmip_attributes {
             .collect::<Result<_, _>>()?)
     }
 
+    /// Puts `items` before the attributes already in the list: those a
+    /// shortcut fills come first, as in Rust (`shortcuts.rs`).
+    pub(crate) fn put_first(&mut self, items: Vec<Ttlv>) {
+        let count = items.len();
+        self.items.splice(0..0, items);
+        for position in &mut self.as_they_are {
+            *position += count;
+        }
+    }
+
     /// The list of what the Rust API returned, in `version`.
     pub(crate) fn of(attributes: &[Attribute], version: Version) -> Result<Self, Failure> {
         let attributes = attributes.iter();
@@ -125,6 +135,22 @@ pub unsafe extern "C" fn kmip_attributes_add_mask(
     bits: u32,
 ) -> bool {
     add(attributes, tag, Value::Integer(bits.cast_signed()))
+}
+
+/// Adds the attribute *Cryptographic Usage Mask*: what the new object may
+/// be used for, the `KMIP_CRYPTOGRAPHIC_USAGE_MASK_*` it is given joined
+/// with `|` (`ENCRYPT` and `DECRYPT`, for example). Rust's `.usage(mask)`
+/// of a call (docs/shortcuts.md). False only if the list is null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_attributes_add_usage(
+    attributes: *mut kmip_attributes,
+    bits: u32,
+) -> bool {
+    add(
+        attributes,
+        Tag::CryptographicUsageMask.value(),
+        Value::Integer(bits.cast_signed()),
+    )
 }
 
 /// Adds an attribute whose value is a Long Integer.

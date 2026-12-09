@@ -35,5 +35,6 @@ pub mod item;
 pub mod memory;
 pub mod operations;
 pub mod serve;
+pub mod shortcuts;
 pub mod status;
 pub mod structures;

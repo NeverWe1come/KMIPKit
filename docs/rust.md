@@ -297,6 +297,7 @@ against any KMIP server.
 | Every setting, its default and when to change it | [configuration.md](configuration.md) |
 | What happens when a connection is lost; what is sent again; pools | [connections.md](connections.md) |
 | Every operation and its call | [rust/operations.md](rust/operations.md) |
+| The shortcuts (`create_aes_key`, `.name`, `.usage`...), what each fills, and how each is written in C, Java, Python and Go | [shortcuts.md](shortcuts.md) |
 | Every kind of error, its cause and what to do | [diagnostics.md](diagnostics.md#0-the-kind-of-error), [rust/errors.md](rust/errors.md) |
 | Threads, closing, lifetimes, cancelling | [rust/safety.md](rust/safety.md) |
 | Secrets in memory and in logs | [secrets.md](secrets.md) |

@@ -64,7 +64,8 @@ coordinates and the package do not change.
 Everything else, in a MINOR release while the version is 0.x: the names of classes and methods,
 what a setter takes, the components of a response record, the kinds of
 error. The shape (a request class with fluent setters per operation, a
-method per operation, a response record, one `KmipException` with a kind)
+method per operation, a response record, one `KmipException` with a kind;
+the shortcuts, named as the Rust client's calls, that build those requests)
 is what the examples and the other four languages are built on; that is a
 reason to expect it to stay, not a promise.
 
@@ -87,6 +88,7 @@ draft, and will follow the standard if it changes.
 | A kind of error | `ErrorKind` is a Java `enum`. A kind of a newer native library that this jar does not know is read as `INTERNAL`. A `switch` over `kind()` with a `default` keeps compiling when a jar adds a constant; one without needs a new case. |
 | An event of the trace | A kind of a newer native library is `EventKind.OTHER`, with its `text()`. |
 | A setting | A new setter of `ClientOptions`. A setting not set is the library's default. |
+| A [shortcut](shortcuts.md) or a method of one | Nothing: a start is a new method of `Shortcuts` and `AsyncShortcuts`, which no class outside the binding can implement (they are sealed), and a refinement a new method of its class. |
 
 ```java
 static String advice(KmipException error) {

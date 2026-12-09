@@ -26,10 +26,7 @@ class CertificateAttributes:
         subject = Cosmian.CertificateAttributes(
             subject_cn="backup-signer", subject_o="Example", subject_c="ES"
         )
-        client.certify(
-            unique_identifier=public_key,
-            attributes=Attributes().add_item(subject.to_item()),
-        )
+        client.certify(public_key, attributes=Attributes().add_item(subject.to_item()))
 
     The standard way, one attribute per field
     (`Attributes().add_text(Tag.CERTIFICATE_SUBJECT_CN, ...)`), is what KMIP

@@ -28,44 +28,41 @@ state; the server does, and not every server follows the rule (Cosmian KMS
 5.30.0 destroys an Active key).
 
 ```python
-from kmipkit import Attributes, RevocationReason
-from kmipkit.constants import (
-    CryptographicAlgorithm,
-    CryptographicUsageMask,
-    ObjectType,
-    RevocationReasonCode,
-    Tag,
-)
+from kmipkit import RevocationReason
+from kmipkit.constants import CryptographicUsageMask, RevocationReasonCode
 
 # Create: the server makes the key; it never has to leave the server.
-attributes = (
-    Attributes()
-    .add_enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)
-    .add_integer(Tag.CRYPTOGRAPHIC_LENGTH, 256)
-    .add_name("payments-2026")
-    .add_mask(
-        Tag.CRYPTOGRAPHIC_USAGE_MASK,
-        CryptographicUsageMask.ENCRYPT | CryptographicUsageMask.DECRYPT,
-    )
+# Rust: client.create_aes_key(256).name("payments-2026").usage(ENCRYPT | DECRYPT)
+created = client.create_aes_key(
+    256,
+    name="payments-2026",
+    usage=CryptographicUsageMask.ENCRYPT | CryptographicUsageMask.DECRYPT,
 )
-created = client.create(object_type=ObjectType.SYMMETRIC_KEY, attributes=attributes)
 key_id = created.unique_identifier
 
-client.activate(unique_identifier=key_id)               # usable from now on
+client.activate(key_id)                                  # usable from now on
 
 # Rotate: a new key with the same attributes; the server links the two.
-rotated = client.re_key(unique_identifier=key_id).unique_identifier
+rotated = client.re_key(key_id).unique_identifier
 
 # Retire: revoke says why, then destroy.
 reason = RevocationReason(RevocationReasonCode.CESSATION_OF_OPERATION, "the contract ended")
-client.revoke(unique_identifier=key_id, revocation_reason=reason.to_item())
-client.destroy(unique_identifier=key_id)
+client.revoke(key_id, reason.to_item())
+client.destroy(key_id)
 ```
 
+- Each call is a shortcut of the Rust client, with its name and its
+  arguments ([shortcuts](shortcuts.md)): `create_aes_key` is a *Create* of
+  a *Symmetric Key* whose attributes are *Cryptographic Algorithm* AES,
+  *Cryptographic Length*, then the *Name* and the *Cryptographic Usage
+  Mask*. `create_symmetric_key(algorithm, length)` is the same for any
+  algorithm, and `create(object_type, attributes=...)` takes the
+  attributes as a list ([how lists are built](requests.md#attributes)).
 - The usage mask says what the key may do; the server refuses the rest.
-- `create_key_pair` makes a private and a public key at once, with
-  `common_attributes`, `private_key_attributes` and
-  `public_key_attributes` ([certificates](#certificates)).
+- `create_key_pair(algorithm, length, usage=(private, public))` makes a
+  private and a public key at once; `common_attributes`,
+  `private_key_attributes` and `public_key_attributes` add to what each
+  gets ([certificates](#certificates)).
 - `deactivate`, `archive`, `recover`, `obliterate` and the other operations
   of a key's life are methods too ([every operation](operations.md)).
 - A *Create* whose answer was lost may have made the key, so it is never
@@ -79,12 +76,11 @@ Attributes are given to *Create* and *Register* as an `Attributes` list
 are read and changed one by one, each attribute an `Item`:
 
 ```python
-from kmipkit import Item
+from kmipkit import Item, Name
 from kmipkit.constants import State, Tag
 
 # Read some, by tag; without any, the server returns them all.
-wanted = [Item.enumeration(Tag.ATTRIBUTE_REFERENCE, Tag.STATE)]
-read = client.get_attributes(unique_identifier=key, attribute_references=wanted)
+read = client.get_attributes(key, attribute_references=[Tag.STATE])
 state = read.attributes.get(Tag.STATE)
 if state is not None and state.get_enumeration() == State.ACTIVE:
     print("in use")
@@ -92,20 +88,23 @@ if state is not None and state.get_enumeration() == State.ACTIVE:
 names = client.get_attribute_list(unique_identifier=key)   # which attributes it has
 
 # Change: set (add or replace), add one more, modify, delete.
-client.set_attribute(unique_identifier=key, new_attribute=Item.text(Tag.OBJECT_GROUP, "finance"))
-client.add_attribute(unique_identifier=key, new_attribute=Item.text(Tag.OBJECT_GROUP, "audit"))
+client.set_attribute(key, Item.text(Tag.OBJECT_GROUP, "finance"))
+client.add_attribute(key, Name("payments-current").to_item())
+client.add_attribute(key, Item.text(Tag.OBJECT_GROUP, "audit"))
 client.modify_attribute(
-    unique_identifier=key,
-    current_attribute=Item.text(Tag.OBJECT_GROUP, "audit"),
-    new_attribute=Item.text(Tag.OBJECT_GROUP, "audit-2026"),
+    key,
+    Item.text(Tag.OBJECT_GROUP, "audit-2026"),
+    current_attribute=Item.text(Tag.OBJECT_GROUP, "audit"),  # Rust: .replacing(...)
 )
-client.delete_attribute(
-    unique_identifier=key, current_attribute=Item.text(Tag.OBJECT_GROUP, "audit-2026")
-)
+client.delete_attribute(key, current_attribute=Item.text(Tag.OBJECT_GROUP, "audit-2026"))
+client.delete_attribute(key, Tag.CONTACT_INFORMATION)       # every value of an attribute, by tag
 ```
 
-An *Attribute Reference* is an `Item.enumeration` whose value is the tag of
-the attribute. A server may refuse to change the attributes it manages
+An *Attribute Reference*, what `attribute_references` and
+`attribute_reference` hold, is the tag of a standard attribute
+(`Tag.STATE`), which the method turns into the reference, or an item
+(`Item.enumeration(Tag.ATTRIBUTE_REFERENCE, Tag.STATE)` is the same; a
+vendor's attribute is a structure). A server may refuse to change the attributes it manages
 itself (*State*, *Unique Identifier*): that is a `ServerError`.
 
 ## Locate
@@ -125,7 +124,7 @@ found = client.locate(
 )
 for identifier in found.unique_identifiers or ():
     print(identifier)
-by_name = client.locate(attributes=Attributes().add_name("payments-2026")).unique_identifiers
+by_name = client.locate(name="payments-2026").unique_identifiers   # Rust: .locate().name(...)
 ```
 
 `maximum_items` and `offset_items` page through many results;
@@ -134,25 +133,24 @@ by_name = client.locate(attributes=Attributes().add_name("payments-2026")).uniqu
 ## Getting keys in and out
 
 **Bringing a key in** is *Register*, with the object as an `Item`.
-`SymmetricKey` and its `KeyBlock` build it from named fields:
+`SymmetricKey` and its `KeyBlock` build it from named fields, and
+`register` reads its *Object Type* from it, as Rust's
+`client.register(object)` does:
 
 ```python
-from kmipkit import Attributes, KeyBlock, SymmetricKey
-from kmipkit.constants import CryptographicAlgorithm, KeyFormatType, ObjectType
+from kmipkit import KeyBlock, SymmetricKey
+from kmipkit.constants import CryptographicAlgorithm, KeyFormatType
 
 material = bytearray(32)  # the key, from wherever it comes
 block = KeyBlock(KeyFormatType.RAW, material, CryptographicAlgorithm.AES, 256)
 symmetric_key = SymmetricKey(block).to_item()
 material[:] = bytes(len(material))  # the item has its own copy; erase this one
-registered = client.register(
-    object_type=ObjectType.SYMMETRIC_KEY,
-    object=symmetric_key,
-    attributes=Attributes().add_name("imported-key"),
-)
+registered = client.register(symmetric_key, name="imported-key")
 ```
 
-The other objects of *Register* are built the same way, each with its
-`ObjectType`:
+The other objects of *Register* are built the same way; `register` reads
+the `ObjectType` of each, and `object_type=` says it for an item that is
+not one of them:
 
 | Object | Built with | Usually |
 |---|---|---|
@@ -171,7 +169,7 @@ the object whatever format the server sent it in. A server gives a key out
 like this only if it is extractable and not sensitive.
 
 ```python
-got = client.get(unique_identifier=key)
+got = client.get(key)
 key_material = got.object.key_bytes(client.version)   # bytes, in Python's memory
 ```
 
@@ -203,7 +201,7 @@ specification = Item.structure(
     ),
     Item.enumeration(Tag.ENCODING_OPTION, EncodingOption.NO_ENCODING),
 )
-wrapped = client.get(unique_identifier=key, key_wrapping_specification=specification)
+wrapped = client.get(key, key_wrapping_specification=specification)   # Rust: .wrapped_with(...)
 block = wrapped.object.child(Tag.KEY_BLOCK)
 value = block.child(Tag.KEY_VALUE) if block is not None else None
 wrapped_bytes = value.get_bytes() if value is not None else None   # 40 bytes for a 256-bit key
@@ -224,25 +222,22 @@ public key with *Certify*:
 from kmipkit import Attributes
 from kmipkit.constants import CertificateType, CryptographicAlgorithm, CryptographicUsageMask, Tag
 
+# Rust: client.create_key_pair(Rsa, 2048).usage(SIGN | CERTIFICATE_SIGN, VERIFY)
 pair = client.create_key_pair(
-    common_attributes=Attributes()
-    .add_enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.RSA)
-    .add_integer(Tag.CRYPTOGRAPHIC_LENGTH, 2048),
-    private_key_attributes=Attributes().add_mask(
-        Tag.CRYPTOGRAPHIC_USAGE_MASK,
+    CryptographicAlgorithm.RSA,
+    2048,
+    usage=(
         CryptographicUsageMask.SIGN | CryptographicUsageMask.CERTIFICATE_SIGN,
-    ),
-    public_key_attributes=Attributes().add_mask(
-        Tag.CRYPTOGRAPHIC_USAGE_MASK, CryptographicUsageMask.VERIFY
+        CryptographicUsageMask.VERIFY,
     ),
 )
 certified = client.certify(
-    unique_identifier=pair.public_key_unique_identifier,
+    pair.public_key_unique_identifier,
     attributes=Attributes()
     .add_enumeration(Tag.CERTIFICATE_TYPE, CertificateType.X_509)
     .add_text(Tag.CERTIFICATE_SUBJECT_CN, "payments.example.com"),
 )
-got = client.get(unique_identifier=certified.unique_identifier)
+got = client.get(certified.unique_identifier)
 value = got.object.child(Tag.CERTIFICATE_VALUE)
 der = value.get_bytes() if value is not None else None   # the certificate, in DER
 ```

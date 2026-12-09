@@ -1,6 +1,9 @@
 # 0019. The C ABI: a function per operation, generated from the Rust source
 
-**Status:** Accepted · 2026-12-08
+**Status:** Accepted · 2026-12-08. Amended by
+[0028](0028-shortcuts-in-every-binding.md) (the fluent conveniences of
+Rust in every binding, and in C those that fill more than their
+arguments).
 
 ## Context
 

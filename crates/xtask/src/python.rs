@@ -218,6 +218,315 @@ const PYTHON_KEYWORDS: &[&str] = &[
     "with", "yield",
 ];
 
+/// A parameter of a method of the operations that is not a field of its
+/// request: name, annotation, and default (empty: none, it is required).
+struct Parameter {
+    name: &'static str,
+    annotation: &'static str,
+    default: &'static str,
+}
+
+/// `name=`: Rust's `.name(text)`.
+const NAME: Parameter = Parameter {
+    name: "name",
+    annotation: "str | None",
+    default: "None",
+};
+
+/// `usage=`: Rust's `.usage(mask)`.
+const USAGE: Parameter = Parameter {
+    name: "usage",
+    annotation: "int | None",
+    default: "None",
+};
+
+/// A shortcut of the Rust client as a method of the operations (decision
+/// 0028 of docs/decisions; the list is docs/shortcuts.md): the method of an operation takes the
+/// arguments of Rust's call in its order, positional or keyword, and the
+/// other fields as keywords, as every method does; `name=` and `usage=`
+/// stand for Rust's `.name` and `.usage`. What a shortcut fills is
+/// computed by `_shortcuts.py`, written by hand.
+struct Shortcut {
+    /// The method: the operation's own (`create`), or one more
+    /// (`create_aes_key`).
+    method: &'static str,
+    /// The operation whose request it builds (its snake name).
+    operation: &'static str,
+    /// Rust's call, which its documentation names.
+    rust: &'static str,
+    /// What its documentation says besides.
+    doc: &'static [&'static str],
+    /// Its first parameters, which are not fields (`algorithm`, `length`).
+    leading: &'static [Parameter],
+    /// The fields Rust's call takes, in its order.
+    positional: &'static [&'static str],
+    /// Its last parameters, keyword only, which are not fields.
+    trailing: &'static [Parameter],
+    /// The fields it takes with another type than the request has.
+    accepts: &'static [(&'static str, &'static str)],
+    /// The fields the request gets from an expression instead of from the
+    /// parameter of the same name.
+    fills: &'static [(&'static str, &'static str)],
+    /// The fields it does not take: their value is the expression `fills`
+    /// gives.
+    hidden: &'static [&'static str],
+}
+
+const ID: &[&str] = &["unique_identifier"];
+const ID_DATA: &[&str] = &["unique_identifier", "data"];
+const ID_ATTRIBUTE: &[&str] = &["unique_identifier", "new_attribute"];
+const NAME_ONLY: &[(&str, &str)] =
+    &[("attributes", "_shortcuts.attributes(attributes, name=name)")];
+const NAME_AND_USAGE: &[(&str, &str)] = &[(
+    "attributes",
+    "_shortcuts.attributes(attributes, name=name, usage=usage)",
+)];
+const NAME_DOC: &[&str] = &["`name=` is Rust's `.name(text)`: a *Name*, before the `attributes`."];
+const NAME_AND_USAGE_DOC: &[&str] = &[
+    "`name=` and `usage=` are Rust's `.name(text)` and `.usage(mask)`: a *Name*",
+    "and a *Cryptographic Usage Mask*, in that order, before the `attributes`.",
+];
+
+/// A shortcut that only takes the arguments of Rust's call positionally.
+const fn plain(
+    operation: &'static str,
+    rust: &'static str,
+    positional: &'static [&'static str],
+) -> Shortcut {
+    Shortcut {
+        method: operation,
+        operation,
+        rust,
+        doc: &[],
+        leading: &[],
+        positional,
+        trailing: &[],
+        accepts: &[],
+        fills: &[],
+        hidden: &[],
+    }
+}
+
+/// The 24 starts of docs/shortcuts.md, marked "all".
+const SHORTCUTS: &[Shortcut] = &[
+    Shortcut {
+        doc: NAME_AND_USAGE_DOC,
+        trailing: &[NAME, USAGE],
+        fills: NAME_AND_USAGE,
+        ..plain("create", "client.create(object_type)", &["object_type"])
+    },
+    Shortcut {
+        method: "create_symmetric_key",
+        doc: &[
+            "A *Create* of a *Symmetric Key* whose attributes start with *Cryptographic",
+            "Algorithm* `algorithm` and *Cryptographic Length* `length`, in bits.",
+            "`name=` and `usage=` are Rust's `.name(text)` and `.usage(mask)`: a *Name*",
+            "and a *Cryptographic Usage Mask*, in that order, after them and before",
+            "the `attributes`.",
+        ],
+        leading: &[
+            Parameter {
+                name: "algorithm",
+                annotation: "int",
+                default: "",
+            },
+            Parameter {
+                name: "length",
+                annotation: "int",
+                default: "",
+            },
+        ],
+        trailing: &[NAME, USAGE],
+        fills: &[
+            ("object_type", "ObjectType.SYMMETRIC_KEY"),
+            (
+                "attributes",
+                "_shortcuts.attributes(attributes, algorithm=algorithm, length=length, name=name, usage=usage)",
+            ),
+        ],
+        hidden: &["object_type"],
+        ..plain(
+            "create",
+            "client.create_symmetric_key(algorithm, length)",
+            &[],
+        )
+    },
+    Shortcut {
+        method: "create_aes_key",
+        doc: &[
+            "`create_symmetric_key` with *AES*: `length` is 128, 192 or 256.",
+            "`name=` and `usage=` are Rust's `.name(text)` and `.usage(mask)`.",
+        ],
+        leading: &[Parameter {
+            name: "length",
+            annotation: "int",
+            default: "",
+        }],
+        trailing: &[NAME, USAGE],
+        fills: &[
+            ("object_type", "ObjectType.SYMMETRIC_KEY"),
+            (
+                "attributes",
+                "_shortcuts.attributes(attributes, algorithm=CryptographicAlgorithm.AES, length=length, name=name, usage=usage)",
+            ),
+        ],
+        hidden: &["object_type"],
+        ..plain("create", "client.create_aes_key(length)", &[])
+    },
+    Shortcut {
+        doc: &[
+            "`algorithm` and `length` start the `common_attributes`, then `name=`",
+            "(Rust's `.name(text)`); `usage=(private, public)` is Rust's",
+            "`.usage(private, public)`: a *Cryptographic Usage Mask* first in the",
+            "`private_key_attributes` and one in the `public_key_attributes`.",
+        ],
+        leading: &[
+            Parameter {
+                name: "algorithm",
+                annotation: "int | None",
+                default: "None",
+            },
+            Parameter {
+                name: "length",
+                annotation: "int | None",
+                default: "None",
+            },
+        ],
+        trailing: &[
+            NAME,
+            Parameter {
+                name: "usage",
+                annotation: "tuple[int, int] | None",
+                default: "None",
+            },
+        ],
+        fills: &[
+            (
+                "common_attributes",
+                "_shortcuts.attributes(common_attributes, algorithm=algorithm, length=length, name=name)",
+            ),
+            (
+                "private_key_attributes",
+                "_shortcuts.attributes(private_key_attributes, usage=_shortcuts.usage_of(usage, 0))",
+            ),
+            (
+                "public_key_attributes",
+                "_shortcuts.attributes(public_key_attributes, usage=_shortcuts.usage_of(usage, 1))",
+            ),
+        ],
+        ..plain(
+            "create_key_pair",
+            "client.create_key_pair(algorithm, length)",
+            &[],
+        )
+    },
+    Shortcut {
+        doc: &[
+            "Without `object_type`, the *Object Type* is that of `object` (a",
+            "*Symmetric Key* is of type *Symmetric Key*). `name=` and `usage=` are",
+            "Rust's `.name(text)` and `.usage(mask)`: a *Name* and a *Cryptographic",
+            "Usage Mask*, in that order, before the `attributes`.",
+        ],
+        trailing: &[NAME, USAGE],
+        fills: &[
+            ("object_type", "_shortcuts.object_type(object_type, object)"),
+            (
+                "attributes",
+                "_shortcuts.attributes(attributes, name=name, usage=usage)",
+            ),
+        ],
+        ..plain("register", "client.register(object)", &["object"])
+    },
+    Shortcut {
+        doc: NAME_DOC,
+        trailing: &[NAME],
+        fills: NAME_ONLY,
+        ..plain("locate", "client.locate()", &[])
+    },
+    plain("get", "client.get(id)", ID),
+    Shortcut {
+        doc: &[
+            "Each of `attribute_references` is an *Attribute Reference*, or the tag of",
+            "a standard attribute (`Tag.STATE`): Rust's `.attribute(tag)`.",
+        ],
+        accepts: &[("attribute_references", "Sequence[Item | int] | None")],
+        fills: &[(
+            "attribute_references",
+            "_shortcuts.references(attribute_references)",
+        )],
+        ..plain("get_attributes", "client.get_attributes(id)", ID)
+    },
+    plain("activate", "client.activate(id)", ID),
+    plain(
+        "revoke",
+        "client.revoke(id, reason)",
+        &["unique_identifier", "revocation_reason"],
+    ),
+    plain("destroy", "client.destroy(id)", ID),
+    plain(
+        "add_attribute",
+        "client.add_attribute(id, attribute)",
+        ID_ATTRIBUTE,
+    ),
+    plain(
+        "set_attribute",
+        "client.set_attribute(id, attribute)",
+        ID_ATTRIBUTE,
+    ),
+    plain(
+        "modify_attribute",
+        "client.modify_attribute(id, attribute)",
+        ID_ATTRIBUTE,
+    ),
+    Shortcut {
+        doc: &[
+            "`attribute_reference` is an *Attribute Reference*, or the tag of a",
+            "standard attribute (`Tag.STATE`).",
+        ],
+        accepts: &[("attribute_reference", "Item | int | None")],
+        fills: &[(
+            "attribute_reference",
+            "_shortcuts.reference(attribute_reference)",
+        )],
+        ..plain(
+            "delete_attribute",
+            "client.delete_attribute(id, tag)",
+            &["unique_identifier", "attribute_reference"],
+        )
+    },
+    Shortcut {
+        doc: NAME_DOC,
+        trailing: &[NAME],
+        fills: NAME_ONLY,
+        ..plain("re_key", "client.re_key(id)", ID)
+    },
+    plain(
+        "re_key_key_pair",
+        "client.re_key_key_pair(private_key_id)",
+        &["private_key_unique_identifier"],
+    ),
+    Shortcut {
+        doc: NAME_DOC,
+        trailing: &[NAME],
+        fills: NAME_ONLY,
+        ..plain("certify", "client.certify(id)", ID)
+    },
+    plain("encrypt", "client.encrypt(id, data)", ID_DATA),
+    plain("decrypt", "client.decrypt(id, data)", ID_DATA),
+    plain("sign", "client.sign(id, data)", ID_DATA),
+    plain(
+        "signature_verify",
+        "client.signature_verify(id, data, signature)",
+        &["unique_identifier", "data", "signature_data"],
+    ),
+    plain("mac", "client.mac(id, data)", ID_DATA),
+    plain(
+        "mac_verify",
+        "client.mac_verify(id, data, mac)",
+        &["unique_identifier", "data", "mac_data"],
+    ),
+];
+
 /// An operation of the ABI: its number and names, and its two structures.
 struct Operation {
     /// `Operation.CREATE`.
@@ -1026,6 +1335,10 @@ fn operations_module(operations: &[Operation]) -> Result<String, String> {
          specification (`CreateRequest`); the response the server gives is another\n\
          (`CreateResponse`). A client sends any request with `send`, or an operation\n\
          with its method: `client.create(object_type=..., attributes=...)`.\n\n\
+         The methods of the operations the Rust client has a shortcut for take the\n\
+         arguments of Rust's call in its order (`client.encrypt(key, data)`) and fill\n\
+         what it fills (`name=`, `usage=`); `create_symmetric_key` and\n\
+         `create_aes_key` are two more (docs/python/shortcuts.md).\n\n\
          Generated from the C ABI, which is generated from the Rust declarations of\n\
          the payloads (`kmipkit::protocol::operations`): the same fields, names and\n\
          documentation.\n\"\"\"\n\n\
@@ -1034,10 +1347,10 @@ fn operations_module(operations: &[Operation]) -> Result<String, String> {
          from collections.abc import Sequence\n\
          from dataclasses import dataclass, field\n\
          from typing import Any, ClassVar, TypeVar\n\n\
-         from . import _ffi\n\
+         from . import _ffi, _shortcuts\n\
          from ._core import Bytes, Call, DataSource, Id, Receipt, Request, Response\n\
          from .attributes import Attributes\n\
-         from .constants import Operation\n\
+         from .constants import CryptographicAlgorithm, ObjectType, Operation\n\
          from .item import Item\n\n\
          _R = TypeVar(\"_R\", bound=Response)\n\n"
     );
@@ -1124,48 +1437,32 @@ fn operations_module(operations: &[Operation]) -> Result<String, String> {
             );
         }
         for operation in operations {
-            let method = operation_method(&operation.snake);
-            if CLIENT_METHODS.contains(&method.as_str()) {
-                return Err(format!(
-                    "the operation {} would be the method `{method}` of the client",
-                    operation.variant
-                ));
+            let own = operation_method(&operation.snake);
+            let mut methods = vec![(own.clone(), None)];
+            for shortcut in SHORTCUTS.iter().filter(|s| s.operation == operation.snake) {
+                if shortcut.method == own {
+                    methods[0].1 = Some(shortcut);
+                } else {
+                    methods.push((shortcut.method.to_string(), Some(shortcut)));
+                }
             }
-            let v = &operation.variant;
-            let title = &operation.title;
-            let returns = if batch {
-                format!("Receipt[{v}Response]")
-            } else {
-                format!("{v}Response")
-            };
-            let _ = write!(out, "\n    {prefix}def {method}(\n        self,\n");
-            if !(batch && operation.request.fields.is_empty()) {
-                out.push_str("        *,\n");
+            for (method, shortcut) in methods {
+                if CLIENT_METHODS.contains(&method.as_str()) {
+                    return Err(format!(
+                        "the operation {} would be the method `{method}` of the client",
+                        operation.variant
+                    ));
+                }
+                operation_method_code(&mut out, operation, &method, shortcut, prefix, wait, batch)?;
             }
-            let mut arguments = Vec::new();
-            for field in &operation.request.fields {
-                let (python, default) = python_type(field, false)?;
-                let _ = writeln!(out, "        {}: {python} = {default},", field.name);
-                arguments.push(format!("{f}={f}", f = field.name));
-            }
-            if !batch {
-                out.push_str("        call: Call | None = None,\n");
-            }
-            let _ = writeln!(out, "    ) -> {returns}:");
-            let what = if batch {
-                format!("Adds *{title}* to the batch: `{v}Request` has its fields.")
-            } else if prefix.is_empty() {
-                format!("Sends *{title}* and waits for the answer: `{v}Request` has its fields.")
-            } else {
-                format!("Sends *{title}* without blocking: `{v}Request` has its fields.")
-            };
-            let _ = writeln!(out, "        \"\"\"{what}\"\"\"");
-            let built = format!("{v}Request({})", arguments.join(", "));
-            if batch {
-                let _ = writeln!(out, "        return self.add({built})");
-            } else {
-                let _ = writeln!(out, "        return {wait}self.send({built}, call)");
-            }
+        }
+    }
+    for shortcut in SHORTCUTS {
+        if !operations.iter().any(|o| o.snake == shortcut.operation) {
+            return Err(format!(
+                "the shortcut `{}`: no operation `{}`",
+                shortcut.method, shortcut.operation
+            ));
         }
     }
 
@@ -1179,6 +1476,154 @@ fn operations_module(operations: &[Operation]) -> Result<String, String> {
     all.push_str("]\n");
     out.push_str(&all);
     Ok(out)
+}
+
+/// The method of an operation in one flavour (`prefix` is `async ` for the
+/// asynchronous pool, `wait` its `await `; a batch adds instead of sending),
+/// with what its shortcut changes, if it has one.
+fn operation_method_code(
+    out: &mut String,
+    operation: &Operation,
+    method: &str,
+    shortcut: Option<&Shortcut>,
+    prefix: &str,
+    wait: &str,
+    batch: bool,
+) -> Result<(), String> {
+    let v = &operation.variant;
+    let title = &operation.title;
+    let fields = &operation.request.fields;
+    let returns = if batch {
+        format!("Receipt[{v}Response]")
+    } else {
+        format!("{v}Response")
+    };
+    let none = plain("", "", &[]);
+    let shortcut_or_none = shortcut.unwrap_or(&none);
+    for name in shortcut_or_none
+        .positional
+        .iter()
+        .chain(shortcut_or_none.hidden)
+        .chain(shortcut_or_none.accepts.iter().map(|(name, _)| name))
+        .chain(shortcut_or_none.fills.iter().map(|(name, _)| name))
+    {
+        if !fields.iter().any(|field| field.name == *name) {
+            return Err(format!(
+                "the shortcut `{method}`: {v}Request has no field `{name}`"
+            ));
+        }
+    }
+    for parameter in shortcut_or_none
+        .leading
+        .iter()
+        .chain(shortcut_or_none.trailing)
+    {
+        if fields.iter().any(|field| field.name == parameter.name) {
+            return Err(format!(
+                "the shortcut `{method}`: `{}` is a field of {v}Request",
+                parameter.name
+            ));
+        }
+    }
+    let declared = |field: &PayloadField| -> Result<String, String> {
+        let (python, default) = python_type(field, false)?;
+        let python = shortcut_or_none
+            .accepts
+            .iter()
+            .find(|(name, _)| *name == field.name)
+            .map_or(python, |(_, accepted)| (*accepted).to_string());
+        Ok(format!("        {}: {python} = {default},\n", field.name))
+    };
+    let parameter = |parameter: &Parameter| {
+        if parameter.default.is_empty() {
+            format!("        {}: {},\n", parameter.name, parameter.annotation)
+        } else {
+            format!(
+                "        {}: {} = {},\n",
+                parameter.name, parameter.annotation, parameter.default
+            )
+        }
+    };
+    let _ = write!(out, "\n    {prefix}def {method}(\n        self,\n");
+    for each in shortcut_or_none.leading {
+        out.push_str(&parameter(each));
+    }
+    for name in shortcut_or_none.positional {
+        let field = fields
+            .iter()
+            .find(|field| field.name == *name)
+            .ok_or("unreachable")?;
+        out.push_str(&declared(field)?);
+    }
+    let keywords: Vec<&PayloadField> = fields
+        .iter()
+        .filter(|field| {
+            !shortcut_or_none.positional.contains(&field.name.as_str())
+                && !shortcut_or_none.hidden.contains(&field.name.as_str())
+        })
+        .collect();
+    if !batch || !keywords.is_empty() || !shortcut_or_none.trailing.is_empty() {
+        out.push_str("        *,\n");
+    }
+    for field in keywords {
+        out.push_str(&declared(field)?);
+    }
+    for each in shortcut_or_none.trailing {
+        out.push_str(&parameter(each));
+    }
+    if !batch {
+        out.push_str("        call: Call | None = None,\n");
+    }
+    let _ = writeln!(out, "    ) -> {returns}:");
+    let what = if batch {
+        format!("Adds *{title}* to the batch: `{v}Request` has its fields.")
+    } else if prefix.is_empty() {
+        format!("Sends *{title}* and waits for the answer: `{v}Request` has its fields.")
+    } else {
+        format!("Sends *{title}* without blocking: `{v}Request` has its fields.")
+    };
+    match shortcut {
+        None => {
+            let _ = writeln!(out, "        \"\"\"{what}\"\"\"");
+        }
+        // A method of its own: what it sends is Rust's call.
+        Some(shortcut) if shortcut.method != shortcut.operation => {
+            let rust = shortcut.rust;
+            let what = if batch {
+                format!("Adds to the batch the *{title}* of Rust's `{rust}`.")
+            } else if prefix.is_empty() {
+                format!("Sends the *{title}* of Rust's `{rust}` and waits for the answer.")
+            } else {
+                format!("Sends the *{title}* of Rust's `{rust}` without blocking.")
+            };
+            let mut lines = vec![what, String::new()];
+            lines.extend(shortcut.doc.iter().map(|line| (*line).to_string()));
+            docstring(out, "        ", &lines);
+        }
+        Some(shortcut) => {
+            let mut lines = vec![what, String::new(), format!("Rust: `{}`.", shortcut.rust)];
+            lines.extend(shortcut.doc.iter().map(|line| (*line).to_string()));
+            docstring(out, "        ", &lines);
+        }
+    }
+    let arguments: Vec<String> = fields
+        .iter()
+        .map(|field| {
+            let value = shortcut_or_none
+                .fills
+                .iter()
+                .find(|(name, _)| *name == field.name)
+                .map_or(field.name.as_str(), |(_, expression)| expression);
+            format!("{}={value}", field.name)
+        })
+        .collect();
+    let built = format!("{v}Request({})", arguments.join(", "));
+    if batch {
+        let _ = writeln!(out, "        return self.add({built})");
+    } else {
+        let _ = writeln!(out, "        return {wait}self.send({built}, call)");
+    }
+    Ok(())
 }
 
 fn payload_class(

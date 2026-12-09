@@ -13,20 +13,11 @@ func encryptWithNewKey(ctx context.Context, options *kmipkit.Options, data []byt
 		return nil, err
 	}
 	defer client.Close()
-	created, err := client.Create(ctx, &kmipkit.CreateRequest{
-		ObjectType: kmipkit.ObjectTypeSymmetricKey,
-		Attributes: kmipkit.NewAttributes().
-			Add(kmipkit.Enumeration(kmipkit.TagCryptographicAlgorithm, kmipkit.CryptographicAlgorithmAES)).
-			AddInteger(kmipkit.TagCryptographicLength, 256).
-			AddName("backups", kmipkit.NameTypeUninterpretedTextString),
-	})
+	created, err := client.CreateAESKey(ctx, 256, kmipkit.WithName("backups"))
 	if err != nil {
 		return nil, err
 	}
-	encrypted, err := client.Encrypt(ctx, &kmipkit.EncryptRequest{
-		UniqueIdentifier: created.UniqueIdentifier,
-		Data:             kmipkit.DataBytes(data),
-	})
+	encrypted, err := client.Encrypt(ctx, kmipkit.NewEncryptRequest(created.UniqueIdentifier, data))
 	if err != nil {
 		return nil, err
 	}
@@ -37,7 +28,7 @@ func encryptWithNewKey(ctx context.Context, options *kmipkit.Options, data []byt
 | | |
 |---|---|
 | **KMIP** | 2.0, 2.1 and 3.0 (3.0 is still a draft at OASIS). Not 1.x. The version is agreed with the server when connecting. |
-| **Operations** | Every client-to-server operation of those versions is a method of `Client`, `Pool` and `AsyncPool` ([the list](go/operations.md)); the server-to-client ones are answered ([guide](go/server-requests.md)). |
+| **Operations** | Every client-to-server operation of those versions is a method of `Client`, `Pool` and `AsyncPool` ([the list](go/operations.md)); the server-to-client ones are answered ([guide](go/server-requests.md)). The 24 requests programs write most have the Rust client's shortcuts, with Rust's names ([shortcuts](go/shortcuts.md)). |
 | **On the wire** | TTLV, JSON or XML; straight over TLS (port 5696) or as HTTPS requests. TLS 1.2 and 1.3, by OpenSSL inside the native library, not by `crypto/tls`. |
 | **Shape** | A `Client` that waits for each answer, closed with `defer client.Close()`. A `Pool` for goroutines. An `AsyncPool` that keeps hundreds of requests in flight on one thread, with `context.Context` honoured while waiting ([what a context cancels](go/concurrency.md#what-a-context-does)). |
 | **How it is made** | The Rust library of this project behind its [C ABI](c-abi.md), called through cgo. The Go types are generated from the same source as the C header. |
@@ -172,15 +163,10 @@ func run(ctx context.Context) error {
 	defer client.Close()
 	fmt.Println("connected, speaking KMIP", client.Version())
 
-	// The server makes a 256-bit AES key and answers with its identifier.
-	created, err := client.Create(ctx, &kmipkit.CreateRequest{
-		ObjectType: kmipkit.ObjectTypeSymmetricKey,
-		Attributes: kmipkit.NewAttributes().
-			Add(kmipkit.Enumeration(kmipkit.TagCryptographicAlgorithm, kmipkit.CryptographicAlgorithmAES)).
-			AddInteger(kmipkit.TagCryptographicLength, 256).
-			Add(kmipkit.Mask(kmipkit.TagCryptographicUsageMask,
-				kmipkit.CryptographicUsageMaskEncrypt|kmipkit.CryptographicUsageMaskDecrypt)),
-	})
+	// The server makes a 256-bit AES key for encrypting and decrypting, and
+	// answers with its identifier.
+	created, err := client.CreateAESKey(ctx, 256,
+		kmipkit.WithUsage(kmipkit.CryptographicUsageMaskEncrypt|kmipkit.CryptographicUsageMaskDecrypt))
 	if err != nil {
 		return err
 	}
@@ -190,7 +176,7 @@ func run(ctx context.Context) error {
 	// Get returns the object. The key is a kmipkit.Secret, which prints as
 	// <redacted>; Wipe overwrites it with zeros once it is not needed, as
 	// Go does not erase the memory it collects.
-	got, err := client.Get(ctx, &kmipkit.GetRequest{UniqueIdentifier: id})
+	got, err := client.Get(ctx, kmipkit.NewGetRequest(id))
 	if err != nil {
 		return err
 	}
@@ -202,7 +188,7 @@ func run(ctx context.Context) error {
 	defer key.Wipe()
 	fmt.Println("read it back:", len(key), "bytes of key")
 
-	if _, err := client.Destroy(ctx, &kmipkit.DestroyRequest{UniqueIdentifier: id}); err != nil {
+	if _, err := client.Destroy(ctx, kmipkit.NewDestroyRequest(id)); err != nil {
 		return err
 	}
 	fmt.Println("destroyed", id)
@@ -331,6 +317,13 @@ func newKey(ctx context.Context, options *kmipkit.Options) (kmipkit.ID, error) {
   happens until it is given to a method. Before that it can be checked
   (`client.ValidateRequest`) and printed (`client.PreviewRequest`) without a
   server ([diagnostics](go/diagnostics.md)).
+- **A shortcut** builds the requests programs write most in one line, with
+  the Rust client's names and defaults: `kmipkit.NewAESKeyRequest(256,
+  kmipkit.WithName("backups"))` is the request above with a name, Rust's
+  `client.create_aes_key(256).name("backups")`, and
+  `client.CreateAESKey(ctx, 256, ...)` sends it. The guides use them; the
+  struct written whole, as above, reaches every field
+  ([shortcuts](go/shortcuts.md)).
 - **A response** is a struct with the fields the specification gives that
   operation: `response.UniqueIdentifier`, `response.Object`, `response.Data`.
   It is Go memory: it stays valid after the client is closed.
@@ -367,7 +360,8 @@ against any KMIP server.
 |---|---|---|
 | Add it to a module, find the native library, build for another system, ship it | [Installing and building](go/install.md) | [`quickstart`](../bindings/go/examples/quickstart/main.go) |
 | Connect: TLS, a client certificate, HTTPS, JSON or XML, a user name and password, a KMIP version | [Connecting](go/connecting.md) | [`connect`](../bindings/go/examples/connect/main.go) |
-| Build a request, read a response; attributes; any structure of KMIP | [Requests, responses, attributes and items](go/requests.md) | |
+| Build a request, read a response; attributes; any structure of KMIP | [Requests, responses, attributes and items](go/requests.md) | [`diagnostics`](../bindings/go/examples/diagnostics/main.go) |
+| Write the requests programs send most in one line, as the Rust client does: `CreateAESKey`, `NewEncryptRequest(id, data, WithIV(iv))`... | [Shortcuts: the Rust calls in Go](go/shortcuts.md) | [`key_lifecycle`](../bindings/go/examples/key_lifecycle/main.go) |
 | Create a key, find it, activate it, rotate it, retire it | [Keys: the life of a key](go/keys.md#the-life-of-a-key) | [`key_lifecycle`](../bindings/go/examples/key_lifecycle/main.go) |
 | Read and change attributes; find objects with *Locate* | [Keys: attributes](go/keys.md#attributes), [Locate](go/keys.md#finding-objects-locate) | [`key_lifecycle`](../bindings/go/examples/key_lifecycle/main.go) |
 | Store a key you have; take one out, wrapped or in the clear | [Keys: getting keys in and out](go/keys.md#getting-keys-in-and-out) | [`wrap_export`](../bindings/go/examples/wrap_export/main.go) |
@@ -388,7 +382,7 @@ against any KMIP server.
 |---|---|
 | Every setting, how Go spells it, its default | [go/settings.md](go/settings.md); when to change each: [configuration.md](configuration.md) |
 | What happens when a connection is lost; what is sent again; pools | [connections.md](connections.md) |
-| Every operation and its method | [go/operations.md](go/operations.md) |
+| Every operation and its method, and its shortcut | [go/operations.md](go/operations.md), [go/shortcuts.md](go/shortcuts.md) |
 | Every kind of error, its cause and what to do | [go/errors.md](go/errors.md), [diagnostics.md](diagnostics.md#0-the-kind-of-error) |
 | Closing, goroutines, cgo, callbacks, what blocks in C | [go/safety.md](go/safety.md), [go/concurrency.md](go/concurrency.md) |
 | Secrets in memory, in `fmt` and in JSON | [go/safety.md](go/safety.md#secrets), [secrets.md](secrets.md) |

@@ -11,7 +11,11 @@ the server, and what algorithms and modes exist is the server's to say
 (`client.query(...)`, in [Connecting](connecting.md#what-the-server-supports)).
 
 The fragments use a connected `client` and a `key` that is active
-([the life of a key](keys.md#the-life-of-a-key)).
+([the life of a key](keys.md#the-life-of-a-key)). Each request starts with
+a [shortcut](shortcuts.md) named as the Rust client's call
+(`client.encrypt(key, data)`, Rust's `client.encrypt(key, data)`); the
+operations that have none (*Hash*, *RNG Retrieve*...) are written in the
+[request form](requests.md).
 
 ## Encrypt and decrypt
 
@@ -27,11 +31,10 @@ byte[] plaintext = "the invoice of March".getBytes(StandardCharsets.UTF_8);
 // Authenticated but not encrypted: decrypting with other additional data fails.
 byte[] context = "customer 42".getBytes(StandardCharsets.UTF_8);
 
-EncryptResponse encrypted = client.encrypt(new EncryptRequest()
-    .uniqueIdentifier(key)
-    .cryptographicParameters(gcm)
-    .data(plaintext)
-    .authenticatedEncryptionAdditionalData(context));
+EncryptResponse encrypted = client.encrypt(key, plaintext)
+    .parameters(gcm)
+    .additionalData(context)
+    .send();
 
 // Three things come back, and all three are needed to decrypt: store them
 // together. None of them is secret.
@@ -39,17 +42,16 @@ byte[] ciphertext = encrypted.data();
 byte[] iv = encrypted.ivCounterNonce();
 byte[] tag = encrypted.authenticatedEncryptionTag();
 
-DecryptResponse decrypted = client.decrypt(new DecryptRequest()
-    .uniqueIdentifier(key)
-    .cryptographicParameters(gcm)
-    .data(ciphertext)
-    .ivCounterNonce(iv)
-    .authenticatedEncryptionTag(tag)
-    .authenticatedEncryptionAdditionalData(context));
+DecryptResponse decrypted = client.decrypt(key, ciphertext)
+    .parameters(gcm)
+    .iv(iv)
+    .tag(tag)
+    .additionalData(context)
+    .send();
 System.out.println(new String(decrypted.data(), StandardCharsets.UTF_8));
 ```
 
-- **Say the parameters.** Without `.cryptographicParameters(...)` the server
+- **Say the parameters.** Without `.parameters(...)` the server
   uses those stored with the key, or its own defaults, which differ between
   servers. Saying them in each request gives the same result on every
   server.
@@ -57,8 +59,8 @@ System.out.println(new String(decrypted.data(), StandardCharsets.UTF_8));
   is null for a mode without an IV, `authenticatedEncryptionTag()` for one
   that does not authenticate.
 - **The IV.** If the mode needs one and the request gives none, the server
-  chooses it and returns it. `.ivCounterNonce(bytes)` on the request gives
-  one instead.
+  chooses it and returns it. `.iv(bytes)` on the *Encrypt* gives one
+  instead.
 - **A wrong tag or other additional data** makes the server refuse the
   decryption: a `KmipException` of the kind `SERVER`.
 - **The plaintext is in Java's memory**, in the array given and the array
@@ -84,16 +86,11 @@ Item pss = new CryptographicParameters()
     .item();
 byte[] document = "pay 100 to Ana".getBytes(StandardCharsets.UTF_8);
 
-byte[] signed = client.sign(new SignRequest()
-    .uniqueIdentifier(privateKey)
-    .cryptographicParameters(pss)
-    .data(document)).signatureData();
+byte[] signed = client.sign(privateKey, document).parameters(pss).send().signatureData();
 
-SignatureVerifyResponse verified = client.signatureVerify(new SignatureVerifyRequest()
-    .uniqueIdentifier(publicKey)
-    .cryptographicParameters(pss)
-    .data(document)
-    .signatureData(signed));
+SignatureVerifyResponse verified = client.signatureVerify(publicKey, document, signed)
+    .parameters(pss)
+    .send();
 boolean valid = verified.validityIndicator() == ValidityIndicator.VALID;
 ```
 
@@ -103,8 +100,8 @@ private key needs `CryptographicUsageMask.SIGN` and the public key `VERIFY`
 ([other kinds of key](keys.md#other-kinds-of-key)); the public key can also
 be fetched with *Get* and used locally.
 
-`.digestedData(bytes)` instead of `.data(bytes)` signs a digest the program
-computed.
+A digest the program computed is signed in the request form: a
+`SignRequest` with `.digestedData(bytes)` in place of `.data(bytes)`.
 
 ## MAC, hash and random bytes
 
@@ -112,12 +109,12 @@ computed.
 byte[] message = "a message".getBytes(StandardCharsets.UTF_8);
 
 // A message authentication code, and its check.
-byte[] mac = client.mac(new MacRequest().uniqueIdentifier(key).data(message)).macData();
-MacVerifyResponse checked = client.macVerify(new MacVerifyRequest()
-    .uniqueIdentifier(key).data(message).macData(mac));
+byte[] mac = client.mac(key, message).send().macData();
+MacVerifyResponse checked = client.macVerify(key, message, mac).send();
 boolean authentic = checked.validityIndicator() == ValidityIndicator.VALID;
 
-// A digest: no key, the algorithm in the parameters.
+// A digest: no key, the algorithm in the parameters. Hash and RNG Retrieve
+// have no shortcut: the request form.
 byte[] digest = client.hash(new HashRequest()
     .cryptographicParameters(new CryptographicParameters().hashingAlgorithm(HashingAlgorithm.SHA_256).item())
     .data(message)).data();
@@ -136,25 +133,24 @@ several requests that the server joins. The first says so; each answer
 carries a *Correlation Value* that the next request gives back:
 
 ```java
-EncryptResponse first = client.encrypt(new EncryptRequest()
-    .uniqueIdentifier(key)
-    .data("part one, ".getBytes(StandardCharsets.UTF_8))
-    .initIndicator(true));
+EncryptResponse first = client.encrypt(key, "part one, ".getBytes(StandardCharsets.UTF_8))
+    .firstPart()                     // Init Indicator
+    .send();
 byte[] correlation = first.correlationValue();
-EncryptResponse middle = client.encrypt(new EncryptRequest()
-    .uniqueIdentifier(key)
-    .data("part two, ".getBytes(StandardCharsets.UTF_8))
-    .correlationValue(correlation));
-EncryptResponse last = client.encrypt(new EncryptRequest()
-    .uniqueIdentifier(key)
-    .data("part three".getBytes(StandardCharsets.UTF_8))
-    .correlationValue(correlation)
-    .finalIndicator(true));
+EncryptResponse middle = client.encrypt(key, "part two, ".getBytes(StandardCharsets.UTF_8))
+    .nextPart(correlation)           // Correlation Value
+    .send();
+EncryptResponse last = client.encrypt(key, "part three".getBytes(StandardCharsets.UTF_8))
+    .nextPart(correlation)
+    .lastPart()                      // Final Indicator
+    .send();
 ```
 
 Each response has the ciphertext of what the server could process so far.
-`DecryptRequest`, `SignRequest`, `SignatureVerifyRequest`, `MacRequest`,
-`MacVerifyRequest` and `HashRequest` have the same three setters. Not every
+The shortcuts of *Decrypt*, *Sign*, *Signature Verify*, *MAC* and *MAC
+Verify* have the same three methods; in the request form they are the
+setters `.initIndicator(true)`, `.correlationValue(bytes)` and
+`.finalIndicator(true)`, which `HashRequest` has too. Not every
 server streams; a *Query* with `QueryFunction.QUERY_CAPABILITIES` is where a
 server says whether it does.
 The largest message the library reads is a setting, 16 MiB by default

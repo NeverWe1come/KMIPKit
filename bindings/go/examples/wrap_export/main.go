@@ -50,10 +50,7 @@ func example(ctx context.Context, client *kmipkit.Client, wrappingKey, dataKey s
 	if err != nil {
 		return err
 	}
-	wrapped, err := client.Get(ctx, &kmipkit.GetRequest{
-		UniqueIdentifier:         kmipkit.TextID(dataKey),
-		KeyWrappingSpecification: wrapping,
-	})
+	wrapped, err := client.Get(ctx, kmipkit.NewGetRequest(kmipkit.TextID(dataKey), kmipkit.WithWrapping(wrapping)))
 	if err != nil {
 		return err
 	}
@@ -78,7 +75,7 @@ func example(ctx context.Context, client *kmipkit.Client, wrappingKey, dataKey s
 	// For comparison, the same key in the clear. A server lets a key out
 	// like this only if it is extractable and not sensitive; many keys
 	// should be neither.
-	plain, err := client.Get(ctx, &kmipkit.GetRequest{UniqueIdentifier: kmipkit.TextID(dataKey)})
+	plain, err := client.Get(ctx, kmipkit.NewGetRequest(kmipkit.TextID(dataKey)))
 	if err != nil {
 		return err
 	}

@@ -20,26 +20,20 @@ import (
 // gcm is how to encrypt: AES in GCM mode, which also authenticates the data.
 // CryptographicParameters has a field for each of the structure's; Item
 // writes those set, as the specification orders them.
-func gcm() *kmipkit.Item {
-	return kmipkit.CryptographicParameters{
-		BlockCipherMode:        kmipkit.BlockCipherModeGCM,
-		CryptographicAlgorithm: kmipkit.CryptographicAlgorithmAES,
-	}.Item()
-}
+var gcm = kmipkit.WithParameters(kmipkit.CryptographicParameters{
+	BlockCipherMode:        kmipkit.BlockCipherModeGCM,
+	CryptographicAlgorithm: kmipkit.CryptographicAlgorithmAES,
+}.Item())
 
 func example(ctx context.Context, client *kmipkit.Client, key string) error {
-	parameters := gcm()
+	id := kmipkit.TextID(key)
 	plaintext := []byte("the invoice of March")
 	// Data that is authenticated but not encrypted: decrypting with other
 	// additional data fails.
 	context42 := []byte("customer 42")
 
-	encrypted, err := client.Encrypt(ctx, &kmipkit.EncryptRequest{
-		UniqueIdentifier:                      kmipkit.TextID(key),
-		CryptographicParameters:               parameters,
-		Data:                                  kmipkit.DataBytes(plaintext),
-		AuthenticatedEncryptionAdditionalData: context42,
-	})
+	encrypted, err := client.Encrypt(ctx, kmipkit.NewEncryptRequest(id, plaintext, gcm,
+		kmipkit.WithAdditionalData(context42)))
 	if err != nil {
 		return err
 	}
@@ -51,14 +45,10 @@ func example(ctx context.Context, client *kmipkit.Client, key string) error {
 	fmt.Printf("%d bytes encrypted to %d (IV %d bytes, tag %d bytes)\n", len(plaintext),
 		len(encrypted.Data), len(encrypted.IVCounterNonce), len(encrypted.AuthenticatedEncryptionTag))
 
-	decrypt := &kmipkit.DecryptRequest{
-		UniqueIdentifier:                      kmipkit.TextID(key),
-		CryptographicParameters:               parameters,
-		Data:                                  kmipkit.DataBytes(encrypted.Data),
-		IVCounterNonce:                        encrypted.IVCounterNonce,
-		AuthenticatedEncryptionTag:            encrypted.AuthenticatedEncryptionTag,
-		AuthenticatedEncryptionAdditionalData: context42,
-	}
+	decrypt := kmipkit.NewDecryptRequest(id, encrypted.Data, gcm,
+		kmipkit.WithIV(encrypted.IVCounterNonce),
+		kmipkit.WithTag(encrypted.AuthenticatedEncryptionTag),
+		kmipkit.WithAdditionalData(context42))
 	decrypted, err := client.Decrypt(ctx, decrypt)
 	if err != nil {
 		return err
@@ -72,6 +62,8 @@ func example(ctx context.Context, client *kmipkit.Client, key string) error {
 	fmt.Printf("decrypted: %s\n", []byte(decrypted.Data))
 
 	// With another context the server refuses: the data was tampered with.
+	// What a shortcut built is a request as any other: a field can be
+	// changed before it is sent again.
 	decrypt.AuthenticatedEncryptionAdditionalData = []byte("customer 43")
 	if _, err := client.Decrypt(ctx, decrypt); err == nil {
 		return errors.New("with another context: accepted")

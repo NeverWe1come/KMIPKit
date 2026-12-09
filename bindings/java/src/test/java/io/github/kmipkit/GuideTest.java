@@ -207,6 +207,55 @@ class GuideTest {
         assertNames("docs/java/operations.md", operations, "client.", "(new ");
     }
 
+    /**
+     * The page of the shortcuts has each start of docs/shortcuts.md under its
+     * Rust name and its Java name, each method of the classes the starts
+     * return, and each of those classes.
+     */
+    @Test
+    void theShortcutsPageHasEveryShortcut() throws IOException {
+        String page = "docs/java/shortcuts.md";
+        Set<String> rust = new TreeSet<>();
+        Set<String> starts = new TreeSet<>();
+        for (String name : ShortcutsTest.startsInJava()) {
+            starts.add(name);
+        }
+        for (Method method : Shortcuts.class.getDeclaredMethods()) {
+            if (method.isDefault()) {
+                assertTrue(starts.contains(method.getName()), () -> method.getName() + " is not in ShortcutsTest");
+            }
+        }
+        assertNames(page, starts, "`client.", "(");
+        Set<Class<?>> classes = new HashSet<>();
+        Set<String> methods = new TreeSet<>();
+        for (Method start : Shortcuts.class.getDeclaredMethods()) {
+            for (Class<?> type = start.getReturnType(); Shortcut.class.isAssignableFrom(type); type = type.getSuperclass()) {
+                classes.add(type);
+            }
+        }
+        for (Class<?> type : classes) {
+            for (Method method : type.getDeclaredMethods()) {
+                if (Modifier.isPublic(method.getModifiers()) && !method.getName().equals("toString")) {
+                    methods.add(method.getName());
+                }
+            }
+        }
+        assertTrue(methods.containsAll(ShortcutsTest.refinementsInJava()), methods::toString);
+        assertNames(page, methods, "`.", "(");
+        Set<String> names = new TreeSet<>();
+        classes.forEach(type -> names.add(type.getSimpleName()));
+        names.add("Shortcuts");
+        names.add("AsyncShortcuts");
+        assertNames(page, names, "`", "");
+        String text = Docs.read(page);
+        for (String start : ShortcutsTest.startsInJava()) {
+            // The Rust name: create_aes_key for createAesKey.
+            rust.add(start.replaceAll("([A-Z])", "_$1").toLowerCase(java.util.Locale.ROOT));
+        }
+        List<String> missing = rust.stream().filter(name -> !text.contains("| `" + name + "(")).toList();
+        assertTrue(missing.isEmpty(), () -> page + " does not have the Rust names " + missing);
+    }
+
     @Test
     void theSettingsPageHasEverySetting() throws IOException {
         assertNames("docs/java/settings.md", setters(ClientOptions.class), "`", "(");

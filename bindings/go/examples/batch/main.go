@@ -20,24 +20,17 @@ import (
 
 func example(ctx context.Context, client *kmipkit.Client) error {
 	// 1. Two requests, one message. Each is added with the response it is
-	//    to fill, and gives a receipt to ask for its result. The second
-	//    names no object but the ID Placeholder: it acts on the one the
-	//    first made.
+	//    to fill, and gives a receipt to ask for its result. The requests
+	//    are those the shortcuts build (NewAESKeyRequest is what
+	//    client.CreateAESKey sends). The second names no object but the ID
+	//    Placeholder: it acts on the one the first made.
 	batch := kmipkit.NewBatch()
 	var created kmipkit.CreateResponse
 	var fetched kmipkit.GetResponse
-	create := batch.Add(&kmipkit.CreateRequest{
-		ObjectType: kmipkit.ObjectTypeSymmetricKey,
-		Attributes: kmipkit.NewAttributes().
-			Add(kmipkit.Enumeration(kmipkit.TagCryptographicAlgorithm, kmipkit.CryptographicAlgorithmAES)).
-			AddInteger(kmipkit.TagCryptographicLength, 256).
-			AddName(common.UniqueName("batch"), kmipkit.NameTypeUninterpretedTextString).
-			Add(kmipkit.Mask(kmipkit.TagCryptographicUsageMask,
-				kmipkit.CryptographicUsageMaskEncrypt|kmipkit.CryptographicUsageMaskDecrypt)),
-	}, &created)
-	get := batch.Add(&kmipkit.GetRequest{
-		UniqueIdentifier: kmipkit.PlaceholderID(kmipkit.UniqueIdentifierIDPlaceholder),
-	}, &fetched)
+	create := batch.Add(kmipkit.NewAESKeyRequest(256,
+		kmipkit.WithName(common.UniqueName("batch")),
+		kmipkit.WithUsage(kmipkit.CryptographicUsageMaskEncrypt|kmipkit.CryptographicUsageMaskDecrypt)), &created)
+	get := batch.Add(kmipkit.NewGetRequest(kmipkit.PlaceholderID(kmipkit.UniqueIdentifierIDPlaceholder)), &fetched)
 	results, err := client.SendBatch(ctx, batch)
 	if err != nil {
 		return err
@@ -65,8 +58,8 @@ func example(ctx context.Context, client *kmipkit.Client) error {
 	//    the first failure; Continue asks it to go on.
 	batch = kmipkit.NewBatch()
 	batch.ErrorContinuation = kmipkit.BatchErrorContinuationOptionContinue
-	destroy := batch.Add(&kmipkit.DestroyRequest{UniqueIdentifier: key}, nil)
-	getAgain := batch.Add(&kmipkit.GetRequest{UniqueIdentifier: key}, nil)
+	destroy := batch.Add(kmipkit.NewDestroyRequest(key), nil)
+	getAgain := batch.Add(kmipkit.NewGetRequest(key), nil)
 	results, err = client.SendBatch(ctx, batch)
 	if err != nil {
 		common.Retire(ctx, client, key.Text)

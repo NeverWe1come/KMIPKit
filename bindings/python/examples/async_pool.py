@@ -18,14 +18,8 @@ import time
 
 from _common import options, report, revocation_reason, unique_name
 
-from kmipkit import AsyncPool, Attributes, CryptographicParameters, Item, KmipError, Retry
-from kmipkit.constants import (
-    BlockCipherMode,
-    CryptographicAlgorithm,
-    CryptographicUsageMask,
-    ObjectType,
-    Tag,
-)
+from kmipkit import AsyncPool, CryptographicParameters, Item, KmipError, Retry
+from kmipkit.constants import BlockCipherMode, CryptographicAlgorithm, CryptographicUsageMask
 
 TASKS = 8
 CONNECTIONS = 3
@@ -35,11 +29,8 @@ MESSAGES = 10
 async def task(pool: AsyncPool, key: str, parameters: Item, number: int) -> None:
     """A task: MESSAGES messages to encrypt, one after the other."""
     for message in range(MESSAGES):
-        await pool.encrypt(
-            unique_identifier=key,
-            cryptographic_parameters=parameters,
-            data=f"message {message} of task {number}".encode(),
-        )
+        data = f"message {message} of task {number}".encode()
+        await pool.encrypt(key, data, cryptographic_parameters=parameters)
 
 
 async def example() -> None:
@@ -54,20 +45,15 @@ async def example() -> None:
             block_cipher_mode=BlockCipherMode.GCM,
             cryptographic_algorithm=CryptographicAlgorithm.AES,
         ).to_item()
-        created = await pool.create(
-            object_type=ObjectType.SYMMETRIC_KEY,
-            attributes=Attributes()
-            .add_enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)
-            .add_integer(Tag.CRYPTOGRAPHIC_LENGTH, 256)
-            .add_name(unique_name("async"))
-            .add_mask(
-                Tag.CRYPTOGRAPHIC_USAGE_MASK,
-                CryptographicUsageMask.ENCRYPT | CryptographicUsageMask.DECRYPT,
-            ),
+        # The methods of the pool are those of the client, as coroutines.
+        created = await pool.create_aes_key(
+            256,
+            name=unique_name("async"),
+            usage=CryptographicUsageMask.ENCRYPT | CryptographicUsageMask.DECRYPT,
         )
         key = str(created.unique_identifier)
         try:
-            await pool.activate(unique_identifier=key)
+            await pool.activate(key)
 
             # The tasks: all of them are in flight at once, over the
             # connections of the pool, and the event loop is free meanwhile.
@@ -80,8 +66,8 @@ async def example() -> None:
         finally:
             # Remove the key, whatever happened.
             with contextlib.suppress(KmipError):
-                await pool.revoke(unique_identifier=key, revocation_reason=revocation_reason())
-            await pool.destroy(unique_identifier=key)
+                await pool.revoke(key, revocation_reason())
+            await pool.destroy(key)
     # Closing the pool waits for everything in flight, then stops its thread.
 
 

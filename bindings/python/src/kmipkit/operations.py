@@ -8,6 +8,11 @@ specification (`CreateRequest`); the response the server gives is another
 (`CreateResponse`). A client sends any request with `send`, or an operation
 with its method: `client.create(object_type=..., attributes=...)`.
 
+The methods of the operations the Rust client has a shortcut for take the
+arguments of Rust's call in its order (`client.encrypt(key, data)`) and fill
+what it fills (`name=`, `usage=`); `create_symmetric_key` and
+`create_aes_key` are two more (docs/python/shortcuts.md).
+
 Generated from the C ABI, which is generated from the Rust declarations of
 the payloads (`kmipkit::protocol::operations`): the same fields, names and
 documentation.
@@ -21,10 +26,10 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any, ClassVar, TypeVar
 
-from . import _ffi
+from . import _ffi, _shortcuts
 from ._core import Bytes, Call, DataSource, Id, Receipt, Request, Response
 from .attributes import Attributes
-from .constants import Operation
+from .constants import CryptographicAlgorithm, ObjectType, Operation
 from .item import Item
 
 _R = TypeVar("_R", bound=Response)
@@ -3091,21 +3096,27 @@ class Operations:
 
     def activate(
         self,
-        *,
         unique_identifier: str | Id | None = None,
+        *,
         call: Call | None = None,
     ) -> ActivateResponse:
-        """Sends *Activate* and waits for the answer: `ActivateRequest` has its fields."""
+        """Sends *Activate* and waits for the answer: `ActivateRequest` has its fields.
+
+        Rust: `client.activate(id)`.
+        """
         return self.send(ActivateRequest(unique_identifier=unique_identifier), call)
 
     def add_attribute(
         self,
-        *,
         unique_identifier: str | Id | None = None,
         new_attribute: Item | None = None,
+        *,
         call: Call | None = None,
     ) -> AddAttributeResponse:
-        """Sends *Add Attribute* and waits for the answer: `AddAttributeRequest` has its fields."""
+        """Sends *Add Attribute* and waits for the answer: `AddAttributeRequest` has its fields.
+
+        Rust: `client.add_attribute(id, attribute)`.
+        """
         return self.send(AddAttributeRequest(unique_identifier=unique_identifier, new_attribute=new_attribute), call)
 
     def adjust_attribute(
@@ -3140,16 +3151,21 @@ class Operations:
 
     def certify(
         self,
-        *,
         unique_identifier: str | Id | None = None,
+        *,
         certificate_request_type: int = 0,
         certificate_request_value: Bytes | None = None,
         attributes: Attributes | None = None,
         protection_storage_masks: Sequence[int] | None = None,
+        name: str | None = None,
         call: Call | None = None,
     ) -> CertifyResponse:
-        """Sends *Certify* and waits for the answer: `CertifyRequest` has its fields."""
-        return self.send(CertifyRequest(unique_identifier=unique_identifier, certificate_request_type=certificate_request_type, certificate_request_value=certificate_request_value, attributes=attributes, protection_storage_masks=protection_storage_masks), call)
+        """Sends *Certify* and waits for the answer: `CertifyRequest` has its fields.
+
+        Rust: `client.certify(id)`.
+        `name=` is Rust's `.name(text)`: a *Name*, before the `attributes`.
+        """
+        return self.send(CertifyRequest(unique_identifier=unique_identifier, certificate_request_type=certificate_request_type, certificate_request_value=certificate_request_value, attributes=_shortcuts.attributes(attributes, name=name), protection_storage_masks=protection_storage_masks), call)
 
     def check(
         self,
@@ -3165,14 +3181,59 @@ class Operations:
 
     def create(
         self,
-        *,
         object_type: int = 0,
+        *,
         attributes: Attributes | None = None,
         protection_storage_masks: Sequence[int] | None = None,
+        name: str | None = None,
+        usage: int | None = None,
         call: Call | None = None,
     ) -> CreateResponse:
-        """Sends *Create* and waits for the answer: `CreateRequest` has its fields."""
-        return self.send(CreateRequest(object_type=object_type, attributes=attributes, protection_storage_masks=protection_storage_masks), call)
+        """Sends *Create* and waits for the answer: `CreateRequest` has its fields.
+
+        Rust: `client.create(object_type)`.
+        `name=` and `usage=` are Rust's `.name(text)` and `.usage(mask)`: a *Name*
+        and a *Cryptographic Usage Mask*, in that order, before the `attributes`.
+        """
+        return self.send(CreateRequest(object_type=object_type, attributes=_shortcuts.attributes(attributes, name=name, usage=usage), protection_storage_masks=protection_storage_masks), call)
+
+    def create_symmetric_key(
+        self,
+        algorithm: int,
+        length: int,
+        *,
+        attributes: Attributes | None = None,
+        protection_storage_masks: Sequence[int] | None = None,
+        name: str | None = None,
+        usage: int | None = None,
+        call: Call | None = None,
+    ) -> CreateResponse:
+        """Sends the *Create* of Rust's `client.create_symmetric_key(algorithm, length)` and waits for the answer.
+
+        A *Create* of a *Symmetric Key* whose attributes start with *Cryptographic
+        Algorithm* `algorithm` and *Cryptographic Length* `length`, in bits.
+        `name=` and `usage=` are Rust's `.name(text)` and `.usage(mask)`: a *Name*
+        and a *Cryptographic Usage Mask*, in that order, after them and before
+        the `attributes`.
+        """
+        return self.send(CreateRequest(object_type=ObjectType.SYMMETRIC_KEY, attributes=_shortcuts.attributes(attributes, algorithm=algorithm, length=length, name=name, usage=usage), protection_storage_masks=protection_storage_masks), call)
+
+    def create_aes_key(
+        self,
+        length: int,
+        *,
+        attributes: Attributes | None = None,
+        protection_storage_masks: Sequence[int] | None = None,
+        name: str | None = None,
+        usage: int | None = None,
+        call: Call | None = None,
+    ) -> CreateResponse:
+        """Sends the *Create* of Rust's `client.create_aes_key(length)` and waits for the answer.
+
+        `create_symmetric_key` with *AES*: `length` is 128, 192 or 256.
+        `name=` and `usage=` are Rust's `.name(text)` and `.usage(mask)`.
+        """
+        return self.send(CreateRequest(object_type=ObjectType.SYMMETRIC_KEY, attributes=_shortcuts.attributes(attributes, algorithm=CryptographicAlgorithm.AES, length=length, name=name, usage=usage), protection_storage_masks=protection_storage_masks), call)
 
     def create_credential(
         self,
@@ -3196,6 +3257,8 @@ class Operations:
 
     def create_key_pair(
         self,
+        algorithm: int | None = None,
+        length: int | None = None,
         *,
         common_attributes: Attributes | None = None,
         private_key_attributes: Attributes | None = None,
@@ -3204,10 +3267,19 @@ class Operations:
         private_protection_storage_masks: Sequence[int] | None = None,
         public_protection_storage_masks: Sequence[int] | None = None,
         seed: Bytes | None = None,
+        name: str | None = None,
+        usage: tuple[int, int] | None = None,
         call: Call | None = None,
     ) -> CreateKeyPairResponse:
-        """Sends *Create Key Pair* and waits for the answer: `CreateKeyPairRequest` has its fields."""
-        return self.send(CreateKeyPairRequest(common_attributes=common_attributes, private_key_attributes=private_key_attributes, public_key_attributes=public_key_attributes, common_protection_storage_masks=common_protection_storage_masks, private_protection_storage_masks=private_protection_storage_masks, public_protection_storage_masks=public_protection_storage_masks, seed=seed), call)
+        """Sends *Create Key Pair* and waits for the answer: `CreateKeyPairRequest` has its fields.
+
+        Rust: `client.create_key_pair(algorithm, length)`.
+        `algorithm` and `length` start the `common_attributes`, then `name=`
+        (Rust's `.name(text)`); `usage=(private, public)` is Rust's
+        `.usage(private, public)`: a *Cryptographic Usage Mask* first in the
+        `private_key_attributes` and one in the `public_key_attributes`.
+        """
+        return self.send(CreateKeyPairRequest(common_attributes=_shortcuts.attributes(common_attributes, algorithm=algorithm, length=length, name=name), private_key_attributes=_shortcuts.attributes(private_key_attributes, usage=_shortcuts.usage_of(usage, 0)), public_key_attributes=_shortcuts.attributes(public_key_attributes, usage=_shortcuts.usage_of(usage, 1)), common_protection_storage_masks=common_protection_storage_masks, private_protection_storage_masks=private_protection_storage_masks, public_protection_storage_masks=public_protection_storage_masks, seed=seed), call)
 
     def create_split_key(
         self,
@@ -3259,10 +3331,10 @@ class Operations:
 
     def decrypt(
         self,
-        *,
         unique_identifier: str | Id | None = None,
-        cryptographic_parameters: Item | None = None,
         data: Bytes | DataSource | None = None,
+        *,
+        cryptographic_parameters: Item | None = None,
         iv_counter_nonce: Bytes | None = None,
         correlation_value: Bytes | None = None,
         init_indicator: bool | None = None,
@@ -3271,7 +3343,10 @@ class Operations:
         authenticated_encryption_tag: Bytes | None = None,
         call: Call | None = None,
     ) -> DecryptResponse:
-        """Sends *Decrypt* and waits for the answer: `DecryptRequest` has its fields."""
+        """Sends *Decrypt* and waits for the answer: `DecryptRequest` has its fields.
+
+        Rust: `client.decrypt(id, data)`.
+        """
         return self.send(DecryptRequest(unique_identifier=unique_identifier, cryptographic_parameters=cryptographic_parameters, data=data, iv_counter_nonce=iv_counter_nonce, correlation_value=correlation_value, init_indicator=init_indicator, final_indicator=final_indicator, authenticated_encryption_additional_data=authenticated_encryption_additional_data, authenticated_encryption_tag=authenticated_encryption_tag), call)
 
     def delegated_login(
@@ -3288,14 +3363,19 @@ class Operations:
 
     def delete_attribute(
         self,
-        *,
         unique_identifier: str | Id | None = None,
+        attribute_reference: Item | int | None = None,
+        *,
         current_attribute: Item | None = None,
-        attribute_reference: Item | None = None,
         call: Call | None = None,
     ) -> DeleteAttributeResponse:
-        """Sends *Delete Attribute* and waits for the answer: `DeleteAttributeRequest` has its fields."""
-        return self.send(DeleteAttributeRequest(unique_identifier=unique_identifier, current_attribute=current_attribute, attribute_reference=attribute_reference), call)
+        """Sends *Delete Attribute* and waits for the answer: `DeleteAttributeRequest` has its fields.
+
+        Rust: `client.delete_attribute(id, tag)`.
+        `attribute_reference` is an *Attribute Reference*, or the tag of a
+        standard attribute (`Tag.STATE`).
+        """
+        return self.send(DeleteAttributeRequest(unique_identifier=unique_identifier, current_attribute=current_attribute, attribute_reference=_shortcuts.reference(attribute_reference)), call)
 
     def derive_key(
         self,
@@ -3312,11 +3392,14 @@ class Operations:
 
     def destroy(
         self,
-        *,
         unique_identifier: str | Id | None = None,
+        *,
         call: Call | None = None,
     ) -> DestroyResponse:
-        """Sends *Destroy* and waits for the answer: `DestroyRequest` has its fields."""
+        """Sends *Destroy* and waits for the answer: `DestroyRequest` has its fields.
+
+        Rust: `client.destroy(id)`.
+        """
         return self.send(DestroyRequest(unique_identifier=unique_identifier), call)
 
     def discover_versions(
@@ -3341,10 +3424,10 @@ class Operations:
 
     def encrypt(
         self,
-        *,
         unique_identifier: str | Id | None = None,
-        cryptographic_parameters: Item | None = None,
         data: Bytes | DataSource | None = None,
+        *,
+        cryptographic_parameters: Item | None = None,
         iv_counter_nonce: Bytes | None = None,
         correlation_value: Bytes | None = None,
         init_indicator: bool | None = None,
@@ -3352,7 +3435,10 @@ class Operations:
         authenticated_encryption_additional_data: Bytes | None = None,
         call: Call | None = None,
     ) -> EncryptResponse:
-        """Sends *Encrypt* and waits for the answer: `EncryptRequest` has its fields."""
+        """Sends *Encrypt* and waits for the answer: `EncryptRequest` has its fields.
+
+        Rust: `client.encrypt(id, data)`.
+        """
         return self.send(EncryptRequest(unique_identifier=unique_identifier, cryptographic_parameters=cryptographic_parameters, data=data, iv_counter_nonce=iv_counter_nonce, correlation_value=correlation_value, init_indicator=init_indicator, final_indicator=final_indicator, authenticated_encryption_additional_data=authenticated_encryption_additional_data), call)
 
     def export(
@@ -3370,15 +3456,18 @@ class Operations:
 
     def get(
         self,
-        *,
         unique_identifier: str | Id | None = None,
+        *,
         key_format_type: int = 0,
         key_wrap_type: int = 0,
         key_compression_type: int = 0,
         key_wrapping_specification: Item | None = None,
         call: Call | None = None,
     ) -> GetResponse:
-        """Sends *Get* and waits for the answer: `GetRequest` has its fields."""
+        """Sends *Get* and waits for the answer: `GetRequest` has its fields.
+
+        Rust: `client.get(id)`.
+        """
         return self.send(GetRequest(unique_identifier=unique_identifier, key_format_type=key_format_type, key_wrap_type=key_wrap_type, key_compression_type=key_compression_type, key_wrapping_specification=key_wrapping_specification), call)
 
     def get_attribute_list(
@@ -3392,13 +3481,18 @@ class Operations:
 
     def get_attributes(
         self,
-        *,
         unique_identifier: str | Id | None = None,
-        attribute_references: Sequence[Item] | None = None,
+        *,
+        attribute_references: Sequence[Item | int] | None = None,
         call: Call | None = None,
     ) -> GetAttributesResponse:
-        """Sends *Get Attributes* and waits for the answer: `GetAttributesRequest` has its fields."""
-        return self.send(GetAttributesRequest(unique_identifier=unique_identifier, attribute_references=attribute_references), call)
+        """Sends *Get Attributes* and waits for the answer: `GetAttributesRequest` has its fields.
+
+        Rust: `client.get_attributes(id)`.
+        Each of `attribute_references` is an *Attribute Reference*, or the tag of
+        a standard attribute (`Tag.STATE`): Rust's `.attribute(tag)`.
+        """
+        return self.send(GetAttributesRequest(unique_identifier=unique_identifier, attribute_references=_shortcuts.references(attribute_references)), call)
 
     def get_constraints(
         self,
@@ -3477,10 +3571,15 @@ class Operations:
         object_group_member: int = 0,
         object_class_mask: int | None = None,
         attributes: Attributes | None = None,
+        name: str | None = None,
         call: Call | None = None,
     ) -> LocateResponse:
-        """Sends *Locate* and waits for the answer: `LocateRequest` has its fields."""
-        return self.send(LocateRequest(maximum_items=maximum_items, offset_items=offset_items, storage_status_mask=storage_status_mask, object_group_member=object_group_member, object_class_mask=object_class_mask, attributes=attributes), call)
+        """Sends *Locate* and waits for the answer: `LocateRequest` has its fields.
+
+        Rust: `client.locate()`.
+        `name=` is Rust's `.name(text)`: a *Name*, before the `attributes`.
+        """
+        return self.send(LocateRequest(maximum_items=maximum_items, offset_items=offset_items, storage_status_mask=storage_status_mask, object_group_member=object_group_member, object_class_mask=object_class_mask, attributes=_shortcuts.attributes(attributes, name=name)), call)
 
     def log(
         self,
@@ -3513,42 +3612,51 @@ class Operations:
 
     def mac(
         self,
-        *,
         unique_identifier: str | Id | None = None,
-        cryptographic_parameters: Item | None = None,
         data: Bytes | DataSource | None = None,
+        *,
+        cryptographic_parameters: Item | None = None,
         correlation_value: Bytes | None = None,
         init_indicator: bool | None = None,
         final_indicator: bool | None = None,
         call: Call | None = None,
     ) -> MacResponse:
-        """Sends *MAC* and waits for the answer: `MacRequest` has its fields."""
+        """Sends *MAC* and waits for the answer: `MacRequest` has its fields.
+
+        Rust: `client.mac(id, data)`.
+        """
         return self.send(MacRequest(unique_identifier=unique_identifier, cryptographic_parameters=cryptographic_parameters, data=data, correlation_value=correlation_value, init_indicator=init_indicator, final_indicator=final_indicator), call)
 
     def mac_verify(
         self,
-        *,
         unique_identifier: str | Id | None = None,
-        cryptographic_parameters: Item | None = None,
         data: Bytes | DataSource | None = None,
         mac_data: Bytes | None = None,
+        *,
+        cryptographic_parameters: Item | None = None,
         correlation_value: Bytes | None = None,
         init_indicator: bool | None = None,
         final_indicator: bool | None = None,
         call: Call | None = None,
     ) -> MacVerifyResponse:
-        """Sends *MAC Verify* and waits for the answer: `MacVerifyRequest` has its fields."""
+        """Sends *MAC Verify* and waits for the answer: `MacVerifyRequest` has its fields.
+
+        Rust: `client.mac_verify(id, data, mac)`.
+        """
         return self.send(MacVerifyRequest(unique_identifier=unique_identifier, cryptographic_parameters=cryptographic_parameters, data=data, mac_data=mac_data, correlation_value=correlation_value, init_indicator=init_indicator, final_indicator=final_indicator), call)
 
     def modify_attribute(
         self,
-        *,
         unique_identifier: str | Id | None = None,
-        current_attribute: Item | None = None,
         new_attribute: Item | None = None,
+        *,
+        current_attribute: Item | None = None,
         call: Call | None = None,
     ) -> ModifyAttributeResponse:
-        """Sends *Modify Attribute* and waits for the answer: `ModifyAttributeRequest` has its fields."""
+        """Sends *Modify Attribute* and waits for the answer: `ModifyAttributeRequest` has its fields.
+
+        Rust: `client.modify_attribute(id, attribute)`.
+        """
         return self.send(ModifyAttributeRequest(unique_identifier=unique_identifier, current_attribute=current_attribute, new_attribute=new_attribute), call)
 
     def notify(
@@ -3668,20 +3776,25 @@ class Operations:
 
     def re_key(
         self,
-        *,
         unique_identifier: str | Id | None = None,
+        *,
         offset: int | None = None,
         attributes: Attributes | None = None,
         protection_storage_masks: Sequence[int] | None = None,
+        name: str | None = None,
         call: Call | None = None,
     ) -> ReKeyResponse:
-        """Sends *Re-key* and waits for the answer: `ReKeyRequest` has its fields."""
-        return self.send(ReKeyRequest(unique_identifier=unique_identifier, offset=offset, attributes=attributes, protection_storage_masks=protection_storage_masks), call)
+        """Sends *Re-key* and waits for the answer: `ReKeyRequest` has its fields.
+
+        Rust: `client.re_key(id)`.
+        `name=` is Rust's `.name(text)`: a *Name*, before the `attributes`.
+        """
+        return self.send(ReKeyRequest(unique_identifier=unique_identifier, offset=offset, attributes=_shortcuts.attributes(attributes, name=name), protection_storage_masks=protection_storage_masks), call)
 
     def re_key_key_pair(
         self,
-        *,
         private_key_unique_identifier: str | Id | None = None,
+        *,
         offset: int | None = None,
         common_attributes: Attributes | None = None,
         private_key_attributes: Attributes | None = None,
@@ -3691,7 +3804,10 @@ class Operations:
         public_protection_storage_masks: Sequence[int] | None = None,
         call: Call | None = None,
     ) -> ReKeyKeyPairResponse:
-        """Sends *Re-key Key Pair* and waits for the answer: `ReKeyKeyPairRequest` has its fields."""
+        """Sends *Re-key Key Pair* and waits for the answer: `ReKeyKeyPairRequest` has its fields.
+
+        Rust: `client.re_key_key_pair(private_key_id)`.
+        """
         return self.send(ReKeyKeyPairRequest(private_key_unique_identifier=private_key_unique_identifier, offset=offset, common_attributes=common_attributes, private_key_attributes=private_key_attributes, public_key_attributes=public_key_attributes, common_protection_storage_masks=common_protection_storage_masks, private_protection_storage_masks=private_protection_storage_masks, public_protection_storage_masks=public_protection_storage_masks), call)
 
     def re_provision(
@@ -3715,25 +3831,37 @@ class Operations:
 
     def register(
         self,
+        object: Item | None = None,
         *,
         object_type: int = 0,
         attributes: Attributes | None = None,
-        object: Item | None = None,
         protection_storage_masks: Sequence[int] | None = None,
+        name: str | None = None,
+        usage: int | None = None,
         call: Call | None = None,
     ) -> RegisterResponse:
-        """Sends *Register* and waits for the answer: `RegisterRequest` has its fields."""
-        return self.send(RegisterRequest(object_type=object_type, attributes=attributes, object=object, protection_storage_masks=protection_storage_masks), call)
+        """Sends *Register* and waits for the answer: `RegisterRequest` has its fields.
+
+        Rust: `client.register(object)`.
+        Without `object_type`, the *Object Type* is that of `object` (a
+        *Symmetric Key* is of type *Symmetric Key*). `name=` and `usage=` are
+        Rust's `.name(text)` and `.usage(mask)`: a *Name* and a *Cryptographic
+        Usage Mask*, in that order, before the `attributes`.
+        """
+        return self.send(RegisterRequest(object_type=_shortcuts.object_type(object_type, object), attributes=_shortcuts.attributes(attributes, name=name, usage=usage), object=object, protection_storage_masks=protection_storage_masks), call)
 
     def revoke(
         self,
-        *,
         unique_identifier: str | Id | None = None,
         revocation_reason: Item | None = None,
+        *,
         compromise_occurrence_date: int | None = None,
         call: Call | None = None,
     ) -> RevokeResponse:
-        """Sends *Revoke* and waits for the answer: `RevokeRequest` has its fields."""
+        """Sends *Revoke* and waits for the answer: `RevokeRequest` has its fields.
+
+        Rust: `client.revoke(id, reason)`.
+        """
         return self.send(RevokeRequest(unique_identifier=unique_identifier, revocation_reason=revocation_reason, compromise_occurrence_date=compromise_occurrence_date), call)
 
     def rng_retrieve(
@@ -3756,12 +3884,15 @@ class Operations:
 
     def set_attribute(
         self,
-        *,
         unique_identifier: str | Id | None = None,
         new_attribute: Item | None = None,
+        *,
         call: Call | None = None,
     ) -> SetAttributeResponse:
-        """Sends *Set Attribute* and waits for the answer: `SetAttributeRequest` has its fields."""
+        """Sends *Set Attribute* and waits for the answer: `SetAttributeRequest` has its fields.
+
+        Rust: `client.set_attribute(id, attribute)`.
+        """
         return self.send(SetAttributeRequest(unique_identifier=unique_identifier, new_attribute=new_attribute), call)
 
     def set_constraints(
@@ -3793,33 +3924,39 @@ class Operations:
 
     def sign(
         self,
-        *,
         unique_identifier: str | Id | None = None,
-        cryptographic_parameters: Item | None = None,
         data: Bytes | DataSource | None = None,
+        *,
+        cryptographic_parameters: Item | None = None,
         digested_data: Bytes | None = None,
         correlation_value: Bytes | None = None,
         init_indicator: bool | None = None,
         final_indicator: bool | None = None,
         call: Call | None = None,
     ) -> SignResponse:
-        """Sends *Sign* and waits for the answer: `SignRequest` has its fields."""
+        """Sends *Sign* and waits for the answer: `SignRequest` has its fields.
+
+        Rust: `client.sign(id, data)`.
+        """
         return self.send(SignRequest(unique_identifier=unique_identifier, cryptographic_parameters=cryptographic_parameters, data=data, digested_data=digested_data, correlation_value=correlation_value, init_indicator=init_indicator, final_indicator=final_indicator), call)
 
     def signature_verify(
         self,
-        *,
         unique_identifier: str | Id | None = None,
-        cryptographic_parameters: Item | None = None,
         data: Bytes | DataSource | None = None,
-        digested_data: Bytes | None = None,
         signature_data: Bytes | None = None,
+        *,
+        cryptographic_parameters: Item | None = None,
+        digested_data: Bytes | None = None,
         correlation_value: Bytes | None = None,
         init_indicator: bool | None = None,
         final_indicator: bool | None = None,
         call: Call | None = None,
     ) -> SignatureVerifyResponse:
-        """Sends *Signature Verify* and waits for the answer: `SignatureVerifyRequest` has its fields."""
+        """Sends *Signature Verify* and waits for the answer: `SignatureVerifyRequest` has its fields.
+
+        Rust: `client.signature_verify(id, data, signature)`.
+        """
         return self.send(SignatureVerifyRequest(unique_identifier=unique_identifier, cryptographic_parameters=cryptographic_parameters, data=data, digested_data=digested_data, signature_data=signature_data, correlation_value=correlation_value, init_indicator=init_indicator, final_indicator=final_indicator), call)
 
     def validate(
@@ -3842,21 +3979,27 @@ class AsyncOperations:
 
     async def activate(
         self,
-        *,
         unique_identifier: str | Id | None = None,
+        *,
         call: Call | None = None,
     ) -> ActivateResponse:
-        """Sends *Activate* without blocking: `ActivateRequest` has its fields."""
+        """Sends *Activate* without blocking: `ActivateRequest` has its fields.
+
+        Rust: `client.activate(id)`.
+        """
         return await self.send(ActivateRequest(unique_identifier=unique_identifier), call)
 
     async def add_attribute(
         self,
-        *,
         unique_identifier: str | Id | None = None,
         new_attribute: Item | None = None,
+        *,
         call: Call | None = None,
     ) -> AddAttributeResponse:
-        """Sends *Add Attribute* without blocking: `AddAttributeRequest` has its fields."""
+        """Sends *Add Attribute* without blocking: `AddAttributeRequest` has its fields.
+
+        Rust: `client.add_attribute(id, attribute)`.
+        """
         return await self.send(AddAttributeRequest(unique_identifier=unique_identifier, new_attribute=new_attribute), call)
 
     async def adjust_attribute(
@@ -3891,16 +4034,21 @@ class AsyncOperations:
 
     async def certify(
         self,
-        *,
         unique_identifier: str | Id | None = None,
+        *,
         certificate_request_type: int = 0,
         certificate_request_value: Bytes | None = None,
         attributes: Attributes | None = None,
         protection_storage_masks: Sequence[int] | None = None,
+        name: str | None = None,
         call: Call | None = None,
     ) -> CertifyResponse:
-        """Sends *Certify* without blocking: `CertifyRequest` has its fields."""
-        return await self.send(CertifyRequest(unique_identifier=unique_identifier, certificate_request_type=certificate_request_type, certificate_request_value=certificate_request_value, attributes=attributes, protection_storage_masks=protection_storage_masks), call)
+        """Sends *Certify* without blocking: `CertifyRequest` has its fields.
+
+        Rust: `client.certify(id)`.
+        `name=` is Rust's `.name(text)`: a *Name*, before the `attributes`.
+        """
+        return await self.send(CertifyRequest(unique_identifier=unique_identifier, certificate_request_type=certificate_request_type, certificate_request_value=certificate_request_value, attributes=_shortcuts.attributes(attributes, name=name), protection_storage_masks=protection_storage_masks), call)
 
     async def check(
         self,
@@ -3916,14 +4064,59 @@ class AsyncOperations:
 
     async def create(
         self,
-        *,
         object_type: int = 0,
+        *,
         attributes: Attributes | None = None,
         protection_storage_masks: Sequence[int] | None = None,
+        name: str | None = None,
+        usage: int | None = None,
         call: Call | None = None,
     ) -> CreateResponse:
-        """Sends *Create* without blocking: `CreateRequest` has its fields."""
-        return await self.send(CreateRequest(object_type=object_type, attributes=attributes, protection_storage_masks=protection_storage_masks), call)
+        """Sends *Create* without blocking: `CreateRequest` has its fields.
+
+        Rust: `client.create(object_type)`.
+        `name=` and `usage=` are Rust's `.name(text)` and `.usage(mask)`: a *Name*
+        and a *Cryptographic Usage Mask*, in that order, before the `attributes`.
+        """
+        return await self.send(CreateRequest(object_type=object_type, attributes=_shortcuts.attributes(attributes, name=name, usage=usage), protection_storage_masks=protection_storage_masks), call)
+
+    async def create_symmetric_key(
+        self,
+        algorithm: int,
+        length: int,
+        *,
+        attributes: Attributes | None = None,
+        protection_storage_masks: Sequence[int] | None = None,
+        name: str | None = None,
+        usage: int | None = None,
+        call: Call | None = None,
+    ) -> CreateResponse:
+        """Sends the *Create* of Rust's `client.create_symmetric_key(algorithm, length)` without blocking.
+
+        A *Create* of a *Symmetric Key* whose attributes start with *Cryptographic
+        Algorithm* `algorithm` and *Cryptographic Length* `length`, in bits.
+        `name=` and `usage=` are Rust's `.name(text)` and `.usage(mask)`: a *Name*
+        and a *Cryptographic Usage Mask*, in that order, after them and before
+        the `attributes`.
+        """
+        return await self.send(CreateRequest(object_type=ObjectType.SYMMETRIC_KEY, attributes=_shortcuts.attributes(attributes, algorithm=algorithm, length=length, name=name, usage=usage), protection_storage_masks=protection_storage_masks), call)
+
+    async def create_aes_key(
+        self,
+        length: int,
+        *,
+        attributes: Attributes | None = None,
+        protection_storage_masks: Sequence[int] | None = None,
+        name: str | None = None,
+        usage: int | None = None,
+        call: Call | None = None,
+    ) -> CreateResponse:
+        """Sends the *Create* of Rust's `client.create_aes_key(length)` without blocking.
+
+        `create_symmetric_key` with *AES*: `length` is 128, 192 or 256.
+        `name=` and `usage=` are Rust's `.name(text)` and `.usage(mask)`.
+        """
+        return await self.send(CreateRequest(object_type=ObjectType.SYMMETRIC_KEY, attributes=_shortcuts.attributes(attributes, algorithm=CryptographicAlgorithm.AES, length=length, name=name, usage=usage), protection_storage_masks=protection_storage_masks), call)
 
     async def create_credential(
         self,
@@ -3947,6 +4140,8 @@ class AsyncOperations:
 
     async def create_key_pair(
         self,
+        algorithm: int | None = None,
+        length: int | None = None,
         *,
         common_attributes: Attributes | None = None,
         private_key_attributes: Attributes | None = None,
@@ -3955,10 +4150,19 @@ class AsyncOperations:
         private_protection_storage_masks: Sequence[int] | None = None,
         public_protection_storage_masks: Sequence[int] | None = None,
         seed: Bytes | None = None,
+        name: str | None = None,
+        usage: tuple[int, int] | None = None,
         call: Call | None = None,
     ) -> CreateKeyPairResponse:
-        """Sends *Create Key Pair* without blocking: `CreateKeyPairRequest` has its fields."""
-        return await self.send(CreateKeyPairRequest(common_attributes=common_attributes, private_key_attributes=private_key_attributes, public_key_attributes=public_key_attributes, common_protection_storage_masks=common_protection_storage_masks, private_protection_storage_masks=private_protection_storage_masks, public_protection_storage_masks=public_protection_storage_masks, seed=seed), call)
+        """Sends *Create Key Pair* without blocking: `CreateKeyPairRequest` has its fields.
+
+        Rust: `client.create_key_pair(algorithm, length)`.
+        `algorithm` and `length` start the `common_attributes`, then `name=`
+        (Rust's `.name(text)`); `usage=(private, public)` is Rust's
+        `.usage(private, public)`: a *Cryptographic Usage Mask* first in the
+        `private_key_attributes` and one in the `public_key_attributes`.
+        """
+        return await self.send(CreateKeyPairRequest(common_attributes=_shortcuts.attributes(common_attributes, algorithm=algorithm, length=length, name=name), private_key_attributes=_shortcuts.attributes(private_key_attributes, usage=_shortcuts.usage_of(usage, 0)), public_key_attributes=_shortcuts.attributes(public_key_attributes, usage=_shortcuts.usage_of(usage, 1)), common_protection_storage_masks=common_protection_storage_masks, private_protection_storage_masks=private_protection_storage_masks, public_protection_storage_masks=public_protection_storage_masks, seed=seed), call)
 
     async def create_split_key(
         self,
@@ -4010,10 +4214,10 @@ class AsyncOperations:
 
     async def decrypt(
         self,
-        *,
         unique_identifier: str | Id | None = None,
-        cryptographic_parameters: Item | None = None,
         data: Bytes | DataSource | None = None,
+        *,
+        cryptographic_parameters: Item | None = None,
         iv_counter_nonce: Bytes | None = None,
         correlation_value: Bytes | None = None,
         init_indicator: bool | None = None,
@@ -4022,7 +4226,10 @@ class AsyncOperations:
         authenticated_encryption_tag: Bytes | None = None,
         call: Call | None = None,
     ) -> DecryptResponse:
-        """Sends *Decrypt* without blocking: `DecryptRequest` has its fields."""
+        """Sends *Decrypt* without blocking: `DecryptRequest` has its fields.
+
+        Rust: `client.decrypt(id, data)`.
+        """
         return await self.send(DecryptRequest(unique_identifier=unique_identifier, cryptographic_parameters=cryptographic_parameters, data=data, iv_counter_nonce=iv_counter_nonce, correlation_value=correlation_value, init_indicator=init_indicator, final_indicator=final_indicator, authenticated_encryption_additional_data=authenticated_encryption_additional_data, authenticated_encryption_tag=authenticated_encryption_tag), call)
 
     async def delegated_login(
@@ -4039,14 +4246,19 @@ class AsyncOperations:
 
     async def delete_attribute(
         self,
-        *,
         unique_identifier: str | Id | None = None,
+        attribute_reference: Item | int | None = None,
+        *,
         current_attribute: Item | None = None,
-        attribute_reference: Item | None = None,
         call: Call | None = None,
     ) -> DeleteAttributeResponse:
-        """Sends *Delete Attribute* without blocking: `DeleteAttributeRequest` has its fields."""
-        return await self.send(DeleteAttributeRequest(unique_identifier=unique_identifier, current_attribute=current_attribute, attribute_reference=attribute_reference), call)
+        """Sends *Delete Attribute* without blocking: `DeleteAttributeRequest` has its fields.
+
+        Rust: `client.delete_attribute(id, tag)`.
+        `attribute_reference` is an *Attribute Reference*, or the tag of a
+        standard attribute (`Tag.STATE`).
+        """
+        return await self.send(DeleteAttributeRequest(unique_identifier=unique_identifier, current_attribute=current_attribute, attribute_reference=_shortcuts.reference(attribute_reference)), call)
 
     async def derive_key(
         self,
@@ -4063,11 +4275,14 @@ class AsyncOperations:
 
     async def destroy(
         self,
-        *,
         unique_identifier: str | Id | None = None,
+        *,
         call: Call | None = None,
     ) -> DestroyResponse:
-        """Sends *Destroy* without blocking: `DestroyRequest` has its fields."""
+        """Sends *Destroy* without blocking: `DestroyRequest` has its fields.
+
+        Rust: `client.destroy(id)`.
+        """
         return await self.send(DestroyRequest(unique_identifier=unique_identifier), call)
 
     async def discover_versions(
@@ -4092,10 +4307,10 @@ class AsyncOperations:
 
     async def encrypt(
         self,
-        *,
         unique_identifier: str | Id | None = None,
-        cryptographic_parameters: Item | None = None,
         data: Bytes | DataSource | None = None,
+        *,
+        cryptographic_parameters: Item | None = None,
         iv_counter_nonce: Bytes | None = None,
         correlation_value: Bytes | None = None,
         init_indicator: bool | None = None,
@@ -4103,7 +4318,10 @@ class AsyncOperations:
         authenticated_encryption_additional_data: Bytes | None = None,
         call: Call | None = None,
     ) -> EncryptResponse:
-        """Sends *Encrypt* without blocking: `EncryptRequest` has its fields."""
+        """Sends *Encrypt* without blocking: `EncryptRequest` has its fields.
+
+        Rust: `client.encrypt(id, data)`.
+        """
         return await self.send(EncryptRequest(unique_identifier=unique_identifier, cryptographic_parameters=cryptographic_parameters, data=data, iv_counter_nonce=iv_counter_nonce, correlation_value=correlation_value, init_indicator=init_indicator, final_indicator=final_indicator, authenticated_encryption_additional_data=authenticated_encryption_additional_data), call)
 
     async def export(
@@ -4121,15 +4339,18 @@ class AsyncOperations:
 
     async def get(
         self,
-        *,
         unique_identifier: str | Id | None = None,
+        *,
         key_format_type: int = 0,
         key_wrap_type: int = 0,
         key_compression_type: int = 0,
         key_wrapping_specification: Item | None = None,
         call: Call | None = None,
     ) -> GetResponse:
-        """Sends *Get* without blocking: `GetRequest` has its fields."""
+        """Sends *Get* without blocking: `GetRequest` has its fields.
+
+        Rust: `client.get(id)`.
+        """
         return await self.send(GetRequest(unique_identifier=unique_identifier, key_format_type=key_format_type, key_wrap_type=key_wrap_type, key_compression_type=key_compression_type, key_wrapping_specification=key_wrapping_specification), call)
 
     async def get_attribute_list(
@@ -4143,13 +4364,18 @@ class AsyncOperations:
 
     async def get_attributes(
         self,
-        *,
         unique_identifier: str | Id | None = None,
-        attribute_references: Sequence[Item] | None = None,
+        *,
+        attribute_references: Sequence[Item | int] | None = None,
         call: Call | None = None,
     ) -> GetAttributesResponse:
-        """Sends *Get Attributes* without blocking: `GetAttributesRequest` has its fields."""
-        return await self.send(GetAttributesRequest(unique_identifier=unique_identifier, attribute_references=attribute_references), call)
+        """Sends *Get Attributes* without blocking: `GetAttributesRequest` has its fields.
+
+        Rust: `client.get_attributes(id)`.
+        Each of `attribute_references` is an *Attribute Reference*, or the tag of
+        a standard attribute (`Tag.STATE`): Rust's `.attribute(tag)`.
+        """
+        return await self.send(GetAttributesRequest(unique_identifier=unique_identifier, attribute_references=_shortcuts.references(attribute_references)), call)
 
     async def get_constraints(
         self,
@@ -4228,10 +4454,15 @@ class AsyncOperations:
         object_group_member: int = 0,
         object_class_mask: int | None = None,
         attributes: Attributes | None = None,
+        name: str | None = None,
         call: Call | None = None,
     ) -> LocateResponse:
-        """Sends *Locate* without blocking: `LocateRequest` has its fields."""
-        return await self.send(LocateRequest(maximum_items=maximum_items, offset_items=offset_items, storage_status_mask=storage_status_mask, object_group_member=object_group_member, object_class_mask=object_class_mask, attributes=attributes), call)
+        """Sends *Locate* without blocking: `LocateRequest` has its fields.
+
+        Rust: `client.locate()`.
+        `name=` is Rust's `.name(text)`: a *Name*, before the `attributes`.
+        """
+        return await self.send(LocateRequest(maximum_items=maximum_items, offset_items=offset_items, storage_status_mask=storage_status_mask, object_group_member=object_group_member, object_class_mask=object_class_mask, attributes=_shortcuts.attributes(attributes, name=name)), call)
 
     async def log(
         self,
@@ -4264,42 +4495,51 @@ class AsyncOperations:
 
     async def mac(
         self,
-        *,
         unique_identifier: str | Id | None = None,
-        cryptographic_parameters: Item | None = None,
         data: Bytes | DataSource | None = None,
+        *,
+        cryptographic_parameters: Item | None = None,
         correlation_value: Bytes | None = None,
         init_indicator: bool | None = None,
         final_indicator: bool | None = None,
         call: Call | None = None,
     ) -> MacResponse:
-        """Sends *MAC* without blocking: `MacRequest` has its fields."""
+        """Sends *MAC* without blocking: `MacRequest` has its fields.
+
+        Rust: `client.mac(id, data)`.
+        """
         return await self.send(MacRequest(unique_identifier=unique_identifier, cryptographic_parameters=cryptographic_parameters, data=data, correlation_value=correlation_value, init_indicator=init_indicator, final_indicator=final_indicator), call)
 
     async def mac_verify(
         self,
-        *,
         unique_identifier: str | Id | None = None,
-        cryptographic_parameters: Item | None = None,
         data: Bytes | DataSource | None = None,
         mac_data: Bytes | None = None,
+        *,
+        cryptographic_parameters: Item | None = None,
         correlation_value: Bytes | None = None,
         init_indicator: bool | None = None,
         final_indicator: bool | None = None,
         call: Call | None = None,
     ) -> MacVerifyResponse:
-        """Sends *MAC Verify* without blocking: `MacVerifyRequest` has its fields."""
+        """Sends *MAC Verify* without blocking: `MacVerifyRequest` has its fields.
+
+        Rust: `client.mac_verify(id, data, mac)`.
+        """
         return await self.send(MacVerifyRequest(unique_identifier=unique_identifier, cryptographic_parameters=cryptographic_parameters, data=data, mac_data=mac_data, correlation_value=correlation_value, init_indicator=init_indicator, final_indicator=final_indicator), call)
 
     async def modify_attribute(
         self,
-        *,
         unique_identifier: str | Id | None = None,
-        current_attribute: Item | None = None,
         new_attribute: Item | None = None,
+        *,
+        current_attribute: Item | None = None,
         call: Call | None = None,
     ) -> ModifyAttributeResponse:
-        """Sends *Modify Attribute* without blocking: `ModifyAttributeRequest` has its fields."""
+        """Sends *Modify Attribute* without blocking: `ModifyAttributeRequest` has its fields.
+
+        Rust: `client.modify_attribute(id, attribute)`.
+        """
         return await self.send(ModifyAttributeRequest(unique_identifier=unique_identifier, current_attribute=current_attribute, new_attribute=new_attribute), call)
 
     async def notify(
@@ -4419,20 +4659,25 @@ class AsyncOperations:
 
     async def re_key(
         self,
-        *,
         unique_identifier: str | Id | None = None,
+        *,
         offset: int | None = None,
         attributes: Attributes | None = None,
         protection_storage_masks: Sequence[int] | None = None,
+        name: str | None = None,
         call: Call | None = None,
     ) -> ReKeyResponse:
-        """Sends *Re-key* without blocking: `ReKeyRequest` has its fields."""
-        return await self.send(ReKeyRequest(unique_identifier=unique_identifier, offset=offset, attributes=attributes, protection_storage_masks=protection_storage_masks), call)
+        """Sends *Re-key* without blocking: `ReKeyRequest` has its fields.
+
+        Rust: `client.re_key(id)`.
+        `name=` is Rust's `.name(text)`: a *Name*, before the `attributes`.
+        """
+        return await self.send(ReKeyRequest(unique_identifier=unique_identifier, offset=offset, attributes=_shortcuts.attributes(attributes, name=name), protection_storage_masks=protection_storage_masks), call)
 
     async def re_key_key_pair(
         self,
-        *,
         private_key_unique_identifier: str | Id | None = None,
+        *,
         offset: int | None = None,
         common_attributes: Attributes | None = None,
         private_key_attributes: Attributes | None = None,
@@ -4442,7 +4687,10 @@ class AsyncOperations:
         public_protection_storage_masks: Sequence[int] | None = None,
         call: Call | None = None,
     ) -> ReKeyKeyPairResponse:
-        """Sends *Re-key Key Pair* without blocking: `ReKeyKeyPairRequest` has its fields."""
+        """Sends *Re-key Key Pair* without blocking: `ReKeyKeyPairRequest` has its fields.
+
+        Rust: `client.re_key_key_pair(private_key_id)`.
+        """
         return await self.send(ReKeyKeyPairRequest(private_key_unique_identifier=private_key_unique_identifier, offset=offset, common_attributes=common_attributes, private_key_attributes=private_key_attributes, public_key_attributes=public_key_attributes, common_protection_storage_masks=common_protection_storage_masks, private_protection_storage_masks=private_protection_storage_masks, public_protection_storage_masks=public_protection_storage_masks), call)
 
     async def re_provision(
@@ -4466,25 +4714,37 @@ class AsyncOperations:
 
     async def register(
         self,
+        object: Item | None = None,
         *,
         object_type: int = 0,
         attributes: Attributes | None = None,
-        object: Item | None = None,
         protection_storage_masks: Sequence[int] | None = None,
+        name: str | None = None,
+        usage: int | None = None,
         call: Call | None = None,
     ) -> RegisterResponse:
-        """Sends *Register* without blocking: `RegisterRequest` has its fields."""
-        return await self.send(RegisterRequest(object_type=object_type, attributes=attributes, object=object, protection_storage_masks=protection_storage_masks), call)
+        """Sends *Register* without blocking: `RegisterRequest` has its fields.
+
+        Rust: `client.register(object)`.
+        Without `object_type`, the *Object Type* is that of `object` (a
+        *Symmetric Key* is of type *Symmetric Key*). `name=` and `usage=` are
+        Rust's `.name(text)` and `.usage(mask)`: a *Name* and a *Cryptographic
+        Usage Mask*, in that order, before the `attributes`.
+        """
+        return await self.send(RegisterRequest(object_type=_shortcuts.object_type(object_type, object), attributes=_shortcuts.attributes(attributes, name=name, usage=usage), object=object, protection_storage_masks=protection_storage_masks), call)
 
     async def revoke(
         self,
-        *,
         unique_identifier: str | Id | None = None,
         revocation_reason: Item | None = None,
+        *,
         compromise_occurrence_date: int | None = None,
         call: Call | None = None,
     ) -> RevokeResponse:
-        """Sends *Revoke* without blocking: `RevokeRequest` has its fields."""
+        """Sends *Revoke* without blocking: `RevokeRequest` has its fields.
+
+        Rust: `client.revoke(id, reason)`.
+        """
         return await self.send(RevokeRequest(unique_identifier=unique_identifier, revocation_reason=revocation_reason, compromise_occurrence_date=compromise_occurrence_date), call)
 
     async def rng_retrieve(
@@ -4507,12 +4767,15 @@ class AsyncOperations:
 
     async def set_attribute(
         self,
-        *,
         unique_identifier: str | Id | None = None,
         new_attribute: Item | None = None,
+        *,
         call: Call | None = None,
     ) -> SetAttributeResponse:
-        """Sends *Set Attribute* without blocking: `SetAttributeRequest` has its fields."""
+        """Sends *Set Attribute* without blocking: `SetAttributeRequest` has its fields.
+
+        Rust: `client.set_attribute(id, attribute)`.
+        """
         return await self.send(SetAttributeRequest(unique_identifier=unique_identifier, new_attribute=new_attribute), call)
 
     async def set_constraints(
@@ -4544,33 +4807,39 @@ class AsyncOperations:
 
     async def sign(
         self,
-        *,
         unique_identifier: str | Id | None = None,
-        cryptographic_parameters: Item | None = None,
         data: Bytes | DataSource | None = None,
+        *,
+        cryptographic_parameters: Item | None = None,
         digested_data: Bytes | None = None,
         correlation_value: Bytes | None = None,
         init_indicator: bool | None = None,
         final_indicator: bool | None = None,
         call: Call | None = None,
     ) -> SignResponse:
-        """Sends *Sign* without blocking: `SignRequest` has its fields."""
+        """Sends *Sign* without blocking: `SignRequest` has its fields.
+
+        Rust: `client.sign(id, data)`.
+        """
         return await self.send(SignRequest(unique_identifier=unique_identifier, cryptographic_parameters=cryptographic_parameters, data=data, digested_data=digested_data, correlation_value=correlation_value, init_indicator=init_indicator, final_indicator=final_indicator), call)
 
     async def signature_verify(
         self,
-        *,
         unique_identifier: str | Id | None = None,
-        cryptographic_parameters: Item | None = None,
         data: Bytes | DataSource | None = None,
-        digested_data: Bytes | None = None,
         signature_data: Bytes | None = None,
+        *,
+        cryptographic_parameters: Item | None = None,
+        digested_data: Bytes | None = None,
         correlation_value: Bytes | None = None,
         init_indicator: bool | None = None,
         final_indicator: bool | None = None,
         call: Call | None = None,
     ) -> SignatureVerifyResponse:
-        """Sends *Signature Verify* without blocking: `SignatureVerifyRequest` has its fields."""
+        """Sends *Signature Verify* without blocking: `SignatureVerifyRequest` has its fields.
+
+        Rust: `client.signature_verify(id, data, signature)`.
+        """
         return await self.send(SignatureVerifyRequest(unique_identifier=unique_identifier, cryptographic_parameters=cryptographic_parameters, data=data, digested_data=digested_data, signature_data=signature_data, correlation_value=correlation_value, init_indicator=init_indicator, final_indicator=final_indicator), call)
 
     async def validate(
@@ -4594,19 +4863,23 @@ class BatchOperations:
 
     def activate(
         self,
-        *,
         unique_identifier: str | Id | None = None,
     ) -> Receipt[ActivateResponse]:
-        """Adds *Activate* to the batch: `ActivateRequest` has its fields."""
+        """Adds *Activate* to the batch: `ActivateRequest` has its fields.
+
+        Rust: `client.activate(id)`.
+        """
         return self.add(ActivateRequest(unique_identifier=unique_identifier))
 
     def add_attribute(
         self,
-        *,
         unique_identifier: str | Id | None = None,
         new_attribute: Item | None = None,
     ) -> Receipt[AddAttributeResponse]:
-        """Adds *Add Attribute* to the batch: `AddAttributeRequest` has its fields."""
+        """Adds *Add Attribute* to the batch: `AddAttributeRequest` has its fields.
+
+        Rust: `client.add_attribute(id, attribute)`.
+        """
         return self.add(AddAttributeRequest(unique_identifier=unique_identifier, new_attribute=new_attribute))
 
     def adjust_attribute(
@@ -4638,15 +4911,20 @@ class BatchOperations:
 
     def certify(
         self,
-        *,
         unique_identifier: str | Id | None = None,
+        *,
         certificate_request_type: int = 0,
         certificate_request_value: Bytes | None = None,
         attributes: Attributes | None = None,
         protection_storage_masks: Sequence[int] | None = None,
+        name: str | None = None,
     ) -> Receipt[CertifyResponse]:
-        """Adds *Certify* to the batch: `CertifyRequest` has its fields."""
-        return self.add(CertifyRequest(unique_identifier=unique_identifier, certificate_request_type=certificate_request_type, certificate_request_value=certificate_request_value, attributes=attributes, protection_storage_masks=protection_storage_masks))
+        """Adds *Certify* to the batch: `CertifyRequest` has its fields.
+
+        Rust: `client.certify(id)`.
+        `name=` is Rust's `.name(text)`: a *Name*, before the `attributes`.
+        """
+        return self.add(CertifyRequest(unique_identifier=unique_identifier, certificate_request_type=certificate_request_type, certificate_request_value=certificate_request_value, attributes=_shortcuts.attributes(attributes, name=name), protection_storage_masks=protection_storage_masks))
 
     def check(
         self,
@@ -4661,13 +4939,56 @@ class BatchOperations:
 
     def create(
         self,
-        *,
         object_type: int = 0,
+        *,
         attributes: Attributes | None = None,
         protection_storage_masks: Sequence[int] | None = None,
+        name: str | None = None,
+        usage: int | None = None,
     ) -> Receipt[CreateResponse]:
-        """Adds *Create* to the batch: `CreateRequest` has its fields."""
-        return self.add(CreateRequest(object_type=object_type, attributes=attributes, protection_storage_masks=protection_storage_masks))
+        """Adds *Create* to the batch: `CreateRequest` has its fields.
+
+        Rust: `client.create(object_type)`.
+        `name=` and `usage=` are Rust's `.name(text)` and `.usage(mask)`: a *Name*
+        and a *Cryptographic Usage Mask*, in that order, before the `attributes`.
+        """
+        return self.add(CreateRequest(object_type=object_type, attributes=_shortcuts.attributes(attributes, name=name, usage=usage), protection_storage_masks=protection_storage_masks))
+
+    def create_symmetric_key(
+        self,
+        algorithm: int,
+        length: int,
+        *,
+        attributes: Attributes | None = None,
+        protection_storage_masks: Sequence[int] | None = None,
+        name: str | None = None,
+        usage: int | None = None,
+    ) -> Receipt[CreateResponse]:
+        """Adds to the batch the *Create* of Rust's `client.create_symmetric_key(algorithm, length)`.
+
+        A *Create* of a *Symmetric Key* whose attributes start with *Cryptographic
+        Algorithm* `algorithm` and *Cryptographic Length* `length`, in bits.
+        `name=` and `usage=` are Rust's `.name(text)` and `.usage(mask)`: a *Name*
+        and a *Cryptographic Usage Mask*, in that order, after them and before
+        the `attributes`.
+        """
+        return self.add(CreateRequest(object_type=ObjectType.SYMMETRIC_KEY, attributes=_shortcuts.attributes(attributes, algorithm=algorithm, length=length, name=name, usage=usage), protection_storage_masks=protection_storage_masks))
+
+    def create_aes_key(
+        self,
+        length: int,
+        *,
+        attributes: Attributes | None = None,
+        protection_storage_masks: Sequence[int] | None = None,
+        name: str | None = None,
+        usage: int | None = None,
+    ) -> Receipt[CreateResponse]:
+        """Adds to the batch the *Create* of Rust's `client.create_aes_key(length)`.
+
+        `create_symmetric_key` with *AES*: `length` is 128, 192 or 256.
+        `name=` and `usage=` are Rust's `.name(text)` and `.usage(mask)`.
+        """
+        return self.add(CreateRequest(object_type=ObjectType.SYMMETRIC_KEY, attributes=_shortcuts.attributes(attributes, algorithm=CryptographicAlgorithm.AES, length=length, name=name, usage=usage), protection_storage_masks=protection_storage_masks))
 
     def create_credential(
         self,
@@ -4689,6 +5010,8 @@ class BatchOperations:
 
     def create_key_pair(
         self,
+        algorithm: int | None = None,
+        length: int | None = None,
         *,
         common_attributes: Attributes | None = None,
         private_key_attributes: Attributes | None = None,
@@ -4697,9 +5020,18 @@ class BatchOperations:
         private_protection_storage_masks: Sequence[int] | None = None,
         public_protection_storage_masks: Sequence[int] | None = None,
         seed: Bytes | None = None,
+        name: str | None = None,
+        usage: tuple[int, int] | None = None,
     ) -> Receipt[CreateKeyPairResponse]:
-        """Adds *Create Key Pair* to the batch: `CreateKeyPairRequest` has its fields."""
-        return self.add(CreateKeyPairRequest(common_attributes=common_attributes, private_key_attributes=private_key_attributes, public_key_attributes=public_key_attributes, common_protection_storage_masks=common_protection_storage_masks, private_protection_storage_masks=private_protection_storage_masks, public_protection_storage_masks=public_protection_storage_masks, seed=seed))
+        """Adds *Create Key Pair* to the batch: `CreateKeyPairRequest` has its fields.
+
+        Rust: `client.create_key_pair(algorithm, length)`.
+        `algorithm` and `length` start the `common_attributes`, then `name=`
+        (Rust's `.name(text)`); `usage=(private, public)` is Rust's
+        `.usage(private, public)`: a *Cryptographic Usage Mask* first in the
+        `private_key_attributes` and one in the `public_key_attributes`.
+        """
+        return self.add(CreateKeyPairRequest(common_attributes=_shortcuts.attributes(common_attributes, algorithm=algorithm, length=length, name=name), private_key_attributes=_shortcuts.attributes(private_key_attributes, usage=_shortcuts.usage_of(usage, 0)), public_key_attributes=_shortcuts.attributes(public_key_attributes, usage=_shortcuts.usage_of(usage, 1)), common_protection_storage_masks=common_protection_storage_masks, private_protection_storage_masks=private_protection_storage_masks, public_protection_storage_masks=public_protection_storage_masks, seed=seed))
 
     def create_split_key(
         self,
@@ -4747,10 +5079,10 @@ class BatchOperations:
 
     def decrypt(
         self,
-        *,
         unique_identifier: str | Id | None = None,
-        cryptographic_parameters: Item | None = None,
         data: Bytes | DataSource | None = None,
+        *,
+        cryptographic_parameters: Item | None = None,
         iv_counter_nonce: Bytes | None = None,
         correlation_value: Bytes | None = None,
         init_indicator: bool | None = None,
@@ -4758,7 +5090,10 @@ class BatchOperations:
         authenticated_encryption_additional_data: Bytes | None = None,
         authenticated_encryption_tag: Bytes | None = None,
     ) -> Receipt[DecryptResponse]:
-        """Adds *Decrypt* to the batch: `DecryptRequest` has its fields."""
+        """Adds *Decrypt* to the batch: `DecryptRequest` has its fields.
+
+        Rust: `client.decrypt(id, data)`.
+        """
         return self.add(DecryptRequest(unique_identifier=unique_identifier, cryptographic_parameters=cryptographic_parameters, data=data, iv_counter_nonce=iv_counter_nonce, correlation_value=correlation_value, init_indicator=init_indicator, final_indicator=final_indicator, authenticated_encryption_additional_data=authenticated_encryption_additional_data, authenticated_encryption_tag=authenticated_encryption_tag))
 
     def delegated_login(
@@ -4774,13 +5109,18 @@ class BatchOperations:
 
     def delete_attribute(
         self,
-        *,
         unique_identifier: str | Id | None = None,
+        attribute_reference: Item | int | None = None,
+        *,
         current_attribute: Item | None = None,
-        attribute_reference: Item | None = None,
     ) -> Receipt[DeleteAttributeResponse]:
-        """Adds *Delete Attribute* to the batch: `DeleteAttributeRequest` has its fields."""
-        return self.add(DeleteAttributeRequest(unique_identifier=unique_identifier, current_attribute=current_attribute, attribute_reference=attribute_reference))
+        """Adds *Delete Attribute* to the batch: `DeleteAttributeRequest` has its fields.
+
+        Rust: `client.delete_attribute(id, tag)`.
+        `attribute_reference` is an *Attribute Reference*, or the tag of a
+        standard attribute (`Tag.STATE`).
+        """
+        return self.add(DeleteAttributeRequest(unique_identifier=unique_identifier, current_attribute=current_attribute, attribute_reference=_shortcuts.reference(attribute_reference)))
 
     def derive_key(
         self,
@@ -4796,10 +5136,12 @@ class BatchOperations:
 
     def destroy(
         self,
-        *,
         unique_identifier: str | Id | None = None,
     ) -> Receipt[DestroyResponse]:
-        """Adds *Destroy* to the batch: `DestroyRequest` has its fields."""
+        """Adds *Destroy* to the batch: `DestroyRequest` has its fields.
+
+        Rust: `client.destroy(id)`.
+        """
         return self.add(DestroyRequest(unique_identifier=unique_identifier))
 
     def discover_versions(
@@ -4822,17 +5164,20 @@ class BatchOperations:
 
     def encrypt(
         self,
-        *,
         unique_identifier: str | Id | None = None,
-        cryptographic_parameters: Item | None = None,
         data: Bytes | DataSource | None = None,
+        *,
+        cryptographic_parameters: Item | None = None,
         iv_counter_nonce: Bytes | None = None,
         correlation_value: Bytes | None = None,
         init_indicator: bool | None = None,
         final_indicator: bool | None = None,
         authenticated_encryption_additional_data: Bytes | None = None,
     ) -> Receipt[EncryptResponse]:
-        """Adds *Encrypt* to the batch: `EncryptRequest` has its fields."""
+        """Adds *Encrypt* to the batch: `EncryptRequest` has its fields.
+
+        Rust: `client.encrypt(id, data)`.
+        """
         return self.add(EncryptRequest(unique_identifier=unique_identifier, cryptographic_parameters=cryptographic_parameters, data=data, iv_counter_nonce=iv_counter_nonce, correlation_value=correlation_value, init_indicator=init_indicator, final_indicator=final_indicator, authenticated_encryption_additional_data=authenticated_encryption_additional_data))
 
     def export(
@@ -4849,14 +5194,17 @@ class BatchOperations:
 
     def get(
         self,
-        *,
         unique_identifier: str | Id | None = None,
+        *,
         key_format_type: int = 0,
         key_wrap_type: int = 0,
         key_compression_type: int = 0,
         key_wrapping_specification: Item | None = None,
     ) -> Receipt[GetResponse]:
-        """Adds *Get* to the batch: `GetRequest` has its fields."""
+        """Adds *Get* to the batch: `GetRequest` has its fields.
+
+        Rust: `client.get(id)`.
+        """
         return self.add(GetRequest(unique_identifier=unique_identifier, key_format_type=key_format_type, key_wrap_type=key_wrap_type, key_compression_type=key_compression_type, key_wrapping_specification=key_wrapping_specification))
 
     def get_attribute_list(
@@ -4869,12 +5217,17 @@ class BatchOperations:
 
     def get_attributes(
         self,
-        *,
         unique_identifier: str | Id | None = None,
-        attribute_references: Sequence[Item] | None = None,
+        *,
+        attribute_references: Sequence[Item | int] | None = None,
     ) -> Receipt[GetAttributesResponse]:
-        """Adds *Get Attributes* to the batch: `GetAttributesRequest` has its fields."""
-        return self.add(GetAttributesRequest(unique_identifier=unique_identifier, attribute_references=attribute_references))
+        """Adds *Get Attributes* to the batch: `GetAttributesRequest` has its fields.
+
+        Rust: `client.get_attributes(id)`.
+        Each of `attribute_references` is an *Attribute Reference*, or the tag of
+        a standard attribute (`Tag.STATE`): Rust's `.attribute(tag)`.
+        """
+        return self.add(GetAttributesRequest(unique_identifier=unique_identifier, attribute_references=_shortcuts.references(attribute_references)))
 
     def get_constraints(
         self,
@@ -4946,9 +5299,14 @@ class BatchOperations:
         object_group_member: int = 0,
         object_class_mask: int | None = None,
         attributes: Attributes | None = None,
+        name: str | None = None,
     ) -> Receipt[LocateResponse]:
-        """Adds *Locate* to the batch: `LocateRequest` has its fields."""
-        return self.add(LocateRequest(maximum_items=maximum_items, offset_items=offset_items, storage_status_mask=storage_status_mask, object_group_member=object_group_member, object_class_mask=object_class_mask, attributes=attributes))
+        """Adds *Locate* to the batch: `LocateRequest` has its fields.
+
+        Rust: `client.locate()`.
+        `name=` is Rust's `.name(text)`: a *Name*, before the `attributes`.
+        """
+        return self.add(LocateRequest(maximum_items=maximum_items, offset_items=offset_items, storage_status_mask=storage_status_mask, object_group_member=object_group_member, object_class_mask=object_class_mask, attributes=_shortcuts.attributes(attributes, name=name)))
 
     def log(
         self,
@@ -4978,39 +5336,48 @@ class BatchOperations:
 
     def mac(
         self,
-        *,
         unique_identifier: str | Id | None = None,
-        cryptographic_parameters: Item | None = None,
         data: Bytes | DataSource | None = None,
+        *,
+        cryptographic_parameters: Item | None = None,
         correlation_value: Bytes | None = None,
         init_indicator: bool | None = None,
         final_indicator: bool | None = None,
     ) -> Receipt[MacResponse]:
-        """Adds *MAC* to the batch: `MacRequest` has its fields."""
+        """Adds *MAC* to the batch: `MacRequest` has its fields.
+
+        Rust: `client.mac(id, data)`.
+        """
         return self.add(MacRequest(unique_identifier=unique_identifier, cryptographic_parameters=cryptographic_parameters, data=data, correlation_value=correlation_value, init_indicator=init_indicator, final_indicator=final_indicator))
 
     def mac_verify(
         self,
-        *,
         unique_identifier: str | Id | None = None,
-        cryptographic_parameters: Item | None = None,
         data: Bytes | DataSource | None = None,
         mac_data: Bytes | None = None,
+        *,
+        cryptographic_parameters: Item | None = None,
         correlation_value: Bytes | None = None,
         init_indicator: bool | None = None,
         final_indicator: bool | None = None,
     ) -> Receipt[MacVerifyResponse]:
-        """Adds *MAC Verify* to the batch: `MacVerifyRequest` has its fields."""
+        """Adds *MAC Verify* to the batch: `MacVerifyRequest` has its fields.
+
+        Rust: `client.mac_verify(id, data, mac)`.
+        """
         return self.add(MacVerifyRequest(unique_identifier=unique_identifier, cryptographic_parameters=cryptographic_parameters, data=data, mac_data=mac_data, correlation_value=correlation_value, init_indicator=init_indicator, final_indicator=final_indicator))
 
     def modify_attribute(
         self,
-        *,
         unique_identifier: str | Id | None = None,
-        current_attribute: Item | None = None,
         new_attribute: Item | None = None,
+        *,
+        current_attribute: Item | None = None,
     ) -> Receipt[ModifyAttributeResponse]:
-        """Adds *Modify Attribute* to the batch: `ModifyAttributeRequest` has its fields."""
+        """Adds *Modify Attribute* to the batch: `ModifyAttributeRequest` has its fields.
+
+        Rust: `client.modify_attribute(id, attribute)`.
+        """
         return self.add(ModifyAttributeRequest(unique_identifier=unique_identifier, current_attribute=current_attribute, new_attribute=new_attribute))
 
     def notify(
@@ -5118,19 +5485,24 @@ class BatchOperations:
 
     def re_key(
         self,
-        *,
         unique_identifier: str | Id | None = None,
+        *,
         offset: int | None = None,
         attributes: Attributes | None = None,
         protection_storage_masks: Sequence[int] | None = None,
+        name: str | None = None,
     ) -> Receipt[ReKeyResponse]:
-        """Adds *Re-key* to the batch: `ReKeyRequest` has its fields."""
-        return self.add(ReKeyRequest(unique_identifier=unique_identifier, offset=offset, attributes=attributes, protection_storage_masks=protection_storage_masks))
+        """Adds *Re-key* to the batch: `ReKeyRequest` has its fields.
+
+        Rust: `client.re_key(id)`.
+        `name=` is Rust's `.name(text)`: a *Name*, before the `attributes`.
+        """
+        return self.add(ReKeyRequest(unique_identifier=unique_identifier, offset=offset, attributes=_shortcuts.attributes(attributes, name=name), protection_storage_masks=protection_storage_masks))
 
     def re_key_key_pair(
         self,
-        *,
         private_key_unique_identifier: str | Id | None = None,
+        *,
         offset: int | None = None,
         common_attributes: Attributes | None = None,
         private_key_attributes: Attributes | None = None,
@@ -5139,7 +5511,10 @@ class BatchOperations:
         private_protection_storage_masks: Sequence[int] | None = None,
         public_protection_storage_masks: Sequence[int] | None = None,
     ) -> Receipt[ReKeyKeyPairResponse]:
-        """Adds *Re-key Key Pair* to the batch: `ReKeyKeyPairRequest` has its fields."""
+        """Adds *Re-key Key Pair* to the batch: `ReKeyKeyPairRequest` has its fields.
+
+        Rust: `client.re_key_key_pair(private_key_id)`.
+        """
         return self.add(ReKeyKeyPairRequest(private_key_unique_identifier=private_key_unique_identifier, offset=offset, common_attributes=common_attributes, private_key_attributes=private_key_attributes, public_key_attributes=public_key_attributes, common_protection_storage_masks=common_protection_storage_masks, private_protection_storage_masks=private_protection_storage_masks, public_protection_storage_masks=public_protection_storage_masks))
 
     def re_provision(
@@ -5161,23 +5536,35 @@ class BatchOperations:
 
     def register(
         self,
+        object: Item | None = None,
         *,
         object_type: int = 0,
         attributes: Attributes | None = None,
-        object: Item | None = None,
         protection_storage_masks: Sequence[int] | None = None,
+        name: str | None = None,
+        usage: int | None = None,
     ) -> Receipt[RegisterResponse]:
-        """Adds *Register* to the batch: `RegisterRequest` has its fields."""
-        return self.add(RegisterRequest(object_type=object_type, attributes=attributes, object=object, protection_storage_masks=protection_storage_masks))
+        """Adds *Register* to the batch: `RegisterRequest` has its fields.
+
+        Rust: `client.register(object)`.
+        Without `object_type`, the *Object Type* is that of `object` (a
+        *Symmetric Key* is of type *Symmetric Key*). `name=` and `usage=` are
+        Rust's `.name(text)` and `.usage(mask)`: a *Name* and a *Cryptographic
+        Usage Mask*, in that order, before the `attributes`.
+        """
+        return self.add(RegisterRequest(object_type=_shortcuts.object_type(object_type, object), attributes=_shortcuts.attributes(attributes, name=name, usage=usage), object=object, protection_storage_masks=protection_storage_masks))
 
     def revoke(
         self,
-        *,
         unique_identifier: str | Id | None = None,
         revocation_reason: Item | None = None,
+        *,
         compromise_occurrence_date: int | None = None,
     ) -> Receipt[RevokeResponse]:
-        """Adds *Revoke* to the batch: `RevokeRequest` has its fields."""
+        """Adds *Revoke* to the batch: `RevokeRequest` has its fields.
+
+        Rust: `client.revoke(id, reason)`.
+        """
         return self.add(RevokeRequest(unique_identifier=unique_identifier, revocation_reason=revocation_reason, compromise_occurrence_date=compromise_occurrence_date))
 
     def rng_retrieve(
@@ -5198,11 +5585,13 @@ class BatchOperations:
 
     def set_attribute(
         self,
-        *,
         unique_identifier: str | Id | None = None,
         new_attribute: Item | None = None,
     ) -> Receipt[SetAttributeResponse]:
-        """Adds *Set Attribute* to the batch: `SetAttributeRequest` has its fields."""
+        """Adds *Set Attribute* to the batch: `SetAttributeRequest` has its fields.
+
+        Rust: `client.set_attribute(id, attribute)`.
+        """
         return self.add(SetAttributeRequest(unique_identifier=unique_identifier, new_attribute=new_attribute))
 
     def set_constraints(
@@ -5231,31 +5620,37 @@ class BatchOperations:
 
     def sign(
         self,
-        *,
         unique_identifier: str | Id | None = None,
-        cryptographic_parameters: Item | None = None,
         data: Bytes | DataSource | None = None,
+        *,
+        cryptographic_parameters: Item | None = None,
         digested_data: Bytes | None = None,
         correlation_value: Bytes | None = None,
         init_indicator: bool | None = None,
         final_indicator: bool | None = None,
     ) -> Receipt[SignResponse]:
-        """Adds *Sign* to the batch: `SignRequest` has its fields."""
+        """Adds *Sign* to the batch: `SignRequest` has its fields.
+
+        Rust: `client.sign(id, data)`.
+        """
         return self.add(SignRequest(unique_identifier=unique_identifier, cryptographic_parameters=cryptographic_parameters, data=data, digested_data=digested_data, correlation_value=correlation_value, init_indicator=init_indicator, final_indicator=final_indicator))
 
     def signature_verify(
         self,
-        *,
         unique_identifier: str | Id | None = None,
-        cryptographic_parameters: Item | None = None,
         data: Bytes | DataSource | None = None,
-        digested_data: Bytes | None = None,
         signature_data: Bytes | None = None,
+        *,
+        cryptographic_parameters: Item | None = None,
+        digested_data: Bytes | None = None,
         correlation_value: Bytes | None = None,
         init_indicator: bool | None = None,
         final_indicator: bool | None = None,
     ) -> Receipt[SignatureVerifyResponse]:
-        """Adds *Signature Verify* to the batch: `SignatureVerifyRequest` has its fields."""
+        """Adds *Signature Verify* to the batch: `SignatureVerifyRequest` has its fields.
+
+        Rust: `client.signature_verify(id, data, signature)`.
+        """
         return self.add(SignatureVerifyRequest(unique_identifier=unique_identifier, cryptographic_parameters=cryptographic_parameters, data=data, digested_data=digested_data, signature_data=signature_data, correlation_value=correlation_value, init_indicator=init_indicator, final_indicator=final_indicator))
 
     def validate(

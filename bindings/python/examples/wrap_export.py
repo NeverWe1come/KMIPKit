@@ -47,13 +47,12 @@ def specification(client: Client, wrapping_key: str) -> Item:
 
 
 def example(client: Client, wrapping_key: str, data_key: str) -> None:
-    client.activate(unique_identifier=wrapping_key)
-    client.activate(unique_identifier=data_key)
+    client.activate(wrapping_key)
+    client.activate(data_key)
 
-    wrapped = client.get(
-        unique_identifier=data_key,
-        key_wrapping_specification=specification(client, wrapping_key),
-    )
+    # Rust's `client.get(data_key).wrapped_with(...)`: the field
+    # `key_wrapping_specification` of *Get*.
+    wrapped = client.get(data_key, key_wrapping_specification=specification(client, wrapping_key))
     # The object is an item: a Symmetric Key, with a Key Block inside. The
     # *Key Value* of a wrapped key is a Byte String; of one in the clear, a
     # structure with the Key Material in it.
@@ -74,7 +73,7 @@ def example(client: Client, wrapping_key: str, data_key: str) -> None:
     # For comparison, the same key in the clear. A server lets a key out
     # like this only if it is extractable and not sensitive; many keys
     # should be neither.
-    plain = client.get(unique_identifier=data_key)
+    plain = client.get(data_key)
     # The bytes of the key, whatever the format the server sent it in.
     key = plain.object.key_bytes(client.version)
     print(f"the key, in the clear: {len(key)} bytes")

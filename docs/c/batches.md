@@ -28,9 +28,10 @@ request act on the object of the request before it without the client
 knowing its identifier yet.
 
 ```c
+/* A request filled by a shortcut is batched as any other (shortcuts.md). */
+kmip_attributes *attributes = kmip_attributes_new();
 kmip_create_request create = KMIP_CREATE_REQUEST_INIT;
-create.object_type = KMIP_OBJECT_TYPE_SYMMETRIC_KEY;
-/* ... create.attributes, as when Create is sent alone ... */
+kmip_create_request_set_aes_key(&create, attributes, 256, &error);
 
 kmip_activate_request activate = KMIP_ACTIVATE_REQUEST_INIT;
 activate.unique_identifier.kind = KMIP_ID_PLACEHOLDER;   /* the object Create made */
@@ -53,6 +54,7 @@ kmip_response_free(&key_made);
 kmip_response_free(&key_active);
 kmip_batch_results_free(results);
 kmip_batch_free(batch);
+kmip_attributes_free(attributes);
 ```
 
 - **`kmip_batch_add_<operation>`** takes the request structure of the

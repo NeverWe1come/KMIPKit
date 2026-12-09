@@ -181,7 +181,7 @@ Options(host='kms.example.com', port=0, ca_file=None, ca_pem=None, certificate_f
 
 <!-- python-example: bindings/python/tests/guide.py#repr-response -->
 ```python
-got = client.get(unique_identifier=identifier, key_format_type=KeyFormatType.RAW)
+got = client.get(identifier, key_format_type=KeyFormatType.RAW)
 print(got)
 print(got.object.describe())
 ```

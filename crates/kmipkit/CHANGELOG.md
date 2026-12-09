@@ -110,6 +110,13 @@ The first release, not yet made. What it has:
 - The quickstart example reads `KMIP_PROFILE` ("Cosmian KMS 5.30.0") and
   connects with that profile; the first pages of the guide show a known
   server's profile.
+- `ManagedObject::object_type_of(Tag)`: the *Object Type* of the object a
+  tag names (`Tag::SymmetricKey` is `ObjectType::SymmetricKey`): what
+  `ManagedObject::object_type` says, for an object that is still an item.
+  The C ABI's `kmip_item_object_type` uses it, so that every binding's
+  `register(object)` fills the type as Rust's does.
+- `docs/shortcuts.md`: every shortcut of the client, what each fills, and
+  how it is written in C, Java, Python and Go (decision 0028).
 
 ### Changed
 

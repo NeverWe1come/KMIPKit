@@ -30,6 +30,29 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   `kmipkit_no_async`).
 - A program built for one ABI stops when it starts with a library of
   another, saying which file it loaded and both numbers.
+- The shortcuts of the Rust client, with Rust's names and defaults
+  ([decision 0028](../../docs/decisions/0028-shortcuts-in-every-binding.md),
+  [docs/go/shortcuts.md](../../docs/go/shortcuts.md)): a constructor of
+  the request for each of the 24 starts every binding has
+  (`NewCreateRequest`, `NewSymmetricKeyRequest`, `NewAESKeyRequest`,
+  `NewCreateKeyPairRequest`, `NewRegisterRequest`, `NewLocateRequest`,
+  `NewGetRequest`, `NewGetAttributesRequest`, `NewActivateRequest`,
+  `NewRevokeRequest`, `NewDestroyRequest`, `NewAddAttributeRequest`,
+  `NewSetAttributeRequest`, `NewModifyAttributeRequest`,
+  `NewDeleteAttributeRequest`, `NewReKeyRequest`,
+  `NewReKeyKeyPairRequest`, `NewCertifyRequest`, `NewEncryptRequest`,
+  `NewDecryptRequest`, `NewSignRequest`, `NewSignatureVerifyRequest`,
+  `NewMACRequest`, `NewMACVerifyRequest`), refined with typed options
+  (`WithName`, `WithAttribute`, `WithUsage`, `WithKeyPairUsage`,
+  `WithPrivateKeyAttribute`, `WithPublicKeyAttribute`, `WithMaximumItems`,
+  `WithOffsetItems`, `WithKeyFormat`, `WithKeyWrapType`,
+  `WithKeyCompression`, `WithWrapping`, `WithAttributeReference`,
+  `WithCompromisedAt`, `WithReplacing`, `WithParameters`, `WithIV`,
+  `WithAdditionalData`, `WithTag`, `WithFirstPart`, `WithNextPart`,
+  `WithLastPart`; one interface of options per request, so that an option
+  given to a request it does not refine does not compile); and the methods
+  `CreateAESKey` and `CreateSymmetricKey` of `Client`, `Pool` and
+  `AsyncPool`. The examples and the guide use them.
 - `ABI`, `ABIVersion()`, `LibraryVersion()` and `ModuleVersion`.
 - Server profiles and the settings of a connection, a call and a batch
   ([docs/profiles.md](../../docs/profiles.md)): `Profile` and

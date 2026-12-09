@@ -1,10 +1,8 @@
-import io.github.kmipkit.ActivateRequest;
 import io.github.kmipkit.Client;
 import io.github.kmipkit.CryptographicParameters;
-import io.github.kmipkit.DecryptRequest;
+import io.github.kmipkit.DecryptCall;
 import io.github.kmipkit.DecryptResponse;
 import io.github.kmipkit.EncryptResponse;
-import io.github.kmipkit.EncryptRequest;
 import io.github.kmipkit.Item;
 import io.github.kmipkit.KmipException;
 import io.github.kmipkit.spec.BlockCipherMode;
@@ -43,11 +41,10 @@ public final class Encrypt {
         // additional data fails.
         byte[] context = "customer 42".getBytes(StandardCharsets.UTF_8);
 
-        EncryptResponse encrypted = client.encrypt(new EncryptRequest()
-            .uniqueIdentifier(key)
-            .cryptographicParameters(parameters)
-            .data(plaintext)
-            .authenticatedEncryptionAdditionalData(context));
+        EncryptResponse encrypted = client.encrypt(key, plaintext)
+            .parameters(parameters)
+            .additionalData(context)
+            .send();
         // Three things come back, and all three are needed to decrypt: store
         // them together. None of them is secret.
         byte[] ciphertext = encrypted.data();
@@ -59,14 +56,12 @@ public final class Encrypt {
         System.out.println(plaintext.length + " bytes encrypted to " + ciphertext.length
             + " (IV " + iv.length + " bytes, tag " + tag.length + " bytes)");
 
-        DecryptRequest decrypt = new DecryptRequest()
-            .uniqueIdentifier(key)
-            .cryptographicParameters(parameters)
-            .data(ciphertext)
-            .ivCounterNonce(iv)
-            .authenticatedEncryptionTag(tag)
-            .authenticatedEncryptionAdditionalData(context);
-        DecryptResponse decrypted = client.decrypt(decrypt);
+        DecryptCall<DecryptResponse> decrypt = client.decrypt(key, ciphertext)
+            .parameters(parameters)
+            .iv(iv)
+            .tag(tag)
+            .additionalData(context);
+        DecryptResponse decrypted = decrypt.send();
         // The plaintext is a secret: a response does not print it (its
         // toString says only how many bytes), and the library erased its own
         // copy when it was read.
@@ -76,9 +71,9 @@ public final class Encrypt {
         System.out.println("decrypted: " + new String(decrypted.data(), StandardCharsets.UTF_8));
 
         // With another context the server refuses: the data was tampered with.
+        // A shortcut can be changed and sent again.
         try {
-            client.decrypt(decrypt.authenticatedEncryptionAdditionalData(
-                "customer 43".getBytes(StandardCharsets.UTF_8)));
+            decrypt.additionalData("customer 43".getBytes(StandardCharsets.UTF_8)).send();
             throw new IllegalStateException("with another context: accepted");
         } catch (KmipException refusal) {
             System.out.println("with another context: refused (" + refusal.getMessage() + ")");
@@ -89,7 +84,7 @@ public final class Encrypt {
         String key = Common.createAesKey(client, Common.uniqueName("encrypt"),
             CryptographicUsageMask.ENCRYPT | CryptographicUsageMask.DECRYPT);
         try {
-            client.activate(new ActivateRequest().uniqueIdentifier(key));
+            client.activate(key).send();
             example(client, key);
         } finally {
             Common.retire(client, key);

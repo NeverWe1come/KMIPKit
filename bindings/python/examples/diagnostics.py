@@ -28,6 +28,12 @@ def trace(event: Event) -> None:
 
 
 def example(client: Client) -> None:
+    # The request form: the request as an object, every field by its name in
+    # the specification, the attributes one by one. It is what the methods
+    # and their shortcuts (`client.create_aes_key(256, name=...)` builds this
+    # same request) build and send; a program writes it itself to keep a
+    # request, check or preview it before sending it, put it in a batch
+    # later, or give a field no shortcut has (docs/python/requests.md).
     attributes = (
         Attributes()
         .add_enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)
@@ -55,7 +61,7 @@ def example(client: Client) -> None:
         # 3. An error says what happened; its hint, when there is one, what
         #    to try. The trace has printed both already.
         try:
-            client.get(unique_identifier="there is no such object")
+            client.get("there is no such object")
         except KmipError as refusal:
             print(f"--- an error ---\n{refusal.message}")
             if refusal.hint is not None:
@@ -68,7 +74,7 @@ def example(client: Client) -> None:
 
         # 4. A response keeps the message it was read from, exactly as it
         #    arrived, for when even the trace is not enough.
-        got = client.get(unique_identifier=key)
+        got = client.get(key)
         print(f"\n--- the raw response: {len(got.raw_ttlv or b'')} bytes of TTLV ---")
     finally:
         retire(client, key)

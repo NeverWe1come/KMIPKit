@@ -74,10 +74,8 @@ with Pool(dataclasses.replace(options, pool_wait_ms=5_000), 2) as pool:
 
     def work() -> None:
         with pool.get() as client:  # waits for a free connection
-            key = client.create(
-                object_type=ObjectType.SYMMETRIC_KEY, attributes=aes_attributes()
-            )
-            client.destroy(unique_identifier=key.unique_identifier)
+            key = client.create_aes_key(256)
+            client.destroy(key.unique_identifier)
         # the connection went back to the pool with the end of `with`
 
     threads = [threading.Thread(target=work) for _ in range(6)]
@@ -125,10 +123,8 @@ operation is a coroutine of it, as `send` and `send_batch` are.
 <!-- python-example: bindings/python/tests/guide.py#asyncio -->
 ```python
 async def create_and_destroy(pool: AsyncPool) -> None:
-    created = await pool.create(
-        object_type=ObjectType.SYMMETRIC_KEY, attributes=aes_attributes()
-    )
-    await pool.destroy(unique_identifier=created.unique_identifier)
+    created = await pool.create_aes_key(256)  # the methods of Client, as coroutines
+    await pool.destroy(created.unique_identifier)
 
 async def main() -> None:
     async with await AsyncPool.connect(options, 4) as pool:
@@ -154,7 +150,7 @@ blocked meanwhile.
 | | |
 |---|---|
 | `await AsyncPool.connect(options, size)` | Makes the pool and opens its first connection (agreeing on the version) on another thread. `AsyncPool(options, size)` does the same, blocking. |
-| `await pool.create(...)`, `await pool.send(request)`, `await pool.send_batch(batch)` | A request, without blocking. |
+| `await pool.create(...)`, `await pool.create_aes_key(256)`, `await pool.send(request)`, `await pool.send_batch(batch)` | A request, without blocking: every method of an operation of `Client`, and its shortcuts ([shortcuts](shortcuts.md)), as a coroutine. |
 | `await pool.send_raw(request)` | The payload of the response as the server sent it, as an `Item`, without reading it: [`Client.send_raw`](requests.md#requests-as-objects) without blocking. |
 | `await pool.validate_request(request)`, `await pool.preview_request(request)` | As for a client; they wait for a connection on another thread (`asyncio.to_thread`). |
 | `pool.version`, `pool.size`, `pool.idle`, `pool.in_flight` | The version agreed; the most connections; those open and unused; the requests taken and not yet finished with. |
@@ -182,7 +178,7 @@ from kmipkit import Pool
 async def fetch(pool: Pool, key: str) -> bytes:
     def blocking() -> bytes:
         with pool.get() as client:
-            return client.get(unique_identifier=key).object.key_bytes(client.version)
+            return client.get(key).object.key_bytes(client.version)
 
     return await asyncio.to_thread(blocking)
 ```
@@ -201,16 +197,12 @@ did:
 ```python
 import asyncio
 
-from kmipkit import AsyncPool, Attributes
-from kmipkit.constants import ObjectType
+from kmipkit import AsyncPool
 
 
 async def create_within(pool: AsyncPool, seconds: float) -> str | None:
     try:
-        created = await asyncio.wait_for(
-            pool.create(object_type=ObjectType.SYMMETRIC_KEY, attributes=Attributes().add_name("k")),
-            seconds,
-        )
+        created = await asyncio.wait_for(pool.create_aes_key(256, name="k"), seconds)
     except asyncio.TimeoutError:
         # The key may exist all the same: look for it by name before trying again.
         return None

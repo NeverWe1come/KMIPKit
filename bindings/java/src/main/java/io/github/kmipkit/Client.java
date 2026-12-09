@@ -14,15 +14,16 @@ import java.util.function.Supplier;
  *
  * <pre>{@code
  * try (Client client = Client.connect(options)) {
- *     CreateResponse created = client.create(new CreateRequest()
- *         .objectType(ObjectType.SYMMETRIC_KEY)
- *         .attributes(attributes));
+ *     CreateResponse created = client.createAesKey(256).name("backups").send();
  *     System.out.println("created " + created.uniqueIdentifier());
  * }
  * }</pre>
  *
  * <p>Every operation of KMIP is a method ({@link Operations}), which is
- * {@link #send(Request)} with the request of that operation. A failure is a
+ * {@link #send(Request)} with the request of that operation. The requests
+ * programs write most also start with a shortcut ({@link Shortcuts}), named
+ * as the Rust client's call ({@code create_aes_key} is
+ * {@code createAesKey}), which builds the same request. A failure is a
  * {@link KmipException} that says what kind it was.
  *
  * <p>A client is for one thread at a time; used by several, each call waits
@@ -30,7 +31,7 @@ import java.util.function.Supplier;
  * closes the connection, or gives it back to its pool; a client lost without
  * being closed is closed by the garbage collector, some time later.
  */
-public final class Client implements Operations, AutoCloseable {
+public final class Client implements Operations, Shortcuts, AutoCloseable {
     private final Handle handle;
     private final ReentrantLock lock = new ReentrantLock();
     /** The number the trace function is registered with, or NULL. */

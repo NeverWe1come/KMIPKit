@@ -10,13 +10,12 @@ import sys
 
 from _common import retire, run
 
-from kmipkit import Attributes, Client, CryptographicParameters, Item
+from kmipkit import Client, CryptographicParameters, Item
 from kmipkit.constants import (
     CryptographicAlgorithm,
     CryptographicUsageMask,
     HashingAlgorithm,
     PaddingMethod,
-    Tag,
     ValidityIndicator,
 )
 
@@ -37,23 +36,18 @@ def verify(
 ) -> bool:
     """Whether `signature` is the signature of `data`, as the server says."""
     verified = client.signature_verify(
-        unique_identifier=public_key,
-        cryptographic_parameters=parameters,
-        data=data,
-        signature_data=signature,
+        public_key, data, signature, cryptographic_parameters=parameters
     )
     return verified.validity_indicator == ValidityIndicator.VALID
 
 
 def example(client: Client, private_key: str, public_key: str) -> None:
-    client.activate(unique_identifier=private_key)
-    client.activate(unique_identifier=public_key)
+    client.activate(private_key)
+    client.activate(public_key)
     parameters = pss()
     document = b"pay 100 to Ana"
 
-    signed = client.sign(
-        unique_identifier=private_key, cryptographic_parameters=parameters, data=document
-    )
+    signed = client.sign(private_key, document, cryptographic_parameters=parameters)
     if signed.signature_data is None:
         sys.exit("the server did not return the signature")
     print(f"signature of {len(signed.signature_data)} bytes")
@@ -68,18 +62,13 @@ def example(client: Client, private_key: str, public_key: str) -> None:
 
 def with_key_pair(client: Client) -> None:
     # A key pair is two objects: the private key signs, the public key
-    # verifies. Each gets its own usage mask; what both share goes in the
-    # common attributes.
+    # verifies. The algorithm and the length are for both; each key gets its
+    # own usage mask, `usage=(private, public)`: Rust's
+    # `client.create_key_pair(Rsa, 2048).usage(SIGN, VERIFY)`.
     pair = client.create_key_pair(
-        common_attributes=Attributes()
-        .add_enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.RSA)
-        .add_integer(Tag.CRYPTOGRAPHIC_LENGTH, 2048),
-        private_key_attributes=Attributes().add_mask(
-            Tag.CRYPTOGRAPHIC_USAGE_MASK, CryptographicUsageMask.SIGN
-        ),
-        public_key_attributes=Attributes().add_mask(
-            Tag.CRYPTOGRAPHIC_USAGE_MASK, CryptographicUsageMask.VERIFY
-        ),
+        CryptographicAlgorithm.RSA,
+        2048,
+        usage=(CryptographicUsageMask.SIGN, CryptographicUsageMask.VERIFY),
     )
     private_key = str(pair.private_key_unique_identifier)
     public_key = str(pair.public_key_unique_identifier)

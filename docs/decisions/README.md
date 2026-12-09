@@ -35,6 +35,7 @@ under the table says so.
 | [0025](0025-publishing-to-registries.md) | Publishing to the registries: after the release, with an approval, the files of the release | Accepted |
 | [0026](0026-branches-and-contributions.md) | Branches and contributions: `main`, branches named for a package's release, pull requests, the DCO | Accepted |
 | [0027](0027-branch-names-and-merges.md) | Branch names: seven prefixes, the merges each allows, enforced by a check | Accepted |
+| [0028](0028-shortcuts-in-every-binding.md) | The shortcuts of the Rust client, in every binding, in the idiom of each | Accepted |
 
 [0026](0026-branches-and-contributions.md) supersedes
 [0009](0009-commit-directly-to-master.md) as a whole: the default branch is
@@ -50,6 +51,11 @@ pull request comes only from `release/`, `hotfix/<package>-X.Y.Z`,
 branches that take it; `fix/` is no longer named for a version; a
 `release/` branch of another name than `release/<package>-X.Y.Z`
 releases several packages.
+[0028](0028-shortcuts-in-every-binding.md) amends
+[0019](0019-the-c-abi.md) on the fluent conveniences of Rust: Java,
+Python, Go and C now have the same shortcuts (24 starts and their
+refinements), each in the idiom of its language, and C has functions for
+those that fill more than their arguments.
 [0025](0025-publishing-to-registries.md) supersedes the point "No registry
 yet" of [0021](0021-versions-and-releases.md): the release workflow now
 publishes to crates.io, PyPI and Maven Central. [0022](0022-server-profiles-and-settings-precedence.md)
@@ -82,7 +88,7 @@ to the listener's accept timeout (5 minutes by default).
 | How does a program stop a listener? | [0023](0023-listener-close-sized-outputs-non-exhaustive.md) |
 | How are secrets handled in memory? | [0011](0011-erase-secrets-with-zeroize.md), [0024](0024-keeping-an-answer-that-cannot-be-read.md) |
 | How do I see an answer the library cannot read? | [0024](0024-keeping-an-answer-that-cannot-be-read.md) |
-| How do the asynchronous client, C and the other languages relate to the Rust library? | [0007](0007-synchronous-first-io-free-core.md), [0015](0015-async-is-a-second-client.md), [0019](0019-the-c-abi.md), [0020](0020-the-bindings.md) |
+| How do the asynchronous client, C and the other languages relate to the Rust library? | [0007](0007-synchronous-first-io-free-core.md), [0015](0015-async-is-a-second-client.md), [0019](0019-the-c-abi.md), [0020](0020-the-bindings.md), [0028](0028-shortcuts-in-every-binding.md) |
 | What is stable? | [0018](0018-errors-have-a-kind-with-a-number.md), [0017](0017-client-decisions-are-settings.md), [0021](0021-versions-and-releases.md), [0023](0023-listener-close-sized-outputs-non-exhaustive.md), and [governance](../evaluating/governance.md#stability) |
 | How are versions numbered, and how is a release made? | [0021](0021-versions-and-releases.md), [0026](0026-branches-and-contributions.md), [0027](0027-branch-names-and-merges.md), [releases](../releases.md) |
 | What is published to crates.io, PyPI and Maven Central, and how? | [0025](0025-publishing-to-registries.md), [releases](../releases.md#registries) |

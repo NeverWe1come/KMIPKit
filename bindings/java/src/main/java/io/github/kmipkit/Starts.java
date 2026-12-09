@@ -1,0 +1,171 @@
+package io.github.kmipkit;
+
+import io.github.kmipkit.spec.CryptographicAlgorithm;
+import io.github.kmipkit.spec.ObjectType;
+import io.github.kmipkit.spec.Tag;
+import java.lang.foreign.MemorySegment;
+import java.util.Objects;
+
+/**
+ * The requests the shortcuts start with, filled as the Rust client fills
+ * them (docs/shortcuts.md, "What the shortcuts fill"): the same for a
+ * {@link Client} ({@link Shortcuts}) and an {@link AsyncPool}
+ * ({@link AsyncShortcuts}), which differ only in what sends them.
+ */
+final class Starts {
+    private Starts() {}
+
+    /** Rust's {@code create(object_type)}: the type, and nothing else. */
+    static CreateRequest create(int objectType) {
+        return new CreateRequest().objectType(objectType);
+    }
+
+    /**
+     * Rust's {@code create_symmetric_key(algorithm, length)}: a Symmetric Key,
+     * with the algorithm and then the length first in its attributes.
+     */
+    static CreateRequest createSymmetricKey(int algorithm, int length) {
+        return create(ObjectType.SYMMETRIC_KEY).attributes(algorithmAndLength(algorithm, length));
+    }
+
+    /** Rust's {@code create_aes_key(length)}: {@link #createSymmetricKey} with AES. */
+    static CreateRequest createAesKey(int length) {
+        return createSymmetricKey(CryptographicAlgorithm.AES, length);
+    }
+
+    /** Rust's {@code create_key_pair(algorithm, length)}: both in the common attributes. */
+    static CreateKeyPairRequest createKeyPair(int algorithm, int length) {
+        return new CreateKeyPairRequest().commonAttributes(algorithmAndLength(algorithm, length));
+    }
+
+    private static Attributes algorithmAndLength(int algorithm, int length) {
+        return new Attributes()
+            .addEnumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, algorithm)
+            .addInteger(Tag.CRYPTOGRAPHIC_LENGTH, length);
+    }
+
+    /** Rust's {@code register(object)}: the object, and its type read from it. */
+    static RegisterRequest register(Item object) {
+        Objects.requireNonNull(object, "object");
+        MemorySegment item = object.toNative();
+        int objectType;
+        try {
+            objectType = Native.kmip_item_object_type(item);
+        } finally {
+            Native.kmip_item_free(item);
+        }
+        if (objectType == 0) {
+            String tag = Kmip.tagName(object.tag());
+            throw new KmipException(ErrorKind.INVALID_ARGUMENT, "register(object): the object is not a managed "
+                + "object (a Symmetric Key, a Certificate, a Secret Data...) but "
+                + (tag != null ? tag : String.format("the tag 0x%06X", object.tag()))
+                + "; build it with Structures (symmetricKey, privateKey, certificate...)");
+        }
+        return new RegisterRequest().objectType(objectType).object(object);
+    }
+
+    /** Rust's {@code locate()}: no condition yet. */
+    static LocateRequest locate() {
+        return new LocateRequest();
+    }
+
+    /**
+     * An <em>Attribute Reference</em> to a standard attribute (Rust: a
+     * {@code Tag} given where an {@code AttributeReference} is taken).
+     */
+    static Item attributeReference(int attributeTag) {
+        MemorySegment reference = Native.kmip_item_attribute_reference(attributeTag);
+        if (reference.equals(MemorySegment.NULL)) {
+            throw new KmipException(ErrorKind.INVALID_ARGUMENT, String.format(
+                "0x%06X is not the tag of an attribute: give a constant of Tag (Tag.STATE...)", attributeTag));
+        }
+        return Item.owned(reference, "the attribute reference");
+    }
+
+    static ActivateRequest activate(Id id) {
+        return new ActivateRequest().uniqueIdentifier(required(id));
+    }
+
+    static DestroyRequest destroy(Id id) {
+        return new DestroyRequest().uniqueIdentifier(required(id));
+    }
+
+    static GetRequest get(Id id) {
+        return new GetRequest().uniqueIdentifier(required(id));
+    }
+
+    static GetAttributesRequest getAttributes(Id id) {
+        return new GetAttributesRequest().uniqueIdentifier(required(id));
+    }
+
+    static RevokeRequest revoke(Id id, Item reason) {
+        return new RevokeRequest().uniqueIdentifier(required(id))
+            .revocationReason(Objects.requireNonNull(reason, "reason"));
+    }
+
+    static AddAttributeRequest addAttribute(Id id, Item attribute) {
+        return new AddAttributeRequest().uniqueIdentifier(required(id))
+            .newAttribute(Objects.requireNonNull(attribute, "attribute"));
+    }
+
+    static SetAttributeRequest setAttribute(Id id, Item attribute) {
+        return new SetAttributeRequest().uniqueIdentifier(required(id))
+            .newAttribute(Objects.requireNonNull(attribute, "attribute"));
+    }
+
+    static ModifyAttributeRequest modifyAttribute(Id id, Item attribute) {
+        return new ModifyAttributeRequest().uniqueIdentifier(required(id))
+            .newAttribute(Objects.requireNonNull(attribute, "attribute"));
+    }
+
+    static DeleteAttributeRequest deleteAttribute(Id id, int attributeTag) {
+        return new DeleteAttributeRequest().uniqueIdentifier(required(id))
+            .attributeReference(attributeReference(attributeTag));
+    }
+
+    static ReKeyRequest reKey(Id id) {
+        return new ReKeyRequest().uniqueIdentifier(required(id));
+    }
+
+    static ReKeyKeyPairRequest reKeyKeyPair(Id privateKeyId) {
+        return new ReKeyKeyPairRequest().privateKeyUniqueIdentifier(required(privateKeyId));
+    }
+
+    static CertifyRequest certify(Id id) {
+        return new CertifyRequest().uniqueIdentifier(required(id));
+    }
+
+    static EncryptRequest encrypt(Id id, byte[] data) {
+        return new EncryptRequest().uniqueIdentifier(required(id)).data(data(data));
+    }
+
+    static DecryptRequest decrypt(Id id, byte[] data) {
+        return new DecryptRequest().uniqueIdentifier(required(id)).data(data(data));
+    }
+
+    static SignRequest sign(Id id, byte[] data) {
+        return new SignRequest().uniqueIdentifier(required(id)).data(data(data));
+    }
+
+    static SignatureVerifyRequest signatureVerify(Id id, byte[] data, byte[] signature) {
+        return new SignatureVerifyRequest().uniqueIdentifier(required(id)).data(data(data))
+            .signatureData(Objects.requireNonNull(signature, "signature"));
+    }
+
+    static MacRequest mac(Id id, byte[] data) {
+        return new MacRequest().uniqueIdentifier(required(id)).data(data(data));
+    }
+
+    static MacVerifyRequest macVerify(Id id, byte[] data, byte[] mac) {
+        return new MacVerifyRequest().uniqueIdentifier(required(id)).data(data(data))
+            .macData(Objects.requireNonNull(mac, "mac"));
+    }
+
+    private static Id required(Id id) {
+        return Objects.requireNonNull(id, "id");
+    }
+
+    private static byte[] data(byte[] data) {
+        return Objects.requireNonNull(data, "data");
+    }
+}

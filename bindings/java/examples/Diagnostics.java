@@ -16,6 +16,15 @@ import io.github.kmipkit.spec.Tag;
 /**
  * Find out why something does not work: see the messages, check a request
  * before sending it, and read what an error suggests.
+ *
+ * <p>This example writes its requests in the request form: an object per
+ * operation with a setter per field of KMIP ({@code new CreateRequest()...}),
+ * given to the client. The other examples start the same requests with a
+ * shortcut ({@code client.createAesKey(256).name(...)}), which builds the same
+ * object. The request form reaches every field of every operation: it is
+ * the one for a field no shortcut covers, an operation that has no shortcut
+ * (Query, Export, Derive Key...), and code that handles requests of any
+ * operation ({@code client.send(request)}).
  */
 public final class Diagnostics {
     private Diagnostics() {}
@@ -39,7 +48,8 @@ public final class Diagnostics {
 
         // 2. A request can be seen and checked before it is sent. The preview
         //    is the message as it would travel; validating says whether it can
-        //    be written in the KMIP version of the connection.
+        //    be written in the KMIP version of the connection. (A shortcut
+        //    has the same: client.createAesKey(256).preview() and .validate().)
         System.out.println("--- what would be sent ---\n" + client.previewRequest(create));
         client.validateRequest(create);
         String key = client.send(create).uniqueIdentifier().text();

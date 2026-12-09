@@ -27,22 +27,20 @@ static kmip_status run(kmip_client *client, kmip_error **error)
 {
     /*
      * The server makes a 256-bit AES key and answers with its identifier.
-     * The attributes of the key are a list; the request only points to it.
+     * A request starts from its _INIT macro, and so does a response. The
+     * attributes of the key are a list of the program; the request only
+     * points to it. kmip_create_request_set_aes_key fills the request as
+     * Rust's client.create_aes_key(256) does: a Symmetric Key, AES, 256 bits.
      */
     kmip_attributes *attributes = kmip_attributes_new();
-    kmip_attributes_add_enumeration(attributes, KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM,
-                                    KMIP_CRYPTOGRAPHIC_ALGORITHM_AES);
-    kmip_attributes_add_integer(attributes, KMIP_TAG_CRYPTOGRAPHIC_LENGTH, 256);
-    kmip_attributes_add_mask(attributes, KMIP_TAG_CRYPTOGRAPHIC_USAGE_MASK,
-                             KMIP_CRYPTOGRAPHIC_USAGE_MASK_ENCRYPT |
-                                 KMIP_CRYPTOGRAPHIC_USAGE_MASK_DECRYPT);
-
-    /* A request starts from its _INIT macro, and so does a response. */
     kmip_create_request create = KMIP_CREATE_REQUEST_INIT;
-    create.object_type = KMIP_OBJECT_TYPE_SYMMETRIC_KEY;
-    create.attributes = attributes;
+    kmip_status status = kmip_create_request_set_aes_key(&create, attributes, 256, error);
+    kmip_attributes_add_usage(attributes, KMIP_CRYPTOGRAPHIC_USAGE_MASK_ENCRYPT |
+                                              KMIP_CRYPTOGRAPHIC_USAGE_MASK_DECRYPT);
     kmip_create_response created = KMIP_CREATE_RESPONSE_INIT;
-    kmip_status status = kmip_create(client, &create, &created, error);
+    if (status == KMIP_STATUS_OK) {
+        status = kmip_create(client, &create, &created, error);
+    }
     /* What a request points to is only read during the call. */
     kmip_attributes_free(attributes);
     if (status != KMIP_STATUS_OK) {

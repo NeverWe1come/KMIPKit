@@ -47,7 +47,7 @@ without thinking.
 <!-- python-example: bindings/python/tests/guide.py#server-error -->
 ```python
 try:
-    client.get(unique_identifier="no-such-key")
+    client.get("no-such-key")
 except ServerError as refused:
     print(refused)  # the kind, the message, the reason and the hint
     print(refused.kind.name, refused.result_reason == ResultReason.ITEM_NOT_FOUND)
@@ -209,7 +209,7 @@ from kmipkit.constants import ResultReason
 
 def find_key(identifier: str) -> bytes | None:
     try:
-        return client.get(unique_identifier=identifier).object.key_bytes(client.version)
+        return client.get(identifier).object.key_bytes(client.version)
     except ServerError as refused:
         if refused.result_reason == ResultReason.ITEM_NOT_FOUND:
             return None

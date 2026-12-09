@@ -234,10 +234,8 @@ servers = {
 }
 for name, settings in servers.items():
     with Client(settings) as client:
-        created = client.create(
-            object_type=ObjectType.SYMMETRIC_KEY, attributes=aes_attributes()
-        )
-        client.destroy(unique_identifier=created.unique_identifier)
+        created = client.create_aes_key(256)
+        client.destroy(created.unique_identifier)
         print(f"{name}: a key made and destroyed")
 ```
 
@@ -320,7 +318,7 @@ def use(client: Client) -> None:
         # failing (UnreadableAttributes.KEEP), whatever the server's profile
         # says.
         got = client.get(
-            unique_identifier=key,
+            key,
             key_format_type=KeyFormatType.RAW,
             call=Call(unreadable_attributes=UnreadableAttributes.KEEP),
         )

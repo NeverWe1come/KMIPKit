@@ -1,8 +1,6 @@
-import io.github.kmipkit.ActivateRequest;
 import io.github.kmipkit.Client;
 import io.github.kmipkit.ClientOptions;
 import io.github.kmipkit.CryptographicParameters;
-import io.github.kmipkit.EncryptRequest;
 import io.github.kmipkit.Item;
 import io.github.kmipkit.KmipException;
 import io.github.kmipkit.Pool;
@@ -43,10 +41,8 @@ public final class PoolExample {
             // Waits here if the three connections are in use. Closing the
             // client gives the connection back.
             try (Client client = pool.get()) {
-                client.encrypt(new EncryptRequest()
-                    .uniqueIdentifier(key)
-                    .cryptographicParameters(parameters)
-                    .data(("message " + message + " of worker " + number).getBytes(StandardCharsets.UTF_8)));
+                byte[] data = ("message " + message + " of worker " + number).getBytes(StandardCharsets.UTF_8);
+                client.encrypt(key, data).parameters(parameters).send();
             }
         }
     }
@@ -70,7 +66,7 @@ public final class PoolExample {
                 try (Client client = pool.get()) {
                     key = Common.createAesKey(client, Common.uniqueName("pool"),
                         CryptographicUsageMask.ENCRYPT | CryptographicUsageMask.DECRYPT);
-                    client.activate(new ActivateRequest().uniqueIdentifier(key));
+                    client.activate(key).send();
                 }
 
                 long started = System.nanoTime();

@@ -35,24 +35,17 @@ import (
 
 func example(ctx context.Context, client *kmipkit.Client) error {
 	// 1. Two requests, one message. Each is added with the response it is
-	//    to fill, and gives a receipt to ask for its result. The second
-	//    names no object but the ID Placeholder: it acts on the one the
-	//    first made.
+	//    to fill, and gives a receipt to ask for its result. The requests
+	//    are those the shortcuts build (NewAESKeyRequest is what
+	//    client.CreateAESKey sends). The second names no object but the ID
+	//    Placeholder: it acts on the one the first made.
 	batch := kmipkit.NewBatch()
 	var created kmipkit.CreateResponse
 	var fetched kmipkit.GetResponse
-	create := batch.Add(&kmipkit.CreateRequest{
-		ObjectType: kmipkit.ObjectTypeSymmetricKey,
-		Attributes: kmipkit.NewAttributes().
-			Add(kmipkit.Enumeration(kmipkit.TagCryptographicAlgorithm, kmipkit.CryptographicAlgorithmAES)).
-			AddInteger(kmipkit.TagCryptographicLength, 256).
-			AddName(common.UniqueName("batch"), kmipkit.NameTypeUninterpretedTextString).
-			Add(kmipkit.Mask(kmipkit.TagCryptographicUsageMask,
-				kmipkit.CryptographicUsageMaskEncrypt|kmipkit.CryptographicUsageMaskDecrypt)),
-	}, &created)
-	get := batch.Add(&kmipkit.GetRequest{
-		UniqueIdentifier: kmipkit.PlaceholderID(kmipkit.UniqueIdentifierIDPlaceholder),
-	}, &fetched)
+	create := batch.Add(kmipkit.NewAESKeyRequest(256,
+		kmipkit.WithName(common.UniqueName("batch")),
+		kmipkit.WithUsage(kmipkit.CryptographicUsageMaskEncrypt|kmipkit.CryptographicUsageMaskDecrypt)), &created)
+	get := batch.Add(kmipkit.NewGetRequest(kmipkit.PlaceholderID(kmipkit.UniqueIdentifierIDPlaceholder)), &fetched)
 	results, err := client.SendBatch(ctx, batch)
 	if err != nil {
 		return err
@@ -80,8 +73,8 @@ func example(ctx context.Context, client *kmipkit.Client) error {
 	//    the first failure; Continue asks it to go on.
 	batch = kmipkit.NewBatch()
 	batch.ErrorContinuation = kmipkit.BatchErrorContinuationOptionContinue
-	destroy := batch.Add(&kmipkit.DestroyRequest{UniqueIdentifier: key}, nil)
-	getAgain := batch.Add(&kmipkit.GetRequest{UniqueIdentifier: key}, nil)
+	destroy := batch.Add(kmipkit.NewDestroyRequest(key), nil)
+	getAgain := batch.Add(kmipkit.NewGetRequest(key), nil)
 	results, err = client.SendBatch(ctx, batch)
 	if err != nil {
 		common.Retire(ctx, client, key.Text)
@@ -126,7 +119,9 @@ get after destroy: refused (the server answered Operation Failed (Item Not Found
   goroutine at a time.
 - **`batch.Add(request, response)`** adds a request with the response it is
   to fill (`nil` when only success matters, as for the *Destroy* above), and
-  returns a `Receipt`. The response must be of the request's operation.
+  returns a `Receipt`. The request is one a [shortcut](shortcuts.md)
+  builds (`kmipkit.NewAESKeyRequest(256, ...)`, Rust's
+  `client.create_aes_key(256).into_request()`) or one written whole. The response must be of the request's operation.
   `batch.Len()` is how many it has; printing a batch names its operations
   and nothing of what they hold.
 - **`kmipkit.PlaceholderID(kmipkit.UniqueIdentifierIDPlaceholder)`** is the
@@ -137,7 +132,9 @@ get after destroy: refused (the server answered Operation Failed (Item Not Found
   batch.
 - **Data, too.** `kmipkit.DataOutputOf(kmipkit.DataEncrypt)` in place of
   `DataBytes` is the output of an earlier *Encrypt* of the batch, and
-  `kmipkit.DataIndex(n)` the data of the request at position `n`.
+  `kmipkit.DataIndex(n)` the data of the request at position `n`. The
+  shortcuts take data as bytes: set `Data` on the request one built
+  ([how](shortcuts.md#a-field-no-shortcut-covers)).
 - **`client.SendBatch(ctx, batch)`** sends it and waits, as any request.
   A request the connection's KMIP version does not have is refused before
   anything is sent: `SendBatch` returns the error.
@@ -209,7 +206,9 @@ func batchWithMasksAsNumbers(requests ...kmipkit.Request) *kmipkit.Batch {
 ## A server that answers later
 
 A server may take a request and perform it later. It does so only when the
-request lets it, with [`CallOptions`](requests.md#more-than-the-fields-calloptions):
+request lets it, with [`CallOptions`](requests.md#more-than-the-fields-calloptions)
+(Rust's `.asynchronous(...)`; the request may be one a shortcut built,
+`kmipkit.NewAESKeyRequest(256)`):
 
 ```go
 func createLater(ctx context.Context, client *kmipkit.Client, request *kmipkit.CreateRequest) ([]*kmipkit.Item, error) {

@@ -8,17 +8,15 @@ library as the Rust API builds it:
     from kmipkit.constants import BlockCipherMode, RevocationReasonCode
 
     client.encrypt(
-        unique_identifier=key,
+        key,
+        b"hello",
         cryptographic_parameters=CryptographicParameters(
             block_cipher_mode=BlockCipherMode.GCM, tag_length=16
         ).to_item(),
-        data=b"hello",
     )
     client.revoke(
-        unique_identifier=key,
-        revocation_reason=RevocationReason(
-            RevocationReasonCode.CESSATION_OF_OPERATION
-        ).to_item(),
+        key,
+        RevocationReason(RevocationReasonCode.CESSATION_OF_OPERATION).to_item(),
     )
 
 | Class | Structure | Where it goes |
@@ -297,7 +295,8 @@ class KeyBlock:
 @dataclass(frozen=True)
 class SymmetricKey:
     """A *Symmetric Key*: what *Register* takes for a key the program has
-    (`object`, with `object_type=ObjectType.SYMMETRIC_KEY`)."""
+    (`client.register(SymmetricKey(block).to_item())`, which reads its
+    *Object Type* from it: `ObjectType.SYMMETRIC_KEY`)."""
 
     key_block: KeyBlock
 

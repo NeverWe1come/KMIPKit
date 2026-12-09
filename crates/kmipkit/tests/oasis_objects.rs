@@ -45,6 +45,12 @@ fn oasis_objects() {
         objects(&tree, &mut |item| {
             let result = ManagedObject::decode(item, version).and_then(|object| {
                 assert_eq!(item.tag, object.tag(), "{name}");
+                // What the bindings read from an item before it is an object.
+                assert_eq!(
+                    item.tag.known().and_then(ManagedObject::object_type_of),
+                    Some(object.object_type()),
+                    "{name}"
+                );
                 match object.key_block().and_then(|block| block.key_material()) {
                     Some(KeyMaterial::Other(_)) => panic!("{name}: no layout for {}", item.tag),
                     Some(KeyMaterial::Bytes(_)) | None => {}

@@ -26,7 +26,7 @@ other languages ([profiles.md](../../../docs/profiles.md#in-each-language)).
 | [`batch.py`](batch.py) | Several requests in one message: create a key and get it through a placeholder; what a failed request does to the others. |
 | [`listener.py`](listener.py) | Accept the connections a server opens and answer its *Put* and *Notify* with a `Handler`. Runs until stopped (Ctrl+C): five minutes with no server is a `TimeoutFailure`, and it accepts again; in a program where another thread calls `listener.close()`, `ListenerClosed` ends the loop. |
 | [`profiles.py`](profiles.py) | Two servers that need different things, with the same code: one as KMIP says, one with its server profile (Cosmian KMS 5.30.0); one request with a setting of its own. |
-| [`diagnostics.py`](diagnostics.py) | Trace the messages, preview and validate a request before sending it, read the hint of an error. |
+| [`diagnostics.py`](diagnostics.py) | Trace the messages, preview and validate a request before sending it, read the hint of an error. Written with the request form (`operations.CreateRequest`), the one example that is. |
 
 ## Running them
 
@@ -91,10 +91,14 @@ example.
 - A connection is a `Client`, used in a `with` block: it is closed when the
   block ends (and, failing that, when it is garbage collected).
 - Every operation is a method with keyword arguments named as the fields of
-  the specification (`client.encrypt(unique_identifier=..., data=...)`); its
-  answer is a frozen dataclass (`EncryptResponse`). The request classes
-  (`operations.EncryptRequest`) are there to build a request first and send,
-  preview or validate it later.
+  the specification; the calls of the Rust client are there with their
+  names and their arguments in the same order (`client.create_aes_key(256,
+  name=..., usage=...)`, `client.encrypt(key, data,
+  cryptographic_parameters=...)`: [shortcuts](../../../docs/python/shortcuts.md)).
+  Its answer is a frozen dataclass (`EncryptResponse`). The request classes
+  (`operations.EncryptRequest`), the request form, are there to build a
+  request first and send, preview or validate it later: `diagnostics.py`
+  is written that way, and says when to.
 - A failure raises a `KmipError`: its subclass and `kind` say what kind,
   `result_reason` what the server said, `hint` what may fix it.
 - The attributes of an object are an `Attributes` list. A structure of KMIP

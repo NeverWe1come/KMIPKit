@@ -106,6 +106,27 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   connection when set), how to install a wheel file, and that an Active
   key is revoked before it is destroyed, as KMIP says (2.1 §6.1.15), though
   not every server checks (Cosmian KMS 5.30.0 destroys it).
+- The shortcuts of the Rust client (docs/shortcuts.md, decision 0028), on
+  `Client`, `AsyncPool` (coroutines) and `Batch` (each adds its request):
+  the methods of the 22 operations Rust has a shortcut for take the
+  arguments of the Rust call first, by position or by name, in its order
+  (`client.encrypt(key, data)`, `client.revoke(key, reason)`,
+  `client.create_key_pair(algorithm, length)`), the other fields by name
+  as before; `name=` (a *Name*) where Rust has `.name`, and `usage=` (a
+  *Cryptographic Usage Mask*; for a key pair, `(private, public)`) where
+  it has `.usage`. Two more methods, `create_symmetric_key(algorithm,
+  length)` and `create_aes_key(length)`. `register(object)` reads the
+  *Object Type* from the object when `object_type` is not given, and
+  `delete_attribute` and `get_attributes` take the tag of a standard
+  attribute where an *Attribute Reference* goes. A call written with every
+  argument by name sends the same request as before. Each docstring names
+  the Rust call; docs/python/shortcuts.md maps every Rust call and
+  refinement to its Python, and tests/test_shortcuts.py checks each
+  against the request form. The examples and the guide use them; the
+  request form stays, in `examples/diagnostics.py` and
+  docs/python/requests.md.
+- `Attributes.add_usage(bits)`: the attribute *Cryptographic Usage Mask*
+  (`kmip_attributes_add_usage`), Rust's `.usage(mask)`.
 
 ### Changed
 

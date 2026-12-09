@@ -29,6 +29,7 @@ does; the hint is often the answer
 | `error while loading shared libraries: libkmipkit_c.so.1`, `Library not loaded`, a Windows program that exits at once | [The library is not found when the program starts](#the-library-is-not-found-when-the-program-starts) |
 | `panic: kmipkit: the C library (...) has ABI ...` when the program starts | [The library has another ABI](#the-library-has-another-abi) |
 | `Could not find directory of OpenSSL installation` while building the library | [The build does not find OpenSSL](#the-build-does-not-find-openssl) |
+| `does not implement kmipkit.GetOption (missing method applyGet)` and the like, when compiling | [An option of a shortcut does not compile](#an-option-of-a-shortcut-does-not-compile) |
 | `certificate verify failed` | [The server's certificate is not trusted](#the-servers-certificate-is-not-trusted), [the name in the certificate is not the host](#the-name-in-the-certificate-is-not-the-host) |
 | `alert certificate required`, `alert unknown ca`, `unexpected EOF` when connecting | [The server does not accept the client](#the-server-does-not-accept-the-client) |
 | `cannot read ...`, `invalid private key`, `the private key is encrypted` | [The certificate or key files cannot be read](#the-certificate-or-key-files-cannot-be-read) |
@@ -124,6 +125,23 @@ answers; a missing `.pc` can even go unnoticed while the cached package is
 used. Build once with `go build -a`, or `go clean -cache`. `CGO_CFLAGS`
 and `CGO_LDFLAGS` (the tag `kmipkit_manual`) are part of the cache key and
 do not have the problem.
+
+## An option of a shortcut does not compile
+
+```text
+cannot use kmipkit.WithIV(nil) (value of struct type kmipkit.CipherOption) as kmipkit.GetOption value in argument to kmipkit.NewGetRequest: kmipkit.CipherOption does not implement kmipkit.GetOption (missing method applyGet)
+```
+
+An option was given to a request it does not refine: here an IV to a
+*Get*. Each constructor of the [shortcuts](shortcuts.md) takes the options
+of its own request, as in Rust, where `.iv(...)` is a method of
+`encrypt` and `decrypt` only; the table of
+[every refinement](shortcuts.md#every-refinement) says which request
+takes which. The same message names `UsageOption` for `WithUsage` given to
+a *Locate* (Rust's `.usage` is for the calls that create an object), or
+`CreateKeyPairOption` for `WithKeyPairUsage` given to a *Create*. A field
+no option covers is set on the request the constructor returned
+([a field no shortcut covers](shortcuts.md#a-field-no-shortcut-covers)).
 
 ## The library is not found when the program starts
 

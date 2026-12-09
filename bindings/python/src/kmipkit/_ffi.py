@@ -1986,6 +1986,8 @@ FUNCTIONS: dict[str, tuple[Any, tuple[Any, ...]]] = {
     "kmip_object_key_bytes": (c_uint32, (c_void_p, c_uint32, POINTER(kmip_buffer), POINTER(c_void_p))),
     "kmip_item_name": (c_void_p, (c_char_p,)),
     "kmip_item_revocation_reason": (c_void_p, (c_uint32, c_char_p)),
+    "kmip_item_attribute_reference": (c_void_p, (c_uint32,)),
+    "kmip_item_object_type": (c_uint32, (c_void_p,)),
     "kmip_item_cryptographic_domain_parameters": (c_void_p, (c_uint32, c_int32)),
     "kmip_item_cryptographic_parameters": (c_void_p, (POINTER(kmip_cryptographic_parameters),)),
     "kmip_item_key_block": (c_void_p, (c_uint32, c_void_p, c_size_t, c_uint32, c_int32)),
@@ -2001,6 +2003,7 @@ FUNCTIONS: dict[str, tuple[Any, tuple[Any, ...]]] = {
     "kmip_attributes_free": (None, (c_void_p,)),
     "kmip_attributes_add_integer": (c_bool, (c_void_p, c_uint32, c_int32)),
     "kmip_attributes_add_mask": (c_bool, (c_void_p, c_uint32, c_uint32)),
+    "kmip_attributes_add_usage": (c_bool, (c_void_p, c_uint32)),
     "kmip_attributes_add_long_integer": (c_bool, (c_void_p, c_uint32, c_int64)),
     "kmip_attributes_add_enumeration": (c_bool, (c_void_p, c_uint32, c_uint32)),
     "kmip_attributes_add_boolean": (c_bool, (c_void_p, c_uint32, c_bool)),
@@ -2092,6 +2095,10 @@ FUNCTIONS: dict[str, tuple[Any, tuple[Any, ...]]] = {
     "kmip_connection_peer_certificate": (None, (c_void_p, POINTER(kmip_buffer))),
     "kmip_connection_serve": (c_uint32, (c_void_p, POINTER(kmip_handler), c_void_p, POINTER(c_void_p))),
     "kmip_connection_free": (None, (c_void_p,)),
+    "kmip_create_request_set_symmetric_key": (c_uint32, (POINTER(kmip_create_request), c_void_p, c_uint32, c_int32, POINTER(c_void_p))),
+    "kmip_create_request_set_aes_key": (c_uint32, (POINTER(kmip_create_request), c_void_p, c_int32, POINTER(c_void_p))),
+    "kmip_create_key_pair_request_set_algorithm": (c_uint32, (POINTER(kmip_create_key_pair_request), c_void_p, c_uint32, c_int32, POINTER(c_void_p))),
+    "kmip_register_request_set_object": (c_uint32, (POINTER(kmip_register_request), c_void_p, c_void_p, POINTER(c_void_p))),
 }
 
 # The functions a library built without its asynchronous pool lacks.

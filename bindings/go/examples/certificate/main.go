@@ -45,22 +45,19 @@ func example(ctx context.Context, client *kmipkit.Client, privateKey, publicKey 
 
 	// Certify the public key. Without an issuer, the certificate is signed
 	// with the private key of the same pair: self-signed.
-	attributes := kmipkit.NewAttributes()
+	var subject []kmipkit.CertifyOption
 	if forCosmian() {
-		// A vendor's attribute goes in the list as the item it is.
-		attributes.Add(cosmianSubject(commonName))
+		// A vendor's attribute is given as the item it is.
+		subject = append(subject, kmipkit.WithAttribute(cosmianSubject(commonName)))
 	} else {
 		// KMIP 2.x: the subject is one attribute per field.
-		attributes.
-			Add(kmipkit.Enumeration(kmipkit.TagCertificateType, kmipkit.CertificateTypeX509)).
-			AddText(kmipkit.TagCertificateSubjectCN, commonName).
-			AddText(kmipkit.TagCertificateSubjectO, "Example").
-			AddText(kmipkit.TagCertificateSubjectC, "ES")
+		subject = append(subject,
+			kmipkit.WithAttribute(kmipkit.Enumeration(kmipkit.TagCertificateType, kmipkit.CertificateTypeX509)),
+			kmipkit.WithAttribute(kmipkit.Text(kmipkit.TagCertificateSubjectCN, commonName)),
+			kmipkit.WithAttribute(kmipkit.Text(kmipkit.TagCertificateSubjectO, "Example")),
+			kmipkit.WithAttribute(kmipkit.Text(kmipkit.TagCertificateSubjectC, "ES")))
 	}
-	certified, err := client.Certify(ctx, &kmipkit.CertifyRequest{
-		UniqueIdentifier: kmipkit.TextID(publicKey),
-		Attributes:       attributes,
-	})
+	certified, err := client.Certify(ctx, kmipkit.NewCertifyRequest(kmipkit.TextID(publicKey), subject...))
 	if err != nil {
 		return "", err
 	}
@@ -68,7 +65,7 @@ func example(ctx context.Context, client *kmipkit.Client, privateKey, publicKey 
 	fmt.Printf("issued certificate %s\n", certificate)
 
 	// A certificate is a managed object like a key: Get returns it, in DER.
-	got, err := client.Get(ctx, &kmipkit.GetRequest{UniqueIdentifier: kmipkit.TextID(certificate)})
+	got, err := client.Get(ctx, kmipkit.NewGetRequest(kmipkit.TextID(certificate)))
 	if err != nil {
 		return certificate, err
 	}
@@ -80,16 +77,9 @@ func example(ctx context.Context, client *kmipkit.Client, privateKey, publicKey 
 }
 
 func withKeyPair(ctx context.Context, client *kmipkit.Client) error {
-	pair, err := client.CreateKeyPair(ctx, &kmipkit.CreateKeyPairRequest{
-		CommonAttributes: kmipkit.NewAttributes().
-			Add(kmipkit.Enumeration(kmipkit.TagCryptographicAlgorithm, kmipkit.CryptographicAlgorithmRSA)).
-			AddInteger(kmipkit.TagCryptographicLength, 2048),
-		PrivateKeyAttributes: kmipkit.NewAttributes().
-			Add(kmipkit.Mask(kmipkit.TagCryptographicUsageMask,
-				kmipkit.CryptographicUsageMaskSign|kmipkit.CryptographicUsageMaskCertificateSign)),
-		PublicKeyAttributes: kmipkit.NewAttributes().
-			Add(kmipkit.Mask(kmipkit.TagCryptographicUsageMask, kmipkit.CryptographicUsageMaskVerify)),
-	})
+	pair, err := client.CreateKeyPair(ctx, kmipkit.NewCreateKeyPairRequest(kmipkit.CryptographicAlgorithmRSA, 2048,
+		kmipkit.WithKeyPairUsage(kmipkit.CryptographicUsageMaskSign|kmipkit.CryptographicUsageMaskCertificateSign,
+			kmipkit.CryptographicUsageMaskVerify)))
 	if err != nil {
 		return err
 	}

@@ -3,6 +3,9 @@
 Part of the [Go guide](../go.md). How a request is built and a response
 read, for every operation alike; how the attributes of an object are
 written; and how any structure of KMIP is built when a request needs one.
+The requests programs send most also have a shorter way to write them,
+the [shortcuts](shortcuts.md); this page is the request form underneath,
+which reaches every field of every operation.
 
 ## The pieces
 
@@ -11,7 +14,7 @@ written; and how any structure of KMIP is built when a request needs one.
 | `*Client` | A connection to a server. Goroutines may share it; they take turns. | `Close` |
 | `*Pool` | Connections shared by goroutines that send at the same time. | `Close` |
 | `*AsyncPool` | Connections for requests that do not hold a thread each. | `Close` |
-| `*CreateRequest`, `*GetRequest`... | The request of an operation: a struct with its fields. | nothing: Go memory |
+| `*CreateRequest`, `*GetRequest`... | The request of an operation: a struct with its fields, written whole or built by a [shortcut](shortcuts.md) (`kmipkit.NewGetRequest(id)`). | nothing: Go memory |
 | `*CreateResponse`, `*GetResponse`... | The response of an operation. | nothing (`Wipe` to erase secrets) |
 | `*Attributes` | A list of attributes. | nothing |
 | `*Item` | An item of a message: a value with its tag, or a structure of items. | nothing |
@@ -22,6 +25,50 @@ written; and how any structure of KMIP is built when a request needs one.
 Everything that is not a connection or a thread is Go memory: requests,
 responses, items, attributes and batches are converted to C for the length
 of a call, and the C copies are erased and freed before it returns.
+
+## The request form and the shortcuts
+
+The same request, written two ways:
+
+```go
+func twoWays(ctx context.Context, client *kmipkit.Client) error {
+	// A shortcut: Rust's client.create_aes_key(256).name("backups").
+	short := kmipkit.NewAESKeyRequest(256, kmipkit.WithName("backups"))
+
+	// The request form: the struct of the operation, every field by hand.
+	whole := &kmipkit.CreateRequest{
+		ObjectType: kmipkit.ObjectTypeSymmetricKey,
+		Attributes: kmipkit.NewAttributes().
+			Add(kmipkit.Enumeration(kmipkit.TagCryptographicAlgorithm, kmipkit.CryptographicAlgorithmAES)).
+			AddInteger(kmipkit.TagCryptographicLength, 256).
+			AddName("backups", kmipkit.NameTypeUninterpretedTextString),
+	}
+
+	// The same value, and the same message: either is sent, batched,
+	// validated and previewed the same way.
+	for _, request := range []*kmipkit.CreateRequest{short, whole} {
+		if _, err := client.Create(ctx, request); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+```
+
+The shortcuts are the 24 requests programs write most, with Rust's names
+([shortcuts](shortcuts.md)): the guides use them. The request form is for
+the rest:
+
+- **A field no shortcut covers**: `ProtectionStorageMasks` of *Create*,
+  `StorageStatusMask` and `ObjectGroupMember` of *Locate*, `Offset` of
+  *Re-key*, a *Certificate Request* for *Certify*, data an earlier item of
+  a batch produced. Either set it on the request a shortcut returned, or
+  write the request whole.
+- **An operation without a shortcut**: *Export*, *Check*, *Derive Key*,
+  *Query*, *Hash*, *RNG Retrieve* and every other operation that is not
+  among the 24 ([which have one](operations.md)).
+- **A request built from data**, or by code that handles requests of any
+  operation ([Send](#any-request-send)).
 
 ## The fields of an operation
 
@@ -262,7 +309,10 @@ required field is then nil is refused before anything is sent.
 `ItemTypeDateTime`, `ItemTypeInterval`, `ItemTypeDateTimeExtended`,
 `ItemTypeIdentifier`, `ItemTypeReference`, `ItemTypeNameReference`. An
 *Attribute Reference* is an Enumeration whose value is the tag of the
-attribute: `Enumeration(kmipkit.TagAttributeReference, kmipkit.TagState)`.
+attribute: `Enumeration(kmipkit.TagAttributeReference, kmipkit.TagState)`,
+which `kmipkit.WithAttributeReference(kmipkit.TagState)` and
+`kmipkit.NewDeleteAttributeRequest(id, tag)` write for a standard
+attribute.
 
 Reading one: `Child(tag)` is the first item with the tag directly inside,
 `Children(tag)` all of them, `Find(tag)` searches the whole tree; each is
@@ -367,9 +417,11 @@ func maskAsNumber(ctx context.Context, client *kmipkit.Client, request *kmipkit.
 }
 ```
 
-The typed methods (`client.Create`...) send with nothing more; a request
-that needs a setting of its own goes through `SendWith`, on a `Client`, a
-`Pool` or an `AsyncPool` alike (`AsyncPool.Go` takes the same options). `ValidateRequest(request, options)` and
+The typed methods (`client.Create`...) and the methods of the shortcuts
+(`client.CreateAESKey`...) send with nothing more; a request that needs a
+setting of its own, written whole or built by a shortcut, goes through
+`SendWith`, on a `Client`, a `Pool` or an `AsyncPool` alike
+(`AsyncPool.Go` takes the same options). `ValidateRequest(request, options)` and
 `PreviewRequest(request, options)` take the same options
 ([diagnostics](diagnostics.md#checking-and-seeing-a-request-before-sending-it)).
 

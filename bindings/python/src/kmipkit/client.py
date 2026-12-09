@@ -682,8 +682,10 @@ class Client(Operations):
     `with` block; one that is forgotten is closed when it is collected.
 
     Every operation is a method that takes the fields of its request
-    (`client.get(unique_identifier=id)`), and `send` sends any request
-    object. Each returns the response, or raises a `KmipError`.
+    (`client.get(unique_identifier=id)`), the arguments of the Rust
+    client's call first for those it has a shortcut for (`client.get(id)`,
+    `client.create_aes_key(256)`), and `send` sends any request object.
+    Each returns the response, or raises a `KmipError`.
 
     Several threads may use it, one call at a time: the others wait. A
     function it calls during a call (the trace, a transport, a handler)
@@ -980,7 +982,7 @@ class Pool:
 
         with Pool(options, 4) as pool:
             with pool.get() as client:   # in each thread
-                client.get(unique_identifier=id)
+                client.get(id)
     """
 
     def __init__(self, options: Options, size: int) -> None:

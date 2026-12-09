@@ -9,7 +9,9 @@ Every line returns a `Call`: refine it with its methods and finish with
 `.send()?`, which returns the response type named after the operation
 (`CreateResponse` for *Create*) in `kmipkit::protocol::operations`. A field
 of a request that no method covers is reached with
-`.with(|request| request.field = ...)`.
+`.with(|request| request.field = ...)`. What each shortcut and refinement
+fills, and how each is written in the other languages, is in
+[shortcuts.md](../shortcuts.md).
 
 An operation the connection's KMIP version does not have is refused before
 anything is sent ([versioning.md](../versioning.md)). An operation the

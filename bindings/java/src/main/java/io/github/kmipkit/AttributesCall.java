@@ -1,0 +1,67 @@
+package io.github.kmipkit;
+
+import java.util.Objects;
+import java.util.function.BiConsumer;
+import java.util.function.Function;
+
+/**
+ * A shortcut whose request has a list of attributes: those of the new object
+ * ({@link CreateCall}, {@link RegisterCall}, {@link ReKeyCall},
+ * {@link CertifyCall}), of both keys ({@link CreateKeyPairCall}: the
+ * <em>Common Attributes</em>), or those to look for ({@link LocateCall}).
+ * The attributes are added after those the shortcut fills, in the order
+ * given.
+ *
+ * @param <Q> the request of the operation
+ * @param <T> what {@link #send()} returns
+ * @param <S> the class of the shortcut itself
+ */
+public abstract class AttributesCall<Q extends Request<?>, T, S extends AttributesCall<Q, T, S>>
+        extends Shortcut<Q, T, S> {
+    private final Function<Q, Attributes> list;
+    private final BiConsumer<Q, Attributes> setList;
+
+    /** {@code list} reads the list of the request, {@code setList} sets it. */
+    AttributesCall(Q request, Via<Q, T> via, Function<Q, Attributes> list, BiConsumer<Q, Attributes> setList) {
+        super(request, via);
+        this.list = list;
+        this.setList = setList;
+    }
+
+    /** The list of attributes of the request, made if it has none. */
+    final Attributes attributes() {
+        Attributes attributes = list.apply(request());
+        if (attributes == null) {
+            attributes = new Attributes();
+            setList.accept(request(), attributes);
+        }
+        return attributes;
+    }
+
+    /**
+     * Adds an attribute ({@link Attributes#addItem(Item)}): a value with the
+     * tag of its attribute ({@code Item.bool(Tag.EXTRACTABLE, false)}), a
+     * structure ({@link CryptographicParameters#item()}), a vendor's
+     * attribute. Rust: {@code .attribute(attribute)}.
+     *
+     * @param attribute the attribute
+     * @return this shortcut
+     */
+    public S attribute(Item attribute) {
+        attributes().addItem(Objects.requireNonNull(attribute, "attribute"));
+        return self();
+    }
+
+    /**
+     * Adds the attribute <em>Name</em>, of type <em>Uninterpreted Text
+     * String</em> ({@link Attributes#addName(String)}): the name of the new
+     * object, or the name to look for. Rust: {@code .name(text)}.
+     *
+     * @param name the name
+     * @return this shortcut
+     */
+    public S name(String name) {
+        attributes().addName(name);
+        return self();
+    }
+}

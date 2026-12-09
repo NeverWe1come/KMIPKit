@@ -13,8 +13,8 @@ KMIPKit (Rust, with a C interface) called through `ctypes`; the package
 has no other dependency.
 
 ```python
-from kmipkit import Attributes, Client, Options, Profile
-from kmipkit.constants import CryptographicAlgorithm, CryptographicUsageMask, ObjectType, Tag
+from kmipkit import Client, Options, Profile
+from kmipkit.constants import CryptographicUsageMask
 
 options = Options(
     host="kms.example.com",
@@ -27,17 +27,15 @@ options = Options(
     profile=Profile.find("Cosmian KMS", "5.30.0"),
 )
 with Client(options) as client:
-    created = client.create(
-        object_type=ObjectType.SYMMETRIC_KEY,
-        attributes=Attributes()
-        .add_enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)
-        .add_integer(Tag.CRYPTOGRAPHIC_LENGTH, 256)
-        .add_mask(
-            Tag.CRYPTOGRAPHIC_USAGE_MASK,
-            CryptographicUsageMask.ENCRYPT | CryptographicUsageMask.DECRYPT,
-        ),
+    # The calls of the Rust client, with their names and arguments:
+    # client.create_aes_key(256).name("backups").usage(ENCRYPT | DECRYPT)
+    created = client.create_aes_key(
+        256,
+        name="backups",
+        usage=CryptographicUsageMask.ENCRYPT | CryptographicUsageMask.DECRYPT,
     )
-    client.activate(unique_identifier=created.unique_identifier)
+    client.activate(created.unique_identifier)
+    encrypted = client.encrypt(created.unique_identifier, b"the data")
 ```
 
 ## State

@@ -20,10 +20,10 @@ use kmipkit::protocol::attributes::{
     CryptographicDomainParameters, CryptographicParameters, Name, RevocationReason,
 };
 use kmipkit::protocol::objects::{Certificate, KeyBlock, KeyMaterial, KeyValue, ManagedObject};
-use kmipkit::protocol::operations::ProtocolVersion;
+use kmipkit::protocol::operations::{AttributeReference, ProtocolVersion};
 use kmipkit::protocol::{Enumerated, Item};
-use kmipkit::spec::Tag;
-use kmipkit::ttlv::{Ttlv, Value};
+use kmipkit::spec::{Enumeration, Tag};
+use kmipkit::ttlv::{TagId, Ttlv, Value};
 use kmipkit::vendors::cosmian;
 
 use crate::item::kmip_item;
@@ -94,6 +94,36 @@ pub unsafe extern "C" fn kmip_item_revocation_reason(
             .ok()
             .map(give)
     })
+}
+
+/// An *Attribute Reference* to a standard attribute, by its tag
+/// (`KMIP_TAG_STATE`...): what *Delete Attribute* and *Adjust Attribute*
+/// take, and each of the `attribute_references` of *Get Attributes*. Null
+/// if `attribute_tag` is not a tag.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_item_attribute_reference(attribute_tag: u32) -> *mut kmip_item {
+    guard_pointer(|| {
+        let tag = TagId::new(attribute_tag).ok()?;
+        AttributeReference::Standard(tag)
+            .encode(Tag::AttributeReference, Version::LATEST)
+            .ok()
+            .map(give)
+    })
+}
+
+/// The *Object Type* (`KMIP_OBJECT_TYPE_*`) of a managed object built as
+/// an item (`kmip_item_symmetric_key`, `kmip_item_certificate`...), read
+/// from its tag: what `object_type` of `kmip_register_request` must say for
+/// it. 0 if `object` is null or not a managed object.
+///
+/// # Safety
+/// `object` is null or an item of this library.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_item_object_type(object: *const kmip_item) -> u32 {
+    crate::item::borrowed(object)
+        .and_then(|item| item.tag.known())
+        .and_then(ManagedObject::object_type_of)
+        .map_or(0, |object_type| object_type.value())
 }
 
 /// *Cryptographic Domain Parameters*, what *Create Key Pair* takes for an

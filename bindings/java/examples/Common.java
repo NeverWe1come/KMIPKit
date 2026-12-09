@@ -1,16 +1,10 @@
-import io.github.kmipkit.Attributes;
 import io.github.kmipkit.Client;
 import io.github.kmipkit.ClientOptions;
-import io.github.kmipkit.CreateRequest;
-import io.github.kmipkit.DestroyRequest;
 import io.github.kmipkit.Event;
 import io.github.kmipkit.Item;
 import io.github.kmipkit.Kmip;
 import io.github.kmipkit.KmipException;
-import io.github.kmipkit.RevokeRequest;
 import io.github.kmipkit.Structures;
-import io.github.kmipkit.spec.CryptographicAlgorithm;
-import io.github.kmipkit.spec.ObjectType;
 import io.github.kmipkit.spec.RevocationReasonCode;
 import io.github.kmipkit.spec.Tag;
 import java.nio.file.Path;
@@ -160,15 +154,7 @@ final class Common {
      * KeyLifecycle.java does the same step by step.
      */
     static String createAesKey(Client client, String name, int usage) {
-        Attributes attributes = new Attributes()
-            .addEnumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)
-            .addInteger(Tag.CRYPTOGRAPHIC_LENGTH, 256)
-            .addName(name)
-            .addMask(Tag.CRYPTOGRAPHIC_USAGE_MASK, usage);
-        return client.create(new CreateRequest()
-                .objectType(ObjectType.SYMMETRIC_KEY)
-                .attributes(attributes))
-            .uniqueIdentifier().text();
+        return client.createAesKey(256).name(name).usage(usage).send().uniqueIdentifier().text();
     }
 
     /**
@@ -181,14 +167,12 @@ final class Common {
             return;
         }
         try {
-            client.revoke(new RevokeRequest()
-                .uniqueIdentifier(identifier)
-                .revocationReason(revocationReason(null)));
+            client.revoke(identifier, revocationReason(null)).send();
         } catch (KmipException notActive) {
             // Only an active object needs revoking: the result does not matter.
         }
         try {
-            client.destroy(new DestroyRequest().uniqueIdentifier(identifier));
+            client.destroy(identifier).send();
         } catch (KmipException error) {
             System.err.println("could not destroy " + identifier + ": " + error.getMessage());
         }

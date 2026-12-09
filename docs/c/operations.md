@@ -29,6 +29,13 @@ anything is sent (`KMIP_STATUS_INVALID_REQUEST`;
 is refused by the server (`KMIP_STATUS_SERVER`, with the *Result Reason*
 *Operation Not Supported*).
 
+Four operations have a function that fills their request as a shortcut of
+the Rust client does: *Create* (`kmip_create_request_set_aes_key`,
+`kmip_create_request_set_symmetric_key`), *Create Key Pair*
+(`kmip_create_key_pair_request_set_algorithm`) and *Register*
+(`kmip_register_request_set_object`). The other shortcuts of Rust are the
+fields of the request ([shortcuts](shortcuts.md)).
+
 This page is complete by construction: `cargo test -p kmipkit-ffi` fails
 if a `kmip_<operation>` function of the header is missing from the guide.
 

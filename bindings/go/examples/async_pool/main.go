@@ -36,19 +36,15 @@ type task struct {
 	message int
 }
 
-func (t *task) request(key string, parameters *kmipkit.Item) *kmipkit.EncryptRequest {
-	return &kmipkit.EncryptRequest{
-		UniqueIdentifier:        kmipkit.TextID(key),
-		CryptographicParameters: parameters,
-		Data:                    kmipkit.DataBytes(fmt.Appendf(nil, "message %d of task %d", t.message, t.number)),
-	}
+func (t *task) request(key string, gcm kmipkit.CryptographicOption) *kmipkit.EncryptRequest {
+	return kmipkit.NewEncryptRequest(kmipkit.TextID(key), fmt.Appendf(nil, "message %d of task %d", t.message, t.number), gcm)
 }
 
 func encryptAll(pool *kmipkit.AsyncPool, key string) error {
-	parameters := kmipkit.CryptographicParameters{
+	gcm := kmipkit.WithParameters(kmipkit.CryptographicParameters{
 		BlockCipherMode:        kmipkit.BlockCipherModeGCM,
 		CryptographicAlgorithm: kmipkit.CryptographicAlgorithmAES,
-	}.Item()
+	}.Item())
 
 	// One channel receives every answer. It is buffered for all that can be
 	// in flight at once, so the pool never waits for this goroutine.
@@ -61,7 +57,7 @@ func encryptAll(pool *kmipkit.AsyncPool, key string) error {
 		// dropped. If Go fails, nothing arrives on the channel.
 		response := &kmipkit.EncryptResponse{}
 		owners[response] = t
-		if _, err := pool.Go(t.request(key, parameters), response, nil, done); err != nil {
+		if _, err := pool.Go(t.request(key, gcm), response, nil, done); err != nil {
 			delete(owners, response)
 			return err
 		}
@@ -114,28 +110,19 @@ func example(ctx context.Context) (err error) {
 	defer pool.Close()
 
 	// Create the key. The program has nothing else to do: it waits.
-	created, err := pool.Create(ctx, &kmipkit.CreateRequest{
-		ObjectType: kmipkit.ObjectTypeSymmetricKey,
-		Attributes: kmipkit.NewAttributes().
-			Add(kmipkit.Enumeration(kmipkit.TagCryptographicAlgorithm, kmipkit.CryptographicAlgorithmAES)).
-			AddInteger(kmipkit.TagCryptographicLength, 256).
-			AddName(common.UniqueName("async"), kmipkit.NameTypeUninterpretedTextString).
-			Add(kmipkit.Mask(kmipkit.TagCryptographicUsageMask,
-				kmipkit.CryptographicUsageMaskEncrypt|kmipkit.CryptographicUsageMaskDecrypt)),
-	})
+	created, err := pool.CreateAESKey(ctx, 256,
+		kmipkit.WithName(common.UniqueName("async")),
+		kmipkit.WithUsage(kmipkit.CryptographicUsageMaskEncrypt|kmipkit.CryptographicUsageMaskDecrypt))
 	if err != nil {
 		return err
 	}
 	key := created.UniqueIdentifier.Text
 	defer func() {
 		// Remove the key, whatever happened. Nothing is in flight here.
-		_, _ = pool.Revoke(ctx, &kmipkit.RevokeRequest{
-			UniqueIdentifier: kmipkit.TextID(key),
-			RevocationReason: common.RevocationReason(""),
-		})
-		_, _ = pool.Destroy(ctx, &kmipkit.DestroyRequest{UniqueIdentifier: kmipkit.TextID(key)})
+		_, _ = pool.Revoke(ctx, kmipkit.NewRevokeRequest(kmipkit.TextID(key), common.RevocationReason("")))
+		_, _ = pool.Destroy(ctx, kmipkit.NewDestroyRequest(kmipkit.TextID(key)))
 	}()
-	if _, err := pool.Activate(ctx, &kmipkit.ActivateRequest{UniqueIdentifier: kmipkit.TextID(key)}); err != nil {
+	if _, err := pool.Activate(ctx, kmipkit.NewActivateRequest(kmipkit.TextID(key))); err != nil {
 		return err
 	}
 

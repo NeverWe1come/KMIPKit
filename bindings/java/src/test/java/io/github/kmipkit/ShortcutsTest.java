@@ -1,0 +1,632 @@
+package io.github.kmipkit;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.github.kmipkit.spec.AsynchronousIndicator;
+import io.github.kmipkit.spec.BlockCipherMode;
+import io.github.kmipkit.spec.CertificateType;
+import io.github.kmipkit.spec.CryptographicAlgorithm;
+import io.github.kmipkit.spec.CryptographicUsageMask;
+import io.github.kmipkit.spec.HashingAlgorithm;
+import io.github.kmipkit.spec.KeyCompressionType;
+import io.github.kmipkit.spec.KeyFormatType;
+import io.github.kmipkit.spec.KeyWrapType;
+import io.github.kmipkit.spec.ObjectType;
+import io.github.kmipkit.spec.PaddingMethod;
+import io.github.kmipkit.spec.ResultReason;
+import io.github.kmipkit.spec.RevocationReasonCode;
+import io.github.kmipkit.spec.SecretDataType;
+import io.github.kmipkit.spec.StorageStatusMask;
+import io.github.kmipkit.spec.Tag;
+import io.github.kmipkit.spec.UniqueIdentifier;
+import io.github.kmipkit.spec.WrappingMethod;
+import io.github.kmipkit.vendors.Cosmian;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.Test;
+
+/**
+ * The shortcuts of the Rust client (docs/shortcuts.md, decision 0028): each
+ * builds the request the request form builds, and is sent, batched, checked
+ * and previewed as a request is.
+ *
+ * <p>A shortcut and the request form are compared three ways: the request
+ * objects (their text), the previews on a TLS connection, and the document
+ * the echo server of kmipkit-test-server received in JSON (every field and
+ * byte, as it arrived). The test server itself does only <em>Create</em>,
+ * <em>Get</em>, <em>Get Attributes</em>, <em>Destroy</em> and <em>Discover
+ * Versions</em>: the other operations are sent to it and it refuses each by
+ * its name, which shows the message went through.
+ */
+class ShortcutsTest {
+    private static final byte[] DATA = "the invoice of March".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    private static final byte[] OTHER = {1, 2, 3, 4, 5, 6, 7, 8};
+    private static final byte[] IV = new byte[12];
+    private static final long DATE = 978_307_200L;
+
+    @AfterAll
+    static void everythingCreatedWasDestroyed() {
+        assertEquals(0, TestServer.get().stored());
+    }
+
+    // ---- The list of docs/shortcuts.md
+
+    /** The 24 starts marked "all" in docs/shortcuts.md: Rust's name, then Java's arguments. */
+    private static final Map<String, List<Class<?>>> STARTS = new LinkedHashMap<>();
+
+    static {
+        STARTS.put("create", List.of(int.class));
+        STARTS.put("create_symmetric_key", List.of(int.class, int.class));
+        STARTS.put("create_aes_key", List.of(int.class));
+        STARTS.put("create_key_pair", List.of(int.class, int.class));
+        STARTS.put("register", List.of(Item.class));
+        STARTS.put("locate", List.of());
+        STARTS.put("get", List.of(String.class));
+        STARTS.put("get_attributes", List.of(String.class));
+        STARTS.put("activate", List.of(String.class));
+        STARTS.put("revoke", List.of(String.class, Item.class));
+        STARTS.put("destroy", List.of(String.class));
+        STARTS.put("add_attribute", List.of(String.class, Item.class));
+        STARTS.put("set_attribute", List.of(String.class, Item.class));
+        STARTS.put("modify_attribute", List.of(String.class, Item.class));
+        STARTS.put("delete_attribute", List.of(String.class, int.class));
+        STARTS.put("re_key", List.of(String.class));
+        STARTS.put("re_key_key_pair", List.of(String.class));
+        STARTS.put("certify", List.of(String.class));
+        STARTS.put("encrypt", List.of(String.class, byte[].class));
+        STARTS.put("decrypt", List.of(String.class, byte[].class));
+        STARTS.put("sign", List.of(String.class, byte[].class));
+        STARTS.put("signature_verify", List.of(String.class, byte[].class, byte[].class));
+        STARTS.put("mac", List.of(String.class, byte[].class));
+        STARTS.put("mac_verify", List.of(String.class, byte[].class, byte[].class));
+    }
+
+    /**
+     * The refinements marked "all": Rust's name, the classes that have it
+     * (those of the Rust calls that have it), and Java's arguments.
+     */
+    private record Refinement(String rust, List<Class<?>> on, List<Class<?>> arguments) {}
+
+    private static final List<Class<?>> WITH_ATTRIBUTES = List.of(CreateCall.class, CreateKeyPairCall.class,
+        RegisterCall.class, LocateCall.class, ReKeyCall.class, CertifyCall.class);
+    private static final List<Class<?>> CRYPTOGRAPHIC = List.of(EncryptCall.class, DecryptCall.class,
+        SignCall.class, SignatureVerifyCall.class, MacCall.class, MacVerifyCall.class);
+
+    private static final List<Refinement> REFINEMENTS = List.of(
+        new Refinement("name", WITH_ATTRIBUTES, List.of(String.class)),
+        new Refinement("attribute", WITH_ATTRIBUTES, List.of(Item.class)),
+        new Refinement("usage", List.of(CreateCall.class, RegisterCall.class), List.of(int.class)),
+        new Refinement("usage", List.of(CreateKeyPairCall.class), List.of(int.class, int.class)),
+        new Refinement("private_key_attribute", List.of(CreateKeyPairCall.class), List.of(Item.class)),
+        new Refinement("public_key_attribute", List.of(CreateKeyPairCall.class), List.of(Item.class)),
+        new Refinement("maximum_items", List.of(LocateCall.class), List.of(int.class)),
+        new Refinement("offset_items", List.of(LocateCall.class), List.of(int.class)),
+        new Refinement("key_format", List.of(GetCall.class), List.of(int.class)),
+        new Refinement("key_wrap_type", List.of(GetCall.class), List.of(int.class)),
+        new Refinement("key_compression", List.of(GetCall.class), List.of(int.class)),
+        new Refinement("wrapped_with", List.of(GetCall.class), List.of(Item.class)),
+        new Refinement("attribute", List.of(GetAttributesCall.class), List.of(int.class)),
+        new Refinement("compromised_at", List.of(RevokeCall.class), List.of(long.class)),
+        new Refinement("replacing", List.of(ModifyAttributeCall.class), List.of(Item.class)),
+        new Refinement("parameters", CRYPTOGRAPHIC, List.of(Item.class)),
+        new Refinement("iv", List.of(EncryptCall.class, DecryptCall.class), List.of(byte[].class)),
+        new Refinement("additional_data", List.of(EncryptCall.class, DecryptCall.class), List.of(byte[].class)),
+        new Refinement("tag", List.of(DecryptCall.class), List.of(byte[].class)),
+        new Refinement("first_part", CRYPTOGRAPHIC, List.of()),
+        new Refinement("next_part", CRYPTOGRAPHIC, List.of(byte[].class)),
+        new Refinement("last_part", CRYPTOGRAPHIC, List.of()),
+        // What every call has: what it is sent with, and what checks, shows, gives and sends it.
+        new Refinement("asynchronous", List.of(Shortcut.class), List.of(int.class)),
+        new Refinement("extension_field", List.of(Shortcut.class), List.of(Item.class)),
+        new Refinement("validate", List.of(Shortcut.class), List.of()),
+        new Refinement("preview", List.of(Shortcut.class), List.of()),
+        new Refinement("request", List.of(Shortcut.class), List.of()),
+        new Refinement("with", List.of(Shortcut.class), List.of(java.util.function.Consumer.class)),
+        new Refinement("send", List.of(Shortcut.class), List.of()));
+
+    /** {@code create_aes_key} is {@code createAesKey}. */
+    static String camel(String snake) {
+        StringBuilder out = new StringBuilder();
+        boolean upper = false;
+        for (char c : snake.toCharArray()) {
+            if (c == '_') {
+                upper = true;
+            } else {
+                out.append(upper ? Character.toUpperCase(c) : c);
+                upper = false;
+            }
+        }
+        return out.toString();
+    }
+
+    @Test
+    void everyStartOfTheListIsHereUnderItsRustName() throws Exception {
+        assertEquals(24, STARTS.size());
+        for (Map.Entry<String, List<Class<?>>> start : STARTS.entrySet()) {
+            String name = camel(start.getKey());
+            Class<?>[] arguments = start.getValue().toArray(Class<?>[]::new);
+            for (Class<?> on : List.of(Shortcuts.class, AsyncShortcuts.class, Client.class, AsyncPool.class)) {
+                Method method = on.getMethod(name, arguments);
+                assertTrue(Shortcut.class.isAssignableFrom(method.getReturnType()), on + "." + name);
+            }
+            // An identifier is a String or an Id.
+            if (arguments.length > 0 && arguments[0] == String.class) {
+                arguments[0] = Id.class;
+                Shortcuts.class.getMethod(name, arguments);
+                AsyncShortcuts.class.getMethod(name, arguments);
+            }
+        }
+        // And nothing else: the other calls of Rust are the request form.
+        Set<String> declared = new TreeSet<>();
+        for (Method method : Shortcuts.class.getDeclaredMethods()) {
+            if (Modifier.isPublic(method.getModifiers()) && method.isDefault()) {
+                declared.add(method.getName());
+            }
+        }
+        Set<String> listed = new TreeSet<>();
+        STARTS.keySet().forEach(rust -> listed.add(camel(rust)));
+        assertEquals(listed, declared);
+    }
+
+    @Test
+    void everyRefinementOfTheListIsHereUnderItsRustName() throws Exception {
+        for (Refinement refinement : REFINEMENTS) {
+            for (Class<?> on : refinement.on()) {
+                Method method = on.getMethod(camel(refinement.rust()), refinement.arguments().toArray(Class<?>[]::new));
+                assertTrue(Modifier.isPublic(method.getModifiers()), on + "." + method.getName());
+            }
+        }
+        // Rust's into_request is request() too; the settings of a call are call(Call).
+        Shortcut.class.getMethod("call", Call.class);
+    }
+
+    // ---- The same request as the request form
+
+    /** The document the echo server received: the message of its failure. */
+    static String echoed(Runnable call) {
+        Throwable thrown = assertThrows(Throwable.class, call::run);
+        Throwable cause = thrown instanceof CompletionException ? thrown.getCause() : thrown;
+        KmipException failure = assertInstanceOf(KmipException.class, cause);
+        assertEquals(ErrorKind.SERVER, failure.kind(), failure.toString());
+        assertNotNull(failure.resultMessage(), failure.toString());
+        return failure.resultMessage();
+    }
+
+    /** The shortcut of {@code make} builds {@code form}: as an object, previewed, and on the wire. */
+    private static void same(Client tls, Client echo, Function<Client, Shortcut<?, ?, ?>> make, Request<?> form) {
+        Shortcut<?, ?, ?> shortcut = make.apply(tls);
+        assertEquals(form.toString(), shortcut.request().toString());
+        assertEquals(form.getClass(), shortcut.request().getClass());
+        assertEquals(tls.previewRequest(form), shortcut.preview());
+        shortcut.validate();
+        String sent = echoed(() -> make.apply(echo).send());
+        assertEquals(echoed(() -> echo.send(form)), sent);
+    }
+
+    private static Item gcm() {
+        return new CryptographicParameters().blockCipherMode(BlockCipherMode.GCM).tagLength(16).item();
+    }
+
+    private static Item contact(String text) {
+        return Item.text(Tag.CONTACT_INFORMATION, text);
+    }
+
+    private static Item symmetricKey() {
+        return Structures.symmetricKey(Structures.keyBlock(KeyFormatType.RAW, new byte[32],
+            CryptographicAlgorithm.AES, 256));
+    }
+
+    private static Attributes nameUsageContact(String name, int usage) {
+        return new Attributes().addName(name).addMask(Tag.CRYPTOGRAPHIC_USAGE_MASK, usage).addItem(contact("c"));
+    }
+
+    @Test
+    void everyStartBuildsTheRequestOfTheRequestForm() {
+        TestServer server = TestServer.get();
+        int encryptDecrypt = CryptographicUsageMask.ENCRYPT | CryptographicUsageMask.DECRYPT;
+        Item reason = Structures.revocationReason(RevocationReasonCode.KEY_COMPROMISE, "lost");
+        Item wrapping = Item.structure(Tag.KEY_WRAPPING_SPECIFICATION,
+            Item.enumeration(Tag.WRAPPING_METHOD, WrappingMethod.ENCRYPT),
+            Item.structure(Tag.ENCRYPTION_KEY_INFORMATION, Item.text(Tag.UNIQUE_IDENTIFIER, "w")));
+        Item pss = new CryptographicParameters().paddingMethod(PaddingMethod.PSS)
+            .hashingAlgorithm(HashingAlgorithm.SHA_256).item();
+        Item hmac = new CryptographicParameters().cryptographicAlgorithm(CryptographicAlgorithm.HMAC_SHA256).item();
+        try (Client tls = Client.connect(server.options());
+             Client echo = Client.connect(server.echoOptions(Encoding.JSON))) {
+            // Create: the type alone, then what each refinement adds after.
+            same(tls, echo, c -> c.create(ObjectType.SYMMETRIC_KEY),
+                new CreateRequest().objectType(ObjectType.SYMMETRIC_KEY));
+            same(tls, echo, c -> c.create(ObjectType.SECRET_DATA).name("s").usage(CryptographicUsageMask.WRAP_KEY)
+                    .attribute(contact("c")),
+                new CreateRequest().objectType(ObjectType.SECRET_DATA)
+                    .attributes(nameUsageContact("s", CryptographicUsageMask.WRAP_KEY)));
+            // Algorithm, then length, first; then the rest in the order given.
+            Attributes aes = new Attributes()
+                .addEnumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)
+                .addInteger(Tag.CRYPTOGRAPHIC_LENGTH, 256)
+                .addName("k")
+                .addMask(Tag.CRYPTOGRAPHIC_USAGE_MASK, encryptDecrypt)
+                .addItem(contact("c"));
+            CreateRequest aesForm = new CreateRequest().objectType(ObjectType.SYMMETRIC_KEY).attributes(aes);
+            same(tls, echo, c -> c.createAesKey(256).name("k").usage(encryptDecrypt).attribute(contact("c")), aesForm);
+            same(tls, echo, c -> c.createSymmetricKey(CryptographicAlgorithm.AES, 256).name("k")
+                .usage(encryptDecrypt).attribute(contact("c")), aesForm);
+            same(tls, echo, c -> c.createSymmetricKey(CryptographicAlgorithm._3DES, 192),
+                new CreateRequest().objectType(ObjectType.SYMMETRIC_KEY).attributes(new Attributes()
+                    .addEnumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm._3DES)
+                    .addInteger(Tag.CRYPTOGRAPHIC_LENGTH, 192)));
+
+            // Create Key Pair: name and attribute for both keys, the rest for one.
+            same(tls, echo, c -> c.createKeyPair(CryptographicAlgorithm.RSA, 2048)
+                    .name("pair")
+                    .attribute(contact("both"))
+                    .usage(CryptographicUsageMask.SIGN, CryptographicUsageMask.VERIFY)
+                    .privateKeyAttribute(contact("private"))
+                    .publicKeyAttribute(contact("public")),
+                new CreateKeyPairRequest()
+                    .commonAttributes(new Attributes()
+                        .addEnumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.RSA)
+                        .addInteger(Tag.CRYPTOGRAPHIC_LENGTH, 2048)
+                        .addName("pair")
+                        .addItem(contact("both")))
+                    .privateKeyAttributes(new Attributes()
+                        .addMask(Tag.CRYPTOGRAPHIC_USAGE_MASK, CryptographicUsageMask.SIGN)
+                        .addItem(contact("private")))
+                    .publicKeyAttributes(new Attributes()
+                        .addMask(Tag.CRYPTOGRAPHIC_USAGE_MASK, CryptographicUsageMask.VERIFY)
+                        .addItem(contact("public"))));
+
+            // Register: the type read from the object.
+            same(tls, echo, c -> c.register(symmetricKey()).name("r").usage(encryptDecrypt).attribute(contact("c")),
+                new RegisterRequest().objectType(ObjectType.SYMMETRIC_KEY).object(symmetricKey())
+                    .attributes(nameUsageContact("r", encryptDecrypt)));
+            Item secret = Structures.secretData(SecretDataType.PASSWORD, Structures.keyBlock(KeyFormatType.OPAQUE, OTHER));
+            same(tls, echo, c -> c.register(secret),
+                new RegisterRequest().objectType(ObjectType.SECRET_DATA).object(secret));
+            Item certificate = Structures.certificate(CertificateType.X_509, OTHER);
+            same(tls, echo, c -> c.register(certificate),
+                new RegisterRequest().objectType(ObjectType.CERTIFICATE).object(certificate));
+
+            // Locate.
+            same(tls, echo, Client::locate, new LocateRequest());
+            same(tls, echo, c -> c.locate().name("k").attribute(Item.enumeration(Tag.OBJECT_TYPE, ObjectType.SYMMETRIC_KEY))
+                    .maximumItems(5).offsetItems(2),
+                new LocateRequest().attributes(new Attributes().addName("k")
+                    .addItem(Item.enumeration(Tag.OBJECT_TYPE, ObjectType.SYMMETRIC_KEY)))
+                    .maximumItems(5).offsetItems(2));
+
+            // Get and Get Attributes.
+            same(tls, echo, c -> c.get("k"), new GetRequest().uniqueIdentifier("k"));
+            same(tls, echo, c -> c.get(Id.of("k")).keyFormat(KeyFormatType.PKCS_1).keyWrapType(KeyWrapType.AS_REGISTERED)
+                    .keyCompression(KeyCompressionType.EC_PUBLIC_KEY_TYPE_UNCOMPRESSED).wrappedWith(wrapping),
+                new GetRequest().uniqueIdentifier("k").keyFormatType(KeyFormatType.PKCS_1)
+                    .keyWrapType(KeyWrapType.AS_REGISTERED)
+                    .keyCompressionType(KeyCompressionType.EC_PUBLIC_KEY_TYPE_UNCOMPRESSED)
+                    .keyWrappingSpecification(wrapping));
+            same(tls, echo, c -> c.getAttributes("k"), new GetAttributesRequest().uniqueIdentifier("k"));
+            same(tls, echo, c -> c.getAttributes(Id.of("k")).attribute(Tag.STATE).attribute(Tag.CRYPTOGRAPHIC_LENGTH),
+                new GetAttributesRequest().uniqueIdentifier("k").attributeReferences(List.of(
+                    Item.enumeration(Tag.ATTRIBUTE_REFERENCE, Tag.STATE),
+                    Item.enumeration(Tag.ATTRIBUTE_REFERENCE, Tag.CRYPTOGRAPHIC_LENGTH))));
+
+            // The life of a key.
+            same(tls, echo, c -> c.activate("k"), new ActivateRequest().uniqueIdentifier("k"));
+            same(tls, echo, c -> c.activate(Id.of("k")), new ActivateRequest().uniqueIdentifier("k"));
+            same(tls, echo, c -> c.revoke("k", reason), new RevokeRequest().uniqueIdentifier("k").revocationReason(reason));
+            same(tls, echo, c -> c.revoke(Id.of("k"), reason).compromisedAt(DATE),
+                new RevokeRequest().uniqueIdentifier("k").revocationReason(reason).compromiseOccurrenceDate(DATE));
+            same(tls, echo, c -> c.revoke("k", reason).compromisedAt(Instant.ofEpochSecond(DATE)),
+                new RevokeRequest().uniqueIdentifier("k").revocationReason(reason).compromiseOccurrenceDate(DATE));
+            same(tls, echo, c -> c.destroy("k"), new DestroyRequest().uniqueIdentifier("k"));
+            same(tls, echo, c -> c.destroy(Id.of("k")), new DestroyRequest().uniqueIdentifier("k"));
+            same(tls, echo, c -> c.reKey("k"), new ReKeyRequest().uniqueIdentifier("k"));
+            same(tls, echo, c -> c.reKey(Id.of("k")).name("next").attribute(contact("c")),
+                new ReKeyRequest().uniqueIdentifier("k").attributes(new Attributes().addName("next").addItem(contact("c"))));
+            same(tls, echo, c -> c.reKeyKeyPair("p"), new ReKeyKeyPairRequest().privateKeyUniqueIdentifier("p"));
+            same(tls, echo, c -> c.reKeyKeyPair(Id.of("p")), new ReKeyKeyPairRequest().privateKeyUniqueIdentifier("p"));
+            same(tls, echo, c -> c.certify("p"), new CertifyRequest().uniqueIdentifier("p"));
+            same(tls, echo, c -> c.certify(Id.of("p")).name("cert")
+                    .attribute(Item.enumeration(Tag.CERTIFICATE_TYPE, CertificateType.X_509)),
+                new CertifyRequest().uniqueIdentifier("p").attributes(new Attributes().addName("cert")
+                    .addItem(Item.enumeration(Tag.CERTIFICATE_TYPE, CertificateType.X_509))));
+
+            // Attributes.
+            Item name = Structures.name("alias");
+            same(tls, echo, c -> c.addAttribute("k", name), new AddAttributeRequest().uniqueIdentifier("k").newAttribute(name));
+            same(tls, echo, c -> c.addAttribute(Id.of("k"), name),
+                new AddAttributeRequest().uniqueIdentifier("k").newAttribute(name));
+            same(tls, echo, c -> c.setAttribute("k", contact("c")),
+                new SetAttributeRequest().uniqueIdentifier("k").newAttribute(contact("c")));
+            same(tls, echo, c -> c.setAttribute(Id.of("k"), contact("c")),
+                new SetAttributeRequest().uniqueIdentifier("k").newAttribute(contact("c")));
+            same(tls, echo, c -> c.modifyAttribute("k", contact("new")),
+                new ModifyAttributeRequest().uniqueIdentifier("k").newAttribute(contact("new")));
+            same(tls, echo, c -> c.modifyAttribute(Id.of("k"), contact("new")).replacing(contact("old")),
+                new ModifyAttributeRequest().uniqueIdentifier("k").newAttribute(contact("new"))
+                    .currentAttribute(contact("old")));
+            Item reference = Item.enumeration(Tag.ATTRIBUTE_REFERENCE, Tag.CONTACT_INFORMATION);
+            same(tls, echo, c -> c.deleteAttribute("k", Tag.CONTACT_INFORMATION),
+                new DeleteAttributeRequest().uniqueIdentifier("k").attributeReference(reference));
+            same(tls, echo, c -> c.deleteAttribute(Id.of("k"), Tag.CONTACT_INFORMATION),
+                new DeleteAttributeRequest().uniqueIdentifier("k").attributeReference(reference));
+
+            // The six cryptographic operations, and their parts.
+            same(tls, echo, c -> c.encrypt("k", DATA), new EncryptRequest().uniqueIdentifier("k").data(DATA));
+            same(tls, echo, c -> c.encrypt(Id.of("k"), DATA).parameters(gcm()).iv(IV).additionalData(OTHER)
+                    .firstPart().nextPart(OTHER).lastPart(),
+                new EncryptRequest().uniqueIdentifier("k").data(DATA).cryptographicParameters(gcm()).ivCounterNonce(IV)
+                    .authenticatedEncryptionAdditionalData(OTHER).initIndicator(true).correlationValue(OTHER)
+                    .finalIndicator(true));
+            same(tls, echo, c -> c.decrypt("k", DATA), new DecryptRequest().uniqueIdentifier("k").data(DATA));
+            same(tls, echo, c -> c.decrypt(Id.of("k"), DATA).parameters(gcm()).iv(IV).additionalData(OTHER).tag(OTHER)
+                    .firstPart().nextPart(OTHER).lastPart(),
+                new DecryptRequest().uniqueIdentifier("k").data(DATA).cryptographicParameters(gcm()).ivCounterNonce(IV)
+                    .authenticatedEncryptionAdditionalData(OTHER).authenticatedEncryptionTag(OTHER).initIndicator(true)
+                    .correlationValue(OTHER).finalIndicator(true));
+            same(tls, echo, c -> c.sign("k", DATA), new SignRequest().uniqueIdentifier("k").data(DATA));
+            same(tls, echo, c -> c.sign(Id.of("k"), DATA).parameters(pss).firstPart().nextPart(OTHER).lastPart(),
+                new SignRequest().uniqueIdentifier("k").data(DATA).cryptographicParameters(pss).initIndicator(true)
+                    .correlationValue(OTHER).finalIndicator(true));
+            same(tls, echo, c -> c.signatureVerify("k", DATA, OTHER),
+                new SignatureVerifyRequest().uniqueIdentifier("k").data(DATA).signatureData(OTHER));
+            same(tls, echo, c -> c.signatureVerify(Id.of("k"), DATA, OTHER).parameters(pss).firstPart().nextPart(OTHER)
+                    .lastPart(),
+                new SignatureVerifyRequest().uniqueIdentifier("k").data(DATA).signatureData(OTHER)
+                    .cryptographicParameters(pss).initIndicator(true).correlationValue(OTHER).finalIndicator(true));
+            same(tls, echo, c -> c.mac("k", DATA), new MacRequest().uniqueIdentifier("k").data(DATA));
+            same(tls, echo, c -> c.mac(Id.of("k"), DATA).parameters(hmac).firstPart().nextPart(OTHER).lastPart(),
+                new MacRequest().uniqueIdentifier("k").data(DATA).cryptographicParameters(hmac).initIndicator(true)
+                    .correlationValue(OTHER).finalIndicator(true));
+            same(tls, echo, c -> c.macVerify("k", DATA, OTHER),
+                new MacVerifyRequest().uniqueIdentifier("k").data(DATA).macData(OTHER));
+            same(tls, echo, c -> c.macVerify(Id.of("k"), DATA, OTHER).parameters(hmac).firstPart().nextPart(OTHER)
+                    .lastPart(),
+                new MacVerifyRequest().uniqueIdentifier("k").data(DATA).macData(OTHER).cryptographicParameters(hmac)
+                    .initIndicator(true).correlationValue(OTHER).finalIndicator(true));
+        }
+    }
+
+    @Test
+    void anAsynchronousPoolBuildsTheSameRequests() {
+        TestServer server = TestServer.get();
+        try (AsyncPool tls = AsyncPool.open(server.options(), 1);
+             AsyncPool echo = AsyncPool.open(server.echoOptions(Encoding.JSON), 1)) {
+            Map<Function<AsyncPool, Shortcut<?, ?, ?>>, Request<?>> cases = new LinkedHashMap<>();
+            cases.put(p -> p.createAesKey(128).name("k"), new CreateRequest().objectType(ObjectType.SYMMETRIC_KEY)
+                .attributes(new Attributes().addEnumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)
+                    .addInteger(Tag.CRYPTOGRAPHIC_LENGTH, 128).addName("k")));
+            cases.put(p -> p.encrypt("k", DATA).parameters(gcm()),
+                new EncryptRequest().uniqueIdentifier("k").data(DATA).cryptographicParameters(gcm()));
+            cases.put(p -> p.getAttributes(Id.of("k")).attribute(Tag.STATE), new GetAttributesRequest().uniqueIdentifier("k")
+                .attributeReferences(List.of(Item.enumeration(Tag.ATTRIBUTE_REFERENCE, Tag.STATE))));
+            for (Map.Entry<Function<AsyncPool, Shortcut<?, ?, ?>>, Request<?>> c : cases.entrySet()) {
+                Shortcut<?, ?, ?> shortcut = c.getKey().apply(tls);
+                assertEquals(c.getValue().toString(), shortcut.request().toString());
+                assertEquals(tls.previewRequest(c.getValue()), shortcut.preview());
+                shortcut.validate();
+                Object future = c.getKey().apply(echo).send();
+                CompletableFuture<?> sent = assertInstanceOf(CompletableFuture.class, future);
+                assertEquals(echoed(() -> echo.send(c.getValue()).join()), echoed(sent::join));
+            }
+        }
+    }
+
+    // ---- Sent, batched, checked, previewed
+
+    @Test
+    void aKeyMadeReadAndDestroyedWithShortcuts() {
+        TestServer server = TestServer.get();
+        try (Client client = Client.connect(server.options())) {
+            CreateResponse created = client.createAesKey(256)
+                .name("java-shortcuts-key")
+                .usage(CryptographicUsageMask.ENCRYPT | CryptographicUsageMask.DECRYPT)
+                .send();
+            assertEquals(ObjectType.SYMMETRIC_KEY, created.objectType());
+            String id = created.uniqueIdentifier().text();
+
+            GetResponse got = client.get(id).send();
+            assertEquals(32, client.keyBytes(got.object()).length);
+            GetResponse raw = client.get(created.uniqueIdentifier()).keyFormat(KeyFormatType.RAW).send();
+            assertArrayEquals(client.keyBytes(got.object()), client.keyBytes(raw.object()));
+
+            // The test server answers one attribute it cannot read: kept apart.
+            GetAttributesResponse attributes = client.getAttributes(id)
+                .attribute(Tag.CRYPTOGRAPHIC_LENGTH)
+                .call(new Call().unreadableAttributes(UnreadableAttributes.KEEP))
+                .send();
+            assertEquals(256, attributes.attributes().first(Tag.CRYPTOGRAPHIC_LENGTH).integerValue());
+            assertEquals(1, attributes.unreadAttributes().size());
+
+            // What the test server does not do is sent, and refused by name.
+            Item reason = Structures.revocationReason(RevocationReasonCode.CESSATION_OF_OPERATION);
+            List<Shortcut<?, ?, ?>> notDone = List.of(
+                client.createKeyPair(CryptographicAlgorithm.RSA, 2048).usage(CryptographicUsageMask.SIGN,
+                    CryptographicUsageMask.VERIFY),
+                client.register(symmetricKey()).name("java-shortcuts-registered"),
+                client.locate().name("java-shortcuts-key"),
+                client.activate(id),
+                client.revoke(id, reason),
+                client.addAttribute(id, Structures.name("java-shortcuts-alias")),
+                client.setAttribute(id, contact("security@example.com")),
+                client.modifyAttribute(id, contact("security@example.com")),
+                client.deleteAttribute(id, Tag.CONTACT_INFORMATION),
+                client.reKey(id),
+                client.reKeyKeyPair(id),
+                client.certify(id),
+                client.encrypt(id, DATA).parameters(gcm()).additionalData(OTHER),
+                client.decrypt(id, DATA).parameters(gcm()).iv(IV).tag(OTHER).additionalData(OTHER),
+                client.sign(id, DATA),
+                client.signatureVerify(id, DATA, OTHER),
+                client.mac(id, DATA),
+                client.macVerify(id, DATA, OTHER));
+            for (Shortcut<?, ?, ?> shortcut : notDone) {
+                KmipException refused = assertThrows(KmipException.class, shortcut::send, shortcut::toString);
+                assertEquals(ResultReason.OPERATION_NOT_SUPPORTED, refused.resultReason(), refused.toString());
+            }
+
+            DestroyResponse destroyed = client.destroy(id).send();
+            assertEquals(id, destroyed.uniqueIdentifier().text());
+        }
+    }
+
+    @Test
+    void aClientOfAPoolHasThem() {
+        try (Pool pool = Pool.open(TestServer.get().options(), 1); Client client = pool.get()) {
+            Id id = client.createAesKey(128).send().uniqueIdentifier();
+            client.destroy(id).send();
+        }
+    }
+
+    @Test
+    void withoutWaiting() throws Exception {
+        TestServer server = TestServer.get();
+        try (AsyncPool pool = AsyncPool.open(server.options(), 2)) {
+            CompletableFuture<DestroyResponse> done = pool.createAesKey(128)
+                .name("java-shortcuts-async")
+                .usage(CryptographicUsageMask.ENCRYPT)
+                .send()
+                .thenCompose(created -> pool.get(created.uniqueIdentifier()).keyFormat(KeyFormatType.RAW).send())
+                .thenCompose(got -> pool.destroy(got.uniqueIdentifier()).send());
+            assertEquals(IdKind.TEXT, done.get(30, TimeUnit.SECONDS).uniqueIdentifier().kind());
+
+            CompletionException failure = assertThrows(CompletionException.class,
+                () -> pool.activate("java-shortcuts-none").send().join());
+            assertEquals(ResultReason.OPERATION_NOT_SUPPORTED,
+                assertInstanceOf(KmipException.class, failure.getCause()).resultReason());
+
+            CreateCall<CompletableFuture<CreateResponse>> call = pool.createAesKey(256).name("checked");
+            call.validate();
+            assertTrue(call.preview().contains("checked"), call::preview);
+            assertThrows(KmipException.class, () -> pool.get(Id.name("k")).validate());
+        }
+    }
+
+    @Test
+    void aShortcutsRequestGoesInABatch() {
+        try (Client client = Client.connect(TestServer.get().options()); Batch batch = client.batch()) {
+            Receipt<CreateResponse> created = batch.add(client.createAesKey(256).name("java-shortcuts-batch").request());
+            Receipt<DestroyResponse> destroyed = batch.add(
+                client.destroy(Id.placeholder(UniqueIdentifier.ID_PLACEHOLDER)).request());
+            BatchResults results = batch.send();
+            assertEquals(results.get(created).uniqueIdentifier(), results.get(destroyed).uniqueIdentifier());
+        }
+    }
+
+    @Test
+    void whatEveryShortcutHas() {
+        TestServer server = TestServer.get();
+        try (Client client = Client.connect(server.options());
+             Client echo = Client.connect(server.echoOptions(Encoding.JSON).vendor(Vendor.of(Cosmian.PRODUCT)))) {
+            // request() is the request the shortcut fills, not a copy.
+            CreateCall<CreateResponse> call = client.createAesKey(256);
+            assertSame(call.request(), call.request());
+            call.request().attributes().addName("given-later");
+            assertTrue(call.preview().contains("given-later"), call::preview);
+
+            // with: any field.
+            LocateCall<LocateResponse> archived = client.locate()
+                .with(request -> request.storageStatusMask(StorageStatusMask.ARCHIVAL_STORAGE));
+            assertEquals(client.previewRequest(new LocateRequest().storageStatusMask(StorageStatusMask.ARCHIVAL_STORAGE)),
+                archived.preview());
+
+            // asynchronous and extensionField: the call of the shortcut, made if none.
+            assertFalse(client.get("k").preview().contains("Asynchronous Indicator"));
+            GetCall<GetResponse> later = client.get("k").asynchronous(AsynchronousIndicator.OPTIONAL);
+            assertEquals(client.previewRequest(new GetRequest().uniqueIdentifier("k"),
+                new Call().asynchronous(AsynchronousIndicator.OPTIONAL)), later.preview());
+            Item extension = Item.structure(Cosmian.TAG_CERTIFICATE_ATTRIBUTES, Item.text(Tag.CERTIFICATE_SUBJECT_CN, "x"));
+            assertEquals(
+                echoed(() -> echo.send(new GetRequest().uniqueIdentifier("k"), new Call().extension(extension)
+                    .asynchronous(AsynchronousIndicator.PROHIBITED))),
+                echoed(() -> echo.get("k").extensionField(extension).asynchronous(AsynchronousIndicator.PROHIBITED).send()));
+
+            // call: the settings of this call; what asynchronous changes after.
+            Call numbers = new Call().maskNames(MaskNames.NUMBER);
+            CreateRequest form = new CreateRequest().objectType(ObjectType.SYMMETRIC_KEY).attributes(new Attributes()
+                .addEnumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)
+                .addInteger(Tag.CRYPTOGRAPHIC_LENGTH, 256)
+                .addMask(Tag.CRYPTOGRAPHIC_USAGE_MASK, CryptographicUsageMask.ENCRYPT));
+            String asNumbers = echoed(() -> echo.send(form, new Call().maskNames(MaskNames.NUMBER)));
+            assertEquals(asNumbers, echoed(() -> echo.createAesKey(256).usage(CryptographicUsageMask.ENCRYPT)
+                .call(numbers).send()));
+            assertTrue(asNumbers.contains("\"CryptographicUsageMask\",\"type\":\"Integer\",\"value\":4}"), asNumbers);
+            assertEquals(echoed(() -> echo.send(form, new Call().maskNames(MaskNames.NUMBER)
+                    .asynchronous(AsynchronousIndicator.PROHIBITED))),
+                echoed(() -> echo.createAesKey(256).usage(CryptographicUsageMask.ENCRYPT)
+                    .call(new Call().maskNames(MaskNames.NUMBER)).asynchronous(AsynchronousIndicator.PROHIBITED).send()));
+            // call(null): nothing more again.
+            assertEquals(client.previewRequest(new GetRequest().uniqueIdentifier("k")),
+                client.get("k").asynchronous(AsynchronousIndicator.OPTIONAL).call(null).preview());
+
+            // validate and preview refuse what the version of the connection does not have.
+            KmipException notIn = assertThrows(KmipException.class, () -> client.get(Id.name("k")).validate());
+            assertTrue(notIn.isNotInVersion());
+            assertTrue(assertThrows(KmipException.class, () -> client.get(Id.name("k")).preview()).isNotInVersion());
+
+            // A shortcut can be sent again, and says what it holds.
+            GetCall<GetResponse> twice = client.get("java-shortcuts-none");
+            assertEquals(ErrorKind.SERVER, assertThrows(KmipException.class, twice::send).kind());
+            assertEquals(ErrorKind.SERVER, assertThrows(KmipException.class, twice::send).kind());
+            assertTrue(twice.toString().startsWith("GetCall[GetRequest"), twice::toString);
+            assertTrue(later.toString().contains("Call"), later::toString);
+        }
+    }
+
+    @Test
+    void whatIsNotOneIsRefusedBeforeAnythingIsSent() {
+        try (Client client = Client.connect(TestServer.get().options())) {
+            // An item that is not a managed object has no Object Type.
+            KmipException notAnObject = assertThrows(KmipException.class, () -> client.register(contact("c")));
+            assertEquals(ErrorKind.INVALID_ARGUMENT, notAnObject.kind());
+            assertTrue(notAnObject.getMessage().contains("Contact Information"), notAnObject::getMessage);
+            // A number that is not a tag is no Attribute Reference.
+            assertEquals(ErrorKind.INVALID_ARGUMENT,
+                assertThrows(KmipException.class, () -> client.deleteAttribute("k", -1)).kind());
+            assertEquals(ErrorKind.INVALID_ARGUMENT,
+                assertThrows(KmipException.class, () -> client.getAttributes("k").attribute(-1)).kind());
+            // What a shortcut always needs.
+            assertThrows(NullPointerException.class, () -> client.get((String) null));
+            assertThrows(NullPointerException.class, () -> client.get((Id) null));
+            assertThrows(NullPointerException.class, () -> client.encrypt("k", null));
+            assertThrows(NullPointerException.class, () -> client.revoke("k", null));
+            assertThrows(NullPointerException.class, () -> client.register((Item) null));
+        }
+    }
+
+    /** Every start the list names, and only them, in Java's order of the list (for the page of the guide). */
+    static List<String> startsInJava() {
+        List<String> names = new ArrayList<>();
+        STARTS.keySet().forEach(rust -> names.add(camel(rust)));
+        return names;
+    }
+
+    /** The refining methods, by the Java name, for the page of the guide. */
+    static Set<String> refinementsInJava() {
+        Set<String> names = new TreeSet<>();
+        for (Refinement refinement : REFINEMENTS) {
+            names.add(camel(refinement.rust()));
+        }
+        names.addAll(Arrays.asList("call", "compromisedAt"));
+        return names;
+    }
+}

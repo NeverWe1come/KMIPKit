@@ -1,0 +1,559 @@
+package io.github.kmipkit;
+
+/**
+ * The shortcuts of the Rust client on a {@link Client}: one method for each
+ * of the requests programs write most, which takes what the operation always
+ * needs, fills what Rust fills, and returns a {@link Shortcut} to refine and
+ * send.
+ *
+ * <pre>{@code
+ * CreateResponse created = client
+ *     .createAesKey(256)                  // Create, Symmetric Key, AES, 256 bits
+ *     .name("backups")                    // + Name
+ *     .usage(CryptographicUsageMask.ENCRYPT | CryptographicUsageMask.DECRYPT)
+ *     .send();
+ * }</pre>
+ *
+ * <p>Each is the Rust method of the same name in Java's case
+ * ({@code create_aes_key} is {@code createAesKey}), and builds the same
+ * request as the request form of its operation ({@link Operations}): what is
+ * sent is the same. A shortcut's {@code request()} goes into a
+ * {@link Batch}; {@code call(Call)} gives what it is sent with. An
+ * identifier is a {@code String} (what a server gave) or an {@link Id} (any
+ * form, a placeholder of a batch among them). docs/java/shortcuts.md has the
+ * whole list with the Rust name of each, and docs/shortcuts.md what each
+ * fills.
+ *
+ * <p>{@link AsyncShortcuts} has the same on an {@link AsyncPool}; a
+ * {@link Pool} lends {@link Client}s, which have these.
+ */
+public sealed interface Shortcuts permits Client {
+    /**
+     * Sends a request with what {@code call} adds to it and waits for the
+     * answer ({@link Client#send(Request, Call)}).
+     *
+     * @param <R> the response of the operation
+     * @param request the request
+     * @param call what it is sent with, or null
+     * @return the response
+     * @throws KmipException if it could not be sent, or the server refused it
+     */
+    <R extends Response> R send(Request<R> request, Call call);
+
+    /**
+     * Checks a request without sending it ({@link Client#validateRequest(Request, Call)}).
+     *
+     * @param request the request
+     * @param call what it would be sent with, or null
+     * @throws KmipException if it would be refused
+     */
+    void validateRequest(Request<?> request, Call call);
+
+    /**
+     * The message a request would be, as text, without sending it
+     * ({@link Client#previewRequest(Request, Call)}).
+     *
+     * @param request the request
+     * @param call what it would be sent with, or null
+     * @return the message as text
+     * @throws KmipException if it would be refused
+     */
+    String previewRequest(Request<?> request, Call call);
+
+    /**
+     * <em>Create</em> of an object of this type, with no attribute yet: give them
+     * with the methods of the shortcut.
+     * Rust: {@code client.create(object_type)}.
+     *
+     * @param objectType a value of {@link io.github.kmipkit.spec.ObjectType}
+     * @return the shortcut, to refine and {@code send()}
+     */
+    default CreateCall<CreateResponse> create(int objectType) {
+        return new CreateCall<>(Starts.create(objectType), via());
+    }
+
+    /**
+     * <em>Create</em> of a <em>Symmetric Key</em> for {@code algorithm},
+     * {@code length} bits long: the attributes <em>Cryptographic Algorithm</em> and
+     * <em>Cryptographic Length</em>, first in the list.
+     * Rust: {@code client.create_symmetric_key(algorithm, length)}.
+     *
+     * @param algorithm a value of {@link io.github.kmipkit.spec.CryptographicAlgorithm}
+     * @param length the length in bits
+     * @return the shortcut, to refine and {@code send()}
+     */
+    default CreateCall<CreateResponse> createSymmetricKey(int algorithm, int length) {
+        return new CreateCall<>(Starts.createSymmetricKey(algorithm, length), via());
+    }
+
+    /**
+     * <em>Create</em> of an AES key: {@link #createSymmetricKey(int, int)} with
+     * {@link io.github.kmipkit.spec.CryptographicAlgorithm#AES}.
+     * Rust: {@code client.create_aes_key(length)}.
+     *
+     * @param length 128, 192 or 256
+     * @return the shortcut, to refine and {@code send()}
+     */
+    default CreateCall<CreateResponse> createAesKey(int length) {
+        return new CreateCall<>(Starts.createAesKey(length), via());
+    }
+
+    /**
+     * <em>Create Key Pair</em> for {@code algorithm}, {@code length} bits long: the
+     * attributes <em>Cryptographic Algorithm</em> and <em>Cryptographic Length</em>
+     * in the <em>Common Attributes</em> (both keys).
+     * Rust: {@code client.create_key_pair(algorithm, length)}.
+     *
+     * @param algorithm a value of {@link io.github.kmipkit.spec.CryptographicAlgorithm} ({@code RSA}, {@code EC}...)
+     * @param length the length in bits
+     * @return the shortcut, to refine and {@code send()}
+     */
+    default CreateKeyPairCall<CreateKeyPairResponse> createKeyPair(int algorithm, int length) {
+        return new CreateKeyPairCall<>(Starts.createKeyPair(algorithm, length), via());
+    }
+
+    /**
+     * <em>Register</em> of an object the program has, with its <em>Object Type</em>
+     * read from the object (a <em>Symmetric Key</em> is of type Symmetric Key).
+     * Rust: {@code client.register(object)}.
+     *
+     * @param object the object: {@link Structures#symmetricKey}, {@link Structures#certificate}...
+     * @return the shortcut, to refine and {@code send()}
+     * @throws KmipException ({@link ErrorKind#INVALID_ARGUMENT}) if the item is not a managed object
+     */
+    default RegisterCall<RegisterResponse> register(Item object) {
+        return new RegisterCall<>(Starts.register(object), via());
+    }
+
+    /**
+     * <em>Locate</em>, with no condition yet: the objects that have the attributes
+     * given with the methods of the shortcut, or every object if none is.
+     * Rust: {@code client.locate()}.
+     *
+     * @return the shortcut, to refine and {@code send()}
+     */
+    default LocateCall<LocateResponse> locate() {
+        return new LocateCall<>(Starts.locate(), via());
+    }
+
+    /**
+     * <em>Get</em> of an object.
+     * Rust: {@code client.get(id)}.
+     *
+     * @param id the identifier of the object, as the server gave it
+     * @return the shortcut, to refine and {@code send()}
+     */
+    default GetCall<GetResponse> get(String id) {
+        return get(Id.of(id));
+    }
+
+    /**
+     * {@link #get(String)} with an {@link Id}. Rust: {@code client.get(id)}.
+     *
+     * @param id the identifier, in any of its forms ({@link Id#placeholder(int)} in a batch...)
+     * @return the shortcut, to refine and {@code send()}
+     */
+    default GetCall<GetResponse> get(Id id) {
+        return new GetCall<>(Starts.get(id), via());
+    }
+
+    /**
+     * <em>Get Attributes</em> of an object: every attribute, or those asked for
+     * with {@link GetAttributesCall#attribute(int)}.
+     * Rust: {@code client.get_attributes(id)}.
+     *
+     * @param id the identifier of the object, as the server gave it
+     * @return the shortcut, to refine and {@code send()}
+     */
+    default GetAttributesCall<GetAttributesResponse> getAttributes(String id) {
+        return getAttributes(Id.of(id));
+    }
+
+    /**
+     * {@link #getAttributes(String)} with an {@link Id}. Rust: {@code client.get_attributes(id)}.
+     *
+     * @param id the identifier, in any of its forms ({@link Id#placeholder(int)} in a batch...)
+     * @return the shortcut, to refine and {@code send()}
+     */
+    default GetAttributesCall<GetAttributesResponse> getAttributes(Id id) {
+        return new GetAttributesCall<>(Starts.getAttributes(id), via());
+    }
+
+    /**
+     * <em>Activate</em>: makes an object usable for cryptography.
+     * Rust: {@code client.activate(id)}.
+     *
+     * @param id the identifier of the object, as the server gave it
+     * @return the shortcut, to refine and {@code send()}
+     */
+    default OperationCall<ActivateRequest, ActivateResponse> activate(String id) {
+        return activate(Id.of(id));
+    }
+
+    /**
+     * {@link #activate(String)} with an {@link Id}. Rust: {@code client.activate(id)}.
+     *
+     * @param id the identifier, in any of its forms ({@link Id#placeholder(int)} in a batch...)
+     * @return the shortcut, to refine and {@code send()}
+     */
+    default OperationCall<ActivateRequest, ActivateResponse> activate(Id id) {
+        return new OperationCall<>(Starts.activate(id), via());
+    }
+
+    /**
+     * <em>Revoke</em>: declares that an object must no longer be used, and why.
+     * Rust: {@code client.revoke(id, reason)}.
+     *
+     * @param id the identifier of the object, as the server gave it
+     * @param reason the <em>Revocation Reason</em>: {@link Structures#revocationReason(int)}
+     * @return the shortcut, to refine and {@code send()}
+     */
+    default RevokeCall<RevokeResponse> revoke(String id, Item reason) {
+        return revoke(Id.of(id), reason);
+    }
+
+    /**
+     * {@link #revoke(String, Item)} with an {@link Id}. Rust: {@code client.revoke(id, reason)}.
+     *
+     * @param id the identifier, in any of its forms ({@link Id#placeholder(int)} in a batch...)
+     * @param reason the <em>Revocation Reason</em>: {@link Structures#revocationReason(int)}
+     * @return the shortcut, to refine and {@code send()}
+     */
+    default RevokeCall<RevokeResponse> revoke(Id id, Item reason) {
+        return new RevokeCall<>(Starts.revoke(id, reason), via());
+    }
+
+    /**
+     * <em>Destroy</em>: destroys the key material of an object.
+     * Rust: {@code client.destroy(id)}.
+     *
+     * @param id the identifier of the object, as the server gave it
+     * @return the shortcut, to refine and {@code send()}
+     */
+    default OperationCall<DestroyRequest, DestroyResponse> destroy(String id) {
+        return destroy(Id.of(id));
+    }
+
+    /**
+     * {@link #destroy(String)} with an {@link Id}. Rust: {@code client.destroy(id)}.
+     *
+     * @param id the identifier, in any of its forms ({@link Id#placeholder(int)} in a batch...)
+     * @return the shortcut, to refine and {@code send()}
+     */
+    default OperationCall<DestroyRequest, DestroyResponse> destroy(Id id) {
+        return new OperationCall<>(Starts.destroy(id), via());
+    }
+
+    /**
+     * <em>Add Attribute</em>: gives an object an attribute, or one more value of an
+     * attribute that can have several.
+     * Rust: {@code client.add_attribute(id, attribute)}.
+     *
+     * @param id the identifier of the object, as the server gave it
+     * @param attribute the attribute ({@link Structures#name(String)}, {@code Item.text(Tag.CONTACT_INFORMATION, ...)}...)
+     * @return the shortcut, to refine and {@code send()}
+     */
+    default OperationCall<AddAttributeRequest, AddAttributeResponse> addAttribute(String id, Item attribute) {
+        return addAttribute(Id.of(id), attribute);
+    }
+
+    /**
+     * {@link #addAttribute(String, Item)} with an {@link Id}. Rust: {@code client.add_attribute(id, attribute)}.
+     *
+     * @param id the identifier, in any of its forms ({@link Id#placeholder(int)} in a batch...)
+     * @param attribute the attribute ({@link Structures#name(String)}, {@code Item.text(Tag.CONTACT_INFORMATION, ...)}...)
+     * @return the shortcut, to refine and {@code send()}
+     */
+    default OperationCall<AddAttributeRequest, AddAttributeResponse> addAttribute(Id id, Item attribute) {
+        return new OperationCall<>(Starts.addAttribute(id, attribute), via());
+    }
+
+    /**
+     * <em>Set Attribute</em>: gives an attribute of an object this value, whether
+     * it had one or not.
+     * Rust: {@code client.set_attribute(id, attribute)}.
+     *
+     * @param id the identifier of the object, as the server gave it
+     * @param attribute the attribute
+     * @return the shortcut, to refine and {@code send()}
+     */
+    default OperationCall<SetAttributeRequest, SetAttributeResponse> setAttribute(String id, Item attribute) {
+        return setAttribute(Id.of(id), attribute);
+    }
+
+    /**
+     * {@link #setAttribute(String, Item)} with an {@link Id}. Rust: {@code client.set_attribute(id, attribute)}.
+     *
+     * @param id the identifier, in any of its forms ({@link Id#placeholder(int)} in a batch...)
+     * @param attribute the attribute
+     * @return the shortcut, to refine and {@code send()}
+     */
+    default OperationCall<SetAttributeRequest, SetAttributeResponse> setAttribute(Id id, Item attribute) {
+        return new OperationCall<>(Starts.setAttribute(id, attribute), via());
+    }
+
+    /**
+     * <em>Modify Attribute</em>: changes the value of an attribute an object has.
+     * Rust: {@code client.modify_attribute(id, attribute)}.
+     *
+     * @param id the identifier of the object, as the server gave it
+     * @param attribute the attribute, with its new value
+     * @return the shortcut, to refine and {@code send()}
+     */
+    default ModifyAttributeCall<ModifyAttributeResponse> modifyAttribute(String id, Item attribute) {
+        return modifyAttribute(Id.of(id), attribute);
+    }
+
+    /**
+     * {@link #modifyAttribute(String, Item)} with an {@link Id}. Rust: {@code client.modify_attribute(id, attribute)}.
+     *
+     * @param id the identifier, in any of its forms ({@link Id#placeholder(int)} in a batch...)
+     * @param attribute the attribute, with its new value
+     * @return the shortcut, to refine and {@code send()}
+     */
+    default ModifyAttributeCall<ModifyAttributeResponse> modifyAttribute(Id id, Item attribute) {
+        return new ModifyAttributeCall<>(Starts.modifyAttribute(id, attribute), via());
+    }
+
+    /**
+     * <em>Delete Attribute</em> of a standard attribute: its <em>Attribute
+     * Reference</em> made from its tag.
+     * Rust: {@code client.delete_attribute(id, tag)}.
+     *
+     * @param id the identifier of the object, as the server gave it
+     * @param attributeTag the attribute ({@link io.github.kmipkit.spec.Tag}: {@code Tag.CONTACT_INFORMATION}...)
+     * @return the shortcut, to refine and {@code send()}
+     * @throws KmipException ({@link ErrorKind#INVALID_ARGUMENT}) if the number is not a tag
+     */
+    default OperationCall<DeleteAttributeRequest, DeleteAttributeResponse> deleteAttribute(String id, int attributeTag) {
+        return deleteAttribute(Id.of(id), attributeTag);
+    }
+
+    /**
+     * {@link #deleteAttribute(String, int)} with an {@link Id}. Rust: {@code client.delete_attribute(id, tag)}.
+     *
+     * @param id the identifier, in any of its forms ({@link Id#placeholder(int)} in a batch...)
+     * @param attributeTag the attribute ({@link io.github.kmipkit.spec.Tag}: {@code Tag.CONTACT_INFORMATION}...)
+     * @return the shortcut, to refine and {@code send()}
+     * @throws KmipException ({@link ErrorKind#INVALID_ARGUMENT}) if the number is not a tag
+     */
+    default OperationCall<DeleteAttributeRequest, DeleteAttributeResponse> deleteAttribute(Id id, int attributeTag) {
+        return new OperationCall<>(Starts.deleteAttribute(id, attributeTag), via());
+    }
+
+    /**
+     * <em>Re-key</em>: replaces a symmetric key with a new one that has the same
+     * attributes.
+     * Rust: {@code client.re_key(id)}.
+     *
+     * @param id the identifier of the object, as the server gave it
+     * @return the shortcut, to refine and {@code send()}
+     */
+    default ReKeyCall<ReKeyResponse> reKey(String id) {
+        return reKey(Id.of(id));
+    }
+
+    /**
+     * {@link #reKey(String)} with an {@link Id}. Rust: {@code client.re_key(id)}.
+     *
+     * @param id the identifier, in any of its forms ({@link Id#placeholder(int)} in a batch...)
+     * @return the shortcut, to refine and {@code send()}
+     */
+    default ReKeyCall<ReKeyResponse> reKey(Id id) {
+        return new ReKeyCall<>(Starts.reKey(id), via());
+    }
+
+    /**
+     * <em>Re-key Key Pair</em>: replaces a key pair, named by its private key, with
+     * a new one that has the same attributes.
+     * Rust: {@code client.re_key_key_pair(private_key_id)}.
+     *
+     * @param privateKeyId the identifier of the private key, as the server gave it
+     * @return the shortcut, to refine and {@code send()}
+     */
+    default OperationCall<ReKeyKeyPairRequest, ReKeyKeyPairResponse> reKeyKeyPair(String privateKeyId) {
+        return reKeyKeyPair(Id.of(privateKeyId));
+    }
+
+    /**
+     * {@link #reKeyKeyPair(String)} with an {@link Id}. Rust: {@code client.re_key_key_pair(private_key_id)}.
+     *
+     * @param privateKeyId the identifier, in any of its forms ({@link Id#placeholder(int)} in a batch...)
+     * @return the shortcut, to refine and {@code send()}
+     */
+    default OperationCall<ReKeyKeyPairRequest, ReKeyKeyPairResponse> reKeyKeyPair(Id privateKeyId) {
+        return new OperationCall<>(Starts.reKeyKeyPair(privateKeyId), via());
+    }
+
+    /**
+     * <em>Certify</em>: asks the server to issue a certificate for a public key (or
+     * a certificate request object).
+     * Rust: {@code client.certify(id)}.
+     *
+     * @param id the identifier of the object, as the server gave it
+     * @return the shortcut, to refine and {@code send()}
+     */
+    default CertifyCall<CertifyResponse> certify(String id) {
+        return certify(Id.of(id));
+    }
+
+    /**
+     * {@link #certify(String)} with an {@link Id}. Rust: {@code client.certify(id)}.
+     *
+     * @param id the identifier, in any of its forms ({@link Id#placeholder(int)} in a batch...)
+     * @return the shortcut, to refine and {@code send()}
+     */
+    default CertifyCall<CertifyResponse> certify(Id id) {
+        return new CertifyCall<>(Starts.certify(id), via());
+    }
+
+    /**
+     * <em>Encrypt</em>: encrypts {@code data} with a key on the server.
+     * Rust: {@code client.encrypt(id, data)}.
+     *
+     * @param id the identifier of the object, as the server gave it
+     * @param data the plaintext
+     * @return the shortcut, to refine and {@code send()}
+     */
+    default EncryptCall<EncryptResponse> encrypt(String id, byte[] data) {
+        return encrypt(Id.of(id), data);
+    }
+
+    /**
+     * {@link #encrypt(String, byte[])} with an {@link Id}. Rust: {@code client.encrypt(id, data)}.
+     *
+     * @param id the identifier, in any of its forms ({@link Id#placeholder(int)} in a batch...)
+     * @param data the plaintext
+     * @return the shortcut, to refine and {@code send()}
+     */
+    default EncryptCall<EncryptResponse> encrypt(Id id, byte[] data) {
+        return new EncryptCall<>(Starts.encrypt(id, data), via());
+    }
+
+    /**
+     * <em>Decrypt</em>: decrypts {@code data} with a key on the server.
+     * Rust: {@code client.decrypt(id, data)}.
+     *
+     * @param id the identifier of the object, as the server gave it
+     * @param data the ciphertext
+     * @return the shortcut, to refine and {@code send()}
+     */
+    default DecryptCall<DecryptResponse> decrypt(String id, byte[] data) {
+        return decrypt(Id.of(id), data);
+    }
+
+    /**
+     * {@link #decrypt(String, byte[])} with an {@link Id}. Rust: {@code client.decrypt(id, data)}.
+     *
+     * @param id the identifier, in any of its forms ({@link Id#placeholder(int)} in a batch...)
+     * @param data the ciphertext
+     * @return the shortcut, to refine and {@code send()}
+     */
+    default DecryptCall<DecryptResponse> decrypt(Id id, byte[] data) {
+        return new DecryptCall<>(Starts.decrypt(id, data), via());
+    }
+
+    /**
+     * <em>Sign</em>: signs {@code data} with a private key on the server.
+     * Rust: {@code client.sign(id, data)}.
+     *
+     * @param id the identifier of the object, as the server gave it
+     * @param data the data to sign
+     * @return the shortcut, to refine and {@code send()}
+     */
+    default SignCall<SignResponse> sign(String id, byte[] data) {
+        return sign(Id.of(id), data);
+    }
+
+    /**
+     * {@link #sign(String, byte[])} with an {@link Id}. Rust: {@code client.sign(id, data)}.
+     *
+     * @param id the identifier, in any of its forms ({@link Id#placeholder(int)} in a batch...)
+     * @param data the data to sign
+     * @return the shortcut, to refine and {@code send()}
+     */
+    default SignCall<SignResponse> sign(Id id, byte[] data) {
+        return new SignCall<>(Starts.sign(id, data), via());
+    }
+
+    /**
+     * <em>Signature Verify</em>: checks the signature of {@code data} with a public
+     * key on the server.
+     * Rust: {@code client.signature_verify(id, data, signature)}.
+     *
+     * @param id the identifier of the object, as the server gave it
+     * @param data the data that was signed
+     * @param signature the signature
+     * @return the shortcut, to refine and {@code send()}
+     */
+    default SignatureVerifyCall<SignatureVerifyResponse> signatureVerify(String id, byte[] data, byte[] signature) {
+        return signatureVerify(Id.of(id), data, signature);
+    }
+
+    /**
+     * {@link #signatureVerify(String, byte[], byte[])} with an {@link Id}. Rust: {@code client.signature_verify(id, data, signature)}.
+     *
+     * @param id the identifier, in any of its forms ({@link Id#placeholder(int)} in a batch...)
+     * @param data the data that was signed
+     * @param signature the signature
+     * @return the shortcut, to refine and {@code send()}
+     */
+    default SignatureVerifyCall<SignatureVerifyResponse> signatureVerify(Id id, byte[] data, byte[] signature) {
+        return new SignatureVerifyCall<>(Starts.signatureVerify(id, data, signature), via());
+    }
+
+    /**
+     * <em>MAC</em>: computes a message authentication code of {@code data} with a
+     * key on the server.
+     * Rust: {@code client.mac(id, data)}.
+     *
+     * @param id the identifier of the object, as the server gave it
+     * @param data the data
+     * @return the shortcut, to refine and {@code send()}
+     */
+    default MacCall<MacResponse> mac(String id, byte[] data) {
+        return mac(Id.of(id), data);
+    }
+
+    /**
+     * {@link #mac(String, byte[])} with an {@link Id}. Rust: {@code client.mac(id, data)}.
+     *
+     * @param id the identifier, in any of its forms ({@link Id#placeholder(int)} in a batch...)
+     * @param data the data
+     * @return the shortcut, to refine and {@code send()}
+     */
+    default MacCall<MacResponse> mac(Id id, byte[] data) {
+        return new MacCall<>(Starts.mac(id, data), via());
+    }
+
+    /**
+     * <em>MAC Verify</em>: checks the message authentication code of {@code data}
+     * with a key on the server.
+     * Rust: {@code client.mac_verify(id, data, mac)}.
+     *
+     * @param id the identifier of the object, as the server gave it
+     * @param data the data
+     * @param mac the code to check
+     * @return the shortcut, to refine and {@code send()}
+     */
+    default MacVerifyCall<MacVerifyResponse> macVerify(String id, byte[] data, byte[] mac) {
+        return macVerify(Id.of(id), data, mac);
+    }
+
+    /**
+     * {@link #macVerify(String, byte[], byte[])} with an {@link Id}. Rust: {@code client.mac_verify(id, data, mac)}.
+     *
+     * @param id the identifier, in any of its forms ({@link Id#placeholder(int)} in a batch...)
+     * @param data the data
+     * @param mac the code to check
+     * @return the shortcut, to refine and {@code send()}
+     */
+    default MacVerifyCall<MacVerifyResponse> macVerify(Id id, byte[] data, byte[] mac) {
+        return new MacVerifyCall<>(Starts.macVerify(id, data, mac), via());
+    }
+
+    /** What the shortcuts of this client are sent, checked and previewed with. */
+    private <R extends Response, Q extends Request<R>> Shortcut.Via<Q, R> via() {
+        return new Shortcut.Via<>(this::send, this::validateRequest, this::previewRequest);
+    }
+}
