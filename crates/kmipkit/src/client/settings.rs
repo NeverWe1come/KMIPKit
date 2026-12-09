@@ -176,7 +176,8 @@ pub enum Negotiation {
 
 /// The choices a connection, a call or a profile makes, each `None` when it
 /// says nothing about it: the next level decides
-/// ([module documentation](self)).
+/// ([`profiles`](crate::profiles) says the order: a call, then the connection,
+/// then the profile, then the standard).
 ///
 /// ```
 /// use kmipkit::client::{EnumerationNames, MaskNames, Settings};
