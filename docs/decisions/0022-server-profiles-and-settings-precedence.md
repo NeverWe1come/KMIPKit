@@ -101,6 +101,12 @@ This amends decision 0017 where it says "never per call": the decisions of
 the client about the *connection* stay on the builder; those about one
 message may also be made by the call.
 
+It also amends [decision 0013](0013-standard-first-flexible-on-request.md)
+where it keeps three accommodations as defaults: a mask is no longer
+written as a number in JSON by default (it is `MaskNames::Number`), and the
+two others stay the default as the settings `TextReading::Lenient` and
+`Negotiation::UnreadableIsRefusal`.
+
 ## Consequences
 
 - `Client::send_with`, `validate_request` and `preview_request` (and the

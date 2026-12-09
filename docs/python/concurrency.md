@@ -155,6 +155,7 @@ blocked meanwhile.
 |---|---|
 | `await AsyncPool.connect(options, size)` | Makes the pool and opens its first connection (agreeing on the version) on another thread. `AsyncPool(options, size)` does the same, blocking. |
 | `await pool.create(...)`, `await pool.send(request)`, `await pool.send_batch(batch)` | A request, without blocking. |
+| `await pool.send_raw(request)` | The payload of the response as the server sent it, as an `Item`, without reading it: [`Client.send_raw`](requests.md#requests-as-objects) without blocking. |
 | `await pool.validate_request(request)`, `await pool.preview_request(request)` | As for a client; they wait for a connection on another thread (`asyncio.to_thread`). |
 | `pool.version`, `pool.size`, `pool.idle`, `pool.in_flight` | The version agreed; the most connections; those open and unused; the requests taken and not yet finished with. |
 | `await pool.aclose()`, or the end of `async with` | Waits for every request in flight (on another thread), closes the connections and stops the pool's thread. `close()` is the same, blocking. |

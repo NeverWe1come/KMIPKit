@@ -1479,6 +1479,7 @@ mod docs_rust_safety_1 {
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
+        let listener: kmipkit::transport::listener::Listener = todo!();
         fn is_send<T: Send>() {}
         fn is_sync<T: Sync>() {}
 
@@ -1494,6 +1495,9 @@ mod docs_rust_safety_1 {
         is_send::<kmipkit::client::ClientBuilder>();
         is_sync::<kmipkit::client::ClientBuilder>();
         is_send::<kmipkit::protocol::operations::GetResponse>();
+        is_send::<kmipkit::transport::listener::Listener>();
+        is_sync::<kmipkit::transport::listener::Listener>();
+        is_send::<kmipkit::transport::listener::Connection>();
         Ok(())
     }
 }
@@ -1555,10 +1559,15 @@ mod docs_rust_server_requests_2 {
             let mut connection = match listener.accept() {    // waits for a server
                 Ok(connection) => connection,
                 Err(error) if is_accept_timeout(&error) => continue, // nobody in 5 minutes
+                Err(Error::Handshake(_)) => continue,                // a peer not accepted
                 Err(Error::ListenerClosed) => break,                 // listener.close()
                 Err(error) => return Err(error.into()),
             };
-            let end = s2c::serve(&mut connection, &mut handler)?;   // until it closes
+            // Until the server closes the connection; a connection that fails ends
+            // only itself.
+            if let Err(error) = s2c::serve(&mut connection, &mut handler) {
+                eprintln!("the connection failed: {error}");
+            }
         }
         Ok(())
     }

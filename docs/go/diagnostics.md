@@ -214,8 +214,12 @@ Do not log `[]byte(got.RawTTLV)`.
 To read such a message, `kmipkit.Decode(kmipkit.EncodingTTLV, raw)` turns
 it into an `*Item`, and printing that gives the same text as the trace,
 secrets hidden. For a response the library refuses to read, the trace has
-already shown it: a message is traced before it is interpreted, and
-`client.SendRaw` (and `AsyncPool.SendRaw`, `AsyncPool.GoRaw`) returns the payload unread, every attribute in it
+already shown it: a message is traced before it is interpreted, as long as
+it is KMIP in its encoding. JSON or XML that is not KMIP (`the response
+is not valid KMIP JSON: ...`) gives no response event: the error says
+where and what was found, and over TTLV the same request may be read
+([diagnostics](../diagnostics.md#4-the-message-as-it-arrived)). `client.SendRaw` (and `AsyncPool.SendRaw`,
+`AsyncPool.GoRaw`) returns the payload unread, every attribute in it
 ([requests](requests.md#a-response-the-library-will-not-read)).
 
 ## Without a server

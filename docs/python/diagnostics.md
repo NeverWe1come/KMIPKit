@@ -180,7 +180,10 @@ if got.raw_ttlv is not None:
 
 A response the library refuses to read raises `InvalidResponse` and has no
 response object: the trace has it, since each message is traced before it
-is read. `client.send_raw(request)` returns the payload of a response as an
+is read, as long as it is KMIP in its encoding. JSON or XML that is not
+KMIP (`the response is not valid KMIP JSON: ...`) gives no response event:
+the error says where and what was found, and over TTLV the same request
+may be read ([diagnostics](../diagnostics.md#4-the-message-as-it-arrived)). `client.send_raw(request)` returns the payload of a response as an
 item without reading it, for a server that answers what KMIP does not say:
 every attribute is in it, whatever `unreadable_attributes` says.
 `await pool.send_raw(request)` of an `AsyncPool` does the same without

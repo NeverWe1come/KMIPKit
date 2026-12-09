@@ -67,13 +67,24 @@ The first release, not yet made. ABI 1. What it has:
   another thread interrupts it too and waits for it to return.
 - `KMIP_BUFFER_INIT` and a `KMIP_<OPERATION>_RESPONSE_INIT` for every
   response structure.
+- The hint of a refusal that sounds like a server that does not read a
+  form of JSON or XML (a mask or an enumeration value written by name)
+  names the setting (`mask_names = KMIP_MASK_NAMES_NUMBER`,
+  `enumeration_names = KMIP_ENUMERATION_NAMES_HEXADECIMAL`) and the
+  profiles (`profile_product` and `profile_version`).
 
 ### Changed
 
+- The hint of an answer that is not TTLV that can be read says to check
+  the port and the encoding, instead of saying that a trace shows the
+  message: a trace has no message for bytes that are not one.
+- The hint of a JSON or XML answer that is not KMIP
+  (`the response is not valid KMIP JSON: ...`) names the profile
+  (`profile_product` and `profile_version`) and `kmip_send_raw` on a
+  connection in TTLV, as the Rust library's does.
 - Masks are written by the names of their bits in JSON
   (`"Encrypt|Decrypt"`); they were numbers. `KMIP_MASK_NAMES_NUMBER`, or
   the profile of Cosmian KMS, writes numbers.
-
 - `kmip_send_raw` is `Client::send_raw` of the Rust library, which gives
   the payload with nothing taken out: see Fixed. A JSON or XML response that
   cannot be read says `the response is not valid KMIP JSON: ...` in
@@ -104,15 +115,34 @@ The first release, not yet made. ABI 1. What it has:
   has the size too, the same in all: the library steps through the array
   by it. A designated initialiser without `.size` is refused; start from
   the macro and set the fields after.
-- **Breaking.** `accept_timeout_ms` of `kmip_listener_options`: 0 is the
-  default, now 5 minutes; negative waits for as long as it takes (it was 0
-  or negative). `KMIP_STATUS_TIMEOUT` from `kmip_listener_accept` is "accept
-  again", and its hint names `kmip_listener_options.accept_timeout_ms`.
+- **Breaking.** `accept_timeout_ms` of `kmip_listener_options`: 0, the
+  default, is now 5 minutes; a negative number waits for as long as it
+  takes (before, 0 and negative numbers both waited for ever).
+  `KMIP_STATUS_TIMEOUT` from `kmip_listener_accept` means "accept again",
+  and its hint names `kmip_listener_options.accept_timeout_ms`. A loop
+  that relied on the wait having no end treats `KMIP_STATUS_TIMEOUT` as
+  "accept again", or sets a negative `accept_timeout_ms`.
 - `kmip_listener_free` no longer requires that no thread be in
   `kmip_listener_accept`: it interrupts it and waits for it.
 
 ### Fixed
 
+- A response the library cannot fill is refused before the request is
+  sent. `kmip_send`, `kmip_send_with` and every `kmip_<operation>` checked
+  the response structure (null, a `size` of 0 as `{0}` leaves it, or too
+  small for its `owner`) only when writing the answer: the server had
+  already done the request (a key created, a key destroyed), the call
+  returned `KMIP_STATUS_INVALID_ARGUMENT`, and `kmip_error_nothing_was_sent`
+  said true, so a program that tried again could create a second key. Now
+  every argument of a function that sends is checked before anything
+  leaves: the response, the `payload` of `kmip_send_raw`, the `results` of
+  `kmip_batch_send`, the completion of the `kmip_async_*` functions (before
+  anything is queued, as before), and the place for the result of
+  `kmip_connect`, `kmip_client_over`, `kmip_pool_get`, `kmip_pool_try_get`
+  and `kmip_listener_bind` (which connected, or took the port, first).
+  `KMIP_STATUS_INVALID_ARGUMENT` now always means that nothing was sent.
+  The bindings for Java, Python and Go were not affected: they make every
+  response structure themselves, with its `size`.
 - `kmip_send_raw` gives every attribute of the payload. With
   `KMIP_UNREADABLE_ATTRIBUTES_KEEP` in the call, the connection or its
   profile, it left out the attributes a typed response would set apart in

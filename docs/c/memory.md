@@ -28,7 +28,7 @@ Each rule has its exceptions, and there are few:
 |---|---|
 | 1 | `kmip_item_add`, `kmip_attributes_add_item` and `kmip_attributes_add_raw` take the item they are given: it is theirs, even when they fail. |
 | 1 | A function you give (a trace, a completion, a transport, a handler) and the `user` pointer given with it are kept, and must stay valid as long as what uses them ([callbacks](safety.md#callbacks-and-how-long-they-must-live)). |
-| 2 | `kmip_status_name`, `kmip_tag_name`, `kmip_value_name`, `kmip_library_version`, `kmip_vendor_product` and `kmip_vendor_product_at` return text that belongs to the library and lives as long as the program: it is never freed. |
+| 2 | `kmip_status_name`, `kmip_tag_name`, `kmip_value_name`, `kmip_library_version`, `kmip_vendor_product` and `kmip_vendor_product_at` return text that belongs to the library and lives as long as the program: it is never freed. So do the profiles (`kmip_profile_at`, `kmip_profile_find`), their texts (`kmip_profile_product`...) and their entries (`kmip_profile_entry_at`). |
 
 ## What you give
 
@@ -92,9 +92,9 @@ program was compiled with: the library writes only the fields that fit in
 it, so a program built with an older header is not written past, and one
 with a newer header keeps zero in the fields this library does not know
 (a size of 0, as `{0}` leaves it, is refused with
-`KMIP_STATUS_INVALID_ARGUMENT`). Its second field, `owner`, holds
-everything the other fields point to: texts, bytes, items, lists, the raw
-message.
+`KMIP_STATUS_INVALID_ARGUMENT`, before the request is sent). Its second
+field, `owner`, holds everything the other fields point to: texts, bytes,
+items, lists, the raw message.
 
 <!-- c-example: crates/kmipkit-ffi/tests/c/guide.c#memory-response -->
 ```c
@@ -123,6 +123,7 @@ fake-1 is a Symmetric Key
 | | |
 |---|---|
 | Start a response from its `_INIT` macro (`KMIP_GET_RESPONSE_INIT`) | It sets `size`, without which the call is refused, and leaves `owner` null, so that `kmip_response_free` is right whether the call filled it or not: the cleanup is the same on every path. |
+| A response without its `size` is refused before anything is sent | A null response, or one whose `size` is 0 (`{0}`) or too small for its `owner`, makes the call fail with `KMIP_STATUS_INVALID_ARGUMENT` before the request leaves: the server does nothing (no key created, none destroyed), `kmip_error_nothing_was_sent` is true, and the call can be made again with a right response ([every status](errors.md#every-status)). |
 | One `kmip_response_free` per response the library filled | It frees what the fields point to and sets `owner` to null. The other fields keep their old values: do not read them afterwards. |
 | Free it before giving the structure to another call | A call that succeeds writes the whole structure (as much as `size` says), `owner` too, without looking at what was there: the earlier response would leak. |
 | A call that fails writes nothing | The structure is as it was before the call. |
@@ -372,7 +373,7 @@ stay where you put them.
 | `kmip_item_free` on an item that was added to a structure or a list, or that came from a response | Double free |
 | Reusing an error variable without freeing it and setting it to null | A leak, when the next call fails |
 | Giving a filled response to another call without freeing it | A leak |
-| A response declared without its `_INIT` macro | Refused (`KMIP_STATUS_INVALID_ARGUMENT`) if its `size` is 0; with no initialiser at all, `size` and `owner` are whatever was in memory, and `kmip_response_free` on a path where the call failed reads an `owner` that was never set |
+| A response declared without its `_INIT` macro | Refused (`KMIP_STATUS_INVALID_ARGUMENT`) if its `size` is 0 or too small, before anything is sent ([above](#what-a-response-owns)); with no initialiser at all, `size` and `owner` are whatever was in memory, and `kmip_response_free` on a path where the call failed reads an `owner` that was never set |
 | A `kmip_retry`, `kmip_vendor`, `kmip_transport` or `kmip_handler` from `{0}`, or from a designated initialiser without `.size` | Refused (`KMIP_STATUS_INVALID_ARGUMENT`, "start from its _INIT macro"): start from `KMIP_RETRY_INIT`, `KMIP_VENDOR_INIT`, `KMIP_TRANSPORT_INIT`, `KMIP_HANDLER_INIT` and set the fields after |
 | A `user` pointer to a local variable that goes out of scope before the completion function runs | Use after return |
 

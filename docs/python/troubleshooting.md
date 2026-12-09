@@ -17,6 +17,7 @@ OpenSSL build). Read the hint first: it names the setting to look at.
 | `SERVER: ... Operation Not Supported` | [The server does not do that](#the-server-does-not-do-that) |
 | `SERVER: ...` naming a mask or an enumeration value, over JSON or XML | [The server does not read a form KMIP allows](#the-server-does-not-read-a-form-kmip-allows) |
 | `INVALID_ARGUMENT: the profile of ... was not prepared for ...` | [The server has no profile for that version](#the-server-has-no-profile-for-that-version) |
+| `INVALID_RESPONSE: ...` | [The server answers something the library does not read](#the-server-answers-something-the-library-does-not-read) |
 | `POOL_TIMEOUT` | [The pool has no free connection](#the-pool-has-no-free-connection) |
 | A call that never returns, Ctrl+C that does nothing | [A call that hangs](#a-call-that-hangs) |
 
@@ -240,6 +241,46 @@ the `Call` of the one request that needs it
 ([connecting](connecting.md#a-server-that-is-not-strict-its-profile)). Over
 TTLV none of this arises: TTLV has one form.
 
+## The server answers something the library does not read
+
+`InvalidResponse` (`Status.INVALID_RESPONSE`): the answer is not what KMIP
+defines for that request. The server may have done what was asked.
+
+1. Turn on [a trace](diagnostics.md#a-trace-of-every-exchange) and look at
+   the message. JSON or XML that is not KMIP (step 3) is not in it: the
+   trace has only the failure, and the message of the error says where and
+   what was found.
+2. If the message names attributes that are not as KMIP defines them, the
+   hint names the setting: `unreadable_attributes=UnreadableAttributes.KEEP`
+   in `Options` (or in the `Call` of one request) reads the rest and keeps
+   those attributes as they arrived, in the response's `unread_attributes`.
+3. If the message says `the response is not valid KMIP JSON` (or `XML`), the answer
+   arrived whole but is not KMIP in that encoding: a name KMIP does not
+   define, a document that is not JSON or XML. A server that writes names
+   of its own is read with its profile (`Options.profile`,
+   [connecting](connecting.md#a-server-that-is-not-strict-its-profile)).
+   The same request over TTLV, which has no names, may be read, and there
+   `client.send_raw` (below) shows what the server answered; in JSON or
+   XML a raw send cannot read this answer either. This is not a failure of
+   the connection: the exchange worked.
+4. If the server is a product with items of its own, see
+   [vendors](vendors.md).
+
+To see what the server answered, as items, `client.send_raw(request)` sends
+the request as always and gives the payload unread. Nothing is set apart or
+rewritten, whatever `unreadable_attributes` says
+([profiles](../profiles.md#what-a-raw-send-gives)):
+
+```python
+from kmipkit import operations
+
+payload = client.send_raw(operations.GetAttributesRequest(unique_identifier=key))
+print(payload.describe())  # Byte Strings hidden
+```
+
+`await async_pool.send_raw(request)` of an `AsyncPool` does the same, with
+the same guarantee.
+
 ## The server has no profile for that version
 
 A profile is prepared for the versions of the product it was measured
@@ -276,8 +317,9 @@ each read and write, and Ctrl+C is not seen until it returns
 ([concurrency](concurrency.md#a-call-cannot-be-interrupted)). A `Pool.get`
 waits for ever unless `pool_wait_ms` says otherwise, and a listener's
 `accept` 5 minutes unless `accept_timeout_ms` says otherwise (another
-thread can end it at once with `listener.close()`). A trace shows the last thing that
-happened ([diagnostics](diagnostics.md#a-trace-of-every-exchange)); in a
+thread can end it within a few milliseconds with `listener.close()`:
+[stopping](server-requests.md#more-than-one-server-and-stopping)). A trace
+shows the last thing that happened ([diagnostics](diagnostics.md#a-trace-of-every-exchange)); in a
 program that is stuck, `py-spy dump --pid` shows where each thread is
 (and a program started with `python -X faulthandler` prints it when sent
 `SIGABRT`, which also ends it).

@@ -311,8 +311,8 @@ against any KMIP server.
 | Send several requests in one message; let the server answer later | [Batches and asynchronous operations](java/batches.md) | [`BatchExample.java`](../bindings/java/examples/BatchExample.java) |
 | Use the server from several threads, or from virtual threads | [Threads, pools and futures](java/concurrency.md) | [`PoolExample.java`](../bindings/java/examples/PoolExample.java) |
 | Send requests without a thread waiting for each: `CompletableFuture` | [Threads, pools and futures](java/concurrency.md#without-blocking-the-asynchronous-pool) | [`AsyncPoolExample.java`](../bindings/java/examples/AsyncPoolExample.java) |
-| Receive what a server sends: *Put*, *Notify*, *Query* | [Answering the server](java/server-requests.md) | [`ListenerExample.java`](../bindings/java/examples/ListenerExample.java) |
-| Talk to a server that reads only some forms: its profile, the settings of a connection, a call or a batch | [Connecting: a server's profile](java/connecting.md#a-servers-profile), [every setting](java/settings.md#how-the-library-behaves-with-a-server), [profiles.md](profiles.md) | |
+| Receive what a server sends: *Put*, *Notify*, *Query*; stop listening | [Answering the server](java/server-requests.md), [stopping](java/server-requests.md#stopping) | [`ListenerExample.java`](../bindings/java/examples/ListenerExample.java) |
+| Talk to a server that reads only some forms: its profile, the settings of a connection, a call or a batch | [Connecting: a server's profile](java/connecting.md#a-servers-profile), [every setting](java/settings.md#how-the-library-behaves-with-a-server), [profiles.md](profiles.md) | [`Profiles.java`](../bindings/java/examples/Profiles.java) |
 | Use what a product adds to KMIP | [Vendor extensions](java/vendors.md) | [`Certificate.java`](../bindings/java/examples/Certificate.java) |
 | Find out why something fails | [Diagnostics](java/diagnostics.md), [Troubleshooting](java/troubleshooting.md) | [`Diagnostics.java`](../bindings/java/examples/Diagnostics.java) |
 
@@ -346,7 +346,7 @@ the library and its sources jar, which an IDE attaches by itself.
 
 ## Leaving
 
-A program that wants to be able to change library keeps this one behind an
+A program that wants to be able to move to another library keeps this one behind an
 interface of its own with the few things it does (`encrypt`, `decrypt`,
 `newKey`...); [adoption](evaluating/adoption.md#keeping-it-behind-an-interface-of-your-own)
 shows how. Nothing in the library works against that: identifiers are text,

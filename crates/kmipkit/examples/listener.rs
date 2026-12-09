@@ -95,7 +95,8 @@ fn run() -> Result<(), transport::Error> {
                 eprintln!("not accepted: {reason}");
                 continue;
             }
-            // `listener.close()`, from another thread: the end.
+            // `listener.close()`, from another thread, ends the loop here.
+            // Nothing in this program closes it: it runs until stopped.
             Err(transport::Error::ListenerClosed) => return Ok(()),
             Err(error) => return Err(error),
         };

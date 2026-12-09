@@ -242,7 +242,7 @@ And the numbers of the library itself:
 
 | Enumeration | Members | Used by |
 |---|---|---|
-| `Status` | `Status.OK`, `Status.CONFIGURATION`, `Status.CONNECTION`, `Status.TIMEOUT`, `Status.TLS`, `Status.INVALID_REQUEST`, `Status.INVALID_RESPONSE`, `Status.SERVER`, `Status.PENDING`, `Status.NOT_PERFORMED`, `Status.POOL_TIMEOUT`, `Status.NO_COMMON_VERSION`, `Status.HTTP`, `Status.INVALID_ARGUMENT`, `Status.INTERNAL` | `KmipError.kind` ([exceptions](errors.md)) |
+| `Status` | `Status.OK`, `Status.CONFIGURATION`, `Status.CONNECTION`, `Status.TIMEOUT`, `Status.TLS`, `Status.INVALID_REQUEST`, `Status.INVALID_RESPONSE`, `Status.SERVER`, `Status.PENDING`, `Status.NOT_PERFORMED`, `Status.POOL_TIMEOUT`, `Status.NO_COMMON_VERSION`, `Status.HTTP`, `Status.LISTENER_CLOSED`, `Status.INVALID_ARGUMENT`, `Status.INTERNAL` | `KmipError.kind` ([exceptions](errors.md)) |
 | `Version` | `Version.V2_0`, `Version.V2_1`, `Version.V3_0`: the major in the high byte, the minor in the low (`0x0201`) | `Options.versions`, `Client.version` |
 | `Encoding` | `Encoding.TTLV`, `Encoding.JSON`, `Encoding.XML` | `Options.encoding`, `Item.encode` |
 | `TlsVersion` | `TlsVersion.TLS_1_2`, `TlsVersion.TLS_1_3` | `Options.minimum_tls_version` |

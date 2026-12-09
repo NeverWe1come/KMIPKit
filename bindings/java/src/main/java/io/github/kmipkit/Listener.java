@@ -11,16 +11,6 @@ import java.util.function.Function;
  * requests ({@code kmip_listener} in C): each server that connects is a
  * {@link Connection} to {@link Connection#serve serve} with a {@link Handler}.
  *
- * <pre>{@code
- * try (Listener listener = Listener.bind(options)) {
- *     while (true) {
- *         try (Connection connection = listener.accept()) {
- *             connection.serve(handler);
- *         }
- *     }
- * }
- * }</pre>
- *
  * <p>It can be used by several threads at once: one accepting while others
  * serve what it accepted. {@link #accept()} waits for the
  * {@link ListenerOptions#acceptTimeout accept timeout} (5 minutes unless
@@ -29,27 +19,34 @@ import java.util.function.Function;
  * accepts again. {@link #close()}, from any thread, interrupts an accept
  * that waits within a few milliseconds: it throws a {@link KmipException} of
  * kind {@link ErrorKind#LISTENER_CLOSED}, and so does every accept after it,
- * which is where such a loop ends:
+ * which is where such a loop ends. So a loop that serves handles both:
  *
  * <pre>{@code
- * while (true) {
- *     Connection connection;
- *     try {
- *         connection = listener.accept();
- *     } catch (KmipException e) {
- *         if (e.kind() == ErrorKind.TIMEOUT) {
- *             continue; // nobody connected in the accept timeout: accept again
+ * try (Listener listener = Listener.bind(options)) {
+ *     while (true) {
+ *         Connection connection;
+ *         try {
+ *             connection = listener.accept();
+ *         } catch (KmipException e) {
+ *             if (e.kind() == ErrorKind.TIMEOUT) {
+ *                 continue; // nobody connected in the accept timeout: accept again
+ *             }
+ *             if (e.kind() == ErrorKind.LISTENER_CLOSED) {
+ *                 break; // another thread closed it: the end
+ *             }
+ *             throw e;
  *         }
- *         if (e.kind() == ErrorKind.LISTENER_CLOSED) {
- *             break; // another thread closed it: the end
+ *         try (connection) {
+ *             connection.serve(handler);
  *         }
- *         throw e;
- *     }
- *     try (connection) {
- *         connection.serve(handler);
  *     }
  * }
  * }</pre>
+ *
+ * <p>A handshake under way when the listener is closed is finished first
+ * (it has the {@link ListenerOptions#timeout timeout} of reads and writes).
+ * {@link Thread#interrupt()} does not interrupt {@link #accept()}, which
+ * waits in native code: {@link #close()} is the way.
  */
 public final class Listener implements AutoCloseable {
     private final Handle handle;

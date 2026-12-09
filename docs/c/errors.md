@@ -43,7 +43,7 @@ says what to do about each). 100 and 101 are the header's own.
 | 3 | `KMIP_STATUS_TIMEOUT` | The server did not answer in the time allowed (`timeout_ms`). From `kmip_listener_accept`: no server connected in the accept timeout (`accept_timeout_ms`, 5 minutes by default); the listener is still usable, accept again. | Perhaps (nothing, from `kmip_listener_accept`). |
 | 4 | `KMIP_STATUS_TLS` | The TLS handshake failed. | No. |
 | 5 | `KMIP_STATUS_INVALID_REQUEST` | The request is not one KMIP allows in the connection's version, is too large, cannot be written in the connection's XML (a control character in a text), or uses what the declared product lacks. | No. |
-| 6 | `KMIP_STATUS_INVALID_RESPONSE` | What the server answered is not a valid KMIP response. | Yes: the server may have done it. |
+| 6 | `KMIP_STATUS_INVALID_RESPONSE` | What the server answered is not a valid KMIP response: not valid TTLV, not KMIP in the connection's JSON or XML (a name KMIP does not define, an answer in another KMIP version), or a field the version does not have. | Yes: the server may have done it. |
 | 7 | `KMIP_STATUS_SERVER` | The server refused or failed. The error has its *Result Status*, *Result Reason* and *Result Message*. | Yes. |
 | 8 | `KMIP_STATUS_PENDING` | The server is doing it asynchronously. Not a failure ([batches](batches.md#a-server-that-answers-later)). | Yes. |
 | 9 | `KMIP_STATUS_NOT_PERFORMED` | A request of a batch the server skipped because an earlier one failed. | Yes, and not done. |
@@ -51,7 +51,7 @@ says what to do about each). 100 and 101 are the header's own.
 | 11 | `KMIP_STATUS_NO_COMMON_VERSION` | The server speaks none of the client's KMIP versions. | Only *Discover Versions*. |
 | 12 | `KMIP_STATUS_HTTP` | The HTTPS request was not answered with a KMIP message. | Perhaps. |
 | 13 | `KMIP_STATUS_LISTENER_CLOSED` | `kmip_listener_accept` on a listener that was closed (`kmip_listener_close`, or `kmip_listener_free` from another thread), before or while it waited. Not a failure: the end of accepting. | No. |
-| 100 | `KMIP_STATUS_INVALID_ARGUMENT` | The program gave the function something it cannot use: a null pointer where one is required, a structure without its `_INIT`, text that is not UTF-8, a number that names nothing. | No. |
+| 100 | `KMIP_STATUS_INVALID_ARGUMENT` | The program gave the function something it cannot use: a null pointer where one is required, a structure without its `_INIT`, text that is not UTF-8, a number that names nothing. | No. Every argument is checked before anything is sent, the places for the answer too (a null or `{0}` response, a null `payload` or `results`): `kmip_error_nothing_was_sent` is true, and the server did nothing. |
 | 101 | `KMIP_STATUS_INTERNAL` | A defect of the library: it panicked. The panic does not cross into the program. | Not known. |
 
 `kmip_status_name` gives the name of a status without its prefix

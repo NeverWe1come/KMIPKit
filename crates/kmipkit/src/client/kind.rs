@@ -43,18 +43,22 @@ pub enum ErrorKind {
     Connection = 2,
     /// The server did not answer in the time allowed
     /// ([`ClientBuilder::timeout`](super::ClientBuilder::timeout)). It may
-    /// have received the request.
+    /// have received the request. For a listener: no server connected
+    /// within its accept timeout, which is not a failure; accept again.
     Timeout = 3,
     /// The TLS handshake failed: a certificate was not accepted by one of
     /// the two ends, or they share no version or cipher suite. Nothing was
     /// sent.
     Tls = 4,
     /// The request is not one KMIP allows in the version the connection
-    /// speaks, is too large, or uses something the declared product does
-    /// not have. Nothing was sent.
+    /// speaks, is too large, cannot be written in the connection's encoding
+    /// (XML cannot hold some control characters), or uses something the
+    /// declared product does not have. Nothing was sent.
     InvalidRequest = 5,
     /// What the server answered is not a valid KMIP response to the
-    /// request. The server may have done what was asked.
+    /// request: not valid TTLV, JSON or XML that arrived whole but is not
+    /// KMIP, or attributes not as KMIP defines them. The server may have
+    /// done what was asked.
     InvalidResponse = 6,
     /// The server understood the request and refused or failed to do it:
     /// [`Error::Server`] has its *Result Status*, *Result Reason* and

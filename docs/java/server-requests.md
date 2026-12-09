@@ -78,8 +78,11 @@ static void listen(Handler handler) {
             try {
                 connection = listener.accept();                    // waits for a server
             } catch (KmipException e) {
-                if (e.kind() == ErrorKind.TIMEOUT) {
-                    continue;                                      // nobody in 5 minutes: accept again
+                if (e.kind() == ErrorKind.TIMEOUT || e.kind() == ErrorKind.TLS) {
+                    continue;                                      // nobody in 5 minutes, or not accepted
+                }
+                if (e.kind() == ErrorKind.LISTENER_CLOSED) {
+                    return;                                        // another thread closed it: the end
                 }
                 throw e;
             }
@@ -98,6 +101,9 @@ the response and returns when the server closes the connection.
 `ListenerOptions.acceptTimeout` says otherwise, and then throws a
 `KmipException` of kind `TIMEOUT`, whose hint says "accept again": nothing
 is wrong and the listener is still usable, so a loop that serves goes on.
+A server that is not accepted is the kind `TLS`
+([below](#what-the-listener-accepts)), and a listener closed by another
+thread is `LISTENER_CLOSED`, the end of the loop ([stopping](#stopping)).
 
 ### What a handler's function does
 

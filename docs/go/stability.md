@@ -63,7 +63,7 @@ draft, and will follow the standard if it changes.
 | What may be added | What a program does about it |
 |---|---|
 | A value of an enumeration of KMIP, or a vendor's | Nothing: an enumeration is a `uint32` type, so a value the package has no constant for is sent and received as it is, and prints as its number. |
-| A kind of error | `Status` is a number. A kind of a newer native library keeps its number and prints as `STATUS 13`. A `switch` over `failure.Kind` with a `default` handles it. |
+| A kind of error | `Status` is a number. A kind of a newer native library keeps its number and prints as `STATUS 14`. A `switch` over `failure.Kind` with a `default` handles it. |
 | An event of the trace | An `EventKind` of its own number, with its `Text`. |
 | A setting | A new field of `Options`, whose zero value is the library's default: code that does not set it is unchanged. |
 

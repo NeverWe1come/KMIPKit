@@ -42,7 +42,12 @@ The first release, not yet made. What it has:
 - Settings of a call and of a batch, before those of the connection, before
   those of the profile: `Call` and `Batch` have `.mask_names(..)`,
   `.enumeration_names(..)`, `.settings(Settings)`..., and `CallOptions`
-  carries them for `send_with`.
+  carries them for `send_with`, `send_raw`, `validate_request` and
+  `preview_request`.
+- `Client::set_settings` and `Client::settings` (and the asynchronous
+  ones): change or read the settings of a client already connected; a call
+  still comes first, and a client lent by a pool gets the pool's settings
+  back when it returns.
 - A setting for every form the KMIP Profiles allow two of in JSON and XML:
   `TagNames`, `MaskNames`, `JsonNumbers`, `JsonDateTimes`, `StructureTypes`,
   `XmlNamespace` (with `EnumerationNames` and `ExtensionNames`); and for
@@ -78,6 +83,17 @@ The first release, not yet made. What it has:
 
 ### Changed
 
+- The hint of `Error::DecodeText` (a JSON or XML answer that is not KMIP)
+  says what to do: the profile of a server that writes names of its own
+  (`ClientBuilder::profile`, naming the profiles the library has), and
+  `Client::send_raw` on a connection in TTLV to see what the server
+  answered, since a raw send in the same encoding cannot read it either. It
+  no longer says that a trace shows the message: a trace has only the
+  failure for a message that does not give a tree.
+- The hint of `Error::Decode` (an answer that is not TTLV that can be
+  read) says to check the port and the encoding, instead of saying that a
+  trace shows the message: a trace has no message for bytes that are not
+  one. `Error::InvalidResponse` keeps its hint.
 - Masks are written by the names of their bits in JSON, as in XML and in
   every test case of KMIP (`"Encrypt|Decrypt"`); they were numbers.
   `MaskNames::Number`, or the profile of Cosmian KMS, writes numbers.

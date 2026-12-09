@@ -27,6 +27,18 @@ func TestInGo(t *testing.T) {
 				"numbers instead, which is KMIP too. If the server is a product this library has a " +
 				"profile for, `Options.Profile` sets " +
 				"everything it needs: `FindProfile(\"Cosmian KMS\", \"5.30.0\")`."},
+		// An answer that is not KMIP in JSON or XML: the profile, the
+		// options and the raw send.
+		{"if it is a product this library has a profile for, `profile_product` and " +
+			"`profile_version` of `kmip_options` reads its names and sets the rest it needs: " +
+			"`\"Cosmian KMS\"` and `\"5.30.0\"`. It may also answer in another KMIP version " +
+			"(`kmip_options.versions`), or not offer this encoding (`kmip_options.encoding`). " +
+			"To see what it answers, `kmip_send_raw` on a connection in TTLV gives the payload unread.",
+			"if it is a product this library has a profile for, `Options.Profile` " +
+				"reads its names and sets the rest it needs: " +
+				"`FindProfile(\"Cosmian KMS\", \"5.30.0\")`. It may also answer in another KMIP version " +
+				"(`Options.Versions`), or not offer this encoding (`Options.Encoding`). " +
+				"To see what it answers, `Client.SendRaw` on a connection in TTLV gives the payload unread."},
 		{"`enumeration_names = KMIP_ENUMERATION_NAMES_HEXADECIMAL` in `kmip_options`",
 			"`EnumerationNames = EnumerationNamesHexadecimal` in `Options`"},
 		// What has no Go counterpart, and what is not a name of the ABI,

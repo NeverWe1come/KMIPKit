@@ -312,12 +312,18 @@ impl Error {
                 "nothing was sent: the request is not one KMIP allows in the version the \
                  connection speaks (`Client::version`)."
             }
-            Error::InvalidResponse(_) | Error::Decode(_) => {
+            Error::InvalidResponse(_) => {
                 "the server sent something KMIP does not define, and it may have done what was \
                  asked. A trace (`ClientBuilder::trace`) shows the message; if the server is a \
                  product with extensions of its own, see `kmipkit::vendors`."
             }
-            Error::DecodeText { .. } => TEXT_NOT_READ,
+            Error::Decode(_) => {
+                "the answer is not TTLV that can be read, and the server may have done what was \
+                 asked. Check that the port is the server's KMIP port and that it speaks the \
+                 encoding the connection writes (`ClientBuilder::encoding`); if the server is a \
+                 product with extensions of its own, see `kmipkit::vendors`."
+            }
+            Error::DecodeText { .. } => return Some(text_not_read()),
             Error::Server {
                 reason, message, ..
             } => return server_hint(reason.as_ref(), message.as_deref()),
@@ -385,10 +391,38 @@ fn never_connected(error: &io::Error) -> bool {
 }
 
 /// The hint of a response that is not KMIP in the connection's JSON or XML.
-const TEXT_NOT_READ: &str = "the server sent something that is not KMIP in this encoding, and it \
-     may have done what was asked: it may write a value by a name KMIP does not define, answer in \
-     a KMIP version other than the one asked (`ClientBuilder::version`), or not offer this \
-     encoding (`ClientBuilder::encoding`). A trace (`ClientBuilder::trace`) shows the message.";
+///
+/// A raw send reads the message as a typed send does until the payload, so
+/// in the same encoding it fails the same way, and a trace gives only the
+/// failure (there is no `Event::Response` for a message that cannot be
+/// read). TTLV, which has no names, is where the raw send can show what the
+/// server answered.
+fn text_not_read() -> String {
+    format!(
+        "the server sent something that is not KMIP in this encoding, and it may have done \
+         what was asked; the error says where in the answer, and what was found. A server may write names \
+         KMIP does not define: if it is a product this library has a profile for, \
+         `ClientBuilder::profile` reads its names and sets the rest it needs: {}. It may also \
+         answer in a KMIP version other than the one asked (`ClientBuilder::version`), or not \
+         offer this encoding (`ClientBuilder::encoding`). To see what it answers, \
+         `Client::send_raw` on a connection in TTLV, which has no names, gives the payload \
+         unread; in JSON or XML it cannot read this answer either.",
+        latest_profiles()
+    )
+}
+
+/// The profiles of the library, each at its latest version, as a hint
+/// names them: `profiles::cosmian_kms("5.30.0")`.
+fn latest_profiles() -> String {
+    let profiles: Vec<String> = crate::profiles::ALL
+        .iter()
+        .filter_map(|table| {
+            let version = table.versions.last()?;
+            Some(format!("`profiles::{}(\"{version}\")`", table.name))
+        })
+        .collect();
+    profiles.join(", ")
+}
 
 fn transport_hint(error: &transport::Error) -> Option<String> {
     let hint = match error {
@@ -461,7 +495,7 @@ fn transport_hint(error: &transport::Error) -> Option<String> {
              (XML cannot hold control characters but tab, line feed and carriage return). \
              TTLV holds every message (`ClientBuilder::encoding`)."
         }
-        transport::Error::DecodeText { .. } => TEXT_NOT_READ,
+        transport::Error::DecodeText { .. } => return Some(text_not_read()),
         transport::Error::Http(_) => {
             "check the path (`ClientBuilder::https_path`) and that the server takes this \
              encoding over HTTPS (`ClientBuilder::encoding`)."
@@ -538,17 +572,10 @@ fn form_hint(message: &str) -> Option<String> {
     } else {
         return None;
     };
-    let profiles: Vec<String> = crate::profiles::ALL
-        .iter()
-        .filter_map(|table| {
-            let version = table.versions.last()?;
-            Some(format!("`profiles::{}(\"{version}\")`", table.name))
-        })
-        .collect();
     Some(format!(
         "if this connection uses JSON or XML, {setting}. If the server is a product this \
          library has a profile for, `ClientBuilder::profile` sets everything it needs: {}.",
-        profiles.join(", ")
+        latest_profiles()
     ))
 }
 

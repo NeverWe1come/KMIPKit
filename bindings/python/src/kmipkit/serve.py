@@ -15,6 +15,10 @@ operation, which returns to accept, or raises `Refusal` to refuse.
         with listener.accept() as server:
             server.serve(Keys())
 
+`accept` waits 5 minutes unless told otherwise, then raises
+`TimeoutFailure`; a program that serves accepts again, and stops when
+another thread closes the listener (`ListenerClosed`): see `Listener`.
+
 A method a handler does not define is refused as not supported (for *Put*
 and *Notify*) or answered by the library (*Query*).
 """
@@ -231,8 +235,8 @@ class ListenerOptions:
         pkcs12_password: The password of the archive.
         key_passphrase: The passphrase of the private key of `key_file` or
             `key_pem`, if it is encrypted. None: an encrypted key is a
-            `ConfigurationError` of `Listener.bind`; nothing asks for it on
-            the terminal.
+            `ConfigurationError` of `Listener(options)`; nothing asks for
+            it on the terminal.
         ca_file: A file with the CAs whose servers are accepted, in PEM.
         ca_pem: The same, in memory.
         insecure_accept_anyone: Accept whoever connects, with or without a
@@ -242,15 +246,16 @@ class ListenerOptions:
         https_path: The path of those requests. None: `/kmip`. Only used
             when `https` is True.
         timeout_ms: How long to wait for a server to speak, in milliseconds.
-            0: the default; negative: for ever.
+            0: the default, 30 seconds; negative: for ever.
         accept_timeout_ms: How long `Listener.accept` waits for a server to
             connect, in milliseconds, before it raises `TimeoutFailure`
             (no other failure of `accept` does); the listener is still
             usable: a loop that serves accepts again. 0, the default: 5
             minutes; negative: for as long as it takes. `Listener.close`
             interrupts the wait either way.
-        max_message_size: The largest message accepted, in bytes. 0: the default.
-        max_depth: The deepest nesting accepted. 0: the default.
+        max_message_size: The largest message accepted, in bytes. 0: the
+            default, 16 MiB.
+        max_depth: The deepest nesting accepted. 0: the default, 64 levels.
         naming: How the responses are written in JSON and XML, how strictly
             the requests are read, and which products' names are understood
             (`Naming`). None: the forms of the standard, KMIP's names only.

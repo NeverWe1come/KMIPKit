@@ -60,9 +60,19 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   sent it, with the same guarantee as `Client.sendRaw`.
 - `ErrorKind.LISTENER_CLOSED` (13): what `Listener.accept()` throws once the
   listener is closed.
+- `Client.sendRaw(request)`: the raw send without a call, as
+  `AsyncPool.sendRaw(request)` and `Client.send(request)` have; it is
+  `sendRaw(request, null)`.
 
 ### Changed
 
+- The hint of an answer that is not TTLV that can be read says to check
+  the port and the encoding, instead of saying that a trace shows the
+  message: a trace has no message for bytes that are not one.
+- The hint of a JSON or XML answer that is not KMIP
+  (`the response is not valid KMIP JSON: ...`) says what to do, with the
+  names of this language: the profile of a server that writes names of its
+  own and the raw send on a connection in TTLV (`ClientOptions.profile` and `Client.sendRaw`).
 - `Profile.find` gives the product by its own name whatever name it was
   given: `Profile.find("cosmian_kms", "5.30.0").product()` is
   `"Cosmian KMS"`, and equals `Profile.find("Cosmian KMS", "5.30.0")`.

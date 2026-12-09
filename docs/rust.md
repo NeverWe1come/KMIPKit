@@ -249,10 +249,10 @@ against any KMIP server.
 | Send several requests in one message; let the server answer later | [Batches and asynchronous operations](rust/batches.md) | [`batch.rs`](../crates/kmipkit/examples/batch.rs) |
 | Use the server from several threads | [A pool for several threads](connections.md#a-pool-for-several-threads) | [`pool.rs`](../crates/kmipkit/examples/pool.rs) |
 | Use it from `async` code | [From asynchronous code](connections.md#from-asynchronous-code) | [`async_pool.rs`](../crates/kmipkit/examples/async_pool.rs) |
-| Receive what a server sends: *Put*, *Notify*, *Query* | [Answering the server](rust/server-requests.md) | [`listener.rs`](../crates/kmipkit/examples/listener.rs) |
+| Receive what a server sends: *Put*, *Notify*, *Query*; listen, and stop listening | [Answering the server](rust/server-requests.md), [stopping a listener](rust/server-requests.md#stopping) | [`listener.rs`](../crates/kmipkit/examples/listener.rs) |
 | Talk to a server that reads only some forms: its profile, the settings of a connection and of a call; several servers at once | [Server profiles and settings](profiles.md), [connecting: a server's profile](rust/connecting.md) | [`profiles.rs`](../crates/kmipkit/examples/profiles.rs) |
 | Use what a product adds to KMIP | [Vendor extensions](vendors.md) | [`certificate.rs`](../crates/kmipkit/examples/certificate.rs) |
-| Find out why something fails | [Diagnostics](diagnostics.md), [Troubleshooting](rust/troubleshooting.md) | [`diagnostics.rs`](../crates/kmipkit/examples/diagnostics.rs) |
+| Find out why something fails; see an answer the library will not read (`send_raw`) | [Diagnostics](diagnostics.md), [Troubleshooting](rust/troubleshooting.md#the-server-answers-something-the-library-does-not-read) | [`diagnostics.rs`](../crates/kmipkit/examples/diagnostics.rs) |
 
 ## Reference
 

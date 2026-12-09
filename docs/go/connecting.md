@@ -246,8 +246,9 @@ func createEverywhere(ctx context.Context) error {
 		return err
 	}
 	servers := []*kmipkit.Options{
-		{Host: "kms-a.example.com", Encoding: kmipkit.EncodingJSON, CAFile: "ca.pem", Profile: cosmian},
-		{Host: "kms-b.example.com", Encoding: kmipkit.EncodingJSON, CAFile: "ca.pem"}, // the standard
+		// Cosmian KMS takes JSON over HTTPS only, on its port 9998.
+		{Host: "kms-a.example.com", Port: 9998, HTTPS: true, Encoding: kmipkit.EncodingJSON, CAFile: "ca.pem", Profile: cosmian},
+		{Host: "kms-b.example.com", HTTPS: true, Encoding: kmipkit.EncodingJSON, CAFile: "ca.pem"}, // the standard
 	}
 	for _, options := range servers {
 		client, err := kmipkit.Connect(options)

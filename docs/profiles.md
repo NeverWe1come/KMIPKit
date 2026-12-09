@@ -24,7 +24,7 @@ What a message uses is decided, the most specific first, by:
 
 1. **The call**: `Call` (`client.create_aes_key(256).mask_names(MaskNames::Number)`),
    `Batch` (`client.batch().mask_names(..)`), and `CallOptions` for a
-   request built by hand (`send_with`, `validate_request`,
+   request built by hand (`send_with`, `send_raw`, `validate_request`,
    `preview_request`); the asynchronous client has the same. In C,
    `kmip_call` and `kmip_batch_set_call`.
 2. **The connection**: `Client::builder(host)` and the pools made from it,
@@ -83,7 +83,7 @@ language say more: [C](c/options.md#how-the-library-behaves-with-a-server),
 | ...its name and product | `profile.product_name()`, `profile.version()`, `profile.product()` | `kmip_profile_product`, `kmip_profile_version`, `kmip_profile_name`, `kmip_profile_vendor` | `product()`, `version()`, `name()`, `vendor()` | `product`, `version`, `name()`, `vendor()` | `Product`, `Version`, `Name()`, `Vendor()` |
 | ...for a connection | `.profile(p)` | `profile_product`, `profile_version` of `kmip_options` | `ClientOptions.profile(p)` | `Options(profile=p)` | `Options.Profile` |
 | The connection's settings | `Client::builder(host).mask_names(..)` | fields of `kmip_options` | `ClientOptions.maskNames(..)` | `Options(mask_names=..)` | `Options.MaskNames` |
-| A call's settings | `client.create(..).mask_names(..)`, `CallOptions` | fields of `kmip_call` | `Call.maskNames(..)`, given to `send`, `validateRequest`, `previewRequest` | `Call(mask_names=..)`, the `call=` of every operation | `CallOptions.MaskNames`, given to `SendWith`, `ValidateRequest`, `PreviewRequest` |
+| A call's settings | `client.create(..).mask_names(..)`, `CallOptions` for `send_with`, `send_raw`, `validate_request`, `preview_request` | fields of `kmip_call` | `Call.maskNames(..)`, given to `send`, `sendRaw`, `validateRequest`, `previewRequest` (of `Client` and `AsyncPool`) | `Call(mask_names=..)`, the `call=` of every operation and of `send`, `send_raw`, `validate_request`, `preview_request` | `CallOptions.MaskNames`, given to `SendWith`, `SendRaw`, `ValidateRequest`, `PreviewRequest`, and to `AsyncPool.Go`, `GoRaw`, `SendRaw` |
 | A batch's settings | `client.batch().mask_names(..)` | `kmip_batch_set_call` | `Batch.maskNames(..)` | `Batch(mask_names=..)` | `Batch.MaskNames` |
 | The settings as one value | `Settings`, `Settings::or` | `kmip_settings` | `Settings`, `Settings.or` | `Settings`, `Settings.or_` | `Settings`, `Settings.Or` |
 | ...given to a connection, a call, a batch | `.settings(s)` of the builder, `Call`, `Batch`, `CallOptions` | the fields of `kmip_options`, `kmip_call` | `ClientOptions.settings(s)`, `Call.settings(s)`, `Batch.settings(s)` | `Options.with_settings(s)`, `Call.with_settings(s)`, `Batch.set_settings(s)` | `Options.SetSettings(s)`, `CallOptions.SetSettings(s)`, `Batch.SetSettings(s)` |
@@ -252,7 +252,11 @@ says it (the call, the connection, the pool or its profile):
 
 So what a raw send gives differs from the message on the wire only by the
 decoding of its encoding: in TTLV it is the bytes the server sent, read as
-items; in JSON or XML, the items the text says.
+items; in JSON or XML, the items the text says. A text that does not say
+items of KMIP (a name KMIP does not define, a document that is not JSON or
+XML) fails in a raw send as in any other, with the same error
+(`the response is not valid KMIP JSON: ...`); over TTLV, which has no
+names, a raw send of the same request shows what the server answered.
 
 ### How the version is agreed
 

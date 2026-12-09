@@ -904,6 +904,32 @@ fn the_abi_works_from_a_c_program() {
     ground.run_test_program("abi");
     // Everything the program created it destroyed.
     assert_eq!(ground.stored(), 0);
+    // The requests it gave without a place for their answer never arrived.
+    let received = &ground.server.state.lock().unwrap().received;
+    assert!(!received.is_empty());
+    let never_sent = received
+        .iter()
+        .flat_map(|message| &message.batch_items)
+        .filter(|item| {
+            item.payload
+                .iter()
+                .any(|field| has_text(field, "abi-never-sent"))
+        })
+        .count();
+    assert_eq!(
+        never_sent, 0,
+        "a request refused before sending reached the server"
+    );
+}
+
+/// Whether `item`, or an item in it, is the text `text`.
+fn has_text(item: &kmipkit::ttlv::Ttlv, text: &str) -> bool {
+    use kmipkit::ttlv::Value;
+    match &item.value {
+        Value::TextString(value) => value == text,
+        Value::Structure(items) => items.iter().any(|item| has_text(item, text)),
+        _ => false,
+    }
 }
 
 /// What the guide shows running, runs, and prints what the guide says it

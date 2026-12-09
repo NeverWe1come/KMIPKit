@@ -45,10 +45,13 @@
  *   <li><b>What a server sends:</b> a {@link Handler} answers <em>Put</em>,
  *       <em>Notify</em> and <em>Query</em>, on a {@link Connection} a server
  *       opened to a {@link Listener}, on the client's own connection
- *       ({@link Client#serve}), or message by message ({@link Kmip#respond}).
+ *       ({@link Client#serve}), or message by message ({@link Kmip#respond});
+ *       {@link Listener#close()} stops a listener from any thread.
  *   <li><b>Diagnostics:</b> {@link ClientOptions#trace} receives an
  *       {@link Event} for every exchange; {@link Client#previewRequest} and
- *       {@link Client#validateRequest} work without sending.
+ *       {@link Client#validateRequest} work without sending;
+ *       {@link Client#sendRaw} gives the payload of a response the library
+ *       will not read, as the server sent it.
  *   <li><b>Vendors:</b> {@link Vendor}, {@link Naming} and the constants of
  *       {@link io.github.kmipkit.vendors}.
  *   <li><b>Servers that are not strict:</b> a server's {@link Profile}, and

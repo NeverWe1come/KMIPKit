@@ -524,7 +524,7 @@ static kmip_status connect_over(struct tunnel *tunnel, kmip_client **client, kmi
 | | |
 |---|---|
 | `exchange` | Called by the thread that uses the client, once for each message. It calls `kmip_reply_set` or `kmip_reply_fail` before returning. |
-| `close` | Called once: when the client is freed, or by `kmip_client_over` itself if it fails. May be null. |
+| `close` | Called once: when the client is freed, or by `kmip_client_over` itself if it fails after taking the transport (agreeing the version, for one). Not called if the structure is refused (a `size` not set, no `exchange`): the program still owns `user` then. May be null. |
 | `user` | Given to both. It must stay valid until `close` has been called. |
 | The `kmip_transport` structure | Started from `KMIP_TRANSPORT_INIT`, which sets its `size`. Read during `kmip_client_over`; it can be a local variable. |
 

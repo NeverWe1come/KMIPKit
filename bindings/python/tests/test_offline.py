@@ -349,6 +349,22 @@ def test_c_names_become_python_names() -> None:
     assert in_python(
         "`enumeration_names = KMIP_ENUMERATION_NAMES_HEXADECIMAL` in `kmip_options`"
     ) == ("`enumeration_names = EnumerationNames.HEXADECIMAL` in `Options`")
+    # The hint of an answer that is not KMIP in JSON or XML: the profile, the
+    # options and the raw send.
+    assert in_python(
+        "A server may write names KMIP does not define: if it is a product this library has a "
+        "profile for, `profile_product` and `profile_version` of `kmip_options` reads its names "
+        'and sets the rest it needs: `"Cosmian KMS"` and `"5.30.0"`. It may also answer in '
+        "another KMIP version (`kmip_options.versions`), or not offer this encoding "
+        "(`kmip_options.encoding`). To see what it answers, `kmip_send_raw` on a connection "
+        "in TTLV gives the payload unread."
+    ) == (
+        "A server may write names KMIP does not define: if it is a product this library has a "
+        "profile for, `Options.profile` reads its names and sets the rest it needs: "
+        '`Profile.find("Cosmian KMS", "5.30.0")`. It may also answer in another KMIP version '
+        "(`Options.versions`), or not offer this encoding (`Options.encoding`). To see what it "
+        "answers, `Client.send_raw` on a connection in TTLV gives the payload unread."
+    )
     # A group of constants, as the library names any of them.
     assert in_python("not one of KMIP_ENCODING_*; not one of KMIP_VERSION_*; KMIP_NO_SUCH_*") == (
         "not one of Encoding.*; not one of Version.*; KMIP_NO_SUCH_*"

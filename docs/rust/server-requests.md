@@ -79,10 +79,15 @@ loop {
     let mut connection = match listener.accept() {    // waits for a server
         Ok(connection) => connection,
         Err(error) if is_accept_timeout(&error) => continue, // nobody in 5 minutes
+        Err(Error::Handshake(_)) => continue,                // a peer not accepted
         Err(Error::ListenerClosed) => break,                 // listener.close()
         Err(error) => return Err(error.into()),
     };
-    let end = s2c::serve(&mut connection, &mut handler)?;   // until it closes
+    // Until the server closes the connection; a connection that fails ends
+    // only itself.
+    if let Err(error) = s2c::serve(&mut connection, &mut handler) {
+        eprintln!("the connection failed: {error}");
+    }
 }
 ```
 
@@ -90,7 +95,9 @@ loop {
 `accept_timeout`, below). That timeout is not a failure: the listener is
 still usable, and a loop that serves accepts again, as this one does.
 `s2c::serve` reads each request, calls the handler, writes the response and
-returns when the server closes the connection. An object that arrives in a
+returns when the server closes the connection; if the connection fails (the
+server goes silent past the `timeout`, sends something that is not KMIP),
+the loop goes on to the next one. An object that arrives in a
 *Put* is key material: its bytes are erased from memory when the request is
 dropped ([secrets.md](../secrets.md)).
 
@@ -111,6 +118,7 @@ of that authority gets in**: what arrives here is key material to trust.
 | `.timeout(Some(d))` / `None` | 30 seconds | How long to wait for each read and write, and so for a server's next request. `None` waits for ever. |
 | `.accept_timeout(Some(d))` / `None` | 5 minutes (`listener::DEFAULT_ACCEPT_TIMEOUT`) | How long `listener.accept()` waits for a server to connect before it fails with a timeout (`is_accept_timeout`). The listener is still usable: accept again. `None` waits for as long as it takes; closing the listener interrupts it either way ([stopping](#stopping)). |
 | `.limits(limits)` | 16 MiB, 64 levels | The largest and most deeply nested request read: `Limits::default()` with the fields changed. |
+| `.naming(Naming)` | the forms of the standard, KMIP's names only | How the responses are written in JSON and XML, how strictly the requests are read, and which vendors' names are understood. To answer a server in the forms the client uses with it, give the client's settings: `.naming(settings.naming(&products))` ([profiles.md](../profiles.md)). Nothing changes in TTLV. |
 | `.insecure_accept_anyone()` | off | Accepts any peer, with or without a certificate. Whoever reaches the port can then push keys to the program. Only for tests. |
 
 TLS is 1.2 or later, with the cipher suites of Mozilla's "intermediate"

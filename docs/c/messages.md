@@ -28,14 +28,14 @@ gives them, in lower case with `_`: *Unique Identifier* is
 
 | | Request | Response |
 |---|---|---|
-| Starts as | Its `_INIT` macro: the first field, `size`, is `sizeof` the structure, and the rest is zero. | `{0}`. |
+| Starts as | Its `_INIT` macro: the first field, `size`, is `sizeof` the structure, and the rest is zero. | Its `_INIT` macro too (`KMIP_GET_RESPONSE_INIT`): the same `size`, and the rest zero. The library writes only the fields that fit in `size`. |
 | Filled by | The program. | The library, when the call succeeds. |
-| Owns | Nothing: it points to what the program has. | Everything its fields point to, through its first field, `owner`. |
+| Owns | Nothing: it points to what the program has. | Everything its fields point to, through its second field, `owner`. |
 | Freed with | Nothing. | `kmip_response_free`. |
 
-A structure that did not start from its `_INIT` macro is refused
-(`KMIP_STATUS_INVALID_ARGUMENT`: `the size field of the structure is not
-set`). The size is how the library tells which version of the header the
+A request or a response that did not start from its `_INIT` macro is
+refused (`KMIP_STATUS_INVALID_ARGUMENT`: `the size field of the structure
+is not set`). The size is how the library tells which version of the header the
 program was compiled against ([stability](stability.md)).
 
 ## The fields

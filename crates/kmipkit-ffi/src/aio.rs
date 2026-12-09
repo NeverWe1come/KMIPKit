@@ -314,9 +314,9 @@ impl Visitor for Launch<'_> {
 /// Sends the operation `operation` with its request structure without
 /// waiting: returns once the request is read, and `completion` is called
 /// with `user` on the thread of the pool when the answer arrives. If this
-/// call itself fails (a request the library cannot read), `completion` is
-/// never called. The typed `kmip_async_<operation>` functions of the header
-/// call this.
+/// call itself fails (a request the library cannot read, no `completion`),
+/// nothing is queued nor sent and `completion` is never called. The typed
+/// `kmip_async_<operation>` functions of the header call this.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_async_send(
     pool_pointer: *const kmip_async_pool,

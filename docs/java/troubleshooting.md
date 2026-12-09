@@ -36,7 +36,9 @@ hint is often the answer ([exceptions](errors.md#three-questions-three-methods))
 | The first request waits and then fails, `Connection reset by peer`, `unexpected end of file`, `404 Not Found` | [The first request fails or hangs](#the-first-request-fails-or-hangs) |
 | `... does not exist in KMIP 2.1`, `the server supports no KMIP version this client speaks` | [The KMIP version](#the-kmip-version) |
 | `Operation Not Supported`, `Item Not Found`, `Permission Denied` | [The server refuses](#the-server-refuses) |
+| `INVALID_RESPONSE`: `the response is not valid KMIP JSON`, `the response has attributes that are not as KMIP defines them` | [The server answers something the library does not read](#the-server-answers-something-the-library-does-not-read) |
 | A JSON or XML request refused over a mask or an enumeration name (`invalid type: string "Encrypt\|Decrypt"`, `Unknown enumeration value`) | [The server does not read a form KMIP allows](#the-server-does-not-read-a-form-kmip-allows) |
+| `listener.accept()` throws `TIMEOUT` after five minutes; `LISTENER_CLOSED` | [A thread waits for ever](#a-thread-waits-for-ever), [answering the server](server-requests.md#stopping) |
 | `no connection of the pool was free` | [The pool has no free connection](#the-pool-has-no-free-connection) |
 | Threads that do not wake up, a program that stops moving | [A thread waits for ever](#a-thread-waits-for-ever) |
 | `# A fatal error has been detected by the Java Runtime Environment` | [The JVM crashes](#the-jvm-crashes) |
@@ -438,6 +440,42 @@ usually means is in the
 which is the same for every language; how to read it in code is in
 [exceptions](errors.md#what-the-server-said).
 
+## The server answers something the library does not read
+
+The kind `INVALID_RESPONSE`: the answer is not what KMIP defines for that
+request, and the server may have done what was asked. The message says
+which: `the response is not valid KMIP JSON: ...` (or XML) for a message
+that arrived whole but is not KMIP in its encoding, `the response has
+attributes that are not as KMIP defines them (...)` for a response that
+would be valid without them.
+
+1. Turn on [a trace](diagnostics.md#a-trace-of-every-exchange) and look at
+   the response: a message is traced before it is read, if it is KMIP in
+   its encoding. JSON or XML that is not (step 3) has only the failure in
+   the trace, and the message of the error says where and what was found.
+2. For attributes not as KMIP defines them, the hint names the setting:
+   `.unreadableAttributes(UnreadableAttributes.KEEP)` on the options or on
+   a `Call` reads the rest, and `response.unreadAttributes()` has those
+   attributes as they arrived.
+3. For JSON or XML that is not KMIP, a server that writes names of its own
+   is read with its profile (`ClientOptions.profile`,
+   [connecting](connecting.md#a-servers-profile)). The same request over
+   TTLV, which has no names, may be read, and there `client.sendRaw`
+   (below) shows what the server answered; in JSON or XML a raw send
+   cannot read this answer either.
+4. If the server is a product with items of its own, see
+   [vendor extensions](vendors.md).
+
+To see what the server answered, as items, `client.sendRaw` sends the
+request as always and gives the payload unread. Nothing is set apart or
+rewritten, whatever `unreadableAttributes` says
+([requests](requests.md#a-response-the-library-will-not-read)):
+
+```java
+Item payload = client.sendRaw(new GetAttributesRequest().uniqueIdentifier(key));
+System.out.println(payload.describe());   // byte strings hidden
+```
+
 ## The server does not read a form KMIP allows
 
 In JSON and XML, KMIP lets a mask be written by the names of its bits or as
@@ -488,6 +526,7 @@ with connections free: [virtual threads](concurrency.md#virtual-threads).
 | `Thread.interrupt()` does not stop a request | The thread is in native code. | Bound the wait with `timeout` ([threads](concurrency.md#a-request-cannot-be-interrupted)). |
 | `close()` of a client or a connection does not return | It waits for the call another thread is making with it. | Bound that call with `timeout`. A listener's `close()` does not wait for a server: it interrupts the `accept` in a few milliseconds ([stopping](server-requests.md#stopping)). |
 | Many virtual threads, and nothing moves | Virtual threads waiting in `pool.get()` pin every carrier thread. | Use the `AsyncPool`, or a `Semaphore` in front of the pool ([virtual threads](concurrency.md#virtual-threads)). |
+| `listener.accept()` throws a `KmipException` of the kind `TIMEOUT` | No server connected in the accept timeout, 5 minutes unless `ListenerOptions.acceptTimeout` says otherwise. Nothing is wrong: the listener is still usable. | Accept again in the loop; stop it with `listener.close()` from another thread, after which `accept()` throws `LISTENER_CLOSED` ([stopping](server-requests.md#stopping)). |
 | `client.serve(...)` returns with the kind `TIMEOUT` | The server sent nothing for as long as the timeout. | `.timeout(Duration.ofSeconds(-1))` on that client ([answering the server](server-requests.md#on-the-clients-own-connection)). |
 
 `jcmd <pid> Thread.print` shows where each thread is; a thread in a request

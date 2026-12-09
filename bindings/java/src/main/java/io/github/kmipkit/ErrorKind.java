@@ -17,14 +17,15 @@ public enum ErrorKind {
     /**
      * The connection could not be opened, or was lost while in use. The
      * server may or may not have received the request
-     * ({@code kmip_options.retry}).
+     * ({@code ClientOptions.retry}).
      */
     CONNECTION(2),
 
     /**
      * The server did not answer in the time allowed
-     * ({@code kmip_options.timeout_ms}). It may
-     * have received the request.
+     * ({@code ClientOptions.timeout}). It may
+     * have received the request. For a listener: no server connected
+     * within its accept timeout, which is not a failure; accept again.
      */
     TIMEOUT(3),
 
@@ -37,27 +38,30 @@ public enum ErrorKind {
 
     /**
      * The request is not one KMIP allows in the version the connection
-     * speaks, is too large, or uses something the declared product does
-     * not have. Nothing was sent.
+     * speaks, is too large, cannot be written in the connection's encoding
+     * (XML cannot hold some control characters), or uses something the
+     * declared product does not have. Nothing was sent.
      */
     INVALID_REQUEST(5),
 
     /**
      * What the server answered is not a valid KMIP response to the
-     * request. The server may have done what was asked.
+     * request: not valid TTLV, JSON or XML that arrived whole but is not
+     * KMIP, or attributes not as KMIP defines them. The server may have
+     * done what was asked.
      */
     INVALID_RESPONSE(6),
 
     /**
      * The server understood the request and refused or failed to do it:
-     * the {@code kmip_error} has its <em>Result Status</em>, <em>Result Reason</em> and
+     * the {@code KmipException} has its <em>Result Status</em>, <em>Result Reason</em> and
      * <em>Result Message</em>.
      */
     SERVER(7),
 
     /**
      * The server accepted the request and is doing it asynchronously
-     * ({@code kmip_error_correlation_value}). Not a failure: ask for the result later.
+     * ({@code KmipException.correlationValue()}). Not a failure: ask for the result later.
      */
     PENDING(8),
 
@@ -86,8 +90,8 @@ public enum ErrorKind {
     HTTP(12),
 
     /**
-     * The listener was closed ({@code kmip_listener_close}) before or while
-     * {@code kmip_listener_accept} waited for a server: not a failure, the end of accepting.
+     * The listener was closed ({@code Listener.close()}) before or while
+     * {@code Listener.accept()} waited for a server: not a failure, the end of accepting.
      * Nothing was sent.
      */
     LISTENER_CLOSED(13),

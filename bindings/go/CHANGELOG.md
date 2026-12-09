@@ -65,6 +65,13 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
 
 ### Changed
 
+- The hint of an answer that is not TTLV that can be read says to check
+  the port and the encoding, instead of saying that a trace shows the
+  message: a trace has no message for bytes that are not one.
+- The hint of a JSON or XML answer that is not KMIP
+  (`the response is not valid KMIP JSON: ...`) says what to do, with the
+  names of this language: the profile of a server that writes names of its
+  own and the raw send on a connection in TTLV (`Options.Profile` and `Client.SendRaw`).
 - `FindProfile` gives the product as the library names it
   (`"Cosmian KMS"` for `"cosmian_kms"` or `"cosmian kms"`), so that two
   profiles found by different spellings are equal.

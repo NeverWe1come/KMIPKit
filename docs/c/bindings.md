@@ -19,7 +19,7 @@ do is added to the ABI, for every language.
 |---|---|
 | File | `libkmipkit_c.so` (Linux), `libkmipkit_c.dylib` (macOS), `kmipkit_c.dll` (Windows); installed, `libkmipkit_c.so.1` (macOS `libkmipkit_c.1.dylib`) is the name a program asks the loader for, the number being the ABI ([building](building.md)). |
 | ABI | `kmip_abi_version()` returns the number of the binary interface of the library, `KMIP_ABI_VERSION` in the header (`1`). A binding records the number it was generated for and refuses a library of another when it loads it, as the three bindings do ([the ABI](../releases.md#the-abi-of-the-c-library)). |
-| Symbols | Plain C names, `kmip_*`, exported without decoration. 138 in a build with the asynchronous pool. |
+| Symbols | Plain C names, `kmip_*`, exported without decoration: 156 in a build with the asynchronous pool, 143 without. `abi.txt` lists them. |
 | Initialisation | None. There is no global state: no init or shutdown function, nothing that must be called first, nothing to call at exit. Two parts of a process can use the library without knowing of each other. |
 | Calling convention | The platform's C convention. Every function returns or takes only fixed-width integers, `bool`, `size_t`, pointers and the structures of the header. |
 | Without the asynchronous pool | A library built with `--no-default-features` lacks every `kmip_async_*` symbol. A binding that loads functions by name can look for `kmip_async_pool_new` to know which build it has, as the Python binding does. |

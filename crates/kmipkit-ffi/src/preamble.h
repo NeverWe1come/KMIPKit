@@ -41,7 +41,8 @@
  *   from the _INIT macro, which sets it and leaves the rest at zero; each
  *   element of an array of kmip_vendor has it too. Only the values held
  *   inside another structure (kmip_bytes, kmip_id, kmip_data, the lists)
- *   have none: they grow with the structure that holds them.
+ *   have none: they are part of the layout of the structure that holds
+ *   them, and do not change within one KMIP_ABI_VERSION.
  *   The library reads, and writes, only as many bytes as `size` says: a
  *   field a structure of an older header does not have is taken as zero
  *   when read, and is not written. A size that is not set (0, as {0}

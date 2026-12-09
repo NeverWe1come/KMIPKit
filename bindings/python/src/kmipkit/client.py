@@ -353,7 +353,7 @@ class Options:
         tag_names: `TagNames`: KMIP's tags in JSON and XML by name or in
             hexadecimal.
         mask_names: `MaskNames`: masks in JSON and XML by the names of their
-            bits or as numbers.
+            bits or as numbers. 0: by name, the standard's form.
         json_numbers: `JsonNumbers`: numbers in JSON as JSON numbers or as
             hexadecimal strings.
         json_date_times: `JsonDateTimes`: Date-Time values in JSON as text

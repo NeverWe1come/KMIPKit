@@ -136,7 +136,7 @@ pub type kmip_trace_function = Option<unsafe extern "C" fn(*mut c_void, *const k
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub struct kmip_options {
-    /// sizeof the structure.
+    /// `sizeof(kmip_options)`: set by `KMIP_OPTIONS_INIT`.
     pub size: usize,
     /// The server.
     pub host: *const c_char,
@@ -632,7 +632,8 @@ pub unsafe extern "C" fn kmip_profile_check(
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default)]
 pub struct kmip_settings {
-    /// sizeof the structure.
+    /// `sizeof(kmip_settings)`: set by `KMIP_SETTINGS_INIT`. In a structure
+    /// the library fills, it writes only the fields that fit in it.
     pub size: usize,
     /// `KMIP_TAG_NAMES_*`.
     pub tag_names: u32,
@@ -1172,10 +1173,17 @@ pub(crate) unsafe fn builder(options: *const kmip_options) -> Result<ClientBuild
     Ok(builder)
 }
 
-fn hand_over<T>(out: *mut *mut T, value: T) -> Result<(), Failure> {
+/// Refuses a null place for a result: checked before anything is opened
+/// or sent, so that the refusal means nothing was.
+fn place_for<T>(out: *mut *mut T) -> Result<(), Failure> {
     if out.is_null() {
         return Err(Failure::argument("the place for the result is required"));
     }
+    Ok(())
+}
+
+fn hand_over<T>(out: *mut *mut T, value: T) -> Result<(), Failure> {
+    place_for(out)?;
     // SAFETY: the caller gave a place for one pointer (kmipkit.h).
     unsafe { out.write(Box::into_raw(Box::new(value))) };
     Ok(())
@@ -1191,6 +1199,7 @@ pub unsafe extern "C" fn kmip_connect(
     error: *mut *mut kmip_error,
 ) -> kmip_status {
     guard(error, || {
+        place_for(client)?;
         // SAFETY: the caller's promise (kmipkit.h).
         let connected = unsafe { builder(options) }?.connect()?;
         hand_over(client, kmip_client::Own(Box::new(connected)))
@@ -1201,7 +1210,8 @@ pub unsafe extern "C" fn kmip_connect(
 ///
 /// What was changed on a client of a pool (`kmip_client_set_trace`,
 /// `kmip_client_add_credential`, `kmip_client_add_vendor`,
-/// `kmip_client_set_unreadable_attributes`) ends here: the pool lends the
+/// `kmip_client_set_unreadable_attributes`, `kmip_client_set_settings`)
+/// ends here: the pool lends the
 /// connection again as it makes them, and a trace function set on it is not
 /// called after this returns.
 #[unsafe(no_mangle)]
@@ -1362,6 +1372,7 @@ pub unsafe extern "C" fn kmip_pool_new(
         if size == 0 {
             return Err(Failure::argument("a pool has at least one connection"));
         }
+        place_for(pool)?;
         // SAFETY: the caller's promise (kmipkit.h).
         let builder = unsafe { builder(options) }?;
         hand_over(pool, kmip_pool(builder.pool(size)))
@@ -1386,6 +1397,7 @@ pub unsafe extern "C" fn kmip_pool_get(
     error: *mut *mut kmip_error,
 ) -> kmip_status {
     guard(error, || {
+        place_for(client)?;
         let lent = pool(pool_pointer)?.get()?;
         hand_over(client, kmip_client::Pooled(lent))
     })
@@ -1399,13 +1411,17 @@ pub unsafe extern "C" fn kmip_pool_try_get(
     client: *mut *mut kmip_client,
     error: *mut *mut kmip_error,
 ) -> kmip_status {
-    guard(error, || match pool(pool_pointer)?.try_get() {
-        Some(lent) => hand_over(client, kmip_client::Pooled(lent?)),
-        None if client.is_null() => Err(Failure::argument("client is required")),
-        None => {
-            // SAFETY: the caller gave a place for one pointer.
-            unsafe { client.write(ptr::null_mut()) };
-            Ok(())
+    guard(error, || {
+        if client.is_null() {
+            return Err(Failure::argument("client is required"));
+        }
+        match pool(pool_pointer)?.try_get() {
+            Some(lent) => hand_over(client, kmip_client::Pooled(lent?)),
+            None => {
+                // SAFETY: the caller gave a place for one pointer.
+                unsafe { client.write(ptr::null_mut()) };
+                Ok(())
+            }
         }
     })
 }
@@ -1478,7 +1494,9 @@ pub struct kmip_transport {
     /// `kmip_reply_fail`.
     pub exchange: Option<unsafe extern "C" fn(*mut c_void, *const u8, usize, *mut kmip_reply)>,
     /// Called once: when the client is freed, or by `kmip_client_over`
-    /// itself when it fails after reading this structure. May be null.
+    /// itself when it fails after taking the transport (agreeing on the
+    /// version, for one). Not called when this structure is refused (a
+    /// `size` not set, no `exchange`). May be null.
     pub close: Option<unsafe extern "C" fn(*mut c_void)>,
 }
 
@@ -1523,6 +1541,7 @@ pub unsafe extern "C" fn kmip_client_over(
     error: *mut *mut kmip_error,
 ) -> kmip_status {
     guard(error, || {
+        place_for(client)?;
         if transport.is_null() {
             return Err(Failure::argument(
                 "a transport with an exchange function is required",

@@ -128,7 +128,11 @@ class ConnectionFailure(KmipError):
 
 
 class TimeoutFailure(KmipError):
-    """The server did not answer in time. It may have received the request."""
+    """The server did not answer in time. It may have received the request.
+
+    From `Listener.accept`: no server connected within
+    `ListenerOptions.accept_timeout_ms` (5 minutes by default). Nothing is
+    wrong, and the listener can accept again."""
 
 
 class TlsError(KmipError):
@@ -136,13 +140,16 @@ class TlsError(KmipError):
 
 
 class InvalidRequest(KmipError):
-    """The request is not valid KMIP in the version in use, or uses what the
-    declared product does not have. Nothing was sent."""
+    """The request is not valid KMIP in the version in use, cannot be written
+    in the connection's encoding (XML cannot hold a control character), or
+    uses what the declared product does not have. Nothing was sent."""
 
 
 class InvalidResponse(KmipError):
-    """The answer is not a valid KMIP response. The server may have done what
-    was asked."""
+    """The answer is not a valid KMIP response: not TTLV, not KMIP in the
+    connection's JSON or XML, or with attributes not as KMIP defines them
+    (`UnreadableAttributes.KEEP` reads the rest). The exchange worked, and
+    the server may have done what was asked."""
 
 
 class ServerError(KmipError):

@@ -109,3 +109,9 @@ differs where the C battery's does, because both are on the C ABI:
 - **A batch.** Adding a request to a batch cannot fail in Go (a batch is Go
   values until it is sent), so a request the library cannot write is
   refused when the batch is sent; the step and the outcome are the same.
+
+## Tested against
+
+| Date | Server | Result |
+|---|---|---|
+| 2026-12-09 | Cosmian KMS 5.30.0; KMIP 2.0 and 2.1 over TTLV/TLS, TTLV/HTTPS and JSON/HTTPS; masks written by name by default, and when both ways fail the flexible way's outcome recorded | The counts of every configuration are those of the Rust and C batteries (3216 checks: 1662 pass, 736 pass only the flexible way, 416 refused, 4 library errors, 311 wrong results, 87 not in the version, 0 transport errors). The report differs from the C one only in the lines naming the program and the values the server makes anew in each run (dates, random bytes). The report kept is [`docs/interop/cosmian-kms-5.30.0-results.md`](../../docs/interop/cosmian-kms-5.30.0-results.md). |

@@ -228,6 +228,8 @@ fork: the rule is that a decision of the client's is a setting
 
 `crates/kmipkit/tests/settings.rs` checks every default listed here that can
 be observed, and that each setting changes what it says, for both clients;
+`crates/kmipkit/tests/s2c.rs` does it for the listener (the 5 minutes of
+`accept_timeout`, a timeout that is accepted again, closing);
 `crates/kmipkit/tests/profiles.rs` checks what reaches the wire for each
 setting of [how the library behaves with a server](#how-the-library-behaves-with-a-server),
 for the connection and for a call, and which level wins.

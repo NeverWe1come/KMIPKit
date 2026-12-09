@@ -13,6 +13,8 @@ it may not.
 | `aio::Client`, `aio::Pool`, `aio::PooledClient` | The same, for tasks. The futures of the calls are `Send`, so they can be spawned. |
 | Requests, responses, `Error`, `Event` | Plain values: `Send`, and with no borrow of the client. |
 | `TlsConfig`, `ClientBuilder` | `Send`, `Sync`, `Clone`. A builder can be kept and connected from several times. |
+| `transport::listener::Listener` | `Send` and `Sync`: share it in an `Arc`, so that one thread accepts and another closes it ([stopping](server-requests.md#stopping)). |
+| `transport::listener::Connection` | A connection a server opened, for one thread at a time; `Send`, so each can be served on a thread of its own. |
 
 These are checked by the compiler in the fragment below, which is built
 with the tests:
@@ -33,6 +35,9 @@ is_sync::<kmipkit::Error>();
 is_send::<kmipkit::client::ClientBuilder>();
 is_sync::<kmipkit::client::ClientBuilder>();
 is_send::<kmipkit::protocol::operations::GetResponse>();
+is_send::<kmipkit::transport::listener::Listener>();
+is_sync::<kmipkit::transport::listener::Listener>();
+is_send::<kmipkit::transport::listener::Connection>();
 ```
 
 To use the server from several threads, use a pool, not a `Mutex<Client>`:
@@ -78,14 +83,17 @@ thread: use `kmipkit::aio`, or `spawn_blocking`
 
 ## Closing
 
-There is no `close` to call and nothing to forget.
+A client has no `close` to call and nothing to forget; dropping it is
+closing it. A listener has one, for another thread to stop an `accept`.
 
 | Dropped | What happens |
 |---|---|
 | `Client` | The connection is closed. The client says so first, as TLS asks (`close_notify`), without waiting for the server's answer. |
-| `PooledClient` | The connection is not closed: the client goes back to the pool. What the borrower changed on it (a trace, a credential, a vendor) does not reach the next borrower. |
+| `PooledClient` | The connection is not closed: the client goes back to the pool. What the borrower changed on it (a trace, a credential, a vendor, its settings) does not reach the next borrower. |
 | `Pool` (the last clone) | Its idle connections are closed. |
 | `aio::Client` | The socket is closed. A drop cannot wait, so the TLS notice is sent only when the client closes a connection itself (one connection per request, or after an error). |
+| `Listener` | The port is released. `listener.close()`, from any thread, stops accepting without dropping it: an `accept` that waits returns `transport::Error::ListenerClosed` within about 10 ms, and so does every later one. The connections already accepted are not touched. |
+| `listener::Connection` | The connection is closed, with the TLS notice. |
 | A response, a request, a `Secret` | Their secret bytes are overwritten with zeros ([below](#secrets)). |
 
 A program that ends without dropping its clients (`std::process::exit`, a

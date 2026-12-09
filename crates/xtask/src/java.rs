@@ -227,6 +227,11 @@ fn generate(root: &Path) -> Result<Vec<(String, String)>, String> {
     ));
     let c_constants = read(CONSTANTS_HEADER)?;
     let names = c_names(root, &files, &header, &operations, &constants, &c_constants)?;
+    // The kinds are documented in the header's words; a Java program reads
+    // them with the names of Java, as the hints are translated at run time.
+    if let Some((_, text)) = files.iter_mut().find(|(path, _)| path == "ErrorKind.java") {
+        *text = in_java_names(text, &names);
+    }
     files.push(("resources/io/github/kmipkit/c-names.txt".into(), names));
     Ok(files)
 }
@@ -442,6 +447,34 @@ fn function_candidates(name: &str) -> Vec<(String, String)> {
         }
     }
     candidates
+}
+
+/// `text` with each `{@code name}` of the C ABI that has a name in Java
+/// (`names`, the table of [`c_names`]) written with that name instead:
+/// `{@code kmip_listener_close}` is `{@code Listener.close()}`. The error
+/// object of C is the exception of Java.
+fn in_java_names(text: &str, names: &str) -> String {
+    let mut table: BTreeMap<&str, &str> = names
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .filter_map(|line| line.split_once('\t'))
+        .collect();
+    table.insert("kmip_error", "KmipException");
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find("{@code ") {
+        let (before, code) = rest.split_at(start + "{@code ".len());
+        out.push_str(before);
+        let Some(end) = code.find('}') else {
+            rest = code;
+            break;
+        };
+        let name = &code[..end];
+        out.push_str(table.get(name).copied().unwrap_or(name));
+        rest = &code[end..];
+    }
+    out.push_str(rest);
+    out
 }
 
 /// The table the binding translates the texts of the library with

@@ -2004,6 +2004,98 @@ static void test_profile_list_and_live_settings(void)
     kmip_pool_free(pool);
 }
 
+/* --- Nothing leaves before every place for the answer is checked ------------- */
+
+/* The name of the keys the calls below must never create: tests/c.rs checks
+ * that no request with it reached the server. */
+#define NEVER_SENT "abi-never-sent"
+
+/* The call is refused for an argument of the caller, with a message that
+ * has `what`, and says that nothing was sent. */
+#define REFUSED_UNSENT(call, what)                                            \
+    do {                                                                      \
+        kmip_error *error = NULL;                                             \
+        CHECK((call) == KMIP_STATUS_INVALID_ARGUMENT);                        \
+        CHECK(error != NULL && strstr(kmip_error_message(error), what) != NULL); \
+        CHECK(error != NULL && kmip_error_nothing_was_sent(error));           \
+        kmip_error_free(error);                                               \
+    } while (0)
+
+static void test_nothing_sent_without_a_place_for_the_answer(void)
+{
+    kmip_options opts = options();
+    REFUSED_UNSENT(kmip_connect(&opts, NULL, &error), "required");
+    kmip_client *client = NULL;
+    OK(kmip_connect(&opts, &client, &error));
+    if (client == NULL) {
+        return;
+    }
+
+    kmip_attributes *attributes = kmip_attributes_new();
+    CHECK(kmip_attributes_add_enumeration(attributes, KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM,
+                                          KMIP_CRYPTOGRAPHIC_ALGORITHM_AES));
+    CHECK(kmip_attributes_add_integer(attributes, KMIP_TAG_CRYPTOGRAPHIC_LENGTH, 256));
+    CHECK(kmip_attributes_add_name(attributes, NEVER_SENT, 0));
+    kmip_create_request create = KMIP_CREATE_REQUEST_INIT;
+    create.object_type = KMIP_OBJECT_TYPE_SYMMETRIC_KEY;
+    create.attributes = attributes;
+
+    /* A Create with no response, or one not started from its _INIT macro,
+     * or too small for its owner: refused before the request leaves, so no
+     * key is created and a program that tries again creates only one. */
+    REFUSED_UNSENT(kmip_create(client, &create, NULL, &error), "response is required");
+    kmip_create_response zeroed = {0};
+    REFUSED_UNSENT(kmip_create(client, &create, &zeroed, &error), "_INIT");
+    CHECK(zeroed.owner == NULL && zeroed.unique_identifier.text == NULL);
+    kmip_create_response small = KMIP_CREATE_RESPONSE_INIT;
+    small.size = sizeof(size_t);
+    REFUSED_UNSENT(kmip_create(client, &create, &small, &error), "too small");
+    kmip_call call = KMIP_CALL_INIT;
+    REFUSED_UNSENT(kmip_send_with(client, KMIP_OPERATION_CREATE, &create, &call, NULL, &error),
+                   "response is required");
+    REFUSED_UNSENT(kmip_send_raw(client, KMIP_OPERATION_CREATE, &create, &call, NULL, &error),
+                   "payload is required");
+    kmip_batch *batch = kmip_batch_new(client);
+    size_t receipt = 0;
+    OK(kmip_batch_add_create(batch, &create, &receipt, &error));
+    REFUSED_UNSENT(kmip_batch_send(batch, NULL, &error), "results is required");
+    kmip_batch_free(batch);
+
+    /* A Destroy the same way: the key is still there afterwards. */
+    char *id = create_key(client, "abi-not-destroyed");
+    CHECK(id != NULL);
+    if (id != NULL) {
+        kmip_destroy_request destroy = KMIP_DESTROY_REQUEST_INIT;
+        destroy.unique_identifier.text = id;
+        REFUSED_UNSENT(kmip_destroy(client, &destroy, NULL, &error), "response is required");
+        kmip_destroy_response unset = {0};
+        REFUSED_UNSENT(kmip_destroy(client, &destroy, &unset, &error), "_INIT");
+        kmip_get_request get = KMIP_GET_REQUEST_INIT;
+        get.unique_identifier.text = id;
+        kmip_get_response got = KMIP_GET_RESPONSE_INIT;
+        OK(kmip_get(client, &get, &got, &error));
+        CHECK(got.unique_identifier.text != NULL && strcmp(got.unique_identifier.text, id) == 0);
+        kmip_response_free(&got);
+        destroy_key(client, id);
+        free(id);
+    }
+    kmip_client_free(client);
+
+    /* Without waiting: refused before anything is queued. */
+    kmip_async_pool *pool = NULL;
+    REFUSED_UNSENT(kmip_async_pool_new(&opts, 1, NULL, &error), "pool is required");
+    OK(kmip_async_pool_new(&opts, 1, &pool, &error));
+    if (pool != NULL) {
+        REFUSED_UNSENT(kmip_async_create(pool, &create, NULL, NULL, &error), "completion");
+        REFUSED_UNSENT(kmip_async_send_raw(pool, KMIP_OPERATION_CREATE, &create, NULL, NULL, NULL,
+                                           &error),
+                       "completion");
+        CHECK(kmip_async_pool_in_flight(pool) == 0);
+        kmip_async_pool_free(pool);
+    }
+    kmip_attributes_free(attributes);
+}
+
 int main(void)
 {
     test_names_and_statuses();
@@ -2020,6 +2112,7 @@ int main(void)
     test_sizes();
     test_sizes_of_what_the_library_reads();
     test_async();
+    test_nothing_sent_without_a_place_for_the_answer();
     test_profiles_and_settings();
     test_profile_list_and_live_settings();
     if (failures != 0) {

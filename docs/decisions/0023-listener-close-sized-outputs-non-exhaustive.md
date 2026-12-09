@@ -80,9 +80,12 @@ This amends [0019](0019-the-c-abi.md) (the size is no longer only on what
 the caller fills), [0021](0021-versions-and-releases.md) (a field added at
 the end of any structure passed by pointer no longer bumps the ABI: of a
 response, of a lent structure, of `kmip_retry`, `kmip_vendor`,
-`kmip_transport` or `kmip_handler`) and rule 4 of
+`kmip_transport` or `kmip_handler`), rule 4 of
 [0015](0015-async-is-a-second-client.md) (more types than `Error` and
-`Event`).
+`Event`), and a consequence of [0022](0022-server-profiles-and-settings-precedence.md)
+(a `codec::Naming` can no longer be written as a literal with
+`..Naming::default()` outside the crate: it is made from
+`Naming::default()` and changed field by field).
 
 ## Consequences
 

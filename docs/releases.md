@@ -68,7 +68,7 @@ misbehave with the newer library:
 | Change | Breaks the ABI? |
 |---|---|
 | A function added; a structure, status, constant or event kind added | No |
-| A field added **at the end** of a structure that starts with `size` (requests, `kmip_options`, `kmip_listener_options`, `kmip_call`, `kmip_naming`, `kmip_settings`, `kmip_retry`, `kmip_vendor`, `kmip_transport`, `kmip_handler`) | No: the library reads no more than `size` says (in a list of `kmip_vendor`, it steps by it) |
+| A field added **at the end** of a structure that starts with `size` (requests, `kmip_options`, `kmip_listener_options`, `kmip_call`, `kmip_naming`, `kmip_settings`, `kmip_retry`, `kmip_vendor`, `kmip_transport`, `kmip_handler`) | No: the library reads no more than `size` says, and writes no more into a `kmip_settings` it fills (in a list of `kmip_vendor`, it steps by `size`) |
 | A field added **at the end** of a response or `kmip_buffer` (they start with `size` too) | No: the library writes no more than `size` says |
 | A field added at the end of `kmip_event` or `kmip_profile_entry` | No: the library allocates them, lends them and sets their `size` |
 | A function removed, renamed, or with another signature | **Yes** |

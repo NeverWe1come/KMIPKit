@@ -136,11 +136,16 @@ class ClientTest {
             assertTrue(client.previewRequest(newer, asGiven.asynchronous(AsynchronousIndicator.OPTIONAL))
                 .contains("AsynchronousIndicator"));
 
-            // The payload of a response as it arrived, without reading it.
-            Item payload = client.sendRaw(get, null);
+            // The payload of a response as it arrived, without reading it:
+            // without a call, or with one (null is none).
+            Item payload = client.sendRaw(get);
             assertEquals(Tag.RESPONSE_PAYLOAD, payload.tag());
             assertEquals(ObjectType.SYMMETRIC_KEY, payload.child(Tag.OBJECT_TYPE).enumerationValue());
             assertNotNull(payload.child(Tag.SYMMETRIC_KEY));
+            assertEquals(payload.describe(), client.sendRaw(get, null).describe());
+            assertEquals(payload.describe(), client.sendRaw(get, new Call()).describe());
+            assertEquals(ErrorKind.SERVER,
+                assertThrows(KmipException.class, () -> client.sendRaw(missing)).kind());
             assertEquals(ErrorKind.SERVER,
                 assertThrows(KmipException.class, () -> client.sendRaw(missing, null)).kind());
 
@@ -220,7 +225,7 @@ class ClientTest {
             client.validateRequest(byName);
             assertTrue(client.previewRequest(byName).contains("java-3-0-key"));
 
-            Item payload = client.sendRaw(get, null);
+            Item payload = client.sendRaw(get);
             assertEquals(ItemType.IDENTIFIER, payload.child(Tag.UNIQUE_IDENTIFIER).type());
             assertEquals(ItemType.IDENTIFIER, client.uniqueIdentifier(Tag.UNIQUE_IDENTIFIER, id).type());
             destroy(client, id);

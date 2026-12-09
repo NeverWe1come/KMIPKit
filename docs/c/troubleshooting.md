@@ -313,7 +313,9 @@ from its `_INIT` macro (`KMIP_GET_REQUEST_INIT`, `KMIP_GET_RESPONSE_INIT`,
 `KMIP_RETRY_INIT`, `KMIP_HANDLER_INIT`...), not from `{0}` or `memset`:
 the macro sets the size the library reads or writes up to. An element of
 a static array of `kmip_vendor` sets it as the macro does:
-`{.size = sizeof(kmip_vendor), .product = "Cosmian KMS"}`.
+`{.size = sizeof(kmip_vendor), .product = "Cosmian KMS"}`. The refusal
+comes before anything is sent, for a response too
+(`kmip_error_nothing_was_sent` is true): fix the structure and call again.
 
 ### The request is not of the connection's version
 
@@ -353,6 +355,18 @@ What one real server accepts and refuses, check by check, is in
 version of the connection, and the library does not guess. The server may
 have performed the request.
 
+- In JSON or XML, an answer that arrived whole but is not KMIP in that
+  encoding says `the response is not valid KMIP JSON: ...` (or `XML`),
+  with where in the message: a value written by a name KMIP does not
+  define, an answer in another KMIP version than the one asked
+  (`versions`), or a server that does not offer this encoding. The hint
+  says the same. A server that writes names of its own is read with its
+  profile (`profile_product` and `profile_version`,
+  [connecting](connecting.md#a-servers-profile)). TTLV (`encoding` left at
+  0) is what every server has, and has no names: the same request may be
+  read there, and `kmip_send_raw` shows what the server answered. In JSON
+  or XML a raw send cannot read this answer either, and a trace has only
+  the failure.
 - An attribute the library cannot read makes the whole response fail by
   default. `unreadable_attributes = KMIP_UNREADABLE_ATTRIBUTES_KEEP` keeps
   them, as they arrived, in `unread_attributes` of the response

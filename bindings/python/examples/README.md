@@ -24,7 +24,7 @@ other languages ([profiles.md](../../../docs/profiles.md#in-each-language)).
 | [`pool.py`](pool.py) | Share a pool of connections between threads; retries. |
 | [`async_pool.py`](async_pool.py) | The asynchronous pool from `asyncio`: requests in flight without blocking the event loop. |
 | [`batch.py`](batch.py) | Several requests in one message: create a key and get it through a placeholder; what a failed request does to the others. |
-| [`listener.py`](listener.py) | Accept the connections a server opens and answer its *Put* and *Notify* with a `Handler`. Runs until stopped: five minutes with no server is a `TimeoutFailure`, and it accepts again; `ListenerClosed` ends it. |
+| [`listener.py`](listener.py) | Accept the connections a server opens and answer its *Put* and *Notify* with a `Handler`. Runs until stopped (Ctrl+C): five minutes with no server is a `TimeoutFailure`, and it accepts again; in a program where another thread calls `listener.close()`, `ListenerClosed` ends the loop. |
 | [`profiles.py`](profiles.py) | Two servers that need different things, with the same code: one as KMIP says, one with its server profile (Cosmian KMS 5.30.0); one request with a setting of its own. |
 | [`diagnostics.py`](diagnostics.py) | Trace the messages, preview and validate a request before sending it, read the hint of an error. |
 

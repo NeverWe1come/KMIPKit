@@ -137,7 +137,7 @@ impl kmip_error {
 
 /// What the library's hints call by its Rust name, and what the header
 /// calls it. The longer names come first: one may contain another.
-const NAMES_IN_C: [(&str, &str); 30] = [
+const NAMES_IN_C: [(&str, &str); 31] = [
     (
         "`.mask_names(MaskNames::Number)`",
         "`mask_names = KMIP_MASK_NAMES_NUMBER` in `kmip_options` or `kmip_call`",
@@ -159,6 +159,7 @@ const NAMES_IN_C: [(&str, &str); 30] = [
         "`kmip_query` with `KMIP_QUERY_FUNCTION_QUERY_OPERATIONS`",
     ),
     ("`client.locate()`", "`kmip_locate`"),
+    ("`Client::send_raw`", "`kmip_send_raw`"),
     ("`Client::version`", "`kmip_client_version`"),
     ("`Client::poll`", "`kmip_poll`"),
     (
@@ -401,6 +402,7 @@ mod tests {
                 "cannot decrypt the private key with the passphrase: bad decrypt".into(),
             )),
             Error::Transport(transport::Error::ListenerClosed),
+            unreadable_text(),
         ];
         let mut hints = 0;
         for failure in failures {
@@ -420,7 +422,31 @@ mod tests {
                 assert!(!hint.contains(rust), "{rust} in: {hint}");
             }
         }
-        assert!(hints >= 12, "{hints} hints");
+        assert!(hints >= 13, "{hints} hints");
+    }
+
+    fn unreadable_text() -> Error {
+        Error::DecodeText {
+            encoding: kmipkit::transport::Encoding::Json,
+            error: kmipkit::codec::Error::new("ResponseMessage/BatchItem/Operation", "unknown"),
+        }
+    }
+
+    /// The hint of an answer that is not KMIP in JSON or XML names what C
+    /// has for the raw send, the profile and the encoding.
+    #[test]
+    fn the_hint_of_an_unreadable_text_says_what_c_does() {
+        let hint = kmip_error::of(&unreadable_text()).hint.unwrap();
+        let hint = hint.to_string_lossy();
+        for c in [
+            "`kmip_send_raw`",
+            "`profile_product` and `profile_version` of `kmip_options`",
+            "`\"Cosmian KMS\"` and `\"5.30.0\"`",
+            "`kmip_options.encoding`",
+            "`kmip_options.versions`",
+        ] {
+            assert!(hint.contains(c), "{c} in: {hint}");
+        }
     }
 
     /// A connection refused, or a host without an address: nothing left.

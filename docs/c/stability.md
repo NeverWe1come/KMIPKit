@@ -100,7 +100,7 @@ so a response that gains a field, as responses do when KMIP adds one,
 does not write past the end of the shorter structure of a program
 compiled before. A `size` of 0 (what `= {0}` leaves) or one too small for
 what must be written is refused with `KMIP_STATUS_INVALID_ARGUMENT`, and
-nothing is written. The structures the library makes and lends,
+nothing is written; for a response, nothing is sent either. The structures the library makes and lends,
 `kmip_event` and `kmip_profile_entry` (and a response given to a
 completion), have their `size` set by the library: a program reads a
 field added later only if `size` reaches it

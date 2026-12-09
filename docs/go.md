@@ -330,10 +330,10 @@ against any KMIP server.
 | Send several requests in one message; let the server answer later | [Batches and asynchronous operations](go/batches.md) | [`batch`](../bindings/go/examples/batch/main.go) |
 | Use the server from many goroutines: a pool, `Acquire` | [Goroutines, pools and contexts](go/concurrency.md) | [`pool`](../bindings/go/examples/pool/main.go) |
 | Keep many requests in flight; cancel the wait with a context | [Goroutines, pools and contexts](go/concurrency.md#the-asynchronous-pool) | [`async_pool`](../bindings/go/examples/async_pool/main.go) |
-| Receive what a server sends: *Put*, *Notify*, *Query* | [Answering the server](go/server-requests.md) | [`listener`](../bindings/go/examples/listener/main.go) |
+| Receive what a server sends: *Put*, *Notify*, *Query*; stop listening | [Answering the server](go/server-requests.md), [stopping](go/server-requests.md#stopping) | [`listener`](../bindings/go/examples/listener/main.go) |
 | Talk to a server that reads only some forms of JSON and XML: its profile, the settings of a connection, a call or a batch; several servers at once; list the profiles; change the settings of a connected client | [Connecting: a server's profile](go/connecting.md#a-servers-profile), [Settings](go/settings.md#changing-a-client-that-is-connected); for every language, [profiles.md](profiles.md#in-each-language) | [`profiles`](../bindings/go/examples/profiles/main.go) |
 | Use what a product adds to KMIP | [Vendor extensions](go/vendors.md) | [`certificate`](../bindings/go/examples/certificate/main.go) |
-| Find out why something fails | [Diagnostics](go/diagnostics.md), [Troubleshooting](go/troubleshooting.md) | [`diagnostics`](../bindings/go/examples/diagnostics/main.go) |
+| Find out why something fails; see a response the library will not read | [Diagnostics](go/diagnostics.md), [Troubleshooting](go/troubleshooting.md), [`SendRaw`](go/requests.md#a-response-the-library-will-not-read) | [`diagnostics`](../bindings/go/examples/diagnostics/main.go) |
 
 ## Reference
 

@@ -25,7 +25,7 @@ use crate::vendors::ProductVersion;
 /// - `extension_names`: `ExtensionNames::ByName` (since 5.30.0). The server's own items (tag 540001, Certificate Attributes; its values of KMIP's enumerations) are written by the names it gives them instead of in hexadecimal.
 /// - `unreadable_attributes`: `UnreadableAttributes::Keep` (since 5.30.0). A response is read without the attributes that cannot be read, which are kept, as they arrived, in its unread_attributes field, instead of failing.
 /// - `text_reading`: `TextReading::Lenient` (since 5.30.0). When reading XML or JSON, a name that is not the normalized one is also accepted if exactly one value has a name that differs from it only in underscores. Writing always uses the normalized name. (Lenient is also the default: the profile says it so that the default may change without breaking this server.)
-/// - `negotiation`: `Negotiation::UnreadableIsRefusal` (since 5.30.0). An answer to Discover Versions that cannot be read (InvalidResponse, Decode, Transport(Encoding)) also counts as a refusal of the version it was asked in, and the next one is tried. (It is also the default: the profile says it so that the default may change without breaking this server.)
+/// - `negotiation`: `Negotiation::UnreadableIsRefusal` (since 5.30.0). An answer to Discover Versions that cannot be read (InvalidResponse, Decode, DecodeText) also counts as a refusal of the version it was asked in, and the next one is tried. (It is also the default: the profile says it so that the default may change without breaking this server.)
 pub fn cosmian_kms(version: &str) -> Result<Profile, Error> {
     COSMIAN_KMS.at(version)
 }
@@ -103,7 +103,7 @@ pub static COSMIAN_KMS: Table = Table {
             until: None,
             note: Note {
                 date: "2026-12-07",
-                change: "An answer to Discover Versions that cannot be read (InvalidResponse, Decode, Transport(Encoding)) also counts as a refusal of the version it was asked in, and the next one is tried. (It is also the default: the profile says it so that the default may change without breaking this server.)",
+                change: "An answer to Discover Versions that cannot be read (InvalidResponse, Decode, DecodeText) also counts as a refusal of the version it was asked in, and the next one is tried. (It is also the default: the profile says it so that the default may change without breaking this server.)",
                 reason: "The server answers a KMIP 3.0 request with a message whose header says 3.0 but has the 2.x layout (Batch Count) and, in JSON, the Result Reason \"Unsupported_Protocol_Version\" (K1).",
                 standard: "A message has the layout of the version in its header (KMIP 2.1 §9.16 and 3.0 §9.14, Protocol Version), and the names of the Profiles (\"UnsupportedProtocolVersion\").",
                 tested: "negotiation_goes_on_after_an_unreadable_answer (tests/client.rs); an_unreadable_answer_is_a_refusal_unless_told_otherwise (client/core.rs)",

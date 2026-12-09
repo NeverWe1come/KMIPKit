@@ -218,15 +218,16 @@ pub fn run(root: &Path, check: bool) -> Result<(), String> {
     let spec = Spec::load(&root.join("spec"))?;
     let declarations = python_c::read(&root.join(HEADER))?;
     let operations = operations(root, &spec, &declarations)?;
+    let (names_text, names) = names_module(root, &spec, &declarations, &operations)?;
     let files = [
         ("_ffi.py", ffi(&declarations)?),
-        ("constants.py", constants(&spec, &declarations)?),
+        (
+            "constants.py",
+            in_python_names(&constants(&spec, &declarations)?, &names),
+        ),
         ("vendors.py", vendors(root, &spec)?),
         ("operations.py", operations_module(&operations)?),
-        (
-            "_names.py",
-            names_module(root, &spec, &declarations, &operations)?,
-        ),
+        ("_names.py", names_text),
     ];
     let mut stale = Vec::new();
     for (name, text) in files {
@@ -1213,12 +1214,47 @@ const GENERATED_MODULES: &[&str] = &[
     "_names.py",
 ];
 
+/// The comments of `constants.py` with the names of the C ABI they quote
+/// (`` `kmip_listener_close` ``, `` `kmip_options.timeout_ms` ``) replaced by
+/// their Python names, from the table of `_names.py`: the documentation of
+/// `Status` is copied from the header, which speaks C. Only text between
+/// backticks on a `#:` line changes; a name with no Python equivalent stays.
+fn in_python_names(text: &str, names: &BTreeMap<String, String>) -> String {
+    let python = |name: &str| -> Option<String> {
+        match name {
+            "kmip_error" => Some("KmipError".to_string()),
+            "kmip_error_correlation_value" => Some("KmipError.correlation_value".to_string()),
+            _ => names.get(name).cloned(),
+        }
+    };
+    let mut out = String::with_capacity(text.len());
+    for line in text.split_inclusive('\n') {
+        if !line.trim_start().starts_with("#:") {
+            out.push_str(line);
+            continue;
+        }
+        let mut parts = line.split('`');
+        out.push_str(parts.next().unwrap_or_default());
+        for (index, part) in parts.enumerate() {
+            out.push('`');
+            if index % 2 == 0 {
+                out.push_str(&python(part).unwrap_or_else(|| part.to_string()));
+            } else {
+                out.push_str(part);
+            }
+        }
+    }
+    out
+}
+
+/// `_names.py`, and the table it holds: every name of the C ABI that has a
+/// Python one.
 fn names_module(
     root: &Path,
     spec: &Spec,
     declarations: &[Declaration],
     operations: &[Operation],
-) -> Result<String, String> {
+) -> Result<(String, BTreeMap<String, String>), String> {
     let directory = root.join(OUT_DIR);
     let mut sources = Vec::new();
     let mut paths: Vec<_> = fs::read_dir(&directory)
@@ -1322,7 +1358,7 @@ fn names_module(
         let _ = writeln!(out, "    \"{prefix}\": \"{class}\",");
     }
     out.push_str("}\n");
-    Ok(out)
+    Ok((out, names))
 }
 
 /// The names in the `__all__` of `__init__.py`.

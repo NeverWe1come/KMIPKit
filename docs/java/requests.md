@@ -11,6 +11,7 @@ the specification defines.
 | `client.create(request)`, `client.get(request)`... | One method per operation (the interface `Operations`). | `kmip_create`... |
 | `CreateRequest`, `CreateResponse`... | The request (a class with fluent setters) and the response (a record) of each operation. | `kmip_create_request`... |
 | `client.send(request)`, `client.send(request, call)` | Sends any request; the response has the type the request says. | `kmip_send_with` |
+| `client.sendRaw(request)`, `client.sendRaw(request, call)` | Sends any request and gives the payload of the response unread, as an `Item` ([below](#a-response-the-library-will-not-read)). | `kmip_send_raw` |
 | `Id` | A *Unique Identifier*: a text, or one of the special forms. | `kmip_id` |
 | `Attributes` | The attributes of an object: a list of items. | `kmip_attributes` |
 | `Item` | Any structure of KMIP that is not a field of a request. | `kmip_item` |
@@ -226,8 +227,9 @@ transport, the encoding and the KMIP version.
 
 ## A response the library will not read
 
-`client.sendRaw(request, call)` sends the request as always and returns the
-payload of the response as an `Item`, without reading it into a record. It
+`client.sendRaw(request)` (or `sendRaw(request, call)`, with what the call
+adds) sends the request as always and returns the payload of the response
+as an `Item`, without reading it into a record. It
 is for a server that does not answer as KMIP says, where `client.send` fails
 with `INVALID_RESPONSE`. Nothing is set apart or rewritten: with
 `UnreadableAttributes.KEEP` in the call or the connection, the attributes a
@@ -235,18 +237,19 @@ typed response would put in `unreadAttributes()` are still where the server
 put them ([profiles](../profiles.md#what-a-raw-send-gives)):
 
 ```java
-Item payload = client.sendRaw(new GetRequest().uniqueIdentifier(key), null);
+Item payload = client.sendRaw(new GetRequest().uniqueIdentifier(key));
 System.out.println(payload.describe());
 ```
 
-`AsyncPool.sendRaw(request, call)` does the same without waiting, with the
+`AsyncPool.sendRaw(request)` and `sendRaw(request, call)` do the same
+without waiting, with the
 same guarantee: the future completes with the payload as the server sent
 it, nothing set apart whatever `unreadableAttributes` says, or fails with a
 `KmipException` as `send` does.
 
 ```java
 static CompletableFuture<Void> describeLater(AsyncPool pool, String key) {
-    return pool.sendRaw(new GetRequest().uniqueIdentifier(key), null)
+    return pool.sendRaw(new GetRequest().uniqueIdentifier(key))
         .thenAccept(item -> System.out.println(item.describe()));
 }
 ```

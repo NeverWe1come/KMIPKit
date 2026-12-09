@@ -81,6 +81,25 @@ pub(crate) unsafe fn request<Rq: Structure>(
 /// `size` and its `owner`, the first two fields of every response.
 pub(crate) const RESPONSE_MINIMUM: usize = size_of::<usize>() + size_of::<*mut kmip_owner>();
 
+/// Checks that the library can fill the response structure `response`
+/// points to: it is not null and its `size` has room for at least its size
+/// and its owner. Called before a request is sent, so that a response the
+/// caller got wrong is refused while nothing has left: a state-changing
+/// operation is never performed for an answer that cannot be given.
+///
+/// # Safety
+/// `response` is null or points to a response structure whose first field
+/// is its size.
+pub(crate) unsafe fn check_response(response: *mut c_void) -> Result<(), Failure> {
+    if response.is_null() {
+        return Err(Failure::argument("response is required"));
+    }
+    // SAFETY: the caller's promise.
+    unsafe { memory::check_size(response.cast::<usize>(), RESPONSE_MINIMUM) }
+        .map_err(|failure| failure.at("response"))?;
+    Ok(())
+}
+
 /// Fills the structure `response` points to with `rust`, and gives it the
 /// owner of what it points to: as much of it as its `size` has room for,
 /// and nothing past it.
@@ -93,12 +112,8 @@ pub(crate) unsafe fn give<Rs: Structure>(
     rust: &Rs::Rust,
     context: Context,
 ) -> Result<(), Failure> {
-    if response.is_null() {
-        return Err(Failure::argument("response is required"));
-    }
     // SAFETY: the caller's promise.
-    unsafe { memory::check_size(response.cast::<usize>(), RESPONSE_MINIMUM) }
-        .map_err(|failure| failure.at("response"))?;
+    unsafe { check_response(response) }?;
     let mut owner = Box::new(kmip_owner::default());
     let mut structure = Rs::empty();
     // What cannot be written here is what a server sent.
@@ -284,6 +299,7 @@ pub(crate) unsafe fn called<Rq: Structure>(
 }
 
 /// Where the answer of a request goes.
+#[derive(Clone, Copy)]
 enum Answer {
     /// A response structure of the operation.
     Structure(*mut c_void),
@@ -311,6 +327,18 @@ impl Visitor for Sending<'_> {
         let context = Context {
             version: self.client.version(),
         };
+        // Where the answer goes is checked before anything is sent: a
+        // refusal of the caller's arguments means nothing was sent, and a
+        // Create or a Destroy is not performed for an answer that cannot
+        // be given.
+        match self.answer {
+            // SAFETY: the structure is the one of the operation (kmipkit.h).
+            Answer::Structure(response) => unsafe { check_response(response) }?,
+            Answer::Payload(payload) if payload.is_null() => {
+                return Err(Failure::argument("payload is required"));
+            }
+            Answer::Payload(_) => {}
+        }
         // SAFETY: the structures are those of the operation (kmipkit.h).
         let (request, call) = unsafe { called::<Rq>(self.request, self.call, context) }?;
         match self.answer {
@@ -320,9 +348,6 @@ impl Visitor for Sending<'_> {
                 unsafe { give::<Rs>(response, &answer, context) }
             }
             Answer::Payload(payload) => {
-                if payload.is_null() {
-                    return Err(Failure::argument("payload is required"));
-                }
                 let item = self.client.send_raw(&request, &call.options)?;
                 // SAFETY: the caller gave a place for one pointer.
                 unsafe { payload.write(Box::into_raw(Box::new(item))) };
@@ -336,6 +361,11 @@ impl Visitor for Sending<'_> {
 /// structure `request` and fills the response structure `response`, both
 /// those of that operation. The typed `kmip_<operation>` functions of the
 /// header call this; a binding for another language can call it directly.
+///
+/// Every argument is checked before anything is sent, the response
+/// structure too (not null, its `size` set by its `_INIT` macro): a
+/// `KMIP_STATUS_INVALID_ARGUMENT` always means that nothing was sent, and
+/// the server performed nothing.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_send(
     client: *mut kmip_client,
@@ -391,7 +421,8 @@ pub unsafe extern "C" fn kmip_send_with(
 /// for the caller to free with `kmip_item_free`. For a response the
 /// library would refuse to read (`KMIP_STATUS_INVALID_RESPONSE`), to see
 /// what a server that does not follow KMIP answered. The request is checked
-/// and sent as always, and a refusal of the server is an error as always.
+/// and sent as always (`payload` null is refused before anything is sent),
+/// and a refusal of the server is an error as always.
 /// Nothing is taken out of the payload or rewritten:
 /// `KMIP_UNREADABLE_ATTRIBUTES_KEEP` does not set attributes apart here,
 /// whether the call, the connection or its profile says it; the settings of

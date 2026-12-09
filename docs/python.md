@@ -277,7 +277,7 @@ Python.
 | Send several requests in one message; let the server answer later | [Batches and asynchronous operations](python/batches.md) | [`batch.py`](../bindings/python/examples/batch.py) |
 | Use the server from several threads | [Threads and asyncio: a pool](python/concurrency.md#several-threads-a-pool) | [`pool.py`](../bindings/python/examples/pool.py) |
 | Use it from `asyncio` | [Threads and asyncio: the asynchronous pool](python/concurrency.md#asyncio-the-asynchronous-pool) | [`async_pool.py`](../bindings/python/examples/async_pool.py) |
-| Receive what a server sends: *Put*, *Notify*, *Query* | [Answering the server](python/server-requests.md) | [`listener.py`](../bindings/python/examples/listener.py) |
+| Receive what a server sends: *Put*, *Notify*, *Query*; listen, serve several servers, stop a listener | [Answering the server](python/server-requests.md), [stopping](python/server-requests.md#more-than-one-server-and-stopping) | [`listener.py`](../bindings/python/examples/listener.py) |
 | Use what a product adds to KMIP | [Vendor extensions](python/vendors.md) | [`certificate.py`](../bindings/python/examples/certificate.py) |
 | Find out why something fails | [Diagnostics](python/diagnostics.md), [Troubleshooting](python/troubleshooting.md) | [`diagnostics.py`](../bindings/python/examples/diagnostics.py) |
 

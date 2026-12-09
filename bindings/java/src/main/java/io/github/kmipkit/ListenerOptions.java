@@ -200,8 +200,9 @@ public final class ListenerOptions {
     }
 
     /**
-     * How long to wait for a server to speak; negative: for ever; null: the
-     * default. Zero is refused, as {@link ClientOptions#timeout} says.
+     * How long to wait for each read and write on a connection, and so for
+     * a server's next request; negative: for ever; null: the default, 30
+     * seconds. Zero is refused, as {@link ClientOptions#timeout} says.
      *
      * @param timeout the time
      * @return these options
@@ -230,7 +231,7 @@ public final class ListenerOptions {
     }
 
     /**
-     * The largest message accepted, in bytes.
+     * The largest message accepted, in bytes. 0: the default, 16 MiB.
      *
      * @param bytes the size
      * @return these options
@@ -241,7 +242,7 @@ public final class ListenerOptions {
     }
 
     /**
-     * The deepest nesting accepted.
+     * The deepest nesting accepted. 0: the default, 64 levels.
      *
      * @param depth the depth
      * @return these options

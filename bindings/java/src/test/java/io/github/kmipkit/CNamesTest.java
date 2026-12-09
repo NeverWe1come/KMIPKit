@@ -41,6 +41,16 @@ class CNamesTest {
             CNames.translate("`mask_names = KMIP_MASK_NAMES_NUMBER` in `kmip_options` or `kmip_call` writes "
                 + "their numbers instead. `profile_product` and `profile_version` of `kmip_options` sets "
                 + "everything it needs: `\"Cosmian KMS\"` and `\"5.30.0\"`."));
+        // The hint of an answer that is not KMIP in JSON or XML: the profile,
+        // the options and the raw send.
+        assertEquals("`ClientOptions.profile(Profile.find(product, version))` reads its names: "
+                + "`Profile.find(\"Cosmian KMS\", \"5.30.0\")`. Another KMIP version (`ClientOptions.versions`), "
+                + "not this encoding (`ClientOptions.encoding`). `Client.sendRaw` on a connection in TTLV "
+                + "gives the payload unread.",
+            CNames.translate("`profile_product` and `profile_version` of `kmip_options` reads its names: "
+                + "`\"Cosmian KMS\"` and `\"5.30.0\"`. Another KMIP version (`kmip_options.versions`), "
+                + "not this encoding (`kmip_options.encoding`). `kmip_send_raw` on a connection in TTLV "
+                + "gives the payload unread."));
         assertEquals("Profile.find", CNames.of("kmip_profile_check"));
         assertEquals("Call.maskNames", CNames.of("kmip_call.mask_names"));
         assertEquals("ListenerOptions.naming", CNames.of("kmip_listener_options.naming"));

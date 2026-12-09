@@ -95,8 +95,11 @@ KMIP_LISTEN=0.0.0.0:5696 KMIP_CERT=listener.pem KMIP_KEY=listener.key KMIP_CA=ca
     cargo run --example listener
 ```
 
-It runs until it is stopped: five minutes with no server is an accept
-timeout, after which it accepts again, and a closed listener ends it.
+It runs until it is stopped (Ctrl+C): five minutes with no server is an
+accept timeout, after which it accepts again. Nothing in it closes the
+listener; a program that does (`listener.close()` from another thread) ends
+the loop on `transport::Error::ListenerClosed`, as
+[Stopping](../../../docs/rust/server-requests.md#stopping) shows.
 [Answering the server](../../../docs/rust/server-requests.md)
 explains it.
 

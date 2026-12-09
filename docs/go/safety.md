@@ -56,7 +56,8 @@ Each is closed with `defer x.Close()` where it is made. `Close` returns an
 `error` to satisfy `io.Closer`; it is always `nil`. Closing twice does
 nothing; using an object after `Close` fails with `StatusInvalidArgument`
 (`the client is closed`, `the pool is closed`, `the asynchronous pool is
-closed`...).
+closed`...), but `Accept` on a closed listener, which fails with
+`StatusListenerClosed`, the end of accepting.
 
 **A value that is never closed** is closed when the garbage collector
 finds it unreachable (`runtime.AddCleanup`, the reason Go 1.24 is the

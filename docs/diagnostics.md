@@ -25,10 +25,10 @@ decides by before, or instead of, looking inside the error.
 |---|---|---|---|---|
 | 1 | `Configuration` | A setting cannot be used: an unreadable certificate, a refused cipher list. | No. | Fix the setting; trying again changes nothing. |
 | 2 | `Connection` | The connection could not be opened, or was lost. | Perhaps. | The server or the network may be down: try later. If the request changes something, find out whether it was done before sending it again. |
-| 3 | `Timeout` | The server did not answer in the time allowed. | Perhaps. | As for `Connection`. If it is the first request ever, check the port and the transport. |
+| 3 | `Timeout` | The server did not answer in the time allowed. For a listener: no server connected within the accept timeout (5 minutes by default). | Perhaps; for a listener, no. | As for `Connection`. If it is the first request ever, check the port and the transport. A listener accepts again: its timeout is not a failure. |
 | 4 | `Tls` | The TLS handshake failed. | No. | Check the certificates and the name of the server. |
 | 5 | `InvalidRequest` | The request is not one KMIP allows in the connection's version, is too large, cannot be written in the connection's XML (a control character in a text), or uses what the declared product lacks. | No. | Change the request: it is a mistake of the program, or a server older than it was written for. |
-| 6 | `InvalidResponse` | What the server answered is not a valid KMIP response. | Yes: the server may have done it. | Look at the message with a trace. A server that is not strict may need one of [these settings](configuration.md#how-the-library-behaves-with-a-server). |
+| 6 | `InvalidResponse` | What the server answered is not a valid KMIP response: not TTLV, JSON or XML that arrived whole but is not KMIP, attributes not as KMIP defines them. | Yes: the server may have done it. | Not TTLV: check that the port is the server's KMIP port and the encoding is the one it speaks; a trace cannot show bytes that are not a message. Not KMIP: look at the message with a trace. A server that is not strict may need one of [these settings](configuration.md#how-the-library-behaves-with-a-server) or its [profile](profiles.md); a raw send shows the payload as it arrived ([below](#4-the-message-as-it-arrived)). |
 | 7 | `Server` | The server refused or failed: `Error::Server` has its *Result Reason* and message. | Yes. | Read the reason: it says whether the request, the object's state or the user's rights are at fault. |
 | 8 | `Pending` | The server is doing it asynchronously: ask later (`Client::poll`). | Yes. | Not a failure. Keep the value in the error and poll. |
 | 9 | `NotPerformed` | A request of a batch the server skipped because an earlier one failed. | Yes, and not done. | Deal with the request that failed; this one can be sent again. |
@@ -82,12 +82,18 @@ hint: check `TlsConfig`: `ca_file` must be the authority that signed the server'
 
 A hint is advice for whoever writes the program: it is not part of
 `Display`, and it is `None` when the error says all there is to say. Hints
-exist for connection and TLS failures, HTTP and encoding failures, the
-server's refusals whose *Result Reason* suggests something, a server that
-does not read KMIP's enumeration names (`EnumerationNames::Hexadecimal`),
-and a response with attributes that are not as KMIP defines them
+exist for connection and TLS failures, HTTP and encoding failures, a JSON
+or XML answer that cannot be read (what may cause it, the profile of a
+server that writes names of its own, and the raw send over TTLV to see what
+the server answered: [below](#4-the-message-as-it-arrived)), the server's
+refusals whose *Result
+Reason* suggests something, a refusal that sounds like a server that does
+not read masks or enumeration values by name (`MaskNames::Number`,
+`EnumerationNames::Hexadecimal`, and the profiles that set them), a
+response with attributes that are not as KMIP defines them
 (`Error::UnreadableAttributes`, which names them, and
-`UnreadableAttributes::Keep`).
+`UnreadableAttributes::Keep`), and a listener's accept timeout ("accept
+again") or closing ("stop accepting").
 
 ## 2. Checking and seeing a request before sending it
 
@@ -171,9 +177,17 @@ Every response keeps the message it was read from, byte for byte, in
 one does have the secrets, and is erased from memory when the response is
 dropped ([secrets.md](secrets.md)).
 
-For a response the library refuses to read, the trace shows it (it is
-traced before it is interpreted), and `kmipkit::codec::xml::encode` of a
-tree gives the standard XML form with everything in it. `Client::send_raw`
+For a response the library refuses to read once it has its tree (a field
+KMIP does not define there, an attribute not as KMIP defines it), the trace
+shows it (it is traced before it is interpreted), and
+`kmipkit::codec::xml::encode` of a tree gives the standard XML form with
+everything in it. A message that does not even give a tree, TTLV that is
+not valid (`Error::Decode`) or JSON or XML that is not KMIP in that encoding
+(`Error::DecodeText`: a name KMIP does not define, an answer in another KMIP
+version), has no `Response` event: the trace has only the `Failed` one, and
+the error says where in the message and what was found. A raw send in the
+same encoding fails the same way; over TTLV, which has no names, the same
+request may be read, and a raw send shows what the server answered. `Client::send_raw`
 (and `aio::Client::send_raw`, without blocking) sends a request and gives
 the payload of its response as a tree, unread, with every attribute where
 the server put it ([profiles](profiles.md#what-a-raw-send-gives); the other

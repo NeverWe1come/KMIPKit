@@ -182,6 +182,17 @@ public final class Client implements Operations, AutoCloseable {
     }
 
     /**
+     * {@link #sendRaw(Request, Call)} without a call.
+     *
+     * @param request the request
+     * @return the payload
+     * @throws KmipException if it could not be sent, or the server refused it
+     */
+    public Item sendRaw(Request<?> request) {
+        return sendRaw(request, null);
+    }
+
+    /**
      * Sends a request and gives the payload of the response as the server sent
      * it, without reading it: a <em>Response Payload</em> item with its fields.
      * For a response the library would refuse to read

@@ -41,7 +41,8 @@
  *   from the _INIT macro, which sets it and leaves the rest at zero; each
  *   element of an array of kmip_vendor has it too. Only the values held
  *   inside another structure (kmip_bytes, kmip_id, kmip_data, the lists)
- *   have none: they grow with the structure that holds them.
+ *   have none: they are part of the layout of the structure that holds
+ *   them, and do not change within one KMIP_ABI_VERSION.
  *   The library reads, and writes, only as many bytes as `size` says: a
  *   field a structure of an older header does not have is taken as zero
  *   when read, and is not written. A size that is not set (0, as {0}
@@ -126,7 +127,8 @@ extern "C" {
 /**
  * The server did not answer in the time allowed
  * (`kmip_options.timeout_ms`). It may
- * have received the request.
+ * have received the request. For a listener: no server connected
+ * within its accept timeout, which is not a failure; accept again.
  */
 #define KMIP_STATUS_TIMEOUT 3u
 
@@ -139,14 +141,17 @@ extern "C" {
 
 /**
  * The request is not one KMIP allows in the version the connection
- * speaks, is too large, or uses something the declared product does
- * not have. Nothing was sent.
+ * speaks, is too large, cannot be written in the connection's encoding
+ * (XML cannot hold some control characters), or uses something the
+ * declared product does not have. Nothing was sent.
  */
 #define KMIP_STATUS_INVALID_REQUEST 5u
 
 /**
  * What the server answered is not a valid KMIP response to the
- * request. The server may have done what was asked.
+ * request: not valid TTLV, JSON or XML that arrived whole but is not
+ * KMIP, or attributes not as KMIP defines them. The server may have
+ * done what was asked.
  */
 #define KMIP_STATUS_INVALID_RESPONSE 6u
 
@@ -1227,7 +1232,7 @@ typedef void (*kmip_trace_function)(void *, const kmip_event *);
  */
 typedef struct kmip_options {
     /**
-     * sizeof the structure.
+     * `sizeof(kmip_options)`: set by `KMIP_OPTIONS_INIT`.
      */
     size_t size;
     /**
@@ -1641,7 +1646,8 @@ kmip_status kmip_profile_check(const char *product, const char *version, kmip_er
  */
 typedef struct kmip_settings {
     /**
-     * sizeof the structure.
+     * `sizeof(kmip_settings)`: set by `KMIP_SETTINGS_INIT`. In a structure
+     * the library fills, it writes only the fields that fit in it.
      */
     size_t size;
     /**
@@ -1841,7 +1847,8 @@ kmip_status kmip_connect(const kmip_options *options, kmip_client **client, kmip
  *
  * What was changed on a client of a pool (`kmip_client_set_trace`,
  * `kmip_client_add_credential`, `kmip_client_add_vendor`,
- * `kmip_client_set_unreadable_attributes`) ends here: the pool lends the
+ * `kmip_client_set_unreadable_attributes`, `kmip_client_set_settings`)
+ * ends here: the pool lends the
  * connection again as it makes them, and a trace function set on it is not
  * called after this returns.
  */
@@ -1993,7 +2000,9 @@ typedef struct kmip_transport {
     void (*exchange)(void *, const uint8_t *, size_t, kmip_reply *);
     /**
      * Called once: when the client is freed, or by `kmip_client_over`
-     * itself when it fails after reading this structure. May be null.
+     * itself when it fails after taking the transport (agreeing on the
+     * version, for one). Not called when this structure is refused (a
+     * `size` not set, no `exchange`). May be null.
      */
     void (*close)(void *);
 } kmip_transport;
@@ -2142,6 +2151,11 @@ typedef struct kmip_call {
  * structure `request` and fills the response structure `response`, both
  * those of that operation. The typed `kmip_<operation>` functions of the
  * header call this; a binding for another language can call it directly.
+ *
+ * Every argument is checked before anything is sent, the response
+ * structure too (not null, its `size` set by its `_INIT` macro): a
+ * `KMIP_STATUS_INVALID_ARGUMENT` always means that nothing was sent, and
+ * the server performed nothing.
  */
 kmip_status kmip_send(
     kmip_client *client,
@@ -2170,7 +2184,8 @@ kmip_status kmip_send_with(
  * for the caller to free with `kmip_item_free`. For a response the
  * library would refuse to read (`KMIP_STATUS_INVALID_RESPONSE`), to see
  * what a server that does not follow KMIP answered. The request is checked
- * and sent as always, and a refusal of the server is an error as always.
+ * and sent as always (`payload` null is refused before anything is sent),
+ * and a refusal of the server is an error as always.
  * Nothing is taken out of the payload or rewritten:
  * `KMIP_UNREADABLE_ATTRIBUTES_KEEP` does not set attributes apart here,
  * whether the call, the connection or its profile says it; the settings of
@@ -2282,6 +2297,7 @@ kmip_status kmip_batch_add(
 /**
  * Sends the batch and waits for the answer. `results` receives the
  * results, to free with `kmip_batch_results_free`; the batch is left empty.
+ * `results` null is refused before anything is sent.
  */
 kmip_status kmip_batch_send(
     kmip_batch *batch_pointer,
@@ -2390,9 +2406,9 @@ void kmip_async_pool_free(kmip_async_pool *pool);
  * Sends the operation `operation` with its request structure without
  * waiting: returns once the request is read, and `completion` is called
  * with `user` on the thread of the pool when the answer arrives. If this
- * call itself fails (a request the library cannot read), `completion` is
- * never called. The typed `kmip_async_<operation>` functions of the header
- * call this.
+ * call itself fails (a request the library cannot read, no `completion`),
+ * nothing is queued nor sent and `completion` is never called. The typed
+ * `kmip_async_<operation>` functions of the header call this.
  */
 kmip_status kmip_async_send(
     const kmip_async_pool *pool_pointer,
@@ -2579,7 +2595,7 @@ kmip_status kmip_respond(
  */
 typedef struct kmip_listener_options {
     /**
-     * sizeof the structure.
+     * `sizeof(kmip_listener_options)`: set by `KMIP_LISTENER_OPTIONS_INIT`.
      */
     size_t size;
     /**

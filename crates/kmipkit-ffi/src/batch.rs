@@ -296,6 +296,7 @@ pub unsafe extern "C" fn kmip_batch_add(
 
 /// Sends the batch and waits for the answer. `results` receives the
 /// results, to free with `kmip_batch_results_free`; the batch is left empty.
+/// `results` null is refused before anything is sent.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_batch_send(
     batch_pointer: *mut kmip_batch,

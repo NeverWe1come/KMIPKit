@@ -169,7 +169,7 @@ A field that is not set for an event is null or 0.
 | `kind` | When |
 |---|---|
 | `KMIP_EVENT_REQUEST` | A request message is about to be sent. |
-| `KMIP_EVENT_RESPONSE` | A response message arrived, before it is interpreted. |
+| `KMIP_EVENT_RESPONSE` | A response message arrived, before it is interpreted. Only one that is KMIP in its encoding: for JSON or XML that is not KMIP, or TTLV that is not valid, there is only `KMIP_EVENT_FAILED`. |
 | `KMIP_EVENT_RECONNECTING` | The connection was lost and is being opened again. |
 | `KMIP_EVENT_RETRYING` | A request is being sent again. |
 | `KMIP_EVENT_FAILED` | A request failed. |
@@ -211,10 +211,14 @@ erased and freed by `kmip_response_free`.
 payload of the response as an item, without the library reading it into a
 structure. It is for a server that answers something the library refuses
 (`KMIP_STATUS_INVALID_RESPONSE`), to see what it was. Nothing is set apart
-or rewritten: with `KMIP_UNREADABLE_ATTRIBUTES_KEEP` in the call or the
-connection, the attributes a typed response would put in
+or rewritten: with `KMIP_UNREADABLE_ATTRIBUTES_KEEP` in the call, the
+connection or its profile, the attributes a typed response would put in
 `unread_attributes` are still where the server put them
-([profiles](../profiles.md#what-a-raw-send-gives)).
+([profiles](../profiles.md#what-a-raw-send-gives)). It reads the message
+as `kmip_send_with` does until the payload: JSON or XML that is not KMIP
+(`the response is not valid KMIP JSON: ...`) fails here too, and over TTLV
+(`encoding` left at 0) the same request may be read
+([diagnostics](../diagnostics.md#4-the-message-as-it-arrived)).
 
 <!-- c-example: crates/kmipkit-ffi/tests/c/guide.c#raw -->
 ```c
@@ -261,8 +265,8 @@ The item is the caller's, to free with `kmip_item_free`; it is a
 
 Through an asynchronous pool, `kmip_async_send_raw` does the same without
 waiting, with the same guarantee: the completion's `response` is the
-payload, a `const kmip_item *` lent for the call, nothing set apart whatever `unreadable_attributes` says;
-`kmip_item_clone` keeps it.
+payload, a `const kmip_item *` lent for the call, with nothing set apart
+whatever `unreadable_attributes` says; `kmip_item_clone` keeps it.
 
 ```c
 static void on_payload(void *user, kmip_status status, const void *response,

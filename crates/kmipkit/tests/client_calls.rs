@@ -481,8 +481,24 @@ fn errors_say_what_may_fix_them() {
         "the response is not valid KMIP JSON: ResponseMessage/BatchItem/ResponsePayload/\
          OpaqueObject/OpaqueDataType: no enumeration names are known for this tag"
     );
+    // The hint says what to do: the raw send to see the answer (in TTLV,
+    // since it cannot read this one either), and the profile of a server
+    // that writes names of its own.
     let hint = unread.hint().unwrap();
-    assert!(hint.contains("ClientBuilder::trace"), "{hint}");
+    for what in [
+        "Client::send_raw",
+        "TTLV",
+        "ClientBuilder::profile",
+        "profiles::cosmian_kms(\"5.30.0\")",
+        "ClientBuilder::encoding",
+    ] {
+        assert!(hint.contains(what), "{what} in: {hint}");
+    }
+    let lifted = Error::Transport(transport::Error::DecodeText {
+        encoding: transport::Encoding::Xml,
+        error: kmipkit::codec::Error::new("ResponseMessage", "x"),
+    });
+    assert_eq!(lifted.hint(), Some(hint));
 
     // An operation the server does not have: the hint does not send the
     // reader back to the same refusal.

@@ -34,7 +34,9 @@ if let Err(error) = client.get(&id).send() {
 | `the server supports no KMIP version this client speaks` | [No KMIP version in common](#no-kmip-version-in-common) |
 | `... does not exist in KMIP 2.1` | [The request is not of the connection's version](#the-request-is-not-of-the-connections-version) |
 | `Operation Not Supported`, `Item Not Found`, `Permission Denied` | [The server refuses](#the-server-refuses) |
-| A response that cannot be read (`InvalidResponse`, `UnreadableAttributes`) | [The server answers something the library does not read](#the-server-answers-something-the-library-does-not-read) |
+| A response that cannot be read (`InvalidResponse`, `UnreadableAttributes`, `the response is not valid KMIP JSON`) | [The server answers something the library does not read](#the-server-answers-something-the-library-does-not-read) |
+| `connection failed: no server connected in 300s` from `listener.accept()` | Not a failure: [accept again](server-requests.md#stopping) |
+| `the listener was closed` from `listener.accept()` | The listener was closed: [stop accepting](server-requests.md#stopping) |
 | `no connection of the pool was free` | [The pool has no free connection](#the-pool-has-no-free-connection) |
 | `no method named name found`, `could not find aio in kmipkit` when compiling | [It does not compile](#it-does-not-compile) |
 
@@ -301,12 +303,19 @@ The kind `InvalidResponse` (`Error::InvalidResponse`,
 defines for that request. The server may have done what was asked.
 
 1. Turn on [a trace](../diagnostics.md#3-a-trace-of-every-exchange) and
-   look at the message.
+   look at the message. A message that does not give a tree (`Decode`,
+   `DecodeText`) is not in it: the trace has only the failure, and the
+   error says where in the message and what was found.
 2. If the error is `UnreadableAttributes`, its hint names the setting:
    `.unreadable_attributes(UnreadableAttributes::Keep)` reads the rest and
    keeps those attributes as they arrived.
    If the error is `DecodeText`, the message is JSON or XML that is not
-   KMIP; the same request over TTLV may be read.
+   KMIP, and the hint says what may cause it. A server that writes names
+   of its own is read with its profile (`ClientBuilder::profile`,
+   [profiles](../profiles.md#profiles)). The same request over TTLV, which
+   has no names, may be read, and there `Client::send_raw` (below) shows
+   what the server answered; in JSON or XML a raw send cannot read this
+   answer either.
 3. Over JSON or XML, a server that does not read every enumeration by name
    may take `.enumeration_names(EnumerationNames::Hexadecimal)`, and one
    that refuses masks by name, `.mask_names(MaskNames::Number)`. When the
@@ -356,6 +365,7 @@ use it ([A pool for several threads](../connections.md#a-pool-for-several-thread
 | No method named `name` (or `attribute`, `extractable`, `usage`...) for a call | Those come from a trait: add `use kmipkit::client::WithAttributes;`. |
 | It cannot find `aio` in `kmipkit`, or `connect_async` in `ClientBuilder` | The asynchronous client is behind a feature: `features = ["tokio"]` in `Cargo.toml`. |
 | A call cannot be sent to another thread, or `client` is borrowed | A call borrows its client until `send`. One client is one connection, used by one thread at a time: use a pool ([safety](safety.md#threads)). |
+| `` non-exhaustive patterns: `_` not covered `` on a `match` of `ErrorKind`, `transport::Error`, `End` or another enum of the library, or `cannot create non-exhaustive struct using struct expression` for `Limits`, `Naming`... | Those types are `#[non_exhaustive]`: add a `_` arm, and build the struct from `default()` (or `new`) and change its fields ([stability](stability.md#written-to-grow-without-breaking)). |
 | `?` cannot convert the error in `main` | `kmipkit::Error` implements `std::error::Error`: return `Result<(), Box<dyn std::error::Error>>` or `Result<(), kmipkit::Error>`. |
 
 ## Still stuck

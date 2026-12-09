@@ -90,8 +90,8 @@ a pool of 4 connections
   by itself when next used.
 - Hold a client for one unit of work, not for the life of a thread, or
   the other threads wait.
-- What was changed on a lent client (a trace, a credential, a vendor)
-  ends when it goes back: the pool lends every connection as it made it.
+- What was changed on a lent client (a trace, a credential, a vendor,
+  its settings) ends when it goes back: the pool lends every connection as it made it.
 
 [`pool.c`](../../crates/kmipkit-ffi/examples/pool.c) is a complete
 program: eight threads encrypt through three connections.
@@ -197,7 +197,7 @@ static void on_answer(void *user, kmip_status status, const void *response,
 |---|---|
 | `user` | The pointer given with the request. It must stay valid until the function has been called. |
 | `status` | How it went: what the blocking function would have returned. |
-| `response` | If it went well, the response structure of the operation: cast it to `const kmip_<operation>_response *`. Otherwise null. |
+| `response` | If it went well, the response structure of the operation: cast it to `const kmip_<operation>_response *` (its `size`, set by the library, says which fields it has). For `kmip_async_send_raw`, the payload: a `const kmip_item *`. Otherwise null. |
 | `error` | If it did not, the details. Otherwise null. |
 
 The rules a completion function lives by:

@@ -17,6 +17,7 @@ program, or over the client's own connection after the two exchange roles.
 | Answer on the client's own connection | [On the client's own connection](#on-the-clients-own-connection) |
 | Change the answer to *Query* | [Saying more to Query](#saying-more-to-query) |
 | Answer messages carried some other way | [Message by message](#message-by-message) |
+| Know what is not done | [Limits](#limits) |
 
 ## A program that listens
 
@@ -267,7 +268,7 @@ each serving what it got, to serve several servers at once:
 ```python
 import threading
 
-from kmipkit import Handler, Listener, ListenerClosed, TimeoutFailure, TlsError
+from kmipkit import Handler, KmipError, Listener, ListenerClosed, TimeoutFailure, TlsError
 
 
 def serve_forever(listener: Listener, handler: Handler) -> None:
@@ -279,7 +280,10 @@ def serve_forever(listener: Listener, handler: Handler) -> None:
         except ListenerClosed:
             return  # the listener was closed
         with connection:
-            connection.serve(handler)
+            try:
+                connection.serve(handler)
+            except KmipError:
+                pass  # this connection failed; the thread accepts the next
 
 
 def start(listener: Listener, handler: Handler, threads: int) -> list[threading.Thread]:
@@ -400,3 +404,18 @@ print(list(handler.received))
 Permission Denied keys are not replaced here
 ['key-1']
 ```
+
+## Limits
+
+- **Blocking only.** `AsyncPool` does not answer the server's requests: an
+  `asyncio` program runs a listener on a thread of its own
+  (`asyncio.to_thread`).
+- **Credentials in the server's requests are not looked at.** The server is
+  authenticated by TLS when the connection is opened.
+- **Vendor fields in a request the server sends are not kept**
+  ([vendors.md](../vendors.md#limits)).
+- **The handler is not told the KMIP version of a *Put* or a *Notify***;
+  only `on_query` receives it.
+- **Tested without a real server.** No server that sends these requests was
+  at hand: the tests play the server's part with the library's own client,
+  over real TLS on the loopback interface.

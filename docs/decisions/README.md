@@ -34,14 +34,19 @@ under the table says so.
 
 No record has been superseded. [0022](0022-server-profiles-and-settings-precedence.md)
 amends [0017](0017-client-decisions-are-settings.md): a call may make the
-decisions that concern only its own message.
+decisions that concern only its own message; and
+[0013](0013-standard-first-flexible-on-request.md): masks are written by
+name in JSON by default, and the two other accommodations it kept are
+settings, still on by default.
 [0023](0023-listener-close-sized-outputs-non-exhaustive.md) amends
 [0019](0019-the-c-abi.md) and [0021](0021-versions-and-releases.md)
 (every structure a pointer is passed to starts with `size`: responses,
 `kmip_buffer`, the lent structures, `kmip_retry`, `kmip_vendor`,
 `kmip_transport` and `kmip_handler` too)
-and rule 4 of [0015](0015-async-is-a-second-client.md) (more types are
-`#[non_exhaustive]`), and applies [0017](0017-client-decisions-are-settings.md)
+rule 4 of [0015](0015-async-is-a-second-client.md) (more types are
+`#[non_exhaustive]`) and a consequence of
+[0022](0022-server-profiles-and-settings-precedence.md) (`codec::Naming` is
+made from `default()`, not written as a literal), and applies [0017](0017-client-decisions-are-settings.md)
 to the listener's accept timeout (5 minutes by default).
 
 ## By question

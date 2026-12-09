@@ -256,7 +256,7 @@ There is one pattern, and the sixty-six operations follow it:
 ```c
 kmip_destroy_request request = KMIP_DESTROY_REQUEST_INIT; /* the request of the operation */
 request.unique_identifier.text = key;                     /* its fields, as KMIP names them */
-kmip_destroy_response response = KMIP_DESTROY_RESPONSE_INIT;                     /* the response, filled by the library */
+kmip_destroy_response response = KMIP_DESTROY_RESPONSE_INIT; /* the response, filled by the library */
 kmip_status status = kmip_destroy(client, &request, &response, &error); /* one function each */
 if (status != KMIP_STATUS_OK) {
     fprintf(stderr, "%s: %s\n", kmip_status_name(status), kmip_error_message(error));

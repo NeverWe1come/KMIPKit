@@ -108,9 +108,11 @@ and with which certificate, not where the server is:
 | `KMIP_CERT`, `KMIP_KEY` | PEM files with the certificate it presents and its key. | required |
 | `KMIP_CA` | PEM file with the authority that signed the certificates of the servers to accept. | required |
 
-It runs until it is stopped: five minutes with no server is
-`KMIP_STATUS_TIMEOUT`, after which it accepts again, and
-`KMIP_STATUS_LISTENER_CLOSED` ends it ([answering the server](../../../docs/c/server-requests.md)).
+It runs until the process is stopped (Ctrl-C). Five minutes with no
+server is `KMIP_STATUS_TIMEOUT`, after which it accepts again. Its loop
+also ends on `KMIP_STATUS_LISTENER_CLOSED`, which is what a program that
+closes the listener from another thread (`kmip_listener_close`) gets
+([stopping a listener](../../../docs/c/server-requests.md#what-the-listener-accepts)).
 
 Every example removes what it creates. When one fails it prints the kind of
 error and what happened, the reason the server gave if it was the server

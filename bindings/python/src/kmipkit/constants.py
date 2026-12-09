@@ -125,29 +125,33 @@ class Status(IntEnum):
     CONFIGURATION = 0x1
     #: The connection could not be opened, or was lost while in use. The
     #: server may or may not have received the request
-    #: (`kmip_options.retry`).
+    #: (`Options.retry`).
     CONNECTION = 0x2
     #: The server did not answer in the time allowed
-    #: (`kmip_options.timeout_ms`). It may
-    #: have received the request.
+    #: (`Options.timeout_ms`). It may
+    #: have received the request. For a listener: no server connected
+    #: within its accept timeout, which is not a failure; accept again.
     TIMEOUT = 0x3
     #: The TLS handshake failed: a certificate was not accepted by one of
     #: the two ends, or they share no version or cipher suite. Nothing was
     #: sent.
     TLS = 0x4
     #: The request is not one KMIP allows in the version the connection
-    #: speaks, is too large, or uses something the declared product does
-    #: not have. Nothing was sent.
+    #: speaks, is too large, cannot be written in the connection's encoding
+    #: (XML cannot hold some control characters), or uses something the
+    #: declared product does not have. Nothing was sent.
     INVALID_REQUEST = 0x5
     #: What the server answered is not a valid KMIP response to the
-    #: request. The server may have done what was asked.
+    #: request: not valid TTLV, JSON or XML that arrived whole but is not
+    #: KMIP, or attributes not as KMIP defines them. The server may have
+    #: done what was asked.
     INVALID_RESPONSE = 0x6
     #: The server understood the request and refused or failed to do it:
-    #: the `kmip_error` has its *Result Status*, *Result Reason* and
+    #: the `KmipError` has its *Result Status*, *Result Reason* and
     #: *Result Message*.
     SERVER = 0x7
     #: The server accepted the request and is doing it asynchronously
-    #: (`kmip_error_correlation_value`). Not a failure: ask for the result later.
+    #: (`KmipError.correlation_value`). Not a failure: ask for the result later.
     PENDING = 0x8
     #: The server did not perform this request of a batch because an
     #: earlier one failed.
@@ -161,8 +165,8 @@ class Status(IntEnum):
     #: HTTP status other than 200 (a wrong path, a proxy that wants
     #: credentials), or something that is not HTTP.
     HTTP = 0xc
-    #: The listener was closed (`kmip_listener_close`) before or while
-    #: `kmip_listener_accept` waited for a server: not a failure, the end of accepting.
+    #: The listener was closed (`Listener.close`) before or while
+    #: `Listener.accept` waited for a server: not a failure, the end of accepting.
     #: Nothing was sent.
     LISTENER_CLOSED = 0xd
     #: The caller gave something the ABI cannot use: a null pointer where one

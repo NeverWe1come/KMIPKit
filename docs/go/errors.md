@@ -133,7 +133,7 @@ hint: the server does not offer what the request asks. `Client.Query` with `Quer
 | `StatusTimeout` | 3 | `TIMEOUT` | The server did not answer in the time allowed. From `listener.Accept()`: no server connected in the `AcceptTimeout` (5 minutes by default); the listener is still usable, accept again. | Perhaps (nothing, from `Accept`). |
 | `StatusTLS` | 4 | `TLS` | The TLS handshake failed: a certificate one end did not accept, or no shared version or cipher suite. | No. |
 | `StatusInvalidRequest` | 5 | `INVALID_REQUEST` | The request cannot be written in the connection's KMIP version or in its XML (a control character in a text), is too large, or uses what the declared product lacks. | No. |
-| `StatusInvalidResponse` | 6 | `INVALID_RESPONSE` | What arrived is not a valid KMIP response to the request. | Yes. |
+| `StatusInvalidResponse` | 6 | `INVALID_RESPONSE` | What arrived is not a valid KMIP response to the request: invalid TTLV, JSON or XML that is not KMIP in that encoding, or an attribute that is not as KMIP defines it ([troubleshooting](troubleshooting.md#the-server-answers-something-the-library-does-not-read)). | Yes. |
 | `StatusServer` | 7 | `SERVER` | The server refused or failed. | Yes. |
 | `StatusPending` | 8 | `PENDING` | The server will perform the request later: not a failure ([batches](batches.md#a-server-that-answers-later)). | Yes. |
 | `StatusNotPerformed` | 9 | `NOT_PERFORMED` | A request of a batch the server skipped after an earlier one failed. | Yes, and not done. |
@@ -151,7 +151,7 @@ only across the C ABI. `StatusInvalidArgument` is a mistake of the program;
 `StatusInternal` is a bug to report
 ([troubleshooting](troubleshooting.md#what-to-send-in-a-report)). A number
 this package does not know (a kind added by a newer native library) keeps
-its number and prints as `STATUS 13`: build the package against the
+its number and prints as `STATUS 14`: build the package against the
 headers of the native library it runs with (the same commit, or that
 release of `kmipkit_c`).
 

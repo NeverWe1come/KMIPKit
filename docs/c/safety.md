@@ -124,7 +124,9 @@ The parsers are the Rust library's, and are fuzzed
 The library checks what it can of what it is given: a null pointer where
 one is required, a structure whose `size` is not set, text that is not
 UTF-8 and a number that names nothing are `KMIP_STATUS_INVALID_ARGUMENT`,
-not a crash. A panic inside the library is caught at the boundary and
+not a crash. A function that sends checks all of them, the places for
+its answer too, before anything is sent: such a refusal never leaves a
+request half done on the server. A panic inside the library is caught at the boundary and
 returned as `KMIP_STATUS_INTERNAL`.
 
 It cannot check the rest, and this is where a C program can break it:

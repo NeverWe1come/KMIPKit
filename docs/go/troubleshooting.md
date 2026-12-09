@@ -37,7 +37,10 @@ does; the hint is often the answer
 | The first request waits and then fails, `Connection reset by peer`, `unexpected end of file`, `404 Not Found` | [The first request fails or hangs](#the-first-request-fails-or-hangs) |
 | `... does not exist in KMIP 2.1`, `NO_COMMON_VERSION` | [The KMIP version](#the-kmip-version) |
 | `Operation Not Supported`, `Item Not Found`, `Permission Denied` | [The server refuses](#the-server-refuses) |
+| `Invalid Message` or another refusal over JSON or XML that works over TTLV, a hint that names `MaskNames` or a profile | [The server does not read a form of JSON or XML](#the-server-does-not-read-a-form-of-json-or-xml) |
+| `INVALID_RESPONSE`, `the response is not valid KMIP JSON`, `UnreadAttributes` | [The server answers something the library does not read](#the-server-answers-something-the-library-does-not-read) |
 | `no connection of the pool was free` | [The pool has no free connection](#the-pool-has-no-free-connection) |
+| `TIMEOUT: connection failed: no server connected in 300s` from `listener.Accept()` | Not a failure: [accept again](server-requests.md#what-the-listener-accepts) |
 | Goroutines that do not wake up, a cancelled context that changes nothing, many threads | [A goroutine waits for ever](#a-goroutine-waits-for-ever) |
 | `fatal error: unexpected signal`, `SIGSEGV` | [The program crashes](#the-program-crashes) |
 
@@ -429,6 +432,37 @@ one request ([settings](settings.md#how-the-library-behaves-with-a-server)).
 A version the profile was not prepared for is refused when the profile is
 asked for, with the versions it knows:
 [connecting](connecting.md#a-servers-profile) shows the message.
+
+## The server answers something the library does not read
+
+The kind is `INVALID_RESPONSE`: the answer is not valid KMIP in the
+version and the encoding of the connection, and the library does not
+guess. The server may have done what was asked.
+
+- An attribute that is not as KMIP defines it makes the whole response
+  fail by default. `UnreadableAttributes: kmipkit.UnreadableAttributesKeep`
+  (in `Options`, or in `CallOptions` for one request) reads the rest, and
+  keeps those attributes, as they arrived, in the response's
+  `UnreadAttributes` ([settings](settings.md#how-the-library-behaves-with-a-server)).
+- A JSON or XML answer that is not KMIP in that encoding reads
+  `the response is not valid KMIP JSON: ...` (or `XML`), with where in the
+  message and what was found. A server that writes names of its own is
+  read with its profile (`Options.Profile`,
+  [connecting](connecting.md#a-servers-profile)). The same request over
+  TTLV, which has no names, may be read, and there `client.SendRaw` shows
+  what the server answered; in JSON or XML a raw send cannot read this
+  answer either.
+- `client.SendRaw` (and `SendRaw` and `GoRaw` of an `AsyncPool`) sends the
+  request as always and gives the payload as the server wrote it, every
+  attribute in it, whatever `UnreadableAttributes` says
+  ([requests](requests.md#a-response-the-library-will-not-read)).
+- A trace shows the whole message, when it is KMIP in its encoding; JSON
+  or XML that is not has only the failure in it
+  ([diagnostics](diagnostics.md#a-trace-of-every-exchange)).
+
+If it is the server that does not follow KMIP, tell its vendor; if it is
+the library that reads it wrong, report it with the trace
+([below](#what-to-send-in-a-report)).
 
 ## The pool has no free connection
 

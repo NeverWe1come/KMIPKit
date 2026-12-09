@@ -1416,7 +1416,8 @@ final class Native {
      *
      * What was changed on a client of a pool ({@code kmip_client_set_trace},
      * {@code kmip_client_add_credential}, {@code kmip_client_add_vendor},
-     * {@code kmip_client_set_unreadable_attributes}) ends here: the pool lends the
+     * {@code kmip_client_set_unreadable_attributes}, {@code kmip_client_set_settings})
+     * ends here: the pool lends the
      * connection again as it makes them, and a trace function set on it is not
      * called after this returns.
      */
@@ -1759,6 +1760,11 @@ final class Native {
      * structure {@code request} and fills the response structure {@code response}, both
      * those of that operation. The typed {@code kmip_&lt;operation&gt;} functions of the
      * header call this; a binding for another language can call it directly.
+     *
+     * Every argument is checked before anything is sent, the response
+     * structure too (not null, its {@code size} set by its {@code _INIT} macro): a
+     * {@code KMIP_STATUS_INVALID_ARGUMENT} always means that nothing was sent, and
+     * the server performed nothing.
      */
     static int kmip_send(MemorySegment client, int operation, MemorySegment request, MemorySegment response, MemorySegment error) {
         try {
@@ -1794,7 +1800,8 @@ final class Native {
      * for the caller to free with {@code kmip_item_free}. For a response the
      * library would refuse to read ({@code KMIP_STATUS_INVALID_RESPONSE}), to see
      * what a server that does not follow KMIP answered. The request is checked
-     * and sent as always, and a refusal of the server is an error as always.
+     * and sent as always ({@code payload} null is refused before anything is sent),
+     * and a refusal of the server is an error as always.
      * Nothing is taken out of the payload or rewritten:
      * {@code KMIP_UNREADABLE_ATTRIBUTES_KEEP} does not set attributes apart here,
      * whether the call, the connection or its profile says it; the settings of
@@ -1963,6 +1970,7 @@ final class Native {
     /**
      * Sends the batch and waits for the answer. {@code results} receives the
      * results, to free with {@code kmip_batch_results_free}; the batch is left empty.
+     * {@code results} null is refused before anything is sent.
      */
     static int kmip_batch_send(MemorySegment batchPointer, MemorySegment results, MemorySegment error) {
         try {
@@ -2146,9 +2154,9 @@ final class Native {
      * Sends the operation {@code operation} with its request structure without
      * waiting: returns once the request is read, and {@code completion} is called
      * with {@code user} on the thread of the pool when the answer arrives. If this
-     * call itself fails (a request the library cannot read), {@code completion} is
-     * never called. The typed {@code kmip_async_&lt;operation&gt;} functions of the header
-     * call this.
+     * call itself fails (a request the library cannot read, no {@code completion}),
+     * nothing is queued nor sent and {@code completion} is never called. The typed
+     * {@code kmip_async_&lt;operation&gt;} functions of the header call this.
      *
      * Only in a library built with its feature {@code async} (the default).
      */
@@ -2516,7 +2524,9 @@ final class Native {
 
     /**
      * Called once: when the client is freed, or by {@code kmip_client_over}
-     * itself when it fails after reading this structure. May be null.
+     * itself when it fails after taking the transport (agreeing on the
+     * version, for one). Not called when this structure is refused (a
+     * {@code size} not set, no {@code exchange}). May be null.
      */
     static final FunctionDescriptor KMIP_TRANSPORT_CLOSE =
         FunctionDescriptor.ofVoid(ADDRESS);

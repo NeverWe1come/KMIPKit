@@ -35,6 +35,13 @@ finally:
   closed`), waits for the calls in progress on other threads, and frees the
   native object. Closing again does nothing; `client.closed` says whether it
   is closed.
+- A `Listener` first interrupts an `accept` that waits, in any thread
+  (that `accept` raises `ListenerClosed` within a few milliseconds), so
+  closing it does not wait for a server to connect
+  ([stopping](server-requests.md#more-than-one-server-and-stopping)). A
+  `Connection` waits for the `serve` in progress, which ends when the
+  server closes the connection or `timeout_ms` of the listener passes
+  without a request.
 - A `Pool` closes the clients it lent (each after the call it is in) before
   itself. An `AsyncPool` waits for every request in flight
   ([concurrency](concurrency.md#asyncio-the-asynchronous-pool)).

@@ -31,6 +31,25 @@
 // the tables of the specification: [TagUniqueIdentifier],
 // [ObjectTypeSymmetricKey], [CryptographicUsageMaskEncrypt].
 //
+// # Servers that differ
+//
+// The library writes what KMIP says. For a server that reads only some of
+// the forms KMIP allows in JSON and XML, [Options.Profile] (from
+// [FindProfile]) sets what that product needs; the fields of [Options] come
+// before the profile, and those of [CallOptions] (or of a [Batch]) before
+// the connection's, for one request. [Client.SendRaw] gives the payload of
+// a response the library will not read, as the server sent it. docs/profiles.md
+// lists every setting.
+//
+// # What a server sends
+//
+// A [Handler] answers Put, Notify and Query on the connections a server
+// opens to a [Listener] ([Listen]), or on the client's own ([Client.Serve]).
+// [Listener.Accept] waits 5 minutes unless [ListenerOptions.AcceptTimeout]
+// says otherwise, and then fails with [StatusTimeout]: accept again.
+// [Listener.Close], from any goroutine, interrupts it: it then fails with
+// [StatusListenerClosed], the end of accepting.
+//
 // # Goroutines and contexts
 //
 // A [Client] is one connection; goroutines may share it and take turns. A
@@ -97,9 +116,15 @@ const (
 	// StatusTLS: the TLS handshake failed. Nothing was sent.
 	StatusTLS Status = C.KMIP_STATUS_TLS
 	// StatusInvalidRequest: the request is not valid KMIP in the version in
-	// use. Nothing was sent.
+	// use, cannot be written in the connection's encoding (XML cannot hold
+	// a control character), is too large, or uses what the declared
+	// product lacks. Nothing was sent.
 	StatusInvalidRequest Status = C.KMIP_STATUS_INVALID_REQUEST
-	// StatusInvalidResponse: the answer is not a valid KMIP response.
+	// StatusInvalidResponse: the answer is not a valid KMIP response:
+	// invalid TTLV, JSON or XML that is not KMIP in that encoding, or a
+	// message the response struct cannot hold (an attribute that is not as
+	// KMIP defines it). The server may have done what was asked.
+	// Client.SendRaw gives the payload of such a message unread.
 	StatusInvalidResponse Status = C.KMIP_STATUS_INVALID_RESPONSE
 	// StatusServer: the server refused or failed; see the Result Reason.
 	StatusServer Status = C.KMIP_STATUS_SERVER

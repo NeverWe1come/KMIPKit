@@ -50,6 +50,8 @@ maintainer.
 | Operations | A call for every operation a client sends in those versions; answering the five a server can send (*Put*, *Notify*, *Query*, *Discover Versions*, *Set Endpoint Role*). |
 | On the wire | TTLV, JSON or XML, straight over TLS (port 5696) or as HTTPS requests. |
 | TLS | OpenSSL's: TLS 1.2 and 1.3, mutual TLS, PEM and PKCS#12. |
+| Servers that differ | What KMIP says, unless told otherwise. A server's profile (`profiles::cosmian_kms("5.30.0")`) sets what one product at one version needs; the connection, then one call or batch, can say more ([profiles](../../docs/profiles.md)). |
+| Being called by the server | A listener for the connections a server opens to push objects and notices; it can be closed from another thread ([answering the server](../../docs/rust/server-requests.md)). |
 | Clients | Blocking, and asynchronous on tokio (feature `tokio`). A pool of connections for each. |
 | Connections | Opened again when lost. Only requests that only read are sent again by themselves. |
 | Errors | One type, thirteen kinds with stable numbers, and a hint of what to check when the library can tell. |
@@ -118,6 +120,7 @@ if let Err(error) = client.get(&id).send() {
 | [Examples](examples/README.md) | Complete programs, one per task, that run against any KMIP server. |
 | [Every operation and its call](../../docs/rust/operations.md) | The reference of the calls. |
 | [Every setting](../../docs/configuration.md) | With its default and when to change it. |
+| [Server profiles and settings](../../docs/profiles.md) | Every point where servers differ, its default, the profile of each known server, and which level wins: the call, the connection, the profile, the standard. |
 | [Errors](../../docs/rust/errors.md), [troubleshooting](../../docs/rust/troubleshooting.md) | What each error means and what to do. |
 | [What is safe](../../docs/rust/safety.md) | Threads, closing, lifetimes, cancelling, secrets. |
 | [Stability](../../docs/rust/stability.md) | What can be relied on today and what can change. |

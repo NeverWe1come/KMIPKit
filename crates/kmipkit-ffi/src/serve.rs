@@ -280,7 +280,7 @@ pub unsafe extern "C" fn kmip_respond(
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub struct kmip_listener_options {
-    /// sizeof the structure.
+    /// `sizeof(kmip_listener_options)`: set by `KMIP_LISTENER_OPTIONS_INIT`.
     pub size: usize,
     /// The address to listen at: `"0.0.0.0:5697"`, `"127.0.0.1:0"`...
     pub address: *const c_char,
@@ -365,6 +365,10 @@ pub unsafe extern "C" fn kmip_listener_bind(
     error: *mut *mut kmip_error,
 ) -> kmip_status {
     guard(error, || {
+        // Checked before the port is taken.
+        if listener.is_null() {
+            return Err(Failure::argument("listener is required"));
+        }
         // SAFETY: the caller's promise (kmipkit.h).
         let options: kmip_listener_options = unsafe { memory::sized(options) }?;
         // SAFETY: every text of the options is null or C text.
@@ -434,9 +438,6 @@ pub unsafe extern "C" fn kmip_listener_bind(
             config = config.limits(limits);
         }
         let bound = Listener::bind(address.as_str(), &config)?;
-        if listener.is_null() {
-            return Err(Failure::argument("listener is required"));
-        }
         let made = kmip_listener(Arc::new(Listening {
             listener: bound,
             accepting: Mutex::new(0),

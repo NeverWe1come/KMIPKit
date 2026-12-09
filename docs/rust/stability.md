@@ -93,7 +93,7 @@ destructures them and what they hold is fixed:
 | The request and response payload structs of `kmipkit::protocol` | Their fields are those of the specification's payload; a program reads them by field and destructures them, and the builders make them. They change only when KMIP changes a payload, which only a new KMIP version does. Supporting another version is a MINOR release when the payloads stay as they are ([releases](../releases.md#what-a-version-number-says)); a version that adds a field to an existing payload changes what a program sends and reads, and is released as a breaking change (MAJOR; a MINOR that says so while the version is 0.x). `#[non_exhaustive]` would cost every program its struct literals and patterns to spare a break that such a version brings anyway. |
 | `protocol::{KeyValue, AttributeReference}`, `spec::Enumerated<T>` | A value with a fixed shape (a known value or a raw number; bytes or a structure) that a program matches on both ways. |
 | `transport::Received`, `ttlv::Ttlv` | A tag, a type and a value: the TTLV item itself, which has no more parts. |
-| The vendor tables (`vendors::{Vendor, TagEntry, ValueEntry, Life, Since}`) and `profiles::{Product, ProductVersion}` | Rows of generated tables, written as literals by the generator. |
+| The vendor tables (`vendors::{Vendor, TagEntry, ValueEntry, Life, Since}`) and the products they belong to (`vendors::{Product, ProductVersion}`) | Rows of generated tables, written as literals by the generator. |
 
 Adding to one of these is a breaking change, and while the version is 0.x
 a MINOR release can make it.

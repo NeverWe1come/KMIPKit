@@ -208,6 +208,12 @@ static void createMany(ClientOptions options, CreateRequest request) {
   only completes the Java future; the request goes on and its answer is
   dropped. There is no timeout on a future other than the options'
   `timeout`; `orTimeout` on the future stops the waiting, not the request.
+- **A call's settings.** `pool.send(request, call)` sends one request with
+  a `Call`, as `client.send` does; the pool's own settings do not change
+  once it is opened ([settings](settings.md#changing-a-client-that-is-connected)).
+- **A response the library will not read.** `pool.sendRaw(request)` (or
+  `sendRaw(request, call)`) completes with the payload as the server sent it
+  ([requests](requests.md#a-response-the-library-will-not-read)).
 - **Batches.** `pool.batch()` makes a batch whose `sendAsync()` gives a
   `CompletableFuture<BatchResults>` ([batches](batches.md)).
 - **Counters.** `pool.inFlight()` is how many requests have not been

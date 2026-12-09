@@ -108,7 +108,7 @@ the server answered Operation Failed (Operation Not Supported): Activate is not 
 | `TIMEOUT` | 3 | The server did not answer in the time allowed. From `listener.accept()`: no server connected in the accept timeout (5 minutes by default); the listener is still usable, accept again. | Perhaps (nothing, from `accept()`). |
 | `TLS` | 4 | The TLS handshake failed: a certificate one end did not accept, or no shared version or cipher suite. | No. |
 | `INVALID_REQUEST` | 5 | The request cannot be written in the connection's KMIP version or in its XML (a control character in a text), is too large, or uses what the declared product lacks. | No. |
-| `INVALID_RESPONSE` | 6 | What arrived is not a valid KMIP response to the request. | Yes. |
+| `INVALID_RESPONSE` | 6 | What arrived is not a valid KMIP response to the request: not KMIP in the connection's version, an attribute not as KMIP defines it, or JSON or XML that arrived whole but is not KMIP in that encoding (`the response is not valid KMIP JSON: ...`). `client.sendRaw` shows what the server sent, over TTLV for JSON or XML that is not KMIP ([troubleshooting](troubleshooting.md#the-server-answers-something-the-library-does-not-read)). | Yes. |
 | `SERVER` | 7 | The server refused or failed. | Yes. |
 | `PENDING` | 8 | The server will perform the request later: not a failure ([batches](batches.md#a-server-that-answers-later)). | Yes. |
 | `NOT_PERFORMED` | 9 | A request of a batch the server skipped after an earlier one failed. | Yes, and not done. |
@@ -140,7 +140,7 @@ Java programs expect:
 |---|---|
 | `IllegalStateException` | Using a `Client`, `Pool`, `AsyncPool`, `Batch`, `Listener` or `Connection` after it was closed (`the client is closed`), except `listener.accept()`, which throws a `KmipException` of kind `LISTENER_CLOSED`. Using or closing an object from a function the library called during a call of that same object ([safety](safety.md#functions-the-library-calls)). `batch.send()` on a batch of an `AsyncPool`, `sendAsync()` on one of a `Client`. |
 | `NullPointerException` | A null where a value is required: a null request, null options. |
-| `IllegalArgumentException` | A `timeout` or `connectTimeout` of zero; a port outside 0 to 65535; a negative number or duration in a `Retry`; a `Receipt` given to the results of another batch. |
+| `IllegalArgumentException` | A `timeout`, `connectTimeout` or `acceptTimeout` of zero; a port outside 0 to 65535; a negative number or duration in a `Retry`; a `Receipt` given to the results of another batch. |
 | `UnsupportedOperationException` | A function the loaded native library does not have: the library is older than the jar. |
 | `UnsatisfiedLinkError` | The native library cannot be used: it was not found, is not a file, cannot be loaded as a library, has another ABI than the jar ([troubleshooting](troubleshooting.md#the-library-has-another-abi)), or native access is denied ([troubleshooting](troubleshooting.md#unsatisfiedlinkerror-the-library-is-not-found)). Every use of the binding in that JVM throws the same, with the file and the reason. |
 

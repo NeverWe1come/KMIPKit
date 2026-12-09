@@ -203,7 +203,7 @@ static void twoServers(ClientOptions cosmianOptions, ClientOptions otherOptions,
         for (Client client : List.of(cosmian, other)) {
             client.create(request);                              // each as its server needs
         }
-        // One request with its mask written as its number, whatever the server.
+        // One request with its mask written as its number, whatever the connection says.
         other.send(request, new Call().maskNames(MaskNames.NUMBER));
     }
 }

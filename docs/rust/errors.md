@@ -50,8 +50,8 @@ match client.create_aes_key(256).name("backups").send() {
 
 `error.nothing_was_sent()` is what the kind says
 (`error.kind().nothing_was_sent()`: `Configuration`, `Tls`,
-`InvalidRequest`, `PoolTimeout`), and also true of a connection that never
-opened: nothing listened at the address, or the host name has no address.
+`InvalidRequest`, `PoolTimeout`, `ListenerClosed`), and also true of a
+connection that never opened: nothing listened at the address, or the host name has no address.
 Those two are of the kind `Connection`, like a connection lost half way,
 which may have carried the request.
 
