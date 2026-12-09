@@ -1,0 +1,318 @@
+# Goroutines, pools and contexts
+
+Part of the [Go guide](../go.md). How to use a server from many goroutines,
+what a `context.Context` does and does not stop, and what waiting in C
+costs. The programs are
+[`examples/pool`](../../bindings/go/examples/pool/main.go) and
+[`examples/async_pool`](../../bindings/go/examples/async_pool/main.go).
+
+| | What it is | Shared by goroutines | While a request waits |
+|---|---|---|---|
+| `*Client` | One connection | yes: they take turns | the calling goroutine is in C, on an OS thread of its own |
+| `*Pool` | Up to *n* connections, lent one at a time | yes: up to *n* at once | the same, one thread per request in flight |
+| `*AsyncPool` | Up to *n* connections, driven by one thread of the library | yes: hundreds in flight | the goroutine waits on a channel, in Go; no thread is held |
+
+The three have the same methods for the operations (`Create`, `Get`,
+`Encrypt`...) with the same requests and responses: code written against
+one works with another. An interface of your own with the methods you use
+lets the program choose:
+
+```go
+// keyServer is what this program needs of a server: a Client, a Pool and an
+// AsyncPool all have it.
+type keyServer interface {
+	Encrypt(ctx context.Context, request *kmipkit.EncryptRequest) (*kmipkit.EncryptResponse, error)
+	Decrypt(ctx context.Context, request *kmipkit.DecryptRequest) (*kmipkit.DecryptResponse, error)
+}
+
+var (
+	_ keyServer = (*kmipkit.Client)(nil)
+	_ keyServer = (*kmipkit.Pool)(nil)
+	_ keyServer = (*kmipkit.AsyncPool)(nil)
+)
+```
+
+## One client, one connection
+
+A `Client` is one connection, which carries one request at a time. Its
+methods may be called from several goroutines: they take turns, each
+waiting for the one before (a `sync.Mutex` inside). That is right for a
+program that sends now and then; one that sends from many goroutines at
+once wants a pool.
+
+`Close` takes the same turn: it waits for the request in progress, then
+closes. A client closed while others wait makes them fail with
+`kmipkit: INVALID_ARGUMENT: the client is closed`.
+
+## What a context does
+
+The context is the first argument of every call, as everywhere in Go, and
+it is honoured as far as the library can be stopped:
+
+| Call | Context done before the call | Context done during the call |
+|---|---|---|
+| `Client`: every operation, `Send`, `SendBatch`, `SendRaw` | returns `ctx.Err()`; nothing sent | **not noticed**: the request goes on until it is answered or `Options.Timeout` passes |
+| `Pool`: every operation, `Send` | returns `ctx.Err()`; nothing sent | **not noticed**, neither while waiting for a free connection (`Options.PoolWait` bounds that) nor while the request is out |
+| `Pool.Acquire` | returns `ctx.Err()` | **not noticed** while waiting: `Options.PoolWait` |
+| `AsyncPool`: every operation, `Send`, `SendBatch` | returns `ctx.Err()`; nothing sent | **returns `ctx.Err()` at once**; the request goes on, its answer is dropped and its response left as it was |
+| `Connect`, `NewPool`, `NewAsyncPool`, `Listen` | take no context | `Options.ConnectTimeout` and `Options.Timeout` |
+
+The error returned for a context is the context's own (`context.Canceled`,
+`context.DeadlineExceeded`), not a `*kmipkit.Error`:
+
+<!-- go-error: canceled -->
+```text
+error: context canceled
+```
+
+Why not more: the request is in C, in the middle of a TLS exchange, and
+there is no way to take it back without losing the connection and not
+knowing whether the server performed it. So a request that is out is
+bounded by time, not by a context:
+
+- **`Options.Timeout`** bounds each wait for the server (30 seconds by
+  default); a request that times out is a `StatusTimeout` error and the
+  connection is closed and opened again for the next one
+  ([connections.md](../connections.md#timeouts)).
+- **`Options.ConnectTimeout`** bounds opening a connection.
+- **`Options.PoolWait`** bounds waiting for a free connection of a pool:
+  `StatusPoolTimeout` when it passes (no limit by default).
+
+A program that serves requests with deadlines sets `Timeout` below them,
+or uses an `AsyncPool`, whose waits end with the context. Even then the
+request is not cancelled on the server: a *Create* whose wait was abandoned
+may still create the key. The server's own *Cancel* is for asynchronous
+operations ([batches](batches.md#a-server-that-answers-later)).
+
+## What blocks in C
+
+Every call that reaches the server is a cgo call that waits there: the
+goroutine stays on its OS thread until it returns, and the Go scheduler
+starts another thread for the other goroutines. Which calls:
+
+| Waits in C | For |
+|---|---|
+| `Connect`, `NewAsyncPool` | the TCP connection, TLS, *Discover Versions*: `NewAsyncPool` opens its first connection to agree on the version. `NewPool` opens nothing. |
+| Every operation of a `Client` or a `Pool`, `Send`, `SendBatch`, `SendRaw`, `Serve` | the answer, up to `Options.Timeout` per read or write |
+| `Pool.Acquire` (and the methods of a `Pool`) | a free connection, up to `Options.PoolWait`, then the request |
+| `Client.Close` | the TLS close, a short write |
+| `AsyncPool.Close` | every request in flight to be answered |
+| `Listener.Accept` | the next connection and its TLS handshake; until `Listener.Close` |
+| `Connection.Serve` | the server's requests, until it ends the connection |
+| **Not** in C | `AsyncPool.Go`, `AsyncPool.Send` (waits on a channel), `ValidateRequest`, `PreviewRequest`, building requests, `Encode`, `Decode` (short C calls that return at once) |
+
+So: **a goroutine waiting in a `Client` or `Pool` call holds an OS thread.**
+A thousand goroutines sending through a `Pool` of ten connections are ten
+threads sending and up to 990 threads waiting in `Pool.Acquire`, each a
+real thread with its stack. Go allows 10 000 threads by default
+(`runtime/debug.SetMaxThreads`) and stops the program beyond that.
+
+To keep the number of threads bounded, either use the `AsyncPool`, whose
+waits are on channels and whose requests in flight are advanced by one
+thread of the library whatever their number, or bound the goroutines that
+call with a semaphore the size of the pool, so that the waiting happens in
+Go:
+
+```go
+// boundedPool lets at most as many goroutines into the pool as it has
+// connections: the others wait here, in Go, holding no thread.
+type boundedPool struct {
+	pool  *kmipkit.Pool
+	slots chan struct{}
+}
+
+func newBoundedPool(options *kmipkit.Options, size int) (*boundedPool, error) {
+	pool, err := kmipkit.NewPool(options, size)
+	if err != nil {
+		return nil, err
+	}
+	return &boundedPool{pool: pool, slots: make(chan struct{}, size)}, nil
+}
+
+func (b *boundedPool) Encrypt(ctx context.Context, request *kmipkit.EncryptRequest) (*kmipkit.EncryptResponse, error) {
+	select {
+	case b.slots <- struct{}{}: // the context is honoured while waiting here
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	defer func() { <-b.slots }()
+	return b.pool.Encrypt(ctx, request)
+}
+```
+
+The same semaphore makes the wait for a connection honour the context.
+`golang.org/x/sync/semaphore` does the same with weights.
+
+## Several goroutines: a pool
+
+```go
+func encryptMany(ctx context.Context, options *kmipkit.Options, key kmipkit.ID, messages [][]byte) error {
+	// Nothing is opened yet: connections are made when first needed.
+	pool, err := kmipkit.NewPool(options, 4)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	var group sync.WaitGroup
+	failures := make([]error, len(messages))
+	for n, message := range messages {
+		group.Add(1)
+		go func() {
+			defer group.Done()
+			// The pool's own methods borrow a connection for one request and
+			// give it back; they wait while all four are in use.
+			_, failures[n] = pool.Encrypt(ctx, &kmipkit.EncryptRequest{
+				UniqueIdentifier: key,
+				Data:             kmipkit.DataBytes(message),
+			})
+		}()
+	}
+	group.Wait()
+	return errors.Join(failures...)
+}
+```
+
+`NewPool(options, size)` takes the same `Options` as `Connect`, and opens
+up to `size` connections as they are needed. Its methods take a
+connection, send, and give it back. For several requests in a row on one
+connection (a batch, a *Login* followed by what it allows), take a client:
+
+```go
+func createAndActivate(ctx context.Context, pool *kmipkit.Pool, request *kmipkit.CreateRequest) (kmipkit.ID, error) {
+	client, err := pool.Acquire(ctx) // waits for a free connection
+	if err != nil {
+		return kmipkit.ID{}, err
+	}
+	defer client.Close() // gives the connection back
+	created, err := client.Create(ctx, request)
+	if err != nil {
+		return kmipkit.ID{}, err
+	}
+	_, err = client.Activate(ctx, &kmipkit.ActivateRequest{UniqueIdentifier: created.UniqueIdentifier})
+	return created.UniqueIdentifier, err
+}
+```
+
+- **`Acquire`** waits as long as `Options.PoolWait` says (no limit by
+  default), then fails with `StatusPoolTimeout`
+  ([troubleshooting](troubleshooting.md#the-pool-has-no-free-connection)).
+  **`TryAcquire`** does not wait: it returns `nil` and no error when every
+  connection is in use.
+- **`Close` of a lent client gives its connection back.** A client that is
+  never closed is given back when the garbage collector finds it, which
+  may be much later: until then the pool has one connection fewer.
+- **`Size`** is the most connections the pool may have, **`Idle`** how
+  many are open and free.
+- **`Pool.Close`** closes the pool. A client still lent keeps working; the
+  pool's memory goes when the last one is given back.
+
+When a connection breaks, which requests are sent again, and how a pool
+opens new ones is in
+[connections.md](../connections.md#a-pool-for-several-threads).
+
+## The asynchronous pool
+
+```go
+func encryptAsync(ctx context.Context, options *kmipkit.Options, key kmipkit.ID, message []byte) ([]byte, error) {
+	pool, err := kmipkit.NewAsyncPool(options, 3)
+	if err != nil {
+		return nil, err
+	}
+	defer pool.Close()
+	// As any sender: waits for the answer, and stops waiting when the
+	// context ends.
+	encrypted, err := pool.Encrypt(ctx, &kmipkit.EncryptRequest{
+		UniqueIdentifier: key,
+		Data:             kmipkit.DataBytes(message),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return encrypted.Data, nil
+}
+```
+
+The `AsyncPool` hands each request to the library, which advances all of
+them over its connections on one thread of its own (a tokio runtime in the
+native library); the answer is handed back to Go when it arrives. In Go a
+waiting goroutine is cheap, so the pool is used as any other sender: its
+methods wait, on a channel, and honour the context while they do.
+
+**Many requests at once, from one goroutine**: `Go` sends without waiting,
+as `net/rpc`'s `Client.Go` does, and returns a `*kmipkit.Pending`, which is
+sent on a channel when the answer arrives:
+
+```go
+func encryptAll(pool *kmipkit.AsyncPool, key kmipkit.ID, messages [][]byte) ([][]byte, error) {
+	// Buffered for every request in flight: the pool's thread never waits
+	// for this goroutine.
+	done := make(chan *kmipkit.Pending, len(messages))
+	responses := make([]kmipkit.EncryptResponse, len(messages))
+	for n, message := range messages {
+		request := &kmipkit.EncryptRequest{UniqueIdentifier: key, Data: kmipkit.DataBytes(message)}
+		if _, err := pool.Go(request, &responses[n], nil, done); err != nil {
+			return nil, err // nothing was sent for this one; earlier ones are in flight
+		}
+	}
+	var failures []error
+	for range messages {
+		pending := <-done // in the order they are answered
+		failures = append(failures, pending.Err)
+	}
+	if err := errors.Join(failures...); err != nil {
+		return nil, err
+	}
+	out := make([][]byte, len(messages))
+	for n := range responses {
+		out[n] = responses[n].Data
+	}
+	return out, nil
+}
+```
+
+- **`done` must be buffered**, with room for every request that shares it:
+  the answer is sent from the pool's thread, which must not wait for the
+  program. `Go` panics on an unbuffered channel; `nil` makes a channel of
+  one for that request (`pending.Done`).
+- **A `Pending`** has the `Request`, the `Response` that was filled, `Err`,
+  and for a batch its `Results`. Printing it names the operation and says
+  how it went, never what it holds.
+- **`Go` returns an error** only for a request the library cannot read:
+  then nothing was sent, and nothing arrives on `done`.
+- **The request is read before `Go` returns**: it can be changed or
+  reused at once. The response is written by the pool's thread before the
+  `Pending` is sent: read it after receiving.
+- **`GoBatch` and `SendBatch`** do the same for a [batch](batches.md).
+- **`InFlight`** is how many requests are in flight, **`Size`** and
+  **`Idle`** as for a `Pool`, **`Version`** the KMIP version agreed when
+  the pool was made. `ValidateRequest` and `PreviewRequest` are those of a
+  client ([diagnostics](diagnostics.md#checking-and-seeing-a-request-before-sending-it)).
+- **`Close`** waits for the requests in flight to be answered (each within
+  `Options.Timeout`), then closes the connections and stops the thread.
+  A request given after `Close` fails with
+  `the asynchronous pool is closed`.
+
+The `AsyncPool` exists only when the native library was built with its
+asynchronous pool (the default) and the package without the tag
+`kmipkit_no_async` ([build tags](install.md#the-build-tags)). The
+background, and how it compares with the other languages, is in
+[connections.md](../connections.md#from-asynchronous-code).
+
+## Which goroutine runs your functions
+
+The library calls Go in three places: `Options.Trace`, a `Transport`'s
+`Exchange`, and the functions of a `Handler`.
+
+| Function | Runs on |
+|---|---|
+| `Options.Trace` of a `Client`, a `Pool`'s clients | the goroutine that made the call, inside it |
+| `Options.Trace` of an `AsyncPool` | the pool's thread (a C thread Go adopts for the call) |
+| `Transport.Exchange` | the goroutine that made the call, inside it |
+| `Handler` functions | the goroutine that called `Serve` |
+
+They may run at the same time on several goroutines when several calls do;
+a function shared between them protects what it shares. While it runs,
+the call that called it waits, and with it the client's turn: a trace
+must not call the same client (it would wait for itself). What these
+functions may and may not do, and what becomes of a panic in them, is in
+[safety](safety.md#functions-the-library-calls).

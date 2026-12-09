@@ -1,0 +1,229 @@
+# Errors
+
+Part of the [Go guide](../go.md). Every failure of the library or of the
+server is a `*kmipkit.Error`, returned as an `error`; the package never
+panics on a failure of the server or the network. The exceptions are said
+[below](#errors-that-are-not-kmipkiterror).
+
+## Three questions, three fields
+
+```go
+func explain(ctx context.Context, client *kmipkit.Client, key kmipkit.ID) error {
+	_, err := client.Get(ctx, &kmipkit.GetRequest{UniqueIdentifier: key})
+	var failure *kmipkit.Error
+	if !errors.As(err, &failure) {
+		return err // nil, or the context's error
+	}
+	fmt.Fprintln(os.Stderr, "error:", failure) // what happened
+	if failure.Hint != "" {                    // what may fix it, when the library can tell
+		fmt.Fprintln(os.Stderr, "hint:", failure.Hint)
+	}
+	switch failure.Kind { // what to do about it
+	case kmipkit.StatusConnection, kmipkit.StatusTimeout:
+		fmt.Fprintln(os.Stderr, "the server may be down: try later")
+	case kmipkit.StatusServer:
+		fmt.Fprintln(os.Stderr, "the server said no:", failure.ResultReason)
+	}
+	return err
+}
+```
+
+`errors.Is(err, kmipkit.StatusTimeout)` asks for one kind without taking
+the error apart: a `Status` is itself an `error` for that purpose, and
+`*Error` has an `Is` method that compares kinds. It works through
+`fmt.Errorf("...: %w", err)` as `errors.Is` always does.
+
+`Status` is the stable part: each kind has a number that never changes,
+the same in every language
+([the kind of error](../diagnostics.md#0-the-kind-of-error)). Decide by the
+kind first; look at the rest only for what the kind does not say.
+
+| Field of `Error` | Gives |
+|---|---|
+| `Kind` | The `Status`. |
+| `Message` | What happened, as text for a person. |
+| `Hint` | What may fix it, or `""`. |
+| `ResultStatus` | What the server said, for `StatusServer`: its *Result Status*; 0 otherwise. |
+| `ResultReason` | Its *Result Reason* (`kmipkit.ResultReasonItemNotFound`...), which prints as its name; 0 otherwise. |
+| `ResultMessage` | Its *Result Message*; `""` otherwise. |
+| `CorrelationValue` | For `StatusPending`, what to give to *Poll*; `nil` otherwise. |
+| `NothingWasSent` | Whether it is certain the server received nothing. |
+| `ConnectionFailure` | Whether the connection is what failed. |
+| `NotInVersion` | Whether the request uses what the connection's KMIP version lacks. |
+
+`err.Error()` is `kmipkit: ` followed by the kind and the message:
+
+<!-- go-error: not-found-object -->
+```text
+error: kmipkit: SERVER: the server answered Operation Failed (Item Not Found): no object nothing
+hint: no object has that identifier for this client: `Client.Locate` finds objects by name or other attributes.
+```
+
+## Was anything sent?
+
+The question that matters after a failed *Create* or *Destroy* is whether
+the server may have done it:
+
+```go
+func createOnce(ctx context.Context, client *kmipkit.Client, request *kmipkit.CreateRequest, name string) (kmipkit.ID, error) {
+	created, err := client.Create(ctx, request)
+	if err == nil {
+		return created.UniqueIdentifier, nil
+	}
+	var failure *kmipkit.Error
+	if !errors.As(err, &failure) || failure.NothingWasSent {
+		return kmipkit.ID{}, err // the request never left: asking again cannot make a second key
+	}
+	if failure.ConnectionFailure {
+		// The connection failed or timed out half way. Was it made? The name tells.
+		found, lookErr := client.Locate(ctx, &kmipkit.LocateRequest{
+			Attributes: kmipkit.NewAttributes().AddName(name, kmipkit.NameTypeUninterpretedTextString),
+		})
+		if lookErr == nil && len(found.UniqueIdentifiers) > 0 {
+			return found.UniqueIdentifiers[0], nil
+		}
+	}
+	return kmipkit.ID{}, err
+}
+```
+
+The library already repeats what is safe to repeat
+([connections.md](../connections.md#what-is-sent-again-and-what-is-not)):
+an error that reaches the program is for a request it did not, or could
+not, retry. A context that ended before the call is also "nothing sent",
+but it is the context's error, not an `*Error`.
+
+## What the server said
+
+When the server understood the request and refused it, the kind is
+`StatusServer` and the error has the three things KMIP returns:
+
+```go
+func findKey(ctx context.Context, client *kmipkit.Client, key kmipkit.ID) (kmipkit.Secret, error) {
+	got, err := client.Get(ctx, &kmipkit.GetRequest{UniqueIdentifier: key})
+	var failure *kmipkit.Error
+	if errors.As(err, &failure) && failure.Kind == kmipkit.StatusServer &&
+		failure.ResultReason == kmipkit.ResultReasonItemNotFound {
+		return nil, nil // no such key
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer got.Wipe()
+	return kmipkit.ObjectKeyBytes(got.Object, client.Version())
+}
+```
+
+The message is the server's own text and differs between servers: decide
+by the reason. An operation the server does not have reads:
+
+<!-- go-error: not-supported -->
+```text
+error: kmipkit: SERVER: the server answered Operation Failed (Operation Not Supported): Activate is not supported
+hint: `Client.Query` with `QueryFunctionQueryOperations` lists what the server supports.
+```
+
+## Every kind
+
+| `Status` | Number | `String()` | It means | Sent? |
+|---|---|---|---|---|
+| `StatusOK` | 0 | `OK` | Not a failure: no `*Error` has it. | |
+| `StatusConfiguration` | 1 | `CONFIGURATION` | A setting cannot be used: a file that cannot be read, a certificate or key that is not PEM, a cipher list OpenSSL refuses. | No. |
+| `StatusConnection` | 2 | `CONNECTION` | The connection could not be opened, or was lost while in use. | Perhaps. |
+| `StatusTimeout` | 3 | `TIMEOUT` | The server did not answer in the time allowed. | Perhaps. |
+| `StatusTLS` | 4 | `TLS` | The TLS handshake failed: a certificate one end did not accept, or no shared version or cipher suite. | No. |
+| `StatusInvalidRequest` | 5 | `INVALID_REQUEST` | The request cannot be written in the connection's KMIP version, is too large, or uses what the declared product lacks. | No. |
+| `StatusInvalidResponse` | 6 | `INVALID_RESPONSE` | What arrived is not a valid KMIP response to the request. | Yes. |
+| `StatusServer` | 7 | `SERVER` | The server refused or failed. | Yes. |
+| `StatusPending` | 8 | `PENDING` | The server will perform the request later: not a failure ([batches](batches.md#a-server-that-answers-later)). | Yes. |
+| `StatusNotPerformed` | 9 | `NOT_PERFORMED` | A request of a batch the server skipped after an earlier one failed. | Yes, and not done. |
+| `StatusPoolTimeout` | 10 | `POOL_TIMEOUT` | Every connection of the pool was in use for as long as `Options.PoolWait` allows. | No. |
+| `StatusNoCommonVersion` | 11 | `NO_COMMON_VERSION` | The server offers none of the KMIP versions the client may speak. | Only *Discover Versions*. |
+| `StatusHTTP` | 12 | `HTTP` | The HTTPS request was answered with a status other than 200, or with something that is not HTTP. | Perhaps. |
+| `StatusInvalidArgument` | 100 | `INVALID_ARGUMENT` | The program gave something that cannot be passed on: no host in the options, a field the operation requires left out, a text with a zero byte, a nil request, a response of another operation, a negative size, a product the library has no tables for, an object used after `Close`. | No. |
+| `StatusInternal` | 101 | `INTERNAL` | A defect of the library: it panicked, and the panic was caught at the C boundary. | Not known. |
+
+The first twelve are the library's, the same in every language; what to do
+about each is in
+[diagnostics.md](../diagnostics.md#0-the-kind-of-error). The last two exist
+only across the C ABI. `StatusInvalidArgument` is a mistake of the program;
+`StatusInternal` is a bug to report
+([troubleshooting](troubleshooting.md#what-to-send-in-a-report)). A number
+this package does not know (a kind added by a newer native library) keeps
+its number and prints as `STATUS 13`: build the package and the native
+library from the same commit.
+
+Some of the mistakes of the program, as they read:
+
+<!-- go-error: no-host -->
+```text
+error: kmipkit: INVALID_ARGUMENT: host is required
+```
+
+<!-- go-error: zero-byte -->
+```text
+error: kmipkit: INVALID_ARGUMENT: a text holds a zero byte, which C cannot carry
+```
+
+<!-- go-error: closed-client -->
+```text
+error: kmipkit: INVALID_ARGUMENT: the client is closed
+```
+
+and a request the connection's version does not have, refused before it is
+sent (`NotInVersion` is true):
+
+<!-- go-error: not-in-version -->
+```text
+error: kmipkit: INVALID_REQUEST: Operation Deactivate does not exist in KMIP 2.1
+hint: the connection speaks the KMIP version `Client.Version` says, agreed with the server when connecting; what the request uses belongs to another.
+```
+
+## Errors that are not `*kmipkit.Error`
+
+| Error | When |
+|---|---|
+| `context.Canceled`, `context.DeadlineExceeded` | The context of the call had ended before it was sent, or ended while an `AsyncPool` call waited ([what a context does](concurrency.md#what-a-context-does)). Returned as the context gives it, not wrapped. |
+| a panic: `kmipkit: the done channel of an asynchronous request is unbuffered` | `AsyncPool.Go` or `GoBatch` given an unbuffered channel: a mistake in the program, found the first time it runs. |
+| a build error: `undefined: kmipkit.Connect` | The package was built without cgo ([troubleshooting](troubleshooting.md#undefined-kmipkitconnect-cgo-is-off)). |
+
+A `*kmipkit.Refusal` is not an error of the library: it is what a function
+of a `Handler` returns to refuse a request of the server
+([answering the server](server-requests.md#what-a-handlers-function-does)).
+
+## Hints, and the names in them
+
+`Hint` is advice for whoever writes or runs the program: a setting to
+check, an option to turn on. It is not part of `Error()`, so that the
+message stays what happened; print it next to the message, as the
+examples do. It is `""` when there is nothing to add. Its text is for
+people and may change between versions: do not match on it.
+
+The library writes its messages and hints once, for all languages, and the
+binding rewrites the names in them into Go's: a hint says `Options.CAFile`,
+`Options.Timeout`, `Client.Locate`. A name with no Go equivalent stays as
+the C ABI has it (`kmip_...`); that is a gap to report, not a different
+error.
+
+## What is not an error
+
+- A signature or MAC that does not verify: the call succeeds with
+  `ValidityIndicator` equal to `kmipkit.ValidityIndicatorInvalid`
+  ([cryptography](cryptography.md#sign-and-verify)).
+- *Locate* that finds nothing: an empty `UniqueIdentifiers`.
+- A request of a batch that failed: `SendBatch` succeeds, and
+  `results.Err(receipt)` returns that request's error.
+- A panic in a trace function: it is recovered and dropped, and the request
+  goes on ([safety](safety.md#functions-the-library-calls)).
+
+## In a log
+
+`Error()`, `Message` and `Hint` carry no key, data or password: the library
+writes them without ([secrets](safety.md#secrets)). They do carry the
+server's *Result Message*, identifiers of objects, host names and paths of
+certificate files.
+
+Printing a `Status` with `fmt` takes its `Error` method, not `String`, as
+`fmt` does for every value that is an `error`: `fmt.Println(failure.Kind)`
+prints `kmipkit: SERVER`. For the name alone, `failure.Kind.String()`
+gives `SERVER`; `%d` gives the number.

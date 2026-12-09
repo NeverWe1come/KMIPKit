@@ -9,20 +9,23 @@ the Go package: the same steps, the same output. The guide of the package is
 
 | Example | What it shows |
 |---|---|
-| [`connect`](connect/main.go) | Connect with mutual TLS; ask the server which KMIP versions, operations and objects it offers. **Run this first.** |
+| [`quickstart`](quickstart/main.go) | The first request: connect, create a key, read it back, destroy it. A whole program that uses nothing of the others, to copy as the `main.go` of a new module. |
+| [`connect`](connect/main.go) | Connect with mutual TLS; ask the server which KMIP versions, operations and objects it offers. **Run this first** against a new server. |
 | [`key_lifecycle`](key_lifecycle/main.go) | Create a key, find it by name, activate it, rotate it, revoke and destroy it. |
 | [`encrypt`](encrypt/main.go) | Encrypt and decrypt (AES-GCM, with additional authenticated data) with a key that never leaves the server. |
 | [`sign`](sign/main.go) | Create a key pair; sign (RSASSA-PSS) on the server and verify. |
 | [`wrap_export`](wrap_export/main.go) | Take a key out of the server wrapped with another key (AES Key Wrap). |
 | [`certificate`](certificate/main.go) | Have the server issue an X.509 certificate for a key pair; write it as PEM. Also how a vendor's extension is used. |
+| [`batch`](batch/main.go) | Several requests in one message: create a key and read it back in one round trip (the ID Placeholder); each request's own outcome. |
 | [`pool`](pool/main.go) | Share a pool of connections between goroutines; retries. |
 | [`async_pool`](async_pool/main.go) | The asynchronous pool: many requests in flight, collected from a channel. |
 | [`diagnostics`](diagnostics/main.go) | Trace the messages, preview and validate a request before sending it, read the hint of an error. |
+| [`listener`](listener/main.go) | Be the end a server connects to: accept its connections and answer its *Put* and *Notify*. Runs until stopped; uses nothing of the others. |
 
 ## Building them
 
 The library first, then the examples, from `bindings/go`
-([`docs/go.md`](../../../docs/go.md#building-and-linking)):
+([installing and building](../../../docs/go/install.md#how-the-native-library-is-found)):
 
 ```bash
 cd bindings/go
@@ -53,13 +56,27 @@ Rust and C examples:
 | `KMIP_TRACE` | Set to anything to print every message exchanged, without its secrets. | off |
 | `KMIP_VENDOR` | `cosmian`, for `certificate` only. | none |
 
+`quickstart` and `listener` read only the variables they need; the second
+reads its own:
+
+| Variable (`listener`) | Meaning | Default |
+|---|---|---|
+| `KMIP_LISTEN` | Address and port to listen on. | `127.0.0.1:5696` |
+| `KMIP_CERT`, `KMIP_KEY` | PEM files with the certificate this end presents and its key. | required |
+| `KMIP_CA` | PEM file with the authority that signed the certificates of the servers to accept. | required |
+
+Without a server of your own, the test server of the repository answers
+`quickstart` and `batch` (it has *Create*, *Get*, *Destroy* and *Discover
+Versions* only): [the first request](../../../docs/go.md#the-first-request)
+says how to start it, and shows what the two print.
+
 ```bash
 export KMIP_HOST=kms.example.com KMIP_CA=ca.pem KMIP_CERT=client.pem KMIP_KEY=client.key
 ./bin/connect
 ./bin/key_lifecycle
 ```
 
-Every example removes what it creates. When one fails it prints the kind of
+Every example removes what it creates (`listener` creates nothing). When one fails it prints the kind of
 error and what happened, the reason the server gave if it was the server
 that refused, and, when the library can tell, a hint of what to check.
 
@@ -71,4 +88,5 @@ object); it is not an example.
 
 | Date | Server | Result |
 |---|---|---|
-| 2026-12-08 | Cosmian KMS 5.30.0, TTLV over TLS, KMIP 2.1 | All pass; `certificate` needs `KMIP_VENDOR=cosmian` (the server reads the subject only from a structure of its own: discrepancy D13 of `docs/interop/`). |
+| 2026-12-08 | Cosmian KMS 5.30.0, TTLV over TLS, KMIP 2.1 | All pass; `certificate` needs `KMIP_VENDOR=cosmian` (the server reads the subject only from a structure of its own: discrepancy D13 of `docs/interop/`). `quickstart`, `batch` and `listener` did not exist yet. |
+| every change | The test server of the repository, in the tests of the binding | `quickstart` and `batch` run and print what [the guide](../../../docs/go.md#the-first-request) shows; a test plays a server against `listener`. |

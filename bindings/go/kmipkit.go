@@ -2,7 +2,16 @@
 // (KMIP 2.0, 2.1 and 3.0): every operation, over TLS or HTTPS, in TTLV, JSON
 // or XML. It is the Go binding of KMIPKit, built with cgo on its C ABI (the
 // library kmipkit_c and the header kmipkit.h); docs/go.md in the repository
-// is the guide.
+// is the guide, and docs/go/ has a page per task.
+//
+// # Building
+//
+// The package needs cgo and the native library kmipkit_c, built from the
+// repository: it finds it with pkg-config (kmipkit.pc), or, with the build
+// tag kmipkit_manual, through CGO_CFLAGS and CGO_LDFLAGS. With cgo off
+// every name of the package is undefined. The tag kmipkit_no_async leaves
+// out [AsyncPool], for a library built without it. docs/go/install.md has
+// the details: run-time paths, Windows, static linking, cross-compiling.
 //
 // # The shape
 //
@@ -21,6 +30,18 @@
 // Tags, enumeration values and mask bits are typed constants generated from
 // the tables of the specification: [TagUniqueIdentifier],
 // [ObjectTypeSymmetricKey], [CryptographicUsageMaskEncrypt].
+//
+// # Goroutines and contexts
+//
+// A [Client] is one connection; goroutines may share it and take turns. A
+// [Pool] lends connections to goroutines that send at the same time, and an
+// [AsyncPool] keeps many requests in flight on one thread of the library.
+//
+// A call of a Client or a Pool waits in C, holding its OS thread, and its
+// context is looked at only before the request is sent: a request on the
+// wire is bounded by [Options.Timeout], and waiting for a connection of a
+// pool by [Options.PoolWait]. An AsyncPool stops waiting when the context
+// ends (the request goes on, and its answer is dropped).
 //
 // # Memory
 //

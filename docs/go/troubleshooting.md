@@ -1,0 +1,435 @@
+# Troubleshooting
+
+Part of the [Go guide](../go.md). The things that go wrong first, in the
+order they tend to: fetching, building, starting the program, connecting,
+the first request, the requests after it. Each entry has what is seen and
+what to do.
+
+Every message shown here was printed when the case was reproduced, on
+Linux with Go 1.27.5 and OpenSSL 3, against the test server of this
+repository. The text of OpenSSL (between `error:0A...` and the last colon)
+and of the operating system (`os error 111`) changes with their versions;
+the rest is the library's or Go's. A test of the binding
+(`TestDocumentationErrors`) reproduces the cases whose blocks are marked in
+this page's source, and fails if the library's hint (and, where nothing of
+the system is in it, its message) is no longer the one shown.
+
+Print both the error and its hint, as
+[`examples/quickstart`](../../bindings/go/examples/quickstart/main.go)
+does; the hint is often the answer
+([errors](errors.md#three-questions-three-fields)).
+
+| What is seen | Go to |
+|---|---|
+| `no matching versions for query "upgrade"`, `unknown object format 'sha256'` | [The module cannot be fetched](#the-module-cannot-be-fetched) |
+| `Package kmipkit was not found in the pkg-config search path`, `exec: "pkg-config": executable file not found` | [pkg-config does not find the library](#pkg-config-does-not-find-the-library) |
+| `fatal error: kmipkit.h: No such file or directory`, `cannot find -lkmipkit_c` | [The build tag kmipkit_manual without its flags](#the-build-tag-kmipkit_manual-without-its-flags) |
+| `undefined: kmipkit.Connect`, `undefined: kmipkit.Options`... | [undefined: kmipkit.Connect: cgo is off](#undefined-kmipkitconnect-cgo-is-off) |
+| `undefined reference to kmip_async_pool_new` | [The library has no asynchronous pool](#the-library-has-no-asynchronous-pool) |
+| The program still links to the library it was built with before | [The build cache kept the old flags](#the-build-cache-kept-the-old-flags) |
+| `error while loading shared libraries: libkmipkit_c.so.0`, `Library not loaded`, a Windows program that exits at once | [The library is not found when the program starts](#the-library-is-not-found-when-the-program-starts) |
+| `Could not find directory of OpenSSL installation` while building the library | [The build does not find OpenSSL](#the-build-does-not-find-openssl) |
+| `certificate verify failed` | [The server's certificate is not trusted](#the-servers-certificate-is-not-trusted), [the name in the certificate is not the host](#the-name-in-the-certificate-is-not-the-host) |
+| `alert certificate required`, `alert unknown ca`, `unexpected EOF` when connecting | [The server does not accept the client](#the-server-does-not-accept-the-client) |
+| `cannot read ...`, `invalid private key` | [The certificate or key files cannot be read](#the-certificate-or-key-files-cannot-be-read) |
+| `Connection refused`, `failed to lookup address information` | [Nothing answers](#nothing-answers) |
+| The first request waits and then fails, `Connection reset by peer`, `unexpected end of file`, `404 Not Found` | [The first request fails or hangs](#the-first-request-fails-or-hangs) |
+| `... does not exist in KMIP 2.1`, `NO_COMMON_VERSION` | [The KMIP version](#the-kmip-version) |
+| `Operation Not Supported`, `Item Not Found`, `Permission Denied` | [The server refuses](#the-server-refuses) |
+| `no connection of the pool was free` | [The pool has no free connection](#the-pool-has-no-free-connection) |
+| Goroutines that do not wake up, a cancelled context that changes nothing, many threads | [A goroutine waits for ever](#a-goroutine-waits-for-ever) |
+| `fatal error: unexpected signal`, `SIGSEGV` | [The program crashes](#the-program-crashes) |
+
+## The module cannot be fetched
+
+```text
+go: github.com/NeverWe1come/KMIPKit-Final/bindings/go: no matching versions for query "upgrade"
+```
+
+That is Go 1.24 fetching from Git itself (`GOPROXY=direct`, `GOPRIVATE`, or
+a proxy of your own that fetches from Git): the repository uses Git's
+SHA-256 object format, which that Go cannot read. Through the default
+proxy (`proxy.golang.org`) it works, and Go 1.27.5 reads the repository
+directly; what was tried is in
+[installing today](install.md#the-package-with-go-get). Otherwise, clone
+it with Git 2.29 or later and point the module at the clone with `replace`
+or a workspace ([from a clone](install.md#the-package-from-a-clone)).
+
+`go get` brings only the Go package. The native library always comes from
+a clone, built with cargo.
+
+## pkg-config does not find the library
+
+```text
+# github.com/NeverWe1come/KMIPKit-Final/bindings/go
+# [pkg-config --cflags  -- kmipkit]
+Package kmipkit was not found in the pkg-config search path.
+Perhaps you should add the directory containing `kmipkit.pc'
+to the PKG_CONFIG_PATH environment variable
+Package 'kmipkit' not found
+```
+
+The package asks pkg-config for `kmipkit.pc`, and there is none where it
+looks. Point `PKG_CONFIG_PATH` at the directory that has it:
+`$PREFIX/lib/pkgconfig` after `make install`, or `bindings/go/.pkgconfig`
+of a clone after `make` there
+([how the library is found](install.md#how-the-native-library-is-found)).
+
+```text
+github.com/NeverWe1come/KMIPKit-Final/bindings/go: exec: "pkg-config": executable file not found in $PATH
+```
+
+pkg-config itself is not installed (`apt install pkg-config`, `brew
+install pkg-config`), or this is Windows, which has none: build with the
+tag `kmipkit_manual` ([on Windows](install.md#on-windows)).
+
+## The build tag kmipkit_manual without its flags
+
+```text
+# github.com/NeverWe1come/KMIPKit-Final/bindings/go
+bindings/go/options.go:4:10: fatal error: kmipkit.h: No such file or directory
+    4 | #include "kmipkit.h"
+      |          ^~~~~~~~~~~
+compilation terminated.
+```
+
+With `kmipkit_manual` the package says nothing about where the library
+is: `CGO_CFLAGS` must name the directory of the headers
+(`-I.../include`), and `CGO_LDFLAGS` the library (`-L... -lkmipkit_c`, or
+the file itself). Without the second, the link fails with `cannot find
+-lkmipkit_c` or with undefined references to `kmip_...` functions. A tag in
+`GOFLAGS` holds for every go command run with that environment, those of
+an IDE and a test included.
+
+## undefined: kmipkit.Connect: cgo is off
+
+```text
+# example.com/app
+./main.go:25:24: undefined: kmipkit.Error
+./main.go:36:22: undefined: kmipkit.Options
+./main.go:56:25: undefined: kmipkit.Connect
+```
+
+Every file of the package uses cgo, so without cgo the package is empty
+and every name of it is undefined. Go turns cgo off when
+`CGO_ENABLED=0` is set, when `GOOS` or `GOARCH` differ from the host's
+(cross-compiling), and when it finds no C compiler (`CC`, else `gcc` or
+`clang`). `go env CGO_ENABLED` says which; install a C compiler, or set
+`CGO_ENABLED=1` ([what cgo costs](install.md#what-cgo-costs)). The message
+names nothing of cgo: that is how Go reports a package whose every file
+was left out.
+
+## The library has no asynchronous pool
+
+A native library built without its asynchronous pool
+(`--no-default-features`, `make install FEATURES=""`) does not have the
+`kmip_async_*` functions, and a package built without the tag
+`kmipkit_no_async` links to them: the link fails with undefined references
+to `kmip_async_pool_new` and its neighbours. Build with `-tags
+kmipkit_no_async`, or use a library with the pool
+([build tags](install.md#the-build-tags)).
+
+## The build cache kept the old flags
+
+After pointing `PKG_CONFIG_PATH` at another `kmipkit.pc`, or editing it,
+the program is built with the flags of the old one: the rpath of the
+library it used before, or a linker error naming a directory that no
+longer exists. Go's build cache does not see a change in what pkg-config
+answers; a missing `.pc` can even go unnoticed while the cached package is
+used. Build once with `go build -a`, or `go clean -cache`. `CGO_CFLAGS`
+and `CGO_LDFLAGS` (the tag `kmipkit_manual`) are part of the cache key and
+do not have the problem.
+
+## The library is not found when the program starts
+
+```text
+./app: error while loading shared libraries: libkmipkit_c.so.0: cannot open shared object file: No such file or directory
+```
+
+The program was linked with the shared library, and the system's loader
+does not know where it is: the build found it (pkg-config told the linker)
+but nothing told the loader. The installed `kmipkit.pc` adds no rpath, so a
+program built with it needs the library in a directory the loader
+searches. One of:
+
+- Install to `/usr/local` (`sudo make install`, then `sudo ldconfig` on
+  Linux).
+- `LD_LIBRARY_PATH=$HOME/.local/lib` when running (Linux). On macOS,
+  `make install` records the library's full path in it, so a program finds
+  it where it was installed; `DYLD_LIBRARY_PATH` is for a library moved
+  since.
+- An rpath when building: the repository's `.pc` adds one; with
+  `kmipkit_manual`, `-Wl,-rpath,<dir>`, or `-Wl,-rpath,$ORIGIN` with the
+  library shipped next to the program
+  ([when running](install.md#when-running)).
+- Link it statically ([static linking](install.md#static-linking)).
+
+On macOS the loader says `Library not loaded` and names the library; on
+Windows the program does not start when `kmipkit_c.dll` or OpenSSL's DLLs
+are neither in `PATH` nor next to it. Neither was reproduced for this
+page.
+
+## The build does not find OpenSSL
+
+The native library is built by cargo and links to the system's OpenSSL,
+which it needs with its headers. The cure for each system is in the
+[Rust troubleshooting](../rust/troubleshooting.md#the-build-does-not-find-openssl),
+since it is the same build.
+
+## The server's certificate is not trusted
+
+<!-- go-error-hint: untrusted -->
+```text
+error: kmipkit: TLS: TLS handshake failed: the handshake failed: error:0A000086:SSL routines:tls_post_process_server_certificate:certificate verify failed:../ssl/statem/statem_clnt.c:2124:: self-signed certificate in certificate chain
+hint: check `Options`: `CAFile` must be the authority that signed the server's certificate, `ServerName` the name in it if that is not the host, and `CertificateFile` and `KeyFile` the certificate the server expects from this client.
+```
+
+The words after the last `::` are the reason. `self-signed certificate in
+certificate chain` and `unable to get local issuer certificate` mean that
+the authority that signed the server's certificate is not one the client
+trusts. Without `CAFile` the client trusts the authorities OpenSSL finds on
+the machine; a KMIP server's certificate is usually signed by a private
+one. Give it:
+
+```go
+func trusting() *kmipkit.Options {
+	return &kmipkit.Options{Host: "kms.example.com", CAFile: "ca.pem"}
+}
+```
+
+`crypto/x509`'s system pool and a `tls.Config` play no part: TLS is
+OpenSSL's ([why](connecting.md#it-is-not-cryptotls)). To see the
+certificate the server presents:
+
+```bash
+openssl s_client -connect kms.example.com:5696 -showcerts </dev/null
+```
+
+`InsecureSkipVerification: true` makes the error go away by not checking
+who the server is. It is for a test with throwaway certificates.
+
+## The name in the certificate is not the host
+
+<!-- go-error-hint: mismatch -->
+```text
+error: kmipkit: TLS: TLS handshake failed: the handshake failed: error:0A000086:SSL routines:tls_post_process_server_certificate:certificate verify failed:../ssl/statem/statem_clnt.c:2124:: IP address mismatch
+hint: check `Options`: `CAFile` must be the authority that signed the server's certificate, `ServerName` the name in it if that is not the host, and `CertificateFile` and `KeyFile` the certificate the server expects from this client.
+```
+
+`IP address mismatch` or `hostname mismatch`: the certificate is trusted
+but was issued for another name than the one connected to, as happens when
+connecting by address or through a tunnel. Say which name it has:
+
+```go
+func byAddressWithName() *kmipkit.Options {
+	return &kmipkit.Options{Host: "10.0.0.7", CAFile: "ca.pem", ServerName: "kms.example.com"}
+}
+```
+
+## The server does not accept the client
+
+Against the test server of the repository, a client without a certificate
+sees:
+
+```text
+error: kmipkit: CONNECTION: connection failed: unexpected EOF
+```
+
+Other servers send a TLS alert, which OpenSSL reports by name:
+`tlsv13 alert certificate required`, `alert unknown ca`, `alert bad
+certificate`, `alert certificate expired`
+([as the Rust guide shows](../rust/troubleshooting.md#the-server-does-not-accept-the-client)).
+The server asks every client for a certificate, and this one sent none or
+one it does not trust. Most KMIP servers know the user by that certificate:
+`CertificateFile` and `KeyFile` ([mutual TLS](connecting.md#who-the-client-is-mutual-tls)).
+
+With TLS 1.3 the refusal arrives after the handshake, with the first
+message, so the kind is `CONNECTION` and not `TLS`. If the certificate is
+right and the server still refuses, the server's log says why: the client
+sees only the alert.
+
+## The certificate or key files cannot be read
+
+They are read when connecting, and the kind is `CONFIGURATION`: nothing was
+sent.
+
+<!-- go-error-hint: unreadable -->
+```text
+error: kmipkit: CONFIGURATION: invalid transport settings: cannot read /nonexistent/ca.pem: No such file or directory (os error 2)
+hint: check the files given to `Options`: PEM certificates and keys, or a PKCS#12 archive with its password.
+```
+
+```text
+error: kmipkit: CONFIGURATION: invalid transport settings: invalid private key: error:1E08010C:DECODER routines:OSSL_DECODER_from_bio:unsupported:../crypto/encode_decode/decoder_lib.c:104:No supported data to decode. Input type: PEM
+hint: check the files given to `Options`: PEM certificates and keys, or a PKCS#12 archive with its password.
+```
+
+| Seen | Cause |
+|---|---|
+| `cannot read <path>` | The path is wrong, or the program may not read the file. A relative path is relative to the working directory of the process, not to the source file or the binary. |
+| `invalid private key ... No supported data to decode` | The file is not a PEM private key: the certificate given twice, or a key in DER (`openssl pkey -inform DER -in key.der -out key.pem`). |
+| `Enter PEM pass phrase:` on the terminal, and the program waits | The key is encrypted; there is no setting for its pass phrase. Decrypt it (`openssl pkey -in client.key -out client.clear.key`) or use PKCS #12 (`PKCS12`, `PKCS12Password`). |
+| A key from `crypto/tls`, an HSM or a cloud KMS (a `crypto.Signer`) | Not usable: the library needs the private key as PEM or PKCS #12 ([it is not crypto/tls](connecting.md#it-is-not-cryptotls)). |
+
+## Nothing answers
+
+<!-- go-error-hint: refused -->
+```text
+error: kmipkit: CONNECTION: connection failed: Connection refused (os error 111)
+hint: nothing listens there: check the host and the port (5696 is KMIP over TLS; HTTPS usually has another).
+```
+
+```text
+error: kmipkit: CONNECTION: connection failed: failed to lookup address information: Name or service not known
+```
+
+The first is a wrong port, a server that is not running, or a firewall that
+refuses. The second is a host name that does not resolve; names are
+resolved by the system's resolver in C, not by Go's (`GODEBUG=netdns` does
+not apply). A firewall that drops packets without refusing gives neither:
+`Connect` waits for the connection timeout (30 seconds unless told
+otherwise) and fails with the kind `TIMEOUT`;
+`ConnectTimeout: 2 * time.Second` makes that shorter. `HTTPS_PROXY` and
+`HTTP_PROXY` do not apply: the connection is made by the native library.
+
+## The first request fails or hangs
+
+The client and the server do not speak the same thing on that port. KMIP
+travels straight over TLS or as HTTPS requests, each usually on its own
+port, and in three encodings:
+
+| The client | The port | What is seen |
+|---|---|---|
+| Sends straight over TLS (the default) | Is the server's HTTPS port | Nothing until the timeout, then `connection failed: Resource temporarily unavailable (os error 11)`, kind `TIMEOUT`. The server is waiting for an HTTP request. |
+| Sends HTTPS (`HTTPS: true`) | Is the server's KMIP port | `connection failed: Connection reset by peer (os error 104)`, kind `CONNECTION`. |
+| Sends JSON or XML (`Encoding`) | Reads only TTLV | `connection failed: unexpected end of file`, kind `CONNECTION`. |
+| Sends HTTPS to a path the server does not have | Is HTTPS | `HTTP request failed: the server answered 404 Not Found`, kind `HTTP`. |
+
+What each prints, with its hint:
+
+<!-- go-error-hint: wrong-port -->
+```text
+error: kmipkit: TIMEOUT: connection failed: Resource temporarily unavailable (os error 11)
+hint: the server did not answer in time: `Options.Timeout` sets how long to wait (30 seconds unless told otherwise).
+```
+
+<!-- go-error-hint: closed -->
+```text
+error: kmipkit: CONNECTION: connection failed: Connection reset by peer (os error 104)
+hint: the server closed the connection. If it happens on the first request, it may not speak this transport or encoding on this port (`Options.HTTPS`, `Options.Encoding`), or it may want a client certificate (`CertificateFile` and `KeyFile` of `Options`).
+```
+
+<!-- go-error: not-found -->
+```text
+error: kmipkit: HTTP: HTTP request failed: the server answered 404 Not Found
+hint: check the path (`Options.HTTPSPath`) and that the server takes this encoding over HTTPS (`Options.Encoding`).
+```
+
+The hint of the first speaks only of the timeout: when the very first
+request to a server times out, look at the port and the transport before
+making the timeout longer. Find out from the server's documentation which
+port takes what, and say it
+([connecting](connecting.md#https-json-and-xml)).
+
+## The KMIP version
+
+A request the agreed version does not define is refused before it is sent
+(kind `INVALID_REQUEST`, `NotInVersion` true):
+`kmipkit: INVALID_REQUEST: Operation Deactivate does not exist in KMIP 2.1`,
+with its hint ([errors](errors.md#every-kind)).
+[Operations](operations.md) marks the operations that are not in all
+three; `client.Version()` says which one the connection speaks. A program
+for servers of several versions asks first:
+
+```go
+func deactivateIfThere(ctx context.Context, client *kmipkit.Client, key kmipkit.ID) error {
+	if client.Version() < kmipkit.Version30 {
+		return nil // Deactivate is KMIP 3.0's
+	}
+	_, err := client.Deactivate(ctx, &kmipkit.DeactivateRequest{UniqueIdentifier: key})
+	return err
+}
+```
+
+A `Version` is a number (`0x0201` for 2.1), so versions compare with `<`.
+A server that speaks none of the versions the client may use fails
+`Connect` with the kind `NO_COMMON_VERSION`: it is a KMIP 1.x server, which
+this library does not speak, or the client was limited with `Versions` to
+versions the server lacks. A server that does not answer *Discover
+Versions* is given one version, which asks nothing:
+`Versions: []kmipkit.Version{kmipkit.Version21}`
+([connecting](connecting.md#the-kmip-version)).
+
+## The server refuses
+
+The kind is `SERVER`: the request arrived, was understood and was refused.
+In parentheses is KMIP's *Result Reason* (`failure.ResultReason`); after
+it, the server's own message, in the server's words. Two of them as they
+read are in [errors](errors.md#what-the-server-said). What each reason
+usually means is in the
+[Rust troubleshooting](../rust/troubleshooting.md#the-server-refuses),
+which is the same for every language.
+
+## The pool has no free connection
+
+<!-- go-error: pool -->
+```text
+error: kmipkit: POOL_TIMEOUT: no connection of the pool was free after 200ms
+hint: every connection was in use: make the pool larger, wait longer (`Options.PoolWait`), or give clients back sooner.
+```
+
+This happens only when `PoolWait` was set: by default `Pool.Acquire` waits
+for as long as it takes. A client goes back to the pool when it is closed,
+so the usual cause is a client held across work that does not use it, or
+taken without `defer client.Close()`.
+
+## A goroutine waits for ever
+
+| What is seen | Why | What to do |
+|---|---|---|
+| Cancelling the context does not stop a request of a `Client` or a `Pool` | The goroutine is in C ([what a context does](concurrency.md#what-a-context-does)). | Bound the wait with `Options.Timeout`, or use the `AsyncPool`. |
+| `Pool.Acquire` ignores the context's deadline | It waits in C; only `PoolWait` bounds it. | Set `PoolWait`, or put a semaphore in front of the pool ([what blocks in C](concurrency.md#what-blocks-in-c)). |
+| `Close` of a client, a listener or a connection does not return | It waits for the call another goroutine is making with it. | The same; for a listener, [stopping](server-requests.md#stopping). |
+| Thousands of OS threads, `runtime: program exceeds 10000-thread limit` | Each goroutine waiting in C holds a thread. | A semaphore the size of the pool, or the `AsyncPool` ([what blocks in C](concurrency.md#what-blocks-in-c)). |
+| `client.Serve(...)` returns with the kind `TIMEOUT` | The server sent nothing for as long as the timeout. | `Timeout: -1` on that client ([answering the server](server-requests.md#on-the-clients-own-connection)). |
+
+A goroutine dump (`SIGQUIT`, or `runtime/pprof`'s `goroutine` profile with
+`debug=2`) shows a goroutine waiting in C as `[syscall]`, with a
+`_Cfunc_kmip_...` function of the package on its stack.
+
+## The program crashes
+
+A fault in C ends the process: Go prints `fatal error: unexpected signal
+during runtime execution` and `[signal SIGSEGV: segmentation violation
+...]`, then the goroutines' stacks. `recover` cannot catch it
+([C code in a Go program](safety.md#c-code-in-a-go-program)). None has
+been seen with the binding. With `GOTRACEBACK=crash` the runtime also
+prints its own frames and, where the system allows it (`ulimit -c
+unlimited`), leaves a core dump for `gdb`.
+
+A panic of the Rust library is not a crash: it becomes an error of the
+kind `INTERNAL`.
+
+## What to send in a report
+
+The issue tracker of the repository is where to report. Say:
+
+- The version of the native library, `kmipkit.LibraryVersion()`, and the
+  commit the package and the library were built from (the pseudo-version
+  in `go.mod`, or `git rev-parse HEAD` in the clone).
+- `go version`, `go env CGO_ENABLED CC`, the system and processor, and the
+  OpenSSL the library loaded (`openssl version` on the machine).
+- The server, its version, and the KMIP version of the connection
+  (`client.Version()`).
+- The error with its kind, message and hint (`err.Error()` and
+  `failure.Hint`).
+- A trace of the exchange ([diagnostics](diagnostics.md#a-trace-of-every-exchange)).
+  A trace never shows key material, but it has identifiers, names and the
+  server's messages: read it before posting it.
+- For a crash, what Go printed, all of it.
+- For `INTERNAL` (`the library panicked: this is a defect, report it`), the
+  request that caused it, as `client.PreviewRequest(request, nil)` prints
+  it.
+
+Security problems are not reported in the open: [SECURITY.md](../../SECURITY.md)
+says how.

@@ -1,0 +1,236 @@
+# Batches and asynchronous operations
+
+Part of the [Go guide](../go.md). Two things KMIP calls by names that mean
+something else in Go: a *batch* is several requests in one message, and an
+*asynchronous operation* is one the server performs later. Neither is about
+goroutines or channels; those are in
+[goroutines, pools and contexts](concurrency.md).
+
+## Several requests in one message
+
+The program is
+[`examples/batch`](../../bindings/go/examples/batch/main.go):
+
+<!-- go-example: bindings/go/examples/batch/main.go -->
+```go
+// Send several requests in one message: a batch.
+//
+// The server performs the requests of a batch in order and answers them
+// all in one message. A request may leave out the object it acts on: the
+// server then uses the object of the request before it (the ID
+// Placeholder), so a key can be created and read, or created and
+// activated, without a round trip in between.
+//
+//	go run ./examples/batch
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	kmipkit "github.com/NeverWe1come/KMIPKit-Final/bindings/go"
+	"github.com/NeverWe1come/KMIPKit-Final/bindings/go/examples/internal/common"
+)
+
+func example(ctx context.Context, client *kmipkit.Client) error {
+	// 1. Two requests, one message. Each is added with the response it is
+	//    to fill, and gives a receipt to ask for its result. The second
+	//    names no object but the ID Placeholder: it acts on the one the
+	//    first made.
+	batch := kmipkit.NewBatch()
+	var created kmipkit.CreateResponse
+	var fetched kmipkit.GetResponse
+	create := batch.Add(&kmipkit.CreateRequest{
+		ObjectType: kmipkit.ObjectTypeSymmetricKey,
+		Attributes: kmipkit.NewAttributes().
+			Add(kmipkit.Enumeration(kmipkit.TagCryptographicAlgorithm, kmipkit.CryptographicAlgorithmAES)).
+			AddInteger(kmipkit.TagCryptographicLength, 256).
+			AddName(common.UniqueName("batch"), kmipkit.NameTypeUninterpretedTextString).
+			Add(kmipkit.Mask(kmipkit.TagCryptographicUsageMask,
+				kmipkit.CryptographicUsageMaskEncrypt|kmipkit.CryptographicUsageMaskDecrypt)),
+	}, &created)
+	get := batch.Add(&kmipkit.GetRequest{
+		UniqueIdentifier: kmipkit.PlaceholderID(kmipkit.UniqueIdentifierIDPlaceholder),
+	}, &fetched)
+	results, err := client.SendBatch(ctx, batch)
+	if err != nil {
+		return err
+	}
+	if err := results.Err(create); err != nil {
+		return err
+	}
+	key := created.UniqueIdentifier
+	if err := results.Err(get); err != nil {
+		common.Retire(ctx, client, key.Text)
+		return err
+	}
+	defer fetched.Wipe()
+	bytes, err := kmipkit.ObjectKeyBytes(fetched.Object, client.Version())
+	if err != nil {
+		common.Retire(ctx, client, key.Text)
+		return err
+	}
+	defer bytes.Wipe()
+	fmt.Printf("one message created %s and returned its %d bytes\n", key, len(bytes))
+
+	// 2. Each request has its own outcome. SendBatch fails only if the
+	//    message could not be exchanged; a request the server refuses is
+	//    an error of that request alone. By default the server stops at
+	//    the first failure; Continue asks it to go on.
+	batch = kmipkit.NewBatch()
+	batch.ErrorContinuation = kmipkit.BatchErrorContinuationOptionContinue
+	destroy := batch.Add(&kmipkit.DestroyRequest{UniqueIdentifier: key}, nil)
+	getAgain := batch.Add(&kmipkit.GetRequest{UniqueIdentifier: key}, nil)
+	results, err = client.SendBatch(ctx, batch)
+	if err != nil {
+		common.Retire(ctx, client, key.Text)
+		return err
+	}
+	fmt.Println("destroy:", outcome(results.Err(destroy)))
+	fmt.Println("get after destroy:", outcome(results.Err(getAgain)))
+	// The key must be gone whatever the second request said.
+	return results.Err(destroy)
+}
+
+// outcome is what became of one request of a batch.
+func outcome(err error) string {
+	var failure *kmipkit.Error
+	switch {
+	case err == nil:
+		return "done"
+	case errors.As(err, &failure):
+		return "refused (" + failure.Message + ")"
+	}
+	return "refused (" + err.Error() + ")"
+}
+
+func main() {
+	common.Run(example)
+}
+```
+
+Against the test server of the repository, with the variables of
+[the first request](../go.md#the-first-request) and `go run
+./examples/batch`, it prints:
+
+<!-- go-output: batch -->
+```text
+one message created fake-1 and returned its 32 bytes
+destroy: done
+get after destroy: refused (the server answered Operation Failed (Item Not Found): no object fake-1)
+```
+
+- **`kmipkit.NewBatch()`** makes an empty batch: Go values only, read when
+  it is sent. It can be sent again, through any client, and is for one
+  goroutine at a time.
+- **`batch.Add(request, response)`** adds a request with the response it is
+  to fill (`nil` when only success matters, as for the *Destroy* above), and
+  returns a `Receipt`. The response must be of the request's operation.
+  `batch.Len()` is how many it has; printing a batch names its operations
+  and nothing of what they hold.
+- **`kmipkit.PlaceholderID(kmipkit.UniqueIdentifierIDPlaceholder)`** is the
+  *ID Placeholder*: the object of the last request of the batch that had
+  one. The server keeps it; the client never sees the identifier in
+  between. Other values of `UniqueIdentifier` name other objects the
+  server remembers, and `kmipkit.IndexID(n)` is the nth identifier of the
+  batch.
+- **Data, too.** `kmipkit.DataOutputOf(kmipkit.DataEncrypt)` in place of
+  `DataBytes` is the output of an earlier *Encrypt* of the batch, and
+  `kmipkit.DataIndex(n)` the data of the request at position `n`.
+- **`client.SendBatch(ctx, batch)`** sends it and waits, as any request.
+  A request the connection's KMIP version does not have is refused before
+  anything is sent: `SendBatch` returns the error.
+
+### Each request has its own outcome
+
+`SendBatch` returns an error only if the message could not be exchanged or
+the answer is not valid KMIP. A request the server refuses does not: its
+error is what `results.Err(receipt)` returns for that request, the same
+`*Error` it would have been alone.
+
+| `results.Err(receipt)` | Meaning |
+|---|---|
+| `nil` | The server performed it, and its response was filled. |
+| an `*Error` of the kind `StatusServer` | The server refused or failed this request. |
+| one of the kind `StatusNotPerformed` | The server never got to it: an earlier request failed and the batch stopped there. |
+| one of the kind `StatusPending` | The server will perform it later ([below](#a-server-that-answers-later)). |
+
+What the server does with the rest of a batch when a request fails is
+`batch.ErrorContinuation`: `BatchErrorContinuationOptionStop` is what
+happens when nothing is said, `BatchErrorContinuationOptionContinue` goes
+on with the next request, `BatchErrorContinuationOptionUndo` asks the
+server to undo those already performed, where it can.
+
+### What to know
+
+- **Retries.** After a lost connection a batch is sent again only if every
+  request in it only reads
+  ([connections.md](../connections.md#what-is-sent-again-and-what-is-not)).
+- **Credentials** of the client are sent with the batch as with any
+  request.
+- **`CallOptions` do not go into a batch.** `batch.Add` takes the request
+  alone; `batch.Asynchronous` says for the whole batch whether the server
+  may answer later.
+- **The raw message.** `results.Raw(kmipkit.EncodingTTLV)` (or JSON, XML)
+  is the response message as it arrived, readable even when no request
+  succeeded; `results.Wipe()` erases it. `results.Len()` is how many
+  requests there were, and printing the results says how many failed,
+  never what they held.
+- **JSON and one server.** Cosmian KMS 5.30.0 does not read the
+  placeholder in JSON unless the client writes enumerations in hexadecimal
+  ([interop.md](../interop.md)). In TTLV it does.
+- **Pools.** A `Pool` has no `SendBatch`: `Acquire` a client and send the
+  batch with it. An `AsyncPool` has `SendBatch` and `GoBatch`
+  ([the asynchronous pool](concurrency.md#the-asynchronous-pool)).
+
+## A server that answers later
+
+A server may take a request and perform it later. It does so only when the
+request lets it, with [`CallOptions`](requests.md#more-than-the-fields-calloptions):
+
+```go
+func createLater(ctx context.Context, client *kmipkit.Client, request *kmipkit.CreateRequest) ([]*kmipkit.Item, error) {
+	var created kmipkit.CreateResponse
+	err := client.SendWith(ctx, request, &created,
+		&kmipkit.CallOptions{Asynchronous: kmipkit.AsynchronousIndicatorOptional})
+	var pending *kmipkit.Error
+	switch {
+	case err == nil: // the server answered at once
+		return []*kmipkit.Item{kmipkit.TextString(kmipkit.TagUniqueIdentifier, created.UniqueIdentifier.Text)}, nil
+	case !errors.As(err, &pending) || pending.Kind != kmipkit.StatusPending:
+		return nil, err
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(time.Second):
+		}
+		// The answer to Poll is that of the operation polled, as items.
+		polled, err := client.Poll(ctx, &kmipkit.PollRequest{
+			AsynchronousCorrelationValue: pending.CorrelationValue})
+		if err == nil {
+			return polled.Fields, nil
+		}
+		if !errors.Is(err, kmipkit.StatusPending) {
+			return nil, err
+		}
+	}
+}
+```
+
+| `CallOptions.Asynchronous` | The server |
+|---|---|
+| `0`, or `AsynchronousIndicatorProhibited` | must answer now. |
+| `AsynchronousIndicatorOptional` | may answer *Operation Pending*: the call returns an `*Error` of the kind `StatusPending`, with the *Asynchronous Correlation Value* in `CorrelationValue`. |
+| `AsynchronousIndicatorMandatory` | must perform it asynchronously. |
+
+With the correlation value: `client.Poll` asks for the result,
+`client.Cancel` asks the server to stop, and, from KMIP 2.1,
+`client.Process` asks it to start without waiting and
+`client.QueryAsynchronousRequests` lists what is pending.
+
+`StatusPending` is the one kind of error that is not a failure. Waiting
+between polls is the program's; the loop above waits with the context, so
+cancelling it stops the polling.

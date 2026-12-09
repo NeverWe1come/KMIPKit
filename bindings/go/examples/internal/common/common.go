@@ -61,7 +61,7 @@ func PrintError(err error) {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return
 	}
-	fmt.Fprintf(os.Stderr, "error (%s): %s\n", failure.Kind, failure.Message)
+	fmt.Fprintf(os.Stderr, "error (%s): %s\n", failure.Kind.String(), failure.Message)
 	if failure.ResultReason != 0 {
 		fmt.Fprintf(os.Stderr, "result reason: %s\n", failure.ResultReason)
 	}

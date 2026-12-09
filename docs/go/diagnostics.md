@@ -1,0 +1,238 @@
+# Diagnostics
+
+Part of the [Go guide](../go.md). How to find out why something does not
+work: the five tools of [diagnostics.md](../diagnostics.md), which are the
+same in every language, as Go spells them. The program that uses them all
+is [`examples/diagnostics`](../../bindings/go/examples/diagnostics/main.go).
+
+| To find out | In Go |
+|---|---|
+| What sort of failure it is, and what to do | `failure.Kind`: [errors](errors.md#every-kind) |
+| What may fix it | `failure.Hint`: [below](#the-errors-hint) |
+| Whether a request is valid, and what would be sent, without a server | `client.ValidateRequest(request, nil)`, `client.PreviewRequest(request, nil)`: [below](#checking-and-seeing-a-request-before-sending-it) |
+| What was sent and what came back | `Options.Trace`: [below](#a-trace-of-every-exchange) |
+| The exact bytes the server sent | `response.RawTTLV`: [below](#the-message-as-it-arrived) |
+
+The failures met first, with what each looks like, are in
+[troubleshooting](troubleshooting.md).
+
+## The error's hint
+
+```go
+func printFailure(err error) {
+	fmt.Fprintln(os.Stderr, "error:", err)
+	var failure *kmipkit.Error
+	if errors.As(err, &failure) && failure.Hint != "" {
+		fmt.Fprintln(os.Stderr, "hint:", failure.Hint)
+	}
+}
+```
+
+The hint is advice for whoever writes or runs the program, `""` when there
+is nothing to add. The library writes it once for every language; the
+binding puts Go's names in it (`Client.Locate`, `Options.CAFile`) in place
+of the C ABI's. It is not part of `Error()`, and its words may change
+between versions: print it, do not match on it
+([errors](errors.md#hints-and-the-names-in-them)).
+
+## Checking and seeing a request before sending it
+
+```go
+func checkThenCreate(ctx context.Context, client *kmipkit.Client) (*kmipkit.CreateResponse, error) {
+	create := &kmipkit.CreateRequest{
+		ObjectType: kmipkit.ObjectTypeSymmetricKey,
+		Attributes: kmipkit.NewAttributes().
+			Add(kmipkit.Enumeration(kmipkit.TagCryptographicAlgorithm, kmipkit.CryptographicAlgorithmAES)).
+			AddInteger(kmipkit.TagCryptographicLength, 256).
+			AddName("backups", kmipkit.NameTypeUninterpretedTextString),
+	}
+	// The error sending would return before anything left, if any.
+	if err := client.ValidateRequest(create, nil); err != nil {
+		return nil, err
+	}
+	// The message, as it would travel.
+	preview, err := client.PreviewRequest(create, nil)
+	if err != nil {
+		return nil, err
+	}
+	fmt.Println(preview)
+	return client.Create(ctx, create)
+}
+```
+
+The preview `examples/diagnostics` printed against the test server:
+
+```text
+RequestMessage
+  RequestHeader
+    ProtocolVersion
+      ProtocolVersionMajor: 2
+      ProtocolVersionMinor: 1
+    BatchCount: 1
+  BatchItem
+    Operation: Create
+    RequestPayload
+      ObjectType: SymmetricKey
+      Attributes
+        CryptographicAlgorithm: AES
+        CryptographicLength: 256
+        Name
+          NameValue: kmipkit-example-diagnostics-52516
+          NameType: UninterpretedTextString
+        CryptographicUsageMask: Encrypt
+```
+
+Neither sends anything, but both need a connected client: what is valid
+depends on the KMIP version the connection agreed on. `ValidateRequest`
+returns the error that sending would return before anything left: the kind
+`StatusInvalidRequest` for what the version does not have (with
+`NotInVersion`), or for what the declared product lacks;
+`StatusInvalidArgument` for a field the operation requires that was not
+given. On a KMIP 2.1 connection, a *Get* by name (KMIP 3.0's `NameID`)
+gives:
+
+```text
+kmipkit: INVALID_REQUEST: a Name Reference does not exist in KMIP 2.1
+```
+
+What it checks, and what it does not (what a particular server supports),
+is in
+[diagnostics.md](../diagnostics.md#2-checking-and-seeing-a-request-before-sending-it).
+
+Both take `*CallOptions` as a second argument (`nil` for none), and
+`AsyncPool` has both too. The preview is the whole message as text,
+credentials included, without its secrets
+([what a trace never shows](../diagnostics.md#what-a-trace-never-shows)).
+
+## A trace of every exchange
+
+```go
+func traced(options kmipkit.Options) (*kmipkit.Client, error) {
+	logger := slog.Default()
+	options.Trace = func(event kmipkit.Event) {
+		logger.Debug(event.Text, "kind", event.Kind)
+	}
+	return kmipkit.Connect(&options)
+}
+```
+
+The function is given an `Event` each time something happens.
+`event.Text` is what to log: its first line says what happened, and the
+message sent or received follows on the next lines. From
+`examples/diagnostics`, which writes every `Text` to standard error:
+
+```text
+kmip: request
+RequestMessage
+  RequestHeader
+    ProtocolVersion
+      ProtocolVersionMajor: 2
+      ProtocolVersionMinor: 1
+    BatchCount: 1
+  BatchItem
+    Operation: Get
+    RequestPayload
+      UniqueIdentifier: there is no such object
+
+kmip: response after 239.678µs
+ResponseMessage
+  ...
+    ResultStatus: OperationFailed
+    ResultReason: ItemNotFound
+    ResultMessage: no object there is no such object
+
+kmip: failed: the server answered Operation Failed (Item Not Found): no object there is no such object
+kmip: hint: no object has that identifier for this client: `Client.Locate` finds objects by name or other attributes.
+```
+
+and the response to a *Get* that worked, with the key replaced by its size:
+
+```text
+      SymmetricKey
+        KeyBlock
+          KeyFormatType: Raw
+          KeyValue
+            KeyMaterial: (32 bytes, hidden)
+          CryptographicAlgorithm: AES
+          CryptographicLength: 256
+```
+
+| `event.Kind` | When | Also in the `Event` |
+|---|---|---|
+| `EventRequest` | A request message is sent. | `Message`: the message alone. |
+| `EventResponse` | A response message arrived. | `Message`; `Elapsed`, how long the server took. |
+| `EventReconnecting` | The connection is opened again. | `Host`, `Port`. |
+| `EventRetrying` | A request is sent again ([what is](../connections.md#what-is-sent-again-and-what-is-not)). | `Attempt`, `Attempts`, `Error`. |
+| `EventFailed` | A request failed. | `Error`, `Hint`. |
+
+An event of a newer native library that this package does not know has a
+`Kind` of its own number; its `Text` still says what.
+
+- **No logging package.** The library writes nothing anywhere by itself;
+  the trace is how it tells. Send `event.Text` to `log/slog`, `log`, zap
+  or zerolog from the function: the package depends on none of them.
+- **Where it runs.** On the goroutine that called the client, inside the
+  call. The clients of a `Pool` each call it, perhaps at the same time. The
+  trace of an `AsyncPool` runs on the pool's thread, which every answer of
+  the pool waits for: keep it quick
+  ([which goroutine](concurrency.md#which-goroutine-runs-your-functions)).
+- **What it may do.** It cannot use the client it traces; a panic in it is
+  recovered and dropped and the request goes on
+  ([safety](safety.md#functions-the-library-calls)).
+- **Changing it.** `client.SetTrace(function)` replaces it on a client that
+  is connected, and `client.SetTrace(nil)` removes it. On a client lent by
+  a `Pool` that lasts until the client is given back.
+- **Secrets.** Every Byte String and Big Integer is shown as its size, and
+  passwords are hidden. Identifiers, names and the server's messages are
+  shown ([what a trace never shows](../diagnostics.md#what-a-trace-never-shows)).
+
+`examples/diagnostics` always traces, to standard error; the other
+examples trace when `KMIP_TRACE` is set to anything
+(`examples/internal/common`).
+
+## The message as it arrived
+
+```go
+func rawSize(ctx context.Context, client *kmipkit.Client, key kmipkit.ID) (int, error) {
+	got, err := client.Get(ctx, &kmipkit.GetRequest{UniqueIdentifier: key})
+	if err != nil {
+		return 0, err
+	}
+	defer got.Wipe() // the raw message holds the key: erase it with the rest
+	// RawTTLV, RawJSON or RawXML: the one of the connection's encoding.
+	return len(got.RawTTLV), nil
+}
+```
+
+Every response, and `BatchResults` (`results.Raw(encoding)`), keeps the
+message it was read from, byte for byte, in the one of the three that is
+the connection's encoding; the other two are `nil`. Unlike the trace, it
+has everything in it, the key of a *Get* included. It is a `Secret`, so it
+prints as `<redacted>`; `Wipe` erases it ([secrets](safety.md#secrets)).
+Do not log `[]byte(got.RawTTLV)`.
+
+To read such a message, `kmipkit.Decode(kmipkit.EncodingTTLV, raw)` turns
+it into an `*Item`, and printing that gives the same text as the trace,
+secrets hidden. For a response the library refuses to read, the trace has
+already shown it: a message is traced before it is interpreted, and
+`client.SendRaw` returns the payload unread
+([requests](requests.md#a-response-the-library-will-not-read)).
+
+## Without a server
+
+These need no connection at all:
+
+```go
+func withoutAServer() {
+	fmt.Println(kmipkit.LibraryVersion())          // the native library linked: 0.1.0
+	fmt.Println(kmipkit.TagCryptographicLength)     // Cryptographic Length
+	fmt.Println(kmipkit.StatePreActive)             // Pre-Active
+	name, _ := kmipkit.ValueName(kmipkit.TagState, 2) // the same from numbers: Active
+	fmt.Println(name)
+	fmt.Println(kmipkit.TagUniqueIdentifier.InVersion(kmipkit.Version20)) // true
+}
+```
+
+`kmipkit.LibraryVersion()` is the first thing to print in a start-up log
+line or a bug report: it says which native library the program was linked
+with ([troubleshooting](troubleshooting.md#what-to-send-in-a-report)).

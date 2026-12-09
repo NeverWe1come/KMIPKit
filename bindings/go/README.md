@@ -34,18 +34,30 @@ The guide is [`docs/go.md`](../../docs/go.md); the examples, one program
 per task, are in [`examples`](examples/README.md); `go doc` has the
 reference of every type and function.
 
-## Building
+## Installing
 
-The package needs the C library `kmipkit_c` and its header, built from this
-repository, and finds them with pkg-config (`kmipkit.pc`), or with the build
-tag `kmipkit_manual` and `CGO_CFLAGS`/`CGO_LDFLAGS`
-([`docs/go.md`](../../docs/go.md#building-and-linking)). A C compiler is
-needed, as for any cgo package.
+Two parts: the Go package, which `go get` fetches, and the native library
+`kmipkit_c`, which is built from a clone of the repository (Rust 1.94 and
+OpenSSL 3 with its headers) and found with pkg-config (`kmipkit.pc`), or
+with the build tag `kmipkit_manual` and `CGO_CFLAGS`/`CGO_LDFLAGS`. A C
+compiler is needed, as for any cgo package: without one cgo is off and
+every name of the package is undefined.
 
 ```bash
-make -C crates/kmipkit-ffi install PREFIX=/usr/local   # the library and kmipkit.pc
+git clone https://github.com/NeverWe1come/KMIPKit-Final
+make -C KMIPKit-Final/crates/kmipkit-ffi install PREFIX=$HOME/.local   # the library and kmipkit.pc
+export PKG_CONFIG_PATH=$HOME/.local/lib/pkgconfig
+export LD_LIBRARY_PATH=$HOME/.local/lib                                  # Linux; not needed on macOS
 go get github.com/NeverWe1come/KMIPKit-Final/bindings/go
 ```
+
+No version is tagged: `go get` resolves a pseudo-version of the default
+branch. It works through the default module proxy; fetching from Git
+itself (`GOPROXY=direct`, a private proxy) needs a Go that reads SHA-256
+repositories (1.27 does, 1.24 does not), or a clone and a `replace`. All
+of it, with Windows, the build tags, static linking, cross-compiling and
+the race detector, is in
+[installing and building](../../docs/go/install.md).
 
 ## Developing
 
@@ -67,7 +79,8 @@ workspace's `crates/kmipkit-test-server`, which they build with cargo.
 
 ## Versions
 
-The module is released with tags `bindings/go/vX.Y.Z` (a module in a
-subdirectory of the repository), following the library: `v0.1.0` is
-KMIPKit 0.1.0. It is not published yet. Apache-2.0, by the KMIPKit
+A release of the module would be a tag `bindings/go/vX.Y.Z` (a module in
+a subdirectory of the repository), following the library: `v0.1.0` would
+be KMIPKit 0.1.0. There is none yet, and no promise of compatibility
+before one ([stability](../../docs/go/stability.md)). Apache-2.0, by the KMIPKit
 contributors ([`LICENSE`](LICENSE)).

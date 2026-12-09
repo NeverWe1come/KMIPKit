@@ -1,7 +1,7 @@
 name: Python
 
 # The Python package (bindings/python) and the battery written with it
-# (verifications/python). docs/python.md says how they are made and tested.
+# (verifications/python). docs/python/internals.md says how they are made and tested.
 
 on:
   push:

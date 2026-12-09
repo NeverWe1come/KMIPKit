@@ -67,7 +67,7 @@ func example(ctx context.Context, client *kmipkit.Client) error {
 		if refusal.Hint != "" {
 			fmt.Printf("hint: %s\n", refusal.Hint)
 		}
-		fmt.Printf("kind: %s\n", refusal.Kind)
+		fmt.Printf("kind: %s\n", refusal.Kind.String())
 		// errors.Is compares the kind.
 		if errors.Is(err, kmipkit.StatusServer) {
 			fmt.Printf("result reason: %s\n", refusal.ResultReason)

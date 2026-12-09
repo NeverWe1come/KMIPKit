@@ -1,0 +1,359 @@
+# Requests, responses, attributes and items
+
+Part of the [Go guide](../go.md). How a request is built and a response
+read, for every operation alike; how the attributes of an object are
+written; and how any structure of KMIP is built when a request needs one.
+
+## The pieces
+
+| Type | What it is | Ended with |
+|---|---|---|
+| `*Client` | A connection to a server. Goroutines may share it; they take turns. | `Close` |
+| `*Pool` | Connections shared by goroutines that send at the same time. | `Close` |
+| `*AsyncPool` | Connections for requests that do not hold a thread each. | `Close` |
+| `*CreateRequest`, `*GetRequest`... | The request of an operation: a struct with its fields. | nothing: Go memory |
+| `*CreateResponse`, `*GetResponse`... | The response of an operation. | nothing (`Wipe` to erase secrets) |
+| `*Attributes` | A list of attributes. | nothing |
+| `*Item` | An item of a message: a value with its tag, or a structure of items. | nothing |
+| `*Batch`, `*BatchResults` | Several operations in one message, and their results ([batches](batches.md)). | nothing |
+| `*Listener`, `*Connection` | Where servers connect to, and one that did ([answering the server](server-requests.md)). | `Close` |
+| `*Error` | The details of a failure ([errors](errors.md)). | nothing |
+
+Everything that is not a connection or a thread is Go memory: requests,
+responses, items, attributes and batches are converted to C for the length
+of a call, and the C copies are erased and freed before it returns.
+
+## The fields of an operation
+
+One request struct and one response struct per operation, named after it:
+`CreateRequest` and `CreateResponse`, `ReKeyKeyPairRequest` and
+`ReKeyKeyPairResponse`. Their fields are the fields the specification gives
+the operation, in its order, with its names in Go's case, and `go doc` shows
+the documentation of each:
+
+```bash
+go doc github.com/NeverWe1come/KMIPKit-Final/bindings/go.EncryptRequest
+```
+
+What each kind of field of KMIP is in Go:
+
+| In the specification | In Go | Absent |
+|---|---|---|
+| Unique Identifier | `kmipkit.ID`: `TextID("...")`; in a batch `IndexID(n)`, `PlaceholderID(...)`; in KMIP 3.0 `NameID(...)`, `ReferenceID(...)` | the zero `ID` |
+| Data of a cryptographic operation | `kmipkit.OperationData`: `DataBytes(b)`; in a batch `DataIndex(n)`, `DataOutputOf(...)` | the zero value |
+| Byte String | `[]byte`; `kmipkit.Secret` if it may be secret | `nil` |
+| Text String | `string`; `*string` if optional | `""` / `nil` |
+| Integer, Long Integer, Interval, Boolean | `int32`, `int64`, `uint32`, `bool`; a pointer if optional | `nil` |
+| Date Time | `int64`, seconds since 1970; a pointer if optional | `nil` |
+| Enumeration | its type (`kmipkit.ObjectType`) | `0` |
+| Mask | its type (`kmipkit.CryptographicUsageMask`); a pointer if optional | `nil` |
+| Attributes | `*kmipkit.Attributes` | `nil` |
+| Any other structure (Cryptographic Parameters, a managed object, a credential...) | `*kmipkit.Item`, of the tag the field's documentation names | `nil` |
+| A list of any of these | a slice | `nil` |
+
+The zero value of a field is "not sent": a request has only the fields it
+sets. A field the specification requires and the program left out is
+refused before anything is sent, with `StatusInvalidRequest`.
+
+What a request holds is read when it is sent; the request can be changed
+and sent again, and the library keeps nothing of it. What a response holds
+is Go memory: it stays valid after the client is closed, and is the
+caller's to keep, change or erase.
+
+An optional value is given through a pointer. The package has no helper
+for it; a function of your own of one line does it:
+
+```go
+func ptr[T any](value T) *T { return &value }
+
+func firstTen(ctx context.Context, client *kmipkit.Client) (*kmipkit.LocateResponse, error) {
+	return client.Locate(ctx, &kmipkit.LocateRequest{
+		MaximumItems: ptr(int32(10)),
+		Attributes: kmipkit.NewAttributes().
+			Add(kmipkit.Enumeration(kmipkit.TagObjectType, kmipkit.ObjectTypeSymmetricKey)),
+	})
+}
+```
+
+### Identifiers
+
+A *Unique Identifier* is almost always the text the server returned:
+`created.UniqueIdentifier` is a `kmipkit.ID` whose `Text` is that text, and
+which prints as it. It is given back as it is, or built from a string kept
+elsewhere:
+
+```go
+func activateBoth(ctx context.Context, client *kmipkit.Client, created *kmipkit.CreateResponse, stored string) error {
+	if _, err := client.Activate(ctx, &kmipkit.ActivateRequest{UniqueIdentifier: created.UniqueIdentifier}); err != nil {
+		return err
+	}
+	_, err := client.Activate(ctx, &kmipkit.ActivateRequest{UniqueIdentifier: kmipkit.TextID(stored)})
+	return err
+}
+```
+
+The other forms:
+
+| | Means | KMIP |
+|---|---|---|
+| `kmipkit.TextID("7c2e...")` | The object with that identifier. | all |
+| `kmipkit.PlaceholderID(kmipkit.UniqueIdentifierIDPlaceholder)` | The object of the previous request of the batch ([batches](batches.md)). Other values of `UniqueIdentifier` name other objects the server remembers. | all |
+| `kmipkit.IndexID(n)` | The nth identifier of the batch. | all |
+| `kmipkit.ReferenceID(text)` | An object by a *Reference*. | 3.0 |
+| `kmipkit.NameID(text)` | An object by its *Name*. | 3.0 |
+
+A form the connection's version does not have is refused before anything
+is sent. `ID.Kind` says which form
+an `ID` is (`IDText`, `IDReference`, `IDName`, `IDPlaceholder`,
+`IDIndex`, of the type `IDKind`), and `ID.IsZero` whether there is one at
+all.
+
+The *Data* of a cryptographic operation has the same shape:
+`kmipkit.DataBytes(b)` is the bytes, and `DataIndex` and `DataOutputOf`
+(whose `Kind`, a `DataKind`, is `DataKindIndex` and `DataKindOutputOf`;
+`DataKindBytes` otherwise) take what an earlier request of the batch produced.
+
+### What every response has
+
+Every response embeds `kmipkit.ResponseInfo`:
+
+| Field | What it holds |
+|---|---|
+| `RawTTLV`, `RawJSON`, `RawXML` | The whole response message as it arrived: one of the three, in the encoding of the connection; the other two `nil`. A `Secret`: it may hold a key. |
+| `Extensions` | The fields of the response with a vendor's tag ([vendors](vendors.md)). |
+| `UnreadAttributes` | The attributes the library could not read, when told to keep them (`Options.UnreadableAttributes`). |
+
+`Wipe`, which every request and response has, overwrites with zeros the
+secrets the value holds, `ResponseInfo` included.
+
+## Attributes
+
+```go
+func attributesOfAKey(name string) *kmipkit.Attributes {
+	return kmipkit.NewAttributes().
+		Add(kmipkit.Enumeration(kmipkit.TagCryptographicAlgorithm, kmipkit.CryptographicAlgorithmAES)).
+		AddInteger(kmipkit.TagCryptographicLength, 256).
+		AddName(name, kmipkit.NameTypeUninterpretedTextString).
+		Add(kmipkit.Mask(kmipkit.TagCryptographicUsageMask,
+			kmipkit.CryptographicUsageMaskEncrypt|kmipkit.CryptographicUsageMaskDecrypt)).
+		AddDateTime(kmipkit.TagActivationDate, time.Now().Add(time.Hour))
+}
+```
+
+`NewAttributes` is an empty list; each method adds one attribute and returns
+the list, so that the calls chain. The tag says which attribute, the
+method (or the function that builds the item) which type its value has:
+
+| Method | Adds | For |
+|---|---|---|
+| `Add(items...)` | any item: `Enumeration(...)`, `Mask(...)`, a `Structure(...)` | everything, typed constants included |
+| `AddInteger`, `AddLongInteger` | an Integer, a Long Integer | *Cryptographic Length* |
+| `AddEnumeration` | an Enumeration from a `uint32` | values without a typed constant |
+| `AddMask` | a mask from a `uint32` | the same, for masks |
+| `AddBoolean` | a Boolean | *Sensitive*, *Extractable* |
+| `AddText` | a Text String | *Object Group*, *Contact Information* |
+| `AddBytes` | a Byte String | |
+| `AddDateTime`, `AddInterval` | a Date Time, an Interval in seconds | *Activation Date*, *Lease Time* |
+| `AddName(name, type)` | the *Name* attribute | written as the connection's version writes a Name: a structure in 2.x, a text in 3.0 |
+| `AddRaw(item)` | any item, sent unchecked | what a server reads its own way |
+
+The library checks each attribute against the specification when the
+request is sent: its type, and whether the version of KMIP in use has it.
+`AddRaw` skips that check, for a server that wants something KMIP does not
+say; the standard way is `Add`.
+
+Reading: `Get(tag)` is the first attribute with the tag (an `*Item`, or
+`nil`), `All(tag)` every one (every attribute with tag `0`), `Name()` the
+text of the first name whatever the version wrote it as, `At(n)` and
+`Len()` the list. `Len` of a `nil` list is 0, so a response's optional
+`Attributes` can be read without a check:
+
+```go
+func stateOf(ctx context.Context, client *kmipkit.Client, id kmipkit.ID) (kmipkit.State, error) {
+	read, err := client.GetAttributes(ctx, &kmipkit.GetAttributesRequest{
+		UniqueIdentifier:    id,
+		AttributeReferences: []*kmipkit.Item{kmipkit.Enumeration(kmipkit.TagAttributeReference, kmipkit.TagState)},
+	})
+	if err != nil {
+		return 0, err
+	}
+	state, ok := read.Attributes.Get(kmipkit.TagState).AsEnumeration()
+	if !ok {
+		return 0, errors.New("the server did not return the state")
+	}
+	return kmipkit.State(state), nil
+}
+```
+
+`String` describes the attributes one per line, as `Item.String` does, and
+`Wipe` overwrites what they hold.
+
+## Items: any structure of KMIP
+
+An `*Item` is a tag, a type and a value, or a tag and the items inside it.
+It is a plain struct (`Tag`, `Type`, `Number`, `Bool`, `Text`, `Bytes`,
+`Items`), built with the functions named after the types:
+
+```go
+func gcmParameters() *kmipkit.Item {
+	return kmipkit.Structure(kmipkit.TagCryptographicParameters,
+		kmipkit.Enumeration(kmipkit.TagBlockCipherMode, kmipkit.BlockCipherModeGCM),
+		kmipkit.Enumeration(kmipkit.TagCryptographicAlgorithm, kmipkit.CryptographicAlgorithmAES),
+		kmipkit.Integer(kmipkit.TagTagLength, 16))
+}
+```
+
+The items of a structure can be in any order: the library writes them in
+the order the specification gives them. `Add` appends items to a structure
+and returns it.
+
+| To build | Function | Its `Type` |
+|---|---|---|
+| a structure | `Structure(tag, items...)` | `ItemTypeStructure` |
+| an Integer, Long Integer, Big Integer | `Integer`, `LongInteger`, `BigInteger` (two's complement, big endian) | `ItemTypeInteger`... |
+| an Enumeration | `Enumeration(tag, value)`, with any typed constant | `ItemTypeEnumeration` |
+| a mask | `Mask(tag, bits)`: an Integer | `ItemTypeInteger` |
+| a Boolean, Text String, Byte String | `Boolean`, `TextString`, `ByteString` | |
+| a Date Time, Date Time Extended, Interval | `DateTime(tag, time.Time)`, `DateTimeExtended`, `Interval` | |
+| an Identifier, Reference, Name Reference (KMIP 3.0) | `Identifier`, `Reference`, `NameReference` | |
+| the identifier of an object inside a structure | `UniqueIdentifierItem(tag, id, client.Version())`: a Text String in 2.x, an Identifier in 3.0 | |
+
+`ItemType` names every type: `ItemTypeStructure`, `ItemTypeInteger`,
+`ItemTypeLongInteger`, `ItemTypeBigInteger`, `ItemTypeEnumeration`,
+`ItemTypeBoolean`, `ItemTypeTextString`, `ItemTypeByteString`,
+`ItemTypeDateTime`, `ItemTypeInterval`, `ItemTypeDateTimeExtended`,
+`ItemTypeIdentifier`, `ItemTypeReference`, `ItemTypeNameReference`. An
+*Attribute Reference* is an Enumeration whose value is the tag of the
+attribute: `Enumeration(kmipkit.TagAttributeReference, kmipkit.TagState)`.
+
+Reading one: `Child(tag)` is the first item with the tag directly inside,
+`Children(tag)` all of them, `Find(tag)` searches the whole tree; each is
+`nil` (or empty) when there is none, and a method of a `nil` item returns
+nothing, so a path reads in one line:
+
+```go
+func wrappingMethod(object *kmipkit.Item) (kmipkit.WrappingMethod, bool) {
+	value, ok := object.Child(kmipkit.TagKeyBlock).
+		Child(kmipkit.TagKeyWrappingData).
+		Child(kmipkit.TagWrappingMethod).AsEnumeration()
+	return kmipkit.WrappingMethod(value), ok
+}
+```
+
+`AsInteger`, `AsLongInteger`, `AsEnumeration`, `AsBoolean`, `AsText`,
+`AsBytes`, `AsDateTime`, `AsInterval` return the value and whether the item
+has that type. `Clone` is a deep copy; `Wipe` overwrites its bytes and
+those of every item inside with zeros.
+
+**Printing** an item gives the library's description of it, names instead
+of numbers, one item per line, and never the bytes of a byte string, a big
+integer or a password:
+
+```text
+CryptographicParameters
+  BlockCipherMode: GCM
+  CryptographicAlgorithm: AES
+  TagLength: 16
+```
+
+```text
+KeyMaterial: (32 bytes, hidden)
+```
+
+That is what `fmt` prints for an `Item` and an `*Item` with any verb
+(`%v`, `%+v`, `%#v`, `%s`, `%x`), and what `encoding/json` writes for one
+(as a string): an item that holds a key can go to a log. The description
+ends with a line feed.
+
+**Encoding.** `Encode(item, encoding)` writes an item in TTLV, JSON or XML
+(`EncodingTTLV`, `EncodingJSON`, `EncodingXML`), as the KMIP profiles
+define them, and `Decode(encoding, data)` reads one; `EncodeNaming` and
+`DecodeNaming` take a `*Naming` that says how a vendor's names are written
+([vendors](vendors.md#json-and-xml)). In JSON the structure above is:
+
+```text
+{"tag":"CryptographicParameters","value":[{"tag":"BlockCipherMode","type":"Enumeration","value":"GCM"},{"tag":"CryptographicAlgorithm","type":"Enumeration","value":"AES"},{"tag":"TagLength","type":"Integer","value":16}]}
+```
+
+`ObjectKeyBytes(object, version)` takes the key material out of a managed
+object (a *Symmetric Key*, a *Secret Data*, a key in PKCS #8...) that is not
+wrapped, as a `Secret`, whatever format the server sent it in.
+
+## Any request: Send
+
+The methods named after operations are `Send` with the response of the
+operation. `Send(ctx, request, response)` takes any request, and the
+response it is to fill (or `nil` when only success matters); `NewRequest`
+and `NewResponse` make an empty one of an `Operation`. That is the way for
+code that holds a request of any operation (a proxy, a replay, a test):
+
+```go
+func sendAny(ctx context.Context, client *kmipkit.Client, request kmipkit.Request) (kmipkit.Response, error) {
+	response := kmipkit.NewResponse(request.Op())
+	if err := client.Send(ctx, request, response); err != nil {
+		return nil, err
+	}
+	return response, nil
+}
+```
+
+`Request` and `Response` are interfaces that every request and response
+struct satisfies; `Op` is the operation, an `Operation` that prints as its
+name. A response of another operation than the request's is refused with
+`StatusInvalidArgument`, nothing sent.
+
+## More than the fields: CallOptions
+
+`SendWith(ctx, request, response, options)` sends with a
+`*kmipkit.CallOptions`:
+
+| Field | What it does |
+|---|---|
+| `Asynchronous` | The *Asynchronous Indicator*: whether the server may answer later ([batches](batches.md#a-server-that-answers-later)). |
+| `Extensions` | A vendor's fields, sent after those of the request ([vendors](vendors.md)). |
+| `ValuesAsGiven` | Sends enumeration values as the numbers given, without checking that the version in use defines them. For a server that accepts what KMIP does not say, and for testing servers. |
+
+`nil` options is `Send`. `ValidateRequest(request, options)` and
+`PreviewRequest(request, options)` take the same options
+([diagnostics](diagnostics.md#checking-and-seeing-a-request-before-sending-it)).
+
+## A response the library will not read
+
+A server that does not follow KMIP may answer something the response struct
+cannot hold, and the call fails with `StatusInvalidResponse`. `SendRaw`
+sends the request as always and returns the *Response Payload* as an item,
+unread:
+
+```go
+func whatTheServerSaid(ctx context.Context, client *kmipkit.Client, id string) error {
+	payload, err := client.SendRaw(ctx, &kmipkit.GetAttributesRequest{UniqueIdentifier: kmipkit.TextID(id)}, nil)
+	if err != nil {
+		return err
+	}
+	fmt.Print(payload)
+	return nil
+}
+```
+
+## Names
+
+Tags, enumeration values and mask bits are typed constants, generated from
+the tables of the specification (`spec/` in the repository); nothing of
+KMIP is written by hand in the package:
+
+- `Tag` is every tag: `TagUniqueIdentifier`, `TagCryptographicLength`. It
+  prints as the specification's name (`Cryptographic Length`), or its
+  number in hexadecimal if it has none. `tag.InVersion(kmipkit.Version20)`
+  says whether a version has it.
+- Every enumeration is a type of its own whose values are named after it:
+  `ObjectType` and `ObjectTypeSymmetricKey`, `BlockCipherMode` and
+  `BlockCipherModeGCM`, `Operation` and `OperationReKey`. A value prints as
+  its name (`Symmetric Key`, `Re-key`).
+- Every mask is a type whose bits combine with `|`:
+  `CryptographicUsageMaskEncrypt | CryptographicUsageMaskDecrypt`, which
+  prints as `Encrypt | Decrypt`.
+
+At run time, `ValueName(tag, value)` names a value of the enumeration (or a
+bit of the mask) a tag holds, and `DescribeMask(tag, bits)` names every bit,
+both from a number. `LibraryVersion()` is the version of the native library
+(`0.1.0`).

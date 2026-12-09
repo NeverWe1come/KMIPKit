@@ -15,7 +15,7 @@ makes with the Rust API is made here with the package's types and methods.
 It is a module of its own, which uses the package of this repository
 (`replace ... => ../../bindings/go` in `go.mod`), so the package is found
 as `bindings/go` finds the C library: with the `kmipkit.pc` that `make` in
-`bindings/go` writes ([`docs/go.md`](../../docs/go.md#building-and-linking)).
+`bindings/go` writes ([installing and building](../../docs/go/install.md#how-the-native-library-is-found)).
 
 ```sh
 make -C bindings/go                                   # the library and .pkgconfig/kmipkit.pc

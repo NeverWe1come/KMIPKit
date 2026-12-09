@@ -1,0 +1,95 @@
+// Send several requests in one message: a batch.
+//
+// The server performs the requests of a batch in order and answers them
+// all in one message. A request may leave out the object it acts on: the
+// server then uses the object of the request before it (the ID
+// Placeholder), so a key can be created and read, or created and
+// activated, without a round trip in between.
+//
+//	go run ./examples/batch
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	kmipkit "github.com/NeverWe1come/KMIPKit-Final/bindings/go"
+	"github.com/NeverWe1come/KMIPKit-Final/bindings/go/examples/internal/common"
+)
+
+func example(ctx context.Context, client *kmipkit.Client) error {
+	// 1. Two requests, one message. Each is added with the response it is
+	//    to fill, and gives a receipt to ask for its result. The second
+	//    names no object but the ID Placeholder: it acts on the one the
+	//    first made.
+	batch := kmipkit.NewBatch()
+	var created kmipkit.CreateResponse
+	var fetched kmipkit.GetResponse
+	create := batch.Add(&kmipkit.CreateRequest{
+		ObjectType: kmipkit.ObjectTypeSymmetricKey,
+		Attributes: kmipkit.NewAttributes().
+			Add(kmipkit.Enumeration(kmipkit.TagCryptographicAlgorithm, kmipkit.CryptographicAlgorithmAES)).
+			AddInteger(kmipkit.TagCryptographicLength, 256).
+			AddName(common.UniqueName("batch"), kmipkit.NameTypeUninterpretedTextString).
+			Add(kmipkit.Mask(kmipkit.TagCryptographicUsageMask,
+				kmipkit.CryptographicUsageMaskEncrypt|kmipkit.CryptographicUsageMaskDecrypt)),
+	}, &created)
+	get := batch.Add(&kmipkit.GetRequest{
+		UniqueIdentifier: kmipkit.PlaceholderID(kmipkit.UniqueIdentifierIDPlaceholder),
+	}, &fetched)
+	results, err := client.SendBatch(ctx, batch)
+	if err != nil {
+		return err
+	}
+	if err := results.Err(create); err != nil {
+		return err
+	}
+	key := created.UniqueIdentifier
+	if err := results.Err(get); err != nil {
+		common.Retire(ctx, client, key.Text)
+		return err
+	}
+	defer fetched.Wipe()
+	bytes, err := kmipkit.ObjectKeyBytes(fetched.Object, client.Version())
+	if err != nil {
+		common.Retire(ctx, client, key.Text)
+		return err
+	}
+	defer bytes.Wipe()
+	fmt.Printf("one message created %s and returned its %d bytes\n", key, len(bytes))
+
+	// 2. Each request has its own outcome. SendBatch fails only if the
+	//    message could not be exchanged; a request the server refuses is
+	//    an error of that request alone. By default the server stops at
+	//    the first failure; Continue asks it to go on.
+	batch = kmipkit.NewBatch()
+	batch.ErrorContinuation = kmipkit.BatchErrorContinuationOptionContinue
+	destroy := batch.Add(&kmipkit.DestroyRequest{UniqueIdentifier: key}, nil)
+	getAgain := batch.Add(&kmipkit.GetRequest{UniqueIdentifier: key}, nil)
+	results, err = client.SendBatch(ctx, batch)
+	if err != nil {
+		common.Retire(ctx, client, key.Text)
+		return err
+	}
+	fmt.Println("destroy:", outcome(results.Err(destroy)))
+	fmt.Println("get after destroy:", outcome(results.Err(getAgain)))
+	// The key must be gone whatever the second request said.
+	return results.Err(destroy)
+}
+
+// outcome is what became of one request of a batch.
+func outcome(err error) string {
+	var failure *kmipkit.Error
+	switch {
+	case err == nil:
+		return "done"
+	case errors.As(err, &failure):
+		return "refused (" + failure.Message + ")"
+	}
+	return "refused (" + err.Error() + ")"
+}
+
+func main() {
+	common.Run(example)
+}

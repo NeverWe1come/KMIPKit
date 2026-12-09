@@ -1,0 +1,362 @@
+# Answering the server: Put, Notify, Query
+
+Part of the [Go guide](../go.md). KMIP has five *server-to-client*
+operations, in which the server sends the request and the client answers:
+
+| Operation | The server | Who answers |
+|---|---|---|
+| *Put* | pushes an object to the client, new or replacing another. | Your `Handler.OnPut`. |
+| *Notify* | says attributes of an object changed or were deleted. | Your `Handler.OnNotify`. |
+| *Query* | asks what the client supports. | The library; `Handler.OnQuery` to say more. |
+| *Discover Versions* | asks which KMIP versions the client speaks. | The library: 3.0, 2.1 and 2.0. |
+| *Set Endpoint Role* | exchanges the roles of the two ends of a connection. | The library. |
+
+Any other operation the server sends is refused with *Operation Not
+Supported*.
+
+A `*kmipkit.Handler` says what to do with them. It serves in one of three
+places: connections a server opens to a `Listener`, the client's own
+connection (`client.Serve`), or message by message (`kmipkit.Respond`).
+
+## A program that listens
+
+The program is
+[`examples/listener`](../../bindings/go/examples/listener/main.go). It
+needs a certificate to present and the authority that signed the servers
+it accepts:
+
+<!-- go-example: bindings/go/examples/listener/main.go -->
+```go
+// Be the end a KMIP server sends requests to: accept the connections it
+// opens and answer its Put, Notify, Query and Discover Versions.
+//
+// A server pushes objects (Put) and tells that attributes changed (Notify)
+// to clients that listen for it. The program says what to do with those
+// two; the library answers the rest and writes the responses.
+//
+//	KMIP_LISTEN=0.0.0.0:5696 KMIP_CERT=client.pem KMIP_KEY=client.key KMIP_CA=kms-ca.pem \
+//	    go run ./examples/listener
+//
+//	KMIP_LISTEN            Address and port to listen on.        127.0.0.1:5696
+//	KMIP_CERT, KMIP_KEY    PEM files with the certificate this   required
+//	                       end presents and its key.
+//	KMIP_CA                PEM file with the authority that      required
+//	                       signed the certificates of the
+//	                       servers to accept.
+//
+// It runs until it is stopped. It uses nothing of the other examples.
+package main
+
+import (
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"strconv"
+
+	kmipkit "github.com/NeverWe1come/KMIPKit-Final/bindings/go"
+)
+
+// onPut is what this program does with an object a server pushes: it
+// prints it. A real one would store it. Returning nil tells the server we
+// have it; a *kmipkit.Refusal would refuse it.
+func onPut(put *kmipkit.PutRequest) *kmipkit.Refusal {
+	// The object is an item: a Symmetric Key, with its Key Material
+	// somewhere inside. Wipe erases this program's copy of the key.
+	defer put.Wipe()
+	material, _ := put.Object.Find(kmipkit.TagKeyMaterial).AsBytes()
+	fmt.Printf("put: %s (%s, %s, %d bytes of key)\n",
+		put.UniqueIdentifier, put.PutFunction, put.Object.Tag, len(material))
+	return nil
+}
+
+// onNotify is told what changed; a real program would drop its copy.
+func onNotify(notification *kmipkit.NotifyRequest) *kmipkit.Refusal {
+	// The new values; nil if the server sent none (Len is then 0).
+	fmt.Printf("notify: %s (%d attributes changed, %d deleted)\n",
+		notification.UniqueIdentifier, notification.Attributes.Len(),
+		len(notification.DeletedAttributes))
+	return nil
+}
+
+// ended names how a connection ended.
+func ended(how kmipkit.ServeEnd) string {
+	if how == kmipkit.ServeEndRolesRestored {
+		return "RolesRestored"
+	}
+	return "Closed"
+}
+
+func required(name string) string {
+	value := os.Getenv(name)
+	if value == "" {
+		fmt.Fprintf(os.Stderr, "error: %s is not set\n", name)
+		os.Exit(1)
+	}
+	return value
+}
+
+func run() error {
+	address := os.Getenv("KMIP_LISTEN")
+	if address == "" {
+		address = "127.0.0.1:5696"
+	}
+
+	// Like any TLS server, the listener presents a certificate. It accepts
+	// only servers whose own certificate is signed by the authority given:
+	// what arrives here is key material to trust.
+	listener, err := kmipkit.Listen(&kmipkit.ListenerOptions{
+		Address:         address,
+		CertificateFile: required("KMIP_CERT"),
+		KeyFile:         required("KMIP_KEY"),
+		CAFile:          required("KMIP_CA"),
+	})
+	if err != nil {
+		return err
+	}
+	defer listener.Close()
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
+		return err
+	}
+	fmt.Println("listening on", net.JoinHostPort(host, strconv.Itoa(int(listener.Port()))))
+
+	handler := &kmipkit.Handler{OnPut: onPut, OnNotify: onNotify}
+	for {
+		connection, err := listener.Accept()
+		if errors.Is(err, kmipkit.StatusTLS) {
+			// A peer that was not accepted: the listener is still usable.
+			fmt.Fprintln(os.Stderr, "not accepted:", err)
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		fmt.Println("connection from", connection.Peer())
+		// Answers every request until the server closes the connection.
+		how, err := connection.Serve(handler)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "the connection failed:", err)
+		} else {
+			fmt.Println("the connection ended:", ended(how))
+		}
+		connection.Close()
+	}
+}
+
+func main() {
+	if err := run(); err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		os.Exit(1)
+	}
+}
+```
+
+```bash
+export KMIP_LISTEN=127.0.0.1:15696
+export KMIP_CERT=client.pem KMIP_KEY=client.key KMIP_CA=kms-ca.pem
+go run ./examples/listener
+```
+
+A server that connects, pushes a 256-bit key with *Put*, says with
+*Notify* that its state changed, and closes, makes it print (the tests of
+the binding play that server, with the library's own client, and compare;
+the ports differ from run to run):
+
+<!-- go-output: listener -->
+```text
+listening on 127.0.0.1:15696
+connection from 127.0.0.1:41822
+put: key-1 (New, Symmetric Key, 32 bytes of key)
+notify: key-1 (1 attributes changed, 0 deleted)
+the connection ended: Closed
+```
+
+`connection.Serve(handler)` reads each request, calls the handler, writes
+the response and returns when the server closes the connection
+(`ServeEndClosed`) or gives the roles back (`ServeEndRolesRestored`).
+`ServeEnd` has no `String` method: the example names the two itself.
+
+### What a handler's function does
+
+| The function | The server is answered |
+|---|---|
+| returns `nil` | Success. |
+| returns `&kmipkit.Refusal{Reason: ..., Message: ...}` | *Operation Failed* with that *Result Reason* (a `kmipkit.ResultReason`; `0` is *General Failure*) and message. |
+| panics | *Operation Failed*, *General Failure*, with the message `the handler panicked: ` and the value of the panic. The connection goes on. |
+| was not set (`nil`) | *Put* and *Notify*: *Operation Not Supported*. *Query*: the library's own answer. |
+
+The value of a panic is sent to the server as it is: a function that may
+panic with something the server should not see (a path, a key) recovers
+itself and returns a `Refusal` of its own.
+
+The request a function receives (`*kmipkit.PutRequest`,
+`*kmipkit.NotifyRequest`) is Go memory: it stays valid after the function
+returns. An object that arrives in a *Put* is key material, now in Go's
+memory, which Go does not erase: `put.Wipe()` does
+([secrets](safety.md#secrets)). `kmipkit.ObjectKeyBytes(object, version)`
+or `object.Find(kmipkit.TagKeyMaterial)` reads its bytes.
+
+The functions run on the goroutine that called `Serve`, inside that call:
+[what they may do](safety.md#functions-the-library-calls).
+
+### What the listener accepts
+
+A listener is a TLS server, made by `kmipkit.Listen` with
+`*kmipkit.ListenerOptions`. It must be given a certificate to present and
+the authority that signed the certificates of the servers it accepts;
+without either, `Listen` fails with `StatusConfiguration`. **Only a server
+with a certificate of that authority gets in**: what arrives here is key
+material to trust. `InsecureAcceptAnyone` accepts whoever connects, for
+tests.
+
+Every field of `ListenerOptions` and its default is in
+[settings](settings.md#a-listener); TLS is OpenSSL's, as for a client, with
+the versions and cipher suites the
+[Rust guide](../rust/server-requests.md#what-the-listener-accepts) says.
+
+A server that is not accepted makes `listener.Accept()` fail with an
+`*Error` of the kind `StatusTLS`; the listener is still usable, and the
+example goes on to the next connection.
+
+`connection.Peer()` (the address, as text) and
+`connection.PeerCertificate()` (DER, or `nil`; `x509.ParseCertificate`
+reads it) tell servers apart. `listener.Port()` is the port it listens on,
+for an address given with port 0.
+
+### More than one server at a time
+
+`Accept` hands out one connection, and `Serve` stays on it until it ends.
+To serve several at once, give each connection to a goroutine. One
+`Handler` can serve them all; its functions are then called from each
+goroutine and must be safe for that.
+
+```go
+func listenToMany(listener *kmipkit.Listener, handler *kmipkit.Handler) error {
+	for {
+		connection, err := listener.Accept()
+		if errors.Is(err, kmipkit.StatusTLS) {
+			continue // a server that was not accepted
+		}
+		if err != nil {
+			return err
+		}
+		go func() {
+			defer connection.Close()
+			if _, err := connection.Serve(handler); err != nil {
+				log.Printf("%s: %v", connection.Peer(), err)
+			}
+		}()
+	}
+}
+```
+
+Each goroutine in `Serve` waits in C and holds an OS thread for as long as
+its connection lasts ([what blocks in C](concurrency.md#what-blocks-in-c)):
+as many threads as servers connected.
+
+### Stopping
+
+`listener.Accept()` and `connection.Serve(...)` wait in C and cannot be
+interrupted, by a context or otherwise. `listener.Close()` from another
+goroutine waits for the `Accept` in progress to return, which happens when
+a server connects or a handshake fails; `connection.Close()` waits for
+`Serve` to end. A program that must stop at a given moment stops calling
+`Accept` and wakes the one in progress by connecting to its own port:
+
+```go
+func stopListening(listener *kmipkit.Listener) error {
+	// Accept returns (with a failed handshake) once something connects.
+	wake, err := net.Dial("tcp", net.JoinHostPort("127.0.0.1", fmt.Sprint(listener.Port())))
+	if err == nil {
+		wake.Close()
+	}
+	return listener.Close()
+}
+```
+
+The loop that calls `Accept` must know to stop (a flag, a closed channel)
+before it is woken, or it accepts again. `ListenerOptions.Timeout` bounds
+how long `Serve` waits for a server's next request (30 seconds unless said
+otherwise; negative: for ever): past it, `Serve` fails with
+`StatusTimeout`.
+
+## On the client's own connection
+
+A server can also send its requests on a connection the client opened,
+after the two exchange roles with *Set Endpoint Role*. `client.Serve` asks
+for the exchange and answers until the server gives the role back or
+closes:
+
+```go
+func serveOnClient(client *kmipkit.Client, handler *kmipkit.Handler) error {
+	how, err := client.Serve(handler)
+	if err != nil {
+		return err
+	}
+	switch how {
+	case kmipkit.ServeEndRolesRestored:
+		fmt.Println("the client can send requests again")
+	case kmipkit.ServeEndClosed:
+		fmt.Println("the server closed the connection")
+	}
+	return nil
+}
+```
+
+It needs a persistent connection (the default), and waiting for each
+request is subject to the client's timeout: make the client with
+`Timeout: -1` to wait for as long as it takes. The client is busy
+meanwhile: its other methods and `Close` wait for `Serve` to return.
+
+## Saying more to Query
+
+By default the library answers *Query* with the five operations above and
+every object type of the connection's KMIP version. `OnQuery` receives that
+answer, filled, and changes what it wants:
+
+```go
+func namedHandler() *kmipkit.Handler {
+	return &kmipkit.Handler{
+		OnQuery: func(query *kmipkit.QueryRequest, version kmipkit.Version, answer *kmipkit.QueryResponse) *kmipkit.Refusal {
+			name := "my client"
+			answer.VendorIdentification = &name
+			return nil
+		},
+	}
+}
+```
+
+## Message by message
+
+For a program that carries the messages itself, `kmipkit.Respond(handler,
+request)` turns one request message, in TTLV, into its response message,
+without touching a connection:
+
+```go
+func answer(handler *kmipkit.Handler, requestMessage []byte) ([]byte, error) {
+	reply, role, err := kmipkit.Respond(handler, requestMessage)
+	if err != nil {
+		return nil, err
+	}
+	_ = role // the role this end has after the message (EndpointRoleClient...)
+	return reply, nil
+}
+```
+
+The same function makes a `Transport` that answers like a client
+([connecting](connecting.md#a-transport-of-your-own)), which is how a test
+plays a server without one.
+
+## Limits
+
+- **Blocking only.** `AsyncPool` does not answer the server's requests.
+- **Credentials in the server's requests are not looked at.** The server is
+  authenticated by TLS when the connection is opened.
+- **Vendor fields in a request the server sends are not kept**
+  ([vendors.md](../vendors.md#limits)).
+- **The handler is not told the KMIP version of a *Put* or a *Notify***;
+  only `OnQuery` receives it.
+- **Tested without a real server.** No server that sends these requests was
+  at hand: the tests play the server's part with the library's own client,
+  over real TLS on the loopback interface.

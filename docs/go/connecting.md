@@ -1,0 +1,325 @@
+# Connecting
+
+Part of the [Go guide](../go.md). The program to start from is
+[`examples/connect`](../../bindings/go/examples/connect/main.go): it
+connects with mutual TLS and prints which KMIP versions, operations and
+object types the server offers. Run it first against a new server; if it
+works, the certificates are right.
+
+Everything about a connection is said once, in an `Options`, and
+`kmipkit.Connect` reads it:
+
+```go
+func connect() error {
+	client, err := kmipkit.Connect(&kmipkit.Options{
+		Host:            "kms.example.com",
+		CAFile:          "ca.pem",     // whom to trust
+		CertificateFile: "client.pem", // who we are
+		KeyFile:         "client.key",
+	})
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+	fmt.Println("speaking KMIP", client.Version())
+	return nil
+}
+```
+
+That is TTLV over TLS on port 5696, which every KMIP server offers. The rest
+of this page is what to add when the server wants something else. Every
+field, with its default, is in [settings](settings.md); when to change each
+is in [configuration.md](../configuration.md).
+
+`Options` is read when the client is made. Changing it afterwards changes
+nothing in a client that exists, and the same `Options` can make several
+clients (and pools) at once.
+
+## It is not crypto/tls
+
+TLS is done by OpenSSL inside the native library. So:
+
+- `crypto/tls` takes no part: no `tls.Config`, no `x509.CertPool`, no
+  `GetClientCertificate`. Certificates and keys are given as PEM (files or
+  bytes) or as a PKCS #12 archive.
+- "The system's authorities" below are the ones OpenSSL finds on the
+  machine (`SSL_CERT_FILE`, `SSL_CERT_DIR`, its default directory), not the
+  ones `crypto/x509` would load.
+- The connection is opened by the library, not by `net`: `HTTP_PROXY`,
+  `HTTPS_PROXY` and a `net.Dialer` do not apply. For a connection of your
+  own (a tunnel, a proxy), [a transport of your own](#a-transport-of-your-own).
+- A `crypto.Signer` (a key in an HSM or a cloud KMS) cannot be the client's
+  key: the private key must be readable as PEM or PKCS #12.
+
+## The server's certificate
+
+The client verifies the server's certificate and that it is for the host it
+connected to. That is always on; what can be said is against what:
+
+| The server's certificate is signed by | Say |
+|---|---|
+| An authority the system trusts | Nothing. |
+| Your own authority, in a PEM file | `CAFile: "ca.pem"`. Then only that authority is trusted, not the system's. |
+| The same, held in memory | `CAPEM: pemBytes` |
+
+When the certificate is for another name than the one used to connect (an IP
+address, a tunnel), say the name it is for:
+
+```go
+func byAddress() *kmipkit.Options {
+	return &kmipkit.Options{
+		Host:       "10.0.0.7",
+		CAFile:     "ca.pem",
+		ServerName: "kms.internal",
+	}
+}
+```
+
+`InsecureSkipVerification: true` accepts any certificate. The connection is
+then encrypted but not authenticated: whoever can intercept it reads and
+changes every message. It is for tests against servers with throwaway
+certificates, and for nothing else.
+
+## Who the client is: mutual TLS
+
+Most KMIP servers identify the user by the certificate the client presents.
+The certificate and its private key are given in one of three forms:
+
+```go
+func identities(archive []byte, password string) ([]*kmipkit.Options, error) {
+	// Two PEM files: the certificate (followed by its chain, if any) and
+	// its private key, not encrypted.
+	files := &kmipkit.Options{Host: "kms.example.com",
+		CertificateFile: "client.pem", KeyFile: "client.key"}
+
+	// The same, held in memory: from a secret store, an environment
+	// variable, an embedded file.
+	certificate, err := os.ReadFile("client.pem")
+	if err != nil {
+		return nil, err
+	}
+	key, err := os.ReadFile("client.key")
+	if err != nil {
+		return nil, err
+	}
+	memory := &kmipkit.Options{Host: "kms.example.com",
+		CertificatePEM: certificate, KeyPEM: kmipkit.Secret(key)}
+
+	// A PKCS #12 archive (.p12, .pfx) and its password.
+	pkcs12 := &kmipkit.Options{Host: "kms.example.com",
+		PKCS12: archive, PKCS12Password: kmipkit.SecretText(password)}
+	return []*kmipkit.Options{files, memory, pkcs12}, nil
+}
+```
+
+`KeyPEM` and `PKCS12` are a `kmipkit.Secret` and `PKCS12Password` a
+`kmipkit.SecretText`: printing the options with `fmt` shows `<redacted>`
+for them ([secrets](safety.md#secrets)). The options hold what they were
+given for as long as they are reachable; the C copy the library reads is
+erased when `Connect` returns.
+
+A private key in an encrypted PEM file is not supported: there is no field
+for its pass phrase, so OpenSSL asks for it on the terminal if the program
+has one, and connecting fails if it has not. Decrypt the key, or use
+PKCS #12, which carries its password.
+
+Files are read when connecting, not when the options are built, so a file
+that is missing or not PEM is an error of `Connect`, of the kind
+`StatusConfiguration`
+([troubleshooting](troubleshooting.md#the-certificate-or-key-files-cannot-be-read)).
+
+## TLS versions and cipher suites
+
+TLS 1.2 and 1.3 are accepted, with the cipher suites OpenSSL offers by
+default. KMIP allows nothing older than 1.2, so nothing older can be asked
+for.
+
+```go
+func strictTLS() []*kmipkit.Options {
+	only13 := &kmipkit.Options{Host: "kms.example.com",
+		MinimumTLSVersion: kmipkit.TLS13,
+		CipherSuites:      "TLS_AES_256_GCM_SHA384"} // TLS 1.3
+	tls12 := &kmipkit.Options{Host: "kms.example.com",
+		MinimumTLSVersion: kmipkit.TLS12, // the default
+		CipherList:        "ECDHE-RSA-AES256-GCM-SHA384:AES256-SHA256"} // TLS 1.2
+	return []*kmipkit.Options{only13, tls12}
+}
+```
+
+Both lists are in OpenSSL's format, not `crypto/tls`'s constants. The
+library leaves the default choice to OpenSSL
+([decision 0008](../decisions/0008-tls-with-openssl.md)).
+
+## HTTPS, JSON and XML
+
+A server may take messages as HTTPS requests, and in JSON or XML instead of
+TTLV. Each is one field, and nothing else in the program changes:
+
+```go
+func overHTTPS() *kmipkit.Options {
+	return &kmipkit.Options{
+		Host:     "kms.example.com",
+		Port:     9998,
+		HTTPS:    true,                 // POST to /kmip; HTTPSPath for another
+		Encoding: kmipkit.EncodingJSON, // or EncodingXML; TTLV if not said
+		CAFile:   "ca.pem",
+	}
+}
+```
+
+The library sends any of the three encodings either way. Which combinations
+a server takes is the server's to say: Cosmian KMS 5.30.0, for one, takes
+TTLV over both and JSON over HTTPS only ([interop.md](../interop.md)). A
+combination the server does not offer shows as a closed connection, an HTTP
+status or a timeout
+([troubleshooting](troubleshooting.md#the-first-request-fails-or-hangs)).
+
+The HTTPS requests are made by the native library, not by `net/http`.
+
+A server that reads JSON or XML but not every name KMIP gives its values is
+talked to with `EnumerationNames: kmipkit.EnumerationNamesHexadecimal`:
+see [standard first, flexible on request](../interop.md#standard-first-flexible-on-request).
+
+## A user name and password, or another credential
+
+Besides the certificate, a server may ask for a credential in every request.
+Given to the options, it is sent with each one:
+
+```go
+func withPassword(password string) *kmipkit.Options {
+	return &kmipkit.Options{
+		Host:     "kms.example.com",
+		CAFile:   "ca.pem",
+		Username: "ana",
+		Password: kmipkit.SecretText(password),
+	}
+}
+```
+
+The other kinds KMIP defines (device, attestation, one-time password, hashed
+password, ticket) are built as the *Credential* structure they are and given
+to `AddCredential` of a client that is connected, which sends it with every
+request from then on. A ticket comes from the server:
+
+```go
+func withTicket(ctx context.Context, client *kmipkit.Client) error {
+	login, err := client.Login(ctx, &kmipkit.LoginRequest{})
+	if err != nil {
+		return err
+	}
+	return client.AddCredential(kmipkit.Structure(kmipkit.TagCredential,
+		kmipkit.Enumeration(kmipkit.TagCredentialType, kmipkit.CredentialTypeTicket),
+		kmipkit.Structure(kmipkit.TagCredentialValue, login.Ticket)))
+}
+```
+
+`Password` prints as `<redacted>`, and no preview or trace shows a
+*Password*.
+
+## The KMIP version
+
+By default `Connect` asks the server which versions it speaks (*Discover
+Versions*) and uses the newest one both have. The program can narrow that:
+
+```go
+func versions() []*kmipkit.Options {
+	// One of these two only, the newest the server has.
+	narrowed := &kmipkit.Options{Host: "kms.example.com",
+		Versions: []kmipkit.Version{kmipkit.Version20, kmipkit.Version21}}
+	// This one, without asking.
+	fixed := &kmipkit.Options{Host: "kms.example.com",
+		Versions: []kmipkit.Version{kmipkit.Version21}}
+	return []*kmipkit.Options{narrowed, fixed}
+}
+```
+
+`client.Version()` says which one the connection speaks (`Version30`,
+`Version21`, `Version20`; it prints as `2.1`). The methods are the same in
+every version. What a version does not have is refused before it is sent,
+with an `*Error` whose `NotInVersion` is true
+([versioning.md](../versioning.md)).
+
+## What the server supports
+
+```go
+func supported(ctx context.Context, client *kmipkit.Client) error {
+	answer, err := client.Query(ctx, &kmipkit.QueryRequest{QueryFunctions: []kmipkit.QueryFunction{
+		kmipkit.QueryFunctionQueryOperations, kmipkit.QueryFunctionQueryObjects,
+	}})
+	if err != nil {
+		return err
+	}
+	for _, operation := range answer.Operations {
+		fmt.Println(operation) // the name the specification gives it
+	}
+	return nil
+}
+```
+
+`examples/connect` prints this and the versions. A server answers an
+operation it does not have with an `*Error` of the kind `StatusServer`,
+whose `ResultReason` is `ResultReasonOperationNotSupported`.
+
+## How long to wait, and what happens when the connection is lost
+
+A client waits 30 seconds for each read and write unless told otherwise
+(`Timeout`, `ConnectTimeout`), opens its connection again when it is lost,
+and sends again only the requests that only read. The rules are in
+[connections.md](../connections.md); the fields in
+[settings](settings.md#waiting-and-trying-again).
+
+```go
+func patient() *kmipkit.Options {
+	return &kmipkit.Options{
+		Host:           "kms.example.com",
+		ConnectTimeout: 2 * time.Second,
+		Timeout:        10 * time.Second,
+		Retry:          &kmipkit.Retry{Attempts: 4, Delay: 100 * time.Millisecond},
+	}
+}
+```
+
+A goroutine waiting in a request is waiting in C: cancelling its context
+does not wake it. The timeout is what bounds the wait
+([what a context does](concurrency.md#what-a-context-does)).
+
+## Closing
+
+`Close` closes the connection, telling the server first as TLS asks
+([connections.md](../connections.md#closing)), and frees what the client
+holds in C. Defer it where the client is made. What `Close` waits for, and
+what happens to a client that is never closed, is in
+[safety](safety.md#closing).
+
+## A transport of your own
+
+`Connect` covers TLS and HTTPS. For anything else (a tunnel, a test double,
+a transport the library does not have) implement `kmipkit.Transport`, one
+method that takes a request message in TTLV and returns the response
+message, and give it to `kmipkit.ClientOver`:
+
+```go
+// loopback answers every request with a handler, as a server that only
+// sends would be answered: enough for a test.
+type loopback struct{ handler *kmipkit.Handler }
+
+func (l loopback) Exchange(request []byte) ([]byte, error) {
+	reply, _, err := kmipkit.Respond(l.handler, request)
+	return reply, err
+}
+
+func overLoopback() (*kmipkit.Client, error) {
+	return kmipkit.ClientOver(loopback{&kmipkit.Handler{}}, kmipkit.Version30)
+}
+```
+
+The version is the one to speak; `0` asks the other end with *Discover
+Versions*. An error `Exchange` returns fails the request, with its text as
+the message; a panic in it does the same, with `the transport panicked:`
+before it. If the transport is also an `io.Closer`, the client closes it
+once, when the client is closed. A client made this way was given its
+connection and cannot open another: it does not reconnect and repeats
+nothing.
+
+`Exchange` runs on the goroutine that called the client, inside the call:
+[what such a function may do](safety.md#functions-the-library-calls).

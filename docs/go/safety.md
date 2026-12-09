@@ -1,0 +1,168 @@
+# What is safe: closing, callbacks, C code, secrets
+
+Part of the [Go guide](../go.md). What a reviewer asks of a cgo dependency:
+what the C side holds and when it is freed, what runs where, what happens
+when C fails, and where secrets end up.
+
+## C code in a Go program
+
+The client is the Rust library behind its C ABI; the package is a thin
+layer of cgo over it. So:
+
+- **Every call that reaches the server runs in C**, on the calling
+  goroutine's OS thread, for as long as it waits
+  ([what blocks in C](concurrency.md#what-blocks-in-c)).
+- **No Go pointer is kept by C.** Requests are copied into C memory for
+  the length of a call (an arena the binding frees, and overwrites with
+  zeros, before the call returns); responses are copied into Go memory and
+  the C copy freed. The Go values given to the library to call back (a
+  trace, a transport, a handler, a pending request) are passed as
+  `runtime/cgo.Handle` numbers, never as pointers. The binding follows
+  cgo's pointer rules, which Go checks at run time by default
+  (`GODEBUG=cgocheck=1`); the tests run so.
+- **The library has its own threads** only in an `AsyncPool` (one tokio
+  runtime per pool). A `Client`, a `Pool` and a `Listener` start none.
+- **A crash in C ends the process.** A panic of the Rust library is caught
+  at the C boundary and becomes a `StatusInternal` error; a fault that is
+  not a panic (a segmentation fault in C, in OpenSSL) is a signal Go
+  cannot recover from: the runtime prints the signal and a trace of the
+  goroutines, and the program exits. `recover` does not catch it. None has
+  been seen in the tests; what to send if one happens is in
+  [troubleshooting](troubleshooting.md#what-to-send-in-a-report).
+
+`kmipkit.LibraryVersion()` is the version of the native library the
+program was linked with, for a start-up check or a log line.
+
+## Closing
+
+| Type | Holds in C | `Close` |
+|---|---|---|
+| `*Client` | a connection | Closes it (TLS close, then the socket). A client of a `Pool` goes back to the pool instead. |
+| `*Pool` | connections, opened as needed | Closes the pool. Clients it lent keep working; the connections go when the last of them is given back. |
+| `*AsyncPool` | connections and a thread | Waits for every request in flight to be answered, then closes the connections and stops the thread. |
+| `*Listener` | a listening socket | Stops listening; waits for an `Accept` in progress ([stopping](server-requests.md#stopping)). |
+| `*Connection` | a connection a server opened | Closes it; waits for a `Serve` in progress. |
+
+Each is closed with `defer x.Close()` where it is made. `Close` returns an
+`error` to satisfy `io.Closer`; it is always `nil`. Closing twice does
+nothing; using an object after `Close` fails with `StatusInvalidArgument`
+(`the client is closed`, `the pool is closed`, `the asynchronous pool is
+closed`...).
+
+**A value that is never closed** is closed when the garbage collector
+finds it unreachable (`runtime.AddCleanup`, the reason Go 1.24 is the
+oldest supported). That is a safety net, not a plan: the collector may run
+much later, or not before the program ends, and until then the connection
+stays open on the server, and a client of a pool is a connection the pool
+cannot lend. The tests check that the net works, and that what the C side
+holds for handlers does not grow during a long `Serve`.
+
+Nothing else needs closing: requests, responses, items, attributes and
+batches are Go memory.
+
+## Functions the library calls
+
+The library calls Go back in three places, on the goroutine (or, for an
+`AsyncPool`'s trace, the thread) described in
+[goroutines](concurrency.md#which-goroutine-runs-your-functions):
+
+| Function | A panic in it | It must not |
+|---|---|---|
+| `Options.Trace`, `client.SetTrace` | is recovered and dropped: the request goes on. | use the client, pool or asynchronous pool it is the trace of: that call waits for the one in progress, which waits for the trace. |
+| `Transport.Exchange` | fails the request, with `the transport panicked: ` and the value. | use the client it is the transport of. |
+| A `Handler`'s `OnPut`, `OnNotify`, `OnQuery` | refuses the request with *General Failure* and `the handler panicked: ` and the value, sent to the server. | use the `Connection` or `Client` that is serving. |
+
+While one of them runs, the call that called it waits, and with it the
+client's turn; a function that takes long makes every goroutine that uses
+that client wait. A trace should hand the event to a channel or a logger
+and return.
+
+The values these functions receive are Go memory and remain valid after
+they return: an `Event`, the request message (a `[]byte` the binding
+erases once `Exchange` returns, so copy what is to be kept), a
+`*PutRequest`.
+
+## What a server can make the library do
+
+Everything read from the network is read by the Rust library, not by Go,
+and is bounded and parsed into errors:
+
+- A response larger than 16 MiB or nested deeper than 64 levels is refused
+  before memory is set aside for it (`Options.MaxMessageSize` and
+  `Options.MaxDepth` change both).
+- A response that is not valid KMIP is an error of the kind
+  `StatusInvalidResponse`, never skipped over in silence.
+- The server's certificate is verified, and its name, unless the program
+  turns that off.
+
+The parsers are fuzzed; what that covers and what it does not is in
+[security.md](../evaluating/security.md#what-is-read-from-the-network).
+Nothing received is decoded into Go values by reflection or by name, and
+nothing is loaded or run: a response becomes the structs of the package,
+`*Item`s, numbers, texts and byte slices.
+
+## Secrets
+
+The full account for the library, with what is **not** erased, is
+[secrets.md](../secrets.md). Go adds its own part: the garbage collector
+frees memory without overwriting it, and a `string` cannot be overwritten
+at all.
+
+**Two types mark what may be secret:**
+
+- **`kmipkit.Secret`** is a `[]byte` (a key, a decrypted plaintext,
+  random bytes, a raw message, a private key in PEM). It prints as
+  `<redacted>` whatever the verb (`%v`, `%s`, `%x`, `%d`, `%#v`), encodes
+  in `encoding/json` and as text as `"<redacted>"`, and `Wipe` overwrites
+  it with zeros. It is read, sliced and given as any `[]byte`;
+  `[]byte(secret)` is the plain slice, which prints. (Its methods `String`,
+  `GoString`, `Format`, `MarshalJSON` and `MarshalText` are what make it
+  so.)
+- **`kmipkit.SecretText`** is a `string` (a password) that prints and
+  encodes the same way, through the same five methods. `string(text)` is
+  the text. It cannot be erased.
+
+**In memory.**
+
+| Where | What happens to a secret there |
+|---|---|
+| The library's own memory | Erased (overwritten with zeros) when freed, as [secrets.md](../secrets.md#what-is-erased-and-when) lists. |
+| C memory the binding uses to pass a request or read a response | Lives for one call. Every byte of it is overwritten with zeros when the call ends, then freed. |
+| A `[]byte` the program gave (`DataBytes(b)`, `ByteString(tag, b)`, `Options.KeyPEM`) | The program's: the binding copies it into C and keeps nothing. |
+| A `Secret` in a response (`Data`, `ObjectKeyBytes(...)`, `RawTTLV`...) | A fresh slice on the Go heap. `Wipe` on the response erases every secret it holds, its raw message included; `Wipe` on the slice erases that one. |
+| An `*Item` (the object of a *Get*, a credential built by hand) | Its `Bytes` are a plain slice: `item.Wipe()` overwrites them, and those of every item inside. |
+| A `string` (`SecretText`, a password in an item, an identifier) | Cannot be erased in Go. |
+| `Options`, `ListenerOptions` | Keep the PEM, the archive and the password they were given for as long as they are reachable. |
+
+So a key the program reads with *Get* is on the Go heap until it is wiped
+or collected, and a core dump of the process contains it until then. That
+is true of any Go program that holds a key. The way not to have it there
+is not to take it out: [use the key on the server](cryptography.md).
+
+**In logs.**
+
+| Printing | Shows |
+|---|---|
+| `fmt` of a request or a response (`%v`, `%+v`) | Every `Secret` field as `<redacted>`, every `*Item` as its description, the attributes as theirs. Plain `[]byte` fields, which KMIP does not count as secret (an IV, a signature, additional authenticated data), print as numbers: `IvCounterNonce:[1 2]`. |
+| `fmt` and `json.Marshal` of an `*Item` | Its description (`Item.String`, `GoString`, `Format`, `MarshalJSON`), for every verb: every Byte String and Big Integer as its size, `KeyMaterial: (32 bytes, hidden)`; a *Password* as `Password: (hidden)`. |
+| `fmt` of `Options`, `ListenerOptions` | `KeyPEM`, `PKCS12`, `PKCS12Password`, `Password` as `<redacted>`. The user name, the host and the paths of files are shown. `json.Marshal` of an `Options` fails (its `Trace` is a function). |
+| `fmt` of a `Batch`, `BatchResults`, `Pending` | The operations and how many failed; nothing they hold. Each has `String`, `GoString` and `Format` for every verb, and `BatchResults` a `MarshalJSON` that writes the same. |
+| A trace `Event`, `client.PreviewRequest(...)` | Every byte string and big integer as its size, passwords hidden. Names and identifiers are shown. |
+| `err.Error()`, `Hint` | What was wrong and what the server said (its *Result Message*). Not the values of a request or a response. |
+| `[]byte(response.RawTTLV)`, `results.Raw(...)` turned into `[]byte` | **Everything**: the message as it arrived. |
+| `kmipkit.Encode(item, ...)` | **Everything**: that is what encoding is. |
+| `[]byte(secret)`, `string(text)` | **Everything.** |
+
+So: log errors, events, requests, responses and items freely; never log
+a conversion of a `Secret` or an encoded item. The examples of the package
+(`go doc kmipkit.Secret`, `ExampleSecret`) show what printing gives, and a
+test of the binding goes over every request and response type by
+reflection and fails if `fmt` shows the bytes of a `Secret` it was given.
+
+A tree cannot tell a key from a certificate, so the sizes replace all
+bytes in an item's description: ciphertexts, IVs, signatures and
+certificates too.
+
+**On the wire.** Everything travels inside TLS. A program that turns
+verification off (`InsecureSkipVerification: true`) has encryption without
+knowing who is at the other end.

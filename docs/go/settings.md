@@ -1,0 +1,219 @@
+# Every setting
+
+Part of the [Go guide](../go.md). Every field of `Options`, `Retry`,
+`Vendor`, `CallOptions`, `ListenerOptions` and `Naming`, with its default.
+The settings and their defaults are the same in every language:
+[configuration.md](../configuration.md) says what each decides and when to
+change it, with the Rust names; this page is how Go spells them. A test of
+the binding fails if a field is missing from this page.
+
+```go
+func configuredPool() (*kmipkit.Pool, error) {
+	options := &kmipkit.Options{
+		Host:            "kms.example.com",
+		CAFile:          "ca.pem",
+		CertificateFile: "client.pem",
+		KeyFile:         "client.key",
+		Timeout:         10 * time.Second,
+		ConnectTimeout:  2 * time.Second,
+		Retry: &kmipkit.Retry{Attempts: 4, Delay: 100 * time.Millisecond, Backoff: 2,
+			MaxDelay: 2 * time.Second, Also: []kmipkit.Operation{kmipkit.OperationEncrypt}},
+		Connection: kmipkit.ConnectionPersistent,
+		PoolWait:   5 * time.Second,
+	}
+	return kmipkit.NewPool(options, 8)
+}
+```
+
+A program that sets nothing but the host and the certificates gets: port
+5696, TTLV straight over TLS 1.2 or later, the newest KMIP version the
+server also speaks, a connection that stays open and is opened again when
+lost, 30 seconds of patience, and one repetition of the requests that only
+read.
+
+**The zero value of every field is the library's default**: `Options` is a
+plain struct, and what is left out is not said. The options are read when a
+`Client`, `Pool` or `AsyncPool` is made from them, and copied into C for
+that call only: changing the struct afterwards changes nothing in what was
+made, and one `Options` can make several.
+
+## Where the server is, and who the client is
+
+| `Options` | Default | What it decides |
+|---|---|---|
+| `Host` | none: it is required | The server's name or address. Without it: `kmipkit: INVALID_ARGUMENT: host is required`. |
+| `Port` | 5696 | The server's port. |
+| `CAFile` | the authorities OpenSSL finds on the system | A PEM file with who may have signed the server's certificate. Then only those are trusted. |
+| `CAPEM` | | The same, in memory. |
+| `CertificateFile` | none | The certificate the client presents (with its chain), a PEM file. |
+| `KeyFile` | none | Its private key, a PEM file, not encrypted. |
+| `CertificatePEM` | none | The certificate, in memory. |
+| `KeyPEM` | none | The key, in memory: a `Secret`. |
+| `PKCS12` | none | Certificate and key as a PKCS #12 archive: a `Secret`. |
+| `PKCS12Password` | none | The archive's password: a `SecretText`. |
+| `ServerName` | the host | The name the server's certificate must have. |
+| `InsecureSkipVerification` | false: verify | Whether the server's certificate is checked at all. Only for tests. |
+| `Username` | none | A *Username and Password* credential sent with every request. Other credentials: `client.AddCredential`. |
+| `Password` | none | Its password: a `SecretText`. |
+
+How to use each: [Connecting](connecting.md).
+
+## Waiting and trying again
+
+| `Options` | Default | What it decides |
+|---|---|---|
+| `Timeout` | 30 seconds | How long to wait for each read and write on the connection. |
+| `ConnectTimeout` | the timeout | How long to wait for the connection to open. |
+| `PoolWait` | for as long as it takes | How long `Pool.Acquire` (and the methods of a `Pool`) waits when every connection is in use, before failing with `StatusPoolTimeout`. |
+| `Retry` | once, at once, the requests that only read | When a request is sent again after the connection failed: a `*Retry`, below. |
+
+A `time.Duration` of these three means:
+
+| Value | |
+|---|---|
+| `0` | The default. |
+| Negative (`-1`) | Waits for ever. |
+| Under a millisecond | One millisecond. |
+
+`Retry`, when given, is the whole rule:
+
+| `Retry` | Default | What it decides |
+|---|---|---|
+| `Attempts` | 0: never | How many more times, at most. |
+| `Delay` | 0: none | The wait before the first repetition. |
+| `Backoff` | 0, which means 2 | By how much the wait is multiplied each time. 1 waits the same every time. |
+| `MaxDelay` | 0, which means 30 seconds | The longest wait, however much it has grown. |
+| `Also` | none | Operations (`kmipkit.OperationEncrypt`...) sent again besides those that only read. |
+
+A negative `Delay` or `MaxDelay` is refused with `StatusInvalidArgument`;
+under a millisecond counts as one. What is sent again by default, and why
+nothing else is, is in
+[connections.md](../connections.md#what-is-sent-again-and-what-is-not).
+
+## Connections
+
+| `Options` | Default | What it decides |
+|---|---|---|
+| `Connection` | `ConnectionPersistent` | A `ConnectionMode`: whether the connection stays open between requests, or one is opened and closed for each (`ConnectionPerRequest`). |
+| `HTTPS` | false: straight over TLS | Whether messages travel as HTTPS `POST` requests. |
+| `HTTPSPath` | `/kmip` | The path of those requests. It does not turn HTTPS on. |
+| `Encoding` | `EncodingTTLV` | `EncodingTTLV`, `EncodingJSON` or `EncodingXML`. |
+
+The size of a pool is the second argument of `NewPool(options, size)` and
+`NewAsyncPool(options, size)`.
+
+## What is accepted
+
+| `Options` | Default | What it decides |
+|---|---|---|
+| `Versions` | 2.0, 2.1 and 3.0 | The KMIP versions the client may agree on with the server: the newest both have. One version alone: that one, without asking the server. |
+| `MaxMessageSize` | 16 MiB | The largest response read, in bytes. Negative is refused. |
+| `MaxDepth` | 64 levels | The most deeply nested response read. Negative is refused. |
+| `MinimumTLSVersion` | `TLS12` | The oldest TLS accepted, a `TLSVersion`: `TLS12` or `TLS13`. |
+| `CipherList` | OpenSSL's | The TLS 1.2 cipher suites, in OpenSSL's format. |
+| `CipherSuites` | OpenSSL's | The TLS 1.3 cipher suites, in OpenSSL's format. |
+
+## How the library behaves with a server
+
+Off by default, because the default is what KMIP says
+([interop.md](../interop.md#standard-first-flexible-on-request)).
+
+| `Options` | Default | What it decides |
+|---|---|---|
+| `EnumerationNames` | `EnumerationNamesByName` | In JSON and XML, whether enumeration values are written by name or in hexadecimal (`EnumerationNamesHexadecimal`). Both are always read. |
+| `UnreadableAttributes` | `UnreadableAttributesFail` | What happens to a response with an attribute that is not as KMIP defines it: the response fails, or (`UnreadableAttributesKeep`) is read without it, and the attribute is in the response's `UnreadAttributes`. |
+| `Vendors` | none | Which products the server is: a `Vendor` each ([vendor extensions](vendors.md)). |
+| `ExtensionNames` | `ExtensionNamesHexadecimal` | In JSON and XML, whether a vendor's items are written in hexadecimal or by the product's names (`ExtensionNamesByName`). |
+
+A `Vendor`:
+
+| `Vendor` | Default | What it decides |
+|---|---|---|
+| `Product` | none: required | The product: `"Cosmian KMS"`, or its first word. `kmipkit.VendorProducts()` lists those the library knows. |
+| `Versioned` | false | Whether the version below is given. |
+| `Major` | 0 | The product's major version, when `Versioned`. |
+| `Minor` | 0 | Its minor version. |
+| `Patch` | 0 | Its patch version. |
+
+## What it tells
+
+| `Options` | Default | What it decides |
+|---|---|---|
+| `Trace` | `nil`: nothing | A `func(kmipkit.Event)` told about every exchange, reconnection and retry ([diagnostics](diagnostics.md#a-trace-of-every-exchange)). |
+
+The library writes nothing anywhere by itself: no log, no standard output,
+no file. It reads no environment variable to decide how to connect;
+OpenSSL reads its own (`SSL_CERT_FILE`, `SSL_CERT_DIR`) to find the
+system's authorities. Finding the native library is the build's business
+([install](install.md#how-the-native-library-is-found)).
+
+## Changing a client that is connected
+
+Four settings can change after `Connect`:
+
+| `Client` | |
+|---|---|
+| `AddCredential(item)` | One more credential sent with every request from now on. |
+| `AddVendor(vendor)` | One more product the server is. |
+| `SetUnreadableAttributes(choice)` | As the option. |
+| `SetTrace(func)` | Another trace function, or `nil` for none. |
+
+On a client lent by a `Pool` they last until it is given back.
+
+## A call
+
+`CallOptions` is what one request is sent with besides its fields
+(`client.SendWith(ctx, request, response, options)`).
+
+| `CallOptions` | Default | What it decides |
+|---|---|---|
+| `Asynchronous` | 0: not said, which a server takes as prohibited | Whether the server may perform the request later: an `AsynchronousIndicator` ([a server that answers later](batches.md#a-server-that-answers-later)). |
+| `Extensions` | none | A vendor's fields, sent after the request's own ([vendor extensions](vendors.md)). |
+| `ValuesAsGiven` | false: checked | Sends enumeration values as the numbers given, without checking that the connection's KMIP version defines them. Everything else is checked as always. For what a server accepts and KMIP does not say, and for testing servers. |
+
+## A listener
+
+`ListenerOptions` is for a program that receives what a server sends
+([answering the server](server-requests.md)), given to `kmipkit.Listen`.
+
+| `ListenerOptions` | Default | What it decides |
+|---|---|---|
+| `Address` | none: required | Where to listen: `"0.0.0.0:5696"`; port 0 lets the system choose one, which `listener.Port()` then says. |
+| `CertificateFile` | none: required, in one of the three forms | The certificate this end presents (with its chain), a PEM file. |
+| `KeyFile` | | Its private key, a PEM file. |
+| `CertificatePEM` | | The certificate, in memory. |
+| `KeyPEM` | | The key, in memory. |
+| `PKCS12` | | Both as a PKCS #12 archive. |
+| `PKCS12Password` | | The archive's password. |
+| `CAFile` | none: required, in one of the two forms | The authorities whose servers are accepted, a PEM file. |
+| `CAPEM` | | The same, in memory. |
+| `Encoding` | `EncodingTTLV` | The encoding of the messages, straight over TLS. |
+| `HTTPS` | false: straight over TLS | Whether messages arrive as HTTPS `POST` requests, each in the encoding its `Content-Type` says. |
+| `HTTPSPath` | `/kmip` | The path of those requests. |
+| `Timeout` | 30 seconds | How long to wait for each read and write, and so for a server's next request. Negative waits for ever. |
+| `MaxMessageSize` | 16 MiB | The largest request read. |
+| `MaxDepth` | 64 levels | The most deeply nested request read. |
+| `InsecureAcceptAnyone` | false | Accepts any peer, with or without a certificate. Whoever reaches the port can then push keys to the program. Only for tests. |
+
+## Naming
+
+`Naming` says how `EncodeNaming` and `DecodeNaming` write and read names in
+JSON and XML ([vendors](vendors.md#json-and-xml)); `nil` is the
+specification's names only.
+
+| `Naming` | Default | What it decides |
+|---|---|---|
+| `Vendors` | none | The products (`VendorProduct`) whose names are understood when reading. |
+| `VendorNames` | false | Writes their items by name instead of in hexadecimal. |
+| `HexadecimalEnumerations` | false | Writes the enumeration values of KMIP in hexadecimal instead of by name. |
+
+## What printing shows
+
+`fmt` prints an `Options` as any struct, except the secrets: `KeyPEM`,
+`PKCS12`, `PKCS12Password` and `Password` print as `<redacted>`
+([secrets](safety.md#secrets)). `encoding/json` cannot encode an `Options`
+at all, because `Trace` is a function (even when `nil`): a configuration
+file is read into a struct of your own and copied into `Options`.
+
+An item in `CallOptions` or anywhere else prints as items do: sizes of
+bytes, never their content.
