@@ -1,2 +1,6 @@
 # Collapse generated code in GitHub diffs.
 crates/kmipkit/src/spec/generated/** linguist-generated=true
+
+# Golden files compared byte for byte by tests: LF on every platform
+# (Windows checkouts would otherwise get CRLF and the comparison fails).
+crates/kmipkit-ffi/tests/hints.txt text eol=lf
