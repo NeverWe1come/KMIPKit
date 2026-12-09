@@ -209,8 +209,8 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   items says `LocateRequest.maximumItems` and `LocateRequest.offsetItems`.
 - The guide said an active key cannot be destroyed. KMIP destroys an object
   only when it is Pre-Active or Deactivated, so the examples revoke first,
-  but whether a server refuses is the server's: Cosmian KMS 5.30.0 refused
-  it in the verification and destroyed an active key in another run.
+  but whether a server refuses is the server's: Cosmian KMS 5.30.0 refuses it; a key it destroyed
+  in the trial had been re-keyed, and its Re-Key leaves the old key Deactivated.
 
 - `Client.sendRaw` gives every attribute of the payload. With
   `UnreadableAttributes.KEEP` in the call, the connection or its profile,

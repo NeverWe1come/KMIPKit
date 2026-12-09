@@ -20,9 +20,10 @@ and is revoked (*Deactivated* or *Compromised*) when it is retired. KMIP
 destroys an object only in the *Pre-Active* or *Deactivated* state (KMIP
 2.1 §6.1.15), so an active key is revoked first: that works with every
 server, and records why. The library does not check the state; the server
-does, and a server may not follow the rule every time: Cosmian KMS 5.30.0
-refused it in the [verification](../interop/README.md) (*Wrong Key
-Lifecycle State*) and destroyed an active key in another run.
+does, and a server may not follow the rule. Cosmian KMS 5.30.0 refuses it (*Wrong Key Lifecycle State*, in the
+[verification](../interop/README.md)). A key that has been re-keyed is no
+longer active: Cosmian's Re-Key leaves the old key Deactivated, and it can
+be destroyed without revoking it.
 
 ```java
 // 1. Create. The server makes the key; it never has to leave it. The usage

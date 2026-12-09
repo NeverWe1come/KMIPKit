@@ -172,9 +172,9 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   (docs/go/settings.md, "Which wait applies to what").
 - The guide: the first pages show a server's profile when the server is
   known (Cosmian KMS); an active key is revoked before it is
-  destroyed, as KMIP says (2.1 §6.1.15), though a server may not check every
-  time (Cosmian KMS 5.30.0 refused it in the verification and accepted it
-  in another run); installing the
+  destroyed, as KMIP says (2.1 §6.1.15), though a server may not check:
+  Cosmian KMS 5.30.0 refuses it; a key it destroyed
+  in the trial had been re-keyed, and its Re-Key leaves the old key Deactivated; installing the
   native library from the archive of a release, once there is one, with
   `PKG_CONFIG_PATH` and an rpath or `LD_LIBRARY_PATH` (docs/go/install.md).
 - The hint of an answer that is not TTLV that can be read says to check

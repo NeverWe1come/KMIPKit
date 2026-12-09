@@ -105,8 +105,8 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   handshake and every read and write, `connect_timeout_ms` for opening the
   connection when set), how to install a wheel file, and that an Active
   key is revoked before it is destroyed, as KMIP says (2.1 §6.1.15), though
-  a server may not check every time (Cosmian KMS 5.30.0 refused it in the
-  verification and accepted it in another run).
+  a server may not check: Cosmian KMS 5.30.0 refuses it; a key it destroyed
+  in the trial had been re-keyed, and its Re-Key leaves the old key Deactivated.
 - The shortcuts of the Rust client (docs/shortcuts.md, decision 0028), on
   `Client`, `AsyncPool` (coroutines) and `Batch` (each adds its request):
   the methods of the 22 operations Rust has a shortcut for take the

@@ -136,9 +136,9 @@ The first release, not yet made. What it has:
   and of an answer that is not KMIP name the profiles too: a known server's
   profile sets what it needs.
 - The docs: an active key is revoked before it is destroyed because KMIP
-  says so (2.1 §6.1.15), though a server may not check every time
-  (Cosmian KMS 5.30.0 refused it in the verification and accepted it in
-  another run); which timeout bounds what, and that the builder's
+  says so (2.1 §6.1.15), though a server may not check
+  (Cosmian KMS 5.30.0 refuses it; a key it destroyed
+  in the trial had been re-keyed, and its Re-Key leaves the old key Deactivated); which timeout bounds what, and that the builder's
   counts over `TlsConfig`'s (docs/connections.md#timeouts).
 - **Breaking.** `Error::Decode(DecodeError)` is `Error::Decode { error,
   answer }`, and `Error::DecodeText` and `transport::Error::DecodeText`

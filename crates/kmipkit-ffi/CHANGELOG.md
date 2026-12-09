@@ -112,8 +112,8 @@ The first release, not yet made. ABI 1. What it has:
   archive of a release: its `kmipkit.pc` adds no rpath, so the program is
   linked with `-Wl,-rpath,<archive>/lib` (docs/c/building.md).
 - The docs: an active key is revoked before it is destroyed because KMIP
-  says so, though a server may not check every time (Cosmian KMS 5.30.0
-  refused it in the verification and accepted it in another run); `timeout_ms` and `connect_timeout_ms` say what each bounds.
+  says so, though a server may not check (Cosmian KMS 5.30.0 refuses it; a key it destroyed
+  in the trial had been re-keyed, and its Re-Key leaves the old key Deactivated); `timeout_ms` and `connect_timeout_ms` say what each bounds.
 - The shortcuts of the Rust client that fill more than their arguments
   (docs/c/shortcuts.md, decision 0028): `kmip_create_request_set_aes_key`,
   `kmip_create_request_set_symmetric_key`,

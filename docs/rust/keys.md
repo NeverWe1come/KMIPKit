@@ -24,9 +24,10 @@ the order: a key is created Pre-Active, must be activated before it is
 used, and must be revoked before it is destroyed (KMIP 2.1 §6.1.15: an
 object is destroyed only in the Pre-Active or Deactivated state). The
 library does not check the state; the server does, and a server may not
-follow the rule every time: Cosmian KMS 5.30.0 refused it in the
-[verification](../interop/README.md) (*Wrong Key Lifecycle State*) and
-destroyed an active key in another run. Revoking first works with every
+follow the rule. Cosmian KMS 5.30.0 refuses it (*Wrong Key Lifecycle State*, in the
+[verification](../interop/README.md)). A key that has been re-keyed is no
+longer active: Cosmian's Re-Key leaves the old key Deactivated, and it can
+be destroyed without revoking it. Revoking first works with every
 server.
 
 ```mermaid

@@ -106,9 +106,10 @@ kmip_response_free(&replaced);
 **Retire.** KMIP destroys an object only in the Pre-Active or Deactivated
 state (KMIP 2.1 §6.1.15), so an active key is revoked first, and revoking
 says why. The library does not check the state; the server does, and a
-server may not follow the rule every time (Cosmian KMS 5.30.0 refused it in
-the [verification](../interop/README.md), *Wrong Key Lifecycle State*, and
-destroyed an active key in another run): revoking first works with every
+server may not follow the rule. Cosmian KMS 5.30.0 refuses it (*Wrong Key Lifecycle State*, in the
+[verification](../interop/README.md)). A key that has been re-keyed is no
+longer active: Cosmian's Re-Key leaves the old key Deactivated, and it can
+be destroyed without revoking it. Revoking first works with every
 server. The *Revocation Reason* is an
 [item](messages.md#items-any-structure-of-kmip) that
 `kmip_item_revocation_reason` makes from its code and message
