@@ -423,7 +423,14 @@ fn accept_can_give_up_after_a_time_and_accept_again() {
     let serving = {
         let mut handler = handler.clone();
         thread::spawn(move || {
-            let mut connection = listener.accept().unwrap();
+            // As a program would: a timeout only means nobody came yet
+            // (a slow runner may take longer than 200 ms to connect).
+            let mut connection = loop {
+                match listener.accept() {
+                    Err(error) if listener::is_accept_timeout(&error) => continue,
+                    accepted => break accepted.unwrap(),
+                }
+            };
             s2c::serve(&mut connection, &mut handler)
         })
     };
