@@ -56,6 +56,9 @@ jobs:
         with:
           distribution: temurin
           java-version: ${{ matrix.java }}
+          # Maven Central answers 429 (too many requests) to runners at
+          # times; with the cache a run downloads only what changed.
+          cache: maven
       - name: Install Rust
         run: |
           rustup toolchain install stable --profile minimal
@@ -95,6 +98,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
+          cache: maven
       - name: Install Rust
         run: |
           rustup toolchain install stable --profile minimal
