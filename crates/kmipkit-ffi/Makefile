@@ -70,8 +70,12 @@ endif
 
 all: build
 
+# Cargo runs without this make's variables: given to `make dist`, DESTDIR,
+# PREFIX and LIBDIR would reach, through MAKEFLAGS, the make that builds a
+# vendored OpenSSL, which would install itself somewhere else.
 build:
-	KMIPKIT_INSTALL_NAME=$(INSTALL_NAME) $(CARGO) build --release --locked -p kmipkit-ffi \
+	env -u MAKEFLAGS -u MFLAGS -u MAKELEVEL -u DESTDIR \
+	    KMIPKIT_INSTALL_NAME=$(INSTALL_NAME) $(CARGO) build --release --locked -p kmipkit-ffi \
 	    --no-default-features --features "$(FEATURES)" --target-dir $(TARGET) \
 	    $(if $(RUST_TARGET),--target $(RUST_TARGET))
 
