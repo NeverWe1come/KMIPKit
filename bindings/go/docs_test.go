@@ -315,7 +315,13 @@ func TestDocumentationModules(t *testing.T) {
 				continue
 			}
 			text := strings.ReplaceAll(block.text, "../KMIPKit-Final/bindings/go", filepath.ToSlash(binding))
-			dir := t.TempDir()
+			// The real path: on macOS the temporary directory is behind a
+			// symbolic link, and a workspace does not find the module of
+			// the directory it is in when the two paths differ.
+			dir, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
 			files := map[string]string{"main.go": quickstart}
 			flags := "-mod=mod"
 			if module != "" {

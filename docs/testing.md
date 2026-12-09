@@ -199,7 +199,7 @@ names) and runs only on Unix. It does four things
   is what a C user would write: it is the test of the header as much as of
   the library. A leak is a failure (where the sanitizer detects them:
   Linux);
-- compiles every ```` ```c ```` block of `docs/c-abi.md`, so that the guide
+- compiles every ```` ```c ```` block of `docs/c-abi.md` and of `docs/c/`, so that the guide
   cannot show something the header does not have.
 - compiles a C++ program that includes the header, as C++11 and C++17 with
   every warning as an error (if there is a C++ compiler: `c++`, or `CXX`);
