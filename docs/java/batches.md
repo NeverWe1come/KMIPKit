@@ -1,0 +1,153 @@
+# Batches and asynchronous operations
+
+Part of the [Java guide](../java.md). Two things KMIP calls by names that
+mean something else in Java: a *batch* is several requests in one message,
+and an *asynchronous operation* is one the server performs later. Neither
+is about threads or futures; those are in
+[threads, pools and futures](concurrency.md).
+
+## Several requests in one message
+
+Program: [`BatchExample.java`](../../bindings/java/examples/BatchExample.java).
+
+```java
+try (Batch batch = client.batch()) {
+    // The requests are built as usual and added instead of sent.
+    Receipt<CreateResponse> created = batch.add(new CreateRequest()
+        .objectType(ObjectType.SYMMETRIC_KEY)
+        .attributes(new Attributes()
+            .addEnumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)
+            .addInteger(Tag.CRYPTOGRAPHIC_LENGTH, 256)));
+    // The second names no object: it acts on the one the first made.
+    Receipt<GetResponse> fetched = batch.add(new GetRequest()
+        .uniqueIdentifier(Id.placeholder(UniqueIdentifier.ID_PLACEHOLDER)));
+
+    BatchResults results = batch.send();            // one message, one answer
+
+    // A receipt remembers the operation, so each answer has its own type.
+    Id made = results.get(created).uniqueIdentifier();
+    byte[] bytes = client.keyBytes(results.get(fetched).object());
+}
+```
+
+Against the test server of the repository, the program prints:
+
+<!-- output: BatchExample -->
+```text
+one message created fake-1 and returned its 32 bytes
+destroy: done
+get after destroy: refused (the server answered Operation Failed (Item Not Found): no object fake-1)
+```
+
+- **`client.batch()`** makes an empty batch. It is `AutoCloseable`; after
+  `send()` it is empty and can be filled again.
+- **`batch.add(request)`** returns a `Receipt<R>`, typed by the response of
+  the operation. A request the connection's KMIP version does not have is
+  refused when the batch is sent: `batch.send()` throws, and nothing was
+  sent.
+- **`Id.placeholder(UniqueIdentifier.ID_PLACEHOLDER)`** is the *ID
+  Placeholder*: the object of the last request of the batch that had one.
+  The server keeps it; the client never sees the identifier in between.
+- **Data, too.** `OperationData.outputOf(Data.ENCRYPT)` in place of the
+  bytes of `.data(...)` is the output of an earlier *Encrypt* of the batch
+  (`io.github.kmipkit.spec.Data` has the others), and
+  `OperationData.index(n)` is the nth data of the batch.
+- **A batch is for one thread at a time.**
+
+### Each request has its own outcome
+
+`batch.send()` throws only if the message could not be exchanged or the
+answer is not valid KMIP. A request the server refuses does not make `send`
+throw: its error is what `results.get(receipt)` throws for that request.
+
+| `results.get(receipt)` | Meaning |
+|---|---|
+| returns the response | The server performed it. |
+| throws a `KmipException` of the kind `SERVER` | The server refused or failed this request. |
+| throws one of the kind `NOT_PERFORMED` | The server never got to it: an earlier request failed and the batch stopped there. |
+| throws one of the kind `PENDING` | The server will perform it later ([below](#a-server-that-answers-later)). |
+
+`results.succeeded(receipt)` says which without throwing. What the server
+does with the rest of a batch when a request fails is said on the batch:
+
+```java
+static String outcomes(Client client, String key) {
+    try (Batch batch = client.batch()) {
+        batch.onError(BatchErrorContinuationOption.CONTINUE);
+        Receipt<DestroyResponse> destroyed = batch.add(new DestroyRequest().uniqueIdentifier(key));
+        Receipt<GetResponse> fetched = batch.add(new GetRequest().uniqueIdentifier(key));
+        BatchResults results = batch.send();
+        return results.succeeded(destroyed) + " " + results.succeeded(fetched);
+    }
+}
+```
+
+`STOP` is what happens when nothing is said; `CONTINUE` goes on with the
+next request; `UNDO` asks the server to undo the ones already performed,
+where the server can.
+
+### What to know
+
+- **Retries.** After a lost connection a batch is sent again only if every
+  request in it only reads
+  ([connections.md](../connections.md#what-is-sent-again-and-what-is-not)).
+- **Credentials** of the client are sent with the batch as with any
+  request.
+- **A `Call` does not go into a batch.** `batch.add` takes the request
+  alone; `batch.asynchronous(...)` says for the whole batch whether the
+  server may answer later.
+- **The raw message.** `results.rawTtlv()` (or `rawJson()`, `rawXml()`) is
+  the response message as it arrived, readable even when no request
+  succeeded.
+- **JSON and one server.** Cosmian KMS 5.30.0 does not read the placeholder
+  in JSON unless the client writes enumerations in hexadecimal
+  ([interop.md](../interop.md)). In TTLV it does.
+
+A batch of an [`AsyncPool`](concurrency.md#without-blocking-the-asynchronous-pool)
+is the same, sent with `batch.sendAsync()`, which returns a
+`CompletableFuture<BatchResults>`.
+
+## A server that answers later
+
+A server may take a request and perform it later. It does so only when the
+request lets it, with a [`Call`](requests.md#more-than-the-fields-a-call):
+
+```java
+static List<Item> createLater(Client client, CreateRequest request) throws InterruptedException {
+    Call call = new Call().asynchronous(AsynchronousIndicator.OPTIONAL);
+    byte[] correlation;
+    try {
+        CreateResponse now = client.send(request, call);     // the server answered at once
+        return List.of(Item.text(Tag.UNIQUE_IDENTIFIER, now.uniqueIdentifier().text()));
+    } catch (KmipException pending) {
+        if (pending.kind() != ErrorKind.PENDING) {
+            throw pending;
+        }
+        correlation = pending.correlationValue();             // to ask with later
+    }
+    while (true) {
+        Thread.sleep(1000);
+        try {
+            // The answer to Poll is that of the operation polled, as items.
+            return client.poll(new PollRequest().asynchronousCorrelationValue(correlation)).fields();
+        } catch (KmipException still) {
+            if (still.kind() != ErrorKind.PENDING) {
+                throw still;
+            }
+        }
+    }
+}
+```
+
+| `AsynchronousIndicator` | The server |
+|---|---|
+| not said, or `PROHIBITED` | must answer now. |
+| `OPTIONAL` | may answer *Operation Pending*: the call throws a `KmipException` of the kind `PENDING`, with the *Asynchronous Correlation Value* in `correlationValue()`. |
+| `MANDATORY` | must perform it asynchronously. |
+
+With the correlation value: `client.poll(...)` asks for the result,
+`client.cancel(...)` asks the server to stop, and, from KMIP 2.1,
+`client.process(...)` asks it to start without waiting and
+`client.queryAsynchronousRequests(...)` lists what is pending.
+
+`PENDING` is the one kind of `KmipException` that is not a failure.

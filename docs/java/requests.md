@@ -1,0 +1,230 @@
+# Requests, responses, attributes and items
+
+Part of the [Java guide](../java.md). How the things of KMIP look in Java:
+the fields of an operation, the attributes of an object, and any structure
+the specification defines.
+
+## The pieces
+
+| Java | What it is | In C |
+|---|---|---|
+| `client.create(request)`, `client.get(request)`... | One method per operation (the interface `Operations`). | `kmip_create`... |
+| `CreateRequest`, `CreateResponse`... | The request (a class with fluent setters) and the response (a record) of each operation. | `kmip_create_request`... |
+| `client.send(request)`, `client.send(request, call)` | Sends any request; the response has the type the request says. | `kmip_send_with` |
+| `Id` | A *Unique Identifier*: a text, or one of the special forms. | `kmip_id` |
+| `Attributes` | The attributes of an object: a list of items. | `kmip_attributes` |
+| `Item` | Any structure of KMIP that is not a field of a request. | `kmip_item` |
+| `io.github.kmipkit.spec` | Every tag, enumeration and mask of the specification, as `int` constants. | `KMIP_*` |
+| `Kmip` | Names of tags and values, the library's version. | `kmip_tag_name`... |
+
+`client.create(request)` and `client.send(request)` do the same. `send` is
+the one that takes a [`Call`](#more-than-the-fields-a-call), and the one to
+use in code that handles requests of any operation.
+
+## The fields of an operation
+
+The fields are those of the specification, in lower camel case. The Javadoc
+of each request and response says what each one is.
+
+| Field of KMIP | In a request (setter) | In a response (record component) |
+|---|---|---|
+| *Unique Identifier* | `String`, or an `Id` | `Id`: `text()` is the identifier |
+| A number, an enumeration, a mask | `int` (the constants of `spec`); 0 is "not given" | `int`; 0 if absent |
+| An optional number or boolean (*Offset*, *Init Indicator*...) | `Integer`, `Long`, `Boolean`; null is "not given" | the same; null if absent |
+| Text | `String` | `String` or null |
+| Bytes (*IV/Counter/Nonce*...) | `byte[]` | `byte[]` or null |
+| *Data* | `byte[]`, or an `OperationData` in a batch | `byte[]` or null |
+| *Attributes* | `Attributes` | `Attributes` |
+| A structure (*Cryptographic Parameters*...), the object | `Item` | `Item` or null |
+| Several of one | `List` | an unmodifiable `List`, empty if absent |
+
+```java
+Item parameters = Item.structure(Tag.CRYPTOGRAPHIC_PARAMETERS,
+    Item.enumeration(Tag.BLOCK_CIPHER_MODE, BlockCipherMode.GCM),
+    Item.enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES));
+EncryptResponse encrypted = client.encrypt(new EncryptRequest()
+    .uniqueIdentifier(key)
+    .cryptographicParameters(parameters)
+    .data("hello".getBytes(StandardCharsets.UTF_8)));
+byte[] ciphertext = encrypted.data();
+```
+
+A request is a plain object. It can be built first and sent later, sent
+twice, or changed between two sends: what it holds is copied when it is
+sent. A response is a record whose values were copied into Java when it
+arrived: nothing in it points into the library, and it stays valid after
+the client is closed.
+
+Enumerations are `int`, not Java `enum`s, so that a value the binding does
+not know (a vendor's, a later KMIP's) can be sent and received as it is.
+`Kmip.valueName(Tag.STATE, value)` gives the name of a value, and
+`Kmip.tagName(tag)` of a tag; both return null for a number they do not
+know.
+
+### Identifiers
+
+An identifier is a text the server chose. Where KMIP allows other forms, an
+`Id` says which:
+
+| | Means | KMIP |
+|---|---|---|
+| `"7c2e..."` or `Id.of("7c2e...")` | The object with that identifier. | all |
+| `Id.placeholder(UniqueIdentifier.ID_PLACEHOLDER)` | The object of the previous request of the batch ([batches](batches.md)). Other values of `UniqueIdentifier` name other objects the server remembers. | all |
+| `Id.index(n)` | The nth identifier of the batch. | all |
+| `Id.reference(text)` | An object by a reference. | 3.0 |
+| `Id.name(text)` | An object by its *Name*. | 3.0 |
+
+A form the connection's version does not have is refused before anything is
+sent. In a response, `id.text()` is the identifier, and `id.toString()`
+prints it.
+
+### What every response has
+
+Besides its own fields:
+
+| | |
+|---|---|
+| `rawTtlv()`, `rawJson()`, `rawXml()` | The response message as it arrived, in the encoding it came in; null in the other two ([diagnostics](diagnostics.md#the-message-as-it-arrived)). |
+| `extensions()` | The fields with a vendor's tag ([vendor extensions](vendors.md)). |
+| `unreadAttributes()` | The attributes kept as they arrived when the client was told `UnreadableAttributes.KEEP` ([interop.md](../interop.md#standard-first-flexible-on-request)). |
+
+## Attributes
+
+Everything a server knows about an object besides its bytes is an attribute:
+its name, state, algorithm, length, usage mask, dates, links to other
+objects. `Attributes` is a list of them. Its `add*` methods record one and
+return the list, so that they chain; the tag says which attribute, the
+method which type its value has:
+
+```java
+Attributes attributes = new Attributes()
+    .addEnumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)
+    .addInteger(Tag.CRYPTOGRAPHIC_LENGTH, 256)
+    .addMask(Tag.CRYPTOGRAPHIC_USAGE_MASK, CryptographicUsageMask.ENCRYPT | CryptographicUsageMask.DECRYPT)
+    .addName("backups")
+    .addText(Tag.OBJECT_GROUP, "finance")
+    .addBoolean(Tag.SENSITIVE, true);
+Item group = attributes.first(Tag.OBJECT_GROUP);
+System.out.println(attributes.size() + " " + group.textValue() + " " + attributes.name());
+```
+
+| Method | For |
+|---|---|
+| `addInteger`, `addLongInteger`, `addEnumeration`, `addMask`, `addBoolean`, `addText`, `addBytes`, `addDateTime`, `addInterval` | An attribute whose value is of that type. |
+| `addName(text)` | The *Name* attribute, a structure the method builds. |
+| `addItem(item)` | An attribute that is a structure (*Link*, *Digest*...), or a vendor's, built as an `Item`. |
+| `addRaw(item)` | Any item, sent as it is and not checked. |
+
+The library checks each attribute against the specification (its type, and
+that the version of the connection has it) when the request is sent or
+validated, not when it is added: a mistake is a `KmipException` of the kind
+`INVALID_REQUEST` then. `addRaw` is the way around the check, for an
+attribute a server reads its own way.
+
+What a response returns (`client.getAttributes(...).attributes()`) is the
+same class, read with `first(tag)`, `all(tag)`, `at(index)`, `name()`, or a
+`for` loop over its items. [Keys](keys.md#attributes) shows reading and
+changing the attributes of an object on the server.
+
+## Items: any structure of KMIP
+
+An `Item` is a tag, a type and a value, or other items inside. Anything the
+specification defines can be written as one. An item cannot change: it is
+built with a factory per type, and read with a getter per type, which
+returns null if the item is not of that type.
+
+```java
+Item pss = Item.structure(Tag.CRYPTOGRAPHIC_PARAMETERS,
+    Item.enumeration(Tag.PADDING_METHOD, PaddingMethod.PSS),
+    Item.integer(Tag.SALT_LENGTH, 32));
+Item salt = pss.child(Tag.SALT_LENGTH);
+System.out.println(salt.integerValue() + " " + (salt.type() == ItemType.INTEGER));
+for (Item child : pss.children()) {
+    System.out.println(Kmip.tagName(child.tag()));
+}
+System.out.println(pss.describe());                              // as a trace shows it
+byte[] asJson = pss.encode(Encoding.JSON);                       // in any of the three encodings
+System.out.println(Item.decode(Encoding.JSON, asJson).equals(pss));
+System.out.println(Kmip.maskDescribe(Tag.CRYPTOGRAPHIC_USAGE_MASK, 12)); // "Encrypt | Decrypt"
+```
+
+| Build | Read |
+|---|---|
+| `Item.structure(tag, items...)`, `item.with(child)` | `children()`, `child(tag)`, `childrenWith(tag)`, `find(tag)` (at any depth), `at(index)`, `count()` |
+| `Item.integer`, `Item.mask` | `integerValue()` |
+| `Item.longInteger` | `longValue()` |
+| `Item.dateTime` (seconds), `Item.dateTimeExtended` (microseconds) | `dateTimeValue()` |
+| `Item.interval` (seconds) | `intervalValue()` |
+| `Item.enumeration` | `enumerationValue()` |
+| `Item.bool` | `booleanValue()` |
+| `Item.text`, `Item.identifier`, `Item.reference`, `Item.nameReference` | `textValue()` |
+| `Item.bytes`, `Item.bigInteger` | `bytesValue()` |
+
+- The fields of a structure can be given in any order: the library writes
+  them as the specification orders them.
+- `equals` and `hashCode` compare tag, type and value all the way down.
+- The library checks an item when it is used (sent, encoded), not when it is
+  built: a tag that is not one is an `INVALID_ARGUMENT` then.
+- `toString()` and `describe()` show the size of bytes and of secret texts,
+  never their content ([secrets](safety.md#secrets)).
+- An identifier inside an item is written with
+  `client.uniqueIdentifier(tag, text)`, which gives it the type the
+  connection's KMIP version uses (a Text String before 3.0, an Identifier
+  from 3.0). Inside an item the library cannot know which.
+- `client.keyBytes(object)` gives the key of a managed object, whatever the
+  format the server sent it in ([keys](keys.md#getting-keys-in-and-out)).
+
+## More than the fields: a `Call`
+
+`Call` says what a request is sent with besides its fields. `client.send`
+takes it:
+
+```java
+static void later(Client client, String key, Item vendorField) {
+    Call call = new Call()
+        .asynchronous(AsynchronousIndicator.OPTIONAL)  // the server may do it later
+        .extension(vendorField)                         // a vendor's field, after the request's
+        .valuesAsGiven(true);                           // enumerations sent unchecked
+    try {
+        client.send(new DestroyRequest().uniqueIdentifier(key), call);
+    } catch (KmipException pending) {
+        if (pending.kind() != ErrorKind.PENDING) {
+            throw pending;
+        }
+        client.poll(new PollRequest().asynchronousCorrelationValue(pending.correlationValue()));
+    }
+}
+```
+
+Each of the three is in [settings](settings.md#a-call); a server that
+answers later is in
+[batches and asynchronous operations](batches.md#a-server-that-answers-later).
+
+## A response the library will not read
+
+`client.sendRaw(request, call)` sends the request as always and returns the
+payload of the response as an `Item`, without reading it into a record. It
+is for a server that does not answer as KMIP says, where `client.send` fails
+with `INVALID_RESPONSE`:
+
+```java
+Item payload = client.sendRaw(new GetRequest().uniqueIdentifier(key), null);
+System.out.println(payload.describe());
+```
+
+## Names
+
+The names are the specification's, in Java's case.
+
+| KMIP | Java |
+|---|---|
+| The operation *Re-key Key Pair* | `client.reKeyKeyPair(new ReKeyKeyPairRequest())`, `ReKeyKeyPairResponse` |
+| The field *Unique Identifier* | `uniqueIdentifier` |
+| The tag *Cryptographic Usage Mask* | `Tag.CRYPTOGRAPHIC_USAGE_MASK` |
+| The value *Symmetric Key* of *Object Type* | `ObjectType.SYMMETRIC_KEY` |
+| The bit *Encrypt* of *Cryptographic Usage Mask* | `CryptographicUsageMask.ENCRYPT` |
+| *Import*, and the field *Interface* of *PKCS#11* | `client.import_(...)`, `Pkcs11Request.interface_(...)`: keywords of Java end with `_` |
+
+No number of KMIP is written by hand anywhere: the constants are generated
+from the specification's tables
+([how it is made](internals.md#what-is-generated)).

@@ -1,8 +1,13 @@
 /*
  * KMIPKit for C: a client of the Key Management Interoperability Protocol
  * (KMIP 2.0, 2.1 and 3.0), every operation, over TLS or HTTPS, in TTLV, JSON
- * or XML. The guide is docs/c-abi.md; the examples are in
- * crates/kmipkit-ffi/examples.
+ * or XML.
+ *
+ * This header is the reference: every function, structure and field is
+ * documented here. The guide is docs/c-abi.md with the pages of docs/c
+ * (docs/c/memory.md is the one about who frees what); the examples are in
+ * crates/kmipkit-ffi/examples, and quickstart.c there is a whole first
+ * program.
  *
  * THE SHAPE
  *
@@ -10,13 +15,17 @@
  *   &error). The request is a structure the caller fills; the response is a
  *   structure the library fills.
  *
+ *       kmip_error *error = NULL;
  *       kmip_get_request request = KMIP_GET_REQUEST_INIT;
- *       kmip_get_response response;
+ *       kmip_get_response response = {0};
  *       request.unique_identifier.text = "a-key";
  *       if (kmip_get(client, &request, &response, &error) == KMIP_STATUS_OK) {
  *           ... response.object ...
- *           kmip_response_free(&response);
+ *       } else {
+ *           ... kmip_error_message(error) ...
  *       }
+ *       kmip_response_free(&response);
+ *       kmip_error_free(error);
  *
  *   A handle only where a structure cannot do: a connection (kmip_client), a
  *   pool of them (kmip_pool), a list of attributes (kmip_attributes), a batch
@@ -33,13 +42,18 @@
  *
  *   What the caller gives is only read during the call. Nothing given is
  *   kept, except where a function says it takes ownership (kmip_item_add,
- *   kmip_attributes_add_item) and the functions of a trace, a transport or a
- *   handler, which must stay valid as long as what uses them.
+ *   kmip_attributes_add_item, kmip_attributes_add_raw) and the functions of
+ *   a trace, a completion, a transport or a handler, which must stay valid,
+ *   with the `user` given with them, as long as what uses them.
  *
  *   What the library gives belongs to an object the caller frees:
- *     - the fields of a response, to the response: kmip_response_free;
+ *     - the fields of a response, to the response: kmip_response_free. A
+ *       response starts at zero ({0}), so that freeing it is right whether
+ *       the call filled it or not;
  *     - a kmip_buffer: kmip_buffer_free; a char *: kmip_string_free;
  *     - a const pointer returned by a getter, to the object it was got from.
+ *   What a function of the caller is called with (an event, a response, an
+ *   error, a request of a server) is lent: it lives only during that call.
  *   Every _free accepts null. Secrets are erased when freed.
  *
  *   Text is UTF-8 and ends with a zero byte. Times are in milliseconds
@@ -53,10 +67,16 @@
  *   to free with kmip_error_free. Nothing is written to the other outputs of
  *   a call that fails.
  *
+ *   The place for the error starts null. It is written only when a call
+ *   fails, over whatever was there: an error is freed before its place is
+ *   given to another call.
+ *
  * THREADS
  *
  *   A client, a batch, a connection and the items and lists of attributes
- *   are for one thread at a time. A pool and a listener can be shared.
+ *   are for one thread at a time. A pool, an asynchronous pool and a
+ *   listener can be shared. There is no global state: nothing to initialise
+ *   and nothing to clean up at the end.
  *
  * This file is generated from the Rust source of crates/kmipkit-ffi by
  * `cargo xtask ffi`: it is always what the library exports.

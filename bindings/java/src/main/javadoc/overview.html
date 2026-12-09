@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<title>KMIPKit for Java</title>
+</head>
+<body>
+<p>KMIPKit for Java: a client of the Key Management Interoperability Protocol
+(KMIP 2.0, 2.1 and 3.0), for Java 22 and later. A program uses it to have a
+key management server create, store, hand out and use keys, certificates and
+secrets: every operation of KMIP, over TLS or HTTPS, in TTLV, JSON or XML.</p>
+
+<p>It is the Rust library of the KMIPKit project behind its C ABI, called
+through the Foreign Function &amp; Memory API ({@code java.lang.foreign}). No
+JNI, no C code of the binding's own, and no Java dependency: the jar uses
+{@code java.base} only. Version 0.1.0; nothing is published yet, and the jar
+and its native library are built from a clone of the repository.</p>
+
+<p><b>The packages</b></p>
+
+<ul>
+  <li>{@link io.github.kmipkit}: the client, the requests and responses of
+      every operation, attributes and items, errors, pools, batches, and what
+      a server sends to a client. Its page says where to start.</li>
+  <li>{@link io.github.kmipkit.spec}: the numbers of the specification, every
+      tag, enumeration and mask, as {@code int} constants.</li>
+  <li>{@link io.github.kmipkit.vendors}: what vendors add to KMIP, one class
+      per product.</li>
+</ul>
+
+<p><b>Running a program</b></p>
+
+<pre>
+java --enable-native-access=ALL-UNNAMED \
+     -Dkmipkit.library.path=/opt/app/lib/libkmipkit_c.so \
+     -cp kmipkit-0.1.0.jar:app.jar app.Main
+</pre>
+
+<p>{@code --enable-native-access} lets the jar call native code (Java 22 to 25
+warn without it; a later Java will refuse). {@code kmipkit.library.path}
+names the file of the native library ({@code libkmipkit_c.so},
+{@code libkmipkit_c.dylib}, {@code kmipkit_c.dll}), built from the same commit
+as the jar; without it the library is looked for where the system's loader
+looks. The native library links to the system's OpenSSL 3.</p>
+
+<p><b>The guide</b></p>
+
+<p>Installing, a first request with its output, a guide for each task, every
+setting with its default, every exception, threads and virtual threads,
+secrets, troubleshooting and what is stable are in {@code docs/java.md} of the
+repository:
+<a href="https://github.com/NeverWe1come/KMIPKit-Final/blob/master/docs/java.md">github.com/NeverWe1come/KMIPKit-Final/blob/master/docs/java.md</a>.
+Licensed under Apache-2.0.</p>
+</body>
+</html>

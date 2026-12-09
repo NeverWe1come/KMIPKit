@@ -23,10 +23,12 @@ use crate::memory::kmip_owner;
 use crate::operations::{self, Asked, Structure, Visitor, kmip_call};
 use crate::status::{Failure, KMIP_STATUS_OK, guard, kmip_error, kmip_status};
 
-/// Called when a request is answered, on the thread of the pool: `status`
-/// says how it went; if it went well `response` points to the response
-/// structure of the operation, and if not `error` has the details. Both
-/// live only during the call: what is to be kept is copied.
+/// Called when a request is answered, on the thread of the pool, with the
+/// `user` given with the request: `status` says how it went; if it went
+/// well `response` points to the response structure of the operation, and
+/// if not `error` has the details. Both live only during the call: what is
+/// to be kept is copied (`kmip_error_clone` for the error), and nothing is
+/// freed. `user` must stay valid until the function has been called.
 pub type kmip_completion =
     Option<unsafe extern "C" fn(*mut c_void, kmip_status, *const c_void, *const kmip_error)>;
 

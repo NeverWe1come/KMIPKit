@@ -1,0 +1,340 @@
+# Connecting
+
+Part of the [C guide](../c-abi.md). Everything about a connection is said
+in one structure, `kmip_options`, before connecting. This page is the
+settings a program meets first; [every option](options.md) lists them all
+with their defaults, and [connections.md](../connections.md) says what the
+library does when a connection is lost.
+
+<!-- c-example: crates/kmipkit-ffi/tests/c/guide.c#connect -->
+```c
+kmip_options options = KMIP_OPTIONS_INIT;
+options.host = "localhost";
+options.port = where;                    /* 0 is 5696, the port of KMIP */
+options.ca_file = ca;                    /* who signed the server's certificate */
+options.certificate_file = certificate;  /* who this client is... */
+options.key_file = key;                  /* ...and the key that proves it */
+
+kmip_client *client = NULL;
+kmip_error *error = NULL;
+kmip_status status = kmip_connect(&options, &client, &error);
+if (status != KMIP_STATUS_OK) {
+    fprintf(stderr, "%s: %s\n", kmip_status_name(status), kmip_error_message(error));
+    if (kmip_error_hint(error) != NULL) {
+        fprintf(stderr, "hint: %s\n", kmip_error_hint(error));
+    }
+    kmip_error_free(error);
+}
+```
+
+`kmip_connect` opens the connection, does the TLS handshake and, unless
+the options name one KMIP version, agrees with the server on the newest
+version both speak. `client` receives the connection, to close with
+`kmip_client_free`. The whole program is
+[`connect.c`](../../crates/kmipkit-ffi/examples/connect.c).
+
+Only `host` is required. The library reads no environment variable and no
+configuration file: what is not in the options is the default.
+
+## The server's certificate
+
+| Field | Default | Meaning |
+|---|---|---|
+| `ca_file` | The system's authorities | A PEM file with the authorities that may have signed the server's certificate. |
+| `ca_pem` | | The same, in memory: a `kmip_bytes` with the PEM text. |
+| `server_name` | `host` | The name the server's certificate must have, when it is not the host: connecting by IP address, or through a tunnel. |
+| `insecure_skip_verification` | `false` | Do not verify the server's certificate at all. For a test with throwaway certificates, and nothing else. |
+
+A KMIP server almost always has a certificate from a private authority,
+so `ca_file` is almost always needed.
+
+## Who the client is: mutual TLS
+
+Most KMIP servers identify the client by its certificate. It is given in
+one of three ways:
+
+| Fields | Form |
+|---|---|
+| `certificate_file` and `key_file` | Two PEM files: the certificate (with its chain) and its private key. |
+| `certificate_pem` and `key_pem` | The same two, in memory. |
+| `pkcs12` and `pkcs12_password` | A PKCS #12 archive in memory, and its password. |
+
+```c
+static void identity_from_archive(kmip_options *options, const uint8_t *archive, size_t len)
+{
+    options->pkcs12.data = archive; /* the bytes of client.p12, read by the program */
+    options->pkcs12.len = len;
+    options->pkcs12_password = "the password of the archive";
+}
+```
+
+The two fields of a pair go together: one without the other is
+`KMIP_STATUS_INVALID_ARGUMENT`. A PEM key that is encrypted has no field
+for its pass phrase: decrypt it first, or use the archive
+([troubleshooting](troubleshooting.md#the-certificate-or-key-files-cannot-be-read)).
+
+## TLS versions and cipher suites
+
+| Field | Default | Meaning |
+|---|---|---|
+| `minimum_tls_version` | TLS 1.2 | `KMIP_TLS_1_2` or `KMIP_TLS_1_3`. KMIP allows nothing older, so nothing older is offered. |
+| `cipher_list` | OpenSSL's | The cipher suites of TLS 1.2, in OpenSSL's syntax. |
+| `cipher_suites` | OpenSSL's | The cipher suites of TLS 1.3, in OpenSSL's syntax. |
+
+```c
+options.minimum_tls_version = KMIP_TLS_1_3;
+options.cipher_suites = "TLS_AES_256_GCM_SHA384";
+```
+
+## HTTPS, JSON and XML
+
+KMIP travels in two ways, each usually on its own port of the server:
+straight over TLS (the default, port 5696) or as HTTPS `POST` requests.
+And in three encodings: TTLV (the default, which every KMIP server has),
+JSON or XML.
+
+<!-- c-example: crates/kmipkit-ffi/tests/c/guide.c#https -->
+```c
+kmip_options options = KMIP_OPTIONS_INIT;
+options.host = "localhost";
+options.port = https_port;              /* the server's port for HTTPS */
+options.ca_file = ca;
+options.certificate_file = certificate;
+options.key_file = key;
+options.https = true;                   /* each message in an HTTPS POST request */
+options.https_path = "/kmip";           /* the default; say it if the server has another */
+options.encoding = KMIP_ENCODING_JSON;  /* or KMIP_ENCODING_XML; TTLV if not said */
+```
+
+Nothing else in the program changes: the operations and their structures
+are the same whatever carries them.
+
+## A user name and password, or another credential
+
+```c
+options.username = "alice";
+options.password = "the password";
+```
+
+sends a KMIP *Credential* of type *Username and Password* with every
+request, besides or instead of the client certificate. `password` needs
+`username`.
+
+Any other credential (device, attestation, ticket) is a *Credential*
+structure built as an item ([items](messages.md#items-any-structure-of-kmip))
+and added to the client after connecting:
+
+```c
+kmip_item *value = kmip_item_structure(KMIP_TAG_CREDENTIAL_VALUE);
+bool built = kmip_item_add(value, kmip_item_text(KMIP_TAG_DEVICE_SERIAL_NUMBER, "SN-0042"));
+built &= kmip_item_add(value, kmip_item_text(KMIP_TAG_PASSWORD, "the device's password"));
+
+kmip_item *credential = kmip_item_structure(KMIP_TAG_CREDENTIAL);
+built &= kmip_item_add(credential, kmip_item_enumeration(KMIP_TAG_CREDENTIAL_TYPE,
+                                                         KMIP_CREDENTIAL_TYPE_DEVICE));
+built &= kmip_item_add(credential, value);
+
+if (built && kmip_client_add_credential(client, credential, &error) == KMIP_STATUS_OK) {
+    /* Sent with every request from now on. */
+}
+kmip_item_free(credential); /* the client has its own copy */
+```
+
+## The KMIP version
+
+<!-- c-example: crates/kmipkit-ffi/tests/c/guide.c#version -->
+```c
+/* One number: the major in the high byte, the minor in the low. */
+uint32_t version = kmip_client_version(client);
+printf("speaking KMIP %u.%u\n", (unsigned)(version >> 8), (unsigned)(version & 0xFF));
+if (version >= KMIP_VERSION_2_1) {
+    /* What only exists since 2.1 (Ping, for one) can be used. */
+}
+```
+
+<!-- c-output: guide#version -->
+```text
+speaking KMIP 2.1
+```
+
+A version is one number, `KMIP_VERSION_2_0`, `KMIP_VERSION_2_1` or
+`KMIP_VERSION_3_0`, so versions compare with `<` and `>=`.
+`kmip_async_pool_version` is the same for an asynchronous pool.
+
+By default the client accepts the three and speaks the newest the server
+also has. `versions` narrows that:
+
+<!-- c-example: crates/kmipkit-ffi/tests/c/guide.c#versions -->
+```c
+/* Only these, the newest of them the server also has: KMIP 3.0 is still a draft. */
+static const uint32_t versions[] = {KMIP_VERSION_2_1, KMIP_VERSION_2_0};
+options.versions.items = versions;
+options.versions.count = 2;
+```
+
+With the two blocks above, against a test server that speaks 3.0 and 2.1
+over HTTPS, the program prints the version before and after narrowing:
+
+<!-- c-output: guide#https -->
+```text
+speaking KMIP 3.0
+speaking KMIP 2.1
+```
+
+| `versions` | What happens |
+|---|---|
+| Not set | The client asks the server (*Discover Versions*) and speaks the newest of 3.0, 2.1 and 2.0 that the server has. |
+| Several | The same, among those. |
+| One | That one, without asking: for a server that does not answer *Discover Versions*. |
+
+If the server has none of them, `kmip_connect` fails with
+`KMIP_STATUS_NO_COMMON_VERSION`. A request that uses something the agreed
+version does not have is refused before it is sent
+([errors](errors.md#the-request-is-not-of-the-connections-version)). How a
+version is agreed, and what differs between them, is in
+[versioning.md](../versioning.md).
+
+## What the server supports
+
+<!-- c-example: crates/kmipkit-ffi/tests/c/guide.c#discover -->
+```c
+kmip_discover_versions_request request = KMIP_DISCOVER_VERSIONS_REQUEST_INIT;
+kmip_discover_versions_response response = {0};
+if (kmip_discover_versions(client, &request, &response, &error) == KMIP_STATUS_OK) {
+    for (size_t i = 0; i < response.protocol_versions.count; i++) {
+        /* A Protocol Version is a structure, read as an item: two Integers. */
+        const kmip_item *version = response.protocol_versions.items[i];
+        int32_t major = 0, minor = 0;
+        kmip_item_get_integer(kmip_item_child(version, KMIP_TAG_PROTOCOL_VERSION_MAJOR),
+                              &major);
+        kmip_item_get_integer(kmip_item_child(version, KMIP_TAG_PROTOCOL_VERSION_MINOR),
+                              &minor);
+        printf("the server speaks KMIP %d.%d\n", (int)major, (int)minor);
+    }
+}
+kmip_response_free(&response);
+```
+
+<!-- c-output: guide#discover -->
+```text
+the server speaks KMIP 2.1
+```
+
+*Query* says which operations and object types the server has:
+
+```c
+static const uint32_t functions[] = {KMIP_QUERY_FUNCTION_QUERY_OPERATIONS,
+                                     KMIP_QUERY_FUNCTION_QUERY_OBJECTS};
+kmip_query_request request = KMIP_QUERY_REQUEST_INIT;
+request.query_functions.items = functions;
+request.query_functions.count = 2;
+
+kmip_query_response response = {0};
+if (kmip_query(client, &request, &response, &error) == KMIP_STATUS_OK) {
+    for (size_t i = 0; i < response.operations.count; i++) {
+        const char *name = kmip_value_name(KMIP_TAG_OPERATION, response.operations.items[i]);
+        printf("%s\n", name != NULL ? name : "an operation of the vendor");
+    }
+}
+kmip_response_free(&response);
+```
+
+[`connect.c`](../../crates/kmipkit-ffi/examples/connect.c) prints both.
+
+## How long to wait, and what happens when the connection is lost
+
+| Field | Default | Meaning |
+|---|---|---|
+| `timeout_ms` | 30 seconds | The wait for each read and each write. Negative: for ever. |
+| `connect_timeout_ms` | As `timeout_ms` | The wait for the connection to open. |
+| `retry` | Once, for the operations that only read | When a request is sent again after the connection failed: a `kmip_retry`. |
+| `connection` | `KMIP_CONNECTION_PERSISTENT` | Or `KMIP_CONNECTION_PER_REQUEST`: a connection opened and closed for each request. |
+
+```c
+static const uint32_t also[] = {KMIP_OPERATION_ENCRYPT};
+kmip_retry retry = {.attempts = 4, .delay_ms = 100, .max_delay_ms = 2000};
+retry.also.items = also; /* repeating Encrypt is harmless for this program */
+retry.also.count = 1;
+
+options.timeout_ms = 10000;
+options.connect_timeout_ms = 2000;
+options.retry = &retry;
+```
+
+A lost connection is opened again by the next request, without the
+program doing anything. What is sent again and what is not, and why, is in
+[connections.md](../connections.md#what-is-sent-again-and-what-is-not);
+[every option](options.md#trying-again-kmip_retry) has the fields of
+`kmip_retry`.
+
+## Closing
+
+`kmip_client_free` closes the connection. There is nothing else to shut
+down: the library has no global state, nothing to initialise before the
+first call and nothing to clean up after the last.
+
+A client is for one thread at a time. For several threads, see
+[pools](pools.md).
+
+## Changing a client after connecting
+
+| Function | What it changes |
+|---|---|
+| `kmip_client_add_credential` | Adds a credential sent with every request from now on. |
+| `kmip_client_add_vendor` | Tells the client one more product the server is ([vendors](vendors.md)). |
+| `kmip_client_set_unreadable_attributes` | What is done with attributes the library cannot read: `KMIP_UNREADABLE_ATTRIBUTES_FAIL` or `KMIP_UNREADABLE_ATTRIBUTES_KEEP`. |
+| `kmip_client_set_trace` | Sets, or with a null function removes, the function told what the client does ([diagnostics](diagnostics.md#a-trace-of-every-exchange)). |
+
+On a client lent by a pool these last until the client goes back to the
+pool.
+
+## A transport of your own
+
+`kmip_client_over` makes a client that carries its messages through a
+function of yours instead of a TLS connection: a tunnel, a device, a test
+double. The function receives one request message in TTLV and leaves the
+response message, also in TTLV.
+
+```c
+struct tunnel {
+    int descriptor;
+};
+
+/* Sends `len` bytes and reads one whole response; written by the program. */
+int tunnel_exchange(struct tunnel *tunnel, const uint8_t *request, size_t len,
+                    uint8_t *response, size_t *response_len);
+
+static void exchange(void *user, const uint8_t *request, size_t len, kmip_reply *reply)
+{
+    static uint8_t response[65536];
+    size_t response_len = sizeof response;
+    if (tunnel_exchange(user, request, len, response, &response_len) == 0) {
+        kmip_reply_set(reply, response, response_len); /* copied before this returns */
+    } else {
+        kmip_reply_fail(reply, "the tunnel is down");  /* becomes KMIP_STATUS_CONNECTION */
+    }
+}
+
+static void close_tunnel(void *user)
+{
+    free(user);
+}
+
+static kmip_status connect_over(struct tunnel *tunnel, kmip_client **client, kmip_error **error)
+{
+    kmip_transport transport = {.user = tunnel, .exchange = exchange, .close = close_tunnel};
+    /* A version, or 0 to ask the server which. */
+    return kmip_client_over(&transport, KMIP_VERSION_2_1, client, error);
+}
+```
+
+| | |
+|---|---|
+| `exchange` | Called by the thread that uses the client, once for each message. It calls `kmip_reply_set` or `kmip_reply_fail` before returning. |
+| `close` | Called once: when the client is freed, or by `kmip_client_over` itself if it fails. May be null. |
+| `user` | Given to both. It must stay valid until `close` has been called. |
+| The `kmip_transport` structure | Read during `kmip_client_over`; it can be a local variable. |
+
+Such a client is not a TLS connection, so the settings of `kmip_options`
+do not apply to it; the transport does its own waiting and its own
+reconnecting.

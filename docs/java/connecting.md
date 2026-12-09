@@ -1,0 +1,261 @@
+# Connecting
+
+Part of the [Java guide](../java.md). The program to start from is
+[`Connect.java`](../../bindings/java/examples/Connect.java): it connects with
+mutual TLS and prints which KMIP versions, operations and object types the
+server offers. Run it first against a new server; if it works, the
+certificates are right.
+
+Everything about a connection is said once, in a `ClientOptions`, and
+`Client.connect` reads it:
+
+```java
+static void connect() {
+    ClientOptions options = new ClientOptions()
+        .host("kms.example.com")
+        .caFile(Path.of("ca.pem"))                   // whom to trust
+        .certificateFile(Path.of("client.pem"))      // who we are
+        .keyFile(Path.of("client.key"));
+    try (Client client = Client.connect(options)) {
+        System.out.println("speaking KMIP " + client.version());
+    }
+}
+```
+
+That is TTLV over TLS on port 5696, which every KMIP server offers. The rest
+of this page is what to add when the server wants something else. Every
+setter, with its default, is in [settings](settings.md); when to change each
+is in [configuration.md](../configuration.md).
+
+The options are read when the client is made. Changing the `ClientOptions`
+afterwards changes nothing in a client that exists; the same options can
+make several clients.
+
+## It is not the JDK's TLS
+
+TLS is done by OpenSSL inside the native library. So:
+
+- `javax.net.ssl` takes no part: no `SSLContext`, `KeyStore`, `TrustManager`,
+  and none of the `javax.net.ssl.*` or `jdk.tls.*` system properties.
+- The JDK's trust store (`cacerts`) is not read. "The system's authorities"
+  below are the ones OpenSSL finds on the machine (`SSL_CERT_FILE`,
+  `SSL_CERT_DIR`, its default directory).
+- Certificates and keys are given as PEM, or as a PKCS#12 archive. A JKS
+  key store is not read: export it to PKCS#12 with `keytool`.
+- A security provider registered in the JVM (a FIPS provider, an HSM
+  provider) is not used. What OpenSSL does is configured as OpenSSL is.
+
+## The server's certificate
+
+The client verifies the server's certificate and that it is for the host it
+connected to. That is always on; what can be said is against what:
+
+| The server's certificate is signed by | Say |
+|---|---|
+| An authority the system trusts | Nothing. |
+| Your own authority, in a PEM file | `.caFile(Path.of("ca.pem"))`. Then only that authority is trusted, not the system's. |
+| The same, held in memory | `.caPem(bytes)` |
+
+When the certificate is for another name than the one used to connect (an IP
+address, a tunnel), say the name it is for:
+
+```java
+ClientOptions byAddress = new ClientOptions()
+    .host("10.0.0.7")
+    .caFile(Path.of("ca.pem"))
+    .serverName("kms.internal");
+```
+
+`.insecureSkipVerification(true)` accepts any certificate. The connection is
+then encrypted but not authenticated: whoever can intercept it reads and
+changes every message. It is for tests against servers with throwaway
+certificates, and for nothing else.
+
+## Who the client is: mutual TLS
+
+Most KMIP servers identify the user by the certificate the client presents.
+The certificate and its private key are given in one of three forms:
+
+```java
+// Two PEM files: the certificate (followed by its chain, if any) and its
+// private key, not encrypted.
+ClientOptions files = new ClientOptions().host("kms.example.com")
+    .certificateFile(Path.of("client.pem"))
+    .keyFile(Path.of("client.key"));
+
+// The same, held in memory.
+byte[] certificatePem = Files.readAllBytes(Path.of("client.pem"));
+byte[] keyPem = Files.readAllBytes(Path.of("client.key"));
+ClientOptions memory = new ClientOptions().host("kms.example.com")
+    .certificatePem(certificatePem)
+    .keyPem(keyPem);
+
+// A PKCS#12 archive (.p12, .pfx) and its password.
+byte[] archive = Files.readAllBytes(Path.of("client.p12"));
+ClientOptions pkcs12 = new ClientOptions().host("kms.example.com")
+    .pkcs12(archive, "the password");
+```
+
+A private key in an encrypted PEM file is not supported: there is no setting
+for its pass phrase, so OpenSSL asks for it on the terminal if the program
+has one, and connecting fails if it has not. Decrypt the key, or use
+PKCS#12, which carries its password.
+
+Files are read when connecting, not when the options are built, so a file
+that is missing or not PEM is a `KmipException` of `Client.connect`, of the
+kind `CONFIGURATION`.
+
+`ClientOptions` keeps what it was given (the arrays are copied, the password
+is a `String`) for as long as it is reachable, and `toString()` shows none
+of it ([secrets](safety.md#secrets)).
+
+## TLS versions and cipher suites
+
+TLS 1.2 and 1.3 are accepted, with the cipher suites OpenSSL offers by
+default. KMIP allows nothing older than 1.2, so nothing older can be asked
+for.
+
+```java
+ClientOptions only13 = new ClientOptions().host("kms.example.com")
+    .minimumTlsVersion(TlsVersion.TLS_1_3)
+    .cipherSuites("TLS_AES_256_GCM_SHA384");                    // TLS 1.3
+ClientOptions old = new ClientOptions().host("kms.example.com")
+    .cipherList("ECDHE-RSA-AES256-GCM-SHA384:AES256-SHA256");   // TLS 1.2
+```
+
+Both lists are in OpenSSL's format, not the JDK's names. The library leaves
+the default choice to OpenSSL
+([decision 0008](../decisions/0008-tls-with-openssl.md)).
+
+## HTTPS, JSON and XML
+
+A server may take messages as HTTPS requests, and in JSON or XML instead of
+TTLV. Each is one line, and nothing else in the program changes:
+
+```java
+ClientOptions overHttps = new ClientOptions().host("kms.example.com")
+    .port(9998)
+    .https(true)                   // POST to /kmip; .httpsPath("/other") for another
+    .encoding(Encoding.JSON);      // or Encoding.XML; TTLV if not said
+```
+
+The library sends any of the three encodings either way. Which combinations
+a server takes is the server's to say: Cosmian KMS 5.30.0, for one, takes
+TTLV over both and JSON over HTTPS only ([interop.md](../interop.md)). A
+combination the server does not offer shows as a closed connection, an HTTP
+status or a timeout
+([troubleshooting](troubleshooting.md#the-first-request-fails-or-hangs)).
+
+The HTTPS requests are made by the native library too, not by
+`java.net.http`: no proxy setting of the JVM applies.
+
+A server that reads JSON or XML but not every name KMIP gives its values is
+talked to with `.enumerationNames(EnumerationNames.HEXADECIMAL)`: see
+[standard first, flexible on request](../interop.md#standard-first-flexible-on-request).
+
+## A user name and password, or another credential
+
+Besides the certificate, a server may ask for a credential in every request.
+Given to the options, it is sent with each one:
+
+```java
+ClientOptions withPassword = new ClientOptions().host("kms.example.com")
+    .credential("ana", "the password");
+```
+
+The other kinds KMIP defines (device, attestation, one-time password, hashed
+password, ticket) are built as the *Credential* structure they are and added
+to a client that is connected. A ticket comes from the server:
+
+```java
+Item ticket = client.login(new LoginRequest()).ticket();
+client.addCredential(Item.structure(Tag.CREDENTIAL,
+    Item.enumeration(Tag.CREDENTIAL_TYPE, CredentialType.TICKET),
+    Item.structure(Tag.CREDENTIAL_VALUE, ticket)));
+```
+
+`toString()` of the options says `password=<set>`, and no preview or trace
+shows a *Password*.
+
+## The KMIP version
+
+By default `Client.connect` asks the server which versions it speaks
+(*Discover Versions*) and uses the newest one both have. The program can
+narrow that:
+
+```java
+// One of these two only, the newest the server has.
+ClientOptions narrowed = new ClientOptions().host("kms.example.com")
+    .versions(KmipVersion.V2_0, KmipVersion.V2_1);
+// This one, without asking.
+ClientOptions fixed = new ClientOptions().host("kms.example.com")
+    .versions(KmipVersion.V2_1);
+```
+
+`client.version()` says which one the connection speaks. The methods are the
+same in every version. What a version does not have is refused before it is
+sent, with a `KmipException` whose `isNotInVersion()` is true
+([versioning.md](../versioning.md)).
+
+## What the server supports
+
+```java
+QueryResponse answer = client.query(new QueryRequest().queryFunctions(List.of(
+    QueryFunction.QUERY_OPERATIONS, QueryFunction.QUERY_OBJECTS)));
+for (int operation : answer.operations()) {
+    System.out.println(Kmip.valueName(Tag.OPERATION, operation));
+}
+```
+
+`Connect.java` prints this and the versions. A server answers an operation
+it does not have with a `KmipException` of the kind `SERVER`, whose
+`resultReason()` is `ResultReason.OPERATION_NOT_SUPPORTED`.
+
+## How long to wait, and what happens when the connection is lost
+
+A client waits 30 seconds for each read and write unless told otherwise
+(`.timeout(Duration)`, `.connectTimeout(Duration)`), opens its connection
+again when it is lost, and sends again only the requests that only read.
+The rules are in [connections.md](../connections.md); the setters in
+[settings](settings.md#waiting).
+
+```java
+ClientOptions patient = new ClientOptions().host("kms.example.com")
+    .connectTimeout(Duration.ofSeconds(2))
+    .timeout(Duration.ofSeconds(10))
+    .retry(Retry.of(4, Duration.ofMillis(100)));
+```
+
+A thread waiting in a request is waiting in native code:
+`Thread.interrupt()` does not wake it. The timeout is what bounds the wait
+([threads](concurrency.md#a-request-cannot-be-interrupted)).
+
+## Closing
+
+`Client` is `AutoCloseable`: open it in a try-with-resources. Closing tells
+the server first, as TLS asks
+([connections.md](../connections.md#closing)), and frees the native memory
+of the client. What closing waits for, and what happens to a client that is
+never closed, is in [safety](safety.md#closing).
+
+## A transport of your own
+
+`Client.connect` covers TLS and HTTPS. For anything else (a tunnel, a test
+double, a transport the library does not have) implement `Transport`, one
+method that takes a request message in TTLV and returns the response
+message, and give it to `Client.over`:
+
+```java
+static Client loopBack(Handler handler) {
+    return Client.over(request -> Kmip.respond(handler, request).reply(), KmipVersion.V3_0);
+}
+```
+
+The version is the one to speak; null asks the other end with *Discover
+Versions*. What the transport throws fails the request, as a `KmipException`
+with its message. The client closes the transport (`Transport.close()`) when
+it is closed. A client made this way was given its connection and cannot
+open another: it does not reconnect and repeats nothing.
+
+The method runs on the thread that called the client, inside the call:
+[what such a function may do](safety.md#functions-the-library-calls).

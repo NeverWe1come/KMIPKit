@@ -1,0 +1,431 @@
+# How KMIP looks in C
+
+Part of the [C guide](../c-abi.md). A KMIP operation has a request and a
+response, each a list of fields that the specification names. In C each is
+a structure with those fields; this page is how each kind of field is
+written, and the three things that are not plain fields: attributes, items
+and constants.
+
+## A request and a response
+
+```c
+kmip_get_request request = KMIP_GET_REQUEST_INIT;   /* its size set, the rest zero */
+request.unique_identifier.text = id;
+request.key_format_type = KMIP_KEY_FORMAT_TYPE_RAW;
+
+kmip_get_response response = {0};                   /* filled by the library */
+if (kmip_get(client, &request, &response, &error) == KMIP_STATUS_OK) {
+    printf("%s\n", kmip_value_name(KMIP_TAG_OBJECT_TYPE, response.object_type));
+}
+kmip_response_free(&response);
+```
+
+For every operation `x` of KMIP the header has `kmip_x_request`,
+`KMIP_X_REQUEST_INIT`, `kmip_x_response` and the function `kmip_x`
+([the list](operations.md)). The fields have the names the specification
+gives them, in lower case with `_`: *Unique Identifier* is
+`unique_identifier`, *Key Format Type* is `key_format_type`.
+
+| | Request | Response |
+|---|---|---|
+| Starts as | Its `_INIT` macro: the first field, `size`, is `sizeof` the structure, and the rest is zero. | `{0}`. |
+| Filled by | The program. | The library, when the call succeeds. |
+| Owns | Nothing: it points to what the program has. | Everything its fields point to, through its first field, `owner`. |
+| Freed with | Nothing. | `kmip_response_free`. |
+
+A structure that did not start from its `_INIT` macro is refused
+(`KMIP_STATUS_INVALID_ARGUMENT`: `the size field of the structure is not
+set`). The size is how the library tells which version of the header the
+program was compiled against ([stability](stability.md)).
+
+## The fields
+
+Zero or null always means "not given": an optional field that is absent.
+
+| In the specification | In C | Absent when |
+|---|---|---|
+| *Unique Identifier* | `kmip_id` | `.text` is null (and `.kind` is 0) |
+| Text String | `const char *`, UTF-8, ending in a zero byte | null |
+| Byte String | `kmip_bytes`: `.data` and `.len` | `.data` is null. Empty is not absent: a non-null pointer with `.len` 0. |
+| Enumeration | `uint32_t`, a `KMIP_<ENUMERATION>_<VALUE>` | 0 |
+| Integer, Long Integer, Interval, Date Time, Boolean, when required | `int32_t`, `int64_t`, `uint32_t`, `int64_t`, `bool` | never |
+| The same, when optional | A pointer to one: `const int32_t *`, `const bool *`... | null |
+| Bit mask, optional | `const uint32_t *` | null |
+| Attributes | `const kmip_attributes *` | null |
+| *Data* of a cryptographic operation | `kmip_data` | `.data` is null (and `.kind` is 0) |
+| Any other structure; a managed object; one attribute | `const kmip_item *` | null |
+| Several of something | A list: `.items` and `.count` | `.items` is null |
+
+The header says of each field which of these it is, and for an
+enumeration or an item, which: "Values of `ObjectType`" are the constants
+`KMIP_OBJECT_TYPE_*`; "An item with tag `CryptographicParameters`" is a
+`kmip_item` whose tag is `KMIP_TAG_CRYPTOGRAPHIC_PARAMETERS`.
+
+An optional number has no spare value to mean "absent", so it is a
+pointer:
+
+```c
+int32_t most = 10;
+kmip_locate_request request = KMIP_LOCATE_REQUEST_INIT;
+request.maximum_items = &most;     /* null: no Maximum Items in the request */
+
+kmip_locate_response response = {0};
+if (kmip_locate(client, &request, &response, &error) == KMIP_STATUS_OK) {
+    if (response.located_items != NULL) {      /* the server may not say */
+        printf("%d in all\n", (int)*response.located_items);
+    }
+    for (size_t i = 0; i < response.unique_identifiers.count; i++) {
+        printf("%s\n", response.unique_identifiers.items[i].text);
+    }
+}
+kmip_response_free(&response);
+```
+
+Dates are seconds since 1970-01-01 UTC (`int64_t`); intervals are seconds
+(`uint32_t`).
+
+### Lists
+
+Every list is a pointer and a count. In a request it points to an array
+of the program; in a response, into the response.
+
+| List | Of |
+|---|---|
+| `kmip_u32_list` | Enumeration values or masks (`uint32_t`) |
+| `kmip_text_list` | Texts (`const char *`) |
+| `kmip_bytes_list` | Byte strings (`kmip_bytes`) |
+| `kmip_id_list` | Identifiers (`kmip_id`) |
+| `kmip_item_list` | Items (`const kmip_item *`) |
+| `kmip_vendor_list` | Products, in `kmip_options` only (`kmip_vendor`) |
+
+### Identifiers: `kmip_id`
+
+An identifier is almost always the text a server returned, and then only
+`.text` is set. The other forms the specification allows are the other
+kinds:
+
+| `.kind` | The identifier is | Uses | KMIP |
+|---|---|---|---|
+| `KMIP_ID_TEXT` (0) | The text a server gave. | `.text` | all |
+| `KMIP_ID_PLACEHOLDER` | The object of an earlier operation of the same batch: a value of the *Unique Identifier* enumeration, almost always `KMIP_UNIQUE_IDENTIFIER_ID_PLACEHOLDER`. | `.number` | all |
+| `KMIP_ID_INDEX` | The nth identifier of the batch. | `.number` | all |
+| `KMIP_ID_REFERENCE` | A *Reference*. | `.text` | 3.0 |
+| `KMIP_ID_NAME` | A *Name Reference*: the *Name* of the object. | `.text` | 3.0 |
+
+```c
+kmip_get_request request = KMIP_GET_REQUEST_INIT;
+request.unique_identifier.kind = KMIP_ID_PLACEHOLDER;
+request.unique_identifier.number = KMIP_UNIQUE_IDENTIFIER_ID_PLACEHOLDER;
+```
+
+A `kmip_id` read from a response can be assigned to a request as it is
+(`destroy.unique_identifier = created.unique_identifier`), as long as the
+response lives until the call returns.
+
+### Data: `kmip_data`
+
+The *Data* of *Encrypt*, *Sign*, *MAC* and the like is bytes, and then
+only `.data` and `.len` are set. In a batch it can instead be what an
+earlier operation of the batch produced:
+
+| `.kind` | The data is | Uses |
+|---|---|---|
+| `KMIP_DATA_BYTES` (0) | The bytes. | `.data`, `.len` |
+| `KMIP_DATA_OUTPUT_OF` | The output of an earlier operation of the batch: a value of the *Data* enumeration (`KMIP_DATA_ENCRYPT`, `KMIP_DATA_HASH`...). | `.number` |
+| `KMIP_DATA_INDEX` | The nth data of the batch. | `.number` |
+
+The three kinds and the values of the *Data* enumeration all start with
+`KMIP_DATA_`. The kinds go in `.kind`; the values of the enumeration go in
+`.number`.
+
+### What every response has besides its fields
+
+| Field | What |
+|---|---|
+| `raw_ttlv`, `raw_json`, `raw_xml` | The whole response message as it arrived, in the encoding it arrived in; the other two have a null `.data`. It holds every secret of the response: not for a log ([diagnostics](diagnostics.md#the-message-as-it-arrived)). |
+| `extensions` | The fields of the payload with a vendor's tag, as items ([vendors](vendors.md#receiving)). |
+| `unread_attributes` | With `KMIP_UNREADABLE_ATTRIBUTES_KEEP`, the attributes the library could not read, as they arrived ([options](options.md#how-the-library-behaves-with-a-server)). |
+
+## Constants
+
+Every tag, enumeration value and mask bit of KMIP 2.0, 2.1 and 3.0 is a
+constant of `kmipkit_constants.h`, generated from the tables of the
+specifications. The name is the specification's, in capitals:
+
+| Kind | Name | Example |
+|---|---|---|
+| Tag | `KMIP_TAG_<TAG>` | `KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM` |
+| Value of an enumeration | `KMIP_<ENUMERATION>_<VALUE>` | `KMIP_CRYPTOGRAPHIC_ALGORITHM_AES`, `KMIP_STATE_ACTIVE` |
+| Bit of a mask | `KMIP_<MASK>_<BIT>` | `KMIP_CRYPTOGRAPHIC_USAGE_MASK_ENCRYPT` |
+| Operation | `KMIP_OPERATION_<OPERATION>` | `KMIP_OPERATION_CREATE_KEY_PAIR` |
+| Type of an item | `KMIP_ITEM_TYPE_<TYPE>` | `KMIP_ITEM_TYPE_BYTE_STRING` |
+| What a vendor adds | `KMIP_<VENDOR>_...` | `KMIP_COSMIAN_TAG_CERTIFICATE_ATTRIBUTES` ([vendors](vendors.md)) |
+
+The numbers are KMIP's own, the ones that travel in a message. A constant
+is in the header if any of the three versions has it; one that the
+version of the connection does not have is refused before anything is
+sent.
+
+| Function | Gives |
+|---|---|
+| `kmip_tag_name(tag)` | The name of a tag in the specification: `"Unique Identifier"`. Null for a tag the standard does not define. |
+| `kmip_value_name(tag, value)` | The name of a value of the enumeration the tag holds: `kmip_value_name(KMIP_TAG_STATE, KMIP_STATE_ACTIVE)` is `"Active"`. The enumeration of an operation is `KMIP_TAG_OPERATION`; of a *Result Reason*, `KMIP_TAG_RESULT_REASON`. Null for a value the standard does not define. |
+| `kmip_mask_describe(tag, bits)` | Every bit of a mask by name: `"Encrypt \| Decrypt"`. To free with `kmip_string_free`. |
+| `kmip_tag_in_version(tag, version)` | Whether a KMIP version (`KMIP_VERSION_*`) has the tag. |
+
+Those are the names of the specification, with spaces. A trace, a preview
+and `kmip_item_describe` write the names of the JSON and XML encodings
+instead, without spaces: `SymmetricKey`.
+
+## Attributes
+
+An attribute is a value with the tag that says which attribute it is. The
+attributes of a request are a list, a `kmip_attributes`, built with the
+tag and the value:
+
+```c
+kmip_attributes *attributes = kmip_attributes_new();
+bool added = true;
+added &= kmip_attributes_add_name(attributes, "payments-2027", 0);
+added &= kmip_attributes_add_enumeration(attributes, KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM,
+                                         KMIP_CRYPTOGRAPHIC_ALGORITHM_AES);
+added &= kmip_attributes_add_integer(attributes, KMIP_TAG_CRYPTOGRAPHIC_LENGTH, 256);
+added &= kmip_attributes_add_mask(attributes, KMIP_TAG_CRYPTOGRAPHIC_USAGE_MASK,
+                                  KMIP_CRYPTOGRAPHIC_USAGE_MASK_ENCRYPT |
+                                      KMIP_CRYPTOGRAPHIC_USAGE_MASK_DECRYPT);
+added &= kmip_attributes_add_boolean(attributes, KMIP_TAG_SENSITIVE, true);
+added &= kmip_attributes_add_date_time(attributes, KMIP_TAG_ACTIVATION_DATE, 1798761600);
+added &= kmip_attributes_add_text(attributes, KMIP_TAG_OBJECT_GROUP, "payments");
+/* ... a request points to the list, and is sent ... */
+kmip_attributes_free(attributes);
+```
+
+| Function | The value of the attribute is |
+|---|---|
+| `kmip_attributes_add_integer` | An Integer (*Cryptographic Length*) |
+| `kmip_attributes_add_mask` | A bit mask (*Cryptographic Usage Mask*): an Integer, given unsigned as the constants are |
+| `kmip_attributes_add_long_integer` | A Long Integer |
+| `kmip_attributes_add_enumeration` | An Enumeration (*Cryptographic Algorithm*, *State*) |
+| `kmip_attributes_add_boolean` | A Boolean (*Sensitive*, *Extractable*) |
+| `kmip_attributes_add_text` | A Text String (*Object Group*) |
+| `kmip_attributes_add_bytes` | A Byte String |
+| `kmip_attributes_add_date_time` | A Date Time, in seconds since 1970-01-01 UTC (*Activation Date*) |
+| `kmip_attributes_add_interval` | An Interval, in seconds |
+| `kmip_attributes_add_name` | The attribute *Name*: the text and its type (`KMIP_NAME_TYPE_*`; 0 is *Uninterpreted Text String*) |
+| `kmip_attributes_add_item` | Any item: a structure (*Link*, *Cryptographic Parameters*, a vendor's attribute). The list takes the item. |
+| `kmip_attributes_add_raw` | An item sent as it is, unchecked ([vendors](vendors.md#what-a-server-accepts-and-kmip-does-not-say)). The list takes the item. |
+
+Each returns `false` only if the list is null or the tag is not a tag,
+so the calls can be chained and checked once, as above.
+
+The values are checked later, when the request that carries the list is
+sent: each attribute against the specification (its type, and whether the
+KMIP version of the connection has it), before anything goes to the
+server. A mistake is `KMIP_STATUS_INVALID_REQUEST` with a message that
+names the attribute. An Integer given for *Cryptographic Algorithm*,
+which is an Enumeration:
+
+<!-- c-output: guide#attribute-type -->
+```text
+INVALID_REQUEST: Cryptographic Algorithm must be a Enumeration, found a Integer
+```
+
+The attributes of a response are a list too, read by tag or by position.
+Each attribute is an item:
+
+```c
+kmip_get_attributes_request request = KMIP_GET_ATTRIBUTES_REQUEST_INIT;
+request.unique_identifier.text = id;
+kmip_get_attributes_response response = {0};
+if (kmip_get_attributes(client, &request, &response, &error) == KMIP_STATUS_OK) {
+    uint32_t state = 0;
+    if (kmip_item_get_enumeration(kmip_attributes_get(response.attributes, KMIP_TAG_STATE),
+                                  &state)) {
+        printf("state: %s\n", kmip_value_name(KMIP_TAG_STATE, state));
+    }
+    char *name = kmip_attributes_copy_name(response.attributes); /* the first Name, or null */
+    printf("%zu attributes, called %s\n", kmip_attributes_count(response.attributes),
+           name != NULL ? name : "nothing");
+    kmip_string_free(name);
+    for (size_t i = 0; i < kmip_attributes_count(response.attributes); i++) {
+        const kmip_item *attribute = kmip_attributes_at(response.attributes, i);
+        printf("%s\n", kmip_tag_name(kmip_item_tag(attribute)));
+    }
+}
+kmip_response_free(&response);
+```
+
+| Function | Gives |
+|---|---|
+| `kmip_attributes_get(list, tag)` | The first attribute with that tag, or null |
+| `kmip_attributes_count(list)`, `kmip_attributes_at(list, index)` | How many, and each |
+| `kmip_attributes_copy_name(list)` | The text of the first *Name*, to free with `kmip_string_free` |
+
+All of them accept a null list (a response without attributes) and answer
+null or 0.
+
+## Items: any structure of KMIP
+
+A field that is a structure of the specification (*Cryptographic
+Parameters*, a *Key Wrapping Specification*, a *Revocation Reason*, a
+managed object) is given as an item: a tag with a value, or a structure of
+items. This is what makes the header complete: there is nothing in the
+protocol that cannot be written this way.
+
+```c
+/* AES-GCM with a tag of 16 bytes. */
+kmip_item *parameters = kmip_item_structure(KMIP_TAG_CRYPTOGRAPHIC_PARAMETERS);
+bool built = true;
+built &= kmip_item_add(parameters, kmip_item_enumeration(KMIP_TAG_BLOCK_CIPHER_MODE,
+                                                         KMIP_BLOCK_CIPHER_MODE_GCM));
+built &= kmip_item_add(parameters, kmip_item_integer(KMIP_TAG_TAG_LENGTH, 16));
+
+kmip_encrypt_request request = KMIP_ENCRYPT_REQUEST_INIT;
+request.unique_identifier.text = key;
+request.cryptographic_parameters = parameters;   /* the request points to it */
+request.data.data = (const uint8_t *)"attack at dawn";
+request.data.len = 14;
+
+kmip_encrypt_response response = {0};
+if (built && kmip_encrypt(client, &request, &response, &error) == KMIP_STATUS_OK) {
+    printf("%zu bytes of ciphertext\n", response.data.len);
+}
+kmip_response_free(&response);
+kmip_item_free(parameters);
+```
+
+`kmip_item_add` takes the item it is given, whatever happens
+([memory](memory.md#the-functions-that-take-what-they-are-given)), and
+returns whether it was added. The items of a structure can be added in any
+order: the library writes them in the order of the specification.
+
+### Making an item
+
+| Function | Type |
+|---|---|
+| `kmip_item_structure(tag)` | A structure, empty |
+| `kmip_item_integer`, `kmip_item_long_integer` | Integer, Long Integer |
+| `kmip_item_big_integer(tag, data, len)` | Big Integer: two's complement, big endian |
+| `kmip_item_enumeration(tag, value)` | Enumeration |
+| `kmip_item_mask(tag, bits)` | An Integer that is a bit mask, given unsigned |
+| `kmip_item_boolean` | Boolean |
+| `kmip_item_text(tag, text)` | Text String |
+| `kmip_item_bytes(tag, data, len)` | Byte String |
+| `kmip_item_date_time(tag, seconds)` | Date Time |
+| `kmip_item_date_time_extended(tag, microseconds)` | Date Time Extended |
+| `kmip_item_interval(tag, seconds)` | Interval |
+| `kmip_item_identifier`, `kmip_item_reference`, `kmip_item_name_reference` | The three types KMIP 3.0 adds for identifiers |
+| `kmip_item_unique_identifier(tag, text, version)` | The identifier of an object inside a structure, in the type the KMIP version gives it |
+| `kmip_item_clone(item)` | A copy |
+
+Each returns null if it cannot make the item (a tag that is not one, a
+text that is null or not UTF-8), and `kmip_item_add` refuses a null child,
+so a mistake anywhere shows in the one check at the end.
+
+The type of an item inside a structure must be the one the KMIP version
+of the connection expects. It differs between versions for few fields: an
+identifier inside a structure is a Text String in 2.x and an Identifier in
+3.0, and `kmip_item_unique_identifier` builds the right one from
+`kmip_client_version(client)`.
+
+Some items that are often needed:
+
+| What | How |
+|---|---|
+| An *Attribute Reference* (*Get Attributes*, *Delete Attribute*) | `kmip_item_enumeration(KMIP_TAG_ATTRIBUTE_REFERENCE, KMIP_TAG_STATE)`: an Enumeration whose value is the tag of the attribute |
+| An attribute alone (*Add Attribute*, *Set Attribute*) | The item of the attribute: `kmip_item_text(KMIP_TAG_OBJECT_GROUP, "payments")` |
+| The key that wraps, inside *Encryption Key Information* | `kmip_item_unique_identifier(KMIP_TAG_UNIQUE_IDENTIFIER, wrapping_key, kmip_client_version(client))` |
+| A *Link* | A structure `KMIP_TAG_LINK` with a `KMIP_TAG_LINK_TYPE` and a `KMIP_TAG_LINKED_OBJECT_IDENTIFIER` |
+
+### Reading an item
+
+What a response holds as an item (a key, a certificate, an attribute) is
+read with:
+
+| Function | Gives |
+|---|---|
+| `kmip_item_tag`, `kmip_item_type` | Its tag, and its type (`KMIP_ITEM_TYPE_*`); 0 for a null item |
+| `kmip_item_child(item, tag)` | The first item with that tag directly inside a structure |
+| `kmip_item_find(item, tag)` | The first item with that tag at any depth |
+| `kmip_item_count`, `kmip_item_at` | The items of a structure, by position |
+| `kmip_item_get_integer`, `kmip_item_get_long_integer`, `kmip_item_get_enumeration`, `kmip_item_get_boolean`, `kmip_item_get_date_time`, `kmip_item_get_interval` | The value, through a pointer; `false`, and the pointer untouched, if the item is null or of another type |
+| `kmip_item_get_text`, `kmip_item_get_bytes` | The text or the bytes inside the item, as a `kmip_bytes` (no zero byte at the end of a text); `.data` null if the item has none |
+| `kmip_item_copy_text` | The text as C text, to free with `kmip_string_free` |
+| `kmip_item_describe` | The whole item as text for a person, with what may be secret hidden; to free with `kmip_string_free` |
+
+Every one of them accepts a null item, so a path can be followed without
+checking each step:
+
+```c
+/* The format of a key: Symmetric Key > Key Block > Key Format Type. */
+static void print_format(const kmip_item *object)
+{
+    uint32_t format = 0;
+    const kmip_item *block = kmip_item_child(object, KMIP_TAG_KEY_BLOCK);
+    if (kmip_item_get_enumeration(kmip_item_child(block, KMIP_TAG_KEY_FORMAT_TYPE), &format)) {
+        printf("%s\n", kmip_value_name(KMIP_TAG_KEY_FORMAT_TYPE, format));
+    }
+}
+```
+
+For the commonest reading there is one function: `kmip_object_key_bytes`
+gives the bytes of the key or secret of an object, whatever the format
+the server sent it in, as long as it is not wrapped
+([keys](keys.md#getting-keys-in-and-out)).
+
+### Items and the three encodings
+
+An item can be written to and read from TTLV, JSON or XML without a
+connection: to store one, or to read a message captured elsewhere.
+
+```c
+kmip_item *item = kmip_item_text(KMIP_TAG_OBJECT_GROUP, "payments");
+kmip_buffer json = {0};
+if (kmip_item_encode(item, KMIP_ENCODING_JSON, &json, &error) == KMIP_STATUS_OK) {
+    printf("%.*s\n", (int)json.len, (const char *)json.data);  /* no zero byte at its end */
+
+    kmip_item *back = NULL;
+    if (kmip_item_decode(KMIP_ENCODING_JSON, json.data, json.len, &back, &error) ==
+        KMIP_STATUS_OK) {
+        kmip_item_free(back);
+    }
+}
+kmip_buffer_free(&json);
+kmip_item_free(item);
+```
+
+`KMIP_ENCODING_TTLV`, `KMIP_ENCODING_JSON` and `KMIP_ENCODING_XML` are
+the three. `kmip_item_encode_naming` and `kmip_item_decode_naming` are the
+same with a vendor's names ([vendors](vendors.md#json-and-xml)).
+
+## More than the fields of a request
+
+Three things travel with a request that are not fields of its payload.
+They are given in a `kmip_call`, to `kmip_send_with`: `kmip_send` with one
+parameter more.
+
+| Field of `kmip_call` | Default | Meaning |
+|---|---|---|
+| `asynchronous` | 0: nothing is said, which a server takes as Prohibited | Whether the server may answer later: `KMIP_ASYNCHRONOUS_INDICATOR_OPTIONAL`, `_MANDATORY` or `_PROHIBITED` ([batches](batches.md#a-server-that-answers-later)). |
+| `extensions` | none | Fields of a vendor sent after those of the request ([vendors](vendors.md#sending)). |
+| `values_as_given` | `false` | Send enumeration values as the numbers given, without checking that the KMIP version of the connection defines them ([vendors](vendors.md#what-a-server-accepts-and-kmip-does-not-say)). |
+
+```c
+kmip_create_request request = KMIP_CREATE_REQUEST_INIT;
+request.object_type = KMIP_OBJECT_TYPE_SYMMETRIC_KEY;
+kmip_create_response response = {0};
+
+kmip_call call = KMIP_CALL_INIT;
+call.asynchronous = KMIP_ASYNCHRONOUS_INDICATOR_OPTIONAL;
+kmip_status status =
+    kmip_send_with(client, KMIP_OPERATION_CREATE, &request, &call, &response, &error);
+kmip_response_free(&response);
+```
+
+`kmip_send` and `kmip_send_with` take the operation as a number
+(`KMIP_OPERATION_*`) and the two structures as `void *`: the compiler
+cannot check that they are the ones of that operation, so prefer the typed
+function when there is no `kmip_call` to give. `kmip_request_validate`,
+`kmip_request_preview`, `kmip_send_raw`, `kmip_async_send_with` and
+`kmip_async_request_validate` take a `kmip_call` too; null is the same as
+`KMIP_CALL_INIT`.

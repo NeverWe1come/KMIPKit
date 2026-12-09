@@ -1,0 +1,479 @@
+# Troubleshooting
+
+Part of the [Java guide](../java.md). The things that go wrong first, in
+the order they tend to: building, starting the JVM, connecting, the first
+request, the requests after it, and the JVM itself. Each entry has what is
+seen and what to do.
+
+Every message shown here was printed when the case was reproduced, on
+Linux with Java 25 and OpenSSL 3.5, against the test server of this
+repository. The text of OpenSSL (between `error:0A...` and the last colon)
+and of the operating system (`os error 111`) changes with their versions;
+the rest is the library's or the JVM's. A test of the binding
+(`GuideTest`) reproduces the cases whose blocks are marked in this page's
+source, and fails if the library's hint (and, where nothing of the system is
+in it, its message) is no longer the one shown.
+
+Print both the error and its hint, as
+[`Quickstart.java`](../../bindings/java/examples/Quickstart.java) does; the
+hint is often the answer ([exceptions](errors.md#three-questions-three-methods)).
+
+| What is seen | Go to |
+|---|---|
+| `unknown object format 'sha256'`, or a tool that cannot fetch the repository | [The repository cannot be cloned or fetched](#the-repository-cannot-be-cloned-or-fetched) |
+| `Could not find directory of OpenSSL installation` while building | [The build does not find OpenSSL](#the-build-does-not-find-openssl) |
+| `Detected JDK version ... is not in the allowed range [22,)`, `UnsupportedClassVersionError` | [The Java is too old](#the-java-is-too-old) |
+| `UnsatisfiedLinkError: cannot find the KMIPKit library`, `... which is not a file`, `NoClassDefFoundError: Could not initialize class io.github.kmipkit.Native` | [UnsatisfiedLinkError: the library is not found](#unsatisfiedlinkerror-the-library-is-not-found) |
+| `IllegalArgumentException: Cannot open library` | [The library is found but cannot be loaded](#the-library-is-found-but-cannot-be-loaded) |
+| `WARNING: A restricted method in java.lang.foreign.SymbolLookup has been called`, `IllegalCallerException: Illegal native access` | [The native-access warning](#the-native-access-warning) |
+| `UnsupportedOperationException: the KMIPKit library has no function ...` | [The library is older than the jar](#the-library-is-older-than-the-jar) |
+| `certificate verify failed` | [The server's certificate is not trusted](#the-servers-certificate-is-not-trusted), [the name in the certificate is not the host](#the-name-in-the-certificate-is-not-the-host) |
+| `alert certificate required`, `alert unknown ca`, `unexpected EOF` when connecting | [The server does not accept the client](#the-server-does-not-accept-the-client) |
+| `cannot read ...`, `invalid private key`, a JKS key store | [The certificate or key files cannot be read](#the-certificate-or-key-files-cannot-be-read) |
+| `Connection refused`, `failed to lookup address information` | [Nothing answers](#nothing-answers) |
+| The first request waits and then fails, `Connection reset by peer`, `unexpected end of file`, `404 Not Found` | [The first request fails or hangs](#the-first-request-fails-or-hangs) |
+| `... does not exist in KMIP 2.1`, `the server supports no KMIP version this client speaks` | [The KMIP version](#the-kmip-version) |
+| `Operation Not Supported`, `Item Not Found`, `Permission Denied` | [The server refuses](#the-server-refuses) |
+| `no connection of the pool was free` | [The pool has no free connection](#the-pool-has-no-free-connection) |
+| Threads that do not wake up, a program that stops moving | [A thread waits for ever](#a-thread-waits-for-ever) |
+| `# A fatal error has been detected by the Java Runtime Environment` | [The JVM crashes](#the-jvm-crashes) |
+
+## The repository cannot be cloned or fetched
+
+The repository uses Git's SHA-256 object format. Git 2.29 or later clones
+it; an older Git, or a tool that reads repositories with its own Git
+library, does not. Cargo is one of those
+([Rust troubleshooting](../rust/troubleshooting.md#cargo-cannot-fetch-the-repository)).
+Services and plugins that build a Java dependency from a Git address
+(JitPack, Gradle's source dependencies) were not tried; one that could read
+the repository would still build only the jar, not the native library.
+
+What works today: clone it with Git, build both parts, and depend on what
+`mvn install` put in the local Maven repository
+([installing](install.md#in-a-maven-or-gradle-project)).
+
+## The build does not find OpenSSL
+
+The native library is built by cargo and links to the system's OpenSSL,
+which it needs with its headers. The cure for each system is in the
+[Rust troubleshooting](../rust/troubleshooting.md#the-build-does-not-find-openssl),
+since it is the same build.
+
+## The Java is too old
+
+Maven, on a JDK older than 22:
+
+```text
+[ERROR] Rule 0: org.apache.maven.enforcer.rules.version.RequireJavaVersion failed with message:
+[ERROR] Detected JDK version 17.0.21-1 (JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64) is not in the allowed range [22,).
+```
+
+A program run with a Java older than 22:
+
+```text
+Exception in thread "main" java.lang.UnsupportedClassVersionError: io/github/kmipkit/Kmip has been compiled by a more recent version of the Java Runtime (class file version 66.0), this version of the Java Runtime only recognizes class file versions up to 61.0
+```
+
+The binding uses the Foreign Function & Memory API, final from Java 22, and
+is compiled for 22. There is no build for older Java. `java -version` says
+which Java runs the program; `JAVA_HOME` is the one Maven uses
+(`mvn -v` says).
+
+## UnsatisfiedLinkError: the library is not found
+
+```text
+Exception in thread "main" java.lang.UnsatisfiedLinkError: cannot find the KMIPKit library (libkmipkit_c.so): name its file with -Dkmipkit.library.path=<path> or the environment variable KMIPKIT_LIBRARY, or put it where the system finds libraries (docs/java.md)
+	at io.github.kmipkit.Library.lookup(Library.java:73)
+	...
+	Suppressed: java.lang.UnsatisfiedLinkError: no kmipkit_c in java.library.path: /usr/java/packages/lib:/usr/lib64:/lib64:/lib:/usr/lib
+```
+
+Nothing named the file, and neither the system's loader nor
+`java.library.path` has it. Name it:
+
+```bash
+java --enable-native-access=ALL-UNNAMED \
+     -Dkmipkit.library.path=/opt/app/lib/libkmipkit_c.so \
+     -cp kmipkit-0.1.0.jar:app.jar app.Main
+```
+
+```text
+Exception in thread "main" java.lang.UnsatisfiedLinkError: the system property kmipkit.library.path names /opt/nothing/libkmipkit_c.so, which is not a file
+```
+
+```text
+Exception in thread "main" java.lang.UnsatisfiedLinkError: the environment variable KMIPKIT_LIBRARY names /home/you/KMIPKit-Final/target/debug, which is not a file
+```
+
+The property and the variable name the **file**, not its directory, and a
+relative path is relative to where the JVM was started. The file's name
+differs by system: `libkmipkit_c.so`, `libkmipkit_c.dylib`,
+`kmipkit_c.dll`. The order in which the places are tried is in
+[installing](install.md#finding-the-native-library).
+
+After the first `UnsatisfiedLinkError`, every later use of the binding in
+the same JVM throws
+`java.lang.NoClassDefFoundError: Could not initialize class io.github.kmipkit.Native`.
+That one says nothing of the cause: look for the first error in the log.
+
+## The library is found but cannot be loaded
+
+```text
+Exception in thread "main" java.lang.ExceptionInInitializerError
+	at io.github.kmipkit.Native.<clinit>(Native.java:30)
+	...
+Caused by: java.lang.IllegalArgumentException: Cannot open library: /opt/app/lib/libkmipkit_c.so
+```
+
+The file exists, and the system's loader refused it. Java does not say why;
+the usual causes:
+
+| Cause | How to see it |
+|---|---|
+| OpenSSL 3 is not where the system's loader looks. | Linux: `ldd libkmipkit_c.so` shows `libssl.so.3 => not found`. macOS: `otool -L libkmipkit_c.dylib`. Windows: the directory of OpenSSL's DLLs must be in `PATH`. |
+| The library was built for another system or processor than the JVM's (an x86-64 build on an arm64 JVM). | `file libkmipkit_c.so`; `java -XshowSettings:properties -version` shows `os.arch`. |
+| The file is not the library (a download that failed, a symbolic link to nothing). | `file`, `ls -l`. |
+| On Linux, a glibc older than the one the library was built against. | `ldd libkmipkit_c.so` says which `GLIBC_` version is not found. Build on the oldest system it runs on ([what to ship](install.md#what-to-ship)). |
+
+A 32-bit JVM is refused before any of this:
+`UnsatisfiedLinkError: KMIPKit for Java needs a 64-bit system`.
+
+## The native-access warning
+
+Without `--enable-native-access`, Java 22 to 25 run the program and print
+this the first time the library is loaded:
+
+```text
+WARNING: A restricted method in java.lang.foreign.SymbolLookup has been called
+WARNING: java.lang.foreign.SymbolLookup::libraryLookup has been called by io.github.kmipkit.Library in an unnamed module (file:/app/lib/kmipkit-0.1.0.jar)
+WARNING: Use --enable-native-access=ALL-UNNAMED to avoid a warning for callers in this module
+WARNING: Restricted methods will be blocked in a future release unless native access is enabled
+```
+
+With `--illegal-native-access=deny` (Java 24 and later), and in a future
+Java by default, it is an error instead:
+
+```text
+Exception in thread "main" java.lang.ExceptionInInitializerError
+	at io.github.kmipkit.Native.<clinit>(Native.java:30)
+	...
+Caused by: java.lang.IllegalCallerException: Illegal native access from an unnamed module (file:/app/lib/kmipkit-0.1.0.jar)
+```
+
+Give the flag wherever the JVM is started: `--enable-native-access=ALL-UNNAMED`
+on the class path, `--enable-native-access=io.github.kmipkit` on the module
+path. Where it goes when the command line is not yours (an IDE, a test
+runner, `JDK_JAVA_OPTIONS`) is in [installing](install.md#native-access).
+
+## The library is older than the jar
+
+```text
+java.lang.UnsupportedOperationException: the KMIPKit library has no function kmip_... (built without the feature it belongs to?)
+```
+
+The jar calls a function the loaded library does not export: the library
+was built from an older commit than the jar. Build both from the same
+commit. `Kmip.libraryVersion()` says which version was loaded, but two
+commits of the same version are not told apart; what goes wrong when a
+structure changed between the two is in
+[safety](safety.md#when-native-code-fails).
+
+## The server's certificate is not trusted
+
+<!-- error-hint: untrusted -->
+```text
+error: TLS handshake failed: the handshake failed: error:0A000086:SSL routines:tls_post_process_server_certificate:certificate verify failed:../ssl/statem/statem_clnt.c:2124:: self-signed certificate in certificate chain
+hint: check `ClientOptions`: `ClientOptions.caFile` must be the authority that signed the server's certificate, `ClientOptions.serverName` the name in it if that is not the host, and `ClientOptions.certificateFile` and `ClientOptions.keyFile` the certificate the server expects from this client.
+```
+
+The words after the last `::` are the reason. `self-signed certificate in
+certificate chain` and `unable to get local issuer certificate` mean that
+the authority that signed the server's certificate is not one the client
+trusts. Without `caFile` the client trusts the authorities OpenSSL finds on
+the machine; a KMIP server's certificate is usually signed by a private
+one. Give it:
+
+```java
+ClientOptions trusting = new ClientOptions().host("kms.example.com").caFile(Path.of("ca.pem"));
+```
+
+The JDK's `cacerts`, `javax.net.ssl.trustStore` and a `TrustManager` play no
+part: TLS is OpenSSL's ([why](connecting.md#it-is-not-the-jdks-tls)). To see
+the certificate the server presents:
+
+```bash
+openssl s_client -connect kms.example.com:5696 -showcerts </dev/null
+```
+
+`.insecureSkipVerification(true)` makes the error go away by not checking
+who the server is. It is for a test with throwaway certificates.
+
+## The name in the certificate is not the host
+
+<!-- error-hint: mismatch -->
+```text
+error: TLS handshake failed: the handshake failed: error:0A000086:SSL routines:tls_post_process_server_certificate:certificate verify failed:../ssl/statem/statem_clnt.c:2124:: IP address mismatch
+hint: check `ClientOptions`: `ClientOptions.caFile` must be the authority that signed the server's certificate, `ClientOptions.serverName` the name in it if that is not the host, and `ClientOptions.certificateFile` and `ClientOptions.keyFile` the certificate the server expects from this client.
+```
+
+`IP address mismatch` or `hostname mismatch`: the certificate is trusted but
+was issued for another name than the one connected to, as happens when
+connecting by address or through a tunnel. Say which name it has:
+
+```java
+ClientOptions byAddress = new ClientOptions().host("10.0.0.7")
+    .caFile(Path.of("ca.pem"))
+    .serverName("kms.example.com");
+```
+
+## The server does not accept the client
+
+Against the test server of the repository, a client without a certificate
+sees:
+
+```text
+error: connection failed: unexpected EOF
+```
+
+Other servers send a TLS alert, which OpenSSL reports by name:
+`tlsv13 alert certificate required`, `alert unknown ca`, `alert bad
+certificate`, `alert certificate expired`
+([as the Rust guide shows](../rust/troubleshooting.md#the-server-does-not-accept-the-client)).
+The server asks every client for a certificate, and this one sent none or
+one it does not trust. Most KMIP servers know the user by that certificate:
+
+```java
+ClientOptions identified = new ClientOptions().host("kms.example.com")
+    .caFile(Path.of("ca.pem"))
+    .certificateFile(Path.of("client.pem"))
+    .keyFile(Path.of("client.key"));
+```
+
+With TLS 1.3 the refusal arrives after the handshake, with the first
+message, so the kind is `CONNECTION` and not `TLS`. If the certificate is
+right and the server still refuses, the server's log says why: the client
+sees only the alert.
+
+## The certificate or key files cannot be read
+
+They are read when connecting, and the kind is `CONFIGURATION`: nothing was
+sent.
+
+<!-- error-hint: unreadable -->
+```text
+error: invalid transport settings: cannot read /nonexistent/ca.pem: No such file or directory (os error 2)
+hint: check the files given to `ClientOptions`: PEM certificates and keys, or a PKCS#12 archive with its password.
+```
+
+```text
+error: invalid transport settings: invalid private key: error:1E08010C:DECODER routines:OSSL_DECODER_from_bio:unsupported:../crypto/encode_decode/decoder_lib.c:104:No supported data to decode. Input type: PEM
+hint: check the files given to `ClientOptions`: PEM certificates and keys, or a PKCS#12 archive with its password.
+```
+
+| Seen | Cause |
+|---|---|
+| `cannot read <path>` | The path is wrong, or the program may not read the file. A relative path is relative to where the JVM was started. |
+| `invalid private key ... No supported data to decode` | The file is not a PEM private key: the certificate given twice, or a key in DER (`openssl pkey -inform DER -in key.der -out key.pem`). |
+| `Enter PEM pass phrase:` on the terminal, and the program waits | The key is encrypted; there is no setting for its pass phrase. Decrypt it (`openssl pkey -in client.key -out client.clear.key`) or use PKCS#12 (`.pkcs12(bytes, password)`). |
+| The certificates are in a JKS or JCEKS key store | Not read. `keytool -importkeystore -srckeystore client.jks -destkeystore client.p12 -deststoretype PKCS12` makes a PKCS#12 archive, which `.pkcs12(...)` takes. |
+
+## Nothing answers
+
+<!-- error-hint: refused -->
+```text
+error: connection failed: Connection refused (os error 111)
+hint: nothing listens there: check the host and the port (5696 is KMIP over TLS; HTTPS usually has another).
+```
+
+```text
+error: connection failed: failed to lookup address information: Name or service not known
+```
+
+The first is a wrong port, a server that is not running, or a firewall that
+refuses. The second is a host name that does not resolve. A firewall that
+drops packets without refusing gives neither: `Client.connect` waits for
+the connection timeout (30 seconds unless told otherwise) and fails with
+the kind `TIMEOUT`; `.connectTimeout(Duration.ofSeconds(2))` makes that
+shorter. The JVM's proxy settings (`https.proxyHost`, `socksProxyHost`) do
+not apply: the connection is made by the native library.
+
+## The first request fails or hangs
+
+The client and the server do not speak the same thing on that port. KMIP
+travels straight over TLS or as HTTPS requests, each usually on its own
+port, and in three encodings:
+
+| The client | The port | What is seen |
+|---|---|---|
+| Sends straight over TLS (the default) | Is the server's HTTPS port | Nothing until the timeout, then `connection failed: Resource temporarily unavailable (os error 11)`, kind `TIMEOUT`. The server is waiting for an HTTP request. |
+| Sends HTTPS (`.https(true)`) | Is the server's KMIP port | `connection failed: Connection reset by peer (os error 104)`, kind `CONNECTION`. |
+| Sends JSON or XML (`.encoding(...)`) | Reads only TTLV | `connection failed: unexpected end of file`, kind `CONNECTION`. |
+| Sends HTTPS to a path the server does not have | Is HTTPS | `HTTP request failed: the server answered 404 Not Found`, kind `HTTP`. |
+
+What each prints, with its hint:
+
+<!-- error-hint: wrong-port -->
+```text
+error: connection failed: Resource temporarily unavailable (os error 11)
+hint: the server did not answer in time: `ClientOptions.timeout` sets how long to wait (30 seconds unless told otherwise).
+```
+
+<!-- error-hint: closed -->
+```text
+error: connection failed: Connection reset by peer (os error 104)
+hint: the server closed the connection. If it happens on the first request, it may not speak this transport or encoding on this port (`ClientOptions.https`, `ClientOptions.encoding`), or it may want a client certificate (`ClientOptions.certificateFile` and `ClientOptions.keyFile`).
+```
+
+<!-- error: not-found -->
+```text
+error: HTTP request failed: the server answered 404 Not Found
+hint: check the path (`ClientOptions.httpsPath`) and that the server takes this encoding over HTTPS (`ClientOptions.encoding`).
+```
+
+The hint of the first speaks only of the timeout: when the very first
+request to a server times out, look at the port and the transport before
+making the timeout longer. Find out from the server's documentation which
+port takes what, and say it
+([connecting](connecting.md#https-json-and-xml)):
+
+```java
+ClientOptions overHttps = new ClientOptions().host("kms.example.com")
+    .port(9998)
+    .https(true)                  // and .httpsPath("/kmip") if it is not that
+    .encoding(Encoding.JSON);
+```
+
+## The KMIP version
+
+<!-- error: not-in-version -->
+```text
+error: Operation Deactivate does not exist in KMIP 2.1
+hint: the connection speaks the KMIP version `Client.version()` says, agreed with the server when connecting; what the request uses belongs to another.
+```
+
+Nothing was sent (kind `INVALID_REQUEST`, and `isNotInVersion()` is true).
+The library knows what each KMIP version has, and refuses a request the
+agreed version does not define instead of letting the server answer
+something obscure. [operations](operations.md) marks the operations that
+are not in all three; `client.version()` says which one the connection
+speaks. A program for servers of several versions asks first:
+
+```java
+if (client.version().compareTo(KmipVersion.V3_0) >= 0) {
+    client.deactivate(new DeactivateRequest().uniqueIdentifier(key));
+}
+```
+
+A server that speaks none of the versions the client may use fails
+`Client.connect` with the kind `NO_COMMON_VERSION`: it is a KMIP 1.x
+server, which this library does not speak, or the client was limited with
+`.versions(...)` to versions the server lacks. A server that does not
+answer *Discover Versions* is given one version, which asks nothing:
+`.versions(KmipVersion.V2_1)` ([connecting](connecting.md#the-kmip-version)).
+
+## The server refuses
+
+<!-- error: not-supported -->
+```text
+error: the server answered Operation Failed (Operation Not Supported): Activate is not supported
+hint: `Client.query` with `QueryFunction.QUERY_OPERATIONS` lists what the server supports.
+```
+
+<!-- error: not-found-object -->
+```text
+error: the server answered Operation Failed (Item Not Found): no object nothing
+hint: no object has that identifier for this client: `Client.locate` finds objects by name or other attributes.
+```
+
+The kind is `SERVER`: the request arrived, was understood and was refused.
+In parentheses is KMIP's *Result Reason* (`error.resultReason()`); after
+it, the server's own message, in the server's words. What each reason
+usually means is in the
+[Rust troubleshooting](../rust/troubleshooting.md#the-server-refuses),
+which is the same for every language; how to read it in code is in
+[exceptions](errors.md#what-the-server-said).
+
+## The pool has no free connection
+
+<!-- error: pool -->
+```text
+error: no connection of the pool was free after 200ms
+hint: every connection was in use: make the pool larger, wait longer (`ClientOptions.poolWait`), or give clients back sooner.
+```
+
+This happens only when `poolWait` was set: by default `pool.get()` waits
+for as long as it takes. A client goes back to the pool when it is closed,
+so the usual cause is a client held across work that does not use it, or
+taken without a try-with-resources. From virtual threads it can also happen
+with connections free: [virtual threads](concurrency.md#virtual-threads).
+
+## A thread waits for ever
+
+| What is seen | Why | What to do |
+|---|---|---|
+| `Thread.interrupt()` does not stop a request | The thread is in native code. | Bound the wait with `timeout` ([threads](concurrency.md#a-request-cannot-be-interrupted)). |
+| `close()` of a client, a listener or a connection does not return | It waits for the call another thread is making with it. | The same; for a listener, [stopping](server-requests.md#stopping). |
+| Many virtual threads, and nothing moves | Virtual threads waiting in `pool.get()` pin every carrier thread. | Use the `AsyncPool`, or a `Semaphore` in front of the pool ([virtual threads](concurrency.md#virtual-threads)). |
+| `client.serve(...)` returns with the kind `TIMEOUT` | The server sent nothing for as long as the timeout. | `.timeout(Duration.ofSeconds(-1))` on that client ([answering the server](server-requests.md#on-the-clients-own-connection)). |
+
+`jcmd <pid> Thread.print` shows where each thread is; a thread in a request
+shows `io.github.kmipkit.Native.kmip_...` at the top of its Java frames.
+
+## The JVM crashes
+
+A memory fault in native code ends the process, without an exception
+([when native code fails](safety.md#when-native-code-fails)). The JVM
+prints:
+
+```text
+#
+# A fatal error has been detected by the Java Runtime Environment:
+#
+#  SIGSEGV (0xb) at pc=0x0000742aad80a5d5, pid=8314, tid=8316
+#
+# JRE version: OpenJDK Runtime Environment Temurin-25.0.5.1+2 (25.0.5.1+2) (build 25.0.5.1+2-LTS)
+# Problematic frame:
+# C  [libkmipkit_c.so+0x80a5d5]  _RNvXs1_NtNtCs5SeityxpVkl_5alloc3ffi5c_str...
+#
+# An error report file with more information is saved as:
+# /app/hs_err_pid8314.log
+```
+
+That one was made on purpose, by calling the C ABI by hand with a pointer
+that is not one: the binding does not let a program do that. The
+*problematic frame* says whose code it was: `libkmipkit_c` is this
+project's, `libssl` or `libcrypto` is OpenSSL's, `libjvm` is the JVM's. The
+name after it is the Rust function, mangled; with a debug build of the
+library the report's native frames also give the file and line of the
+source (`c_str.rs:572` in this one).
+
+The report file is written in the working directory, or where
+`-XX:ErrorFile=/var/log/app/hs_err_pid%p.log` says. Under its *Native
+frames* and *Java frames* are the two halves of the stack: the Java frames
+show which method of the binding was called (`io.github.kmipkit.Client...`).
+A core dump is written only if the system allows it (`ulimit -c unlimited`).
+
+## What to send in a report
+
+The issue tracker of the repository is where to report. Say:
+
+- The version of the jar and of the native library: `Kmip.libraryVersion()`,
+  and the commit both were built from (`git rev-parse HEAD` in the clone).
+- `java -version`, the system and processor, and the OpenSSL the library
+  loaded (`openssl version` on the machine).
+- The server, its version, and the KMIP version of the connection
+  (`client.version()`).
+- The exception with its kind, message and hint (`error.toString()` has the
+  three), and its stack trace.
+- A trace of the exchange ([diagnostics](diagnostics.md#a-trace-of-every-exchange)).
+  A trace never shows key material, but it has identifiers, names and the
+  server's messages: read it before posting it.
+- For a crash, the `hs_err_pid*.log` file. It has the command line, the
+  environment variables the JVM reads, the paths of every library loaded
+  and the memory near the fault: read it before posting it, as it may hold
+  values of your program.
+- For `INTERNAL` (`the library panicked: this is a defect, report it`), the
+  request that caused it, as `client.previewRequest(request)` prints it.
+
+Security problems are not reported in the open: [SECURITY.md](../../SECURITY.md)
+says how.

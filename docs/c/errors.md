@@ -1,0 +1,246 @@
+# Errors and statuses
+
+Part of the [C guide](../c-abi.md). Every function that can fail returns
+a `kmip_status`: 0, `KMIP_STATUS_OK`, when it worked, and otherwise the
+kind of failure. The details are in a `kmip_error`, which the function
+gives through its last argument.
+
+```c
+kmip_get_request request = KMIP_GET_REQUEST_INIT;
+request.unique_identifier.text = id;
+kmip_get_response response = {0};
+kmip_status status = kmip_get(client, &request, &response, &error);
+if (status != KMIP_STATUS_OK) {
+    fprintf(stderr, "%s: %s\n", kmip_status_name(status), kmip_error_message(error));
+    kmip_error_free(error);
+    error = NULL;
+}
+kmip_response_free(&response);
+```
+
+Three rules:
+
+- **The status is the answer to "did it work".** The error only adds
+  detail. A program that wants none passes null as the last argument.
+- **On failure nothing else is written.** The response is as it was
+  before the call, so freeing it is harmless and reading it is a mistake.
+- **The error is the caller's**, to free with `kmip_error_free`. Set the
+  pointer to null before using it again: a second failure overwrites the
+  pointer without freeing what it pointed to
+  ([memory](memory.md#what-an-error-owns)).
+
+## Every status
+
+The numbers 1 to 12 are the kinds of error of the library, the same in
+every language ([the kind of error](../diagnostics.md#0-the-kind-of-error)
+says what to do about each). 100 and 101 are the header's own.
+
+| Number | Status | What happened | Was anything sent? |
+|---|---|---|---|
+| 0 | `KMIP_STATUS_OK` | The call worked. | |
+| 1 | `KMIP_STATUS_CONFIGURATION` | A setting cannot be used: a certificate or key that cannot be read, a cipher list that is refused. | No. |
+| 2 | `KMIP_STATUS_CONNECTION` | The connection could not be opened, or was lost. | Perhaps. |
+| 3 | `KMIP_STATUS_TIMEOUT` | The server did not answer in the time allowed (`timeout_ms`). | Perhaps. |
+| 4 | `KMIP_STATUS_TLS` | The TLS handshake failed. | No. |
+| 5 | `KMIP_STATUS_INVALID_REQUEST` | The request is not one KMIP allows in the connection's version, is too large, or uses what the declared product lacks. | No. |
+| 6 | `KMIP_STATUS_INVALID_RESPONSE` | What the server answered is not a valid KMIP response. | Yes: the server may have done it. |
+| 7 | `KMIP_STATUS_SERVER` | The server refused or failed. The error has its *Result Status*, *Result Reason* and *Result Message*. | Yes. |
+| 8 | `KMIP_STATUS_PENDING` | The server is doing it asynchronously. Not a failure ([batches](batches.md#a-server-that-answers-later)). | Yes. |
+| 9 | `KMIP_STATUS_NOT_PERFORMED` | A request of a batch the server skipped because an earlier one failed. | Yes, and not done. |
+| 10 | `KMIP_STATUS_POOL_TIMEOUT` | Every connection of the pool was in use for as long as `pool_wait_ms` says. | No. |
+| 11 | `KMIP_STATUS_NO_COMMON_VERSION` | The server speaks none of the client's KMIP versions. | Only *Discover Versions*. |
+| 12 | `KMIP_STATUS_HTTP` | The HTTPS request was not answered with a KMIP message. | Perhaps. |
+| 100 | `KMIP_STATUS_INVALID_ARGUMENT` | The program gave the function something it cannot use: a null pointer where one is required, a structure without its `_INIT`, text that is not UTF-8, a number that names nothing. | No. |
+| 101 | `KMIP_STATUS_INTERNAL` | A defect of the library: it panicked. The panic does not cross into the program. | Not known. |
+
+`kmip_status_name` gives the name of a status without its prefix
+(`"TIMEOUT"`), or null for a number that is not one.
+
+**The numbers are part of the interface**
+([decision 0018](../decisions/0018-errors-have-a-kind-with-a-number.md)):
+a kind keeps its number, a new kind gets the next one, and zero is never
+an error. A program written today can meet a status it does not know:
+treat it as a failure about which nothing is known.
+
+## What an error says
+
+| Function | Gives | When there is none |
+|---|---|---|
+| `kmip_error_status` | The status the failed call returned. | |
+| `kmip_error_message` | What happened, in English. | |
+| `kmip_error_hint` | What may fix it. | Null. |
+| `kmip_error_nothing_was_sent` | Whether it is certain that the server received nothing. | |
+| `kmip_error_is_connection_failure` | Whether the connection is what failed, and connecting again may help. | |
+| `kmip_error_is_not_in_version` | Whether the request was refused because it uses something the KMIP version of the connection does not have. | |
+| `kmip_error_result_status` | The *Result Status* of the server's answer: `KMIP_RESULT_STATUS_OPERATION_FAILED`... | 0 |
+| `kmip_error_result_reason` | Its *Result Reason*: `KMIP_RESULT_REASON_ITEM_NOT_FOUND`... | 0 |
+| `kmip_error_result_message` | Its *Result Message*: the server's own words. | Null. |
+| `kmip_error_correlation_value` | The *Asynchronous Correlation Value* of a `KMIP_STATUS_PENDING`: what to give to Poll. | Empty. |
+| `kmip_error_clone` | A copy, to keep an error that is only lent. | |
+| `kmip_error_free` | Frees it. | |
+
+Every one of them accepts a null error and answers as "there is none".
+The texts are the error's: they last until it is freed.
+
+A function that reports whatever failed:
+
+<!-- c-example: crates/kmipkit-ffi/tests/c/guide.c#errors-report -->
+```c
+static void report(kmip_status status, const kmip_error *error)
+{
+    /* The kind of failure: what a program decides by. */
+    printf("status: %s\n", kmip_status_name(status));
+    if (error == NULL) {
+        return; /* the call was given no place for the details */
+    }
+    /* What happened, for a person. */
+    printf("message: %s\n", kmip_error_message(error));
+    /* What the server said, when it is the server that refused. */
+    if (status == KMIP_STATUS_SERVER) {
+        const char *reason =
+            kmip_value_name(KMIP_TAG_RESULT_REASON, kmip_error_result_reason(error));
+        printf("result reason: %s\n", reason != NULL ? reason : "none, or a vendor's own");
+    }
+    /* What may fix it, when the library can tell. */
+    if (kmip_error_hint(error) != NULL) {
+        printf("hint: %s\n", kmip_error_hint(error));
+    }
+    printf("nothing was sent: %s\n", kmip_error_nothing_was_sent(error) ? "true" : "false");
+}
+```
+
+Four failures, as that function prints them. A server that refuses:
+
+<!-- c-output: guide#errors-server -->
+```text
+status: SERVER
+message: the server answered Operation Failed (Item Not Found): no object no-such-object
+result reason: Item Not Found
+hint: no object has that identifier for this client: `kmip_locate` finds objects by name or other attributes.
+nothing was sent: false
+```
+
+A request the KMIP version of the connection cannot carry (a *Name
+Reference*, which is of KMIP 3.0, on a 2.1 connection):
+
+<!-- c-output: guide#errors-version -->
+```text
+status: INVALID_REQUEST
+message: a Name Reference does not exist in KMIP 2.1
+hint: the connection speaks the KMIP version `kmip_client_version` says, agreed with the server when connecting; what the request uses belongs to another.
+nothing was sent: true
+```
+
+A mistake of the program (a request that did not start from its `_INIT`
+macro):
+
+<!-- c-output: guide#errors-argument -->
+```text
+status: INVALID_ARGUMENT
+message: the size field of the structure is not set: start from its _INIT macro
+nothing was sent: true
+```
+
+A server whose certificate is not trusted. The message is OpenSSL's and
+depends on its version, so only the rest is shown:
+
+<!-- c-output: guide#errors-tls -->
+```text
+status: TLS
+hint: check `kmip_options`: `ca_file` must be the authority that signed the server's certificate, `server_name` the name in it if that is not the host, and `certificate_file` and `key_file` the certificate the server expects from this client.
+```
+
+The message and the hint are for people: their words can change. What a
+program decides by is the status, the two functions that answer yes or
+no, and the server's *Result Reason*.
+
+## Was anything sent?
+
+The question that matters for a request that changes something. Asking
+again for a key to be created, after a failure that may have reached the
+server, can create two.
+
+```c
+kmip_create_request request = KMIP_CREATE_REQUEST_INIT;
+request.object_type = KMIP_OBJECT_TYPE_SYMMETRIC_KEY;
+/* ... its attributes ... */
+kmip_create_response response = {0};
+kmip_status status = kmip_create(client, &request, &response, &error);
+if (status == KMIP_STATUS_OK) {
+    /* use the response */
+} else if (kmip_error_nothing_was_sent(error)) {
+    /* Nothing reached the server: asking again cannot make a second key. */
+} else if (status == KMIP_STATUS_TIMEOUT || status == KMIP_STATUS_CONNECTION) {
+    /* Was it made? Find out (kmip_locate by name) before asking again. */
+}
+kmip_response_free(&response);
+kmip_error_free(error);
+```
+
+The library never sends such a request again by itself, unless it is told
+to ([trying again](options.md#trying-again-kmip_retry)).
+
+## What the server said
+
+`KMIP_STATUS_SERVER` covers everything a server refuses. Its *Result
+Reason* says which refusal it is:
+
+<!-- c-example: crates/kmipkit-ffi/tests/c/guide.c#errors-reason -->
+```c
+if (status == KMIP_STATUS_SERVER &&
+    kmip_error_result_reason(error) == KMIP_RESULT_REASON_ITEM_NOT_FOUND) {
+    /* Not a failure for this program: there is no such object. */
+}
+```
+
+The reasons are the `KMIP_RESULT_REASON_*` constants; `kmip_value_name`
+with `KMIP_TAG_RESULT_REASON` gives the name of one. A reason of a
+vendor's own has no name there. The *Result Message* is whatever the
+server chose to write, and may be missing.
+
+## The request is not of the connection's version
+
+A request is checked before it is sent
+([handling KMIP versions](../versioning.md)). One that uses a field, an
+attribute or a value that the version agreed with the server does not
+have fails with `KMIP_STATUS_INVALID_REQUEST`, and
+`kmip_error_is_not_in_version` answers `true` for it. `kmip_client_version`
+says which version that is.
+
+What to do depends on why it happened:
+
+- The program can do without it: send the request without that field.
+- The server speaks a newer version on another port or transport:
+  connect there ([the KMIP version](connecting.md#the-kmip-version)).
+- The server accepts the value although its version does not define it:
+  `values_as_given`
+  ([what a server accepts and KMIP does not say](vendors.md#what-a-server-accepts-and-kmip-does-not-say)).
+
+`kmip_request_validate` makes the same check without sending anything
+([diagnostics](diagnostics.md#checking-and-seeing-a-request-before-sending-it)).
+
+## In a batch, in a completion function, in a handler
+
+- **A batch.** `kmip_batch_send` fails if the message could not be
+  exchanged. If it worked, each request has its own outcome: the status
+  and the error that `kmip_batch_get_<operation>` returns for it
+  ([each request has its own outcome](batches.md#each-request-has-its-own-outcome)).
+- **A completion function** of the asynchronous pool is given the status
+  and an error that is lent: `kmip_error_clone` to keep it
+  ([pools](pools.md#without-waiting-the-asynchronous-pool)).
+- **A handler** of what a server sends does not return a status: it
+  returns 0 to accept the request or the `KMIP_RESULT_REASON_*` it
+  refuses it with ([the handler](server-requests.md#the-handler)).
+
+## What is not an error
+
+- **An object that is not what was expected.** `kmip_get` of a
+  certificate works; the program reads `object_type`.
+- **A field the server did not send.** It is null, empty or 0
+  ([the fields](messages.md#the-fields)).
+- **`kmip_pool_try_get` with no connection free.** It returns
+  `KMIP_STATUS_OK` and a null client.
+- **Functions that return what they made.** `kmip_attributes_new`,
+  `kmip_item_text` and the like return null instead of a status when they
+  are given something they cannot use, and the functions that read accept
+  null ([messages](messages.md)).

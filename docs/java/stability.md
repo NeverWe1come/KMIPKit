@@ -1,0 +1,122 @@
+# Stability of the Java interface
+
+Part of the [Java guide](../java.md). What can be relied on today, what can
+change, and how to live with that. The project's releases, versions and
+promises that hold for every language are in
+[governance](../evaluating/governance.md#releases-and-versions); this page
+is what they mean for a Java program.
+
+## Where it stands
+
+| | Today |
+|---|---|
+| Version | `0.1.0` in `bindings/java/pom.xml`, the same as the Rust crates. |
+| Releases | None. No tag, no jar on Maven Central or any other repository, no hosted Javadoc. |
+| Changelog | None. The history is the commit log. |
+| Compatibility promise | None for the Java interface before a first release: it can change from one commit to the next. |
+| The jar and the native library | Two files from one commit. Nothing checks, when the library is loaded, that they are from the same one. |
+
+So a version of the binding is a commit. Every build from the clone says
+`0.1.0`; the commit it was built from is what tells two of them apart:
+
+```bash
+git -C KMIPKit-Final rev-parse HEAD          # which commit the jar and the library were built from
+```
+
+Write it down where a reviewer reads it (the project's README, the image's
+labels), since the jar in the local Maven repository does not carry it.
+
+## What does not change
+
+| What | Why it can be relied on |
+|---|---|
+| The number of each `ErrorKind` (`kind.number()`) | A number is never changed or used again; a new kind gets the next one ([decision 0018](../decisions/0018-errors-have-a-kind-with-a-number.md)). A test of the library holds the list, and the Java enum is generated from the C header. |
+| The constants of `io.github.kmipkit.spec` | Tags, enumerations and masks are generated from the tables of the specification, named as it names them ([codegen.md](../codegen.md)). A value never changes: it is the specification's number. |
+| What is sent by default | What KMIP says. What a particular server needs is a setting that is off by default, never a new default ([decision 0013](../decisions/0013-standard-first-flexible-on-request.md)). |
+| The oldest Java | 22: the build refuses an older JDK (the enforcer rule of `pom.xml`), and CI runs every test on 22 and on 25 ([where it is tested](install.md#where-it-is-tested)). |
+| No dependency | The jar uses `java.base` and nothing else. A dependency added would be a change of `pom.xml` that a reviewer sees. |
+
+## What can change
+
+Everything else, before a first release: the names of classes and methods,
+what a setter takes, the components of a response record, the kinds of
+error. The shape (a request class with fluent setters per operation, a
+method per operation, a response record, one `KmipException` with a kind)
+is what the examples and the other four languages are built on; that is a
+reason to expect it to stay, not a promise.
+
+The generated classes follow the C header. A field added to an operation
+there is one more setter of its request, which breaks nothing, and one more
+component of its response record, which breaks code that calls the
+record's constructor or takes it apart with a record pattern
+(`if (response instanceof GetResponse(var a, var b, ...))`). Read responses
+with their accessors, `response.uniqueIdentifier()`, and such a change
+passes unseen.
+
+KMIP 3.0 is still a draft at OASIS. What the library has of it follows the
+draft, and will follow the standard if it changes.
+
+## Written to grow without breaking
+
+| What may be added | What a program does about it |
+|---|---|
+| A value of an enumeration of KMIP, or a vendor's | Nothing: enumerations are `int`, so a value the jar has no constant for is sent and received as it is, and `Kmip.valueName` returns null for it. |
+| A kind of error | `ErrorKind` is a Java `enum`. A kind of a newer native library that this jar does not know is read as `INTERNAL`. A `switch` over `kind()` with a `default` keeps compiling when a jar adds a constant; one without needs a new case. |
+| An event of the trace | A kind of a newer native library is `EventKind.OTHER`, with its `text()`. |
+| A setting | A new setter of `ClientOptions`. A setting not set is the library's default. |
+
+```java
+static String advice(KmipException error) {
+    return switch (error.kind()) {
+        case CONNECTION, TIMEOUT -> "the server may be down: try later";
+        case SERVER -> "the server refused: " + error.resultMessage();
+        default -> error.getMessage();
+    };
+}
+```
+
+## The JVM
+
+| | |
+|---|---|
+| The Foreign Function & Memory API | Final since Java 22 (JEP 454): nothing of the binding uses a preview or incubator API. |
+| `--enable-native-access` | Without it, Java 22 to 25 warn. Java has said that a future release will refuse instead (JEP 472); the flag is what keeps a program working then ([native access](install.md#native-access)). |
+| Virtual threads | A native call pins its virtual thread in every Java so far ([virtual threads](concurrency.md#virtual-threads)). If a later Java changes that, the binding needs no change to benefit. |
+| Raising the minimum | Not decided: there is no policy, such as "the last two long-term-support releases". Raising it changes `maven.compiler.release` and the enforcer rule, so the build says so. |
+
+## Moving from one commit to the next
+
+There is no migration guide because there is nothing yet to migrate from.
+Until there are releases and a changelog:
+
+1. Stay at a commit, and write down which.
+2. To move, read `git log <old>..<new> -- bindings/java crates/kmipkit-ffi crates/kmipkit`
+   in the clone: the commit messages say what changed.
+3. Build both parts again, from the new commit. The compiler finds what was
+   renamed. What it cannot find is a change of behaviour, and those are the
+   commits to read: a default, what is retried, what is validated.
+4. Deploy the new jar and the new native library together, never one of
+   them alone ([when native code fails](safety.md#when-native-code-fails)).
+5. Run the program against your server before trusting it. The library is
+   tested against one real server
+   ([what was tested](../interop.md#servers-tested)); yours may be another.
+
+A program that keeps the binding behind an interface of its own has one
+place to change
+([how](../evaluating/adoption.md#keeping-it-behind-an-interface-of-your-own)).
+
+## What does not exist
+
+- A release, a tag, a jar on Maven Central or any repository, a hosted
+  Javadoc, signed artifacts.
+- A build of the native library to download, for any system: it is built
+  from the clone ([installing](install.md#building)).
+- A check, when loading, that the native library is the one the jar was
+  built with.
+- A changelog, a deprecation policy, or a written promise of semantic
+  versioning; no tool in CI compares the Java interface between commits.
+- A long-term-support branch or backports.
+- A policy for raising the minimum Java.
+- A recipe for publishing the jar to an organisation's repository manager,
+  or for packaging the native library (a system package, a container
+  layer).

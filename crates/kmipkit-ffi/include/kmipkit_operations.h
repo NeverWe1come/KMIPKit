@@ -7,6 +7,14 @@
  * batch (kmip_batch_add_<operation>, kmip_batch_get_<operation>).
  *
  * Included by kmipkit.h, which says how the structures are used.
+ *
+ * The last lines of the documentation of a field say how it is given
+ * in C. "Values of `ObjectType`" are the constants KMIP_OBJECT_TYPE_*
+ * of kmipkit_constants.h (the name of the enumeration, in capitals,
+ * then the name of the value). "An item with tag
+ * `CryptographicParameters`" is a kmip_item whose tag is
+ * KMIP_TAG_CRYPTOGRAPHIC_PARAMETERS, built with kmip_item_structure
+ * and kmip_item_add, or read with the kmip_item_* functions.
  */
 
 #ifndef KMIPKIT_OPERATIONS_H

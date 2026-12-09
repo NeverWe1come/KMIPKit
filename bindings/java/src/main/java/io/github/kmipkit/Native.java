@@ -789,7 +789,7 @@ final class Native {
         Library.function("kmip_item_encode_naming", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
 
     /**
-     * {@code kmip_item_encode} with the names said by {@code naming} (null: those of the
+     * {@code kmip_item_encode} with the names said by {@code names} (null: those of the
      * specification only), which TTLV does not use.
      */
     static int kmip_item_encode_naming(MemorySegment item, int encodingNumber, MemorySegment names, MemorySegment out, MemorySegment error) {
@@ -804,7 +804,7 @@ final class Native {
         Library.function("kmip_item_decode_naming", FunctionDescriptor.of(JAVA_INT, JAVA_INT, ADDRESS, JAVA_LONG, ADDRESS, ADDRESS, ADDRESS));
 
     /**
-     * {@code kmip_item_decode} with the names said by {@code naming} (null: those of the
+     * {@code kmip_item_decode} with the names said by {@code names} (null: those of the
      * specification only), which TTLV does not use.
      */
     static int kmip_item_decode_naming(int encodingNumber, MemorySegment data, long len, MemorySegment names, MemorySegment out, MemorySegment error) {
@@ -2145,17 +2145,23 @@ final class Native {
     // ---- The functions the library calls: what they receive and return.
 
     /**
-     * The trace function: called by the thread that uses the client, with an
-     * event that lives only during the call.
+     * The trace function: called with the {@code trace_user} given with it and an
+     * event that lives only during the call, by the thread that uses the
+     * client. The clients of a pool each call it, perhaps at the same time;
+     * those of an asynchronous pool call it on the thread of the pool. The
+     * function and its {@code user} must stay valid as long as the client or the
+     * pool they were given to.
      */
     static final FunctionDescriptor KMIP_TRACE_FUNCTION =
         FunctionDescriptor.ofVoid(ADDRESS, ADDRESS);
 
     /**
-     * Called when a request is answered, on the thread of the pool: {@code status}
-     * says how it went; if it went well {@code response} points to the response
-     * structure of the operation, and if not {@code error} has the details. Both
-     * live only during the call: what is to be kept is copied.
+     * Called when a request is answered, on the thread of the pool, with the
+     * {@code user} given with the request: {@code status} says how it went; if it went
+     * well {@code response} points to the response structure of the operation, and
+     * if not {@code error} has the details. Both live only during the call: what is
+     * to be kept is copied ({@code kmip_error_clone} for the error), and nothing is
+     * freed. {@code user} must stay valid until the function has been called.
      */
     static final FunctionDescriptor KMIP_COMPLETION =
         FunctionDescriptor.ofVoid(ADDRESS, JAVA_INT, ADDRESS, ADDRESS);

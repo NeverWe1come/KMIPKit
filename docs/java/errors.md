@@ -1,0 +1,185 @@
+# Exceptions
+
+Part of the [Java guide](../java.md). Every failure of the library or of
+the server is a `KmipException`. It is unchecked (`RuntimeException`), so no
+method declares it; this page is where they are declared instead.
+
+## Three questions, three methods
+
+```java
+try {
+    client.get(new GetRequest().uniqueIdentifier(key));
+} catch (KmipException error) {
+    System.err.println("error: " + error.getMessage());    // what happened
+    if (error.hint() != null) {                            // what may fix it, when the library can tell
+        System.err.println("hint: " + error.hint());
+    }
+    switch (error.kind()) {                                // what to do about it
+        case CONNECTION, TIMEOUT -> System.err.println("the server may be down: try later");
+        case SERVER -> System.err.println("the server said no: read why");
+        default -> throw error;
+    }
+}
+```
+
+`ErrorKind` is the stable part: each kind has a number that never changes
+(`kind.number()`), the same in every language
+([the kind of error](../diagnostics.md#0-the-kind-of-error)). Decide by the
+kind first; look at the rest only for what the kind does not say.
+
+| Method | Gives |
+|---|---|
+| `kind()` | The `ErrorKind`. |
+| `getMessage()` | What happened, as text for a person. |
+| `hint()` | What may fix it, or null. |
+| `resultStatus()`, `resultReason()`, `resultMessage()` | What the server said, for the kind `SERVER`; 0, 0 and null otherwise. |
+| `correlationValue()` | For the kind `PENDING`, what to give to *Poll*; empty otherwise. |
+| `nothingWasSent()` | Whether it is certain the server received nothing. |
+| `isConnectionFailure()` | Whether the connection is what failed. |
+| `isNotInVersion()` | Whether the request uses what the connection's KMIP version lacks. |
+| `status()`, `statusName()` | The number and short name of the kind (`7`, `"SERVER"`), as the C ABI has them. |
+| `toString()` | `KmipException[SERVER]: the message (hint: the hint)`, for a log. |
+
+## Was anything sent?
+
+The question that matters after a failed *Create* or *Destroy* is whether
+the server may have done it:
+
+```java
+static Id createOnce(Client client, CreateRequest request, String name) {
+    try {
+        return client.create(request).uniqueIdentifier();
+    } catch (KmipException error) {
+        if (error.nothingWasSent()) {
+            throw error;       // the request never left: asking again cannot make a second key
+        }
+        if (error.isConnectionFailure()) {
+            // The connection failed or timed out half way. Was it made? The name tells.
+            List<Id> found = client.locate(new LocateRequest()
+                .attributes(new Attributes().addName(name))).uniqueIdentifiers();
+            if (!found.isEmpty()) {
+                return found.get(0);
+            }
+        }
+        throw error;
+    }
+}
+```
+
+The library already repeats what is safe to repeat
+([connections.md](../connections.md#what-is-sent-again-and-what-is-not)):
+an exception that reaches the program is for a request it did not, or could
+not, retry.
+
+## What the server said
+
+When the server understood the request and refused it, the kind is `SERVER`
+and the exception has the three things KMIP returns:
+
+```java
+static byte[] find(Client client, String key) {
+    try {
+        return client.keyBytes(client.get(new GetRequest().uniqueIdentifier(key)).object());
+    } catch (KmipException error) {
+        if (error.kind() == ErrorKind.SERVER && error.resultReason() == ResultReason.ITEM_NOT_FOUND) {
+            return null;
+        }
+        throw error;
+    }
+}
+```
+
+`resultReason()` is a value of `io.github.kmipkit.spec.ResultReason`;
+`Kmip.valueName(Tag.RESULT_REASON, error.resultReason())` is its name. The
+message is the server's own text and differs between servers: decide by the
+reason. Two messages as they read:
+
+```text
+the server answered Operation Failed (Item Not Found): no object nothing
+the server answered Operation Failed (Operation Not Supported): Activate is not supported
+```
+
+## Every kind
+
+| `ErrorKind` | Number | It means | Sent? |
+|---|---|---|---|
+| `CONFIGURATION` | 1 | A setting cannot be used: a file that cannot be read, a certificate or key that is not PEM, a cipher list OpenSSL refuses. | No. |
+| `CONNECTION` | 2 | The connection could not be opened, or was lost while in use. | Perhaps. |
+| `TIMEOUT` | 3 | The server did not answer in the time allowed. | Perhaps. |
+| `TLS` | 4 | The TLS handshake failed: a certificate one end did not accept, or no shared version or cipher suite. | No. |
+| `INVALID_REQUEST` | 5 | The request cannot be written in the connection's KMIP version, is too large, or uses what the declared product lacks. | No. |
+| `INVALID_RESPONSE` | 6 | What arrived is not a valid KMIP response to the request. | Yes. |
+| `SERVER` | 7 | The server refused or failed. | Yes. |
+| `PENDING` | 8 | The server will perform the request later: not a failure ([batches](batches.md#a-server-that-answers-later)). | Yes. |
+| `NOT_PERFORMED` | 9 | A request of a batch the server skipped after an earlier one failed. | Yes, and not done. |
+| `POOL_TIMEOUT` | 10 | Every connection of the pool was in use for as long as `poolWait` allows. | No. |
+| `NO_COMMON_VERSION` | 11 | The server offers none of the KMIP versions the client may speak. | Only *Discover Versions*. |
+| `HTTP` | 12 | The HTTPS request was answered with a status other than 200, or with something that is not HTTP. | Perhaps. |
+| `INVALID_ARGUMENT` | 100 | The binding was given something it cannot pass on: no host in the options, a field the operation requires left out (`object_type: is required`, in the C ABI's names), a text with a NUL character (U+0000), an item whose tag is not one, a product the library has no tables for. | No. |
+| `INTERNAL` | 101 | A defect of the library: it panicked, and the panic was caught at the C boundary. | Not known. |
+
+The first twelve are the library's, the same in every language; what to do
+about each is in
+[diagnostics.md](../diagnostics.md#0-the-kind-of-error). The last two exist
+only across the C ABI. `INVALID_ARGUMENT` is a mistake of the program;
+`INTERNAL` is a bug to report
+([troubleshooting](troubleshooting.md#what-to-send-in-a-report)).
+
+A number this jar does not know (a kind added by a newer native library)
+is read as `INTERNAL`, and its number is not kept: one more reason to build
+the jar and the native library from the same commit.
+
+## Exceptions that are not `KmipException`
+
+A few mistakes of the program are reported with Java's own exceptions, as
+Java programs expect:
+
+| Exception | When |
+|---|---|
+| `IllegalStateException` | Using a `Client`, `Pool`, `AsyncPool`, `Batch`, `Listener` or `Connection` after it was closed (`the client is closed`). Using or closing an object from a function the library called during a call of that same object ([safety](safety.md#functions-the-library-calls)). `batch.send()` on a batch of an `AsyncPool`, `sendAsync()` on one of a `Client`. |
+| `NullPointerException` | A null where a value is required: a null request, null options. |
+| `IllegalArgumentException` | A `timeout` or `connectTimeout` of zero; a port outside 0 to 65535; a negative number or duration in a `Retry`; a `Receipt` given to the results of another batch. |
+| `UnsupportedOperationException` | A function the loaded native library does not have: the library is older than the jar. |
+| `UnsatisfiedLinkError` | The native library was not found, or is not a file ([troubleshooting](troubleshooting.md#unsatisfiedlinkerror-the-library-is-not-found)). |
+| `NoClassDefFoundError: Could not initialize class io.github.kmipkit.Native` | Every later use in the same JVM after an `UnsatisfiedLinkError`: the first error is the one that says why. |
+| `ExceptionInInitializerError` caused by `IllegalCallerException` | Native access is denied ([native access](install.md#native-access)). |
+
+From an `AsyncPool`, a `KmipException` arrives as the cause of a
+`CompletionException` (`join()`) or an `ExecutionException` (`get()`)
+([futures](concurrency.md#without-blocking-the-asynchronous-pool)).
+
+`KmipRefusal` is not a failure of the library: it is what a function of a
+`Handler` throws to refuse a request of the server
+([answering the server](server-requests.md#what-a-handlers-function-does)).
+
+## Hints, and the names in them
+
+`error.hint()` is advice for whoever writes or runs the program: a setting
+to check, an option to turn on. It is not part of `getMessage()`, so that
+the message stays what happened; print it next to the message, as the
+examples do. It is null when there is nothing to add. Its text is for
+people and may change between versions: do not match on it.
+
+The library writes its messages and hints once, for all languages, and the
+binding rewrites the names in them into Java's: a hint says
+`ClientOptions.caFile`, `ClientOptions.timeout`, `Client.locate`. A name
+with no Java equivalent stays as the C ABI has it (`kmip_...`); that is a
+gap to report, not a different error.
+
+## What is not an exception
+
+- A signature or MAC that does not verify: the call succeeds with
+  `validityIndicator()` equal to `ValidityIndicator.INVALID`
+  ([cryptography](cryptography.md#sign-and-verify)).
+- *Locate* that finds nothing: an empty `uniqueIdentifiers()`.
+- A request of a batch that failed: `batch.send()` succeeds, and
+  `results.get(receipt)` throws that request's exception.
+- An exception thrown by a trace function: it is dropped, and the request
+  goes on.
+
+## In a log
+
+`getMessage()`, `hint()` and `toString()` carry no key, data or password:
+the library writes them without ([secrets](safety.md#secrets)). They do
+carry the server's *Result Message*, identifiers of objects, host names and
+paths of certificate files.

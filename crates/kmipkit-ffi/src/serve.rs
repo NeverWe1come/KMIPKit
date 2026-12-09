@@ -298,11 +298,11 @@ pub struct kmip_listener_options {
     /// The path of those requests; without `https`, nothing. Null: `/kmip`.
     pub https_path: *const c_char,
     /// How long to wait for a server to speak, in milliseconds. 0: the
-    /// default; negative: for ever.
+    /// default, 30 seconds; negative: for ever.
     pub timeout_ms: i64,
-    /// The largest message accepted, in bytes. 0: the default.
+    /// The largest message accepted, in bytes. 0: the default, 16 MiB.
     pub max_message_size: usize,
-    /// The deepest nesting accepted. 0: the default.
+    /// The deepest nesting accepted. 0: the default, 64 levels.
     pub max_depth: usize,
 }
 

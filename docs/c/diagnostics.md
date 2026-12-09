@@ -1,0 +1,277 @@
+# Diagnostics: seeing what happens
+
+Part of the [C guide](../c-abi.md). The tools are the same in every
+language and are explained once in [diagnostics.md](../diagnostics.md);
+this page is how each is used from C.
+
+| To find out | Use |
+|---|---|
+| What sort of failure it is | The status ([errors](errors.md#every-status)) |
+| What may fix it | `kmip_error_hint` ([errors](errors.md#what-an-error-says)) |
+| Whether a request is valid, and what would be sent, without a server answering | [`kmip_request_validate`, `kmip_request_preview`](#checking-and-seeing-a-request-before-sending-it) |
+| What was sent and what came back | [A trace](#a-trace-of-every-exchange) |
+| The exact bytes the server sent | [`raw_ttlv`, `raw_json`, `raw_xml`](#the-message-as-it-arrived) |
+| What a server answered that the library does not read | [`kmip_send_raw`](#the-payload-as-the-server-wrote-it) |
+| What a number of KMIP means | [`kmip_value_name` and the like](#names-for-numbers) |
+
+The errors met first when starting, with what each looks like and its
+cure, are in [troubleshooting](troubleshooting.md).
+[`diagnostics.c`](../../crates/kmipkit-ffi/examples/diagnostics.c) uses
+these tools against a server.
+
+## Checking and seeing a request before sending it
+
+<!-- c-example: crates/kmipkit-ffi/tests/c/guide.c#preview -->
+```c
+/* Can it be sent on this connection? Nothing is sent to find out. */
+kmip_status status =
+    kmip_request_validate(client, KMIP_OPERATION_CREATE, &request, NULL, &error);
+/* The message, as it would travel. */
+char *text = NULL;
+if (status == KMIP_STATUS_OK) {
+    status = kmip_request_preview(client, KMIP_OPERATION_CREATE, &request, NULL, &text,
+                                  &error);
+}
+if (status == KMIP_STATUS_OK) {
+    fputs(text, stdout); /* it ends with a new line */
+    kmip_string_free(text);
+}
+```
+
+<!-- c-output: guide#preview -->
+```text
+RequestMessage
+  RequestHeader
+    ProtocolVersion
+      ProtocolVersionMajor: 2
+      ProtocolVersionMinor: 1
+    BatchCount: 1
+  BatchItem
+    Operation: Create
+    RequestPayload
+      ObjectType: SymmetricKey
+      Attributes
+        CryptographicAlgorithm: AES
+        CryptographicLength: 256
+        Name
+          NameValue: backups
+          NameType: UninterpretedTextString
+```
+
+Both take what `kmip_send_with` takes: the client, the number of the
+operation, the request and a `kmip_call` or null.
+
+`kmip_request_validate` makes, without sending anything, every check that
+needs no server: the request can be written in the KMIP version of the
+connection, uses nothing of a vendor that the declared product lacks, and
+fits in a message. Sending makes the same checks, so validating first is
+never required. It does not know what a particular server supports
+([what it checks and what it does not](../diagnostics.md#2-checking-and-seeing-a-request-before-sending-it)).
+
+`kmip_request_preview` gives the whole message as text, credentials
+included, without its secrets. The text is the caller's, to free with
+`kmip_string_free`.
+
+Both need a client, and so a connection, because the checks depend on the
+KMIP version agreed with the server.
+
+## A trace of every exchange
+
+A function of the program that the client calls as each thing happens:
+
+<!-- c-example: crates/kmipkit-ffi/tests/c/guide.c#trace -->
+```c
+static void on_event(void *user, const kmip_event *event)
+{
+    FILE *log = user;
+    /* The whole event as text, with no secret in it: what a log wants. */
+    fprintf(log, "%s\n", event->text);
+    /* Or its parts, for a program that counts or measures. */
+    if (event->kind == KMIP_EVENT_RESPONSE && event->elapsed_us > 1000000) {
+        fprintf(log, "slow: the server took %llu us\n", (unsigned long long)event->elapsed_us);
+    }
+}
+```
+
+It is set where the client is made:
+
+<!-- c-example: crates/kmipkit-ffi/tests/c/guide.c#trace-set -->
+```c
+options.trace = on_event;
+options.trace_user = log; /* given back to `on_event` as `user` */
+```
+
+or on a client that already exists, with
+`kmip_client_set_trace(client, on_event, log, &error)`; a null function
+there removes the trace.
+
+The text of a request, as `event->text` has it, and the message of its
+response, as `event->message` has it (against the test server, a *Get* of a
+key):
+
+<!-- c-output: guide#trace-text -->
+```text
+kmip: request
+RequestMessage
+  RequestHeader
+    ProtocolVersion
+      ProtocolVersionMajor: 2
+      ProtocolVersionMinor: 1
+    BatchCount: 1
+  BatchItem
+    Operation: Get
+    RequestPayload
+      UniqueIdentifier: fake-1
+
+ResponseMessage
+  ResponseHeader
+    ProtocolVersion
+      ProtocolVersionMajor: 2
+      ProtocolVersionMinor: 1
+    TimeStamp: 2001-01-01T00:00:00+00:00
+    BatchCount: 1
+  BatchItem
+    Operation: Get
+    ResultStatus: Success
+    ResponsePayload
+      ObjectType: SymmetricKey
+      UniqueIdentifier: fake-1
+      SymmetricKey
+        KeyBlock
+          KeyFormatType: Raw
+          KeyValue
+            KeyMaterial: (32 bytes, hidden)
+          CryptographicAlgorithm: AES
+          CryptographicLength: 256
+
+```
+
+The `text` of a response is its first line, `kmip: response after` and how
+long the server took, followed by that message. The key material is
+shown as its size only.
+
+### What an event has
+
+| Field of `kmip_event` | Meaning | Set for |
+|---|---|---|
+| `kind` | Which event it is: the table below. | All. |
+| `text` | The whole event as text for a log. Its first line says what happened; a message follows on the next lines, and a hint on a line of its own. | All. |
+| `message` | The message sent or received, as text, secrets hidden. | `KMIP_EVENT_REQUEST`, `KMIP_EVENT_RESPONSE` |
+| `elapsed_us` | How long the server took, in microseconds. | `KMIP_EVENT_RESPONSE` |
+| `host`, `port` | Where the client connects again. | `KMIP_EVENT_RECONNECTING` |
+| `attempt`, `attempts` | Which attempt this is, and how many there may be. | `KMIP_EVENT_RETRYING` |
+| `error` | The error, as text. | `KMIP_EVENT_RETRYING`, `KMIP_EVENT_FAILED` |
+| `hint` | What may fix it, or null. | `KMIP_EVENT_FAILED` |
+
+A field that is not set for an event is null or 0.
+
+| `kind` | When |
+|---|---|
+| `KMIP_EVENT_REQUEST` | A request message is about to be sent. |
+| `KMIP_EVENT_RESPONSE` | A response message arrived, before it is interpreted. |
+| `KMIP_EVENT_RECONNECTING` | The connection was lost and is being opened again. |
+| `KMIP_EVENT_RETRYING` | A request is being sent again. |
+| `KMIP_EVENT_FAILED` | A request failed. |
+
+### The rules of a trace function
+
+- **The event is lent.** It and its texts live only during the call: copy
+  what is to be kept.
+- **It runs on the thread that made the request**, inside that request.
+  With a pool, that is any of the threads that use the pool, perhaps
+  several at once; with an asynchronous pool, the pool's own thread. A
+  function that writes to something shared protects it.
+- **It must not use the client it traces.** The client is in the middle
+  of a request.
+- **`trace_user` must stay valid** for as long as the client, or the
+  pool, that was given it.
+
+The library logs nothing by itself, and depends on no logging library: a
+program that has one calls it from this function.
+
+### What a trace never shows
+
+Every Byte String and Big Integer is replaced by its size, and so are the
+passwords of credentials: keys, plaintext, ciphertext, IVs, signatures
+and digests are all hidden. Names and identifiers are shown
+([what a trace never shows](../diagnostics.md#what-a-trace-never-shows)).
+
+## The message as it arrived
+
+Every response has three fields more than those of KMIP: `raw_ttlv`,
+`raw_json` and `raw_xml`. The one of the encoding the connection uses has
+the message the response was read from, byte for byte; the other two are
+empty. This one does have the secrets in it. It is the response's, and is
+erased and freed by `kmip_response_free`.
+
+## The payload as the server wrote it
+
+`kmip_send_raw` sends a request like `kmip_send_with` does and gives the
+payload of the response as an item, without the library reading it into a
+structure. It is for a server that answers something the library refuses
+(`KMIP_STATUS_INVALID_RESPONSE`), to see what it was.
+
+<!-- c-example: crates/kmipkit-ffi/tests/c/guide.c#raw -->
+```c
+kmip_get_request get = KMIP_GET_REQUEST_INIT;
+get.unique_identifier.text = id;
+kmip_get_response got = {0};
+if (kmip_get(client, &get, &got, &error) == KMIP_STATUS_OK) {
+    /* The message as it arrived, byte for byte: this one has the key in it. */
+    printf("%zu bytes of TTLV\n", got.raw_ttlv.len);
+}
+kmip_response_free(&got);
+
+/* The payload as the server wrote it, without the library reading it. */
+kmip_item *payload = NULL;
+if (kmip_send_raw(client, KMIP_OPERATION_GET, &get, NULL, &payload, &error) ==
+    KMIP_STATUS_OK) {
+    char *described = kmip_item_describe(payload);
+    fputs(described, stdout);
+    kmip_string_free(described);
+    kmip_item_free(payload);
+}
+```
+
+<!-- c-output: guide#raw -->
+```text
+280 bytes of TTLV
+ResponsePayload
+  ObjectType: SymmetricKey
+  UniqueIdentifier: fake-3
+  SymmetricKey
+    KeyBlock
+      KeyFormatType: Raw
+      KeyValue
+        KeyMaterial: (32 bytes, hidden)
+      CryptographicAlgorithm: AES
+      CryptographicLength: 256
+```
+
+`kmip_item_describe` gives any item as the same text a trace has, secrets
+hidden; `kmip_item_encode` gives it in TTLV, JSON or XML with everything
+in it ([items and the three encodings](messages.md#items-and-the-three-encodings)).
+The item is the caller's, to free with `kmip_item_free`; it is null if
+the response has no payload.
+
+## Names for numbers
+
+A field of a response is a number. These functions give the text KMIP
+has for it; each returns text that is the library's and lasts as long as
+the program, or null for a number it does not know (a vendor's, or one
+of a newer KMIP).
+
+| Function | Gives | Example |
+|---|---|---|
+| `kmip_value_name(tag, value)` | The name of a value of the enumeration that the field with that tag holds. | `kmip_value_name(KMIP_TAG_STATE, 2)` is `"Active"` |
+| `kmip_value_name(KMIP_TAG_OPERATION, operation)` | The name of an operation: the tag says which enumeration. | `"Create Key Pair"` |
+| `kmip_tag_name(tag)` | The name of a tag. | `"Unique Identifier"` |
+| `kmip_status_name(status)` | The name of a status of the library. | `"TIMEOUT"` |
+| `kmip_mask_describe(tag, mask)` | The bits of a mask, by name; a bit KMIP does not define is written as its number. The text is the caller's, to free with `kmip_string_free`. | `"Encrypt \| Decrypt"` |
+| `kmip_tag_in_version(tag, version)` | Whether a KMIP version defines a tag. | `false` for `KMIP_TAG_PROTECTION_STORAGE_MASK` and `KMIP_VERSION_2_0` |
+
+## Which library is this
+
+`kmip_library_version()` is the version of the library the program runs
+with (`"0.1.0"`). The header has no version number of its own
+([stability](stability.md)).

@@ -128,8 +128,10 @@
           <archive>
             <manifestEntries>
               <Automatic-Module-Name>io.github.kmipkit</Automatic-Module-Name>
-              <!-- Lets `java -jar` and the class path use the native
-                   functions without the warning of JDK 24 and later. -->
+              <!-- Read by Java only from the jar given to `java -jar`: for
+                   this jar on a class path it changes nothing, and the
+                   program is started with the flag enable-native-access
+                   (docs/java/install.md). -->
               <Enable-Native-Access>ALL-UNNAMED</Enable-Native-Access>
             </manifestEntries>
           </archive>
@@ -155,6 +157,10 @@
         <configuration>
           <doclint>all,-missing</doclint>
           <quiet>true</quiet>
+          <!-- The front page is src/main/javadoc/overview.html. The default
+               bottom line says "All rights reserved", which the licence
+               does not. -->
+          <bottom>KMIPKit ${project.version}, Apache-2.0.</bottom>
         </configuration>
         <executions>
           <execution>

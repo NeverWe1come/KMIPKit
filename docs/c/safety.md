@@ -1,0 +1,158 @@
+# What is safe: threads, callbacks, closing, secrets
+
+Part of the [C guide](../c-abi.md). What a program may rely on, and what
+it may not. The compiler checks none of this in C: these are the rules of
+the header, and the tests of the library keep them
+([how it is tested](../c-abi.md#how-it-is-tested)).
+
+## Threads
+
+| Object | Use from threads |
+|---|---|
+| `kmip_client` | One connection, one request at a time: **one thread at a time**. It may be used by one thread and later by another; it must not be used by two at once. The library does not lock it. |
+| `kmip_pool` | Shared. Any thread may call `kmip_pool_get`, `kmip_pool_try_get`, `kmip_pool_size` and `kmip_pool_idle` at any time. A client it lends is a `kmip_client`: for one thread at a time. |
+| `kmip_async_pool` | Shared. Any thread may give it requests. |
+| `kmip_listener` | Shared: several threads may wait in `kmip_listener_accept`. |
+| `kmip_connection` | One thread at a time. |
+| `kmip_batch`, `kmip_batch_results` | One thread at a time. A batch uses its client: while one thread uses the batch, no other uses that client. |
+| `kmip_attributes`, `kmip_item` | One thread at a time while they are being changed. They are plain data with no lock: several threads may read one that nobody changes. |
+| A response, a `kmip_error`, a `kmip_buffer` | Plain data that depends on nothing else: it can be handed to another thread, and freed there. |
+| The functions without an object (`kmip_value_name`, `kmip_item_text`, `kmip_vendor_tag`...) | From any thread. |
+
+To use the server from several threads, use a pool, not one client and a
+mutex: a pool opens more than one connection, and a thread that waits for
+the server does not hold the others back ([pools](pools.md)).
+
+There is no global state: nothing to initialise before the first call,
+nothing to clean up after the last, and nothing that two parts of a
+program that both use the library could disturb for each other. Two
+exceptions are OpenSSL's, which initialises itself, and the one thread
+that each asynchronous pool starts.
+
+The library does not change what the program does with signals. A server
+that goes away while a request is in flight is `KMIP_STATUS_CONNECTION`,
+not a `SIGPIPE` (checked on Linux).
+
+## Callbacks, and how long they must live
+
+Four kinds of function of the program are called by the library. For each
+of them: the function, and the `user` pointer given with it, must stay
+valid for as long as the object they were given to; what the function is
+called with is lent, and lives only during the call
+([what is lent](memory.md#what-is-lent)).
+
+| Function | Given to | Called on | Must stay valid until |
+|---|---|---|---|
+| A trace (`kmip_trace_function`) | `kmip_options.trace`, `kmip_client_set_trace` | The thread that makes the request; with a pool, any of its threads, perhaps several at once; with an asynchronous pool, the pool's thread. | The client or the pool is freed. For a client of a pool changed with `kmip_client_set_trace`: until `kmip_client_free` returns. |
+| A completion (`kmip_completion`, `kmip_batch_completion`) | `kmip_async_send`, `kmip_async_batch_send` and the functions like them | The thread of the asynchronous pool, once per request. | It has been called, or the call that was given it failed. |
+| A transport (`kmip_transport`: `exchange`, `close`) | `kmip_client_over` | The thread that uses the client. | `close` has been called: it is the last call. |
+| A handler (`kmip_handler`: `on_put`, `on_notify`, `on_query`) | `kmip_connection_serve`, `kmip_respond`, `kmip_client_serve` | The thread that is inside that function. | That function returns. The structure itself is read only during the call. |
+
+What every one of them must respect:
+
+- **Do not free the object that is calling.** A completion function must
+  not call `kmip_async_pool_free`; a trace function must not free its
+  client.
+- **Do not use the client that is calling.** A trace function or a
+  transport is called in the middle of a request of that client.
+- **Do not unwind through the library.** A C++ exception or a `longjmp`
+  that leaves a callback crosses frames of Rust: that is undefined. Catch
+  inside the callback.
+- **Return soon from a completion function.** The asynchronous pool has
+  one thread: while a completion runs, no other answer is delivered.
+  Giving the pool another request from inside a completion is allowed,
+  and is how one request follows another
+  ([pools](pools.md#without-waiting-the-asynchronous-pool)).
+
+## Blocking and time
+
+Every function that talks to a server blocks its thread until the answer
+arrives or the wait ends: `kmip_connect`, every `kmip_<operation>`,
+`kmip_send`, `kmip_batch_send`, `kmip_pool_get` when the pool is busy.
+Each read and each write waits at most `timeout_ms` (30 seconds unless
+told otherwise), so a call can take longer than one timeout: connecting,
+writing and reading are separate waits, and a retry starts again. To
+bound a whole call, use a shorter `timeout_ms` and a `kmip_retry` of
+zero attempts ([waiting](options.md#waiting)).
+
+Three functions wait without limit unless told otherwise:
+`kmip_pool_get` (until `pool_wait_ms`, which is for ever by default),
+`kmip_listener_accept` (for ever: nothing interrupts it) and
+`kmip_async_pool_free` (until every request given has been answered).
+
+A request that is in flight cannot be cancelled, with either pool.
+
+## Closing
+
+| Freed | What happens |
+|---|---|
+| A `kmip_client` from `kmip_connect` | The connection is closed. |
+| A `kmip_client` from a pool | It goes back to the pool, with what was changed on it undone. The connection stays open. |
+| A `kmip_client` from `kmip_client_over` | The transport's `close` is called. |
+| `kmip_pool` | Its connections are closed. **The clients it lent are freed first.** |
+| `kmip_async_pool` | It waits until every request has been answered and its function has returned, then closes the connections and stops its thread. |
+| `kmip_listener` | It stops listening. **No thread may be inside `kmip_listener_accept` with it.** A connection it accepted is separate, and lives on. |
+| `kmip_connection` | The connection is closed. |
+| `kmip_batch` | Nothing is sent. A batch is sent through its client, so the client is freed after the last use of the batch. |
+| A response, a `kmip_buffer` | The bytes are overwritten with zeros, then freed ([below](#secrets)). |
+
+The order that is always right is the reverse of the order things were
+made in. A program that ends without freeing anything closes its sockets
+as any process does; the server sees the connection end.
+
+## What a server can make the library do
+
+Everything read from the network is bounded, and what is wrong with it
+becomes a status:
+
+- A response larger than `max_message_size` (16 MiB) or nested deeper
+  than `max_depth` (64 levels) is refused before memory is set aside for
+  it.
+- A response that is not valid KMIP is `KMIP_STATUS_INVALID_RESPONSE`,
+  never skipped over in silence.
+- The server's certificate is verified, and its name, unless the program
+  sets `insecure_skip_verification`.
+
+The parsers are the Rust library's, and are fuzzed
+([what is read from the network](../evaluating/security.md#what-is-read-from-the-network)).
+
+## What a program can make the library do
+
+The library checks what it can of what it is given: a null pointer where
+one is required, a structure whose `size` is not set, text that is not
+UTF-8 and a number that names nothing are `KMIP_STATUS_INVALID_ARGUMENT`,
+not a crash. A panic inside the library is caught at the boundary and
+returned as `KMIP_STATUS_INTERNAL`.
+
+It cannot check the rest, and this is where a C program can break it:
+
+- A pointer that is not null and does not point to what the function
+  expects, or a `len` or `count` larger than what is there.
+- An object used after it was freed, or freed twice.
+- A handle or a request structure used by two threads at once.
+- A `response` argument that is not the response structure of that
+  operation. `kmip_send` and the functions like it take `void *`, and
+  trust the operation number; the functions named after the operation
+  are checked by the compiler.
+
+[Memory](memory.md#the-mistakes-and-what-finds-them) says which tools
+find these.
+
+## Secrets
+
+The full account, with what is not erased, is
+[secrets.md](../secrets.md). What a C program should know:
+
+**In memory.** The library overwrites with zeros what it allocated for
+key material, passwords and the data of cryptographic operations, when
+the response or the `kmip_buffer` that holds them is freed. It does not
+erase what `kmip_string_free` frees. What the program holds itself (the
+buffers it filled a request from, a copy of a field) is the program's to
+erase; the library copies what it is given and erases its own copy.
+
+**In text.** A trace event, `kmip_request_preview` and
+`kmip_item_describe` show every Byte String and Big Integer as its size,
+and hide passwords. Names and identifiers are shown.
+
+**Complete, on purpose.** `raw_ttlv`, `raw_json` and `raw_xml` of a
+response, and what `kmip_item_encode` writes, have everything in them.

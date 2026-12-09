@@ -1,0 +1,222 @@
+# What is safe: closing, callbacks, native code, secrets
+
+Part of the [Java guide](../java.md). The binding puts native code inside
+the JVM. This page is what that means for a program: what must be closed,
+what the functions the library calls may do, what happens when native code
+fails, and where secrets are. Threads are in
+[threads, pools and futures](concurrency.md).
+
+## Native code in the JVM
+
+Every method of the binding that talks to a server ends in a call to the
+native library `kmipkit_c`, made with the Foreign Function & Memory API
+(`java.lang.foreign`). There is no JNI and no C code of the binding's own:
+the native side is the Rust library of this project and the OpenSSL it
+links to.
+
+What that changes for a Java program:
+
+| | In pure Java | Here |
+|---|---|---|
+| Starting the JVM | nothing special | `--enable-native-access` ([install](install.md#native-access)). |
+| A blocked thread | can be interrupted | cannot ([threads](concurrency.md#a-request-cannot-be-interrupted)). |
+| A virtual thread that blocks | unmounts | is pinned ([virtual threads](concurrency.md#virtual-threads)). |
+| TLS | JSSE, `KeyStore` | OpenSSL, PEM files ([connecting](connecting.md#it-is-not-the-jdks-tls)). |
+| Memory | all on the Java heap | part of it native, freed by `close()` ([below](#closing)). |
+| A bug in the library | an exception | an exception, or, for a memory fault in native code, the end of the process ([below](#when-native-code-fails)). |
+| A security manager, an agent, a heap dump | see everything | do not see inside the native library. |
+
+## Closing
+
+Six classes own something native and are `AutoCloseable`. Open them in a
+try-with-resources.
+
+| `close()` of | Does | Waits for |
+|---|---|---|
+| `Client` | Closes the connection, telling the server first as TLS asks, and frees the client. | A request another thread is making with it. |
+| A `Client` taken from a `Pool` | Gives the connection back to the pool; it stays open. | The same. |
+| `Pool` | Closes the clients it lent, then its connections. | A request one of those clients is making. |
+| `AsyncPool` | Stops taking requests, then closes its connections and its thread. | Every answer still expected. |
+| `Batch` | Frees the batch. | Nothing. |
+| `Listener` | Stops listening. | An `accept()` another thread is in ([stopping](server-requests.md#stopping)). |
+| `Connection` | Closes the connection to the server. | A `serve` another thread is in. |
+
+- **Closing twice does nothing.**
+- **Using a closed object throws `IllegalStateException`** (`the client is
+  closed`). It never reaches native code: a closed handle cannot be used
+  after it is freed.
+- **What is never closed** is freed when the garbage collector finds it
+  unreachable (a `java.lang.ref.Cleaner`). That is a safety net: the
+  connection stays open until the collector runs, which may be never. A
+  test of the binding checks that a forgotten client is freed.
+- **A process that ends** without closing (`System.exit`, a kill) closes its
+  sockets as any process does; the server sees the connection end.
+
+What a request or a response holds needs no closing. A request is copied
+into native memory for the length of one call; a response is copied out
+into Java before the method returns, and what the library allocated for it
+is freed then. Nothing in a response points into the library, so it can
+outlive the client.
+
+## Functions the library calls
+
+Three kinds of function of the program are called by the library, from
+native code, inside a call the program made:
+
+| Function | Called during |
+|---|---|
+| A trace (`Consumer<Event>`) | Any request of the client or pool it was given to. |
+| `Transport.exchange` | Any request of the client made with `Client.over`. |
+| The functions of a `Handler` | `client.serve`, `connection.serve`, `Kmip.respond`. |
+
+Rules for all three:
+
+- **They cannot use or close the object the call is for**: the client (and
+  its batch and its pool), the connection being served. Doing so throws
+  `IllegalStateException` in the function, instead of freeing memory the
+  call still uses or waiting for itself. Other objects (another client, a
+  queue, a logger) they may use.
+- **Nothing they throw crosses into native code.** What a trace throws is
+  dropped, and the request goes on. What a `Transport` throws fails the
+  request, as a `KmipException` with its message. What a handler's function
+  throws refuses the server's request
+  ([which way](server-requests.md#what-a-handlers-function-does)). An
+  `Error` (`OutOfMemoryError`, `StackOverflowError`) is caught the same way.
+- **They run on a thread the JVM knows**
+  ([which one](concurrency.md#which-thread-runs-your-functions)). On an
+  `AsyncPool` that is the library's own thread, attached to the JVM as a
+  daemon thread: it has no context class loader of an application server
+  and no thread-local of yours.
+- **They should be quick.** The request, or the whole asynchronous pool,
+  waits for them.
+
+How it is made: there is one native entry point per kind of function for
+the whole JVM, not one per client. The library passes back a number that
+names the Java object in a table; it never holds an address of the Java
+heap, and the garbage collector is free to move everything.
+
+## When native code fails
+
+There are three ways, and they look different.
+
+**1. The library reports an error.** Almost everything: a refused
+connection, a bad certificate, a server that says no, a response that is
+not KMIP. It is a `KmipException` ([exceptions](errors.md)). The JVM is
+fine.
+
+**2. The library panics.** A defect in the Rust code that Rust itself
+detects (an index out of range, an arithmetic overflow in a debug build).
+Every function of the C ABI catches it at the boundary and returns an
+error: the program sees a `KmipException` of the kind `INTERNAL` with the
+message `the library panicked: this is a defect, report it`. The JVM goes
+on. Close that client and open another; report it.
+
+**3. Native code crashes.** A memory fault (`SIGSEGV`, an access violation
+on Windows) in the library or in OpenSSL cannot be caught: the operating
+system ends the process. No exception is thrown, no `finally` runs, no
+shutdown hook runs. The JVM writes a crash log, `hs_err_pid<pid>.log`, in
+the working directory (or where `-XX:ErrorFile=` says), that starts like
+this:
+
+```text
+# A fatal error has been detected by the Java Runtime Environment:
+#
+#  SIGSEGV (0xb) at pc=0x000079e1ec1b6a0c, pid=878052, tid=878053
+#
+# Problematic frame:
+# C  [libkmipkit_c.so+0x1b6a0c]
+```
+
+and has, further down, the stack of the thread, with the Java frames that
+led there (`io.github.kmipkit.Native.kmip_...`, then `Client.send`).
+
+What the project does so that the third does not happen:
+
+- The Rust library has no `unsafe` code of its own; the C ABI, which must
+  have it, is where the pointers of other languages are checked
+  ([security](../evaluating/security.md#unsafe-and-the-boundary-with-other-languages)).
+- The binding never gives the library a pointer it could misuse from Java:
+  closed objects are refused in Java, callbacks cannot free what is in use,
+  and every structure is laid out as the C header says, which a test
+  (`LayoutTest`) computes from the header itself.
+- The tests of the C ABI run under the address and undefined-behaviour
+  sanitizers on Linux and macOS ([testing.md](../testing.md)).
+
+What it cannot rule out: a defect in OpenSSL, and **a native library that
+is not the one the jar was built with**. The jar does not check the
+library's version when it loads it. A function that is missing is
+detected; a structure whose layout changed is not, and using it is
+undefined. Build and ship the two from the same commit.
+
+`Kmip.libraryVersion()` says the version of the loaded library, for a
+start-up check or a log line. What to send when reporting a crash is in
+[troubleshooting](troubleshooting.md#the-jvm-crashes).
+
+## What a server can make the library do
+
+Everything read from the network is read by the Rust library, not by Java,
+and is bounded and parsed into errors:
+
+- A response larger than 16 MiB or nested deeper than 64 levels is refused
+  before memory is set aside for it (`maxMessageSize`, `maxDepth` change
+  both).
+- A response that is not valid KMIP is a `KmipException` of the kind
+  `INVALID_RESPONSE`, never skipped over in silence.
+- The server's certificate is verified, and its name, unless the program
+  turns that off.
+
+The parsers are fuzzed; what that covers and what it does not is in
+[security.md](../evaluating/security.md#what-is-read-from-the-network).
+Nothing received is deserialized into Java classes by name, and nothing is
+loaded or run: a response becomes records, `Item`s, numbers, texts and
+`byte[]`.
+
+## Secrets
+
+The full account for the library, with what is **not** erased, is
+[secrets.md](../secrets.md). The JVM adds its own part: Java cannot erase
+what the garbage collector manages, except an array the program fills
+itself.
+
+**In memory.**
+
+| Where | What happens to a secret there |
+|---|---|
+| The library's own memory | Erased (overwritten with zeros) when freed, as [secrets.md](../secrets.md#what-is-erased-and-when) lists. |
+| Native memory the binding uses to pass a request or read a response | Lives for one call, in a confined `Arena`. Every text and byte string written there is overwritten with zeros when the call ends, then freed. |
+| A `byte[]` the program gave (`data(bytes)`, `Item.bytes(tag, bytes)`) | The program's. A request keeps the array it was given; an `Item` keeps a copy. |
+| A `byte[]` in a response (`data()`, `client.keyBytes(...)`) | A fresh array on the Java heap. The program can fill it with zeros when done; a response returns its own array each time, so that erases the response's copy too. |
+| The raw message of a response (`rawTtlv()`...) | A `byte[]` with everything in it, the key of a *Get* included, kept by the response until the collector frees it. |
+| An `Item` (the object of a *Get*, a credential built by hand) | Immutable: its bytes cannot be erased, only collected. |
+| A `String` (a password, a PKCS#12 password) | Cannot be erased in Java. |
+| `ClientOptions`, `ListenerOptions` | Keep the PEM, the archive and the password they were given for as long as they are reachable. |
+
+So a key the program reads with *Get* is in the Java heap, in more than one
+place, until the collector runs; and a heap dump of the JVM contains it.
+That is true of any Java program that holds a key. The way not to have it
+there is not to take it out: [use the key on the server](cryptography.md).
+
+**In logs.**
+
+| Printing | Shows |
+|---|---|
+| `toString()` of a request, a response, `Attributes`, a `Call` | Sizes in place of bytes: `EncryptRequest[uniqueIdentifier=key-1, data=<5 bytes>, ivCounterNonce=<12 bytes>]`. |
+| `toString()` and `describe()` of an `Item` | The same, for every Byte String and Big Integer: `Key Material=<32 bytes>`, `KeyMaterial: (32 bytes, hidden)`. A *Password* is `<6 characters>`. |
+| `toString()` of `ClientOptions`, `ListenerOptions` | `keyPem=<set>`, `pkcs12=<set>`, `password=<set>`. The user name, the host and the paths of files are shown. |
+| A trace event, `client.previewRequest(...)` | Every byte string and big integer as its size, passwords hidden. Names and identifiers are shown. |
+| `getMessage()`, `hint()`, `toString()` of a `KmipException` | What was wrong and what the server said (its *Result Message*). Not the values of a request or a response. |
+| `rawTtlv()`, `rawJson()`, `rawXml()` of a response or of `BatchResults` | **Everything**: the message as it arrived. |
+| `item.encode(...)` | **Everything**: that is what encoding is. |
+| The `byte[]` itself (`Arrays.toString`, `HexFormat`) | **Everything.** |
+
+So: log exceptions, events, requests, responses and items freely; never log
+a raw message, an encoded item or an array. A test of the binding
+(`SecretsTest`) goes over every request and response class by reflection
+and fails if a `toString()` shows the bytes it was given.
+
+A tree cannot tell a key from a certificate, so the sizes replace all
+bytes: ciphertexts, IVs, signatures and certificates too.
+
+**On the wire.** Everything travels inside TLS. A program that turns
+verification off (`insecureSkipVerification(true)`) has encryption without
+knowing who is at the other end.

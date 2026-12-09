@@ -1,0 +1,237 @@
+# Vendor extensions
+
+Part of the [C guide](../c-abi.md). KMIP lets a vendor add tags and
+enumeration values of its own. How the library treats them, and why, is
+in [vendors.md](../vendors.md); this page is how each thing there is
+written in C.
+
+A program that uses only what KMIP defines needs nothing of this page.
+
+## What the header has of a vendor
+
+A vendor's tags and values are numbers like the standard ones, in the
+ranges KMIP leaves to vendors:
+
+| Constant | What |
+|---|---|
+| `KMIP_TAG_EXTENSION_FIRST`, `KMIP_TAG_EXTENSION_LAST` | The range of tags of vendors: `0x540000` to `0x54FFFF`. |
+| `KMIP_ENUMERATION_EXTENSION_FIRST` | The first enumeration value of vendors: `0x80000000`. |
+| `KMIP_<VENDOR>_TAG_<TAG>` | A tag a product adds: `KMIP_COSMIAN_TAG_CERTIFICATE_ATTRIBUTES`. |
+| `KMIP_<VENDOR>_<ENUMERATION>_<VALUE>` | A value a product adds to an enumeration of KMIP: `KMIP_COSMIAN_BLOCK_CIPHER_MODE_GCM_SIV`. |
+
+The constants are generated from the same tables as the Rust ones
+(`vendors/` in the repository). One product is included, Cosmian KMS
+([what is included](../vendors.md#what-is-included)).
+
+The same numbers can be looked up by name when the program runs, for a
+product chosen then:
+
+| Function | Gives |
+|---|---|
+| `kmip_vendor_product_count()`, `kmip_vendor_product_at(index)` | The products the library has the extensions of, by full name. |
+| `kmip_vendor_product(name)` | The full name of a product from its name or its first word: `"Cosmian KMS"` for `"cosmian"`. Null if the library knows none called so. |
+| `kmip_vendor_tag(product, name)` | The number of a tag from the name the vendor writes it with in JSON and XML: `kmip_vendor_tag("Cosmian KMS", "CertificateAttributes")`. 0 if not known. |
+| `kmip_vendor_value(product, tag, name)` | The number of a value the vendor adds to the enumeration of the standard tag `tag`. 0 if not known. |
+
+## Sending
+
+A vendor's item goes where the standard one would.
+
+```c
+/* A value the vendor adds to an enumeration of KMIP: where the standard value goes. */
+kmip_attributes *attributes = kmip_attributes_new();
+kmip_attributes_add_enumeration(attributes, KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM,
+                                KMIP_COSMIAN_CRYPTOGRAPHIC_ALGORITHM_COVERCRYPT);
+
+/* An attribute with a tag of the vendor: an item, added to the list. */
+kmip_item *subject = kmip_item_structure(KMIP_COSMIAN_TAG_CERTIFICATE_ATTRIBUTES);
+kmip_item_add(subject, kmip_item_text(KMIP_TAG_CERTIFICATE_SUBJECT_CN, "www.example.com"));
+kmip_attributes_add_item(attributes, subject);   /* the list takes it */
+
+kmip_certify_request request = KMIP_CERTIFY_REQUEST_INIT;
+request.unique_identifier.text = public_key;
+request.attributes = attributes;
+
+/* A field of the request payload with a tag of the vendor: in a kmip_call. */
+kmip_item *field = kmip_item_text(KMIP_COSMIAN_TAG_CERTIFICATE_ATTRIBUTES, "a field");
+const kmip_item *const fields[] = {field};
+kmip_call call = KMIP_CALL_INIT;
+call.extensions.items = fields;
+call.extensions.count = 1;
+
+kmip_certify_response response = {0};
+kmip_status status =
+    kmip_send_with(client, KMIP_OPERATION_CERTIFY, &request, &call, &response, &error);
+kmip_response_free(&response);
+kmip_item_free(field);            /* the call only pointed to it */
+kmip_attributes_free(attributes);
+```
+
+- A vendor's value is always sent as the number given: the library does
+  not check it against the KMIP version.
+- `extensions` belongs to one call of `kmip_send_with` (or
+  `kmip_async_send_with`): a request added to a batch does not carry it.
+- The standard *Vendor Attribute* of KMIP (an *Attribute* structure with
+  a *Vendor Identification*, an *Attribute Name* and an *Attribute
+  Value*) is part of KMIP and needs none of this: it is an item, built
+  with `kmip_item_structure(KMIP_TAG_ATTRIBUTE)` and given with
+  `kmip_attributes_add_item`.
+
+[`certificate.c`](../../crates/kmipkit-ffi/examples/certificate.c) sends
+a vendor's attribute this way when it is told the server is that product.
+
+## Receiving
+
+Nothing is interpreted until the program asks: a response arrives with a
+tag `0x540001` and the library cannot know whose it is.
+
+```c
+kmip_get_attributes_request request = KMIP_GET_ATTRIBUTES_REQUEST_INIT;
+request.unique_identifier.text = id;
+kmip_get_attributes_response response = {0};
+if (kmip_get_attributes(client, &request, &response, &error) == KMIP_STATUS_OK) {
+    /* An attribute with a tag of the vendor is in the list, by its tag. */
+    const kmip_item *subject =
+        kmip_attributes_get(response.attributes, KMIP_COSMIAN_TAG_CERTIFICATE_ATTRIBUTES);
+    kmip_bytes name = kmip_item_get_text(kmip_item_child(subject, KMIP_TAG_CERTIFICATE_SUBJECT_CN));
+    if (name.data != NULL) {
+        printf("%.*s\n", (int)name.len, (const char *)name.data);
+    }
+    /* A field of the payload with a tag of the vendor is in `extensions`. */
+    for (size_t i = 0; i < response.extensions.count; i++) {
+        printf("a field with tag %#x\n", (unsigned)kmip_item_tag(response.extensions.items[i]));
+    }
+}
+kmip_response_free(&response);
+```
+
+A vendor's value of a standard enumeration arrives as its number in the
+field: compare it with the `KMIP_<VENDOR>_...` constant. `kmip_value_name`
+and `kmip_tag_name` answer null for it, because they name only what the
+standard defines.
+
+## Telling the client which product the server is
+
+It is optional, and never changes what a request means
+([the version of the product](../vendors.md#the-version-of-the-product)).
+
+```c
+static const kmip_vendor products[] = {
+    {.product = "Cosmian KMS", .versioned = true, .major = 5, .minor = 30, .patch = 0},
+};
+options.vendors.items = products;
+options.vendors.count = 1;
+```
+
+| Field of `kmip_vendor` | Meaning |
+|---|---|
+| `product` | The product, by its full name or its first word. A name the library does not know is `KMIP_STATUS_INVALID_ARGUMENT`. |
+| `versioned` | Whether the three numbers below are given. `false`: any version of the product. |
+| `major`, `minor`, `patch` | The version of the product. |
+
+`kmip_client_add_vendor` says the same of a client that is already
+connected. With a version, a request that uses something of that vendor
+which the version does not have fails with `KMIP_STATUS_INVALID_REQUEST`,
+before anything is sent.
+
+## JSON and XML
+
+In JSON and XML a vendor's item is written in hexadecimal unless told
+otherwise, which is what the KMIP profiles say
+([why, and what is read](../vendors.md#json-and-xml)).
+
+| Field of `kmip_options` | Default | Meaning |
+|---|---|---|
+| `vendors` | none | The products whose own names are read, besides those of KMIP. |
+| `extension_names` | `KMIP_EXTENSION_NAMES_HEXADECIMAL` | `KMIP_EXTENSION_NAMES_BY_NAME` writes the items of the declared products by their names. |
+| `enumeration_names` | `KMIP_ENUMERATION_NAMES_BY_NAME` | `KMIP_ENUMERATION_NAMES_HEXADECIMAL` writes the enumeration values of KMIP itself as numbers, for a server that does not read every name. |
+
+For an item written or read outside a connection, `kmip_item_encode_naming`
+and `kmip_item_decode_naming` take the same three things in a
+`kmip_naming`:
+
+<!-- c-example: crates/kmipkit-ffi/tests/c/guide.c#naming -->
+```c
+static const char *const products[] = {"Cosmian KMS"};
+kmip_naming names = KMIP_NAMING_INIT;
+names.vendors.items = products;   /* whose names are understood when reading */
+names.vendors.count = 1;
+names.vendor_names = true;        /* and written, instead of hexadecimal */
+
+kmip_item *item = kmip_item_structure(KMIP_COSMIAN_TAG_CERTIFICATE_ATTRIBUTES);
+kmip_buffer json = {0};
+if (kmip_item_encode_naming(item, KMIP_ENCODING_JSON, &names, &json, &error) ==
+    KMIP_STATUS_OK) {
+    printf("%.*s\n", (int)json.len, (const char *)json.data);
+}
+kmip_buffer_free(&json);
+
+/* Without the names: what kmip_item_encode writes. */
+if (kmip_item_encode(item, KMIP_ENCODING_JSON, &json, &error) == KMIP_STATUS_OK) {
+    printf("%.*s\n", (int)json.len, (const char *)json.data);
+}
+kmip_buffer_free(&json);
+kmip_item_free(item);
+```
+
+<!-- c-output: guide#naming -->
+```text
+{"tag":"CertificateAttributes","value":[]}
+{"tag":"0x540001","value":[]}
+```
+
+The first line has the vendor's name; the second, from `kmip_item_encode`
+or with `vendor_names` left `false`, has the tag in hexadecimal.
+`hexadecimal_enumerations` is the third field: the values of KMIP's own
+enumerations as numbers (`"value":"0x00000002"` instead of
+`"value":"Active"`). TTLV has no names, so none of this applies to it.
+
+## What a server accepts and KMIP does not say
+
+The library sends what KMIP says, and checks a request against the
+version of the connection before sending it
+([standard first](../interop.md#standard-first-flexible-on-request)).
+Three things let a program step outside that, each only where it is asked
+for:
+
+| | What it does | For |
+|---|---|---|
+| `kmip_call.values_as_given` | Sends enumeration values as the numbers given, without checking that the KMIP version of the connection defines them. Everything else is checked as always. | A value of KMIP 3.0 on a 2.1 connection to a server that accepts it. Never needed for a vendor's value. |
+| `kmip_attributes_add_raw` | Adds an attribute that is sent as it is: its type, and whether the version has it, are not checked. The list takes the item. | An attribute written as another version writes it; testing a server. |
+| `kmip_send_raw` | Sends a request and gives the payload of the response as the server wrote it, unread. | Seeing what a server that does not follow KMIP answered ([diagnostics](diagnostics.md#the-payload-as-the-server-wrote-it)). |
+
+```c
+kmip_attributes *attributes = kmip_attributes_new();
+kmip_attributes_add_enumeration(attributes, KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM,
+                                KMIP_CRYPTOGRAPHIC_ALGORITHM_ML_KEM_768);   /* KMIP 3.0 */
+kmip_create_request request = KMIP_CREATE_REQUEST_INIT;
+request.object_type = KMIP_OBJECT_TYPE_PRIVATE_KEY;
+request.attributes = attributes;
+
+kmip_call call = KMIP_CALL_INIT;
+call.values_as_given = true;
+kmip_create_response response = {0};
+kmip_status status =
+    kmip_send_with(client, KMIP_OPERATION_CREATE, &request, &call, &response, &error);
+kmip_response_free(&response);
+kmip_attributes_free(attributes);
+```
+
+On a KMIP 2.1 connection, without `values_as_given`, that request is
+refused before it is sent:
+
+<!-- c-output: guide#values-refused -->
+```text
+INVALID_REQUEST: Cryptographic Algorithm ML-KEM-768 does not exist in KMIP 2.1
+```
+
+## Limits
+
+They are those of the library ([limits](../vendors.md#limits)), and one
+more that is the header's:
+
+- **Operations of a vendor cannot be sent.** `kmip_send` takes only the
+  operations the header has a structure for. In Rust a program can define
+  its own operation type; in C there is no equivalent.
+- **No typed readers.** Rust has a method per tag of a vendor; in C a
+  vendor's item is read like any other item, by its tag.

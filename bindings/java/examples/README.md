@@ -2,15 +2,16 @@
 
 Complete programs, one per task, that run against any KMIP server. Each is a
 single file meant to be read from top to bottom and copied from; none needs
-any knowledge of the protocol. They are the examples of the C library
-([`crates/kmipkit-ffi/examples`](../../../crates/kmipkit-ffi/examples)) and of
-the Rust library ([`crates/kmipkit/examples`](../../../crates/kmipkit/examples))
+any knowledge of the protocol. They are the examples of the Rust library
+([`crates/kmipkit/examples`](../../../crates/kmipkit/examples/README.md)) and
+of the C library ([`crates/kmipkit-ffi/examples`](../../../crates/kmipkit-ffi/examples))
 written in Java: the same steps, the same output. The guide of the Java
 binding is [`docs/java.md`](../../../docs/java.md).
 
 | Example | What it shows |
 |---|---|
-| [`Connect.java`](Connect.java) | Connect with mutual TLS; ask the server which KMIP versions, operations and objects it offers. **Run this first.** |
+| [`Quickstart.java`](Quickstart.java) | The first request: connect, have the server make a key, read it back, destroy it. It uses nothing of the other examples, so it can be copied as the main class of a new project. |
+| [`Connect.java`](Connect.java) | Connect with mutual TLS; ask the server which KMIP versions, operations and objects it offers. **Run this first against a real server.** |
 | [`KeyLifecycle.java`](KeyLifecycle.java) | Create a key, find it by name, activate it, rotate it, revoke and destroy it. |
 | [`Encrypt.java`](Encrypt.java) | Encrypt and decrypt (AES-GCM, with additional authenticated data) with a key that never leaves the server. |
 | [`Sign.java`](Sign.java) | Create a key pair; sign (RSASSA-PSS) on the server and verify. |
@@ -18,24 +19,26 @@ binding is [`docs/java.md`](../../../docs/java.md).
 | [`Certificate.java`](Certificate.java) | Have the server issue an X.509 certificate for a key pair; write it as PEM. Also how a vendor's extension is used. |
 | [`PoolExample.java`](PoolExample.java) | Share a pool of connections between threads; retries. |
 | [`AsyncPoolExample.java`](AsyncPoolExample.java) | The asynchronous pool: requests in flight as `CompletableFuture`s, without a thread waiting for each. |
+| [`BatchExample.java`](BatchExample.java) | Several requests in one message: a request that uses the object of the one before it, and a batch that goes on after a failure. |
 | [`Diagnostics.java`](Diagnostics.java) | Trace the messages, preview and validate a request before sending it, read the hint of an error. |
+| [`ListenerExample.java`](ListenerExample.java) | The other direction: listen for a server that connects to push objects (*Put*) and notices (*Notify*). It has its own variables, [below](#the-listener). |
 
-(The pool examples are not called `Pool.java` and `AsyncPool.java` so that
-their names do not hide the classes of the binding.)
+(Four names end with `Example` so that they do not hide the classes of the
+binding: `Pool`, `AsyncPool`, `Batch`, `Listener`.)
 
 ## Running them
 
-The C library and the binding, from the root of the repository (Java 22 or
-later, Maven 3.9 or later):
+The C library and the binding, from the root of the repository (Rust, Java
+22 or later, Maven 3.9 or later):
 
 ```bash
-cargo build -p kmipkit-ffi                      # leaves target/debug/libkmipkit_c.so
-mvn -f bindings/java/pom.xml package            # leaves bindings/java/target/kmipkit-0.1.0.jar
+cargo build -p kmipkit-ffi                                   # leaves target/debug/libkmipkit_c.so
+mvn -q -f bindings/java/pom.xml install -DskipTests          # leaves bindings/java/target/kmipkit-0.1.0.jar
 cd bindings/java
 ```
 
-Each example is run as a source file (the launcher compiles it, and
-`Common.java` next to it, in memory):
+Each example is run as a source file: the `java` launcher compiles it in
+memory, and `Common.java` next to it when it uses it.
 
 ```bash
 java --enable-native-access=ALL-UNNAMED \
@@ -43,11 +46,12 @@ java --enable-native-access=ALL-UNNAMED \
      -cp target/kmipkit-0.1.0.jar examples/Connect.java
 ```
 
-`-Dkmipkit.library.path` names the library file (`kmipkit_c.dll` on Windows,
-`libkmipkit_c.dylib` on macOS); the environment variable `KMIPKIT_LIBRARY`
-does the same, and without either the binding asks the system loader
-([`docs/java.md`](../../../docs/java.md)). `--enable-native-access` lets the
-binding call the library without a warning.
+`-Dkmipkit.library.path` names the library file (`libkmipkit_c.dylib` on
+macOS, `kmipkit_c.dll` on Windows); the environment variable
+`KMIPKIT_LIBRARY` does the same, and without either the binding asks the
+system's loader ([finding the native library](../../../docs/java/install.md#finding-the-native-library)).
+`--enable-native-access` lets the binding call the library without a
+warning ([native access](../../../docs/java/install.md#native-access)).
 
 The server is named with environment variables, the same ones as for the
 Rust and C examples:
@@ -59,21 +63,69 @@ Rust and C examples:
 | `KMIP_CA` | PEM file with the authority that signed the server's certificate. | the system's authorities |
 | `KMIP_CERT`, `KMIP_KEY` | PEM files with the client certificate and its private key. | no client certificate |
 | `KMIP_TRACE` | Set to anything to print every message exchanged, without its secrets. | off |
-| `KMIP_VENDOR` | `cosmian`, for `Certificate.java` only (see below). | none |
+| `KMIP_VENDOR` | `cosmian`, for `Certificate.java` only ([below](#why-certificatejava-needs-kmip_vendor-on-cosmian-kms)). | none |
 
 ```bash
 export KMIP_HOST=kms.example.com KMIP_CA=ca.pem KMIP_CERT=client.pem KMIP_KEY=client.key
-java --enable-native-access=ALL-UNNAMED -cp target/kmipkit-0.1.0.jar examples/KeyLifecycle.java
+java --enable-native-access=ALL-UNNAMED -Dkmipkit.library.path=../../target/debug/libkmipkit_c.so \
+     -cp target/kmipkit-0.1.0.jar examples/KeyLifecycle.java
 ```
 
 Every example removes what it creates. When one fails it prints the kind of
 error and what happened, the reason the server gave if it was the server
 that refused, and, when the library can tell, a hint of what to check.
 
-[`Common.java`](Common.java) holds what they share (reading those variables,
-reporting an error, creating a key, removing an object); it is not an
-example. The tests of the binding compile all of them
-(`ExamplesTest`), so they always match the binding.
+[`Common.java`](Common.java) holds what they share (reading those
+variables, reporting an error, creating a key, removing an object); it is
+not an example. `Quickstart.java` and `ListenerExample.java` do not use it.
+
+### Without a KMIP server
+
+The server the tests of this repository use answers *Create*, *Get*,
+*Destroy* and *Discover Versions*, and nothing else. That is enough for
+`Quickstart` and `BatchExample`; the others need a real server. From the
+root of the repository:
+
+```bash
+cargo run -p kmipkit-test-server -- /tmp/kmipkit-certs
+```
+
+It writes `ca.pem`, `client.pem` and `client.key` into that directory,
+prints `ready` and two ports (KMIP over TLS, then HTTPS), and runs until its
+standard input is closed. In another terminal, in `bindings/java`, with the
+first port:
+
+```bash
+export KMIP_PORT=38797
+export KMIP_CA=/tmp/kmipkit-certs/ca.pem
+export KMIP_CERT=/tmp/kmipkit-certs/client.pem KMIP_KEY=/tmp/kmipkit-certs/client.key
+java --enable-native-access=ALL-UNNAMED -Dkmipkit.library.path=../../target/debug/libkmipkit_c.so \
+     -cp target/kmipkit-0.1.0.jar examples/Quickstart.java
+```
+
+What `Quickstart` and `BatchExample` print there is in the guide
+([the first request](../../../docs/java.md#the-first-request),
+[batches](../../../docs/java/batches.md#several-requests-in-one-message)).
+
+### The listener
+
+`ListenerExample.java` is a server for the five operations a KMIP server may
+send to a client, so its variables are other:
+
+| Variable | Meaning | Default |
+|---|---|---|
+| `KMIP_LISTEN` | The address and port to listen on. | `127.0.0.1:5696` |
+| `KMIP_CERT`, `KMIP_KEY` | PEM files with the certificate this program presents and its private key. | required |
+| `KMIP_CA` | PEM file with the authority that signed the certificates of the servers allowed to connect. | required |
+
+```bash
+export KMIP_LISTEN=0.0.0.0:5696 KMIP_CERT=listener.pem KMIP_KEY=listener.key KMIP_CA=ca.pem
+java --enable-native-access=ALL-UNNAMED -Dkmipkit.library.path=../../target/debug/libkmipkit_c.so \
+     -cp target/kmipkit-0.1.0.jar examples/ListenerExample.java
+```
+
+It runs until it is stopped.
+[Answering the server](../../../docs/java/server-requests.md) explains it.
 
 ## How they read
 
@@ -97,6 +149,15 @@ example. The tests of the binding compile all of them
 - The asynchronous pool's methods return a `CompletableFuture` at once;
   `thenCompose` chains a request to the answer of another, `join()` waits.
 
+## How they are checked
+
+The tests of the binding (`ExamplesTest`) compile every example with every
+warning an error, check that the table above lists each, and run
+`Quickstart`, `BatchExample` and `ListenerExample` against the test server,
+each in a JVM of its own, comparing what they print with what the guide
+shows. The others need a real server: the table below is when they last
+ran against one.
+
 ## Why `Certificate.java` needs `KMIP_VENDOR` on Cosmian KMS
 
 Without a vendor the example sends the standard request: Certify with the
@@ -119,4 +180,6 @@ Certify.
 
 | Date | Server | Result |
 |---|---|---|
-| 2026-12-08 | Cosmian KMS 5.30.0, TTLV over TLS, KMIP 2.1 | All pass; `Certificate.java` run with `KMIP_VENDOR=cosmian` (the server reads the subject only from a structure of its own: discrepancy D13 of `docs/interop/`). |
+| 2026-12-08 | Cosmian KMS 5.30.0, TTLV over TLS, KMIP 2.1 | `Connect`, `KeyLifecycle`, `Encrypt`, `Sign`, `WrapExport`, `Certificate`, `PoolExample`, `AsyncPoolExample` and `Diagnostics` pass; `Certificate.java` run with `KMIP_VENDOR=cosmian` (the server reads the subject only from a structure of its own: discrepancy D13 of [`docs/interop/`](../../../docs/interop/README.md)). |
+| 2026-12-09 | The test server of this repository (`kmipkit-test-server`), TTLV over TLS, KMIP 2.1 | `Quickstart` and `BatchExample` pass, on every run of the tests. They were written after the run above and have not been run against a real server. |
+| 2026-12-09 | The binding's own client, sending *Put* and *Notify* | `ListenerExample` receives and answers both, on every run of the tests. No real server that pushes to clients has been tried. |

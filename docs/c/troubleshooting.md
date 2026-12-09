@@ -1,0 +1,389 @@
+# Troubleshooting
+
+Part of the [C guide](../c-abi.md). The things that go wrong first, in the
+order they tend to: building, linking, starting, connecting, the first
+request, the requests after it. Each entry has what is seen and what to do.
+
+The outputs of the library on this page are what
+[`tests/c/guide.c`](../../crates/kmipkit-ffi/tests/c/guide.c) prints against
+the test server of this repository; `cargo test -p kmipkit-ffi` fails if
+they change. Where the message of an error is the system's or OpenSSL's,
+which differ from one machine to the next, only the status and the hint are
+shown. The messages of the compiler and the linker are GCC 15's and GNU
+ld's on Linux, reproduced by hand.
+
+Print the status, the message and the hint, as
+[`quickstart.c`](../../crates/kmipkit-ffi/examples/quickstart.c) does. The
+hint is often the answer ([what an error says](errors.md#what-an-error-says)).
+
+| What is seen | Go to |
+|---|---|
+| `unknown object format 'sha256'`, or a tool that cannot fetch the repository | [The repository cannot be fetched](#the-repository-cannot-be-fetched) |
+| `Could not find directory of OpenSSL installation` when cargo builds | [The build does not find OpenSSL](#the-build-does-not-find-openssl) |
+| `kmipkit.h: No such file or directory` | [The compiler does not find the header](#the-compiler-does-not-find-the-header) |
+| `implicit declaration of function 'strdup'` | [strdup is not declared](#strdup-is-not-declared) |
+| `cannot find -lkmipkit_c`, `undefined reference to 'kmip_send'` | [The linker does not find the library](#the-linker-does-not-find-the-library) |
+| `undefined reference to 'kmip_async_...'` | [A library without the asynchronous pool](#a-library-without-the-asynchronous-pool) |
+| `undefined reference to 'BIO_meth_new'`, `SSL_...`, `pthread_...` | [Linking the static library](#linking-the-static-library) |
+| `error while loading shared libraries: libkmipkit_c.so.0`, `Library not loaded`, `kmipkit_c.dll was not found` | [The program does not find the library when it starts](#the-program-does-not-find-the-library-when-it-starts) |
+| `KMIP_STATUS_TLS` with `certificate verify failed` | [The server's certificate is not trusted](#the-servers-certificate-is-not-trusted), [The name in the certificate is not the host](#the-name-in-the-certificate-is-not-the-host) |
+| `KMIP_STATUS_CONNECTION` with `unexpected EOF`, or an alert, right after connecting | [The server does not accept the client](#the-server-does-not-accept-the-client) |
+| `KMIP_STATUS_CONFIGURATION`: `cannot read ...`, `invalid private key` | [The certificate or key files cannot be read](#the-certificate-or-key-files-cannot-be-read) |
+| `KMIP_STATUS_CONNECTION`: `Connection refused`, `failed to lookup address information` | [Nothing answers](#nothing-answers) |
+| `KMIP_STATUS_TIMEOUT`, `Connection reset by peer`, `KMIP_STATUS_HTTP` with `404 Not Found` | [The first request hangs, or the server closes the connection](#the-first-request-hangs-or-the-server-closes-the-connection) |
+| `KMIP_STATUS_NO_COMMON_VERSION`, or *Invalid Message* when connecting | [No KMIP version in common](#no-kmip-version-in-common) |
+| `KMIP_STATUS_INVALID_ARGUMENT`: `the size field of the structure is not set` | [A structure that did not start from its macro](#a-structure-that-did-not-start-from-its-macro) |
+| `KMIP_STATUS_INVALID_REQUEST`: `... does not exist in KMIP 2.1` | [The request is not of the connection's version](#the-request-is-not-of-the-connections-version) |
+| `KMIP_STATUS_SERVER`: *Operation Not Supported*, *Item Not Found*, *Permission Denied* | [The server refuses](#the-server-refuses) |
+| `KMIP_STATUS_INVALID_RESPONSE` | [The server answers something the library does not read](#the-server-answers-something-the-library-does-not-read) |
+| `KMIP_STATUS_POOL_TIMEOUT` | [The pool has no free connection](#the-pool-has-no-free-connection) |
+| A crash, or the sanitizer reports a use after free, a double free or a leak | [The program crashes or leaks](#the-program-crashes-or-leaks) |
+
+## Building and linking
+
+### The repository cannot be fetched
+
+The repository uses Git's SHA-256 object format. Git 2.29 or later clones
+it; tools that fetch a repository by themselves (cargo's `git`
+dependencies, some package managers and CI actions) may not: cargo stops
+with `unknown object format 'sha256'`. Clone it with Git and build from the
+clone ([install](../c-abi.md#install)).
+
+### The build does not find OpenSSL
+
+`cargo build` stops in the crate `openssl-sys`, with a message that starts
+`Could not find directory of OpenSSL installation`. The library links to
+the system's OpenSSL and needs its headers to be built. What to install on
+each system, and the variables that point the build at an OpenSSL in an
+unusual place, are the same as for the Rust library:
+[the build does not find OpenSSL](../rust/troubleshooting.md#the-build-does-not-find-openssl).
+On Windows, the variables CI sets are in [building](building.md#windows).
+
+### The compiler does not find the header
+
+```text
+q.c:19:10: fatal error: kmipkit.h: No such file or directory
+```
+
+The headers are in `include/` of the prefix it was installed to, or in
+`crates/kmipkit-ffi/include` of the repository: give that directory with
+`-I`, or let pkg-config say it (`pkg-config --cflags kmipkit`). If
+pkg-config does not know `kmipkit`, set `PKG_CONFIG_PATH` to the
+`lib/pkgconfig` of the prefix ([building](building.md#installed-with-pkg-config)).
+
+### strdup is not declared
+
+```text
+error: implicit declaration of function 'strdup'; did you mean 'strcmp'? [-Wimplicit-function-declaration]
+```
+
+Not the library's: with `-std=c11`, the C library declares only what C11
+has, and `strdup` is POSIX. Define `_POSIX_C_SOURCE` as 200809L before the
+first `#include` (as [`tests/c/guide.c`](../../crates/kmipkit-ffi/tests/c/guide.c)
+does), compile with `-std=gnu11`, or copy with `snprintf` into a buffer of
+your own. The examples use none of it.
+
+### The linker does not find the library
+
+```text
+/usr/bin/ld: cannot find -lkmipkit_c: No such file or directory
+```
+
+The directory of the library is missing: add `-L` and that directory, or
+use `pkg-config --libs kmipkit`.
+
+```text
+q.c:(.text+0x34): undefined reference to `kmip_send'
+```
+
+`-lkmipkit_c` is missing, or comes before the file that uses it. Every
+function of an operation (`kmip_create`, `kmip_get`) is written in the
+header and calls `kmip_send`, so that is the name the linker misses first.
+
+### A library without the asynchronous pool
+
+`undefined reference to 'kmip_async_pool_new'` and the like, with a
+library built with `--no-default-features` or `make FEATURES=""`: that
+library has none of the `kmip_async_*` functions. Define `KMIP_NO_ASYNC`
+before including the header, so that a call to one of them fails when
+compiling instead of when linking, or build the library with the default
+features ([building](building.md#without-the-asynchronous-pool)).
+
+### Linking the static library
+
+```text
+undefined reference to `BIO_meth_new'
+```
+
+`libkmipkit_c.a` holds KMIPKit, not OpenSSL or the system's libraries:
+they come after it on the command line. On Linux,
+`-lssl -lcrypto -lpthread -ldl -lm`; `pkg-config --static --libs kmipkit`
+lists them for the system it was installed on
+([static](building.md#static)).
+
+### The program does not find the library when it starts
+
+```text
+./program: error while loading shared libraries: libkmipkit_c.so.0: cannot open shared object file: No such file or directory
+```
+
+The program was linked, and the system's loader does not look where the
+library is. `-Wl,-rpath,<directory>` when linking, `sudo ldconfig` after
+installing into a system prefix, or `LD_LIBRARY_PATH` when running; on
+macOS the message is `Library not loaded` and the variable is
+`DYLD_LIBRARY_PATH`; on Windows `kmipkit_c.dll` goes next to the program or
+on `PATH` ([finding the shared library](building.md#finding-the-shared-library-when-the-program-runs)).
+
+A program linked to a library that `make` built, used where it was built
+(in `target/release`), has the same message: that library is named to be
+installed. Use the installed one, or build with `cargo build` for a program
+that uses `target/` ([from the repository](building.md#from-the-repository-without-installing)).
+
+## Connecting
+
+### The server's certificate is not trusted
+
+`kmip_connect` fails with `KMIP_STATUS_TLS`, and the message has OpenSSL's
+`certificate verify failed` and its reason (`self-signed certificate in
+certificate chain`, `unable to get local issuer certificate`). Without
+`ca_file`, against the test server:
+
+<!-- c-output: guide#errors-tls -->
+```text
+status: TLS
+hint: check `kmip_options`: `ca_file` must be the authority that signed the server's certificate, `server_name` the name in it if that is not the host, and `certificate_file` and `key_file` the certificate the server expects from this client.
+```
+
+`ca_file` (or `ca_pem`) is the authority that signed the server's
+certificate, in PEM. A KMIP server almost always has a certificate of a
+private authority, which the system's authorities do not have: ask the
+server's administrator for it. `kmip_error_nothing_was_sent` is true for
+this failure: the server received no request.
+
+### The name in the certificate is not the host
+
+`KMIP_STATUS_TLS` with `certificate verify failed` and `hostname
+mismatch`. The certificate is trusted, but it is not for the name
+connected to. With `server_name` set to a name the test server's
+certificate does not have:
+
+<!-- c-output: guide#trouble-name -->
+```text
+status: TLS
+hint: check `kmip_options`: `ca_file` must be the authority that signed the server's certificate, `server_name` the name in it if that is not the host, and `certificate_file` and `key_file` the certificate the server expects from this client.
+nothing was sent: true
+```
+
+Connect with the name that is in the certificate, or, when connecting by
+IP address or through a tunnel, set `server_name` to it.
+`insecure_skip_verification` makes the error go away by not checking the
+server at all: for a test with throwaway certificates, not for this
+([connecting](connecting.md#the-servers-certificate)).
+
+### The server does not accept the client
+
+Most KMIP servers want a client certificate. A server that does not get
+one it accepts ends the connection during or right after the TLS
+handshake. With TLS 1.3 the client learns it only when it reads, so
+`kmip_connect` fails with `KMIP_STATUS_CONNECTION` and a message such as
+`connection failed: unexpected EOF` (seen against the test server on
+Linux), or with `KMIP_STATUS_TLS` and the server's alert (`certificate
+required`, `unknown ca`, `bad certificate`).
+
+| Check | |
+|---|---|
+| A certificate is given | `certificate_file` and `key_file`, `certificate_pem` and `key_pem`, or `pkcs12` and `pkcs12_password` ([who the client is](connecting.md#who-the-client-is-mutual-tls)). |
+| It is the one the server knows | Signed by an authority the server trusts, and registered with the server as a user if it asks for that. |
+| The chain is complete | The certificate file has the intermediate certificates after the client's own. |
+
+### The certificate or key files cannot be read
+
+`KMIP_STATUS_CONFIGURATION`, before anything is sent. A file that is not
+there:
+
+<!-- c-output: guide#trouble-files -->
+```text
+status: CONFIGURATION
+message: invalid transport settings: cannot read missing.key: No such file or directory (os error 2)
+hint: check the files given to `kmip_options`: PEM certificates and keys, or a PKCS#12 archive with its password.
+nothing was sent: true
+```
+
+| Message | Cause |
+|---|---|
+| `cannot read <file>` | The path is wrong, or the program may not read the file. A relative path is relative to where the program runs. |
+| `invalid private key`, `invalid certificate`, `no certificate in the PEM` | The file is not what the field wants: a key in DER (convert it with `openssl pkey -inform DER -in key.der -out key.pem`), a PKCS #12 archive (give its bytes to `pkcs12` instead), or the certificate given twice. |
+| `Enter PEM pass phrase:` on the terminal, and the program waits | The PEM key is encrypted. There is no field for its pass phrase, so OpenSSL asks on the terminal; without one, connecting fails with `invalid private key`. Decrypt the key (`openssl pkey -in client.key -out client.clear.key`) or use a PKCS #12 archive and `pkcs12_password`. |
+| `invalid identity` with OpenSSL's `key values mismatch` | The key is not the one of the certificate. |
+
+The two fields of a pair go together: `certificate_file` without
+`key_file` is `KMIP_STATUS_INVALID_ARGUMENT`.
+
+### Nothing answers
+
+`KMIP_STATUS_CONNECTION`: `Connection refused`, or `failed to lookup
+address information` for a host name that does not resolve. To a port
+where nothing listens:
+
+<!-- c-output: guide#trouble-refused -->
+```text
+status: CONNECTION
+hint: nothing listens there: check the host and the port (5696 is KMIP over TLS; HTTPS usually has another).
+nothing was sent: false
+```
+
+Check `host` and `port`. 5696 is KMIP over TLS; a server that also takes
+HTTPS has another port for it (Cosmian KMS: 9998). Between the program and
+the server there may be a firewall: `openssl s_client -connect host:port`
+from the same machine tells whether TLS gets through at all.
+
+### The first request hangs, or the server closes the connection
+
+The connection opens and then the first exchange, which is the *Discover
+Versions* of `kmip_connect`, waits until `timeout_ms`, or is cut. The
+usual cause is that the server does not speak, on that port, what the
+client sends. TTLV straight over TLS to the port where the server takes
+HTTPS (with `timeout_ms` at one second):
+
+<!-- c-output: guide#trouble-https-port -->
+```text
+status: TIMEOUT
+hint: the server did not answer in time: `kmip_options.timeout_ms` sets how long to wait (30 seconds unless told otherwise).
+nothing was sent: false
+```
+
+HTTPS to a path the server does not have:
+
+<!-- c-output: guide#trouble-https-path -->
+```text
+status: HTTP
+message: HTTP request failed: the server answered 404 Not Found
+hint: check the path (`kmip_options.https_path`) and that the server takes this encoding over HTTPS (`kmip_options.encoding`).
+nothing was sent: false
+```
+
+| The client sends | The server expects | What happens |
+|---|---|---|
+| TTLV over TLS | HTTPS | The server waits for an HTTP request: `KMIP_STATUS_TIMEOUT`. |
+| HTTPS | TTLV over TLS | The server cannot read the request and closes: `KMIP_STATUS_CONNECTION`, often `Connection reset by peer`. |
+| HTTPS to the wrong path | HTTPS | `KMIP_STATUS_HTTP` with the server's status, often `404 Not Found`. The path is `https_path`: `/kmip` unless set. |
+| JSON or XML | Another encoding | The server refuses or closes; servers differ. `encoding` must be one the server takes on that port and transport. |
+| Anything, without a client certificate | Mutual TLS | [The server does not accept the client](#the-server-does-not-accept-the-client). |
+
+What the server sent back, if anything, is in a
+[trace](diagnostics.md#a-trace-of-every-exchange).
+
+### No KMIP version in common
+
+The client offers the versions of `versions` (by default 3.0, 2.1 and 2.0)
+in a *Discover Versions* request. A server that answers with none of them
+makes `kmip_connect` fail with `KMIP_STATUS_NO_COMMON_VERSION`. A server
+that cannot read a request written in a version it does not have refuses
+it instead. The test server speaks only 2.1 over TLS; with `versions` set
+to 3.0 and 2.0:
+
+<!-- c-output: guide#trouble-versions -->
+```text
+status: SERVER
+message: the server answered Operation Failed (Invalid Message): cannot read the request
+result reason: Invalid Message
+nothing was sent: false
+```
+
+Leave `versions` unset, or include one the server has. A server that does
+not answer *Discover Versions* at all is given one version, which the
+client then speaks without asking ([the KMIP version](connecting.md#the-kmip-version)).
+How versions are agreed: [versioning.md](../versioning.md).
+
+## Requests
+
+### A structure that did not start from its macro
+
+`KMIP_STATUS_INVALID_ARGUMENT` with `the size field of the structure is
+not set: start from its _INIT macro`
+([what it looks like](errors.md#what-an-error-says)). A request,
+`kmip_options`, `kmip_listener_options`, `kmip_call` and `kmip_naming` are
+started from their `_INIT` macro (`KMIP_GET_REQUEST_INIT`), not from
+`{0}` or `memset`: the macro sets the size the library reads.
+
+### The request is not of the connection's version
+
+`KMIP_STATUS_INVALID_REQUEST`, before anything is sent, with a message
+that names what the version lacks: `Cryptographic Algorithm ML-KEM-768
+does not exist in KMIP 2.1`. `kmip_error_is_not_in_version` is true for
+it. What to do depends on why
+([the request is not of the connection's version](errors.md#the-request-is-not-of-the-connections-version)).
+
+### The server refuses
+
+`KMIP_STATUS_SERVER`: the server received the request and said no.
+`kmip_error_result_reason` says which refusal it is, and
+`kmip_error_result_message` is the server's own words.
+
+| *Result Reason* | Usually |
+|---|---|
+| *Operation Not Supported* | The server does not have that operation. *Query* lists those it has ([what the server supports](connecting.md#what-the-server-supports)). |
+| *Item Not Found* | No object with that identifier, or one the client may not see. |
+| *Permission Denied* | The client's identity (its certificate, its credential) may not do that to that object. |
+| *Invalid Field*, *Invalid Message* | The server reads a field differently from the specification. The *Result Message* often says which; a [preview](diagnostics.md#checking-and-seeing-a-request-before-sending-it) shows what was sent. |
+| *Wrong Key Lifecycle State* | The key is not *Active* (use) or is *Active* (destroy): [the life of a key](keys.md#the-life-of-a-key). |
+
+What one real server accepts and refuses, check by check, is in
+[interop.md](../interop.md).
+
+### The server answers something the library does not read
+
+`KMIP_STATUS_INVALID_RESPONSE`: the answer is not valid KMIP in the
+version of the connection, and the library does not guess. The server may
+have performed the request.
+
+- An attribute the library cannot read makes the whole response fail by
+  default. `unreadable_attributes = KMIP_UNREADABLE_ATTRIBUTES_KEEP` keeps
+  them, as they arrived, in `unread_attributes` of the response
+  ([options](options.md#how-the-library-behaves-with-a-server)).
+- `kmip_send_raw` gives the payload as the server wrote it, to see what it
+  was ([diagnostics](diagnostics.md#the-payload-as-the-server-wrote-it)).
+- A trace shows the whole message.
+
+If it is the server that does not follow KMIP, say so to its vendor; if it
+is the library that reads it wrong, report it, with the trace.
+
+### The pool has no free connection
+
+Every connection of the pool was in use for longer than `pool_wait_ms`:
+
+<!-- c-output: guide#trouble-pool -->
+```text
+status: POOL_TIMEOUT
+message: no connection of the pool was free after 50ms
+hint: every connection was in use: make the pool larger, wait longer (`kmip_options.pool_wait_ms`), or give clients back sooner.
+nothing was sent: true
+```
+
+`pool_wait_ms` is 0 by default, which waits for as long as it takes. A
+pool that is always full is too small for the threads that use it, or its
+clients are held for longer than one unit of work ([pools](pools.md)).
+
+## The program crashes or leaks
+
+The library checks what it can of what it is given, and returns
+`KMIP_STATUS_INVALID_ARGUMENT` for it. What it cannot check (a pointer
+used after it was freed, a response read after `kmip_response_free`, a
+callback's `user` that went out of scope) crashes or corrupts memory.
+Build with the address sanitizer and run again: it says where
+([the mistakes, and what finds them](memory.md#the-mistakes-and-what-finds-them)).
+
+`KMIP_STATUS_INTERNAL` is the library's defect, not the program's: a
+panic, caught at the boundary. Report it.
+
+## Still stuck
+
+Open an issue in the repository with:
+
+- the status, the message and the hint, as the program printed them;
+- a trace of the exchange ([diagnostics](diagnostics.md#a-trace-of-every-exchange)):
+  it hides keys, data and passwords, but shows names and identifiers, so
+  read it before posting it;
+- `kmip_library_version()`, the commit of the clone (`git rev-parse HEAD`),
+  `openssl version`, the system and the compiler;
+- the server, its version, and the transport and encoding used.

@@ -3,7 +3,15 @@
 /*
  * Every tag, enumeration value and mask bit of KMIP 2.0, 2.1 and 3.0, from
  * the tables of the specifications (spec/ in the repository). The name of
- * each constant is the name in the specification.
+ * each constant is the name in the specification: KMIP_TAG_<TAG> for a
+ * tag, KMIP_<ENUMERATION>_<VALUE> for a value of an enumeration and
+ * KMIP_<MASK>_<BIT> for a bit of a mask (KMIP_TAG_STATE,
+ * KMIP_STATE_ACTIVE, KMIP_CRYPTOGRAPHIC_USAGE_MASK_ENCRYPT). The numbers
+ * are KMIP's, the ones that travel in a message.
+ *
+ * A constant is here if any of the three versions has it; the library
+ * refuses, before sending anything, one that the version a connection
+ * speaks does not have (kmip_tag_in_version says which have a tag).
  */
 
 #ifndef KMIPKIT_CONSTANTS_H

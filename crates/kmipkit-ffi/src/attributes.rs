@@ -18,7 +18,9 @@ use crate::item::{self, kmip_item};
 use crate::memory::{self, kmip_bytes};
 use crate::status::{Failure, guard_pointer};
 
-/// A list of attributes. C only sees pointers to it.
+/// A list of attributes. One the caller made (`kmip_attributes_new`) is
+/// freed with `kmip_attributes_free`; the one of a response belongs to the
+/// response.
 #[derive(Debug, Default, Clone)]
 pub struct kmip_attributes {
     pub(crate) items: Vec<Ttlv>,

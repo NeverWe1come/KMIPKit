@@ -1,0 +1,196 @@
+# Every setting
+
+Part of the [Java guide](../java.md). Every setter of `ClientOptions`,
+`ListenerOptions` and `Call`, with its default. The settings and their
+defaults are the same in every language:
+[configuration.md](../configuration.md) says what each decides and when to
+change it, with the Rust names; this page is how Java spells them. A test
+of the binding fails if a setter is missing from this page.
+
+```java
+static Pool pool() {
+    ClientOptions options = new ClientOptions()
+        .host("kms.example.com")
+        .caFile(Path.of("ca.pem"))
+        .certificateFile(Path.of("client.pem"))
+        .keyFile(Path.of("client.key"))
+        .timeout(Duration.ofSeconds(10))
+        .connectTimeout(Duration.ofSeconds(2))
+        .retry(new Retry(4, Duration.ofMillis(100), 2, Duration.ofSeconds(2), List.of(Operation.ENCRYPT)))
+        .connection(ConnectionMode.PERSISTENT)
+        .poolWait(Duration.ofSeconds(5));
+    return Pool.open(options, 8);
+}
+```
+
+A program that sets nothing but the host and the certificates gets: port
+5696, TTLV straight over TLS 1.2 or later, the newest KMIP version the
+server also speaks, a connection that stays open and is opened again when
+lost, 30 seconds of patience, and one repetition of the requests that only
+read.
+
+Each setter returns the options, so they chain. A setting that is not set
+is the library's default. The options are read when a `Client`, `Pool` or
+`AsyncPool` is made from them.
+
+## Where the server is, and who the client is
+
+| `ClientOptions` | Default | What it decides |
+|---|---|---|
+| `host(String)` | none: it is required | The server's name or address. |
+| `port(int)` | 5696 | The server's port. |
+| `caFile(Path)` | the authorities OpenSSL finds on the system | A PEM file with who may have signed the server's certificate. Then only those are trusted. |
+| `caPem(byte[])` | | The same, in memory. |
+| `certificateFile(Path)`, `keyFile(Path)` | none | The certificate the client presents (with its chain) and its private key, PEM files. |
+| `certificatePem(byte[])`, `keyPem(byte[])` | none | The same, in memory. |
+| `pkcs12(byte[], String)` | none | The same as a PKCS#12 archive and its password (null if it has none). |
+| `serverName(String)` | the host | The name the server's certificate must have. |
+| `insecureSkipVerification(boolean)` | false: verify | Whether the server's certificate is checked at all. Only for tests. |
+| `credential(String, String)` | none | A *Username and Password* credential sent with every request; the password may be null. Other credentials: `client.addCredential`. |
+
+How to use each: [Connecting](connecting.md).
+
+## Waiting
+
+| `ClientOptions` | Default | What it decides |
+|---|---|---|
+| `timeout(Duration)` | 30 seconds | How long to wait for each read and write on the connection. |
+| `connectTimeout(Duration)` | the timeout | How long to wait for the connection to open. |
+| `poolWait(Duration)` | for as long as it takes | How long `pool.get()` waits when every connection is in use, before throwing `POOL_TIMEOUT`. |
+
+A `Duration` here means:
+
+| Value | `timeout`, `connectTimeout` | `poolWait` |
+|---|---|---|
+| null | The default. | The default. |
+| Negative (`Duration.ofSeconds(-1)`) | Waits for ever. | Waits for ever. |
+| Zero | Refused with `IllegalArgumentException`: every read would fail at once. | Does not wait (it is sent as one millisecond). |
+| Less than a millisecond | One millisecond. | One millisecond. |
+
+## Trying again
+
+| `ClientOptions` | Default | What it decides |
+|---|---|---|
+| `retry(Retry)` | once, at once, the requests that only read | When a request is sent again after the connection failed. |
+
+`Retry` is a record: `new Retry(attempts, delay, backoff, maxDelay, also)`,
+or `Retry.of(attempts, delay)` for the usual case.
+
+| Component | Default | What it decides |
+|---|---|---|
+| `attempts` | | How many more times, at most. 0 is never. |
+| `delay` | | The wait before the first repetition. `Duration.ZERO` for none; null is refused. |
+| `backoff` | 0, which means 2 | By how much the wait is multiplied each time. 1 waits the same every time. |
+| `maxDelay` | null, which means 30 seconds | The longest wait, however much it has grown. |
+| `also` | an empty list | Operations (`io.github.kmipkit.spec.Operation`) sent again besides those that only read. |
+
+A negative number or duration is refused with `IllegalArgumentException`.
+What is sent again by default, and why nothing else is, is in
+[connections.md](../connections.md#what-is-sent-again-and-what-is-not).
+
+## Connections
+
+| `ClientOptions` | Default | What it decides |
+|---|---|---|
+| `connection(ConnectionMode)` | `PERSISTENT` | Whether the connection stays open between requests, or one is opened and closed for each (`PER_REQUEST`). |
+| `https(boolean)` | false: straight over TLS | Whether messages travel as HTTPS `POST` requests. |
+| `httpsPath(String)` | `/kmip` | The path of those requests. It does not turn HTTPS on. |
+| `encoding(Encoding)` | `TTLV` | `TTLV`, `JSON` or `XML`. |
+
+The size of a pool is the second argument of `Pool.open(options, size)` and
+`AsyncPool.open(options, size)`; the executor on which an asynchronous
+pool's futures complete, the third of `AsyncPool.open(options, size,
+executor)` (`ForkJoinPool.commonPool()` if not given).
+
+## What is accepted
+
+| `ClientOptions` | Default | What it decides |
+|---|---|---|
+| `versions(KmipVersion...)` | 2.0, 2.1 and 3.0 | The KMIP versions the client may agree on with the server: the newest both have. One version alone: that one, without asking the server. |
+| `maxMessageSize(long)` | 16 MiB | The largest response read, in bytes. 0 is the default. |
+| `maxDepth(long)` | 64 levels | The most deeply nested response read. 0 is the default. |
+| `minimumTlsVersion(TlsVersion)` | `TLS_1_2` | The oldest TLS accepted: `TLS_1_2` or `TLS_1_3`. |
+| `cipherList(String)` | OpenSSL's | The TLS 1.2 cipher suites, in OpenSSL's format. |
+| `cipherSuites(String)` | OpenSSL's | The TLS 1.3 cipher suites, in OpenSSL's format. |
+
+## How the library behaves with a server
+
+Off by default, because the default is what KMIP says
+([interop.md](../interop.md#standard-first-flexible-on-request)).
+
+| `ClientOptions` | Default | What it decides |
+|---|---|---|
+| `enumerationNames(EnumerationNames)` | `BY_NAME` | In JSON and XML, whether enumeration values are written by name or in hexadecimal (`HEXADECIMAL`). Both are always read. |
+| `unreadableAttributes(UnreadableAttributes)` | `FAIL` | What happens to a response with an attribute that is not as KMIP defines it: the response fails, or (`KEEP`) is read without it, and the attribute is in `response.unreadAttributes()`. |
+| `vendor(Vendor)` | none | Which product the server is. It adds one: call it once per product ([vendor extensions](vendors.md)). |
+| `extensionNames(ExtensionNames)` | `HEXADECIMAL` | In JSON and XML, whether a vendor's items are written in hexadecimal or by the product's names (`BY_NAME`). |
+
+## What it tells
+
+| `ClientOptions` | Default | What it decides |
+|---|---|---|
+| `trace(Consumer<Event>)` | nothing | A function told about every exchange, reconnection and retry ([diagnostics](diagnostics.md#a-trace-of-every-exchange)). |
+
+The library writes nothing anywhere by itself: no log, no standard output,
+no file. It reads no system property and no environment variable to decide
+how to connect; OpenSSL reads its own (`SSL_CERT_FILE`, `SSL_CERT_DIR`) to
+find the system's authorities. (Finding the native library is the binding's
+own business, and does read one of each:
+[install](install.md#finding-the-native-library).)
+
+## Changing a client that is connected
+
+Four settings can change after `Client.connect`:
+
+| `Client` | |
+|---|---|
+| `addCredential(Item)` | One more credential sent with every request from now on. |
+| `addVendor(Vendor)` | One more product the server is. |
+| `setUnreadableAttributes(UnreadableAttributes)` | As the option. |
+| `setTrace(Consumer<Event>)` | Another trace function, or null for none. |
+
+On a client lent by a `Pool` they last until it is given back.
+
+## A call
+
+`Call` is what one request is sent with besides its fields
+(`client.send(request, call)`).
+
+| `Call` | Default | What it decides |
+|---|---|---|
+| `asynchronous(int)` | 0: not said, which a server takes as prohibited | Whether the server may perform the request later: a value of `AsynchronousIndicator` ([a server that answers later](batches.md#a-server-that-answers-later)). |
+| `extension(Item)` | none | A vendor's field, sent after the request's own. Call it once per field ([vendor extensions](vendors.md)). |
+| `valuesAsGiven(boolean)` | false: checked | Sends enumeration values as the numbers given, without checking that the connection's KMIP version defines them. Everything else is checked as always. For what a server accepts and KMIP does not say, and for testing servers. |
+
+## A listener
+
+`ListenerOptions` is for a program that receives what a server sends
+([answering the server](server-requests.md)). Its constructor takes the
+address to listen on: `new ListenerOptions("0.0.0.0:5696")`; port 0 lets
+the system choose one, which `listener.port()` then says.
+
+| `ListenerOptions` | Default | What it decides |
+|---|---|---|
+| `certificateFile(Path)`, `keyFile(Path)` | none: required, in one of the three forms | The certificate and private key this end presents, PEM files. |
+| `certificatePem(byte[])`, `keyPem(byte[])` | | The same, in memory. |
+| `pkcs12(byte[], String)` | | The same as a PKCS#12 archive and its password. |
+| `caFile(Path)` | none: required, in one of the two forms | The authorities whose servers are accepted, a PEM file. |
+| `caPem(byte[])` | | The same, in memory. |
+| `encoding(Encoding)` | `TTLV` | The encoding of the messages, straight over TLS. |
+| `https(String)` | straight over TLS | Messages arrive as HTTPS `POST` requests to this path (null: `/kmip`), each in the encoding its `Content-Type` says. |
+| `timeout(Duration)` | 30 seconds | How long to wait for each read and write, and so for a server's next request. Negative waits for ever; zero is refused. |
+| `maxMessageSize(long)` | 16 MiB | The largest request read. |
+| `maxDepth(long)` | 64 levels | The most deeply nested request read. |
+| `insecureAcceptAnyone(boolean)` | false | Accepts any peer, with or without a certificate. Whoever reaches the port can then push keys to the program. Only for tests. |
+
+## What `toString()` shows
+
+`ClientOptions.toString()` and `ListenerOptions.toString()` show every
+setting except the secrets, which are only said to be there:
+
+```text
+ClientOptions[..., keyPem=<set>, pkcs12=<set>, ..., username=ana, password=<set>, ...]
+```
+
+An item in a `Call` or anywhere else prints as items do: sizes of bytes
+and of secret texts, never their content ([secrets](safety.md#secrets)).

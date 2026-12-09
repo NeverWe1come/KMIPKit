@@ -1,4 +1,4 @@
-# The C examples of KMIPKit. `make` builds them all, `make connect` one.
+# The C examples of KMIPKit. `make` builds them all, `make quickstart` one.
 #
 # The library is built first, from the root of the repository:
 #
@@ -15,8 +15,8 @@ CC ?= cc
 CFLAGS ?= -O1 -g
 WARNINGS = -std=c11 -Wall -Wextra -Wpedantic -Wsign-conversion -Werror
 
-EXAMPLES = connect key_lifecycle encrypt sign wrap_export certificate pool \
-           async_pool diagnostics
+EXAMPLES = quickstart connect key_lifecycle encrypt sign wrap_export certificate \
+           pool async_pool batch diagnostics listener
 
 all: $(EXAMPLES)
 

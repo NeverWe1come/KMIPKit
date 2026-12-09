@@ -1,0 +1,76 @@
+/**
+ * A KMIP client: connections, one method per operation, the requests and
+ * responses of every operation, and what a server sends to a client.
+ *
+ * <pre>{@code
+ * ClientOptions options = new ClientOptions()
+ *     .host("kms.example.com")
+ *     .caFile(Path.of("ca.pem"))                  // whom to trust
+ *     .certificateFile(Path.of("client.pem"))     // who we are
+ *     .keyFile(Path.of("client.key"));
+ * try (Client client = Client.connect(options)) {
+ *     Id key = client.create(new CreateRequest()
+ *         .objectType(ObjectType.SYMMETRIC_KEY)
+ *         .attributes(new Attributes()
+ *             .addEnumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)
+ *             .addInteger(Tag.CRYPTOGRAPHIC_LENGTH, 256))).uniqueIdentifier();
+ *     client.activate(new ActivateRequest().uniqueIdentifier(key));
+ * }
+ * }</pre>
+ *
+ * <h2>Where to start</h2>
+ *
+ * <ul>
+ *   <li><b>Connecting:</b> {@link ClientOptions} says everything about a
+ *       connection; {@link Client#connect} opens one. A {@link Client} is
+ *       {@link AutoCloseable}: open it in a try-with-resources.
+ *   <li><b>Operations:</b> every operation of KMIP is a method of
+ *       {@link Operations}, which {@link Client} implements: it takes the
+ *       request class of the operation ({@link CreateRequest}, fluent setters
+ *       named as the fields of the specification) and returns its response
+ *       record ({@link CreateResponse}).
+ *   <li><b>What KMIP is made of:</b> an object's attributes are an
+ *       {@link Attributes} list; any structure of KMIP that is not a field of
+ *       a request is an {@link Item}; an identifier is an {@link Id}. The
+ *       numbers of the specification (tags, enumeration values, mask bits)
+ *       are the {@code int} constants of {@link io.github.kmipkit.spec}.
+ *   <li><b>Errors:</b> every failure is a {@link KmipException}, unchecked;
+ *       {@link KmipException#kind()} says which {@link ErrorKind} it is, and
+ *       {@link KmipException#hint()} what may fix it.
+ *   <li><b>Threads:</b> a {@link Pool} lends clients to several threads; an
+ *       {@link AsyncPool} returns a {@link java.util.concurrent.CompletableFuture}
+ *       for every operation ({@link AsyncOperations}).
+ *   <li><b>Several requests in one message:</b> {@link Client#batch()}
+ *       ({@link Batch}, {@link Receipt}, {@link BatchResults}).
+ *   <li><b>What a server sends:</b> a {@link Handler} answers <em>Put</em>,
+ *       <em>Notify</em> and <em>Query</em>, on a {@link Connection} a server
+ *       opened to a {@link Listener}, on the client's own connection
+ *       ({@link Client#serve}), or message by message ({@link Kmip#respond}).
+ *   <li><b>Diagnostics:</b> {@link ClientOptions#trace} receives an
+ *       {@link Event} for every exchange; {@link Client#previewRequest} and
+ *       {@link Client#validateRequest} work without sending.
+ *   <li><b>Vendors:</b> {@link Vendor}, {@link Naming} and the constants of
+ *       {@link io.github.kmipkit.vendors}.
+ * </ul>
+ *
+ * <h2>What it needs</h2>
+ *
+ * <p>Java 22 or later, the native library {@code kmipkit_c} built from the same
+ * commit as this jar, and a JVM started with
+ * {@code --enable-native-access=ALL-UNNAMED} (on the module path,
+ * {@code --enable-native-access=io.github.kmipkit}). The library is found
+ * through the system property {@code kmipkit.library.path} or the environment
+ * variable {@code KMIPKIT_LIBRARY} (each names its file), then where the
+ * system's loader looks, then {@code java.library.path}.
+ *
+ * <p>Everything a server sends is read by the native library, which talks TLS
+ * with OpenSSL: {@code javax.net.ssl} and the JDK's trust store play no part.
+ * A request waits in native code: it cannot be interrupted, and it pins a
+ * virtual thread. {@code toString()} of a request, a response, an item or the
+ * options never shows a key, data or a password.
+ *
+ * <p>The guide, with a task guide for each of these and every setting, error
+ * and operation, is {@code docs/java.md} in the repository:
+ * <a href="https://github.com/NeverWe1come/KMIPKit-Final/blob/master/docs/java.md">github.com/NeverWe1come/KMIPKit-Final</a>.
+ */
+package io.github.kmipkit;

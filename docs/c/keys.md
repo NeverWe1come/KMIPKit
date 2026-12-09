@@ -1,0 +1,401 @@
+# Keys, certificates and attributes
+
+Part of the [C guide](../c-abi.md). The tasks a program has with the
+objects a KMIP server keeps: making them, finding them, changing their
+state, reading and changing their attributes, and getting them in and
+out.
+
+In the fragments, `client` is a connection, `error` a `kmip_error *` that
+starts null, and `key`, `id`, `public_key` and `wrapping_key` identifiers
+(`const char *`). Each fragment frees what it makes; how that works is in
+[memory](memory.md). The programs they come from are in
+[`crates/kmipkit-ffi/examples`](../../crates/kmipkit-ffi/examples/README.md)
+and run against any KMIP server.
+
+The test server of the repository answers only *Create*, *Get*, *Destroy*
+and *Discover Versions*, so of this page it runs the first section's
+*Create* and *Destroy*. The rest was run against a real server
+([which, and when](../../crates/kmipkit-ffi/examples/README.md#tested-against));
+every fragment here is compiled by the tests.
+
+## The life of a key
+
+The whole program is
+[`key_lifecycle.c`](../../crates/kmipkit-ffi/examples/key_lifecycle.c).
+
+**Create.** The server makes the key; it never has to leave it. The usage
+mask says what the key may do, and the server refuses the rest.
+
+```c
+kmip_attributes *attributes = kmip_attributes_new();
+kmip_attributes_add_enumeration(attributes, KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM,
+                                KMIP_CRYPTOGRAPHIC_ALGORITHM_AES);
+kmip_attributes_add_integer(attributes, KMIP_TAG_CRYPTOGRAPHIC_LENGTH, 256);
+kmip_attributes_add_name(attributes, "payments-2027", KMIP_NAME_TYPE_UNINTERPRETED_TEXT_STRING);
+kmip_attributes_add_mask(attributes, KMIP_TAG_CRYPTOGRAPHIC_USAGE_MASK,
+                         KMIP_CRYPTOGRAPHIC_USAGE_MASK_ENCRYPT |
+                             KMIP_CRYPTOGRAPHIC_USAGE_MASK_DECRYPT);
+
+kmip_create_request request = KMIP_CREATE_REQUEST_INIT;
+request.object_type = KMIP_OBJECT_TYPE_SYMMETRIC_KEY;
+request.attributes = attributes;
+kmip_create_response created = {0};
+char made[128] = "";
+if (kmip_create(client, &request, &created, &error) == KMIP_STATUS_OK) {
+    /* The identifier belongs to the response: copy it to keep it. */
+    snprintf(made, sizeof made, "%s", created.unique_identifier.text);
+}
+kmip_response_free(&created);
+kmip_attributes_free(attributes);
+```
+
+**Activate.** A new key is *Pre-Active*; from *Active* on it can be used.
+
+```c
+kmip_activate_request request = KMIP_ACTIVATE_REQUEST_INIT;
+request.unique_identifier.text = key;
+kmip_activate_response activated = {0};
+kmip_status status = kmip_activate(client, &request, &activated, &error);
+kmip_response_free(&activated);
+```
+
+**Rotate.** *Re-key* makes a new key with the same attributes that
+replaces this one. The server links the two, so the old one can still
+decrypt old data.
+
+```c
+kmip_re_key_request request = KMIP_RE_KEY_REQUEST_INIT;
+request.unique_identifier.text = key;
+kmip_re_key_response replaced = {0};
+if (kmip_re_key(client, &request, &replaced, &error) == KMIP_STATUS_OK) {
+    printf("%s is replaced by %s\n", key, replaced.unique_identifier.text);
+}
+kmip_response_free(&replaced);
+```
+
+**Retire.** An active key cannot be destroyed: it is revoked first, and
+revoking says why. The *Revocation Reason* is a structure the header does
+not spell out, so it is built as an
+[item](messages.md#items-any-structure-of-kmip).
+
+```c
+kmip_item *reason = kmip_item_structure(KMIP_TAG_REVOCATION_REASON);
+kmip_item_add(reason, kmip_item_enumeration(KMIP_TAG_REVOCATION_REASON_CODE,
+                                            KMIP_REVOCATION_REASON_CODE_CESSATION_OF_OPERATION));
+kmip_item_add(reason, kmip_item_text(KMIP_TAG_REVOCATION_MESSAGE, "the contract ended"));
+
+kmip_revoke_request revoke = KMIP_REVOKE_REQUEST_INIT;
+revoke.unique_identifier.text = key;
+revoke.revocation_reason = reason;
+kmip_revoke_response revoked = {0};
+kmip_status status = kmip_revoke(client, &revoke, &revoked, &error);
+kmip_response_free(&revoked);
+kmip_item_free(reason);
+
+if (status == KMIP_STATUS_OK) {
+    kmip_destroy_request destroy = KMIP_DESTROY_REQUEST_INIT;
+    destroy.unique_identifier.text = key;
+    kmip_destroy_response destroyed = {0};
+    status = kmip_destroy(client, &destroy, &destroyed, &error);
+    kmip_response_free(&destroyed);
+}
+```
+
+With `KMIP_REVOCATION_REASON_CODE_KEY_COMPROMISE` the key becomes
+*Compromised* instead of *Deactivated*, and `compromise_occurrence_date`
+of the request says since when.
+
+## A key pair
+
+A key pair is two objects. Each gets its own usage mask; what both share
+goes in the common attributes. The whole program is
+[`sign.c`](../../crates/kmipkit-ffi/examples/sign.c).
+
+```c
+kmip_attributes *common = kmip_attributes_new();
+kmip_attributes *for_private = kmip_attributes_new();
+kmip_attributes *for_public = kmip_attributes_new();
+kmip_attributes_add_enumeration(common, KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM,
+                                KMIP_CRYPTOGRAPHIC_ALGORITHM_RSA);
+kmip_attributes_add_integer(common, KMIP_TAG_CRYPTOGRAPHIC_LENGTH, 2048);
+kmip_attributes_add_mask(for_private, KMIP_TAG_CRYPTOGRAPHIC_USAGE_MASK,
+                         KMIP_CRYPTOGRAPHIC_USAGE_MASK_SIGN);
+kmip_attributes_add_mask(for_public, KMIP_TAG_CRYPTOGRAPHIC_USAGE_MASK,
+                         KMIP_CRYPTOGRAPHIC_USAGE_MASK_VERIFY);
+
+kmip_create_key_pair_request request = KMIP_CREATE_KEY_PAIR_REQUEST_INIT;
+request.common_attributes = common;
+request.private_key_attributes = for_private;
+request.public_key_attributes = for_public;
+kmip_create_key_pair_response pair = {0};
+if (kmip_create_key_pair(client, &request, &pair, &error) == KMIP_STATUS_OK) {
+    printf("private %s, public %s\n", pair.private_key_unique_identifier.text,
+           pair.public_key_unique_identifier.text);
+}
+kmip_response_free(&pair);
+kmip_attributes_free(common);
+kmip_attributes_free(for_private);
+kmip_attributes_free(for_public);
+```
+
+## Attributes
+
+How a list of attributes is built and read is in
+[how KMIP looks in C](messages.md#attributes). These are the operations
+that use them.
+
+**Read.** Ask for the attributes wanted, by tag; without any, the server
+returns all of them. An *Attribute Reference* is an item: an Enumeration
+whose value is the tag of the attribute.
+
+```c
+kmip_item *state = kmip_item_enumeration(KMIP_TAG_ATTRIBUTE_REFERENCE, KMIP_TAG_STATE);
+kmip_item *length =
+    kmip_item_enumeration(KMIP_TAG_ATTRIBUTE_REFERENCE, KMIP_TAG_CRYPTOGRAPHIC_LENGTH);
+const kmip_item *const wanted[] = {state, length};
+
+kmip_get_attributes_request request = KMIP_GET_ATTRIBUTES_REQUEST_INIT;
+request.unique_identifier.text = key;
+request.attribute_references.items = wanted;
+request.attribute_references.count = 2;
+kmip_get_attributes_response read = {0};
+if (kmip_get_attributes(client, &request, &read, &error) == KMIP_STATUS_OK) {
+    uint32_t value = 0;
+    int32_t bits = 0;
+    if (kmip_item_get_enumeration(kmip_attributes_get(read.attributes, KMIP_TAG_STATE), &value)) {
+        printf("state: %s\n", kmip_value_name(KMIP_TAG_STATE, value));
+    }
+    if (kmip_item_get_integer(
+            kmip_attributes_get(read.attributes, KMIP_TAG_CRYPTOGRAPHIC_LENGTH), &bits)) {
+        printf("%d bits\n", (int)bits);
+    }
+}
+kmip_response_free(&read);
+kmip_item_free(state);
+kmip_item_free(length);
+```
+
+`kmip_get_attribute_list` returns only which attributes the object has,
+as *Attribute References*.
+
+**Change.** Each of these takes the attribute as one item:
+
+| Operation | Function | Fields |
+|---|---|---|
+| *Add Attribute*: one more value | `kmip_add_attribute` | `new_attribute` |
+| *Set Attribute*: replace the value of an attribute that has one | `kmip_set_attribute` | `new_attribute` |
+| *Modify Attribute*: change one value of an attribute that has several | `kmip_modify_attribute` | `current_attribute` (which value), `new_attribute` |
+| *Delete Attribute* | `kmip_delete_attribute` | `current_attribute` (that value), or `attribute_reference` (every value) |
+| *Adjust Attribute*: change a number or a mask relative to what it is | `kmip_adjust_attribute` | See the header |
+
+```c
+kmip_item *group = kmip_item_text(KMIP_TAG_OBJECT_GROUP, "payments");
+kmip_add_attribute_request request = KMIP_ADD_ATTRIBUTE_REQUEST_INIT;
+request.unique_identifier.text = key;
+request.new_attribute = group;
+kmip_add_attribute_response added = {0};
+kmip_status status = kmip_add_attribute(client, &request, &added, &error);
+kmip_response_free(&added);
+kmip_item_free(group);
+```
+
+A *Name* is a structure, not a text: the item of a *Name* is
+`KMIP_TAG_NAME` with a `KMIP_TAG_NAME_VALUE` and a `KMIP_TAG_NAME_TYPE`
+inside.
+
+## Finding objects: Locate
+
+A program usually keeps the name of a key, not the identifier the server
+chose. *Locate* takes the attributes the objects wanted have, and returns
+their identifiers.
+
+```c
+kmip_attributes *wanted = kmip_attributes_new();
+kmip_attributes_add_name(wanted, "payments-2027", KMIP_NAME_TYPE_UNINTERPRETED_TEXT_STRING);
+kmip_attributes_add_enumeration(wanted, KMIP_TAG_OBJECT_TYPE, KMIP_OBJECT_TYPE_SYMMETRIC_KEY);
+
+kmip_locate_request request = KMIP_LOCATE_REQUEST_INIT;
+request.attributes = wanted;
+kmip_locate_response found = {0};
+if (kmip_locate(client, &request, &found, &error) == KMIP_STATUS_OK) {
+    for (size_t i = 0; i < found.unique_identifiers.count; i++) {
+        printf("%s\n", found.unique_identifiers.items[i].text);
+    }
+}
+kmip_response_free(&found);
+kmip_attributes_free(wanted);
+```
+
+No object found is not an error: the list is empty. `maximum_items` and
+`offset_items` page through many results
+([an optional number is a pointer](messages.md#the-fields)).
+
+## Getting keys in and out
+
+The whole program for this section is
+[`wrap_export.c`](../../crates/kmipkit-ffi/examples/wrap_export.c).
+
+**Out, in the clear.** *Get* returns the object as an item: a *Symmetric
+Key* with a *Key Block* inside. `kmip_object_key_bytes` gives the bytes of
+the key whatever the format the server sent it in. A server lets a key out
+like this only if it is extractable and not sensitive; many keys should be
+neither.
+
+```c
+kmip_get_request request = KMIP_GET_REQUEST_INIT;
+request.unique_identifier.text = key;
+kmip_get_response got = {0};
+kmip_buffer bytes = {0};
+if (kmip_get(client, &request, &got, &error) == KMIP_STATUS_OK &&
+    kmip_object_key_bytes(got.object, kmip_client_version(client), &bytes, &error) ==
+        KMIP_STATUS_OK) {
+    printf("%zu bytes of key\n", bytes.len);
+}
+kmip_buffer_free(&bytes);   /* erased, then freed: as soon as the key is not needed */
+kmip_response_free(&got);   /* the copy in the response is erased too */
+```
+
+`key_format_type` of the request asks for a format
+(`KMIP_KEY_FORMAT_TYPE_RAW`, `KMIP_KEY_FORMAT_TYPE_PKCS_8`...).
+`kmip_export` takes the same fields and also returns the attributes of the
+object.
+
+**Out, wrapped.** The key leaves the server encrypted with another key of
+the server. How is said in a *Key Wrapping Specification*, built as an
+item:
+
+```c
+kmip_item *parameters = kmip_item_structure(KMIP_TAG_CRYPTOGRAPHIC_PARAMETERS);
+bool built = true;
+built &= kmip_item_add(parameters, kmip_item_enumeration(KMIP_TAG_BLOCK_CIPHER_MODE,
+                                                         KMIP_BLOCK_CIPHER_MODE_NISTKEYWRAP));
+/* Inside an item, an identifier has the type the KMIP version gives it. */
+kmip_item *information = kmip_item_structure(KMIP_TAG_ENCRYPTION_KEY_INFORMATION);
+built &= kmip_item_add(information,
+                       kmip_item_unique_identifier(KMIP_TAG_UNIQUE_IDENTIFIER, wrapping_key,
+                                                   kmip_client_version(client)));
+built &= kmip_item_add(information, parameters);
+
+kmip_item *wrapping = kmip_item_structure(KMIP_TAG_KEY_WRAPPING_SPECIFICATION);
+built &= kmip_item_add(wrapping, kmip_item_enumeration(KMIP_TAG_WRAPPING_METHOD,
+                                                       KMIP_WRAPPING_METHOD_ENCRYPT));
+built &= kmip_item_add(wrapping, information);
+
+kmip_get_request request = KMIP_GET_REQUEST_INIT;
+request.unique_identifier.text = key;
+request.key_wrapping_specification = wrapping;
+kmip_get_response wrapped = {0};
+if (built && kmip_get(client, &request, &wrapped, &error) == KMIP_STATUS_OK) {
+    /* The Key Value of a wrapped key is a Byte String. */
+    const kmip_item *block = kmip_item_child(wrapped.object, KMIP_TAG_KEY_BLOCK);
+    kmip_bytes value = kmip_item_get_bytes(kmip_item_child(block, KMIP_TAG_KEY_VALUE));
+    printf("the key, wrapped: %zu bytes\n", value.len);
+}
+kmip_response_free(&wrapped);
+kmip_item_free(wrapping);   /* frees `information` and `parameters` with it */
+```
+
+`kmip_object_key_bytes` fails on a wrapped key: its bytes are not the
+key.
+
+**In.** *Register* stores an object the program has. The object is an
+item, built the way *Get* returns it:
+
+```c
+static const uint8_t material[32] = {0}; /* the key, from wherever the program has it */
+
+kmip_item *value = kmip_item_structure(KMIP_TAG_KEY_VALUE);
+bool built = kmip_item_add(value, kmip_item_bytes(KMIP_TAG_KEY_MATERIAL, material, 32));
+kmip_item *block = kmip_item_structure(KMIP_TAG_KEY_BLOCK);
+built &= kmip_item_add(block, kmip_item_enumeration(KMIP_TAG_KEY_FORMAT_TYPE,
+                                                    KMIP_KEY_FORMAT_TYPE_RAW));
+built &= kmip_item_add(block, value);
+built &= kmip_item_add(block, kmip_item_enumeration(KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM,
+                                                    KMIP_CRYPTOGRAPHIC_ALGORITHM_AES));
+built &= kmip_item_add(block, kmip_item_integer(KMIP_TAG_CRYPTOGRAPHIC_LENGTH, 256));
+kmip_item *object = kmip_item_structure(KMIP_TAG_SYMMETRIC_KEY);
+built &= kmip_item_add(object, block);
+
+kmip_attributes *attributes = kmip_attributes_new();
+kmip_attributes_add_mask(attributes, KMIP_TAG_CRYPTOGRAPHIC_USAGE_MASK,
+                         KMIP_CRYPTOGRAPHIC_USAGE_MASK_ENCRYPT |
+                             KMIP_CRYPTOGRAPHIC_USAGE_MASK_DECRYPT);
+
+kmip_register_request request = KMIP_REGISTER_REQUEST_INIT;
+request.object_type = KMIP_OBJECT_TYPE_SYMMETRIC_KEY;
+request.object = object;
+request.attributes = attributes;
+kmip_register_response registered = {0};
+if (built && kmip_register(client, &request, &registered, &error) == KMIP_STATUS_OK) {
+    printf("registered %s\n", registered.unique_identifier.text);
+}
+kmip_response_free(&registered);
+kmip_attributes_free(attributes);
+kmip_item_free(object);     /* the item erases the key material it holds */
+```
+
+`kmip_import` is its counterpart for an object that keeps the identifier
+and attributes it had in another server.
+
+## Certificates
+
+The whole program is
+[`certificate.c`](../../crates/kmipkit-ffi/examples/certificate.c).
+*Certify* has the server issue an X.509 certificate for a public key it
+holds. Without an issuer, the certificate is signed with the private key
+of the same pair.
+
+```c
+kmip_attributes *subject = kmip_attributes_new();
+kmip_attributes_add_enumeration(subject, KMIP_TAG_CERTIFICATE_TYPE, KMIP_CERTIFICATE_TYPE_X_509);
+kmip_attributes_add_text(subject, KMIP_TAG_CERTIFICATE_SUBJECT_CN, "www.example.com");
+kmip_attributes_add_text(subject, KMIP_TAG_CERTIFICATE_SUBJECT_O, "Example");
+
+kmip_certify_request certify = KMIP_CERTIFY_REQUEST_INIT;
+certify.unique_identifier.text = public_key;
+certify.attributes = subject;
+kmip_certify_response certified = {0};
+kmip_status status = kmip_certify(client, &certify, &certified, &error);
+kmip_attributes_free(subject);
+
+if (status == KMIP_STATUS_OK) {
+    /* A certificate is a managed object like a key: Get returns it, in DER. */
+    kmip_get_request get = KMIP_GET_REQUEST_INIT;
+    get.unique_identifier = certified.unique_identifier;
+    kmip_get_response got = {0};
+    if (kmip_get(client, &get, &got, &error) == KMIP_STATUS_OK &&
+        got.object_type == KMIP_OBJECT_TYPE_CERTIFICATE) {
+        kmip_bytes der =
+            kmip_item_get_bytes(kmip_item_child(got.object, KMIP_TAG_CERTIFICATE_VALUE));
+        printf("%zu bytes of DER\n", der.len);
+    }
+    kmip_response_free(&got);
+}
+kmip_response_free(&certified);
+```
+
+How the subject is said changed between KMIP versions, and servers differ:
+the one real server tested reads it only from a structure of its own,
+which the example sends when told the server is that product
+([vendors](vendors.md)).
+
+A certificate the program already has is stored with *Register*: the
+object is a `KMIP_TAG_CERTIFICATE` structure with a
+`KMIP_TAG_CERTIFICATE_TYPE` and a `KMIP_TAG_CERTIFICATE_VALUE` (the DER
+bytes), and `object_type` is `KMIP_OBJECT_TYPE_CERTIFICATE`.
+
+## The other operations on objects
+
+Each is a function with its two structures, used the same way; the
+[list of operations](operations.md) has them all, and the header says
+what each field is.
+
+| To | Function |
+|---|---|
+| Make a key from another key or a secret | `kmip_derive_key` |
+| Replace a key pair, or a certificate | `kmip_re_key_key_pair`, `kmip_re_certify` |
+| Split a key into parts, and join them | `kmip_create_split_key`, `kmip_join_split_key` |
+| Move an object to and from the server's archive | `kmip_archive`, `kmip_recover` |
+| Ask whether an object may be used, or for how long | `kmip_check`, `kmip_obtain_lease`, `kmip_get_usage_allocation` |
+| Validate a chain of certificates | `kmip_validate` |
+| *Deactivate* and *Obliterate*, which KMIP 3.0 adds | `kmip_deactivate`, `kmip_obliterate` |

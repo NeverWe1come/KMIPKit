@@ -13,7 +13,9 @@ import java.lang.foreign.MemorySegment;
  * and every reconnection, retry and failure (docs/diagnostics.md).
  *
  * @param kind what happened
- * @param text the event in one line, for a log
+ * @param text the event as text for a log: its first line says what happened;
+ *     for a request or a response the message follows on the next lines, and
+ *     for a failure its hint on a line of its own
  * @param message the message sent or received, as text for a person, secrets
  *     masked ({@link EventKind#REQUEST}, {@link EventKind#RESPONSE}); null otherwise
  * @param elapsedMicros how long the server took ({@link EventKind#RESPONSE})
@@ -73,7 +75,7 @@ public record Event(
             CNames.translate(Read.cText(event.get(ADDRESS, HINT))));
     }
 
-    /** The event in one line: {@link #text()}. */
+    /** The event as text for a log: {@link #text()}. */
     @Override
     public String toString() {
         return text;

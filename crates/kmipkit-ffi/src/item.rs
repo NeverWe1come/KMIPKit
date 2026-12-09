@@ -14,7 +14,10 @@ use kmipkit::ttlv::{self, TagId, Ttlv, Value};
 use crate::memory::{self, kmip_buffer, kmip_bytes, kmip_list};
 use crate::status::{Failure, guard, guard_pointer, kmip_error, kmip_status};
 
-/// An item. C only sees pointers to it.
+/// An item of a message: a value with its tag, or a structure of items.
+/// One the caller made (`kmip_item_structure` and the like,
+/// `kmip_item_clone`, `kmip_item_decode`) is freed with `kmip_item_free`;
+/// one got from another object belongs to that object.
 pub type kmip_item = Ttlv;
 
 fn new(tag: u32, value: Value) -> *mut kmip_item {
@@ -549,7 +552,7 @@ unsafe fn naming(naming: *const kmip_naming) -> Result<Naming, Failure> {
     })
 }
 
-/// `kmip_item_encode` with the names said by `naming` (null: those of the
+/// `kmip_item_encode` with the names said by `names` (null: those of the
 /// specification only), which TTLV does not use.
 ///
 /// # Safety
@@ -584,7 +587,7 @@ pub unsafe extern "C" fn kmip_item_encode_naming(
     })
 }
 
-/// `kmip_item_decode` with the names said by `naming` (null: those of the
+/// `kmip_item_decode` with the names said by `names` (null: those of the
 /// specification only), which TTLV does not use.
 ///
 /// # Safety

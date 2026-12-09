@@ -606,6 +606,14 @@ fn operations_header(operations: &[Operation], spec: &Spec) -> Result<String, St
          * batch (kmip_batch_add_<operation>, kmip_batch_get_<operation>).\n \
          *\n \
          * Included by kmipkit.h, which says how the structures are used.\n \
+         *\n \
+         * The last lines of the documentation of a field say how it is given\n \
+         * in C. \"Values of `ObjectType`\" are the constants KMIP_OBJECT_TYPE_*\n \
+         * of kmipkit_constants.h (the name of the enumeration, in capitals,\n \
+         * then the name of the value). \"An item with tag\n \
+         * `CryptographicParameters`\" is a kmip_item whose tag is\n \
+         * KMIP_TAG_CRYPTOGRAPHIC_PARAMETERS, built with kmip_item_structure\n \
+         * and kmip_item_add, or read with the kmip_item_* functions.\n \
          */\n\n\
          #ifndef KMIPKIT_OPERATIONS_H\n#define KMIPKIT_OPERATIONS_H\n\n\
          #ifndef KMIPKIT_H\n#error \"include kmipkit.h, not this file\"\n#endif\n\n\
@@ -732,7 +740,15 @@ fn constants_header(root: &Path, spec: &Spec) -> Result<String, String> {
          /*\n \
          * Every tag, enumeration value and mask bit of KMIP 2.0, 2.1 and 3.0, from\n \
          * the tables of the specifications (spec/ in the repository). The name of\n \
-         * each constant is the name in the specification.\n \
+         * each constant is the name in the specification: KMIP_TAG_<TAG> for a\n \
+         * tag, KMIP_<ENUMERATION>_<VALUE> for a value of an enumeration and\n \
+         * KMIP_<MASK>_<BIT> for a bit of a mask (KMIP_TAG_STATE,\n \
+         * KMIP_STATE_ACTIVE, KMIP_CRYPTOGRAPHIC_USAGE_MASK_ENCRYPT). The numbers\n \
+         * are KMIP's, the ones that travel in a message.\n \
+         *\n \
+         * A constant is here if any of the three versions has it; the library\n \
+         * refuses, before sending anything, one that the version a connection\n \
+         * speaks does not have (kmip_tag_in_version says which have a tag).\n \
          */\n\n\
          #ifndef KMIPKIT_CONSTANTS_H\n#define KMIPKIT_CONSTANTS_H\n\n"
     );

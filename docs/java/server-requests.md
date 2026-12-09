@@ -1,0 +1,227 @@
+# Answering the server: Put, Notify, Query
+
+Part of the [Java guide](../java.md). KMIP has five *server-to-client*
+operations, in which the server sends the request and the client answers:
+
+| Operation | The server | Who answers |
+|---|---|---|
+| *Put* | pushes an object to the client, new or replacing another. | Your `Handler.onPut`. |
+| *Notify* | says attributes of an object changed or were deleted. | Your `Handler.onNotify`. |
+| *Query* | asks what the client supports. | The library; `Handler.onQuery` to say more. |
+| *Discover Versions* | asks which KMIP versions the client speaks. | The library: 3.0, 2.1 and 2.0. |
+| *Set Endpoint Role* | exchanges the roles of the two ends of a connection. | The library. |
+
+Any other operation the server sends is refused with *Operation Not
+Supported*.
+
+A `Handler` says what to do with them. It serves in one of three places:
+connections a server opens to a `Listener`, the client's own connection
+(`client.serve`), or message by message (`Kmip.respond`).
+
+## A program that listens
+
+Program: [`ListenerExample.java`](../../bindings/java/examples/ListenerExample.java).
+It needs a certificate to present and the authority that signed the servers
+it accepts:
+
+```bash
+export KMIP_LISTEN=127.0.0.1:15696
+export KMIP_CERT=client.pem KMIP_KEY=client.key KMIP_CA=kms-ca.pem
+java --enable-native-access=ALL-UNNAMED \
+     -Dkmipkit.library.path=target/debug/libkmipkit_c.so \
+     -cp bindings/java/target/kmipkit-0.1.0.jar \
+     bindings/java/examples/ListenerExample.java
+```
+
+With a server that connects, pushes a key and then says an attribute of it
+changed, it prints:
+
+<!-- output: ListenerExample -->
+```text
+listening on 127.0.0.1:15696
+connection from 127.0.0.1:48718
+put: key-1 (New, Symmetric Key, 32 bytes of key)
+notify: key-1 (1 attributes changed, 0 deleted)
+the connection ended: CLOSED
+```
+
+The program gives the handler one function per request it wants to answer:
+
+```java
+Handler printing = new Handler()
+    .onPut(put -> {
+        // put.object(): the managed object, as an item. put.putFunction():
+        // New or Replace. put.replacedUniqueIdentifier(): what it replaces.
+        // Returning accepts it.
+        System.out.println("put: " + put.uniqueIdentifier());
+    })
+    .onNotify(notification -> {
+        // notification.attributes(): the new values, or null.
+        // notification.deletedAttributes(): what went.
+        if (notification.uniqueIdentifier() == null) {
+            throw new KmipRefusal(ResultReason.INVALID_FIELD, "which object?");
+        }
+    });
+```
+
+and accepts the connections the server opens:
+
+```java
+static void listen(Handler handler) {
+    ListenerOptions options = new ListenerOptions("0.0.0.0:5696")
+        .certificateFile(Path.of("client.pem"))      // the certificate this end presents
+        .keyFile(Path.of("client.key"))
+        .caFile(Path.of("kms-ca.pem"));              // who signed the servers to accept
+    try (Listener listener = Listener.bind(options)) {
+        while (true) {
+            try (Connection connection = listener.accept()) {     // waits for a server
+                ServeEnd end = connection.serve(handler);          // until it closes
+                System.out.println(connection.peer() + ": " + end);
+            }
+        }
+    }
+}
+```
+
+`connection.serve(handler)` reads each request, calls the handler, writes
+the response and returns when the server closes the connection.
+
+### What a handler's function does
+
+| The function | The server is answered |
+|---|---|
+| returns | Success. |
+| throws `new KmipRefusal(reason, message)` | *Operation Failed* with that *Result Reason* (`io.github.kmipkit.spec.ResultReason`) and message. |
+| throws anything else | *Operation Failed*, *General Failure*, with the fixed message "the client failed to handle the request". |
+| was not set | *Put* and *Notify*: *Operation Not Supported*. *Query*: the library's own answer. |
+
+What a function throws by accident may say what the server should not know
+(a path, a stack trace), so it is not sent: it is logged on the
+`System.Logger` named `io.github.kmipkit`, and the connection goes on.
+
+The request a function receives (`PutRequest`, `NotifyRequest`) is a copy in
+Java; it stays valid after the function returns. An object that arrives in a
+*Put* is key material, now in Java's memory ([secrets](safety.md#secrets)).
+`Kmip.objectKeyBytes(object, version)` or `object.find(Tag.KEY_MATERIAL)`
+reads its bytes.
+
+The functions run on the thread that called `serve`, inside that call:
+[what they may do](safety.md#functions-the-library-calls).
+
+### What the listener accepts
+
+A listener is a TLS server. It must be given a certificate to present and
+the authority that signed the certificates of the servers it accepts;
+without either, `Listener.bind` throws a `KmipException` of the kind
+`CONFIGURATION`. **Only a server with a certificate
+of that authority gets in**: what arrives here is key material to trust.
+
+Every setter of `ListenerOptions` and its default is in
+[settings](settings.md#a-listener); TLS is OpenSSL's, as for a client, with
+the versions and cipher suites the
+[Rust guide](../rust/server-requests.md#what-the-listener-accepts) says.
+
+A server that is not accepted makes `listener.accept()` throw a
+`KmipException` of the kind `TLS`; the listener is still usable, and the
+example goes on to the next connection:
+
+```text
+not accepted: TLS handshake failed: the handshake failed: error:0A0000C7:SSL routines:tls_process_client_certificate:peer did not return a certificate:../ssl/statem/statem_srvr.c:3751:
+```
+
+`connection.peer()` (the address, as text) and
+`connection.peerCertificate()` (DER, or null) tell servers apart.
+`listener.port()` is the port it listens on, for an address given with port
+0.
+
+### More than one server at a time
+
+`accept` hands out one connection, and `serve` stays on it until it ends.
+To serve several at once, give each connection to a thread. One `Handler`
+can serve them all, once its functions are set; the functions are then
+called from each thread and must be safe for that.
+
+```java
+static void listenToMany(Listener listener, Handler handler, Executor threads) {
+    while (true) {
+        Connection connection = listener.accept();
+        threads.execute(() -> {
+            try (connection) {
+                connection.serve(handler);
+            }
+        });
+    }
+}
+```
+
+Use platform threads for this: `serve` waits in native code, which pins a
+virtual thread to its carrier
+([virtual threads](concurrency.md#virtual-threads)).
+
+### Stopping
+
+`listener.accept()` and `connection.serve(...)` wait in native code and
+cannot be interrupted. `listener.close()` from another thread waits for the
+`accept()` in progress to return, which happens when a server connects or a
+handshake fails; `connection.close()` waits for `serve` to end. A program
+that must stop at a given moment ends the process, or makes a connection to
+its own port to wake `accept()`. `ListenerOptions.timeout` bounds how long
+`serve` waits for a server's next request (30 seconds unless said
+otherwise): past it, `serve` throws a `KmipException` of the kind `TIMEOUT`.
+
+## On the client's own connection
+
+A server can also send its requests on a connection the client opened,
+after the two exchange roles with *Set Endpoint Role*. `client.serve` asks
+for the exchange and answers until the server gives the role back or
+closes:
+
+```java
+switch (client.serve(handler)) {
+    case ROLES_RESTORED -> System.out.println("the client can send requests again");
+    case CLOSED -> System.out.println("the server closed the connection");
+}
+```
+
+It needs a persistent connection (the default), and waiting for each
+request is subject to the client's timeout: make the client with
+`.timeout(Duration.ofSeconds(-1))` to wait for as long as it takes.
+
+## Saying more to Query
+
+By default the library answers *Query* with the five operations above and
+every object type of the connection's KMIP version. `onQuery` receives that
+answer and returns the one to send; `QueryResponse` is a record, and its
+`with...` methods copy it with one field changed:
+
+```java
+Handler named = new Handler()
+    .onQuery((query, version, answer) -> answer.withVendorIdentification("my client"));
+```
+
+## Message by message
+
+For a program that carries the messages itself, `Kmip.respond(handler,
+requestBytes)` turns one request message, in TTLV, into its response
+message, without touching a connection:
+
+```java
+static byte[] answer(Handler handler, byte[] requestMessage) {
+    Kmip.Reply reply = Kmip.respond(handler, requestMessage);
+    // reply.role(): the role this end has after the message (EndpointRole).
+    return reply.reply();
+}
+```
+
+## Limits
+
+- **Blocking only.** `AsyncPool` does not answer the server's requests.
+- **Credentials in the server's requests are not looked at.** The server is
+  authenticated by TLS when the connection is opened.
+- **Vendor fields in a request the server sends are not kept**
+  ([vendors.md](../vendors.md#limits)).
+- **The handler is not told the KMIP version of a *Put* or a *Notify***;
+  only `onQuery` receives it.
+- **Tested without a real server.** No server that sends these requests was
+  at hand: the tests play the server's part with the library's own client,
+  over real TLS on the loopback interface.

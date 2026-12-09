@@ -1,0 +1,256 @@
+# Batches and asynchronous operations
+
+Part of the [C guide](../c-abi.md). Two things that are said about the
+message rather than about one request: several requests in one message,
+and a server that answers later.
+
+## Several requests in one message
+
+Program: [`batch.c`](../../crates/kmipkit-ffi/examples/batch.c). Against
+the test server of the repository
+([how to start it](../c-abi.md#no-kmip-server-at-hand)):
+
+```bash
+make -C crates/kmipkit-ffi/examples batch
+crates/kmipkit-ffi/examples/batch
+```
+
+<!-- c-output: batch -->
+```text
+one message created fake-1 and returned its 32 bytes
+destroy: done
+get after destroy: refused (the server answered Operation Failed (Item Not Found): no object fake-1)
+```
+
+A KMIP message carries one or more requests, which the server performs in
+order and answers in one message. That saves round trips, and it lets a
+request act on the object of the request before it without the client
+knowing its identifier yet.
+
+```c
+kmip_create_request create = KMIP_CREATE_REQUEST_INIT;
+create.object_type = KMIP_OBJECT_TYPE_SYMMETRIC_KEY;
+/* ... create.attributes, as when Create is sent alone ... */
+
+kmip_activate_request activate = KMIP_ACTIVATE_REQUEST_INIT;
+activate.unique_identifier.kind = KMIP_ID_PLACEHOLDER;   /* the object Create made */
+activate.unique_identifier.number = KMIP_UNIQUE_IDENTIFIER_ID_PLACEHOLDER;
+
+kmip_batch *batch = kmip_batch_new(client);
+kmip_batch_results *results = NULL;
+size_t created = 0, activated = 0;
+kmip_create_response key_made = {0};
+kmip_activate_response key_active = {0};
+if (kmip_batch_add_create(batch, &create, &created, &error) == KMIP_STATUS_OK &&
+    kmip_batch_add_activate(batch, &activate, &activated, &error) == KMIP_STATUS_OK &&
+    kmip_batch_send(batch, &results, &error) == KMIP_STATUS_OK) {   /* one message */
+    if (kmip_batch_get_create(results, created, &key_made, &error) == KMIP_STATUS_OK &&
+        kmip_batch_get_activate(results, activated, &key_active, &error) == KMIP_STATUS_OK) {
+        printf("%s is active\n", key_made.unique_identifier.text);
+    }
+}
+kmip_response_free(&key_made);
+kmip_response_free(&key_active);
+kmip_batch_results_free(results);
+kmip_batch_free(batch);
+```
+
+- **`kmip_batch_add_<operation>`** takes the request structure of the
+  operation, copies it, and gives a receipt: a number to ask for that
+  request's result with. It fails only for what it cannot read (a
+  structure without its `_INIT`, a required field that is missing:
+  `KMIP_STATUS_INVALID_ARGUMENT`).
+- **`kmip_batch_send`** checks every request against the KMIP version of
+  the connection before sending anything: one that cannot be written fails
+  the whole send with `KMIP_STATUS_INVALID_REQUEST`, and nothing was sent.
+  A batch with no request fails the same way. Whether it worked or not,
+  the batch is left empty.
+- **`kmip_batch_get_<operation>`** fills the response structure of the
+  operation from the results. The receipt must be one of that operation:
+  another is `KMIP_STATUS_INVALID_ARGUMENT`, not a wrong structure.
+- **`KMIP_ID_PLACEHOLDER`** with `KMIP_UNIQUE_IDENTIFIER_ID_PLACEHOLDER` is
+  the *ID Placeholder*: the object of the last request of the batch that
+  had one ([identifiers](messages.md#identifiers-kmip_id)). The server
+  keeps it; the client never sees the identifier in between.
+- **The batch borrows its client.** The client must outlive the batch,
+  and is not used for anything else until the batch is sent or freed.
+  An emptied batch can be filled again; it is freed with
+  `kmip_batch_free` either way
+  ([memory](memory.md#batches)).
+
+`kmip_batch_add` and `kmip_batch_get` are the two functions behind the
+typed ones: they take the operation as a number
+([for a binding](bindings.md#one-function-behind-each-family)).
+
+### Each request has its own outcome
+
+`kmip_batch_send` fails only if the message could not be exchanged or the
+answer is not valid KMIP. A request the server refuses is not a failure
+of `kmip_batch_send`: its error is what `kmip_batch_get_<operation>`
+returns for that request.
+
+| `kmip_batch_get_<operation>` returns | Meaning |
+|---|---|
+| `KMIP_STATUS_OK` | The server performed it: the response is filled. |
+| `KMIP_STATUS_SERVER` | The server refused or failed this request: the error has its *Result Reason*. |
+| `KMIP_STATUS_NOT_PERFORMED` | The server never got to it: an earlier request failed and the batch stopped there. |
+| `KMIP_STATUS_PENDING` | The server will perform it later ([below](#a-server-that-answers-later)). |
+
+What the server does with the rest of a batch when a request fails is
+said on the batch, before sending it:
+
+```c
+kmip_batch *batch = kmip_batch_new(client);
+kmip_status status = kmip_batch_set_error_continuation(
+    batch, KMIP_BATCH_ERROR_CONTINUATION_OPTION_CONTINUE, &error);
+```
+
+| Option | The server |
+|---|---|
+| `KMIP_BATCH_ERROR_CONTINUATION_OPTION_STOP` | Stops at the first failure. What happens when nothing is said. |
+| `KMIP_BATCH_ERROR_CONTINUATION_OPTION_CONTINUE` | Goes on with the next request. |
+| `KMIP_BATCH_ERROR_CONTINUATION_OPTION_UNDO` | Undoes the requests already performed, where it can. |
+
+The second half of `batch.c` is this: it destroys a key and then asks for
+it, with *Continue*, and prints the two outcomes shown at the top.
+
+### What to know
+
+- **Retries.** After a lost connection a batch is sent again only if
+  every request in it only reads
+  ([connections.md](../connections.md#what-is-sent-again-and-what-is-not)).
+- **Credentials** of the client are sent with the batch as with any
+  request.
+- **Vendor fields.** A `kmip_call` belongs to one call of
+  `kmip_send_with`: a request added to a batch has no `extensions`.
+- **How many.** `kmip_batch_results_count` says how many requests the
+  batch had.
+- **The raw message.** `kmip_batch_results_raw(results, KMIP_ENCODING_TTLV)`
+  is the response message as it arrived (null `.data` if it arrived in
+  another encoding), readable even when no request succeeded. It belongs
+  to the results, and holds every secret of the answer.
+- **The output of one request as the data of the next**:
+  [cryptography](cryptography.md#in-a-batch-the-output-of-one-as-the-input-of-the-next).
+
+### Without waiting
+
+A batch made with `kmip_async_batch_new` is filled the same way and sent
+through an [asynchronous pool](pools.md#without-waiting-the-asynchronous-pool)
+with `kmip_async_batch_send`. Its results are lent to a
+`kmip_batch_completion` function:
+
+```c
+static void on_batch(void *user, kmip_status status, const kmip_batch_results *results,
+                     const kmip_error *error)
+{
+    size_t *receipt = user;
+    if (status != KMIP_STATUS_OK) {
+        fprintf(stderr, "%s\n", kmip_error_message(error));
+        return;
+    }
+    /* The results live only during this call; a response read from them is ours. */
+    kmip_create_response created = {0};
+    if (kmip_batch_get_create(results, *receipt, &created, NULL) == KMIP_STATUS_OK) {
+        printf("created %s\n", created.unique_identifier.text);
+    }
+    kmip_response_free(&created);
+}
+
+static kmip_status send_batch(const kmip_async_pool *async_pool,
+                              const kmip_create_request *create, size_t *receipt,
+                              kmip_error **error)
+{
+    kmip_batch *batch = kmip_async_batch_new(async_pool);
+    kmip_status status = kmip_batch_add_create(batch, create, receipt, error);
+    if (status == KMIP_STATUS_OK) {
+        /* `receipt` must stay valid until `on_batch` has been called. */
+        status = kmip_async_batch_send(async_pool, batch, on_batch, receipt, error);
+    }
+    kmip_batch_free(batch); /* sent or not, the batch can go */
+    return status;
+}
+```
+
+## A server that answers later
+
+A server may take a request and perform it later. KMIP calls these
+*asynchronous operations*; they have nothing to do with the asynchronous
+pool, and any client has them. The server does so only when the request
+lets it, with an *Asynchronous Indicator* in a `kmip_call`
+([more than the fields of a request](messages.md#more-than-the-fields-of-a-request)):
+
+```c
+kmip_create_request request = KMIP_CREATE_REQUEST_INIT;
+request.object_type = KMIP_OBJECT_TYPE_SYMMETRIC_KEY;
+kmip_create_response created = {0};
+
+kmip_call call = KMIP_CALL_INIT;
+call.asynchronous = KMIP_ASYNCHRONOUS_INDICATOR_OPTIONAL;
+kmip_status status =
+    kmip_send_with(client, KMIP_OPERATION_CREATE, &request, &call, &created, &error);
+
+if (status == KMIP_STATUS_PENDING) {
+    /* Not a failure: the server gives a value to ask with later. */
+    uint8_t value[64];
+    kmip_bytes given = kmip_error_correlation_value(error);
+    size_t len = given.len < sizeof value ? given.len : sizeof value;
+    memcpy(value, given.data, len);   /* it belongs to the error: copy it */
+    kmip_error_free(error);
+    error = NULL;
+
+    kmip_poll_request poll = KMIP_POLL_REQUEST_INIT;
+    poll.asynchronous_correlation_value.data = value;
+    poll.asynchronous_correlation_value.len = len;
+    kmip_poll_response polled = {0};
+    for (;;) {
+        /* ... wait a moment ... */
+        status = kmip_poll(client, &poll, &polled, &error);
+        if (status != KMIP_STATUS_PENDING) {
+            break;
+        }
+        kmip_error_free(error);   /* still pending */
+        error = NULL;
+    }
+    if (status == KMIP_STATUS_OK) {
+        /* The answer to Poll is the payload of the operation polled, as items. */
+        for (size_t i = 0; i < polled.fields.count; i++) {
+            if (kmip_item_tag(polled.fields.items[i]) == KMIP_TAG_UNIQUE_IDENTIFIER) {
+                char *made = kmip_item_copy_text(polled.fields.items[i]);
+                printf("created %s\n", made);
+                kmip_string_free(made);
+            }
+        }
+    }
+    kmip_response_free(&polled);
+}
+kmip_response_free(&created);
+```
+
+| `kmip_call.asynchronous` | The server |
+|---|---|
+| 0 (not said), or `KMIP_ASYNCHRONOUS_INDICATOR_PROHIBITED` | Must answer now. |
+| `KMIP_ASYNCHRONOUS_INDICATOR_OPTIONAL` | May answer *Operation Pending*: the call returns `KMIP_STATUS_PENDING`, and the error has the *Asynchronous Correlation Value*. |
+| `KMIP_ASYNCHRONOUS_INDICATOR_MANDATORY` | Must perform it asynchronously. |
+
+`KMIP_STATUS_PENDING` is the one status other than `KMIP_STATUS_OK` that
+is not a failure. The response structure is not filled, so there is
+nothing in it to free.
+
+With the correlation value: `kmip_poll` asks for the result, `kmip_cancel`
+asks the server to stop and, from KMIP 2.1, `kmip_process` asks it to
+start without waiting and `kmip_query_asynchronous_requests` lists what is
+pending.
+
+`kmip_poll_response` has the fields of the answer as items
+(`fields`), not as the response structure of the operation polled: the
+header has no function that turns one into the other.
+
+For a whole batch the indicator is said on the batch, with
+`kmip_batch_set_asynchronous(batch, KMIP_ASYNCHRONOUS_INDICATOR_OPTIONAL,
+&error)`; each `kmip_batch_get_<operation>` may then return
+`KMIP_STATUS_PENDING`.
+
+No server that answers *Operation Pending* was at hand. The tests of the
+Rust library play such a server for the Rust client. From C this section
+is compiled and not run: no test of the repository answers *Operation
+Pending* to a C program.

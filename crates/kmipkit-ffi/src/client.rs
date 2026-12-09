@@ -108,8 +108,12 @@ pub struct kmip_event {
     pub hint: *const c_char,
 }
 
-/// The trace function: called by the thread that uses the client, with an
-/// event that lives only during the call.
+/// The trace function: called with the `trace_user` given with it and an
+/// event that lives only during the call, by the thread that uses the
+/// client. The clients of a pool each call it, perhaps at the same time;
+/// those of an asynchronous pool call it on the thread of the pool. The
+/// function and its `user` must stay valid as long as the client or the
+/// pool they were given to.
 pub type kmip_trace_function = Option<unsafe extern "C" fn(*mut c_void, *const kmip_event)>;
 
 /// Everything that can be said of a connection. Only `host` is required:
@@ -158,18 +162,18 @@ pub struct kmip_options {
     /// The versions of KMIP to accept (`KMIP_VERSION_*`). One: that one,
     /// without asking the server. None: the newest both have.
     pub versions: kmip_list<u32>,
-    /// How long to wait for an answer, in milliseconds. 0: the default;
-    /// negative: for ever.
+    /// How long to wait for each read and each write, in milliseconds.
+    /// 0: the default, 30 seconds; negative: for ever.
     pub timeout_ms: i64,
-    /// How long to wait for the connection. 0: the default; negative: for
-    /// ever.
+    /// How long to wait for the connection to open, in milliseconds. 0: the
+    /// default, as long as `timeout_ms` says; negative: for ever.
     pub connect_timeout_ms: i64,
-    /// The largest message accepted, in bytes. 0: the default.
+    /// The largest message accepted, in bytes. 0: the default, 16 MiB.
     pub max_message_size: usize,
-    /// The deepest nesting accepted. 0: the default.
+    /// The deepest nesting accepted. 0: the default, 64 levels.
     pub max_depth: usize,
     /// How long a pool makes a caller wait for a connection, in
-    /// milliseconds. 0: the default; negative: for ever.
+    /// milliseconds. 0, the default, or negative: for as long as it takes.
     pub pool_wait_ms: i64,
     /// *Username* of a credential sent with every request.
     pub username: *const c_char,

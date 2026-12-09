@@ -7,8 +7,8 @@ import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.Function;
 
 /**
- * Where servers connect to a client (KMIP 3.0's server-to-client
- * messages, {@code kmip_listener} in C): each server that connects is a
+ * Where servers connect to a client to send it KMIP's server-to-client
+ * requests ({@code kmip_listener} in C): each server that connects is a
  * {@link Connection} to {@link Connection#serve serve} with a {@link Handler}.
  *
  * <pre>{@code

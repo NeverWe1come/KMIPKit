@@ -1,0 +1,234 @@
+# Cryptography on the server
+
+Part of the [C guide](../c-abi.md). The program sends data and gets the
+result back; the key never leaves the server.
+
+The library computes nothing itself. Every operation on this page is a
+request to the server, and which algorithms and modes exist is the
+server's to say ([what the server supports](connecting.md#what-the-server-supports)).
+
+In the fragments, `client` is a connection, `error` a `kmip_error *` that
+starts null, and `key`, `private_key` and `public_key` identifiers of
+objects that are active ([the life of a key](keys.md#the-life-of-a-key)).
+Every fragment is compiled by the tests; the programs they come from were
+run against a real server
+([which, and when](../../crates/kmipkit-ffi/examples/README.md#tested-against)),
+because the test server of the repository has none of these operations.
+
+## Encrypt and decrypt
+
+The whole program is
+[`encrypt.c`](../../crates/kmipkit-ffi/examples/encrypt.c). How to encrypt
+is said in *Cryptographic Parameters*, a structure built as an
+[item](messages.md#items-any-structure-of-kmip); without it, the server
+uses what the key's own attributes say.
+
+```c
+/* AES-GCM. */
+kmip_item *parameters = kmip_item_structure(KMIP_TAG_CRYPTOGRAPHIC_PARAMETERS);
+bool built = kmip_item_add(parameters, kmip_item_enumeration(KMIP_TAG_BLOCK_CIPHER_MODE,
+                                                             KMIP_BLOCK_CIPHER_MODE_GCM));
+
+const char plaintext[] = "the invoice of March";
+const char context[] = "customer 42"; /* authenticated, not encrypted */
+
+kmip_encrypt_request encrypt = KMIP_ENCRYPT_REQUEST_INIT;
+encrypt.unique_identifier.text = key;
+encrypt.cryptographic_parameters = parameters;
+encrypt.data.data = (const uint8_t *)plaintext;
+encrypt.data.len = sizeof plaintext - 1;
+encrypt.authenticated_encryption_additional_data.data = (const uint8_t *)context;
+encrypt.authenticated_encryption_additional_data.len = sizeof context - 1;
+
+kmip_encrypt_response encrypted = {0};
+kmip_decrypt_response decrypted = {0};
+if (built && kmip_encrypt(client, &encrypt, &encrypted, &error) == KMIP_STATUS_OK) {
+    /*
+     * Three things come back and all three are needed to decrypt: the
+     * ciphertext, the IV the server chose and the tag. None is secret.
+     */
+    kmip_decrypt_request decrypt = KMIP_DECRYPT_REQUEST_INIT;
+    decrypt.unique_identifier.text = key;
+    decrypt.cryptographic_parameters = parameters;
+    decrypt.data.data = encrypted.data.data;
+    decrypt.data.len = encrypted.data.len;
+    decrypt.iv_counter_nonce = encrypted.iv_counter_nonce;
+    decrypt.authenticated_encryption_tag = encrypted.authenticated_encryption_tag;
+    decrypt.authenticated_encryption_additional_data =
+        encrypt.authenticated_encryption_additional_data;
+
+    if (kmip_decrypt(client, &decrypt, &decrypted, &error) == KMIP_STATUS_OK) {
+        /* Bytes, not C text: there is no zero byte at the end. */
+        printf("%.*s\n", (int)decrypted.data.len, (const char *)decrypted.data.data);
+    }
+}
+kmip_response_free(&decrypted); /* the plaintext is erased here */
+kmip_response_free(&encrypted);
+kmip_item_free(parameters);
+```
+
+| | |
+|---|---|
+| The data of a request | A `kmip_data`: a pointer and a length. The request only points to it ([data](messages.md#data-kmip_data)). |
+| The data of a response | A `kmip_bytes` that points into the response. A response's bytes can be given to the next request as they are, as above, while the response lives. |
+| A field the server did not return | Its `.data` is null: check before using an IV or a tag. |
+| Decrypting with other additional data, or a changed ciphertext | The server refuses: `KMIP_STATUS_SERVER`. It is how tampering shows. |
+| The key | Needs `KMIP_CRYPTOGRAPHIC_USAGE_MASK_ENCRYPT` and `_DECRYPT` in its usage mask, and to be active. |
+
+Both the plaintext and the ciphertext of a response are erased when the
+response is freed: the library cannot tell which of the two a *Data*
+field holds.
+
+## Sign and verify
+
+The whole program is [`sign.c`](../../crates/kmipkit-ffi/examples/sign.c).
+
+```c
+/* RSASSA-PSS with SHA-256. */
+kmip_item *parameters = kmip_item_structure(KMIP_TAG_CRYPTOGRAPHIC_PARAMETERS);
+bool built = true;
+built &= kmip_item_add(parameters, kmip_item_enumeration(KMIP_TAG_PADDING_METHOD,
+                                                         KMIP_PADDING_METHOD_PSS));
+built &= kmip_item_add(parameters, kmip_item_enumeration(KMIP_TAG_HASHING_ALGORITHM,
+                                                         KMIP_HASHING_ALGORITHM_SHA_256));
+built &= kmip_item_add(parameters, kmip_item_enumeration(KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM,
+                                                         KMIP_CRYPTOGRAPHIC_ALGORITHM_RSA));
+
+const char document[] = "pay 100 to Ana";
+
+kmip_sign_request sign = KMIP_SIGN_REQUEST_INIT;
+sign.unique_identifier.text = private_key;
+sign.cryptographic_parameters = parameters;
+sign.data.data = (const uint8_t *)document;
+sign.data.len = sizeof document - 1;
+kmip_sign_response signature = {0};
+kmip_signature_verify_response verified = {0};
+if (built && kmip_sign(client, &sign, &signature, &error) == KMIP_STATUS_OK) {
+    kmip_signature_verify_request verify = KMIP_SIGNATURE_VERIFY_REQUEST_INIT;
+    verify.unique_identifier.text = public_key;
+    verify.cryptographic_parameters = parameters;
+    verify.data = sign.data;
+    verify.signature_data = signature.signature_data;
+    if (kmip_signature_verify(client, &verify, &verified, &error) == KMIP_STATUS_OK) {
+        bool valid = verified.validity_indicator == KMIP_VALIDITY_INDICATOR_VALID;
+        printf("valid = %s\n", valid ? "true" : "false");
+    }
+}
+kmip_response_free(&verified);
+kmip_response_free(&signature);
+kmip_item_free(parameters);
+```
+
+A signature that does not match is **not an error**: the call succeeds
+and `validity_indicator` is `KMIP_VALIDITY_INDICATOR_INVALID`. Check it.
+The private key needs `KMIP_CRYPTOGRAPHIC_USAGE_MASK_SIGN` and the public
+key `KMIP_CRYPTOGRAPHIC_USAGE_MASK_VERIFY`
+([a key pair](keys.md#a-key-pair)). The public key can also be fetched
+with `kmip_get` and used locally.
+
+## MAC, hash and random bytes
+
+```c
+const char message[] = "a message";
+
+/* A message authentication code, and its check. */
+kmip_mac_request mac = KMIP_MAC_REQUEST_INIT;
+mac.unique_identifier.text = key;
+mac.data.data = (const uint8_t *)message;
+mac.data.len = sizeof message - 1;
+kmip_mac_response made = {0};
+kmip_mac_verify_response checked = {0};
+if (kmip_mac(client, &mac, &made, &error) == KMIP_STATUS_OK) {
+    kmip_mac_verify_request verify = KMIP_MAC_VERIFY_REQUEST_INIT;
+    verify.unique_identifier.text = key;
+    verify.data = mac.data;
+    verify.mac_data = made.mac_data;
+    if (kmip_mac_verify(client, &verify, &checked, &error) == KMIP_STATUS_OK) {
+        printf("%d\n", checked.validity_indicator == KMIP_VALIDITY_INDICATOR_VALID);
+    }
+}
+kmip_response_free(&checked);
+kmip_response_free(&made);
+
+/* A digest: no key, the algorithm in the parameters. */
+kmip_item *sha256 = kmip_item_structure(KMIP_TAG_CRYPTOGRAPHIC_PARAMETERS);
+kmip_item_add(sha256, kmip_item_enumeration(KMIP_TAG_HASHING_ALGORITHM,
+                                            KMIP_HASHING_ALGORITHM_SHA_256));
+kmip_hash_request hash = KMIP_HASH_REQUEST_INIT;
+hash.cryptographic_parameters = sha256;
+hash.data = mac.data;
+kmip_hash_response digest = {0};
+if (kmip_hash(client, &hash, &digest, &error) == KMIP_STATUS_OK) {
+    printf("%zu bytes of digest\n", digest.data.len);
+}
+kmip_response_free(&digest);
+kmip_item_free(sha256);
+
+/* Random bytes from the server's generator. */
+kmip_rng_retrieve_request random = KMIP_RNG_RETRIEVE_REQUEST_INIT;
+random.data_length = 32;
+kmip_rng_retrieve_response bytes = {0};
+if (kmip_rng_retrieve(client, &random, &bytes, &error) == KMIP_STATUS_OK) {
+    printf("%zu random bytes\n", bytes.data.len);
+}
+kmip_response_free(&bytes);
+```
+
+`kmip_rng_seed` gives the server's generator more to work with. KMIP 3.0
+adds key encapsulation: `kmip_encapsulate` and `kmip_decapsulate`.
+
+## Data in several requests
+
+Data that does not fit in one message, or that arrives in parts, is sent
+in several requests that the server joins. The first says so; each answer
+carries a *Correlation Value* that the next request gives back. The two
+indicators are optional Booleans, so they are pointers
+([the fields](messages.md#the-fields)):
+
+```c
+static const bool yes = true;
+
+kmip_encrypt_request first = KMIP_ENCRYPT_REQUEST_INIT;
+first.unique_identifier.text = key;
+first.data.data = (const uint8_t *)"part one, ";
+first.data.len = 10;
+first.init_indicator = &yes;                 /* more follows */
+kmip_encrypt_response one = {0};
+kmip_encrypt_response two = {0};
+if (kmip_encrypt(client, &first, &one, &error) == KMIP_STATUS_OK &&
+    one.correlation_value.data != NULL) {    /* null: the server does not stream */
+    kmip_encrypt_request last = KMIP_ENCRYPT_REQUEST_INIT;
+    last.unique_identifier.text = key;
+    last.data.data = (const uint8_t *)"part two";
+    last.data.len = 8;
+    last.correlation_value = one.correlation_value;
+    last.final_indicator = &yes;             /* nothing follows */
+    kmip_encrypt(client, &last, &two, &error);
+}
+/* one.data and two.data: the ciphertext of what the server processed so far. */
+kmip_response_free(&two);
+kmip_response_free(&one);
+```
+
+A request in the middle has the correlation value and neither indicator.
+*Decrypt*, *Sign*, *Signature Verify*, *MAC*, *MAC Verify* and *Hash* have
+the same three fields. Not every server streams: a *Query* with
+`KMIP_QUERY_FUNCTION_QUERY_CAPABILITIES` answers, in
+`capability_information`, whether it does. The largest message the
+library reads is a setting, 16 MiB by default
+([options](options.md#what-is-accepted)).
+
+## In a batch: the output of one as the input of the next
+
+In a batch, the data of a request can be what an earlier request of the
+same batch produced, without it coming back to the program in between: a
+`kmip_data` whose kind is `KMIP_DATA_OUTPUT_OF`
+([data](messages.md#data-kmip_data), [batches](batches.md)).
+
+```c
+/* Encrypt, then authenticate the ciphertext, in one message. */
+kmip_mac_request mac = KMIP_MAC_REQUEST_INIT;
+mac.unique_identifier.text = key;
+mac.data.kind = KMIP_DATA_OUTPUT_OF;
+mac.data.number = KMIP_DATA_ENCRYPT;   /* what the Encrypt before it in the batch returned */
+```

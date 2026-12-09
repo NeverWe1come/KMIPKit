@@ -8,7 +8,8 @@ that the reports of one server can be compared line by line. What the battery
 is and how to read its report is in [`../README.md`](../README.md).
 
 Its second purpose is to prove the Java binding: every check the Rust battery
-makes with the Rust API is made here with the binding.
+makes with the Rust API is made here with the binding. The binding's guide is
+[`docs/java.md`](../../docs/java.md).
 
 ## Building
 
@@ -19,8 +20,16 @@ mvn -B -f verifications/java/pom.xml package                 # target/kmipkit-ve
 ```
 
 Java 22 or later. The jar has the binding inside (maven-shade-plugin), so it
-runs from anywhere with nothing next to it but the C library; its manifest
-allows native access.
+runs from anywhere with nothing next to it but the C library. Its manifest
+has `Enable-Native-Access: ALL-UNNAMED`, which Java reads from the jar given
+to `java -jar`: no `--enable-native-access` flag is needed to run it that way
+([native access](../../docs/java/install.md#native-access)).
+
+On every change, the job `battery / Linux` of
+[`java.yml`](../../.github/workflows/java.yml) builds it, prints its `--help`
+and checks that it fails, as it must, when no server answers. No job runs it
+against a real server: its reports come from runs by hand
+([`docs/interop.md`](../../docs/interop.md)).
 
 ## Running
 

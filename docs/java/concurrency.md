@@ -1,0 +1,238 @@
+# Threads, pools and futures
+
+Part of the [Java guide](../java.md). What can be shared between threads,
+what blocks, and the three ways to talk to a server from more than one
+place at once.
+
+| You have | Use | A request |
+|---|---|---|
+| One thread | `Client` | blocks the thread until the answer. |
+| Several platform threads | `Pool`: each takes a `Client`, uses it, gives it back | blocks its thread. |
+| Virtual threads, or many requests in flight | `AsyncPool`: every method returns a `CompletableFuture` | blocks no thread of yours. |
+
+What the library does when a connection is lost, and what it sends again,
+is the same for the three: [connections.md](../connections.md).
+
+## One client, one connection
+
+A `Client` is one connection and serves one request at a time. It has a
+lock: two threads that share a client do not corrupt anything, they wait for
+each other. Sharing one client is therefore safe and slow; to work in
+parallel, each thread needs its own, and a pool is how they get one.
+
+Every other object of the binding:
+
+| | From several threads at once |
+|---|---|
+| `Client` | Safe; one request at a time. |
+| `Pool`, `AsyncPool` | Safe: that is what they are for. |
+| `Batch` | Its methods are synchronized, but a batch is built and sent by one piece of code: do not share it. |
+| `ClientOptions`, `ListenerOptions`, `Call`, `Handler`, a request, `Attributes` | Plain mutable objects with no lock. Build them in one thread; once built and no longer changed, any thread may read them. |
+| A response, `Item`, `Id`, `Retry`, `Vendor`, `Event` | Immutable. (The `byte[]` a response returns is the response's own array: a thread that changes it changes it for all.) |
+| `Listener`, `Connection` | One thread accepts; each connection is served by one thread ([answering the server](server-requests.md#more-than-one-server-at-a-time)). |
+
+## A request cannot be interrupted
+
+A thread that is waiting for an answer is waiting inside native code.
+`Thread.interrupt()` does not wake it, and neither does closing the client
+from another thread: `close()` waits for the request to end. What bounds
+the wait is the timeout of the options: 30 seconds for each read and write
+unless said otherwise ([settings](settings.md#waiting)). Choose it with
+that in mind; do not set it to wait for ever in a service that must shut
+down in bounded time.
+
+## Several threads: a pool
+
+Program: [`PoolExample.java`](../../bindings/java/examples/PoolExample.java).
+
+`Pool.open(options, size)` gives up to `size` connections, opened when first
+needed and lent to whichever thread asks:
+
+```java
+static List<Item> fetchAll(ClientOptions options, List<String> keys) throws Exception {
+    try (Pool pool = Pool.open(options.poolWait(Duration.ofSeconds(5)), 4);
+         ExecutorService threads = Executors.newFixedThreadPool(8)) {
+        List<Future<Item>> objects = new ArrayList<>();
+        for (String key : keys) {
+            objects.add(threads.submit(() -> {
+                try (Client client = pool.get()) { // waits for a free connection; closing gives it back
+                    return client.get(new GetRequest().uniqueIdentifier(key)).object();
+                }
+            }));
+        }
+        List<Item> fetched = new ArrayList<>();
+        for (Future<Item> object : objects) {
+            fetched.add(object.get());
+        }
+        return fetched;
+    }
+}
+```
+
+- `pool.get()` waits for a connection; `pool.tryGet()` returns an empty
+  `Optional` instead. `ClientOptions.poolWait` bounds the wait: past it,
+  `get` throws a `KmipException` of the kind `POOL_TIMEOUT`. By default it
+  waits for as long as it takes.
+- A client of a pool is a `Client` like any other. Closing it gives the
+  connection back; it does not close the connection.
+- The first connection agrees the KMIP version with the server; the others
+  speak it without asking.
+- A client whose connection fails is not thrown away: it reconnects by
+  itself when next used.
+- Hold a client for one unit of work, not for the life of a thread, or the
+  other threads wait.
+- What is changed on a lent client (`addCredential`, `addVendor`,
+  `setTrace`, `setUnreadableAttributes`) lasts until it is given back: the
+  next borrower has the pool's settings.
+- `pool.size()` is the most connections it may have; `pool.idle()` how many
+  are open and not in use.
+- Closing the pool closes the clients it lent first, waiting for a request
+  one of them is making. Using one afterwards throws
+  `IllegalStateException`.
+
+How many connections: as many as requests should be in flight at once. More
+threads than connections is fine with platform threads; the others wait in
+`pool.get()`.
+
+## Virtual threads
+
+A call into the native library **pins** the virtual thread to its carrier
+thread for as long as the call lasts: the JVM cannot unmount a thread that
+is inside native code. A request to the server is such a call, and so is
+the wait inside `pool.get()`. Two consequences:
+
+1. **A virtual thread in a request holds a carrier thread** until the
+   server answers. With the default scheduler there are as many carriers as
+   processors, so at most that many requests are in flight from virtual
+   threads, whatever the size of the pool.
+2. **Many virtual threads waiting in `pool.get()` can stop the program.**
+   Each waiter pins a carrier. When every carrier is pinned by a waiter,
+   the threads that hold the connections cannot be scheduled to give them
+   back, and nothing moves again.
+
+The second was reproduced on this project's machine (Java 25, 20
+processors) with 2000 virtual threads, each doing
+`try (Client client = pool.get()) { ... }` over a `Pool` of 4. It depends on
+timing: three of six runs stopped for good, the others finished. With 20
+threads it never stopped. With `poolWait` set to two seconds no run stopped
+for good, but in four of five some threads (20 to 139 of the 2000) failed
+with `POOL_TIMEOUT` while connections sat unused: the timeout breaks the
+standstill, it does not remove the cause.
+
+So, from virtual threads, do not wait in `pool.get()`. Either of these two
+was run five times with the same 2000 threads and finished every time:
+
+**Use the asynchronous pool, and wait on its future.** Waiting on a
+`CompletableFuture` is Java's own wait: the virtual thread unmounts, and no
+carrier is held.
+
+```java
+static void fromVirtualThreads(AsyncPool pool, List<String> keys) {
+    try (ExecutorService threads = Executors.newVirtualThreadPerTaskExecutor()) {
+        for (String key : keys) {
+            threads.submit(() -> pool.get(new GetRequest().uniqueIdentifier(key)).join().object());
+        }
+    }
+}
+```
+
+**Or keep the `Pool` and wait in Java before asking it.** A `Semaphore` with
+as many permits as the pool has connections makes the wait a Java wait;
+`pool.get()` then returns at once. The request itself still pins a carrier
+while it lasts.
+
+```java
+static Item fetch(Pool pool, Semaphore permits, String key) throws InterruptedException {
+    permits.acquire();                 // new Semaphore(pool.size()), shared by all
+    try (Client client = pool.get()) {
+        return client.get(new GetRequest().uniqueIdentifier(key)).object();
+    } finally {
+        permits.release();
+    }
+}
+```
+
+Neither pattern is part of the project's automated tests. Pinning by native
+calls is how the JVM works in every version that has virtual threads so
+far; the JDK's own diagnostics (`jcmd <pid> Thread.dump_to_file`, the
+`jdk.VirtualThreadPinned` event of Flight Recorder) show it.
+
+## Without blocking: the asynchronous pool
+
+Program: [`AsyncPoolExample.java`](../../bindings/java/examples/AsyncPoolExample.java).
+
+An `AsyncPool` sends a request and returns at once with a
+`CompletableFuture` of its response. All the requests in flight advance on
+one thread the library owns: a thousand requests are one thread, not a
+thousand. It has every operation `Client` has, with the same names (the
+interface `AsyncOperations`).
+
+```java
+static void createMany(ClientOptions options, CreateRequest request) {
+    try (AsyncPool pool = AsyncPool.open(options, 4)) {
+        List<CompletableFuture<String>> created = new ArrayList<>();
+        for (int i = 0; i < 100; i++) {
+            created.add(pool.create(request)
+                .thenCompose(response -> pool.destroy(new DestroyRequest()
+                    .uniqueIdentifier(response.uniqueIdentifier())))
+                .thenApply(destroyed -> destroyed.uniqueIdentifier().text()));
+        }
+        CompletableFuture.allOf(created.toArray(CompletableFuture[]::new)).join();
+    }
+}
+```
+
+- **Opening connects.** `AsyncPool.open` opens the first connection, to
+  agree on the KMIP version: a server that cannot be reached fails here,
+  with a `KmipException`. (`Pool.open` opens nothing until the first `get`.)
+- **The options are the same** as for a `Client`, and mean the same.
+  `size` is the most connections, and so the most requests on the wire at
+  once; the rest wait their turn inside the library, without a thread each.
+- **Failures arrive in the future.** A refusal of the server completes the
+  future exceptionally with a `KmipException`, and so does a request the
+  library refuses to send (one the connection's KMIP version does not have):
+  the method itself does not throw. `join()` throws the failure wrapped in a
+  `CompletionException`, `get()` in an `ExecutionException`: `getCause()`
+  is the `KmipException`. On a pool that is closed, the future has failed
+  already, with an `IllegalStateException`.
+- **Where the future completes.** The response is read on the library's
+  thread and the future is completed on an `Executor`: by default
+  `ForkJoinPool.commonPool()`, or the one given to
+  `AsyncPool.open(options, size, executor)`. So what is chained to a future
+  (`thenApply`, `thenCompose`) runs on that executor and cannot hold up the
+  other answers. `Runnable::run` as the executor completes futures on the
+  library's own thread: what is chained must then never block.
+- **Cancelling a future does not cancel the request.** `future.cancel(...)`
+  only completes the Java future; the request goes on and its answer is
+  dropped. There is no timeout on a future other than the options'
+  `timeout`; `orTimeout` on the future stops the waiting, not the request.
+- **Batches.** `pool.batch()` makes a batch whose `sendAsync()` gives a
+  `CompletableFuture<BatchResults>` ([batches](batches.md)).
+- **Counters.** `pool.inFlight()` is how many requests have not been
+  answered; `pool.size()` and `pool.idle()` are as in `Pool`.
+- **Closing waits** for every answer, then stops the library's thread. From
+  the moment closing starts, a request sent through the pool (also from
+  what is chained to its futures) fails with `IllegalStateException` instead
+  of waiting. Closing the pool from its own thread (in a function chained
+  with `Runnable::run`) throws `IllegalStateException`, since it would wait
+  for itself.
+
+The library's thread is a daemon thread it starts itself; it is not a
+thread of any Java executor, and it does not keep the JVM alive.
+
+**From a reactive library.** A `CompletableFuture` is what
+`Mono.fromFuture`, Kotlin's `await()` and Scala's `FutureConverters` take.
+None of those is tested by this project.
+
+## Which thread runs your functions
+
+| Function | Runs on |
+|---|---|
+| A trace (`ClientOptions.trace`, `client.setTrace`) of a `Client` | The thread that called the client. |
+| A trace of an `AsyncPool` | The library's thread: it must be quick and must not block. |
+| A `Transport` | The thread that called the client. |
+| The functions of a `Handler` | The thread that called `serve` (or `Kmip.respond`). |
+| What is chained to a future of an `AsyncPool` | The pool's executor. |
+
+What these functions may and may not do is in
+[safety](safety.md#functions-the-library-calls).

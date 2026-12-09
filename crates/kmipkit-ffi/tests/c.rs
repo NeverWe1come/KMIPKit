@@ -3,6 +3,28 @@
 //! sanitizers, and runs them against the fake server of kmipkit's tests on
 //! the loopback interface.
 //!
+//! It also keeps the C of the documentation true (`docs/c-abi.md`, the pages
+//! of `docs/c/` and the READMEs of the crate, its examples and
+//! `verifications/c`). A block of C in those documents is one of three
+//! things:
+//!
+//! - **A fragment**: any ```` ```c ```` block. It is compiled against the
+//!   header with every warning an error
+//!   ([`the_examples_of_the_guide_compile`]).
+//! - **A program, or a part of one**: a ```` ```c ```` block after the line
+//!   `<!-- c-example: path/from/the/root.c -->` is that file to the letter;
+//!   with `#name` after the path, it is the lines of the file between
+//!   `/* [name] */` and `/* [/name] */`. The files are the examples, which
+//!   the Makefile and CI build, and `tests/c/guide.c`, which this file runs
+//!   under the sanitizers ([`the_c_shown_is_the_c_of_the_files`]).
+//! - **What a program prints**: a ```` ```text ```` block after the line
+//!   `<!-- c-output: name -->` is what the program `name` printed when this
+//!   file ran it; `guide#part` is what a part of `tests/c/guide.c` printed
+//!   ([`the_programs_run_and_print_what_the_guide_shows`]).
+//!
+//! `KMIPKIT_WRITE_DOCS=1 cargo test -p kmipkit-ffi` writes the last two into
+//! the documents instead of failing when they differ.
+//!
 //! A C compiler (`cc`, or the one `CC` names) is needed. Only on Unix: the
 //! programs use POSIX threads.
 
@@ -17,10 +39,17 @@ mod servers;
 
 use std::env;
 use std::fs;
+use std::io::{BufRead, BufReader};
+use std::net::TcpListener;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use certificates::Certificates;
+use kmipkit::protocol::attributes::Attribute;
+use kmipkit::protocol::objects::{KeyBlock, ManagedObject};
+use kmipkit::protocol::operations::{NotifyRequest, PutRequest};
+use kmipkit::spec::{CryptographicAlgorithm, PutFunction, Tag};
+use kmipkit::{Client, Version};
 
 /// Builds the library as a C program links it (`cargo test` builds only
 /// what the Rust tests need) and says where it is.
@@ -40,19 +69,19 @@ fn compiler() -> String {
     env::var("CC").unwrap_or_else(|_| "cc".into())
 }
 
-fn compile(source: &Path, program: &Path) {
+/// The warnings every C file of the repository is compiled with.
+const WARNINGS: [&str; 5] = ["-std=c11", "-Wall", "-Wextra", "-Wpedantic", "-Werror"];
+
+/// Compiles and links a C program against the header and the library, with
+/// the sanitizers; `more` is given to the compiler too.
+fn compile(source: &Path, program: &Path, more: &[&str]) {
     let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
     let library = library_dir();
     let compiler = compiler();
     let output = Command::new(&compiler)
-        .args([
-            "-std=c11",
-            "-Wall",
-            "-Wextra",
-            "-Wpedantic",
-            "-Werror",
-            "-g",
-        ])
+        .args(WARNINGS)
+        .arg("-g")
+        .args(more)
         .args([
             "-fsanitize=address,undefined",
             "-fno-sanitize-recover=undefined",
@@ -84,61 +113,479 @@ fn leak_detection() -> &'static str {
     }
 }
 
-/// The C of the guide (`docs/c-abi.md`) is C the header accepts: every
-/// block is compiled, so that the guide cannot show a function that does
-/// not exist or a field that was renamed.
+// --- The C of the documentation ----------------------------------------------
+
+/// The root of the repository.
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .expect("the crate is two directories below the root")
+}
+
+/// The documents that show C: the guide, its pages and the READMEs.
+fn c_documents() -> Vec<PathBuf> {
+    let root = root();
+    let mut documents: Vec<PathBuf> = [
+        "docs/c-abi.md",
+        "crates/kmipkit-ffi/README.md",
+        "crates/kmipkit-ffi/examples/README.md",
+        "verifications/c/README.md",
+    ]
+    .iter()
+    .map(|document| root.join(document))
+    .collect();
+    let mut pages: Vec<PathBuf> = fs::read_dir(root.join("docs/c"))
+        .expect("docs/c has the pages of the guide")
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| path.extension().is_some_and(|extension| extension == "md"))
+        .collect();
+    pages.sort();
+    documents.extend(pages);
+    documents
+}
+
+/// The name of a document from the root, for messages.
+fn shown(document: &Path) -> String {
+    document
+        .strip_prefix(root())
+        .unwrap_or(document)
+        .display()
+        .to_string()
+}
+
+/// A fenced block of a document.
+struct Block {
+    /// The line its fence is on, from 1.
+    line: usize,
+    /// What the fence says the block is: `c`, `text`, `bash`...
+    language: String,
+    /// What the line before the fence says of it:
+    /// `<!-- kind: argument -->`.
+    marker: Option<(String, String)>,
+    /// Its lines, without the indentation of the fence.
+    body: String,
+}
+
+/// `<!-- kind: argument -->`, if the line is that.
+fn marker(line: &str) -> Option<(String, String)> {
+    let (kind, argument) = line
+        .trim()
+        .strip_prefix("<!-- ")?
+        .strip_suffix(" -->")?
+        .split_once(": ")?;
+    Some((kind.to_string(), argument.trim().to_string()))
+}
+
+fn blocks(text: &str) -> Vec<Block> {
+    let mut found = Vec::new();
+    let mut open: Option<(usize, Block)> = None;
+    let mut before = None;
+    for (index, line) in text.lines().enumerate() {
+        let trimmed = line.trim_start();
+        let indent = line.len() - trimmed.len();
+        match &mut open {
+            Some(_) if trimmed.starts_with("```") => {
+                found.push(open.take().expect("a block is open").1);
+            }
+            Some((fence, block)) => {
+                block
+                    .body
+                    .push_str(line.get((*fence).min(indent)..).unwrap_or(""));
+                block.body.push('\n');
+            }
+            None if trimmed.starts_with("```") => {
+                let block = Block {
+                    line: index + 1,
+                    language: trimmed.trim_start_matches('`').trim().to_string(),
+                    marker: before.take(),
+                    body: String::new(),
+                };
+                open = Some((indent, block));
+            }
+            None => {}
+        }
+        before = marker(line);
+    }
+    found
+}
+
+/// `text` with the body of every block marked `kind` replaced by what
+/// `body` gives for its argument; a block it gives nothing for stays.
+fn with_bodies(text: &str, kind: &str, body: &dyn Fn(&str) -> Option<String>) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut lines = text.lines();
+    while let Some(line) = lines.next() {
+        out.push_str(line);
+        out.push('\n');
+        let Some((_, argument)) = marker(line).filter(|(found, _)| found == kind) else {
+            continue;
+        };
+        let fence = lines.next().unwrap_or_default();
+        assert!(fence.starts_with("```"), "`{line}` is not before a block");
+        out.push_str(fence);
+        out.push('\n');
+        let new = body(&argument);
+        out.push_str(new.as_deref().unwrap_or(""));
+        for old in lines.by_ref() {
+            if old.starts_with("```") {
+                out.push_str(old);
+                out.push('\n');
+                break;
+            }
+            if new.is_none() {
+                out.push_str(old);
+                out.push('\n');
+            }
+        }
+    }
+    if !text.ends_with('\n') {
+        out.pop();
+    }
+    out
+}
+
+/// Whether the documents are to be written instead of checked.
+fn writing() -> bool {
+    env::var_os("KMIPKIT_WRITE_DOCS").is_some()
+}
+
+/// One test at a time reads and writes the documents.
+static DOCUMENTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Makes every block marked `kind` say what `body` gives for its argument:
+/// fails if one does not, or with `KMIPKIT_WRITE_DOCS` writes it. `same`
+/// says whether what a document says is what it should. Returns how many
+/// blocks there are.
+fn keep_blocks(
+    kind: &str,
+    language: &str,
+    body: &dyn Fn(&str) -> Option<String>,
+    same: &dyn Fn(&str, &str) -> bool,
+) -> usize {
+    let _one = DOCUMENTS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut count = 0;
+    for document in c_documents() {
+        let text = fs::read_to_string(&document).unwrap();
+        let mut stale = false;
+        for block in blocks(&text) {
+            let Some((_, argument)) = block.marker.iter().find(|(found, _)| found == kind) else {
+                continue;
+            };
+            let place = format!("{}:{}", shown(&document), block.line);
+            assert_eq!(
+                block.language, language,
+                "{place}: a `{kind}` block is a ```{language} block"
+            );
+            let wanted =
+                body(argument).unwrap_or_else(|| panic!("{place}: there is no `{argument}`"));
+            count += 1;
+            if same(&block.body, &wanted) {
+                continue;
+            }
+            assert!(
+                writing(),
+                "{place}: the block is not `{argument}`; run the tests with \
+                 KMIPKIT_WRITE_DOCS=1 to write it.\n--- the document says\n{}--- it should say\n{wanted}",
+                block.body
+            );
+            stale = true;
+        }
+        if stale {
+            fs::write(&document, with_bodies(&text, kind, body)).unwrap();
+        }
+    }
+    count
+}
+
+/// The lines of `text` between the line `[name]` and the next line that
+/// names a part, or the end.
+fn part_of(text: &str, name: &str) -> Option<String> {
+    let opens = format!("[{name}]");
+    let mut lines = text.lines().skip_while(|line| *line != opens);
+    lines.next()?;
+    let is_a_name = |line: &str| line.starts_with('[') && line.ends_with(']');
+    let mut part = String::new();
+    for line in lines.take_while(|line| !is_a_name(line)) {
+        part.push_str(line);
+        part.push('\n');
+    }
+    Some(part)
+}
+
+/// The file `path` (from the root), or with `#name` after it the lines
+/// between `/* [name] */` and `/* [/name] */`, without their indentation.
+fn c_of(argument: &str) -> String {
+    let (path, region) = match argument.split_once('#') {
+        Some((path, region)) => (path, Some(region)),
+        None => (argument, None),
+    };
+    let file =
+        fs::read_to_string(root().join(path)).unwrap_or_else(|error| panic!("{path}: {error}"));
+    let Some(region) = region else {
+        return file;
+    };
+    let (opens, closes) = (format!("/* [{region}] */"), format!("/* [/{region}] */"));
+    let lines: Vec<&str> = file
+        .lines()
+        .skip_while(|line| line.trim() != opens)
+        .skip(1)
+        .take_while(|line| line.trim() != closes)
+        .collect();
+    assert!(!lines.is_empty(), "{path} has no part called `{region}`");
+    assert!(
+        file.lines().any(|line| line.trim() == closes),
+        "{path}: `{region}` is never closed"
+    );
+    let indent = lines
+        .iter()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| line.len() - line.trim_start().len())
+        .min()
+        .unwrap_or(0);
+    let mut part = String::new();
+    for line in lines {
+        part.push_str(line.get(indent..).unwrap_or(""));
+        part.push('\n');
+    }
+    part
+}
+
+/// A program, or a part of one, that a document shows is what its file
+/// says: the examples, which the Makefile and CI build, and
+/// `tests/c/guide.c`, which
+/// [`the_programs_run_and_print_what_the_guide_shows`] runs.
+#[test]
+fn the_c_shown_is_the_c_of_the_files() {
+    let count = keep_blocks(
+        "c-example",
+        "c",
+        &|argument| Some(c_of(argument)),
+        &|said, file| said == file,
+    );
+    assert!(count >= 10, "the guide shows parts of programs that run");
+}
+
+/// What a fragment of the guide takes as given: a connection, a pool,
+/// identifiers of objects, options and a place for an error.
+const GIVEN: &str = "kmip_client *client, kmip_pool *pool, kmip_async_pool *async_pool, \
+    const char *id, const char *key, const char *private_key, const char *public_key, \
+    const char *wrapping_key, kmip_options options, kmip_error *error";
+
+/// The C of the guide is C the header accepts: every block of every
+/// document is compiled, so that none can show a function that does not
+/// exist or a field that was renamed.
 ///
 /// A block that declares functions is compiled as it is; any other is the
-/// body of a function that has what the guide takes as given: a client, an
-/// identifier, options and a place for an error.
+/// body of a function that has what the guide takes as given ([`GIVEN`]).
+/// The blocks of a document are one file: a name is declared once in it.
 #[test]
 fn the_examples_of_the_guide_compile() {
     let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let guide = fs::read_to_string(crate_dir.join("../../docs/c-abi.md")).unwrap();
-    let mut source =
-        String::from("#include <stdio.h>\n#include <string.h>\n#include \"kmipkit.h\"\n\n");
-    let mut blocks = 0;
-    for block in guide.split("```c\n").skip(1) {
-        let block = block.split("```").next().unwrap();
-        blocks += 1;
-        // A function, not a constant: `static const ... = ...;` is a statement.
-        let declares = |line: &str| line.starts_with("static ") && !line.contains('=');
-        if block.lines().any(declares) {
-            source.push_str(block);
-        } else {
-            source.push_str(&format!(
-                "static void block_{blocks}(kmip_client *client, const char *id, \
-                 kmip_options options, kmip_error *error)\n{{\n\
-                 (void)client; (void)id; (void)options; (void)error;\n{{\n{block}}}\n}}\n"
-            ));
-        }
-        source.push('\n');
-    }
-    assert!(blocks >= 10, "the guide has its examples in ```c blocks");
-
     let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join("c-guide");
     fs::create_dir_all(&directory).unwrap();
-    let path = directory.join("guide.c");
-    fs::write(&path, source).unwrap();
-    let output = Command::new(compiler())
-        .args(["-std=c11", "-Wall", "-Wextra", "-Wpedantic", "-Werror"])
-        // The blocks are fragments: nothing calls them.
-        .args([
-            "-Wno-unused-function",
-            "-Wno-unused-variable",
-            "-Wno-unused-but-set-variable",
-            "-fsyntax-only",
-        ])
-        .arg("-I")
-        .arg(crate_dir.join("include"))
-        .arg(&path)
-        .output()
-        .unwrap();
+    let mut fragments = 0;
+    for document in c_documents() {
+        let text = fs::read_to_string(&document).unwrap();
+        let mut source = String::from(
+            "#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n\
+             #include \"kmipkit.h\"\n\n",
+        );
+        let mut any = false;
+        for block in blocks(&text) {
+            // A program shown from its file is built with its file.
+            let from_a_file = block.marker.iter().any(|(kind, _)| kind == "c-example");
+            if block.language != "c" || from_a_file {
+                continue;
+            }
+            any = true;
+            fragments += 1;
+            // Where the block is, for the compiler's messages.
+            source.push_str(&format!(
+                "#line {} \"{}\"\n",
+                block.line + 1,
+                shown(&document)
+            ));
+            // A function, not a constant: `static const ... = ...;` is a statement.
+            let declares = |line: &str| {
+                (line.starts_with("static ") && !line.contains('='))
+                    || line.starts_with("struct ")
+                    || line.starts_with("#include")
+            };
+            if block.body.lines().any(declares) {
+                source.push_str(&block.body);
+            } else {
+                source.push_str(&format!(
+                    "static void block_{}({GIVEN})\n{{\n\
+                     (void)client; (void)pool; (void)async_pool; (void)id; (void)key; \
+                     (void)private_key; (void)public_key; (void)wrapping_key; (void)options; \
+                     (void)error;\n{{\n#line {} \"{}\"\n{}}}\n}}\n",
+                    block.line,
+                    block.line + 1,
+                    shown(&document),
+                    block.body
+                ));
+            }
+            source.push('\n');
+        }
+        if !any {
+            continue;
+        }
+        let name = shown(&document).replace(['/', '.'], "_");
+        let path = directory.join(format!("{name}.c"));
+        fs::write(&path, source).unwrap();
+        let output = Command::new(compiler())
+            .args(WARNINGS)
+            // The blocks are fragments: nothing calls them.
+            .args([
+                "-Wno-unused-function",
+                "-Wno-unused-variable",
+                "-Wno-unused-but-set-variable",
+                "-fsyntax-only",
+            ])
+            .arg("-I")
+            .arg(crate_dir.join("include"))
+            .arg(&path)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "the C of {} does not compile ({}):\n{}",
+            shown(&document),
+            path.display(),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    assert!(fragments >= 10, "the guide has its examples in ```c blocks");
+}
+
+/// The words between backticks of the documents of the guide.
+fn named_in_the_guide() -> std::collections::HashSet<String> {
+    let mut named = std::collections::HashSet::new();
+    for document in c_documents() {
+        let text = fs::read_to_string(&document).unwrap();
+        for (index, part) in text.split('`').enumerate() {
+            if index % 2 == 1 {
+                named.insert(part.to_string());
+                // `kmip_options.host`, `options.host = ...`
+                for word in part.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')) {
+                    named.insert(word.to_string());
+                }
+            }
+        }
+    }
+    named
+}
+
+/// The guide is complete: it names every function the header declares,
+/// every operation, every status, and every field of the structures a
+/// program fills that are not the request of an operation. What is added to
+/// the ABI and not to the guide fails here.
+#[test]
+fn the_guide_names_everything_the_header_declares() {
+    let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let header = fs::read_to_string(crate_dir.join("include/kmipkit.h")).unwrap();
+    let operations = fs::read_to_string(crate_dir.join("include/kmipkit_operations.h")).unwrap();
+    let named = named_in_the_guide();
+    let mut missing = Vec::new();
+    let is_part = |c: char| c.is_ascii_alphanumeric() || c == '_';
+
+    // The functions: a declaration ends in `name(` at the start of a line
+    // that is not inside a structure.
+    for line in header.lines() {
+        if line.starts_with(' ') || line.starts_with('#') || line.starts_with("typedef") {
+            continue;
+        }
+        let Some(before) = line.split('(').next().filter(|_| line.contains('(')) else {
+            continue;
+        };
+        let name: String = before
+            .chars()
+            .rev()
+            .take_while(|c| is_part(*c))
+            .collect::<String>()
+            .chars()
+            .rev()
+            .collect();
+        if name.starts_with("kmip_") && !named.contains(&name) {
+            missing.push(name);
+        }
+    }
+    // The types: `typedef struct kmip_item kmip_item;`, `} kmip_bytes;`,
+    // `typedef void (*kmip_trace_function)(...)`.
+    for line in header.lines() {
+        let name = if let Some(function) = line.strip_prefix("typedef ")
+            && let Some((_, rest)) = function.split_once("(*")
+        {
+            rest.split(')').next().unwrap_or("")
+        } else if line.starts_with("typedef ") && line.ends_with(';') {
+            line.trim_end_matches(';').rsplit(' ').next().unwrap_or("")
+        } else if let Some(name) = line.strip_prefix("} ") {
+            name.trim_end_matches(';')
+        } else {
+            continue;
+        };
+        if !name.ends_with("_list") && !named.contains(name) {
+            missing.push(name.to_string());
+        }
+    }
+    // The statuses, and every other constant the header itself defines.
+    for line in header.lines() {
+        let Some(name) = line.strip_prefix("#define KMIP_") else {
+            continue;
+        };
+        let name = format!("KMIP_{}", name.split([' ', '(']).next().unwrap_or(""));
+        if !name.ends_with("_INIT") && !named.contains(&name) {
+            missing.push(name);
+        }
+    }
+    // The fields of the structures of the header.
+    let mut structure: Option<Vec<String>> = None;
+    for line in header.lines() {
+        if line.starts_with("typedef struct ") && line.ends_with('{') {
+            structure = Some(Vec::new());
+        } else if let Some(name) = line.strip_prefix("} ") {
+            let name = name.trim_end_matches(';');
+            for field in structure.take().unwrap_or_default() {
+                // `size` is the _INIT macro's; the lists are all alike.
+                if field != "size" && !name.ends_with("_list") && !named.contains(&field) {
+                    missing.push(format!("{name}.{field}"));
+                }
+            }
+        } else if let Some(fields) = &mut structure
+            && line.ends_with(';')
+        {
+            // `uint32_t (*on_put)(void *, ...);` or `const char *host;`
+            let declared = line.split(")(").next().unwrap_or(line);
+            let name: String = declared
+                .trim_end_matches(';')
+                .chars()
+                .rev()
+                .take_while(|c| is_part(*c))
+                .collect::<String>()
+                .chars()
+                .rev()
+                .collect();
+            fields.push(name);
+        }
+    }
+    // The operations: one function each.
+    for line in operations.lines() {
+        if let Some(rest) = line.strip_prefix("static inline kmip_status ")
+            && rest.contains("(kmip_client *client")
+        {
+            let name = rest.split('(').next().unwrap_or("").to_string();
+            if !named.contains(&name) {
+                missing.push(name);
+            }
+        }
+    }
     assert!(
-        output.status.success(),
-        "the C of docs/c-abi.md does not compile ({}):\n{}",
-        path.display(),
-        String::from_utf8_lossy(&output.stderr)
+        missing.is_empty(),
+        "the guide of the C ABI (docs/c-abi.md, docs/c/) does not name: {}",
+        missing.join(", ")
     );
 }
 
@@ -237,49 +684,273 @@ int main(void)
     assert!(refused.is_err(), "the asynchronous pool is still declared");
 }
 
+/// The servers of the tests and the files a C program is told of them with.
+struct Ground {
+    /// The server of KMIP 2.1 over TLS.
+    server: servers::Server,
+    /// The one that also speaks KMIP 3.0, over HTTPS.
+    https_port: u16,
+    certificates: Certificates,
+    directory: PathBuf,
+}
+
+impl Ground {
+    /// Starts the servers and writes the certificates in a directory of
+    /// the tests called `name`.
+    fn new(name: &str) -> Ground {
+        let certificates = Certificates::new();
+        let server = servers::serve(&certificates, 0);
+        let (https_port, _requests) =
+            servers::serve_https(&certificates, servers::Reply::KeepAlive);
+        let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+        fs::create_dir_all(&directory).unwrap();
+        let write = |name: &str, contents: Vec<u8>| {
+            fs::write(directory.join(name), contents).unwrap();
+        };
+        write("ca.pem", certificates.authority.certificate_pem());
+        write("client.pem", certificates.client.certificate_pem());
+        write("client.key", certificates.client.key_pem());
+        write("server.pem", certificates.server.certificate_pem());
+        write("server.key", certificates.server.key_pem());
+        Ground {
+            server,
+            https_port,
+            certificates,
+            directory,
+        }
+    }
+
+    fn file(&self, name: &str) -> PathBuf {
+        self.directory.join(name)
+    }
+
+    /// How many objects the server holds: none, after a program that
+    /// destroyed what it created.
+    fn stored(&self) -> usize {
+        self.server.state.lock().unwrap().stored()
+    }
+
+    /// Compiles `tests/c/<name>.c` and runs it with the environment
+    /// `abi.c` documents. A leak is a failure too, where the sanitizer can
+    /// see them.
+    fn run_test_program(&self, name: &str) -> String {
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/c/{name}.c"));
+        let program = self.directory.join(name);
+        compile(&source, &program, &[]);
+        let output = Command::new(&program)
+            .env("KMIP_TEST_PORT", self.server.port.to_string())
+            .env("KMIP_TEST_HTTPS_PORT", self.https_port.to_string())
+            .env("KMIP_TEST_CA", self.file("ca.pem"))
+            .env("KMIP_TEST_CERT", self.file("client.pem"))
+            .env("KMIP_TEST_KEY", self.file("client.key"))
+            .env("KMIP_TEST_SERVER_CERT", self.file("server.pem"))
+            .env("KMIP_TEST_SERVER_KEY", self.file("server.key"))
+            .env("ASAN_OPTIONS", leak_detection())
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{name}.c failed ({}):\n{}{}",
+            output.status,
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap()
+    }
+
+    /// Compiles an example as its Makefile does, with the sanitizers too.
+    fn example(&self, name: &str) -> PathBuf {
+        let source = root().join(format!("crates/kmipkit-ffi/examples/{name}.c"));
+        let program = self.directory.join(name);
+        compile(&source, &program, &["-Wsign-conversion"]);
+        program
+    }
+
+    /// Runs an example against the server, as its README says to, and
+    /// gives what it printed.
+    fn run_example(&self, name: &str) -> String {
+        let output = Command::new(self.example(name))
+            .env("KMIP_HOST", "localhost")
+            .env("KMIP_PORT", self.server.port.to_string())
+            .env("KMIP_CA", self.file("ca.pem"))
+            .env("KMIP_CERT", self.file("client.pem"))
+            .env("KMIP_KEY", self.file("client.key"))
+            .env_remove("KMIP_TRACE")
+            .env("ASAN_OPTIONS", leak_detection())
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{name}.c failed ({}):\n{}{}",
+            output.status,
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap()
+    }
+
+    /// Runs the listener of the examples, sends it a *Put* and a *Notify*
+    /// as a server would, and gives what it printed.
+    fn run_listener(&self) -> String {
+        // A port that is free now; the listener says the one it has.
+        let port = TcpListener::bind("127.0.0.1:0")
+            .and_then(|socket| socket.local_addr())
+            .unwrap()
+            .port();
+        let mut listener = Command::new(self.example("listener"))
+            .env("KMIP_LISTEN", format!("127.0.0.1:{port}"))
+            // The certificate of the tests that is for `localhost`.
+            .env("KMIP_CERT", self.file("server.pem"))
+            .env("KMIP_KEY", self.file("server.key"))
+            .env("KMIP_CA", self.file("ca.pem"))
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut lines = BufReader::new(listener.stdout.take().unwrap()).lines();
+        let mut printed = String::new();
+        let mut next = |printed: &mut String| {
+            let line = lines.next().expect("the listener says more").unwrap();
+            printed.push_str(&line);
+            printed.push('\n');
+            line
+        };
+        assert!(next(&mut printed).starts_with("listening on "));
+
+        // The server's side: this library's own client, which is what a
+        // server that sends requests is for as long as it does.
+        let mut server = Client::builder("localhost")
+            .port(port)
+            .tls(self.certificates.config())
+            .version(Version::V2_1)
+            .connect()
+            .unwrap();
+        server
+            .send(&PutRequest {
+                unique_identifier: "key-1".into(),
+                put_function: PutFunction::New.into(),
+                replaced_unique_identifier: None,
+                object: ManagedObject::SymmetricKey(KeyBlock::raw(
+                    vec![7; 32],
+                    CryptographicAlgorithm::Aes,
+                    256,
+                )),
+                attributes: None,
+            })
+            .unwrap();
+        server
+            .send(&NotifyRequest {
+                unique_identifier: "key-1".into(),
+                attributes: Some(vec![Attribute::CryptographicLength(256)]),
+                deleted_attributes: vec![Tag::Name.into()],
+            })
+            .unwrap();
+        drop(server);
+        while !next(&mut printed).starts_with("the connection ended") {}
+        // It listens until it is stopped.
+        listener.kill().unwrap();
+        listener.wait().unwrap();
+        printed
+    }
+}
+
+/// `text` with every number of four digits or more (a port, the number of
+/// a process) as `#`: what differs from one run to the next.
+fn without_numbers(text: &str) -> String {
+    let mut out = String::new();
+    let mut digits = String::new();
+    for c in text.chars().chain(['\n']) {
+        if c.is_ascii_digit() {
+            digits.push(c);
+            continue;
+        }
+        out.push_str(if digits.len() >= 4 { "#" } else { &digits });
+        digits.clear();
+        out.push(c);
+    }
+    out.pop();
+    out
+}
+
 #[test]
 fn the_abi_works_from_a_c_program() {
-    let certificates = Certificates::new();
-    let server = servers::serve(&certificates, 0);
-    // The one that also speaks KMIP 3.0.
-    let (https_port, _requests) = servers::serve_https(&certificates, servers::Reply::KeepAlive);
-
-    let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join("c-abi");
-    fs::create_dir_all(&directory).unwrap();
-    let write = |name: &str, contents: Vec<u8>| {
-        let path = directory.join(name);
-        fs::write(&path, contents).unwrap();
-        path
-    };
-    let ca = write("ca.pem", certificates.authority.certificate_pem());
-    let certificate = write("client.pem", certificates.client.certificate_pem());
-    let key = write("client.key", certificates.client.key_pem());
-    let server_certificate = write("server.pem", certificates.server.certificate_pem());
-    let server_key = write("server.key", certificates.server.key_pem());
-
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/c/abi.c");
-    let program = directory.join("abi");
-    compile(&source, &program);
-
-    let output = Command::new(&program)
-        .env("KMIP_TEST_PORT", server.port.to_string())
-        .env("KMIP_TEST_HTTPS_PORT", https_port.to_string())
-        .env("KMIP_TEST_CA", ca)
-        .env("KMIP_TEST_CERT", certificate)
-        .env("KMIP_TEST_KEY", key)
-        .env("KMIP_TEST_SERVER_CERT", server_certificate)
-        .env("KMIP_TEST_SERVER_KEY", server_key)
-        // Leaks are failures too, where the sanitizer can see them.
-        .env("ASAN_OPTIONS", leak_detection())
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "abi.c failed ({}):\n{}{}",
-        output.status,
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
+    let ground = Ground::new("c-abi");
+    ground.run_test_program("abi");
     // Everything the program created it destroyed.
-    assert_eq!(server.state.lock().unwrap().stored(), 0);
+    assert_eq!(ground.stored(), 0);
+}
+
+/// What the guide shows running, runs, and prints what the guide says it
+/// prints (the ```` ```text ```` blocks after `<!-- c-output: name -->`).
+///
+/// - `tests/c/guide.c`: its parts are what the guide shows of memory, of
+///   errors and of everything else it can show against the server of the
+///   tests ([`the_c_shown_is_the_c_of_the_files`]). Under the sanitizers:
+///   what the guide says can be freed, is; what it says lives, lives; and
+///   nothing leaks. `guide#name` is what its part `name` printed.
+/// - The examples that need no more than the server of the tests has
+///   (*Create*, *Get*, *Destroy*, *Discover Versions*): `quickstart`, the
+///   first request of the guide, and `batch`.
+/// - `listener`, which is sent a *Put* and a *Notify* by this library's
+///   own client.
+#[test]
+fn the_programs_run_and_print_what_the_guide_shows() {
+    let ground = Ground::new("c-guide-run");
+    let guide = ground.run_test_program("guide");
+    assert_eq!(ground.stored(), 0, "guide.c left objects behind");
+
+    let printed = |name: &str| {
+        // A server of its own for each: the first object of each is `fake-1`.
+        let ground = Ground::new(&format!("c-example-{name}"));
+        let printed = if name == "listener" {
+            ground.run_listener()
+        } else {
+            ground.run_example(name)
+        };
+        assert_eq!(ground.stored(), 0, "{name} left objects behind");
+        printed
+    };
+    let programs = ["quickstart", "batch", "listener"].map(|name| (name, printed(name)));
+    let count = keep_blocks(
+        "c-output",
+        "text",
+        &|name| match name.split_once('#') {
+            Some(("guide", part)) => part_of(&guide, part),
+            _ => programs
+                .iter()
+                .find(|(program, _)| *program == name)
+                .map(|(_, printed)| printed.clone()),
+        },
+        &|said, real| without_numbers(said) == without_numbers(real),
+    );
+    assert!(count >= 3, "the guide shows what the examples print");
+}
+
+#[test]
+fn the_parts_of_a_document_are_found() {
+    let text = "a\n<!-- c-example: x/y.c#part -->\n```c\nold();\n```\n\
+                b\n  ```c\n  int a;\n  ```\n<!-- c-output: y -->\n```text\n1\n```\n";
+    let found = blocks(text);
+    assert_eq!(found.len(), 3);
+    assert_eq!(
+        found[0].marker,
+        Some(("c-example".into(), "x/y.c#part".into()))
+    );
+    assert_eq!(
+        (found[1].language.as_str(), found[1].body.as_str()),
+        ("c", "int a;\n")
+    );
+    assert_eq!(found[1].marker, None);
+    assert_eq!(found[2].marker, Some(("c-output".into(), "y".into())));
+    let written = with_bodies(text, "c-example", &|_| Some("new();\n".to_string()));
+    assert_eq!(written, text.replace("old();", "new();"));
+    assert_eq!(with_bodies(text, "c-example", &|_| None), text);
+    assert_eq!(
+        part_of("[a]\n1\n[b]\n2\n3\n", "b").as_deref(),
+        Some("2\n3\n")
+    );
+    assert_eq!(part_of("[a]\n1\n", "b"), None);
+    assert_eq!(
+        without_numbers("port 40312, 32 bytes, KMIP 2.1, pid 12345"),
+        "port #, 32 bytes, KMIP 2.1, pid #"
+    );
 }

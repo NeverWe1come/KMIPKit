@@ -1,8 +1,13 @@
 /*
  * KMIPKit for C: a client of the Key Management Interoperability Protocol
  * (KMIP 2.0, 2.1 and 3.0), every operation, over TLS or HTTPS, in TTLV, JSON
- * or XML. The guide is docs/c-abi.md; the examples are in
- * crates/kmipkit-ffi/examples.
+ * or XML.
+ *
+ * This header is the reference: every function, structure and field is
+ * documented here. The guide is docs/c-abi.md with the pages of docs/c
+ * (docs/c/memory.md is the one about who frees what); the examples are in
+ * crates/kmipkit-ffi/examples, and quickstart.c there is a whole first
+ * program.
  *
  * THE SHAPE
  *
@@ -10,13 +15,17 @@
  *   &error). The request is a structure the caller fills; the response is a
  *   structure the library fills.
  *
+ *       kmip_error *error = NULL;
  *       kmip_get_request request = KMIP_GET_REQUEST_INIT;
- *       kmip_get_response response;
+ *       kmip_get_response response = {0};
  *       request.unique_identifier.text = "a-key";
  *       if (kmip_get(client, &request, &response, &error) == KMIP_STATUS_OK) {
  *           ... response.object ...
- *           kmip_response_free(&response);
+ *       } else {
+ *           ... kmip_error_message(error) ...
  *       }
+ *       kmip_response_free(&response);
+ *       kmip_error_free(error);
  *
  *   A handle only where a structure cannot do: a connection (kmip_client), a
  *   pool of them (kmip_pool), a list of attributes (kmip_attributes), a batch
@@ -33,13 +42,18 @@
  *
  *   What the caller gives is only read during the call. Nothing given is
  *   kept, except where a function says it takes ownership (kmip_item_add,
- *   kmip_attributes_add_item) and the functions of a trace, a transport or a
- *   handler, which must stay valid as long as what uses them.
+ *   kmip_attributes_add_item, kmip_attributes_add_raw) and the functions of
+ *   a trace, a completion, a transport or a handler, which must stay valid,
+ *   with the `user` given with them, as long as what uses them.
  *
  *   What the library gives belongs to an object the caller frees:
- *     - the fields of a response, to the response: kmip_response_free;
+ *     - the fields of a response, to the response: kmip_response_free. A
+ *       response starts at zero ({0}), so that freeing it is right whether
+ *       the call filled it or not;
  *     - a kmip_buffer: kmip_buffer_free; a char *: kmip_string_free;
  *     - a const pointer returned by a getter, to the object it was got from.
+ *   What a function of the caller is called with (an event, a response, an
+ *   error, a request of a server) is lent: it lives only during that call.
  *   Every _free accepts null. Secrets are erased when freed.
  *
  *   Text is UTF-8 and ends with a zero byte. Times are in milliseconds
@@ -53,10 +67,16 @@
  *   to free with kmip_error_free. Nothing is written to the other outputs of
  *   a call that fails.
  *
+ *   The place for the error starts null. It is written only when a call
+ *   fails, over whatever was there: an error is freed before its place is
+ *   given to another call.
+ *
  * THREADS
  *
  *   A client, a batch, a connection and the items and lists of attributes
- *   are for one thread at a time. A pool and a listener can be shared.
+ *   are for one thread at a time. A pool, an asynchronous pool and a
+ *   listener can be shared. There is no global state: nothing to initialise
+ *   and nothing to clean up at the end.
  *
  * This file is generated from the Rust source of crates/kmipkit-ffi by
  * `cargo xtask ffi`: it is always what the library exports.
@@ -168,12 +188,17 @@ typedef struct kmip_owner kmip_owner;
 typedef struct kmip_error kmip_error;
 
 /**
- * An item. C only sees pointers to it.
+ * An item of a message: a value with its tag, or a structure of items.
+ * One the caller made (`kmip_item_structure` and the like,
+ * `kmip_item_clone`, `kmip_item_decode`) is freed with `kmip_item_free`;
+ * one got from another object belongs to that object.
  */
 typedef struct kmip_item kmip_item;
 
 /**
- * A list of attributes. C only sees pointers to it.
+ * A list of attributes. One the caller made (`kmip_attributes_new`) is
+ * freed with `kmip_attributes_free`; the one of a response belongs to the
+ * response.
  */
 typedef struct kmip_attributes kmip_attributes;
 
@@ -751,7 +776,7 @@ typedef struct kmip_naming {
 #endif
 
 /**
- * `kmip_item_encode` with the names said by `naming` (null: those of the
+ * `kmip_item_encode` with the names said by `names` (null: those of the
  * specification only), which TTLV does not use.
  */
 kmip_status kmip_item_encode_naming(
@@ -762,7 +787,7 @@ kmip_status kmip_item_encode_naming(
     kmip_error **error);
 
 /**
- * `kmip_item_decode` with the names said by `naming` (null: those of the
+ * `kmip_item_decode` with the names said by `names` (null: those of the
  * specification only), which TTLV does not use.
  */
 kmip_status kmip_item_decode_naming(
@@ -1052,8 +1077,12 @@ typedef struct kmip_event {
 } kmip_event;
 
 /**
- * The trace function: called by the thread that uses the client, with an
- * event that lives only during the call.
+ * The trace function: called with the `trace_user` given with it and an
+ * event that lives only during the call, by the thread that uses the
+ * client. The clients of a pool each call it, perhaps at the same time;
+ * those of an asynchronous pool call it on the thread of the pool. The
+ * function and its `user` must stay valid as long as the client or the
+ * pool they were given to.
  */
 typedef void (*kmip_trace_function)(void *, const kmip_event *);
 
@@ -1144,26 +1173,26 @@ typedef struct kmip_options {
      */
     kmip_u32_list versions;
     /**
-     * How long to wait for an answer, in milliseconds. 0: the default;
-     * negative: for ever.
+     * How long to wait for each read and each write, in milliseconds.
+     * 0: the default, 30 seconds; negative: for ever.
      */
     int64_t timeout_ms;
     /**
-     * How long to wait for the connection. 0: the default; negative: for
-     * ever.
+     * How long to wait for the connection to open, in milliseconds. 0: the
+     * default, as long as `timeout_ms` says; negative: for ever.
      */
     int64_t connect_timeout_ms;
     /**
-     * The largest message accepted, in bytes. 0: the default.
+     * The largest message accepted, in bytes. 0: the default, 16 MiB.
      */
     size_t max_message_size;
     /**
-     * The deepest nesting accepted. 0: the default.
+     * The deepest nesting accepted. 0: the default, 64 levels.
      */
     size_t max_depth;
     /**
      * How long a pool makes a caller wait for a connection, in
-     * milliseconds. 0: the default; negative: for ever.
+     * milliseconds. 0, the default, or negative: for as long as it takes.
      */
     int64_t pool_wait_ms;
     /**
@@ -1700,10 +1729,12 @@ void kmip_batch_results_free(kmip_batch_results *results);
 #ifndef KMIP_NO_ASYNC
 
 /**
- * Called when a request is answered, on the thread of the pool: `status`
- * says how it went; if it went well `response` points to the response
- * structure of the operation, and if not `error` has the details. Both
- * live only during the call: what is to be kept is copied.
+ * Called when a request is answered, on the thread of the pool, with the
+ * `user` given with the request: `status` says how it went; if it went
+ * well `response` points to the response structure of the operation, and
+ * if not `error` has the details. Both live only during the call: what is
+ * to be kept is copied (`kmip_error_clone` for the error), and nothing is
+ * freed. `user` must stay valid until the function has been called.
  */
 typedef void (*kmip_completion)(void *, kmip_status, const void *, const kmip_error *);
 
@@ -1967,15 +1998,15 @@ typedef struct kmip_listener_options {
     const char *https_path;
     /**
      * How long to wait for a server to speak, in milliseconds. 0: the
-     * default; negative: for ever.
+     * default, 30 seconds; negative: for ever.
      */
     int64_t timeout_ms;
     /**
-     * The largest message accepted, in bytes. 0: the default.
+     * The largest message accepted, in bytes. 0: the default, 16 MiB.
      */
     size_t max_message_size;
     /**
-     * The deepest nesting accepted. 0: the default.
+     * The deepest nesting accepted. 0: the default, 64 levels.
      */
     size_t max_depth;
 } kmip_listener_options;

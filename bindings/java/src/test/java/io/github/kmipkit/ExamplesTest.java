@@ -4,50 +4,191 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.kmipkit.spec.CryptographicAlgorithm;
+import io.github.kmipkit.spec.KeyFormatType;
+import io.github.kmipkit.spec.PutFunction;
+import io.github.kmipkit.spec.State;
+import io.github.kmipkit.spec.Tag;
+import java.io.BufferedReader;
+import java.io.File;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.io.StringWriter;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import javax.tools.DiagnosticCollector;
 import javax.tools.JavaCompiler;
 import javax.tools.JavaFileObject;
 import javax.tools.StandardJavaFileManager;
 import javax.tools.ToolProvider;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 /**
- * The examples (bindings/java/examples) are Java this binding accepts: every
- * one is compiled, with every warning an error, so that none can show a
- * method that does not exist or a field that was renamed.
+ * The examples (bindings/java/examples) are Java this binding accepts, and
+ * do what the guide says they do.
+ *
+ * <ul>
+ *   <li>Every one is compiled, with every warning an error, so that none can
+ *       show a method that does not exist or a field that was renamed.
+ *   <li>Every one is in the table of their README, and nothing else is.
+ *   <li>The ones the fake server of the tests can answer are run against it,
+ *       each in a Java of its own as a reader would run it, and print what
+ *       the guide shows after {@code <!-- output: Name -->}: the quickstart,
+ *       the batch and the listener.
+ * </ul>
  */
 class ExamplesTest {
-    @Test
-    void theExamplesCompile() throws IOException {
-        Path examples = TestServer.repository().resolve("bindings/java/examples");
-        List<Path> sources;
-        try (Stream<Path> files = Files.list(examples)) {
+    private static final String EXAMPLES = "bindings/java/examples";
+
+    private static List<Path> sources;
+    private static Path classes;
+
+    @BeforeAll
+    static void compile() throws IOException {
+        try (Stream<Path> files = Files.list(TestServer.repository().resolve(EXAMPLES))) {
             sources = files.filter(path -> path.toString().endsWith(".java")).sorted().toList();
         }
-        // Common.java and the nine examples.
-        assertEquals(10, sources.size(), sources::toString);
-
         JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
         assertNotNull(compiler, "the tests run on a JDK");
-        Path output = Files.createTempDirectory("kmipkit-examples");
+        classes = Files.createTempDirectory("kmipkit-examples");
         DiagnosticCollector<JavaFileObject> diagnostics = new DiagnosticCollector<>();
         StringWriter messages = new StringWriter();
         try (StandardJavaFileManager files = compiler.getStandardFileManager(diagnostics, null, null)) {
             List<String> options = List.of(
                 "-Xlint:all", "-Werror",
                 "-classpath", System.getProperty("java.class.path"),
-                "-d", output.toString());
+                "-d", classes.toString());
             boolean compiled = compiler.getTask(messages, files, diagnostics, options, null,
                 files.getJavaFileObjectsFromPaths(sources)).call();
             StringBuilder report = new StringBuilder(messages.toString());
             diagnostics.getDiagnostics().forEach(diagnostic -> report.append(diagnostic).append('\n'));
             assertTrue(compiled, () -> "the examples do not compile:\n" + report);
+        }
+    }
+
+    @Test
+    void theExamplesCompile() {
+        // Common.java and the twelve examples: the same twelve as in Rust and C.
+        assertEquals(13, sources.size(), sources::toString);
+    }
+
+    @Test
+    void theReadmeListsEveryExample() throws IOException {
+        String readme = Docs.read(EXAMPLES + "/README.md");
+        List<String> listed = new ArrayList<>();
+        java.util.regex.Matcher row = java.util.regex.Pattern
+            .compile("(?m)^\\| \\[`(\\w+\\.java)`\\]\\(\\1\\) \\|").matcher(readme);
+        while (row.find()) {
+            listed.add(row.group(1));
+        }
+        List<String> examples = sources.stream().map(path -> path.getFileName().toString())
+            .filter(name -> !name.equals("Common.java")).toList();
+        assertEquals(examples, listed.stream().sorted().toList(), "the table of " + EXAMPLES + "/README.md");
+    }
+
+    /** The command that runs an example as a reader would, in a Java of its own. */
+    private static ProcessBuilder java(String example, Map<String, String> variables) {
+        List<String> command = new ArrayList<>();
+        command.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
+        command.add("--enable-native-access=ALL-UNNAMED");
+        String library = System.getProperty(Library.PROPERTY);
+        if (library != null) {
+            command.add("-D" + Library.PROPERTY + "=" + library);
+        }
+        command.add("-classpath");
+        command.add(System.getProperty("java.class.path") + File.pathSeparator + classes);
+        command.add(example);
+        ProcessBuilder builder = new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.INHERIT);
+        builder.environment().keySet().removeIf(name -> name.startsWith("KMIP_"));
+        builder.environment().putAll(variables);
+        return builder;
+    }
+
+    private static Map<String, String> server(TestServer server) {
+        return Map.of(
+            "KMIP_HOST", "localhost",
+            "KMIP_PORT", String.valueOf(server.port),
+            "KMIP_CA", server.file("ca.pem").toString(),
+            "KMIP_CERT", server.file("client.pem").toString(),
+            "KMIP_KEY", server.file("client.key").toString());
+    }
+
+    /**
+     * What differs from one run to the next made the same: the identifiers
+     * the fake server gives and the ports the system does.
+     */
+    private static String steady(String output) {
+        return output.replaceAll("fake-\\d+", "fake-N").replaceAll("127\\.0\\.0\\.1:\\d+", "127.0.0.1:PORT");
+    }
+
+    private static void runsAsShown(String example, String page) throws IOException, InterruptedException {
+        Process process = java(example, server(TestServer.get())).start();
+        String output;
+        try (BufferedReader out = new BufferedReader(
+                new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
+            output = String.join("\n", out.lines().toList()) + "\n";
+        }
+        assertTrue(process.waitFor(60, TimeUnit.SECONDS), example + " did not end");
+        assertEquals(0, process.exitValue(), example + " failed:\n" + output);
+        Docs.Block shown = Docs.marked(page, "output", example);
+        assertEquals(steady(shown.text()), steady(output), () -> shown.where() + " is not what " + example + " prints");
+    }
+
+    @Test
+    void theQuickstartPrintsWhatTheGuideShows() throws Exception {
+        runsAsShown("Quickstart", "docs/java.md");
+    }
+
+    @Test
+    void theBatchPrintsWhatTheGuideShows() throws Exception {
+        runsAsShown("BatchExample", "docs/java/batches.md");
+    }
+
+    /** The listener example in a Java of its own; this test plays the server that pushes to it. */
+    @Test
+    void theListenerPrintsWhatTheGuideShows() throws Exception {
+        TestServer test = TestServer.get();
+        Process process = java("ListenerExample", Map.of(
+            "KMIP_LISTEN", "127.0.0.1:0",
+            "KMIP_CERT", test.file("server.pem").toString(),
+            "KMIP_KEY", test.file("server.key").toString(),
+            "KMIP_CA", test.file("ca.pem").toString())).start();
+        try (BufferedReader out = new BufferedReader(
+                new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
+            List<String> lines = new ArrayList<>();
+            String listening = out.readLine();
+            assertNotNull(listening, "the listener printed nothing");
+            lines.add(listening);
+            int port = Integer.parseInt(listening.substring(listening.lastIndexOf(':') + 1));
+
+            Item key = Item.structure(Tag.SYMMETRIC_KEY,
+                Item.structure(Tag.KEY_BLOCK,
+                    Item.enumeration(Tag.KEY_FORMAT_TYPE, KeyFormatType.RAW),
+                    Item.structure(Tag.KEY_VALUE, Item.bytes(Tag.KEY_MATERIAL, new byte[32])),
+                    Item.enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES),
+                    Item.integer(Tag.CRYPTOGRAPHIC_LENGTH, 256)));
+            try (Client server = Client.connect(test.options().port(port).versions(KmipVersion.V2_1))) {
+                server.put(new PutRequest().uniqueIdentifier("key-1").putFunction(PutFunction.NEW).object(key));
+                server.notify(new NotifyRequest().uniqueIdentifier("key-1")
+                    .attributes(new Attributes().addEnumeration(Tag.STATE, State.ACTIVE)));
+            }
+            // What it prints for one server that came and went: four lines more.
+            for (int line = 0; line < 4; line++) {
+                lines.add(out.readLine());
+            }
+            Docs.Block shown = Docs.marked("docs/java/server-requests.md", "output", "ListenerExample");
+            assertEquals(steady(shown.text()), steady(String.join("\n", lines) + "\n"),
+                () -> shown.where() + " is not what ListenerExample prints");
+        } finally {
+            process.destroy();
+            process.waitFor(30, TimeUnit.SECONDS);
         }
     }
 }

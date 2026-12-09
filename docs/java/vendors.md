@@ -1,0 +1,108 @@
+# Vendor extensions
+
+Part of the [Java guide](../java.md). KMIP lets a vendor add tags and
+enumeration values of its own. A program that uses only what KMIP defines
+needs nothing of this page. [vendors.md](../vendors.md) has the rules, which
+are the same in every language, and
+[what is included](../vendors.md#what-is-included): today, the tables of one
+product, Cosmian KMS. This page is how Java spells it.
+
+| In Java | What it is |
+|---|---|
+| `io.github.kmipkit.vendors.Cosmian` | The product's tags and values, as `int` constants, and its name (`Cosmian.PRODUCT`). Generated from the same tables as the library's. |
+| `Vendor.of(Cosmian.PRODUCT)`, `Vendor.of(Cosmian.PRODUCT, 5, 30, 0)` | "The server is this product", in any version or in that one. |
+| `ClientOptions.vendor(vendor)`, `client.addVendor(vendor)` | Tells a client. |
+| `Attributes.addItem(item)` | A vendor's attribute, sent among the others. |
+| `Call.extension(item)` | A vendor's field of a request, sent after the request's own. |
+| `response.extensions()` | The vendor's fields of a response, as items. |
+| `Kmip.vendorTag`, `Kmip.vendorValue`, `Kmip.vendorProducts()` | The same numbers found by name, at run time. |
+| `Naming` | Reading and writing an item in JSON or XML with a vendor's names. |
+
+## Sending
+
+Because the constants of the binding are `int`, a vendor's value goes where
+the standard one would, with nothing to convert:
+
+```java
+// A value the vendor adds to an enumeration of KMIP.
+Attributes covercrypt = new Attributes()
+    .addEnumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, Cosmian.CRYPTOGRAPHIC_ALGORITHM_COVERCRYPT);
+
+// An attribute with a tag of the vendor: a structure, built as an item.
+Item subject = Item.structure(Cosmian.TAG_CERTIFICATE_ATTRIBUTES,
+    Item.text(Tag.CERTIFICATE_SUBJECT_CN, "service.example.com"));
+CertifyRequest request = new CertifyRequest()
+    .uniqueIdentifier(publicKey)
+    .attributes(new Attributes().addItem(subject));
+```
+
+The names of the constants say whose they are: a tag is `TAG_...`, and a
+value starts with the name of the standard enumeration it extends
+(`CRYPTOGRAPHIC_ALGORITHM_...`, `KEY_FORMAT_TYPE_...`).
+[`Certificate.java`](../../bindings/java/examples/Certificate.java) is a
+whole program that sends a vendor's attribute (`KMIP_VENDOR=cosmian`).
+
+## Telling the client which product the server is
+
+A client that is told checks what the product's version has before
+sending, and reads the product's names in JSON and XML (writing them is
+[a setting of its own](#json-and-xml))
+([the version of the product](../vendors.md#the-version-of-the-product)):
+
+```java
+static Client toCosmian(ClientOptions options) {
+    return Client.connect(options.vendor(Vendor.of(Cosmian.PRODUCT, 5, 30, 0)));
+}
+```
+
+`Vendor.of("cosmian")` works too: a product is found by its full name or by
+its first word. A product the library has no tables for is a
+`KmipException` of the kind `INVALID_ARGUMENT` when the client is made.
+
+## Receiving
+
+Nothing is interpreted until the program asks. A vendor's attribute arrives
+among the others, as the item it is; a vendor's field of a response is in
+`response.extensions()`:
+
+```java
+Attributes read = client.getAttributes(new GetAttributesRequest().uniqueIdentifier(key)).attributes();
+Item fromVendor = read.first(Cosmian.TAG_CERTIFICATE_ATTRIBUTES);
+if (fromVendor != null) {
+    System.out.println(fromVendor.describe());
+}
+```
+
+## Names at run time
+
+```java
+System.out.println(Kmip.vendorProducts());                                    // [Cosmian KMS]
+int tag = Kmip.vendorTag(Cosmian.PRODUCT, "CertificateAttributes");           // Cosmian.TAG_CERTIFICATE_ATTRIBUTES
+int value = Kmip.vendorValue(Cosmian.PRODUCT, Tag.RECOMMENDED_CURVE, "CURVEED25519");   // Cosmian.RECOMMENDED_CURVE_CURVE_ED25519
+```
+
+The names are the ones the product writes in JSON and XML
+([the tables](../vendors.md#the-tables)), not the names of the constants.
+Both return 0 for a name the product does not have.
+
+## JSON and XML
+
+In JSON and XML a vendor's items are written in hexadecimal unless told
+otherwise, since KMIP gives them no names
+([JSON and XML](../vendors.md#json-and-xml)). For a connection that is
+`ClientOptions.extensionNames(ExtensionNames.BY_NAME)`; for an item encoded
+by hand it is a `Naming`:
+
+```java
+Item item = Item.structure(Cosmian.TAG_CERTIFICATE_ATTRIBUTES,
+    Item.text(Tag.CERTIFICATE_SUBJECT_CN, "a name"));
+Naming cosmian = new Naming().vendor(Cosmian.PRODUCT).vendorNames(true);
+byte[] json = item.encode(Encoding.JSON, cosmian);
+Item back = Item.decode(Encoding.JSON, json, cosmian);
+```
+
+## Limits
+
+Those of [vendors.md](../vendors.md#limits). In Java, also: the constants
+of a vendor are plain `int`s, so the compiler does not stop a program from
+giving one vendor's value to a server of another, as the Rust types do.
