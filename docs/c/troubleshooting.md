@@ -36,6 +36,7 @@ hint is often the answer ([what an error says](errors.md#what-an-error-says)).
 | `KMIP_STATUS_SERVER`: *Operation Not Supported*, *Item Not Found*, *Permission Denied* | [The server refuses](#the-server-refuses) |
 | `KMIP_STATUS_INVALID_RESPONSE` | [The server answers something the library does not read](#the-server-answers-something-the-library-does-not-read) |
 | `KMIP_STATUS_POOL_TIMEOUT` | [The pool has no free connection](#the-pool-has-no-free-connection) |
+| A call that does not return, a thread that waits for ever | [A thread waits for ever](#a-thread-waits-for-ever) |
 | A crash, or the sanitizer reports a use after free, a double free or a leak | [The program crashes or leaks](#the-program-crashes-or-leaks) |
 
 ## Building and linking
@@ -393,6 +394,21 @@ nothing was sent: true
 `pool_wait_ms` is 0 by default, which waits for as long as it takes. A
 pool that is always full is too small for the threads that use it, or its
 clients are held for longer than one unit of work ([pools](pools.md)).
+
+### A thread waits for ever
+
+| What is seen | Why | What to do |
+|---|---|---|
+| A call takes far longer than `timeout_ms` | `timeout_ms` bounds each read and each write, not a whole call; a retry starts the waits again ([blocking and time](safety.md#blocking-and-time)). | A shorter `timeout_ms` and a `kmip_retry` of zero attempts. |
+| A request cannot be stopped | A request in flight cannot be cancelled, with either pool. | Bound it with `timeout_ms`; another thread cannot interrupt it. |
+| `kmip_pool_get` does not return | Every connection is lent, and `pool_wait_ms` is 0: for as long as it takes. | Set `pool_wait_ms`, free clients sooner, or use `kmip_pool_try_get` ([above](#the-pool-has-no-free-connection)). |
+| `kmip_async_pool_free` does not return | It waits until every request given has been answered and its completion has returned. | Bound the requests with `timeout_ms`; never free the pool from a completion ([callbacks](safety.md#callbacks-and-how-long-they-must-live)). |
+| `kmip_listener_accept` does not return | It waits `accept_timeout_ms`, 5 minutes by default, or for ever if negative. | `kmip_listener_close` from another thread ends it within a few milliseconds ([what the listener accepts](server-requests.md#what-the-listener-accepts)). |
+| `kmip_client_serve` returns `KMIP_STATUS_TIMEOUT` | The server sent nothing for as long as `timeout_ms`. | Connect that client with a negative `timeout_ms` ([on the client's own connection](server-requests.md#on-the-clients-own-connection)). |
+
+A debugger (`gdb -p <pid>`, then `thread apply all bt`) shows each
+thread's stack: a thread waiting for the server is in a read of the socket
+under a `kmip_` function.
 
 ## The program crashes or leaks
 

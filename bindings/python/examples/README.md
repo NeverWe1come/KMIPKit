@@ -67,10 +67,16 @@ export KMIP_PROFILE="Cosmian KMS 5.30.0"     # only if the server is Cosmian KMS
 ```
 
 No KMIP server at hand? The test server of the repository answers *Create*,
-*Get*, *Destroy* and *Discover Versions* (and a few operations more:
-[which](../../../docs/testing.md#the-fake-server)), enough for `quickstart.py`,
-`batch.py` and `profiles.py` (its HTTPS port as the second server). It makes its own certificates in the directory given, prints
-`ready <TLS port> <HTTPS port>`, and stops when its standard input closes:
+*Register*, *Get*, *Get Attributes*, *Locate*, *Activate*, *Revoke*,
+*Destroy*, *Add*, *Set*, *Modify* and *Delete Attribute*, *Encrypt* and
+*Decrypt* (a XOR with the key, not a cipher) and *Discover Versions*
+([how](../../../docs/testing.md#the-fake-server)): enough for
+`quickstart.py`, `batch.py`, `pool.py`, `async_pool.py`, `diagnostics.py`
+and `profiles.py` (its HTTPS port as the second server). The others need
+what it does not have (*Query*, *Re-key*, key pairs, *Sign*, AES-GCM, key
+wrapping, certificates). It makes its own certificates in the
+directory given, prints `ready <TLS port> <HTTPS port>`, and stops when its
+standard input closes:
 
 ```bash
 cargo run -p kmipkit-test-server -- /tmp/kmipkit-certs     # leave it running; in another terminal:
@@ -103,9 +109,12 @@ example.
 - A failure raises a `KmipError`: its subclass and `kind` say what kind,
   `result_reason` what the server said, `hint` what may fix it.
 - The attributes of an object are an `Attributes` list. A structure of KMIP
-  that is not a field of a request (*Cryptographic Parameters*, a *Key
-  Wrapping Specification*, a *Revocation Reason*) is built as an `Item`, and
-  what a response holds as an item (a key, a certificate) is read with it.
+  that is not a field of a request goes in as an `Item`: the ones built most
+  from named fields (`CryptographicParameters`, `RevocationReason`, `Name`,
+  the objects of *Register*: [structures](../../../docs/python/requests.md#structures-from-named-fields)),
+  whose `to_item()` gives it, the others (a *Key Wrapping Specification*)
+  built by tag. What a response holds as an item (a key, a certificate) is
+  read with it.
 - Tags, enumeration values and mask bits are always the enumerations of
   `kmipkit.constants`, and a vendor's of `kmipkit.vendors`.
 

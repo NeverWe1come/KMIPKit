@@ -112,8 +112,8 @@ The first release, not yet made. ABI 1. What it has:
   archive of a release: its `kmipkit.pc` adds no rpath, so the program is
   linked with `-Wl,-rpath,<archive>/lib` (docs/c/building.md).
 - The docs: an active key is revoked before it is destroyed because KMIP
-  says so, though not every server checks (Cosmian KMS 5.30.0 destroys
-  it); `timeout_ms` and `connect_timeout_ms` say what each bounds.
+  says so, though a server may not check every time (Cosmian KMS 5.30.0
+  refused it in the verification and accepted it in another run); `timeout_ms` and `connect_timeout_ms` say what each bounds.
 - The shortcuts of the Rust client that fill more than their arguments
   (docs/c/shortcuts.md, decision 0028): `kmip_create_request_set_aes_key`,
   `kmip_create_request_set_symmetric_key`,
@@ -135,6 +135,19 @@ The first release, not yet made. ABI 1. What it has:
   (`the response is not valid KMIP JSON: ...`) names the profile
   (`profile_product` and `profile_version`) and `kmip_send_raw` on a
   connection in TTLV, as the Rust library's does.
+- The hint of a response with an attribute the library cannot read
+  (`KMIP_UNREADABLE_ATTRIBUTES_KEEP`) names the profiles too: a known
+  server's profile sets what it needs. A hint that names an operation of
+  the Rust client names the C function (`kmip_encrypt`, `kmip_sign`).
+- A *Name* given as an item (`kmip_item_name`, or a structure of *Name
+  Value* and *Name Type*) in a field of a request, such as `new_attribute`
+  of *Add Attribute*, is read in the form it was written in and sent in
+  the form of the connection's version, as a *Name* of a
+  `kmip_attributes` already was: a structure on a KMIP 3.0 connection, or
+  a text on a 2.x one, was refused before.
+- The repository is `https://github.com/NeverWe1come/KMIPKit` (the `URL`
+  of `kmipkit.pc`; it was `KMIPKit-Final`), and its history is in SHA-1:
+  cloning it no longer needs Git 2.29.
 - Masks are written by the names of their bits in JSON
   (`"Encrypt|Decrypt"`); they were numbers. `KMIP_MASK_NAMES_NUMBER`, or
   the profile of Cosmian KMS, writes numbers.

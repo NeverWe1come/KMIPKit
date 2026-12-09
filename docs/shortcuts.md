@@ -145,18 +145,23 @@ the structure; each binding's vendors page shows it in its language.
 
 ## Where the shortcuts are tested
 
-Each binding tests every shortcut against the test server of the
-repository and checks that the request it builds is the one the request
-form builds: `ShortcutsTest` in Java, `tests/test_shortcuts.py` in Python,
-`shortcuts_test.go` in Go, and the C tests of `crates/kmipkit-ffi`. The
-test server carries out *Create*, *Register*, *Get*, *Get Attributes*,
-*Locate*, *Activate*, *Revoke*, *Destroy*, *Add*, *Set*, *Modify* and
-*Delete Attribute*, *Encrypt* and *Decrypt* ([testing](testing.md#the-fake-server)),
-and each binding makes a round trip with each of those shortcuts; the
-others (*Create Key Pair*, *Re-key*, *Re-key Key Pair*, *Certify*, *Sign*,
-*Signature Verify*, *MAC*, *MAC Verify*) it reads and refuses as not
-supported, which shows the message went through, and Python makes their
-round trips with a server in memory.
+Each binding checks that the request every shortcut builds is the one the
+request form builds: `ShortcutsTest` in Java, `tests/test_shortcuts.py` in
+Python, `shortcuts_test.go` in Go, and the C tests of `crates/kmipkit-ffi`
+(`tests/c/abi.c`). Then it sends them to the test server of the
+repository, which carries out *Create*, *Register*, *Get*, *Get
+Attributes*, *Locate*, *Activate*, *Revoke*, *Destroy*, *Add*, *Set*,
+*Modify* and *Delete Attribute*, *Encrypt* and *Decrypt*
+([testing](testing.md#the-fake-server)), and not the other eight
+(*Create Key Pair*, *Re-key*, *Re-key Key Pair*, *Certify*, *Sign*,
+*Signature Verify*, *MAC*, *MAC Verify*):
+
+| Binding | Round trips with the test server | The other eight |
+|---|---|---|
+| Java | every shortcut of an operation it carries out | sent, and refused as not supported: the message went through |
+| Go | the same | the same |
+| Python | the same | *Create Key Pair*, *Sign*, *Signature Verify*, *MAC* and *MAC Verify* make their round trips with a server in memory; *Re-key*, *Re-key Key Pair* and *Certify* are compared with the request form only |
+| C | the same, but for *Set* and *Modify Attribute*, which are compared with the request form only | compared with the request form only |
 
 A shortcut is the same in every binding: it takes the arguments the Rust
 call takes, all of them required, and fills the same defaults. Where a

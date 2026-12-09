@@ -74,7 +74,7 @@ What the functions have in common:
 Where Rust takes a tag or an `AttributeReference`, C takes an item:
 `kmip_item_attribute_reference(tag)` for a tag, and for a vendor's
 attribute named by its vendor and name the structure of its reference,
-built as any item ([vendors](vendors.md#sending)).
+built as any item ([vendors](vendors.md#a-vendors-attribute-by-its-vendor-and-name)).
 
 An identifier is `request.unique_identifier.text = id` (a `kmip_id`,
 [identifiers](messages.md#identifiers-kmip_id)); data is
@@ -115,10 +115,17 @@ An identifier is `request.unique_identifier.text = id` (a `kmip_id`,
 | `kmip_item_attribute_reference` | an *Attribute Reference* item to the attribute of a tag, a standard one or one with a tag of a vendor | the tag is not a tag (null) |
 | `kmip_item_object_type` | the `KMIP_OBJECT_TYPE_*` of an object item | 0 for anything else |
 
-The header documents each. The functions are tested, with the request
-each fills compared with the one written field by field, in
-`crates/kmipkit-ffi/tests/c/abi.c` (`test_shortcuts`); `test_shortcuts_round_trip`
-sends what they fill to the test server: a key registered with
-`kmip_register_request_set_object`, found by name, activated, used to
-encrypt and decrypt, given an attribute and deleted by the reference of
-`kmip_item_attribute_reference`, revoked and destroyed.
+The header documents each.
+
+## Where they are tested
+
+The functions are tested, with the request each fills compared with the
+one written field by field, in `crates/kmipkit-ffi/tests/c/abi.c`
+(`test_shortcuts`); `test_shortcuts_round_trip` sends what they fill to
+the test server: a key registered with `kmip_register_request_set_object`,
+found by name, activated, used to encrypt and decrypt, given an attribute
+and deleted by the reference of `kmip_item_attribute_reference`, revoked
+and destroyed. *Create* with `kmip_create_request_set_aes_key` is what the
+quickstart sends to the test server in the same tests. *Set Attribute*
+and *Modify Attribute*, which are request fields only, are not sent to it
+from C.

@@ -1046,10 +1046,13 @@ final class Native {
         Library.function("kmip_item_attribute_reference", FunctionDescriptor.of(ADDRESS, JAVA_INT));
 
     /**
-     * An <em>Attribute Reference</em> to a standard attribute, by its tag
-     * ({@code KMIP_TAG_STATE}...): what <em>Delete Attribute</em> and <em>Adjust Attribute</em>
-     * take, and each of the {@code attribute_references} of <em>Get Attributes</em>. Null
-     * if {@code attribute_tag} is not a tag.
+     * An <em>Attribute Reference</em> to an attribute by its tag: a standard one
+     * ({@code KMIP_TAG_STATE}...) or one with a tag of a vendor (Rust's
+     * {@code AttributeReference::Standard}). What <em>Delete Attribute</em> and
+     * <em>Adjust Attribute</em> take, and each of the {@code attribute_references} of
+     * <em>Get Attributes</em>. A vendor's attribute named by its vendor and name is
+     * a structure built as any item (docs/vendors.md). Null if
+     * {@code attribute_tag} is not a tag.
      */
     static MemorySegment kmip_item_attribute_reference(int attributeTag) {
         try {

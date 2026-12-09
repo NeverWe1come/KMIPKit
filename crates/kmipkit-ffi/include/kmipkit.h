@@ -1017,10 +1017,13 @@ kmip_item *kmip_item_name(const char *value);
 kmip_item *kmip_item_revocation_reason(uint32_t code, const char *message);
 
 /**
- * An *Attribute Reference* to a standard attribute, by its tag
- * (`KMIP_TAG_STATE`...): what *Delete Attribute* and *Adjust Attribute*
- * take, and each of the `attribute_references` of *Get Attributes*. Null
- * if `attribute_tag` is not a tag.
+ * An *Attribute Reference* to an attribute by its tag: a standard one
+ * (`KMIP_TAG_STATE`...) or one with a tag of a vendor (Rust's
+ * `AttributeReference::Standard`). What *Delete Attribute* and
+ * *Adjust Attribute* take, and each of the `attribute_references` of
+ * *Get Attributes*. A vendor's attribute named by its vendor and name is
+ * a structure built as any item (docs/vendors.md). Null if
+ * `attribute_tag` is not a tag.
  */
 kmip_item *kmip_item_attribute_reference(uint32_t attribute_tag);
 

@@ -3,7 +3,9 @@
 //!
 //! A key on a KMIP server has a *state*. It is created Pre-Active (nobody
 //! can use it yet), becomes Active, and must be revoked (Deactivated or
-//! Compromised) before it can be destroyed. The server enforces the order.
+//! Compromised) before it can be destroyed: KMIP has the server enforce the
+//! order, which not every server does every time. Revoking first works with
+//! all of them.
 //!
 //! ```text
 //! cargo run --example key_lifecycle
@@ -50,7 +52,7 @@ fn example(client: &mut Client) -> Result<(), Error> {
     let rotated = client.re_key(&key).send()?.unique_identifier;
     println!("rotated: {key} is replaced by {rotated}");
 
-    // 5. Retire both. Revoking says why; an active key cannot be destroyed.
+    // 5. Retire both. Revoking says why; KMIP does not let an active key be destroyed.
     for id in [&key, &rotated] {
         let reason = RevocationReason {
             code: RevocationReasonCode::CessationOfOperation.into(),

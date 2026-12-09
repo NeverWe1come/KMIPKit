@@ -193,6 +193,42 @@ The message and the hint are for people: their words can change. What a
 program decides by is the status, the two functions that answer yes or
 no, and the server's *Result Reason*.
 
+### Hints
+
+`kmip_error_hint` is advice for whoever writes or runs the program: a
+field of `kmip_options` or `kmip_call` to check, a function to call. It is
+not part of the message, so that the message stays what happened; print it
+next to it, as `report` above does. It is null when there is nothing to
+add.
+
+The library writes its hints once, for every language, with the names of
+the Rust API; the C library rewrites them into the names of the header
+(`ca_file` in `kmip_options`, `kmip_locate`, `keep_unread_answer` in
+`kmip_options` or `kmip_call`), and its tests fail if a Rust name is left
+in one. Every hint as C gives it is in
+[`crates/kmipkit-ffi/tests/hints.txt`](../../crates/kmipkit-ffi/tests/hints.txt),
+which the tests keep equal to what the library says; the bindings
+translate each line into their own names.
+
+A hint of a refusal fits the connection it came on. When the server could
+not read a value, the hint names a form of JSON and XML
+(`mask_names = KMIP_MASK_NAMES_NUMBER`,
+`enumeration_names = KMIP_ENUMERATION_NAMES_HEXADECIMAL`) only on a
+connection in JSON or XML whose request was written that way, and the
+server's profile only on a connection that has none; over TTLV, an
+*Unknown Enumeration* says to check the values given. When the server
+sends what KMIP does not define, the hint names the setting that reads
+past it and the profiles ([profiles](../profiles.md)).
+
+### In a log
+
+The message and the hint carry no key, data or password: the library
+writes them without ([secrets](safety.md#secrets)). They do carry the
+server's *Result Message*, identifiers of objects, host names and the paths
+of certificate files. What `kmip_error_unread_answer` and
+`kmip_error_unread_answer_text` give is not for a log
+([above](#an-answer-that-cannot-be-read)).
+
 ## Was anything sent?
 
 The question that matters for a request that changes something. Asking

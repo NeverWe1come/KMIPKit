@@ -12,6 +12,7 @@ fragments below use a connected `client` ([connecting](connecting.md)).
 | To | Read |
 |---|---|
 | Create, find, activate, rotate, revoke and destroy a key | [The life of a key](#the-life-of-a-key) |
+| Make a key pair (RSA, elliptic curve) or derive a key | [Other kinds of key](#other-kinds-of-key) |
 | Read, set, change and delete attributes | [Attributes](#attributes) |
 | Find objects by what they are | [Locate](#locate) |
 | Bring a key you have; take one out, in the clear or wrapped | [Getting keys in and out](#getting-keys-in-and-out) |
@@ -24,8 +25,9 @@ use it yet), becomes Active, and is revoked (Deactivated or Compromised)
 when it is retired. KMIP destroys an object only in the Pre-Active or
 Deactivated state (KMIP 2.1 §6.1.15), so an Active key is revoked first: that
 works with every server, and records why. The library does not check the
-state; the server does, and not every server follows the rule (Cosmian KMS
-5.30.0 destroys an Active key).
+state; the server does, and a server may not follow the rule every time:
+Cosmian KMS 5.30.0 refused it in the [verification](../interop/README.md)
+(*Wrong Key Lifecycle State*) and destroyed an Active key in another run.
 
 ```python
 from kmipkit import RevocationReason
@@ -68,6 +70,70 @@ client.destroy(key_id)
 - A *Create* whose answer was lost may have made the key, so it is never
   sent again by itself: find it by name before trying again
   ([what is sent again](../connections.md#what-is-sent-again-and-what-is-not)).
+
+### Other kinds of key
+
+A key pair is two objects, made by one *Create Key Pair*. The algorithm and
+the length, and `name=`, go in the common attributes; `usage=` is the
+private key's mask, then the public key's. An elliptic-curve pair names its
+curve with *Cryptographic Domain Parameters* in the common attributes:
+
+```python
+from kmipkit import Attributes, CryptographicDomainParameters
+from kmipkit.constants import CryptographicAlgorithm, CryptographicUsageMask, RecommendedCurve
+
+# Rust: client.create_key_pair(Ec, 256).attribute(domain).usage(SIGN, VERIFY)
+curve = CryptographicDomainParameters(recommended_curve=RecommendedCurve.P_256)
+ec = client.create_key_pair(
+    CryptographicAlgorithm.EC,
+    256,
+    name="signing-2026",
+    common_attributes=Attributes(curve.to_item()),
+    usage=(CryptographicUsageMask.SIGN, CryptographicUsageMask.VERIFY),
+)
+print("private key", ec.private_key_unique_identifier)
+```
+
+`private_key_attributes=` and `public_key_attributes=` add an attribute for
+one key only; *Re-key Key Pair* rotates a pair,
+`client.re_key_key_pair(private_key)`.
+
+A key derived from another, here with PBKDF2 from a secret the server holds
+(*Derive Key* has no shortcut: its fields by name):
+
+```python
+from kmipkit import Attributes, CryptographicParameters, Item
+from kmipkit.constants import (
+    CryptographicAlgorithm,
+    DerivationMethod,
+    HashingAlgorithm,
+    ObjectType,
+    Tag,
+)
+
+derivation = Item.structure(
+    Tag.DERIVATION_PARAMETERS,
+    CryptographicParameters(hashing_algorithm=HashingAlgorithm.SHA_256).to_item(),
+    Item.bytes(Tag.SALT, bytes(16)),
+    Item.integer(Tag.ITERATION_COUNT, 100_000),
+)
+derived = client.derive_key(
+    object_type=ObjectType.SYMMETRIC_KEY,
+    unique_identifiers=[key],
+    derivation_method=DerivationMethod.PBKDF2,
+    derivation_parameters=derivation,
+    attributes=Attributes()
+    .add_enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)
+    .add_integer(Tag.CRYPTOGRAPHIC_LENGTH, 256),
+).unique_identifier
+```
+
+A secret that is not a key (a password, a seed) is a *Secret Data* object,
+stored with [*Register*](#getting-keys-in-and-out). Split keys are
+`client.create_split_key` and `client.join_split_key`. Which algorithms,
+lengths and curves a server has is the server's to say:
+[what was tested](../interop.md) lists them for the server this project
+tests against.
 
 ## Attributes
 

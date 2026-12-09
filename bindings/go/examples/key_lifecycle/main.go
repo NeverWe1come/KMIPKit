@@ -3,7 +3,9 @@
 //
 // A key on a KMIP server has a state. It is created Pre-Active (nobody can
 // use it yet), becomes Active, and must be revoked (Deactivated or
-// Compromised) before it can be destroyed. The server enforces the order.
+// Compromised) before it can be destroyed: KMIP has the server enforce the
+// order, which not every server does every time. Revoking first works with
+// all of them.
 //
 //	go run ./examples/key_lifecycle
 package main
@@ -84,7 +86,7 @@ func example(ctx context.Context, client *kmipkit.Client) (err error) {
 	rotated = replaced.UniqueIdentifier.Text
 	fmt.Printf("rotated: %s is replaced by %s\n", key, rotated)
 
-	// 5. Retire both. Revoking says why; an active key cannot be destroyed.
+	// 5. Retire both. Revoking says why; KMIP does not let an active key be destroyed.
 	for _, id := range []string{key, rotated} {
 		// The replacement may not have been activated by the server.
 		_, _ = client.Revoke(ctx, kmipkit.NewRevokeRequest(kmipkit.TextID(id), common.RevocationReason("the example is over")))

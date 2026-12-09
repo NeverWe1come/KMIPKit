@@ -9,7 +9,8 @@
 // The package needs cgo and the native library kmipkit_c, built from the
 // repository: it finds it with pkg-config (kmipkit.pc), or, with the build
 // tag kmipkit_manual, through CGO_CFLAGS and CGO_LDFLAGS. With cgo off
-// every name of the package is undefined. The tag kmipkit_no_async leaves
+// the build stops with "kmipkit needs cgo: set CGO_ENABLED=1 and install a
+// C compiler". The tag kmipkit_no_async leaves
 // out [AsyncPool], for a library built without it. docs/go/install.md has
 // the details: run-time paths, Windows, static linking, cross-compiling.
 //
@@ -22,6 +23,18 @@
 //	if err != nil { ... }
 //	defer client.Close()
 //	got, err := client.Get(ctx, &kmipkit.GetRequest{UniqueIdentifier: kmipkit.TextID(id)})
+//
+// The 24 requests programs write most also have the shortcuts of the Rust
+// client, with its names and defaults: a constructor of the request,
+// refined with options ([NewGetRequest], [NewEncryptRequest] with [WithIV];
+// Rust's client.get(id) and client.encrypt(id, data).iv(iv)), and the
+// methods CreateAESKey and CreateSymmetricKey of a Client, a Pool and an
+// AsyncPool, which send at once:
+//
+//	created, err := client.CreateAESKey(ctx, 256, kmipkit.WithName("backups"))
+//	got, err := client.Get(ctx, kmipkit.NewGetRequest(created.UniqueIdentifier))
+//
+// docs/go/shortcuts.md lists them.
 //
 // Every structure of KMIP that a request does not spell out (Cryptographic
 // Parameters, a key, a certificate) is an [Item]: a tag and a value, or a

@@ -336,6 +336,7 @@ class GuideTest {
                 client.query(new QueryRequest().queryFunctions(List.of(QueryFunction.QUERY_OPERATIONS)));
             }
         });
+        cases.put("unknown-profile", () -> Profile.find("Cosmian KMS", "5.31.0"));
         cases.put("pool", () -> {
             try (Pool pool = Pool.open(server.options().poolWait(Duration.ofMillis(200)), 1);
                  Client first = pool.get();

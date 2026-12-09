@@ -10,6 +10,7 @@ go. The same questions for the library itself are answered in
 | When connections end, and what closing waits for | [Closing](#closing) |
 | What runs in native code, and what can crash the process | [Native code](#native-code) |
 | What is refused before it crosses to C | [Values](#values) |
+| What a server can make the library do | [What a server can make the library do](#what-a-server-can-make-the-library-do) |
 | What is erased, what `repr` shows, what a log or traceback can show | [Secrets](#secrets) |
 
 ## Closing
@@ -65,7 +66,8 @@ the C header ([internals](internals.md)). The library is Rust: a panic
 inside it is caught at the C boundary and becomes an `InternalError`, not
 a crash. What can still end the process is what ends any process with
 native code: a library that is not the one the package was generated for
-(refused when it is loaded, if a function is missing; not detected if a
+(refused when it is loaded, if its ABI is another or a function is
+missing; not detected if a
 signature changed with the same name: the version numbers of the package
 and the library are meant to move together), and a defect in the package
 or the library.
@@ -133,6 +135,29 @@ What the library then checks (that a value exists in the version of the
 connection, that a request can be written) raises `InvalidRequest` before
 anything is sent ([diagnostics](diagnostics.md#checking-and-seeing-a-request-before-sending-it)).
 mypy finds most of the type mistakes earlier ([types](requests.md#types)).
+
+## What a server can make the library do
+
+Everything read from the network is read by the Rust library, not by
+Python, and is bounded and parsed into errors:
+
+- A response larger than 16 MiB or nested deeper than 64 levels is refused
+  before memory is set aside for it (`Options.max_message_size` and
+  `Options.max_depth` change both; `ListenerOptions` has the same two for
+  what a listener reads).
+- A response that is not valid KMIP is an `InvalidResponse`, never skipped
+  over in silence; a panic of the library on what it reads would be an
+  `InternalError`, not a crash ([native code](#native-code)).
+- The server's certificate is verified, and its name, unless the program
+  turns that off (`insecure_skip_verification`).
+
+The parsers are fuzzed; what that covers and what it does not is in
+[security.md](../evaluating/security.md#what-is-read-from-the-network).
+Nothing received is unpickled, evaluated or turned into Python objects by
+name, and nothing is loaded or run: the package copies what the library
+read into its dataclasses, `Item`s, `int`s, `str`s and `bytes`. What the
+server wrote in its *Result Message* is kept as the server wrote it, and
+the server's requests to a listener reach a `Handler` the same way.
 
 ## Secrets
 

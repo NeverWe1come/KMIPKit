@@ -10,8 +10,11 @@ native library.
 |---|---|
 | What each exception means, and whether the request reached the server | [The exceptions](#the-exceptions) |
 | What an exception carries | [What a `KmipError` says](#what-a-kmiperror-says) |
+| Whether the server may have done it | [Was anything sent?](#was-anything-sent) |
+| Whose names a hint uses | [Hints, and the names in them](#hints-and-the-names-in-them) |
 | How to see an answer that could not be read | [An answer that cannot be read](#an-answer-that-cannot-be-read) |
 | What the program's own mistakes raise | [The program's mistakes](#the-programs-mistakes) |
+| What fails without an exception | [What is not an exception](#what-is-not-an-exception) |
 | How it reads in a traceback and in a log | [In a traceback and in a log](#in-a-traceback-and-in-a-log) |
 | What to catch | [What to catch](#what-to-catch) |
 
@@ -78,17 +81,67 @@ sent: True
 
 - `str(error)` is `KIND: message`, the reason if the server gave one, and
   the hint on a second line. `error.args` is `(message,)`.
-- The messages and hints are written by the library for every language;
-  the names of the C interface in them (`kmip_locate`,
-  `kmip_options.timeout_ms`) are replaced with what Python calls the same
-  thing (`Client.locate`, `Options.timeout_ms`), and a group of constants
-  (`not one of KMIP_ENCODING_*`) by its enumeration (`not one of Encoding.*`). What
-  the server wrote is never changed. `kmipkit.errors.in_python(text)` does
-  the same to any text of the library.
+- When the server refused (`ServerError`), decide by `result_reason`, a
+  value of `ResultReason`: `result_message` is the server's own text and
+  differs between servers. `value_name(Tag.RESULT_REASON, reason)` names a
+  reason.
 - An error can be pickled, with all its attributes: it survives
   `multiprocessing` and `concurrent.futures.ProcessPoolExecutor`.
 - `KmipError(message, kind=..., ...)` can be raised by a program too (a
   test double of a client, say); every attribute is a keyword.
+
+## Was anything sent?
+
+The question that matters after a failed *Create* or *Destroy* is whether
+the server may have done it. `nothing_was_sent` is true only when it is
+certain that nothing reached the server; `is_connection_failure` says the
+connection failed or timed out on the way:
+
+```python
+from kmipkit import KmipError
+
+
+def create_once(name: str) -> str:
+    try:
+        return str(client.create_aes_key(256, name=name).unique_identifier)
+    except KmipError as error:
+        if error.nothing_was_sent:
+            raise  # the request never left: asking again cannot make a second key
+        if error.is_connection_failure:
+            # The connection failed or timed out half way. Was it made? The name tells.
+            found = client.locate(name=name).unique_identifiers or ()
+            if found:
+                return str(found[0])
+        raise
+```
+
+The library already sends again what is safe to send again
+([connections.md](../connections.md#what-is-sent-again-and-what-is-not)):
+an exception that reaches the program is for a request it did not, or could
+not, send again.
+
+## Hints, and the names in them
+
+`error.hint` is advice for whoever writes or runs the program: a setting to
+check, a method to use. It is not part of `message`, so that the message
+stays what happened; `str(error)` prints it on a line of its own, and the
+examples print it next to the message. It is `None` when there is nothing
+to add. Its text is for people and may change between versions: do not
+match on it.
+
+The library writes its messages and hints once, for every language, and
+the package rewrites the names in them into Python's: the names of the C
+interface (`kmip_locate`, `kmip_options.timeout_ms`) become what Python
+calls the same thing (`Client.locate`, `Options.timeout_ms`), the
+attributes of an error (`kmip_error_unread_answer`) become those of
+`KmipError` (`KmipError.unread_answer`), and a group of constants (`not
+one of KMIP_ENCODING_*`) its enumeration (`not one of Encoding.*`). What
+the server wrote is never changed. `kmipkit.errors.in_python(text)` does
+the same to any text of the library. `tests/test_hints.py` reads every hint
+the library has and checks that it names only what the package has: no
+name of C or Rust, no setting `Options` or `Call` does not have. A name
+left as the C interface has it (`kmip_...`) would be a gap to report, not
+a different error.
 
 ## An answer that cannot be read
 
@@ -174,6 +227,20 @@ ValueError: the client is closed
 | `ValueError` | A value out of range for its field or argument (a tag, an encoding, a version, `Batch.error_continuation`: what C would cut to 32 bits), a zero byte in a text, an object used after `close()`. |
 | `RuntimeError` | An object used from a function it is calling (a trace, a transport, a handler); an `AsyncPool` closed from its own thread; a library without the asynchronous pool; `load_library` after the library was loaded. |
 | `OSError` | The native library cannot be loaded, is not the one the package was generated for, or has another ABI ([troubleshooting](troubleshooting.md#the-library-is-not-found)). |
+
+## What is not an exception
+
+- A signature or MAC that does not verify: the call returns, with
+  `validity_indicator` equal to `ValidityIndicator.INVALID`
+  ([cryptography](cryptography.md#sign-and-verify)).
+- *Locate* that finds nothing: `unique_identifiers` is empty.
+- A request of a batch that failed: `client.send_batch(batch)` returns, and
+  `results.get(receipt)` raises that request's exception
+  (`results.error(receipt)` gives it without raising:
+  [batches](batches.md#each-request-has-its-own-outcome)).
+- An exception raised by a trace function: Python reports it through
+  `sys.unraisablehook`, and the request goes on
+  ([diagnostics](diagnostics.md#a-trace-of-every-exchange)).
 
 ## In a traceback and in a log
 

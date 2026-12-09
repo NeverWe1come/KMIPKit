@@ -9,17 +9,31 @@ OpenSSL build). Read the hint first: it names the setting to look at.
 
 | Symptom | Section |
 |---|---|
+| `Could not find directory of OpenSSL installation` while building the library | [The build does not find OpenSSL](#the-build-does-not-find-openssl) |
 | `OSError` at the first use of the package, `... has ABI ...` | [The library is not found](#the-library-is-not-found) |
 | `TLS: ... certificate verify failed` | [The server's certificate is not trusted](#the-servers-certificate-is-not-trusted) |
+| `TLS: ... IP address mismatch`, `hostname mismatch` | [The name in the certificate is not the host](#the-name-in-the-certificate-is-not-the-host) |
 | `CONNECTION: ... certificate required` | [The server wants a client certificate](#the-server-wants-a-client-certificate) |
 | `CONFIGURATION: invalid transport settings: ...` | [The certificate or key cannot be read](#the-certificate-or-key-cannot-be-read) |
 | `CONNECTION: ... refused`, `TIMEOUT`, `reset by peer` | [Nothing answers, or the connection is closed](#nothing-answers-or-the-connection-is-closed) |
-| `SERVER: ... Operation Not Supported` | [The server does not do that](#the-server-does-not-do-that) |
+| `INVALID_REQUEST: ... does not exist in KMIP 2.1`, `NO_COMMON_VERSION` | [The KMIP version](#the-kmip-version) |
+| `SERVER: ... Operation Not Supported`, `Item Not Found`, another *Result Reason* | [The server refuses](#the-server-refuses) |
 | `SERVER: ...` naming a mask or an enumeration value, over JSON or XML | [The server does not read a form KMIP allows](#the-server-does-not-read-a-form-kmip-allows) |
 | `INVALID_ARGUMENT: the profile of ... was not prepared for ...` | [The server has no profile for that version](#the-server-has-no-profile-for-that-version) |
 | `INVALID_RESPONSE: ...` | [The server answers something the library does not read](#the-server-answers-something-the-library-does-not-read) |
 | `POOL_TIMEOUT` | [The pool has no free connection](#the-pool-has-no-free-connection) |
 | A call that never returns, Ctrl+C that does nothing | [A call that hangs](#a-call-that-hangs) |
+
+## The build does not find OpenSSL
+
+The native library is built by cargo
+([building the library](install.md#building-the-library)) and links to
+the system's OpenSSL, which it needs with its headers; without them the
+build stops in the crate `openssl-sys` with `Could not find directory of
+OpenSSL installation`. The cure for each system is in the
+[Rust troubleshooting](../rust/troubleshooting.md#the-build-does-not-find-openssl),
+since it is the same build. A wheel of a release has the library, with
+OpenSSL inside it, and needs no build ([wheels](install.md#wheels)).
 
 ## The library is not found
 
@@ -90,8 +104,14 @@ hint: check `Options`: `ca_file` must be the authority that signed the server's 
 ```
 
 Give the authority that signed the server's certificate: `ca_file`, in
-PEM. If the server's certificate is for a name other than the one
-connected to (here an IP address):
+PEM.
+
+## The name in the certificate is not the host
+
+`IP address mismatch` or `hostname mismatch`: the certificate is trusted,
+but was issued for another name than the one the client connected to (here
+an IP address). This is usual when connecting by IP address or through a
+tunnel:
 
 <!-- python-output: guide#name-mismatch -->
 ```text
@@ -208,11 +228,62 @@ Ask the server's administrator which port speaks what: 5696 is KMIP's port
 for TTLV over TLS; HTTPS is usually on another, with `https=True` and
 perhaps another `https_path`.
 
-## The server does not do that
+## The KMIP version
 
-A server implements a part of KMIP. The test server of the repository has
-the life of a key, its attributes, *Locate*, *Encrypt* and *Decrypt*
-([which](../testing.md#the-fake-server)), and no *Sign*:
+A request that uses what the KMIP version of the connection does not
+have is refused before it is sent. *Deactivate* is KMIP 3.0's, and the
+test server speaks 2.1:
+
+<!-- python-output: guide#operation-not-in-version -->
+```text
+INVALID_REQUEST: Operation Deactivate does not exist in KMIP 2.1
+hint: the connection speaks the KMIP version `Client.version` says, agreed with the server when connecting; what the request uses belongs to another.
+kind: INVALID_REQUEST is_not_in_version: True
+```
+
+Nothing was sent (`nothing_was_sent` is true). The library knows what each
+KMIP version has, and refuses a request the agreed version does not define
+instead of letting the server answer something obscure; the same goes for
+a field or a value ([diagnostics](diagnostics.md#checking-and-seeing-a-request-before-sending-it)).
+[Every operation](operations.md) marks the operations that are not in all
+three versions, and `client.version` says which one the connection
+speaks. A program for servers of several versions asks first:
+
+```python
+from kmipkit.constants import RevocationReasonCode, Version
+from kmipkit import RevocationReason
+
+if client.version >= Version.V3_0:
+    client.deactivate(unique_identifier=key)
+else:
+    client.revoke(key, RevocationReason(RevocationReasonCode.CESSATION_OF_OPERATION).to_item())
+```
+
+A server that speaks none of the versions the client may use fails
+`Client(...)` with `NoCommonVersion`. Here a transport plays a KMIP 1.x
+server, which this library does not speak:
+
+<!-- python-output: guide#no-common-version -->
+```text
+NO_COMMON_VERSION: the server supports no KMIP version this client speaks; it offers 1.4 1.3 1.2 1.1 1.0
+hint: this library speaks KMIP 2.0, 2.1 and 3.0, or those of them the client was limited to (`Options.versions`); the server offers none of them.
+```
+
+A KMIP 1.x server cannot be used with this library. If `Options.versions`
+was limited to versions the server lacks, widen it. A server that does not
+answer *Discover Versions* is given one version, which asks nothing:
+`Options(versions=[Version.V2_1])` ([connecting](connecting.md#the-kmip-version)).
+
+## The server refuses
+
+The request arrived, was understood and was refused: a `ServerError`
+(`Status.SERVER`). In parentheses is KMIP's *Result Reason*
+(`error.result_reason`); after it, the server's own message
+(`error.result_message`), in the server's words. A server implements a
+part of KMIP. The test server of the repository has *Create*, *Register*,
+*Get*, *Activate*, *Revoke*, *Destroy*, the operations on attributes,
+*Locate*, *Encrypt* and *Decrypt* ([which](../testing.md#the-fake-server)),
+and no *Sign*:
 
 <!-- python-output: guide#not-supported -->
 ```text
@@ -220,9 +291,22 @@ SERVER: the server answered Operation Failed (Operation Not Supported): Sign is 
 hint: the server does not offer what the request asks. `Client.query` with `QueryFunction.QUERY_OPERATIONS` lists the operations it has; if Query is what it refused, its documentation is where to look.
 ```
 
-`client.query(query_functions=[QueryFunction.QUERY_OPERATIONS])` lists
-what a server says it does; the
-[verification battery](../../verifications/python/README.md) tries it.
+An identifier the server does not know:
+
+<!-- python-output: guide#item-not-found -->
+```text
+SERVER: the server answered Operation Failed (Item Not Found): no object nothing (result reason: ITEM_NOT_FOUND)
+hint: no object has that identifier for this client: `Client.locate` finds objects by name or other attributes.
+```
+
+| Reason | Usually |
+|---|---|
+| *Operation Not Supported* | No server has every operation. `client.query(query_functions=[QueryFunction.QUERY_OPERATIONS])` lists what a server says it does ([connecting](connecting.md#what-the-server-supports)); the [verification battery](../../verifications/python/README.md) tries it. |
+| *Item Not Found*, *Object Not Found* | No such identifier, or the object belongs to another user: a server may answer the same to both. |
+| *Wrong Key Lifecycle State*, *Permission Denied* | The object's state does not allow it (a key that is not *Active* does not encrypt; an *Active* key is not destroyed before it is revoked: [the life of a key](keys.md#the-life-of-a-key)), or the user may not. Which of the two reasons comes depends on the server. |
+| *Invalid Field*, *Invalid Message*, *Feature Not Supported* | The server does not take something the request has: an attribute, a parameter, a key format. [A preview](diagnostics.md#checking-and-seeing-a-request-before-sending-it) shows what is sent. |
+
+How to read the reason in code: [exceptions](errors.md#what-a-kmiperror-says).
 
 ## The server does not read a form KMIP allows
 

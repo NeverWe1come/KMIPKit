@@ -12,8 +12,12 @@ starts null, and `key`, `private_key` and `public_key` identifiers of
 objects that are active ([the life of a key](keys.md#the-life-of-a-key)).
 Every fragment is compiled by the tests; the programs they come from were
 run against a real server
-([which, and when](../../crates/kmipkit-ffi/examples/README.md#tested-against)),
-because the test server of the repository has none of these operations.
+([which, and when](../../crates/kmipkit-ffi/examples/README.md#tested-against)).
+The test server of the repository is no stand-in here: its *Encrypt* and
+*Decrypt* are the same XOR of the data with the key's bytes, which ignores
+the *Cryptographic Parameters* and returns no IV or tag (enough for the
+tests to see a round trip), and it has none of the other operations of
+this page ([what it does](../testing.md#the-fake-server)).
 
 ## Encrypt and decrypt
 

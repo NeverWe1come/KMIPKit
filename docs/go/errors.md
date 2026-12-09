@@ -191,7 +191,8 @@ is the program's to keep out of logs
 | `StatusInvalidArgument` | 100 | `INVALID_ARGUMENT` | The program gave something that cannot be passed on: no host in the options, a field the operation requires left out, a text with a zero byte, a nil request, a response of another operation, a negative size, a product the library has no tables for, an object used after `Close` (except `listener.Accept()`, which fails with `StatusListenerClosed`). | No. |
 | `StatusInternal` | 101 | `INTERNAL` | A defect of the library: it panicked, and the panic was caught at the C boundary. | Not known. |
 
-The first thirteen are the library's, the same in every language; what to do
+The thirteen from `StatusConfiguration` to `StatusListenerClosed` are the
+library's kinds, the same in every language; what to do
 about each is in
 [diagnostics.md](../diagnostics.md#0-the-kind-of-error). The last two exist
 only across the C ABI. `StatusInvalidArgument` is a mistake of the program;

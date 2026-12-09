@@ -130,7 +130,8 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   `NameTypeUninterpretedTextString`, as `WithName` does: the two lists are
   now equal as Go values (`reflect.DeepEqual`), as their messages already
   were.
-- Renamed, with no alias kept (every doc, example and test follows):
+- **Breaking.** Renamed, with no alias kept (every doc, example and test
+  follows):
   - the item constructors `TextString` → `Text` and `ByteString` → `Bytes`
     (the `ItemType` constants keep the type's name: `ItemTypeTextString`);
   - the operations whose name in the specification has an initialism, as
@@ -171,8 +172,9 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   (docs/go/settings.md, "Which wait applies to what").
 - The guide: the first pages show a server's profile when the server is
   known (Cosmian KMS); an active key is revoked before it is
-  destroyed, as KMIP says (2.1 §6.1.15), though not every server checks
-  (Cosmian KMS 5.30.0 destroys it); installing the
+  destroyed, as KMIP says (2.1 §6.1.15), though a server may not check every
+  time (Cosmian KMS 5.30.0 refused it in the verification and accepted it
+  in another run); installing the
   native library from the archive of a release, once there is one, with
   `PKG_CONFIG_PATH` and an rpath or `LD_LIBRARY_PATH` (docs/go/install.md).
 - The hint of an answer that is not TTLV that can be read says to check
@@ -190,13 +192,14 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   `StatusInvalidResponse`. A request that cannot be written in XML (a
   control character in a text) is `StatusInvalidRequest`, and nothing was
   sent; it was an invalid response.
-- `Listener.Close()` interrupts an `Accept()` that waits, in any goroutine,
-  within a few milliseconds (it fails with `StatusListenerClosed`), then
-  waits for it and releases the port; it used to wait until a server
-  connected or the accept timeout passed. `Accept()` on a closed listener
-  fails with `StatusListenerClosed`; it failed with `StatusInvalidArgument`.
-- `ListenerOptions.AcceptTimeout`: 0, the default, is now 5 minutes;
-  negative waits for as long as it takes (it was 0 or negative). A
+- **Breaking.** `Listener.Close()` interrupts an `Accept()` that waits, in
+  any goroutine, within a few milliseconds (it fails with
+  `StatusListenerClosed`), then waits for it and releases the port; it
+  used to wait until a server connected or the accept timeout passed.
+  `Accept()` on a closed listener fails with `StatusListenerClosed`; it
+  failed with `StatusInvalidArgument`.
+- **Breaking.** `ListenerOptions.AcceptTimeout`: 0, the default, is now 5
+  minutes; negative waits for as long as it takes (it was 0 or negative). A
   `StatusTimeout` from `Accept()` is "accept again"; the examples and the
   guide do so.
 - The responses, buffers, retries, vendors (each of a list), transports
@@ -206,8 +209,10 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   SHA-256), and Go 1.24 fetches the module from Git itself too
   (`GOPROXY=direct`, `GOPRIVATE`), not only through the proxy
   (docs/go/install.md).
-- The module path is `github.com/NeverWe1come/KMIPKit/bindings/go`: the
-  repository is named KMIPKit.
+- **Breaking.** The module path is `github.com/NeverWe1come/KMIPKit/bindings/go`
+  (it was `github.com/NeverWe1come/KMIPKit-Final/bindings/go`): the
+  repository is named KMIPKit. A program changes its imports and its
+  `go.mod`.
 
 ### Fixed
 

@@ -355,10 +355,14 @@ public final class ClientOptions {
     }
 
     /**
-     * How long to wait for an answer. A negative duration waits for ever;
-     * null: the library's default (docs/configuration.md). Zero is refused:
+     * How long to wait for each read and each write: the TLS handshake,
+     * writing a request, each part of reading its response, and opening the
+     * connection unless {@link #connectTimeout} is set. A limit on each wait,
+     * not on a whole request. A negative duration waits for ever; null: the
+     * library's default, 30 seconds (docs/configuration.md). Zero is refused:
      * every read would fail at once. Less than a millisecond is a millisecond;
      * longer than the C ABI can say ({@code Long.MAX_VALUE} ms) is that.
+     * Which wait applies to what: docs/java/settings.md, "Waiting".
      *
      * @param timeout the time
      * @return these options
@@ -370,7 +374,10 @@ public final class ClientOptions {
     }
 
     /**
-     * How long to wait for the connection, the same way as {@link #timeout}.
+     * How long to wait for the connection to open (TCP), each address of
+     * the host in turn; after that, {@link #timeout} applies. Null, the
+     * default: as long as {@link #timeout} says. Negative, zero and less
+     * than a millisecond are taken as by {@link #timeout}.
      *
      * @param timeout the time
      * @return these options

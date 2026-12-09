@@ -16,8 +16,13 @@ that have none are written in the [request form](requests.md).
 Program: [`KeyLifecycle.java`](../../bindings/java/examples/KeyLifecycle.java).
 
 A key is created *Pre-Active* (nobody can use it yet), becomes *Active*,
-and must be revoked before it can be destroyed. The server enforces the
-order.
+and is revoked (*Deactivated* or *Compromised*) when it is retired. KMIP
+destroys an object only in the *Pre-Active* or *Deactivated* state (KMIP
+2.1 §6.1.15), so an active key is revoked first: that works with every
+server, and records why. The library does not check the state; the server
+does, and a server may not follow the rule every time: Cosmian KMS 5.30.0
+refused it in the [verification](../interop/README.md) (*Wrong Key
+Lifecycle State*) and destroyed an active key in another run.
 
 ```java
 // 1. Create. The server makes the key; it never has to leave it. The usage
@@ -46,10 +51,6 @@ client.destroy(created).send();
   the key *Compromised*; any other reason leaves it *Deactivated*.
   `.compromisedAt(seconds)` (or an `Instant`) says when.
 - **Destroying** erases the key material; a server may keep the attributes.
-  KMIP destroys an object only in the *Pre-Active* or *Deactivated* state
-  (KMIP 2.1 §6.1.15), so revoke an active key first: that works on every
-  server. Whether a server refuses to destroy an active key is up to the
-  server: Cosmian KMS 5.30.0 destroys it.
   KMIP 3.0 adds `client.deactivate(...)` and `client.obliterate(...)`, which
   an older connection refuses before sending
   ([versioning.md](../versioning.md)).

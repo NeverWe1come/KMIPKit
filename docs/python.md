@@ -204,8 +204,10 @@ server of this repository answers.
 ### No KMIP server at hand?
 
 The repository has the one its tests use. It answers *Create*, *Get*,
-*Destroy* and *Discover Versions*, which is what this program needs, and a
-few operations more, keeping its objects in memory
+*Destroy* and *Discover Versions*, which is what this program needs, and
+*Register*, *Activate*, *Revoke*, *Locate*, *Get Attributes*, the four that
+change attributes, *Encrypt* and *Decrypt* (a XOR with the key, not a
+cipher), keeping its objects in memory
 ([which](testing.md#the-fake-server)). In the clone:
 
 ```bash
@@ -258,7 +260,7 @@ got = client.send(request)                              # a GetResponse, and myp
   case (`re_key`, `get_attributes`; *Import* is `import_`), takes the fields
   of the request as keyword arguments, and `call=`
   ([what a call adds](python/requests.md#more-than-the-fields-call)). The
-  24 operations the Rust client has a shortcut for take the arguments of
+  22 operations the Rust client has a shortcut for take the arguments of
   the Rust call first, in its order and required (`client.encrypt(key,
   data)`), and `name=` and `usage=` where Rust has `.name` and `.usage`;
   `create_symmetric_key` and `create_aes_key` are two more; and

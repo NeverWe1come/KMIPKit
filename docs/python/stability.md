@@ -53,22 +53,85 @@ reads or writes memory wrongly; nothing can check that.
 ## What is the interface
 
 The public interface is what `kmipkit`, `kmipkit.constants`,
-`kmipkit.operations`, `kmipkit.vendors`, `kmipkit.errors` and `kmipkit.aio`
-export (their `__all__`), and what this guide describes. The modules whose
+`kmipkit.operations`, `kmipkit.structures`, `kmipkit.vendors`,
+`kmipkit.errors` and `kmipkit.aio` export (their `__all__`), and what this guide describes. The modules whose
 name starts with `_` (`_ffi`, `_library`, `_convert`, `_values`, `_life`,
-`_names`, `_core`) are not part of it, nor is anything else with a leading
+`_names`, `_core`, `_shortcuts`, `_vendor_cosmian`) are not part of it, nor is anything else with a leading
 `_`.
 
-What may grow without breaking a program written for today:
+## What can change
 
-- **Constants and members of enumerations**, as KMIP adds them. A response
-  can hold a number that has no member yet: responses give plain `int`s
-  for that reason.
-- **Fields of requests and responses**, at the end, with a default. Pass
-  arguments by keyword (methods of operations only accept keywords).
-- **Kinds of `Status` and kinds of `Event`**: treat one you do not know as
-  a failure, or ignore the event.
-- **Settings**, with a default that keeps today's behaviour.
+Everything else, in a MINOR release while the version is 0.x: the names of
+classes, methods and keyword arguments, what an argument takes, the fields
+of a response, the exception classes. The shape (a request and a response
+dataclass per operation, a method per operation with the fields as keyword
+arguments, the shortcuts named as the Rust client's calls, one `KmipError`
+with a kind) is what the examples and the other four languages are built
+on; that is a reason to expect it to stay, not a promise.
+
+The generated classes follow the C header. A field added to an operation
+there is one more keyword argument of its method and its request class,
+which breaks nothing for a program that passes them by keyword, and one
+more field of its response, which breaks only code that builds a response
+itself with positional arguments or unpacks it with `dataclasses.astuple`.
+Read responses by their fields, `response.unique_identifier`, and such a
+change passes unseen.
+
+KMIP 3.0 is still a draft at OASIS. What the library has of it follows the
+draft, and will follow the standard if it changes.
+
+## Written to grow without breaking
+
+| What may be added | What a program does about it |
+|---|---|
+| A value of an enumeration of KMIP, or a vendor's | Nothing: a response gives plain `int`s, so a number with no member yet is received as it is, and `value_name` returns `None` for it. |
+| A field of a request or a response | Pass fields by keyword: the methods of operations take only keywords, but for the arguments of the Rust call that the 24 shortcuts take first, by position or by name, in Rust's order ([shortcuts](shortcuts.md#the-starts)). New fields come with a default. |
+| A kind of error (`Status`) | A kind of a newer native library that this package does not know is raised as an `InternalError`, of kind `Status.INTERNAL`. Catch `KmipError` last, as [what to catch](errors.md#what-to-catch) does, and a new subclass is caught too. |
+| A kind of event of the trace | `Event.kind` is a plain `int` for a kind this package has no `EventKind` member for: ignore what you do not know. |
+| A setting | A new field of `Options`, `Call` and `Settings`, with a default that keeps today's behaviour. |
+| A [shortcut](shortcuts.md), or a keyword of one | A new method or keyword argument; nothing changes for what exists. |
+
+```python
+from kmipkit import KmipError, ServerError, TimeoutFailure
+
+
+def advice(error: KmipError) -> str:
+    if isinstance(error, TimeoutFailure) or error.is_connection_failure:
+        return "the server may be down: try later"
+    if isinstance(error, ServerError):
+        return f"the server refused: {error.result_message}"
+    return error.message
+```
+
+## Moving from one commit to the next
+
+There is no migration guide because there is nothing yet to migrate from.
+Once there are releases, the changelog says what a MINOR changed or
+removed. Until then:
+
+1. Stay at a commit, and write down which (`git rev-parse HEAD`, or the
+   commit in the Git address: [install](install.md#installing-the-package)).
+2. To move, read `git log <old>..<new> -- bindings/python crates/kmipkit-ffi crates/kmipkit`
+   in the clone: the commit messages say what changed, and
+   [`bindings/python/CHANGELOG.md`](../../bindings/python/CHANGELOG.md)
+   lists what changed for this package, with what breaks marked
+   **Breaking**.
+3. Install the package and build the library again, both from the new
+   commit. mypy (`--strict` finds the most) finds what was renamed. What
+   it cannot find is a change of behaviour, and those are the commits to
+   read: a default, what is retried, what is validated.
+4. Deploy the new package and the new native library together, never one
+   of them alone ([the package and the library](#the-package-and-the-library)).
+   Once there are releases, a newer release of `kmipkit_c` of the same ABI
+   can replace the library alone: that is how a fix of the library reaches
+   a program ([releases](../releases.md#which-packages-a-change-releases)).
+5. Run the program against your server before trusting it. The library is
+   tested against one real server
+   ([what was tested](../interop.md#servers-tested)); yours may be another.
+
+A program that keeps the package behind an interface of its own has one
+place to change
+([how](../evaluating/adoption.md#keeping-it-behind-an-interface-of-your-own)).
 
 ## Python versions
 

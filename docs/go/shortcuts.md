@@ -348,8 +348,9 @@ both as a Go value and as the message each would send; each sent to the
 server, with a round trip for each it carries out (*Create*, *Register*,
 *Get*, *Get Attributes*, *Locate* by name, *Activate*, *Revoke*,
 *Destroy*, *Add*, *Set*, *Modify* and *Delete Attribute*, *Encrypt* and
-*Decrypt*), and the others (key pairs, *Re-key*, *Certify*, *Sign*, *MAC*)
-read and refused as not supported; a batch, a `Pool` (with its
+*Decrypt*), and the others (*Create Key Pair*, *Re-key*, *Re-key Key
+Pair*, *Certify*, *Sign*, *Signature Verify*, *MAC*, *MAC Verify*) read
+and refused as not supported; a batch, a `Pool` (with its
 `ValidateRequest` and `PreviewRequest`) and an `AsyncPool`
 (`shortcuts_async_test.go`); that every start of
 [shortcuts.md](../shortcuts.md) marked "all" is in the package, with its

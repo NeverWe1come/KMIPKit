@@ -110,8 +110,15 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   the request of the request form, with the same defaults as Rust. The
   examples use them; `Diagnostics.java` keeps the request form. A start
   shares its name with the method of the request form where Rust's does
-  (`register(Item)`, `register(RegisterRequest)`): a `null` literal there
-  does not compile, and docs/java/shortcuts.md says so.
+  (`register(Item)`, `register(RegisterRequest)`).
+- **Breaking** (source only, before any release): where a start shares its
+  name and its number of arguments with the method of the request form
+  (`register`, `get`, `getAttributes`, `activate`, `destroy`, `reKey`,
+  `reKeyKeyPair`, `certify`, on `Client` and `AsyncPool`), a `null`
+  literal as the argument no longer compiles
+  (*reference to register is ambiguous*); neither method takes null. A
+  variable of the request's type chooses the request form, as before
+  (docs/java/shortcuts.md, "The starts").
 - `deleteAttribute(id, Item)` on `Client` and `AsyncPool` and
   `GetAttributesCall.attribute(Item)`: the attribute named by an
   *Attribute Reference* item, sent as it is, beside the overloads that
@@ -173,6 +180,24 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   version))` and `Profile.find("Cosmian KMS", "5.30.0")`. The hints that
   suggest a setting or a profile leave it out when the connection has it
   already, or is in TTLV, where it changes nothing.
+- The hint of a server that does not know a value of an enumeration
+  (*Unknown Enumeration*) on a connection in TTLV says to check the values
+  given, instead of naming the settings of names in JSON and XML (from the
+  C library).
+- The pom's project, developer and source say
+  `https://github.com/NeverWe1come/KMIPKit`, the repository's new name; the
+  guide clones from there.
+- The Javadoc of `ClientOptions.timeout` and `connectTimeout`, and the
+  guide (docs/java/settings.md, "Waiting"), say which wait each bounds and
+  which wins: `connectTimeout` opening the connection, to each address of
+  the host; `timeout` the TLS handshake and each read and write after it,
+  and opening the connection when `connectTimeout` is not set.
+- The guide: installing from the files of a release (the jar into the
+  local Maven repository, the native library from the archive of a C
+  release; docs/java/install.md), the first pages show a known server's
+  profile, and troubleshooting has a version a profile was not prepared
+  for (checked by `GuideTest`). The Javadoc of the package starts with a
+  shortcut.
 
 ### Fixed
 
@@ -184,8 +209,8 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   items says `LocateRequest.maximumItems` and `LocateRequest.offsetItems`.
 - The guide said an active key cannot be destroyed. KMIP destroys an object
   only when it is Pre-Active or Deactivated, so the examples revoke first,
-  but whether a server refuses is the server's: Cosmian KMS 5.30.0 destroys
-  an active key.
+  but whether a server refuses is the server's: Cosmian KMS 5.30.0 refused
+  it in the verification and destroyed an active key in another run.
 
 - `Client.sendRaw` gives every attribute of the payload. With
   `UnreadableAttributes.KEEP` in the call, the connection or its profile,

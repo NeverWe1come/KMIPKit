@@ -13,7 +13,9 @@ import java.util.List;
  *
  * <p>A key on a KMIP server has a <em>state</em>. It is created Pre-Active
  * (nobody can use it yet), becomes Active, and must be revoked (Deactivated
- * or Compromised) before it can be destroyed. The server enforces the order.
+ * or Compromised) before it can be destroyed: KMIP has the server enforce
+ * the order, which not every server does every time. Revoking first works
+ * with all of them.
  *
  * <p>Each request is started with a shortcut, the Rust client's call of the
  * same name ({@code client.createAesKey(256)} is Rust's

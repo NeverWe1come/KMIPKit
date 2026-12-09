@@ -91,9 +91,12 @@ not an example. `Quickstart.java` and `ListenerExample.java` do not use it.
 
 ### Without a KMIP server
 
-The server the tests of this repository use answers *Create*, *Get*,
-*Destroy* and *Discover Versions*, and a few operations more
-([which](../../../docs/testing.md#the-fake-server)). That is enough for
+The server the tests of this repository use carries out *Create*,
+*Register*, *Get*, *Get Attributes*, *Locate*, *Activate*, *Revoke*,
+*Destroy*, *Add*, *Set*, *Modify* and *Delete Attribute*, *Encrypt* and
+*Decrypt* (a XOR, not a cipher) and *Discover Versions*
+([the fake server](../../../docs/testing.md#the-fake-server)); not *Create
+Key Pair*, *Re-key*, *Sign*, *Certify* or *Query*. That is enough for
 `Quickstart`, `BatchExample` and `Profiles` (its HTTPS port as the second
 server); the others are written for a real server. From the root of the repository:
 
@@ -153,12 +156,14 @@ timeout (`TIMEOUT`), after which it accepts again, and a closed listener
 - A connection is a `Client`, opened in a try-with-resources block: it is
   closed when the block ends (and, failing that, when it is garbage
   collected, which may be never).
-- Every operation is a method of the client named as in the specification
-  (`client.encrypt(...)`), taking a request built with fluent setters named
-  as its fields (`new EncryptRequest().uniqueIdentifier(key).data(bytes)`);
-  its answer is a record (`EncryptResponse`). A request can also be built
-  first and sent, previewed or validated later (`client.send(request)`,
-  `client.previewRequest(request)`).
+- A request starts with a [shortcut](../../../docs/java/shortcuts.md) of
+  the client, refined and sent: `client.encrypt(key, data).parameters(p).send()`.
+  Its answer is a record (`EncryptResponse`). The request form, the method
+  of the operation taking a request built with setters named as its fields
+  (`client.encrypt(new EncryptRequest().uniqueIdentifier(key).data(bytes))`),
+  has every field of every operation; `Connect.java` and `Diagnostics.java`
+  use it. A request can also be built first and sent, previewed or
+  validated later (`client.send(request)`, `client.previewRequest(request)`).
 - A failure throws a `KmipException`: `kind()` says what kind,
   `resultReason()` what the server said, `hint()` what may fix it.
 - The attributes of an object are an `Attributes` list. A structure of KMIP
@@ -195,9 +200,9 @@ Operation Failed (Invalid Field): Invalid Request: Certify from Subject: the sub
 With `KMIP_VENDOR=cosmian` the example sends that structure instead, which
 `io.github.kmipkit.vendors.CosmianCertificateAttributes` builds with every
 field ([vendors](../../../docs/java/vendors.md#cosmian-kms-certificate-attributes)). A server that follows the standard needs no vendor. The fake
-server of the tests (`crates/kmipkit-test-server`) cannot stand in: it answers
-only Create, Get, Destroy and Discover Versions, not Create Key Pair or
-Certify.
+server of the tests (`crates/kmipkit-test-server`) cannot stand in: it does
+not carry out Create Key Pair or Certify
+([what it does](../../../docs/testing.md#the-fake-server)).
 
 ## Tested against
 

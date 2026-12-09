@@ -16,11 +16,13 @@ bindings/go/
   constants_gen.go              generated: every tag, enumeration and mask
   operations_gen.go             generated: a request and a response per operation, and its method
   hints_gen.go                  generated: C name -> Go name, for messages and hints
-  kmipkit.go, options.go, client.go, pool.go, async.go, batch.go,
-  serve.go, item.go, attributes.go, memory.go, callbacks.go,
+  kmipkit.go, abi.go, version.go, options.go, profiles.go, client.go,
+  pool.go, async.go, batch.go, serve.go, item.go, attributes.go,
+  structures.go, shortcuts.go, vendors.go, memory.go, callbacks.go,
   names.go, hints.go            written by hand
   link_pkgconfig.go             #cgo pkg-config: kmipkit (left out by the tag kmipkit_manual)
   noasync.go                    what replaces async.go under the tag kmipkit_no_async
+  nocgo.go                      built only without cgo: stops the build with "kmipkit needs cgo"
   shim.c, shim.h                the C side of the functions the library calls back
   *_test.go                     the tests; example_test.go holds the examples of go doc
   examples/                     one program per task
@@ -88,22 +90,26 @@ cd bindings/go && go test -race ./...
 
 The tests use the library of `target/debug` through the `.pc` the Makefile
 writes, and start the fake KMIP servers of the Rust tests
-(`crates/kmipkit-test-server --echo`: KMIP 2.1 over TLS and KMIP 3.0 over
-HTTPS on the loopback interface, and the server that answers each JSON or
-XML request with the request itself,
-[the fake server](../testing.md#the-fake-server)); the tests that need it
-are skipped when it cannot be built or found. `go test -short` skips the
-ones that run the go command themselves.
+(`crates/kmipkit-test-server`: KMIP 2.1 over TLS and KMIP 3.0 over
+HTTPS on the loopback interface; with `--echo`, the server that answers
+each JSON or XML request with the request itself; with `--unreadable`,
+the one that answers every request with a message that cannot be read;
+[the fake server](../testing.md#the-fake-server)). The tests build it with
+cargo, or run the program `KMIPKIT_TEST_SERVER` names; the tests that need
+it are skipped when it cannot be built or found (`server_test.go`).
+`go test -short` skips the ones that run the go command themselves.
 
 | Tests | What they check |
 |---|---|
 | `kmipkit_test.go`, `async_test.go` | What `crates/kmipkit-ffi/tests/c/abi.c` checks in C, in Go: names and statuses, items in the three encodings, attributes, a key's life with its errors, KMIP 3.0 over HTTPS and JSON, batches, a pool shared by goroutines, the asynchronous pool, a transport of the test's own, a handler and a listener; and, in `TestMain`, that every object created was destroyed. |
 | `profiles_test.go`, `profiles_async_test.go` | What reaches the wire, read back from the echo server, for each setting of [profiles.md](../profiles.md) in JSON and XML, in both its forms, told by the connection and by one call; that a call comes before the connection, which comes before its profile, which comes before the standard; batches, `SendRaw`, `ValidateRequest` and `PreviewRequest`, a `Pool` and an `AsyncPool`; the Cosmian KMS profile and the error of a version it does not know; values that are not one of the constants; and a listener that writes as its `Naming` says. |
+| `shortcuts_test.go`, `shortcuts_async_test.go` | Every shortcut builds the request the request form builds, as a Go value and as the message it sends; each is sent to the test server ([where they are tested](shortcuts.md#where-they-are-tested)); every start of [shortcuts.md](../shortcuts.md) marked "all" is in the package; an option given to a request it does not refine does not compile; the methods of the shortcuts, `Go`, `ValidateRequest` and `PreviewRequest` of an `AsyncPool`. |
+| `structures_test.go` | The typed structures (`Name`, `RevocationReason`, `CryptographicParameters`, `CryptographicDomainParameters`, the objects for *Register*, `CosmianCertificateAttributes`) as they are put on the wire, read back from a transport of the test's own; `Item.AsProtocolVersion`; required and optional fields; an enumeration value no version defines, sent as given. |
 | `abi_test.go` | Every function of `kmipkit.h` is called by the binding, or is listed as one it does not need. |
 | `gc_test.go`, `gc_async_test.go` | Every function that gives C a handle, under a garbage collector running in a loop and stacks that move. (That a client never closed is freed is in `kmipkit_test.go`.) |
 | `review_test.go`, `review_async_test.go`, `review_internal_test.go` | The cases an independent review of the binding found: texts with a zero byte, nil requests and responses, negative sizes, short delays, the memory of a long `Serve`, how long a `Serve` makes `Close` wait, a `Send` whose context ends as the answer arrives. |
-| `secrets_test.go` | No verb of `fmt`, no `fmt.Sprint` and no `encoding/json` shows the secrets of any request or response (every one, filled by reflection), of an item, of the options, of a batch or of a `Pending`. |
-| `hints_test.go`, `hints_internal_test.go` | The hints and the messages of the trace say Go's names, as the library writes them in C. |
+| `secrets_test.go` (with `secrets_async_test.go`, `secrets_noasync_test.go`) | No verb of `fmt`, no `fmt.Sprint` and no `encoding/json` shows the secrets of any request or response (every one, filled by reflection), of an item, of the options, of a batch or of a `Pending`. |
+| `hints_test.go`, `hints_internal_test.go`, `hints_all_internal_test.go` | The hints and the messages of the trace say Go's names, as the library writes them in C; every hint of the library (`crates/kmipkit-ffi/tests/hints.txt`) translated, with no name of C or Rust left and every name one the package exports. |
 | `unread_test.go`, `unread_async_test.go` | `KeepUnreadAnswer`, against the server that answers what cannot be read: nothing kept by default; kept and truncated at the limit by the connection, more or nothing by a call, by a batch, a pool, an `AsyncPool`, `SendRaw` and `Connect`; in JSON, XML and TTLV; never shown by the message, the hint, `fmt` or JSON; and as one of `Settings`, set and read back. |
 | `options_internal_test.go` | How durations become milliseconds. |
 | `example_test.go` | The examples of `go doc`; those with an `Output` comment run without a server. |
@@ -132,10 +138,10 @@ test's own `GOFLAGS`, so the checks say the same on Windows with
 |---|---|
 | A block of Go | `TestDocumentationCompiles`: every block of a page goes, as it is, into one package of a temporary module that uses this binding, after a fixed list of imports; `go vet` builds them all. A block is a whole declaration: functions and types, never statements alone. |
 | A program of `examples/`, marked `<!-- go-example: path -->` | `TestDocumentationShowsTheExamples`: the block is the file, to the letter. |
-| What a program prints, marked `<!-- go-output: name -->` | `TestDocumentationOutputs` builds the program, runs it against the test server as a reader would, and compares (identifiers and ports aside). Today: `quickstart`, `batch`, and `listener`, to which the test connects as a server and sends a *Put* and a *Notify*. |
+| What a program prints, marked `<!-- go-output: name -->` | `TestDocumentationOutputs` builds the program, runs it against the test server as a reader would, and compares (identifiers and ports aside). Today: `quickstart`, `batch`, `profiles` (its second server the HTTPS port of the same test server), and `listener`, to which the test connects as a server and sends a *Put* and a *Notify*. |
 | An error and its hint, marked `<!-- go-error: case -->` or `<!-- go-error-hint: case -->` | `TestDocumentationErrors` reproduces the case against the test server and compares the hint, and with `go-error` the message too. A message with the text of OpenSSL or of the system is marked `go-error-hint`, which compares the kind. Every case of the test is shown somewhere. |
 | A `go.mod` with `replace`, a `go.work`, marked `<!-- go-module: ... -->`, `<!-- go-work: ... -->` | `TestDocumentationModules` compiles the quickstart (`go vet`) in a module with each. |
-| The list of every operation, setting and kind of error | `TestDocumentationLists`: [operations](operations.md), [settings](settings.md) and [errors](errors.md) have a row for every method of the operations, every field of `Options`, `Retry`, `Vendor`, `CallOptions`, `ListenerOptions` and `Naming`, every `Status` and every field of `Error`; and every exported name of the hand-written files appears in the code of the guide. |
+| The list of every operation, setting and kind of error | `TestDocumentationLists`: [operations](operations.md), [settings](settings.md) and [errors](errors.md) have a row for every method of the operations, every field of `Options`, `Retry`, `Vendor`, `Profile`, `CallOptions`, `Batch`, `ListenerOptions`, `Naming` and `Settings`, every `Status` and every field of `Error`; and every exported name of the hand-written files appears in the code of the guide. |
 | A relative link | `TestDocumentationLinks`: the file exists, and so does the heading it names. |
 
 The markers are the binding's own: `<!-- example: ... -->` belongs to

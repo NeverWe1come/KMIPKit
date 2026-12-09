@@ -93,7 +93,7 @@ starts another thread for the other goroutines. Which calls:
 | Waits in C | For |
 |---|---|
 | `Connect`, `NewAsyncPool` | the TCP connection, TLS, *Discover Versions*: `NewAsyncPool` opens its first connection to agree on the version. `NewPool` opens nothing. |
-| Every operation of a `Client` or a `Pool`, `Send`, `SendBatch`, `SendRaw`, `Serve` | the answer, up to `Options.Timeout` per read or write |
+| Every operation of a `Client` or a `Pool`, their `Send` and `SendWith`; `SendBatch`, `SendRaw` and `Serve` of a `Client` | the answer, up to `Options.Timeout` per read or write |
 | `Pool.Acquire` (and the methods of a `Pool`, its `ValidateRequest` and `PreviewRequest` too) | a free connection, up to `Options.PoolWait`, then the request |
 | `Client.Close` | the TLS close, a short write |
 | `AsyncPool.Close` | every request in flight to be answered |

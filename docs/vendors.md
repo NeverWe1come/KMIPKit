@@ -104,7 +104,7 @@ Every binding takes both forms
 ([shortcuts](shortcuts.md#a-tag-or-an-attribute-reference)): the
 reference is an item there, a structure of `AttributeReference` with a text
 of `VendorIdentification` and one of `AttributeName`
-([C](c/vendors.md#sending), [Java](java/vendors.md#a-vendors-attribute-by-its-vendor-and-name),
+([C](c/vendors.md#a-vendors-attribute-by-its-vendor-and-name), [Java](java/vendors.md#a-vendors-attribute-by-its-vendor-and-name),
 [Python](python/vendors.md#a-vendors-attribute-by-its-vendor-and-name),
 [Go](go/vendors.md#a-vendors-attribute-by-its-vendor-and-name)).
 

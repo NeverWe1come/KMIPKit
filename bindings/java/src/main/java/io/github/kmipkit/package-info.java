@@ -1,6 +1,7 @@
 /**
- * A KMIP client: connections, one method per operation, the requests and
- * responses of every operation, and what a server sends to a client.
+ * A KMIP client: connections, the shortcuts of the Rust client, one method
+ * per operation, the requests and responses of every operation, and what a
+ * server sends to a client.
  *
  * <pre>{@code
  * ClientOptions options = new ClientOptions()
@@ -9,12 +10,15 @@
  *     .certificateFile(Path.of("client.pem"))     // who we are
  *     .keyFile(Path.of("client.key"));
  * try (Client client = Client.connect(options)) {
- *     Id key = client.create(new CreateRequest()
+ *     // A shortcut, named as the Rust client's call (create_aes_key).
+ *     Id key = client.createAesKey(256).name("backups").send().uniqueIdentifier();
+ *     client.activate(key).send();
+ *     // The request form: the same Create, field by field.
+ *     Id other = client.create(new CreateRequest()
  *         .objectType(ObjectType.SYMMETRIC_KEY)
  *         .attributes(new Attributes()
  *             .addEnumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)
  *             .addInteger(Tag.CRYPTOGRAPHIC_LENGTH, 256))).uniqueIdentifier();
- *     client.activate(new ActivateRequest().uniqueIdentifier(key));
  * }
  * }</pre>
  *
@@ -24,6 +28,13 @@
  *   <li><b>Connecting:</b> {@link ClientOptions} says everything about a
  *       connection; {@link Client#connect} opens one. A {@link Client} is
  *       {@link AutoCloseable}: open it in a try-with-resources.
+ *   <li><b>Shortcuts:</b> the 24 requests programs write most start with a
+ *       method named as the Rust client's call, of {@link Shortcuts}
+ *       ({@link Client}) and {@link AsyncShortcuts} ({@link AsyncPool}):
+ *       {@code client.createAesKey(256).name("k").send()}. What it returns
+ *       ({@link CreateCall}, {@link GetCall}..., all a {@link Shortcut})
+ *       refines the request, and sends, validates or previews it, or gives
+ *       it to a batch ({@link Shortcut#request()}).
  *   <li><b>Operations:</b> every operation of KMIP is a method of
  *       {@link Operations}, which {@link Client} implements: it takes the
  *       request class of the operation ({@link CreateRequest}, fluent setters
@@ -67,8 +78,10 @@
  *
  * <h2>What it needs</h2>
  *
- * <p>Java 22 or later, the native library {@code kmipkit_c} built from the same
- * commit as this jar, and a JVM started with
+ * <p>Java 22 or later, the native library {@code kmipkit_c} of the jar's ABI
+ * ({@link Abi#ABI_VERSION}: built from the same commit as this jar, or a
+ * release of the C library of that ABI, the one the jar was generated
+ * against or newer), and a JVM started with
  * {@code --enable-native-access=ALL-UNNAMED} (on the module path,
  * {@code --enable-native-access=io.github.kmipkit}). The library is found
  * through the system property {@code kmipkit.library.path} or the environment

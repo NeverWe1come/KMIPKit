@@ -45,8 +45,9 @@ cargo run --example connect
 cargo run --example key_lifecycle
 ```
 
-Every example removes what it creates. When one fails it prints the error
-and, when the library can tell, a hint of what to check.
+Every example that runs to its end removes what it created; one that stops
+on an error may leave an object on the server. When one fails it prints
+the error and, when the library can tell, a hint of what to check.
 
 [`common/mod.rs`](common/mod.rs) holds what they share (reading those
 variables, reporting an error, removing an object); it is not an example.
@@ -54,11 +55,16 @@ variables, reporting an error, removing an object); it is not an example.
 
 ### Without a KMIP server
 
-The server the tests of this repository use answers *Create*, *Get*,
-*Destroy* and *Discover Versions*, and a few operations more
-([which](../../../docs/testing.md#the-fake-server)). That is enough for
-`quickstart`, `batch` and `profiles`; the others are written for a real
-server.
+The server the tests of this repository use answers *Create*, *Register*,
+*Get*, *Get Attributes*, *Locate*, *Activate*, *Revoke*, *Destroy*, the
+four attribute operations, *Encrypt* and *Decrypt* (a XOR with the key)
+and *Discover Versions* ([how](../../../docs/testing.md#the-fake-server)).
+That is enough for `quickstart`, `batch`, `profiles`, `pool`, `async_pool`
+and `diagnostics`. The others are written for a real server and stop
+against this one: `connect` at *Query*, `sign` and `certificate` at
+*Create Key Pair*, `key_lifecycle` at the *Short Unique Identifier* it
+sends as a Text String on purpose, `encrypt` because it returns no IV,
+`wrap_export` because it returns the key unwrapped.
 
 ```bash
 cargo run -p kmipkit-test-server -- /tmp/kmipkit-certs
@@ -111,5 +117,13 @@ explains it.
 |---|---|---|
 | 2026-12-08 | Cosmian KMS 5.30.0, TTLV over TLS, KMIP 2.1 | `connect`, `key_lifecycle`, `encrypt`, `sign`, `wrap_export`, `certificate`, `pool`, `async_pool` and `diagnostics` pass; `certificate` needs `KMIP_VENDOR=cosmian` (the server reads the subject only from a structure of its own: discrepancy D13 of [`docs/interop/`](../../../docs/interop/README.md)). |
 | 2026-12-09 | The test server of this repository (`kmipkit-test-server`), TTLV over TLS, KMIP 2.1 | `quickstart` and `batch` pass. They were written after the run above and have not been run against a real server. |
+| 2026-12-10 | The test server of this repository, TTLV over TLS, KMIP 2.1 | `quickstart`, `batch`, `pool`, `async_pool` and `diagnostics` pass. |
 | 2026-12-09 | The test server of this repository, its TLS port and its HTTPS port (JSON) as the second server | `profiles` passes. Written after the run against Cosmian KMS: not run against a real server yet. |
 | 2026-12-09 | The library's own client, sending *Put* and *Notify* | `listener` receives and answers both. No real server that pushes to clients has been tried. |
+
+Two of the examples of the first row have changed since that run, on
+2026-12-09: `certificate` builds Cosmian KMS's subject with
+`vendors::cosmian::CertificateAttributes` instead of writing its 24 fields
+by hand, and `connect` prints the versions with the `Display` of
+`ProtocolVersion`. Both are built by CI; neither has been run against a
+real server again.

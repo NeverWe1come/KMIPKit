@@ -216,8 +216,9 @@ kmip_attributes_free(attributes);
 | `kmip_attributes_add_item` | Any item: a structure (*Link*, *Cryptographic Parameters*, a vendor's attribute). The list takes the item. |
 | `kmip_attributes_add_raw` | An item sent as it is, unchecked ([vendors](vendors.md#what-a-server-accepts-and-kmip-does-not-say)). The list takes the item. |
 
-Each returns `false` only if the list is null or the tag is not a tag,
-so the calls can be chained and checked once, as above.
+Each returns `false` only if the list is null, the tag is not a tag, or
+the value is not one (a null item; a text that is null or not UTF-8), so
+the calls can be chained and checked once, as above.
 
 The values are checked later, when the request that carries the list is
 sent: each attribute against the specification (its type, and whether the
@@ -318,7 +319,7 @@ value that is 0).
 | `kmip_item_cryptographic_parameters(&parameters)` | *Cryptographic Parameters* from a `kmip_cryptographic_parameters` (`KMIP_CRYPTOGRAPHIC_PARAMETERS_INIT`): an enumeration left out with 0, a number or Boolean with a null pointer, bytes with null `data`. The fields of KMIP 3.0 make a request of an older version fail when it is sent. | `cryptographic_parameters` of *Encrypt*, *Decrypt*, *Sign*, *Signature Verify*, *MAC*, *Hash*...; an attribute |
 | `kmip_item_cryptographic_domain_parameters(curve, qlength)` | *Cryptographic Domain Parameters*; 0 leaves either out | An attribute of *Create Key Pair* (`kmip_attributes_add_item`) |
 | `kmip_item_revocation_reason(code, message)` | *Revocation Reason*; `message` may be null | `revocation_reason` of *Revoke* |
-| `kmip_item_attribute_reference(tag)` | *Attribute Reference* to the attribute of a tag (a standard one, or one with a tag of a vendor): an Enumeration whose value is the tag; a vendor's attribute named by its vendor and name has a structure instead ([vendors](vendors.md#sending)) | `attribute_reference` of *Delete Attribute*, `attribute_references` of *Get Attributes* |
+| `kmip_item_attribute_reference(tag)` | *Attribute Reference* to the attribute of a tag (a standard one, or one with a tag of a vendor): an Enumeration whose value is the tag; a vendor's attribute named by its vendor and name has a structure instead ([vendors](vendors.md#a-vendors-attribute-by-its-vendor-and-name)) | `attribute_reference` of *Delete Attribute*, `attribute_references` of *Get Attributes* |
 | `kmip_item_name(value)` | *Name* of type *Uninterpreted Text String*, sent as the connection's version writes it (a structure in 2.x, text in 3.0) | `new_attribute` of *Add Attribute*, *Modify Attribute*; a list of attributes |
 | `kmip_item_key_block(format, material, len, algorithm, length)` | *Key Block* in the clear; 0 leaves the algorithm or the length out | What the objects below hold |
 | `kmip_item_symmetric_key(block)`, `kmip_item_private_key(block)`, `kmip_item_public_key(block)` | The object around a key block, which they take ([memory](memory.md#the-functions-that-take-what-they-are-given)) | `object` of *Register* |
@@ -419,7 +420,7 @@ Some items that are often needed:
 
 | What | How |
 |---|---|
-| An *Attribute Reference* (*Get Attributes*, *Delete Attribute*) | `kmip_item_enumeration(KMIP_TAG_ATTRIBUTE_REFERENCE, KMIP_TAG_STATE)`: an Enumeration whose value is the tag of the attribute |
+| An *Attribute Reference* (*Get Attributes*, *Delete Attribute*) | `kmip_item_attribute_reference(KMIP_TAG_STATE)`: an Enumeration whose value is the tag of the attribute ([above](#structures-from-named-fields)) |
 | An attribute alone (*Add Attribute*, *Set Attribute*) | The item of the attribute: `kmip_item_text(KMIP_TAG_OBJECT_GROUP, "payments")`; a *Name*, `kmip_item_name("payments-key")` |
 | The key that wraps, inside *Encryption Key Information* | `kmip_item_unique_identifier(KMIP_TAG_UNIQUE_IDENTIFIER, wrapping_key, kmip_client_version(client))` |
 | A *Link* | A structure `KMIP_TAG_LINK` with a `KMIP_TAG_LINK_TYPE` and a `KMIP_TAG_LINKED_OBJECT_IDENTIFIER` |

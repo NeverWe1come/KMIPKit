@@ -513,6 +513,24 @@ What to do, the first that applies:
   ([settings](settings.md#how-the-library-behaves-with-a-server)).
 - TTLV has one form of each: a server that offers TTLV avoids the question.
 
+## The server has no profile for that version
+
+A profile is prepared for the versions of the product it was measured
+against, and `Profile.find` refuses any other, before anything connects:
+
+<!-- error: unknown-profile -->
+```text
+error: the profile of Cosmian KMS was not prepared for 5.31.0; it knows 5.30.0. If Cosmian KMS 5.31.0 behaves as 5.30.0 did, ask for the profile of 5.30.0
+```
+
+It is a `KmipException` of the kind `INVALID_ARGUMENT`, with no hint: the
+message says what to do.
+
+A newer version may have fixed what the profile works around, or broken
+something else: the library does not guess. If the server behaves as the
+version named did, ask for that one; if not, set the settings it needs
+([settings](settings.md#how-the-library-behaves-with-a-server)).
+
 ## The pool has no free connection
 
 <!-- error: pool -->

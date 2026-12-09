@@ -100,7 +100,8 @@ What each kind of field of KMIP is in Go:
 
 The zero value of a field is "not sent": a request has only the fields it
 sets. A field the specification requires and the program left out is
-refused before anything is sent, with `StatusInvalidRequest`.
+refused before anything is sent, with `StatusInvalidArgument`
+(`kmipkit: INVALID_ARGUMENT: ObjectType: is required`).
 
 What a request holds is read when it is sent; the request can be changed
 and sent again, and the library keeps nothing of it. What a response holds

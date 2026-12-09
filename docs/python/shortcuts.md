@@ -109,7 +109,7 @@ current_attribute=value)` deletes by value instead of by tag), as the
 request form does; a method sends the same request as the request form
 when given no `name=` or `usage=`.
 
-The other forty calls of Rust (`check`, `export`, `derive_key`, `query`...)
+The other 42 calls of Rust (`check`, `export`, `derive_key`, `query`...)
 have no shortcut in Python: their methods take the fields of the request
 by name (`client.check(unique_identifier=key, cryptographic_usage_mask=...)`),
 as every method does ([operations](operations.md)).
@@ -320,6 +320,7 @@ the one the request form builds; and makes round trips: with the test
 server of the repository (*Create*, *Register*, *Get*, *Get Attributes*,
 *Locate* by name, *Activate*, *Revoke*, *Destroy*, *Add*, *Set*, *Modify*
 and *Delete Attribute*, *Encrypt* and *Decrypt*, a batch, the asynchronous
-pool), and, for the operations that server does not have (key pairs,
-*Re-key*, *Certify*, *Sign*, *MAC*), with a server in memory behind
-`Client.over`.
+pool), and, for *Create Key Pair*, *Sign*, *Signature Verify*, *MAC* and
+*MAC Verify*, which that server does not have, with a server in memory
+behind `Client.over`. *Re-key*, *Re-key Key Pair* and *Certify* are checked
+by the preview only: no server of the tests carries them out.

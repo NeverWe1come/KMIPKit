@@ -73,11 +73,16 @@ reads its own:
 | `KMIP_CA` | PEM file with the authority that signed the certificates of the servers to accept. | required |
 
 Without a server of your own, the test server of the repository answers
-`quickstart`, `batch` and `profiles` (they need *Create*, *Get*, *Destroy*
-and *Discover Versions*, which it has, with a few operations more:
-[which](../../../docs/testing.md#the-fake-server); its HTTPS port is the
-second server of `profiles`): [the first request](../../../docs/go.md#the-first-request)
-says how to start it, and shows what the quickstart prints.
+`quickstart`, `batch`, `pool`, `async_pool`, `diagnostics` and `profiles`
+(its HTTPS port as the second server of `profiles`). It carries out
+*Create*, *Register*, *Get*, *Get Attributes*, *Locate*, *Activate*,
+*Revoke*, *Destroy*, *Add*, *Set*, *Modify* and *Delete Attribute*,
+*Encrypt* and *Decrypt* (a XOR with the key, not a cipher) and *Discover
+Versions* ([how](../../../docs/testing.md#the-fake-server)); the other
+examples need what it does not have (*Query*, *Re-key*, key pairs,
+*Sign*, AES-GCM, key wrapping, certificates).
+[The first request](../../../docs/go.md#the-first-request) says how to
+start it, and shows what the quickstart prints.
 
 ```bash
 export KMIP_HOST=kms.example.com KMIP_CA=ca.pem KMIP_CERT=client.pem KMIP_KEY=client.key

@@ -38,7 +38,7 @@ the right list), and, in Java, a short way to start a request at all.
   ones programs write most: creating keys and pairs, registering, finding,
   getting, the life of a key, the attributes, and the six cryptographic
   operations. Each fills exactly what Rust fills: same object type, same
-  attributes in the same order, same structures. The other forty calls of
+  attributes in the same order, same structures. The other 42 calls of
   Rust, and its one-method-per-attribute trait, stay Rust only; the request
   form, which every binding has for every operation, covers them.
 - **Each binding writes them as its language does:**

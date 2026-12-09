@@ -36,8 +36,9 @@ revocation_reason)`, `destroy(unique_identifier)`,
 `(unique_identifier, data)`, `signature_verify(unique_identifier, data,
 signature_data)` and `mac_verify(unique_identifier, data, mac_data)`.
 *Create* has two more methods, `create_symmetric_key(algorithm, length)`
-and `create_aes_key(length)`. Those that make objects take `name=`, and
-*Create*, *Create Key Pair* and *Register* `usage=`
+and `create_aes_key(length)`. The three of *Create*, `create_key_pair`,
+`register`, `re_key`, `certify` and `locate` take `name=` (as Rust's
+`.name`), and *Create*, *Create Key Pair* and *Register* `usage=`
 ([what they fill](shortcuts.md#what-a-shortcut-fills)). Every other
 operation is its method with the fields by name. Every field but those arguments is optional in Python and
 defaults to "not given" (`None`, or `0` for an enumeration KMIP requires):

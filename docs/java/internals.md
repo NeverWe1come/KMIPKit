@@ -99,6 +99,9 @@ are skipped when cargo is not there.
 | `SafetyTest` | The cases a review of the binding found. |
 | `SecretsTest` | No `toString()` of any request or response class (all of them, by reflection) shows a byte string or a password it was given. |
 | `CleanerTest` | A client that is never closed is freed by the cleaner. |
+| `LoadingTest` | How the native library is found and loaded, and what a library that cannot be used makes the binding throw (another ABI among them), each in a JVM of its own, since a JVM loads it once. |
+| `ProfilesTest` | Server profiles and settings: what reaches the wire for each setting, from a connection, a call and a batch; which level decides (the call, the connection, the profile, the standard); that `Profile.find` knows only the versions a profile was prepared for; `Settings` as one value and `Client.setSettings`; a listener's answers in the forms it is told. Against the echo server of the test server, as `crates/kmipkit/tests/profiles.rs` in Rust. |
+| `UnreadAnswerTest` | `keepUnreadAnswer`, against the test server's `--unreadable`: off by default; kept by the connection, the call (which comes first), a batch and the asynchronous pool; never in the message, the hint or `toString()`, nor in a serialized exception. |
 | `LayoutTest` | Every structure has the layout C gives it, computed from the header with C's rules, without a C compiler: a second reading, independent of the generator's. |
 | `CNamesTest` | The table of C names is the header's. |
 | `HintNamesTest` | Every hint of the library, as C writes it (`crates/kmipkit-ffi/tests/hints.txt`), read with the names of Java: no `kmip_`, `KMIP_`, `::`, assignment or snake_case name is left, and every `Class.member` it names is public in the jar. |
@@ -132,7 +135,7 @@ Windows.
 |---|---|
 | A block of Java | `GuideTest` compiles it, with every warning an error. A block that declares a class is compiled as it is; one that starts with `static` goes into a class of its page; any other is the body of a method that has what the guide takes as given (`client`, `options`, `key`, `data`... [the list](../java.md#how-every-call-is-shaped)). |
 | A program of `examples/`, marked `<!-- java-example: path -->` | `GuideTest`: the block is the file, to the letter. |
-| What a program prints, marked `<!-- output: Name -->` | `ExamplesTest` runs the program in a JVM of its own against the test server, as a reader would run it, and compares (identifiers and ports aside). Today: `Quickstart`, `BatchExample`, `ListenerExample`. |
+| What a program prints, marked `<!-- output: Name -->` | `ExamplesTest` runs the program in a JVM of its own against the test server, as a reader would run it, and compares (identifiers and ports aside). Today: `Quickstart`, `BatchExample`, `Profiles` (with the test server's HTTPS port as its second server), `ListenerExample`. |
 | An error and its hint, marked `<!-- error: case -->` or `<!-- error-hint: case -->` | `GuideTest` reproduces the case against the test server and compares the hint, and with `error:` the message too. A message with the text of OpenSSL or of the system is marked `error-hint`. |
 | The list of every operation, setting and kind of error | `GuideTest`: [operations](operations.md), [settings](settings.md) and [exceptions](errors.md) name every method of `Operations`, every setter of `ClientOptions`, `ListenerOptions` and `Call`, and every `ErrorKind`. |
 | The list of every shortcut | `GuideTest`: [shortcuts](shortcuts.md) names every start of `Shortcuts` with its Rust name, every public method of the classes they return, and those classes. |

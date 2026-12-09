@@ -167,9 +167,10 @@ public final class Quickstart {
 ```
 
 **No KMIP server at hand?** The repository has the one its tests use. It
-answers *Create*, *Get*, *Destroy* and *Discover Versions*, which is what
-this program needs, and a few operations more, keeping its objects in
-memory ([which](testing.md#the-fake-server)). In the clone:
+answers *Discover Versions*, *Create*, *Get* and *Destroy*, which is what
+this program needs, and the life of a key, its attributes, *Locate*, and an
+*Encrypt* and *Decrypt* that are a XOR, keeping its objects in memory
+([which](testing.md#the-fake-server)); it is not a KMS. In the clone:
 
 ```bash
 cargo run -p kmipkit-test-server -- /tmp/kmipkit-certs

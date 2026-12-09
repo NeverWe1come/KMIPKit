@@ -12,11 +12,14 @@ starts null, and `key`, `id`, `public_key` and `wrapping_key` identifiers
 [`crates/kmipkit-ffi/examples`](../../crates/kmipkit-ffi/examples/README.md)
 and run against any KMIP server.
 
-The test server of the repository answers *Create*, *Get*, *Destroy*,
-*Discover Versions* and a few operations more
-([which](../testing.md#the-fake-server)); it is what the tests run the
-first section's *Create* and *Destroy* against. The rest was run against a
-real server
+The test server of the repository answers *Create*, *Register*, *Get*,
+*Get Attributes*, *Locate*, *Activate*, *Revoke*, *Destroy*, *Add*, *Set*,
+*Modify* and *Delete Attribute*
+([what it does](../testing.md#the-fake-server)), and the C tests
+(`tests/c/abi.c`) run all of them but *Set* and *Modify Attribute* against
+it. It checks no rule of the states and has no *Re-key*, *Create Key
+Pair*, *Certify* or wrapping.
+The programs this page comes from were run against a real server
 ([which, and when](../../crates/kmipkit-ffi/examples/README.md#tested-against));
 every fragment here is compiled by the tests.
 
@@ -102,9 +105,11 @@ kmip_response_free(&replaced);
 
 **Retire.** KMIP destroys an object only in the Pre-Active or Deactivated
 state (KMIP 2.1 §6.1.15), so an active key is revoked first, and revoking
-says why. The library does not check the state; the server does, and not
-every server follows the rule (Cosmian KMS 5.30.0 destroys an active key):
-revoking first works with every server. The *Revocation Reason* is an
+says why. The library does not check the state; the server does, and a
+server may not follow the rule every time (Cosmian KMS 5.30.0 refused it in
+the [verification](../interop/README.md), *Wrong Key Lifecycle State*, and
+destroyed an active key in another run): revoking first works with every
+server. The *Revocation Reason* is an
 [item](messages.md#items-any-structure-of-kmip) that
 `kmip_item_revocation_reason` makes from its code and message
 ([structures from named fields](messages.md#structures-from-named-fields)).
@@ -164,6 +169,42 @@ kmip_attributes_free(common);
 kmip_attributes_free(for_private);
 kmip_attributes_free(for_public);
 ```
+
+Other kinds of key are the same functions with other arguments. An
+elliptic curve pair names its curve in *Cryptographic Domain Parameters*,
+an attribute of both keys; a symmetric key of another algorithm is
+`kmip_create_request_set_symmetric_key` (Rust's
+`create_symmetric_key(algorithm, length)`):
+
+```c
+/* An elliptic curve pair: the curve is an attribute of both keys. */
+kmip_attributes *common = kmip_attributes_new();
+kmip_create_key_pair_request pair = KMIP_CREATE_KEY_PAIR_REQUEST_INIT;
+kmip_status status = kmip_create_key_pair_request_set_algorithm(
+    &pair, common, KMIP_CRYPTOGRAPHIC_ALGORITHM_EC, 256, &error);
+kmip_attributes_add_item(common, /* the list takes the item */
+                         kmip_item_cryptographic_domain_parameters(
+                             KMIP_RECOMMENDED_CURVE_P_256, 0));
+
+/* An HMAC key: any symmetric algorithm. */
+kmip_attributes *for_mac = kmip_attributes_new();
+kmip_create_request hmac = KMIP_CREATE_REQUEST_INIT;
+if (status == KMIP_STATUS_OK) {
+    status = kmip_create_request_set_symmetric_key(
+        &hmac, for_mac, KMIP_CRYPTOGRAPHIC_ALGORITHM_HMAC_SHA256, 256, &error);
+}
+kmip_attributes_add_usage(for_mac, KMIP_CRYPTOGRAPHIC_USAGE_MASK_MAC_GENERATE |
+                                       KMIP_CRYPTOGRAPHIC_USAGE_MASK_MAC_VERIFY);
+/* ...sent with kmip_create_key_pair and kmip_create, as above. */
+kmip_attributes_free(common);
+kmip_attributes_free(for_mac);
+```
+
+Anything else is `object_type` of a `kmip_create_request` and every
+attribute by its tag (`kmip_attributes_add_*`), as in the request written
+field by field above. *Re-key Key Pair*, *Derive Key*, *Create Split Key*
+and *Join Split Key* have the same shape
+([the other operations](#the-other-operations-on-objects)).
 
 ## Attributes
 
@@ -226,9 +267,10 @@ kmip_response_free(&added);
 kmip_item_free(group);
 ```
 
-A *Name* is a structure, not a text: `kmip_item_name("payments-old")`
-makes the item (`KMIP_TAG_NAME` with a `KMIP_TAG_NAME_VALUE` and a
-`KMIP_TAG_NAME_TYPE` inside). *Delete Attribute* of every value of an
+A *Name* is not a plain text: `kmip_item_name("payments-old")` makes the
+item, a structure of `KMIP_TAG_NAME_VALUE` and `KMIP_TAG_NAME_TYPE` in
+KMIP 2.x and a Text String in 3.0, sent in the form of the connection's
+version. *Delete Attribute* of every value of an
 attribute takes `kmip_item_attribute_reference(tag)` as its
 `attribute_reference`.
 
@@ -405,9 +447,9 @@ which the example sends when told the server is that product
 ([vendors](vendors.md)).
 
 A certificate the program already has is stored with *Register*: the
-object is a `KMIP_TAG_CERTIFICATE` structure with a
-`KMIP_TAG_CERTIFICATE_TYPE` and a `KMIP_TAG_CERTIFICATE_VALUE` (the DER
-bytes), and `object_type` is `KMIP_OBJECT_TYPE_CERTIFICATE`.
+object is `kmip_item_certificate(KMIP_CERTIFICATE_TYPE_X_509, der, len)`,
+and `kmip_register_request_set_object` sets `object_type` to
+`KMIP_OBJECT_TYPE_CERTIFICATE` from it.
 
 ## The other operations on objects
 

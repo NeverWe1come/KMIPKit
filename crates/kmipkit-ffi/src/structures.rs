@@ -96,10 +96,13 @@ pub unsafe extern "C" fn kmip_item_revocation_reason(
     })
 }
 
-/// An *Attribute Reference* to a standard attribute, by its tag
-/// (`KMIP_TAG_STATE`...): what *Delete Attribute* and *Adjust Attribute*
-/// take, and each of the `attribute_references` of *Get Attributes*. Null
-/// if `attribute_tag` is not a tag.
+/// An *Attribute Reference* to an attribute by its tag: a standard one
+/// (`KMIP_TAG_STATE`...) or one with a tag of a vendor (Rust's
+/// `AttributeReference::Standard`). What *Delete Attribute* and
+/// *Adjust Attribute* take, and each of the `attribute_references` of
+/// *Get Attributes*. A vendor's attribute named by its vendor and name is
+/// a structure built as any item (docs/vendors.md). Null if
+/// `attribute_tag` is not a tag.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_item_attribute_reference(attribute_tag: u32) -> *mut kmip_item {
     guard_pointer(|| {

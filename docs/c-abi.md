@@ -429,13 +429,14 @@ or the one `CC` names) does all of this:
 
 | Test | What it holds |
 |---|---|
-| `the_abi_works_from_a_c_program` | `tests/c/abi.c`, compiled with `-std=c11 -Wall -Wextra -Wpedantic -Werror` and the address and undefined-behaviour sanitizers, runs against the fake server of the Rust tests on the loopback interface: connections and their errors, operations, batches, a pool from several threads, the trace, a transport of the caller, a listener with its handler, and the asynchronous pool, in KMIP 2.1 over TLS and in KMIP 3.0 in JSON over HTTPS. A leak fails it (on Linux, where the sanitizer sees them), and so does an object left on the server. |
+| `the_abi_works_from_a_c_program` | `tests/c/abi.c`, compiled with `-std=c11 -Wall -Wextra -Wpedantic -Werror` and the address and undefined-behaviour sanitizers, runs against the fake server of the Rust tests on the loopback interface: connections and their errors, operations, batches, a pool from several threads, the trace, a transport of the caller, a listener with its handler, and the asynchronous pool, in KMIP 2.1 over TLS and in KMIP 3.0 in JSON over HTTPS; the structures from named fields and the shortcuts, each compared with the same request written field by field, and a round trip of the shortcuts over TLS. A leak fails it (on Linux, where the sanitizer sees them), and so does an object left on the server. |
 | `the_examples_of_the_guide_compile` | Every ```` ```c ```` block of this guide, of `docs/c/` and of the READMEs of the crate, its examples and `verifications/c` compiles against the header with every warning an error. |
 | `the_c_shown_is_the_c_of_the_files` | A block after `<!-- c-example: path -->` is that file, or with `#name` the part of it between `/* [name] */` and `/* [/name] */`, to the letter. The files are the examples and `tests/c/guide.c`. |
 | `the_programs_run_and_print_what_the_guide_shows` | `tests/c/guide.c` runs under the sanitizers, and so do `quickstart`, `batch`, `profiles` (with the HTTPS server as its second server) and `listener` (which is sent a *Put* and a *Notify* by the library's own client); a ```` ```text ```` block after `<!-- c-output: name -->` is what they printed. |
 | `the_guide_names_everything_the_header_declares` | Every function, type, constant, field and operation of the header is named somewhere in this guide. |
 | `the_header_is_accepted_by_a_c_plus_plus_compiler` | The header compiles as C++11 and C++17 with every warning an error (if there is a C++ compiler: `c++`, or `CXX`). |
 | `the_header_leaves_out_what_a_build_without_async_lacks` | With `KMIP_NO_ASYNC`, the header declares nothing of the asynchronous pool. |
+| `hints_name_what_the_header_has` (in `src/status.rs`) | Every hint of the library, as C gives it, names what the header has and nothing of Rust, and is the line of [`tests/hints.txt`](../crates/kmipkit-ffi/tests/hints.txt) the bindings translate ([hints](c/errors.md#hints)). |
 
 `KMIPKIT_WRITE_DOCS=1 cargo test -p kmipkit-ffi` writes the programs and
 their output into the documents instead of failing when they differ.

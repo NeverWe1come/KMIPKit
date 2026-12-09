@@ -71,6 +71,9 @@ tests that need them are skipped.
 | `tests/test_safety.py` | What must never happen: an item or attribute read before its parent grows, a borrower's trace after the loan, closing under a call in progress (pools, listeners, at the exit of the interpreter), callbacks that use or close their caller, handlers and transports that fail in any way, numbers out of range, secrets printed or left unerased. What could crash runs in a new interpreter. Warnings fail the suite. |
 | `tests/test_hints.py` | Every hint of the library (`crates/kmipkit-ffi/tests/hints.txt`, the golden file of the C library) read in Python: no name of C or Rust, no name the package does not have, no setting `Options` or `Call` does not have; the hint of an unknown enumeration value over TLS in TTLV with a profile; a missing field refused before sending. |
 | `tests/test_structures.py` | The structures from named fields and `Cosmian.CertificateAttributes` give the items built by hand; `Version` as text; `Item.bytes`. |
+| `tests/test_shortcuts.py` | The 24 starts of the Rust client's shortcuts on `Client`, `AsyncPool` and `Batch`, with Rust's arguments in Rust's order, required, and the `_request` function of each: the request each builds compared with the request form's, and round trips with the test server and with a server in memory ([shortcuts](shortcuts.md#where-they-are-tested)). |
+| `tests/test_profiles.py` | Server profiles and the settings of a connection, a call and a batch: what reaches the wire for each setting, in both its forms, and which level decides, against the test server's `--echo` server. What `crates/kmipkit/tests/profiles.rs` does in Rust. |
+| `tests/test_unread_answer.py` | `keep_unread_answer`: the start of an answer that cannot be read kept in the error, against the test server's `--unreadable` server. |
 | `tests/test_docs.py` | This guide: [below](#how-the-guide-is-checked). |
 
 The battery [`verifications/python`](../../verifications/python/README.md)
@@ -80,14 +83,14 @@ package.
 ## How the guide is checked
 
 Every block of Python in `docs/python.md`, `docs/python/*.md`, the
-package's README and the examples' README is checked by
+package's README, the examples' README and the battery's README is checked by
 `tests/test_docs.py`:
 
 | What | How |
 |---|---|
 | A fragment (a ```` ```python ```` block without a marker) | Compiled, then type-checked by mypy (`--check-untyped-defs`, Python 3.10), with the names a page takes as given (`client`, `pool`, `key`, `data`...) declared with their types first. |
 | A block marked `<!-- python-example: path#part -->` | Must be the text of that file, or of the part of it between `# [part]` and `# [/part]`, dedented. The file is a program the tests run, so the code shown has run. |
-| A block marked `<!-- python-output: program#part -->` | Must be what that program printed in the tests (the examples `quickstart`, `batch` and `listener`, and `tests/guide.py`, which has the parts of this guide), against the test server. Compared on Linux, with OpenSSL's file names and line numbers, durations and long numbers left out. |
+| A block marked `<!-- python-output: program#part -->` | Must be what that program printed in the tests (the examples `quickstart`, `batch`, `listener` and `profiles`, and `tests/guide.py`, which has the parts of this guide), against the test server. Compared on Linux, with OpenSSL's file names and line numbers, durations and long numbers left out. |
 | A command in a `bash` block | Every path it names exists. |
 | The public names | Every name the package exports, every member of a class, every enumeration and every member of the library's own enumerations appears in the guide. Every operation has its method, request and response in [the reference](operations.md); every exception and its `Status` in [the exceptions](errors.md). |
 

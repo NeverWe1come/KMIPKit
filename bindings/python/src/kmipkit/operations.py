@@ -3374,8 +3374,8 @@ class Operations:
         """Sends *Delete Attribute* and waits for the answer: `DeleteAttributeRequest` has its fields.
 
         Rust: `client.delete_attribute(id, tag)`.
-        `attribute_reference` is an *Attribute Reference*, or the tag of a
-        standard attribute (`Tag.STATE`).
+        `attribute_reference` is an *Attribute Reference*, or the tag of an
+        attribute, standard (`Tag.STATE`) or a vendor's.
         """
         return self.send(DeleteAttributeRequest(unique_identifier=unique_identifier, current_attribute=current_attribute, attribute_reference=_shortcuts.reference(attribute_reference)), call)
 
@@ -3492,7 +3492,7 @@ class Operations:
 
         Rust: `client.get_attributes(id)`.
         Each of `attribute_references` is an *Attribute Reference*, or the tag of
-        a standard attribute (`Tag.STATE`): Rust's `.attribute(tag)`.
+        an attribute, standard (`Tag.STATE`) or a vendor's: Rust's `.attribute(tag)`.
         """
         return self.send(GetAttributesRequest(unique_identifier=unique_identifier, attribute_references=_shortcuts.references(attribute_references)), call)
 
@@ -4257,8 +4257,8 @@ class AsyncOperations:
         """Sends *Delete Attribute* without blocking: `DeleteAttributeRequest` has its fields.
 
         Rust: `client.delete_attribute(id, tag)`.
-        `attribute_reference` is an *Attribute Reference*, or the tag of a
-        standard attribute (`Tag.STATE`).
+        `attribute_reference` is an *Attribute Reference*, or the tag of an
+        attribute, standard (`Tag.STATE`) or a vendor's.
         """
         return await self.send(DeleteAttributeRequest(unique_identifier=unique_identifier, current_attribute=current_attribute, attribute_reference=_shortcuts.reference(attribute_reference)), call)
 
@@ -4375,7 +4375,7 @@ class AsyncOperations:
 
         Rust: `client.get_attributes(id)`.
         Each of `attribute_references` is an *Attribute Reference*, or the tag of
-        a standard attribute (`Tag.STATE`): Rust's `.attribute(tag)`.
+        an attribute, standard (`Tag.STATE`) or a vendor's: Rust's `.attribute(tag)`.
         """
         return await self.send(GetAttributesRequest(unique_identifier=unique_identifier, attribute_references=_shortcuts.references(attribute_references)), call)
 
@@ -5119,8 +5119,8 @@ class BatchOperations:
         """Adds *Delete Attribute* to the batch: `DeleteAttributeRequest` has its fields.
 
         Rust: `client.delete_attribute(id, tag)`.
-        `attribute_reference` is an *Attribute Reference*, or the tag of a
-        standard attribute (`Tag.STATE`).
+        `attribute_reference` is an *Attribute Reference*, or the tag of an
+        attribute, standard (`Tag.STATE`) or a vendor's.
         """
         return self.add(DeleteAttributeRequest(unique_identifier=unique_identifier, current_attribute=current_attribute, attribute_reference=_shortcuts.reference(attribute_reference)))
 
@@ -5227,7 +5227,7 @@ class BatchOperations:
 
         Rust: `client.get_attributes(id)`.
         Each of `attribute_references` is an *Attribute Reference*, or the tag of
-        a standard attribute (`Tag.STATE`): Rust's `.attribute(tag)`.
+        an attribute, standard (`Tag.STATE`) or a vendor's: Rust's `.attribute(tag)`.
         """
         return self.add(GetAttributesRequest(unique_identifier=unique_identifier, attribute_references=_shortcuts.references(attribute_references)))
 
@@ -5849,8 +5849,8 @@ def delete_attribute_request(
     with `client.validate_request`, see it with `client.preview_request`,
     or add it to a batch with `batch.add`.
 
-    `attribute_reference` is an *Attribute Reference*, or the tag of a
-    standard attribute (`Tag.STATE`).
+    `attribute_reference` is an *Attribute Reference*, or the tag of an
+    attribute, standard (`Tag.STATE`) or a vendor's.
     """
     return DeleteAttributeRequest(unique_identifier=unique_identifier, current_attribute=current_attribute, attribute_reference=_shortcuts.reference(attribute_reference))
 
@@ -5920,7 +5920,7 @@ def get_attributes_request(
     or add it to a batch with `batch.add`.
 
     Each of `attribute_references` is an *Attribute Reference*, or the tag of
-    a standard attribute (`Tag.STATE`): Rust's `.attribute(tag)`.
+    an attribute, standard (`Tag.STATE`) or a vendor's: Rust's `.attribute(tag)`.
     """
     return GetAttributesRequest(unique_identifier=unique_identifier, attribute_references=_shortcuts.references(attribute_references))
 

@@ -449,7 +449,7 @@ const SHORTCUTS: &[Shortcut] = &[
     Shortcut {
         doc: &[
             "Each of `attribute_references` is an *Attribute Reference*, or the tag of",
-            "a standard attribute (`Tag.STATE`): Rust's `.attribute(tag)`.",
+            "an attribute, standard (`Tag.STATE`) or a vendor's: Rust's `.attribute(tag)`.",
         ],
         accepts: &[("attribute_references", "Sequence[Item | int] | None")],
         fills: &[(
@@ -482,8 +482,8 @@ const SHORTCUTS: &[Shortcut] = &[
     ),
     Shortcut {
         doc: &[
-            "`attribute_reference` is an *Attribute Reference*, or the tag of a",
-            "standard attribute (`Tag.STATE`).",
+            "`attribute_reference` is an *Attribute Reference*, or the tag of an",
+            "attribute, standard (`Tag.STATE`) or a vendor's.",
         ],
         accepts: &[("attribute_reference", "Item | int | None")],
         fills: &[(

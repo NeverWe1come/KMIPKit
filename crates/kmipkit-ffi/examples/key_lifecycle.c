@@ -4,7 +4,9 @@
  *
  * A key on a KMIP server has a *state*. It is created Pre-Active (nobody
  * can use it yet), becomes Active, and must be revoked (Deactivated or
- * Compromised) before it can be destroyed. The server enforces the order.
+ * Compromised) before it can be destroyed: KMIP has the server enforce the
+ * order, which not every server does every time. Revoking first works with
+ * all of them.
  *
  *   ./key_lifecycle
  */
@@ -126,7 +128,8 @@ static kmip_status example(kmip_client *client, kmip_error **error)
     kmip_response_free(&replaced);
     printf("rotated: %s is replaced by %s\n", key, rotated);
 
-    /* 5. Retire both. Revoking says why; an active key cannot be destroyed. */
+    /* 5. Retire both. Revoking says why; KMIP does not let an active key be
+     * destroyed. */
     const char *const both[] = {key, rotated};
     for (size_t i = 0; i < 2 && status == KMIP_STATUS_OK; i++) {
         kmip_item *reason = common_revocation_reason("the example is over");

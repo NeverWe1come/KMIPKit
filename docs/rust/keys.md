@@ -19,12 +19,15 @@ Program: [`key_lifecycle.rs`](../../crates/kmipkit/examples/key_lifecycle.rs).
 cargo run -p kmipkit --example key_lifecycle
 ```
 
-An object on a KMIP server has a *state*, and the server enforces the order:
-a key is created Pre-Active, must be activated before it is used, and must
-be revoked before it is destroyed (KMIP 2.1 §6.1.15: an object is destroyed
-only in the Pre-Active or Deactivated state). The library does not check
-the state; the server does, and not every server follows the rule: Cosmian
-KMS 5.30.0 destroys an active key. Revoking first works with every server.
+An object on a KMIP server has a *state*, and KMIP has the server enforce
+the order: a key is created Pre-Active, must be activated before it is
+used, and must be revoked before it is destroyed (KMIP 2.1 §6.1.15: an
+object is destroyed only in the Pre-Active or Deactivated state). The
+library does not check the state; the server does, and a server may not
+follow the rule every time: Cosmian KMS 5.30.0 refused it in the
+[verification](../interop/README.md) (*Wrong Key Lifecycle State*) and
+destroyed an active key in another run. Revoking first works with every
+server.
 
 ```mermaid
 stateDiagram-v2

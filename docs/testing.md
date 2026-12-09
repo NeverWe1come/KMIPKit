@@ -115,7 +115,7 @@ the version (except *Notify* and *Put*, which only servers send).
 
 ## The fake server
 
-`tests/fake/mod.rs` is a KMIP server in about six hundred lines: it decodes
+`tests/fake/mod.rs` is a KMIP server in about seven hundred lines: it decodes
 requests and encodes responses with `protocol`, and keeps objects in memory
 with their attributes and state. It is
 not an independent implementation, so it proves nothing about encoding (the
@@ -221,8 +221,8 @@ writes one runs it ([CONTRIBUTING.md](../CONTRIBUTING.md#documentation)).
 ## The C ABI
 
 `cargo test -p kmipkit-ffi` needs a C compiler (`cc`, or the one `CC`
-names) and runs only on Unix. It does four things
-([c-abi.md](c-abi.md#how-it-is-tested)):
+names) and runs only on Unix. What it does, test by test, is in
+[c-abi.md](c-abi.md#how-it-is-tested); in short, it:
 
 - compiles `crates/kmipkit-ffi/tests/c/abi.c` with every warning as an
   error and the address and undefined-behaviour sanitizers, and runs it
@@ -231,11 +231,18 @@ names) and runs only on Unix. It does four things
   the library. A leak is a failure (where the sanitizer detects them:
   Linux);
 - compiles every ```` ```c ```` block of `docs/c-abi.md` and of `docs/c/`, so that the guide
-  cannot show something the header does not have.
+  cannot show something the header does not have; checks that a block
+  marked `c-example` is the file it names, that the outputs shown are what
+  `tests/c/guide.c` and the examples print (run with the sanitizers), and
+  that every name of the header is in the guide;
 - compiles a C++ program that includes the header, as C++11 and C++17 with
   every warning as an error (if there is a C++ compiler: `c++`, or `CXX`);
 - checks that with `KMIP_NO_ASYNC` the header declares nothing of the
   asynchronous pool.
+
+A unit test of the crate checks that every hint, as C gives it, names what
+the header has, and is the line of `tests/hints.txt` the bindings
+translate ([hints](c/errors.md#hints)).
 
 The program also speaks KMIP 3.0, in JSON over HTTPS, with the fake server
 that has that version: the types that changed in 3.0 (identifiers, names)

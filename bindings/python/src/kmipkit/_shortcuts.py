@@ -85,7 +85,8 @@ def object_type(given: int, object: Item | None) -> int:
 
 def reference(attribute: Item | int | None) -> Item | None:
     """An *Attribute Reference*: `attribute` itself if it is an item, or, if
-    it is a tag (`Tag.STATE`), the reference to that standard attribute."""
+    it is a tag (`Tag.STATE`), the reference to the attribute of that tag, a
+    standard one or one with a tag of a vendor."""
     if attribute is None or isinstance(attribute, Item):
         return attribute
     made = _lib().kmip_item_attribute_reference(_tag(attribute))

@@ -71,21 +71,71 @@ kmip_attributes_free(attributes);
   not check it against the KMIP version.
 - `extensions` belongs to one call of `kmip_send_with` (or
   `kmip_async_send_with`): a request added to a batch does not carry it.
-- The standard *Vendor Attribute* of KMIP (an *Attribute* structure with
-  a *Vendor Identification*, an *Attribute Name* and an *Attribute
-  Value*) is part of KMIP and needs none of this: it is an item, built
-  with `kmip_item_structure(KMIP_TAG_ATTRIBUTE)` and given with
-  `kmip_attributes_add_item`. Its *Attribute Reference*, what *Get
-  Attributes* and *Delete Attribute* name it by, is a structure built the
-  same way, `kmip_item_structure(KMIP_TAG_ATTRIBUTE_REFERENCE)` with a
-  `kmip_item_text` of `KMIP_TAG_VENDOR_IDENTIFICATION` and one of
-  `KMIP_TAG_ATTRIBUTE_NAME`, put in `attribute_references` or
-  `attribute_reference` of the request as any reference is (Rust's
-  `AttributeReference::Vendor`). An attribute with a tag of the vendor is
-  named by that tag, `kmip_item_attribute_reference(KMIP_COSMIAN_TAG_CERTIFICATE_ATTRIBUTES)`.
+- An attribute with a tag of the vendor is asked for and deleted by that
+  tag, as a standard one is:
+  `kmip_item_attribute_reference(KMIP_COSMIAN_TAG_CERTIFICATE_ATTRIBUTES)`.
 
 [`certificate.c`](../../crates/kmipkit-ffi/examples/certificate.c) sends
 a vendor's attribute this way when it is told the server is that product.
+
+### A vendor's attribute by its vendor and name
+
+KMIP has two ways for a vendor's attribute. One has a tag of the vendor,
+as above. The other is the standard *Vendor Attribute*: an *Attribute*
+structure that names itself by its *Vendor Identification* and *Attribute
+Name*, part of KMIP and needing none of this page. Its *Attribute
+Reference*, what *Get Attributes* and *Delete Attribute* name it by, is a
+structure with those two, built as any item and put in
+`attribute_references` or `attribute_reference` of the request as any
+reference is; the library sends it as it is
+([a tag or an Attribute Reference](../shortcuts.md#a-tag-or-an-attribute-reference)):
+
+```c
+/* The attribute: its vendor, its name and its value. */
+kmip_item *tier = kmip_item_structure(KMIP_TAG_ATTRIBUTE);
+bool built = kmip_item_add(tier, kmip_item_text(KMIP_TAG_VENDOR_IDENTIFICATION, "example"));
+built &= kmip_item_add(tier, kmip_item_text(KMIP_TAG_ATTRIBUTE_NAME, "tier"));
+built &= kmip_item_add(tier, kmip_item_text(KMIP_TAG_ATTRIBUTE_VALUE, "gold"));
+kmip_add_attribute_request add = KMIP_ADD_ATTRIBUTE_REQUEST_INIT;
+add.unique_identifier.text = key;
+add.new_attribute = tier;
+kmip_add_attribute_response added = KMIP_ADD_ATTRIBUTE_RESPONSE_INIT;
+kmip_status status = built ? kmip_add_attribute(client, &add, &added, &error)
+                           : KMIP_STATUS_INVALID_ARGUMENT;
+kmip_response_free(&added);
+kmip_item_free(tier);
+
+/* Its Attribute Reference: the vendor and the name. */
+kmip_item *reference = kmip_item_structure(KMIP_TAG_ATTRIBUTE_REFERENCE);
+kmip_item_add(reference, kmip_item_text(KMIP_TAG_VENDOR_IDENTIFICATION, "example"));
+kmip_item_add(reference, kmip_item_text(KMIP_TAG_ATTRIBUTE_NAME, "tier"));
+const kmip_item *const wanted[] = {reference};
+kmip_get_attributes_request get = KMIP_GET_ATTRIBUTES_REQUEST_INIT;
+get.unique_identifier.text = key;
+get.attribute_references.items = wanted;
+get.attribute_references.count = 1;
+kmip_get_attributes_response read = KMIP_GET_ATTRIBUTES_RESPONSE_INIT;
+if (status == KMIP_STATUS_OK &&
+    kmip_get_attributes(client, &get, &read, &error) == KMIP_STATUS_OK) {
+    const kmip_item *value =
+        kmip_item_child(kmip_attributes_get(read.attributes, KMIP_TAG_ATTRIBUTE),
+                        KMIP_TAG_ATTRIBUTE_VALUE);
+    kmip_bytes text = kmip_item_get_text(value);
+    printf("tier: %.*s\n", (int)text.len, text.data != NULL ? (const char *)text.data : "");
+
+    kmip_delete_attribute_request forget = KMIP_DELETE_ATTRIBUTE_REQUEST_INIT;
+    forget.unique_identifier.text = key;
+    forget.attribute_reference = reference;
+    kmip_delete_attribute_response removed = KMIP_DELETE_ATTRIBUTE_RESPONSE_INIT;
+    kmip_delete_attribute(client, &forget, &removed, &error);
+    kmip_response_free(&removed);
+}
+kmip_response_free(&read);
+kmip_item_free(reference);
+```
+
+It is Rust's `AttributeReference::Vendor { vendor_identification,
+attribute_name }`.
 
 ### Cosmian KMS: the subject of a certificate
 

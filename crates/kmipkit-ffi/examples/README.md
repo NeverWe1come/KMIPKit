@@ -152,3 +152,16 @@ CI with `make` and CMake, and run only against a real server, by hand.
 | 2026-12-08 | Cosmian KMS 5.30.0, TTLV over TLS, KMIP 2.1 | The nine examples then written (all but `quickstart`, `batch` and `listener`) pass, also under `-fsanitize=address,undefined` with leak detection; `certificate` needs `KMIP_VENDOR=cosmian` (the server reads the subject only from a structure of its own: discrepancy D13 of `docs/interop/`). |
 | 2026-12-09 | The test server of the repository (`kmipkit-test-server`) | `quickstart` and `batch` pass, also under `-fsanitize=address,undefined` with leak detection. `quickstart`, `batch` and `listener` were written after the run against Cosmian KMS and have not been run against a real server. |
 | 2026-12-09 | The test server of the repository, its TLS port and its HTTPS port (JSON) as the second server | `profiles` passes, also under the sanitizers. Written after the run against Cosmian KMS: not run against a real server yet. |
+
+The nine examples of the first row have changed since that run, on
+2026-12-09: they build *Cryptographic Parameters*, the *Revocation
+Reason* and the objects of *Register* with the functions of
+[structures from named fields](../../../docs/c/messages.md#structures-from-named-fields),
+fill *Create* and *Create Key Pair* with the
+[shortcuts](../../../docs/c/shortcuts.md), and `certificate` sends Cosmian
+KMS's structure with `kmip_item_cosmian_certificate_attributes`. The
+helpers are tested by `cargo test -p kmipkit-ffi` (each structure against
+what the Rust type reads, each shortcut against the request written field
+by field: `test_structures_from_named_fields` and `test_shortcuts` of
+`tests/c/abi.c`), and CI builds the examples; the changed files have not
+been run against a real server again.

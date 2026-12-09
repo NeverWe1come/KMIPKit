@@ -450,7 +450,7 @@ def destroy_later(vendor_field: Item) -> None:
 | `asynchronous` | `0`: nothing, which a server takes as Prohibited | Whether the server may answer later (`AsynchronousIndicator`); an answer left pending raises `Pending` ([batches](batches.md#a-server-that-answers-later)). |
 | `extensions` | none | Items with a vendor's tag, sent after the fields of the request ([vendors](vendors.md)). |
 | `values_as_given` | `False` | Send enumeration values as the numbers given, without checking that the KMIP version in use defines them. |
-| `tag_names` ... `unreadable_attributes` | `0`: the connection's | How this request is written and read in JSON and XML, before what `Options` and its profile say ([settings](settings.md#call)): `Call(mask_names=MaskNames.NUMBER)`. |
+| `tag_names` ... `unreadable_attributes`, `keep_unread_answer` | `0`: the connection's | How this request is written and read in JSON and XML (and how much of an answer that cannot be read it keeps), before what `Options` and its profile say ([settings](settings.md#call)): `Call(mask_names=MaskNames.NUMBER)`. |
 
 ## Without a server
 

@@ -68,9 +68,11 @@ from kmipkit.constants import (
     KeyFormatType,
     MaskNames,
     ObjectType,
+    Operation,
     PaddingMethod,
     PutFunction,
     ResultReason,
+    ResultStatus,
     Tag,
     Version,
 )
@@ -860,6 +862,58 @@ def _not_supported() -> None:
             client.sign("fake-0", b"the data")
         except KmipError as error:
             failed(error)
+
+
+@part
+def _item_not_found() -> None:
+    with Client(options) as client:
+        try:
+            client.get("nothing")
+        except KmipError as error:
+            failed(error)
+
+
+@part
+def _operation_not_in_version() -> None:
+    with Client(options) as client:
+        try:
+            client.deactivate(unique_identifier="fake-0")
+        except KmipError as error:
+            failed(error)
+            print("kind:", error.kind.name, "is_not_in_version:", error.is_not_in_version)
+
+
+class Kmip1Server:
+    """A transport that answers *Discover Versions* as a KMIP 1.x server
+    does: with versions 1.4 to 1.0 only."""
+
+    def exchange(self, request: bytes) -> bytes:
+        header = Item.decode(request, Encoding.TTLV).child(Tag.REQUEST_HEADER)
+        version = header.child(Tag.PROTOCOL_VERSION) if header is not None else None
+        offered = [Item.protocol_version(Version(v)) for v in (0x104, 0x103, 0x102, 0x101, 0x100)]
+        return Item.structure(
+            Tag.RESPONSE_MESSAGE,
+            Item.structure(
+                Tag.RESPONSE_HEADER,
+                version if version is not None else Item.protocol_version(Version.V2_1),
+                Item.date_time(Tag.TIME_STAMP, 0),
+                Item.integer(Tag.BATCH_COUNT, 1),
+            ),
+            Item.structure(
+                Tag.BATCH_ITEM,
+                Item.enumeration(Tag.OPERATION, Operation.DISCOVER_VERSIONS),
+                Item.enumeration(Tag.RESULT_STATUS, ResultStatus.SUCCESS),
+                Item.structure(Tag.RESPONSE_PAYLOAD, *offered),
+            ),
+        ).encode(Encoding.TTLV)
+
+
+@part
+def _no_common_version() -> None:
+    try:
+        Client.over(Kmip1Server())
+    except KmipError as error:
+        failed(error)
 
 
 @part

@@ -300,8 +300,9 @@ a `Client` and from an `AsyncPool`. It makes a round trip with each
 shortcut the test server carries out (*Create*, *Register*, *Get*, *Get
 Attributes*, *Locate* by name, *Activate*, *Revoke*, *Destroy*, *Add*,
 *Set*, *Modify* and *Delete Attribute*, *Encrypt* and *Decrypt*), alone
-and in a batch, sends the others (key pairs, *Re-key*, *Certify*, *Sign*,
-*MAC*) to be refused by name, checks that a `null` literal does not
+and in a batch, sends the others (*Create Key Pair*, *Re-key*, *Re-key
+Key Pair*, *Certify*, *Sign*, *Signature Verify*, *MAC*, *MAC Verify*) to
+be refused as not supported, which shows the message went through, checks that a `null` literal does not
 compile where a start and the request form share a name, and checks
 that the 24 starts and the refinements of
 [shortcuts.md](../shortcuts.md#every-shortcut-of-the-rust-client) are

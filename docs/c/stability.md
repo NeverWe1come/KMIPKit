@@ -141,6 +141,32 @@ the number moves (it moves once per release). A program built from a
 clone is still best compiled against the headers of the same commit as
 the library it runs with.
 
+## Moving from one commit to the next
+
+There is no migration guide because there is nothing yet to migrate from.
+Once there are releases, the changelog says what each changed. Until then:
+
+1. Stay at a commit, and write down which (`git rev-parse HEAD`).
+2. To move, read what changed: the **Unreleased** section of
+   [`CHANGELOG.md`](../../crates/kmipkit-ffi/CHANGELOG.md), which marks
+   what breaks a program with **Breaking**, and
+   `git log <old>..<new> -- crates/kmipkit-ffi crates/kmipkit` in the clone.
+3. See whether the binary interface broke: keep the `abi.txt` of the old
+   commit and run `cargo xtask ffi --since <that abi.txt>` in the new one;
+   it names every function and structure that changed in a way an older
+   program would notice.
+4. Build the library and the program again, from the same commit. The
+   compiler finds what was renamed or changed its signature. What it
+   cannot find is a change of behaviour, and those are the entries to
+   read: a default, what is retried, what is validated.
+5. Run the program against your server before trusting it. The library is
+   tested against one real server
+   ([what was tested](../interop.md#servers-tested)); yours may be
+   another.
+
+A program that keeps the library behind a few functions of its own has one
+place to change ([leaving](../c-abi.md#leaving)).
+
 ## KMIP versions
 
 The header has every operation, field, tag and value of KMIP 2.0, 2.1 and

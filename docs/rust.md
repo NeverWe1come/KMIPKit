@@ -204,8 +204,10 @@ server of this repository answers.
 
 **No KMIP server at hand?** The repository has the one its tests use. It
 answers *Create*, *Get*, *Destroy* and *Discover Versions*, which is what
-this program needs, and a few operations more, keeping its objects in
-memory ([which](testing.md#the-fake-server)). In a clone of the repository:
+this program needs, and *Register*, *Get Attributes*, *Locate*,
+*Activate*, *Revoke*, the four attribute operations, *Encrypt* and
+*Decrypt* (a XOR with the key, not cryptography), keeping its objects in
+memory ([how](testing.md#the-fake-server)). In a clone of the repository:
 
 ```bash
 cargo run -p kmipkit-test-server -- /tmp/kmipkit-certs

@@ -67,7 +67,8 @@ installing from Git: [install](../../docs/python/install.md).
 - [The guide](../../docs/python.md): a first request in five minutes, then
   a page per task (connecting, server profiles, keys, cryptography,
   batches, threads and asyncio, what a server sends, vendors), every setting, every exception,
-  every operation, and troubleshooting with the real messages.
+  every operation, every shortcut of the Rust client with its Python, and
+  troubleshooting with the real messages.
 - [The examples](examples/README.md): one complete program per task.
 - `help(kmipkit)` and the docstrings: every request and response class says
   what each field is.

@@ -21,7 +21,10 @@ What is where:
 
     Client, Options      One connection, and how to make it. A method per
                          operation (client.create, client.get...), with the
-                         fields of the request as keyword arguments.
+                         fields of the request as keyword arguments; the
+                         Rust client's shortcuts take the arguments of its
+                         call first: client.create_aes_key(256, name="k"),
+                         client.encrypt(key, data).
     Profile, Call        A server's profile, for its connection; the
                          settings of one call, before the connection's.
     Settings             The settings as one value: for Options, a Call,

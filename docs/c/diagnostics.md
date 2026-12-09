@@ -328,6 +328,7 @@ of a newer KMIP).
 | `kmip_value_name(KMIP_TAG_OPERATION, operation)` | The name of an operation: the tag says which enumeration. | `"Create Key Pair"` |
 | `kmip_tag_name(tag)` | The name of a tag. | `"Unique Identifier"` |
 | `kmip_status_name(status)` | The name of a status of the library. | `"TIMEOUT"` |
+| `kmip_version_name(version)` | A KMIP version (`kmip_client_version`, `KMIP_VERSION_*`, `kmip_item_get_protocol_version`) as people write it; also one the library does not speak. | `"2.1"` |
 | `kmip_mask_describe(tag, mask)` | The bits of a mask, by name; a bit KMIP does not define is written as its number. The text is the caller's, to free with `kmip_string_free`. | `"Encrypt \| Decrypt"` |
 | `kmip_tag_in_version(tag, version)` | Whether a KMIP version defines a tag. | `false` for `KMIP_TAG_PROTECTION_STORAGE_MASK` and `KMIP_VERSION_2_0` |
 
