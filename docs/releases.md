@@ -240,7 +240,12 @@ keyserver.ubuntu.com did not find it yet. Use the file.
 
 ## Making a release
 
-A release is one commit to `master`, and CI does the rest.
+A release is one commit to `main`, and CI does the rest. When `main` holds
+changes that must not go out yet, the same commit is made at the end of a
+branch `release/<package>-X.Y.Z` (to stabilise a release) or
+`hotfix/<package>-X.Y.Z` (to fix a released version, cut from its tag):
+[branching](branching.md) has that flow. Such a branch releases only its
+package, and only at the version of its name.
 
 1. In that commit, for each package to release: its version bumped by
    SemVer (in the file of the table above; for Python, `pyproject.toml`
@@ -253,7 +258,10 @@ A release is one commit to `master`, and CI does the rest.
 3. When CI, Java, Python, Go and Dependencies have all succeeded on that
    commit, the release workflow tags each package whose version has no tag
    yet and has been released before, builds its files and makes its
-   GitHub release. A package whose version did not change, or is already
+   GitHub release. On `main`, a version must be above the package's last
+   release; on a `hotfix/` branch it may be below it if it is above the
+   last release of its own MAJOR.MINOR (that release is then not marked as
+   the repository's latest). A package whose version did not change, or is already
    tagged, is left alone; a run that finds its tags made does nothing.
 4. Then it publishes each package released to its registry
    ([Registries](#registries)). The jobs of crates.io, PyPI and Maven
@@ -262,19 +270,21 @@ A release is one commit to `master`, and CI does the rest.
 
 **The first release of a package** is not made by itself (a package that
 has never been tagged is skipped, so that nothing is released by
-accident). It is made by hand, from `master`, after step 2:
+accident). It is made by hand, from `main` (or a `release/` or `hotfix/`
+branch), after step 2:
 
 ```sh
 # A dry run: builds everything and keeps the files as artifacts of the run.
 gh workflow run release.yml -f package=all -f publish=false
 
 # The release: the same, the tags and the GitHub releases, then the registry.
-gh workflow run release.yml --ref master -f package=c -f publish=true
+gh workflow run release.yml --ref main -f package=c -f publish=true
 ```
 
 A dry run can be started on any branch, and checks nothing about the other
-workflows; a run with `publish` must be on `master`, and every required
-workflow must have succeeded on its commit. Its summary says, for each
+workflows; a run with `publish` must be on `main`, a `release/` or a
+`hotfix/` branch, and every required workflow must have succeeded on its
+commit. Its summary says, for each
 package, its version, its last release and what the run did. A dry run
 publishes nothing to any registry; a run with `publish` publishes what it
 releases, so the package's registry is set up first
@@ -320,7 +330,8 @@ flowchart LR
 - **With an approval.** The jobs of crates.io, PyPI and Maven Central run
   in a GitHub environment of their name, which waits for the maintainer to
   approve it (the run's page, *Review deployments*) and accepts only
-  `master`. `go-proxy` uploads nothing and has none.
+  `main`, `release/*` and `hotfix/*`. `go-proxy` uploads nothing and has
+  none.
 - **Apart.** No registry job needs another: one that fails, or is not
   approved, stops none of the rest, and the run is marked failed.
 - **Once.** Each job first asks its registry for the version, and does
@@ -350,7 +361,11 @@ of that environment, after its approval.
 
 Each has the same protection: *Settings > Environments > (the
 environment)*, *Required reviewers*: the maintainer; *Deployment branches
-and tags*: *Selected branches and tags*, `master`. *Prevent self-review*
+and tags*: *Selected branches and tags*, `main`, `release/*` and
+`hotfix/*` (the branches releases are made from: [branching](branching.md)).
+A release that starts by itself runs on `main` whatever branch its commit
+is on (a `workflow_run` runs on the default branch); one started by hand
+runs on the branch it is started on. *Prevent self-review*
 stays off: with one maintainer, the one who starts a release is the one
 who approves it. Each must exist before the first release that needs it:
 a workflow that names an environment that does not exist makes it, without
@@ -362,7 +377,7 @@ On 2026-12-09:
 
 | Registry | Done | Still to do |
 |---|---|---|
-| crates.io | The environment `crates-io` (approval, `master` only) and its secret `CARGO_REGISTRY_TOKEN`. | After the first release: trusted publishing, and the token deleted ([crates.io](#cratesio)). |
+| crates.io | The environment `crates-io` (approval; `main`, `release/*`, `hotfix/*`) and its secret `CARGO_REGISTRY_TOKEN`. | After the first release: trusted publishing, and the token deleted ([crates.io](#cratesio)). |
 | PyPI | The pending publisher (project `kmipkit`, `NeverWe1come/KMIPKit`, `release.yml`, environment `pypi`). | The environment `pypi` with its protection, if it is not made yet. |
 | Maven Central | The environment `maven-central` and its four secrets; the [release key](#a-signature-from-maven-central). | The namespace `io.github.kmipkit`, being verified through the GitHub organisation `KMIPKit`. The key on keyserver.ubuntu.com, where it was not found yet. |
 | Go | Nothing is needed. | |
@@ -553,8 +568,11 @@ C package manager (Conan, vcpkg) has it.
 While the packages are 0.x:
 
 - **The latest release of each package** gets fixes. A fix is a new PATCH
-  of the latest MINOR; there are no backports to older MINORs, and no
-  long-term branch ([governance](evaluating/governance.md#support)).
+  of the latest MINOR; there are no backports to older MINORs as a rule,
+  and no long-term branch ([governance](evaluating/governance.md#support)).
+  The means exists, a `hotfix/` branch cut from the older release's tag
+  ([branching](branching.md#a-fix-of-an-older-minor)), for the
+  maintainer to use when a fix warrants it.
 - **A security fix** (of KMIPKit, or of the OpenSSL built into the macOS,
   Windows and Python files) is released as soon as it is ready, as a PATCH
   of every package that carries it.

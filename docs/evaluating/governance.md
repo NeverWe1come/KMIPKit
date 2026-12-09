@@ -11,7 +11,7 @@ your data. Stated as it is.
 | Who maintains it? | One person, the owner of the repository. |
 | Is there an organisation behind it? | None is named. |
 | How long has it existed? | The history of the repository starts on 2026-12-07. |
-| Is there a release? | Not yet. Five packages, each with its own version (all 0.1.0), changelog and tag, released by CI; none has been made, nothing is in a package registry, one branch. |
+| Is there a release? | Not yet. Five packages, each with its own version (all 0.1.0), changelog and tag, released by CI; none has been made, nothing is in a package registry. |
 | What compatibility is promised? | Semantic Versioning: while a package is 0.x, a PATCH never breaks and a MINOR may. The C library has an ABI number that says whether binaries fit. A few things are already fixed for good: see [Stability](#stability). |
 | What support is there? | The issue tracker of the repository, answered by the maintainer when he can. No contract, no response times. |
 | How do I report a vulnerability? | Privately, as [`SECURITY.md`](../../SECURITY.md) says. |
@@ -47,26 +47,48 @@ there is no way to write around it. What limits it:
 
 ## How changes are made
 
-- **Directly on `master`**, by the maintainer, without pull requests
-  ([decision 0009](../decisions/0009-commit-directly-to-master.md)). The
-  record says this is for the initial build-out and is to be replaced by
-  pull requests and review rules when other contributors join.
-- So **no second person reviews a change** before it lands, and the
-  automated checks run after the push, not as a gate before it.
+The rules are [decision 0026](../decisions/0026-branches-and-contributions.md);
+[branching](../branching.md) is the guide for contributors.
+
+- **By the maintainer, directly on `main`**, for now. A contribution from
+  anyone else comes as a **pull request**, which CI checks and the
+  maintainer reviews and merges (squashed); its workflows run with a
+  read-only token and no secret, and those of a first-time contributor
+  only once the maintainer allows them.
+- So **no second person reviews the maintainer's changes** before they
+  land, and on `main` the automated checks run after the push, not as a
+  gate before it. A ruleset for `main` (pull requests, one approval, the
+  code owners' review, the checks as a gate) is written and will be
+  applied when the maintainer stops committing to it directly; until then
+  `main` is not protected, and this page says so.
+- **What is protected already**, by GitHub's rulesets: the branches a
+  release is stabilised or a released version fixed on (`release/*`,
+  `hotfix/*`) cannot be force-pushed or deleted, and change only by pull
+  request with the code owners' review and the checks passed (the
+  maintainer may push to them); the release tags cannot be moved or
+  deleted, and only the release workflow and the maintainer create them
+  ([what GitHub enforces](../branching.md#what-github-enforces)).
+- **Who reviews what** is in [`.github/CODEOWNERS`](../../.github/CODEOWNERS):
+  one person today, written per area (the library, C, each binding, the
+  tables, the workflows) so that another can take one on.
+- **Contributors sign off** every commit (the [Developer Certificate of
+  Origin](https://developercertificate.org), checked by CI); there is no
+  contributor licence agreement. Everyone who takes part follows the
+  [code of conduct](../../CODE_OF_CONDUCT.md) (the Contributor Covenant
+  2.1), reported privately through the repository's private reporting.
 - **The checks are many**, and they are the same for everyone: formatting,
   Clippy with warnings as errors, the tests on three systems, generated
   code compared with its sources, the dependency policy, the fuzzers,
   static analysis ([testing.md](../testing.md#continuous-integration),
   [security](security.md#what-ci-checks)).
 - **Contributions** are welcome as pull requests;
-  [CONTRIBUTING.md](../../CONTRIBUTING.md) has the rules. There is no
-  contributor agreement to sign.
+  [CONTRIBUTING.md](../../CONTRIBUTING.md) has the rules.
 
 ## How decisions are recorded
 
 Every decision that shapes the library has a record in
 [`docs/decisions/`](../decisions/README.md): the context, what was decided
-and what follows from it. There are twenty-one. A record is never rewritten to
+and what follows from it. There are twenty-six. A record is never rewritten to
 change a decision: a new one supersedes it and both stay, so the history of
 why is in the repository, not in someone's head.
 
@@ -85,11 +107,11 @@ the reasons are in [decision 0021](../decisions/0021-versions-and-releases.md)):
 |---|---|
 | Versions | One per published package, each with its own tag: the Rust crate (`rust-vX.Y.Z`), the C library `kmipkit_c` (`c-vX.Y.Z`), Java (`java-vX.Y.Z`), Python (`python-vX.Y.Z`), the Go module (`bindings/go/vX.Y.Z`). All `0.1.0`. Semantic Versioning, by compatibility. |
 | The C library's binary interface | An ABI number of its own, `1` (`KMIP_ABI_VERSION`, `kmip_abi_version()`). It changes only when a program built against an older header could no longer use the library; CI checks it, and every binding refuses a library of another ABI. |
-| Tags and releases | None made yet. Releases are built by the workflow [`release.yml`](../../.github/workflows/release.yml), from a commit of `master` whose checks all passed; the first release of each package is started by hand. |
+| Tags and releases | None made yet. Releases are built by the workflow [`release.yml`](../../.github/workflows/release.yml), from a commit whose checks all passed, on `main` or on a `release/` or `hotfix/` branch; the first release of each package is started by hand. The release tags are protected: never moved or deleted. |
 | What a release has | The files of the package, `SHA256SUMS`, an SBOM and a build provenance attestation of each file ([what a release contains](../releases.md#what-a-release-contains)). |
 | Published packages | None yet: not on crates.io, Maven Central or PyPI. The release workflow publishes each package to its registry when it is released, after the maintainer approves the job; the Go module will be fetched by its tag ([registries](../releases.md#registries)). |
 | Changelog | One per package, `CHANGELOG.md` next to its version; what exists is under *Unreleased*. |
-| Branches | One, `master`. No stable or long-term-support branch, and so no backports. |
+| Branches | `main`. A release can be stabilised on a branch `release/<package>-X.Y.Z`, and a released version fixed on `hotfix/<package>-X.Y.Z`, cut from its tag; both are kept and protected ([branching](../branching.md)). None exists yet. No long-term-support branch: an older line is fixed, when it is, from its tag. |
 | Release process | Written: [making a release](../releases.md#making-a-release). |
 
 Until the first release, a "version" of KMIPKit is still a commit. If you

@@ -163,18 +163,28 @@ ones that matter here:
 The rules the workflows themselves keep
 ([testing.md](../testing.md#continuous-integration)):
 
-- every action is named by its commit hash, with the version in a comment;
+- every action is named by its commit hash, with the version in a comment
+  (and the repository's settings refuse an action that is not);
 - `permissions` are `contents: read`, or nothing; only the two analysis
-  jobs may write, and only security findings;
+  jobs may write, and only security findings; in the release workflow,
+  only the job that makes the tags and releases writes them;
 - checkouts do not keep the token (`persist-credentials: false`);
-- no workflow uses a secret;
+- no workflow that checks a change uses a secret: the only secrets are
+  the registries', given to the release workflow's registry jobs in their
+  environments, after the maintainer's approval
+  ([releases](../releases.md#environments-and-secrets));
+- a pull request, from a fork too, runs with a read-only token and no
+  secret (`pull_request`, never `pull_request_target`), and the first one
+  of a new contributor waits for the maintainer's approval;
 - cargo runs with `--locked`.
 
 What is not checked: CodeQL analyses Rust and the workflows, not the Java,
-Python, Go or C in the repository. Changes are committed directly to
-`master` by the maintainer, so the checks run after a commit lands, not
-before, and no second person reviews it
-([governance](governance.md#how-changes-are-made)).
+Python, Go or C in the repository. The maintainer commits to `main`
+directly (contributions come as pull requests), so for his changes the
+checks run after a commit lands, not before, and no second person reviews
+them ([governance](governance.md#how-changes-are-made)). The `release/`
+and `hotfix/` branches and the release tags are protected
+([what GitHub enforces](../branching.md#what-github-enforces)).
 
 ## What does not exist
 

@@ -152,7 +152,7 @@ From there:
 | Have never used KMIP | [What KMIP is](docs/kmip.md) and the [glossary](docs/glossary.md) |
 | Have to approve it as a dependency (security, legal, architecture, risk) | [docs/evaluating/](docs/evaluating/README.md): each question answered in a few lines, with the evidence |
 | Want to know what a server really does | [`verifications/`](verifications/README.md): some 540 checks against any KMIP server, written as a report. [The one of Cosmian KMS 5.30.0](docs/interop/README.md) |
-| Want to change KMIPKit | [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/architecture.md](docs/architecture.md) |
+| Want to change KMIPKit | [CONTRIBUTING.md](CONTRIBUTING.md), [docs/architecture.md](docs/architecture.md) and [docs/branching.md](docs/branching.md); everyone follows the [code of conduct](CODE_OF_CONDUCT.md) |
 | Found a vulnerability | [SECURITY.md](SECURITY.md) |
 
 Everything else is in the index, [docs/README.md](docs/README.md).

@@ -21,6 +21,8 @@
 //!   a new `KMIP_ABI_VERSION` (see `docs/releases.md`).
 //! - `release versions | notes <package>`: the versions, tags and release
 //!   notes of the published packages, for `.github/workflows/release.yml`.
+//! - `release branch <name>`: a `release/`, `hotfix/` or `fix/` branch's
+//!   name checked against the versions (see `docs/branching.md`).
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -116,6 +118,7 @@ fn print_help() {
          doc-examples [--check]   make the examples of the documentation compile (--check: fail if out of date)\n  \
          release versions         the version and tag of each published package\n  \
          release notes <package>  the section of the package's changelog for its version\n  \
+         release branch <name>    check a release/, hotfix/ or fix/ branch's name against the versions and changelogs\n  \
          help                     show this message"
     );
 }

@@ -35,10 +35,15 @@ What a reviewer will notice, said here first:
   template, and source files carry no copyright or SPDX header. The
   copyright belongs to the authors of the commits; the bindings' manifests
   name them "The KMIPKit contributors".
-- **No contributor agreement.** There is no CLA and no DCO sign-off.
-  Contributions are under Apache-2.0 by its section 5 ("Submission of
-  Contributions"). So far every commit is the maintainer's
-  ([governance](governance.md#who-maintains-it)).
+- **No contributor licence agreement; a sign-off instead.** There is no
+  CLA. Contributions are under Apache-2.0 by its section 5 ("Submission of
+  Contributions"), and from 2026-12-09 every commit of a pull request is
+  signed off under the [Developer Certificate of Origin
+  1.1](https://developercertificate.org), which CI checks
+  ([CONTRIBUTING](../../CONTRIBUTING.md#the-sign-off);
+  [decision 0026](../decisions/0026-branches-and-contributions.md)). The
+  commits before that date carry no sign-off; every one of them is the
+  maintainer's ([governance](governance.md#who-maintains-it)).
 
 ## The licences of the dependencies
 

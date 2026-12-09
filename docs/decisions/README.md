@@ -16,7 +16,7 @@ under the table says so.
 | [0006](0006-request-response-per-operation.md) | One Request and Response type per operation | Accepted |
 | [0007](0007-synchronous-first-io-free-core.md) | Synchronous first, I/O-free core | Accepted |
 | [0008](0008-tls-with-openssl.md) | TLS with OpenSSL | Accepted |
-| [0009](0009-commit-directly-to-master.md) | Commit directly to `master` | Accepted |
+| [0009](0009-commit-directly-to-master.md) | Commit directly to `master` | Superseded by [0026](0026-branches-and-contributions.md) |
 | [0010](0010-https-and-text-encodings-in-the-transport.md) | HTTPS and the text encodings live in the transport | Accepted |
 | [0011](0011-erase-secrets-with-zeroize.md) | Secrets are erased from memory with `zeroize` | Accepted |
 | [0012](0012-vendor-extensions.md) | Vendor extensions are tables per vendor, named by type | Accepted |
@@ -33,8 +33,15 @@ under the table says so.
 | [0023](0023-listener-close-sized-outputs-non-exhaustive.md) | A listener can be closed and waits 5 minutes; every structure starts with its size; types that grow are non-exhaustive | Accepted |
 | [0024](0024-keeping-an-answer-that-cannot-be-read.md) | An answer that cannot be read can be kept in the error, on request | Accepted |
 | [0025](0025-publishing-to-registries.md) | Publishing to the registries: after the release, with an approval, the files of the release | Accepted |
+| [0026](0026-branches-and-contributions.md) | Branches and contributions: `main`, branches named for a package's release, pull requests, the DCO | Accepted |
 
-No record has been superseded as a whole.
+[0026](0026-branches-and-contributions.md) supersedes
+[0009](0009-commit-directly-to-master.md) as a whole: the default branch is
+`main`, contributions come as pull requests, and releases are made from
+`main` and from `release/` and `hotfix/` branches; it amends
+[0021](0021-versions-and-releases.md) and
+[0025](0025-publishing-to-registries.md) on where releases come from and
+which branches the registries' environments accept (they say `master`).
 [0025](0025-publishing-to-registries.md) supersedes the point "No registry
 yet" of [0021](0021-versions-and-releases.md): the release workflow now
 publishes to crates.io, PyPI and Maven Central. [0022](0022-server-profiles-and-settings-precedence.md)
@@ -69,9 +76,9 @@ to the listener's accept timeout (5 minutes by default).
 | How do I see an answer the library cannot read? | [0024](0024-keeping-an-answer-that-cannot-be-read.md) |
 | How do the asynchronous client, C and the other languages relate to the Rust library? | [0007](0007-synchronous-first-io-free-core.md), [0015](0015-async-is-a-second-client.md), [0019](0019-the-c-abi.md), [0020](0020-the-bindings.md) |
 | What is stable? | [0018](0018-errors-have-a-kind-with-a-number.md), [0017](0017-client-decisions-are-settings.md), [0021](0021-versions-and-releases.md), [0023](0023-listener-close-sized-outputs-non-exhaustive.md), and [governance](../evaluating/governance.md#stability) |
-| How are versions numbered, and how is a release made? | [0021](0021-versions-and-releases.md), [releases](../releases.md) |
+| How are versions numbered, and how is a release made? | [0021](0021-versions-and-releases.md), [0026](0026-branches-and-contributions.md), [releases](../releases.md) |
 | What is published to crates.io, PyPI and Maven Central, and how? | [0025](0025-publishing-to-registries.md), [releases](../releases.md#registries) |
-| How are changes made and reviewed? | [0009](0009-commit-directly-to-master.md) |
+| How are changes made and reviewed? Which branches are there? | [0026](0026-branches-and-contributions.md), [branching](../branching.md) |
 
 ## Where the repository has moved on
 

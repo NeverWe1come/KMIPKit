@@ -1,0 +1,62 @@
+# Who reviews what. GitHub asks the owners of the files a pull request
+# changes for their review; where a ruleset requires code owners' review
+# (docs/branching.md), the approval of one of them is needed to merge. The
+# last line that matches a file wins.
+#
+# One maintainer today, so every area has the same owner. The areas are
+# written apart, each with its code and its guide, so that someone who
+# takes one on is added on its lines.
+
+# Everything not named below: the global documents among them.
+*                                   @NeverWe1come
+
+# Rust: the library (protocol, transport, generated code) and its guide.
+/crates/kmipkit/                    @NeverWe1come
+/docs/rust.md                       @NeverWe1come
+/docs/rust/                         @NeverWe1come
+
+# C: the ABI, its generated headers, the C examples and the C guide.
+/crates/kmipkit-ffi/                @NeverWe1come
+/docs/c-abi.md                      @NeverWe1come
+/docs/c/                            @NeverWe1come
+
+# Java.
+/bindings/java/                     @NeverWe1come
+/docs/java.md                       @NeverWe1come
+/docs/java/                         @NeverWe1come
+
+# Python.
+/bindings/python/                   @NeverWe1come
+/docs/python.md                     @NeverWe1come
+/docs/python/                       @NeverWe1come
+
+# Go.
+/bindings/go/                       @NeverWe1come
+/docs/go.md                         @NeverWe1come
+/docs/go/                           @NeverWe1come
+
+# The tables every protocol number comes from, the vendors' tables, the
+# server profiles, and the tooling that generates code from them.
+/spec/                              @NeverWe1come
+/vendors/                           @NeverWe1come
+/profiles/                          @NeverWe1come
+/crates/xtask/                      @NeverWe1come
+
+# The batteries that verify a server, their claims and the reports.
+/verifications/                     @NeverWe1come
+/docs/interop/                      @NeverWe1come
+
+# What the library reads from the network, fuzzed.
+/fuzz/                              @NeverWe1come
+
+# What can change what is built and published: workflows, the dependency
+# policy, the release key.
+/.github/                           @NeverWe1come
+/deny.toml                          @NeverWe1come
+/docs/release-signing-key.asc       @NeverWe1come
+
+# The decision records and the policies.
+/docs/decisions/                    @NeverWe1come
+/SECURITY.md                        @NeverWe1come
+/CODE_OF_CONDUCT.md                 @NeverWe1come
+/CONTRIBUTING.md                    @NeverWe1come

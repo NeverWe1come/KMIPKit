@@ -1,0 +1,30 @@
+# How the files of this repository are written, for editors that read
+# EditorConfig (https://editorconfig.org). The formatters (rustfmt, gofmt,
+# ruff) and CI decide; this only keeps an editor from fighting them.
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+
+# YAML (workflows), XML (the poms), HTML and JSON: two spaces.
+[*.{yml,yaml,xml,html,json}]
+indent_size = 2
+
+# Make and Go indent with tabs.
+[{Makefile,*.mk,*.go,go.mod}]
+indent_style = tab
+
+# What is kept exactly as it came: the OASIS test cases and the tables
+# extracted from the specification.
+[{tests/vectors/**,spec/**}]
+charset = unset
+end_of_line = unset
+insert_final_newline = unset
+trim_trailing_whitespace = unset
+indent_style = unset
+indent_size = unset

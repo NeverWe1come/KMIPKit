@@ -39,7 +39,7 @@
 //!
 //! The crate is not on crates.io yet. Clone the repository and depend on
 //! it by path (a cargo `git` dependency does not work with it today: see
-//! [install](https://github.com/NeverWe1come/KMIPKit/blob/master/docs/rust.md#install)):
+//! [install](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/rust.md#install)):
 //!
 //! ```toml
 //! [dependencies]
@@ -149,17 +149,17 @@
 //! This reference says what each item is. The guide in the repository says
 //! how to do each task, starting from programs that run:
 //!
-//! - [The Rust guide](https://github.com/NeverWe1come/KMIPKit/blob/master/docs/rust.md): install, the first request, and a
+//! - [The Rust guide](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/rust.md): install, the first request, and a
 //!   guide per task.
-//! - [Examples](https://github.com/NeverWe1come/KMIPKit/blob/master/crates/kmipkit/examples/README.md): complete programs,
+//! - [Examples](https://github.com/NeverWe1come/KMIPKit/blob/main/crates/kmipkit/examples/README.md): complete programs,
 //!   one per task.
-//! - [Every operation and its call](https://github.com/NeverWe1come/KMIPKit/blob/master/docs/rust/operations.md).
-//! - [Every setting](https://github.com/NeverWe1come/KMIPKit/blob/master/docs/configuration.md), its default and when to
+//! - [Every operation and its call](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/rust/operations.md).
+//! - [Every setting](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/configuration.md), its default and when to
 //!   change it.
-//! - [Errors](https://github.com/NeverWe1come/KMIPKit/blob/master/docs/rust/errors.md) and
-//!   [troubleshooting](https://github.com/NeverWe1come/KMIPKit/blob/master/docs/rust/troubleshooting.md).
-//! - [What is safe](https://github.com/NeverWe1come/KMIPKit/blob/master/docs/rust/safety.md) and
-//!   [what is stable](https://github.com/NeverWe1come/KMIPKit/blob/master/docs/rust/stability.md).
+//! - [Errors](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/rust/errors.md) and
+//!   [troubleshooting](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/rust/troubleshooting.md).
+//! - [What is safe](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/rust/safety.md) and
+//!   [what is stable](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/rust/stability.md).
 
 #[cfg(feature = "tokio")]
 pub mod aio;

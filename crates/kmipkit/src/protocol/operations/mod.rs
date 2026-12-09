@@ -25,7 +25,7 @@
 //!
 //! See [`docs/adding-an-operation.md`] for how to add one.
 //!
-//! [`docs/adding-an-operation.md`]: https://github.com/NeverWe1come/KMIPKit/blob/master/docs/adding-an-operation.md
+//! [`docs/adding-an-operation.md`]: https://github.com/NeverWe1come/KMIPKit/blob/main/docs/adding-an-operation.md
 
 mod activate;
 mod add_attribute;

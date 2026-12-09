@@ -1,6 +1,6 @@
 # 0009. Commit directly to `master`
 
-**Status:** Accepted · 2026-12-07
+**Status:** Superseded by [0026](0026-branches-and-contributions.md) · 2026-12-07
 
 ## Decision
 

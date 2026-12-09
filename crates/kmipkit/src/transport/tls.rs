@@ -11,7 +11,7 @@
 //! called, a server certificate that chains to a trusted authority and
 //! matches the server's name.
 //!
-//! [decision 0008]: https://github.com/NeverWe1come/KMIPKit/blob/master/docs/decisions/0008-tls-with-openssl.md
+//! [decision 0008]: https://github.com/NeverWe1come/KMIPKit/blob/main/docs/decisions/0008-tls-with-openssl.md
 //!
 //! ```no_run
 //! use kmipkit::transport::tls::{TlsConfig, TlsTransport};

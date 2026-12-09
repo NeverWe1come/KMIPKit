@@ -4,6 +4,14 @@ Thank you for helping. KMIPKit aims to be a KMIP client that anyone can
 read, audit and extend, so the rules below favour clarity over cleverness.
 
 A vulnerability is not reported here: see [`SECURITY.md`](SECURITY.md).
+Everyone who takes part follows the [code of conduct](CODE_OF_CONDUCT.md).
+
+In one screen: work on a branch of your own and open a pull request to
+`main` ([branches](#branches-and-pull-requests)); sign off every commit,
+`git commit -s` ([the sign-off](#the-sign-off)); run the [local
+checks](#local-checks); add the change in every language it concerns, with
+its documentation and a line in each changed package's changelog ([hard
+rules](#hard-rules)). The pull request's template has the checklist.
 
 ## Before you start
 
@@ -28,13 +36,30 @@ The task you have probably come for has its own page:
 | Change the C ABI or a binding | [`docs/c-abi.md`](docs/c-abi.md), [`docs/java.md`](docs/java.md), [`docs/python.md`](docs/python.md), [`docs/go.md`](docs/go.md) |
 | Write or run tests | [`docs/testing.md`](docs/testing.md) |
 | Release a package, or change the C ABI | [`docs/releases.md`](docs/releases.md) |
+| Stabilise a release, or fix a released version | [`docs/branching.md`](docs/branching.md) |
 
 ## What you need
 
 Rust 1.94 or later, OpenSSL with its headers, and a C compiler
 ([`docs/platforms.md`](docs/platforms.md)). For the fuzzers, a nightly
 compiler and cargo-fuzz ([`fuzz/README.md`](fuzz/README.md)). For a
-binding, its language: Java 22 with Maven, Python 3.10, Go 1.24.
+binding, its language: Java 22 with Maven, Python 3.10 with
+[uv](https://docs.astral.sh/uv/), Go 1.24.
+
+## Building and testing, per language
+
+From a clone (`git clone https://github.com/NeverWe1come/KMIPKit`), at
+its root. Every binding's tests build the C library and the fake server
+(`kmipkit-test-server`) with cargo when they need them; nothing needs a
+real KMIP server ([testing](docs/testing.md)).
+
+| Part | Build | Test | More |
+|---|---|---|---|
+| Rust | `cargo build --workspace --locked` | `cargo test --workspace --locked`; with the asynchronous client, `--features kmipkit/tokio` | [testing](docs/testing.md) |
+| C | `cargo build -p kmipkit-ffi --locked`; the examples, `make -C crates/kmipkit-ffi/examples` | `cargo test -p kmipkit-ffi` (Unix; compiles and runs the C test program under the sanitizers) | [C building](docs/c/building.md), [testing](docs/testing.md#the-c-abi) |
+| Java | `mvn -f bindings/java/pom.xml install -DskipTests` | `mvn -f bindings/java/pom.xml install` | [Java internals](docs/java/internals.md) |
+| Python | `cd bindings/python && uv venv && uv pip install -e . pytest ruff mypy` | `.venv/bin/pytest -q`; `.venv/bin/ruff check .`, `.venv/bin/mypy` | [Python internals](docs/python/internals.md) |
+| Go | `make -C bindings/go` | `make -C bindings/go test` | [Go internals](docs/go/internals.md) |
 
 ## The specification is the source of truth
 
@@ -143,11 +168,14 @@ fuzzers. See [`docs/testing.md`](docs/testing.md#continuous-integration).
 
 ## Releasing
 
-A release is a commit to `master`; CI makes the tag and the GitHub release,
-then publishes to the registries
+A release is a commit to `main` (or, to stabilise a release or fix a
+released version while `main` holds other work, to a `release/` or
+`hotfix/` branch: [branching](docs/branching.md)); CI makes the tag and the
+GitHub release, then publishes to the registries
 ([`docs/releases.md`](docs/releases.md#making-a-release),
 [decision 0021](docs/decisions/0021-versions-and-releases.md),
-[decision 0025](docs/decisions/0025-publishing-to-registries.md)):
+[decision 0025](docs/decisions/0025-publishing-to-registries.md),
+[decision 0026](docs/decisions/0026-branches-and-contributions.md)):
 
 1. For each package to release, bump its version by SemVer: MAJOR when a
    user must change, MINOR when something is added (an operation, a
@@ -164,7 +192,9 @@ then publishes to the registries
    A fix of the core that Python users need is also a PATCH of the Python
    package, whose wheels carry the library.
 4. `cargo xtask check` (it checks the versions against the changelogs),
-   the local checks above, one commit, push.
+   the local checks above, one commit, push. On a `release/` or
+   `hotfix/` branch, `cargo xtask release branch "$(git branch --show-current)"`
+   checks the version against the branch's name.
 
 When CI, Java, Python, Go and Dependencies pass on that commit,
 `release.yml` tags every package whose version is new and releases it.
@@ -172,7 +202,7 @@ Then it publishes the crate to crates.io, the Python package to PyPI and
 the jar to Maven Central, each after the maintainer approves its job
 ([registries](docs/releases.md#registries)); the Go module needs only its
 tag. The first release of a package is started by hand:
-`gh workflow run release.yml --ref master -f package=<package> -f publish=true`,
+`gh workflow run release.yml --ref main -f package=<package> -f publish=true`,
 after a dry run with `publish=false`, which publishes nothing.
 
 ## Documentation
@@ -206,16 +236,82 @@ is true of the repository, and something checks it.
 - Keep files focused: one KMIP operation per file, one concept per module.
 - Error messages should tell the user what to do, in terms of the
   high-level API where possible.
-- Commit messages: a short imperative summary line, a blank line, then the
-  why.
 
-## Workflow
+## Commit messages
 
-During the initial build-out, the maintainer commits directly to `master`
-(see [decision 0009](docs/decisions/0009-commit-directly-to-master.md)).
-Keep each commit self-contained, building and passing all checks.
+As `git log` shows them: a first line that says what the change does,
+in a plain sentence, short (about 70 characters at most), with no full
+stop; in front of it, when the change is to one part, that part
+(`Go binding:`, `Java CI:`, `Docs:`). A blank line; then why, in plain
+sentences, as long as it needs. For example:
 
-A contribution from outside comes as a pull request against `master`. It
-is licensed under Apache-2.0, like the rest
-([licensing](docs/evaluating/licensing.md#the-licence-of-kmipkit)); there
-is no contributor agreement to sign.
+```text
+Go binding: the names table sees through the C wrappers
+
+Why the change was needed, what it changes for a user, and anything a
+reviewer should look at first.
+
+Signed-off-by: Your Name <your@address>
+```
+
+Each commit builds and passes the checks on its own. On `main`, a pull
+request becomes one commit: its first line is the pull request's title
+(for a pull request of one commit, that commit's), and its body the
+messages of its commits. So the title is written like that first line.
+
+## Branches and pull requests
+
+[`docs/branching.md`](docs/branching.md) has the whole model; the reasons
+are [decision 0026](docs/decisions/0026-branches-and-contributions.md).
+
+- **A change** goes on a branch of its own, from `main` (any name:
+  `feat/...`, `docs/...`), and comes back as a pull request to `main`,
+  from the repository or from a fork.
+- **A release being stabilised** has a branch `release/<package>-X.Y.Z`;
+  **a fix of a released version**, `hotfix/<package>-X.Y.Z`, cut from its
+  tag. A fix meant for one of them comes from a branch
+  `fix/<package>-X.Y.Z` cut from it, by a pull request to it.
+- **The maintainer** still commits directly to `main` for now
+  ([decision 0026](docs/decisions/0026-branches-and-contributions.md));
+  the `release/` and `hotfix/` branches and the release tags are already
+  protected.
+
+### How a pull request is reviewed and merged
+
+1. CI runs every workflow on it (the first pull request of a new
+   contributor waits for the maintainer to let them run). A failure is
+   yours to fix; ask if it is not clear why.
+2. GitHub asks the [code owners](.github/CODEOWNERS) of what it changes
+   for their review. They read it against the [hard rules](#hard-rules)
+   and the template's checklist, and ask for changes in comments.
+3. Push the changes to the same branch. Rebase on the target when asked
+   (`git rebase origin/main`, `git push --force-with-lease`).
+4. When the checks pass and a code owner approves, it is merged:
+   **squashed** into one commit on `main` (or on the `release/` or
+   `hotfix/` branch). A `release/` or `hotfix/` branch itself is merged
+   back into `main` with a merge commit. Rebase merges are not used.
+
+A pull request that changes a decision recorded in
+[`docs/decisions/`](docs/decisions/README.md) adds a record that
+supersedes it.
+
+## The sign-off
+
+Every commit of a pull request ends with a line
+`Signed-off-by: Your Name <your@address>`, with the address of the
+commit's author. `git commit -s` adds it; for commits already made,
+`git rebase --signoff origin/main`. The job `sign-off (DCO)` of CI checks
+it.
+
+With it you certify the [Developer Certificate of Origin
+1.1](https://developercertificate.org): that you wrote the change, or have
+the right to send it under the project's licence, and that it is public
+with your sign-off. That is all: there is no contributor licence
+agreement, nothing is assigned, and your contribution is licensed under
+Apache-2.0 like the rest
+([licensing](docs/evaluating/licensing.md#the-licence-of-kmipkit)).
+Use a name and an address you are known by; GitHub's no-reply address
+(`<id>+<user>@users.noreply.github.com`) is fine if it is the commit's
+author address. The maintainer signs off his own commits too, those he
+pushes directly included: a `release/` or `hotfix/` branch merged back
+into `main` by pull request is checked commit by commit.

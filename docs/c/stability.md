@@ -136,7 +136,7 @@ Two things do not have what the structures above have:
   `kmip_batch_get` and `kmip_async_send` with the number of the
   operation, so they do not add to what can break.
 
-Between two commits of `master` the ABI may break more than once before
+Between two commits of `main` the ABI may break more than once before
 the number moves (it moves once per release). A program built from a
 clone is still best compiled against the headers of the same commit as
 the library it runs with.

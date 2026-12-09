@@ -1,0 +1,15 @@
+name: Question
+description: How to do something with KMIPKit, when the documentation does not say.
+labels: [question]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The [documentation's index](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/README.md) leads to every guide, and each language's guide has a troubleshooting page of the first things that go wrong. A question the documentation should have answered is a gap in it: it will be answered here and written there.
+  - type: textarea
+    id: question
+    attributes:
+      label: Your question
+      description: What you are trying to do, the language, and what you tried.
+    validations:
+      required: true

@@ -1,0 +1,44 @@
+name: Feature
+description: Something KMIPKit does not do and should.
+labels: [enhancement, needs triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Before asking: what KMIPKit will never do is in [decision 0002, scope](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/decisions/0002-scope.md), and every setting that exists is in [configuration](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/configuration.md).
+
+        Whatever is added is added in every language: Rust, C, Java, Python and Go ([CONTRIBUTING](https://github.com/NeverWe1come/KMIPKit/blob/main/CONTRIBUTING.md)).
+  - type: textarea
+    id: need
+    attributes:
+      label: What you need to do
+      description: The task, in your program's terms, and what stops you today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you propose
+      description: How it would look in your language, if you have an idea. For KMIP itself, the section of the specification (for example KMIP 2.1 §6.1.11).
+  - type: dropdown
+    id: package
+    attributes:
+      label: Where you would use it
+      multiple: true
+      options:
+        - Rust
+        - C
+        - Java
+        - Python
+        - Go
+        - A verification battery
+        - The documentation
+  - type: dropdown
+    id: contribute
+    attributes:
+      label: Would you write it?
+      description: Not needed to ask. If yes, say so before starting, so that the design is agreed first.
+      options:
+        - "No"
+        - Yes, with some guidance
+        - Yes

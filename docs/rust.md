@@ -46,7 +46,7 @@ kmipkit = { git = "https://github.com/NeverWe1come/KMIPKit" }
 
 Cargo finds the crate `kmipkit` inside the repository by its name, fetches
 the default branch, and records the commit in `Cargo.lock`. Add
-`rev = "<commit>"` to name the commit yourself, or `branch = "master"` to
+`rev = "<commit>"` to name the commit yourself, or `branch = "main"` to
 say which branch. Tried on 2026-12-09, each in an empty project: cargo
 1.100.1 fetched and built it with no `rev`, with `rev`, with `branch` and
 with `features = ["tokio"]`; cargo 1.94.1, the oldest the crate supports,

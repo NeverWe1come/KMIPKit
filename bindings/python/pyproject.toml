@@ -28,7 +28,7 @@ dependencies = []
 
 [project.urls]
 Repository = "https://github.com/NeverWe1come/KMIPKit"
-Documentation = "https://github.com/NeverWe1come/KMIPKit/blob/master/docs/python.md"
+Documentation = "https://github.com/NeverWe1come/KMIPKit/blob/main/docs/python.md"
 
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.8", "mypy>=1.13"]

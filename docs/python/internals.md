@@ -96,5 +96,6 @@ comparison.
 ## Continuous integration
 
 [`python.yml`](../../.github/workflows/python.yml), on every push to
-`master`, every pull request, and every Monday:
+`main` (and to `release/*` and `hotfix/*`), every pull request, and every
+Monday:
 [install](install.md#where-it-is-tested) has the jobs and systems.

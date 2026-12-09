@@ -22,9 +22,15 @@ There is no bug bounty and no fixed disclosure timetable.
 
 ## Supported versions
 
-No version has been released. There is one branch, `master`, and fixes are
-made there; there are no older versions to patch
-([governance](docs/evaluating/governance.md#releases-and-versions)).
+No version has been released. Fixes are made on `main`; there are no
+older versions to patch. Once there are releases, the latest release of
+each package gets security fixes, as a PATCH released as soon as it is
+ready, from `main` or from a `hotfix/` branch cut from the release's tag
+([what is supported](docs/releases.md#what-is-supported),
+[branching](docs/branching.md#fixing-a-released-version-a-hotfix-branch)).
+The fix of a reported vulnerability is prepared in private, in the
+temporary private fork of its draft security advisory, not in a public
+pull request, until its release is out.
 
 ## What counts
 

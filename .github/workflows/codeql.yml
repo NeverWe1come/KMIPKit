@@ -5,7 +5,8 @@ name: CodeQL
 
 on:
   push:
-    branches: [master]
+    # main, and the branches releases are made from (docs/branching.md).
+    branches: [main, 'release/**', 'hotfix/**']
   pull_request:
   schedule:
     - cron: '17 4 * * 0'

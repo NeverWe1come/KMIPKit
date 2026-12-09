@@ -9,7 +9,7 @@
 //! passwords or the data of cryptographic operations are `Secret`s;
 //! [`docs/secrets.md`] lists them and says what is, and is not, erased.
 //!
-//! [`docs/secrets.md`]: https://github.com/NeverWe1come/KMIPKit/blob/master/docs/secrets.md
+//! [`docs/secrets.md`]: https://github.com/NeverWe1come/KMIPKit/blob/main/docs/secrets.md
 //!
 //! ```
 //! use kmipkit::Secret;

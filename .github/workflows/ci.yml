@@ -4,7 +4,8 @@ name: CI
 
 on:
   push:
-    branches: [master]
+    # main, and the branches releases are made from (docs/branching.md).
+    branches: [main, 'release/**', 'hotfix/**']
   pull_request:
   # By hand, on any branch: to try a change on the three systems.
   workflow_dispatch:
@@ -53,6 +54,64 @@ jobs:
         run: cargo xtask ffi --check
       - name: The examples of the documentation are the ones compiled
         run: cargo xtask doc-examples --check
+      # The branch model (docs/branching.md): on a release/, hotfix/ or
+      # fix/ branch the package is never past the version of the name, and
+      # once at it, a release/ or hotfix/ branch has its changelog section.
+      # For a pull request, the branch it comes from (unless
+      # from a fork: its name is the fork's business) and the one it goes
+      # into, both against the tree the merge would make.
+      - name: The branch's name and the versions agree
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          HEAD_REF: ${{ github.head_ref }}
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          if [ "$EVENT" != pull_request ]; then
+            cargo xtask release branch "$REF_NAME"
+          else
+            if [ "$HEAD_REPO" = "$REPOSITORY" ]; then cargo xtask release branch "$HEAD_REF"; fi
+            cargo xtask release branch "$BASE_REF"
+          fi
+
+  # The Developer Certificate of Origin (CONTRIBUTING.md, decision 0026):
+  # every commit of a pull request carries `Signed-off-by:` with the
+  # address of its author.
+  sign-off:
+    name: sign-off (DCO)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The commits of the pull request, not only the merge.
+          fetch-depth: 0
+      - name: Every commit is signed off by its author
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          missing=0
+          for commit in $(git rev-list --no-merges "$BASE..$HEAD"); do
+            author="$(git show -s --format='%an <%ae>' "$commit")"
+            email="$(git show -s --format='%ae' "$commit")"
+            if git show -s --format='%(trailers:key=Signed-off-by,valueonly)' "$commit" | grep -Fqi "<$email>"; then
+              echo "$(git show -s --format='%h %s' "$commit"): signed off by its author"
+            else
+              echo "::error::$(git show -s --format='%h %s' "$commit"): no 'Signed-off-by: $author'"
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then
+            echo "Sign off each commit with 'git commit -s'; for the commits already made:" >&2
+            echo "  git rebase --signoff origin/$BASE_REF && git push --force-with-lease" >&2
+            echo "What the sign-off certifies: https://developercertificate.org (CONTRIBUTING.md)." >&2
+          fi
+          exit "$missing"
 
   test:
     name: test / ${{ matrix.os }}
@@ -152,3 +211,23 @@ jobs:
         run: rustup toolchain install 1.94 --profile minimal
       - run: cargo +1.94 build --workspace --locked
       - run: cargo +1.94 build --workspace --features kmipkit/tokio --locked
+
+  # One check that stands for every job above: the one the rulesets
+  # require (docs/branching.md), so that a job added, renamed or with
+  # another matrix needs no change there. A job skipped (the sign-off
+  # outside a pull request) counts as passed.
+  passed:
+    name: CI passed
+    needs: [checks, sign-off, test, c, msrv]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Every job succeeded or was skipped
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for result in $RESULTS; do
+            case "$result" in success | skipped) ;; *) exit 1 ;; esac
+          done

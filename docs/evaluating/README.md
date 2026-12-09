@@ -112,7 +112,9 @@ reading; nothing is a plan.
 ### Third-party risk: who maintains it, what support, telemetry, privacy?
 
 - **Maintainer.** One person. No organisation named behind it
-  ([governance](governance.md#who-maintains-it)).
+  ([governance](governance.md#who-maintains-it)). Contributions by pull
+  request, signed off, under a code of conduct
+  ([how changes are made](governance.md#how-changes-are-made)).
 - **Continuity.** Apache-2.0, and everything needed to build, test and
   regenerate the library is in the repository.
 - **Support.** The issue tracker, best effort. No contract, no response
@@ -138,8 +140,8 @@ the current state is described.
 | Packages on crates.io, Maven Central, PyPI; a Go module tag | None yet: nothing has been released or tagged. The release workflow publishes each package to its registry when it is released, after the maintainer's approval. Built from source until then. [Releases](../releases.md#registries) |
 | Signed artifacts, checksums, an SBOM, SLSA provenance | A release will have checksums, an SBOM and a build provenance attestation signed by GitHub; PyPI's files an attestation each; the jars on Maven Central a GPG signature by the project's release key. None exists until the first release. [Supply chain](supply-chain.md#what-does-not-exist) |
 | A second maintainer; an organisation; adopters | None named. [Governance](governance.md#who-maintains-it) |
-| Review of every change by a second person | No: commits go to `master` directly. [Governance](governance.md#how-changes-are-made) |
-| Stable or long-term-support branches, backports | None. |
+| Review of every change by a second person | No. Contributions come as pull requests that the maintainer reviews; the maintainer's own commits go to `main` directly, which is not protected yet. [Governance](governance.md#how-changes-are-made) |
+| Stable or long-term-support branches, backports | None. A release can be stabilised on a `release/` branch and a released version fixed from its tag on a `hotfix/` branch, both protected; no long-lived line exists. [Branching](../branching.md) |
 | A compatibility promise | SemVer by compatibility: while 0.x, a PATCH never breaks and a MINOR may; the C library's ABI number says whether binaries fit. [Stability](governance.md#stability) |
 | A support contract, response times | None. [Governance](governance.md#support) |
 | An external security audit, a bug bounty | None. [Security](security.md#what-does-not-exist) |
@@ -149,7 +151,7 @@ the current state is described.
 | More than one real server tested | One: Cosmian KMS 5.30.0. [Interop](../interop/README.md) |
 | Tests against KMIP 3.0 or XML on a real server | None: the one server tested offers neither. |
 | Benchmarks | None published. |
-| A `NOTICE` file, copyright headers, a contributor agreement | None. [Licensing](licensing.md#the-licence-of-kmipkit) |
+| A `NOTICE` file, copyright headers, a contributor licence agreement | None; contributions are signed off under the DCO instead. [Licensing](licensing.md#the-licence-of-kmipkit) |
 | An export classification | None obtained. [Licensing](licensing.md#cryptography-for-an-export-or-compliance-review) |
 | Automated dependency updates | None; advisories are checked daily. [Supply chain](supply-chain.md#what-does-not-exist) |
 | Static analysis of the Java, Python, Go and C code | CodeQL covers Rust and the workflows only. [Security](security.md#what-ci-checks) |

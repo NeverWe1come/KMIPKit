@@ -1,0 +1,58 @@
+name: Interop report
+description: A KMIP server answers differently from the standard, or from what KMIPKit expects.
+labels: [interop, needs triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you: each server tried is evidence for everyone. KMIPKit follows the standard by default and adapts to a server only by a setting that is off by default ([interop](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/interop.md), [profiles](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/profiles.md)).
+
+        The best report is the one the verification battery writes: one command against your server, and a report of every difference ([verifications](https://github.com/NeverWe1come/KMIPKit/blob/main/verifications/README.md)). Attach it if you can run it.
+
+        **Never paste a key, a password or plaintext**, nor anything your server's owner would not publish. KMIPKit's traces and previews hide key material ([diagnostics](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/diagnostics.md)); check them anyway.
+  - type: input
+    id: server
+    attributes:
+      label: Server
+      description: The product and its exact version.
+      placeholder: Cosmian KMS 5.30.0
+    validations:
+      required: true
+  - type: input
+    id: connection
+    attributes:
+      label: KMIP version, encoding, transport
+      placeholder: KMIP 2.1, JSON over HTTPS
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: KMIPKit release or commit, and the language
+      placeholder: c-v0.1.0 from C; or commit 8587430 from Go
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What the server does
+      description: The operation, what was sent and what came back (a trace or a preview of KMIPKit; with the setting `keep_unread_answer`, an answer it could not read), and the error KMIPKit gave.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: standard
+    attributes:
+      label: What the standard says
+      description: The section of the specification, and what it requires. "I do not know" is a fine answer.
+  - type: textarea
+    id: report
+    attributes:
+      label: The battery's report
+      description: Drop the report's files here, or paste the lines that matter.
+  - type: checkboxes
+    id: vendor
+    attributes:
+      label: The vendor
+      options:
+        - label: I have reported this to the server's vendor too (or will).

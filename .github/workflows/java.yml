@@ -5,7 +5,8 @@ name: Java
 
 on:
   push:
-    branches: [master]
+    # main, and the branches releases are made from (docs/branching.md).
+    branches: [main, 'release/**', 'hotfix/**']
   pull_request:
   workflow_dispatch:
   schedule:
@@ -57,8 +58,10 @@ jobs:
           distribution: temurin
           java-version: ${{ matrix.java }}
           # Maven Central answers 429 (too many requests) to runners at
-          # times; with the cache a run downloads only what changed.
-          cache: maven
+          # times; with the cache a run downloads only what changed. Nothing
+          # this workflow builds is published (release.yml builds the jars
+          # again, without a cache), so a poisoned cache reaches no release.
+          cache: maven # zizmor: ignore[cache-poisoning]
       - name: Install Rust
         run: |
           rustup toolchain install stable --profile minimal
@@ -88,7 +91,7 @@ jobs:
         run: mvn -B -ntp -f bindings/java/pom.xml install
 
   verifier:
-    name: battery / Linux
+    name: battery (Java) / Linux
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -98,7 +101,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-          cache: maven
+          cache: maven # zizmor: ignore[cache-poisoning] as above
       - name: Install Rust
         run: |
           rustup toolchain install stable --profile minimal
@@ -124,3 +127,22 @@ jobs:
             echo "the battery says it ran without a server" >&2
             exit 1
           fi
+
+  # One check that stands for every job above: the one the rulesets
+  # require (docs/branching.md), so that a job added, renamed or with
+  # another matrix needs no change there. A job skipped counts as passed.
+  passed:
+    name: Java passed
+    needs: [checks, test, verifier]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Every job succeeded or was skipped
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for result in $RESULTS; do
+            case "$result" in success | skipped) ;; *) exit 1 ;; esac
+          done

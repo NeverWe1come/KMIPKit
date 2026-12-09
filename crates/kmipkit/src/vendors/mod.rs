@@ -4,7 +4,7 @@
 //! vendors may use the same number for different things, so nothing here is
 //! merged with [`spec`](crate::spec): each vendor has a module of its own,
 //! generated from its tables in `vendors/<vendor>/` (see
-//! [`docs/vendors.md`](https://github.com/NeverWe1come/KMIPKit/blob/master/docs/vendors.md)),
+//! [`docs/vendors.md`](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/vendors.md)),
 //! and the code that uses an extension says whose it is by the type it names.
 //!
 //! **Sending.** A vendor's value goes where the standard one would:

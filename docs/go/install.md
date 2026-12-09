@@ -68,7 +68,8 @@ against the library of [the section above](#the-native-library):
 | 1.27.5 | from Git itself (`GOPROXY=direct`) | Works, also with `@master`. |
 | 1.24.13 | from Git itself, because of `GOPRIVATE=github.com/NeverWe1come` | Works. |
 
-Each resolved the last commit of `master` then. Checked again after the
+Each resolved the last commit of `master` then; the default branch has
+been `main` since, so the same command today is `@main`. Checked again after the
 repository was renamed KMIPKit, with Go 1.27.5 through the proxy and with
 `GOPROXY=direct`: both resolved `v0.0.0-20261209181835-826fd9046b4a`. So `go get` works through the public proxy and where Go fetches from Git
 itself; 1.25 and 1.26 were not tried, and neither was a company proxy.

@@ -4,16 +4,20 @@ name: Release
 # library, Java, Python and Go, each with its own version
 # (docs/releases.md; decision 0021).
 #
-# By itself: when a workflow it waits for finishes on a push to master, and
-# all of them (CI, Java, Python, Go, Dependencies) have succeeded on that
+# By itself: when a workflow it waits for finishes on a push to main, to a
+# release/<package>-X.Y.Z or to a hotfix/<package>-X.Y.Z branch, and all
+# of them (CI, Java, Python, Go, Dependencies) have succeeded on that
 # commit, each package whose version has no tag yet, and which has been
-# released before, is built, tagged and released. Nothing else is started:
-# the first release of a package is made by hand.
+# released before, is built, tagged and released. From main, any package;
+# from a release/ or hotfix/ branch, only the package of its name, at the
+# version of its name (docs/branching.md; decision 0026). Nothing else is
+# started: the first release of a package is made by hand.
 #
 # By hand (Actions > Release > Run workflow, or `gh workflow run
 # release.yml -f package=c -f publish=false`): builds the chosen packages
-# and keeps the files as artifacts of the run. With publish on, from
-# master, it also tags and releases them: how a first release is made.
+# and keeps the files as artifacts of the run. With publish on, from main
+# or a release/ or hotfix/ branch, it also tags and releases them: how a
+# first release is made.
 #
 # The registries (docs/releases.md, "Registries"; decision 0025): after the
 # GitHub release of a package is made, and only then (never in a dry run),
@@ -33,13 +37,13 @@ name: Release
 # same run, which still has the files.
 
 on:
-  # zizmor: ignore[dangerous-triggers] Runs only for a push to master of
-  # this repository (the `if` of `plan`), checks out that commit, and never
-  # runs code from a pull request.
+  # zizmor: ignore[dangerous-triggers] Runs only for a push to main, a
+  # release/ or a hotfix/ branch of this repository (the `if` of `plan`),
+  # checks out that commit, and never runs code from a pull request.
   workflow_run:
     workflows: [CI, Java, Python, Go, Dependencies]
     types: [completed]
-    branches: [master]
+    branches: [main, 'release/**', 'hotfix/**']
   workflow_dispatch:
     inputs:
       package:
@@ -72,7 +76,9 @@ jobs:
       github.event_name == 'workflow_dispatch' ||
       (github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.event == 'push' &&
-       github.event.workflow_run.head_branch == 'master' &&
+       (github.event.workflow_run.head_branch == 'main' ||
+        startsWith(github.event.workflow_run.head_branch, 'release/') ||
+        startsWith(github.event.workflow_run.head_branch, 'hotfix/')) &&
        github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     permissions:
@@ -85,6 +91,7 @@ jobs:
       release: ${{ steps.plan.outputs.release }}
       publish: ${{ steps.plan.outputs.publish }}
       versions: ${{ steps.plan.outputs.versions }}
+      older: ${{ steps.plan.outputs.older }}
     steps:
       - name: The commit
         id: commit
@@ -132,21 +139,28 @@ jobs:
         id: plan
         env:
           EVENT: ${{ github.event_name }}
-          REF: ${{ github.ref }}
+          REF_NAME: ${{ github.ref_name }}
+          RUN_BRANCH: ${{ github.event.workflow_run.head_branch }}
           CHOSEN: ${{ inputs.package }}
           PUBLISH: ${{ inputs.publish }}
           READY: ${{ steps.required.outputs.ready }}
           SHA: ${{ steps.commit.outputs.sha }}
         run: |
           set -euo pipefail
-          if [ "$EVENT" = workflow_dispatch ] && [ "$PUBLISH" = true ] && [ "$REF" != refs/heads/master ]; then
-            echo "::error::a release is made from master; this run is on $REF (a dry run can be on any branch)"
+          # The branch of the commit: what it may release (docs/branching.md).
+          if [ "$EVENT" = workflow_run ]; then branch="$RUN_BRANCH"; else branch="$REF_NAME"; fi
+          case "$branch" in
+            main | release/* | hotfix/*) from_release_branch=true ;;
+            *) from_release_branch=false ;;
+          esac
+          if [ "$EVENT" = workflow_dispatch ] && [ "$PUBLISH" = true ] && [ "$from_release_branch" != true ]; then
+            echo "::error::a release is made from main, a release/ or a hotfix/ branch; this run is on $branch (a dry run can be on any branch)"
             exit 1
           fi
           if [ "$EVENT" = workflow_run ] || [ "$PUBLISH" = true ]; then
             if [ "$READY" != true ]; then
               echo "Not every required workflow has succeeded on $SHA yet: nothing to do." >> "$GITHUB_STEP_SUMMARY"
-              { echo 'build=[]'; echo 'release=[]'; echo 'publish=false'; echo 'versions={}'; } >> "$GITHUB_OUTPUT"
+              { echo 'build=[]'; echo 'release=[]'; echo 'publish=false'; echo 'versions={}'; echo 'older=[]'; } >> "$GITHUB_OUTPUT"
               if [ "$EVENT" = workflow_dispatch ]; then
                 echo "::error::the required workflows have not all succeeded on $SHA"
                 exit 1
@@ -154,10 +168,25 @@ jobs:
               exit 0
             fi
           fi
+          # A release/ or hotfix/ branch releases the package of its name,
+          # once it is at the version of its name, and nothing else. The
+          # line is `<kind> <package> <version>`; it fails if the package
+          # is past that version, or at it without its changelog section.
+          only="" only_version=""
+          dry_run=false
+          if [ "$EVENT" = workflow_dispatch ] && [ "$PUBLISH" != true ]; then dry_run=true; fi
+          case "$branch" in
+            release/* | hotfix/*)
+              named="$(cargo xtask release branch "$branch")"
+              read -r _ only only_version <<< "$named"
+              ;;
+          esac
           cargo xtask release versions > versions.txt
-          build=() release=() versions=()
+          build=() release=() versions=() older=()
+          # Whether version $1 is above version $2.
+          higher() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n 1)" = "$1" ]; }
           {
-            echo "## Packages at ${SHA}"
+            echo "## Packages at ${SHA}, branch \`$branch\`"
             echo
             echo "| Package | Version | Tag | Last released | |"
             echo "|---|---|---|---|---|"
@@ -165,9 +194,18 @@ jobs:
           while read -r package version tag; do
             versions+=("\"$package\":\"$version\"")
             prefix="${tag%"$version"}"
-            last="$(git tag --list "${prefix}*" | sed "s|^${prefix}||" | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
+            released="$(git tag --list "${prefix}*" | sed "s|^${prefix}||" | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V || true)"
+            last="$(printf '%s\n' "$released" | tail -n 1)"
+            # The last release of the same MAJOR.MINOR: what a hotfix of an
+            # older line follows.
+            line="${version%.*}"
+            last_of_line="$(printf '%s\n' "$released" | awk -F . -v line="$line" '$1 "." $2 == line' | tail -n 1)"
             what=""
-            if [ "$EVENT" = workflow_dispatch ]; then
+            if [ -n "$only" ] && [ "$package" != "$only" ]; then
+              what="not the package of $branch"
+            elif [ -n "$only" ] && [ "$version" != "$only_version" ] && [ "$dry_run" != true ]; then
+              what="not at $only_version yet: the branch is being stabilised"
+            elif [ "$EVENT" = workflow_dispatch ]; then
               if [ "$CHOSEN" != all ] && [ "$CHOSEN" != "$package" ]; then
                 what="not chosen"
               elif git rev-parse -q --verify "refs/tags/$tag" > /dev/null; then
@@ -181,13 +219,22 @@ jobs:
               what="already tagged"
             elif [ -z "$last" ]; then
               what="never released: the first release is made by hand"
-            elif [ "$(printf '%s\n%s\n' "$last" "$version" | sort -V | tail -n 1)" != "$version" ]; then
+            elif [ -z "$only" ] && ! higher "$version" "$last"; then
               echo "::warning::$package: version $version is lower than the last release, $last; not released"
               what="lower than the last release"
+            elif [ -n "$only" ] && [ -n "$last_of_line" ] && ! higher "$version" "$last_of_line"; then
+              echo "::warning::$package: version $version is not above $last_of_line, the last release of $line; not released"
+              what="not above the last release of $line"
             else
               build+=("$package")
               release+=("$package")
               what="released"
+            fi
+            # A release below the package's last one (a hotfix of an older
+            # line) is not marked as the repository's latest release.
+            if [ -n "$last" ] && printf '%s\n' "${release[@]}" | grep -qx "$package" && higher "$last" "$version"; then
+              older+=("$package")
+              what="$what (below $last: not marked latest)"
             fi
             echo "| $package | $version | \`$tag\` | ${last:-none} | $what |" >> "$GITHUB_STEP_SUMMARY"
           done < versions.txt
@@ -201,6 +248,7 @@ jobs:
             echo "release=$(json "${release[@]}")"
             if [ "${#release[@]}" -gt 0 ]; then echo 'publish=true'; else echo 'publish=false'; fi
             echo "versions={$(IFS=,; echo "${versions[*]}")}"
+            echo "older=$(json "${older[@]}")"
           } >> "$GITHUB_OUTPUT"
       # A C library whose binary interface breaks the last release's must
       # have another KMIP_ABI_VERSION (decision 0021).
@@ -680,6 +728,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RELEASE: ${{ needs.plan.outputs.release }}
           VERSIONS: ${{ needs.plan.outputs.versions }}
+          OLDER: ${{ needs.plan.outputs.older }}
           SHA: ${{ needs.plan.outputs.sha }}
         run: |
           set -euo pipefail
@@ -698,8 +747,11 @@ jobs:
             fi
             files=()
             if [ -d "files/$package" ]; then files=("files/$package"/*); fi
+            # A hotfix of an older line is not the latest release.
+            latest=()
+            if printf '%s' "$OLDER" | grep -q "\"$package\""; then latest=(--latest=false); fi
             if gh release create "$tag" --target "$SHA" --title "${title[$package]} $version" \
-              --notes-file "artifacts/notes/$package.md" "${files[@]}"; then
+              "${latest[@]}" --notes-file "artifacts/notes/$package.md" "${files[@]}"; then
               echo "$tag: released" | tee -a "$GITHUB_STEP_SUMMARY"
               released+=("$package")
             else

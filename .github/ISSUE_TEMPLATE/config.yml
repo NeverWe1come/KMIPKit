@@ -1,0 +1,12 @@
+# Every issue starts from a form (bug, feature, interop report, question).
+blank_issues_enabled: false
+contact_links:
+  - name: A vulnerability
+    url: https://github.com/NeverWe1come/KMIPKit/security/advisories/new
+    about: Report it privately, never in an issue. What counts and what to expect are in SECURITY.md.
+  - name: The documentation
+    url: https://github.com/NeverWe1come/KMIPKit/blob/main/docs/README.md
+    about: Every guide, by language and by task, and the pages for evaluators.
+  - name: Contributing
+    url: https://github.com/NeverWe1come/KMIPKit/blob/main/CONTRIBUTING.md
+    about: How to set up, the rules, the branches, and how a pull request is reviewed.

@@ -1,0 +1,82 @@
+# Dependabot: one pull request a week per ecosystem, with every update of
+# that ecosystem in it, against main. Security updates (on in the
+# repository's settings) come as soon as an advisory is published, apart
+# from these. The Dependencies workflow (cargo-deny) is not an updater: it
+# fails a change whose crates break deny.toml.
+#
+# A new version waits a week before it is proposed (cooldown): a release
+# that is pulled or found malicious in its first days is not proposed.
+# docs/evaluating/supply-chain.md says what each dependency is for.
+
+version: 2
+
+updates:
+  # The Rust workspace (the library, the C ABI, the test server, xtask) and
+  # the fuzzers, which are a project of their own.
+  - package-ecosystem: cargo
+    directories: [/, /fuzz]
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    groups:
+      cargo:
+        patterns: ['*']
+    labels: [dependencies, 'pkg: rust']
+
+  # The actions of the workflows, which are pinned by commit: Dependabot
+  # moves the commit and the version in the comment together.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    groups:
+      github-actions:
+        patterns: ['*']
+    labels: [dependencies, 'area: ci']
+
+  # The Java binding (Maven plugins, JUnit) and its battery.
+  - package-ecosystem: maven
+    directories: [/bindings/java, /verifications/java]
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    groups:
+      maven:
+        patterns: ['*']
+    labels: [dependencies, 'pkg: java']
+
+  # The Python binding (no dependency; the build backend and the tools of
+  # its development group) and its battery (cryptography).
+  - package-ecosystem: pip
+    directories: [/bindings/python, /verifications/python]
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    groups:
+      python:
+        patterns: ['*']
+    labels: [dependencies, 'pkg: python']
+
+  # The Go module has no dependency today; this is here so that one added
+  # later is watched. (verifications/go takes the binding from this
+  # repository by a `replace`, and nothing else.)
+  - package-ecosystem: gomod
+    directory: /bindings/go
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    groups:
+      go:
+        patterns: ['*']
+    labels: [dependencies, 'pkg: go']

@@ -5,7 +5,8 @@ name: Go
 
 on:
   push:
-    branches: [master]
+    # main, and the branches releases are made from (docs/branching.md).
+    branches: [main, 'release/**', 'hotfix/**']
   pull_request:
   workflow_dispatch:
   schedule:
@@ -199,3 +200,22 @@ jobs:
             echo "the battery says it ran without a server" >&2
             exit 1
           fi
+
+  # One check that stands for every job above: the one the rulesets
+  # require (docs/branching.md), so that a job added, renamed or with
+  # another matrix needs no change there. A job skipped counts as passed.
+  passed:
+    name: Go passed
+    needs: [checks, test, verifier]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Every job succeeded or was skipped
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for result in $RESULTS; do
+            case "$result" in success | skipped) ;; *) exit 1 ;; esac
+          done
