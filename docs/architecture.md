@@ -343,7 +343,7 @@ client.encrypt(&key, data).send()
 
 | Path | Purpose |
 |---|---|
-| `crates/xtask` | The repository's tooling, run as `cargo xtask <command>`: `check` (the rules of the repository), `extract-spec` and `codegen` ([codegen.md](codegen.md)), `ffi`, `java`, `python` and `go` (the generated part of the C ABI and of each binding), `doc-examples` ([testing.md](testing.md#the-examples-of-the-documentation)). |
+| `crates/xtask` | The repository's tooling, run as `cargo xtask <command>`: `check` (the rules of the repository), `extract-spec` and `codegen` ([codegen.md](codegen.md)), `ffi`, `java`, `python` and `go` (the generated part of the C ABI and of each binding), `doc-examples` ([testing.md](testing.md#the-examples-of-the-documentation)), `site` (the website of the documentation, from `docs/website/`: [the website](website/README.md)). |
 | `spec/` | Tables extracted from the specification (input to code generation). |
 | `vendors/` | Tables of what each vendor's product adds to KMIP, one directory per vendor ([vendors.md](vendors.md)). |
 | `fuzz/` | The fuzzers of everything the library reads from the other end ([testing.md](testing.md#fuzzing)). A project of its own: it needs a nightly compiler. |

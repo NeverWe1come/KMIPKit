@@ -1,7 +1,9 @@
 # KMIPKit documentation
 
 Everything written about KMIPKit, by who reads it. The
-[README](../README.md) at the root is the one-minute version.
+[README](../README.md) at the root is the one-minute version. The same
+pages, with a sidebar and search, are on the website:
+<https://neverwe1come.github.io/KMIPKit/> ([how it is made](website/README.md)).
 
 ## I am new to KMIP
 
@@ -42,6 +44,19 @@ guide says how its language spells it.
 | [versioning.md](versioning.md) | How one code base handles KMIP 2.0, 2.1 and 3.0. |
 | [profiles.md](profiles.md) | Every point where servers differ, its default and its setting; the profile of each known server, and which setting wins. |
 | [interop.md](interop.md) | Servers that are not strict: the options that adapt the library, and the servers tested. |
+
+## API references
+
+The reference of every type, function and constant, where each language
+keeps it. The guides above say how to use them; these list everything.
+
+| Language | Reference |
+|---|---|
+| Rust | [docs.rs/kmipkit](https://docs.rs/kmipkit), built for every version published on crates.io, with every feature |
+| C | The header, [`kmipkit.h`](../crates/kmipkit-ffi/include/kmipkit.h), and its guide: [every operation and its function](c/operations.md), [every option](c/options.md) |
+| Java | The Javadoc, published with each version of the jar as `kmipkit-<version>-javadoc.jar` [on Maven Central](https://repo1.maven.org/maven2/io/github/kmipkit/kmipkit/), which an IDE attaches by itself ([reading it in a browser](java.md#reference)) |
+| Python | The guide: [every operation and its method](python/operations.md); the package is typed, so an editor shows the rest |
+| Go | [pkg.go.dev](https://pkg.go.dev/github.com/NeverWe1come/KMIPKit/bindings/go), for every tagged version, and `go doc` |
 
 ## I want to know what a server does
 

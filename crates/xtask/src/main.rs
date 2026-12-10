@@ -34,6 +34,8 @@
 //! - `branches check --head <branch> --base <branch> | rules`: whether a
 //!   pull request between those branches is allowed by the branch model
 //!   (see `docs/branching.md`).
+//! - `site`: builds the website of the documentation in `target/site/book`
+//!   and fails on a link that leads nowhere (see `docs/website/README.md`).
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -57,6 +59,7 @@ mod profiles;
 mod python;
 mod python_c;
 mod release;
+mod site;
 mod supply_chain;
 mod vendors;
 mod verifications;
@@ -106,6 +109,7 @@ fn main() -> ExitCode {
             &repo_root(),
             args.get(1).map(String::as_str) == Some("--check"),
         )),
+        Some("site") => report(site::run(&repo_root(), &args[1..])),
         Some("help" | "--help" | "-h") | None => {
             print_help();
             ExitCode::SUCCESS
@@ -138,6 +142,7 @@ fn print_help() {
          branches check --head <branch> --base <branch>\n                           \
          whether a pull request from <head> into <base> is allowed by the branch model\n  \
          branches rules           the branch names a pull request may come from, and where each may go\n  \
+         site                     build the website of the documentation in target/site/book, checking every link\n  \
          help                     show this message"
     );
 }

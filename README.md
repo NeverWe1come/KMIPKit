@@ -159,7 +159,9 @@ From there:
 | Want to change KMIPKit | [CONTRIBUTING.md](CONTRIBUTING.md), [docs/architecture.md](docs/architecture.md) and [docs/branching.md](docs/branching.md); everyone follows the [code of conduct](CODE_OF_CONDUCT.md) |
 | Found a vulnerability | [SECURITY.md](SECURITY.md) |
 
-Everything else is in the index, [docs/README.md](docs/README.md).
+Everything else is in the index, [docs/README.md](docs/README.md). The
+whole documentation, with a sidebar and search, is also a website:
+<https://neverwe1come.github.io/KMIPKit/>.
 
 ## What is in the repository
 
@@ -175,7 +177,7 @@ Everything else is in the index, [docs/README.md](docs/README.md).
 | `fuzz/` | Fuzzers for everything the library reads from the network. |
 | `tests/vectors/oasis/` | The 609 test cases OASIS publishes with KMIP, unchanged. |
 | `crates/xtask`, `crates/kmipkit-test-server` | The repository's tooling (code generation, checks) and the server of the tests. |
-| `docs/` | The guides, the pages for evaluators, the developer documentation and the decision records. |
+| `docs/` | The guides, the pages for evaluators, the developer documentation and the decision records; `docs/website/`, how they become [the website](https://neverwe1come.github.io/KMIPKit/). |
 
 To build and test everything Rust in it (Rust 1.94 or later, OpenSSL):
 

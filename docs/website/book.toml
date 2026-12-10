@@ -1,0 +1,48 @@
+# The website of the documentation, made with mdBook from the Markdown of
+# the repository. `cargo xtask site` copies the pages and this file to
+# target/site and builds there; docs/website/README.md says how and why.
+
+[book]
+title = "KMIPKit"
+description = "A client library for KMIP, in Rust, C, Java, Python and Go."
+language = "en"
+src = "src"
+
+[build]
+build-dir = "book"
+# A page named in SUMMARY.md that does not exist is an error, not an empty
+# page made for it.
+create-missing = false
+
+[output.html]
+site-url = "/KMIPKit/"
+git-repository-url = "https://github.com/NeverWe1come/KMIPKit"
+# `{path}` starts with `src/`, which `cargo xtask site` takes out.
+edit-url-template = "https://github.com/NeverWe1come/KMIPKit/edit/main/{path}"
+# Mermaid, at the version and SHA-256 of crates/xtask/src/site.rs, and
+# what draws the diagrams with it.
+additional-js = ["mermaid.min.js", "mermaid-init.js"]
+no-section-label = true
+
+# The fragments of Rust in the guides are not programs: no button sends
+# them to the Rust playground.
+[output.html.playground]
+runnable = false
+copyable = true
+
+# One page with everything: its links are not those of the pages, and
+# search does better.
+[output.html.print]
+enable = false
+
+[output.html.fold]
+enable = true
+level = 0
+
+[output.html.search]
+enable = true
+
+# A verification's report is thousands of lines of results, which would
+# fill every search with hits; it is read by browsing.
+[output.html.search.chapter."docs/interop/cosmian-kms-5.30.0-results.md"]
+enable = false

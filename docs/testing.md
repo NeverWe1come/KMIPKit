@@ -300,7 +300,8 @@ every push to `main` and to the branches releases are made from
 (`release/*`, `hotfix/*`: [branching](branching.md#what-runs-where)), on
 every pull request and on a schedule (what
 breaks without a commit: a new Rust, a new OpenSSL, a new advisory). A
-ninth, `branches.yml`, runs on pull requests only. The
+ninth, `branches.yml`, runs on pull requests only; a tenth, `docs.yml`, on
+every change but on no schedule, and it also publishes the website. The
 systems are GitHub's hosted runners for Linux, macOS and Windows
 ([platforms.md](platforms.md#where-it-is-tested)).
 
@@ -314,6 +315,7 @@ systems are GitHub's hosted runners for Linux, macOS and Windows
 | `fuzz.yml` | The fuzzers of `fuzz/`: twenty seconds each on every change, ten minutes every night, from the corpus the nightly run keeps ([fuzzing](#fuzzing)). | Nightly; by hand |
 | `zizmor.yml` | The workflows themselves: permissions, actions pinned to a commit, injection. | Weekly |
 | `codeql.yml` | CodeQL on the Rust code and on the workflows. | Weekly |
+| `docs.yml` | **The website** ([how it is made](website/README.md)): mdBook, at a fixed version installed with `--locked`, builds every Markdown file of the repository (`cargo xtask site`), which fails when a file is missing from the sidebar, a link leads to no page or file, or an anchor is not on the page it points to. On `main`, a second job publishes the site to GitHub Pages; it is the only job with `pages: write`. | Every change, no schedule; on `main` and by hand (`gh workflow run docs.yml`), publishes too |
 | `branches.yml` | **branch names**: the pull request comes from a branch name the branch model allows, into a branch that takes it, and a `hotfix/` branch fixes a published version (`cargo xtask branches check`: [branching](branching.md#what-checks-the-names)). | Only on pull requests |
 
 Outside the workflows, SonarCloud's automatic analysis reads `main` and

@@ -1,0 +1,73 @@
+name: Docs
+
+# The website of the documentation, made from the Markdown of the
+# repository (docs/website/README.md, decision 0030): built on every change,
+# failing on a link that leads nowhere; published to GitHub Pages from main.
+
+on:
+  push:
+    # main, and the branches releases are made from (docs/branching.md).
+    branches: [main, 'release/**', 'hotfix/**']
+  pull_request:
+  # By hand: on main, builds and publishes again.
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions: {}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: build the website, check its links
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      # The version `cargo xtask site` requires (crates/xtask/src/site.rs),
+      # with the dependencies of its own Cargo.lock.
+      - name: Install mdBook
+        run: cargo install --locked mdbook@0.5.4
+      # Copies the pages, builds them with mdBook, and fails on a page
+      # missing from the sidebar, a link to no page or file, or an anchor
+      # that is not on the page it points to. Mermaid is downloaded and
+      # checked against its SHA-256.
+      - name: Build the website and check every link
+        run: cargo xtask site
+      - name: Keep the website for publishing
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: target/site/book
+
+  # Only from main, and only what the job above built and checked. The
+  # environment github-pages accepts main alone.
+  deploy:
+    name: publish to GitHub Pages
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write # to publish the site
+      id-token: write # to prove to Pages that this run is the one publishing
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    # One publication at a time, none cancelled half-way.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

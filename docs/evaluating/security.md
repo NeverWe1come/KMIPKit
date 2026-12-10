@@ -156,9 +156,10 @@ key from a certificate.
 
 ## What CI checks
 
-Nine workflows in [`.github/workflows/`](../../.github/workflows) check
-changes; two more make releases and comment on pull requests between
-branches the branch model does not allow. "Every change" below is every
+Ten workflows in [`.github/workflows/`](../../.github/workflows) check
+changes (one of them, `docs.yml`, also publishes the website); two more
+make releases and comment on pull requests between branches the branch
+model does not allow. "Every change" below is every
 pull request and every push to `main`, `release/*` and `hotfix/*`. The
 ones that matter here:
 
@@ -182,11 +183,14 @@ The rules the workflows themselves keep
   `branches-comment.yml` may comment on pull requests
   (`pull-requests: write`), nothing else;
 - `id-token: write`, which lets a job ask GitHub for an OpenID Connect
-  token that names the workflow and the commit, is given to three jobs,
-  all of the release workflow: `publish` (the build provenance
+  token that names the workflow and the commit, is given to four jobs:
+  three of the release workflow, `publish` (the build provenance
   attestations, with `attestations: write`), `crates-io` (crates.io's
   trusted publishing) and `pypi` (PyPI's trusted publishing and the
-  attestations of its files). No workflow that checks a change has it;
+  attestations of its files); and `deploy` of `docs.yml`, with
+  `pages: write`, which GitHub Pages requires to publish the website.
+  That job runs only on `main`, after the site is built and checked, and
+  checks out nothing. No job that checks a change has it;
 - checkouts do not keep the token (`persist-credentials: false`);
 - no workflow that checks a change uses a secret: the only secrets are
   the registries', given to the release workflow's registry jobs in their

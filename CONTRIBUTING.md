@@ -163,6 +163,14 @@ cargo xtask python --check
 cargo xtask go --check
 ```
 
+If the change touches a Markdown file, or moves or deletes a file one
+links to, also the website and its links (with
+[mdBook](docs/website/README.md#building-and-previewing-it)):
+
+```bash
+cargo xtask site
+```
+
 CI also runs the tests on macOS and Windows; the tests of the library
 without its asynchronous client (`cargo test -p kmipkit`) and, on Linux,
 of the C library without its asynchronous pool (`cargo test -p
@@ -245,7 +253,17 @@ is true of the repository, and something checks it.
   in *italics*, as the specification writes them; names of code as the
   code has them.
 - Relative links between documents, and they must resolve: a moved
-  heading breaks an anchor somewhere else.
+  heading breaks an anchor somewhere else. `cargo xtask site` builds
+  [the website](docs/website/README.md) from every Markdown file and fails
+  on a link or an anchor that leads nowhere; a new file needs its line in
+  [`docs/website/SUMMARY.md`](docs/website/SUMMARY.md), the sidebar. To
+  see the site as it will be published:
+
+  ```bash
+  cargo install --locked mdbook@0.5.4
+  cargo xtask site
+  python3 -m http.server --directory target/site/book 8000
+  ```
 
 ## Style
 

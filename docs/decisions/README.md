@@ -37,6 +37,7 @@ under the table says so.
 | [0027](0027-branch-names-and-merges.md) | Branch names: seven prefixes, the merges each allows, enforced by a check | Accepted |
 | [0028](0028-shortcuts-in-every-binding.md) | The shortcuts of the Rust client, in every binding, in the idiom of each | Accepted |
 | [0029](0029-a-response-names-the-object-of-its-request.md) | A response must name the object its request named: compared by the client, on by default, a setting | Accepted |
+| [0030](0030-the-documentation-website.md) | The documentation website: mdBook, from the Markdown of the repository | Accepted |
 
 [0026](0026-branches-and-contributions.md) supersedes
 [0009](0009-commit-directly-to-master.md) as a whole: the default branch is
@@ -94,6 +95,7 @@ to the listener's accept timeout (5 minutes by default).
 | What is stable? | [0018](0018-errors-have-a-kind-with-a-number.md), [0017](0017-client-decisions-are-settings.md), [0021](0021-versions-and-releases.md), [0023](0023-listener-close-sized-outputs-non-exhaustive.md), and [governance](../evaluating/governance.md#stability) |
 | How are versions numbered, and how is a release made? | [0021](0021-versions-and-releases.md), [0026](0026-branches-and-contributions.md), [0027](0027-branch-names-and-merges.md), [releases](../releases.md) |
 | What is published to crates.io, PyPI and Maven Central, and how? | [0025](0025-publishing-to-registries.md), [releases](../releases.md#registries) |
+| How is the website of the documentation made, and why mdBook? | [0030](0030-the-documentation-website.md), [the website](../website/README.md) |
 | How are changes made and reviewed? Which branches are there, and where may each be merged? | [0026](0026-branches-and-contributions.md), [0027](0027-branch-names-and-merges.md), [branching](../branching.md) |
 
 ## Where the repository has moved on

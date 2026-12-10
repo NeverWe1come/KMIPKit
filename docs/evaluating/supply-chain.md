@@ -232,6 +232,13 @@ pinned in the pom); the Perl of the Windows runner, which builds the
 vendored OpenSSL; and the Go of the job that asks proxy.golang.org for the
 module (`stable`), which builds nothing.
 
+The website of the documentation ([`docs.yml`](../../.github/workflows/docs.yml))
+is built with mdBook by its version and `--locked`, and draws its diagrams
+with Mermaid, a file downloaded by its version and checked against its
+SHA-256; both are in `crates/xtask/src/site.rs`
+([the website](../website/README.md#the-versions-of-its-tools)). They make
+the site only: nothing of either is in a package.
+
 ### Automated updates
 
 [Dependabot](../../.github/dependabot.yml) proposes the updates, one pull
@@ -244,7 +251,7 @@ merges it automatically. Dependabot's alerts and security updates, which
 come as soon as an advisory is published, are on in the repository's
 settings ([branching](../branching.md#what-github-enforces)). The Rust
 toolchain of the release workflow is not a dependency Dependabot sees: it
-is raised by hand.
+is raised by hand, and so are mdBook and Mermaid, which build the website.
 
 ## Building from source and checking what you built
 
