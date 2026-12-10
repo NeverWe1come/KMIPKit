@@ -80,7 +80,8 @@ gh pr create --base main                       # or on GitHub's page
   the project's licence: the [Developer Certificate of
   Origin](https://developercertificate.org)
   ([CONTRIBUTING](../CONTRIBUTING.md#the-sign-off)). The job
-  `sign-off (DCO)` of CI checks every commit of the pull request; a
+  `sign-off (DCO)` of CI checks every commit of the pull request (but
+  Dependabot's, which cannot sign off); a
   commit without it is fixed with
   `git rebase --signoff origin/main` and a push with `--force-with-lease`.
 - **CI runs on it**, from a fork as from the repository: every workflow

@@ -325,7 +325,9 @@ Every commit of a pull request ends with a line
 `Signed-off-by: Your Name <your@address>`, with the address of the
 commit's author. `git commit -s` adds it; for commits already made,
 `git rebase --signoff origin/main`. The job `sign-off (DCO)` of CI checks
-it.
+it. Dependabot's commits are the one exception: a bot cannot certify
+anything, its commits only change versions, and the maintainer reviews
+them before merging.
 
 With it you certify the [Developer Certificate of Origin
 1.1](https://developercertificate.org): that you wrote the change, or have
