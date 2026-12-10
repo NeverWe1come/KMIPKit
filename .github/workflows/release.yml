@@ -812,7 +812,13 @@ jobs:
               continue
             fi
             files=()
-            if [ -d "files/$package" ]; then files=("files/$package"/*); fi
+            # Go has no files: an empty directory gives no arguments, not
+            # the pattern itself.
+            if [ -d "files/$package" ]; then
+              shopt -s nullglob
+              files=("files/$package"/*)
+              shopt -u nullglob
+            fi
             # The repository's latest release is always the Rust crate's,
             # and not a hotfix of an older line of it.
             latest=(--latest=false)
