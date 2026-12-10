@@ -621,6 +621,59 @@ mod shared {
     }
 
     #[test]
+    fn no_limits_let_a_message_nest_deeper_than_the_stack_allows() {
+        let unlimited = Limits {
+            max_depth: usize::MAX,
+            ..Limits::default()
+        };
+        let deepest = Limits::DEEPEST;
+        // `depth` empty structures, as each encoding writes them.
+        let json_text = |depth: usize| {
+            let open = r#"{"tag":"ProtocolVersion","value":["#.repeat(depth);
+            format!("{open}{}", "]}".repeat(depth))
+        };
+        let xml_text = |depth: usize| {
+            let open = "<ProtocolVersion>".repeat(depth);
+            format!("{open}{}", "</ProtocolVersion>".repeat(depth))
+        };
+        let empty = ttlv::encode(&empty_chain(1)).unwrap();
+        // Each header says that what follows it is its contents.
+        let ttlv_bytes = |depth: usize| {
+            let mut bytes = Vec::with_capacity(depth * empty.len());
+            for level in 1..=depth {
+                let inside = u32::try_from((depth - level) * empty.len()).unwrap();
+                bytes.extend_from_slice(&empty[..4]);
+                bytes.extend_from_slice(&inside.to_be_bytes());
+            }
+            bytes
+        };
+        // As deep as any limits allow: read.
+        let tree = empty_chain(deepest);
+        assert_eq!(
+            json::decode_with(&json_text(deepest), &unlimited).unwrap(),
+            tree
+        );
+        assert_eq!(
+            xml::decode_with(&xml_text(deepest), &unlimited).unwrap(),
+            tree
+        );
+        assert_eq!(
+            ttlv::decode_with(&ttlv_bytes(deepest), &unlimited).unwrap(),
+            tree
+        );
+        // Deeper, by one level or by far more than any stack holds:
+        // refused, whatever `max_depth` says.
+        for depth in [deepest + 1, 100_000] {
+            let json = json::decode_with(&json_text(depth), &unlimited).unwrap_err();
+            assert!(json.message.contains("deeper than 128"), "{json}");
+            let xml = xml::decode_with(&xml_text(depth), &unlimited).unwrap_err();
+            assert!(xml.message.contains("deeper than 128"), "{xml}");
+            let ttlv = ttlv::decode_with(&ttlv_bytes(depth), &unlimited).unwrap_err();
+            assert_eq!(ttlv.kind, ttlv::DecodeErrorKind::TooDeep);
+        }
+    }
+
+    #[test]
     fn json_reads_its_own_output_at_the_deepest_level_the_limits_allow() {
         let deepest = Limits::default().max_depth;
         for tree in [empty_chain(deepest), chain(deepest)] {

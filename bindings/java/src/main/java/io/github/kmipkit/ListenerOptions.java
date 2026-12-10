@@ -242,7 +242,8 @@ public final class ListenerOptions {
     }
 
     /**
-     * The deepest nesting accepted. 0: the default, 64 levels.
+     * The deepest nesting accepted. 0: the default, 64 levels. At most
+     * 128: more is taken as 128.
      *
      * @param depth the depth
      * @return these options

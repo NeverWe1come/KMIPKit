@@ -260,7 +260,7 @@ authority gets in**: what arrives here is key material to trust.
 | `https`, `https_path` | straight over TLS; `/kmip` | Messages arrive as HTTPS `POST` requests to that path. |
 | `timeout_ms` | 30 seconds | How long to wait for a server to speak, and so for its next request. Negative: forever. |
 | `accept_timeout_ms` | 0: 5 minutes | How long `kmip_listener_accept` waits for a server to connect before it returns `KMIP_STATUS_TIMEOUT`, after which the listener is still usable: accept again. Negative: for as long as it takes. Either way `kmip_listener_close` interrupts the wait. |
-| `max_message_size`, `max_depth` | 16 MiB, 64 levels | The largest and most deeply nested request read. |
+| `max_message_size`, `max_depth` | 16 MiB, 64 levels | The largest and most deeply nested request read. The depth is at most 128. |
 | `naming` | null: the forms of the standard | In JSON and XML, a `kmip_naming`: the forms the answers are written in, how strictly the requests are read, and which products' names are understood ([options](options.md#names-in-json-and-xml-kmip_naming)). |
 | `insecure_accept_anyone` | `false` | Accepts any peer, with or without a certificate. Whoever reaches the port can then push keys to the program. Only for tests. |
 

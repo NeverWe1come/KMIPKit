@@ -82,15 +82,14 @@ pub fn decode_naming(text: &str, limits: &Limits, names: &Naming) -> Result<Ttlv
     // deeper than twice it; one more lets `read_item` say which item is too
     // deep. The parser recurses, so the depth is checked first, on the text,
     // and then it is told to have no limit of its own: its fixed limit (128)
-    // would refuse trees the limits allow.
-    let deepest = limits.max_depth.saturating_mul(2).saturating_add(1);
+    // would refuse trees the limits allow. `Limits::DEEPEST` keeps what it
+    // then reads within any thread's stack.
+    let max_depth = limits.depth();
+    let deepest = max_depth.saturating_mul(2).saturating_add(1);
     if nested_deeper_than(text, deepest) {
         return Err(Error::new(
             "",
-            format!(
-                "structures are nested deeper than {} levels",
-                limits.max_depth
-            ),
+            format!("structures are nested deeper than {max_depth} levels"),
         ));
     }
     let mut parser = serde_json::Deserializer::from_str(text);
@@ -105,7 +104,7 @@ pub fn decode_naming(text: &str, limits: &Limits, names: &Naming) -> Result<Ttlv
         more.map_err(invalid)?;
         return Err(Error::new("", "invalid JSON: more than one value"));
     }
-    read_item(&json, 1, limits.max_depth, "", names)
+    read_item(&json, 1, max_depth, "", names)
 }
 
 /// Whether the arrays and objects of `text` nest deeper than `limit`,

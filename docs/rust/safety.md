@@ -123,7 +123,9 @@ For a request that must not be done twice, find out before sending it again
 Everything read from the network is bounded and parsed into errors:
 
 - A response larger than 16 MiB or nested deeper than 64 levels is refused
-  before memory is set aside for it (`.limits(..)` changes both).
+  before memory is set aside for it (`.limits(..)` changes both; no
+  depth above 128 is accepted, whatever the limits say, so that a message
+  cannot overflow the stack that reads it).
 - A response that is not valid KMIP is an error
   (`ErrorKind::InvalidResponse`), never skipped over in silence.
 - The server's certificate is verified, and its name, unless the program

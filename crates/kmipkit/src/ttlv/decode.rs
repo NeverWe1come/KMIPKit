@@ -22,10 +22,26 @@ pub struct Limits {
     /// Deepest accepted nesting of structures (the outermost item is depth 1),
     /// in TTLV, JSON and XML alike.
     ///
-    /// The decoders recurse once per level, so the stack of the thread
-    /// that decodes bounds how far this can be raised: a few hundred levels
-    /// are safe on any thread, tens of thousands are not.
+    /// At most [`Limits::DEEPEST`] (128): a larger value is taken as 128.
+    /// The decoders recurse once per level, so a deeper message could
+    /// overflow the stack of the thread that reads it, which no limit may
+    /// allow.
     pub max_depth: usize,
+}
+
+impl Limits {
+    /// The deepest nesting any `Limits` accept, whatever
+    /// [`max_depth`](Limits::max_depth) says: twice the default, and far
+    /// below what overflows the stack of any thread (a thread of 512 KiB
+    /// reads some 400 levels of JSON, the deepest of the three encodings
+    /// for the stack).
+    pub const DEEPEST: usize = 128;
+
+    /// The nesting the decoders accept: `max_depth`, at most
+    /// [`DEEPEST`](Limits::DEEPEST).
+    pub(crate) fn depth(&self) -> usize {
+        self.max_depth.min(Limits::DEEPEST)
+    }
 }
 
 impl Default for Limits {
@@ -156,7 +172,7 @@ struct Reader<'a> {
 impl Reader<'_> {
     /// Reads the item at `at`; returns it and the offset just after its padding.
     fn item(&mut self, at: usize, depth: usize) -> Result<(Ttlv, usize), DecodeError> {
-        if depth > self.limits.max_depth {
+        if depth > self.limits.depth() {
             return Err(DecodeError::at(at, DecodeErrorKind::TooDeep));
         }
         let header = self.slice(at, HEADER_LEN)?;

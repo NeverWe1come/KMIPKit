@@ -132,7 +132,7 @@ The size of a pool is the second argument of `NewPool(options, size)` and
 |---|---|---|
 | `Versions` | 2.0, 2.1 and 3.0 | The KMIP versions the client may agree on with the server: the newest both have. One version alone: that one, without asking the server. |
 | `MaxMessageSize` | 16 MiB | The largest response read, in bytes. Negative is refused. |
-| `MaxDepth` | 64 levels | The most deeply nested response read. Negative is refused. |
+| `MaxDepth` | 64 levels | The most deeply nested response read. Negative is refused. At most 128: more is taken as 128, so that no message can overflow the stack of the thread that reads it. |
 | `MinimumTLSVersion` | `TLS12` | The oldest TLS accepted, a `TLSVersion`: `TLS12` or `TLS13`. |
 | `CipherList` | OpenSSL's | The TLS 1.2 cipher suites, in OpenSSL's format. |
 | `CipherSuites` | OpenSSL's | The TLS 1.3 cipher suites, in OpenSSL's format. |
@@ -428,7 +428,7 @@ with the same fields as `CallOptions`, besides its own two
 | `Timeout` | 30 seconds | How long to wait for each read and write, and so for a server's next request. Negative waits forever. |
 | `AcceptTimeout` | 0: 5 minutes | How long `listener.Accept()` waits for a server to connect before it fails with `StatusTimeout` (hint: "accept again"); the listener is still usable, and a loop that serves accepts again. Negative: for as long as it takes. `listener.Close()` interrupts the wait either way. |
 | `MaxMessageSize` | 16 MiB | The largest request read. |
-| `MaxDepth` | 64 levels | The most deeply nested request read. |
+| `MaxDepth` | 64 levels | The most deeply nested request read. At most 128. |
 | `InsecureAcceptAnyone` | false | Accepts any peer, with or without a certificate. Whoever reaches the port can then push keys to the program. Only for tests. |
 | `Naming` | `nil`: the forms of the standard, KMIP's names only | How the answers are written in JSON and XML, how strictly the requests are read, and which products' names are understood: a `*Naming`, below ([answering the server](server-requests.md#what-the-listener-accepts)). |
 

@@ -193,7 +193,9 @@ pub struct kmip_options {
     pub connect_timeout_ms: i64,
     /// The largest message accepted, in bytes. 0: the default, 16 MiB.
     pub max_message_size: usize,
-    /// The deepest nesting accepted. 0: the default, 64 levels.
+    /// The deepest nesting accepted. 0: the default, 64 levels. At most
+    /// 128: more is taken as 128, so that no message can overflow the stack
+    /// of the thread that reads it.
     pub max_depth: usize,
     /// How long a pool makes a caller wait for a connection, in
     /// milliseconds. 0, the default, or negative: for as long as it takes.

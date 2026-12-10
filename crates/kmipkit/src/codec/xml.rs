@@ -77,7 +77,7 @@ pub fn decode_naming(text: &str, limits: &Limits, names: &Naming) -> Result<Ttlv
     }
     let document = roxmltree::Document::parse(text)
         .map_err(|e| Error::new("", format!("invalid XML: {e}")))?;
-    read_item(document.root_element(), 1, limits.max_depth, "", names)
+    read_item(document.root_element(), 1, limits.depth(), "", names)
 }
 
 // --- Encoding -------------------------------------------------------------------

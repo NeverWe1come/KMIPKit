@@ -33,6 +33,13 @@ then made by the release workflow ([docs/releases.md](../../docs/releases.md)).
   and the `Host` of an HTTPS request could be bracketed twice
   (`[kms.example.com:5696]:5696`). An IPv6 address with a zone
   (`fe80::1%eth0`) is written `[fe80::1%25eth0]` in the `Host`.
+- No `Limits` let a message nest deeper than `Limits::DEEPEST` (128
+  levels), in TTLV, JSON and XML: a larger `max_depth` is taken as 128.
+  The decoders recurse once per level, and with a very large `max_depth` a
+  deep enough message (from a server, or a client of a listener) could
+  overflow the stack of the thread reading it and abort the process. 128
+  is twice the default; a thread of 512 KiB reads some 400 levels of JSON.
+  `Limits::DEEPEST` is new.
 
 ## [0.1.0] - 2026-12-10
 

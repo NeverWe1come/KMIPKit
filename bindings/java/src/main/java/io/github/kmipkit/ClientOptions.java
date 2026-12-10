@@ -426,7 +426,9 @@ public final class ClientOptions {
     }
 
     /**
-     * The deepest nesting accepted. 0: the default.
+     * The deepest nesting accepted. 0: the default (64). At most 128: more
+     * is taken as 128, so that no message can overflow the stack of the
+     * thread that reads it.
      *
      * @param depth the depth
      * @return these options

@@ -143,7 +143,8 @@ Python, and is bounded and parsed into errors:
 - A response larger than 16 MiB or nested deeper than 64 levels is refused
   before memory is set aside for it (`Options.max_message_size` and
   `Options.max_depth` change both; `ListenerOptions` has the same two for
-  what a listener reads).
+  what a listener reads; no depth above 128 is accepted, so that a message
+  cannot overflow the stack that reads it).
 - A response that is not valid KMIP is an `InvalidResponse`, never skipped
   over in silence; a panic of the library on what it reads would be an
   `InternalError`, not a crash ([native code](#native-code)).

@@ -134,7 +134,7 @@ What is sent again and what is not:
 |---|---|---|
 | `versions` | 2.0, 2.1 and 3.0 | `.versions`; with one version, `.version`: that one, without asking the server. A list of `KMIP_VERSION_*`. |
 | `max_message_size` | 16 MiB | `.limits`: the largest response read, in bytes |
-| `max_depth` | 64 levels | `.limits`: the deepest nesting read |
+| `max_depth` | 64 levels | `.limits`: the deepest nesting read; at most 128, more is taken as 128 (the stack of the thread that reads) |
 | `minimum_tls_version` | `KMIP_TLS_1_2` | `TlsConfig::minimum_version`. The other is `KMIP_TLS_1_3`. |
 | `cipher_list`, `cipher_suites` | OpenSSL's | `TlsConfig::cipher_list`, `cipher_suites` |
 

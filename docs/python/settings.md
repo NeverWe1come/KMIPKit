@@ -113,7 +113,7 @@ level decides. Every point, and the same names in the other languages:
 | `extension_names` | `0`: `ExtensionNames.HEXADECIMAL` | In JSON and XML, whether the items of the `vendors` are written as numbers or (`ExtensionNames.BY_NAME`) by their names. |
 | `vendors` | empty | The products the server is ([`Vendor`](#vendor), or the name): [vendors](vendors.md). `Client.add_vendor` adds one later. |
 | `max_message_size` | `0`: 16 MiB | The largest response read, in bytes. |
-| `max_depth` | `0`: 64 | The deepest nesting of structures read. |
+| `max_depth` | `0`: 64 | The deepest nesting of structures read. At most 128: more is taken as 128, so that no message can overflow the stack of the thread that reads it. |
 | `trace` | `None` | A function given an `Event` for every exchange ([diagnostics](diagnostics.md#tracing-every-exchange)). `Client.set_trace` changes it later. |
 
 Of these, the twelve that a [`Call`](#call) also has (`tag_names`,

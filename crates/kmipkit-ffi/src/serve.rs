@@ -309,7 +309,9 @@ pub struct kmip_listener_options {
     pub timeout_ms: i64,
     /// The largest message accepted, in bytes. 0: the default, 16 MiB.
     pub max_message_size: usize,
-    /// The deepest nesting accepted. 0: the default, 64 levels.
+    /// The deepest nesting accepted. 0: the default, 64 levels. At most
+    /// 128: more is taken as 128, so that no message can overflow the stack
+    /// of the thread that reads it.
     pub max_depth: usize,
     /// The passphrase of the private key of `key_file` or `key_pem`, if it
     /// is encrypted. Null, the default: an encrypted key fails with

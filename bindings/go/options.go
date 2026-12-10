@@ -363,8 +363,9 @@ type Options struct {
 	// MaxMessageSize is the largest message accepted, in bytes. 0: the
 	// default; negative is refused.
 	MaxMessageSize int
-	// MaxDepth is the deepest nesting accepted. 0: the default; negative
-	// is refused.
+	// MaxDepth is the deepest nesting accepted. 0: the default (64);
+	// negative is refused. At most 128: more is taken as 128, so that no
+	// message can overflow the stack of the thread that reads it.
 	MaxDepth int
 	// PoolWait is how long a pool makes a caller wait for a connection. 0:
 	// the default; negative: for ever.

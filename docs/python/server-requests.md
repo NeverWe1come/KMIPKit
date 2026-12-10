@@ -217,7 +217,7 @@ A `Handler` is subclassed with the methods of the operations to answer:
 | `https`, `https_path` | `False`, `/kmip` | Expect the messages in HTTPS POST requests, at that path. |
 | `timeout_ms` | the library's (30 s) | How long to wait for a server to speak; negative: forever. |
 | `accept_timeout_ms` | `0`: 5 minutes | How long `accept` waits for a server to connect before it raises `TimeoutFailure` (hint: "accept again"); the listener is still usable, and a loop that serves accepts again. Negative: for as long as it takes. `listener.close()` interrupts the wait either way. |
-| `max_message_size`, `max_depth` | the library's (16 MiB, 64) | The largest and most deeply nested message accepted. |
+| `max_message_size`, `max_depth` | the library's (16 MiB, 64) | The largest and most deeply nested message accepted. The depth is at most 128. |
 | `naming` | `None`: the standard's forms, KMIP's names only | How the answers are written in JSON and XML, how strictly the requests are read, and which products' names are understood: a [`Naming`](settings.md#naming) ([below](#how-the-answers-are-written)). |
 
 A listener accepts only servers whose certificate the authority signed:

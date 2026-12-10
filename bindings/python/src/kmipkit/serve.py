@@ -257,6 +257,7 @@ class ListenerOptions:
         max_message_size: The largest message accepted, in bytes. 0: the
             default, 16 MiB.
         max_depth: The deepest nesting accepted. 0: the default, 64 levels.
+            At most 128: more is taken as 128.
         naming: How the responses are written in JSON and XML, how strictly
             the requests are read, and which products' names are understood
             (`Naming`). None: the forms of the standard, KMIP's names only.

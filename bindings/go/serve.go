@@ -209,8 +209,8 @@ type ListenerOptions struct {
 	// MaxMessageSize is the largest message accepted. 0: the default;
 	// negative is refused.
 	MaxMessageSize int
-	// MaxDepth is the deepest nesting accepted. 0: the default; negative is
-	// refused.
+	// MaxDepth is the deepest nesting accepted. 0: the default (64);
+	// negative is refused. At most 128: more is taken as 128.
 	MaxDepth int
 	// Naming says how the responses are written in JSON and XML, how
 	// strictly the requests are read, and which products' names are

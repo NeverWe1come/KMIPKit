@@ -136,7 +136,7 @@ executor)` (`ForkJoinPool.commonPool()` if not given).
 |---|---|---|
 | `versions(KmipVersion...)` | 2.0, 2.1 and 3.0 | The KMIP versions the client may agree on with the server: the newest both have. One version alone: that one, without asking the server. |
 | `maxMessageSize(long)` | 16 MiB | The largest response read, in bytes. 0 is the default. |
-| `maxDepth(long)` | 64 levels | The most deeply nested response read. 0 is the default. |
+| `maxDepth(long)` | 64 levels | The most deeply nested response read. 0 is the default. At most 128: more is taken as 128, so that no message can overflow the stack of the thread that reads it. |
 | `minimumTlsVersion(TlsVersion)` | `TLS_1_2` | The oldest TLS accepted: `TLS_1_2` or `TLS_1_3`. |
 | `cipherList(String)` | OpenSSL's | The TLS 1.2 cipher suites, in OpenSSL's format. |
 | `cipherSuites(String)` | OpenSSL's | The TLS 1.3 cipher suites, in OpenSSL's format. |
@@ -384,7 +384,7 @@ the system choose one, which `listener.port()` then says.
 | `timeout(Duration)` | 30 seconds | How long to wait for each read and write, and so for a server's next request. Negative waits forever; zero is refused. |
 | `acceptTimeout(Duration)` | 5 minutes | How long `listener.accept()` waits for a server to connect before it throws `TIMEOUT` (hint: "accept again"); the listener is still usable, and a loop that serves accepts again. Negative waits forever; zero is refused. `listener.close()` interrupts the wait either way. |
 | `maxMessageSize(long)` | 16 MiB | The largest request read. |
-| `maxDepth(long)` | 64 levels | The most deeply nested request read. |
+| `maxDepth(long)` | 64 levels | The most deeply nested request read. At most 128. |
 | `insecureAcceptAnyone(boolean)` | false | Accepts any peer, with or without a certificate. Whoever reaches the port can then push keys to the program. Only for tests. |
 | `naming(Naming)` | null: the forms of the standard, KMIP's names only | How the answers are written in JSON and XML, how strictly the requests are read, and which products' names are understood: for a server that reads only some forms, as for a client. |
 

@@ -1773,7 +1773,9 @@ typedef struct kmip_options {
      */
     size_t max_message_size;
     /**
-     * The deepest nesting accepted. 0: the default, 64 levels.
+     * The deepest nesting accepted. 0: the default, 64 levels. At most
+     * 128: more is taken as 128, so that no message can overflow the stack
+     * of the thread that reads it.
      */
     size_t max_depth;
     /**
@@ -3227,7 +3229,9 @@ typedef struct kmip_listener_options {
      */
     size_t max_message_size;
     /**
-     * The deepest nesting accepted. 0: the default, 64 levels.
+     * The deepest nesting accepted. 0: the default, 64 levels. At most
+     * 128: more is taken as 128, so that no message can overflow the stack
+     * of the thread that reads it.
      */
     size_t max_depth;
     /**

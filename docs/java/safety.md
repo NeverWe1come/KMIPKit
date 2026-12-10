@@ -170,7 +170,8 @@ and is bounded and parsed into errors:
 
 - A response larger than 16 MiB or nested deeper than 64 levels is refused
   before memory is set aside for it (`maxMessageSize`, `maxDepth` change
-  both).
+  both; no depth above 128 is accepted, so that a message cannot overflow
+  the stack that reads it).
 - A response that is not valid KMIP is a `KmipException` of the kind
   `INVALID_RESPONSE`, never skipped over in silence.
 - The server's certificate is verified, and its name, unless the program

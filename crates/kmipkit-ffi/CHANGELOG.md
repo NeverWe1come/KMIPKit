@@ -31,6 +31,10 @@ says so, and the heading of the release gives the new number.
   with a configuration error that says why, before any address is looked
   up; the port is a setting of its own. Before, the name was looked up and
   not found.
+- The deepest nesting read (`max_depth`, of a client and of a listener) is
+  at most 128 levels: a larger value is taken as 128. With a very large
+  one, a deep enough message could overflow the stack of the thread
+  reading it and abort the process.
 
 ## [0.1.0] - 2026-12-10
 

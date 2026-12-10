@@ -113,7 +113,8 @@ becomes a status:
 
 - A response larger than `max_message_size` (16 MiB) or nested deeper
   than `max_depth` (64 levels) is refused before memory is set aside for
-  it.
+  it. No depth above 128 is accepted, whatever `max_depth` says, so that a
+  message cannot overflow the stack that reads it.
 - A response that is not valid KMIP is `KMIP_STATUS_INVALID_RESPONSE`,
   never skipped over in silence.
 - The server's certificate is verified, and its name, unless the program

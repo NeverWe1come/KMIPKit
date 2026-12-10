@@ -103,7 +103,8 @@ and is bounded and parsed into errors:
 
 - A response larger than 16 MiB or nested deeper than 64 levels is refused
   before memory is set aside for it (`Options.MaxMessageSize` and
-  `Options.MaxDepth` change both).
+  `Options.MaxDepth` change both; no depth above 128 is accepted, so that
+  a message cannot overflow the stack that reads it).
 - A response that is not valid KMIP is an error of the kind
   `StatusInvalidResponse`, never skipped over in silence.
 - A server that answers a few bytes at a time keeps each read within
