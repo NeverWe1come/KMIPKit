@@ -1,6 +1,8 @@
 # Exceptions
 
-Every failure of the library is a `KmipError`, of the subclass of its kind.
+Every failure is a `KmipError`, and one of two sorts: a `KmipServerError`
+(the server answered, and refused) or a `KmipLibraryError` (there is no
+answer of the server to act on). Under them is a subclass per kind.
 A mistake of the program itself (a value of the wrong type, a client used
 after it was closed) is the usual Python exception instead: `TypeError`,
 `ValueError`, `RuntimeError`, raised before anything crosses into the
@@ -8,6 +10,7 @@ native library.
 
 | To know | Read |
 |---|---|
+| Whether the server refused, or something failed before its answer | [The server's or the library's](#the-servers-or-the-librarys) |
 | What each exception means, and whether the request reached the server | [The exceptions](#the-exceptions) |
 | What an exception carries | [What a `KmipError` says](#what-a-kmiperror-says) |
 | Whether the server may have done it | [Was anything sent?](#was-anything-sent) |
@@ -18,8 +21,51 @@ native library.
 | How it reads in a traceback and in a log | [In a traceback and in a log](#in-a-traceback-and-in-a-log) |
 | What to catch | [What to catch](#what-to-catch) |
 
+## The server's or the library's
+
+A call that works returns its value. One that does not raises one of two
+sorts of exception, and the first question is which:
+
+<!-- python-example: bindings/python/tests/guide.py#origin -->
+```python
+try:
+    found = client.get("no-such-key")
+    print("found", found.unique_identifier)  # the server said yes
+except KmipServerError as refused:
+    # The server answered, and refused: its reason says why.
+    print("refused:", refused.message)
+except KmipLibraryError as error:
+    # No KMIP answer to act on: the kind says what failed.
+    print("failed:", error.kind.name, error.message)
+```
+
+<!-- python-output: guide#origin -->
+```text
+refused: KMIP server: Get refused — Item Not Found: "no object no-such-key"
+```
+
+- **`KmipServerError`**: the server answered in KMIP, and its answer is
+  not a success. It refused or failed (`ServerError`: `result_reason` says
+  why), it is doing it later (`Pending`), or it skipped it in a batch
+  (`NotPerformed`). The message starts with `KMIP server: ` and names the
+  operation, the reason and the server's own words.
+- **`KmipLibraryError`**: there is no KMIP answer to act on. A setting, the
+  network, TLS, a timeout, an answer that is not valid KMIP, the pool, the
+  library's own refusal of a request. The message starts with `KMIPKit: `.
+
+Both are a `KmipError`, and each exception of the [table
+below](#the-exceptions) is one of the two, so a program catches at the
+level it needs: `KmipError` for everything, the two sorts, or
+`TimeoutFailure` alone. `error.origin` says the same as a value, an
+`Origin` (`Origin.SERVER`, `Origin.LIBRARY`), for a program that holds an
+error instead of catching it (`results.error(receipt)` of a batch). Which
+kind comes from where is the same in every language
+([where an error comes from](../diagnostics.md#where-an-error-comes-from)).
+
 ## The exceptions
 
+The server's are `ServerError`, `Pending` and `NotPerformed`; the others
+are the library's.
 The `kind` of each is a `Status`, the same number in every language and the
 numbered `ErrorKind` of the Rust library ([diagnostics.md](../diagnostics.md)).
 "Reached the server" decides whether a request can safely be sent again.
@@ -51,7 +97,7 @@ numbered `ErrorKind` of the Rust library ([diagnostics.md](../diagnostics.md)).
 try:
     client.get("no-such-key")
 except ServerError as refused:
-    print(refused)  # the kind, the message, the reason and the hint
+    print(refused)  # the message, and the hint on its own line
     print(refused.kind.name, refused.result_reason == ResultReason.ITEM_NOT_FOUND)
     print(refused.result_message)  # the server's own words
     print("sent:", not refused.nothing_was_sent)
@@ -59,7 +105,7 @@ except ServerError as refused:
 
 <!-- python-output: guide#server-error -->
 ```text
-SERVER: the server answered Operation Failed (Item Not Found): no object no-such-key (result reason: ITEM_NOT_FOUND)
+KMIP server: Get refused — Item Not Found: "no object no-such-key"
 hint: no object has that identifier for this client: `Client.locate` finds objects by name or other attributes.
 SERVER True
 no object no-such-key
@@ -69,8 +115,10 @@ sent: True
 | Attribute | |
 |---|---|
 | `kind` | The `Status`. |
-| `message` | What happened, in English. |
+| `origin` | Where it comes from: `Origin.SERVER` or `Origin.LIBRARY` ([above](#the-servers-or-the-librarys)). |
+| `message` | What happened, in English. It starts with `KMIP server: ` or `KMIPKit: `. |
 | `hint` | What may fix it, or `None`. |
+| `detail` | The technical detail, apart from the message: what OpenSSL or the operating system said, where in the server's answer the problem is. `None` if there is nothing to add. Never a secret. |
 | `result_status`, `result_reason`, `result_message` | The server's *Result Status*, *Result Reason* (`ResultReason`) and *Result Message*: `0`, `0` and `None` if the error is not the server's. |
 | `correlation_value` | For `Pending`, the *Asynchronous Correlation Value*; `b""` otherwise. |
 | `nothing_was_sent` | Whether it is certain that the server received nothing, so that the request can be sent again safely. |
@@ -78,8 +126,27 @@ sent: True
 | `is_not_in_version` | Whether the request uses what the KMIP version of the connection does not have. |
 | `unread_answer` | For an `InvalidResponse` whose answer arrived whole but could not be read, its start as an [`UnreadAnswer`](#an-answer-that-cannot-be-read), if the client was told to keep it (`keep_unread_answer`); `None` otherwise. It can hold secrets. |
 
-- `str(error)` is `KIND: message`, the reason if the server gave one, and
-  the hint on a second line. `error.args` is `(message,)`.
+- `str(error)` is the message, and the hint on a second line. `error.args`
+  is `(message,)`. The texts are for people and can change between
+  versions: decide by the class, `kind` and `result_reason`.
+- `detail` is not in `str(error)`: a program that logs an error for whoever
+  diagnoses it writes it too:
+
+<!-- python-example: bindings/python/tests/guide.py#detail -->
+```python
+try:
+    Client(Options(host="localhost", port=1))
+except KmipLibraryError as error:
+    print(error.message)
+    print("detail:", error.detail)
+```
+
+<!-- python-output: guide#detail -->
+```text
+KMIPKit: could not connect to localhost:1 (connection refused)
+detail: localhost:1: Connection refused (os error 111)
+```
+
 - When the server refused (`ServerError`), decide by `result_reason`, a
   value of `ResultReason`: `result_message` is the server's own text and
   differs between servers. `value_name(Tag.RESULT_REASON, reason)` names a
@@ -258,7 +325,7 @@ An error nobody catches ends the program with its type, `str` and hint:
 
 <!-- python-output: guide#traceback -->
 ```text
-kmipkit.errors.ServerError: SERVER: the server answered Operation Failed (Item Not Found): no object no-such-key (result reason: ITEM_NOT_FOUND)
+kmipkit.errors.ServerError: KMIP server: Get refused — Item Not Found: "no object no-such-key"
 hint: no object has that identifier for this client: `Client.locate` finds objects by name or other attributes.
 ```
 
@@ -271,30 +338,30 @@ not in the exception, and a traceback shows only names and source lines,
 not the values of locals (unless the program logs them with a formatter
 that does: see [secrets](safety.md#in-tracebacks-and-logs)).
 
-The package logs one thing itself: a handler of a server's request that
-raises something other than `Refusal` is logged to the logger `kmipkit` at
-`ERROR`, with its traceback ([answering the server](server-requests.md#what-a-handler-does)).
-Everything else is told to the trace function, if there is one
-([diagnostics](diagnostics.md#tracing-every-exchange)).
+The package logs to the logger `kmipkit` of `logging`. One thing always: a
+handler of a server's request that raises something other than `Refusal`,
+at `ERROR`, with its traceback ([answering the server](server-requests.md#what-a-handler-does)).
+And what the library does, each failure included, when its logs are turned
+on ([the library's logs](diagnostics.md#the-librarys-logs)).
 
 ## What to catch
 
 ```python
-from kmipkit import KmipError, ServerError, TimeoutFailure
+from kmipkit import KmipLibraryError, KmipServerError, TimeoutFailure
 from kmipkit.constants import ResultReason
 
 
 def find_key(identifier: str) -> bytes | None:
     try:
         return client.get(identifier).object.key_bytes(client.version)
-    except ServerError as refused:
+    except KmipServerError as refused:  # the server answered
         if refused.result_reason == ResultReason.ITEM_NOT_FOUND:
             return None
         raise
     except TimeoutFailure:
         # The server may have answered after all; a Get can be asked again.
         raise
-    except KmipError as error:
+    except KmipLibraryError as error:  # there is no answer to act on
         if error.nothing_was_sent:
             ...  # safe to send again
         raise

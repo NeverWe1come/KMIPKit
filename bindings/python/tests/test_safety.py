@@ -50,7 +50,6 @@ from kmipkit.constants import (
     Tag,
     Version,
 )
-from kmipkit.errors import in_python
 
 from .conftest import Servers
 
@@ -332,7 +331,7 @@ def test_closing_a_listener_interrupts_and_waits_for_an_accept_in_progress(
     lines = output.splitlines()
     assert lines[0] == "interrupted at once: True"
     assert lines[1] == "['ListenerClosed']"
-    assert lines[2] == "after: the listener was closed"
+    assert lines[2] == "after: KMIPKit: the listener was closed"
 
 
 def test_a_life_waits_for_its_calls() -> None:
@@ -984,12 +983,25 @@ def test_a_transport_that_answers_something_else() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_what_the_server_wrote_is_not_renamed() -> None:
-    quoted = "call kmip_locate first"
-    message = f"the server answered Operation Failed: {quoted} (see `kmip_locate`)"
-    assert in_python(message, quoted) == (
-        f"the server answered Operation Failed: {quoted} (see `Client.locate`)"
+def test_what_the_server_wrote_is_not_renamed(servers: Servers) -> None:
+    # The fake server puts the identifier asked for in its message.
+    with (
+        Client(
+            Options(
+                host="localhost",
+                port=servers.tls_port,
+                ca_file=servers.ca,
+                certificate_file=servers.certificate,
+                key_file=servers.key,
+            )
+        ) as client,
+        pytest.raises(kmipkit.ServerError) as refused,
+    ):
+        client.get("`kmip_locate`")
+    assert refused.value.message == (
+        'KMIP server: Get refused \u2014 Item Not Found: "no object `kmip_locate`"'
     )
+    assert "`Client.locate`" in (refused.value.hint or "")
     text = "kmip: request\nRequestMessage\n  Name: kmip_locate\nkmip: hint: `kmip_locate`"
     assert kmipkit.client._event_text(text) == (
         "kmip: request\nRequestMessage\n  Name: kmip_locate\nkmip: hint: `Client.locate`"

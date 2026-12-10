@@ -79,6 +79,20 @@ const LIBRARY_ENUMS: &[(&str, &str, &str, &str)] = &[
         "What a call of the library returns: OK, or the kind of failure (the numbered\n    `ErrorKind` of the Rust library, which never changes).",
     ),
     (
+        "KMIP_ORIGIN_",
+        "Origin",
+        "",
+        "Where an error comes from (`KmipError.origin`): the library, with no KMIP answer\n    \
+         to act on, or the server, whose KMIP answer is not a success.",
+    ),
+    (
+        "KMIP_LOG_",
+        "LogLevel",
+        "",
+        "The levels of the library's logs, as the C library numbers them; a program\n    \
+         gives `kmipkit.enable_logging` those of `logging`.",
+    ),
+    (
         "KMIP_ID_",
         "IdKind",
         "",

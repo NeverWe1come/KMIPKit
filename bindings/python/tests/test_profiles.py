@@ -367,7 +367,7 @@ def test_a_client_of_a_pool_has_its_settings_until_it_goes_back(servers: Servers
 def test_a_profile_made_directly_is_checked_when_it_connects(servers: Servers) -> None:
     with pytest.raises(kmipkit.InvalidArgument) as refused:
         Client(echo_options(servers, profile=Profile("Cosmian KMS", "5.31.0")))
-    assert refused.value.message.startswith("Options.profile: "), refused.value.message
+    assert refused.value.message.startswith("KMIPKit: Options.profile: "), refused.value.message
     assert "5.30.0" in refused.value.message
     with pytest.raises(TypeError, match=r"Options\.profile"):
         Client(echo_options(servers, profile="Cosmian KMS 5.30.0"))

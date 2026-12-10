@@ -47,6 +47,8 @@ from kmipkit import (
     Item,
     KeyBlock,
     KmipError,
+    KmipLibraryError,
+    KmipServerError,
     Options,
     Pool,
     Profile,
@@ -490,11 +492,27 @@ def _server_error() -> None:
         try:
             client.get("no-such-key")
         except ServerError as refused:
-            print(refused)  # the kind, the message, the reason and the hint
+            print(refused)  # the message, and the hint on its own line
             print(refused.kind.name, refused.result_reason == ResultReason.ITEM_NOT_FOUND)
             print(refused.result_message)  # the server's own words
             print("sent:", not refused.nothing_was_sent)
         # [/server-error]
+
+
+@part
+def _origin() -> None:
+    with Client(options) as client:
+        # [origin]
+        try:
+            found = client.get("no-such-key")
+            print("found", found.unique_identifier)  # the server said yes
+        except KmipServerError as refused:
+            # The server answered, and refused: its reason says why.
+            print("refused:", refused.message)
+        except KmipLibraryError as error:
+            # No KMIP answer to act on: the kind says what failed.
+            print("failed:", error.kind.name, error.message)
+        # [/origin]
 
 
 @part
@@ -593,6 +611,32 @@ def _logging() -> None:
     with Client(traced) as client, contextlib.suppress(ServerError):  # the trace tells it
         client.get("no-such-key")
     # [/logging]
+
+
+@part
+def _library_logs() -> None:
+    # [library-logs]
+    import kmipkit
+
+    logging.basicConfig(stream=sys.stdout, format="%(levelname)s %(name)s %(message)s")
+    kmipkit.enable_logging(logging.INFO)  # or logging.DEBUG, kmipkit.TRACE
+
+    with Client(options) as client, contextlib.suppress(KmipServerError):
+        client.get("no-such-key")
+
+    kmipkit.disable_logging()
+    # [/library-logs]
+
+
+@part
+def _detail() -> None:
+    # [detail]
+    try:
+        Client(Options(host="localhost", port=1))
+    except KmipLibraryError as error:
+        print(error.message)
+        print("detail:", error.detail)
+    # [/detail]
 
 
 @part

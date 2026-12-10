@@ -178,6 +178,8 @@ def normalized(text: str) -> str:
     every number of four digits or more (a port, a process). OpenSSL's
     source file and line are not in the library's messages."""
     text = re.sub(r"after [\d.]+\s*[µnm]?s\b", "after #", text)
+    text = re.sub(r"conn=\d+ call=\d+", "conn=# call=#", text)
+    text = re.sub(r"conn=\d+", "conn=#", text)
     text = re.sub(r"\d{4,}", "#", text)
     return text.rstrip("\n")
 
@@ -470,7 +472,7 @@ def test_the_programs_run_and_print_what_the_guide_shows(tmp_path: Path) -> None
             return True
         # Which of the two sides ends first decides what a client without a
         # certificate is told: the page shows one of the two and says so.
-        return "certificate required" in said and now.startswith(("CONNECTION: ", "TLS: "))
+        return "certificate required" in said and now.startswith("KMIPKit: the ")
 
     count = keep("python-output", real, same)
     assert count >= 20

@@ -104,6 +104,8 @@ class kmip_buffer(Structure):
 
 kmip_status = c_uint32
 
+kmip_log_function = CFUNCTYPE(None, c_void_p, c_uint32, c_char_p, c_char_p)
+
 
 class kmip_id(Structure):
     _fields_ = [
@@ -1941,6 +1943,9 @@ FUNCTIONS: dict[str, tuple[Any, tuple[Any, ...]]] = {
     "kmip_error_status": (c_uint32, (c_void_p,)),
     "kmip_error_message": (c_char_p, (c_void_p,)),
     "kmip_error_hint": (c_char_p, (c_void_p,)),
+    "kmip_error_detail": (c_char_p, (c_void_p,)),
+    "kmip_error_origin": (c_uint32, (c_void_p,)),
+    "kmip_status_origin": (c_uint32, (c_uint32,)),
     "kmip_error_result_status": (c_uint32, (c_void_p,)),
     "kmip_error_result_reason": (c_uint32, (c_void_p,)),
     "kmip_error_result_message": (c_char_p, (c_void_p,)),
@@ -1955,6 +1960,8 @@ FUNCTIONS: dict[str, tuple[Any, tuple[Any, ...]]] = {
     "kmip_error_clone": (c_void_p, (c_void_p,)),
     "kmip_error_free": (None, (c_void_p,)),
     "kmip_status_name": (c_char_p, (c_uint32,)),
+    "kmip_log_set": (c_uint32, (c_uint32, kmip_log_function, c_void_p)),
+    "kmip_log_level": (c_uint32, ()),
     "kmip_item_structure": (c_void_p, (c_uint32,)),
     "kmip_item_integer": (c_void_p, (c_uint32, c_int32)),
     "kmip_item_long_integer": (c_void_p, (c_uint32, c_int64)),
@@ -2178,6 +2185,14 @@ KMIP_STATUS_LISTENER_CLOSED = 0xd
 KMIP_STATUS_OK = 0x0
 KMIP_STATUS_INVALID_ARGUMENT = 0x64
 KMIP_STATUS_INTERNAL = 0x65
+KMIP_ORIGIN_LIBRARY = 0x1
+KMIP_ORIGIN_SERVER = 0x2
+KMIP_LOG_OFF = 0x0
+KMIP_LOG_ERROR = 0x1
+KMIP_LOG_WARN = 0x2
+KMIP_LOG_INFO = 0x3
+KMIP_LOG_DEBUG = 0x4
+KMIP_LOG_TRACE = 0x5
 KMIP_ID_TEXT = 0x0
 KMIP_ID_REFERENCE = 0x1
 KMIP_ID_NAME = 0x2

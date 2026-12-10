@@ -37,8 +37,12 @@ What is where:
     CryptographicParameters, RevocationReason, Name, KeyBlock, SymmetricKey...
                          The structures built most, from named fields:
                          .to_item() gives the Item a request takes.
-    KmipError            Every failure of the library, by kind (ServerError,
+    KmipError            Every failure: a KmipServerError (the server
+                         answered, and refused) or a KmipLibraryError (no KMIP
+                         answer to act on), by kind under them (ServerError,
                          TlsError, TimeoutFailure...), with a hint.
+    enable_logging       The library's logs, off by default, to the logger
+                         `kmipkit` of `logging`.
     UnreadAnswer         An answer that could not be read, kept in its
                          error for diagnosis when asked (keep_unread_answer).
     Handler, Listener    Answering what a server sends (Put, Notify, Query).
@@ -60,6 +64,7 @@ from __future__ import annotations
 from . import vendors as vendors
 from ._core import Call, DataSource, Id, Receipt, Request, Response, Settings
 from ._library import load_library
+from ._logs import TRACE, disable_logging, enable_logging, logging_level
 from .aio import AsyncPool
 from .attributes import Attributes
 from .batch import Batch, BatchResults
@@ -78,6 +83,7 @@ from .client import (
     Transport,
     Vendor,
 )
+from .constants import Origin
 from .errors import (
     ConfigurationError,
     ConnectionFailure,
@@ -87,6 +93,8 @@ from .errors import (
     InvalidRequest,
     InvalidResponse,
     KmipError,
+    KmipLibraryError,
+    KmipServerError,
     ListenerClosed,
     NoCommonVersion,
     NotPerformed,
@@ -132,6 +140,7 @@ from .structures import (
 __version__ = "0.2.0"
 
 __all__ = [
+    "TRACE",
     "AsyncPool",
     "Attributes",
     "Batch",
@@ -157,6 +166,8 @@ __all__ = [
     "Item",
     "KeyBlock",
     "KmipError",
+    "KmipLibraryError",
+    "KmipServerError",
     "Listener",
     "ListenerClosed",
     "ListenerOptions",
@@ -165,6 +176,7 @@ __all__ = [
     "NoCommonVersion",
     "NotPerformed",
     "Options",
+    "Origin",
     "Pending",
     "Pool",
     "PoolTimeout",
@@ -191,8 +203,11 @@ __all__ = [
     "UnreadAnswer",
     "Vendor",
     "abi_version",
+    "disable_logging",
+    "enable_logging",
     "library_version",
     "load_library",
+    "logging_level",
     "mask_describe",
     "respond",
     "status_name",

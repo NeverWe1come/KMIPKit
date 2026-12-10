@@ -284,8 +284,10 @@ got = client.send(request)                              # a GetResponse, and myp
 - **A response** is a frozen dataclass with the fields the specification
   gives that operation: `response.unique_identifier`, `response.object`,
   `response.data`. It is a copy in Python's memory and outlives the client.
-- **A failure** raises a `KmipError`, of a subclass per kind (`ServerError`,
-  `TlsError`, `TimeoutFailure`...), with what happened, a hint of what may
+- **A failure** raises a `KmipError`: a `KmipServerError` if the server
+  answered and refused, a `KmipLibraryError` if there was no answer to act
+  on, with a subclass per kind under them (`ServerError`,
+  `TlsError`, `TimeoutFailure`...). It says what happened, a hint of what may
   fix it and whether anything was sent ([exceptions](python/errors.md)). A
   mistake of the program (a value of the wrong type or out of range) is a
   `TypeError` or `ValueError` raised before anything reaches the library.
@@ -323,7 +325,7 @@ Python.
 | Use it from `asyncio` | [Threads and asyncio: the asynchronous pool](python/concurrency.md#asyncio-the-asynchronous-pool) | [`async_pool.py`](../bindings/python/examples/async_pool.py) |
 | Receive what a server sends: *Put*, *Notify*, *Query*; listen, serve several servers, stop a listener | [Answering the server](python/server-requests.md), [stopping](python/server-requests.md#more-than-one-server-and-stopping) | [`listener.py`](../bindings/python/examples/listener.py) |
 | Use what a product adds to KMIP | [Vendor extensions](python/vendors.md) | [`certificate.py`](../bindings/python/examples/certificate.py) |
-| Find out why something fails; see an answer that cannot be read | [Diagnostics](python/diagnostics.md), [an answer that cannot be read](python/diagnostics.md#an-answer-that-cannot-be-read), [Troubleshooting](python/troubleshooting.md) | [`diagnostics.py`](../bindings/python/examples/diagnostics.py) |
+| Find out why something fails; see an answer that cannot be read | [Diagnostics](python/diagnostics.md), [the library's logs](python/diagnostics.md#the-librarys-logs), [an answer that cannot be read](python/diagnostics.md#an-answer-that-cannot-be-read), [Troubleshooting](python/troubleshooting.md) | [`diagnostics.py`](../bindings/python/examples/diagnostics.py) |
 
 ## Reference
 

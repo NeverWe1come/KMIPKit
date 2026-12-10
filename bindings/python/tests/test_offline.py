@@ -37,6 +37,8 @@ NOT_WRAPPED = {
     "kmip_async_send": "kmip_async_send_with with a null call",
     # An error is copied into the exception at once: nothing is lent to keep.
     "kmip_error_clone": "errors are copied into a KmipError",
+    # The class of an error says it (test_origin_and_logs.py compares them).
+    "kmip_error_origin": "KmipServerError and KmipLibraryError",
     # kmip_item_get_text gives the same text without a copy to free.
     "kmip_item_copy_text": "Item.get_text reads it without a copy",
     # kmip_profile_find says the same and gives the profile found.
@@ -302,7 +304,7 @@ def test_errors_carry_their_kind() -> None:
     with pytest.raises(kmipkit.ConfigurationError) as configuration:
         kmipkit.Client(Options(host="localhost", ca_file="/nowhere/ca.pem"))
     assert configuration.value.kind == Status.CONFIGURATION
-    assert "CONFIGURATION" in str(configuration.value)
+    assert str(configuration.value).startswith("KMIPKit: a setting cannot be used: ")
 
 
 class _Nowhere:

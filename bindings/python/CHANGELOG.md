@@ -18,6 +18,40 @@ of the package (docs/releases.md).
 
 ## [Unreleased]
 
+### Added
+
+- Where an error comes from. Every `KmipError` is now a `KmipServerError`
+  (the server answered in KMIP, and its answer is not a success:
+  `ServerError`, `Pending`, `NotPerformed`) or a `KmipLibraryError` (there
+  is no KMIP answer to act on: every other kind), so two `except` tell them
+  apart. `KmipError.origin` gives it as a value (`kmipkit.Origin`). The
+  classes of each kind are the same, under one of the two, and `except
+  KmipError` still catches everything (docs/python/errors.md).
+- `KmipError.detail`: the technical detail of an error, apart from its
+  message (what OpenSSL or the operating system said, where in the
+  server's answer the problem is), or `None`.
+- The library's logs, off by default: `kmipkit.enable_logging(level)`
+  gives them to the loggers under `kmipkit` of `logging`,
+  `disable_logging()` turns them off, `logging_level()` says the level in
+  force and `kmipkit.TRACE` is the most detailed. Without changing the
+  program, `KMIPKIT_LOG=debug` writes them to the standard error and
+  `KMIPKIT_LOG_FILE` to a file. They never carry a key, a password or data
+  (docs/python/diagnostics.md, "The library's logs").
+
+### Changed
+
+- The text of every error. A message starts with where it comes from,
+  `KMIP server: ` or `KMIPKit: `, and is a sentence for a person: `KMIP
+  server: Get refused — Item Not Found: "no object with id 42"`, `KMIPKit:
+  could not connect to kms.example.com:5696 (connection refused)`.
+  OpenSSL's errors and the system's are in `detail`. `str(error)` is the
+  message and the hint, without the kind in front or the reason behind
+  (`SERVER: ... (result reason: ITEM_NOT_FOUND)`). A program that looks for
+  words in a message has to change: decide by the class, `kind` and
+  `result_reason`, which are the same as before.
+- `kmipkit.errors.in_python(text)` takes only the text: what the server
+  wrote is no longer passed through it.
+
 ## [0.2.0] - 2026-12-10
 
 ### Added

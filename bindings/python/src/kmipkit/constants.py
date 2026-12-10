@@ -60,6 +60,7 @@ __all__ = [
     "KeyValueLocationType",
     "KeyWrapType",
     "LinkType",
+    "LogLevel",
     "MaskGenerator",
     "MaskNames",
     "NameType",
@@ -70,6 +71,7 @@ __all__ = [
     "ObjectGroupMember",
     "ObjectType",
     "Operation",
+    "Origin",
     "OtpAlgorithm",
     "PaddingMethod",
     "ProcessingStage",
@@ -177,6 +179,41 @@ class Status(IntEnum):
     #: A defect of the library: it panicked. Nothing is known about what was
     #: sent.
     INTERNAL = 0x65
+
+class Origin(IntEnum):
+    """Where an error comes from (`KmipError.origin`): the library, with no KMIP answer
+    to act on, or the server, whose KMIP answer is not a success."""
+
+    #: Where an error comes from (`kmip_error_origin`): the library, with no
+    #: KMIP answer to act on. Its own refusal, its settings, the network, TLS,
+    #: a timeout, an answer that is not valid KMIP, and the mistakes of the
+    #: caller (`KMIP_STATUS_INVALID_ARGUMENT`) and of the library
+    #: (`KMIP_STATUS_INTERNAL`). Its message starts with `KMIPKit: `.
+    LIBRARY = 0x1
+    #: Where an error comes from: a KMIP answer of the server that is not a
+    #: success (`KMIP_STATUS_SERVER`, `KMIP_STATUS_PENDING`,
+    #: `KMIP_STATUS_NOT_PERFORMED`). Its message starts with `KMIP server: `.
+    SERVER = 0x2
+
+class LogLevel(IntEnum):
+    """The levels of the library's logs, as the C library numbers them; a program
+    gives `kmipkit.enable_logging` those of `logging`."""
+
+    #: No logs: the default.
+    OFF = 0x0
+    #: A call failed: its error, where it comes from, its hint.
+    ERROR = 0x1
+    #: What the library tolerated or adjusted: a request sent again, a
+    #: connection opened again, attributes kept that are not as KMIP defines
+    #: them.
+    WARN = 0x2
+    #: Connections opened and closed, pools, profiles, listeners.
+    INFO = 0x3
+    #: Each request and response in short, and the settings in force.
+    DEBUG = 0x4
+    #: Each message as text without its secrets, and the steps of the
+    #: transport.
+    TRACE = 0x5
 
 class IdKind(IntEnum):
     """The kinds of a *Unique Identifier* (`Id`)."""

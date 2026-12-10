@@ -85,6 +85,10 @@ that is not released, from a clone or from Git:
   batches, threads and asyncio, what a server sends, vendors), every setting, every exception,
   every operation, every shortcut of the Rust client with its Python, and
   troubleshooting with the real messages.
+- A failure raises a `KmipServerError` (the server answered, and refused)
+  or a `KmipLibraryError` (no answer to act on), both `KmipError`, with a
+  hint. `KMIPKIT_LOG=debug`, or `kmipkit.enable_logging()`, shows what the
+  library does.
 - [The examples](https://github.com/NeverWe1come/KMIPKit/blob/python-v0.2.0/bindings/python/examples/README.md): one complete program per task.
 - `help(kmipkit)` and the docstrings: every request and response class says
   what each field is.

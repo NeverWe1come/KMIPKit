@@ -173,6 +173,11 @@ def lib() -> Any:
     return _library
 
 
+def loaded() -> Any:
+    """The library if it is loaded, without loading it: None if not."""
+    return _library
+
+
 def has_async() -> bool:
     """Whether the library was built with its asynchronous pool."""
     lib()

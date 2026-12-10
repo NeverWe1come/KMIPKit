@@ -37,7 +37,7 @@ from . import _convert, _ffi, _library
 from ._life import Life
 from ._values import set_field
 from .constants import EndpointRole, ResultReason, ServeEnd, Version
-from .errors import ListenerClosed, check
+from .errors import LIBRARY_PREFIX, ListenerClosed, check
 from .item import Naming, _new_buffer, _take_buffer, _take_string
 from .operations import NotifyRequest, PutRequest, QueryRequest, QueryResponse
 
@@ -462,7 +462,7 @@ def _closed() -> ListenerClosed:
     from .constants import Status
 
     return ListenerClosed(
-        "the listener was closed",
+        LIBRARY_PREFIX + "the listener was closed",
         kind=Status.LISTENER_CLOSED,
         hint="the listener was closed (`Listener.close`): stop accepting. "
         "To accept again, bind a new listener.",

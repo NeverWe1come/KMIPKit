@@ -4,29 +4,36 @@ The failures people meet first, each with the message it really prints:
 every block below is the output of
 [`tests/guide.py`](../../bindings/python/tests/guide.py), compared with
 this page by the tests on Linux (with durations and ports left out of the
-comparison: they change from one run to the next). The text that starts
-with `error:` is OpenSSL's: its code, its part, its function and its
-reason, as OpenSSL writes them, which change with its version. Read the hint first: it names the setting to look at.
+comparison: they change from one run to the next). In parentheses, what a
+failure of TLS or of the network says is OpenSSL's or the system's reason,
+which can change with their version; their whole text is in `error.detail`.
+
+A message that starts with `KMIP server: ` is the server's refusal; one
+that starts with `KMIPKit: ` had no KMIP answer behind it
+([which is which](errors.md#the-servers-or-the-librarys)). Read the hint
+first: it names the setting to look at. To see what the library did before
+it failed, **turn on the logs**: run the program again with
+`KMIPKIT_LOG=debug` ([the library's logs](diagnostics.md#the-librarys-logs)).
 
 | Symptom | Section |
 |---|---|
 | `Could not find directory of OpenSSL installation` while building the library | [The build does not find OpenSSL](#the-build-does-not-find-openssl) |
 | `OSError` at the first use of the package, `... has ABI ...` | [The library is not found](#the-library-is-not-found) |
-| `TLS: ... certificate verify failed` | [The server's certificate is not trusted](#the-servers-certificate-is-not-trusted) |
-| `TLS: ... IP address mismatch`, `hostname mismatch` | [The name in the certificate is not the host](#the-name-in-the-certificate-is-not-the-host) |
-| `CONNECTION: ... certificate required` | [The server wants a client certificate](#the-server-wants-a-client-certificate) |
-| `CONFIGURATION: invalid transport settings: ...` | [The certificate or key cannot be read](#the-certificate-or-key-cannot-be-read) |
-| `CONFIGURATION: ... is not a host name` | [The host is refused](#the-host-is-refused) |
-| `CONNECTION: ... refused`, `TIMEOUT`, `reset by peer` | [Nothing answers, or the connection is closed](#nothing-answers-or-the-connection-is-closed) |
-| `INVALID_REQUEST: ... does not exist in KMIP 2.1`, `NO_COMMON_VERSION` | [The KMIP version](#the-kmip-version) |
-| `SERVER: ... Operation Not Supported`, `Item Not Found`, another *Result Reason* | [The server refuses](#the-server-refuses) |
-| `SERVER: ...` naming a mask or an enumeration value, over JSON or XML | [The server does not read a form KMIP allows](#the-server-does-not-read-a-form-kmip-allows) |
-| `INVALID_ARGUMENT: the profile of ... was not prepared for ...` | [The server has no profile for that version](#the-server-has-no-profile-for-that-version) |
-| `INVALID_ARGUMENT: the profile ... was refused: line ...` | The file of a profile being loaded: the line, the column and the key say what is wrong ([loading a profile](connecting.md#loading-a-profile-from-a-file), [the format](../profiles/format.md)) |
-| `INVALID_RESPONSE: ...` | [The server answers something the library does not read](#the-server-answers-something-the-library-does-not-read) |
-| `POOL_TIMEOUT` | [The pool has no free connection](#the-pool-has-no-free-connection) |
+| `TlsError`: `the certificate of the other end was not accepted` | [The server's certificate is not trusted](#the-servers-certificate-is-not-trusted) |
+| `TlsError`: `IP address mismatch`, `hostname mismatch` | [The name in the certificate is not the host](#the-name-in-the-certificate-is-not-the-host) |
+| `TlsError` or `ConnectionFailure`: `certificate required` | [The server wants a client certificate](#the-server-wants-a-client-certificate) |
+| `ConfigurationError`: `cannot read the file ...`, `the private key cannot be read as PEM` | [The certificate or key cannot be read](#the-certificate-or-key-cannot-be-read) |
+| `ConfigurationError`: `... is not a host name` | [The host is refused](#the-host-is-refused) |
+| `could not connect to ... (connection refused)`, `the server did not answer in time`, `the other end closed the connection` | [Nothing answers, or the connection is closed](#nothing-answers-or-the-connection-is-closed) |
+| `InvalidRequest`: `... does not exist in KMIP 2.1`; `NoCommonVersion` | [The KMIP version](#the-kmip-version) |
+| `KMIP server: ... refused`: `Operation Not Supported`, `Item Not Found`, another *Result Reason* | [The server refuses](#the-server-refuses) |
+| `KMIP server: ... refused`, naming a mask or an enumeration value, over JSON or XML | [The server does not read a form KMIP allows](#the-server-does-not-read-a-form-kmip-allows) |
+| `InvalidArgument`: `the profile of ... was not prepared for ...` | [The server has no profile for that version](#the-server-has-no-profile-for-that-version) |
+| `InvalidArgument`: `the profile ... was refused: line ...` | The file of a profile being loaded: the line, the column and the key say what is wrong ([loading a profile](connecting.md#loading-a-profile-from-a-file), [the format](../profiles/format.md)) |
+| `InvalidResponse`: `the server's answer ...` | [The server answers something the library does not read](#the-server-answers-something-the-library-does-not-read) |
+| `PoolTimeout` | [The pool has no free connection](#the-pool-has-no-free-connection) |
 | A call that never returns, Ctrl+C that does nothing | [A call that hangs](#a-call-that-hangs) |
-| `INTERNAL: the library panicked: this is a defect, report it` (`InternalError`) | [Still not working](#still-not-working) |
+| `InternalError`: `the library panicked: this is a defect, report it` | [Still not working](#still-not-working) |
 
 ## The build does not find OpenSSL
 
@@ -107,7 +114,7 @@ one:
 
 <!-- python-output: guide#untrusted -->
 ```text
-TLS: TLS handshake failed: error:0A000086:SSL routines:tls_post_process_server_certificate:certificate verify failed: self-signed certificate in certificate chain
+KMIPKit: the TLS handshake failed: the certificate of the other end was not accepted (self-signed certificate in certificate chain)
 hint: check `Options`: `ca_file` must be the authority that signed the server's certificate, `server_name` the name in it if that is not the host, and `certificate_file` and `key_file` the certificate the server expects from this client.
 ```
 
@@ -123,7 +130,7 @@ tunnel:
 
 <!-- python-output: guide#name-mismatch -->
 ```text
-TLS: TLS handshake failed: error:0A000086:SSL routines:tls_post_process_server_certificate:certificate verify failed: IP address mismatch
+KMIPKit: the TLS handshake failed: the certificate of the other end was not accepted (IP address mismatch)
 hint: check `Options`: `ca_file` must be the authority that signed the server's certificate, `server_name` the name in it if that is not the host, and `certificate_file` and `key_file` the certificate the server expects from this client.
 ```
 
@@ -139,13 +146,14 @@ rather than a `TlsError`:
 
 <!-- python-output: guide#no-client-certificate -->
 ```text
-CONNECTION: connection failed: error:0A00045C:SSL routines:ssl3_read_bytes:tlsv13 alert certificate required:SSL alert number 116
+KMIPKit: the other end ended the TLS connection (tlsv13 alert certificate required)
 hint: the server did not accept the client's certificate, or wants one: `certificate_file` and `key_file` of `Options`.
 ```
 
 Which side ends first decides the wording: when the server has closed the
-connection before the client reads, the same failure arrives as an
-unexpected end of the connection, without the alert and without the hint.
+connection before the client reads, the same failure reads `the other end
+closed the connection`, with a hint that names the certificate among the
+causes.
 
 Give `certificate_file` and `key_file` (or `certificate_pem` and
 `key_pem`, or `pkcs12`). A server that rejects the certificate given (not
@@ -159,7 +167,7 @@ is not the certificate's:
 
 <!-- python-output: guide#key-mismatch -->
 ```text
-CONFIGURATION: invalid transport settings: invalid identity: error:05800074:x509 certificate routines:ossl_x509_check_private_key:key values mismatch
+KMIPKit: a setting cannot be used: the private key is not the one of the certificate
 hint: check the files given to `Options`: PEM certificates and keys, or a PKCS#12 archive with its password.
 ```
 
@@ -168,7 +176,7 @@ A certificate in DER, where PEM is expected (`openssl x509 -in ca.der
 
 <!-- python-output: guide#der -->
 ```text
-CONFIGURATION: invalid transport settings: no CA certificate in the PEM
+KMIPKit: a setting cannot be used: the CA file has no certificate in PEM
 hint: check the files given to `Options`: PEM certificates and keys, or a PKCS#12 archive with its password.
 ```
 
@@ -176,7 +184,7 @@ A path that is not there:
 
 <!-- python-output: guide#missing-file -->
 ```text
-CONFIGURATION: invalid transport settings: cannot read /etc/kms/ca.pem: No such file or directory (os error 2)
+KMIPKit: a setting cannot be used: cannot read the file /etc/kms/ca.pem (it does not exist)
 hint: check the files given to `Options`: PEM certificates and keys, or a PKCS#12 archive with its password.
 ```
 
@@ -184,15 +192,15 @@ A PKCS #12 archive with the wrong password:
 
 <!-- python-output: guide#pkcs12-password -->
 ```text
-CONFIGURATION: invalid transport settings: invalid PKCS#12 archive: error:11800071:PKCS12 routines:PKCS12_parse:mac verify failure
+KMIPKit: a setting cannot be used: the PKCS#12 archive cannot be read, or its password is not the right one
 hint: check the files given to `Options`: PEM certificates and keys, or a PKCS#12 archive with its password.
 ```
 
 **A private key encrypted with a passphrase** needs it in
 `key_passphrase` ([connecting](connecting.md#client-certificates-mutual-tls)).
 Without it, connecting fails at once, and nothing is asked on the terminal:
-`CONFIGURATION: invalid transport settings: the private key is encrypted
-and no passphrase was given for it`, with a hint that names
+`KMIPKit: a setting cannot be used: the private key is encrypted and no
+passphrase was given for it`, with a hint that names
 `Options.key_passphrase`. A passphrase that is not the key's fails with
 `cannot decrypt the private key with the passphrase`.
 
@@ -203,7 +211,7 @@ brackets, is refused before anything is looked up, with
 `ConfigurationError`: nothing was sent.
 
 ```text
-CONFIGURATION: invalid transport settings: "kms.example.com:5696" is not a host name: a host has a ':' only if it is an IPv6 address, written without brackets; the port is a setting of its own
+KMIPKit: a setting cannot be used: "kms.example.com:5696" is not a host name: a host has a ':' only if it is an IPv6 address, written without brackets; the port is a setting of its own
 hint: the host is a name or an address alone: the port is a setting of its own (`Options.port`), and an IPv6 address is written without brackets.
 ```
 
@@ -216,14 +224,12 @@ Nothing listens at that port:
 
 <!-- python-output: guide#refused -->
 ```text
-CONNECTION: connection failed: Connection refused (os error 111)
+KMIPKit: could not connect to localhost:1 (connection refused)
 hint: nothing listens there: check the host and the port (5696 is KMIP over TLS; HTTPS usually has another).
 ```
 
-A name that cannot be resolved reads, on Linux, `CONNECTION: connection
-failed: cannot find the address of kms.example.com: failed to lookup
-address information: Name or service not known`, and its hint says to
-check the name and the DNS. Check the spelling of `host`, and that the
+A name that cannot be resolved reads `KMIPKit: could not find the address
+of kms.example.com`, and its hint says to check the name and the DNS. Check the spelling of `host`, and that the
 machine can resolve it (`getent hosts kms.example.com`). In both cases
 nothing left the program: `nothing_was_sent` is true.
 
@@ -233,7 +239,7 @@ timeout (here half a second):
 
 <!-- python-output: guide#tls-to-https -->
 ```text
-TIMEOUT: connection failed: Resource temporarily unavailable (os error 11)
+KMIPKit: the server did not answer in time
 hint: the server did not answer in time: `Options.timeout_ms` sets how long to wait for each read and write (30 seconds unless told otherwise), and `Options.exchange_timeout_ms` how long a whole exchange may take (120 seconds). If the port is the server's HTTPS one, the server may be waiting for an HTTP request: `Options.https`.
 ```
 
@@ -242,7 +248,7 @@ and closes the connection:
 
 <!-- python-output: guide#https-to-tls -->
 ```text
-CONNECTION: connection failed: Connection reset by peer (os error 104)
+KMIPKit: the other end closed the connection
 hint: the server closed the connection. If it happens on the first request, it may want a client certificate (`certificate_file` and `key_file` of `Options`) or not accept this one, or it may not speak this transport or encoding on this port (`Options.https`, `Options.encoding`).
 ```
 
@@ -258,7 +264,7 @@ test server speaks 2.1:
 
 <!-- python-output: guide#operation-not-in-version -->
 ```text
-INVALID_REQUEST: Operation Deactivate does not exist in KMIP 2.1
+KMIPKit: the request cannot be sent: Operation Deactivate does not exist in KMIP 2.1
 hint: the connection speaks the KMIP version `Client.version` says, agreed with the server when connecting; what the request uses belongs to another.
 kind: INVALID_REQUEST is_not_in_version: True
 ```
@@ -287,7 +293,7 @@ server, which this library does not speak:
 
 <!-- python-output: guide#no-common-version -->
 ```text
-NO_COMMON_VERSION: the server supports no KMIP version this client speaks; it offers 1.4 1.3 1.2 1.1 1.0
+KMIPKit: the server speaks no KMIP version this client does; it offers 1.4, 1.3, 1.2, 1.1, 1.0
 hint: this library speaks KMIP 2.0, 2.1 and 3.0, or those of them the client was limited to (`Options.versions`); the server offers none of them.
 ```
 
@@ -299,9 +305,9 @@ answer *Discover Versions* is given one version, which asks nothing:
 ## The server refuses
 
 The request arrived, was understood and was refused: a `ServerError`
-(`Status.SERVER`). In parentheses is KMIP's *Result Reason*
-(`error.result_reason`); after it, the server's own message
-(`error.result_message`), in the server's words. A server implements a
+(`Status.SERVER`). The message names the operation and KMIP's *Result
+Reason* (`error.result_reason`) and quotes the server's own message
+(`error.result_message`). A server implements a
 part of KMIP. The test server of the repository has *Create*, *Register*,
 *Get*, *Activate*, *Revoke*, *Destroy*, the operations on attributes,
 *Locate*, *Encrypt* and *Decrypt* ([which](../testing.md#the-fake-server)),
@@ -309,7 +315,7 @@ and no *Sign*:
 
 <!-- python-output: guide#not-supported -->
 ```text
-SERVER: the server answered Operation Failed (Operation Not Supported): Sign is not supported (result reason: OPERATION_NOT_SUPPORTED)
+KMIP server: Sign refused — Operation Not Supported: "Sign is not supported"
 hint: the server does not offer what the request asks. `Client.query` with `QueryFunction.QUERY_OPERATIONS` lists the operations it has; if Query is what it refused, its documentation is where to look.
 ```
 
@@ -317,7 +323,7 @@ An identifier the server does not know:
 
 <!-- python-output: guide#item-not-found -->
 ```text
-SERVER: the server answered Operation Failed (Item Not Found): no object nothing (result reason: ITEM_NOT_FOUND)
+KMIP server: Get refused — Item Not Found: "no object nothing"
 hint: no object has that identifier for this client: `Client.locate` finds objects by name or other attributes.
 ```
 
@@ -382,7 +388,7 @@ defines for that request. The server may have done what was asked.
    hint names the setting: `unreadable_attributes=UnreadableAttributes.KEEP`
    in `Options` (or in the `Call` of one request) reads the rest and keeps
    those attributes as they arrived, in the response's `unread_attributes`.
-3. If the message says `the response is not valid KMIP JSON` (or `XML`), the answer
+3. If the message says `the server's answer is not KMIP in JSON` (or `in XML`), the answer
    arrived whole but is not KMIP in that encoding: a name KMIP does not
    define, a document that is not JSON or XML. A server that writes names
    of its own is read with its profile (`Options.profile`,
@@ -392,8 +398,8 @@ defines for that request. The server may have done what was asked.
    XML a raw send cannot read this answer either, and `keep_unread_answer`
    is what shows it. This is not a failure of the connection: the exchange
    worked.
-4. If the message says `the response is about the object ..., not the one
-   the request named`, the server answered about another object than the
+4. If the message says `the server's answer is about the object ..., not
+   the one the request named`, the server answered about another object than the
    request named, and may have done what was asked to either: check that
    object before going on. For a server known to write identifiers in a
    form of its own, the hint names the setting:
@@ -425,7 +431,7 @@ against, and `Profile.find` refuses any other:
 
 <!-- python-output: guide#unknown-profile -->
 ```text
-INVALID_ARGUMENT: the profile of Cosmian KMS was not prepared for 5.31.0; it knows 5.30.0. If Cosmian KMS 5.31.0 behaves as 5.30.0 did, ask for the profile of 5.30.0
+KMIPKit: the profile of Cosmian KMS was not prepared for 5.31.0; it knows 5.30.0. If Cosmian KMS 5.31.0 behaves as 5.30.0 did, ask for the profile of 5.30.0
 ```
 
 A newer version may have fixed what the profile works around, or broken
@@ -444,7 +450,7 @@ Every connection was lent for longer than `pool_wait_ms` (here 1 ms):
 
 <!-- python-output: guide#pool-timeout -->
 ```text
-POOL_TIMEOUT: no connection of the pool was free after 1ms
+KMIPKit: no connection of the pool was free after 1ms
 hint: every connection was in use: make the pool larger, wait longer (`Options.pool_wait_ms`), or give clients back sooner.
 ```
 
@@ -478,5 +484,7 @@ and report it with the request that caused it, as
 
 [Diagnostics](diagnostics.md) has the tools in the order that finds things
 soonest. The project has one maintainer: when reporting what is wrong,
-give the trace (which shows no key material) and the versions: `python -c "import kmipkit;
+give the exception with its `detail`, the library's logs at `debug`
+(`KMIPKIT_LOG=debug`; they show no key material, but they do show hosts
+and names: read them first) and the versions: `python -c "import kmipkit;
 print(kmipkit.__version__, kmipkit.library_version(), kmipkit.abi_version())"`.

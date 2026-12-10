@@ -35,7 +35,8 @@ driven by the kind of each field the generated modules declare:
 | `client.py`, `aio.py`, `batch.py`, `serve.py` | `Client` and `Pool`; `AsyncPool`; `Batch`; `Handler`, `Listener`, `respond`. |
 | `item.py`, `attributes.py` | `Item` and the name functions; `Attributes`. |
 | `structures.py`, `_vendor_cosmian.py` | The structures from named fields (`CryptographicParameters`, `KeyBlock`, `SymmetricKey`...), and Cosmian KMS's `CertificateAttributes`: each fills its C structure or arguments and calls the C function that builds the item. |
-| `errors.py` | `KmipError` and its subclasses, from the library's error; the C names in messages replaced with Python's. |
+| `errors.py` | `KmipError`, its two sorts (`KmipServerError`, `KmipLibraryError`) and a subclass per kind, from the library's error; the C names in messages replaced with Python's. |
+| `_logs.py` | The library's logs, through one function of C's to the loggers under `kmipkit`; off before the interpreter ends. |
 
 **How a call goes.** `client.get(unique_identifier=key)` builds a
 `GetRequest`; `_convert` fills a `kmip_get_request` (copying and checking

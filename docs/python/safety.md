@@ -243,6 +243,10 @@ raw messages are not in any `repr`.
   `UnreadAnswer` shows only its encoding and sizes. A program that prints
   its `text` or `data` prints what the server sent, secrets included: keep
   it for diagnosing, not for a log others read.
+- `detail` (OpenSSL's errors, the system's) and the
+  [library's logs](diagnostics.md#the-librarys-logs), at any level, have no
+  key, password or data in them. The logs do name hosts, objects and
+  their identifiers: keep their file as the program's other logs.
 - A standard traceback shows source lines, not the values of variables.
   Tools that do show locals (`traceback.TracebackException(...,
   capture_locals=True)`, some error-reporting services, a debugger) show

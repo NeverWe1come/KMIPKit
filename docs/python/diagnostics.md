@@ -2,16 +2,19 @@
 
 How to find out why something does not work, in the order that usually
 finds it soonest: the exception and its hint, the request checked and seen
-before sending it, a trace of every exchange, the message as it arrived,
-and an answer that could not be read. The same tools in every language are described in
+before sending it, a trace of every exchange, the library's own logs, the
+message as it arrived, and an answer that could not be read. The same tools in every language are described in
 [diagnostics.md](../diagnostics.md); the first failures people meet, with
 their messages, are in [troubleshooting](troubleshooting.md).
 
 ## The exception and its hint
 
-Every `KmipError` says its kind, what happened and, most of the time, what
-may fix it ([exceptions](errors.md#what-a-kmiperror-says)). Read the hint
+Every `KmipError` says where it comes from, the server (`KMIP server: `)
+or the library (`KMIPKit: `), what happened and, most of the time, what may
+fix it ([exceptions](errors.md#what-a-kmiperror-says)). Read the hint
 first: it names the setting or the method to look at, with its Python name.
+`error.detail` has what is technical: OpenSSL's errors, what the operating
+system said.
 
 ## Checking and previewing a request
 
@@ -65,7 +68,7 @@ except KmipError as refused:
 
 <!-- python-output: guide#not-in-version -->
 ```text
-INVALID_REQUEST: a Name Reference does not exist in KMIP 2.1
+KMIPKit: the request cannot be sent: a Name Reference does not exist in KMIP 2.1
 hint: the connection speaks the KMIP version `Client.version` says, agreed with the server when connecting; what the request uses belongs to another.
 nothing was sent: True True
 ```
@@ -78,8 +81,7 @@ coroutines.
 
 `Options(trace=function)`, or `client.set_trace(function)` later, gives the
 function (its type is `kmipkit.Trace`: `Callable[[Event], None]`) an `Event`
-as each thing happens. The package does not log by
-itself: the function decides where the events go. To the standard
+as each thing happens. The function decides where the events go. To the standard
 `logging`, for example, with the messages at `DEBUG` and the rest at
 `WARNING`:
 
@@ -116,7 +118,7 @@ RequestMessage
     RequestPayload
       UniqueIdentifier: no-such-key
 
-DEBUG kms kmip: response after 409.874µs
+DEBUG kms kmip: response after 236.726µs
 ResponseMessage
   ResponseHeader
     ProtocolVersion
@@ -130,7 +132,7 @@ ResponseMessage
     ResultReason: ItemNotFound
     ResultMessage: no object no-such-key
 
-WARNING kms kmip: failed: the server answered Operation Failed (Item Not Found): no object no-such-key
+WARNING kms kmip: failed: KMIP server: Get refused — Item Not Found: "no object no-such-key"
 kmip: hint: no object has that identifier for this client: `Client.locate` finds objects by name or other attributes.
 ```
 
@@ -159,6 +161,89 @@ what the examples above write.
 - `set_trace(None)` stops tracing. A pool's clients have the pool's trace;
   `set_trace` on a lent client lasts until it is given back.
 
+A trace is the program's, for one client, as events it can read field by
+field. What the library does, for every client at once and as lines for a
+person, is in its logs.
+
+## The library's logs
+
+The library can say what it does: connections opened and closed, pools,
+profiles, listeners, each request and response in short, each message
+without its secrets. The logs are off by default, and cost nothing then.
+
+**Without touching the program**, `KMIPKIT_LOG` turns them on, to the
+standard error, or to the file `KMIPKIT_LOG_FILE` names (appended to, and
+readable by its owner only):
+
+```bash
+KMIPKIT_LOG=debug python my_program.py
+KMIPKIT_LOG=debug KMIPKIT_LOG_FILE=kmipkit.log python my_program.py
+```
+
+**From the program**, `kmipkit.enable_logging(level)` gives the lines to
+Python's `logging`, and the program's configuration of it decides where
+they go:
+
+<!-- python-example: bindings/python/tests/guide.py#library-logs -->
+```python
+import kmipkit
+
+logging.basicConfig(stream=sys.stdout, format="%(levelname)s %(name)s %(message)s")
+kmipkit.enable_logging(logging.INFO)  # or logging.DEBUG, kmipkit.TRACE
+
+with Client(options) as client, contextlib.suppress(KmipServerError):
+    client.get("no-such-key")
+
+kmipkit.disable_logging()
+```
+
+<!-- python-output: guide#library-logs -->
+```text
+INFO kmipkit.ffi conn=- call=- logs at info, set by the program, to the program's function
+INFO kmipkit.client conn=36 call=- connected to localhost:35975 over TLS in TTLV, KMIP 2.1
+ERROR kmipkit.client conn=36 call=3 call failed (server error, SERVER): KMIP server: Get refused — Item Not Found: "no object no-such-key"; hint: no object has that identifier for this client: `Client.locate` finds objects by name or other attributes.
+INFO kmipkit.client conn=36 call=- connection closed
+```
+
+| `KMIPKIT_LOG` | `enable_logging` | What it adds |
+|---|---|---|
+| `error` | `logging.ERROR` | Each call that failed: its message, where it comes from, its kind and its hint. |
+| `warn` | `logging.WARNING` | What the library tolerated or adjusted: a request sent again, a connection opened again, an answer it read past. |
+| `info` | `logging.INFO` | Connections opened and closed, pools, profiles, listeners. |
+| `debug` | `logging.DEBUG` | Each request and response in short, the settings in force, the technical detail of each failure. |
+| `trace` | `kmipkit.TRACE` (5) | Each message as text without its secrets, and the steps of TLS and of the transport. |
+
+- `enable_logging` takes a level of `logging` or its name (`"debug"`,
+  `"trace"`), `logging.DEBUG` if none is given. `disable_logging()` turns
+  the logs off; `logging_level()` is the level in force, or `None`.
+  `kmipkit.constants.LogLevel` has the numbers the native library gives the
+  levels, which no function of the package takes.
+- Each part of the library has its logger: `kmipkit.client`,
+  `kmipkit.transport`, `kmipkit.pool`, `kmipkit.profiles`,
+  `kmipkit.listener` and `kmipkit.ffi`, all under `kmipkit`, which has a
+  `NullHandler`: in a program that does not configure `logging`, the lines
+  go nowhere. `enable_logging` also sets the level of the logger `kmipkit`,
+  so the lines pass when the program's other logs are at `WARNING`;
+  `disable_logging` puts back the one it had.
+- What the program sets wins over the environment. A value of
+  `KMIPKIT_LOG` that is not a level leaves the logs off, and one line on
+  the standard error says so. The environment is read once, when the
+  native library is first used.
+- Every line starts with `conn=N call=M`: the connection and the call it is
+  about, so that the lines of one request can be told from those of
+  another in a pool.
+- A line never carries a secret: keys, passwords, plaintext and ciphertext
+  are left out, as in a trace. It does carry host names, names and
+  identifiers of objects: the logs are for developing and diagnosing, and
+  a program in production leaves them off or at `error`.
+- The lines come on whatever thread is in the call. An exception a handler
+  raises goes where `logging` sends it and does not reach the call. Call
+  neither the library nor `enable_logging` from a handler: the call it is
+  about is still going on. The logs end on their own when the interpreter
+  does.
+
+The same in every language: [the library's logs](../diagnostics.md#the-librarys-logs).
+
 ## The raw message
 
 Every response keeps the message it was read from, byte for byte:
@@ -181,7 +266,7 @@ if got.raw_ttlv is not None:
 A response the library refuses to read raises `InvalidResponse` and has no
 response object: the trace has it, since each message is traced before it
 is read, as long as it is KMIP in its encoding. JSON or XML that is not
-KMIP (`the response is not valid KMIP JSON: ...`) gives no response event:
+KMIP (`the server's answer is not KMIP in JSON: ...`) gives no response event:
 the error says where and what was found, and over TTLV the same request
 may be read ([diagnostics](../diagnostics.md#the-raw-message)). `client.send_raw(request)` returns the payload of a response as an
 item without reading it, for a server that answers what KMIP does not say:
@@ -218,7 +303,7 @@ except InvalidResponse as error:
 
 <!-- python-output: guide#unread-answer -->
 ```text
-the response is not valid KMIP JSON: ResponseMessage: unknown tag "NoSuchTag"; tags this library does not know must be written in hexadecimal
+KMIPKit: the server's answer is not KMIP in JSON: unknown tag "NoSuchTag"; tags this library does not know must be written in hexadecimal
 UnreadAnswer(encoding=JSON, length=93, kept=64, data=<redacted>)
 {"tag":"ResponseMessage","value":[{"tag":"NoSuchTag","type":"Tex
 [truncated: 64 of 93 bytes kept]
@@ -232,8 +317,8 @@ keeps it.
 
 It is off by default, and only for diagnosing: the answer can hold a key, a
 password or data. Nothing prints it unless the program does: the message,
-the hint, `str` and `repr` of the error, the `repr` of the `UnreadAnswer`
-and the trace do not have it. Do not log `data` or `text` where others
+the hint, the detail, `str` and `repr` of the error, the `repr` of the
+`UnreadAnswer`, the trace and the logs do not have it. Do not log `data` or `text` where others
 read, and turn the setting off again (`Call(keep_unread_answer=-1)` turns
 it off for one call on a connection that keeps it).
 

@@ -1,10 +1,15 @@
 """The exceptions of KMIPKit.
 
-Every failure of the library is a `KmipError`, of the subclass of its kind
-(`ServerError`, `TimeoutFailure`...). Its `kind` is the number of the C
+Every failure is a `KmipError`, and one of two sorts: a `KmipServerError`
+(the server answered in KMIP, and its answer is not a success) or a
+`KmipLibraryError` (there is no KMIP answer to act on: the library's own
+refusal, the settings, the network, TLS, a timeout). Under them is the
+subclass of its kind (`ServerError`, `TimeoutFailure`...). Its `kind` is the number of the C
 status, which is the numbered `ErrorKind` of the Rust library and never
-changes (docs/diagnostics.md in the repository); `message` says
-what happened, `hint` what may fix it, and a server's refusal has its
+changes (docs/diagnostics.md in the repository); `origin`
+says which of the two it is, `message` what happened (it starts with
+`KMIP server: ` or `KMIPKit: `), `hint` what may fix it, `detail` what is
+technical, and a server's refusal has its
 *Result Status*, *Result Reason* and *Result Message*. An answer that
 could not be read is kept in `unread_answer` only if the client was told
 to keep it (`keep_unread_answer`).
@@ -30,7 +35,7 @@ from typing import Any, ClassVar
 
 from . import _ffi, _library, constants
 from ._names import CONSTANT_PREFIXES, NAMES
-from .constants import Encoding, ResultReason, Status
+from .constants import Encoding, Origin, Status
 
 
 @dataclass(frozen=True, kw_only=True, repr=False)
@@ -82,13 +87,30 @@ class UnreadAnswer:
     __str__ = __repr__
 
 
+#: What the message of every error of the library starts with.
+LIBRARY_PREFIX = "KMIPKit: "
+
+
 class KmipError(Exception):
     """A call of the library failed.
 
+    What is raised is a `KmipServerError` or a `KmipLibraryError`:
+
+        try:
+            client.get(key)
+        except KmipServerError as refused:
+            ...  # the server answered, and refused: see refused.result_reason
+        except KmipLibraryError as failed:
+            ...  # no KMIP answer to act on: failed.kind says what failed
+
     Attributes:
         kind: What kind of failure (`Status`), the same in every language.
-        message: What happened, in English.
+        message: What happened, in English: it starts with `KMIP server: `
+            or `KMIPKit: `, where it comes from.
         hint: What may fix it, or None if the library has nothing to add.
+        detail: The technical detail, apart from the message (what OpenSSL
+            or the operating system said, where in the server's answer the
+            problem is), or None. Never a secret.
         result_status: The server's *Result Status* (0 if the error is not
             the server's).
         result_reason: The server's *Result Reason*, or 0.
@@ -110,6 +132,7 @@ class KmipError(Exception):
     kind: Status
     message: str
     hint: str | None
+    detail: str | None
     result_status: int
     result_reason: int
     result_message: str | None
@@ -125,6 +148,7 @@ class KmipError(Exception):
         *,
         kind: int = Status.INVALID_ARGUMENT,
         hint: str | None = None,
+        detail: str | None = None,
         result_status: int = 0,
         result_reason: int = 0,
         result_message: str | None = None,
@@ -141,6 +165,7 @@ class KmipError(Exception):
             self.kind = Status.INTERNAL
         self.message = message
         self.hint = hint
+        self.detail = detail
         self.result_status = result_status
         self.result_reason = result_reason
         self.result_message = result_message
@@ -150,13 +175,15 @@ class KmipError(Exception):
         self.is_not_in_version = is_not_in_version
         self.unread_answer = unread_answer
 
+    @property
+    def origin(self) -> Origin:
+        """Where the error comes from: `Origin.SERVER`, a KMIP answer of the
+        server that is not a success, or `Origin.LIBRARY`, with no KMIP
+        answer to act on."""
+        return Origin.SERVER if self.kind in _OF_THE_SERVER else Origin.LIBRARY
+
     def __str__(self) -> str:
-        text = f"{self.kind.name}: {self.message}"
-        if self.result_reason:
-            text += f" (result reason: {_reason_name(self.result_reason)})"
-        if self.hint:
-            text += f"\nhint: {self.hint}"
-        return text
+        return f"{self.message}\nhint: {self.hint}" if self.hint else self.message
 
     def __reduce__(self) -> tuple[Any, ...]:
         return (_rebuild, (type(self), self.message, self.__dict__))
@@ -169,24 +196,41 @@ def _rebuild(cls: type[KmipError], message: str, state: dict[str, Any]) -> KmipE
     return error
 
 
-def _reason_name(reason: int) -> str:
-    try:
-        return ResultReason(reason).name
-    except ValueError:
-        return f"{reason:#010x}"
+#: The kinds that are a KMIP answer of the server: `kmip_status_origin`.
+_OF_THE_SERVER = frozenset({Status.SERVER, Status.PENDING, Status.NOT_PERFORMED})
 
 
-class ConfigurationError(KmipError):
+class KmipLibraryError(KmipError):
+    """An error of the library: there is no KMIP answer to act on. Its own
+    refusal of a request, a setting, the network, TLS, a timeout, an answer
+    that is not valid KMIP, the pool: `kind` and the subclass say which. Its
+    message starts with `KMIPKit: `."""
+
+
+class KmipServerError(KmipError):
+    """An error of the server: it answered in KMIP, and its answer is not a
+    success. It refused or failed (`ServerError`, with `result_reason` and
+    `result_message`), left the request pending (`Pending`), or skipped it in
+    a batch (`NotPerformed`). Its message starts with `KMIP server: ` and
+    names the operation, the reason and the server's own words."""
+
+    @property
+    def origin(self) -> Origin:
+        """`Origin.SERVER`."""
+        return Origin.SERVER
+
+
+class ConfigurationError(KmipLibraryError):
     """A setting cannot be used (a file that is not there, a certificate that
     cannot be read). Nothing was sent."""
 
 
-class ConnectionFailure(KmipError):
+class ConnectionFailure(KmipLibraryError):
     """The server cannot be reached, or the connection broke. The server may
     or may not have received the request."""
 
 
-class TimeoutFailure(KmipError):
+class TimeoutFailure(KmipLibraryError):
     """The server did not answer in time. It may have received the request.
 
     From `Listener.accept`: no server connected within
@@ -194,58 +238,58 @@ class TimeoutFailure(KmipError):
     wrong, and the listener can accept again."""
 
 
-class TlsError(KmipError):
+class TlsError(KmipLibraryError):
     """The TLS handshake failed. Nothing was sent."""
 
 
-class InvalidRequest(KmipError):
+class InvalidRequest(KmipLibraryError):
     """The request is not valid KMIP in the version in use, cannot be written
     in the connection's encoding (XML cannot hold a control character), or
     uses what the declared product does not have. Nothing was sent."""
 
 
-class InvalidResponse(KmipError):
+class InvalidResponse(KmipLibraryError):
     """The answer is not a valid KMIP response: not TTLV, not KMIP in the
     connection's JSON or XML, or with attributes not as KMIP defines them
     (`UnreadableAttributes.KEEP` reads the rest). The exchange worked, and
     the server may have done what was asked."""
 
 
-class ServerError(KmipError):
+class ServerError(KmipServerError):
     """The server refused or failed: see `result_reason`."""
 
 
-class Pending(KmipError):
+class Pending(KmipServerError):
     """The server accepted the request and is doing it asynchronously: Poll
     with `correlation_value`. Not a failure."""
 
 
-class NotPerformed(KmipError):
+class NotPerformed(KmipServerError):
     """In a batch: not done because an earlier operation failed."""
 
 
-class PoolTimeout(KmipError):
+class PoolTimeout(KmipLibraryError):
     """Every connection of the pool was in use for as long as the pool waits."""
 
 
-class NoCommonVersion(KmipError):
+class NoCommonVersion(KmipLibraryError):
     """The server speaks none of the KMIP versions asked for."""
 
 
-class HttpError(KmipError):
+class HttpError(KmipLibraryError):
     """The HTTPS server did not answer with a KMIP message."""
 
 
-class ListenerClosed(KmipError):
+class ListenerClosed(KmipLibraryError):
     """`Listener.accept` on a listener that was closed (`Listener.close`),
     before or while it waited. Not a failure: the end of accepting."""
 
 
-class InvalidArgument(KmipError):
+class InvalidArgument(KmipLibraryError):
     """The library was given something it cannot use."""
 
 
-class InternalError(KmipError):
+class InternalError(KmipLibraryError):
     """A defect of the library: it panicked. To report."""
 
 
@@ -317,18 +361,17 @@ def _in_python(text: str) -> str:
     return _C_NAME.sub(_python_name, text)
 
 
-def in_python(text: str, quoted: str | None = None) -> str:
+def in_python(text: str) -> str:
     """A message or hint of the library with the Python names of what it
-    calls by its C name. `quoted` is text of someone else's the message
-    quotes (the server's *Result Message*): it is left as it is."""
-    if quoted:
-        return quoted.join(_in_python(part) for part in text.split(quoted))
+    calls by its C name."""
+    if text.startswith(LIBRARY_PREFIX):
+        return LIBRARY_PREFIX + _in_python(text[len(LIBRARY_PREFIX) :])
     return _in_python(text)
 
 
-def _python_text(value: bytes | None, quoted: str | None = None) -> str | None:
+def _python_text(value: bytes | None) -> str | None:
     text = _text(value)
-    return None if text is None else in_python(text, quoted)
+    return None if text is None else in_python(text)
 
 
 def _unread_answer(c: Any, handle: int) -> UnreadAnswer | None:
@@ -352,23 +395,28 @@ def error_from(status: int, handle: int | None) -> KmipError:
         kind = Status(status)
     except ValueError:
         kind = Status.INTERNAL
-    cls = _CLASSES.get(kind, KmipError)
+    cls = _CLASSES.get(kind, KmipLibraryError)
     if not handle:
         name = _library.lib().kmip_status_name(status)
-        return cls(_python_text(name) or f"status {status}", kind=status)
+        said = _text(name) or f"status {status}"
+        prefix = "KMIP server: " if issubclass(cls, KmipServerError) else LIBRARY_PREFIX
+        return cls(prefix + said, kind=status)
     c = _library.lib()
     # The error says which status it is the details of: the same, unless the
     # caller of this function mixed them up.
     assert c.kmip_error_status(handle) == status
     correlation = c.kmip_error_correlation_value(handle)
-    result_message = _text(c.kmip_error_result_message(handle))
+    # What is the server's is as it is: the names in it are its own.
+    message = c.kmip_error_message(handle)
+    of_the_server = issubclass(cls, KmipServerError)
     return cls(
-        _python_text(c.kmip_error_message(handle), result_message) or "",
+        (_text(message) if of_the_server else _python_text(message)) or "",
         kind=status,
         hint=_python_text(c.kmip_error_hint(handle)),
+        detail=_text(c.kmip_error_detail(handle)),
         result_status=c.kmip_error_result_status(handle),
         result_reason=c.kmip_error_result_reason(handle),
-        result_message=result_message,
+        result_message=_text(c.kmip_error_result_message(handle)),
         correlation_value=string_at(correlation.data, correlation.len) if correlation.data else b"",
         nothing_was_sent=bool(c.kmip_error_nothing_was_sent(handle)),
         is_connection_failure=bool(c.kmip_error_is_connection_failure(handle)),
@@ -404,6 +452,8 @@ __all__ = [
     "InvalidRequest",
     "InvalidResponse",
     "KmipError",
+    "KmipLibraryError",
+    "KmipServerError",
     "NoCommonVersion",
     "NotPerformed",
     "Pending",

@@ -1,16 +1,31 @@
 """Find out why something does not work: see the messages, check a request
-before sending it, and read what an error suggests.
+before sending it, read where an error comes from and what it suggests, and
+turn the library's logs on.
 
     python diagnostics.py
+    KMIPKIT_LOG=debug python diagnostics.py        # the logs, without changing it
+    KMIP_LOG_TO_PYTHON=1 python diagnostics.py     # the logs, to Python's logging
 """
 
 from __future__ import annotations
 
+import logging
+import os
 import sys
 
 from _common import name_of, options, report, retire, unique_name
 
-from kmipkit import Attributes, Client, Event, Id, KmipError, ServerError, operations
+import kmipkit
+from kmipkit import (
+    Attributes,
+    Client,
+    Event,
+    Id,
+    KmipError,
+    KmipLibraryError,
+    KmipServerError,
+    operations,
+)
 from kmipkit.constants import (
     CryptographicAlgorithm,
     CryptographicUsageMask,
@@ -58,19 +73,25 @@ def example(client: Client) -> None:
         except KmipError as refusal:
             print(f"--- not valid in KMIP {client.version} ---\n{refusal.message}\n")
 
-        # 3. An error says what happened; its hint, when there is one, what
-        #    to try. The trace has printed both already.
+        # 3. An error says where it comes from and what happened; its hint,
+        #    when there is one, what to try; its detail, what is technical.
+        #    The trace has printed the message and the hint already. The
+        #    first question: did the server answer, or was there nothing to
+        #    act on?
         try:
             client.get("there is no such object")
-        except KmipError as refusal:
+        except KmipServerError as refusal:
             print(f"--- an error ---\n{refusal.message}")
             if refusal.hint is not None:
                 print(f"hint: {refusal.hint}")
             # Errors are data, too: a program can tell them apart.
-            print(f"kind: {refusal.kind.name}")
-            if isinstance(refusal, ServerError):
-                print(f"result reason: {name_of(Tag.RESULT_REASON, refusal.result_reason)}")
-            print(f"connection failure: {str(refusal.is_connection_failure).lower()}")
+            reason = name_of(Tag.RESULT_REASON, refusal.result_reason)
+            print(f"the server refused; kind: {refusal.kind.name}, result reason: {reason}")
+        except KmipLibraryError as failure:
+            print(f"--- an error ---\n{failure.message}")
+            if failure.detail is not None:
+                print(f"detail: {failure.detail}")
+            print(f"the library's error; kind: {failure.kind.name}")
 
         # 4. A response keeps the message it was read from, exactly as it
         #    arrived, for when even the trace is not enough.
@@ -81,6 +102,12 @@ def example(client: Client) -> None:
 
 
 def main() -> int:
+    # 5. The library's logs: off unless asked for. KMIPKIT_LOG turns them on
+    #    without changing the program; here the program does, and gives them
+    #    to Python's logging. What a program sets wins over the environment.
+    if os.environ.get("KMIP_LOG_TO_PYTHON"):
+        logging.basicConfig()
+        kmipkit.enable_logging(logging.INFO)
     settings = options()
     settings.trace = trace
     try:
