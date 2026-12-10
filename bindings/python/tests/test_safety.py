@@ -819,9 +819,11 @@ def test_a_trace_that_drops_or_closes_its_async_pool(servers: Servers, does: str
             import asyncio, weakref
             from kmipkit import aio
             real_free = aio._free_holding
+            freed = threading.Event()
             def spy(handle, trace):
                 real_free(handle, trace)
                 print("freed on", threading.current_thread().name, flush=True)
+                freed.set()
             aio._free_holding = spy
             box = []
             armed = []
@@ -856,6 +858,9 @@ def test_a_trace_that_drops_or_closes_its_async_pool(servers: Servers, does: str
                         break
                     time.sleep(0.05)
                 print("collected:", gone() is None)
+                # The pool is freed on kmipkit-free after it is collected:
+                # wait for it, not for the end of the process.
+                freed.wait(30)
             else:
                 for _ in range(600):
                     if not armed:
