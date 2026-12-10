@@ -289,3 +289,23 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   has a hint, which says what each state allows and names revoke and
   retire; Cosmian's refusal of a *Certify* subject names its *Certificate
   Attributes* structure, and the profile when the connection has none.
+- `Client.connect`, `Client.over`, `Client.setTrace`, `Pool.open` and
+  `AsyncPool.open` no longer leave their trace or transport registered when
+  they fail with an `Error` (an `UnsatisfiedLinkError` from a library that
+  cannot be used), not only with a `RuntimeException` (external audit:
+  JAVA-01).
+- A `Transport` whose `exchange` returns null fails that exchange with
+  the message `Transport.exchange returned null`, instead of the library's
+  generic "the transport gave no response" (JAVA-02).
+- `Batch.sendAsync` on a closed `AsyncPool` leaves the batch with its
+  requests, as the library does, instead of forgetting the receipts of
+  requests still in the batch (JAVA-02).
+- A function the loaded library lacks throws a new
+  `UnsupportedOperationException` at each call, with the stack trace of
+  that call, instead of one shared instance (JAVA-02).
+- The `byte[]` a `Transport` is handed, which holds the whole request
+  message, is filled with zeros as soon as `exchange` returns or throws
+  (SEC-02).
+- The tests delete the directories they make in the system's temporary
+  directory (the guide's and the examples' classes, the test server's
+  certificates).

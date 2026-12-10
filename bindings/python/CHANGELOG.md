@@ -287,3 +287,20 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   has a hint, which says what each state allows and names revoke and
   retire; Cosmian's refusal of a *Certify* subject names its *Certificate
   Attributes* structure, and the profile when the connection has none.
+- An `AsyncPool` whose awaits were cancelled is no longer collected while
+  its requests run in the library: each request in flight keeps its pool.
+  A pool nobody closed is freed on a `kmipkit-free` thread, never where it
+  was collected: on the event loop's thread that blocked the loop until
+  every request was answered, under the lock of the pending answers it
+  could deadlock, and on the pool's own thread the trace function could
+  be freed while the library still called it. The thread holds the trace
+  function until the free returns; once the pool is collected, its trace
+  is no longer called. A trace of an `AsyncPool` runs marked as the
+  pool's thread, so a `close()` from it raises `RuntimeError` instead of
+  waiting for its own thread (external audit: BUG-03, NEW-05, NEW-06).
+- Hardening: a call that waits for its turn on an object whose closing has
+  begun is refused at once, not when the call before it ends (PY-01; no
+  object of the package could wait there, so nothing changes for a
+  program).
+- Documented: the `bytes` a transport of the program's own is handed
+  (`Transport.exchange`) cannot be erased (SEC-02).

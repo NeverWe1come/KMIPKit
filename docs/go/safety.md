@@ -89,7 +89,7 @@ and return.
 
 The values these functions receive are Go memory and remain valid after
 they return: an `Event`, the request message (a `[]byte` the binding
-erases once `Exchange` returns, so copy what is to be kept), a
+erases once `Exchange` returns or panics, so copy what is to be kept), a
 `*PutRequest`.
 
 ## What a server can make the library do

@@ -560,10 +560,16 @@ def _settings_to_c(settings: Settings) -> Any:
     return c
 
 
-def options_to_c(options: Options, keep: _convert.Keep) -> tuple[Any, Any]:
+def options_to_c(
+    options: Options,
+    keep: _convert.Keep,
+    wrap_trace: Callable[[Trace], Trace] | None = None,
+) -> tuple[Any, Any]:
     """A `kmip_options` from `options`, and its trace function, which is to be
     kept alive as long as what is made with them. Every value is checked
-    against the type C gives it."""
+    against the type C gives it. `wrap_trace`, if given, is handed the
+    trace of the options (when there is one) and gives the function C is to
+    call in its place."""
     if not isinstance(options, Options):
         raise TypeError(f"expected Options, not {type(options).__name__}")
     c = _ffi.kmip_options()
@@ -639,7 +645,10 @@ def options_to_c(options: Options, keep: _convert.Keep) -> tuple[Any, Any]:
         c.retry = _retry(options.retry, "retry", keep)
     if options.connect_retry is not None:
         c.connect_retry = _retry(options.connect_retry, "connect_retry", keep)
-    trace = _trace_function(options.trace)
+    given = options.trace
+    if given is not None and wrap_trace is not None:
+        given = wrap_trace(given)
+    trace = _trace_function(given)
     c.trace = trace
     return c, trace
 
@@ -660,7 +669,12 @@ class Transport(Protocol):
 
     def exchange(self, request: bytes) -> bytes:
         """Sends one request message (TTLV) and returns the response message.
-        An exception says there is none; its text is the reason."""
+        An exception says there is none; its text is the reason.
+
+        `request` is an immutable `bytes` with the whole message, key
+        material included: neither the package nor the transport can erase
+        it, and it stays in memory until it is collected. So does what this
+        returns; the package erases only its own copy of it."""
         ...
 
 

@@ -377,6 +377,38 @@ def test_a_life_refuses_a_call_or_a_close_from_inside_a_call() -> None:
     assert life.close() and freed == [7]
 
 
+def test_stopping_a_life_wakes_a_call_that_waits_for_its_turn() -> None:
+    life = Life(7, lambda handle: None, "connection", one_at_a_time=True)
+    inside = threading.Event()
+    leave = threading.Event()
+    refused: list[float] = []
+
+    def first() -> None:
+        with life.call():
+            inside.set()
+            leave.wait(10)
+
+    def second() -> None:
+        try:
+            with life.call():
+                pass
+        except ValueError:
+            refused.append(time.monotonic())
+
+    holder = threading.Thread(target=first)
+    holder.start()
+    inside.wait(10)
+    waiter = threading.Thread(target=second)
+    waiter.start()
+    time.sleep(0.2)
+    life.stop()
+    waiter.join(5)
+    # Refused at once, not when the call before it ends.
+    assert refused and not leave.is_set()
+    leave.set()
+    holder.join(10)
+
+
 # ---------------------------------------------------------------------------
 # 5. The exit of the interpreter with a thread in a call
 # ---------------------------------------------------------------------------
@@ -691,6 +723,153 @@ def test_an_async_pool_collected_on_a_pool_thread(servers: Servers) -> None:
     assert output.split() == ["True", "done"]
 
 
+def test_an_async_pool_lives_while_its_cancelled_requests_run(
+    servers: Servers, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    freed: list[str] = []
+    real = aio._free_holding
+
+    def spy(handle: int, trace: Any) -> None:
+        real(handle, trace)
+        freed.append(threading.current_thread().name)
+
+    monkeypatch.setattr(aio, "_free_holding", spy)
+
+    def slow(event: kmipkit.Event) -> None:
+        # Keeps the requests in C while the test drops the pool.
+        time.sleep(0.05)
+
+    async def main() -> weakref.ref[AsyncPool]:
+        pool = AsyncPool(options(servers, trace=slow), 1)
+        tasks = [asyncio.ensure_future(pool.discover_versions()) for _ in range(3)]
+        await asyncio.sleep(0)
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        gone = weakref.ref(pool)
+        del pool, tasks
+        gc.collect()
+        # Nobody refers to the pool but its requests in flight.
+        assert gone() is not None
+        return gone
+
+    gone = asyncio.run(main())
+    deadline = time.monotonic() + 30
+    while not freed and time.monotonic() < deadline:
+        time.sleep(0.05)
+    # Freed when the last answer came, never on the event loop's thread.
+    assert freed == ["kmipkit-free"]
+    assert gone() is None
+    assert not aio._pending
+
+
+def test_an_async_pool_collected_on_its_own_thread(servers: Servers) -> None:
+    output = clean(
+        isolated(
+            """
+            import asyncio, weakref
+            from kmipkit import _convert, aio
+            real_free = aio._free_holding
+            def spy(handle, trace):
+                real_free(handle, trace)
+                print("freed on", threading.current_thread().name, flush=True)
+            aio._free_holding = spy
+            real = _convert.payload_from_c
+            def collecting(cls, c):
+                # On the pool's thread, after the request let go of its pool.
+                gc.collect()
+                return real(cls, c)
+            _convert.payload_from_c = collecting
+            async def main():
+                pool = AsyncPool(options(trace=lambda event: time.sleep(0.05)), 1)
+                pool.__dict__["cycle"] = pool
+                task = asyncio.ensure_future(pool.discover_versions())
+                await asyncio.sleep(0)
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+                gone = weakref.ref(pool)
+                del pool, task
+                return gone
+            gone = asyncio.run(main())
+            for _ in range(600):
+                if gone() is None:
+                    break
+                time.sleep(0.05)
+            print("collected:", gone() is None)
+            """,
+            servers,
+            timeout=60,
+        )
+    )
+    assert output.split() == ["collected:", "True", "freed", "on", "kmipkit-free"] or (
+        output.split() == ["freed", "on", "kmipkit-free", "collected:", "True"]
+    )
+
+
+@pytest.mark.parametrize("does", ["drop", "close"])
+def test_a_trace_that_drops_or_closes_its_async_pool(servers: Servers, does: str) -> None:
+    output = clean(
+        isolated(
+            f"""
+            import asyncio, weakref
+            from kmipkit import aio
+            real_free = aio._free_holding
+            def spy(handle, trace):
+                real_free(handle, trace)
+                print("freed on", threading.current_thread().name, flush=True)
+            aio._free_holding = spy
+            box = []
+            armed = []
+            def trace(event):
+                time.sleep(0.05)
+                if not (armed and box):
+                    return
+                armed.clear()
+                if "{does}" == "drop":
+                    # The last reference the program had, on the pool's thread.
+                    box.clear()
+                    return
+                try:
+                    box[0].close()
+                except RuntimeError as error:
+                    print("refused:", "own thread" in str(error), flush=True)
+            async def main():
+                pool = AsyncPool(options(trace=trace), 1)
+                box.append(pool)
+                gone = weakref.ref(pool)
+                armed.append(True)
+                task = asyncio.ensure_future(pool.discover_versions())
+                await asyncio.sleep(0)
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+                del pool, task
+                return gone
+            gone = asyncio.run(main())
+            if "{does}" == "drop":
+                for _ in range(600):
+                    if gone() is None:
+                        break
+                    time.sleep(0.05)
+                print("collected:", gone() is None)
+            else:
+                for _ in range(600):
+                    if not armed:
+                        break
+                    time.sleep(0.05)
+                box[0].close()
+                print("closed")
+            """,
+            servers,
+            timeout=60,
+        )
+    )
+    if does == "drop":
+        assert "collected: True" in output
+        assert "freed on kmipkit-free" in output
+    else:
+        assert output.split() == ["refused:", "True", "closed"]
+
+
 def test_cancelling_a_task_that_awaits_an_answer(servers: Servers) -> None:
     async def main() -> None:
         async with AsyncPool(options(servers), 1) as pool:
@@ -835,6 +1014,21 @@ def test_a_pool_its_trace_refers_to_is_collected(servers: Servers) -> None:
     def make() -> weakref.ref[Pool]:
         box = Box()
         pool = Pool(options(servers, trace=lambda event: box.pool), 1)
+        box.pool = pool
+        return weakref.ref(pool)
+
+    gone = make()
+    gc.collect()
+    assert gone() is None
+
+
+def test_an_async_pool_its_trace_refers_to_is_collected(servers: Servers) -> None:
+    class Box:
+        pool: AsyncPool | None = None
+
+    def make() -> weakref.ref[AsyncPool]:
+        box = Box()
+        pool = AsyncPool(options(servers, trace=lambda event: box.pool), 1)
         box.pool = pool
         return weakref.ref(pool)
 

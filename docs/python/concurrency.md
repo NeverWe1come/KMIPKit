@@ -14,6 +14,7 @@ again) is the same in every language and is in
 | Whether the settings of a client in use can change | [Changing the settings of a client](#changing-the-settings-of-a-client) |
 | How to use it from `asyncio` | [asyncio: the asynchronous pool](#asyncio-the-asynchronous-pool) |
 | What a cancelled coroutine does to its request | [Cancelling](#cancelling) |
+| What happens to an `AsyncPool` that is not closed | [An `AsyncPool` nobody closed](#an-asyncpool-nobody-closed) |
 | On which thread a trace, a transport or a handler runs | [Which thread runs your functions](#which-thread-runs-your-functions) |
 | Processes | [Processes and fork](#processes-and-fork) |
 
@@ -217,6 +218,33 @@ flight, their answers are dropped and nothing is left registered. If an
 answer cannot be converted into Python, the coroutine that awaits it gets
 the exception.
 
+A request in flight keeps its pool alive, cancelled or not: a program that
+cancels its coroutines and drops its last reference to the pool does not
+free the pool under its requests. The pool is collected when the last
+answer has come; see [an `AsyncPool` nobody closed](#an-asyncpool-nobody-closed).
+
+## An `AsyncPool` nobody closed
+
+`aclose()` or the end of `async with` is the way to end a pool: it waits for
+every request in flight, and the program knows when the connections are
+closed. A pool nobody closed is freed when the garbage collector takes it,
+like the other objects ([closing](safety.md#closing)), with
+three differences, because freeing it waits for its requests and for its
+own thread:
+
+- It is not collected while a request of it is in flight, even one whose
+  coroutine was cancelled: the request keeps it.
+- It is never freed on the thread where it was collected, which may be the
+  event loop's (the loop would stop until the requests end) or the pool's
+  own (which would wait for itself). A thread named `kmipkit-free` frees
+  it, and is not a daemon: the interpreter waits for it at exit. At the
+  exit itself, when no thread can be started, the pool is freed by the
+  thread that exits.
+- Its trace is not called any more once the pool is collected: what the
+  library traces while it frees the pool (connections closing) is
+  dropped. A trace may refer to its pool; that does not keep the pool
+  alive.
+
 ## Which thread runs your functions
 
 | Function | Runs on | While |
@@ -233,7 +261,7 @@ Rules for all of them:
   calling it: that raises `RuntimeError` (`the client is already in a call
   on this thread...`). It would deadlock or free what is in use.
 - An `AsyncPool` cannot be closed from its own thread (from a trace of it,
-  or a finalizer the collector runs there): `RuntimeError`.
+  or from what runs while an answer is delivered): `RuntimeError`.
 - An exception a trace raises does not reach the client: Python reports it
   through `sys.unraisablehook`, and the request goes on. An exception a
   transport raises fails that request; one a handler raises refuses the

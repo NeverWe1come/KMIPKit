@@ -1,10 +1,14 @@
 package io.github.kmipkit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.lang.foreign.FunctionDescriptor;
+import java.lang.invoke.MethodHandle;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -41,6 +45,23 @@ class LoadingTest {
             } catch (Throwable thrown) {
                 System.out.println(thrown.getClass().getName() + ": " + thrown.getMessage());
             }
+            // What gives the library a function of Java: each one that fails
+            // leaves nothing registered.
+            ClientOptions traced = new ClientOptions().host("localhost").trace(event -> { });
+            List<Runnable> opens = List.of(
+                () -> Client.connect(traced),
+                () -> Pool.open(traced, 1),
+                () -> AsyncPool.open(traced, 1),
+                () -> Client.over(request -> request, KmipVersion.V2_1));
+            int failed = 0;
+            for (Runnable open : opens) {
+                try {
+                    open.run();
+                } catch (Throwable thrown) {
+                    failed++;
+                }
+            }
+            System.out.println("failed " + failed + ", registered " + Upcalls.registered());
         }
     }
 
@@ -68,7 +89,8 @@ class LoadingTest {
         List<String> lines = probe(file.toString());
         String expected = "java.lang.UnsatisfiedLinkError: the system property kmipkit.library.path names "
             + file + ", which cannot be loaded as a library";
-        assertEquals(4, lines.size(), String.join("\n", lines));
+        assertEquals(5, lines.size(), String.join("\n", lines));
+        assertEquals("failed 4, registered 0", lines.get(4));
         // The options are Java: they are built without the library.
         assertEquals("no error", lines.get(2), String.join("\n", lines));
         for (int n : new int[] {0, 1, 3}) {
@@ -89,7 +111,22 @@ class LoadingTest {
         List<String> lines = probe(file.toString());
         String expected = "java.lang.UnsatisfiedLinkError: the system property kmipkit.library.path names "
             + file + ", which is not a file";
-        assertEquals(List.of(expected, expected, "no error", expected), lines);
+        assertEquals(List.of(expected, expected, "no error", expected, "failed 4, registered 0"), lines);
+    }
+
+    @Test
+    void aFunctionTheLibraryLacksThrowsANewExceptionEachCall() {
+        MethodHandle handle = Library.missing("kmip_nothing", FunctionDescriptor.ofVoid());
+        UnsupportedOperationException first =
+            assertThrows(UnsupportedOperationException.class, () -> {
+                handle.invokeExact();
+            });
+        UnsupportedOperationException second =
+            assertThrows(UnsupportedOperationException.class, () -> {
+                handle.invokeExact();
+            });
+        assertNotSame(first, second);
+        assertTrue(first.getMessage().contains("kmip_nothing"), first.getMessage());
     }
 
     @Test

@@ -85,7 +85,7 @@ public final class Client implements Operations, Shortcuts, AutoCloseable {
             int status = Native.kmip_connect(options.write(marshal, user), out, error);
             KmipException.check(status, error);
             return new Client(out.get(ADDRESS, 0), user, null);
-        } catch (RuntimeException failure) {
+        } catch (Throwable failure) {
             if (!user.equals(MemorySegment.NULL)) {
                 Upcalls.unregister(user);
             }
@@ -124,7 +124,7 @@ public final class Client implements Operations, Shortcuts, AutoCloseable {
             int status = Native.kmip_client_over(structure, version == null ? 0 : version.number(), out, error);
             KmipException.check(status, error);
             return new Client(out.get(ADDRESS, 0), MemorySegment.NULL, null);
-        } catch (RuntimeException failure) {
+        } catch (Throwable failure) {
             Upcalls.unregister(user);
             throw failure;
         }
@@ -408,7 +408,7 @@ public final class Client implements Operations, Shortcuts, AutoCloseable {
                 MemorySegment error = marshal.pointer();
                 KmipException.check(Native.kmip_client_set_trace(pointer(),
                     trace == null ? MemorySegment.NULL : Upcalls.Trace.FUNCTION, user, error), error);
-            } catch (RuntimeException failure) {
+            } catch (Throwable failure) {
                 if (!user.equals(MemorySegment.NULL)) {
                     Upcalls.unregister(user);
                 }

@@ -476,7 +476,11 @@ static Client loopBack(Handler handler) {
 
 The version is the one to speak; null asks the other end with *Discover
 Versions*. What the transport throws fails the request, as a `KmipException`
-with its message. A client made this way was given its connection and
+with its message; so does an answer of null, with the message
+`Transport.exchange returned null`. The `byte[]` the transport is handed is
+filled with zeros as soon as `exchange` returns or throws, since it holds
+the whole message, key material included: copy what must outlive the
+call ([secrets](safety.md#secrets)). A client made this way was given its connection and
 cannot open another: it does not reconnect and repeats nothing. Once an
 exchange fails (the transport throws, or answers something that is not
 KMIP), the transport is closed at once (`Transport.close()`), and every

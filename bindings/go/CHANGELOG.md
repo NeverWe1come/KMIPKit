@@ -292,3 +292,13 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   has a hint, which says what each state allows and names revoke and
   retire; Cosmian's refusal of a *Certify* subject names its *Certificate
   Attributes* structure, and the profile when the connection has none.
+- `Client.AddVendor` with a product name that holds a zero byte fails
+  with `StatusInvalidArgument` and says so, instead of asking the library
+  for a product called "" and reporting that it does not know it
+  (external audit: GO-01).
+- `DecodeNaming` with a vendor name that holds a zero byte in its `Naming`
+  fails with `StatusInvalidArgument`, instead of decoding as if the
+  `Naming` had no vendors (NEW-07). No other function of the binding sends
+  what it wrote into C memory without checking first.
+- The request a `Transport` is handed is erased when `Exchange` panics
+  too, not only when it returns (SEC-02).

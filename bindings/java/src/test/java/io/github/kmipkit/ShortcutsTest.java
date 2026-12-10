@@ -723,10 +723,10 @@ class ShortcutsTest {
      * takes null; with a cast, each throws (above).
      */
     @Test
-    void aNullLiteralNamesNoMethod() throws java.io.IOException {
+    void aNullLiteralNamesNoMethod(@org.junit.jupiter.api.io.TempDir java.nio.file.Path directory)
+            throws java.io.IOException {
         javax.tools.JavaCompiler compiler = javax.tools.ToolProvider.getSystemJavaCompiler();
         assertNotNull(compiler, "the tests run on a JDK");
-        java.nio.file.Path directory = java.nio.file.Files.createTempDirectory("kmipkit-null");
         java.nio.file.Path source = directory.resolve("Wrong.java");
         java.nio.file.Files.writeString(source, """
             import io.github.kmipkit.Client;

@@ -14,8 +14,13 @@ public interface Transport {
      * Sends one request message, in TTLV, and returns the whole response
      * message, in TTLV.
      *
-     * @param request the message
-     * @return the response
+     * <p>{@code request} holds the whole message, key material included, and
+     * is filled with zeros as soon as this returns or throws: copy what is to
+     * be kept after it (and erasing that copy is then the program's). The
+     * array returned is the program's; the binding erases its own copy of it.
+     *
+     * @param request the message, valid until this returns
+     * @return the response; null is a failed exchange
      * @throws Exception if it could not be carried: the request fails with
      *     its message
      */

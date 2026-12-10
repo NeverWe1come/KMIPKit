@@ -107,7 +107,8 @@ where the server can.
 
 A batch of an [`AsyncPool`](concurrency.md#without-blocking-the-asynchronous-pool)
 is the same, sent with `batch.sendAsync()`, which returns a
-`CompletableFuture<BatchResults>`.
+`CompletableFuture<BatchResults>`. If the pool is closed, that future fails
+at once with an `IllegalStateException` and the batch keeps its requests.
 
 ### The settings of a batch
 

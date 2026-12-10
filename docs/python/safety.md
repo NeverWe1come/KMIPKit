@@ -52,7 +52,9 @@ finally:
   may still be in one at exit); after that the native object is left to
   the end of the process rather than freed under the call. Closing
   explicitly is what guarantees that a connection ends when the program
-  says.
+  says. An `AsyncPool` is kept alive by its requests in flight and is
+  freed on a thread of its own
+  ([an `AsyncPool` nobody closed](concurrency.md#an-asyncpool-nobody-closed)).
 - A function the library is calling (a trace, a transport, a handler)
   cannot close the object that is calling it: `RuntimeError`.
 - Items, `Attributes` and responses hold no connection: they are freed by
@@ -183,6 +185,7 @@ What is in Python's memory is the program's, and Python cannot erase it:
 | What a response returns as `bytes` (`DecryptResponse.data`, `key_bytes()`, `get_bytes()`) | No: a new `bytes` object, the program's. The library's copy is erased. |
 | An `Item` (a key in `GetResponse.object`) | Yes: its value lives in the library's memory, erased when the item is collected. Reading it with `get_bytes` or `key_bytes` makes a Python copy. |
 | `raw_ttlv`, `raw_json`, `raw_xml` of a response | No: `bytes`, with everything in the message, key material included. |
+| The request a transport of the program's own is handed (`Transport.exchange(request)`, [own transport](connecting.md#a-transport-of-your-own)) | No: a `bytes` copied from the library's buffer for the call, with everything in the message, key material included. Neither the package nor the transport can overwrite it; it goes when the collector takes it. What `exchange` returns is the program's too; the package erases only the copy it hands to the library. Java and Go erase their copy of the request when `exchange` returns ([secrets.md](../secrets.md#what-is-not-erased)). |
 | `KmipError.unread_answer` (`data` and `text`), only with `keep_unread_answer` | No: `bytes` and a `str`, copied from the error of the library, which erases its own copy when it is freed. They can hold anything the answer had, a key or a password included ([diagnosing](diagnostics.md#an-answer-that-cannot-be-read)). |
 
 ### What `repr` shows

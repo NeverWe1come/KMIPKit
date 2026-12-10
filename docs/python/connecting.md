@@ -494,6 +494,10 @@ def through(send: Callable[[bytes], bytes]) -> Client:
 - `exchange(request: bytes) -> bytes` is the `Transport` protocol. An
   exception it raises fails that request as a `ConnectionFailure` whose
   message is the exception's text. It runs on the thread of the call.
+- `request` is an immutable `bytes` with the whole message, key material
+  included, and nothing can erase it: it stays in memory until the
+  collector takes it. The same holds for the `bytes` `exchange` returns
+  ([what is erased](safety.md#what-is-erased)).
 - `close()` is optional. It is called once: when the client is closed, or
   as soon as an exchange fails.
 - `version` is the KMIP version to speak, or `0` to ask the server with a

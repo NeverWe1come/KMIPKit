@@ -62,7 +62,7 @@ public final class Pool implements AutoCloseable {
             MemorySegment error = marshal.pointer();
             KmipException.check(Native.kmip_pool_new(options.write(marshal, user), size, out, error), error);
             return new Pool(out.get(ADDRESS, 0), user);
-        } catch (RuntimeException failure) {
+        } catch (Throwable failure) {
             if (!user.equals(MemorySegment.NULL)) {
                 Upcalls.unregister(user);
             }

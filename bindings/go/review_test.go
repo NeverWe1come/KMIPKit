@@ -47,6 +47,14 @@ func TestTextWithZeroByteIsRefused(t *testing.T) {
 	expect(t, errors.Is(err, kmipkit.StatusInvalidArgument), fmt.Sprint("a listener's address: ", err))
 	_, known := kmipkit.VendorProduct("cosmian\x00")
 	expect(t, !known, "a product with a zero byte is not known")
+	// The reason is the zero byte, not a product "" the library does not know.
+	err = client.AddVendor(kmipkit.Vendor{Product: "Cosmian KMS\x00"})
+	expect(t, errors.Is(err, kmipkit.StatusInvalidArgument) && strings.Contains(err.Error(), "zero byte"),
+		fmt.Sprint("AddVendor: ", err))
+	_, err = kmipkit.DecodeNaming(kmipkit.EncodingJSON, []byte(`{"tag":"Username","type":"TextString","value":"x"}`),
+		&kmipkit.Naming{Vendors: []string{"Cosmian KMS\x00"}})
+	expect(t, errors.Is(err, kmipkit.StatusInvalidArgument) && strings.Contains(err.Error(), "zero byte"),
+		fmt.Sprint("DecodeNaming: ", err))
 
 	// A refusal's message only shown keeps its zero byte as U+FFFD.
 	handler := &kmipkit.Handler{OnPut: func(*kmipkit.PutRequest) *kmipkit.Refusal {
@@ -396,4 +404,46 @@ func TestMissingFieldHasItsGoName(t *testing.T) {
 	_, err = client.Create(ctx, &kmipkit.CreateRequest{})
 	expect(t, errors.Is(err, kmipkit.StatusInvalidArgument) && err.Error() == "kmipkit: INVALID_ARGUMENT: ObjectType: is required",
 		fmt.Sprint("a Create without its object type: ", err))
+}
+
+// keepingTransport keeps the request it is handed, then answers, fails or
+// panics as told.
+type keepingTransport struct {
+	ends    string
+	handed  [][]byte
+	handler *kmipkit.Handler
+}
+
+func (k *keepingTransport) Exchange(request []byte) ([]byte, error) {
+	k.handed = append(k.handed, request)
+	switch k.ends {
+	case "fails":
+		return nil, errors.New("no wire")
+	case "panics":
+		panic("no wire at all")
+	}
+	return (&loopBack{handler: k.handler}).Exchange(request)
+}
+
+// The request a transport is handed holds the whole message: it is erased
+// when Exchange returns, fails or panics.
+func TestTheRequestATransportIsHandedIsErased(t *testing.T) {
+	for _, ends := range []string{"answers", "fails", "panics"} {
+		transport := &keepingTransport{ends: ends, handler: &kmipkit.Handler{}}
+		client, err := kmipkit.ClientOver(transport, kmipkit.Version21)
+		if err != nil {
+			t.Fatalf("client over: %v", err)
+		}
+		_, err = client.Query(ctx, &kmipkit.QueryRequest{})
+		expect(t, (err == nil) == (ends == "answers"), fmt.Sprint(ends, ": ", err))
+		client.Close()
+		expect(t, len(transport.handed) == 1, fmt.Sprint(ends, ": handed ", len(transport.handed)))
+		for _, request := range transport.handed {
+			zero := len(request) > 0
+			for _, b := range request {
+				zero = zero && b == 0
+			}
+			expect(t, zero, ends+": the request is left in memory")
+		}
+	}
 }

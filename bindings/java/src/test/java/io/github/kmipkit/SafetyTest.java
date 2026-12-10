@@ -124,6 +124,41 @@ class SafetyTest {
     }
 
     @Test
+    void aTransportThatAnswersNullFailsTheExchangeSayingSo() {
+        try (Client client = Client.over(request -> null, KmipVersion.V2_1)) {
+            KmipException failure = assertThrows(KmipException.class,
+                () -> client.get(new GetRequest().uniqueIdentifier("x")));
+            assertEquals(ErrorKind.CONNECTION, failure.kind(), failure.toString());
+            assertTrue(failure.getMessage().contains("Transport.exchange returned null"), failure.getMessage());
+        }
+    }
+
+    @Test
+    void theRequestATransportIsHandedIsErasedAfterTheExchange() {
+        List<byte[]> handed = new java.util.ArrayList<>();
+        Handler handler = new Handler();
+        Transport keeping = request -> {
+            handed.add(request);
+            assertTrue(request.length > 0 && request[0] != 0, "the message is there during the exchange");
+            return Kmip.respond(handler, request).reply();
+        };
+        Transport failing = request -> {
+            handed.add(request);
+            throw new java.io.IOException("the tunnel broke");
+        };
+        try (Client client = Client.over(keeping, KmipVersion.V3_0)) {
+            client.query(QUERY);
+        }
+        try (Client client = Client.over(failing, KmipVersion.V3_0)) {
+            assertThrows(KmipException.class, () -> client.query(QUERY));
+        }
+        assertEquals(2, handed.size());
+        for (byte[] request : handed) {
+            assertArrayEquals(new byte[request.length], request, "the request is left in memory");
+        }
+    }
+
+    @Test
     void anEventOfANewerLibraryIsNotLost() {
         assertEquals(EventKind.FAILED, Event.kind(Abi.EVENT_FAILED));
         assertEquals(EventKind.OTHER, Event.kind(99));

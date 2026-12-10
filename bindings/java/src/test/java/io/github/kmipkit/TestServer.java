@@ -78,6 +78,28 @@ final class TestServer {
         this.otherIdentifierPort = Integer.parseInt(other.substring("other-identifier ".length()));
     }
 
+    /**
+     * Deletes {@code directory} and everything in it, for the files a test
+     * leaves in the system's temporary directory; what cannot be deleted
+     * stays.
+     */
+    static void deleteTree(Path directory) {
+        if (directory == null || !Files.exists(directory)) {
+            return;
+        }
+        try (java.util.stream.Stream<Path> paths = Files.walk(directory)) {
+            paths.sorted(java.util.Comparator.reverseOrder()).forEach(path -> {
+                try {
+                    Files.deleteIfExists(path);
+                } catch (IOException ignored) {
+                    // Left behind: nothing a test can do about it.
+                }
+            });
+        } catch (IOException ignored) {
+            // The same.
+        }
+    }
+
     static Path repository() {
         return Path.of(System.getProperty("kmipkit.repository", "../..")).toAbsolutePath().normalize();
     }
@@ -104,7 +126,15 @@ final class TestServer {
             .redirectError(ProcessBuilder.Redirect.INHERIT)
             .start();
         TestServer server = new TestServer(process, directory);
-        Runtime.getRuntime().addShutdownHook(new Thread(process::destroy));
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            process.destroy();
+            try {
+                process.waitFor(5, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (InterruptedException ignored) {
+                // Exiting all the same.
+            }
+            deleteTree(directory);
+        }));
         return server;
     }
 

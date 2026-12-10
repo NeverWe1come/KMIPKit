@@ -99,7 +99,7 @@ public final class AsyncPool implements AsyncOperations, AsyncShortcuts, AutoClo
             MemorySegment error = marshal.pointer();
             KmipException.check(Native.kmip_async_pool_new(options.write(marshal, user), size, out, error), error);
             return new AsyncPool(out.get(ADDRESS, 0), user, executor);
-        } catch (RuntimeException failure) {
+        } catch (Throwable failure) {
             if (!user.equals(MemorySegment.NULL)) {
                 Upcalls.unregister(user);
             }
@@ -324,7 +324,11 @@ public final class AsyncPool implements AsyncOperations, AsyncShortcuts, AutoClo
         return future;
     }
 
-    CompletableFuture<BatchResults> sendBatch(MemorySegment batch, List<Receipt<?>> receipts) {
+    /**
+     * Sends {@code batch}, whose requests' receipts are {@code receipts};
+     * {@code taken} runs once the library has taken the requests out of it.
+     */
+    CompletableFuture<BatchResults> sendBatch(MemorySegment batch, List<Receipt<?>> receipts, Runnable taken) {
         CompletableFuture<BatchResults> future = new CompletableFuture<>();
         MemorySegment user = Upcalls.register((Upcalls.Completion) (status, results, error) -> {
             BatchResults value = null;
@@ -347,6 +351,8 @@ public final class AsyncPool implements AsyncOperations, AsyncShortcuts, AutoClo
                     KmipException.check(Native.kmip_async_batch_send(
                         pool, batch, Upcalls.Completions.BATCH, user, error), error);
                 }
+                // The library took the requests and left the batch empty.
+                taken.run();
                 return null;
             });
         } catch (RuntimeException failure) {

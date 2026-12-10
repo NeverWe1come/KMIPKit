@@ -121,6 +121,21 @@ class AsyncPoolTest {
         assertEquals(results.get(created).uniqueIdentifier(), results.get(gone).uniqueIdentifier());
     }
 
+    /** A batch the pool cannot take any more keeps its requests, as the library does. */
+    @Test
+    void aBatchOfAClosedPoolKeepsItsRequests() {
+        AsyncPool pool = AsyncPool.open(TestServer.get().options(), 1);
+        try (Batch batch = pool.batch()) {
+            batch.add(new DiscoverVersionsRequest());
+            pool.close();
+            CompletionException failure = assertThrows(CompletionException.class, batch.sendAsync()::join);
+            assertInstanceOf(IllegalStateException.class, failure.getCause());
+            assertEquals("Batch[1 requests]", batch.toString());
+        } finally {
+            pool.close();
+        }
+    }
+
     /**
      * A raw send through the pool gives the payload as the server sent it:
      * the attribute the server of the test writes against KMIP (a Short Unique

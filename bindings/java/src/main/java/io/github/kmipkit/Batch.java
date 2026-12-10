@@ -322,7 +322,8 @@ public final class Batch implements AutoCloseable {
 
     /**
      * Sends a batch of an asynchronous pool without waiting. The batch is left
-     * empty and can be closed or filled again at once.
+     * empty and can be closed or filled again at once. If the pool is closed,
+     * the future fails at once and the batch keeps its requests.
      *
      * @return the results, when they arrive
      * @throws IllegalStateException if the batch is of a client
@@ -333,8 +334,9 @@ public final class Batch implements AutoCloseable {
             throw new IllegalStateException("a batch of a client is sent with send");
         }
         List<Receipt<?>> sent = new ArrayList<>(waiting);
-        waiting.clear();
-        return pool.sendBatch(pointer(), sent);
+        // Emptied when the library empties its batch: not when the pool is
+        // closed and the requests stay in the batch.
+        return pool.sendBatch(pointer(), sent, waiting::clear);
     }
 
     /**

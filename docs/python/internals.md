@@ -49,7 +49,13 @@ erases its secrets), and the request's secret buffers zeroed.
 request to the library's own thread with a completion function and a
 `Future`; the completion function runs on that thread, converts the
 response, and resolves the future with `loop.call_soon_threadsafe`
-([concurrency](concurrency.md#asyncio-the-asynchronous-pool)).
+([concurrency](concurrency.md#asyncio-the-asynchronous-pool)). The future
+waits in `aio._pending` under a number, which is what C is given as
+`user`; the entry also holds the pool, so that a pool is not collected
+while C runs its requests. The pool's finalizer (`aio._finalize`) frees it
+on a `kmipkit-free` thread that holds the trace function until
+`kmip_async_pool_free` returns, and the trace (`aio._pool_trace`) marks the
+pool's thread while it runs and refers to the pool only weakly.
 
 ## The tests
 

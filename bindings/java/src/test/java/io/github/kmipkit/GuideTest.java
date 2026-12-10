@@ -93,6 +93,14 @@ class GuideTest {
         JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
         assertNotNull(compiler, "the tests run on a JDK");
         Path directory = Files.createTempDirectory("kmipkit-guide");
+        try {
+            compileEveryPage(compiler, directory);
+        } finally {
+            TestServer.deleteTree(directory);
+        }
+    }
+
+    private static void compileEveryPage(JavaCompiler compiler, Path directory) throws IOException {
         StringBuilder failures = new StringBuilder();
         int count = 0;
         int number = 0;
@@ -136,8 +144,8 @@ class GuideTest {
                 boolean compiled = compiler.getTask(messages, manager, diagnostics, options, null,
                     manager.getJavaFileObjectsFromPaths(files)).call();
                 if (!compiled) {
-                    failures.append("the Java of ").append(page).append(" does not compile (")
-                        .append(sources).append("):\n").append(messages);
+                    failures.append("the Java of ").append(page).append(" does not compile:\n")
+                        .append(messages);
                     diagnostics.getDiagnostics().forEach(diagnostic -> failures.append(diagnostic).append('\n'));
                 }
             }

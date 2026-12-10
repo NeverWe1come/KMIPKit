@@ -36,7 +36,7 @@ from .operations import AsyncOperations, DestroyResponse
 
 if TYPE_CHECKING:
     from .batch import Batch, BatchResults
-    from .client import Options
+    from .client import Event, Options, Trace
 
 _R = TypeVar("_R", bound=Response)
 
@@ -46,9 +46,11 @@ def _lib() -> Any:
 
 
 # What is waiting for an answer, by the number given to C as `user`: the
-# loop and future to give it to, and how to read it. A number, not a Python
-# object, crosses into C, so that nothing is freed while C holds it.
-_pending: dict[int, tuple[asyncio.AbstractEventLoop, asyncio.Future[Any], Any]] = {}
+# loop and future to give it to, how to read it, and the pool that sent it.
+# A number, not a Python object, crosses into C, so that nothing is freed
+# while C holds it; and the entry keeps the pool, so that a pool whose
+# awaits were cancelled is not collected while its requests run in C.
+_pending: dict[int, tuple[asyncio.AbstractEventLoop, asyncio.Future[Any], Any, AsyncPool]] = {}
 _pending_lock = threading.Lock()
 _numbers = itertools.count(1)
 
@@ -62,22 +64,30 @@ def _settle(future: asyncio.Future[Any], outcome: Any) -> None:
         future.set_result(outcome)
 
 
-# Set on a thread of a pool while it delivers an answer: what runs there (a
-# finalizer the collector starts, a close from a callback) must not wait for
-# that same thread.
+# Set on a thread of a pool while it runs Python: while it delivers an
+# answer, and while it calls the trace. A close there (from a callback)
+# would wait for that same thread, so it raises instead.
 _on_pool_thread = threading.local()
+
+
+def _on_a_pool_thread() -> bool:
+    return bool(getattr(_on_pool_thread, "active", False))
 
 
 def _deliver(user: int | None, read: Any) -> None:
     """On the thread of the pool: reads the answer for `user` while it lives,
     and hands it to the loop that waits for it. Nothing raises back into C."""
+    previous = _on_a_pool_thread()
     _on_pool_thread.active = True
     try:
         with _pending_lock:
             entry = _pending.pop(user or 0, None)
         if entry is None:
             return
-        loop, future, how = entry
+        loop, future, how, pool = entry
+        # The pool may go with its last reference here, on its own thread:
+        # its finalizer frees it on another one (`_finalize`).
+        del entry, pool
         try:
             outcome = read(how)
         except BaseException as error:  # noqa: BLE001 - nothing may cross back into C
@@ -88,7 +98,7 @@ def _deliver(user: int | None, read: Any) -> None:
     except BaseException:  # noqa: BLE001
         return
     finally:
-        _on_pool_thread.active = False
+        _on_pool_thread.active = previous
 
 
 # What a raw send waits for, in place of a response class: the payload.
@@ -126,14 +136,77 @@ _BATCH_COMPLETION = _ffi.kmip_batch_completion(_on_batch)
 
 
 def _free_pool(handle: int) -> None:
-    """Frees a pool: it waits for the pool's thread to end, so on that thread
-    it is done by another one."""
-    if getattr(_on_pool_thread, "active", False):
-        threading.Thread(
-            target=_lib().kmip_async_pool_free, args=(handle,), name="kmipkit-free"
-        ).start()
-    else:
-        _lib().kmip_async_pool_free(handle)
+    """Frees a pool now, for `close`: it waits for every request in flight
+    and for the pool's thread to end (`close` refuses to run on that
+    thread)."""
+    _lib().kmip_async_pool_free(handle)
+
+
+def _free_holding(handle: int, trace: Any) -> None:
+    """Frees a pool; `trace`, the function C calls for its trace, is held
+    until the library will call it no more: until the free returns."""
+    _lib().kmip_async_pool_free(handle)
+    del trace
+
+
+def _finalize(life: Life, trace: Any) -> None:
+    """The finalizer of a pool nobody refers to any more.
+
+    It runs wherever the last reference went or the collector ran: on the
+    event loop's thread (where a free would block the loop until every
+    request in flight is answered), under `_pending_lock` (which those
+    answers need: a deadlock), or on the pool's own thread (whose end the
+    free waits for). So it never frees where it runs: a thread of its own
+    does, and holds the trace function until the free returns."""
+    handle = life.take()
+    if handle is None:
+        return
+    # At the exit of the interpreter (`weakref.finalize` runs then for the
+    # pools still alive) no thread can be started, or one would not be
+    # waited for: the pool is freed here, as before the exit, unless this is
+    # its own thread; then it is left to the end of the process.
+    if threading.main_thread().is_alive():
+        try:
+            threading.Thread(
+                target=_free_holding, args=(handle, trace), name="kmipkit-free"
+            ).start()
+        except RuntimeError:
+            pass
+        else:
+            return
+    if not _on_a_pool_thread():
+        _free_holding(handle, trace)
+
+
+def _pool_trace(pool: AsyncPool, trace: Trace) -> Trace:
+    """What C calls for the trace of `pool`, on the pool's thread.
+
+    It marks the thread as the pool's, so that a close from the trace raises
+    instead of waiting for its own thread. And it refers to the pool only
+    weakly: the finalizer holds this function (C may call it until the free
+    returns), and a trace that refers to its pool must not keep the pool for
+    ever. The pool holds `trace`; once the pool is collected, what C still
+    traces while the pool is freed is dropped."""
+    pool._user_trace = trace
+    reference = weakref.ref(pool)
+    del pool
+
+    def forward(event: Event) -> None:
+        previous = _on_a_pool_thread()
+        _on_pool_thread.active = True
+        try:
+            alive = reference()
+            if alive is None:
+                return
+            given = alive._user_trace
+            # The trace may drop the last reference to its pool.
+            del alive
+            if given is not None:
+                given(event)
+        finally:
+            _on_pool_thread.active = previous
+
+    return forward
 
 
 class AsyncPool(AsyncOperations):
@@ -156,19 +229,21 @@ class AsyncPool(AsyncOperations):
         keep = _convert.Keep()
         handle = c_void_p()
         error = c_void_p()
+        self._user_trace: Trace | None = None
         try:
-            c, trace = options_to_c(options, keep)
+            c, trace = options_to_c(options, keep, lambda given: _pool_trace(self, given))
             count = number(size, c_size_t, "size")
             status = _lib().kmip_async_pool_new(byref(c), count, byref(handle), byref(error))
         finally:
             keep.wipe()
         check(status, error)
         assert handle.value is not None
-        # The trace lives as long as the object (not in the finalizer: a
-        # trace that refers to its pool would keep it for ever).
+        # The trace function C calls lives as long as the object and, after
+        # it, until the finalizer's free returns: it refers to the pool only
+        # weakly (`_pool_trace`), so the finalizer can hold it.
         self._trace = trace
         self._life = Life(handle.value, _free_pool, "pool")
-        self._finalizer = weakref.finalize(self, self._life.finalize)
+        self._finalizer = weakref.finalize(self, _finalize, self._life, trace)
 
     @classmethod
     async def connect(cls, options: Options, size: int) -> AsyncPool:
@@ -184,7 +259,7 @@ class AsyncPool(AsyncOperations):
         coroutine, `aclose` waits on another thread instead. Calls that start
         meanwhile raise `ValueError`. Not on the pool's own thread (in a
         function that runs while an answer is delivered): `RuntimeError`."""
-        if getattr(_on_pool_thread, "active", False):
+        if _on_a_pool_thread():
             raise RuntimeError(
                 "the pool cannot be closed on its own thread: it would wait for itself"
             )
@@ -242,7 +317,7 @@ class AsyncPool(AsyncOperations):
         future: asyncio.Future[Any] = loop.create_future()
         number = next(_numbers)
         with _pending_lock:
-            _pending[number] = (loop, future, how)
+            _pending[number] = (loop, future, how, self)
         return number, future
 
     def _forget(self, number: int) -> None:

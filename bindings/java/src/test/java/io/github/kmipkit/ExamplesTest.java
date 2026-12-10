@@ -27,6 +27,7 @@ import javax.tools.JavaCompiler;
 import javax.tools.JavaFileObject;
 import javax.tools.StandardJavaFileManager;
 import javax.tools.ToolProvider;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -72,6 +73,11 @@ class ExamplesTest {
             diagnostics.getDiagnostics().forEach(diagnostic -> report.append(diagnostic).append('\n'));
             assertTrue(compiled, () -> "the examples do not compile:\n" + report);
         }
+    }
+
+    @AfterAll
+    static void deleteTheClasses() {
+        TestServer.deleteTree(classes);
     }
 
     @Test

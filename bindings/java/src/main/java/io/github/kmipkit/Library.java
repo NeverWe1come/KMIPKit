@@ -63,10 +63,16 @@ final class Library {
     /** {@link #failure()}, for the handles of a library that cannot be used. */
     private static final MethodHandle FAILURE_OF;
 
+    /** {@link #absent(String)}, for the handles of a function the library lacks. */
+    private static final MethodHandle ABSENT_OF;
+
     static {
         try {
             FAILURE_OF = MethodHandles.lookup().findStatic(
                 Library.class, "failure", MethodType.methodType(UnsatisfiedLinkError.class));
+            ABSENT_OF = MethodHandles.lookup().findStatic(
+                Library.class, "absent",
+                MethodType.methodType(UnsupportedOperationException.class, String.class));
         } catch (ReflectiveOperationException impossible) {
             throw new AssertionError(impossible);
         }
@@ -252,13 +258,20 @@ final class Library {
         return type;
     }
 
-    private static MethodHandle missing(String name, FunctionDescriptor descriptor) {
+    /**
+     * What a call of a function the library lacks throws: a new one each
+     * time, so that its stack trace is that of the call.
+     */
+    static UnsupportedOperationException absent(String name) {
+        return new UnsupportedOperationException("the KMIPKit library has no function " + name
+            + " (built without the feature it belongs to?)");
+    }
+
+    static MethodHandle missing(String name, FunctionDescriptor descriptor) {
         MethodType type = type(descriptor);
         MethodHandle thrower = MethodHandles.throwException(
             type.returnType(), UnsupportedOperationException.class);
-        thrower = MethodHandles.insertArguments(thrower, 0, new UnsupportedOperationException(
-            "the KMIPKit library has no function " + name
-                + " (built without the feature it belongs to?)"));
+        thrower = MethodHandles.foldArguments(thrower, MethodHandles.insertArguments(ABSENT_OF, 0, name));
         return MethodHandles.dropArguments(thrower, 0, type.parameterList());
     }
 

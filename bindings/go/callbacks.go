@@ -39,8 +39,10 @@ func goExchange(user C.uintptr_t, request *C.uint8_t, length C.size_t, reply *C.
 	}()
 	transport := cgo.Handle(user).Value().(Transport)
 	message := goBytes(unsafe.Pointer(request), length)
+	// The whole request message, key material included: erased however
+	// Exchange ends, a panic too. What Exchange copied is its own.
+	defer clear(message)
 	response, err := transport.Exchange(message)
-	clear(message)
 	if err != nil {
 		C.kmip_reply_fail(reply, a.cMessage(err.Error()))
 		return

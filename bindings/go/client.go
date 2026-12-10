@@ -466,6 +466,9 @@ func (c *Client) AddVendor(vendor Vendor) error {
 		a := newArena()
 		defer a.free()
 		v := a.vendor(vendor)
+		if a.err != nil {
+			return a.err
+		}
 		var failure *C.kmip_error
 		if status := C.kmip_client_add_vendor(client, &v, &failure); status != C.KMIP_STATUS_OK {
 			return newError(status, failure)

@@ -96,6 +96,9 @@ class Life:
         self._outside(threading.get_ident())
         with self._state:
             self._closing = True
+            # A call that waits for its turn (`one_at_a_time`) wakes now
+            # and raises, instead of when the call before it ends.
+            self._state.notify_all()
 
     def close(self) -> bool:
         """Stops new calls, waits for those in progress (and what is held) and
@@ -135,12 +138,20 @@ class Life:
         """For `weakref.finalize`: frees the handle unless it is in use or the
         lock cannot be had soon (at the exit of the interpreter, a daemon
         thread may be in a call); then it is left to the end of the process."""
+        handle = self.take()
+        if handle is not None:
+            self._free(handle)
+
+    def take(self) -> int | None:
+        """For a finalizer that frees the handle its own way: the handle, now
+        the caller's to free, or None when `finalize` would leave it (in use,
+        already freed, or the lock not had soon)."""
         if not self._state.acquire(timeout=_FINALIZER_WAIT):
-            return
+            return None
         try:
             if self.handle is None or self._freeing or self._calls or self._held:
-                return
+                return None
             handle, self.handle = self.handle, None
         finally:
             self._state.release()
-        self._free(handle)
+        return handle

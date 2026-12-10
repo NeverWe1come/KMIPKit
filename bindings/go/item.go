@@ -627,6 +627,9 @@ func DecodeNaming(encoding Encoding, data []byte, naming *Naming) (*Item, error)
 	defer a.free()
 	bytes := a.bytes(nonNil(data))
 	names := a.naming(naming)
+	if a.err != nil {
+		return nil, a.err
+	}
 	var out *C.kmip_item
 	var failure *C.kmip_error
 	status := C.kmip_item_decode_naming(C.uint32_t(encoding), bytes.data, bytes.len, names, &out, &failure)

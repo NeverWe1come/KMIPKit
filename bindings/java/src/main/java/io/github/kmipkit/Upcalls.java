@@ -41,6 +41,11 @@ final class Upcalls {
         return TARGETS.get(user.address());
     }
 
+    /** How many objects are registered now: for the tests. */
+    static int registered() {
+        return TARGETS.size();
+    }
+
     static boolean inside() {
         return INSIDE.get();
     }
@@ -136,22 +141,35 @@ final class Upcalls {
             guarded(() -> {
                 Transport transport = (Transport) target(user);
                 byte[] answer;
+                // The whole request message, key material included: erased
+                // when the exchange ends, however it ends. What the transport
+                // copied from it is the transport's.
+                byte[] message = request.reinterpret(length).toArray(java.lang.foreign.ValueLayout.JAVA_BYTE);
                 try {
-                    answer = transport.exchange(request.reinterpret(length).toArray(
-                        java.lang.foreign.ValueLayout.JAVA_BYTE));
+                    answer = transport.exchange(message);
+                    if (answer == null) {
+                        fail(reply, "Transport.exchange returned null: it returns the response message, "
+                            + "or throws to say there is none");
+                        return;
+                    }
                 } catch (Throwable failure) {
                     // An Error too (out of memory, a stack overflow): the
                     // library learns that the exchange failed, and why.
-                    try (Marshal marshal = new Marshal()) {
-                        String message = failure.getMessage() != null ? failure.getMessage() : failure.toString();
-                        Native.kmip_reply_fail(reply, marshal.cText(message));
-                    }
+                    fail(reply, failure.getMessage() != null ? failure.getMessage() : failure.toString());
                     return;
+                } finally {
+                    java.util.Arrays.fill(message, (byte) 0);
                 }
                 try (Marshal marshal = new Marshal()) {
                     Native.kmip_reply_set(reply, marshal.cBytes(answer), answer.length);
                 }
             });
+        }
+
+        private static void fail(MemorySegment reply, String reason) {
+            try (Marshal marshal = new Marshal()) {
+                Native.kmip_reply_fail(reply, marshal.cText(reason));
+            }
         }
 
         static void close(MemorySegment user) {

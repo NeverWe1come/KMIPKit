@@ -599,7 +599,10 @@ func overLoopback() (*kmipkit.Client, error) {
 The version is the one to speak; `0` asks the other end with *Discover
 Versions*. An error `Exchange` returns fails the request, with its text as
 the message; a panic in it does the same, with `the transport panicked:`
-before it. A client made this way was given its connection and cannot
+before it. The `request` slice holds the whole message, key material
+included, and the binding fills it with zeros as soon as `Exchange`
+returns or panics: copy what must outlive the call
+([secrets](safety.md#secrets)). A client made this way was given its connection and cannot
 open another: it does not reconnect and repeats nothing. Once an exchange
 fails (`Exchange` returns an error or panics, or returns something that
 is not KMIP), the transport is closed, since a late answer must not be
