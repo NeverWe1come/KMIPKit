@@ -419,8 +419,8 @@ By default a pool waits forever, which looks like a call that hangs.
 
 A call waits for the server for `timeout_ms` (30 seconds by default) for
 each read and write; a server that answers a few bytes at a time can make
-one exchange last longer, unless `exchange_timeout_ms` bounds it
-([waiting](settings.md#timeouts)). Ctrl+C is not seen until it returns
+one exchange last longer, up to `exchange_timeout_ms` (120 seconds by
+default, no bound if negative; [waiting](settings.md#timeouts)). Ctrl+C is not seen until it returns
 ([concurrency](concurrency.md#a-call-cannot-be-interrupted)). A `Pool.get`
 waits forever unless `pool_wait_ms` says otherwise, and a listener's
 `accept` 5 minutes unless `accept_timeout_ms` says otherwise (another

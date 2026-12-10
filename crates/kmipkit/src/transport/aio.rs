@@ -13,7 +13,8 @@
 //! ([`TlsConfig::connect_timeout`]), which is the same unless set: finding
 //! the addresses of the host may take that long, and so may connecting to
 //! each of them, as in the synchronous transports.
-//! [`TlsConfig::exchange_timeout`], off unless set, bounds a whole exchange.
+//! [`TlsConfig::exchange_timeout`], 120 seconds unless told otherwise,
+//! bounds a whole exchange.
 
 use std::fmt;
 use std::future::Future;

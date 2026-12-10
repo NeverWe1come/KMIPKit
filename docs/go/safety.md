@@ -109,8 +109,8 @@ and is bounded and parsed into errors:
 - A response that is not valid KMIP is an error of the kind
   `StatusInvalidResponse`, never skipped over in silence.
 - A server that answers a few bytes at a time keeps each read within
-  `Options.Timeout` and can stretch a call for as long as it likes;
-  `Options.ExchangeTimeout` bounds the whole exchange
+  `Options.Timeout`, but cannot stretch an exchange beyond
+  `Options.ExchangeTimeout` (120 seconds by default)
   ([timeouts](settings.md#which-timeout-applies-where)).
 - The server's certificate is verified, and its name, unless the program
   turns that off.

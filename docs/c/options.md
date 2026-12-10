@@ -76,7 +76,7 @@ Guide: [connecting](connecting.md).
 |---|---|---|
 | `timeout_ms` | 30 seconds | `.timeout` |
 | `connect_timeout_ms` | As `timeout_ms` | `.connect_timeout` |
-| `exchange_timeout_ms` | 0: no bound beyond `timeout_ms` (negative is the same) | `.exchange_timeout` |
+| `exchange_timeout_ms` | 0: 120 seconds; negative: no bound beyond `timeout_ms` | `.exchange_timeout` |
 | `pool_wait_ms` | For as long as it takes (0 and negative are the same) | `.pool_wait` |
 
 `timeout_ms` bounds each read and each write (the TLS handshake, writing a

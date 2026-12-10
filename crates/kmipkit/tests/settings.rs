@@ -16,7 +16,9 @@ use std::time::{Duration, Instant};
 use certificates::Certificates;
 use kmipkit::client::{ClientBuilder, Event, Retry};
 use kmipkit::spec::Operation;
-use kmipkit::transport::tls::{DEFAULT_TIMEOUT, TlsConfig, TlsTransport, TlsVersion};
+use kmipkit::transport::tls::{
+    DEFAULT_EXCHANGE_TIMEOUT, DEFAULT_TIMEOUT, TlsConfig, TlsTransport, TlsVersion,
+};
 use kmipkit::ttlv::Limits;
 use kmipkit::{Client, Error, Version, transport};
 use openssl::ssl::SslVersion;
@@ -63,6 +65,12 @@ fn the_defaults_are_the_documented_ones() {
     );
     assert!(debug.contains("timeout: Some(30s)"), "{debug}");
     assert!(debug.contains("connect_timeout: Some(3s)"), "{debug}");
+    // A whole exchange: four times the timeout, unless set; None is no bound.
+    assert_eq!(DEFAULT_EXCHANGE_TIMEOUT, 4 * DEFAULT_TIMEOUT);
+    let debug = format!("{:?}", TlsConfig::new());
+    assert!(debug.contains("exchange_timeout: Some(120s)"), "{debug}");
+    let debug = format!("{:?}", TlsConfig::new().exchange_timeout(None));
+    assert!(debug.contains("exchange_timeout: None"), "{debug}");
 }
 
 /// How long a client that retries `retry` waits in all, measured on a

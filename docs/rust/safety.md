@@ -59,9 +59,9 @@ The synchronous client blocks its thread while a request is in flight. Each
 read and each write waits at most the timeout (30 seconds by default), so a
 call can take longer than one timeout: connecting, writing and reading are
 separate waits, and a retry starts again. A server that answers a few
-bytes at a time can keep each wait short and the call long.
-`.exchange_timeout(Some(d))` bounds each exchange, writing and reading, in
-both clients; with `Retry::never()` that bounds the call once it is
+bytes at a time can keep each wait short and the exchange long, which is
+why `.exchange_timeout(..)` bounds each exchange, writing and reading, in
+both clients: 120 seconds unless set (`None` removes the bound); with `Retry::never()` that bounds the call once it is
 connected. The asynchronous client can also have a timeout of your own
 around the call (see cancelling, below). The settings are in
 [configuration.md](../configuration.md#timeouts).

@@ -46,6 +46,15 @@ then made by the release workflow ([docs/releases.md](../../docs/releases.md)).
   Before, a text with a line break went on to the next line, where it
   looked like another item.
 
+### Changed
+
+- `exchange_timeout` (of `ClientBuilder` and `TlsConfig`, both clients) is
+  120 seconds by default, four times `timeout`'s: the new
+  `transport::tls::DEFAULT_EXCHANGE_TIMEOUT`. A server that answers a few
+  bytes at a time, each within `timeout`, can no longer hold a call for
+  ever unless told so. `exchange_timeout(None)` still sets no bound, and
+  any other duration can be given.
+
 ## [0.1.0] - 2026-12-10
 
 The first release of the crate `kmipkit`, a client of KMIP 2.0, 2.1 and

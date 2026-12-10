@@ -1908,11 +1908,11 @@ typedef struct kmip_options {
     const kmip_retry *connect_retry;
     /**
      * The longest a whole exchange may take, in milliseconds: writing a
-     * request and reading its whole response. 0, the default, or
-     * negative: no bound beyond `timeout_ms` for each read and write,
-     * which a server that answers a few bytes at a time can stretch. When
-     * it passes, the call fails with `KMIP_STATUS_TIMEOUT`, and is sent
-     * again as `retry` says.
+     * request and reading its whole response. 0: the default, 120 seconds,
+     * so that a server that answers a few bytes at a time, each within
+     * `timeout_ms`, cannot hold a call for ever. Negative: no bound beyond
+     * `timeout_ms` for each read and write. When it passes, the call fails
+     * with `KMIP_STATUS_TIMEOUT`, and is sent again as `retry` says.
      */
     int64_t exchange_timeout_ms;
     /**

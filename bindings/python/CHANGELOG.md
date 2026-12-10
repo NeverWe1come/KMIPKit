@@ -46,6 +46,12 @@ of the package (docs/releases.md).
   for, as documented. Started from the pool's thread, which Python did not
   start, it was a daemon, and an exit right after could cut the free short.
 
+### Changed
+
+- `Options.exchange_timeout_ms` is 120 seconds when 0 (the default): a
+  server that answers a few bytes at a time can no longer hold a call for
+  ever. A negative value still sets no bound beyond `timeout_ms`.
+
 ## [0.1.0] - 2026-12-10
 
 The first release of the Python package `kmipkit`, published on PyPI

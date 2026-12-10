@@ -36,7 +36,7 @@ client is made and the same for every request:
 | `.connection(Connection::...)` | Whether the connection stays open between requests (`Persistent`) or one is opened and closed for each (`PerRequest`). | `Persistent` |
 | `.retry(Retry::...)` | Whether, how many times and how far apart a request is sent again when the connection fails. | once, at once |
 | `.pool(size)` | How many connections (and so how many requests at once) the threads of the program share. | no pool: one client |
-| `.timeout(...)`, `.connect_timeout(...)`, `.exchange_timeout(...)` | How long to wait for the server: each read and write, opening the connection, and a whole exchange ([timeouts](#timeouts)). | 30 seconds; opening, the same; a whole exchange, no bound |
+| `.timeout(...)`, `.connect_timeout(...)`, `.exchange_timeout(...)` | How long to wait for the server: each read and write, opening the connection, and a whole exchange ([timeouts](#timeouts)). | 30 seconds; opening, the same; a whole exchange, 120 seconds |
 
 ## Persistent, or one connection per request
 
@@ -150,7 +150,7 @@ the third bounds a whole exchange:
 |---|---|---|
 | `timeout` | Each read and each write on the connection: the TLS handshake, writing a request, each part of reading its response (over HTTPS too). Opening the connection as well, unless `connect_timeout` is set. | 30 seconds; `None` waits forever |
 | `connect_timeout` | Opening the TCP connection: each address the host resolves to is given this long. Then `timeout` applies. | The `timeout` |
-| `exchange_timeout` | One exchange in all: writing a request and reading its whole response. A server that answers a few bytes at a time keeps each read within `timeout`, and can stretch a call as long as it likes without this. Opening the connection is not part of it. | `None`: no bound |
+| `exchange_timeout` | One exchange in all: writing a request and reading its whole response. A server that answers a few bytes at a time keeps each read within `timeout`, and could stretch a call as long as it liked without this. Opening the connection is not part of it. | 120 seconds (four times `timeout`'s default); `None`: no bound beyond `timeout` |
 
 **Which counts.** In Rust all three are settings of `ClientBuilder` and
 also of `TlsConfig`, and the builder's count
@@ -159,7 +159,9 @@ bindings they are one setting each: C `timeout_ms`, `connect_timeout_ms`
 and `exchange_timeout_ms` of `kmip_options`, Java `ClientOptions.timeout`,
 `connectTimeout` and `exchangeTimeout`, Python `Options.timeout_ms`,
 `connect_timeout_ms` and `exchange_timeout_ms`, Go `Options.Timeout`,
-`ConnectTimeout` and `ExchangeTimeout`.
+`ConnectTimeout` and `ExchangeTimeout`. In C, Python and Go, 0 is the
+default and a negative value is no bound; in Java, null is the default and
+a negative duration no bound.
 
 A request that times out, `exchange_timeout` included, is a connection
 failure like any other (kind `Timeout`): the connection is discarded, and

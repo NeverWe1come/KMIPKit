@@ -52,6 +52,12 @@ pub const DEFAULT_PORT: u16 = 5696;
 /// ([`TlsConfig::timeout`]): 30 seconds.
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// How long a whole exchange may take, unless told otherwise
+/// ([`TlsConfig::exchange_timeout`]): 120 seconds, four times
+/// [`DEFAULT_TIMEOUT`]. A server that answers a few bytes at a time cannot
+/// hold a call for longer.
+pub const DEFAULT_EXCHANGE_TIMEOUT: Duration = Duration::from_secs(4 * DEFAULT_TIMEOUT.as_secs());
+
 /// PEM data, or the file to read it from when connecting.
 ///
 /// The data can be a private key, so it is erased when dropped, in the
@@ -134,8 +140,9 @@ pub struct TlsConfig {
     timeout: Option<Duration>,
     /// `None` until set: opening the connection then takes `timeout`.
     connect_timeout: Option<Option<Duration>>,
-    /// How long a whole exchange may take; `None`, the default, sets no
-    /// bound beyond `timeout` for each step.
+    /// How long a whole exchange may take ([`DEFAULT_EXCHANGE_TIMEOUT`]
+    /// unless told otherwise); `None` sets no bound beyond `timeout` for
+    /// each step.
     exchange_timeout: Option<Duration>,
     minimum_version: TlsVersion,
     limits: Limits,
@@ -173,7 +180,7 @@ impl TlsConfig {
             cipher_suites: None,
             timeout: Some(DEFAULT_TIMEOUT),
             connect_timeout: None,
-            exchange_timeout: None,
+            exchange_timeout: Some(DEFAULT_EXCHANGE_TIMEOUT),
             minimum_version: TlsVersion::Tls12,
             limits: Limits::default(),
         }
@@ -301,12 +308,13 @@ impl TlsConfig {
     /// timeout (`transport::Error::Io`, kind `TimedOut`) and the client
     /// closes the connection, as after any timeout.
     ///
-    /// `None`, the default, sets no such bound: each read and each write
-    /// waits at most [`timeout`](TlsConfig::timeout), so a server that
-    /// sends its answer a few bytes at a time can make one exchange last
-    /// much longer than that. Set it to bound every call, whatever the
-    /// server does. Opening the connection is not part of it
-    /// ([`connect_timeout`](TlsConfig::connect_timeout)).
+    /// The default is [`DEFAULT_EXCHANGE_TIMEOUT`], 120 seconds: each read
+    /// and each write waits at most [`timeout`](TlsConfig::timeout), so
+    /// without this bound a server that sends its answer a few bytes at a
+    /// time could make one exchange last as long as it liked. `None` sets
+    /// no such bound, for an operation known to take longer (each read and
+    /// write is still bounded by `timeout`). Opening the connection is not
+    /// part of it ([`connect_timeout`](TlsConfig::connect_timeout)).
     pub fn exchange_timeout(mut self, timeout: Option<Duration>) -> TlsConfig {
         self.exchange_timeout = timeout;
         self

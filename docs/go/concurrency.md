@@ -75,8 +75,8 @@ bounded by time, not by a context:
   connection is closed and opened again for the next one
   ([connections.md](../connections.md#timeouts)).
 - **`Options.ExchangeTimeout`** bounds a whole exchange, the request
-  written and the whole answer read, when it is set (no bound by default
-  beyond `Timeout`): a server that answers a few bytes at a time cannot
+  written and the whole answer read (120 seconds by default; negative: no
+  bound beyond `Timeout`): a server that answers a few bytes at a time cannot
   stretch it. It is a `StatusTimeout` error too.
 - **`Options.ConnectTimeout`** bounds opening a connection.
 - **`Options.PoolWait`** bounds waiting for a free connection of a pool:

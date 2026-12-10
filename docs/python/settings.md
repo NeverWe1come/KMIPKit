@@ -67,7 +67,7 @@ How to use them: [connecting](connecting.md).
 |---|---|---|
 | `timeout_ms` | `0`: 30 seconds | How long to wait for each read and each write: the TLS handshake, sending a request, each read of its answer. Also for the connection to open, unless `connect_timeout_ms` says otherwise. Negative: forever. |
 | `connect_timeout_ms` | `0`: `timeout_ms` | How long to wait for the connection to open (TCP), for each address the host has. Negative: for as long as the system waits. |
-| `exchange_timeout_ms` | `0`: no bound | The longest a whole exchange may take: writing a request and reading its whole answer. When it passes, the call raises `TimeoutFailure`, and is sent again only as `retry` says. Negative: no bound either. |
+| `exchange_timeout_ms` | `0`: 120 seconds | The longest a whole exchange may take: writing a request and reading its whole answer. When it passes, the call raises `TimeoutFailure`, and is sent again only as `retry` says. Negative: no bound beyond `timeout_ms`. |
 | `pool_wait_ms` | `0`: forever | How long `Pool.get`, or a request of an `AsyncPool`, waits for a free connection before `PoolTimeout`; then the request has the waits above. Negative: forever too. |
 | `retry` | `None`: once more, at once, the operations that only read | When to send again after the connection failed ([`Retry`](#retry)). |
 | `connect_retry` | `None`: one attempt | How many more times connecting is tried when the first connection cannot be opened, and the waits ([`Retry`](#retry); `also` means nothing here). For a server that is starting or restarting ([connecting to a server that is not ready](../connections.md#connecting-to-a-server-that-is-not-ready)). |
@@ -78,8 +78,8 @@ request and answer) waits `timeout_ms`, whatever `connect_timeout_ms` says.
 Each is a bound on one wait, not on the whole call: a call that opens the
 connection, sends and reads its answer in several reads, or is tried again
 (`retry`), can take longer than either, and a server that answers a few
-bytes at a time can stretch an exchange for as long as it likes.
-`exchange_timeout_ms` bounds each exchange as a whole (a request and its
+bytes at a time could stretch an exchange for as long as it liked.
+`exchange_timeout_ms` (120 seconds by default) bounds each exchange as a whole (a request and its
 whole answer), on top of `timeout_ms` for each read and write; opening the
 connection is not part of it. When one runs out the call raises
 `TimeoutFailure`, and the connection is closed (the next request opens

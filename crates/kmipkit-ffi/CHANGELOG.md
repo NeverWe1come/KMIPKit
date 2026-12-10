@@ -41,6 +41,13 @@ says so, and the heading of the release gives the new number.
   a line break went on to the next line, where it looked like another
   item.
 
+### Changed
+
+- `exchange_timeout_ms` of `kmip_options` is 120 seconds when 0 (the
+  default), four times `timeout_ms`'s default: a server that answers a few
+  bytes at a time can no longer hold a call for ever. A negative value
+  still sets no bound beyond `timeout_ms`.
+
 ## [0.1.0] - 2026-12-10
 
 The first release of the C library `kmipkit_c`, binary interface (ABI) 1:

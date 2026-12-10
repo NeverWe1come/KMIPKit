@@ -39,6 +39,12 @@ native library alone is a release of the C library, not of the jar.
   `\t`, `\u{1b}`), and so a backslash is `\\`. The documentation of
   `describe()` said it shows bytes: like `toString()`, it shows their size.
 
+### Changed
+
+- `ClientOptions.exchangeTimeout` is 120 seconds when not set (null): a
+  server that answers a few bytes at a time can no longer hold a call for
+  ever. A negative duration still sets no bound beyond `timeout`.
+
 ## [0.1.0] - 2026-12-10
 
 The first release of the Java binding, published on Maven Central as

@@ -354,11 +354,12 @@ type Options struct {
 	// default, Timeout; negative: for ever.
 	ConnectTimeout time.Duration
 	// ExchangeTimeout is the longest a whole exchange may take: writing a
-	// request and reading its whole response. 0, the default, or negative:
-	// no bound beyond Timeout for each read and write, which a server that
-	// answers a few bytes at a time can stretch. When it passes, the call
-	// fails with an error of kind StatusTimeout, and is sent again as Retry
-	// says. Under a millisecond counts as one.
+	// request and reading its whole response. 0: the default, 120 seconds,
+	// so that a server that answers a few bytes at a time, each within
+	// Timeout, cannot hold a call for ever. Negative: no bound beyond
+	// Timeout for each read and write. When it passes, the call fails with
+	// an error of kind StatusTimeout, and is sent again as Retry says.
+	// Under a millisecond counts as one.
 	ExchangeTimeout time.Duration
 	// MaxMessageSize is the largest message accepted, in bytes. 0: the
 	// default; negative is refused.

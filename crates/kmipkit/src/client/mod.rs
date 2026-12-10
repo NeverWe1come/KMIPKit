@@ -1689,7 +1689,7 @@ impl fmt::Debug for Client {
 /// | Where and who | [`port`](ClientBuilder::port), [`tls`](ClientBuilder::tls), [`credential`](ClientBuilder::credential) | 5696; the system's authorities and no client certificate; no credential |
 /// | How messages travel | [`https`](ClientBuilder::https), [`https_path`](ClientBuilder::https_path), [`encoding`](ClientBuilder::encoding) | TTLV straight over TLS |
 /// | The KMIP version | [`versions`](ClientBuilder::versions), [`version`](ClientBuilder::version) | The newest the server also speaks |
-/// | Waiting | [`timeout`](ClientBuilder::timeout), [`connect_timeout`](ClientBuilder::connect_timeout), [`exchange_timeout`](ClientBuilder::exchange_timeout), [`pool_wait`](ClientBuilder::pool_wait) | 30 seconds; the same; no bound on a whole exchange; for as long as it takes |
+/// | Waiting | [`timeout`](ClientBuilder::timeout), [`connect_timeout`](ClientBuilder::connect_timeout), [`exchange_timeout`](ClientBuilder::exchange_timeout), [`pool_wait`](ClientBuilder::pool_wait) | 30 seconds; the same; 120 seconds for a whole exchange; for as long as it takes |
 /// | A lost connection | [`retry`](ClientBuilder::retry), [`connection`](ClientBuilder::connection) | One repetition of requests that only read; the connection stays open |
 /// | Connecting | [`connect_retry`](ClientBuilder::connect_retry) | One attempt: a failure is the error of `connect` |
 /// | What is accepted | [`limits`](ClientBuilder::limits) | Responses up to 16 MiB and 64 levels |
@@ -1804,11 +1804,14 @@ impl ClientBuilder {
     }
 
     /// The longest a whole exchange may take: writing a request and reading
-    /// its whole response ([`TlsConfig::exchange_timeout`]). `None`, the
-    /// default, sets no bound beyond [`timeout`](ClientBuilder::timeout) for
-    /// each read and write, which a server that answers a few bytes at a
-    /// time can stretch. When it passes, the call fails as after any
-    /// timeout, and is repeated as [`retry`](ClientBuilder::retry) says.
+    /// its whole response ([`TlsConfig::exchange_timeout`]). The default
+    /// is 120 seconds
+    /// ([`DEFAULT_EXCHANGE_TIMEOUT`](crate::transport::tls::DEFAULT_EXCHANGE_TIMEOUT)),
+    /// so that a server that answers a few bytes at a time, each within
+    /// [`timeout`](ClientBuilder::timeout), cannot hold a call for ever.
+    /// `None` sets no bound beyond `timeout` for each read and write. When
+    /// it passes, the call fails as after any timeout, and is repeated as
+    /// [`retry`](ClientBuilder::retry) says.
     ///
     /// The same as [`TlsConfig::exchange_timeout`], here so that it is
     /// found: whichever is called, in any order, this one counts.

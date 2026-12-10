@@ -342,10 +342,11 @@ class Options:
             default; negative: for ever.
         exchange_timeout_ms: The longest a whole exchange may take, in
             milliseconds: writing a request and reading its whole
-            response. 0, the default, or negative: no bound beyond
-            `timeout_ms` for each read and write, which a server that
-            answers a few bytes at a time can stretch. When it passes, the
-            call raises `TimeoutFailure`, and is sent again as `retry` says.
+            response. 0: the default, 120 s, so that a server that answers
+            a few bytes at a time, each within `timeout_ms`, cannot hold a
+            call for ever. Negative: no bound beyond `timeout_ms` for each
+            read and write. When it passes, the call raises
+            `TimeoutFailure`, and is sent again as `retry` says.
         max_message_size: The largest message accepted, in bytes. 0: the default.
         max_depth: The deepest nesting accepted. 0: the default (64). At
             most 128: more is taken as 128, so that no message can overflow

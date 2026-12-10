@@ -48,6 +48,9 @@ its shared library: the notes of each release say which release of
   `free` called from Go: the zeros cannot be left out by a compiler that
   sees the memory freed next, and each block takes one cgo call instead of
   two.
+- `Options.ExchangeTimeout` is 120 seconds when 0 (the default): a server
+  that answers a few bytes at a time can no longer hold a call for ever. A
+  negative duration still sets no bound beyond `Timeout`.
 
 ## [0.1.0] - 2026-12-10
 

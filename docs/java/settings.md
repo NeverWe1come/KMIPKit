@@ -56,7 +56,7 @@ How to use each: [Connecting](connecting.md).
 |---|---|---|
 | `timeout(Duration)` | 30 seconds | How long to wait for each read and each write on the connection, the TLS handshake's included; also for the connection to open, unless `connectTimeout` is set. |
 | `connectTimeout(Duration)` | the timeout | How long to wait for the connection to open (TCP), each address of the host in turn. |
-| `exchangeTimeout(Duration)` | none | The longest a whole exchange may take: writing a request and reading its whole response. Opening the connection is not part of it. When it passes, the call fails with `TIMEOUT` and the connection is closed. |
+| `exchangeTimeout(Duration)` | 120 seconds | The longest a whole exchange may take: writing a request and reading its whole response. Opening the connection is not part of it. When it passes, the call fails with `TIMEOUT` and the connection is closed. |
 | `poolWait(Duration)` | for as long as it takes | How long `pool.get()` waits when every connection is in use, before throwing `POOL_TIMEOUT`. |
 
 Which applies to what, and which wins:
@@ -73,9 +73,10 @@ Which applies to what, and which wins:
 - **`exchangeTimeout`** bounds the whole exchange: writing the request and
   reading its whole response, each read and write still within `timeout`.
   When it passes, the request fails with the kind `TIMEOUT`, and is sent
-  again only as `retry` says. Without it, a server that answers a few
-  bytes at a time can stretch a request for as long as each read stays
-  within `timeout`.
+  again only as `retry` says. It is 120 seconds unless set: without a
+  bound, a server that answers a few bytes at a time could stretch a
+  request for as long as each read stays within `timeout`. A negative
+  duration sets no bound.
 - **A retry** (`retry(Retry)`) is a new attempt with the same timeouts; the
   delays of the retry are added between attempts.
 - **`poolWait`** is only the wait for a free connection of a `Pool` or
@@ -90,7 +91,7 @@ A `Duration` here means:
 | Value | `timeout`, `connectTimeout`, `exchangeTimeout` | `poolWait` |
 |---|---|---|
 | null | The default. | The default. |
-| Negative (`Duration.ofSeconds(-1)`) | Waits forever (`exchangeTimeout`: no bound, its default). | Waits forever. |
+| Negative (`Duration.ofSeconds(-1)`) | Waits forever (`exchangeTimeout`: no bound beyond `timeout`). | Waits forever. |
 | Zero | Refused with `IllegalArgumentException`: every read would fail at once. | Does not wait (it is sent as one millisecond). |
 | Less than a millisecond | One millisecond. | One millisecond. |
 

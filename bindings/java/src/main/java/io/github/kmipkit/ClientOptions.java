@@ -401,7 +401,8 @@ public final class ClientOptions {
      * which a server that answers a few bytes at a time can stretch; this
      * bounds them together. When it passes, the call fails with
      * {@link ErrorKind#TIMEOUT}, and is sent again only as {@link #retry}
-     * says. Null, the default, or negative: no bound beyond {@link #timeout}.
+     * says. Null: the library's default, 120 seconds. Negative: no bound
+     * beyond {@link #timeout}.
      * Zero is refused, as by {@link #timeout}; less than a millisecond is a
      * millisecond. Rust: {@code ClientBuilder::exchange_timeout}.
      *

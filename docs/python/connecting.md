@@ -425,7 +425,7 @@ everything and writes what it found.
 |---|---|---|
 | `timeout_ms` | 30 000 | How long to wait for each read and write (the TLS handshake, a request, each read of its answer), in milliseconds; also for the connection to open when `connect_timeout_ms` is not set. Negative: forever. |
 | `connect_timeout_ms` | `timeout_ms` | How long to wait for the connection to open (TCP, for each address of the host). When set, it is what opening waits, and `timeout_ms` what everything after it waits ([which wins](settings.md#timeouts)). |
-| `exchange_timeout_ms` | `0`: no bound | The longest a whole exchange may take (a request and its whole answer), against a server that answers a few bytes at a time; `TimeoutFailure` when it passes. Negative: no bound either. |
+| `exchange_timeout_ms` | `0`: 120 seconds | The longest a whole exchange may take (a request and its whole answer), against a server that answers a few bytes at a time; `TimeoutFailure` when it passes. Negative: no bound beyond `timeout_ms`. |
 | `retry` | one more try, at once, of what only reads | When to send a request again after the connection failed (`Retry`). |
 | `connect_retry` | `None`: one attempt | How many more times `Client(options)` (and a pool, when it opens a connection) tries to open the first connection, and the waits (`Retry`; its `also` means nothing here): for a server that is starting or restarting ([connecting to a server that is not ready](../connections.md#connecting-to-a-server-that-is-not-ready)). |
 | `connection` | `Connection.PERSISTENT` | One connection kept open, or one per request (`Connection.PER_REQUEST`). |

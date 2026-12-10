@@ -65,7 +65,7 @@ How to use each: [Connecting](connecting.md).
 |---|---|---|
 | `Timeout` | 30 seconds | How long to wait for each read and write on the connection, the TLS handshake's too ([which timeout applies where](#which-timeout-applies-where)). |
 | `ConnectTimeout` | the timeout | How long to wait for the TCP connection to open, to each address of the host. |
-| `ExchangeTimeout` | 0: no bound beyond `Timeout` | The longest a whole exchange may take: writing a request and reading its whole response. Negative is no bound too. When it passes, the call fails with `StatusTimeout`, and is sent again as `Retry` says. |
+| `ExchangeTimeout` | 120 seconds | The longest a whole exchange may take: writing a request and reading its whole response. Negative: no bound beyond `Timeout`. When it passes, the call fails with `StatusTimeout`, and is sent again as `Retry` says. |
 | `PoolWait` | for as long as it takes | How long `Pool.Acquire` (and the methods of a `Pool`) waits when every connection is in use, before failing with `StatusPoolTimeout`. |
 | `Retry` | once, at once, the requests that only read | When a request is sent again after the connection failed: a `*Retry`, below. |
 | `ConnectRetry` | `nil`: one attempt | How many more times `Connect` (and a pool, when it opens a connection) tries to open the first connection, and the waits: a `*Retry`, whose `Also` means nothing here. For a server that is starting or restarting ([connecting to a server that is not ready](../connections.md#connecting-to-a-server-that-is-not-ready)). |
@@ -75,26 +75,26 @@ A `time.Duration` of these four means:
 | Value | |
 |---|---|
 | `0` | The default. |
-| Negative (`-1`) | Waits forever (for `ExchangeTimeout`, no bound beyond `Timeout`, as 0). |
+| Negative (`-1`) | Waits forever (for `ExchangeTimeout`, no bound beyond `Timeout`). |
 | Under a millisecond | One millisecond. |
 
 ### Which timeout applies where
 
 Each wait bounds one step, and none of them replaces another: whichever
 step is under way is bounded by its own. Only `ExchangeTimeout` bounds an
-exchange as a whole, and only when it is set.
+exchange as a whole (120 seconds by default; negative, not at all).
 
 | Step | Bounded by | |
 |---|---|---|
 | Waiting for a free connection of a `Pool` | `PoolWait` | Before anything is opened or sent. `StatusPoolTimeout`. |
 | Opening the TCP connection | `ConnectTimeout`, or `Timeout` when it is 0 | For each address the host has, one after the other: a host with two addresses that do not answer can take twice as long. Resolving the name is the system's and has no limit here. |
 | The TLS handshake | `Timeout` | For each read and each write of the handshake. |
-| Sending the request, reading the answer | `Timeout`, and `ExchangeTimeout` when it is set | `Timeout` for each read and each write, not for the request as a whole: a server that sends a long answer slowly, a little within each `Timeout`, can take longer. `ExchangeTimeout` bounds the whole: the request written and the whole answer read. `StatusTimeout`; the connection is closed and opened again for the next request. |
+| Sending the request, reading the answer | `Timeout`, and `ExchangeTimeout` | `Timeout` for each read and each write, not for the request as a whole: a server that sends a long answer slowly, a little within each `Timeout`, can take longer. `ExchangeTimeout` bounds the whole: the request written and the whole answer read. `StatusTimeout`; the connection is closed and opened again for the next request. |
 | Waiting before sending again | `Retry.Delay`, `Backoff`, `MaxDelay` | Between attempts; each attempt has the waits above again. |
 
 So `ConnectTimeout` wins over `Timeout` only for opening the connection,
 and only when it is set; everything after that is `Timeout`, and the
-exchange as a whole `ExchangeTimeout` when it is set. A context
+exchange as a whole `ExchangeTimeout`. A context
 bounds a call only before it is sent, and on an `AsyncPool` while it waits
 ([what a context does](concurrency.md#what-a-context-does)). The same
 waits, in Rust and C: [connections.md](../connections.md#timeouts).

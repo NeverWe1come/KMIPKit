@@ -37,8 +37,8 @@ A thread that is waiting for an answer is waiting inside native code.
 `Thread.interrupt()` does not wake it, and neither does closing the client
 from another thread: `close()` waits for the request to end. What bounds
 the wait are the timeouts of the options: `timeout`, 30 seconds for each
-read and write unless said otherwise, and `exchangeTimeout`, for a whole
-exchange, which a server that answers a few bytes at a time cannot stretch
+read and write unless said otherwise, and `exchangeTimeout`, 120 seconds
+for a whole exchange unless said otherwise, which a server that answers a few bytes at a time cannot stretch
 ([settings](settings.md#timeouts)). Choose them with that in mind; do not set it to wait forever in a service that must shut
 down in bounded time.
 

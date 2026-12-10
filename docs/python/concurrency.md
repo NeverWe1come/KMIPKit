@@ -63,7 +63,7 @@ So the timeouts are what bound a call: `timeout_ms` for each read and
 write, `exchange_timeout_ms` for a request and its whole answer,
 `connect_timeout_ms` for connecting, `pool_wait_ms` for waiting for a
 connection of a pool ([settings](settings.md#timeouts)). The defaults are
-30 seconds, no bound on a whole exchange and, for the pool, forever.
+30 seconds, 120 seconds for a whole exchange and, for the pool, forever.
 
 ## Several threads: a pool
 
