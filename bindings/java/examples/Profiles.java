@@ -8,6 +8,7 @@ import io.github.kmipkit.Profile;
 import io.github.kmipkit.UnreadableAttributes;
 import io.github.kmipkit.spec.CryptographicUsageMask;
 import io.github.kmipkit.spec.KeyFormatType;
+import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -19,6 +20,8 @@ import java.util.Map;
  * written as numbers, enumeration values in hexadecimal... for Cosmian KMS
  * 5.30.0). The code that uses them never asks which server it talks to. One
  * request then says something of its own, before what its connection says.
+ * Each server is also asked which product it is, and which profile there is
+ * for it: only a suggestion, which the program prints.
  *
  * <pre>
  * KMIP_PROFILE_PORT=9998 KMIP_PROFILE_HTTPS=1 KMIP_PROFILE="Cosmian KMS 5.30.0" \
@@ -29,7 +32,8 @@ import java.util.Map;
  * that follows KMIP. The second is on the same host, at KMIP_PROFILE_PORT
  * (the same port if not set; with KMIP_PROFILE_HTTPS set, in HTTPS and
  * JSON), with the profile KMIP_PROFILE names: the product and its version
- * (Cosmian KMS 5.30.0 if not set).
+ * (Cosmian KMS 5.30.0 if not set). KMIP_PROFILE_FILE is a profile to load
+ * first (docs/profiles/format.md), which KMIP_PROFILE can then name.
  */
 public final class Profiles {
     private Profiles() {}
@@ -39,6 +43,9 @@ public final class Profiles {
             for (Map.Entry<String, ClientOptions> server : servers().entrySet()) {
                 System.out.println(server.getKey() + ":");
                 try (Client client = Client.connect(server.getValue())) {
+                    // What the server says it is, and its profile: the
+                    // program decides whether to use it.
+                    System.out.println("  " + client.detectProfile());
                     use(client);
                 }
             }
@@ -51,6 +58,12 @@ public final class Profiles {
     static Map<String, ClientOptions> servers() {
         Map<String, ClientOptions> servers = new LinkedHashMap<>();
         servers.put("the standard", Common.standardOptions());
+
+        // A profile the library does not have, from a file.
+        String file = Common.variable("KMIP_PROFILE_FILE");
+        if (file != null) {
+            Profile.load(Path.of(file));
+        }
 
         String named = Common.variable("KMIP_PROFILE");
         named = named != null ? named : "Cosmian KMS 5.30.0";

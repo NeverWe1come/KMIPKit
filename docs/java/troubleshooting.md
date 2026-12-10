@@ -458,7 +458,7 @@ would be valid without them.
 <!-- error: unread-answer -->
 ```text
 error: the response is not valid KMIP JSON: ResponseMessage: unknown tag "NoSuchTag"; tags this library does not know must be written in hexadecimal
-hint: the server sent something that is not KMIP in this encoding, and it may have done what was asked; the error says where in the answer, and what was found. A server may write names KMIP does not define: if it is a product this library has a profile for, its profile (`ClientOptions.profile(Profile.find(product, version))`) reads its names and sets the rest it needs: `Profile.find("Cosmian KMS", "5.30.0")`. It may also answer in a KMIP version other than the one asked (`ClientOptions.versions`), or not offer this encoding (`ClientOptions.encoding`). To see what it answers, `ClientOptions.keepUnreadAnswer` or `Call.keepUnreadAnswer` keeps the start of the answer in the error (`KmipException.unreadAnswer()`): only while diagnosing, since it can hold secrets. Or `Client.sendRaw` on a connection in TTLV, which has no names, gives the payload unread; in JSON or XML it cannot read this answer either.
+hint: the server sent something that is not KMIP in this encoding, and it may have done what was asked; the error says where in the answer, and what was found. A server may write names KMIP does not define: if it is a product this library has a profile for, its profile (`ClientOptions.profile(Profile.find(product, version))`) reads its names and sets the rest it needs: `Profile.find("Cosmian KMS", "5.30.0")`. It may also answer in a KMIP version other than the one asked (`ClientOptions.versions`), or not offer this encoding (`ClientOptions.encoding`). To see what it answers, `ClientOptions.keepUnreadAnswer` or `Call.keepUnreadAnswer` keeps the start of the answer in the error (`KmipException.unreadAnswer()`): only while diagnosing, since it can hold secrets. Or `Client.sendRaw` on a connection in TTLV, which has no names, gives the payload unread; in JSON or XML it cannot read this answer either. `Client.detectProfile()` asks the server which product it is and names the profile there is for it, built in or loaded; if there is none, a profile can be written for it and loaded (docs/profiles.md).
 ```
 
 To see the answer itself, as it arrived, tell the client to keep its
@@ -522,7 +522,7 @@ the reason is the server's own words, left out here):
 <!-- error-hint: mask-form -->
 ```text
 error: the server answered Operation Failed (General Failure): ...
-hint: the server may not read masks written with the names of their bits: `ClientOptions.maskNames(MaskNames.NUMBER)` or `Call.maskNames(MaskNames.NUMBER)` writes their numbers instead, which is KMIP too. If the server is a product this library has a profile for, its profile (`ClientOptions.profile(Profile.find(product, version))`) sets everything it needs: `Profile.find("Cosmian KMS", "5.30.0")`.
+hint: the server may not read masks written with the names of their bits: `ClientOptions.maskNames(MaskNames.NUMBER)` or `Call.maskNames(MaskNames.NUMBER)` writes their numbers instead, which is KMIP too. If the server is a product this library has a profile for, its profile (`ClientOptions.profile(Profile.find(product, version))`) sets everything it needs: `Profile.find("Cosmian KMS", "5.30.0")`. `Client.detectProfile()` asks the server which product it is and names the profile there is for it, built in or loaded; if there is none, a profile can be written for it and loaded (docs/profiles.md).
 ```
 
 What to do, the first that applies:
@@ -531,7 +531,12 @@ What to do, the first that applies:
   connection its profile, `.profile(Profile.find("Cosmian KMS", "5.30.0"))`
   ([connecting](connecting.md#a-servers-profile)). A version the profile
   does not know is refused with the versions it knows; choose one
-  explicitly.
+  explicitly. If which product the server is is not known,
+  `client.detectProfile()` asks it, and names its profile if there is one
+  ([detecting a server's profile](connecting.md#detecting-a-servers-profile)).
+- The library has no profile for it: one can be written and loaded,
+  `Profile.fromFile(path, version)`
+  ([loading a profile](connecting.md#loading-a-profile-from-a-file)).
 - Otherwise, the setting the hint names, on the options for every request
   (`.maskNames(MaskNames.NUMBER)`, `.enumerationNames(EnumerationNames.HEXADECIMAL)`),
   or on a `Call` or a batch for the requests that need it
@@ -554,7 +559,12 @@ message says what to do.
 A newer version may have fixed what the profile works around, or broken
 something else: the library does not guess. If the server behaves as the
 version named did, ask for that one; if not, set the settings it needs
-([settings](settings.md#server-compatibility)).
+([settings](settings.md#server-compatibility)), or write a profile for
+that version and load it
+([loading a profile](connecting.md#loading-a-profile-from-a-file)).
+`client.detectProfile()` on such a server gives no profile, and in
+`nearest()` the one of the nearest older version: only for the program to
+decide to try.
 
 ## The pool has no free connection
 

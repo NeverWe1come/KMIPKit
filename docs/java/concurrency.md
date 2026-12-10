@@ -28,7 +28,7 @@ Every other object of the binding:
 | `Pool`, `AsyncPool` | Safe: that is what they are for. |
 | `Batch` | Its methods are synchronized, but a batch is built and sent by one piece of code: do not share it. |
 | `ClientOptions`, `ListenerOptions`, `Call`, `Handler`, a request, `Attributes` | Plain mutable objects with no lock. Build them in one thread; once built and no longer changed, any thread may read them. |
-| A response, `Item`, `Id`, `Retry`, `Vendor`, `Event`, `Settings`, `Profile` | Immutable. (The `byte[]` a response returns is the response's own array: a thread that changes it changes it for all.) |
+| A response, `Item`, `Id`, `Retry`, `Vendor`, `Event`, `Settings`, `Profile`, `Profile.Detected` | Immutable. (The `byte[]` a response returns is the response's own array: a thread that changes it changes it for all.) |
 | `Listener`, `Connection` | One thread accepts; each connection is served by one thread ([answering the server](server-requests.md#more-than-one-server-at-a-time)). |
 
 ## A request cannot be interrupted

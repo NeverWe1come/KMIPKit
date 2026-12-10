@@ -11,6 +11,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * The fake servers of the Rust tests (crates/kmipkit-test-server), started
@@ -20,7 +22,9 @@ import java.time.Duration;
  * arrived, and (with {@code --unreadable}) the server that answers every
  * request with a message that cannot be read, and (with
  * {@code --other-identifier}) the server whose answers name another object
- * than the one the request named. The program is the one the environment
+ * than the one the request named, and (with {@code --identity}) the servers
+ * that say, in their answer to <em>Query</em>, that they are a given product
+ * at a given version ({@link #IDENTITIES}). The program is the one the environment
  * variable {@code KMIPKIT_TEST_SERVER} names, or else the one cargo builds;
  * the tests that need it are skipped when neither is there.
  */
@@ -44,6 +48,18 @@ final class TestServer {
      * they are.
      */
     final int otherIdentifierPort;
+    /**
+     * What the servers of {@link #identityPorts} say they are, in this order:
+     * {@code VENDOR|NAME|VERSION}, the arguments of {@code --identity}. A known
+     * product at a known version, the same at another version, a product no
+     * profile identifies, and the product of the example profile
+     * ({@code crates/kmipkit/tests/profile-files/example-kms.yaml}).
+     */
+    static final List<String> IDENTITIES = List.of(
+        "cosmian|Cosmian KMS|5.30.0", "cosmian|Cosmian KMS|5.31.0", "acme|Acme KMS|1.0.0",
+        "example|Example KMS|1.2.0");
+    /** The servers that say who they are: KMIP 2.1 over TLS, as the first. */
+    final List<Integer> identityPorts;
     final Path directory;
     private final Process process;
     private final BufferedReader out;
@@ -76,6 +92,15 @@ final class TestServer {
             throw new IOException("the test server did not start its other-identifier server: " + other);
         }
         this.otherIdentifierPort = Integer.parseInt(other.substring("other-identifier ".length()));
+        List<Integer> identities = new ArrayList<>();
+        for (int index = 0; index < IDENTITIES.size(); index++) {
+            String identity = out.readLine();
+            if (identity == null || !identity.startsWith("identity ")) {
+                throw new IOException("the test server did not start its servers that say who they are: " + identity);
+            }
+            identities.add(Integer.parseInt(identity.substring("identity ".length())));
+        }
+        this.identityPorts = List.copyOf(identities);
     }
 
     /**
@@ -121,8 +146,13 @@ final class TestServer {
         String given = System.getenv("KMIPKIT_TEST_SERVER");
         Path program = given != null && !given.isEmpty() ? Path.of(given) : build();
         Path directory = Files.createTempDirectory("kmipkit-java-test");
-        Process process = new ProcessBuilder(program.toString(),
-                directory.toString(), "--echo", "--unreadable", "--other-identifier")
+        List<String> command = new ArrayList<>(List.of(program.toString(),
+            directory.toString(), "--echo", "--unreadable", "--other-identifier"));
+        for (String identity : IDENTITIES) {
+            command.add("--identity");
+            command.add(identity);
+        }
+        Process process = new ProcessBuilder(command)
             .redirectError(ProcessBuilder.Redirect.INHERIT)
             .start();
         TestServer server = new TestServer(process, directory);
@@ -211,6 +241,18 @@ final class TestServer {
      */
     ClientOptions otherIdentifierOptions() {
         return options().port(otherIdentifierPort).versions(KmipVersion.V2_1);
+    }
+
+    /**
+     * Options for the server that says it is {@code identity}, one of
+     * {@link #IDENTITIES}.
+     */
+    ClientOptions identityOptions(String identity) {
+        int index = IDENTITIES.indexOf(identity);
+        if (index < 0) {
+            throw new IllegalArgumentException("no test server says it is " + identity);
+        }
+        return options().port(identityPorts.get(index));
     }
 
     boolean alive() {

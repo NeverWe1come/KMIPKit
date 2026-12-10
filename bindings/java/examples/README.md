@@ -27,7 +27,7 @@ field has, and says when to use it.
 | [`PoolExample.java`](PoolExample.java) | Share a pool of connections between threads; retries. |
 | [`AsyncPoolExample.java`](AsyncPoolExample.java) | The asynchronous pool: requests in flight as `CompletableFuture`s, without a thread waiting for each. |
 | [`BatchExample.java`](BatchExample.java) | Several requests in one message: a request that uses the object of the one before it, and a batch that goes on after a failure. |
-| [`Profiles.java`](Profiles.java) | Two servers that need different things, with the same code: one as KMIP says, one with its server profile (Cosmian KMS 5.30.0); one request with a setting of its own. |
+| [`Profiles.java`](Profiles.java) | Two servers that need different things, with the same code: one as KMIP says, one with its server profile (Cosmian KMS 5.30.0); one request with a setting of its own. Each server is asked which product it is, and which profile there is for it. |
 | [`Diagnostics.java`](Diagnostics.java) | Trace the messages, preview and validate a request before sending it, read the hint of an error. Written in the request form. |
 | [`ListenerExample.java`](ListenerExample.java) | The other direction: listen for a server that connects to push objects (*Put*) and notices (*Notify*). It has its own variables, [below](#the-listener). |
 
@@ -73,6 +73,7 @@ Rust and C examples:
 | `KMIP_TRACE` | Set to anything to print every message exchanged, without its secrets. | off |
 | `KMIP_PROFILE` | The product and version of the server's profile, `Cosmian KMS 5.30.0` for that server ([profiles](../../../docs/java/connecting.md#a-servers-profile)): every example connects with it, and `Certificate.java` then sends the subject in Cosmian's own structure. For `Profiles.java`: the profile of the second server; the first has none. | none, standard KMIP (`Profiles.java`: `Cosmian KMS 5.30.0`) |
 | `KMIP_PROFILE_PORT`, `KMIP_PROFILE_HTTPS` | For `Profiles.java`: the port of the second server, on `KMIP_HOST`, and whether it speaks HTTPS (then in JSON). | `KMIP_PORT`, TLS |
+| `KMIP_PROFILE_FILE` | For `Profiles.java`: a profile to load first, from its file ([loading a profile](../../../docs/java/connecting.md#loading-a-profile-from-a-file)), which `KMIP_PROFILE` can then name. | none |
 
 ```bash
 export KMIP_HOST=kms.example.com KMIP_CA=ca.pem KMIP_CERT=client.pem KMIP_KEY=client.key
@@ -93,9 +94,10 @@ not an example. `Quickstart.java` and `ListenerExample.java` do not use it.
 The server the tests of this repository use carries out *Create*,
 *Register*, *Get*, *Get Attributes*, *Locate*, *Activate*, *Revoke*,
 *Destroy*, *Add*, *Set*, *Modify* and *Delete Attribute*, *Encrypt* and
-*Decrypt* (a XOR, not a cipher) and *Discover Versions*
+*Decrypt* (a XOR, not a cipher), *Discover Versions* and *Query* (without
+saying which product it is)
 ([the fake server](../../../docs/testing.md#the-fake-server)); not *Create
-Key Pair*, *Re-key*, *Sign*, *Certify* or *Query*. That is enough for
+Key Pair*, *Re-key*, *Sign* or *Certify*. That is enough for
 `Quickstart`, `BatchExample` and `Profiles` (its HTTPS port as the second
 server); the others are written for a real server. From the root of the repository:
 

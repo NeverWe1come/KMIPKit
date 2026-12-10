@@ -416,8 +416,18 @@ fn function_candidates(name: &str) -> Vec<(String, String)> {
         if rest == "check" {
             methods.push("find".into());
         }
+        // A profile is loaded from a file by `Profile.load(path)`.
+        if rest == "load_file" {
+            methods.push("load".into());
+        }
         methods
     };
+    let mut candidates = Vec::new();
+    // Detecting the profile of a server is a call of the client
+    // (`client.detectProfile()`).
+    if rest == "profile_detect" {
+        candidates.push(("Client".to_string(), "detectProfile".to_string()));
+    }
     let classes: [(&str, &str, &str); 12] = [
         ("async_pool_", "AsyncPool", ""),
         ("async_request_", "AsyncPool", "Request"),
@@ -432,7 +442,6 @@ fn function_candidates(name: &str) -> Vec<(String, String)> {
         ("attributes_", "Attributes", ""),
         ("error_", "KmipException", ""),
     ];
-    let mut candidates = Vec::new();
     for (prefix, class, suffix) in classes {
         if let Some(rest) = rest.strip_prefix(prefix) {
             // A new batch is the `batch()` of what sends it.
@@ -671,8 +680,21 @@ fn c_names(
         }
     }
     for (class, text) in &sources {
+        // An enum nested in a class (`Profile.VersionFrom`) is named by both.
+        let mut owner = class.clone();
         for line in text.lines() {
             let line = line.trim();
+            if let Some(declared) = line.strip_prefix("public enum ") {
+                let name: String = declared
+                    .chars()
+                    .take_while(char::is_ascii_alphanumeric)
+                    .collect();
+                owner = if name == *class {
+                    class.clone()
+                } else {
+                    format!("{class}.{name}")
+                };
+            }
             let Some((value, rest)) = line.split_once("(Abi.") else {
                 continue;
             };
@@ -683,7 +705,7 @@ fn c_names(
                 .chars()
                 .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
             {
-                names.insert(format!("KMIP_{constant}"), format!("{class}.{value}"));
+                names.insert(format!("KMIP_{constant}"), format!("{owner}.{value}"));
             }
         }
     }

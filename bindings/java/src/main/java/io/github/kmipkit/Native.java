@@ -1651,8 +1651,10 @@ final class Native {
         Library.function("kmip_profile_name", FunctionDescriptor.of(ADDRESS, ADDRESS));
 
     /**
-     * The name of the profile's function in Rust, which {@code kmip_profile_find}
-     * also accepts: {@code "cosmian_kms"}. Null if {@code profile} is null.
+     * The product's name in lower case with {@code _} between its words, which
+     * {@code kmip_profile_find} also accepts, and which is the name of the
+     * profile's function in Rust if it is built in: {@code "cosmian_kms"}. Null if
+     * {@code profile} is null.
      */
     static MemorySegment kmip_profile_name(MemorySegment profile) {
         try {
@@ -1718,6 +1720,112 @@ final class Native {
     static MemorySegment kmip_profile_entry_at(MemorySegment profile, long index) {
         try {
             return (MemorySegment) KMIP_PROFILE_ENTRY_AT.invokeExact(profile, index);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_PROFILE_SOURCE =
+        Library.function("kmip_profile_source", FunctionDescriptor.of(ADDRESS, ADDRESS));
+
+    /**
+     * Where what the profile sets was measured: the {@code source} of its file, as
+     * its author wrote it (for Cosmian KMS, the reports of its verification).
+     * Null if {@code profile} is null.
+     */
+    static MemorySegment kmip_profile_source(MemorySegment profile) {
+        try {
+            return (MemorySegment) KMIP_PROFILE_SOURCE.invokeExact(profile);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_PROFILE_BUILT_IN =
+        Library.function("kmip_profile_built_in", FunctionDescriptor.of(JAVA_BOOLEAN, ADDRESS));
+
+    /**
+     * Whether the profile is built into the library (true) or was loaded from
+     * a file or a text ({@code kmip_profile_load_file}); false if {@code profile} is null.
+     */
+    static boolean kmip_profile_built_in(MemorySegment profile) {
+        try {
+            return (boolean) KMIP_PROFILE_BUILT_IN.invokeExact(profile);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_PROFILE_IDENTIFIES =
+        Library.function("kmip_profile_identifies", FunctionDescriptor.of(JAVA_BOOLEAN, ADDRESS, ADDRESS));
+
+    /**
+     * Fills {@code identity} (from {@code KMIP_PROFILE_IDENTITY_INIT}) with how a server
+     * says it is the product of {@code profile}, with texts that live as long as the
+     * program. False, and {@code identity} as it was, if the profile does not say
+     * (it cannot be detected), or if {@code profile} or {@code identity} is null.
+     */
+    static boolean kmip_profile_identifies(MemorySegment profile, MemorySegment identity) {
+        try {
+            return (boolean) KMIP_PROFILE_IDENTIFIES.invokeExact(profile, identity);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_PROFILE_LOAD_FILE =
+        Library.function("kmip_profile_load_file", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS));
+
+    /**
+     * Loads the server profile in the file {@code path} (docs/profiles/format.md),
+     * for the rest of the program: from then on {@code kmip_profile_find},
+     * {@code kmip_profile_at}, {@code kmip_options.profile_product}, the detection and the
+     * hints know it. With {@code version} ({@code "1.2.0"}), {@code profile} receives the
+     * profile at that version, which lives as long as the program; with null,
+     * it is only loaded and {@code profile} may be null.
+     *
+     * The same profile loaded again is the one loaded first. The file is
+     * refused, with its line and key in the message of the error
+     * ({@code KMIP_STATUS_INVALID_ARGUMENT}), if it is not in the format, if it sets
+     * what a profile never sets (TLS, credentials, the server's address,
+     * {@code identifier_check}, {@code keep_unread_answer}), if it says something else
+     * than a profile the library has for the same product and version, or if
+     * the program has loaded as many as it may (256). Safe from any thread.
+     */
+    static int kmip_profile_load_file(MemorySegment path, MemorySegment version, MemorySegment profile, MemorySegment error) {
+        try {
+            return (int) KMIP_PROFILE_LOAD_FILE.invokeExact(path, version, profile, error);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_PROFILE_LOAD_TEXT =
+        Library.function("kmip_profile_load_text", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS));
+
+    /**
+     * Loads a server profile from its text, as {@code kmip_profile_load_file} does
+     * from a file: for a program that keeps its profiles elsewhere.
+     */
+    static int kmip_profile_load_text(MemorySegment text, MemorySegment version, MemorySegment profile, MemorySegment error) {
+        try {
+            return (int) KMIP_PROFILE_LOAD_TEXT.invokeExact(text, version, profile, error);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_PROFILE_VALIDATE =
+        Library.function("kmip_profile_validate", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS));
+
+    /**
+     * Checks the text of a profile as {@code kmip_profile_load_text} would, without
+     * loading it: {@code KMIP_STATUS_OK}, or the error says where and what is
+     * wrong. It does not compare it with the profiles the library has.
+     */
+    static int kmip_profile_validate(MemorySegment text, MemorySegment error) {
+        try {
+            return (int) KMIP_PROFILE_VALIDATE.invokeExact(text, error);
         } catch (Throwable failure) {
             throw Library.rethrow(failure);
         }
@@ -3032,6 +3140,211 @@ final class Native {
         }
     }
 
+    private static final MethodHandle KMIP_PROFILE_DETECT =
+        Library.function("kmip_profile_detect", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+
+    /**
+     * Asks the server what it is (<em>Query</em> with <em>Query Server Information</em>) and
+     * which profile there is for it, built in or loaded: {@code detected} receives
+     * it, to free with {@code kmip_detected_free}. Only a suggestion: the connection
+     * goes on as it was, and the program decides whether to connect again with
+     * the profile ({@code kmip_options.profile_product}). A refusal of <em>Query</em>, or an
+     * answer that cannot be read, is the error of that call.
+     */
+    static int kmip_profile_detect(MemorySegment client, MemorySegment detected, MemorySegment error) {
+        try {
+            return (int) KMIP_PROFILE_DETECT.invokeExact(client, detected, error);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_PROFILE_IDENTIFY =
+        Library.function("kmip_profile_identify", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+
+    /**
+     * Which profile the server that gave {@code answer} (an answer to {@code kmip_query})
+     * needs, as {@code kmip_profile_detect} says it: {@code detected} receives it, to free
+     * with {@code kmip_detected_free}. Only <em>Vendor Identification</em> and <em>Server</em>
+     * Information* are read.
+     */
+    static int kmip_profile_identify(MemorySegment answer, MemorySegment detected, MemorySegment error) {
+        try {
+            return (int) KMIP_PROFILE_IDENTIFY.invokeExact(answer, detected, error);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_DETECTED_VENDOR_IDENTIFICATION =
+        Library.function("kmip_detected_vendor_identification", FunctionDescriptor.of(ADDRESS, ADDRESS));
+
+    /**
+     * The <em>Vendor Identification</em> the server gave, without spaces around it;
+     * null if it gave none, or if {@code detected} is null. Lives as long as
+     * {@code detected}, as every text of it.
+     */
+    static MemorySegment kmip_detected_vendor_identification(MemorySegment detected) {
+        try {
+            return (MemorySegment) KMIP_DETECTED_VENDOR_IDENTIFICATION.invokeExact(detected);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_DETECTED_SERVER_NAME =
+        Library.function("kmip_detected_server_name", FunctionDescriptor.of(ADDRESS, ADDRESS));
+
+    /**
+     * The <em>Server Name</em> of the server's <em>Server Information</em>; null if it gave
+     * none.
+     */
+    static MemorySegment kmip_detected_server_name(MemorySegment detected) {
+        try {
+            return (MemorySegment) KMIP_DETECTED_SERVER_NAME.invokeExact(detected);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_DETECTED_PRODUCT_NAME =
+        Library.function("kmip_detected_product_name", FunctionDescriptor.of(ADDRESS, ADDRESS));
+
+    /**
+     * The <em>Product Name</em> of the server's <em>Server Information</em>; null if it gave
+     * none.
+     */
+    static MemorySegment kmip_detected_product_name(MemorySegment detected) {
+        try {
+            return (MemorySegment) KMIP_DETECTED_PRODUCT_NAME.invokeExact(detected);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_DETECTED_SERVER_VERSION =
+        Library.function("kmip_detected_server_version", FunctionDescriptor.of(ADDRESS, ADDRESS));
+
+    /**
+     * The <em>Server Version</em> of the server's <em>Server Information</em>, as it wrote
+     * it; null if it gave none.
+     */
+    static MemorySegment kmip_detected_server_version(MemorySegment detected) {
+        try {
+            return (MemorySegment) KMIP_DETECTED_SERVER_VERSION.invokeExact(detected);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_DETECTED_VERSION =
+        Library.function("kmip_detected_version", FunctionDescriptor.of(ADDRESS, ADDRESS));
+
+    /**
+     * The version of the product ({@code "5.30.0"}), when its <em>Server Version</em> is
+     * {@code major.minor.patch}; null otherwise.
+     */
+    static MemorySegment kmip_detected_version(MemorySegment detected) {
+        try {
+            return (MemorySegment) KMIP_DETECTED_VERSION.invokeExact(detected);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_DETECTED_PRODUCT =
+        Library.function("kmip_detected_product", FunctionDescriptor.of(ADDRESS, ADDRESS));
+
+    /**
+     * The product, as a profile names it ({@code "Cosmian KMS"}), when a profile
+     * identifies the server; null when none does. It lives as long as the
+     * program.
+     */
+    static MemorySegment kmip_detected_product(MemorySegment detected) {
+        try {
+            return (MemorySegment) KMIP_DETECTED_PRODUCT.invokeExact(detected);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_DETECTED_PROFILE_COUNT =
+        Library.function("kmip_detected_profile_count", FunctionDescriptor.of(JAVA_LONG, ADDRESS));
+
+    /**
+     * How many profiles were prepared for this product at this version: those
+     * loaded first, then the built-in one. Mostly one, or none.
+     */
+    static long kmip_detected_profile_count(MemorySegment detected) {
+        try {
+            return (long) KMIP_DETECTED_PROFILE_COUNT.invokeExact(detected);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_DETECTED_PROFILE_AT =
+        Library.function("kmip_detected_profile_at", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_LONG));
+
+    /**
+     * The profile at {@code index} (from 0 to {@code kmip_detected_profile_count - 1}), or
+     * null beyond. The first is the profile for the server. It lives as long
+     * as the program.
+     */
+    static MemorySegment kmip_detected_profile_at(MemorySegment detected, long index) {
+        try {
+            return (MemorySegment) KMIP_DETECTED_PROFILE_AT.invokeExact(detected, index);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_DETECTED_NEAREST =
+        Library.function("kmip_detected_nearest", FunctionDescriptor.of(ADDRESS, ADDRESS));
+
+    /**
+     * When no profile was prepared for this version: the profile of the
+     * nearest older version the library knows, or null. Never a profile for
+     * this server: it may have fixed what that one works around, or broken
+     * something else. Only the program can decide to try it.
+     */
+    static MemorySegment kmip_detected_nearest(MemorySegment detected) {
+        try {
+            return (MemorySegment) KMIP_DETECTED_NEAREST.invokeExact(detected);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_DETECTED_TEXT =
+        Library.function("kmip_detected_text", FunctionDescriptor.of(ADDRESS, ADDRESS));
+
+    /**
+     * The detection in one sentence, for people: {@code "the server is Cosmian KMS}
+     * 5.30.0; its profile: Cosmian KMS 5.30.0"{@code . Null if }detected{@code  is null.}
+     */
+    static MemorySegment kmip_detected_text(MemorySegment detected) {
+        try {
+            return (MemorySegment) KMIP_DETECTED_TEXT.invokeExact(detected);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_DETECTED_FREE =
+        Library.function("kmip_detected_free", FunctionDescriptor.ofVoid(ADDRESS));
+
+    /**
+     * Frees a detection. Null is accepted. The profiles it gave stay.
+     */
+    static void kmip_detected_free(MemorySegment detected) {
+        try {
+            KMIP_DETECTED_FREE.invokeExact(detected);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
     // ---- The functions the library calls: what they receive and return.
 
     /**
@@ -3222,6 +3535,12 @@ final class Native {
         "kmip_profile_vendor",
         "kmip_profile_entry_count",
         "kmip_profile_entry_at",
+        "kmip_profile_source",
+        "kmip_profile_built_in",
+        "kmip_profile_identifies",
+        "kmip_profile_load_file",
+        "kmip_profile_load_text",
+        "kmip_profile_validate",
         "kmip_profile_settings",
         "kmip_profile_negotiation",
         "kmip_connect",
@@ -3294,5 +3613,18 @@ final class Native {
         "kmip_create_request_set_aes_key",
         "kmip_create_key_pair_request_set_algorithm",
         "kmip_register_request_set_object",
-        "kmip_retire");
+        "kmip_retire",
+        "kmip_profile_detect",
+        "kmip_profile_identify",
+        "kmip_detected_vendor_identification",
+        "kmip_detected_server_name",
+        "kmip_detected_product_name",
+        "kmip_detected_server_version",
+        "kmip_detected_version",
+        "kmip_detected_product",
+        "kmip_detected_profile_count",
+        "kmip_detected_profile_at",
+        "kmip_detected_nearest",
+        "kmip_detected_text",
+        "kmip_detected_free");
 }

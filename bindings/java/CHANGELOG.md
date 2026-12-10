@@ -18,6 +18,30 @@ native library alone is a release of the C library, not of the jar.
 
 ## [Unreleased]
 
+### Added
+
+- `client.detectProfile()` asks the server what it is (*Query Server
+  Information*) and gives a `Profile.Detected`: what it said
+  (`vendorIdentification()`, `serverName()`, `productName()`,
+  `serverVersion()`, `version()`), the product a profile recognises
+  (`product()`), the profiles for it (`profiles()`, `profile()`), the
+  nearest older one when there is none (`nearest()`), and a sentence
+  (`toString()`). Only a suggestion: nothing is applied to the connection.
+  `Profile.identify(answer)` does the same with an answer to *Query* the
+  program has (from an `AsyncPool`, a `Pool`, or its own *Query*).
+- Profiles loaded at run time from a file or a text
+  (docs/profiles/format.md): `Profile.fromFile(path, version)`,
+  `Profile.fromString(text, version)`, `Profile.load(path)`,
+  `Profile.loadText(text)`, and `Profile.validate(text)`. A refusal is a
+  `KmipException` of kind `INVALID_ARGUMENT` whose message names the file,
+  the line, the column and the key. A loaded profile is the library's for
+  as long as the program runs: `Profile.find`, `Profile.all()` (after the
+  built-in ones), the detection and the hints know it.
+- `profile.builtIn()`, `profile.source()` and `profile.identifies()` (a
+  `Profile.Identifies`, with `Profile.VersionFrom`): where a profile comes
+  from, and how its server is recognised.
+- The hints that name the profiles also name `Client.detectProfile()`.
+
 ### Fixed
 
 - The identifier check (`identifier_check`) no longer fails a request of a
@@ -44,6 +68,9 @@ native library alone is a release of the C library, not of the jar.
 - `ClientOptions.exchangeTimeout` is 120 seconds when not set (null): a
   server that answers a few bytes at a time can no longer hold a call for
   ever. A negative duration still sets no bound beyond `timeout`.
+- `profile.name()` is the product in lower case with `_` between its
+  words, as the C library now gives it; for the built-in profile it is
+  the same as before (`"cosmian_kms"`).
 
 ## [0.1.0] - 2026-12-10
 

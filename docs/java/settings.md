@@ -173,12 +173,18 @@ are what was found, with the product's own name whatever name was given
 
 What a profile is, a program can read: every one of them, what each sets
 and why (the fields of the note the library keeps with each setting,
-[profiles.md](../profiles.md#profiles)).
+[profiles.md](../profiles.md#profiles)). Which one a server needs, the
+server can be asked (`client.detectProfile()`, only a suggestion), and a
+profile the library does not have is loaded from its file
+(`Profile.fromFile(path, version)`): both are in
+[connecting](connecting.md#detecting-a-servers-profile).
 
 | `Profile` | |
 |---|---|
-| `Profile.all()` | Every profile the library has, one per product and version. |
-| `name()` | The name of its function in Rust, which `find` also accepts: `"cosmian_kms"`. |
+| `Profile.all()` | Every profile the library has, one per product and version: the built-in ones, then those [loaded](connecting.md#loading-a-profile-from-a-file), as they are when it is called. |
+| `name()` | The product in lower case with `_` between its words, which `find` also accepts, and the name of its function in Rust for a built-in one: `"cosmian_kms"`. |
+| `builtIn()`, `source()` | Whether it is built into the library (false: loaded), and where what it sets was measured (the `source` of its file). |
+| `identifies()` | How the server says it is the product, in its answer to *Query*: a `Profile.Identifies` (`vendorIdentification()`, `serverName()`, `productName()`, `versionFrom()`), or null if the profile cannot be detected. |
 | `vendor()` | The product the connection is told, at the profile's version (`Vendor.of("Cosmian KMS", 5, 30, 0)`), or null if the library has no extensions of it. |
 | `entries()` | What it sets: a list of `Profile.Entry`, each `setting()` (`"mask_names"`), `value()` (the constant: `MaskNames.NUMBER`), `since()` and `until()` (the versions that need it; `until()` null for every later one the profile knows), and `note()`: a `Profile.Note` with `date()`, `change()`, `reason()`, `standard()` and `tested()`. |
 | `settings()` | The same as one [`Settings`](#settings-as-one-value), null where it says nothing. |

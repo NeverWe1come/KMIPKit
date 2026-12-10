@@ -265,6 +265,9 @@ client speaks standard KMIP. The products and versions the library has
 profiles for, and what each sets, are in
 [a server's profile](java/connecting.md#a-servers-profile). When a server
 refuses something a profile fixes, the error's hint names the profile.
+`client.detectProfile()` asks a server which product it is and names its
+profile, only as a suggestion, and a profile the library does not have is
+loaded from its file ([detecting and loading](java/connecting.md#detecting-a-servers-profile)).
 
 **When it fails** it says why, and usually what to check:
 
@@ -394,6 +397,7 @@ against any KMIP server.
 | Send requests without a thread waiting for each: `CompletableFuture` | [Threads, pools and futures](java/concurrency.md#without-blocking-the-asynchronous-pool) | [`AsyncPoolExample.java`](../bindings/java/examples/AsyncPoolExample.java) |
 | Receive what a server sends: *Put*, *Notify*, *Query*; stop listening | [Answering the server](java/server-requests.md), [stopping](java/server-requests.md#stopping) | [`ListenerExample.java`](../bindings/java/examples/ListenerExample.java) |
 | Talk to a server that reads only some forms: its profile, the settings of a connection, a call or a batch | [Connecting: a server's profile](java/connecting.md#a-servers-profile), [every setting](java/settings.md#server-compatibility), [profiles.md](profiles.md) | [`Profiles.java`](../bindings/java/examples/Profiles.java) |
+| Ask a server which profile it needs; load a profile from a file | [Detecting a server's profile](java/connecting.md#detecting-a-servers-profile), [loading one](java/connecting.md#loading-a-profile-from-a-file) | [`Profiles.java`](../bindings/java/examples/Profiles.java) |
 | Use what a product adds to KMIP | [Vendor extensions](java/vendors.md) | [`Certificate.java`](../bindings/java/examples/Certificate.java) |
 | Find out why something fails | [Diagnostics](java/diagnostics.md), [Troubleshooting](java/troubleshooting.md) | [`Diagnostics.java`](../bindings/java/examples/Diagnostics.java) |
 

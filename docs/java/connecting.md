@@ -237,6 +237,7 @@ import io.github.kmipkit.Profile;
 import io.github.kmipkit.UnreadableAttributes;
 import io.github.kmipkit.spec.CryptographicUsageMask;
 import io.github.kmipkit.spec.KeyFormatType;
+import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -248,6 +249,8 @@ import java.util.Map;
  * written as numbers, enumeration values in hexadecimal... for Cosmian KMS
  * 5.30.0). The code that uses them never asks which server it talks to. One
  * request then says something of its own, before what its connection says.
+ * Each server is also asked which product it is, and which profile there is
+ * for it: only a suggestion, which the program prints.
  *
  * <pre>
  * KMIP_PROFILE_PORT=9998 KMIP_PROFILE_HTTPS=1 KMIP_PROFILE="Cosmian KMS 5.30.0" \
@@ -258,7 +261,8 @@ import java.util.Map;
  * that follows KMIP. The second is on the same host, at KMIP_PROFILE_PORT
  * (the same port if not set; with KMIP_PROFILE_HTTPS set, in HTTPS and
  * JSON), with the profile KMIP_PROFILE names: the product and its version
- * (Cosmian KMS 5.30.0 if not set).
+ * (Cosmian KMS 5.30.0 if not set). KMIP_PROFILE_FILE is a profile to load
+ * first (docs/profiles/format.md), which KMIP_PROFILE can then name.
  */
 public final class Profiles {
     private Profiles() {}
@@ -268,6 +272,9 @@ public final class Profiles {
             for (Map.Entry<String, ClientOptions> server : servers().entrySet()) {
                 System.out.println(server.getKey() + ":");
                 try (Client client = Client.connect(server.getValue())) {
+                    // What the server says it is, and its profile: the
+                    // program decides whether to use it.
+                    System.out.println("  " + client.detectProfile());
                     use(client);
                 }
             }
@@ -280,6 +287,12 @@ public final class Profiles {
     static Map<String, ClientOptions> servers() {
         Map<String, ClientOptions> servers = new LinkedHashMap<>();
         servers.put("the standard", Common.standardOptions());
+
+        // A profile the library does not have, from a file.
+        String file = Common.variable("KMIP_PROFILE_FILE");
+        if (file != null) {
+            Profile.load(Path.of(file));
+        }
 
         String named = Common.variable("KMIP_PROFILE");
         named = named != null ? named : "Cosmian KMS 5.30.0";
@@ -328,10 +341,17 @@ server:
 <!-- output: Profiles -->
 ```text
 the standard:
+  the server does not say which product it is
   created a key of 256 bits and read it back
 Cosmian KMS 5.30.0:
+  the server does not say which product it is
   created a key of 256 bits and read it back
 ```
+
+That is what the test server says (`kmipkit-test-server`), which does not
+say which product it is. Cosmian KMS 5.30.0 says it, and the line is
+`the server is Cosmian KMS 5.30.0; its profile: Cosmian KMS 5.30.0`
+([detecting a server's profile](#detecting-a-servers-profile)).
 
 What a profile sets, and why, a program reads too: `Profile.all()` lists
 every profile the library has, and `entries()` gives each setting with the
@@ -353,6 +373,103 @@ static void explain() {
 
 Every setting, the default and who may change it are in
 [settings](settings.md#server-compatibility).
+
+### Detecting a server's profile
+
+A program that does not know which server it talks to can ask it.
+`client.detectProfile()` sends one *Query* (*Query Server Information*)
+and gives a `Profile.Detected`: what the server says it is, and the
+profile there is for it, built in or
+[loaded](#loading-a-profile-from-a-file)
+([profiles.md](../profiles.md#detecting-the-profile-of-a-server)).
+**It only suggests**: the connection goes on exactly as it was, no setting
+changes, and no connection ever asks this by itself. The program decides
+whether to connect again with the profile:
+
+```java
+static Client withItsProfile(ClientOptions options) {
+    Client client = Client.connect(options);
+    Profile.Detected detected = client.detectProfile();
+    System.out.println(detected);   // the server is Cosmian KMS 5.30.0; its profile: Cosmian KMS 5.30.0
+    Profile profile = detected.profile();
+    if (profile == null) {
+        return client;              // as KMIP says
+    }
+    client.close();
+    return Client.connect(options.profile(profile));
+}
+```
+
+| `Profile.Detected` | |
+|---|---|
+| `vendorIdentification()`, `serverName()`, `productName()`, `serverVersion()` | What the server wrote, as it wrote it; null for what it did not say. |
+| `version()` | The *Server Version*, when it is `major.minor.patch`; null otherwise. |
+| `product()` | The product a profile recognises in the answer (`"Cosmian KMS"`), or null. |
+| `profiles()`, `profile()` | The profiles prepared for that product at that version, loaded ones first; `profile()` is the first, or null. Mostly one. |
+| `nearest()` | When there is none for that version, the profile of the nearest **older** one, or null. Never a profile for this server: a newer server may have fixed what it works around, or broken something else. Only the program can decide to try it. |
+| `toString()` | All of it in one sentence, for people. |
+
+It is a copy, with nothing to close. A refusal of *Query*, or an answer
+that cannot be read, is a `KmipException`, as for any call. With an answer
+to *Query* the program already has (from an
+[`AsyncPool`](concurrency.md), a [`Pool`](concurrency.md), or a *Query* of
+its own), `Profile.identify(answer)` gives the same: only *Vendor
+Identification* and *Server Information* are read.
+
+```java
+static void identifyFromAPool(AsyncPool pool) {
+    pool.query(new QueryRequest().queryFunctions(List.of(QueryFunction.QUERY_SERVER_INFORMATION)))
+        .thenApply(Profile::identify)
+        .thenAccept(System.out::println);
+}
+```
+
+How each profile recognises its product is `profile.identifies()`: a
+`Profile.Identifies` with the `vendorIdentification()` (`"cosmian"`), the
+`serverName()` and `productName()` it compares (null when it does not),
+and where the version is read, `versionFrom()`
+(`Profile.VersionFrom.SERVER_VERSION`); null for a profile that cannot be
+detected. Texts are compared whole, without regard to ASCII case.
+
+### Loading a profile from a file
+
+A server the library has no profile for, or a version it has not
+measured, gets a profile as a file, in the format of the built-in ones
+([profiles/format.md](../profiles/format.md)), loaded at run time:
+
+```java
+static Client acme(ClientOptions options) {
+    Profile acme = Profile.fromFile(Path.of("acme-kms.yaml"), "2.4.1");
+    return Client.connect(options.profile(acme));
+}
+```
+
+| `Profile` | |
+|---|---|
+| `fromFile(path, version)`, `fromString(text, version)` | Load the profile in the file, or in the text, and give it at that version. |
+| `load(path)`, `loadText(text)` | Load it, every version, without giving one: `Profile.find` names it after. |
+| `validate(text)` | Checks the text as loading would, without loading it. |
+| `builtIn()`, `source()` | Whether a profile is built into the library (false: loaded), and where what it sets was measured (the `source` of its file). |
+
+- **The file is checked as strictly as a built-in profile**: a file may
+  come from anyone. A refusal is a `KmipException` of the kind
+  `INVALID_ARGUMENT` whose message names the file, the line, the column
+  and the key (`the profile acme-kms.yaml was refused: line 14, column 12:
+  settings[0].value: ...`); a file that cannot be read, or a version it
+  does not have, is the same kind.
+- **A loaded profile belongs to the library** for as long as the program
+  runs: `Profile.find`, `Profile.all()` (after the built-in ones),
+  `detectProfile()` and the hints of the errors see it as they see the
+  built-in ones. It is never freed nor changed, and can be used from any
+  thread.
+- **Loading the same profile twice gives the first**, an equal `Profile`.
+  A profile of a product and version the library already has is refused
+  unless it says exactly the same: a loaded profile never replaces one.
+  At most 256 are loaded in one program.
+- **A profile sets only the settings of
+  [server compatibility](settings.md#server-compatibility)**: never TLS,
+  credentials, the host, the port, `identifierCheck` or
+  `keepUnreadAnswer`.
 
 ## User names, passwords and other credentials
 

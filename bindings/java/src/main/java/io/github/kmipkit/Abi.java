@@ -282,6 +282,12 @@ public final class Abi {
     public static final int EVENT_FAILED = 5;
 
     /**
+     * The version of the product is the <em>Server Version</em> the server gives,
+     * {@code major.minor.patch}.
+     */
+    public static final int VERSION_FROM_SERVER_VERSION = 1;
+
+    /**
      * The server closed the connection.
      */
     public static final int SERVE_END_CLOSED = 1;

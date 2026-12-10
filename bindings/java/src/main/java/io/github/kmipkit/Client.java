@@ -297,6 +297,34 @@ public final class Client implements Operations, Shortcuts, AutoCloseable {
     }
 
     /**
+     * Asks the server what it is (<em>Query</em> with <em>Query Server
+     * Information</em>) and which profile there is for it, built in or
+     * loaded. Only a suggestion: the connection goes on exactly as it was,
+     * with no setting changed, and the program decides whether to connect
+     * again with the profile ({@link ClientOptions#profile}). No connection
+     * ever asks this by itself.
+     *
+     * <pre>{@code
+     * Profile.Detected detected = client.detectProfile();
+     * System.out.println(detected); // the server is Cosmian KMS 5.30.0; its profile: Cosmian KMS 5.30.0
+     * }</pre>
+     *
+     * @return what the server says it is, and the profiles for it
+     * @throws KmipException if the server refuses <em>Query</em>, or its
+     *     answer cannot be read: the error of that call
+     */
+    public Profile.Detected detectProfile() {
+        return with(() -> {
+            try (Marshal marshal = new Marshal()) {
+                MemorySegment detected = marshal.pointer();
+                MemorySegment error = marshal.pointer();
+                KmipException.check(Native.kmip_profile_detect(pointer(), detected, error), error);
+                return Profile.Detected.take(detected);
+            }
+        });
+    }
+
+    /**
      * Adds a credential sent with every request from now on: a
      * <em>Credential</em> structure (the options cover user and password; this
      * covers the rest: device, attestation, ticket...).

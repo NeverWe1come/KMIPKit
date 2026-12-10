@@ -326,6 +326,19 @@ final class Structs {
         ADDRESS.withName("tested"));
 
     /**
+     * How a server says it is the product of a profile, in its answer to
+     * <em>Query</em> ({@code kmip_profile_identifies}): what {@code kmip_profile_detect} compares,
+     * each text without regard to case. A later release may add fields at its
+     * end.
+     */
+    static final StructLayout KMIP_PROFILE_IDENTITY = Layouts.struct("kmip_profile_identity",
+        JAVA_LONG.withName("size"),
+        ADDRESS.withName("vendor_identification"),
+        ADDRESS.withName("server_name"),
+        ADDRESS.withName("product_name"),
+        JAVA_INT.withName("version_from"));
+
+    /**
      * A way of the caller's own to carry messages (a tunnel, a test double...).
      */
     static final StructLayout KMIP_TRANSPORT = Layouts.struct("kmip_transport",
