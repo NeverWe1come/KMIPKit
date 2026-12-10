@@ -175,8 +175,8 @@ static byte[] find(Client client, String key) {
 decide by the reason. Two messages as they read:
 
 ```text
-KMIP server: Get refused — Item Not Found: "no object nothing"
-KMIP server: Check refused — Operation Not Supported: "Check is not supported"
+KMIP server: Get refused (Item Not Found): "no object nothing"
+KMIP server: Check refused (Operation Not Supported): "Check is not supported"
 ```
 
 ## Every kind

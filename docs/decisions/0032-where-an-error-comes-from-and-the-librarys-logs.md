@@ -69,11 +69,20 @@ answer was read past what KMIP defines.
 - **Every message starts with its origin**: `KMIPKit: ` for the library,
   `KMIP server: ` for the server. A refusal names the operation, the
   reason and the server's own words, quoted:
-  `KMIP server: Get refused — Item Not Found: "no object with id 42"`.
+  `KMIP server: Get refused (Item Not Found): "no object with id 42"`.
   The server's words are escaped as a trace escapes them, so that they
   cannot start a line of their own in a log. When the library does not
   know the operation (a transport of the program's that does not say how
-  it encodes), it says `request`.
+  it encodes), it says `request`. A refusal without a message of the
+  server's ends at the reason.
+- **The library's own words are ASCII**, in messages, hints, details,
+  traces and logs: a console in an old code page (Windows) shows any other
+  character as `?`. The first form had a dash between the operation and the
+  reason; parentheses say the same. `cargo xtask check` reads the texts in
+  the source of the library and the bindings, and a test every line of the
+  logs. The words of the server, the system and the program are not
+  changed, and the notes of the profiles, which are data that cites the
+  specification by section, are outside the rule.
 - **The message is for a person; the technical detail is apart.** What
   OpenSSL, the operating system or a parser said moves out of the
   sentence into a detail of its own (`Error::detail()` in Rust,
@@ -118,6 +127,11 @@ answer was read past what KMIP defines.
   environment. A value that is not a level leaves the logs off, and says
   so once on the standard error. A Rust program chooses its own logger,
   so it reads them only if it wants to (`kmipkit::logging::env_level`).
+  The programs of this repository written in Rust, `kmipkit-probe` and
+  `kmipkit-verify`, do: both variables mean there what they mean in C, from
+  the same source (`crates/kmipkit-probe/src/logs/`, which the C library
+  and the verification include). The crate `kmipkit` does not offer that
+  logger: which one to use is the program's choice.
 - **Logs and the trace are two things.** A trace is the program's, for
   one client, as events it reads field by field; the logs are the
   library's, for all of it, as lines for a person. Neither replaces the

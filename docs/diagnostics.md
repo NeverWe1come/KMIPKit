@@ -32,7 +32,7 @@ saying which:
 - **The server**: it answered in KMIP, and its answer is not a success.
   The message starts with `KMIP server: `, names the operation and the
   *Result Reason*, and quotes the server's own words:
-  `KMIP server: Get refused — Item Not Found: "no object with id 42"`.
+  `KMIP server: Get refused (Item Not Found): "no object with id 42"`.
   Three kinds: `Server`, `Pending` and `NotPerformed`.
 - **The library**: there is no KMIP answer to act on. The message starts
   with `KMIPKit: `. Every other kind: a setting, the network, TLS, a
@@ -69,11 +69,10 @@ Neither carries a secret. The words of both can change from one version
 to the next; the kind, the origin and the server's *Result Reason* are
 what a program decides by, and the two prefixes are kept.
 
-Every text of the library is UTF-8, and a refusal's message has a dash
-that is not ASCII (as the server's words may not be). A Windows console in
-an older code page shows it as `?` or as other characters: `chcp 65001`
-before running the program, and `-Dstdout.encoding=UTF-8
--Dstderr.encoding=UTF-8` for Java, show it right.
+The library's own words are ASCII, in a message, a hint, a detail, a trace
+and a line of its logs, so that any console shows them; `cargo xtask check`
+holds it. What the server, the system or the program said is there as it
+came, in UTF-8.
 
 ## Error kinds
 
@@ -312,12 +311,12 @@ the lines of one request can be told from the others on a pool:
 ```text
 INFO  kmipkit::client: conn=1 call=- connected to kms.example.com:5696 over TLS in TTLV, KMIP 2.1
 DEBUG kmipkit::client: conn=1 call=3 request: Get in KMIP 2.1 (224 bytes of TTLV)
-DEBUG kmipkit::client: conn=1 call=3 response after 226.454µs: Get: Operation Failed (Item Not Found) (176 bytes of TTLV)
-ERROR kmipkit::client: conn=1 call=3 call failed (server error, SERVER): KMIP server: Get refused — Item Not Found: "no object with id 42"; hint: no object has that identifier for this client: ...
+DEBUG kmipkit::client: conn=1 call=3 response after 226.454us: Get: Operation Failed (Item Not Found) (176 bytes of TTLV)
+ERROR kmipkit::client: conn=1 call=3 call failed (server error, SERVER): KMIP server: Get refused (Item Not Found): "no object with id 42"; hint: no object has that identifier for this client: ...
 ```
 
-(The C library, and every language through it, writes a time in UTC
-before each line it writes to the standard error or a file:
+(The C library, every language through it, and the programs below write a
+time in UTC before each line that goes to the standard error or a file:
 `2026-12-10T21:21:54.361Z ERROR kmipkit::client: conn=1 call=3 ...`.)
 
 **Turning them on.** From the program, or without touching it:
@@ -329,10 +328,11 @@ before each line it writes to the standard error or a file:
 | Java | `Kmip.enableLogging(System.Logger.Level.DEBUG)`: to the `System.Logger` named `io.github.kmipkit`. | `KMIPKIT_LOG=debug`, or `-Dkmipkit.log=debug`; `KMIPKIT_LOG_FILE`. |
 | Python | `kmipkit.enable_logging(logging.DEBUG)`: to the logger `kmipkit` and its children (`kmipkit.client`...). | `KMIPKIT_LOG=debug`; `KMIPKIT_LOG_FILE`. |
 | Go | `kmipkit.EnableLogging(slog.LevelDebug, logger)`: to a `*slog.Logger`. | `KMIPKIT_LOG=debug`; `KMIPKIT_LOG_FILE`. |
+| The programs [`kmipkit-probe`](probe.md) and [`kmipkit-verify`](../verifications/rust/README.md) | | `KMIPKIT_LOG=debug`; `KMIPKIT_LOG_FILE`. |
 
 `KMIPKIT_LOG` takes `off`, `error`, `warn`, `info`, `debug` or `trace`,
 in any case. The native library reads it, and `KMIPKIT_LOG_FILE`, once,
-when it is first used, and writes to the standard error or appends to the
+when it is first used (the two programs, when they start), and writes to the standard error or appends to the
 file, which it creates readable by its owner only. A value that is not a
 level leaves the logs off and says so in one line on the standard error.
 **What the program sets wins** over the environment.

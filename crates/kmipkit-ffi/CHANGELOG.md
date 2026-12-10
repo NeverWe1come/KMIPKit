@@ -44,13 +44,15 @@ says so, and the heading of the release gives the new number.
 
 - The text of every error (`kmip_error_message`), which starts with where
   it comes from, `KMIP server: ` or `KMIPKit: `, and is a sentence for a
-  person: `KMIP server: Get refused — Item Not Found: "no object 42"`,
+  person: `KMIP server: Get refused (Item Not Found): "no object 42"`,
   `KMIPKit: could not connect to kms.example.com:5696 (connection
   refused)`. OpenSSL's errors and the system's are in `kmip_error_detail`.
   A program that looks for words in a message has to change: decide by the
   status and `kmip_error_result_reason`, which are the same as before. The
   [changelog of the crate](../kmipkit/CHANGELOG.md) has the messages before
   and after.
+- The library's own words are ASCII everywhere: a duration in a trace's
+  text or a message is written `226.454us`, where it was `226.454µs`.
 
 ## [0.2.0] - 2026-12-10
 

@@ -105,9 +105,6 @@ class ExamplesTest {
         List<String> command = new ArrayList<>();
         command.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
         command.add("--enable-native-access=ALL-UNNAMED");
-        // Read back as UTF-8, whatever the code page of the system is (the
-        // dash of a refusal's message is not in all of them).
-        command.add("-Dstdout.encoding=UTF-8");
         String library = System.getProperty(Library.PROPERTY);
         if (library != null) {
             command.add("-D" + Library.PROPERTY + "=" + library);

@@ -41,9 +41,8 @@ use openssl::x509::store::{X509Store, X509StoreBuilder};
 use openssl::x509::{X509, X509VerifyResult};
 use zeroize::Zeroizing;
 
-use super::{Encoding, Error, Received, Responder, Transport};
+use super::{Encoding, Error, Received, Responder, Transport, lines};
 use crate::codec::Naming;
-use crate::logging::{self, log_line};
 use crate::ttlv::Limits;
 
 /// The port KMIP servers listen on.
@@ -355,6 +354,11 @@ impl TlsConfig {
     /// Opens a TCP connection to `host:port` and completes the TLS
     /// handshake on it.
     pub(super) fn open(&self, host: &str, port: u16) -> Result<SslStream<Socket>, Error> {
+        self.open_once(host, port)
+            .inspect_err(|error| lines::not_opened(host, port, error))
+    }
+
+    fn open_once(&self, host: &str, port: u16) -> Result<SslStream<Socket>, Error> {
         check_host(host)?;
         let connector = self.connector()?;
         let tcp = connect_tcp(host, port, self.time_to_connect())?;
@@ -364,27 +368,18 @@ impl TlsConfig {
         let mut settings = connector.configure().map_err(|e| refused_settings(&e))?;
         settings.set_verify_hostname(self.verify);
         let name = self.peer_name(host);
-        log_line!(
-            trace,
-            logging::TRANSPORT,
-            "TCP connection to {host}:{port} open; TLS handshake with server name {name}, \
-             certificate checked: {}",
-            self.verify
-        );
+        lines::handshaking(host, port, name, self.verify);
         let stream = settings
             .connect(name, Socket::new(tcp))
             .map_err(|e| Error::Handshake(handshake_failure(&e)))?;
-        log_line!(
-            debug,
-            logging::TRANSPORT,
-            "TLS handshake with {host}:{port} done: {}, {}",
-            stream.ssl().version_str(),
-            stream
-                .ssl()
-                .current_cipher()
-                .map_or("no cipher suite", |cipher| cipher.name())
-        );
+        lines::handshaken(host, port, stream.ssl());
         Ok(stream)
+    }
+
+    /// Logs that the TLS handshake of such a session starts.
+    #[cfg(feature = "tokio")]
+    pub(super) fn log_handshaking(&self, host: &str, port: u16) {
+        lines::handshaking(host, port, self.peer_name(host), self.verify);
     }
 
     /// The TLS session of a connection to `host` that is not open yet, with
@@ -1163,22 +1158,10 @@ impl TlsTransport {
             .set_deadline(deadline(self.exchange_timeout))?;
         self.stream.write_all(&request)?;
         self.stream.flush()?;
-        log_line!(
-            trace,
-            logging::TRANSPORT,
-            "wrote {} bytes of {} over TLS",
-            request.len(),
-            self.encoding.name()
-        );
+        lines::wrote(request.len(), self.encoding);
         let response = self.encoding.read_from(&mut self.stream, &self.limits)?;
         self.stream.get_mut().set_deadline(None)?;
-        log_line!(
-            trace,
-            logging::TRANSPORT,
-            "read {} bytes of {} over TLS",
-            response.len(),
-            self.encoding.name()
-        );
+        lines::read(response.len(), self.encoding);
         self.encoding
             .read_keeping_text(response, &self.limits, names)
     }

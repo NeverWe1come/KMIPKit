@@ -140,14 +140,14 @@ RequestMessage
     RequestPayload
       UniqueIdentifier: there is no such object
 
-kmip: response after 239.678µs
+kmip: response after 239.678us
 ResponseMessage
   ...
     ResultStatus: OperationFailed
     ResultReason: ItemNotFound
     ResultMessage: no object there is no such object
 
-kmip: failed: KMIP server: Get refused — Item Not Found: "no object there is no such object"
+kmip: failed: KMIP server: Get refused (Item Not Found): "no object there is no such object"
 kmip: hint: no object has that identifier for this client: `Client.Locate` finds objects by name or other attributes.
 ```
 

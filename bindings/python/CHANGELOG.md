@@ -42,7 +42,7 @@ of the package (docs/releases.md).
 
 - The text of every error. A message starts with where it comes from,
   `KMIP server: ` or `KMIPKit: `, and is a sentence for a person: `KMIP
-  server: Get refused — Item Not Found: "no object with id 42"`, `KMIPKit:
+  server: Get refused (Item Not Found): "no object with id 42"`, `KMIPKit:
   could not connect to kms.example.com:5696 (connection refused)`.
   OpenSSL's errors and the system's are in `detail`. `str(error)` is the
   message and the hint, without the kind in front or the reason behind
@@ -51,6 +51,9 @@ of the package (docs/releases.md).
   `result_reason`, which are the same as before.
 - `kmipkit.errors.in_python(text)` takes only the text: what the server
   wrote is no longer passed through it.
+- The library's own words are ASCII everywhere, so that any console shows
+  them: a duration in a trace's text or a message is written `226.454us`,
+  where it was `226.454µs`.
 
 ## [0.2.0] - 2026-12-10
 

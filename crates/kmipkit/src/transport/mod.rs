@@ -25,6 +25,7 @@
 pub mod aio;
 mod encoding;
 pub mod https;
+mod lines;
 pub mod listener;
 pub mod tls;
 mod unread;

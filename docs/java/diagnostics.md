@@ -35,7 +35,7 @@ try {
 
 <!-- error: no-such-object -->
 ```text
-error: KMIP server: Get refused — Item Not Found: "no object there is no such object"
+error: KMIP server: Get refused (Item Not Found): "no object there is no such object"
 hint: no object has that identifier for this client: `Client.locate` finds objects by name or other attributes.
 ```
 
@@ -125,14 +125,14 @@ RequestMessage
     RequestPayload
       UniqueIdentifier: there is no such object
 
-kmip: response after 373.664µs
+kmip: response after 373.664us
 ResponseMessage
   ...
     ResultStatus: OperationFailed
     ResultReason: ItemNotFound
     ResultMessage: no object there is no such object
 
-kmip: failed: KMIP server: Get refused — Item Not Found: "no object there is no such object"
+kmip: failed: KMIP server: Get refused (Item Not Found): "no object there is no such object"
 kmip: hint: no object has that identifier for this client: `Client.locate` finds objects by name or other attributes.
 ```
 

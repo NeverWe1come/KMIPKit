@@ -140,8 +140,19 @@ impl fmt::Display for Limit {
         match self.0 {
             None => f.write_str("the default"),
             Some(None) => f.write_str("none"),
-            Some(Some(limit)) => write!(f, "{limit:?}"),
+            Some(Some(limit)) => Time(limit).fmt(f),
         }
+    }
+}
+
+/// How long something took or may take, as `{:?}` writes it but in ASCII:
+/// `226.454us`, where Rust writes the Greek letter. The library's own texts
+/// are ASCII, so that any console shows them (`cargo xtask check`).
+pub(crate) struct Time(pub(crate) std::time::Duration);
+
+impl fmt::Display for Time {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&format!("{:?}", self.0).replace('\u{b5}', "u"))
     }
 }
 
@@ -219,6 +230,18 @@ impl Drop for Scope {
             CURRENT.with(|current| current.set(before));
         }
     }
+}
+
+/// `future`, whose lines are about `ids` on whichever thread each step of
+/// it runs: what a [`Scope`] is for a call that blocks.
+#[cfg(feature = "tokio")]
+pub(crate) async fn scoped<F: Future>(ids: Ids, future: F) -> F::Output {
+    let mut future = std::pin::pin!(future);
+    std::future::poll_fn(move |context| {
+        let _scope = Scope::enter(ids);
+        future.as_mut().poll(context)
+    })
+    .await
 }
 
 /// The numbers of a client: its connection, and its calls one after
@@ -310,6 +333,19 @@ mod tests {
         }
         for wrong in ["", "5", "verbose", "kmipkit=debug"] {
             assert_eq!(parse_level(wrong), None, "{wrong:?}");
+        }
+    }
+
+    #[test]
+    fn a_time_is_written_in_ascii() {
+        for (nanoseconds, text) in [
+            (226_454, "226.454us"),
+            (12, "12ns"),
+            (2_500_000, "2.5ms"),
+            (3_000_000_000, "3s"),
+        ] {
+            let time = std::time::Duration::from_nanos(nanoseconds);
+            assert_eq!(Time(time).to_string(), text);
         }
     }
 

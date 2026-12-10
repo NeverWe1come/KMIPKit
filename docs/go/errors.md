@@ -100,7 +100,7 @@ in it: a program that logs it writes `failure.Kind` too.
 
 <!-- go-error: not-found-object -->
 ```text
-error: KMIP server: Get refused — Item Not Found: "no object nothing"
+error: KMIP server: Get refused (Item Not Found): "no object nothing"
 hint: no object has that identifier for this client: `Client.Locate` finds objects by name or other attributes.
 ```
 
@@ -164,7 +164,7 @@ decide by the reason. An operation the server does not have reads:
 
 <!-- go-error: not-supported -->
 ```text
-error: KMIP server: Check refused — Operation Not Supported: "Check is not supported"
+error: KMIP server: Check refused (Operation Not Supported): "Check is not supported"
 hint: the server does not offer what the request asks. `Client.Query` with `QueryFunctionQueryOperations` lists the operations it has; if Query is what it refused, its documentation is where to look.
 ```
 

@@ -273,7 +273,7 @@ fn responses_that_do_not_answer_the_request_are_errors() {
     // how it wrote the request, nor its operation.
     assert_eq!(
         refused.to_string(),
-        "KMIP server: request refused \u{2014} Permission Denied"
+        "KMIP server: request refused (Permission Denied)"
     );
     assert!(refused.is_server());
 }

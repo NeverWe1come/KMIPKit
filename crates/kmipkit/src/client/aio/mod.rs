@@ -307,8 +307,10 @@ impl Client {
     ) -> Result<(ResponseMessage, RawMessages), Error> {
         let outgoing = self.core.outgoing(message)?;
         let naming = self.core.naming_for(settings);
-        let received = self
-            .carry(&outgoing.bytes, outgoing.repeatable, naming.as_ref())
+        // What the transport logs is about this call.
+        let ids = self.core.scope().0;
+        let carrying = self.carry(&outgoing.bytes, outgoing.repeatable, naming.as_ref());
+        let received = logging::scoped(ids, carrying)
             .await
             .map_err(|error| self.core.lifted(error, settings))?;
         self.core.incoming(received, outgoing.started, settings)
@@ -496,8 +498,7 @@ impl ClientBuilder {
             let _scope = logging::Scope::enter(ids);
             self.log_connecting();
         }
-        let transport = self
-            .open_async()
+        let transport = logging::scoped(ids, self.open_async())
             .await
             .map_err(Error::from)
             .inspect_err(|error| self.log_not_connected(ids, error))?;

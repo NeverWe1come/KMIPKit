@@ -60,7 +60,8 @@ impl fmt::Display for Event {
         match self {
             Event::Request { message } => write!(f, "kmip: request\n{message}"),
             Event::Response { message, elapsed } => {
-                write!(f, "kmip: response after {elapsed:?}\n{message}")
+                let elapsed = crate::logging::Time(*elapsed);
+                write!(f, "kmip: response after {elapsed}\n{message}")
             }
             Event::Reconnecting { host, port } => {
                 write!(

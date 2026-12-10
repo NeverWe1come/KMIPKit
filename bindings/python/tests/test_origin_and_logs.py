@@ -110,7 +110,7 @@ def test_two_excepts_tell_the_origins_apart(servers: Servers) -> None:
             assert refused.origin is Origin.SERVER
             assert refused.result_reason == ResultReason.ITEM_NOT_FOUND
             assert refused.message == (
-                'KMIP server: Get refused — Item Not Found: "no object no-such-object"'
+                'KMIP server: Get refused (Item Not Found): "no object no-such-object"'
             )
             assert str(refused) == f"{refused.message}\nhint: {refused.hint}"
             copy = pickle.loads(pickle.dumps(refused))

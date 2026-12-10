@@ -55,7 +55,7 @@ func TestTheServersErrorsAndTheLibrarys(t *testing.T) {
 	var refusal *kmipkit.Error
 	expect(t, errors.As(err, &refusal), "an *Error")
 	// What the server wrote is left as it is; the hint has the names of Go.
-	expect(t, err.Error() == "KMIP server: Get refused \u2014 Item Not Found: \"no object `kmip_locate`\"", err.Error())
+	expect(t, err.Error() == "KMIP server: Get refused (Item Not Found): \"no object `kmip_locate`\"", err.Error())
 	expect(t, strings.Contains(refusal.Hint, "`Client.Locate`"), refusal.Hint)
 	expect(t, refusal.Detail() == "", refusal.Detail())
 

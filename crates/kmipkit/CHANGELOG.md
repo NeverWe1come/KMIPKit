@@ -41,7 +41,7 @@ then made by the release workflow ([docs/releases.md](../../docs/releases.md)).
   program that looks for words in it has to change: decide by the kind and
   the result reason. Before and after:
   - `the server answered Operation Failed (Item Not Found): no object 42` →
-    `KMIP server: Get refused — Item Not Found: "no object 42"`;
+    `KMIP server: Get refused (Item Not Found): "no object 42"`;
   - `connection failed: Connection refused (os error 111)` →
     `KMIPKit: could not connect to kms.example.com:5696 (connection
     refused)`;
@@ -58,6 +58,9 @@ then made by the release workflow ([docs/releases.md](../../docs/releases.md)).
   OpenSSL's errors and the system's, with their numbers, are in
   `Error::detail()`. A `transport::Error` on its own says the same
   sentence, without the prefix and followed by its detail.
+- The library's own words are ASCII everywhere, so that any console shows
+  them: a duration in a trace's text or a message is written `226.454us`,
+  where it was `226.454µs`.
 - The hints that said a profile can be written for a server the library has
   none for now name the program that writes it, `kmipkit-probe`
   ([docs/probe.md](../../docs/probe.md)).

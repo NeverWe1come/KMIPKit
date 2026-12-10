@@ -177,7 +177,7 @@ def normalized(text: str) -> str:
     """What differs from one run to the next made the same: a duration, and
     every number of four digits or more (a port, a process). OpenSSL's
     source file and line are not in the library's messages."""
-    text = re.sub(r"after [\d.]+\s*[µnm]?s\b", "after #", text)
+    text = re.sub(r"after [\d.]+\s*[unm]?s\b", "after #", text)
     text = re.sub(r"conn=\d+ call=\d+", "conn=# call=#", text)
     text = re.sub(r"conn=\d+", "conn=#", text)
     text = re.sub(r"\d{4,}", "#", text)

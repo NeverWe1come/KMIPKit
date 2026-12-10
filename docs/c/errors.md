@@ -100,7 +100,7 @@ handling it wants to know is which:
   asynchronously) and `KMIP_STATUS_NOT_PERFORMED` (it skipped it in a
   batch). The message starts with `KMIP server: ` and names the
   operation, the reason and the server's own words:
-  `KMIP server: Get refused — Item Not Found: "no object with id 42"`.
+  `KMIP server: Get refused (Item Not Found): "no object with id 42"`.
 - **The library** (`KMIP_ORIGIN_LIBRARY`): there is no KMIP answer to act
   on. Every other status: its own refusal of a request, a setting, the
   network, TLS, a timeout, an answer that is not valid KMIP, the pool, a
@@ -212,7 +212,7 @@ Four failures, as that function prints them. A server that refuses:
 <!-- c-output: guide#errors-server -->
 ```text
 status: SERVER
-message: KMIP server: Get refused — Item Not Found: "no object no-such-object"
+message: KMIP server: Get refused (Item Not Found): "no object no-such-object"
 result reason: Item Not Found
 hint: no object has that identifier for this client: `kmip_locate` finds objects by name or other attributes.
 nothing was sent: false

@@ -41,13 +41,16 @@ its shared library: the notes of each release say which release of
 
 - The text of every error. `Message` starts with where the error comes
   from, `KMIP server: ` or `KMIPKit: `, and is a sentence for a person:
-  `KMIP server: Get refused — Item Not Found: "no object with id 42"`,
+  `KMIP server: Get refused (Item Not Found): "no object with id 42"`,
   `KMIPKit: could not connect to kms.example.com:5696 (connection
   refused)`. OpenSSL's errors and the system's are in `Detail()`.
   `Error()` is that message, without `kmipkit: ` and the kind in front
   (`kmipkit: SERVER: ...`). A program that looks for words in an error has
   to change: decide by `Kind` and `ResultReason`, which are the same as
   before.
+- The library's own words are ASCII everywhere, so that any console shows
+  them: a duration in a trace's text or a message is written `226.454us`,
+  where it was `226.454µs`.
 
 ## [0.2.0] - 2026-12-10
 

@@ -33,7 +33,7 @@ use super::https::{
     is_interim, request_head, status, text_line, too_large,
 };
 use super::tls::{TlsConfig, with_verification};
-use super::{Encoding, Error, Received};
+use super::{Encoding, Error, Received, lines};
 use crate::codec::Naming;
 use crate::ttlv::{self, Limits};
 
@@ -189,11 +189,22 @@ async fn connect_tcp_once(
 /// Opens a TCP connection to `host:port` and completes the TLS handshake
 /// on it.
 async fn open(host: &str, port: u16, config: &TlsConfig) -> Result<SslStream<TcpStream>, Error> {
+    open_once(host, port, config)
+        .await
+        .inspect_err(|error| lines::not_opened(host, port, error))
+}
+
+async fn open_once(
+    host: &str,
+    port: u16,
+    config: &TlsConfig,
+) -> Result<SslStream<TcpStream>, Error> {
     let session = config.session(host)?;
     let timeout = config.time_allowed();
     let tcp = connect_tcp(host, port, config.time_to_connect()).await?;
     tcp.set_nodelay(true)?;
     let mut stream = SslStream::new(session, tcp).map_err(|e| super::tls::refused_settings(&e))?;
+    config.log_handshaking(host, port);
     let handshake = Pin::new(&mut stream).connect();
     let done = match timeout {
         None => handshake.await,
@@ -203,6 +214,7 @@ async fn open(host: &str, port: u16, config: &TlsConfig) -> Result<SslStream<Tcp
         },
     };
     done.map_err(|e| Error::Handshake(with_verification(&e, stream.ssl().verify_result())))?;
+    lines::handshaken(host, port, stream.ssl());
     Ok(stream)
 }
 
@@ -322,9 +334,11 @@ impl AsyncTlsTransport {
             (&mut self.stream, self.encoding, &self.limits, self.timeout);
         let response = before(deadline(self.exchange_timeout), async {
             write(stream, &[&request], timeout).await?;
+            lines::wrote(request.len(), encoding);
             read_message(stream, encoding, limits, timeout).await
         })
         .await?;
+        lines::read(response.len(), self.encoding);
         self.encoding
             .read_keeping_text(response, &self.limits, names)
     }
@@ -431,9 +445,11 @@ impl AsyncHttpsTransport {
         // closed.
         let response = before(deadline(self.config.time_for_exchange()), async {
             write(&mut stream, &[head.as_bytes(), &body], timeout).await?;
+            lines::posted(&self.path, body.len(), self.encoding);
             read_response(&mut stream, &limits, timeout).await
         })
         .await?;
+        lines::answered(&response);
         let keep_alive = response.keep_alive;
         // After an answer that is not a message the connection is closed.
         let message = response.message();

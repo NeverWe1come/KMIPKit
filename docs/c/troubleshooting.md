@@ -310,7 +310,7 @@ to 3.0 and 2.0:
 <!-- c-output: guide#trouble-versions -->
 ```text
 status: SERVER
-message: KMIP server: Discover Versions refused — Invalid Message: "cannot read the request"
+message: KMIP server: Discover Versions refused (Invalid Message): "cannot read the request"
 result reason: Invalid Message
 nothing was sent: false
 ```

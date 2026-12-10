@@ -433,13 +433,13 @@ answer *Discover Versions* is given one version, which asks nothing:
 
 <!-- error: not-supported -->
 ```text
-error: KMIP server: Check refused — Operation Not Supported: "Check is not supported"
+error: KMIP server: Check refused (Operation Not Supported): "Check is not supported"
 hint: the server does not offer what the request asks. `Client.query` with `QueryFunction.QUERY_OPERATIONS` lists the operations it has; if Query is what it refused, its documentation is where to look.
 ```
 
 <!-- error: not-found-object -->
 ```text
-error: KMIP server: Get refused — Item Not Found: "no object nothing"
+error: KMIP server: Get refused (Item Not Found): "no object nothing"
 hint: no object has that identifier for this client: `Client.locate` finds objects by name or other attributes.
 ```
 
@@ -545,7 +545,7 @@ the reason is the server's own words, left out here):
 
 <!-- error-hint: mask-form -->
 ```text
-error: KMIP server: Create refused — General Failure: "..."
+error: KMIP server: Create refused (General Failure): "..."
 hint: the server may not read masks written with the names of their bits: `ClientOptions.maskNames(MaskNames.NUMBER)` or `Call.maskNames(MaskNames.NUMBER)` writes their numbers instead, which is KMIP too. If the server is a product this library has a profile for, its profile (`ClientOptions.profile(Profile.find(product, version))`) sets everything it needs: `Profile.find("Cosmian KMS", "5.30.0")`. `Client.detectProfile()` asks the server which product it is and names the profile there is for it, built in or loaded; if there is none, the command kmipkit-probe measures what the server needs and writes its profile, to be loaded (docs/probe.md).
 ```
 

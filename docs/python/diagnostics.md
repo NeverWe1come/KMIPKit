@@ -118,7 +118,7 @@ RequestMessage
     RequestPayload
       UniqueIdentifier: no-such-key
 
-DEBUG kms kmip: response after 236.726µs
+DEBUG kms kmip: response after 236.726us
 ResponseMessage
   ResponseHeader
     ProtocolVersion
@@ -132,7 +132,7 @@ ResponseMessage
     ResultReason: ItemNotFound
     ResultMessage: no object no-such-key
 
-WARNING kms kmip: failed: KMIP server: Get refused — Item Not Found: "no object no-such-key"
+WARNING kms kmip: failed: KMIP server: Get refused (Item Not Found): "no object no-such-key"
 kmip: hint: no object has that identifier for this client: `Client.locate` finds objects by name or other attributes.
 ```
 
@@ -201,7 +201,7 @@ kmipkit.disable_logging()
 ```text
 INFO kmipkit.ffi conn=- call=- logs at info, set by the program, to the program's function
 INFO kmipkit.client conn=36 call=- connected to localhost:35975 over TLS in TTLV, KMIP 2.1
-ERROR kmipkit.client conn=36 call=3 call failed (server error, SERVER): KMIP server: Get refused — Item Not Found: "no object no-such-key"; hint: no object has that identifier for this client: `Client.locate` finds objects by name or other attributes.
+ERROR kmipkit.client conn=36 call=3 call failed (server error, SERVER): KMIP server: Get refused (Item Not Found): "no object no-such-key"; hint: no object has that identifier for this client: `Client.locate` finds objects by name or other attributes.
 INFO kmipkit.client conn=36 call=- connection closed
 ```
 

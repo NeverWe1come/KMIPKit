@@ -44,13 +44,16 @@ native library alone is a release of the C library, not of the jar.
 
 - The text of every error. `getMessage()` starts with where the error comes
   from, `KMIP server: ` or `KMIPKit: `, and is a sentence for a person:
-  `KMIP server: Get refused — Item Not Found: "no object with id 42"`,
+  `KMIP server: Get refused (Item Not Found): "no object with id 42"`,
   `KMIPKit: could not connect to kms.example.com:5696 (connection
   refused)`. OpenSSL's errors and the system's are in `detail()`. A program
   that looks for words in a message has to change: decide by the class,
   `kind()` and `resultReason()`, which are the same as before.
 - `toString()` starts with the class of the exception:
   `KmipServerException[SERVER]: ...`, where it was `KmipException[SERVER]`.
+- The library's own words are ASCII everywhere, so that any console shows
+  them: a duration in a trace's text or a message is written `226.454us`,
+  where it was `226.454µs`.
 
 ## [0.2.0] - 2026-12-10
 

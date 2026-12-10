@@ -18,6 +18,7 @@ use kmipkit::protocol::attributes::RevocationReason;
 use kmipkit::protocol::credential::Credential;
 use kmipkit::protocol::objects::{KeyBlock, ManagedObject};
 use kmipkit::spec::{CryptographicAlgorithm, CryptographicUsageMask, RevocationReasonCode};
+use kmipkit::transport::tls::TlsTransport;
 use kmipkit::{Client, Origin};
 use log::{Level, Log, Metadata, Record};
 
@@ -97,6 +98,42 @@ fn lifecycle(port: u16, certificates: &Certificates) {
     client.retire(&id, reason).send().unwrap();
 }
 
+/// The steps of a connection and of one call, from the asynchronous client:
+/// the same lines, about the same connection and call, as the other's.
+#[cfg(feature = "tokio")]
+fn the_asynchronous_client_logs_the_same(port: u16, certificates: &Certificates) {
+    tokio::runtime::Runtime::new().unwrap().block_on(async {
+        let mut client = Client::builder("localhost")
+            .port(port)
+            .tls(certificates.config())
+            .version(kmipkit::Version::V2_1)
+            .connect_async()
+            .await
+            .unwrap();
+        client.get("no-such-object").send().await.unwrap_err();
+    });
+    let lines = CAPTURE.lines.lock().unwrap().clone();
+    let of_the_transport: Vec<(&str, &str)> = lines
+        .iter()
+        .filter(|line| line.1 == logging::TRANSPORT)
+        .map(|line| {
+            let (ids, text) = line.2.split_at(line.2.find(" call=").unwrap());
+            assert!(ids.starts_with("conn=") && ids != "conn=-", "{line:?}");
+            text[" call=".len()..].split_once(' ').unwrap()
+        })
+        .collect();
+    let expected = [
+        ("-", "TCP connection to localhost:"),
+        ("-", "TLS handshake with localhost:"),
+        ("1", "wrote "),
+        ("1", "read "),
+    ];
+    assert_eq!(of_the_transport.len(), expected.len(), "{lines:#?}");
+    for ((call, text), (about, start)) in of_the_transport.iter().zip(expected) {
+        assert!(*call == about && text.starts_with(start), "{call} {text}");
+    }
+}
+
 /// The forms a secret could take in a line: as text, in hexadecimal and in
 /// Base64.
 fn forms(secret: &[u8]) -> Vec<String> {
@@ -174,6 +211,8 @@ fn logs_are_off_until_turned_on_and_never_carry_a_secret() {
     for (_, target, text) in &lines {
         assert!(logging::TARGETS.contains(&target.as_str()), "{target}");
         assert!(text.starts_with("conn="), "{text}");
+        // The server's words are ASCII here, so anything else is ours.
+        assert!(text.is_ascii(), "{text}");
     }
     let call = lines
         .iter()
@@ -202,6 +241,24 @@ fn logs_are_off_until_turned_on_and_never_carry_a_secret() {
             }
         }
     }
+
+    #[cfg(feature = "tokio")]
+    {
+        CAPTURE.lines.lock().unwrap().clear();
+        the_asynchronous_client_logs_the_same(server.port, &certificates);
+    }
+
+    // A transport used on its own says why it was not opened.
+    CAPTURE.lines.lock().unwrap().clear();
+    let refused = TlsTransport::connect("127.0.0.1", 1, &certificates.config());
+    assert!(refused.is_err());
+    let lines = CAPTURE.lines.lock().unwrap().clone();
+    assert!(
+        lines.iter().any(|line| line
+            .2
+            .contains("no connection to 127.0.0.1:1: could not connect")),
+        "{lines:#?}"
+    );
 
     // Levels filter: at `info`, nothing more detailed.
     CAPTURE.lines.lock().unwrap().clear();

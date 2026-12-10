@@ -285,12 +285,12 @@ if client.version() >= Version::V3_0 {
 ## The server refuses
 
 ```text
-error: KMIP server: Check refused — Operation Not Supported: "Check is not supported"
+error: KMIP server: Check refused (Operation Not Supported): "Check is not supported"
 hint: the server does not offer what the request asks. `client.query([QueryFunction::QueryOperations])` lists the operations it has; if Query is what it refused, its documentation is where to look.
 ```
 
 ```text
-error: KMIP server: Get refused — Item Not Found: "no object nothing"
+error: KMIP server: Get refused (Item Not Found): "no object nothing"
 hint: no object has that identifier for this client: `client.locate()` finds objects by name or other attributes.
 ```
 

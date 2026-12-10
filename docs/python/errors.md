@@ -41,7 +41,7 @@ except KmipLibraryError as error:
 
 <!-- python-output: guide#origin -->
 ```text
-refused: KMIP server: Get refused — Item Not Found: "no object no-such-key"
+refused: KMIP server: Get refused (Item Not Found): "no object no-such-key"
 ```
 
 - **`KmipServerError`**: the server answered in KMIP, and its answer is
@@ -105,7 +105,7 @@ except ServerError as refused:
 
 <!-- python-output: guide#server-error -->
 ```text
-KMIP server: Get refused — Item Not Found: "no object no-such-key"
+KMIP server: Get refused (Item Not Found): "no object no-such-key"
 hint: no object has that identifier for this client: `Client.locate` finds objects by name or other attributes.
 SERVER True
 no object no-such-key
@@ -325,7 +325,7 @@ An error nobody catches ends the program with its type, `str` and hint:
 
 <!-- python-output: guide#traceback -->
 ```text
-kmipkit.errors.ServerError: KMIP server: Get refused — Item Not Found: "no object no-such-key"
+kmipkit.errors.ServerError: KMIP server: Get refused (Item Not Found): "no object no-such-key"
 hint: no object has that identifier for this client: `Client.locate` finds objects by name or other attributes.
 ```
 

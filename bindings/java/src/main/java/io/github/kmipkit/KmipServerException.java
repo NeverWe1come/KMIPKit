@@ -10,7 +10,7 @@ import java.lang.foreign.MemorySegment;
  * poll), or skipped it in a batch ({@link ErrorKind#NOT_PERFORMED}). Its
  * message starts with {@code KMIP server: } and names the operation, the
  * reason and the server's own words:
- * {@code KMIP server: Get refused — Item Not Found: "no object with id 42"}.
+ * {@code KMIP server: Get refused (Item Not Found): "no object with id 42"}.
  */
 public class KmipServerException extends KmipException {
     private static final long serialVersionUID = 1L;

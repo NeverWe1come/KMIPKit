@@ -315,7 +315,7 @@ and no *Sign*:
 
 <!-- python-output: guide#not-supported -->
 ```text
-KMIP server: Sign refused — Operation Not Supported: "Sign is not supported"
+KMIP server: Sign refused (Operation Not Supported): "Sign is not supported"
 hint: the server does not offer what the request asks. `Client.query` with `QueryFunction.QUERY_OPERATIONS` lists the operations it has; if Query is what it refused, its documentation is where to look.
 ```
 
@@ -323,7 +323,7 @@ An identifier the server does not know:
 
 <!-- python-output: guide#item-not-found -->
 ```text
-KMIP server: Get refused — Item Not Found: "no object nothing"
+KMIP server: Get refused (Item Not Found): "no object nothing"
 hint: no object has that identifier for this client: `Client.locate` finds objects by name or other attributes.
 ```
 

@@ -111,7 +111,7 @@ class OriginAndLogsTest {
                 assertFalse(refused.isLibrary());
                 assertEquals(ResultReason.ITEM_NOT_FOUND, refused.resultReason());
                 assertEquals(
-                    "KMIP server: Get refused — Item Not Found: \"no object no-such-object\"",
+                    "KMIP server: Get refused (Item Not Found): \"no object no-such-object\"",
                     refused.getMessage());
             } catch (KmipLibraryException failed) {
                 throw new AssertionError("not the library's", failed);

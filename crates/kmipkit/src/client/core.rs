@@ -302,8 +302,8 @@ impl Core {
             debug,
             logging::CLIENT,
             ids,
-            "response after {:?}: {} ({} bytes of TTLV{})",
-            started.elapsed(),
+            "response after {}: {} ({} bytes of TTLV{})",
+            logging::Time(started.elapsed()),
             Results(&response),
             ttlv.len(),
             match &text {

@@ -317,7 +317,7 @@ impl fmt::Display for Error {
                     other => write!(f, "answered with {other}")?,
                 }
                 if let Some(reason) = reason {
-                    write!(f, " \u{2014} {reason}")?;
+                    write!(f, " ({reason})")?;
                 }
                 match message {
                     Some(message) => {
@@ -354,7 +354,11 @@ impl fmt::Display for Error {
                 "the request cannot be sent: {what} does not exist in {product} {version}"
             ),
             Error::PoolTimeout { waited } => {
-                write!(f, "no connection of the pool was free after {waited:?}")
+                write!(
+                    f,
+                    "no connection of the pool was free after {}",
+                    logging::Time(*waited)
+                )
             }
             Error::NoCommonVersion { server } if server.is_empty() => {
                 f.write_str("the server offers no KMIP version this client speaks")
@@ -1072,7 +1076,10 @@ impl Retry {
         match (self.attempts, self.delay) {
             (0, _) => "never".to_string(),
             (attempts, Duration::ZERO) => format!("up to {attempts} time(s), at once"),
-            (attempts, delay) => format!("up to {attempts} time(s), after {delay:?} at first"),
+            (attempts, delay) => format!(
+                "up to {attempts} time(s), after {} at first",
+                logging::Time(delay)
+            ),
         }
     }
 
@@ -2632,11 +2639,11 @@ mod tests {
                 Some("no object with id 42")
             )
             .to_string(),
-            "KMIP server: Get refused \u{2014} Item Not Found: \"no object with id 42\""
+            "KMIP server: Get refused (Item Not Found): \"no object with id 42\""
         );
         assert_eq!(
             refused(Some(ResultReason::PermissionDenied), None).to_string(),
-            "KMIP server: Get refused \u{2014} Permission Denied"
+            "KMIP server: Get refused (Permission Denied)"
         );
         assert_eq!(
             refused(None, None).to_string(),

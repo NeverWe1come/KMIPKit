@@ -143,8 +143,9 @@ impl Pool {
                         warn,
                         logging::POOL,
                         Ids::NONE,
-                        "pool={} had no free connection after {wait:?}",
-                        self.shared.id
+                        "pool={} had no free connection after {}",
+                        self.shared.id,
+                        logging::Time(wait)
                     );
                     return Err(Error::PoolTimeout { waited: wait });
                 }

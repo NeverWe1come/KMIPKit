@@ -445,7 +445,7 @@ says which setting writes the other form and which profiles the library
 has:
 
 ```text
-error: KMIP server: Create refused — Invalid Message: "..."
+error: KMIP server: Create refused (Invalid Message): "..."
 hint: if this connection uses JSON or XML, the server may not read masks written with the names of their bits: `Options.MaskNames` or `CallOptions.MaskNames` set to `MaskNamesNumber` writes their numbers instead, which is KMIP too. If the server is a product this library has a profile for, its profile (`Options.Profile`) sets everything it needs: `FindProfile("Cosmian KMS", "5.30.0")`. `Client.DetectProfile` asks the server which product it is and names the profile there is for it, built in or loaded; if there is none, the command kmipkit-probe measures what the server needs and writes its profile, to be loaded (docs/probe.md).
 ```
 
@@ -463,7 +463,7 @@ A request refused as malformed on a connection in JSON or XML without a
 profile, when nothing more precise is known, has a hint that says so:
 
 ```text
-error: KMIP server: Create refused — Invalid Message: "..."
+error: KMIP server: Create refused (Invalid Message): "..."
 hint: the server refused the request as it was written in JSON. Servers differ in the forms of JSON they read where KMIP allows two, and this connection has no profile: `Client.DetectProfile` asks the server which product it is and names the profile there is for it, built in or loaded; if there is none, the command kmipkit-probe measures what the server needs and writes its profile, to be loaded (docs/probe.md).
 ```
 A version the profile was not prepared for is refused when the profile is

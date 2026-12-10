@@ -999,7 +999,7 @@ def test_what_the_server_wrote_is_not_renamed(servers: Servers) -> None:
     ):
         client.get("`kmip_locate`")
     assert refused.value.message == (
-        'KMIP server: Get refused \u2014 Item Not Found: "no object `kmip_locate`"'
+        'KMIP server: Get refused (Item Not Found): "no object `kmip_locate`"'
     )
     assert "`Client.locate`" in (refused.value.hint or "")
     text = "kmip: request\nRequestMessage\n  Name: kmip_locate\nkmip: hint: `kmip_locate`"

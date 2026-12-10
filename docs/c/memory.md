@@ -159,7 +159,7 @@ kmip_response_free(&response); /* nothing was written to it: nothing to free */
 
 <!-- c-output: guide#memory-error -->
 ```text
-SERVER: KMIP server: Get refused — Item Not Found: "no object no-such-object"
+SERVER: KMIP server: Get refused (Item Not Found): "no object no-such-object"
 ```
 
 | | |

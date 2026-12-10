@@ -462,7 +462,7 @@ struct NoServerConnected(Duration);
 
 impl fmt::Display for NoServerConnected {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "no server connected in {:?}", self.0)
+        write!(f, "no server connected in {}", crate::logging::Time(self.0))
     }
 }
 
