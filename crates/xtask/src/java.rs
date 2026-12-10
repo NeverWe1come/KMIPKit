@@ -1068,47 +1068,132 @@ fn screaming(name: &str) -> String {
     }
 }
 
-/// Text of the C documentation as Javadoc: HTML escaped, `code` and
-/// *emphasis* in their Javadoc form.
+/// Text of the C documentation as Javadoc: HTML escaped, `code`, *emphasis*
+/// and **strong emphasis** in their Javadoc form.
 fn javadoc_text(line: &str) -> String {
-    let escaped = line
-        .replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('@', "&#64;");
+    let escaped = html_escape(line);
     let mut out = String::new();
     let mut code = false;
     let mut emphasis = false;
+    let mut strong = false;
     let chars: Vec<char> = escaped.chars().collect();
-    for (index, &c) in chars.iter().enumerate() {
+    let mut index = 0;
+    while index < chars.len() {
+        let c = chars[index];
         match c {
             '`' => {
                 out.push_str(if code { "}" } else { "{@code " });
                 code = !code;
             }
             '*' if !code => {
-                // A star that opens is followed by a letter; one that closes
-                // follows one.
-                let next = chars.get(index + 1).is_some_and(|c| c.is_alphanumeric());
+                // `**` is strong, `*` emphasis. A star that opens is followed
+                // by a letter; one that closes follows one.
+                let double = chars.get(index + 1) == Some(&'*');
+                let width = if double { 2 } else { 1 };
+                let next = chars
+                    .get(index + width)
+                    .is_some_and(|c| c.is_alphanumeric());
                 let previous = index > 0 && chars[index - 1].is_alphanumeric();
-                if !emphasis && next {
-                    out.push_str("<em>");
-                    emphasis = true;
-                } else if emphasis && (previous || !next) {
-                    out.push_str("</em>");
-                    emphasis = false;
+                let (open, tag) = if double {
+                    (&mut strong, "strong")
                 } else {
-                    out.push(c);
+                    (&mut emphasis, "em")
+                };
+                if !*open && next {
+                    let _ = write!(out, "<{tag}>");
+                    *open = true;
+                } else if *open && (previous || !next) {
+                    let _ = write!(out, "</{tag}>");
+                    *open = false;
+                } else {
+                    out.extend(&chars[index..index + width]);
                 }
+                index += width;
+                continue;
             }
             _ => out.push(c),
         }
+        index += 1;
     }
     if code {
         out.push('}');
     }
     if emphasis {
         out.push_str("</em>");
+    }
+    if strong {
+        out.push_str("</strong>");
+    }
+    out
+}
+
+/// `text` with what HTML or Javadoc would read as markup escaped.
+fn html_escape(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('@', "&#64;")
+}
+
+/// The lines of a fenced code block (```` ```c ```` ... ```` ``` ````) as
+/// Javadoc: in `<pre>{@code ...}</pre>`, which shows them as they are,
+/// unless `{@code}` cannot hold them (braces that do not pair, a line that
+/// starts with `@`, which Javadoc would read as a tag): then in `<pre>`,
+/// escaped. Never as text with emphasis.
+fn javadoc_code(code: &[String]) -> Vec<String> {
+    let mut depth = 0i64;
+    let mut balanced = true;
+    for c in code.iter().flat_map(|line| line.chars()) {
+        depth += match c {
+            '{' => 1,
+            '}' => -1,
+            _ => 0,
+        };
+        balanced &= depth >= 0;
+    }
+    let fits = balanced
+        && depth == 0
+        && !code
+            .iter()
+            .any(|line| line.trim_start().starts_with('@') || line.contains("*/"));
+    let mut out = Vec::new();
+    if fits {
+        out.push("<pre>{@code".to_string());
+        out.extend(code.iter().cloned());
+        out.push("}</pre>".to_string());
+    } else {
+        out.push("<pre>".to_string());
+        out.extend(code.iter().map(|line| {
+            html_escape(line)
+                .replace('{', "&#123;")
+                .replace('}', "&#125;")
+                .replace("*/", "*&#47;")
+        }));
+        out.push("</pre>".to_string());
+    }
+    out
+}
+
+/// Lines of documentation as lines of Javadoc: each converted unless it
+/// already is, and each fenced code block as code.
+fn javadoc_lines(lines: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut code: Option<Vec<String>> = None;
+    for line in lines {
+        let fence = !line.starts_with(RAW) && line.trim_start().starts_with("```");
+        match (&mut code, fence) {
+            (None, true) => code = Some(Vec::new()),
+            (Some(block), true) => {
+                out.extend(javadoc_code(block));
+                code = None;
+            }
+            (Some(block), false) => block.push(line.clone()),
+            (None, false) => out.push(jd(line)),
+        }
+    }
+    // A block that does not close runs to the end, as in Markdown.
+    if let Some(block) = code {
+        out.extend(javadoc_code(&block));
     }
     out
 }
@@ -1129,8 +1214,7 @@ fn javadoc(out: &mut String, indent: &str, lines: &[String]) {
         return;
     }
     let _ = writeln!(out, "{indent}/**");
-    for line in lines {
-        let text = jd(line);
+    for text in javadoc_lines(lines) {
         if text.is_empty() {
             let _ = writeln!(out, "{indent} *");
         } else {
@@ -1726,8 +1810,7 @@ fn field_docs(field: &OperationField, classes: &BTreeSet<String>) -> Vec<String>
 /// rejects text after a block tag, so the tags are written last.
 fn method_doc(out: &mut String, docs: &[String], param: Option<&str>, returns: &str) {
     out.push_str("    /**\n");
-    for line in docs {
-        let text = jd(line);
+    for text in javadoc_lines(docs) {
         if text.is_empty() {
             out.push_str("     *\n");
         } else {
@@ -2463,6 +2546,43 @@ mod tests {
             "<em>Unique Identifier</em> of {@code kmip_id} &lt;here&gt;"
         );
         assert_eq!(javadoc_text("a * b"), "a * b");
+        assert_eq!(
+            javadoc_text("do **not** end, *x*"),
+            "do <strong>not</strong> end, <em>x</em>"
+        );
+        assert_eq!(javadoc_text("a ** b"), "a ** b");
+        assert_eq!(
+            javadoc_text("`kmip_error **error`"),
+            "{@code kmip_error **error}"
+        );
+    }
+
+    #[test]
+    fn code_blocks_become_pre() {
+        let lines: Vec<String> = [
+            "Text *here*:",
+            "",
+            "```c",
+            "kmip_item *reason = f(&error);",
+            "```",
+            "after",
+        ]
+        .map(String::from)
+        .to_vec();
+        assert_eq!(
+            javadoc_lines(&lines),
+            [
+                "Text <em>here</em>:",
+                "",
+                "<pre>{@code",
+                "kmip_item *reason = f(&error);",
+                "}</pre>",
+                "after",
+            ]
+        );
+        // `{@code}` cannot hold braces that do not pair.
+        let lines: Vec<String> = ["```", "if (x) {", "```"].map(String::from).to_vec();
+        assert_eq!(javadoc_lines(&lines), ["<pre>", "if (x) &#123;", "</pre>"]);
     }
 
     #[test]

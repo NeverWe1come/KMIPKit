@@ -772,7 +772,7 @@ final class Native {
 
     /**
      * The text of a Text String, Identifier, Reference or Name Reference, as
-     * UTF-8 bytes that belong to the item and do *<em>not</em>* end with a zero
+     * UTF-8 bytes that belong to the item and do <strong>not</strong> end with a zero
      * byte; {@code data} is null if the item has no text.
      */
     static MemorySegment kmip_item_get_text(SegmentAllocator allocator, MemorySegment item) {
@@ -2902,16 +2902,16 @@ final class Native {
      * {@code kmip_create_request_set_symmetric_key} with
      * {@code KMIP_CRYPTOGRAPHIC_ALGORITHM_AES}. {@code length} is 128, 192 or 256.
      *
-     * {@code }{@code c}
-     * kmip_attributes <em>attributes = kmip_attributes_new();</em>
+     * <pre>{@code
+     * kmip_attributes *attributes = kmip_attributes_new();
      * kmip_create_request create = KMIP_CREATE_REQUEST_INIT;
-     * kmip_create_request_set_aes_key(&amp;create, attributes, 256, &amp;error);
+     * kmip_create_request_set_aes_key(&create, attributes, 256, &error);
      * kmip_attributes_add_name(attributes, "backups", 0);
      * kmip_attributes_add_usage(attributes, KMIP_CRYPTOGRAPHIC_USAGE_MASK_ENCRYPT |
      *                                       KMIP_CRYPTOGRAPHIC_USAGE_MASK_DECRYPT);
-     * kmip_create(client, &amp;create, &amp;created, &amp;error);
+     * kmip_create(client, &create, &created, &error);
      * kmip_attributes_free(attributes);
-     * {@code }{@code }
+     * }</pre>
      */
     static int kmip_create_request_set_aes_key(MemorySegment request, MemorySegment attributes, int length, MemorySegment error) {
         try {
@@ -2997,14 +2997,14 @@ final class Native {
      * revoking it. The first request that fails ends the call with its error,
      * and what was done stays done. {@code reason} stays the caller's.
      *
-     * {@code }{@code c}
-     * kmip_item <em>reason =</em>
+     * <pre>{@code
+     * kmip_item *reason =
      *     kmip_item_revocation_reason(KMIP_REVOCATION_REASON_CODE_CESSATION_OF_OPERATION, NULL);
      * kmip_destroy_response destroyed = KMIP_DESTROY_RESPONSE_INIT;
-     * kmip_retire(client, key, reason, 0, &amp;destroyed, &amp;error);
-     * kmip_response_free(&amp;destroyed);
+     * kmip_retire(client, key, reason, 0, &destroyed, &error);
+     * kmip_response_free(&destroyed);
      * kmip_item_free(reason);
-     * {@code }{@code }
+     * }</pre>
      *
      * Fails with {@code KMIP_STATUS_INVALID_ARGUMENT}, and sends nothing, if
      * {@code client}, {@code unique_identifier} or {@code reason} is null or {@code reason} is not a

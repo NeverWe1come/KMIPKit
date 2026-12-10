@@ -526,8 +526,21 @@ fn crossing(rust_type: &str, tag: Option<&str>, names: &Names) -> Result<Crossin
 // The constants
 // ---------------------------------------------------------------------------
 
+/// Lines of documentation as a Go comment. A fenced code block
+/// (```` ```c ```` ... ```` ``` ````) becomes a code block of a Go doc
+/// comment, its lines indented by a tab, as `gofmt` writes them; anything
+/// else is text, which Go does not mark up.
 fn comment(out: &mut String, indent: &str, lines: &[String]) {
+    let mut code = false;
     for line in lines {
+        if line.trim_start().starts_with("```") {
+            code = !code;
+            continue;
+        }
+        if code && !line.trim().is_empty() {
+            let _ = writeln!(out, "{indent}//\t{}", line.trim_end());
+            continue;
+        }
         // What Rust calls `None`, Go calls absent.
         let line = line.replace("`None`", "Absent");
         if line.is_empty() {
@@ -973,6 +986,16 @@ fn lowercase_first(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn code_blocks_become_go_code_blocks() {
+        let lines: Vec<String> = ["An example:", "", "```c", "f(&x);", "", "g();", "```"]
+            .map(String::from)
+            .to_vec();
+        let mut out = String::new();
+        comment(&mut out, "", &lines);
+        assert_eq!(out, "// An example:\n//\n//\tf(&x);\n//\n//\tg();\n");
+    }
 
     #[test]
     fn go_names_keep_initialisms_in_capitals() {
