@@ -17,7 +17,8 @@ The test server of the repository answers *Create*, *Register*, *Get*,
 *Modify* and *Delete Attribute*
 ([what it does](../testing.md#the-fake-server)), and the C tests
 (`tests/c/abi.c`) run all of them but *Set* and *Modify Attribute* against
-it. It checks no rule of the states and has no *Re-key*, *Create Key
+it. Of the rules of the states it checks only that *Encrypt* and *Decrypt*
+need an Active key, and it has no *Re-key*, *Create Key
 Pair*, *Certify* or wrapping.
 The programs this page comes from were run against a real server
 ([which, and when](../../crates/kmipkit-ffi/examples/README.md#tested-against));

@@ -148,7 +148,8 @@ symmetric keys), *Register*, *Get*, *Get Attributes*, *Locate*,
 *Activate*, *Revoke*, *Destroy*, *Add*, *Set*, *Modify* and *Delete
 Attribute*, *Encrypt*, *Decrypt* and *Discover Versions*, and refuses
 everything else with *Operation Not Supported*. It keeps its objects in
-memory, checks no permission and no rule of the states, and its *Encrypt*
+memory, checks no permission and, of the rules of the states, only that
+*Encrypt* and *Decrypt* need an Active key; its *Encrypt*
 and *Decrypt* are the same XOR of the data with the key: enough to see a
 round trip, nothing more. It is not a KMIP server to use for anything
 else; what it does exactly is in the comment at the top of

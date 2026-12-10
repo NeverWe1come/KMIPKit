@@ -5,8 +5,10 @@
 //! Delete Attribute, Encrypt, Decrypt and Discover Versions. Any other
 //! operation is refused with *Operation Not Supported*.
 //!
-//! It is a test server, not a key manager: it checks no permission and no
-//! rule of the states (a key is destroyed or used whatever its state), and
+//! It is a test server, not a key manager: it checks no permission, and of
+//! the rules of the states only one: Encrypt and Decrypt need an Active key
+//! (*Wrong Key Lifecycle State* otherwise; a key is destroyed whatever its
+//! state), and
 //! its Encrypt and Decrypt are the same reversible transformation, each
 //! byte of the data XOR the byte of the key at the same position (the key
 //! repeated): what decrypts what it encrypted, and nothing more. The
@@ -512,6 +514,12 @@ impl FakeServer {
     /// What Encrypt and Decrypt both answer (see the module): each byte of
     /// `data` XOR the byte of the key of `id` at the same position.
     fn transform(&self, id: &str, data: Option<Data>) -> Result<Vec<u8>, Failure> {
+        if self.object(id)?.state != State::Active {
+            return Err((
+                ResultReason::WrongKeyLifecycleState,
+                format!("{id} is not active"),
+            ));
+        }
         let key = self.object(id)?.object.key_bytes().unwrap_or_default();
         if key.is_empty() {
             return Err((ResultReason::InvalidField, format!("{id} has no key")));
