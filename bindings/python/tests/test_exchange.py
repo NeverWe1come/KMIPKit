@@ -178,6 +178,11 @@ def test_validate_and_preview_while_every_connection_is_busy(
             relay.mode = HOLD
             busy = asyncio.ensure_future(pool.discover_versions())
             assert await asyncio.to_thread(relay.held.wait, 10)
+            # Bytes the server sends after the handshake (a TLS session
+            # ticket) can be what is held first: wait for the request too.
+            deadline = time.monotonic() + 10
+            while pool.in_flight != 1 and time.monotonic() < deadline:
+                await asyncio.sleep(0.01)
             assert pool.in_flight == 1
             # The only connection is taken: these neither wait for it
             # (`PoolTimeout` after 100 ms) nor send anything.
