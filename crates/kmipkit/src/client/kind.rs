@@ -134,6 +134,35 @@ impl ErrorKind {
         }
     }
 
+    /// Where an error of this kind comes from ([`Origin`]): the server's
+    /// KMIP answer ([`Origin::Server`]: [`Server`](ErrorKind::Server),
+    /// [`Pending`](ErrorKind::Pending), [`NotPerformed`](ErrorKind::NotPerformed)),
+    /// or the library, when there is no KMIP answer to act on
+    /// ([`Origin::Library`]: every other kind, network, TLS and timeouts
+    /// included).
+    ///
+    /// ```
+    /// use kmipkit::{ErrorKind, Origin};
+    ///
+    /// assert_eq!(ErrorKind::Server.origin(), Origin::Server);
+    /// assert_eq!(ErrorKind::Timeout.origin(), Origin::Library);
+    /// ```
+    pub const fn origin(self) -> Origin {
+        match self {
+            ErrorKind::Server | ErrorKind::Pending | ErrorKind::NotPerformed => Origin::Server,
+            ErrorKind::Configuration
+            | ErrorKind::Connection
+            | ErrorKind::Timeout
+            | ErrorKind::Tls
+            | ErrorKind::InvalidRequest
+            | ErrorKind::InvalidResponse
+            | ErrorKind::PoolTimeout
+            | ErrorKind::NoCommonVersion
+            | ErrorKind::Http
+            | ErrorKind::ListenerClosed => Origin::Library,
+        }
+    }
+
     /// Whether an error of this kind means that the request never left:
     /// the server cannot have done anything, and asking again is safe
     /// whatever the operation.
@@ -146,6 +175,75 @@ impl ErrorKind {
                 | ErrorKind::PoolTimeout
                 | ErrorKind::ListenerClosed
         )
+    }
+}
+
+/// Where an error comes from: the first of the two questions a program asks
+/// about a failed call ([`Error::origin`]).
+///
+/// - [`Library`](Origin::Library): there is no KMIP answer to act on. The
+///   library refused the request, could not reach the server (network, TLS,
+///   timeouts), or received something that is not a valid KMIP answer.
+/// - [`Server`](Origin::Server): the server answered in KMIP, and its
+///   answer is not a success: it refused or failed the request
+///   ([`ErrorKind::Server`]), is doing it asynchronously
+///   ([`ErrorKind::Pending`]), or skipped it in a batch
+///   ([`ErrorKind::NotPerformed`]).
+///
+/// A call that works is not an error: it returns its value. The numbers
+/// ([`Origin::code`]) are those of the C ABI, `KMIP_ORIGIN_LIBRARY` and
+/// `KMIP_ORIGIN_SERVER`, and never change.
+///
+/// ```no_run
+/// # fn example(client: &mut kmipkit::Client) {
+/// use kmipkit::Origin;
+///
+/// match client.get("an-identifier").send() {
+///     Ok(got) => println!("{:?}", got.object_type),
+///     Err(error) => match error.origin() {
+///         // The server answered in KMIP and refused: its reason and message.
+///         Origin::Server => eprintln!("{error}"),
+///         // No KMIP answer: the library, its settings or the network.
+///         _ => {
+///             eprintln!("{error}");
+///             if let Some(detail) = error.detail() {
+///                 eprintln!("detail: {detail}");
+///             }
+///         }
+///     },
+/// }
+/// # }
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+#[repr(u32)]
+pub enum Origin {
+    /// No KMIP answer: KMIPKit's own code, its settings, or the network.
+    Library = 1,
+    /// A KMIP answer of the server that is not a success.
+    Server = 2,
+}
+
+impl Origin {
+    /// The number of this origin, the same in every language: 1 for the
+    /// library, 2 for the server. Never zero.
+    pub const fn code(self) -> u32 {
+        self as u32
+    }
+
+    /// The name of this origin, as other languages spell it: `LIBRARY`,
+    /// `SERVER`.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Origin::Library => "LIBRARY",
+            Origin::Server => "SERVER",
+        }
+    }
+}
+
+impl fmt::Display for Origin {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.name())
     }
 }
 
@@ -192,6 +290,24 @@ impl Error {
             Error::NoCommonVersion { .. } => ErrorKind::NoCommonVersion,
         }
     }
+
+    /// Where the error comes from ([`Origin`]): the origin of its
+    /// [`kind`](Error::kind).
+    pub fn origin(&self) -> Origin {
+        self.kind().origin()
+    }
+
+    /// Whether the error is a KMIP answer of the server that is not a
+    /// success ([`Origin::Server`]).
+    pub fn is_server(&self) -> bool {
+        self.origin() == Origin::Server
+    }
+
+    /// Whether the error comes from the library, with no KMIP answer to act
+    /// on ([`Origin::Library`]): its own refusal, its settings, the network.
+    pub fn is_library(&self) -> bool {
+        self.origin() == Origin::Library
+    }
 }
 
 #[cfg(test)]
@@ -229,6 +345,34 @@ mod tests {
         }
         assert_eq!(ErrorKind::from_code(0), None);
         assert_eq!(ErrorKind::from_code(14), None);
+    }
+
+    /// The origin of every kind: what ADR 0032 decides. The C ABI and every
+    /// binding have the same table.
+    #[test]
+    fn every_kind_has_its_origin() {
+        let server = [
+            ErrorKind::Server,
+            ErrorKind::Pending,
+            ErrorKind::NotPerformed,
+        ];
+        for kind in ErrorKind::ALL {
+            let expected = if server.contains(&kind) {
+                Origin::Server
+            } else {
+                Origin::Library
+            };
+            assert_eq!(kind.origin(), expected, "{kind}");
+        }
+        assert_eq!(Origin::Library.code(), 1);
+        assert_eq!(Origin::Server.code(), 2);
+        assert_eq!(Origin::Server.to_string(), "SERVER");
+        assert!(Error::NotPerformed.is_server());
+        assert!(!Error::NotPerformed.is_library());
+        let refused = Error::Transport(transport::Error::Io(
+            io::ErrorKind::ConnectionRefused.into(),
+        ));
+        assert!(refused.is_library());
     }
 
     #[test]

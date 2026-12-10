@@ -11,8 +11,8 @@ below, a version this page names or its count of the packages of
 
 | Question | Answer |
 |---|---|
-| How many crates does the Rust library bring? | 19 on Linux: 4 chosen, 15 that those bring. 14 end in your program; 5 only run in the compiler. With the asynchronous client, 6 more; with profile files, 5 more. |
-| And the native library every other language loads? | Those 25, and the 5 of [profile files](#with-profile-files): 30, and nothing else. |
+| How many crates does the Rust library bring? | 20 on Linux: 5 chosen, 15 that those bring. 15 end in your program; 5 only run in the compiler. With the asynchronous client, 6 more; with profile files, 5 more. |
+| And the native library every other language loads? | Those 26, and the 5 of [profile files](#with-profile-files): 31, and nothing else. |
 | What does each binding add? | Nothing beyond its language's standard library. |
 | What native code? | Built from source, and in the Linux archives of a release: the system's OpenSSL (`libssl`, `libcrypto`), linked dynamically. The macOS and Windows archives of a release and the Python wheels carry OpenSSL built in ([why](../releases.md#openssl-in-the-prebuilt-libraries)). |
 | Where do dependencies come from? | crates.io only. A git or other registry source fails the build of the policy. |
@@ -28,6 +28,7 @@ cargo tree -p kmipkit -e normal --locked
 
 ```text
 kmipkit v0.2.0
+├── log v0.4.35
 ├── openssl v0.10.82
 │   ├── bitflags v2.13.2
 │   ├── cfg-if v1.0.5
@@ -55,10 +56,11 @@ kmipkit v0.2.0
 └── zeroize v1.9.2
 ```
 
-### The four that were chosen
+### The five that were chosen
 
 | Crate | What KMIPKit uses it for | Why this one | What it pulls in |
 |---|---|---|---|
+| [`log`](https://crates.io/crates/log) | The library's own logs ([diagnostics](../diagnostics.md#the-librarys-logs)): the lines it writes, which a program sends where it wants with the logger of its choice. KMIPKit never installs a logger; the C library installs its own, which the other languages reach ([decision 0032](../decisions/0032-where-an-error-comes-from-and-the-librarys-logs.md)). | The facade of the Rust project, which most Rust logging libraries read (`env_logger`, `tracing` with `tracing-log`...). A line that is off costs a comparison and nothing is formatted. MIT OR Apache-2.0, no `unsafe` beyond its global logger, and no dependency of its own. | Nothing. |
 | [`openssl`](https://crates.io/crates/openssl) | TLS; reading certificates, keys and PKCS#12 archives; comparing secrets in constant time. | The KMIP profiles require TLS 1.2 cipher suites that rustls does not implement ([decision 0008](../decisions/0008-tls-with-openssl.md)). It is the Rust interface to OpenSSL: the system's, or one built into the library ([native code](#native-code)). | `openssl-sys` (the C declarations), `bitflags`, `cfg-if`, `foreign-types`, `foreign-types-shared`, `libc`; and `openssl-macros`, a procedural macro, with `proc-macro2`, `quote`, `syn` and `unicode-ident`. |
 | [`roxmltree`](https://crates.io/crates/roxmltree) | Reading the XML encoding. | Read-only, small, and it refuses DTDs and never fetches external entities. XML is written by KMIPKit's own code. | `memchr` |
 | [`serde_json`](https://crates.io/crates/serde_json) | Reading the JSON encoding. | The JSON parser most Rust programs already have. JSON is written by KMIPKit's own code. | `itoa`, `memchr`, `serde_core`, `zmij` |
@@ -67,14 +69,15 @@ kmipkit v0.2.0
 There is no HTTP library: the HTTPS transport is a few hundred lines of
 KMIPKit's own, because KMIP needs one `POST`
 ([decision 0010](../decisions/0010-https-and-text-encodings-in-the-transport.md)).
-There is no logging, serialization framework or error-handling crate in
-this tree. The feature `profile-files`, which the native library of the
+There is no logging library, serialization framework or error-handling
+crate in this tree: `log` is the interface a logging library implements,
+not one. The feature `profile-files`, which the native library of the
 other languages turns on, brings one: `thiserror`, which the YAML parser
 uses for its own error type ([below](#with-profile-files)).
 
 ### What ends in your program, and what only runs when compiling
 
-Of the 19, five exist only while the compiler runs (`openssl-macros` and
+Of the 20, five exist only while the compiler runs (`openssl-macros` and
 the four crates it is written with). They generate code and are not part of
 the binary. Leaving them out:
 
@@ -82,8 +85,8 @@ the binary. Leaving them out:
 cargo tree -p kmipkit -e normal,no-proc-macro --locked --prefix none
 ```
 
-lists the 14 that are linked: `bitflags`, `cfg-if`, `foreign-types`,
-`foreign-types-shared`, `itoa`, `libc`, `memchr`, `openssl`, `openssl-sys`,
+lists the 15 that are linked: `bitflags`, `cfg-if`, `foreign-types`,
+`foreign-types-shared`, `itoa`, `libc`, `log`, `memchr`, `openssl`, `openssl-sys`,
 `roxmltree`, `serde_core`, `serde_json`, `zeroize`, `zmij`.
 
 Building also runs the build script of `openssl-sys`, which finds the
@@ -95,7 +98,7 @@ system's OpenSSL. It uses five more crates that are never linked: `cc`,
 
 The feature `tokio` is off by default. Turned on, it adds `tokio` (with
 only its `net`, `time`, `io-util` and `sync` parts) and `tokio-openssl`,
-which bring `bytes`, `mio`, `pin-project-lite` and `socket2`: 25 crates on
+which bring `bytes`, `mio`, `pin-project-lite` and `socket2`: 26 crates on
 Linux. On Windows `tokio` also brings Microsoft's `windows-sys`.
 
 ```bash
@@ -142,15 +145,15 @@ profiles are generated into the library from the same files by
 
 `kmipkit-ffi` (the library `kmipkit_c`) depends on `kmipkit` with the
 asynchronous client and profile files, and on `tokio` and `zeroize`, which
-are already there: 30 crates, the 25 of the asynchronous client and the 5
-of profile files.
+are already there, and on `log`, which is too: 31 crates, the 26 of the
+asynchronous client and the 5 of profile files.
 
 ```bash
 cargo tree -p kmipkit-ffi -e normal --locked
 ```
 
 Built without its `async` feature
-(`cargo build -p kmipkit-ffi --no-default-features`) it is the 19 of the
+(`cargo build -p kmipkit-ffi --no-default-features`) it is the 20 of the
 first tree and the 5 of profile files.
 
 Built with its feature `vendored-openssl`, as the macOS and Windows

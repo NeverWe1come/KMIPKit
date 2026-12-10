@@ -12,6 +12,9 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+# The facade of the library's logs (`kmipkit::logging`): the program
+# installs the logger, if any.
+log = "0.4"
 openssl = "0.10"
 roxmltree = "0.21"
 # `unbounded_depth`: the JSON decoder checks the depth itself, on the text,

@@ -10,6 +10,7 @@ use super::Client;
 use crate::Version;
 use crate::client::core::{self as client_core, Core};
 use crate::client::{CallOptions, ClientBuilder, Error};
+use crate::logging::{self, Ids, log_line_of};
 use crate::protocol::operations::Operation;
 
 /// Up to a number of asynchronous connections to one server, opened when
@@ -52,6 +53,8 @@ pub struct Pool {
 }
 
 struct Shared {
+    /// The number of the pool, for the logs.
+    id: u64,
     builder: ClientBuilder,
     size: usize,
     /// One permit for each client that may be in use at once.
@@ -64,6 +67,23 @@ struct State {
     idle: Vec<Client>,
     /// The version the first connection agreed on.
     version: Option<Version>,
+}
+
+/// Closing a pool closes its idle connections; the logs say so.
+impl Drop for Shared {
+    fn drop(&mut self) {
+        let idle = match self.state.get_mut() {
+            Ok(state) => state.idle.len(),
+            Err(mut poisoned) => poisoned.get_mut().idle.len(),
+        };
+        log_line_of!(
+            info,
+            logging::POOL,
+            Ids::NONE,
+            "pool={} closed, with {idle} idle connections",
+            self.id
+        );
+    }
 }
 
 impl Shared {
@@ -81,8 +101,18 @@ impl Pool {
     /// `builder` says. None is opened yet.
     pub fn new(builder: ClientBuilder, size: usize) -> Pool {
         let size = size.max(1);
+        let id = logging::next_id();
+        log_line_of!(
+            info,
+            logging::POOL,
+            Ids::NONE,
+            "pool={id} made: up to {size} asynchronous connections to {}:{}",
+            builder.host,
+            builder.port
+        );
         Pool {
             shared: Arc::new(Shared {
+                id,
                 builder,
                 size,
                 permits: Arc::new(Semaphore::new(size)),
@@ -108,7 +138,16 @@ impl Pool {
             None => free.await,
             Some(wait) => match tokio::time::timeout(wait, free).await {
                 Ok(permit) => permit,
-                Err(_) => return Err(Error::PoolTimeout { waited: wait }),
+                Err(_) => {
+                    log_line_of!(
+                        warn,
+                        logging::POOL,
+                        Ids::NONE,
+                        "pool={} had no free connection after {wait:?}",
+                        self.shared.id
+                    );
+                    return Err(Error::PoolTimeout { waited: wait });
+                }
             },
         }
         .expect("the pool never closes its semaphore");
@@ -131,6 +170,13 @@ impl Pool {
                 client
             }
         };
+        log_line_of!(
+            debug,
+            logging::POOL,
+            Ids::conn(client.core.calls.conn()),
+            "pool={} lends this connection",
+            self.shared.id
+        );
         Ok(PooledClient {
             client: Some(client),
             shared: Arc::clone(&self.shared),

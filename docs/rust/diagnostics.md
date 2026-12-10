@@ -3,8 +3,8 @@
 Part of the [Rust guide](../rust.md). How to find out why something does
 not work, in the order that usually finds it soonest: the kind of the
 error and its hint, the request checked and seen before sending it, a
-trace of every exchange, the message as it arrived, and an answer that
-could not be read. What each tool shows, and what it never shows, is the
+trace of every exchange, the library's own logs, the message as it
+arrived, and an answer that could not be read. What each tool shows, and what it never shows, is the
 same in every language and is in [diagnostics.md](../diagnostics.md); the
 first failures people meet, with their messages, are in
 [troubleshooting](troubleshooting.md).
@@ -49,7 +49,7 @@ if let Err(error) = client.get(&id).send() {
 ```
 
 ```text
-error: TLS handshake failed: error:0A000086:SSL routines:tls_post_process_server_certificate:certificate verify failed: self-signed certificate in certificate chain
+error: KMIPKit: the TLS handshake failed: the certificate of the other end was not accepted (self-signed certificate in certificate chain)
 hint: check `TlsConfig`: `ca_file` must be the authority that signed the server's certificate, `server_name` the name in it if that is not the host, and `identity_files` the certificate the server expects from this client.
 ```
 
@@ -88,8 +88,9 @@ let client = Client::builder("kms.example.com")
 The function is given an `Event` as each thing happens: `Request`,
 `Response` (with the time it took), `Reconnecting`, `Retrying` and `Failed`
 (with the error and its hint). `to_string()` gives the event as text; a
-program that logs with `log` or `tracing` calls its macro there, and the
-library depends on neither. `client.set_trace(function)` sets it on a
+program that logs the exchanges its own way calls its macro there. A trace
+is the program's, for one client; the library's own lines, for every
+client, are [its logs](#the-librarys-logs). `client.set_trace(function)` sets it on a
 client already connected.
 
 The function must be `Send + Sync`: it is called on the thread that makes
@@ -97,6 +98,51 @@ the call, by every client of a pool, so it can be called from several
 threads at once ([safety](safety.md#threads)). What a trace looks like, and
 what it never shows, is in
 [diagnostics.md](../diagnostics.md#tracing-every-exchange).
+
+## The library's logs
+
+The library can say what it does: connections opened and closed, pools,
+profiles, listeners, each request and response in short, each message
+without its secrets. It writes to the
+[`log`](https://docs.rs/log) facade, so the lines go to whatever logger the
+program installs; without one they go nowhere, and a line that is off is
+never formatted. The crate never installs a logger.
+
+With [`env_logger`](https://docs.rs/env_logger), which reads `RUST_LOG`:
+
+```rust,ignore
+fn main() {
+    env_logger::init();
+    // ...
+}
+```
+
+```sh
+RUST_LOG=kmipkit=debug cargo run            # everything of the library, to the standard error
+RUST_LOG=kmipkit::transport=trace cargo run # one part of it
+```
+
+With `tracing`, `tracing-subscriber` collects the lines of `log` too (its
+feature `tracing-log`, on by default).
+
+```text
+[2026-12-10T21:30:12Z INFO  kmipkit::client] conn=1 call=- connected to kms.example.com:5696 over TLS in TTLV, KMIP 2.1
+[2026-12-10T21:30:12Z DEBUG kmipkit::client] conn=1 call=3 request: Get in KMIP 2.1 (224 bytes of TTLV)
+```
+
+`KMIPKIT_LOG`, which turns the logs on in a program of any other language,
+is read by the C library, not by the crate: a Rust program already has its
+logger's way. One that wants to honour it too asks
+`kmipkit::logging::env_level()` for the level and sets its logger with it,
+as [`examples/diagnostics.rs`](../../crates/kmipkit/examples/diagnostics.rs)
+does. `kmipkit::logging` also has the name of each target
+(`logging::CLIENT`, `TRANSPORT`, `POOL`, `PROFILES`, `LISTENER`, `FFI`).
+
+What each level adds, what `conn=N call=M` at the start of every line
+means, and what a line never carries are the same in every language
+([the library's logs](../diagnostics.md#the-librarys-logs)).
+`tests/logs.rs` runs a key's whole life at `trace` and looks for its
+secrets in the lines.
 
 ## The raw message
 
@@ -142,7 +188,7 @@ What a server that answers with a tag KMIP does not have
 makes it print:
 
 ```text
-error: the response is not valid KMIP JSON: ResponseMessage: unknown tag "NoSuchTag"; tags this library does not know must be written in hexadecimal
+error: KMIPKit: the server's answer is not KMIP in JSON: unknown tag "NoSuchTag"; tags this library does not know must be written in hexadecimal
 the server answered:
 {"tag":"ResponseMessage","value":[{"tag":"NoSuchTag","type":"TextString","value":"hunter2"}]}
 ```

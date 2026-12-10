@@ -18,7 +18,7 @@ any knowledge of the protocol. The guide that explains them is
 | [`async_pool.rs`](async_pool.rs) | The asynchronous client (tokio): tasks that share a pool of connections. Run it with `--features tokio`. |
 | [`batch.rs`](batch.rs) | Several requests in one message: a request that uses the object of the one before it, and a batch that goes on after a failure. |
 | [`profiles.rs`](profiles.rs) | Two servers that need different things, with the same code: one as KMIP says, one with its server profile (Cosmian KMS 5.30.0); one request with a setting of its own. |
-| [`diagnostics.rs`](diagnostics.rs) | Trace the messages, preview and validate a request before sending it, read the hint of an error. |
+| [`diagnostics.rs`](diagnostics.rs) | Trace the messages, preview and validate a request before sending it, tell the server's errors from the library's, read the hint and the detail of an error, turn the library's logs on (`KMIPKIT_LOG=debug`). |
 | [`listener.rs`](listener.rs) | The other direction: listen for a server that connects to push objects (*Put*) and notices (*Notify*). It has its own variables, [below](#the-listener). |
 
 ## Running them

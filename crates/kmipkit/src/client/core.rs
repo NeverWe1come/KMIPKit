@@ -16,6 +16,7 @@ use super::{
     Sent, Settings, identifiers, result,
 };
 use crate::codec;
+use crate::logging::{self, Calls, Ids, Scope, log_line_of};
 use crate::profiles::Profile;
 use crate::protocol::credential::Credential;
 use crate::protocol::message::{
@@ -51,6 +52,8 @@ pub(crate) struct Core {
     pub(crate) encoding: Option<Encoding>,
     /// The server's profile, if the connection was given one.
     pub(crate) profile: Option<Profile>,
+    /// The number of the connection and of its calls, for the logs.
+    pub(crate) calls: Calls,
 }
 
 /// A request message ready to travel.
@@ -79,6 +82,7 @@ impl Core {
             limits: Limits::default(),
             encoding: None,
             profile: None,
+            calls: Calls::new(),
         }
     }
 
@@ -126,11 +130,11 @@ impl Core {
     /// of the server carries for [`Error::hint`]. `None` if the encoding is
     /// not known (a transport somebody else opened that does not say).
     pub(crate) fn sent(&self, settings: &Settings) -> Option<Sent> {
-        Some(Sent {
-            encoding: self.encoding?,
-            settings: settings.or(self.settings),
-            profile: self.profile,
-        })
+        Some(Sent::new(
+            self.encoding?,
+            settings.or(self.settings),
+            self.profile,
+        ))
     }
 
     /// Tells the trace about the error of a call, if it failed, after
@@ -142,13 +146,28 @@ impl Core {
         settings: &Settings,
     ) -> Result<T, Error> {
         let result = result.map_err(|error| error.sent_as(self.sent(settings)));
+        let ids = self.calls.end();
         if let Err(error) = &result {
+            log_failure(ids, error);
             self.emit(|| Event::Failed {
                 error: error.to_string(),
                 hint: error.hint(),
             });
         }
         result
+    }
+
+    /// The ids of the call in progress, for the logs, and the scope in which
+    /// the layers under the client log with them.
+    pub(crate) fn scope(&self) -> (Ids, Scope) {
+        let ids = self.calls.start();
+        (ids, Scope::enter(ids))
+    }
+
+    /// Ends the call in progress without an error to tell: one exchange of
+    /// the agreement on the version, which is not a call of the program.
+    pub(crate) fn end_call(&self) {
+        self.calls.end();
     }
 
     /// Gives an event to the trace, if there is one. The event is only
@@ -215,8 +234,25 @@ impl Core {
     /// to the trace. With [`Core::incoming`], the one place where messages
     /// are encoded and decoded.
     pub(crate) fn outgoing(&self, message: &RequestMessage) -> Result<Outgoing, Error> {
+        let (ids, _scope) = self.scope();
         let tree = self.checked(message)?;
         let bytes = Zeroizing::new(ttlv::encode(&tree)?);
+        log_line_of!(
+            debug,
+            logging::CLIENT,
+            ids,
+            "request: {} in KMIP {} ({} bytes of TTLV)",
+            Operations(message),
+            message.header.version,
+            bytes.len()
+        );
+        log_line_of!(
+            trace,
+            logging::CLIENT,
+            ids,
+            "request message:\n{}",
+            self.describe(&tree)
+        );
         self.emit(|| Event::Request {
             message: self.describe(&tree),
         });
@@ -239,6 +275,7 @@ impl Core {
         started: Instant,
         settings: &Settings,
     ) -> Result<(ResponseMessage, RawMessages), Error> {
+        let (ids, _scope) = self.scope();
         // Erased when dropped, like the tree it is converted to: a response
         // can carry a key.
         let ttlv = Secret::new(received.ttlv);
@@ -249,11 +286,51 @@ impl Core {
             error,
             answer: UnreadAnswer::keep(Encoding::Ttlv, &ttlv, self.unread_limit(settings)),
         })?;
+        log_line_of!(
+            trace,
+            logging::CLIENT,
+            ids,
+            "response message:\n{}",
+            self.describe(&tree)
+        );
         self.emit(|| Event::Response {
             message: self.describe(&tree),
             elapsed: started.elapsed(),
         });
         let response = ResponseMessage::decode(&tree).map_err(Error::InvalidResponse)?;
+        log_line_of!(
+            debug,
+            logging::CLIENT,
+            ids,
+            "response after {:?}: {} ({} bytes of TTLV{})",
+            started.elapsed(),
+            Results(&response),
+            ttlv.len(),
+            match &text {
+                Some((encoding, text)) => {
+                    format!(", {} bytes of {}", text.bytes().len(), encoding.name())
+                }
+                None => String::new(),
+            }
+        );
+        // A refusal of the version, and the answer that agrees on one, are
+        // in the server's version: no news. A result read in another
+        // version than asked is.
+        let read_otherwise = response.batch_items.iter().any(|item| {
+            item.is_success()
+                && item.operation != Some(crate::spec::Operation::DiscoverVersions.into())
+        });
+        if response.header.version != self.version && read_otherwise {
+            log_line_of!(
+                warn,
+                logging::CLIENT,
+                ids,
+                "the server answered in KMIP {} a request in KMIP {}: the response is read in \
+                 the version it says",
+                response.header.version,
+                self.version
+            );
+        }
 
         // The response as it arrived: in the encoding of the connection,
         // and only in that one.
@@ -308,6 +385,7 @@ impl Core {
         raw: &RawMessages,
         settings: &Settings,
     ) -> Result<O::Response, Error> {
+        let _scope = self.scope().1;
         let item = only_item(response)?;
         self.about_its_object::<O>(request, item, settings)?;
         result::<O>(
@@ -315,6 +393,22 @@ impl Core {
             response.header.version,
             raw,
             self.unreadable(settings),
+        )
+        .map_err(|error| self.refused::<O>(error, item, settings))
+    }
+
+    /// A refusal of the server with how the request was written and its
+    /// operation, which the message of the error names.
+    fn refused<O: Operation>(
+        &self,
+        error: Error,
+        item: &ResponseBatchItem,
+        settings: &Settings,
+    ) -> Error {
+        let operation = item.operation.unwrap_or(O::OPERATION.into());
+        error.sent_as(
+            self.sent(settings)
+                .map(|sent| sent.with_operation(operation)),
         )
     }
 
@@ -329,7 +423,8 @@ impl Core {
     ) -> Result<Ttlv, Error> {
         let item = only_item(response)?;
         self.about_its_object::<O>(request, item, settings)?;
-        let fields = super::payload::<O>(item)?;
+        let fields =
+            super::payload::<O>(item).map_err(|error| self.refused::<O>(error, item, settings))?;
         Ok(Ttlv::structure(Tag::ResponsePayload, fields.to_vec()))
     }
 
@@ -371,6 +466,15 @@ impl Core {
             return None;
         }
         *failures += 1;
+        log_line_of!(
+            warn,
+            logging::CLIENT,
+            self.calls.start(),
+            "sending the request again ({} of {}) after: {}",
+            *failures,
+            self.retry.attempts,
+            error.summary()
+        );
         self.emit(|| Event::Retrying {
             attempt: *failures,
             attempts: self.retry.attempts,
@@ -385,6 +489,68 @@ impl Core {
     pub(crate) fn add_product(&mut self, product: Product) {
         self.products.push(product);
         self.text_changed = true;
+    }
+}
+
+/// Logs the error a call returns: at `error`, but a request the server
+/// performs asynchronously, which is not a failure (`info`).
+fn log_failure(ids: Ids, error: &Error) {
+    if log::max_level() == log::LevelFilter::Off {
+        return;
+    }
+    let hint = logging::Hint(error);
+    if matches!(error, Error::Pending(_)) {
+        log_line_of!(info, logging::CLIENT, ids, "{error}");
+    } else {
+        log_line_of!(
+            error,
+            logging::CLIENT,
+            ids,
+            "call failed ({} error, {}): {error}{hint}",
+            error.origin().name().to_ascii_lowercase(),
+            error.kind()
+        );
+    }
+    if let Some(detail) = error.detail() {
+        log_line_of!(debug, logging::CLIENT, ids, "detail: {detail}");
+    }
+}
+
+/// The operations of a request message, for a log: `Get`, or `Create,
+/// Activate (2 requests)`.
+struct Operations<'a>(&'a RequestMessage);
+
+impl std::fmt::Display for Operations<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let items = &self.0.batch_items;
+        for (index, item) in items.iter().enumerate() {
+            let separator = if index == 0 { "" } else { ", " };
+            write!(f, "{separator}{}", item.operation)?;
+        }
+        if items.len() > 1 {
+            write!(f, " ({} requests)", items.len())?;
+        }
+        Ok(())
+    }
+}
+
+/// The results of a response message, for a log: `Get: Success`.
+struct Results<'a>(&'a ResponseMessage);
+
+impl std::fmt::Display for Results<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        for (index, item) in self.0.batch_items.iter().enumerate() {
+            let separator = if index == 0 { "" } else { ", " };
+            f.write_str(separator)?;
+            if let Some(operation) = item.operation {
+                write!(f, "{operation}: ")?;
+            }
+            write!(f, "{}", item.result_status)?;
+            if let Some(reason) = item.result_reason {
+                write!(f, " ({reason})")?;
+            }
+        }
+        Ok(())
     }
 }
 
@@ -526,7 +692,15 @@ pub(crate) fn agreed(
             | Error::Decode { .. }
             | Error::DecodeText { .. }
             | Error::Transport(transport::Error::DecodeText { .. })),
-        ) if negotiation == Negotiation::UnreadableIsRefusal => Ok(Err(error)),
+        ) if negotiation == Negotiation::UnreadableIsRefusal => {
+            logging::log_line!(
+                warn,
+                logging::CLIENT,
+                "the answer to Discover Versions cannot be read; taken as a refusal of this \
+                 KMIP version, as the negotiation setting says: {error}"
+            );
+            Ok(Err(error))
+        }
         Err(error) => Err(error),
     }
 }

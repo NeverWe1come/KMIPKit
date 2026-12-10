@@ -59,7 +59,7 @@ cargo tree -p kmipkit-ffi -e normal --locked --prefix none --format "{p} {l}"
 
 | Licence expression | Crates |
 |---|---|
-| `MIT OR Apache-2.0` (also written `MIT/Apache-2.0`, `Apache-2.0 OR MIT`) | `arraydeque`, `bitflags`, `cfg-if`, `foreign-types`, `foreign-types-shared`, `itoa`, `libc`, `openssl-macros`, `pin-project-lite`, `proc-macro2`, `quote`, `roxmltree`, `saphyr-parser`, `serde_core`, `serde_json`, `socket2`, `syn` (two versions), `thiserror`, `thiserror-impl`, `tokio-openssl`, `zeroize` |
+| `MIT OR Apache-2.0` (also written `MIT/Apache-2.0`, `Apache-2.0 OR MIT`) | `arraydeque`, `bitflags`, `cfg-if`, `foreign-types`, `foreign-types-shared`, `itoa`, `libc`, `log`, `openssl-macros`, `pin-project-lite`, `proc-macro2`, `quote`, `roxmltree`, `saphyr-parser`, `serde_core`, `serde_json`, `socket2`, `syn` (two versions), `thiserror`, `thiserror-impl`, `tokio-openssl`, `zeroize` |
 | `Apache-2.0` | `openssl` |
 | `MIT` | `bytes`, `mio`, `openssl-sys`, `tokio`, `zmij` |
 | `Unlicense OR MIT` | `memchr` |

@@ -124,7 +124,7 @@ be accepted.
   `tests/settings.rs`
   ([decision 0017](docs/decisions/0017-client-decisions-are-settings.md)).
 - **A new dependency is a decision.** The library has four
-  ([why each](docs/evaluating/supply-chain.md#the-four-that-were-chosen)),
+  ([why each](docs/evaluating/supply-chain.md#the-five-that-were-chosen)),
   and one more behind the feature `profile-files`, the YAML parser
   ([why](docs/evaluating/supply-chain.md#with-profile-files)); another
   needs a reason that outweighs what every user then has to review, and

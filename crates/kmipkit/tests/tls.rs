@@ -153,15 +153,24 @@ fn the_server_certificate_must_be_trusted_and_match_the_name() {
     let connect = |host: &str, config: TlsConfig| TlsTransport::connect(host, port, &config);
     let handshake_failed =
         |result: Result<TlsTransport, _>| matches!(result, Err(transport::Error::Handshake(_)));
-    // OpenSSL's code and reason, and why the certificate was not accepted;
-    // not the file and line of OpenSSL's source the error was raised at.
+    // A sentence that says why the certificate was not accepted; then, as
+    // the detail, OpenSSL's code and reason, not the file and line of
+    // OpenSSL's source the error was raised at.
     let handshake_failed_with_reason = |result: &Result<TlsTransport, transport::Error>| {
-        let Err(transport::Error::Handshake(reason)) = result else {
+        let Err(error @ transport::Error::Handshake(reason)) = result else {
             return false;
         };
-        reason.starts_with("error:")
-            && reason.contains(":certificate verify failed: ")
-            && !reason.contains(".c:")
+        let Some((summary, detail)) = reason.split_once('\n') else {
+            return false;
+        };
+        let message = Error::Transport(transport::Error::Handshake(reason.clone())).to_string();
+        summary.starts_with("the certificate of the other end was not accepted (")
+            && detail.starts_with("error:")
+            && detail.contains(":certificate verify failed: ")
+            && !detail.contains(".c:")
+            && message.starts_with("KMIPKit: the TLS handshake failed: the certificate")
+            && !message.contains("error:")
+            && error.to_string().contains(":certificate verify failed: ")
     };
 
     // An authority that did not sign the server's certificate; then the

@@ -203,7 +203,7 @@ cargo run -p kmipkit --example quickstart
 **When it fails** it says why, and usually what to check:
 
 ```text
-error: TLS handshake failed: error:0A000086:SSL routines:tls_post_process_server_certificate:certificate verify failed: self-signed certificate in certificate chain
+error: KMIPKit: the TLS handshake failed: the certificate of the other end was not accepted (self-signed certificate in certificate chain)
 hint: check `TlsConfig`: `ca_file` must be the authority that signed the server's certificate, `server_name` the name in it if that is not the host, and `identity_files` the certificate the server expects from this client.
 ```
 
@@ -267,7 +267,7 @@ against any KMIP server.
 | Use it from `async` code | [Asynchronous code](rust/concurrency.md#asynchronous-code) | [`async_pool.rs`](../crates/kmipkit/examples/async_pool.rs) |
 | Receive what a server sends: *Put*, *Notify*, *Query*; listen, and stop listening | [Answering the server](rust/server-requests.md), [stopping a listener](rust/server-requests.md#stopping) | [`listener.rs`](../crates/kmipkit/examples/listener.rs) |
 | Use what a product adds to KMIP | [Vendor extensions](rust/vendors.md) | [`certificate.rs`](../crates/kmipkit/examples/certificate.rs) |
-| Find out why something fails; see an answer that cannot be read; see a payload the library will not read (`send_raw`) | [Diagnostics](rust/diagnostics.md), [Troubleshooting](rust/troubleshooting.md#the-server-answers-something-the-library-does-not-read) | [`diagnostics.rs`](../crates/kmipkit/examples/diagnostics.rs) |
+| Find out why something fails; see an answer that cannot be read; see a payload the library will not read (`send_raw`) | [Diagnostics](rust/diagnostics.md), [the library's logs](rust/diagnostics.md#the-librarys-logs), [Troubleshooting](rust/troubleshooting.md#the-server-answers-something-the-library-does-not-read) | [`diagnostics.rs`](../crates/kmipkit/examples/diagnostics.rs) |
 
 ## Reference
 

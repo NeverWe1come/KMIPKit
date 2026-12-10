@@ -91,8 +91,8 @@ fn run() -> Result<(), transport::Error> {
             // otherwise): not a failure, accept again.
             Err(error) if listener::is_accept_timeout(&error) => continue,
             // A peer that was not accepted: the listener is still usable.
-            Err(transport::Error::Handshake(reason)) => {
-                eprintln!("not accepted: {reason}");
+            Err(error @ transport::Error::Handshake(_)) => {
+                eprintln!("not accepted: {error}");
                 continue;
             }
             // `listener.close()`, from another thread, ends the loop here.

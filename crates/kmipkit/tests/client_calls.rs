@@ -654,8 +654,14 @@ fn errors_say_what_may_fix_them() {
     };
     assert_eq!(
         unread.to_string(),
-        "the response is not valid KMIP JSON: ResponseMessage/BatchItem/ResponsePayload/\
-         OpaqueObject/OpaqueDataType: no enumeration names are known for this tag"
+        "KMIPKit: the server's answer is not KMIP in JSON: no enumeration names are known for \
+         this tag"
+    );
+    // Where in the answer is technical detail, apart.
+    assert_eq!(
+        unread.detail().unwrap(),
+        "ResponseMessage/BatchItem/ResponsePayload/OpaqueObject/OpaqueDataType: no \
+         enumeration names are known for this tag"
     );
     // The hint says what to do: the raw send to see the answer (in TTLV,
     // since it cannot read this one either), and the profile of a server

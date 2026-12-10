@@ -258,6 +258,20 @@ fn load(text: &str, path: Option<&Path>) -> Result<&'static Table, Error> {
     let known: &'static [ProductVersion] = Box::leak(known.into_boxed_slice());
     registry.known.retain(|(name, _)| *name != table.name);
     registry.known.push((table.name, known));
+    crate::logging::log_line!(
+        info,
+        crate::logging::PROFILES,
+        "profile of {} loaded{}, at versions {}",
+        table.product,
+        path.map(|path| format!(" from {}", path.display()))
+            .unwrap_or_default(),
+        table
+            .versions
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
     Ok(table)
 }
 

@@ -49,6 +49,7 @@ These are fixed already, and a test or a generator holds each:
 | What | Why it can be relied on |
 |---|---|
 | The number of each `ErrorKind` (`kind.code()`) | A number is never changed or used again; a new kind gets the next one ([decision 0018](../decisions/0018-errors-have-a-kind-with-a-number.md)). A test holds the list. |
+| Which kind comes from where (`kind.origin()`) | Part of the interface, as the numbers are ([decision 0032](../decisions/0032-where-an-error-comes-from-and-the-librarys-logs.md)). The words of a message, a hint, a detail or a line of the logs are not: they change between versions. Decide by the kind and the `ResultReason`. |
 | The names in `kmipkit::spec` | Tags, enumerations and masks are generated from the tables of the specification and are named as it names them ([codegen.md](../codegen.md)). |
 | What is sent by default | What KMIP says. What a particular server needs is a setting that is off by default, never a new default ([decision 0013](../decisions/0013-standard-first-flexible-on-request.md)). |
 | The oldest Rust that builds it | 1.94: `rust-version` in `Cargo.toml`, built on every change by the job `msrv` of [`ci.yml`](../../.github/workflows/ci.yml). |

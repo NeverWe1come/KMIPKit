@@ -14,8 +14,50 @@ then made by the release workflow ([docs/releases.md](../../docs/releases.md)).
 
 ## [Unreleased]
 
+### Added
+
+- Where an error comes from: `Error::origin()`, `ErrorKind::origin()`,
+  `Error::is_server()` and `Error::is_library()`, with `kmipkit::Origin`
+  (`Server`: the server answered in KMIP, and its answer is not a success;
+  `Library`: there is no KMIP answer to act on). Every kind has one origin,
+  which is part of the interface
+  ([decision 0032](../../docs/decisions/0032-where-an-error-comes-from-and-the-librarys-logs.md)).
+- `Error::detail()`: what is technical of an error, apart from its message:
+  what OpenSSL or the operating system said, where in the server's answer
+  the problem is.
+- The library's logs, written to the `log` facade with the targets
+  `kmipkit::client`, `transport`, `pool`, `profiles` and `listener`, from
+  `error` to `trace`; every line starts with `conn=N call=M`. They never
+  carry a key, a password or data. The crate installs no logger. The module
+  `kmipkit::logging` has the names of the targets and `env_level()`, which
+  reads `KMIPKIT_LOG` for a program that wants to honour it
+  ([diagnostics](../../docs/rust/diagnostics.md#the-librarys-logs)). It
+  brings the crate `log`, which has no dependency of its own.
+
 ### Changed
 
+- The text of every error (`Display`), which starts with where it comes
+  from, `KMIP server: ` or `KMIPKit: `, and is a sentence for a person. A
+  program that looks for words in it has to change: decide by the kind and
+  the result reason. Before and after:
+  - `the server answered Operation Failed (Item Not Found): no object 42` →
+    `KMIP server: Get refused — Item Not Found: "no object 42"`;
+  - `connection failed: Connection refused (os error 111)` →
+    `KMIPKit: could not connect to kms.example.com:5696 (connection
+    refused)`;
+  - `invalid transport settings: cannot read ca.pem: No such file or
+    directory (os error 2)` → `KMIPKit: a setting cannot be used: cannot
+    read the file ca.pem (it does not exist)`;
+  - `TLS handshake failed: error:0A000086:SSL routines:...` → `KMIPKit: the
+    TLS handshake failed: the certificate of the other end was not accepted
+    (self-signed certificate in certificate chain)`;
+  - `the response is not valid KMIP JSON: ...` → `KMIPKit: the server's
+    answer is not KMIP in JSON: ...`;
+  - `HTTP request failed: ...` → `KMIPKit: the HTTPS exchange failed: ...`.
+
+  OpenSSL's errors and the system's, with their numbers, are in
+  `Error::detail()`. A `transport::Error` on its own says the same
+  sentence, without the prefix and followed by its detail.
 - The hints that said a profile can be written for a server the library has
   none for now name the program that writes it, `kmipkit-probe`
   ([docs/probe.md](../../docs/probe.md)).

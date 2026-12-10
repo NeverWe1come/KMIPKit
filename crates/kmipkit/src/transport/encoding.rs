@@ -60,9 +60,21 @@ impl Encoding {
         limits: &Limits,
         names: &Naming,
     ) -> Result<Zeroizing<Vec<u8>>, Error> {
+        let name = self.name();
         let text = |encode: fn(&ttlv::Ttlv, &Naming) -> Result<String, codec::Error>| {
             let tree = ttlv::decode_with(message, limits).map_err(Error::Framing)?;
-            let text = encode(&tree, names).map_err(|e| Error::Encoding(e.to_string()))?;
+            crate::logging::log_line!(
+                trace,
+                crate::logging::TRANSPORT,
+                "writing {} bytes of TTLV in {name}",
+                message.len()
+            );
+            let text = encode(&tree, names).map_err(|e| {
+                Error::Encoding(super::with_detail(
+                    format!("{name} cannot hold it as it is"),
+                    e,
+                ))
+            })?;
             Ok(Zeroizing::new(text.into_bytes()))
         };
         match self {
@@ -121,6 +133,13 @@ impl Encoding {
             Encoding::Json => codec::json::decode_naming,
             Encoding::Xml => codec::xml::decode_naming,
         };
+        crate::logging::log_line!(
+            trace,
+            crate::logging::TRANSPORT,
+            "reading {} bytes of {} into TTLV",
+            message.len(),
+            self.name()
+        );
         // The message arrived whole: what fails here is what it says, not
         // the exchange.
         let invalid = |error: codec::Error| Error::DecodeText {

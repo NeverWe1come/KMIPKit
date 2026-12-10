@@ -246,7 +246,11 @@ async fn a_server_that_does_not_answer_is_a_timeout() {
         .await
         .unwrap_err();
     assert!(error.is_connection_failure(), "{error:?}");
-    assert!(error.to_string().contains("timed out"), "{error}");
+    assert_eq!(
+        error.to_string(),
+        "KMIPKit: the server did not answer in time"
+    );
+    assert!(error.detail().unwrap().contains("timed out"), "{error:?}");
     assert!(started.elapsed() < Duration::from_secs(5));
     drop(listener);
 }

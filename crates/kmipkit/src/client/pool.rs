@@ -8,6 +8,7 @@ use std::time::Instant;
 use super::core::{self as client_core, Core};
 use super::{CallOptions, Client, ClientBuilder, Error};
 use crate::Version;
+use crate::logging::{self, Ids, log_line_of};
 use crate::protocol::operations::Operation;
 
 /// Up to a number of connections to one server, opened when they are first
@@ -48,6 +49,8 @@ pub struct Pool {
 }
 
 struct Shared {
+    /// The number of the pool, for the logs.
+    id: u64,
     builder: ClientBuilder,
     size: usize,
     state: Mutex<State>,
@@ -67,8 +70,19 @@ impl Pool {
     /// A pool of at most `size` connections (at least one) made as
     /// `builder` says. None is opened yet.
     pub fn new(builder: ClientBuilder, size: usize) -> Pool {
+        let id = logging::next_id();
+        log_line_of!(
+            info,
+            logging::POOL,
+            Ids::NONE,
+            "pool={id} made: up to {} connections to {}:{}",
+            size.max(1),
+            builder.host,
+            builder.port
+        );
         Pool {
             shared: Arc::new(Shared {
+                id,
                 builder,
                 size: size.max(1),
                 state: Mutex::new(State {
@@ -102,6 +116,13 @@ impl Pool {
                         None => returned.wait(state),
                         Some(wait) => {
                             let Some(left) = wait.checked_sub(started.elapsed()) else {
+                                log_line_of!(
+                                    warn,
+                                    logging::POOL,
+                                    Ids::NONE,
+                                    "pool={} had no free connection after {wait:?}",
+                                    self.shared.id
+                                );
                                 return Err(Error::PoolTimeout { waited: wait });
                             };
                             returned
@@ -224,6 +245,13 @@ impl Pool {
     }
 
     fn lend(&self, client: Client) -> PooledClient {
+        log_line_of!(
+            debug,
+            logging::POOL,
+            Ids::conn(client.core.calls.conn()),
+            "pool={} lends this connection",
+            self.shared.id
+        );
         PooledClient {
             client: Some(client),
             shared: Arc::clone(&self.shared),
@@ -261,6 +289,23 @@ impl Drop for Slot<'_> {
 
 /// What [`Pool::next`] decides. The client is boxed, as the builder is:
 /// the enum lives only until it is matched.
+/// Closing a pool closes its idle connections; the logs say so.
+impl Drop for Shared {
+    fn drop(&mut self) {
+        let idle = match self.state.get_mut() {
+            Ok(state) => state.idle.len(),
+            Err(mut poisoned) => poisoned.get_mut().idle.len(),
+        };
+        log_line_of!(
+            info,
+            logging::POOL,
+            Ids::NONE,
+            "pool={} closed, with {idle} idle connections",
+            self.id
+        );
+    }
+}
+
 enum Next {
     Idle(Box<Client>),
     Open(Box<ClientBuilder>),

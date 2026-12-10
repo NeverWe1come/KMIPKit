@@ -156,7 +156,8 @@ the program's to erase.
 | `{:?}` of a `Secret`, or of a request or response that has one | `<redacted>` in its place. |
 | `{:?}` of a `Credential`, a `Ticket`, a `TlsConfig` | No password, key or ticket value. |
 | A trace event, `call.preview()`, `codec::describe(..)` | Every byte string and big integer as its size, passwords hidden. Names and identifiers are shown. A text stays on its line: a line break or another control character is written escaped (`\n`), so that a text cannot pass for another item. |
-| `{}` of an `Error` | What was wrong (a tag, a type, an HTTP header line, OpenSSL's reason) and what the server said (its *Result Message*). Not the values of a request or a response. |
+| A line of the library's logs, at any level ([diagnostics](diagnostics.md#the-librarys-logs)) | Messages as a trace shows them; hosts, names and identifiers. |
+| `{}` of an `Error`, `error.hint()`, `error.detail()` | What was wrong (a tag, a type, an HTTP header line, OpenSSL's reason) and what the server said (its *Result Message*). Not the values of a request or a response. |
 | `{:?}` of an `Error`, of an `UnreadAnswer` | The same, and of an answer kept because it could not be read only its encoding and sizes (`bytes: <redacted>`). |
 | `error.unread_answer()`: `bytes()`, `text()` | **Everything** the server sent, as it arrived: only when the call was told to keep it (`keep_unread_answer`, off by default). Erased when the error is dropped. |
 | `{:?}` of a `ttlv::Ttlv` | **Everything, bytes included** (in hexadecimal), with the names of tags and enumeration values. A raw tree does not know which of its bytes are a key. |

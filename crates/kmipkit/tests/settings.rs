@@ -313,7 +313,11 @@ mod asynchronous {
             .connect_async()
             .await
             .unwrap_err();
-        assert!(silent.to_string().contains("timed out"), "{silent}");
+        assert_eq!(
+            silent.to_string(),
+            "KMIPKit: the server did not answer in time"
+        );
+        assert!(silent.detail().unwrap().contains("timed out"), "{silent:?}");
         assert!(started.elapsed() < Duration::from_secs(5));
 
         // Operations added to those sent again, and the largest response.

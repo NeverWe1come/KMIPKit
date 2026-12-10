@@ -294,6 +294,22 @@ macro_rules! setters {
                 }
             )*
 
+            /// What these settings say, for the logs: each one set, or
+            /// that none is.
+            pub(crate) fn described(&self) -> String {
+                let mut set = Vec::new();
+                $(
+                    if let Some(value) = &self.$field {
+                        set.push(format!(concat!(stringify!($field), " = {:?}"), value));
+                    }
+                )*
+                if set.is_empty() {
+                    "none: the standard".to_string()
+                } else {
+                    set.join(", ")
+                }
+            }
+
             /// These settings, and those of `fallback` for what these do
             /// not say.
             pub fn or(self, fallback: Settings) -> Settings {

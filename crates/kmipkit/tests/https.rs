@@ -135,7 +135,7 @@ fn an_http_refusal_is_a_transport_error() {
         .unwrap_err();
     assert_eq!(
         error.to_string(),
-        "HTTP request failed: the server answered 404 Not Found"
+        "KMIPKit: the HTTPS exchange failed: the server answered 404 Not Found"
     );
     assert!(matches!(error, Error::Transport(transport::Error::Http(_))));
 
@@ -267,9 +267,9 @@ fn a_text_answer_that_is_not_kmip_is_an_invalid_response() {
             "XML"
         };
         assert!(
-            error
-                .to_string()
-                .starts_with(&format!("the response is not valid KMIP {name}: ")),
+            error.to_string().starts_with(&format!(
+                "KMIPKit: the server's answer is not KMIP in {name}: "
+            )),
             "{error}"
         );
         assert!(error.hint().unwrap().contains("ClientBuilder::encoding"));

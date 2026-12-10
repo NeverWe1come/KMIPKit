@@ -32,7 +32,7 @@ use super::https::{
     Body, DEFAULT_PATH, Head, MAX_LINE, Response, chunk_end, chunk_size, grow, interim_seen,
     is_interim, request_head, status, text_line, too_large,
 };
-use super::tls::{OpenSslErrors, TlsConfig, tls_failure, with_verification};
+use super::tls::{TlsConfig, with_verification};
 use super::{Encoding, Error, Received};
 use crate::codec::Naming;
 use crate::ttlv::{self, Limits};
@@ -155,6 +155,16 @@ fn deadline(limit: Option<Duration>) -> Option<tokio::time::Instant> {
 /// may take `timeout`, and so may each address: as the synchronous
 /// transports give it to each.
 async fn connect_tcp(host: &str, port: u16, timeout: Option<Duration>) -> Result<TcpStream, Error> {
+    connect_tcp_once(host, port, timeout)
+        .await
+        .map_err(|error| super::opening(host, port, error))
+}
+
+async fn connect_tcp_once(
+    host: &str,
+    port: u16,
+    timeout: Option<Duration>,
+) -> Result<TcpStream, Error> {
     let addresses = timed(timeout, async {
         tokio::net::lookup_host((host, port))
             .await
@@ -183,8 +193,7 @@ async fn open(host: &str, port: u16, config: &TlsConfig) -> Result<SslStream<Tcp
     let timeout = config.time_allowed();
     let tcp = connect_tcp(host, port, config.time_to_connect()).await?;
     tcp.set_nodelay(true)?;
-    let mut stream = SslStream::new(session, tcp)
-        .map_err(|e| Error::Configuration(OpenSslErrors(&e).to_string()))?;
+    let mut stream = SslStream::new(session, tcp).map_err(|e| super::tls::refused_settings(&e))?;
     let handshake = Pin::new(&mut stream).connect();
     let done = match timeout {
         None => handshake.await,
@@ -193,12 +202,7 @@ async fn open(host: &str, port: u16, config: &TlsConfig) -> Result<SslStream<Tcp
             Err(_) => return Err(Error::Io(io::ErrorKind::TimedOut.into())),
         },
     };
-    done.map_err(|e| {
-        Error::Handshake(with_verification(
-            tls_failure(&e),
-            stream.ssl().verify_result(),
-        ))
-    })?;
+    done.map_err(|e| Error::Handshake(with_verification(&e, stream.ssl().verify_result())))?;
     Ok(stream)
 }
 

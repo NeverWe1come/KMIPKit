@@ -65,7 +65,7 @@ mod trace;
 
 pub use batch::{Batch, BatchResults, Receipt};
 pub use calls::{Call, Retire};
-pub use kind::ErrorKind;
+pub use kind::{ErrorKind, Origin};
 pub use pool::{Pool, PooledClient};
 pub use settings::{
     CallOptions, EnumerationNames, ExtensionNames, IdentifierCheck, JsonDateTimes, JsonNumbers,
@@ -82,6 +82,7 @@ use std::io;
 use std::time::Duration;
 
 use self::core::Core;
+use crate::logging::{self, Calls};
 use trace::Tracer;
 
 use crate::Version;
@@ -254,73 +255,115 @@ pub enum Error {
     },
 }
 
+/// A clear sentence for whoever writes the program, that says at its start
+/// where the error comes from ([`Error::origin`]): `KMIPKit: ` for the
+/// library, `KMIP server: ` for a KMIP answer of the server. The technical
+/// detail is apart ([`Error::detail`]), and so is the hint
+/// ([`Error::hint`]).
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.origin() {
+            Origin::Server => f.write_str("KMIP server: ")?,
+            _ => f.write_str("KMIPKit: ")?,
+        }
         match self {
-            Error::Transport(error) => error.fmt(f),
-            Error::InvalidRequest(error) | Error::InvalidResponse(error) => error.fmt(f),
-            Error::UnreadableAttributes { attributes, error } => {
-                f.write_str("the response has attributes that are not as KMIP defines them (")?;
+            Error::Transport(error) => f.write_str(&error.summary()),
+            Error::InvalidRequest(protocol::Error::NotInVersion { what, version }) => write!(
+                f,
+                "the request cannot be sent: {what} does not exist in KMIP {version}"
+            ),
+            Error::InvalidRequest(error) => {
+                write!(f, "the request is not valid KMIP: {error}")
+            }
+            Error::InvalidResponse(error) => {
+                write!(f, "the server's answer is not valid KMIP: {error}")
+            }
+            Error::UnreadableAttributes { attributes, .. } => {
+                f.write_str(
+                    "the server's answer has attributes that are not as KMIP defines them (",
+                )?;
                 for (index, tag) in attributes.iter().enumerate() {
                     let separator = if index == 0 { "" } else { ", " };
                     write!(f, "{separator}{tag}")?;
                 }
-                write!(f, "): {error}")
+                f.write_str(")")
             }
-            Error::Encode(error) => write!(f, "cannot encode the request: {error}"),
-            Error::Decode { error, .. } => write!(f, "the response is not valid TTLV: {error}"),
+            Error::Encode(error) => write!(f, "the request cannot be encoded: {error}"),
+            Error::Decode { .. } => f.write_str("the server's answer is not valid TTLV"),
             Error::DecodeText {
                 encoding, error, ..
-            } => {
-                write!(
-                    f,
-                    "the response is not valid KMIP {}: {error}",
-                    encoding.name()
-                )
-            }
+            } => write!(
+                f,
+                "the server's answer is not KMIP in {}: {}",
+                encoding.name(),
+                error.message
+            ),
             Error::Server {
                 status,
                 reason,
                 message,
-                ..
+                sent,
             } => {
-                write!(f, "the server answered {status}")?;
+                match sent.as_ref().and_then(|sent| sent.operation) {
+                    Some(operation) => write!(f, "{operation} ")?,
+                    None => f.write_str("request ")?,
+                }
+                match status {
+                    Enumerated::Known(ResultStatus::OperationFailed) => f.write_str("refused")?,
+                    Enumerated::Known(ResultStatus::OperationUndone) => f.write_str("undone")?,
+                    Enumerated::Known(ResultStatus::OperationPending) => {
+                        f.write_str("left pending")?;
+                    }
+                    other => write!(f, "answered with {other}")?,
+                }
                 if let Some(reason) = reason {
-                    write!(f, " ({reason})")?;
+                    write!(f, " \u{2014} {reason}")?;
                 }
-                if let Some(message) = message {
-                    write!(f, ": {message}")?;
+                match message {
+                    Some(message) => {
+                        write!(f, ": \"{}\"", codec::on_one_line(message))
+                    }
+                    None if reason.is_none() => write!(f, " ({status})"),
+                    None => Ok(()),
                 }
-                Ok(())
             }
-            Error::UnexpectedResponse(what) => write!(f, "unexpected response: {what}"),
+            Error::UnexpectedResponse(what) => {
+                write!(f, "the server's answer does not match the request: {what}")
+            }
             Error::IdentifierMismatch {
                 requested,
                 answered,
             } => write!(
                 f,
-                "the response is about the object `{answered}`, not the one the request named \
-                 (`{requested}`)"
+                "the server's answer is about the object `{answered}`, not the one the \
+                 request named (`{requested}`)"
             ),
-            Error::Pending(_) => write!(f, "the server is performing the request asynchronously"),
+            Error::Pending(_) => f.write_str(
+                "the request was accepted and is being performed asynchronously: poll for its \
+                 result",
+            ),
             Error::NotPerformed => {
-                write!(
-                    f,
-                    "the server did not perform the request: an earlier one of the batch failed"
-                )
+                f.write_str("request not performed: an earlier request of the batch failed")
             }
             Error::NotInProduct {
                 what,
                 product,
                 version,
-            } => write!(f, "{what} does not exist in {product} {version}"),
+            } => write!(
+                f,
+                "the request cannot be sent: {what} does not exist in {product} {version}"
+            ),
             Error::PoolTimeout { waited } => {
                 write!(f, "no connection of the pool was free after {waited:?}")
             }
+            Error::NoCommonVersion { server } if server.is_empty() => {
+                f.write_str("the server offers no KMIP version this client speaks")
+            }
             Error::NoCommonVersion { server } => {
-                f.write_str("the server supports no KMIP version this client speaks; it offers")?;
-                for version in server {
-                    write!(f, " {version}")?;
+                f.write_str("the server speaks no KMIP version this client does; it offers")?;
+                for (index, version) in server.iter().enumerate() {
+                    let separator = if index == 0 { " " } else { ", " };
+                    write!(f, "{separator}{version}")?;
                 }
                 Ok(())
             }
@@ -417,6 +460,31 @@ impl Error {
             Error::Encode(_) | Error::UnexpectedResponse(_) | Error::NotPerformed => return None,
         };
         Some(hint.to_string())
+    }
+
+    /// The technical detail of the error, apart from its message, when
+    /// there is any: OpenSSL's errors, what the operating system said, where
+    /// in the server's answer the problem is. For whoever diagnoses the
+    /// failure; the message (`Display`) is enough for most programs. It
+    /// never holds a secret, nor the answer that could not be read
+    /// ([`Error::unread_answer`]).
+    ///
+    /// ```
+    /// use std::io;
+    /// use kmipkit::{Error, transport};
+    ///
+    /// let refused = Error::Transport(transport::Error::Io(io::ErrorKind::ConnectionRefused.into()));
+    /// assert!(refused.to_string().starts_with("KMIPKit: "));
+    /// assert!(refused.detail().is_some());
+    /// ```
+    pub fn detail(&self) -> Option<String> {
+        match self {
+            Error::Transport(error) => error.detail(),
+            Error::UnreadableAttributes { error, .. } => Some(error.to_string()),
+            Error::Decode { error, .. } => Some(error.to_string()),
+            Error::DecodeText { error, .. } => Some(error.to_string()),
+            _ => None,
+        }
     }
 
     /// Whether the connection failed or timed out: the kind of error a
@@ -549,6 +617,9 @@ pub struct Sent {
     pub settings: Settings,
     /// The server's profile, if the connection has one.
     pub profile: Option<Profile>,
+    /// The operation of the refused request, when the client knows it:
+    /// what the message of the error names (`KMIP server: Get refused`).
+    pub operation: Option<Enumerated<spec::Operation>>,
 }
 
 impl Sent {
@@ -559,8 +630,21 @@ impl Sent {
             encoding,
             settings,
             profile,
+            operation: None,
         }
     }
+
+    /// The same, for a request of `operation`.
+    pub fn with_operation(mut self, operation: impl Into<Enumerated<spec::Operation>>) -> Sent {
+        self.operation = Some(operation.into());
+        self
+    }
+}
+
+/// Whether an I/O error is the one of every call of a client over a
+/// transport after an earlier failure closed its connection.
+pub(crate) fn is_closed_client(error: &io::Error) -> bool {
+    core::is_connection_lost(error)
 }
 
 /// Whether a failure of the connection is one that only opening it can
@@ -983,6 +1067,15 @@ pub struct Retry {
 }
 
 impl Retry {
+    /// How often, for a log.
+    pub(crate) fn described(&self) -> String {
+        match (self.attempts, self.delay) {
+            (0, _) => "never".to_string(),
+            (attempts, Duration::ZERO) => format!("up to {attempts} time(s), at once"),
+            (attempts, delay) => format!("up to {attempts} time(s), after {delay:?} at first"),
+        }
+    }
+
     /// The longest wait between two attempts unless
     /// [`max_delay`](Retry::max_delay) says otherwise: 30 seconds.
     pub const DEFAULT_MAX_DELAY: Duration = Duration::from_secs(30);
@@ -1203,7 +1296,7 @@ pub struct Client {
     /// How the connection was opened, if the client did it.
     connector: Option<Box<ClientBuilder>>,
     /// Everything that is not the connection.
-    core: Core,
+    pub(crate) core: Core,
 }
 
 impl Client {
@@ -1277,7 +1370,14 @@ impl Client {
     /// [`Encoding`](transport::Error::Encoding) and
     /// [`DecodeText`](transport::Error::DecodeText).
     pub fn over(transport: impl Transport + 'static, version: Version) -> Client {
+        Client::over_with(transport, version, Calls::new())
+    }
+
+    /// [`Client::over`], with the numbers its logs give the connection and
+    /// its calls.
+    fn over_with(transport: impl Transport + 'static, version: Version, calls: Calls) -> Client {
         let mut core = Core::new(version);
+        core.calls = calls;
         core.encoding = transport.encoding();
         Client {
             transport: Some(Box::new(transport)),
@@ -1293,7 +1393,13 @@ impl Client {
     /// the server refuses that or its answer cannot be read, in 2.1 and then
     /// 2.0.
     pub fn negotiate(transport: impl Transport + 'static) -> Result<Client, Error> {
-        Client::negotiate_among(transport, &Version::ALL, Negotiation::default(), None)
+        Client::negotiate_among(
+            transport,
+            &Version::ALL,
+            Negotiation::default(),
+            None,
+            Calls::new(),
+        )
     }
 
     /// Like [`negotiate`](Client::negotiate), agreeing only on one of
@@ -1304,8 +1410,9 @@ impl Client {
         allowed: &[Version],
         negotiation: Negotiation,
         keep_unread_answer: Option<usize>,
+        calls: Calls,
     ) -> Result<Client, Error> {
-        let mut client = Client::over(transport, Version::LATEST);
+        let mut client = Client::over_with(transport, Version::LATEST, calls);
         // What the builder says of an answer that cannot be read holds for
         // the first one too.
         let mut options = CallOptions::new();
@@ -1316,7 +1423,12 @@ impl Client {
             // Discover Versions needs no authentication, so no credentials.
             let request = core::discover(allowed);
             let answer = client.exchange(&request, false, &options);
-            match core::agreed(answer, allowed, negotiation)? {
+            let agreed = {
+                let _scope = client.core.scope().1;
+                core::agreed(answer, allowed, negotiation)
+            };
+            client.core.end_call();
+            match agreed? {
                 Ok(shared) => {
                     client.core.version = shared;
                     return Ok(client);
@@ -1553,9 +1665,12 @@ impl Client {
     ) -> Result<(ResponseMessage, RawMessages), Error> {
         let outgoing = self.core.outgoing(message)?;
         let naming = self.core.naming_for(settings);
-        let received = self
-            .carry(&outgoing.bytes, outgoing.repeatable, naming.as_ref())
-            .map_err(|error| self.core.lifted(error, settings))?;
+        let received = {
+            // What the transport logs is about this call.
+            let _scope = self.core.scope().1;
+            self.carry(&outgoing.bytes, outgoing.repeatable, naming.as_ref())
+        }
+        .map_err(|error| self.core.lifted(error, settings))?;
         self.core.incoming(received, outgoing.started, settings)
     }
 
@@ -1704,6 +1819,23 @@ fn result<O: Operation>(
         UnreadableAttributes::Keep => {
             let mut fields = fields.to_vec();
             let unread = Attribute::take_unreadable(&mut fields, version);
+            if !unread.is_empty() {
+                crate::logging::log_line!(
+                    warn,
+                    crate::logging::CLIENT,
+                    "kept {} attribute(s) of the response that are not as KMIP defines them, \
+                     as they arrived, as the setting for unreadable attributes says",
+                    unread.len()
+                );
+                for attribute in &unread {
+                    crate::logging::log_line!(
+                        trace,
+                        crate::logging::CLIENT,
+                        "attribute kept unread: {}",
+                        attribute.tag
+                    );
+                }
+            }
             let mut response =
                 O::Response::decode(&fields, version).map_err(Error::InvalidResponse)?;
             response.set_unread_attributes(unread);
@@ -1712,6 +1844,20 @@ fn result<O: Operation>(
     };
     response.set_raw(raw.clone());
     Ok(response)
+}
+
+/// Dropping a client closes its connection; the logs say so.
+impl Drop for Client {
+    fn drop(&mut self) {
+        if self.transport.is_some() {
+            logging::log_line_of!(
+                info,
+                logging::CLIENT,
+                logging::Ids::conn(self.core.calls.conn()),
+                "connection closed"
+            );
+        }
+    }
 }
 
 impl fmt::Debug for Client {
@@ -1753,8 +1899,8 @@ impl fmt::Debug for Client {
 /// from more than once.
 #[derive(Debug, Clone)]
 pub struct ClientBuilder {
-    host: String,
-    port: u16,
+    pub(crate) host: String,
+    pub(crate) port: u16,
     tls: TlsConfig,
     /// The path to `POST` to, if the connection is HTTPS.
     http_path: Option<String>,
@@ -2031,6 +2177,15 @@ impl ClientBuilder {
             return None;
         }
         *failures += 1;
+        logging::log_line!(
+            warn,
+            logging::CLIENT,
+            "could not connect to {}:{} ({} of {} more attempts follow): {error}",
+            self.host,
+            self.port,
+            *failures,
+            self.connect_retry.attempts
+        );
         if let Some(tracer) = &self.tracer {
             tracer.emit(&Event::Retrying {
                 attempt: *failures,
@@ -2086,10 +2241,95 @@ impl ClientBuilder {
     /// Opening one for each request is not news.
     pub(crate) fn reopening(&self, core: &Core) {
         if core.connection == Connection::Persistent {
+            logging::log_line!(
+                warn,
+                logging::CLIENT,
+                "the connection was lost; connecting to {}:{} again",
+                self.host,
+                self.port
+            );
             core.emit(|| Event::Reconnecting {
                 host: self.host.clone(),
                 port: self.port,
             });
+        }
+    }
+
+    /// Logs that a connection is about to be opened, and with what.
+    pub(crate) fn log_connecting(&self) {
+        logging::log_line!(
+            debug,
+            logging::CLIENT,
+            "connecting to {}:{} over {} in {}; timeouts: {} per read and write, {} to \
+             connect, {} per exchange; a lost request is sent again: {}; connecting is \
+             tried again: {}; connection: {:?}",
+            self.host,
+            self.port,
+            self.transport_name(),
+            self.encoding.name(),
+            logging::Limit(self.timeout),
+            logging::Limit(self.connect_timeout),
+            logging::Limit(self.exchange_timeout),
+            self.retry.described(),
+            self.connect_retry.described(),
+            self.connection
+        );
+    }
+
+    /// Logs that the connection a client opened works, and what it speaks.
+    pub(crate) fn log_connected(&self, core: &Core) {
+        let ids = logging::Ids::conn(core.calls.conn());
+        logging::log_line_of!(
+            info,
+            logging::CLIENT,
+            ids,
+            "connected to {}:{} over {} in {}, KMIP {}",
+            self.host,
+            self.port,
+            self.transport_name(),
+            self.encoding.name(),
+            core.version
+        );
+        if let Some(profile) = &core.profile {
+            logging::log_line_of!(
+                info,
+                logging::PROFILES,
+                ids,
+                "server profile in use: {profile}; where it says, the client writes and reads as \
+                 that server does"
+            );
+        }
+        logging::log_line_of!(
+            debug,
+            logging::CLIENT,
+            ids,
+            "settings of the connection: {}",
+            core.settings.described()
+        );
+    }
+
+    /// Logs that a connection could not be opened.
+    pub(crate) fn log_not_connected(&self, ids: logging::Ids, error: &Error) {
+        logging::log_line_of!(
+            error,
+            logging::CLIENT,
+            ids,
+            "could not connect ({} error, {}): {error}{}",
+            error.origin().name().to_ascii_lowercase(),
+            error.kind(),
+            logging::Hint(error)
+        );
+        if let Some(detail) = error.detail() {
+            logging::log_line_of!(debug, logging::CLIENT, ids, "detail: {detail}");
+        }
+    }
+
+    /// The name of the transport of this builder's connections.
+    fn transport_name(&self) -> &'static str {
+        if self.http_path.is_some() {
+            "HTTPS"
+        } else {
+            "TLS"
         }
     }
 
@@ -2194,19 +2434,30 @@ impl ClientBuilder {
 
     /// One attempt of [`connect`](ClientBuilder::connect).
     fn connect_once(mut self) -> Result<Client, Error> {
-        let transport = self.open()?;
+        let calls = Calls::new();
+        let ids = logging::Ids::conn(calls.conn());
+        let transport = {
+            let _scope = logging::Scope::enter(ids);
+            self.log_connecting();
+            self.open()
+        }
+        .map_err(Error::from)
+        .inspect_err(|error| self.log_not_connected(ids, error))?;
         let mut client = match self.version {
-            Some(version) => Client::over(transport, version),
+            Some(version) => Client::over_with(transport, version, calls),
             None => Client::negotiate_among(
                 transport,
                 &self.allowed_versions(),
                 self.connection_negotiation(),
                 self.connection_settings().keep_unread_answer,
-            )?,
+                calls,
+            )
+            .inspect_err(|error| self.log_not_connected(ids, error))?,
         };
         // A connection opened later speaks the version agreed now.
         self.version = Some(client.core.version);
         client.core.configure(&mut self);
+        self.log_connected(&client.core);
         if self.connection == Connection::PerRequest {
             client.transport = None;
         }
@@ -2218,6 +2469,195 @@ impl ClientBuilder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// One error of every variant: what the tests of messages go through.
+    fn one_of_each() -> Vec<Error> {
+        let io = |kind: io::ErrorKind| Error::Transport(transport::Error::Io(kind.into()));
+        let protocol = || protocol::Error::Invalid {
+            tag: TagId::from(spec::Tag::UniqueIdentifier),
+            reason: "it is empty".into(),
+        };
+        vec![
+            Error::Transport(transport::Error::Configuration("a bad setting".into())),
+            io(io::ErrorKind::ConnectionRefused),
+            io(io::ErrorKind::TimedOut),
+            Error::Transport(transport::Error::Handshake(transport::with_detail(
+                "the other end refused it (tlsv1 alert unknown ca)",
+                "error:0A000418:SSL routines::tlsv1 alert unknown ca:SSL alert number 48",
+            ))),
+            Error::Transport(transport::Error::Framing(ttlv::DecodeError {
+                offset: 3,
+                kind: ttlv::DecodeErrorKind::Truncated,
+            })),
+            Error::Transport(transport::Error::Encoding("U+0001".into())),
+            Error::Transport(transport::Error::Http(
+                "the server answered 404 Not Found".into(),
+            )),
+            Error::Transport(transport::Error::ListenerClosed),
+            Error::InvalidRequest(protocol()),
+            Error::InvalidResponse(protocol()),
+            Error::UnreadableAttributes {
+                attributes: vec![TagId::from(spec::Tag::State)],
+                error: protocol(),
+            },
+            Error::Encode(ttlv::EncodeError::TooLong),
+            Error::Decode {
+                error: ttlv::DecodeError {
+                    offset: 8,
+                    kind: ttlv::DecodeErrorKind::InvalidUtf8,
+                },
+                answer: None,
+            },
+            Error::DecodeText {
+                encoding: Encoding::Json,
+                error: codec::Error::new("ResponseMessage/BatchItem", "unknown value"),
+                answer: None,
+            },
+            Error::Server {
+                status: ResultStatus::OperationFailed.into(),
+                reason: Some(ResultReason::ItemNotFound.into()),
+                message: Some("no object".into()),
+                sent: None,
+            },
+            Error::UnexpectedResponse("two answers".into()),
+            Error::IdentifierMismatch {
+                requested: "1".into(),
+                answered: "2".into(),
+            },
+            Error::Pending(vec![1]),
+            Error::NotPerformed,
+            Error::PoolTimeout {
+                waited: Duration::from_secs(1),
+            },
+            Error::NoCommonVersion {
+                server: vec![ProtocolVersion::from(Version::V2_0)],
+            },
+            Error::NotInProduct {
+                what: "Something",
+                product: "Product",
+                version: ProductVersion::new(1, 0, 0),
+            },
+        ]
+    }
+
+    #[test]
+    fn a_message_says_where_the_error_comes_from() {
+        let errors = one_of_each();
+        let kinds: std::collections::BTreeSet<u32> =
+            errors.iter().map(|error| error.kind().code()).collect();
+        assert_eq!(kinds.len(), ErrorKind::ALL.len(), "every kind is here");
+        for error in errors {
+            let text = error.to_string();
+            let prefix = match error.origin() {
+                Origin::Server => "KMIP server: ",
+                _ => "KMIPKit: ",
+            };
+            assert!(text.starts_with(prefix), "{text}");
+            assert!(!text.contains('\n'), "{text}");
+            assert_eq!(error.is_server(), prefix == "KMIP server: ");
+            assert_eq!(error.is_library(), !error.is_server());
+        }
+    }
+
+    #[test]
+    fn the_technical_detail_is_apart_and_kept() {
+        let handshake = &one_of_each()[3];
+        assert_eq!(
+            handshake.to_string(),
+            "KMIPKit: the TLS handshake failed: the other end refused it (tlsv1 alert unknown ca)"
+        );
+        assert_eq!(
+            handshake.detail().unwrap(),
+            "error:0A000418:SSL routines::tlsv1 alert unknown ca:SSL alert number 48"
+        );
+        let decode = &one_of_each()[12];
+        assert_eq!(
+            decode.to_string(),
+            "KMIPKit: the server's answer is not valid TTLV"
+        );
+        assert!(decode.detail().unwrap().contains("at byte 8"));
+
+        // A connection that could not be opened names where to.
+        let refused = transport::opening(
+            "kms.example.com",
+            5696,
+            transport::Error::Io(io::ErrorKind::ConnectionRefused.into()),
+        );
+        let refused = Error::Transport(refused);
+        assert_eq!(
+            refused.to_string(),
+            "KMIPKit: could not connect to kms.example.com:5696 (connection refused)"
+        );
+        assert_eq!(refused.kind(), ErrorKind::Connection);
+        assert!(refused.nothing_was_sent());
+        assert!(
+            refused
+                .detail()
+                .unwrap()
+                .starts_with("kms.example.com:5696: ")
+        );
+        let ipv6 = Error::Transport(transport::opening(
+            "::1",
+            5696,
+            transport::Error::Io(io::ErrorKind::TimedOut.into()),
+        ));
+        assert_eq!(
+            ipv6.to_string(),
+            "KMIPKit: could not connect to [::1]:5696 in time"
+        );
+
+        // What a transport of the program's says is in the message.
+        let tunnel = Error::Transport(io::Error::other("the tunnel is down\nat hop 3").into());
+        assert_eq!(
+            tunnel.to_string(),
+            "KMIPKit: the connection failed: the tunnel is down"
+        );
+        assert_eq!(tunnel.detail().unwrap(), "the tunnel is down\nat hop 3");
+    }
+
+    #[test]
+    fn a_refusal_names_the_operation_the_reason_and_the_message() {
+        let refused = |reason: Option<ResultReason>, message: Option<&str>| Error::Server {
+            status: ResultStatus::OperationFailed.into(),
+            reason: reason.map(Into::into),
+            message: message.map(str::to_string),
+            sent: Some(Box::new(
+                Sent::new(Encoding::Ttlv, Settings::new(), None)
+                    .with_operation(spec::Operation::Get),
+            )),
+        };
+        assert_eq!(
+            refused(
+                Some(ResultReason::ItemNotFound),
+                Some("no object with id 42")
+            )
+            .to_string(),
+            "KMIP server: Get refused \u{2014} Item Not Found: \"no object with id 42\""
+        );
+        assert_eq!(
+            refused(Some(ResultReason::PermissionDenied), None).to_string(),
+            "KMIP server: Get refused \u{2014} Permission Denied"
+        );
+        assert_eq!(
+            refused(None, None).to_string(),
+            "KMIP server: Get refused (Operation Failed)"
+        );
+        // What the server wrote cannot break the line.
+        assert_eq!(
+            refused(None, Some("two\nlines")).to_string(),
+            "KMIP server: Get refused: \"two\\nlines\""
+        );
+        let undone = Error::Server {
+            status: ResultStatus::OperationUndone.into(),
+            reason: None,
+            message: None,
+            sent: None,
+        };
+        assert_eq!(
+            undone.to_string(),
+            "KMIP server: request undone (Operation Undone)"
+        );
+    }
 
     #[test]
     fn the_wait_before_a_retry_grows_as_told_up_to_its_maximum() {

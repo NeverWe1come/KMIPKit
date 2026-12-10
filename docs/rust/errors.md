@@ -7,6 +7,46 @@ same in every language and live in
 [diagnostics.md](../diagnostics.md#error-kinds); hints, previews
 and traces in Rust are in [diagnostics](diagnostics.md).
 
+## The server's or the library's
+
+An error comes from one of two places, and the first question is which:
+
+```rust
+use kmipkit::Origin;
+
+match client.get(&id).send() {
+    Ok(got) => println!("{:?}", got.object_type),
+    Err(error) => match error.origin() {
+        // The server answered, and refused: its Result Reason says why.
+        Origin::Server => eprintln!("{error}"),
+        // No KMIP answer to act on: the kind says what failed.
+        _ => eprintln!("{error} ({:?})", error.kind()),
+    },
+}
+```
+
+- **`Origin::Server`**: the server answered in KMIP, and its answer is not
+  a success. It refused or failed (`ErrorKind::Server`), it is doing it
+  later (`Pending`), or it skipped it in a batch (`NotPerformed`). The
+  message starts with `KMIP server: ` and names the operation, the reason
+  and the server's own words.
+- **`Origin::Library`**: there is no KMIP answer to act on. Every other
+  kind: a setting, the network, TLS, a timeout, an answer that is not valid
+  KMIP, the pool, the library's own refusal of a request. The message
+  starts with `KMIPKit: `.
+
+`error.is_server()` and `error.is_library()` ask one of the two, and
+`ErrorKind::origin()` says it of a kind. `Origin` is `#[non_exhaustive]`,
+so a `match` needs a `_` arm. Which kind comes from where is the same in
+every language
+([where an error comes from](../diagnostics.md#where-an-error-comes-from)).
+
+`error.detail()` has what is technical, apart from the message: what
+OpenSSL or the operating system said, where in the server's answer the
+problem is. It is `None` when there is nothing to add, and never has a
+secret. `{:?}` of the error is for the programmer of the library; a log
+for whoever diagnoses has the message, the hint and the detail.
+
 ## Three questions, three methods
 
 ```rust

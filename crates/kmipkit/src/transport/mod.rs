@@ -149,6 +149,13 @@ impl<T: Transport + ?Sized> Transport for Box<T> {
 
 /// A failure to exchange a message.
 ///
+/// The text of [`Configuration`](Error::Configuration),
+/// [`Handshake`](Error::Handshake) and [`Encoding`](Error::Encoding) says
+/// what is wrong, for a person, on its first line; the lines after it, if
+/// there are any, are technical detail (OpenSSL's errors, where in the
+/// message): what [`kmipkit::Error::detail`](crate::Error::detail) gives
+/// apart. `Display` writes both on one line.
+///
 /// The enum is `#[non_exhaustive]`: a `match` on it needs a `_` arm, and a
 /// variant added later is not a breaking change.
 #[derive(Debug)]
@@ -208,20 +215,171 @@ pub enum Error {
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Error::Configuration(reason) => write!(f, "invalid transport settings: {reason}"),
-            Error::Io(error) => write!(f, "connection failed: {error}"),
-            Error::Handshake(reason) => write!(f, "TLS handshake failed: {reason}"),
-            Error::Framing(error) => write!(f, "not a KMIP message: {error}"),
-            Error::Encoding(reason) => write!(f, "cannot write the message: {reason}"),
-            Error::DecodeText {
-                encoding, error, ..
-            } => {
-                write!(f, "not a KMIP message in {}: {error}", encoding.name())
-            }
-            Error::Http(reason) => write!(f, "HTTP request failed: {reason}"),
-            Error::ListenerClosed => f.write_str("the listener was closed"),
+        // The sentence and then its technical detail: a client's error has
+        // the two apart.
+        f.write_str(&self.summary())?;
+        match self.detail() {
+            Some(detail) => write!(f, ": {}", detail.replace('\n', ": ")),
+            None => Ok(()),
         }
+    }
+}
+
+impl Error {
+    /// What went wrong, as one sentence for a person, without the technical
+    /// detail ([`Error::detail`]): what the client's error says after
+    /// `KMIPKit: `.
+    pub(crate) fn summary(&self) -> String {
+        match self {
+            Error::Configuration(reason) => {
+                format!("a setting cannot be used: {}", first_line(reason))
+            }
+            Error::Io(error) => io_summary(error),
+            Error::Handshake(reason) => {
+                format!("the TLS handshake failed: {}", first_line(reason))
+            }
+            Error::Framing(_) => "the answer is not a KMIP message".to_string(),
+            Error::Encoding(reason) => {
+                format!("the message cannot be written: {}", first_line(reason))
+            }
+            Error::DecodeText { encoding, .. } => {
+                format!("the answer is not a KMIP message in {}", encoding.name())
+            }
+            Error::Http(reason) => format!("the HTTPS exchange failed: {reason}"),
+            Error::ListenerClosed => "the listener was closed".to_string(),
+        }
+    }
+
+    /// The technical detail of the failure, if there is any: OpenSSL's
+    /// errors, what the system said, where in the message. Never a secret.
+    pub(crate) fn detail(&self) -> Option<String> {
+        match self {
+            Error::Configuration(reason) | Error::Handshake(reason) | Error::Encoding(reason) => {
+                reason
+                    .split_once('\n')
+                    .map(|(_, detail)| detail.to_string())
+            }
+            Error::Io(error) if crate::client::is_closed_client(error) => None,
+            Error::Io(error) => Some(error.to_string()),
+            Error::Framing(error) => Some(error.to_string()),
+            Error::DecodeText { error, .. } => Some(error.to_string()),
+            Error::Http(_) | Error::ListenerClosed => None,
+        }
+    }
+}
+
+/// The first line of a text: what it says for a person.
+fn first_line(text: &str) -> &str {
+    text.split_once('\n').map_or(text, |(first, _)| first)
+}
+
+/// `summary` and, on the next line, its technical `detail`: the text of
+/// [`Error::Configuration`], [`Error::Handshake`] and [`Error::Encoding`].
+pub(crate) fn with_detail(summary: impl fmt::Display, detail: impl fmt::Display) -> String {
+    format!("{summary}\n{detail}")
+}
+
+/// A sentence for a failed connection, from the kind of its I/O error and
+/// where it was being opened to, if it says ([`Opening`]).
+fn io_summary(error: &io::Error) -> String {
+    if crate::client::is_closed_client(error) {
+        return error.to_string();
+    }
+    if listener::is_accept_timeout_io(error) {
+        return "no server connected to the listener in time".to_string();
+    }
+    let opening = error
+        .get_ref()
+        .and_then(|inner| inner.downcast_ref::<Opening>());
+    match (opening, error.kind()) {
+        (Some(opening), io::ErrorKind::NotFound) => {
+            format!("could not find the address of {}", opening.host)
+        }
+        (Some(opening), io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock) => {
+            format!("could not connect to {} in time", opening.address())
+        }
+        (Some(opening), kind) => {
+            // The system's words for the kind (`connection refused`), but
+            // for the kinds that say nothing.
+            let why = kind.to_string();
+            if kind == io::ErrorKind::Other || why.contains("uncategorized") {
+                format!("could not connect to {}", opening.address())
+            } else {
+                format!("could not connect to {} ({why})", opening.address())
+            }
+        }
+        (None, io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock) => {
+            "the server did not answer in time".to_string()
+        }
+        (
+            None,
+            io::ErrorKind::UnexpectedEof
+            | io::ErrorKind::ConnectionReset
+            | io::ErrorKind::ConnectionAborted
+            | io::ErrorKind::BrokenPipe,
+        ) => "the other end closed the connection".to_string(),
+        (None, _) => match error.get_ref() {
+            Some(inner) => match inner.downcast_ref::<tls::TlsFailure>() {
+                Some(failure) => failure.summary.clone(),
+                None if inner.is::<openssl::ssl::Error>() => "the connection failed".to_string(),
+                // A transport of the program's own: its words are for a
+                // person too.
+                None => {
+                    let said = inner.to_string();
+                    let said = crate::codec::on_one_line(first_line(&said));
+                    format!("the connection failed: {said}")
+                }
+            },
+            None => "the connection failed".to_string(),
+        },
+    }
+}
+
+/// Where a connection that could not be opened was being opened to: what
+/// the I/O error of [`opening`] carries, so that its message can name it.
+#[derive(Debug)]
+pub(crate) struct Opening {
+    host: String,
+    port: u16,
+    error: io::Error,
+}
+
+impl Opening {
+    fn address(&self) -> String {
+        if tls::is_ipv6(&self.host) {
+            format!("[{}]:{}", self.host, self.port)
+        } else {
+            format!("{}:{}", self.host, self.port)
+        }
+    }
+}
+
+impl fmt::Display for Opening {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: {}", self.address(), self.error)
+    }
+}
+
+impl std::error::Error for Opening {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.error)
+    }
+}
+
+/// The error of a connection to `host:port` that could not be opened, of
+/// the same kind, naming where it was being opened to. Any other error as
+/// it is.
+pub(crate) fn opening(host: &str, port: u16, error: Error) -> Error {
+    match error {
+        Error::Io(error) => Error::Io(io::Error::new(
+            error.kind(),
+            Opening {
+                host: host.to_string(),
+                port,
+                error,
+            },
+        )),
+        error => error,
     }
 }
 

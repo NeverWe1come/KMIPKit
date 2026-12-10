@@ -24,20 +24,28 @@ if let Err(error) = client.get(&id).send() {
 }
 ```
 
+A message that starts with `KMIP server: ` is the server's refusal; one
+that starts with `KMIPKit: ` had no KMIP answer behind it
+([which is which](errors.md#the-servers-or-the-librarys)). What OpenSSL or
+the system said is in `error.detail()`. To see what the library did before
+it failed, **turn on its logs**: with `env_logger` in the program, run it
+again with `RUST_LOG=kmipkit=debug`
+([the library's logs](diagnostics.md#the-librarys-logs)).
+
 | What is seen | Go to |
 |---|---|
 | `Could not find directory of OpenSSL installation` when building | [The build does not find OpenSSL](#the-build-does-not-find-openssl) |
-| `certificate verify failed` | [The server's certificate is not trusted](#the-servers-certificate-is-not-trusted), [The name in the certificate is not the host](#the-name-in-the-certificate-is-not-the-host) |
+| `the certificate of the other end was not accepted` | [The server's certificate is not trusted](#the-servers-certificate-is-not-trusted), [The name in the certificate is not the host](#the-name-in-the-certificate-is-not-the-host) |
 | `alert certificate required`, `alert unknown ca`, `alert bad certificate` | [The server does not accept the client](#the-server-does-not-accept-the-client) |
-| `the private key is encrypted`, `cannot decrypt the private key`, `invalid private key`, `cannot read ...` | [The certificate or key files cannot be read](#the-certificate-or-key-files-cannot-be-read) |
+| `the private key is encrypted`, `cannot decrypt the private key`, `the private key cannot be read as PEM`, `cannot read the file ...` | [The certificate or key files cannot be read](#the-certificate-or-key-files-cannot-be-read) |
 | `is not a host name` | [The host is refused](#the-host-is-refused) |
-| `Connection refused`, `cannot find the address of` | [Nothing answers](#nothing-answers) |
-| The first request waits and then fails, or `Connection reset by peer`, `unexpected end of file`, `404 Not Found` | [The first request hangs, or the server closes the connection](#the-first-request-hangs-or-the-server-closes-the-connection) |
-| `the server supports no KMIP version this client speaks` | [No KMIP version in common](#no-kmip-version-in-common) |
+| `could not connect to ... (connection refused)`, `could not find the address of` | [Nothing answers](#nothing-answers) |
+| The first request waits and then fails, or `the server did not answer in time`, `the other end closed the connection`, `404 Not Found` | [The first request hangs, or the server closes the connection](#the-first-request-hangs-or-the-server-closes-the-connection) |
+| `the server speaks no KMIP version this client does` | [No KMIP version in common](#no-kmip-version-in-common) |
 | `... does not exist in KMIP 2.1` | [The request is not of the connection's version](#the-request-is-not-of-the-connections-version) |
 | `Operation Not Supported`, `Item Not Found`, `Permission Denied` | [The server refuses](#the-server-refuses) |
-| A response that cannot be read (`InvalidResponse`, `UnreadableAttributes`, `the response is not valid KMIP JSON`) | [The server answers something the library does not read](#the-server-answers-something-the-library-does-not-read) |
-| `connection failed: no server connected in 300s` from `listener.accept()` | Not a failure: [accept again](server-requests.md#stopping) |
+| A response that cannot be read (`InvalidResponse`, `UnreadableAttributes`, `the server's answer is not KMIP in JSON`) | [The server answers something the library does not read](#the-server-answers-something-the-library-does-not-read) |
+| `no server connected to the listener in time` from `listener.accept()` | Not a failure: [accept again](server-requests.md#stopping) |
 | `the listener was closed` from `listener.accept()` | The listener was closed: [stop accepting](server-requests.md#stopping) |
 | `no connection of the pool was free` | [The pool has no free connection](#the-pool-has-no-free-connection) |
 | `no method named name found`, `could not find aio in kmipkit` when compiling | [It does not compile](#it-does-not-compile) |
@@ -63,11 +71,11 @@ is not something this project turns on or tests.
 ## The server's certificate is not trusted
 
 ```text
-error: TLS handshake failed: error:0A000086:SSL routines:tls_post_process_server_certificate:certificate verify failed: self-signed certificate in certificate chain
+error: KMIPKit: the TLS handshake failed: the certificate of the other end was not accepted (self-signed certificate in certificate chain)
 hint: check `TlsConfig`: `ca_file` must be the authority that signed the server's certificate, `server_name` the name in it if that is not the host, and `identity_files` the certificate the server expects from this client.
 ```
 
-The words after the last `::` are the reason. `self-signed certificate in
+The words in parentheses are OpenSSL's reason. `self-signed certificate in
 certificate chain` and `unable to get local issuer certificate` mean that
 the authority that signed the server's certificate is not one the client
 trusts. Without `ca_file` the client trusts the system's authorities, and a
@@ -90,7 +98,7 @@ the server is. It is for a test with throwaway certificates
 ## The name in the certificate is not the host
 
 ```text
-error: TLS handshake failed: error:0A000086:SSL routines:tls_post_process_server_certificate:certificate verify failed: IP address mismatch
+error: KMIPKit: the TLS handshake failed: the certificate of the other end was not accepted (IP address mismatch)
 ```
 
 `IP address mismatch` or `hostname mismatch`: the certificate is trusted but
@@ -106,7 +114,7 @@ let mut client = Client::builder("10.0.0.7").tls(tls).connect()?;
 ## The server does not accept the client
 
 ```text
-error: connection failed: error:0A00045C:SSL routines:ssl3_read_bytes:tlsv13 alert certificate required:SSL alert number 116
+error: KMIPKit: the other end ended the TLS connection (tlsv13 alert certificate required)
 hint: the server did not accept the client's certificate, or wants one: `TlsConfig::identity_files`.
 ```
 
@@ -122,7 +130,9 @@ let tls = TlsConfig::new()
 ```
 
 With TLS 1.3 the server's refusal arrives after the handshake, with the
-first message, so the kind of this error is `Connection` and not `Tls`.
+first message, so the kind of this error is `Connection` and not `Tls`. If
+the server has closed the connection before the client reads, the same
+failure reads `the other end closed the connection`.
 
 If the certificate is right and the server still refuses, the server's
 own log says why: the library sees only the alert.
@@ -133,18 +143,19 @@ They are read when connecting, and the error is of the kind `Configuration`:
 nothing was sent.
 
 ```text
-error: invalid transport settings: cannot read /nonexistent/ca.pem: No such file or directory (os error 2)
+error: KMIPKit: a setting cannot be used: cannot read the file /nonexistent/ca.pem (it does not exist)
 hint: check the files given to `TlsConfig`: PEM certificates and keys, or a PKCS#12 archive with its password.
 ```
 
 ```text
-error: invalid transport settings: invalid private key: error:1E08010C:DECODER routines:OSSL_DECODER_from_bio:unsupported:No supported data to decode. Input type: PEM
+error: KMIPKit: a setting cannot be used: the private key cannot be read as PEM
 ```
 
 | Seen | Cause |
 |---|---|
-| `cannot read <path>` | The path is wrong or the program may not read the file. A relative path is relative to where the program runs. |
-| `invalid private key ... No supported data to decode` | The file is not a PEM private key: the certificate was given twice, or the key is in DER. Convert it with `openssl pkey -inform DER -in key.der -out key.pem`. |
+| `cannot read the file <path>` | The path is wrong or the program may not read the file. A relative path is relative to where the program runs. |
+| `the private key cannot be read as PEM` | The file is not a PEM private key: the certificate was given twice, or the key is in DER. Convert it with `openssl pkey -inform DER -in key.der -out key.pem`. |
+| `the private key is not the one of the certificate` | The two files of `identity_files` are not a pair. |
 | `the private key is encrypted and no passphrase was given for it` | The PEM key is encrypted: give its passphrase with `TlsConfig::key_passphrase` ([Connecting](connecting.md#client-certificates-mutual-tls)). Nothing is asked on the terminal. |
 | `cannot decrypt the private key with the passphrase` | The passphrase is not the key's, or the key file is not the one meant. |
 
@@ -155,7 +166,7 @@ brackets, is refused before anything is looked up, with the kind
 `Configuration`: nothing was sent.
 
 ```text
-error: invalid transport settings: "kms.example.com:5696" is not a host name: a host has a ':' only if it is an IPv6 address, written without brackets; the port is a setting of its own
+error: KMIPKit: a setting cannot be used: "kms.example.com:5696" is not a host name: a host has a ':' only if it is an IPv6 address, written without brackets; the port is a setting of its own
 hint: the host is a name or an address alone: the port is a setting of its own (`ClientBuilder::port`), and an IPv6 address is written without brackets.
 ```
 
@@ -165,18 +176,18 @@ Give the port apart (`ClientBuilder::port`), and an IPv6 address as `::1` or
 ## Nothing answers
 
 ```text
-error: connection failed: Connection refused (os error 111)
+error: KMIPKit: could not connect to kms.example.com:5696 (connection refused)
 hint: nothing listens there: check the host and the port (5696 is KMIP over TLS; HTTPS usually has another).
 ```
 
 ```text
-error: connection failed: cannot find the address of kms.example.invalid: failed to lookup address information: Name or service not known
+error: KMIPKit: could not find the address of kms.example.invalid
 hint: the name of the host has no address: check the host name, and that this machine's DNS (or hosts file) knows it.
 ```
 
 The first is a wrong port, a server that is not running, or a firewall that
 refuses. The second is a host name that does not resolve (the error is of
-the `io::ErrorKind` `NotFound`; the text after the colon is the system's).
+the `io::ErrorKind` `NotFound`; what the system said is in `error.detail()`).
 In both, nothing was sent: `error.nothing_was_sent()` is true, and asking
 again is safe whatever the operation. A firewall that
 drops packets without refusing gives neither: `connect()` waits for the
@@ -191,10 +202,10 @@ travels in two ways, each usually on its own port, and in three encodings:
 
 | The client | The port | What is seen |
 |---|---|---|
-| Sends straight over TLS (the default) | Is the server's HTTPS port | Nothing, until the timeout (30 seconds by default): `connection failed: Resource temporarily unavailable (os error 11)`, kind `Timeout`. The server is waiting for an HTTP request. |
-| Sends HTTPS (`.https()`) | Is the server's KMIP port | `connection failed: Connection reset by peer (os error 104)` |
-| Sends JSON or XML (`.encoding(..)`) | Reads only TTLV | `connection failed: unexpected end of file` |
-| Sends HTTPS to a path the server does not have | Is HTTPS | `HTTP request failed: the server answered 404 Not Found`, kind `Http` |
+| Sends straight over TLS (the default) | Is the server's HTTPS port | Nothing, until the timeout (30 seconds by default): `the server did not answer in time`, kind `Timeout`. The server is waiting for an HTTP request. |
+| Sends HTTPS (`.https()`) | Is the server's KMIP port | `the other end closed the connection` |
+| Sends JSON or XML (`.encoding(..)`) | Reads only TTLV | `the other end closed the connection` |
+| Sends HTTPS to a path the server does not have | Is HTTPS | `the HTTPS exchange failed: the server answered 404 Not Found`, kind `Http` |
 
 The hint of the first case names both the timeout and HTTPS: when the very
 first request to a server times out, look at the port and the transport
@@ -221,7 +232,7 @@ client certificate it wanted and did not get
 ## No KMIP version in common
 
 ```text
-error: the server supports no KMIP version this client speaks; it offers 1.4 1.3 1.2 1.1 1.0
+error: KMIPKit: the server speaks no KMIP version this client does; it offers 1.4, 1.3, 1.2, 1.1, 1.0
 hint: this library speaks KMIP 2.0, 2.1 and 3.0, or those of them the client was limited to (`ClientBuilder::versions`); the server offers none of them.
 ```
 
@@ -246,12 +257,12 @@ server would offer; that case was not reproduced against a server.)
 ## The request is not of the connection's version
 
 ```text
-error: Operation Deactivate does not exist in KMIP 2.1
+error: KMIPKit: the request cannot be sent: Operation Deactivate does not exist in KMIP 2.1
 hint: the connection speaks the KMIP version `Client::version` says, agreed with the server when connecting; what the request uses belongs to another.
 ```
 
 ```text
-error: a Name Reference does not exist in KMIP 2.1
+error: KMIPKit: the request cannot be sent: a Name Reference does not exist in KMIP 2.1
 ```
 
 Nothing was sent (kind `InvalidRequest`). The library knows what each KMIP
@@ -274,18 +285,18 @@ if client.version() >= Version::V3_0 {
 ## The server refuses
 
 ```text
-error: the server answered Operation Failed (Operation Not Supported): Check is not supported
+error: KMIP server: Check refused — Operation Not Supported: "Check is not supported"
 hint: the server does not offer what the request asks. `client.query([QueryFunction::QueryOperations])` lists the operations it has; if Query is what it refused, its documentation is where to look.
 ```
 
 ```text
-error: the server answered Operation Failed (Item Not Found): no object nothing
+error: KMIP server: Get refused — Item Not Found: "no object nothing"
 hint: no object has that identifier for this client: `client.locate()` finds objects by name or other attributes.
 ```
 
 The kind is `Server`: the request arrived, was understood and was refused.
-What is in parentheses is KMIP's *Result Reason*; what follows is the
-server's own message, in the server's words.
+The message names the operation and KMIP's *Result Reason*, and quotes the
+server's own message.
 
 | Reason | Usually |
 |---|---|
@@ -361,7 +372,7 @@ and what each tested server needed.
 `Error::IdentifierMismatch`, of kind `InvalidResponse`:
 
 ```text
-the response is about the object `b`, not the one the request named (`a`)
+KMIPKit: the server's answer is about the object `b`, not the one the request named (`a`)
 ```
 
 KMIP says the
@@ -379,7 +390,7 @@ connection or on one call ([configuration](../configuration.md#server-compatibil
 ## The pool has no free connection
 
 ```text
-error: no connection of the pool was free after 200ms
+error: KMIPKit: no connection of the pool was free after 200ms
 hint: every connection was in use: make the pool larger, wait longer (`ClientBuilder::pool_wait`), or give clients back sooner.
 ```
 
@@ -405,7 +416,8 @@ use it ([A pool for several threads](concurrency.md#a-pool-for-several-threads))
 - [`examples/diagnostics.rs`](../../crates/kmipkit/examples/diagnostics.rs)
   does both.
 - The issue tracker of the repository. Say the server and its version, the
-  KMIP version of the connection (`client.version()`), the error and its
-  hint, and the trace of the exchange. A trace never shows key material
+  KMIP version of the connection (`client.version()`), the error, its
+  hint and its detail, and the library's logs at `debug` or the trace of
+  the exchange. Neither shows key material
   ([what a trace never shows](../diagnostics.md#what-a-trace-never-shows)),
   but read it before posting it: it has identifiers and names.

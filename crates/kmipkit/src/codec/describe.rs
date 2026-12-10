@@ -100,7 +100,7 @@ fn write_item(out: &mut String, item: &Ttlv, depth: usize, names: &Naming) {
 /// `text` with every character that could break or hide a line (a control
 /// character, a line or paragraph separator) escaped as Rust escapes it in
 /// a string, and so every backslash: what it says can be read back.
-fn on_one_line(text: &str) -> Cow<'_, str> {
+pub(crate) fn on_one_line(text: &str) -> Cow<'_, str> {
     let escaped = |c: char| c == '\\' || c.is_control() || matches!(c, '\u{2028}' | '\u{2029}');
     if !text.chars().any(escaped) {
         return Cow::Borrowed(text);

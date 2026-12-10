@@ -995,6 +995,30 @@ mod docs_rust_errors_1 {
         let mut client: Client = todo!();
         let id: kmipkit::protocol::Identifier = todo!();
         let error: kmipkit::Error = todo!();
+        use kmipkit::Origin;
+
+        match client.get(&id).send() {
+            Ok(got) => println!("{:?}", got.object_type),
+            Err(error) => match error.origin() {
+                // The server answered, and refused: its Result Reason says why.
+                Origin::Server => eprintln!("{error}"),
+                // No KMIP answer to act on: the kind says what failed.
+                _ => eprintln!("{error} ({:?})", error.kind()),
+            },
+        }
+        Ok(())
+    }
+}
+
+/// `docs/rust/errors.md`, example 2.
+#[rustfmt::skip]
+mod docs_rust_errors_2 {
+    use super::given::*;
+
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        let id: kmipkit::protocol::Identifier = todo!();
+        let error: kmipkit::Error = todo!();
         use kmipkit::ErrorKind;
 
         if let Err(error) = client.get(&id).send() {
@@ -1012,9 +1036,9 @@ mod docs_rust_errors_1 {
     }
 }
 
-/// `docs/rust/errors.md`, example 2.
+/// `docs/rust/errors.md`, example 3.
 #[rustfmt::skip]
-mod docs_rust_errors_2 {
+mod docs_rust_errors_3 {
     use super::given::*;
 
     fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -1036,9 +1060,9 @@ mod docs_rust_errors_2 {
     }
 }
 
-/// `docs/rust/errors.md`, example 3.
+/// `docs/rust/errors.md`, example 4.
 #[rustfmt::skip]
-mod docs_rust_errors_3 {
+mod docs_rust_errors_4 {
     use super::given::*;
 
     fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -1066,9 +1090,9 @@ mod docs_rust_errors_3 {
     }
 }
 
-/// `docs/rust/errors.md`, example 4.
+/// `docs/rust/errors.md`, example 5.
 #[rustfmt::skip]
-mod docs_rust_errors_4 {
+mod docs_rust_errors_5 {
     use super::given::*;
 
     fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -1089,9 +1113,9 @@ mod docs_rust_errors_4 {
     }
 }
 
-/// `docs/rust/errors.md`, example 5.
+/// `docs/rust/errors.md`, example 6.
 #[rustfmt::skip]
-mod docs_rust_errors_5 {
+mod docs_rust_errors_6 {
     use super::given::*;
 
     fn example() -> Result<(), Box<dyn std::error::Error>> {

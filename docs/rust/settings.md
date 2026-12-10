@@ -127,7 +127,9 @@ once, when the connection opens.
 
 ## Environment variables
 
-None. The library reads no environment variable
-([configuration.md](../configuration.md#tracing-and-diagnostics)); the examples read
+None. The library reads no environment variable by itself:
+`KMIPKIT_LOG` only when the program calls `kmipkit::logging::env_level()`
+([the library's logs](diagnostics.md#the-librarys-logs),
+[configuration.md](../configuration.md#tracing-and-diagnostics)); the examples read
 `KMIP_HOST` and its like, and OpenSSL reads its own (`SSL_CERT_FILE`,
 `SSL_CERT_DIR`) to find the system's authorities.

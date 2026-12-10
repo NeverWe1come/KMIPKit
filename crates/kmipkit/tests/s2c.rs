@@ -300,7 +300,7 @@ fn a_server_connects_to_the_listener_over_tls_and_https() {
     let error = elsewhere.send(&put("key-2")).unwrap_err();
     assert_eq!(
         error.to_string(),
-        "HTTP request failed: the server answered 404 Not Found"
+        "KMIPKit: the HTTPS exchange failed: the server answered 404 Not Found"
     );
     drop(elsewhere);
     assert_eq!(ends.recv().unwrap().unwrap(), End::Closed);
@@ -365,7 +365,7 @@ fn a_listener_needs_a_certificate_and_an_authority() {
         )
     };
     assert!(bind(identity()).contains("certificate authority"));
-    assert!(bind(identity().ca_pem("not PEM")).contains("CA certificate"));
+    assert!(bind(identity().ca_pem("not PEM")).starts_with("the CA "));
     // Accepting anyone has to be asked for.
     let open = Listener::bind("127.0.0.1:0", &identity().insecure_accept_anyone()).unwrap();
     assert!(format!("{open:?}").contains("127.0.0.1"));
@@ -506,7 +506,7 @@ fn closing_the_listener_interrupts_an_accept_that_waits() {
         assert_eq!(error.kind(), ErrorKind::ListenerClosed);
         assert_eq!(error.kind().code(), 13);
         assert!(error.nothing_was_sent());
-        assert_eq!(error.to_string(), "the listener was closed");
+        assert_eq!(error.to_string(), "KMIPKit: the listener was closed");
         assert!(error.hint().unwrap().contains("stop accepting"));
     }
 }

@@ -43,6 +43,7 @@ use zeroize::Zeroizing;
 
 use super::{Encoding, Error, Received, Responder, Transport};
 use crate::codec::Naming;
+use crate::logging::{self, log_line};
 use crate::ttlv::Limits;
 
 /// The port KMIP servers listen on.
@@ -78,7 +79,7 @@ impl Pem {
             Pem::Bytes(bytes) => Ok(bytes.clone()),
             Pem::File(path) => std::fs::read(path)
                 .map(Zeroizing::new)
-                .map_err(|e| Error::Configuration(format!("cannot read {}: {e}", path.display()))),
+                .map_err(|e| Error::Configuration(unreadable_file(path, &e))),
         }
     }
 }
@@ -360,14 +361,30 @@ impl TlsConfig {
         tcp.set_read_timeout(self.timeout)?;
         tcp.set_write_timeout(self.timeout)?;
         tcp.set_nodelay(true)?;
-        let mut settings = connector
-            .configure()
-            .map_err(|e| Error::Configuration(OpenSslErrors(&e).to_string()))?;
+        let mut settings = connector.configure().map_err(|e| refused_settings(&e))?;
         settings.set_verify_hostname(self.verify);
         let name = self.peer_name(host);
-        settings
+        log_line!(
+            trace,
+            logging::TRANSPORT,
+            "TCP connection to {host}:{port} open; TLS handshake with server name {name}, \
+             certificate checked: {}",
+            self.verify
+        );
+        let stream = settings
             .connect(name, Socket::new(tcp))
-            .map_err(|e| Error::Handshake(handshake_failure(&e)))
+            .map_err(|e| Error::Handshake(handshake_failure(&e)))?;
+        log_line!(
+            debug,
+            logging::TRANSPORT,
+            "TLS handshake with {host}:{port} done: {}, {}",
+            stream.ssl().version_str(),
+            stream
+                .ssl()
+                .current_cipher()
+                .map_or("no cipher suite", |cipher| cipher.name())
+        );
+        Ok(stream)
     }
 
     /// The TLS session of a connection to `host` that is not open yet, with
@@ -379,12 +396,10 @@ impl TlsConfig {
         let mut settings = self
             .connector()?
             .configure()
-            .map_err(|e| Error::Configuration(OpenSslErrors(&e).to_string()))?;
+            .map_err(|e| refused_settings(&e))?;
         settings.set_verify_hostname(self.verify);
         let name = self.peer_name(host);
-        settings
-            .into_ssl(name)
-            .map_err(|e| Error::Configuration(OpenSslErrors(&e).to_string()))
+        settings.into_ssl(name).map_err(|e| refused_settings(&e))
     }
 
     /// The name the server's certificate must be for, and the server name
@@ -415,16 +430,16 @@ impl TlsConfig {
         };
         builder
             .set_min_proto_version(Some(minimum))
-            .map_err(invalid("cannot require the minimum TLS version"))?;
+            .map_err(invalid("OpenSSL refused the minimum TLS version"))?;
         if let Some(list) = &self.cipher_list {
             builder
                 .set_cipher_list(list)
-                .map_err(invalid("invalid cipher list"))?;
+                .map_err(invalid("the cipher list is not one OpenSSL accepts"))?;
         }
         if let Some(suites) = &self.cipher_suites {
-            builder
-                .set_ciphersuites(suites)
-                .map_err(invalid("invalid cipher suites"))?;
+            builder.set_ciphersuites(suites).map_err(invalid(
+                "the TLS 1.3 cipher suites are not ones OpenSSL accepts",
+            ))?;
         }
         if !self.authorities.is_empty() {
             // Replace the system's authorities, which the builder starts with.
@@ -444,9 +459,32 @@ impl TlsConfig {
 }
 
 /// Maps an OpenSSL error to a configuration error that says what was being
-/// set.
+/// set, with OpenSSL's errors as its detail.
 fn invalid(what: &str) -> impl Fn(ErrorStack) -> Error + '_ {
-    move |error| Error::Configuration(format!("{what}: {}", OpenSslErrors(&error)))
+    move |error| Error::Configuration(super::with_detail(what, OpenSslErrors(&error)))
+}
+
+/// What OpenSSL refused of the TLS settings when a connection was being
+/// prepared, with its errors as the detail.
+pub(super) fn refused_settings(error: &ErrorStack) -> Error {
+    Error::Configuration(super::with_detail(
+        "OpenSSL refused the TLS settings",
+        OpenSslErrors(error),
+    ))
+}
+
+/// The text of a file that cannot be read: its path, and what the system
+/// said, as the detail.
+fn unreadable_file(path: &std::path::Path, error: &io::Error) -> String {
+    let why = match error.kind() {
+        io::ErrorKind::NotFound => " (it does not exist)",
+        io::ErrorKind::PermissionDenied => " (permission denied)",
+        _ => "",
+    };
+    super::with_detail(
+        format!("cannot read the file {}{why}", path.display()),
+        error,
+    )
 }
 
 /// OpenSSL's errors as its own `ERR_error_string` writes each
@@ -497,59 +535,120 @@ pub(super) fn tls_failure(error: &openssl::ssl::Error) -> String {
     }
 }
 
-/// Why a handshake failed: OpenSSL's errors and, if the certificate of the
-/// other end was not accepted, why (`self-signed certificate in certificate
-/// chain`).
+/// Why a handshake failed: a sentence for a person on the first line
+/// ([`Error::Handshake`]) and, as the detail, OpenSSL's errors and, if the
+/// certificate of the other end was not accepted, why (`self-signed
+/// certificate in certificate chain`).
 pub(super) fn handshake_failure<S>(error: &HandshakeError<S>) -> String {
     match error {
-        HandshakeError::SetupFailure(stack) => OpenSslErrors(stack).to_string(),
+        HandshakeError::SetupFailure(stack) => super::with_detail(
+            "OpenSSL could not prepare the handshake",
+            OpenSslErrors(stack),
+        ),
         HandshakeError::Failure(stream) | HandshakeError::WouldBlock(stream) => {
-            with_verification(tls_failure(stream.error()), stream.ssl().verify_result())
+            with_verification(stream.error(), stream.ssl().verify_result())
         }
     }
 }
 
-/// `failure`, followed by why the certificate of the other end was not
-/// accepted, if it was not.
-pub(super) fn with_verification(failure: String, verification: X509VerifyResult) -> String {
-    if verification == X509VerifyResult::OK {
-        failure
-    } else {
-        format!("{failure}: {}", verification.error_string())
+/// The text of a failed handshake ([`handshake_failure`]): what went wrong,
+/// from why the certificate of the other end was not accepted if it was
+/// not, else from the last of OpenSSL's errors; then the detail.
+pub(super) fn with_verification(
+    error: &openssl::ssl::Error,
+    verification: X509VerifyResult,
+) -> String {
+    let failure = tls_failure(error);
+    if verification != X509VerifyResult::OK {
+        let why = verification.error_string();
+        return super::with_detail(
+            format!("the certificate of the other end was not accepted ({why})"),
+            format!("{failure}: {why}"),
+        );
     }
+    let reason = error
+        .ssl_error()
+        .and_then(|stack| stack.errors().last())
+        .and_then(|last| last.reason());
+    let summary = match reason {
+        Some(reason) if reason.contains("alert") => {
+            format!("the other end refused it ({reason})")
+        }
+        Some(reason) => reason.to_string(),
+        None => "the connection failed during the handshake".to_string(),
+    };
+    super::with_detail(summary, failure)
 }
 
 /// An error of a TLS connection as text without where in OpenSSL's source
 /// it was raised ([`OpenSslErrors`]), of the same kind; any other error as
 /// it is.
 pub(super) fn without_source_lines(error: io::Error) -> io::Error {
-    let text = match error.get_ref() {
+    let failure = match error.get_ref() {
         Some(inner) => match inner.downcast_ref::<openssl::ssl::Error>() {
-            Some(tls) if tls.ssl_error().is_some() => tls_failure(tls),
-            Some(_) => return error,
+            Some(tls) => match tls.ssl_error() {
+                Some(stack) => TlsFailure::of(stack),
+                None => return error,
+            },
             None => match inner.downcast_ref::<ErrorStack>() {
-                Some(stack) => OpenSslErrors(stack).to_string(),
+                Some(stack) => TlsFailure::of(stack),
                 None => return error,
             },
         },
         None => return error,
     };
-    io::Error::new(error.kind(), text)
+    io::Error::new(error.kind(), failure)
 }
+
+/// What OpenSSL said of a connection that was open: its errors, as text,
+/// and a sentence for a person ([`super::io_summary`]).
+#[derive(Debug)]
+pub(super) struct TlsFailure {
+    pub(super) summary: String,
+    errors: String,
+}
+
+impl TlsFailure {
+    fn of(stack: &ErrorStack) -> TlsFailure {
+        let summary = match stack.errors().last().and_then(|last| last.reason()) {
+            // With TLS 1.3 this is how a client learns that the server did
+            // not take its certificate: once it reads.
+            Some(reason) if reason.contains("alert") => {
+                format!("the other end ended the TLS connection ({reason})")
+            }
+            Some(reason) => format!("the TLS connection failed ({reason})"),
+            None => "the TLS connection failed".to_string(),
+        };
+        TlsFailure {
+            summary,
+            errors: OpenSslErrors(stack).to_string(),
+        }
+    }
+}
+
+impl fmt::Display for TlsFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.errors)
+    }
+}
+
+impl std::error::Error for TlsFailure {}
 
 /// A certificate store with the authorities of these PEMs and no others.
 pub(super) fn trust_store(authorities: &[Pem]) -> Result<X509Store, Error> {
     let mut store = X509StoreBuilder::new().map_err(invalid("cannot initialise OpenSSL"))?;
     for authority in authorities {
         let certificates =
-            X509::stack_from_pem(&authority.read()?).map_err(invalid("invalid CA certificate"))?;
+            X509::stack_from_pem(&authority.read()?).map_err(invalid(NOT_A_CA_CERTIFICATE))?;
         if certificates.is_empty() {
-            return Err(Error::Configuration("no CA certificate in the PEM".into()));
+            return Err(Error::Configuration(
+                "the CA file has no certificate in PEM".into(),
+            ));
         }
         for certificate in certificates {
             store
                 .add_cert(certificate)
-                .map_err(invalid("invalid CA certificate"))?;
+                .map_err(invalid(NOT_A_CA_CERTIFICATE))?;
         }
     }
     Ok(store.build())
@@ -573,7 +672,7 @@ impl Identity {
         match self {
             Identity::Pem { certificates, key } => {
                 let chain = X509::stack_from_pem(&certificates.read()?)
-                    .map_err(invalid("invalid certificate"))?;
+                    .map_err(invalid("the client certificate cannot be read as PEM"))?;
                 let key = private_key(&key.read()?, passphrase)?;
                 set_identity(builder, chain, &key)
             }
@@ -585,7 +684,9 @@ impl Identity {
                 }
                 let parsed = Pkcs12::from_der(archive)
                     .and_then(|archive| archive.parse2(password))
-                    .map_err(invalid("invalid PKCS#12 archive"))?;
+                    .map_err(invalid(
+                        "the PKCS#12 archive cannot be read, or its password is not the right one",
+                    ))?;
                 let key = parsed.pkey.ok_or_else(|| {
                     Error::Configuration("the PKCS#12 archive has no private key".into())
                 })?;
@@ -596,6 +697,9 @@ impl Identity {
         }
     }
 }
+
+/// What a CA certificate that cannot be read says.
+const NOT_A_CA_CERTIFICATE: &str = "the CA certificate cannot be read as PEM";
 
 /// The start of the error for an encrypted PEM key given without its
 /// passphrase; the hint of the error looks for it.
@@ -644,9 +748,12 @@ fn private_key(pem: &[u8], passphrase: Option<&str>) -> Result<PKey<Private>, Er
     });
     read.map_err(|error| {
         if encrypted {
-            Error::Configuration(format!("{KEY_NOT_DECRYPTED}: {}", OpenSslErrors(&error)))
+            Error::Configuration(super::with_detail(KEY_NOT_DECRYPTED, OpenSslErrors(&error)))
         } else {
-            Error::Configuration(format!("invalid private key: {}", OpenSslErrors(&error)))
+            Error::Configuration(super::with_detail(
+                "the private key cannot be read as PEM",
+                OpenSslErrors(&error),
+            ))
         }
     })
 }
@@ -658,19 +765,31 @@ fn set_identity(
     chain: Vec<X509>,
     key: &PKey<Private>,
 ) -> Result<(), Error> {
-    let invalid = |e: ErrorStack| invalid("invalid identity")(e);
+    let invalid = |e: ErrorStack| invalid("OpenSSL refused the certificate or the private key")(e);
     let mut chain = chain.into_iter();
-    let certificate = chain
-        .next()
-        .ok_or_else(|| Error::Configuration("no certificate in the PEM".into()))?;
+    let certificate = chain.next().ok_or_else(|| {
+        Error::Configuration("the certificate file has no certificate in PEM".into())
+    })?;
     builder.set_certificate(&certificate).map_err(invalid)?;
     for intermediate in chain {
         builder
             .add_extra_chain_cert(intermediate)
             .map_err(invalid)?;
     }
-    builder.set_private_key(key).map_err(invalid)?;
-    builder.check_private_key().map_err(invalid)
+    let not_its_key = |e: ErrorStack| {
+        let mismatch = |error: &openssl::error::Error| {
+            error
+                .reason()
+                .is_some_and(|reason| reason.contains("mismatch"))
+        };
+        if e.errors().iter().any(mismatch) {
+            self::invalid("the private key is not the one of the certificate")(e)
+        } else {
+            invalid(e)
+        }
+    };
+    builder.set_private_key(key).map_err(not_its_key)?;
+    builder.check_private_key().map_err(not_its_key)
 }
 
 impl fmt::Debug for TlsConfig {
@@ -998,8 +1117,13 @@ pub(super) fn unresolved(host: &str, error: io::Error) -> io::Error {
     )
 }
 
-/// Connects to the first address of `host` that accepts.
+/// Connects to the first address of `host` that accepts. A failure names
+/// where it was connecting to ([`super::Opening`]).
 fn connect_tcp(host: &str, port: u16, timeout: Option<Duration>) -> Result<TcpStream, Error> {
+    connect_tcp_once(host, port, timeout).map_err(|error| super::opening(host, port, error))
+}
+
+fn connect_tcp_once(host: &str, port: u16, timeout: Option<Duration>) -> Result<TcpStream, Error> {
     let mut last_error = None;
     let addresses = (host, port)
         .to_socket_addrs()
@@ -1039,8 +1163,22 @@ impl TlsTransport {
             .set_deadline(deadline(self.exchange_timeout))?;
         self.stream.write_all(&request)?;
         self.stream.flush()?;
+        log_line!(
+            trace,
+            logging::TRANSPORT,
+            "wrote {} bytes of {} over TLS",
+            request.len(),
+            self.encoding.name()
+        );
         let response = self.encoding.read_from(&mut self.stream, &self.limits)?;
         self.stream.get_mut().set_deadline(None)?;
+        log_line!(
+            trace,
+            logging::TRANSPORT,
+            "read {} bytes of {} over TLS",
+            response.len(),
+            self.encoding.name()
+        );
         self.encoding
             .read_keeping_text(response, &self.limits, names)
     }

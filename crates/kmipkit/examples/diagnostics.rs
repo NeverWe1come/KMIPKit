@@ -1,8 +1,10 @@
 //! Find out why something does not work: see the messages, check a request
-//! before sending it, and read what an error suggests.
+//! before sending it, read where an error comes from and what it suggests,
+//! and turn the library's logs on.
 //!
 //! ```text
 //! cargo run --example diagnostics
+//! KMIPKIT_LOG=debug cargo run --example diagnostics
 //! ```
 
 mod common;
@@ -11,9 +13,38 @@ use std::process::ExitCode;
 
 use kmipkit::protocol::Identifier;
 use kmipkit::spec::CryptographicUsageMask;
-use kmipkit::{Client, Error};
+use kmipkit::{Client, Error, Origin};
+
+/// The library writes its logs to the `log` facade; a program chooses
+/// where they go with the logger of its choice (`env_logger`, `tracing`...).
+/// This one writes them to the standard error, as small as a logger gets.
+struct ToStderr;
+
+impl log::Log for ToStderr {
+    fn enabled(&self, _: &log::Metadata<'_>) -> bool {
+        true
+    }
+    fn log(&self, record: &log::Record<'_>) {
+        eprintln!(
+            "{:<5} {}: {}",
+            record.level(),
+            record.target(),
+            record.args()
+        );
+    }
+    fn flush(&self) {}
+}
 
 fn main() -> ExitCode {
+    // 0. The library's logs: off unless asked for. Here, as `KMIPKIT_LOG`
+    //    says (`debug`, `trace`...), which every other language reads by
+    //    itself.
+    if let Some(level) = kmipkit::logging::env_level()
+        && log::set_logger(&ToStderr).is_ok()
+    {
+        log::set_max_level(level);
+    }
+
     // 1. A trace: every message, as it is exchanged. The text has no
     //    secrets in it (keys, data and passwords are shown as their size),
     //    so it can go to a log.
@@ -46,16 +77,27 @@ fn example(client: &mut Client) -> Result<(), Error> {
         println!("--- not valid in KMIP {} ---\n{error}\n", client.version());
     }
 
-    // 3. An error says what happened; its hint, when there is one, what to
-    //    try. The trace has printed both already.
+    // 3. An error says where it comes from and what happened; its hint,
+    //    when there is one, what to try; its detail, what is technical. The
+    //    trace has printed the message and the hint already.
     if let Err(error) = client.get("there is no such object").send() {
         println!("--- an error ---\n{error}");
         if let Some(hint) = error.hint() {
             println!("hint: {hint}");
         }
-        // Errors are data, too: a program can tell them apart.
-        if let Error::Server { reason, .. } = &error {
-            println!("result reason: {reason:?}");
+        if let Some(detail) = error.detail() {
+            println!("detail: {detail}");
+        }
+        // The first question: did the server answer, or was there nothing
+        // to act on?
+        match error.origin() {
+            Origin::Server => {
+                // Errors are data, too: a program can tell them apart.
+                if let Error::Server { reason, .. } = &error {
+                    println!("the server refused; result reason: {reason:?}");
+                }
+            }
+            _ => println!("the library's error, of kind {}", error.kind()),
         }
         println!("connection failure: {}", error.is_connection_failure());
     }

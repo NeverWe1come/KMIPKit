@@ -14,6 +14,7 @@ use super::{Batch, BatchResults, Call, ClientBuilder, Connection, Error, Event};
 use super::{CallOptions, Negotiation, Settings, UnreadableAttributes};
 use crate::Version;
 use crate::codec::Naming;
+use crate::logging::{self, Calls};
 use crate::protocol::credential::Credential;
 use crate::protocol::message::{RequestMessage, ResponseMessage};
 use crate::protocol::operations::{Operation, RawMessages};
@@ -62,7 +63,18 @@ impl Client {
     /// the client drops the transport and every later call fails: see
     /// [`Client::over`](crate::Client::over).
     pub fn over(transport: impl AsyncTransport + 'static, version: Version) -> Client {
+        Client::over_with(transport, version, Calls::new())
+    }
+
+    /// [`Client::over`], with the numbers its logs give the connection and
+    /// its calls.
+    fn over_with(
+        transport: impl AsyncTransport + 'static,
+        version: Version,
+        calls: Calls,
+    ) -> Client {
         let mut core = Core::new(version);
+        core.calls = calls;
         core.encoding = transport.encoding();
         Client {
             transport: Some(Box::new(transport)),
@@ -75,7 +87,14 @@ impl Client {
     /// the server and this library share: what
     /// [`Client::negotiate`](crate::Client::negotiate) does.
     pub async fn negotiate(transport: impl AsyncTransport + 'static) -> Result<Client, Error> {
-        Client::negotiate_among(transport, &Version::ALL, Negotiation::default(), None).await
+        Client::negotiate_among(
+            transport,
+            &Version::ALL,
+            Negotiation::default(),
+            None,
+            Calls::new(),
+        )
+        .await
     }
 
     /// Like [`negotiate`](Client::negotiate), agreeing only on one of
@@ -85,8 +104,9 @@ impl Client {
         allowed: &[Version],
         negotiation: Negotiation,
         keep_unread_answer: Option<usize>,
+        calls: Calls,
     ) -> Result<Client, Error> {
-        let mut client = Client::over(transport, Version::LATEST);
+        let mut client = Client::over_with(transport, Version::LATEST, calls);
         // What the builder says of an answer that cannot be read holds for
         // the first one too.
         let mut options = CallOptions::new();
@@ -97,7 +117,12 @@ impl Client {
             // Discover Versions needs no authentication, so no credentials.
             let request = core::discover(allowed);
             let answer = client.exchange(&request, false, &options).await;
-            match core::agreed(answer, allowed, negotiation)? {
+            let agreed = {
+                let _scope = client.core.scope().1;
+                core::agreed(answer, allowed, negotiation)
+            };
+            client.core.end_call();
+            match agreed? {
                 Ok(shared) => {
                     client.core.version = shared;
                     return Ok(client);
@@ -465,19 +490,32 @@ impl ClientBuilder {
 
     /// One attempt of [`connect_async`](ClientBuilder::connect_async).
     async fn connect_async_once(mut self) -> Result<Client, Error> {
-        let transport = self.open_async().await?;
+        let calls = Calls::new();
+        let ids = logging::Ids::conn(calls.conn());
+        {
+            let _scope = logging::Scope::enter(ids);
+            self.log_connecting();
+        }
+        let transport = self
+            .open_async()
+            .await
+            .map_err(Error::from)
+            .inspect_err(|error| self.log_not_connected(ids, error))?;
         let mut client = match self.version {
-            Some(version) => Client::over(transport, version),
+            Some(version) => Client::over_with(transport, version, calls),
             None => {
                 let negotiation = self.connection_negotiation();
                 let keep = self.connection_settings().keep_unread_answer;
-                Client::negotiate_among(transport, &self.allowed_versions(), negotiation, keep)
-                    .await?
+                let allowed = self.allowed_versions();
+                Client::negotiate_among(transport, &allowed, negotiation, keep, calls)
+                    .await
+                    .inspect_err(|error| self.log_not_connected(ids, error))?
             }
         };
         // A connection opened later speaks the version agreed now.
         self.version = Some(client.core.version);
         client.core.configure(&mut self);
+        self.log_connected(&client.core);
         if self.connection == Connection::PerRequest {
             client.close().await;
         }

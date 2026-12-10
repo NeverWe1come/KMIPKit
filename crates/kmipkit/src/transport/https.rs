@@ -180,9 +180,26 @@ impl HttpsTransport {
         stream.write_all(head.as_bytes())?;
         stream.write_all(&body)?;
         stream.flush()?;
+        crate::logging::log_line!(
+            trace,
+            crate::logging::TRANSPORT,
+            "HTTP POST {} with {} bytes of {}",
+            self.path,
+            body.len(),
+            self.encoding.name()
+        );
 
         let response = Response::read(&mut stream, &limits)?;
         stream.get_mut().set_deadline(None)?;
+        crate::logging::log_line!(
+            trace,
+            crate::logging::TRANSPORT,
+            "HTTP {} {} with {} bytes; connection kept: {}",
+            response.status,
+            response.reason,
+            response.body.len(),
+            response.keep_alive
+        );
         let keep_alive = response.keep_alive;
         // After an answer that is not a message the connection is closed.
         let message = response.message();

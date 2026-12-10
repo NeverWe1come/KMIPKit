@@ -54,7 +54,7 @@ use openssl::ssl::{SslAcceptor, SslMethod, SslStream, SslVerifyMode};
 use zeroize::Zeroizing;
 
 use super::https::{DEFAULT_PATH, Rest, read_line};
-use super::tls::{Identity, OpenSslErrors, Pem, handshake_failure, trust_store};
+use super::tls::{Identity, Pem, handshake_failure, trust_store};
 use super::{Encoding, Error, Responder};
 use crate::codec::Naming;
 use crate::ttlv::Limits;
@@ -240,8 +240,7 @@ impl ListenerConfig {
     }
 
     fn acceptor(&self) -> Result<SslAcceptor, Error> {
-        let invalid =
-            |e: openssl::error::ErrorStack| Error::Configuration(OpenSslErrors(&e).to_string());
+        let invalid = |e: openssl::error::ErrorStack| super::tls::refused_settings(&e);
         // TLS 1.2 or later, with the cipher suites Mozilla recommends for
         // servers.
         let mut builder =
@@ -308,6 +307,16 @@ impl Listener {
         // library has no accept with a timeout, and nothing else can stop
         // an accept that blocks.
         tcp.set_nonblocking(true)?;
+        crate::logging::log_line_of!(
+            info,
+            crate::logging::LISTENER,
+            crate::logging::Ids::NONE,
+            "listener started on {}",
+            tcp.local_addr().map_or_else(
+                |_| "an unknown address".to_string(),
+                |address| address.to_string()
+            )
+        );
         Ok(Listener {
             acceptor,
             tcp,
@@ -340,7 +349,18 @@ impl Listener {
     /// # Ok::<(), Error>(())
     /// ```
     pub fn close(&self) {
-        self.closed.store(true, Ordering::SeqCst);
+        if !self.closed.swap(true, Ordering::SeqCst) {
+            crate::logging::log_line_of!(
+                info,
+                crate::logging::LISTENER,
+                crate::logging::Ids::NONE,
+                "listener on {} stopped",
+                self.tcp.local_addr().map_or_else(
+                    |_| "an unknown address".to_string(),
+                    |address| address.to_string()
+                )
+            );
+        }
     }
 
     /// Whether [`close`](Listener::close) was called.
@@ -371,6 +391,17 @@ impl Listener {
             .acceptor
             .accept(super::tls::Socket::new(tcp))
             .map_err(|e| Error::Handshake(handshake_failure(&e)))?;
+        crate::logging::log_line_of!(
+            debug,
+            crate::logging::LISTENER,
+            crate::logging::Ids::NONE,
+            "a server connected from {}: {}",
+            stream.get_ref().peer_addr().map_or_else(
+                |_| "an unknown address".to_string(),
+                |address| address.to_string()
+            ),
+            stream.ssl().version_str()
+        );
         Ok(Connection {
             stream,
             framing: self.config.framing.clone(),
@@ -452,11 +483,16 @@ impl std::error::Error for NoServerConnected {}
 /// ```
 pub fn is_accept_timeout(error: &Error) -> bool {
     match error {
-        Error::Io(error) => error
-            .get_ref()
-            .is_some_and(|inner| inner.is::<NoServerConnected>()),
+        Error::Io(error) => is_accept_timeout_io(error),
         _ => false,
     }
+}
+
+/// Whether an I/O error is the accept timeout of a listener.
+pub(crate) fn is_accept_timeout_io(error: &std::io::Error) -> bool {
+    error
+        .get_ref()
+        .is_some_and(|inner| inner.is::<NoServerConnected>())
 }
 
 impl fmt::Debug for Listener {

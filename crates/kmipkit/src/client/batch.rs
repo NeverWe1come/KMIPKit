@@ -281,8 +281,10 @@ impl BatchResults {
         match self.items.get(receipt.index) {
             Some(Some(item)) => {
                 self.about_its_object::<O>(receipt.index, item)?;
-                result::<O>(item, self.version, &self.raw, self.unreadable_attributes)
-                    .map_err(|error| error.sent_as(self.sent))
+                let operation = item.operation.unwrap_or(O::OPERATION.into());
+                result::<O>(item, self.version, &self.raw, self.unreadable_attributes).map_err(
+                    |error| error.sent_as(self.sent.map(|sent| sent.with_operation(operation))),
+                )
             }
             Some(None) => Err(Error::NotPerformed),
             None => Err(Error::UnexpectedResponse(

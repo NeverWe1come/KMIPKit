@@ -256,7 +256,8 @@ fn responses_that_do_not_answer_the_request_are_errors() {
     let other_operation = send(response(version, vec![destroyed()])).unwrap_err();
     assert_eq!(
         other_operation.to_string(),
-        "unexpected response: the result of Destroy for a Get request"
+        "KMIPKit: the server's answer does not match the request: the result of Destroy for a \
+         Get request"
     );
     // A Get result without the fields of a Get response.
     let mut empty = destroyed();
@@ -268,10 +269,13 @@ fn responses_that_do_not_answer_the_request_are_errors() {
     assert!(matches!(send(vec![1, 2, 3]), Err(Error::Decode { .. })));
 
     let refused = send(failure(version, ResultReason::PermissionDenied)).unwrap_err();
+    // A transport that does not say its encoding: the client does not say
+    // how it wrote the request, nor its operation.
     assert_eq!(
         refused.to_string(),
-        "the server answered Operation Failed (Permission Denied)"
+        "KMIP server: request refused \u{2014} Permission Denied"
     );
+    assert!(refused.is_server());
 }
 
 #[test]

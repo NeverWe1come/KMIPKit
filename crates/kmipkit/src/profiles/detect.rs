@@ -243,7 +243,9 @@ impl crate::Client {
     pub fn detect_profile(&mut self) -> Result<Detected, crate::Error> {
         use crate::spec::QueryFunction;
         let answer = self.query([QueryFunction::QueryServerInformation]).send()?;
-        Ok(identify(&answer))
+        let detected = identify(&answer);
+        log_detected(self.core.calls.conn(), &detected);
+        Ok(detected)
     }
 }
 
@@ -257,6 +259,19 @@ impl crate::aio::Client {
             .query([QueryFunction::QueryServerInformation])
             .send()
             .await?;
-        Ok(identify(&answer))
+        let detected = identify(&answer);
+        log_detected(self.core.calls.conn(), &detected);
+        Ok(detected)
     }
+}
+
+/// Logs what a server said it is, and the profile there is for it.
+fn log_detected(conn: u64, detected: &Detected) {
+    crate::logging::log_line_of!(
+        info,
+        crate::logging::PROFILES,
+        crate::logging::Ids::conn(conn),
+        "the server says what it is: {}",
+        detected.to_string().replace('\n', "; ")
+    );
 }

@@ -15,7 +15,7 @@ cargo run -p kmipkit --example batch
 ```text
 one message created fake-2 and returned its 32 bytes
 destroy: done
-get after destroy: refused (the server answered Operation Failed (Item Not Found): no object fake-2)
+get after destroy: refused (KMIP server: Get refused — Item Not Found: "no object fake-2")
 ```
 
 A KMIP message carries one or more requests, which the server performs in

@@ -142,6 +142,7 @@
 //! | [`ttlv`] | The TTLV tree and its binary encoder and decoder. |
 //! | [`spec`] | Tags, enumerations and bit masks, generated from the specification. |
 //! | [`version`] | The KMIP versions supported, and sets of them. |
+//! | [`logging`] | The library's logs: targets, levels, and `KMIPKIT_LOG`. |
 //! | [`secret`] | Values that are erased from memory when dropped. |
 //!
 //! # The guide
@@ -167,6 +168,7 @@
 pub mod aio;
 pub mod client;
 pub mod codec;
+pub mod logging;
 pub mod profiles;
 pub mod protocol;
 pub mod s2c;
@@ -178,7 +180,7 @@ pub mod vendors;
 pub mod version;
 
 #[doc(inline)]
-pub use client::{Client, Error, ErrorKind};
+pub use client::{Client, Error, ErrorKind, Origin};
 #[doc(inline)]
 pub use secret::Secret;
 #[doc(inline)]
