@@ -154,10 +154,30 @@ connection (`.keep_unread_answer(0)`). In C, Python and Go 0 leaves it
 unset and a negative number keeps nothing; in Java `null` leaves it unset
 and 0 keeps nothing ([decision 0024](decisions/0024-keeping-an-answer-that-cannot-be-read.md)).
 
-The library writes nothing anywhere by itself: no log, no standard output,
-no file. The one exception is the message of a panic (a defect), which
-Rust's panic hook prints on standard error. It reads the certificate files it is given and no environment
-variable: the examples read `KMIP_HOST` and its like, the library does not.
+### The library's logs
+
+They are of the whole process, not of a connection: every client, pool and
+listener writes to the same place
+([the library's logs](diagnostics.md#the-librarys-logs)).
+
+| Setting | Default | What it decides |
+|---|---|---|
+| C `kmip_log_set`, Python `enable_logging`, Go `EnableLogging`, Java `Kmip.enableLogging`; in Rust, the logger the program installs for the `log` facade | off | The level of the lines (`error`, `warn`, `info`, `debug`, `trace`) and where they go: a function of the program, or its language's own logging. |
+| `KMIPKIT_LOG`, in the environment | off | The same level, for a program in any language but Rust that says nothing of it: the lines go to the standard error. Read once, when the C library is first used. A value that is not a level leaves the logs off and says so on the standard error. |
+| `KMIPKIT_LOG_FILE`, in the environment | the standard error | The file the lines of `KMIPKIT_LOG` are appended to; it is created readable by its owner only. |
+| `-Dkmipkit.log`, in Java | off | As `KMIPKIT_LOG`, for one JVM, to the standard error; it wins over the variable. |
+
+What the program sets wins over the environment. They are off by default
+because they are for developing and diagnosing: they carry no secret, but
+they do carry host names and the identifiers and names of objects
+([decision 0032](decisions/0032-where-an-error-comes-from-and-the-librarys-logs.md)).
+
+Unless its logs are turned on, the library writes nothing anywhere by
+itself: no standard output, no standard error, no file. The one exception
+is the message of a panic (a defect), which Rust's panic hook prints on
+standard error. It reads the certificate files it is given and, in the C
+library, the two environment variables above; no other: the examples read
+`KMIP_HOST` and its like, the library does not.
 OpenSSL reads its own (`SSL_CERT_FILE`, `SSL_CERT_DIR`) to find the system's
 authorities.
 

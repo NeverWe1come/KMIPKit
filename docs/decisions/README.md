@@ -39,6 +39,7 @@ under the table says so.
 | [0029](0029-a-response-names-the-object-of-its-request.md) | A response must name the object its request named: compared by the client, on by default, a setting | Accepted |
 | [0030](0030-the-documentation-website.md) | The documentation website: mdBook, from the Markdown of the repository | Accepted |
 | [0031](0031-discovering-and-loading-server-profiles.md) | Discovering server profiles, and loading them at run time: hints, a detection that only suggests, one YAML file per profile | Accepted |
+| [0032](0032-where-an-error-comes-from-and-the-librarys-logs.md) | Where an error comes from (the library or the server), messages that say it, and the library's logs, off by default | Accepted |
 | [0033](0033-the-profile-probe.md) | The profile probe: what it measures, and no trace on the server | Accepted |
 
 [0026](0026-branches-and-contributions.md) supersedes
@@ -132,6 +133,10 @@ Not changes of a decision, but things an old record could not know:
   There are thirteen: `ListenerClosed` (13) was added with
   [0023](0023-listener-close-sized-outputs-non-exhaustive.md), with the
   next number, as 0018 says.
+- [0018](0018-errors-have-a-kind-with-a-number.md) is amended by
+  [0032](0032-where-an-error-comes-from-and-the-librarys-logs.md): every
+  kind also has an origin, the library or the server, and every message
+  starts with it; and the library now has logs, off by default.
 - [0016](0016-verification-is-its-own-project.md) describes one
   verification program. There are five, one per language
   ([`verifications/`](../../verifications/README.md)).

@@ -51,10 +51,11 @@ reading; nothing is a plan.
   source; built into the library in the macOS and Windows archives of a
   release and in every Python wheel
   ([which and why](../releases.md#openssl-in-the-prebuilt-libraries)). In
-  Rust, 14 linked crates (20 with the optional asynchronous client). In
+  Rust, 15 linked crates (21 with the optional asynchronous client). In
   Java, Python and Go: one native library and no package
   ([the tree, justified](supply-chain.md#the-dependency-tree)).
-- **What it does not bring.** No HTTP library, no logging or
+- **What it does not bring.** No HTTP library, no logging library (its
+  logs go to the `log` facade, to the logger the program chooses), no
   serialization framework, no async runtime unless asked for.
 - **Duplication.** Built from source, it uses the OpenSSL you already
   have; the prebuilt macOS and Windows libraries and the wheels carry a
@@ -133,6 +134,7 @@ reading; nothing is a plan.
   and 0.2.0 ([releases](governance.md#releases-and-versions)).
 - **Telemetry.** None. It connects only to the server it is given, reads
   only the certificate and profile files it is given, writes nothing
+  but its logs, if they are turned on
   ([privacy](governance.md#privacy-and-telemetry)).
 - **Known to work with.** One server product, with a report in this
   repository of every difference found; a program to produce the same report for yours

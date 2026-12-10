@@ -79,7 +79,8 @@ It replaces a KMIP client, not a TLS stack or a cryptographic library:
 - If your product is rustls-only, KMIPKit adds OpenSSL to it. That is the
   cost of the decision above.
 - It brings no HTTP client, no async runtime unless you ask for one
-  (`tokio`, optional), no logging framework and no serialization framework
+  (`tokio`, optional), no logging library (its logs go to the `log` facade,
+  which the program's own logger reads) and no serialization framework
   ([the dependency tree](supply-chain.md#the-dependency-tree)).
 - In Java, Python and Go it adds one native library and no package.
 

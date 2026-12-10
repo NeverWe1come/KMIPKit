@@ -44,7 +44,7 @@ In scope, in the code of this repository and in the files a release ships:
   the library crash, hang, read or write memory it should not, or
   misreport what the server answered;
 - a secret (key material, a password, plaintext) shown in a trace, a
-  preview, an error message or `Debug` output, or left in memory where
+  preview, a line of the library's logs, an error message or `Debug` output, or left in memory where
   [docs/secrets.md](docs/secrets.md) says it is erased;
 - a TLS connection accepted that should have been refused: a certificate
   or a host name not verified, a protocol older than TLS 1.2;

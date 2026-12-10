@@ -192,11 +192,17 @@ it against yours before deciding: one command, a report
   no update check, no download.
 - **Files.** It reads the certificate, key and PKCS#12 files the program
   names, and the profile files it is told to load
-  ([profiles](../profiles.md)), and no others. It writes none.
-- **Environment.** The Rust library reads no environment variable. The
+  ([profiles](../profiles.md)), and no others. It writes none, but the one
+  `KMIPKIT_LOG_FILE` names for its logs, if they are turned on.
+- **Environment.** The Rust library reads no environment variable by
+  itself. The C library, and every language through it, reads `KMIPKIT_LOG`
+  and `KMIPKIT_LOG_FILE`, which turn its logs on. The
   bindings read what they document to find the native library (for
   example `KMIPKIT_LIBRARY` in Python).
-- **Logs.** It writes none. What it gives a program to log hides key
+- **Logs.** Off by default; turned on by the program or by `KMIPKIT_LOG`,
+  they go to the program's logger, the standard error or a file, never
+  over the network, and carry no key, password or data
+  ([diagnostics](../diagnostics.md#the-librarys-logs)). What it gives a program to log hides key
   material ([security](security.md#who-it-defends-against)).
 
 These can be checked in the source: all network and file access of the

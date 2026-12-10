@@ -1,6 +1,6 @@
 # Diagnostics: finding out why something does not work
 
-Six tools, from the cheapest to the most detailed. They are the same in
+Eight tools, from the cheapest to the most detailed. They are the same in
 every language; each language's diagnostics page shows them in its code
 ([Rust](rust/diagnostics.md), [C](c/diagnostics.md),
 [Java](java/diagnostics.md), [Python](python/diagnostics.md),
@@ -9,18 +9,65 @@ that uses them.
 
 | To find out | Use |
 |---|---|
+| Whether the server refused, or there was no answer to act on | [Where an error comes from](#where-an-error-comes-from) |
 | What sort of failure it is, and what a program should do | [Error kinds](#error-kinds) |
 | What may fix it | [Hints](#hints) |
 | Whether a request is valid, and what would be sent, without a server | [Checking and previewing a request](#checking-and-previewing-a-request) |
 | What was sent and what came back | [A trace](#tracing-every-exchange) |
 | The exact bytes the server sent | [The raw message](#the-raw-message) |
 | What the server sent, when it cannot be read at all | [An answer that cannot be read](#an-answer-that-cannot-be-read) |
+| What the library itself did, for every client, without changing the program | [The library's logs](#the-librarys-logs) |
 
 The errors met first when starting, with what each looks like and its cure,
 are in each language's troubleshooting page
 ([Rust](rust/troubleshooting.md), [C](c/troubleshooting.md),
 [Java](java/troubleshooting.md), [Python](python/troubleshooting.md),
 [Go](go/troubleshooting.md)).
+
+## Where an error comes from
+
+Every error comes from one of two places, and every message starts by
+saying which:
+
+- **The server**: it answered in KMIP, and its answer is not a success.
+  The message starts with `KMIP server: `, names the operation and the
+  *Result Reason*, and quotes the server's own words:
+  `KMIP server: Get refused — Item Not Found: "no object with id 42"`.
+  Three kinds: `Server`, `Pending` and `NotPerformed`.
+- **The library**: there is no KMIP answer to act on. The message starts
+  with `KMIPKit: `. Every other kind: a setting, the network, TLS, a
+  timeout, an answer that is not valid KMIP, the pool, the library's own
+  refusal of a request; and, across C, a mistake of the program and a
+  defect of the library. A timeout is still a `Timeout`: the kind says
+  what failed, the origin only where.
+
+| Language | Asking it | Telling them apart |
+|---|---|---|
+| Rust | `error.origin()`, `error.is_server()`, `error.is_library()` | `match error.origin() { Origin::Server => ..., _ => ... }` |
+| C | `kmip_error_origin(error)`, `kmip_status_origin(status)` | `KMIP_ORIGIN_SERVER`, `KMIP_ORIGIN_LIBRARY` |
+| Java | `e.origin()` | `catch (KmipServerException e)` and `catch (KmipLibraryException e)`, both `KmipException` |
+| Python | `error.origin` | `except KmipServerError` and `except KmipLibraryError`, both `KmipError` |
+| Go | `e.Origin()` | `errors.Is(err, kmipkit.ErrServer)`, `errors.Is(err, kmipkit.ErrLibrary)` |
+
+Which kind has which origin is part of the interface, as the numbers are
+([decision 0032](decisions/0032-where-an-error-comes-from-and-the-librarys-logs.md),
+which says why each borderline kind is where it is).
+
+### The message and the detail
+
+The message is for a person: what failed, in words that need no source
+code. The technical part, what OpenSSL or the operating system or a
+parser said, is apart, in the error's **detail** (Rust `detail()`, C
+`kmip_error_detail`, Java `detail()`, Python `detail`, Go `Detail()`):
+
+```text
+message: KMIPKit: could not connect to kms.example.com:5696 (connection refused)
+detail:  kms.example.com:5696: Connection refused (os error 111)
+```
+
+Neither carries a secret. The words of both can change from one version
+to the next; the kind, the origin and the server's *Result Reason* are
+what a program decides by, and the two prefixes are kept.
 
 ## Error kinds
 
@@ -66,17 +113,18 @@ spells them; each language's diagnostics page shows one. A server whose
 certificate is not trusted gives this message, in every language:
 
 ```text
-TLS handshake failed: error:0A000086:SSL routines:tls_post_process_server_certificate:certificate verify failed: self-signed certificate in certificate chain
+KMIPKit: the TLS handshake failed: the certificate of the other end was not accepted (self-signed certificate in certificate chain)
 ```
 
-The part that starts with `error:` is OpenSSL's, each of its errors as
-OpenSSL's own `ERR_error_string` writes it (its code, its part, its
+What is in parentheses is why, in OpenSSL's words. The error's
+[detail](#the-message-and-the-detail) has the whole of what OpenSSL said,
+each of its errors as its own `ERR_error_string` writes it (its code, its part, its
 function, its reason), followed by what the error carries besides (`:SSL
 alert number 116`) and, after a handshake, why the other end's certificate
 was not accepted (`: self-signed certificate in certificate chain`). The
 file and line of OpenSSL's source each error was raised at are left out:
-they say nothing to whoever reads the message. The library writes this
-text once, for every language.
+they say nothing to whoever reads the error. The library writes both
+texts once, for every language.
 
 A hint is advice for the person who writes or runs the program: it is
 not part of the error's message, and there is none when the error says
@@ -126,9 +174,9 @@ they need no connection, and neither open one nor wait for one.
 A trace is a function of the program, given to the client, that is told
 each thing as it happens: a request, a response (with the time it took), a
 reconnection, a retry, and a failure (with the error and its hint). Each
-event has a text form, below. The library logs nothing by itself: the
-function decides where the events go, and the library depends on no
-logging framework.
+event has a text form, below. The function decides where the events go.
+A trace is the program's, for one client; the library's own lines, for
+all of it, are [its logs](#the-librarys-logs).
 
 ```text
 kmip: request
@@ -203,7 +251,7 @@ answer, against a server that answers with a tag KMIP does not have
 prints:
 
 ```text
-error: the response is not valid KMIP JSON: ResponseMessage: unknown tag "NoSuchTag"; tags this library does not know must be written in hexadecimal
+error: KMIPKit: the server's answer is not KMIP in JSON: unknown tag "NoSuchTag"; tags this library does not know must be written in hexadecimal
 the server answered:
 {"tag":"ResponseMessage","value":[{"tag":"NoSuchTag","type":"TextString","value":"hunter2"}]}
 ```
@@ -233,6 +281,70 @@ C, `keep_unread_answer` of `kmip_options` and `kmip_call`, and
 `kmip_error_unread_answer` and its like
 ([C errors](c/errors.md#an-answer-that-cannot-be-read)); each binding has
 it on its exception or error (its errors page).
+
+## The library's logs
+
+The library can say what it does, as lines for a person. They are **off
+by default**, and cost nothing then: a line that is off is never
+formatted.
+
+| Level | What it adds |
+|---|---|
+| `error` | Each call that failed: where it comes from, its kind, its message and its hint. |
+| `warn` | What the library tolerated or adjusted: a request sent again, a connection opened again, an answer it read past what KMIP defines (`UnreadableAttributes::Keep`, an unreadable answer to *Discover Versions* taken as a refusal), an answer in another KMIP version. |
+| `info` | Connections opened and closed (to where, over what, in which KMIP version, with which profile), pools made and closed, profiles loaded and detected, listeners started and stopped. |
+| `debug` | Each request and response in short (the operations, the size, how long the server took), the settings in force, the technical detail of each failure, a connection lent by a pool. |
+| `trace` | Each message as text, as a trace shows it, without its secrets; the steps of TLS (the handshake, its version and cipher), of HTTPS and of the encodings. |
+
+Every line has a **target**, the part of the library that wrote it:
+`kmipkit::client`, `kmipkit::transport`, `kmipkit::pool`,
+`kmipkit::profiles`, `kmipkit::listener` and `kmipkit::ffi` (the C
+library itself). Every line starts with **`conn=N call=M`**, the
+connection and the call it is about (`-` where there is none), so that
+the lines of one request can be told from the others on a pool:
+
+```text
+INFO  kmipkit::client: conn=1 call=- connected to kms.example.com:5696 over TLS in TTLV, KMIP 2.1
+DEBUG kmipkit::client: conn=1 call=3 request: Get in KMIP 2.1 (224 bytes of TTLV)
+DEBUG kmipkit::client: conn=1 call=3 response after 226.454µs: Get: Operation Failed (Item Not Found) (176 bytes of TTLV)
+ERROR kmipkit::client: conn=1 call=3 call failed (server error, SERVER): KMIP server: Get refused — Item Not Found: "no object with id 42"; hint: no object has that identifier for this client: ...
+```
+
+(The C library, and every language through it, writes a time in UTC
+before each line it writes to the standard error or a file:
+`2026-12-10T21:21:54.361Z ERROR kmipkit::client: conn=1 call=3 ...`.)
+
+**Turning them on.** From the program, or without touching it:
+
+| Language | From the program | Without changing it |
+|---|---|---|
+| Rust | Any logger of the `log` facade: `env_logger`, `tracing` with `tracing-log`... (`RUST_LOG=kmipkit=debug` with `env_logger`). The crate never installs one. | Its logger's own (`RUST_LOG`). `kmipkit::logging::env_level()` reads `KMIPKIT_LOG` for a program that wants to honour it too. |
+| C | `kmip_log_set(KMIP_LOG_DEBUG, function, context)`; a null function writes to the standard error. | `KMIPKIT_LOG=debug`, and `KMIPKIT_LOG_FILE=<path>` for a file. |
+| Java | `Kmip.enableLogging(System.Logger.Level.DEBUG)`: to the `System.Logger` named `io.github.kmipkit`. | `KMIPKIT_LOG=debug`, or `-Dkmipkit.log=debug`; `KMIPKIT_LOG_FILE`. |
+| Python | `kmipkit.enable_logging(logging.DEBUG)`: to the logger `kmipkit` and its children (`kmipkit.client`...). | `KMIPKIT_LOG=debug`; `KMIPKIT_LOG_FILE`. |
+| Go | `kmipkit.EnableLogging(slog.LevelDebug, logger)`: to a `*slog.Logger`. | `KMIPKIT_LOG=debug`; `KMIPKIT_LOG_FILE`. |
+
+`KMIPKIT_LOG` takes `off`, `error`, `warn`, `info`, `debug` or `trace`,
+in any case. The native library reads it, and `KMIPKIT_LOG_FILE`, once,
+when it is first used, and writes to the standard error or appends to the
+file, which it creates readable by its owner only. A value that is not a
+level leaves the logs off and says so in one line on the standard error.
+**What the program sets wins** over the environment.
+
+**What a line never carries**: keys, passwords, plaintext, ciphertext, or
+any other Byte String or Big Integer; the messages are written as a trace
+writes them ([above](#what-a-trace-never-shows)). A test in each language
+runs a key's whole life at `trace` and looks for each secret, as text,
+hexadecimal and base64. A line does carry host names, ports, the
+identifiers and names of objects and the server's messages: the logs are
+for developing and diagnosing. A program in production leaves them off,
+or at `error`.
+
+**Logs and a trace.** A trace is set by the program on one client and is
+told each exchange as an event it can read field by field; it is how a
+program measures or records what it does. The logs are the library's, for
+every client and pool at once, as lines for a person, and can be turned
+on by whoever runs the program. They do not replace each other.
 
 ## For contributors
 

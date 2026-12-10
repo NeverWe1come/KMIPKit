@@ -413,7 +413,7 @@ decoding of its encoding: in TTLV it is the bytes the server sent, read as
 items; in JSON or XML, the items the text says. A text that does not say
 items of KMIP (a name KMIP does not define, a document that is not JSON or
 XML) fails in a raw send as in any other, with the same error
-(`the response is not valid KMIP JSON: ...`); `keep_unread_answer` keeps
+(`the server's answer is not KMIP in JSON: ...`); `keep_unread_answer` keeps
 that answer in the error, and over TTLV, which has no names, a raw send of
 the same request shows what the server answered.
 

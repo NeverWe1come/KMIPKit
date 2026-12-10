@@ -22,7 +22,8 @@ What a program needs to know is short:
   library is overwritten when the value that holds it is let go.
 - A copy the program makes is the program's to erase.
 - Secrets do not show in what the library prints: a `Secret` prints as
-  `<redacted>`, and traces and previews leave out every byte string
+  `<redacted>`, and traces, previews and the library's own logs, at any
+  level, leave out every byte string
   ([diagnostics.md](diagnostics.md#what-a-trace-never-shows)). Two things
   do show everything and are not for a log: the message as it arrived
   (`raw_ttlv`, `raw_json`, `raw_xml`) and, in Rust, the debug form of a raw
@@ -82,7 +83,7 @@ So:
 
 - It is **off by default**, and no profile turns it on.
 - It is **never printed** by the library: not in the error's message,
-  `Display`, `Debug` or `repr`, not in its hint, not in a trace. Only the
+  `Display`, `Debug` or `repr`, not in its hint or detail, not in a trace or a log. Only the
   accessor gives it: `Error::unread_answer` in Rust,
   `kmip_error_unread_answer` and `kmip_error_unread_answer_text` in C, the
   exception's or error's own in each binding.

@@ -298,10 +298,16 @@ version negotiation, and fluent calls such as
 - Everything the client decides (timeouts, retries, sizes, versions) is a
   setting of the builder with a default ([configuration.md](configuration.md),
   [decision 0017](decisions/0017-client-decisions-are-settings.md)).
-- Every error has one of thirteen kinds with a fixed number (`client/kind.rs`)
-  and, when the library can tell, a hint; `client/trace.rs` tells a program
+- Every error has one of thirteen kinds with a fixed number (`client/kind.rs`),
+  an origin (the server or the library) that the kind decides and, when the
+  library can tell, a hint; `client/trace.rs` tells a program
   about every exchange without its secrets ([diagnostics.md](diagnostics.md),
   [decision 0018](decisions/0018-errors-have-a-kind-with-a-number.md)).
+- What the library does is written to the `log` facade through `logging.rs`
+  (the targets, the `conn=N call=M` of each line); the C library installs
+  the logger, `kmipkit-ffi/src/logs.rs`, which every binding reaches
+  through `kmip_log_set`
+  ([decision 0032](decisions/0032-where-an-error-comes-from-and-the-librarys-logs.md)).
 - `Client::over(transport, version)` accepts any `Transport`, which is how the
   tests run the client against an in-memory server.
 
