@@ -3,7 +3,8 @@
 **Status:** Accepted · 2026-12-09. Amends
 [0026](0026-branches-and-contributions.md): the names of branches, where
 each may be merged, and what a `release/` branch of any name releases.
-The rest of 0026 stands.
+The rest of 0026 stands. Amended 2026-12-10: a refused pull request is
+no longer closed, only commented on ([below](#amendment-2026-12-10-comment-do-not-close)).
 
 ## Context
 
@@ -71,19 +72,20 @@ refuses it on the free plan of a personal account: HTTP 422, tried on
   ruleset on `main` that requires only it, with the administrators
   allowed around it always, so the maintainer keeps pushing to `main`
   directly as 0026 allows.
-- **A pull request that cannot be merged is closed when it is opened.**
-  `.github/workflows/branches-close.yml`, on `pull_request_target`
-  (opened, reopened), comments with the rules and closes a pull request
-  whose source name its target does not take. It checks nothing out and
-  runs no code of the pull request; it holds the table as data, which a
-  test of xtask compares with the Rust table.
+- **A pull request that cannot be merged is told so.** A workflow on
+  `pull_request_target` comments with the rules on a pull request whose
+  source name its target does not take. It checks nothing out and runs
+  no code of the pull request; it holds the table as data, which a test
+  of xtask compares with the Rust table. As first decided it also closed
+  the pull request; see the amendment below.
 
 ## Consequences
 
 - A contributor's branch name is checked, from a fork as from the
   repository: `patch-1` (the name GitHub's web editor proposes), `feat/x`
   or a fork's `main` is refused, and the pull request opened again from a
-  branch with an allowed name.
+  branch with an allowed name (the refused one stays open until its
+  author or the maintainer closes it).
 - Anyone with write access can still create and push a branch of any
   name; it cannot be merged into `main`, a `release/` or a `hotfix/`
   branch by a pull request. With the ruleset on `main`, anyone with write
@@ -92,11 +94,9 @@ refuses it on the free plan of a personal account: HTTP 422, tried on
   the only one with write access.
 - The administrators can go around the check, on `main` and on the
   release branches; GitHub records each time.
-- The closing workflow is the repository's only use of
+- The commenting workflow is the repository's only use of
   `pull_request_target`, with a suppression of zizmor's
-  `dangerous-triggers` that says why. It acts only when a pull request is
-  opened or reopened: one moved to another base afterwards is left open,
-  and the check, which runs again then, fails it.
+  `dangerous-triggers` that says why.
 - `cargo xtask release branch` no longer knows `fix/<package>-X.Y.Z`: any
   `fix/` name prints `none`. It prints `coordinated` for a release of
   several packages.
@@ -107,3 +107,24 @@ refuses it on the free plan of a personal account: HTTP 422, tried on
 - If the repository moves to an organization or a paid plan, a
   `branch_name_pattern` rule can refuse the names on push as well; the
   check stays, for the pairs.
+
+## Amendment 2026-12-10: comment, do not close
+
+An external audit (CI-04) found that closing was friction for a first
+contributor, whose `patch-1` or `feat/x` pull request disappeared at
+once, and that it reacted to `opened` and `reopened` but not to a base
+changed afterwards. Because it ran on `reopened` too, a maintainer could
+not even reopen such a pull request. The owner decided:
+
+- `.github/workflows/branches-close.yml` became
+  `.github/workflows/branches-comment.yml`. It closes nothing. On
+  `opened`, `reopened` and `edited` (a new base) it writes one comment
+  with the allowed names and how to go on (change the base, or push the
+  commits to a branch with an allowed name and open a new pull request
+  from it, since GitHub cannot move an open pull request to another
+  branch), and on later events edits that comment instead of adding one.
+  When the branches become allowed it says so in the same comment.
+- What blocks the merge is unchanged: the required check `branch names`.
+- Its token may write to pull requests only (`pull-requests: write`), as
+  before; it still checks nothing out and runs no code of the pull
+  request.

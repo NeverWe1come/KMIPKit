@@ -693,8 +693,7 @@ async fn a_cancelled_call_does_not_give_its_answer_to_the_next_one() {
 async fn an_exchange_timeout_bounds_a_server_that_trickles() {
     let certificates = Certificates::new();
     let port = servers::serve_trickling(&certificates, Duration::from_millis(20));
-    let started = Instant::now();
-    let error = Client::builder("localhost")
+    let mut client = Client::builder("localhost")
         .port(port)
         .tls(certificates.config())
         .version(Version::V2_1)
@@ -703,11 +702,11 @@ async fn an_exchange_timeout_bounds_a_server_that_trickles() {
         .retry(Retry::never())
         .connect_async()
         .await
-        .unwrap()
-        .create_aes_key(256)
-        .send()
-        .await
-        .unwrap_err();
+        .unwrap();
+    // Timed from the request on: the connection is not what is measured
+    // (resolving `localhost` alone can take seconds on Windows).
+    let started = Instant::now();
+    let error = client.create_aes_key(256).send().await.unwrap_err();
     assert!(error.is_connection_failure(), "{error:?}");
     assert!(
         started.elapsed() < Duration::from_secs(2),

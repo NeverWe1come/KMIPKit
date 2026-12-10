@@ -421,8 +421,7 @@ fn an_exchange_timeout_bounds_a_server_that_trickles() {
 
     let certificates = Certificates::new();
     let port = servers::serve_trickling(&certificates, Duration::from_millis(20));
-    let started = Instant::now();
-    let error = Client::builder("localhost")
+    let mut client = Client::builder("localhost")
         .port(port)
         .tls(certificates.config())
         .version(Version::V2_1)
@@ -430,10 +429,11 @@ fn an_exchange_timeout_bounds_a_server_that_trickles() {
         .exchange_timeout(Some(Duration::from_millis(300)))
         .retry(Retry::never())
         .connect()
-        .unwrap()
-        .create_aes_key(256)
-        .send()
-        .unwrap_err();
+        .unwrap();
+    // Timed from the request on: the connection is not what is measured
+    // (resolving `localhost` alone can take seconds on Windows).
+    let started = Instant::now();
+    let error = client.create_aes_key(256).send().unwrap_err();
     assert!(error.is_connection_failure(), "{error:?}");
     assert!(
         started.elapsed() < Duration::from_secs(2),

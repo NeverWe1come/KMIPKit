@@ -107,7 +107,8 @@ prepares a release prepares the release of one of them.
   with its author's address (`git commit -s`): its author certifies the
   [DCO 1.1](https://developercertificate.org), that they have the right to
   send it under the project's licence. A job of CI checks it on every pull
-  request. The maintainer signs off his own commits too, from this record
+  request, except on Dependabot's commits (a bot certifies nothing; its
+  commits only change versions, and the maintainer reviews them). The maintainer signs off his own commits too, from this record
   on, so that any branch can go through a pull request. No CLA: the code
   stays Apache-2.0 for everyone, with no assignment and no form to sign,
   and section 5 of the licence already licenses a contribution under its

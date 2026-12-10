@@ -152,8 +152,8 @@ key from a certificate.
 ## What CI checks
 
 Nine workflows in [`.github/workflows/`](../../.github/workflows) check
-changes; two more make releases and close pull requests between branches
-the branch model does not allow. The ones that matter here:
+changes; two more make releases and comment on pull requests between
+branches the branch model does not allow. The ones that matter here:
 
 | Workflow | What it checks | When |
 |---|---|---|
@@ -172,7 +172,7 @@ The rules the workflows themselves keep
 - `permissions` are `contents: read`, or nothing; only the two analysis
   jobs may write, and only security findings; in the release workflow,
   only the job that makes the tags and releases writes them; and
-  `branches-close.yml` may comment on and close pull requests
+  `branches-comment.yml` may comment on pull requests
   (`pull-requests: write`), nothing else;
 - `id-token: write`, which lets a job ask GitHub for an OpenID Connect
   token that names the workflow and the commit, is given to three jobs,
@@ -188,10 +188,11 @@ The rules the workflows themselves keep
 - a pull request, from a fork too, runs with a read-only token and no
   secret (`pull_request`), and the first one of a new contributor waits
   for the maintainer's approval. One workflow runs on
-  `pull_request_target`, [`branches-close.yml`](../../.github/workflows/branches-close.yml),
-  to close a pull request between branches that are not allowed: it
-  checks nothing out, runs no code of the pull request, has no secret, and
-  reads only the two branch names, through the environment
+  `pull_request_target`, [`branches-comment.yml`](../../.github/workflows/branches-comment.yml),
+  to explain on a pull request between branches that are not allowed why
+  it cannot be merged: it checks nothing out, runs no code of the pull
+  request, has no secret, and reads only the two branch names, through the
+  environment
   ([branching](../branching.md#what-checks-the-names));
 - cargo runs with `--locked`.
 

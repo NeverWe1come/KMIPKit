@@ -280,10 +280,12 @@ and [decision 0027](docs/decisions/0027-branch-names-and-merges.md).
   says what it is**: `feature/<name>` (new functionality), `fix/<name>`
   (a fix), `doc/<name>` (documentation), `chore/<name>` (CI,
   dependencies, maintenance, tooling). A pull request from any other name
-  (`patch-1`, `feat/x`, a fork's `main`) is closed with the rules, and the
-  check `branch names` fails it; rename the branch
-  (`git branch -m feature/x`, `git push -u origin feature/x`) and open a
-  new one.
+  (`patch-1`, `feat/x`, a fork's `main`) cannot be merged: the check
+  `branch names` fails it, and a comment on it gives the rules. It is not
+  closed. GitHub cannot move an open pull request to another branch, so
+  push the commits to a branch with an allowed name
+  (`git branch -m feature/x`, `git push -u origin feature/x`), open a new
+  pull request from it, and close the old one.
 - **A release being stabilised** has a branch `release/<package>-X.Y.Z`
   (one package) or `release/<name>` (several, `release/kmip-3.1`);
   **a fix of a published version**, `hotfix/<package>-X.Y.Z`, cut from its
@@ -325,7 +327,9 @@ Every commit of a pull request ends with a line
 `Signed-off-by: Your Name <your@address>`, with the address of the
 commit's author. `git commit -s` adds it; for commits already made,
 `git rebase --signoff origin/main`. The job `sign-off (DCO)` of CI checks
-it.
+it. Dependabot's commits are the one exception: a bot cannot certify
+anything, its commits only change versions, and the maintainer reviews
+them before merging.
 
 With it you certify the [Developer Certificate of Origin
 1.1](https://developercertificate.org): that you wrote the change, or have

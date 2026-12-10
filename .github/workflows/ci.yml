@@ -108,6 +108,12 @@ jobs:
           for commit in $(git rev-list --no-merges "$BASE..$HEAD"); do
             author="$(git show -s --format='%an <%ae>' "$commit")"
             email="$(git show -s --format='%ae' "$commit")"
+            # Dependabot cannot sign off; its commits only bump versions,
+            # and the owner reviews them before merging.
+            if [ "$email" = "49699333+dependabot[bot]@users.noreply.github.com" ]; then
+              echo "$(git show -s --format='%h %s' "$commit"): Dependabot, no sign-off needed"
+              continue
+            fi
             if git show -s --format='%(trailers:key=Signed-off-by,valueonly)' "$commit" | grep -Fqi "<$email>"; then
               echo "$(git show -s --format='%h %s' "$commit"): signed off by its author"
             else

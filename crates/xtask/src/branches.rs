@@ -11,10 +11,11 @@
 //! - `release branch <name>` (`release.rs`) reads a `release/` or
 //!   `hotfix/` name with [`parse`].
 //!
-//! `.github/workflows/branches-close.yml`, which closes a pull request
-//! between branches that are not allowed, runs no code of the repository
-//! (it checks nothing out), so it holds the table of [`Prefix::may_go_into`]
-//! as three lines of data; a test below checks them against this table.
+//! `.github/workflows/branches-comment.yml`, which explains in a comment
+//! why a pull request between branches that are not allowed cannot be
+//! merged, runs no code of the repository (it checks nothing out), so it
+//! holds the table of [`Prefix::may_go_into`] as three lines of data; a
+//! test below checks them against this table.
 
 use std::path::Path;
 use std::process::Command;
@@ -681,12 +682,12 @@ mod tests {
         assert!(text.contains("rust, c, java, python, go"));
     }
 
-    /// The closing workflow cannot run this code: it has the table as
+    /// The commenting workflow cannot run this code: it has the table as
     /// data, which must be this table.
     #[test]
-    fn the_closing_workflow_has_the_same_table() {
+    fn the_commenting_workflow_has_the_same_table() {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../.github/workflows/branches-close.yml");
+            .join("../../.github/workflows/branches-comment.yml");
         let text = std::fs::read_to_string(&path).unwrap();
         for (key, target) in [
             ("INTO_MAIN:", Target::Main),
