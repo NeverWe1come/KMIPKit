@@ -2,8 +2,7 @@ package kmipkit
 
 /*
 #include <stdlib.h>
-#include <string.h>
-#include "kmipkit.h"
+#include "shim.h"
 */
 import "C"
 
@@ -56,7 +55,8 @@ func (a *arena) alloc(size C.size_t) unsafe.Pointer {
 }
 
 // free erases and frees everything. The memory may hold a key or a
-// password: it is overwritten before it is given back.
+// password: it is overwritten before it is given back, in C, where the
+// compiler cannot leave the zeros out (kmipkit_go_wipe_free, shim.c).
 func (a *arena) free() {
 	for _, item := range a.freed {
 		C.kmip_item_free(item)
@@ -65,8 +65,7 @@ func (a *arena) free() {
 		C.kmip_attributes_free(list)
 	}
 	for _, b := range a.blocks {
-		C.memset(b.pointer, 0, b.size)
-		C.free(b.pointer)
+		C.kmipkit_go_wipe_free(b.pointer, b.size)
 	}
 	*a = arena{}
 }

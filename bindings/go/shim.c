@@ -8,7 +8,18 @@
 
 #include "shim.h"
 
+#include <stdlib.h>
+
 #include "_cgo_export.h"
+
+void kmipkit_go_wipe_free(void *pointer, size_t size)
+{
+    volatile unsigned char *bytes = pointer;
+    for (size_t i = 0; i < size; i++) {
+        bytes[i] = 0;
+    }
+    free(pointer);
+}
 
 void kmipkit_go_options_trace(kmip_options *options, uintptr_t handle)
 {

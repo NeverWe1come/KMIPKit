@@ -14,7 +14,8 @@ layer of cgo over it. So:
   ([what blocks in C](concurrency.md#what-blocks-in-c)).
 - **No Go pointer is kept by C.** Requests are copied into C memory for
   the length of a call (an arena the binding frees, and overwrites with
-  zeros, before the call returns); responses are copied into Go memory and
+  zeros, before the call returns: in C, through a volatile pointer, so
+  that no compiler leaves the zeros out); responses are copied into Go memory and
   the C copy freed. The Go values given to the library to call back (a
   trace, a transport, a handler, a pending request) are passed as
   `runtime/cgo.Handle` numbers, never as pointers. The binding follows

@@ -16,9 +16,19 @@
 #ifndef KMIPKIT_GO_SHIM_H
 #define KMIPKIT_GO_SHIM_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #include "kmipkit.h"
+
+/*
+ * Overwrites the size bytes at pointer with zeros, then frees them: the
+ * blocks of an arena (memory.go) may hold a key or a password. The zeros
+ * are written through a volatile pointer, so the compiler cannot leave
+ * them out because nothing reads the memory before it is freed, as it may
+ * a plain memset.
+ */
+void kmipkit_go_wipe_free(void *pointer, size_t size);
 
 /* options->trace and options->trace_user: the trace of handle. */
 void kmipkit_go_options_trace(kmip_options *options, uintptr_t handle);

@@ -40,6 +40,15 @@ its shared library: the notes of each release say which release of
   text with a line break went on to the next line, where it looked like
   another item.
 
+### Changed
+
+- The C memory a call is written into (which may hold a key or a password)
+  is overwritten through a volatile pointer before it is freed, in one C
+  function (`kmipkit_go_wipe_free`, shim.c), instead of a `memset` and a
+  `free` called from Go: the zeros cannot be left out by a compiler that
+  sees the memory freed next, and each block takes one cgo call instead of
+  two.
+
 ## [0.1.0] - 2026-12-10
 
 The first release of the Go module
