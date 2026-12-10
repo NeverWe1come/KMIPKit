@@ -11,6 +11,7 @@ use kmipkit::Version;
 use kmipkit::protocol::credential::Credential;
 use kmipkit::transport::tls::TlsConfig;
 
+use crate::objects::{RUN_ID_RULE, is_run_id};
 use crate::{Channel, Options};
 
 /// One option: its flag, the placeholder of its value (empty for a switch)
@@ -329,24 +330,16 @@ pub fn parse(
     options.product_version = option("product-version");
     options.read_only = option("read-only").is_some();
     if let Some(date) = option("date") {
-        let valid = date.len() == 10
-            && date.char_indices().all(|(at, c)| {
-                if at == 4 || at == 7 {
-                    c == '-'
-                } else {
-                    c.is_ascii_digit()
-                }
-            });
-        if !valid {
+        if !crate::is_date(&date) {
             return Err(format!("--date {date}: YYYY-MM-DD"));
         }
         options.date = Some(date);
     }
     let run = option("run");
     if let Some(run) = &run
-        && (run.is_empty() || run.len() > 32 || !run.chars().all(|c| c.is_ascii_alphanumeric()))
+        && !is_run_id(run)
     {
-        return Err(format!("--run {run}: letters and digits, at most 32"));
+        return Err(format!("--run {run}: {RUN_ID_RULE}"));
     }
     options.command = command(&option);
     let cli = Cli {

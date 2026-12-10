@@ -377,7 +377,7 @@ pub(crate) fn report(run: &Run<'_>) -> String {
     );
     let _ = writeln!(
         md,
-        "Measured by {PROBE} on {}, run `{}`{}. Command: `{}`.\n",
+        "Measured by {PROBE} on {}, run `{}`{}. {}.\n",
         run.date,
         run.run,
         if run.options.read_only {
@@ -385,7 +385,11 @@ pub(crate) fn report(run: &Run<'_>) -> String {
         } else {
             ""
         },
-        run.options.command.replace('`', "'")
+        if run.options.command.is_empty() {
+            "By a program, through the library".to_string()
+        } else {
+            format!("Command: `{}`", run.options.command.replace('`', "'"))
+        }
     );
     let _ = writeln!(
         md,

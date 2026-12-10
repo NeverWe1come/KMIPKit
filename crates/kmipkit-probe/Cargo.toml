@@ -24,7 +24,18 @@ openssl = "0.10"
 # The transcript of a run: one JSON object per line.
 serde_json = "1"
 # Ctrl-C and SIGTERM end the run through its cleanup, not in the middle.
-signal-hook = { version = "0.4", default-features = false }
+signal-hook = { version = "0.4", default-features = false, optional = true }
+
+[features]
+default = ["command"]
+# The program `kmipkit-probe`. Without it the crate is the library alone,
+# which catches no signal.
+command = ["dep:signal-hook"]
+
+[[bin]]
+name = "kmipkit-probe"
+path = "src/main.rs"
+required-features = ["command"]
 
 [lints]
 workspace = true

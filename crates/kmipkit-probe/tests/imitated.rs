@@ -469,6 +469,54 @@ fn a_run_that_is_told_to_end() {
     assert_eq!(server.state().records().len(), 1);
 }
 
+/// Nobody reads what the command says (`kmipkit-probe | head -0`): its files
+/// are written and its exit code is the same.
+#[test]
+fn a_command_whose_output_is_not_read() {
+    let (server, _, certificates) = started(&[]);
+    let directory = Directory::new("not-read");
+    let mut child = command(&server, &certificates, &directory.0)
+        .arg("--read-only")
+        .spawn()
+        .unwrap();
+    drop(child.stdout.take());
+    drop(child.stderr.take());
+    let code = child.wait().unwrap().code();
+    let reports = fs::read_dir(&directory.0)
+        .unwrap()
+        .filter(|entry| {
+            let name = entry.as_ref().unwrap().file_name();
+            name.to_string_lossy().ends_with("-report.md")
+        })
+        .count();
+    assert_eq!((code, reports), (Some(0), 1));
+}
+
+/// An identifier or a date that cannot be one: nothing is asked of the
+/// server, and no ledger is written.
+#[test]
+fn a_run_told_wrong() {
+    let directory = Directory::new("wrong");
+    type Wrong = fn(&mut Options);
+    let wrongs: [(Wrong, &str); 3] = [
+        (|o| o.run_id = Some("a/b".into()), "letters and digits"),
+        (|o| o.date = Some("today".into()), "YYYY-MM-DD"),
+        (|o| o.vendor = Some("acme".into()), "vendor tables"),
+    ];
+    for (wrong, said) in wrongs {
+        let (server, mut options, _) = started(Deviation::COSMIAN);
+        let ledger = directory.0.join("ledger");
+        options.ledger = Some(ledger.clone());
+        wrong(&mut options);
+        let probe = kmipkit_probe::run(&options);
+        assert_eq!(probe.exit, Exit::Failed);
+        assert!(probe.problems.join("\n").contains(said), "{said}");
+        assert!(probe.profile.is_none() && probe.objects.is_empty());
+        assert!(!ledger.exists());
+        assert!(server.state().live().is_empty());
+    }
+}
+
 /// The deviations of a server whose *Locate* gives every object, and which
 /// has to be told to revoke before it destroys.
 const IGNORES_NAMES: [Deviation; 3] = [

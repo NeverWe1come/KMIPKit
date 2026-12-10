@@ -33,7 +33,10 @@ A change to the crate adds a line under **Unreleased** in the same commit.
 - `--transcript` and `--replay`: a run recorded, without credentials or key
   material, and played back without the server.
 - The library: `run`, `cleanup`, `Options`, `Probe`, `Cleanup`, `Finding`,
-  `Outcome`, `LedgerFile`, `Lost`.
+  `Outcome`, `LedgerFile`, `Lost`; and `command::run`, the whole command from
+  its arguments, which the commands of the other languages run too. The
+  program is behind the default feature `command`: without it the crate is
+  the library alone, which catches no signal.
 - `KMIPKIT_LOG` and `KMIPKIT_LOG_FILE` turn the library's logs on, as in a
   program over the C library: off by default, to the standard error or to a
   file ([guide](../../docs/probe.md#running-it)).

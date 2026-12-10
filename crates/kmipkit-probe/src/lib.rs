@@ -49,6 +49,7 @@
 #![forbid(unsafe_code)]
 
 mod cases;
+pub mod command;
 mod knobs;
 mod method;
 mod objects;
@@ -74,7 +75,7 @@ use kmipkit::transport::tls::TlsConfig;
 
 use crate::knobs::{Choice, Knob};
 use crate::method::{Asked, Cell, Measure};
-use crate::objects::{Cleaned, Ledger, Place, ToClean};
+use crate::objects::{Cleaned, Ledger, Place, RUN_ID_RULE, ToClean, is_run_id};
 use crate::session::{Answer, Session};
 
 pub use crate::method::Outcome;
@@ -121,7 +122,7 @@ pub struct Options {
     /// The product's version in the profile, instead of what *Query* says.
     pub product_version: Option<String>,
     /// The run's identifier, in the names of its objects: a new one by
-    /// default.
+    /// default. Letters and digits, at most 32.
     pub run_id: Option<String>,
     /// The date of the notes, `YYYY-MM-DD`: today by default (UTC).
     pub date: Option<String>,
@@ -318,6 +319,16 @@ pub fn run(options: &Options) -> Probe {
     let run = options.run_id.clone().unwrap_or_else(new_run_id);
     let date = options.date.clone().unwrap_or_else(today);
     let mut problems = Vec::new();
+    if !is_run_id(&run) {
+        problems.push(format!(
+            "nothing was measured: the identifier of the run, {run}: {RUN_ID_RULE}"
+        ));
+    }
+    if !is_date(&date) {
+        problems.push(format!(
+            "nothing was measured: the date, {date}: YYYY-MM-DD"
+        ));
+    }
     let vendor = match options.vendor.as_deref().map(vendor_table).transpose() {
         Ok(vendor) => vendor,
         Err(problem) => {
@@ -335,7 +346,10 @@ pub fn run(options: &Options) -> Probe {
     );
     let server = server(options);
     // A run that makes nothing needs none.
-    let file = options.ledger.clone().filter(|_| !options.read_only);
+    let file = options
+        .ledger
+        .clone()
+        .filter(|_| !options.read_only && problems.is_empty());
     let mut ledger = match Ledger::new(&run, &server, file) {
         Ok(ledger) => ledger,
         Err(problem) => {
@@ -1081,6 +1095,18 @@ pub fn new_run_id() -> String {
     }
     hasher.write_u32(std::process::id());
     format!("{:08x}", hasher.finish() as u32)
+}
+
+/// Whether `date` is written `YYYY-MM-DD`.
+pub(crate) fn is_date(date: &str) -> bool {
+    date.len() == 10
+        && date.char_indices().all(|(at, c)| {
+            if at == 4 || at == 7 {
+                c == '-'
+            } else {
+                c.is_ascii_digit()
+            }
+        })
 }
 
 /// Today in UTC, `YYYY-MM-DD`.

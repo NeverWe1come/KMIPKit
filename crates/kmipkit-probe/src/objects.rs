@@ -342,6 +342,41 @@ impl LedgerFile {
         }
     }
 
+    /// What to clean up of a run: what its ledger at `path` says, and, when
+    /// its identifier `run` is given too, the names it may have asked for
+    /// without the ledger saying so. One of the two is enough; if both are
+    /// given, the ledger is of that run.
+    pub fn to_clean(path: Option<&Path>, run: Option<&str>) -> Result<LedgerFile, String> {
+        let Some(path) = path else {
+            let run = run.ok_or("neither a ledger nor the identifier of a run")?;
+            if !is_run_id(run) {
+                return Err(format!("{run}: {RUN_ID_RULE}"));
+            }
+            return Ok(LedgerFile::of_run(run));
+        };
+        let file = LedgerFile::read(path)?;
+        let Some(run) = run else {
+            return Ok(file);
+        };
+        if file.run != run {
+            return Err(format!(
+                "{}: the ledger of the run {}, not of {run}",
+                path.display(),
+                file.run
+            ));
+        }
+        let mut ledger = LedgerFile::of_run(run);
+        // The names the ledger has were asked for; the others may have
+        // been.
+        ledger.possible.retain(|name| {
+            !file.names.contains(name) && !file.objects.iter().any(|(_, of)| of == name)
+        });
+        Ok(LedgerFile {
+            possible: ledger.possible,
+            ..file
+        })
+    }
+
     /// Writes in the ledger at `path` that nothing of its run is left.
     pub fn mark_clean(path: &Path) -> Result<(), String> {
         fs::read_to_string(path)
@@ -353,6 +388,15 @@ impl LedgerFile {
 /// `text` up to the end of its last whole line.
 fn whole_lines(text: &str) -> &str {
     &text[..text.rfind('\n').map_or(0, |end| end + 1)]
+}
+
+/// What the identifier of a run is, as a refusal says it.
+pub(crate) const RUN_ID_RULE: &str = "letters and digits, at most 32";
+
+/// Whether `run` can be the identifier of a run: it is in the names of its
+/// objects and of its ledger.
+pub(crate) fn is_run_id(run: &str) -> bool {
+    (1..=32).contains(&run.len()) && run.chars().all(|c| c.is_ascii_alphanumeric())
 }
 
 /// Whether `name` is one the probe gives: `kmipkit-probe-<run>-<n>`.
@@ -920,6 +964,36 @@ impl Remains {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_to_clean_up() {
+        let path = std::env::temp_dir().join(format!("kmipkit-to-clean-{}", std::process::id()));
+        fs::write(
+            &path,
+            "kmipkit-probe ledger 1\nrun ab12\nserver kms.example.com 5696 9998\n\
+             name kmipkit-probe-ab12-1\nobject kmipkit-probe-ab12-1 \"7\"\n",
+        )
+        .unwrap();
+        // The ledger alone: what it says and nothing else.
+        let of_file = LedgerFile::to_clean(Some(&path), None).unwrap();
+        assert_eq!(of_file.objects.len(), 1);
+        assert!(of_file.possible.is_empty());
+        // The identifier too: the names the ledger does not have.
+        let both = LedgerFile::to_clean(Some(&path), Some("ab12")).unwrap();
+        assert_eq!(both.objects, of_file.objects);
+        assert_eq!(both.server, "kms.example.com 5696 9998");
+        assert_eq!(both.possible.len(), MAX_OBJECTS - 1);
+        assert!(!both.possible.contains(&"kmipkit-probe-ab12-1".to_string()));
+        // The identifier alone.
+        let of_run = LedgerFile::to_clean(None, Some("ab12")).unwrap();
+        assert_eq!(of_run.possible.len(), MAX_OBJECTS);
+        let wrong = |path: Option<&Path>, run| LedgerFile::to_clean(path, run).unwrap_err();
+        assert!(wrong(Some(&path), Some("cd34")).contains("of the run ab12, not of cd34"));
+        assert!(wrong(None, None).contains("neither"));
+        assert!(wrong(None, Some("a-b")).contains("letters and digits"));
+        fs::remove_file(&path).unwrap();
+        assert!(LedgerFile::to_clean(Some(&path), None).is_err());
+    }
 
     #[test]
     fn a_ledger_is_read_back() {
