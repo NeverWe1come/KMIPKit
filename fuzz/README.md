@@ -57,7 +57,7 @@ cargo +nightly fuzz run payloads -- -max_total_time=600 -max_len=16384
 reads (`MAX_LINE`, 8 KiB), so that `http` and `stream` can try a line one
 byte too long.
 
-## When one fails
+## When a fuzz target fails
 
 The input is left in `fuzz/artifacts/<fuzzer>/`, and running the fuzzer
 with that file repeats the failure:
@@ -72,7 +72,7 @@ ordinary tests keep it fixed. If the fuzzer's own expectation was wrong,
 fix the fuzzer and say why in it: `ttlv` once expected the bytes written to
 be the bytes read, and KMIP does not say what padding bytes are.
 
-## Adding one
+## Adding a fuzz target
 
 A file in `fuzz_targets/`, a `[[bin]]` in `Cargo.toml`, a line in the table
 above and seeds in `crates/kmipkit/tests/fuzz_seeds.rs`. What a fuzzer

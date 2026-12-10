@@ -32,7 +32,7 @@ Every operation is a call of that shape: a method of `Client` starts it,
 more methods refine it, `send()` exchanges it, and the response is a type
 with the fields the specification gives that operation.
 
-## State
+## Status
 
 Version 0.1.0. **No release has been made yet**: the crate is not on
 crates.io, and while the version is 0.x a MINOR release may change its
@@ -42,7 +42,7 @@ crates.io ([releases](../../docs/releases.md)); what changes is in the
 publishes and against one real server, Cosmian KMS 5.30.0. It has one
 maintainer.
 
-## What it has
+## Features
 
 | | |
 |---|---|
@@ -62,7 +62,7 @@ It is not a KMIP server or a proxy, and it has no cryptographic algorithm
 of its own: keys are made and used by the server, and TLS is OpenSSL's.
 There is no `unsafe` code in it (`unsafe_code = "forbid"`).
 
-## Using it
+## Usage
 
 Once released, from crates.io:
 

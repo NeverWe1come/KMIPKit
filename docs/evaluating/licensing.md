@@ -40,7 +40,7 @@ What a reviewer will notice, said here first:
   Contributions"), and from 2026-12-09 every commit of a pull request is
   signed off under the [Developer Certificate of Origin
   1.1](https://developercertificate.org), which CI checks
-  ([CONTRIBUTING](../../CONTRIBUTING.md#the-sign-off);
+  ([CONTRIBUTING](../../CONTRIBUTING.md#signing-off-commits-dco);
   [decision 0026](../decisions/0026-branches-and-contributions.md)). The
   commits before that date carry no sign-off; every one of them is the
   maintainer's ([governance](governance.md#who-maintains-it)).

@@ -122,7 +122,7 @@ that refused, and, when the library can tell, a hint of what to check.
 reporting an error, creating a key, removing an object); it is not an
 example.
 
-## How they read
+## How the examples are written
 
 What the header says at its top is all there is to know; the examples show
 it at work:

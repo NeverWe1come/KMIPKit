@@ -9,7 +9,7 @@ Everyone who takes part follows the [code of conduct](CODE_OF_CONDUCT.md).
 In one screen: work on a branch named `feature/...`, `fix/...`,
 `doc/...` or `chore/...` and open a pull request to `main` (other names
 are refused: [branches](#branches-and-pull-requests)); sign off every commit,
-`git commit -s` ([the sign-off](#the-sign-off)); run the [local
+`git commit -s` ([the sign-off](#signing-off-commits-dco)); run the [local
 checks](#local-checks); add the change in every language it concerns, with
 its documentation and a line in each changed package's changelog ([hard
 rules](#hard-rules)). The pull request's template has the checklist.
@@ -39,7 +39,7 @@ The task you have probably come for has its own page:
 | Release a package, or change the C ABI | [`docs/releases.md`](docs/releases.md) |
 | Stabilise a release, or fix a released version | [`docs/branching.md`](docs/branching.md) |
 
-## What you need
+## Requirements
 
 Rust 1.94 or later, OpenSSL with its headers, and a C compiler
 ([`docs/platforms.md`](docs/platforms.md)). For the fuzzers, a nightly
@@ -321,7 +321,7 @@ A pull request that changes a decision recorded in
 [`docs/decisions/`](docs/decisions/README.md) adds a record that
 supersedes it.
 
-## The sign-off
+## Signing off commits (DCO)
 
 Every commit of a pull request ends with a line
 `Signed-off-by: Your Name <your@address>`, with the address of the

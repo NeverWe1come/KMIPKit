@@ -79,7 +79,7 @@ gh pr create --base main                       # or on GitHub's page
   author: `git commit -s` writes it. It says you may send the change under
   the project's licence: the [Developer Certificate of
   Origin](https://developercertificate.org)
-  ([CONTRIBUTING](../CONTRIBUTING.md#the-sign-off)). The job
+  ([CONTRIBUTING](../CONTRIBUTING.md#signing-off-commits-dco)). The job
   `sign-off (DCO)` of CI checks every commit of the pull request (but
   Dependabot's, which cannot sign off); a
   commit without it is fixed with

@@ -64,7 +64,7 @@ needs Rust and OpenSSL ([docs/platforms.md](../docs/platforms.md)). How a
 binding finds the library, and how it is built and tested, is in its
 guide.
 
-## Changing one
+## Changing a binding
 
 - The generated files are never edited: change the generator in
   `crates/xtask` and run it. `cargo xtask java --check`, `python --check`

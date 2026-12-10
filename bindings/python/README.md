@@ -38,7 +38,7 @@ with Client(options) as client:
     encrypted = client.encrypt(created.unique_identifier, b"the data")
 ```
 
-## State
+## Status
 
 Alpha, version 0.1.0, with one maintainer. No release has been made yet,
 and nothing is on PyPI. Releases are tagged `python-vX.Y.Z` and built by

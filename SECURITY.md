@@ -32,7 +32,7 @@ The fix of a reported vulnerability is prepared in private, in the
 temporary private fork of its draft security advisory, not in a public
 pull request, until its release is out.
 
-## What counts
+## Scope
 
 In scope, in the code of this repository and in the files a release ships:
 
@@ -71,7 +71,7 @@ Not vulnerabilities of this project, though worth knowing:
 - the fake server of the tests (`kmipkit-test-server`), which is not meant
   to face a network.
 
-## More
+## More information
 
 The threat model, what is parsed from the network and how it is fuzzed,
 where `unsafe` code is, and the checks that run on every change are in

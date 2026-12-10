@@ -150,7 +150,7 @@ timeout (`TIMEOUT`), after which it accepts again, and a closed listener
 (`LISTENER_CLOSED`) ends it.
 [Answering the server](../../../docs/java/server-requests.md) explains it.
 
-## How they read
+## How the examples are written
 
 - A connection is a `Client`, opened in a try-with-resources block: it is
   closed when the block ends (and, failing that, when it is garbage

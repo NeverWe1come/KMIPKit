@@ -21,7 +21,7 @@ kmip_error_free(error);
 Every operation of KMIP 2.0, 2.1 and 3.0 is a function of that shape: a
 request structure in, a response structure out, a `kmip_status` back.
 
-## State
+## Status
 
 Version 0.1.0, ABI 1 (`KMIP_ABI_VERSION`, `kmip_abi_version()`). **No
 release has been made yet**: there is no package and no prebuilt binary so
@@ -33,7 +33,7 @@ against an older header could no longer use the library
 far, Cosmian KMS 5.30.0 ([interop](../../docs/interop.md)). It has one
 maintainer.
 
-## What it has
+## Features
 
 | | |
 |---|---|

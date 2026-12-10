@@ -19,7 +19,7 @@ One library written in Rust, and the same library from **C**, **Java**,
 > KMIP 2.0, 2.1 and 3.0 is implemented and tested against the OASIS test
 > cases; one real server has been tested so far (Cosmian KMS 5.30.0). The
 > interface may still change. [What exists and what does not](docs/evaluating/README.md)
-> is written down for whoever has to approve it.
+> is written down for those who have to approve it.
 
 ## What it does
 

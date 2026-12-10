@@ -92,7 +92,7 @@ that refused, and, when the library can tell, a hint of what to check.
 reporting an error, creating a key, removing an object); it is not an
 example.
 
-## How they read
+## How the examples are written
 
 - A connection is a `Client`, used in a `with` block: it is closed when the
   block ends (and, failing that, when it is garbage collected).
