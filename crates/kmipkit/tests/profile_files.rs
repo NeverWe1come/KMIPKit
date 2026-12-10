@@ -280,13 +280,14 @@ fn a_profile_never_sets_what_belongs_to_the_program() {
         );
         assert_eq!(error.key, "settings[0].setting");
     }
-    // Nor a key of its own beside the settings.
+    // Nor as a key of its own beside the settings: refused by name too.
     let text = small("Never KMS", "never", "\"1.0.0\"").replace("source:", "port: 5696\nsource:");
+    let error = refusal(profiles::load_str(&text));
     assert!(
-        refusal(profiles::load_str(&text))
-            .message
-            .contains("no such key")
+        error.message.contains("a profile never sets port"),
+        "{error}"
     );
+    assert_eq!(error.key, "port");
 }
 
 #[test]

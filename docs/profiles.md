@@ -227,7 +227,7 @@ connection ever asks the server what it is by itself. What it gives
 
 | Field | |
 |---|---|
-| `vendor_identification`, `server_name`, `product_name`, `server_version` | What the server wrote, as it wrote it. |
+| `vendor_identification`, `server_name`, `product_name`, `server_version` | What the server wrote, without the spaces around it. |
 | `version` | The *Server Version*, when it is `major.minor.patch`. |
 | `product` | The product a profile recognises in the answer, or none. |
 | `profiles` (`profile()`, the first) | The profiles prepared for that product at that version: those [loaded](#loading-a-profile-at-run-time) first, then the built-in one. Mostly one. |
@@ -282,7 +282,7 @@ the bindings always have it. Every language has the same functions
   version the library already has (built in or loaded) is refused, unless
   it says exactly the same: a loaded profile never replaces one. Another
   version of the same product is another profile, found by the same name.
-- **At most 256 profiles** are loaded in one program, since none is freed.
+- **At most 256 profile files** are loaded in one program, since none is freed.
 - **A profile sets only the settings above**, never TLS, credentials, the
   host, the port, the path, `identifier_check` or `keep_unread_answer`
   ([what a profile never sets](profiles/format.md#what-a-profile-never-sets)).
@@ -358,8 +358,9 @@ a call can ask for it alone:
 |---|---|---|---|---|
 | An answer that arrived whole and cannot be read (TTLV that is not valid, JSON or XML that is not KMIP) | nothing of it is kept: the error says what is wrong and where | `keep_unread_answer(bytes)`: keeps its start, up to 1 MiB, for `Error::unread_answer` ([diagnostics](diagnostics.md#an-answer-that-cannot-be-read)) | yes, and per batch | — |
 
-**No profile sets it, and none can**: the generator of profiles does not
-know it (`cargo xtask codegen` fails on a row that names it). What it keeps
+**No profile sets it, and none can**: the reader of profiles refuses it,
+with why, both for a built-in profile (`cargo xtask codegen` fails) and for
+one loaded at run time. What it keeps
 can hold secrets, so keeping it is a decision of whoever diagnoses a
 server, never a property of the server
 ([decision 0024](decisions/0024-keeping-an-answer-that-cannot-be-read.md)).

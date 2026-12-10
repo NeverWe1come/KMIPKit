@@ -71,9 +71,10 @@ reading; nothing is a plan.
 - **Disclosure.** Private reporting through GitHub; one maintainer, no
   committed response time ([`SECURITY.md`](../../SECURITY.md)).
 - **Attack surface.** What a peer can make it parse: TTLV, JSON, XML,
-  HTTP/1.1 and KMIP messages; TLS itself is OpenSSL's. All of it bounded
+  HTTP/1.1 and KMIP messages; TLS itself is OpenSSL's. With the feature
+  `profile-files`, also the server profile files a program loads. All of it bounded
   in size, depth and time ([what is read](security.md#what-is-read-from-the-network)).
-- **Fuzzing.** Nine fuzzers over all of that, on every change and every
+- **Fuzzing.** Ten fuzzers over all of that, on every change and every
   night ([`fuzz.yml`](../../.github/workflows/fuzz.yml),
   [how](security.md#how-it-is-fuzzed)).
 - **`unsafe`.** Forbidden by the compiler in the library; confined to the

@@ -9,8 +9,8 @@ read or write it.
 
 > **Provisional.** This is `format: 1`, and it may still change in a minor
 > release until the profile probe (`kmipkit-probe`, a later release) has
-> written the profiles of real servers with it; `format` and `identifies`
-> are the parts most likely to. A change is announced in the changelogs.
+> written the profiles of real servers with it; `identifies` is the part
+> most likely to. A change is announced in the changelogs.
 > [Decision 0031](../decisions/0031-discovering-and-loading-server-profiles.md)
 > says why.
 
@@ -64,10 +64,10 @@ keeps them); a value marked "one line" may not.
 | Key | Required | Value |
 |---|---|---|
 | `format` | yes | `1`: the version of this format. A reader refuses a format it does not know. |
-| `product` | yes | The product, as people call it (`Cosmian KMS`); one line, with a letter or a digit. Its **name** is the same in lower case with `_` for every run of other characters (`cosmian_kms`); a built-in profile's directory is the name with `-` (`cosmian-kms/`), and its Rust function the name. |
+| `product` | yes | The product, as people call it (`Cosmian KMS`); one line, with at least one ASCII letter or digit. Its **name** is the same in lower case with `_` for every run of characters that are not ASCII letters or digits (`cosmian_kms`); a built-in profile's directory is the name with `-` (`cosmian-kms/`), and its Rust function the name. |
 | `vendor` | no | The vendor tables of the product's own items, by the name of their directory in [`vendors/`](../../vendors/README.md) (`cosmian`): one the library has. A connection with the profile is then told the product, so that its items are read by name in JSON and XML ([vendors](../vendors.md)). |
 | `identifies` | no | How the answer to *Query* names the product, for [detection](../profiles.md#detecting-the-profile-of-a-server). A mapping, below. |
-| `versions` | yes | The versions of the product the profile was prepared for: a list of `major.minor.patch`, each once. Any other version is refused by the library, never guessed. |
+| `versions` | yes | The versions of the product the profile was prepared for: a list of at least one `major.minor.patch`, each once. Any other version is refused by the library, never guessed. |
 | `source` | yes | Where what the profile says was measured. |
 | `settings` | yes | A list of rows, below; it may be empty (`[]`). |
 
@@ -138,7 +138,8 @@ number, not "numbers"`). It refuses:
   than four deep, a list of more than 256 items;
 - text that is not UTF-8, and a control character in a value (a tab or a
   line break only where a value may span lines);
-- a setting, a value, a version, a date or a vendor it does not know, a
+- a setting, a value or a vendor it does not know, a version or a date
+  not written as this page says (`major.minor.patch`, `YYYY-MM-DD`), a
   required key that is missing, an `until` before its `since`, and two
   rows that set one thing for the same version.
 
@@ -146,7 +147,8 @@ number, not "numbers"`). It refuses:
 
 A profile says how to talk to a product, not who the client is or where
 the server is, and nothing that hides a fault or keeps secrets. These are
-refused by name, with why:
+refused by name, with why, as the `setting` of a row or as a key anywhere
+in the file:
 
 | Never | Why |
 |---|---|
@@ -181,5 +183,5 @@ A loaded profile belongs to the library for as long as the program runs:
 profile twice gives the first; a profile of a product and version the
 library already has is refused unless it says exactly the same (the file of
 a built-in profile, loaded, gives the built-in one); a program loads at
-most 256. [docs/profiles.md](../profiles.md#loading-a-profile-at-run-time)
+most 256 profile files. [docs/profiles.md](../profiles.md#loading-a-profile-at-run-time)
 says more.

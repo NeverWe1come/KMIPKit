@@ -92,8 +92,12 @@ not read masks or enumeration values by name (`MaskNames::Number`,
 `EnumerationNames::Hexadecimal`, and the profiles that set them), a
 response with attributes that are not as KMIP defines them
 (`Error::UnreadableAttributes`, which names them, and
-`UnreadableAttributes::Keep`), and a listener's accept timeout ("accept
-again") or closing ("stop accepting").
+`UnreadableAttributes::Keep`), a request in JSON or XML refused as
+malformed on a connection without a profile (servers differ in the forms
+they read), and a listener's accept timeout ("accept again") or closing
+("stop accepting"). Every hint that names the profiles also says how to
+ask the server which one it needs, `client.detect_profile()`
+([profiles](profiles.md#detecting-the-profile-of-a-server)).
 
 ## Checking and previewing a request
 

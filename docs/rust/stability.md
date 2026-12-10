@@ -65,6 +65,11 @@ promise.
 KMIP 3.0 is still a draft at OASIS. What the library has of it follows the
 draft, and will follow the standard if it changes.
 
+The format of a server profile file is provisional: it may change in a
+minor release until the profile probe (`kmipkit-probe`, a later release)
+has written the profiles of real servers with it, `identifies` most
+likely ([format](../profiles/format.md)).
+
 ## How the interface grows without breaking
 
 The public enumerations and structs that a later release can foreseeably
@@ -78,11 +83,11 @@ from its constructor or `default()` and changed field by field:
 | `kmipkit::Error`, `kmipkit::ErrorKind` | A variant; a kind, with the next number. |
 | `kmipkit::client::Event` | An event of the trace. |
 | `kmipkit::transport::Error` | A way for an exchange to fail (`ListenerClosed` was one). |
-| `protocol::Error`, `codec::Error` (made with `codec::Error::new`), `profiles::Error` | A failure; a field. |
+| `protocol::Error`, `codec::Error` (made with `codec::Error::new`), `profiles::{Error, LoadError}` | A failure; a field. |
 | `ttlv::{EncodeError, DecodeError, DecodeErrorKind, Value}` | A failure; a TTLV type of a later KMIP. |
 | `ttlv::Limits`, `codec::Naming`, `client::{Settings, CallOptions}` | A bound or a setting (from `default()` / `CallOptions::new()`). |
 | `Version`, `transport::{TlsVersion, Encoding}` | A KMIP version, a TLS version, an encoding. |
-| The settings enums (`TagNames`, `MaskNames`, `EnumerationNames`, `ExtensionNames`, `JsonNumbers`, `JsonDateTimes`, `StructureTypes`, `XmlNamespace`, `TextReading`, `UnreadableAttributes`, `Negotiation`) and `profiles::{Setting, Note, Entry, Table}` | A form a server needs. |
+| The settings enums (`TagNames`, `MaskNames`, `EnumerationNames`, `ExtensionNames`, `JsonNumbers`, `JsonDateTimes`, `StructureTypes`, `XmlNamespace`, `TextReading`, `UnreadableAttributes`, `Negotiation`) and `profiles::{Setting, Note, Entry, Table, Identifies, VersionFrom, Detected}` | A form a server needs; a way a server names itself; what a detection finds. |
 | `client::Connection` | A transport. |
 | `s2c::{End, Refusal, Reply}` | An end of a request a server sends; a field. |
 | `protocol::{Credential, Identifier, ManagedObject, KeyMaterial, Attribute, AdjustmentValue, Data, LeaseTime, EphemeralSetting}` | A kind of credential, object, key material or attribute a later KMIP adds. |
@@ -116,6 +121,7 @@ a MINOR release can make it.
 | Feature | Default | What it adds |
 |---|---|---|
 | `tokio` | off | The asynchronous client, `kmipkit::aio`, and the crates `tokio` and `tokio-openssl`. Without it the crate has no asynchronous dependency. |
+| `profile-files` | off | Loading server profiles from files at run time (`profiles::load_file`), and the crate `saphyr-parser`. |
 
 There is no other feature. The three encodings and both transports are
 always built.

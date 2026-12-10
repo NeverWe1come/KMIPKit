@@ -80,7 +80,8 @@ every key and value the format does not have, with the line and the key.
 A profile never sets TLS, credentials or where the server is
 ([format](../profiles/format.md#what-a-profile-never-sets)).
 
-Two parsers are dependencies (`serde_json`, `roxmltree`); the rest is in
+Two parsers are dependencies (`serde_json`, `roxmltree`), and a third
+with `profile-files` (`saphyr-parser`); the rest is in
 `crates/kmipkit/src`. A program that only uses TTLV over TLS never reaches
 the JSON, XML or HTTP code.
 

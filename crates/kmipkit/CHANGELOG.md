@@ -35,20 +35,16 @@ then made by the release workflow ([docs/releases.md](../../docs/releases.md)).
   Schema `docs/profiles/profile.schema.json`. A loaded profile belongs to
   the library and is never freed; `find`, `identify`, `tables` and the
   hints see it. The same profile loaded twice gives the first; one that
-  contradicts a profile the library has is refused (`Error::Load`, with
-  the line and the key); at most `MAX_LOADED` (256). The feature brings
-  the crate `saphyr-parser`.
+  contradicts a profile the library has is refused (`Error::Load`, a
+  `LoadError` with the file, the line, the column and the key); at most
+  `MAX_LOADED` (256) files. The feature brings the crate `saphyr-parser`.
 - `profiles::tables()`: every profile, built in and loaded.
 - The hints that name the profiles also say to call
   `client.detect_profile()`, and name loaded profiles; a request refused
   as malformed in JSON or XML on a connection without a profile has a
   hint that says so.
-
-### Changed
-
-- The built-in profiles are generated from one YAML file per product,
-  `profiles/<product>/profile.yaml`, instead of `profile.csv` and
-  `settings.csv`; what they set is the same.
+- `examples/profiles.rs` prints what each server says it is and, with
+  `profile-files`, loads `KMIP_PROFILE_FILE` first if it is set.
 
 ### Fixed
 
@@ -89,6 +85,10 @@ then made by the release workflow ([docs/releases.md](../../docs/releases.md)).
   exchange is checked before every read and write as before.
 
 ### Changed
+
+- The built-in profiles are generated from one YAML file per product,
+  `profiles/<product>/profile.yaml`, instead of `profile.csv` and
+  `settings.csv`; what they set is the same.
 
 - `exchange_timeout` (of `ClientBuilder` and `TlsConfig`, both clients) is
   120 seconds by default, four times `timeout`'s: the new

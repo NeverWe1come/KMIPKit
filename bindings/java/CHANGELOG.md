@@ -29,8 +29,8 @@ native library alone is a release of the C library, not of the jar.
   (`toString()`). Only a suggestion: nothing is applied to the connection.
   `Profile.identify(answer)` does the same with an answer to *Query* the
   program has (from an `AsyncPool`, a `Pool`, or its own *Query*).
-- Profiles loaded at run time from a file or a text
-  (docs/profiles/format.md): `Profile.fromFile(path, version)`,
+- Profiles loaded at run time from a file or a text, in the format of
+  docs/profiles/format.md (provisional, `format: 1`): `Profile.fromFile(path, version)`,
   `Profile.fromString(text, version)`, `Profile.load(path)`,
   `Profile.loadText(text)`, and `Profile.validate(text)`. A refusal is a
   `KmipException` of kind `INVALID_ARGUMENT` whose message names the file,
@@ -41,6 +41,8 @@ native library alone is a release of the C library, not of the jar.
   `Profile.Identifies`, with `Profile.VersionFrom`): where a profile comes
   from, and how its server is recognised.
 - The hints that name the profiles also name `Client.detectProfile()`.
+- `examples/Profiles.java` prints what each server says it is, and loads
+  `KMIP_PROFILE_FILE` first if it is set.
 
 ### Fixed
 

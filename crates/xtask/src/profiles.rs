@@ -354,7 +354,7 @@ fn schema(vendors: &[&str]) -> String {
   "additionalProperties": false,
   "required": ["format", "product", "versions", "source", "settings"],
   "properties": {{
-    "format": {{ "type": "string", "const": "{format}" }},
+    "format": {{ "enum": [{format}, "{format}"], "$comment": "YAML reads an unquoted 1 as a number; the library reads every value as text" }},
     "product": {text},
     "vendor": {{ "enum": {vendors} }},
     "identifies": {{

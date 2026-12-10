@@ -43,13 +43,6 @@ its shared library: the notes of each release say which release of
 - The example `profiles` prints what each server says it is, and loads
   `KMIP_PROFILE_FILE` first if it is set.
 
-### Changed
-
-- `Profile.Name` is the product in lower case with `_` between its words,
-  for a loaded profile too; for a built-in profile it is what it was.
-- `Profiles` lists the loaded profiles after the built-in ones, and reads
-  the list again on each call.
-
 ### Fixed
 
 - The identifier check (`identifier_check`) no longer fails a request of a
@@ -73,6 +66,11 @@ its shared library: the notes of each release say which release of
   another item.
 
 ### Changed
+
+- `Profile.Name` is the product in lower case with `_` between its words,
+  for a loaded profile too; for a built-in profile it is what it was.
+- `Profiles` lists the loaded profiles after the built-in ones, and reads
+  the list again on each call.
 
 - The C memory a call is written into (which may hold a key or a password)
   is overwritten through a volatile pointer before it is freed, in one C

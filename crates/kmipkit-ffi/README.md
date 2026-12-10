@@ -41,7 +41,7 @@ maintainer.
 | Operations | A function for every operation a client sends; a listener and a handler for the five a server sends. |
 | On the wire | TTLV, JSON or XML, straight over TLS (port 5696) or as HTTPS requests. TLS 1.2 and 1.3 by OpenSSL. |
 | Connections | A client per connection; a pool for threads; an asynchronous pool whose answers come to a function of the program. |
-| Servers that differ | Pure KMIP by default; a server profile per connection (Cosmian KMS 5.30.0 so far), and settings of a connection and of a single request ([profiles](../../docs/profiles.md), [in C](../../docs/c/connecting.md#a-servers-profile)). |
+| Servers that differ | Pure KMIP by default; a server profile per connection (Cosmian KMS 5.30.0 built in, or loaded from a file), the server asked which one it needs (`kmip_profile_detect`), and settings of a connection and of a single request ([profiles](../../docs/profiles.md), [in C](../../docs/c/connecting.md#a-servers-profile)). |
 | Everything else | Batches, traces, previews of a request, vendors' extensions, a transport of the program's own, a listener that can be closed from another thread: everything the Rust library has. |
 | Headers | `include/kmipkit.h`, which includes `kmipkit_operations.h` and `kmipkit_constants.h`. C99 and C++11. Generated from the Rust source by `cargo xtask ffi`: never edited by hand. |
 

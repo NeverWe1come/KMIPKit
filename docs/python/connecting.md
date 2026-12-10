@@ -406,7 +406,7 @@ def with_its_profile(options: Options) -> Client:
 
 | `DetectedProfile` | |
 |---|---|
-| `vendor_identification`, `server_name`, `product_name`, `server_version` | What the server wrote, as it wrote it; `None` for what it did not say. |
+| `vendor_identification`, `server_name`, `product_name`, `server_version` | What the server wrote, without the spaces around it; `None` for what it did not say. |
 | `version` | The *Server Version*, when it is `major.minor.patch` (`"5.30.0"`); `None` otherwise. |
 | `product` | The product a profile recognises in the answer (`"Cosmian KMS"`), or `None`. |
 | `profiles`, `profile` | The profiles prepared for that product at that version, loaded ones first, as a tuple; `profile` is the first, or `None`. Mostly one. |
@@ -472,7 +472,7 @@ def acme(options: Options) -> Client:
 - **Loading the same profile twice gives the first**, an equal `Profile`.
   A profile of a product and version the library already has is refused
   unless it says exactly the same: a loaded profile never replaces one.
-  At most 256 are loaded in one program.
+  At most 256 profile files are loaded in one program.
 - **A profile sets only the settings of
   [server compatibility](settings.md#server-compatibility)**: never TLS,
   credentials, the host, the port, `identifier_check` or

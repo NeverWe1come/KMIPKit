@@ -81,6 +81,11 @@ passes unseen.
 KMIP 3.0 is still a draft at OASIS. What the library has of it follows the
 draft, and will follow the standard if it changes.
 
+The format of a server profile file (what loading a profile reads) is
+provisional: it may change in a minor release until the profile probe
+(`kmipkit-probe`, a later release) has written the profiles of real
+servers with it, `identifies` most likely ([format](../profiles/format.md)).
+
 ## How the interface grows without breaking
 
 | What may be added | What a program does about it |

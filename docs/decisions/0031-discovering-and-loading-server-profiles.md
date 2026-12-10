@@ -89,7 +89,7 @@ with it.
   (`tag_names` to `negotiation`). Never TLS, credentials, host, port,
   path, `identifier_check` or `keep_unread_answer`: they belong to the
   program, or to whoever diagnoses a server; the reader refuses them by
-  name and says why. `vendor:` names a vendor table the library has, or
+  name and says why, as the setting of a row or as a key anywhere. `vendor:` names a vendor table the library has, or
   is absent.
 - **A loaded profile belongs to the library.** Loading (`load_file`,
   `load_str`, `Profile::from_file`, `Profile::from_str`; in C
@@ -133,7 +133,7 @@ time, and the hint also says how to detect the server's.
   detection in every language.
 - **Later, the probe.** `kmipkit-probe` will measure each setting against
   a server and write a profile and a report. Until it has written the
-  profile of a real server with it, `format: 1` and `identifies` are
-  provisional and may change in a minor release; the probe phase freezes
-  them, and its hints will name the probe where these say to write a
+  profiles of real servers with it, the format (`format: 1`) is
+  provisional and may change in a minor release, `identifies` most
+  likely; the probe phase freezes it, and its hints will name the probe where these say to write a
   profile.

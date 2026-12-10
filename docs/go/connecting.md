@@ -516,7 +516,7 @@ What it gives is a `DetectedProfile`:
 
 | `DetectedProfile` | |
 |---|---|
-| `VendorIdentification`, `ServerName`, `ProductName`, `ServerVersion` | What the server wrote, as it wrote it; `""` for what it did not give. |
+| `VendorIdentification`, `ServerName`, `ProductName`, `ServerVersion` | What the server wrote, without the spaces around it; `""` for what it did not give. |
 | `Version` | The *Server Version*, when it is `major.minor.patch`. |
 | `Product` | The product a profile recognises in the answer (`"Cosmian KMS"`), or `""`. |
 | `Profiles` | The profiles prepared for that product at that version: those loaded first, then the built-in one. Mostly one. `Profile()` is the first, or `nil`. |
@@ -591,7 +591,7 @@ func toAcme() (*kmipkit.Client, error) {
   from anyone. It is refused with an error of kind `StatusInvalidArgument`
   if it is not in the format, if it sets what a profile never sets (TLS,
   credentials, the server's address, `IdentifierCheck`,
-  `KeepUnreadAnswer`), or after the 256th; the message says where (for a
+  `KeepUnreadAnswer`), or after the 256th file; the message says where (for a
   file, after its name):
 
 ```text

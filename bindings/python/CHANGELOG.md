@@ -32,7 +32,7 @@ of the package (docs/releases.md).
   `Profile.identify(answer)` with an answer to *Query* the program has
   (docs/python/connecting.md, "Detecting a server's profile").
 - Profiles loaded at run time, from a file in the format of the built-in
-  ones (docs/profiles/format.md): `Profile.from_file(path, version)`,
+  ones (docs/profiles/format.md, provisional, `format: 1`): `Profile.from_file(path, version)`,
   `Profile.from_text(text, version)`, `Profile.load(path)`,
   `Profile.load_text(text)` and `Profile.validate(text)`. A refused file is
   `InvalidArgument`, whose message says the line, the column and the key. A

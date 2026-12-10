@@ -402,7 +402,7 @@ static Client withItsProfile(ClientOptions options) {
 
 | `Profile.Detected` | |
 |---|---|
-| `vendorIdentification()`, `serverName()`, `productName()`, `serverVersion()` | What the server wrote, as it wrote it; null for what it did not say. |
+| `vendorIdentification()`, `serverName()`, `productName()`, `serverVersion()` | What the server wrote, without the spaces around it; null for what it did not say. |
 | `version()` | The *Server Version*, when it is `major.minor.patch`; null otherwise. |
 | `product()` | The product a profile recognises in the answer (`"Cosmian KMS"`), or null. |
 | `profiles()`, `profile()` | The profiles prepared for that product at that version, loaded ones first; `profile()` is the first, or null. Mostly one. |
@@ -465,7 +465,7 @@ static Client acme(ClientOptions options) {
 - **Loading the same profile twice gives the first**, an equal `Profile`.
   A profile of a product and version the library already has is refused
   unless it says exactly the same: a loaded profile never replaces one.
-  At most 256 are loaded in one program.
+  At most 256 profile files are loaded in one program.
 - **A profile sets only the settings of
   [server compatibility](settings.md#server-compatibility)**: never TLS,
   credentials, the host, the port, `identifierCheck` or

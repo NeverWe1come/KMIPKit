@@ -41,13 +41,10 @@ says so, and the heading of the release gives the new number.
   request refused as malformed in JSON or XML on a connection without a
   profile has a hint that says so.
 
+- `examples/profiles.c` prints what each server says it is, and loads
+  `KMIP_PROFILE_FILE` first if it is set.
+
 `KMIP_ABI_VERSION` stays 1: everything is added.
-
-### Changed
-
-- `kmip_profile_name` is the product in lower case with `_` between its
-  words, for a loaded profile too; for a built-in profile it is what it
-  was.
 
 ### Fixed
 
@@ -76,6 +73,10 @@ says so, and the heading of the release gives the new number.
   reported as the lost connection it is.
 
 ### Changed
+
+- `kmip_profile_name` is the product in lower case with `_` between its
+  words, for a loaded profile too; for a built-in profile it is what it
+  was.
 
 - `exchange_timeout_ms` of `kmip_options` is 120 seconds when 0 (the
   default), four times `timeout_ms`'s default: a server that answers a few

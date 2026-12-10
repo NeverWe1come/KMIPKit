@@ -1,6 +1,9 @@
 # 0022. Server profiles, and the settings of a call before the connection's
 
-**Status:** Accepted · 2026-12-09
+**Status:** Accepted · 2026-12-09. Amended by
+[0031](0031-discovering-and-loading-server-profiles.md) (a profile is one
+YAML file, may be loaded at run time, and says how the server names
+itself)
 
 ## Context
 

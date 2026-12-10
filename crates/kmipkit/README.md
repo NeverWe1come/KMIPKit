@@ -83,8 +83,8 @@ clone by path ([installation](https://github.com/NeverWe1come/KMIPKit/blob/rust-
 | `tokio` | off | The asynchronous client, `kmipkit::aio`, and the crates `tokio` and `tokio-openssl`. |
 | `profile-files` | off | Loading server profiles from YAML files at run time (`Profile::from_file`), and the crate `saphyr-parser`. |
 
-It depends on four crates: `openssl`, `zeroize`, `serde_json` and
-`roxmltree`.
+By default it depends on four crates: `openssl`, `zeroize`, `serde_json`
+and `roxmltree`.
 
 ```rust
 // With the feature `tokio`: the same client, with `.await`.

@@ -27,7 +27,7 @@ let encrypted = client.encrypt(&key, b"the data").send()?;
 | **Shape** | Synchronous by default. The same client with `.await`, on tokio, behind the feature `tokio`. A pool for threads and one for tasks. |
 | **Needs** | Rust 1.94 or later. OpenSSL 3.0 or later with its headers, found at build time ([platforms.md](platforms.md)). |
 | **Systems** | Linux, macOS and Windows: the tests run on the three on every change ([where it is tested](platforms.md#where-it-is-tested)). |
-| **Brings in** | Four crates and what they need: `openssl`, `zeroize`, `serde_json` (JSON) and `roxmltree` (XML). With the feature `tokio`, also `tokio` and `tokio-openssl`. |
+| **Brings in** | Four crates and what they need: `openssl`, `zeroize`, `serde_json` (JSON) and `roxmltree` (XML). With the feature `tokio`, also `tokio` and `tokio-openssl`; with `profile-files`, the YAML parser `saphyr-parser` ([supply chain](evaluating/supply-chain.md#with-profile-files)). |
 | **Is not** | A KMIP server or proxy, a key store, or a cryptography library: it computes nothing itself; the server does. |
 | **State** | Version 0.1.0, the first release, on [crates.io](https://crates.io/crates/kmipkit). Releases are tagged `rust-vX.Y.Z` and published to crates.io, each with its section of the [changelog](../crates/kmipkit/CHANGELOG.md) ([releases](releases.md)). While the version is 0.x a MINOR release may change the interface. Tested against one real server so far ([what was tested](interop.md)). See [stability](rust/stability.md). |
 | **License** | Apache-2.0. |

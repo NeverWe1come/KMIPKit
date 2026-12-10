@@ -305,7 +305,7 @@ says the line, the column and the key: if it is not in the format, if it
 sets what a profile never sets (TLS, credentials, the server's address,
 `identifier_check`, `keep_unread_answer`), if it says something else than
 a profile the library has of the same product and version, or after the
-256th. Loading is safe from any thread.
+256th file. Loading is safe from any thread.
 
 | Function of `kmip_detected` | Gives |
 |---|---|

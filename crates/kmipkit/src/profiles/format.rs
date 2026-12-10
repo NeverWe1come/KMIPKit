@@ -1,6 +1,6 @@
 //! The format of a profile file: one YAML document per profile, as
 //! `docs/profiles/format.md` specifies it (`format: 1`, provisional until
-//! the probe of profiles is released).
+//! the profile probe has written the profiles of real servers with it).
 //!
 //! This module reads and checks a file, and nothing else: it knows the
 //! names of the settings and their values, and not the library's types.
@@ -727,11 +727,14 @@ impl Fields {
     fn finish(self) -> Result<(), Problem> {
         match self.entries.first() {
             None => Ok(()),
-            Some((key, at, _)) => Err(problem(
-                *at,
-                &format!("{}{key}", self.prefix),
-                "the format has no such key (docs/profiles/format.md)",
-            )),
+            Some((key, at, _)) => {
+                let message = match NEVER.iter().find(|(name, _)| *name == key.as_str()) {
+                    // `tls:` or `port:` anywhere: what a profile never sets.
+                    Some((_, why)) => format!("a profile never sets {key}: {why}"),
+                    None => "the format has no such key (docs/profiles/format.md)".to_string(),
+                };
+                Err(problem(*at, &format!("{}{key}", self.prefix), &message))
+            }
         }
     }
 }
@@ -862,6 +865,10 @@ settings:
             (
                 GOOD.replace("source:", "colour: red\nsource:"),
                 "no such key",
+            ),
+            (
+                GOOD.replace("source:", "port: 5696\nsource:"),
+                "never sets port",
             ),
             (GOOD.replace("format: 1", "format: 2"), "format 1"),
             (
