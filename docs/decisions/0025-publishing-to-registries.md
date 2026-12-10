@@ -104,7 +104,7 @@ the evidence, with its dates.
   `rev`, with `branch` and with `features = ["tokio"]`; cargo 1.94.1, the
   oldest the crate supports, with no `rev`; and `cargo fetch` worked with
   `net.git-fetch-with-cli = true` (the system's `git`, 2.53)
-  ([install](../rust.md#installation)).
+  ([installation](../rust/install.md)).
 - **The crate from its `.crate` file** (2026-12-10): a new project built
   against the unpacked `kmipkit-0.1.0.crate` of `cargo package`, with
   `cargo build --offline` and the dependencies in cargo's cache.

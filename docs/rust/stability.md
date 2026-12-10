@@ -17,7 +17,7 @@ is what they mean for a Rust program.
 
 Until a first release, a version of `kmipkit` is a commit. A program takes
 the crate as a `git` dependency or from a clone by path
-([install](../rust.md#installation)), and the version it has is a commit either
+([installation](install.md)), and the version it has is a commit either
 way.
 
 With a `git` dependency, `Cargo.lock` records the commit
