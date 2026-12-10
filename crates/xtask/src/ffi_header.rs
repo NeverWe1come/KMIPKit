@@ -192,7 +192,12 @@ fn items(source: &str) -> Result<Vec<Documented>, String> {
     let mut lines = source.lines();
     while let Some(line) = lines.next() {
         if line.starts_with("#[cfg(test)]") {
-            break;
+            // Only tests see the item: it is left out, with its documentation,
+            // and what follows it is read as usual.
+            skip_item(&mut lines)?;
+            docs.clear();
+            repr_c = false;
+            continue;
         }
         if let Some(doc) = line.strip_prefix("///") {
             docs.push(doc.strip_prefix(' ').unwrap_or(doc).to_string());
@@ -282,6 +287,37 @@ fn items(source: &str) -> Result<Vec<Documented>, String> {
         repr_c = false;
     }
     Ok(found)
+}
+
+/// Skips the item after a `#[cfg(test)]`, as rustfmt writes it: its other
+/// attributes and documentation, then either one line that ends with `;`,
+/// or the lines up to the first one in column 0 that ends with `}` or `;`
+/// (the end of a `mod`, `fn`, `impl`, `use {...};`...).
+fn skip_item<'a>(lines: &mut impl Iterator<Item = &'a str>) -> Result<(), String> {
+    let first = loop {
+        match lines.next() {
+            Some(line) if line.starts_with("#[") || line.starts_with("///") => {}
+            Some(line) => break line,
+            None => return Err("`#[cfg(test)]` at the end of a file".into()),
+        }
+    };
+    if first.is_empty() || first.starts_with(char::is_whitespace) || first.starts_with("//") {
+        return Err(format!(
+            "`#[cfg(test)]` followed by `{first}`: not an item this generator can skip"
+        ));
+    }
+    if first.ends_with(';') {
+        return Ok(());
+    }
+    for line in lines {
+        let column_0 = !line.is_empty() && !line.starts_with(char::is_whitespace);
+        if column_0 && (line.ends_with('}') || line.ends_with(';')) {
+            return Ok(());
+        }
+    }
+    Err(format!(
+        "`#[cfg(test)]` before `{first}`, which does not end"
+    ))
 }
 
 /// The fields of a structure, up to its closing brace.
@@ -629,5 +665,60 @@ pub unsafe extern \"C\" fn kmip_do(
         assert!(out.contains("    uint32_t (*call)(void *);"));
         assert!(out.contains("#define KMIP_PAIR_INIT { .size = sizeof(kmip_pair) }"));
         assert!(out.contains("kmip_status kmip_do(const kmip_pair *pair);"));
+    }
+
+    #[test]
+    fn items_only_tests_see_are_left_out_and_what_follows_is_read() {
+        // As in item.rs when `kmip_object_key_bytes` was dropped: a helper of
+        // the tests before a function of the ABI.
+        let source = "\
+/// For the tests.
+#[cfg(test)]
+pub(crate) fn every_failure() -> Vec<u32> {
+    let pub_extern = \"pub extern \\\"C\\\" fn kmip_not_this()\";
+    vec![1]
+}
+
+#[cfg(test)]
+use std::io;
+
+#[cfg(test)]
+#[allow(unused)]
+use std::{
+    fmt,
+    io,
+};
+
+/// The function.
+#[unsafe(no_mangle)]
+pub extern \"C\" fn kmip_after() -> u32 {
+    1
+}
+
+#[cfg(test)]
+mod tests {
+    #[unsafe(no_mangle)]
+    pub extern \"C\" fn kmip_test_only() -> u32 {
+        2
+    }
+}
+
+/// After the tests.
+pub const KMIP_LAST: u32 = 3;
+";
+        let found = items(source).unwrap();
+        let names: Vec<&str> = found
+            .iter()
+            .map(|documented| match &documented.item {
+                Item::Function { name, .. } | Item::Constant { name, .. } => name.as_str(),
+                _ => "?",
+            })
+            .collect();
+        assert_eq!(names, ["kmip_after", "KMIP_LAST"]);
+        assert_eq!(found[0].docs, ["The function."]);
+
+        assert!(items("#[cfg(test)]\n").is_err());
+        assert!(items("#[cfg(test)]\n    indented();\n").is_err());
+        assert!(items("#[cfg(test)]\nfn never_ends() {\n    1\n").is_err());
     }
 }
