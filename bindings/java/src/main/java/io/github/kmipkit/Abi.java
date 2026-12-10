@@ -219,6 +219,21 @@ public final class Abi {
     public static final int UNREAD_ANSWER_MAX = 1048576;
 
     /**
+     * A response about another object than the one its request named (its
+     * <em>Unique Identifier</em> is not the request's) fails with
+     * {@code KMIP_STATUS_INVALID_RESPONSE} (the default): what KMIP says the
+     * responses to Get, Activate, Revoke, Destroy, Encrypt, Decrypt, Sign and
+     * the other operations on one object are. Nothing changes on the wire.
+     */
+    public static final int IDENTIFIER_CHECK_MATCH = 1;
+
+    /**
+     * The identifier of a response is not compared, for a server known to
+     * write identifiers in a form of its own.
+     */
+    public static final int IDENTIFIER_CHECK_OFF = 2;
+
+    /**
      * A response with an attribute the library cannot read is an error (the
      * default).
      */

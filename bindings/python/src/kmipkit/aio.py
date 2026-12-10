@@ -430,14 +430,16 @@ class AsyncPool(AsyncOperations):
         return _take_string(text.value) or ""
 
     async def validate_request(self, request: Request[Any], call: Call | None = None) -> None:
-        """Checks a request as the pool would send it, without sending it. It
-        waits for a connection of the pool, on another thread."""
-        await asyncio.to_thread(self._validate, request, call)
+        """Checks a request as the pool would send it, in the version it
+        speaks, without sending it. It needs no connection: it neither opens
+        one nor waits for one, and returns at once."""
+        self._validate(request, call)
 
     async def preview_request(self, request: Request[Any], call: Call | None = None) -> str:
         """The message the pool would send for a request, as text without its
-        secrets. It waits for a connection of the pool, on another thread."""
-        return await asyncio.to_thread(self._preview, request, call)
+        secrets. Like `validate_request`, it needs no connection and returns
+        at once."""
+        return self._preview(request, call)
 
 
 __all__ = ["AsyncPool"]

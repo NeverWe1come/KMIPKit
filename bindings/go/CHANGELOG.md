@@ -132,8 +132,42 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
 - A getter for every optional field of a request or response that is a
   pointer to a value (`QueryResponse.GetVendorIdentification()`): the
   value, or its zero value when it is absent, as protobuf's getters.
+- `Options.ExchangeTimeout`: the longest a whole exchange may take,
+  writing the request and reading its whole response (Rust's
+  `ClientBuilder::exchange_timeout`). 0, the default, or negative: no bound
+  beyond `Timeout` for each read and write. When it passes, the call fails
+  with `StatusTimeout`, and is sent again as `Retry` says.
+- `IdentifierCheck`, with `IdentifierCheckMatch` (the default) and
+  `IdentifierCheckOff`, a field of `Options`, `CallOptions`, `Batch` and
+  `Settings` (`client.SetSettings`, `client.Settings`): a response to an
+  operation on one object (Get, Activate, Revoke, Destroy, Encrypt,
+  Decrypt, Sign, Get Attributes...) must name the object its request
+  named, as KMIP says, or the call fails with `StatusInvalidResponse`,
+  with a message that names both identifiers and a hint that names the
+  setting. In a batch, a request by ID placeholder must be answered with
+  an identifier an earlier item returned. Nothing changes on the wire;
+  `IdentifierCheckOff` stops the comparison, for a server that writes
+  identifiers in a form of its own. No profile sets it.
 
 ### Changed
+
+- `client.AddVendor(vendor)` also gives the product's names in JSON and
+  XML: from then on every exchange writes and reads them as the product
+  does, as a vendor of `Options.Vendors` does from the start (the C
+  library's change). It only checked requests against the product's
+  version.
+- `ValidateRequest` and `PreviewRequest` of an `AsyncPool` need no
+  connection of the pool (the C library's change): they no longer wait
+  while every connection is in use.
+- A client over a transport of the program's own (`ClientOver`) closes the
+  transport as soon as an exchange fails (its `Close`, if it is an
+  `io.Closer`, is called then, not only when the client is closed), and
+  every later call fails with `StatusConnection` without sending anything
+  (the C library's change): a late answer must not be read as the answer
+  to the next request. Make a new client over a new transport then.
+- A request of an `AsyncPool` that the library loses (a panic inside it)
+  arrives on its channel with `StatusInternal`; it never arrived (the C
+  library's change).
 
 - `Attributes.AddName(name, 0)` keeps the type it is written with,
   `NameTypeUninterpretedTextString`, as `WithName` does: the two lists are

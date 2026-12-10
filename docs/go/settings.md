@@ -66,33 +66,36 @@ How to use each: [Connecting](connecting.md).
 |---|---|---|
 | `Timeout` | 30 seconds | How long to wait for each read and write on the connection, the TLS handshake's too ([which wait applies to what](#which-wait-applies-to-what)). |
 | `ConnectTimeout` | the timeout | How long to wait for the TCP connection to open, to each address of the host. |
+| `ExchangeTimeout` | 0: no bound beyond `Timeout` | The longest a whole exchange may take: writing a request and reading its whole response. Negative is no bound too. When it passes, the call fails with `StatusTimeout`, and is sent again as `Retry` says. |
 | `PoolWait` | for as long as it takes | How long `Pool.Acquire` (and the methods of a `Pool`) waits when every connection is in use, before failing with `StatusPoolTimeout`. |
 | `Retry` | once, at once, the requests that only read | When a request is sent again after the connection failed: a `*Retry`, below. |
 | `ConnectRetry` | `nil`: one attempt | How many more times `Connect` (and a pool, when it opens a connection) tries to open the first connection, and the waits: a `*Retry`, whose `Also` means nothing here. For a server that is starting or restarting ([connecting to a server that is not ready](../connections.md#connecting-to-a-server-that-is-not-ready)). |
 
-A `time.Duration` of these three means:
+A `time.Duration` of these four means:
 
 | Value | |
 |---|---|
 | `0` | The default. |
-| Negative (`-1`) | Waits for ever. |
+| Negative (`-1`) | Waits for ever (for `ExchangeTimeout`, no bound beyond `Timeout`, as 0). |
 | Under a millisecond | One millisecond. |
 
 ### Which wait applies to what
 
-Each wait bounds one step, never a whole call, and none of them replaces
-another: whichever step is under way is bounded by its own.
+Each wait bounds one step, and none of them replaces another: whichever
+step is under way is bounded by its own. Only `ExchangeTimeout` bounds an
+exchange as a whole, and only when it is set.
 
 | Step | Bounded by | |
 |---|---|---|
 | Waiting for a free connection of a `Pool` | `PoolWait` | Before anything is opened or sent. `StatusPoolTimeout`. |
 | Opening the TCP connection | `ConnectTimeout`, or `Timeout` when it is 0 | For each address the host has, one after the other: a host with two addresses that do not answer can take twice as long. Resolving the name is the system's and has no limit here. |
 | The TLS handshake | `Timeout` | For each read and each write of the handshake. |
-| Sending the request, reading the answer | `Timeout` | For each read and each write, not for the request as a whole: a server that sends a long answer slowly, a little within each `Timeout`, can take longer. `StatusTimeout`; the connection is closed and opened again for the next request. |
+| Sending the request, reading the answer | `Timeout`, and `ExchangeTimeout` when it is set | `Timeout` for each read and each write, not for the request as a whole: a server that sends a long answer slowly, a little within each `Timeout`, can take longer. `ExchangeTimeout` bounds the whole: the request written and the whole answer read. `StatusTimeout`; the connection is closed and opened again for the next request. |
 | Waiting before sending again | `Retry.Delay`, `Backoff`, `MaxDelay` | Between attempts; each attempt has the waits above again. |
 
 So `ConnectTimeout` wins over `Timeout` only for opening the connection,
-and only when it is set; everything after that is `Timeout`. A context
+and only when it is set; everything after that is `Timeout`, and the
+exchange as a whole `ExchangeTimeout` when it is set. A context
 bounds a call only before it is sent, and on an `AsyncPool` while it waits
 ([what a context does](concurrency.md#what-a-context-does)). The same
 waits, in Rust and C: [connections.md](../connections.md#timeouts).
@@ -160,10 +163,11 @@ field of this table, 0 says nothing: the next level decides.
 | `Negotiation` | `NegotiationUnreadableIsRefusal` | Whether an answer to *Discover Versions* that cannot be read is a refusal of that version (the next is tried) or ends the agreement (`NegotiationOnlyRefusals`). The connection's only: a call cannot change it. |
 | `Vendors` | none | Which products the server is: a `Vendor` each ([vendor extensions](vendors.md)). |
 | `ExtensionNames` | `ExtensionNamesHexadecimal` | In JSON and XML, whether a vendor's items are written in hexadecimal or by the product's names (`ExtensionNamesByName`). |
+| `IdentifierCheck` | `IdentifierCheckMatch` | Whether a response must be about the object its request named ([below](#a-response-about-another-object)). |
 
 Each of `TagNames`, `EnumerationNames`, `MaskNames`, `ExtensionNames`,
 `JSONNumbers`, `JSONDateTimes`, `StructureTypes`, `XMLNamespace`,
-`TextReading`, `UnreadableAttributes` and `Negotiation` is a type of its
+`TextReading`, `UnreadableAttributes`, `IdentifierCheck` and `Negotiation` is a type of its
 own with the two constants named above; a number that is not one of them is
 refused with `StatusInvalidArgument` when the client is made (or the call
 sent).
@@ -208,7 +212,7 @@ func showProfiles() {
 
 ## Settings as one value
 
-`Settings` holds the eleven settings that a connection, a call and a batch
+`Settings` holds the twelve settings that a connection, a call and a batch
 share, with the same names and types as the fields of `Options` (all but
 `Negotiation`, which belongs to the connection): for a program that reads
 them from its configuration. 0 says nothing.
@@ -226,6 +230,7 @@ them from its configuration. 0 says nothing.
 | `TextReading` | 0 | The same. |
 | `UnreadableAttributes` | 0 | The same. |
 | `KeepUnreadAnswer` | 0 | As the field of `Options` ([below](#an-answer-that-cannot-be-read)); negative keeps nothing. No profile sets it: `profile.Settings()` has 0. |
+| `IdentifierCheck` | 0 | As the field of `Options` ([below](#a-response-about-another-object)). No profile sets it: `profile.Settings()` has 0. |
 
 `options.SetSettings(s)`, `callOptions.SetSettings(s)` and
 `batch.SetSettings(s)` set the fields `s` says over what they said; what
@@ -296,6 +301,28 @@ It is off by default because the answer can hold secrets: the key of a
 or `fmt` ([secrets](safety.md#secrets)). Turn it on while diagnosing a
 server, and do not log what it gives.
 
+### A response about another object
+
+KMIP says the response to an operation on one object (*Get*, *Activate*,
+*Revoke*, *Destroy*, *Encrypt*, *Decrypt*, *Sign*, *Get Attributes*...)
+names the object its request named. By default a response that names
+another fails with `StatusInvalidResponse`, and the message names both
+identifiers: the server may have mixed up two requests, and may have done
+what was asked to either object. In a batch, a request that names its
+object by an ID placeholder must be answered with an identifier that an
+earlier item of the same batch returned. Nothing changes on the wire.
+
+| `IdentifierCheck` | |
+|---|---|
+| `0` | Says nothing: the next level decides. For the connection, `IdentifierCheckMatch`. |
+| `IdentifierCheckMatch` | The response must name the object of the request. |
+| `IdentifierCheckOff` | The identifiers are not compared: for a server known to write identifiers in a form of its own. |
+
+It is a field of `Options`, `CallOptions`, `Batch` and `Settings`; a call
+or a batch comes before the connection, and `client.SetSettings` changes
+it on a connected client (`client.Settings()` reads it back). No profile
+sets it.
+
 ## Changing a client that is connected
 
 What can change after `Connect`:
@@ -306,7 +333,7 @@ What can change after `Connect`:
 | `Settings()` | The connection's settings now: what it was told, and its profile's where it was told nothing; 0 where neither says anything, the standard. |
 | `SetUnreadableAttributes(choice)` | As the option. |
 | `AddCredential(item)` | One more credential sent with every request from now on. |
-| `AddVendor(vendor)` | One more product the server is. |
+| `AddVendor(vendor)` | One more product the server is: from now on, requests are checked against its version and its names in JSON and XML are written and read as it does, as `Options.Vendors` does from the start. |
 | `SetTrace(func)` | Another trace function, or `nil` for none. |
 
 ```go
@@ -345,6 +372,7 @@ in its `CallOptions` (or its `Batch`), which no other request sees.
 | `TextReading` | 0: the connection's | As the field of `Options`, for the response to this request. |
 | `UnreadableAttributes` | 0: the connection's | As the field of `Options`, for the response to this request. |
 | `KeepUnreadAnswer` | 0: the connection's | As the field of `Options`, for the answer to this request; negative keeps nothing whatever the connection says ([above](#an-answer-that-cannot-be-read)). |
+| `IdentifierCheck` | 0: the connection's | As the field of `Options`, for the response to this request ([above](#a-response-about-another-object)). |
 
 A setting of a call comes before the connection's, which comes before its
 profile's ([profiles.md](../profiles.md#three-levels)). What belongs to the
@@ -372,6 +400,7 @@ with the same fields as `CallOptions`, besides its own two
 | `TextReading` | 0: the connection's | The same, for the batch's response. |
 | `UnreadableAttributes` | 0: the connection's | The same, for the batch's response. |
 | `KeepUnreadAnswer` | 0: the connection's | The same, for the batch's answer: kept in the error of the batch (`SendBatch`, `GoBatch`). |
+| `IdentifierCheck` | 0: the connection's | The same, for each response of the batch. |
 
 ## A listener
 

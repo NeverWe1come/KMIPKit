@@ -57,6 +57,7 @@ How to use each: [Connecting](connecting.md).
 |---|---|---|
 | `timeout(Duration)` | 30 seconds | How long to wait for each read and each write on the connection, the TLS handshake's included; also for the connection to open, unless `connectTimeout` is set. |
 | `connectTimeout(Duration)` | the timeout | How long to wait for the connection to open (TCP), each address of the host in turn. |
+| `exchangeTimeout(Duration)` | none | The longest a whole exchange may take: writing a request and reading its whole response. |
 | `poolWait(Duration)` | for as long as it takes | How long `pool.get()` waits when every connection is in use, before throwing `POOL_TIMEOUT`. |
 
 Which applies to what, and which wins:
@@ -70,6 +71,12 @@ Which applies to what, and which wins:
   request: a server that answers slowly, but keeps answering, can take
   longer in total. A timeout is the kind `TIMEOUT`, and the request may
   have reached the server ([timeouts](../connections.md#timeouts)).
+- **`exchangeTimeout`** bounds the whole exchange: writing the request and
+  reading its whole response, each read and write still within `timeout`.
+  When it passes, the request fails with the kind `TIMEOUT`, and is sent
+  again only as `retry` says. Without it, a server that answers a few
+  bytes at a time can stretch a request for as long as each read stays
+  within `timeout`.
 - **A retry** (`retry(Retry)`) is a new attempt with the same timeouts; the
   delays of the retry are added between attempts.
 - **`poolWait`** is only the wait for a free connection of a `Pool` or
@@ -81,10 +88,10 @@ Which applies to what, and which wins:
 
 A `Duration` here means:
 
-| Value | `timeout`, `connectTimeout` | `poolWait` |
+| Value | `timeout`, `connectTimeout`, `exchangeTimeout` | `poolWait` |
 |---|---|---|
 | null | The default. | The default. |
-| Negative (`Duration.ofSeconds(-1)`) | Waits for ever. | Waits for ever. |
+| Negative (`Duration.ofSeconds(-1)`) | Waits for ever (`exchangeTimeout`: no bound, its default). | Waits for ever. |
 | Zero | Refused with `IllegalArgumentException`: every read would fail at once. | Does not wait (it is sent as one millisecond). |
 | Less than a millisecond | One millisecond. | One millisecond. |
 
@@ -192,20 +199,21 @@ and why (the fields of the note the library keeps with each setting,
 | `negotiation(Negotiation)` | `UNREADABLE_IS_REFUSAL` | Whether an answer to *Discover Versions* that cannot be read is a refusal of that version (the next is tried) or ends the agreement (`ONLY_REFUSALS`). The connection's only: the version is agreed once. |
 | `vendor(Vendor)` | none, or the profile's | Which product the server is. It adds one: call it once per product ([vendor extensions](vendors.md)). |
 | `extensionNames(ExtensionNames)` | `HEXADECIMAL` | In JSON and XML, whether a vendor's items are written in hexadecimal or by the product's names (`BY_NAME`). |
-| `settings(Settings)` | | Sets the ten settings above that are not `profile`, `negotiation` or `vendor` at once, from one [`Settings`](#settings-as-one-value), and [`keepUnreadAnswer`](#an-answer-that-cannot-be-read): what it says over what was set. |
+| `identifierCheck(IdentifierCheck)` | `MATCH` | Whether a response to an operation on one object (Get, Activate, Revoke, Destroy, Encrypt, Decrypt, Sign, Get Attributes...) must carry the *Unique Identifier* its request named, as KMIP says: one about another object fails with `INVALID_RESPONSE`. `OFF` does not compare it, for a server known to write identifiers in a form of its own. Nothing changes on the wire, and no profile sets it. |
+| `settings(Settings)` | | Sets the eleven settings above that are not `profile`, `negotiation` or `vendor` at once, from one [`Settings`](#settings-as-one-value), and [`keepUnreadAnswer`](#an-answer-that-cannot-be-read): what it says over what was set. |
 
 The default of each is what applies when neither a call, nor the options,
 nor the profile says anything; null leaves it to the next level. Each value
 is an enum with the number the C ABI gives it (`MaskNames.NUMBER.number()`,
-`MaskNames.of(2)`). Over TTLV only `textReading` and `unreadableAttributes`
-change anything: TTLV has one form.
+`MaskNames.of(2)`). Over TTLV only `textReading`, `unreadableAttributes`
+and `identifierCheck` change anything: TTLV has one form.
 
 ### Settings as one value
 
-`Settings` holds the eleven settings that a connection, a call and a batch
+`Settings` holds the twelve settings that a connection, a call and a batch
 share (all of the table above but `profile`, `negotiation` and `vendor`,
-and [`keepUnreadAnswer`](#an-answer-that-cannot-be-read), which no profile
-sets), for a program that reads them from its configuration or passes them
+and [`keepUnreadAnswer`](#an-answer-that-cannot-be-read); no profile sets
+it or `identifierCheck`), for a program that reads them from its configuration or passes them
 around. It is immutable: `new Settings()` says nothing, and each wither
 returns a new value; the getters of the same names (`maskNames()`) give
 the value or null.
@@ -287,7 +295,7 @@ connection itself (TLS, the transport, the encoding, the version and
 | `setSettings(Settings)` | The settings of how the library behaves with a server: what it says over what the client had (its options, their profile, what it was told since); what it does not say stays. |
 | `settings()` | The settings of the connection: what it was told, and its profile's where it was told nothing. Null in it is the standard. |
 | `addCredential(Item)` | One more credential sent with every request from now on. |
-| `addVendor(Vendor)` | One more product the server is. |
+| `addVendor(Vendor)` | One more product the server is, as the option `vendor` says from the start: a request that uses what its version does not have fails without being sent, and from now on its names in JSON and XML (tags, enumerations...) are written and read as that product does. |
 | `setUnreadableAttributes(UnreadableAttributes)` | As the option; the same as `setSettings(new Settings().unreadableAttributes(..))`. |
 | `setTrace(Consumer<Event>)` | Another trace function, or null for none. |
 
@@ -329,7 +337,8 @@ threads share them: a request that needs other settings says so with a
 | `textReading(TextReading)` | null: the connection's | The same, for the response to this request. |
 | `unreadableAttributes(UnreadableAttributes)` | null: the connection's | The same, for the response to this request. |
 | `keepUnreadAnswer(Integer)` | null: the connection's | How many bytes of an answer to this request that cannot be read the exception keeps; 0 keeps nothing, over the connection ([above](#an-answer-that-cannot-be-read)). It can hold secrets. |
-| `settings(Settings)` | | Sets the eleven above at once, from one [`Settings`](#settings-as-one-value): what it says over what the call said. |
+| `identifierCheck(IdentifierCheck)` | null: the connection's | The same, for the response to this request. |
+| `settings(Settings)` | | Sets the twelve above at once, from one [`Settings`](#settings-as-one-value): what it says over what the call said. |
 
 A call cannot change what belongs to the connection, which every call
 shares: TLS, the transport, the encoding, and the agreement on the version
@@ -347,8 +356,8 @@ static CreateResponse createWithNumbers(Client client, CreateRequest request) {
 A `Batch` is one message, and takes the settings of a call for it: the
 same setters, `tagNames`, `enumerationNames`, `maskNames`,
 `extensionNames`, `jsonNumbers`, `jsonDateTimes`, `structureTypes`,
-`xmlNamespace`, `textReading`, `unreadableAttributes` and
-`keepUnreadAnswer` (an `int`, 0 for none), and `settings(Settings)` for
+`xmlNamespace`, `textReading`, `unreadableAttributes`,
+`keepUnreadAnswer` (an `int`, 0 for none) and `identifierCheck`, and `settings(Settings)` for
 them all at once, which return the
 batch ([batches](batches.md#the-settings-of-a-batch)). Each comes before
 the connection's for the batch's message, adds to those given before, and

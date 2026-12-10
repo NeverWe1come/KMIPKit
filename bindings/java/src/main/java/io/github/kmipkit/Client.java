@@ -97,9 +97,17 @@ public final class Client implements Operations, Shortcuts, AutoCloseable {
      * A client over a transport of the caller instead of TLS: a tunnel, a test
      * double.
      *
+     * <p>The client cannot open the transport again, and repeats nothing.
+     * Once an exchange fails (the transport throws, or gives an answer that
+     * is not KMIP), the transport is closed ({@link Transport#close()} is
+     * called then, not when the client is closed), and every later call
+     * fails with {@link ErrorKind#CONNECTION} without sending anything: make
+     * a new client over a new transport then.
+     *
      * @param transport what carries the messages
      * @param version the version of KMIP to speak, or null to ask the server
-     * @return the client, which closes the transport when it is closed
+     * @return the client, which closes the transport when it is closed, if
+     *     no failed exchange closed it before
      * @throws KmipException if the version cannot be agreed
      */
     public static Client over(Transport transport, KmipVersion version) {
@@ -307,7 +315,11 @@ public final class Client implements Operations, Shortcuts, AutoCloseable {
     }
 
     /**
-     * Tells the client one more product the server is.
+     * Tells the client one more product the server is, as
+     * {@link ClientOptions#vendor} does from the start: a request that uses
+     * something the product's version does not have fails without being
+     * sent, and from now on every exchange writes and reads the product's
+     * names in JSON and XML (its tags, enumerations...) as that product does.
      *
      * @param vendor the product
      * @throws KmipException if the library does not know it

@@ -61,6 +61,11 @@ type Batch struct {
 	// that of CallOptions: 0, what the connection says; negative, nothing.
 	// It can hold secrets: for diagnosing a server only.
 	KeepUnreadAnswer int
+	// IdentifierCheck says whether each response of the batch must be
+	// about the object its request named (in the batch, an ID placeholder
+	// must be answered with an identifier an earlier item returned); 0,
+	// what the connection says.
+	IdentifierCheck IdentifierCheck
 
 	entries []batchEntry
 }
@@ -191,7 +196,7 @@ func (b *Batch) fill(a *arena, batch *C.kmip_batch) (*sentBatch, error) {
 	}
 	settings := callSettings{b.TagNames, b.EnumerationNames, b.MaskNames, b.ExtensionNames,
 		b.JSONNumbers, b.JSONDateTimes, b.StructureTypes, b.XMLNamespace, b.TextReading,
-		b.UnreadableAttributes, b.KeepUnreadAnswer}
+		b.UnreadableAttributes, b.KeepUnreadAnswer, b.IdentifierCheck}
 	if settings != (callSettings{}) {
 		call := (*C.kmip_call)(a.alloc(C.sizeof_kmip_call))
 		call.size = C.sizeof_kmip_call

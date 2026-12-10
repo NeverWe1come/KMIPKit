@@ -30,6 +30,10 @@
 //!
 //! It is a [`Transport`] itself (requests are handled in place, without a
 //! network), and `tls.rs` puts it behind a real TLS listener.
+//!
+//! [`about_another_object`] makes its answers name another object than the
+//! request did: what the tests of `IdentifierCheck` (and the test server's
+//! `--other-identifier`) need.
 #![allow(dead_code)] // each test binary uses a different part
 
 use std::collections::HashMap;
@@ -704,5 +708,69 @@ impl Shared {
 impl Transport for Shared {
     fn exchange(&mut self, request: &[u8]) -> Result<Vec<u8>, transport::Error> {
         Ok(self.0.lock().unwrap().handle(request))
+    }
+}
+
+/// The identifier [`about_another_object`] answers with for `id`.
+pub fn another(id: &str) -> String {
+    format!("{id}-other")
+}
+
+/// The answer `response` to `request`, made to name another object than the
+/// request named: a *Unique Identifier* of a response payload that is the
+/// one its request item named becomes [`another`] of it. An answer to a
+/// request that named no object (Create, Register, a request by the ID
+/// Placeholder) is left as it is, so a test can make a key and then see
+/// every request about it answered about another one.
+pub fn about_another_object(request: &[u8], response: Vec<u8>) -> Vec<u8> {
+    let read = |bytes: &[u8]| ttlv::decode(bytes).ok();
+    let (Some(request), Some(answer)) = (read(request), read(&response)) else {
+        return response;
+    };
+    let (Ok(request), Ok(mut answer)) = (
+        RequestMessage::decode(&request),
+        ResponseMessage::decode(&answer),
+    ) else {
+        return response;
+    };
+    let named = |fields: &[Ttlv]| {
+        fields
+            .iter()
+            .find_map(|field| match (&field.tag.known(), &field.value) {
+                (Some(Tag::UniqueIdentifier), Value::TextString(id) | Value::Identifier(id)) => {
+                    Some(id.clone())
+                }
+                _ => None,
+            })
+    };
+    for (asked, item) in request.batch_items.iter().zip(&mut answer.batch_items) {
+        let Some(id) = named(&asked.payload) else {
+            continue;
+        };
+        for field in item.payload.iter_mut().flatten() {
+            if field.tag.known() == Some(Tag::UniqueIdentifier) {
+                match &mut field.value {
+                    Value::TextString(answered) | Value::Identifier(answered)
+                        if *answered == id =>
+                    {
+                        *answered = another(&id);
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    ttlv::encode(&answer.encode().expect("valid response")).expect("encodable response")
+}
+
+/// A fake server whose answers name another object than their request did
+/// ([`about_another_object`]).
+#[derive(Clone)]
+pub struct AboutAnotherObject(pub Shared);
+
+impl Transport for AboutAnotherObject {
+    fn exchange(&mut self, request: &[u8]) -> Result<Vec<u8>, transport::Error> {
+        let response = self.0.exchange(request)?;
+        Ok(about_another_object(request, response))
     }
 }

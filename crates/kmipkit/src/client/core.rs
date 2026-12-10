@@ -12,8 +12,8 @@ use zeroize::Zeroizing;
 
 use super::trace::Tracer;
 use super::{
-    CallOptions, ClientBuilder, Connection, Error, Event, Negotiation, Retry, Sent, Settings,
-    result,
+    CallOptions, ClientBuilder, Connection, Error, Event, IdentifierCheck, Negotiation, Retry,
+    Sent, Settings, identifiers, result,
 };
 use crate::codec;
 use crate::profiles::Profile;
@@ -284,28 +284,74 @@ impl Core {
         settings.or(self.settings).unreadable()
     }
 
-    /// The response to the one request of a message, from the server's
+    /// What the answer to a batch with `settings` is read with.
+    pub(crate) fn reading(&self, settings: &Settings) -> super::batch::Reading {
+        super::batch::Reading {
+            unreadable_attributes: self.unreadable(settings),
+            identifier_check: self.identifier_check(settings),
+            sent: self.sent(settings),
+        }
+    }
+
+    /// Whether a call with `settings` checks that a response is about the
+    /// object its request named.
+    pub(crate) fn identifier_check(&self, settings: &Settings) -> IdentifierCheck {
+        settings.or(self.settings).identifiers()
+    }
+
+    /// The response to the one request of `request`, from the server's
     /// message, for a call with `settings`.
     pub(crate) fn answer<O: Operation>(
         &self,
+        request: &RequestMessage,
         response: &ResponseMessage,
         raw: &RawMessages,
         settings: &Settings,
     ) -> Result<O::Response, Error> {
+        let item = only_item(response)?;
+        self.about_its_object::<O>(request, item, settings)?;
         result::<O>(
-            only_item(response)?,
+            item,
             response.header.version,
             raw,
             self.unreadable(settings),
         )
     }
 
-    /// The payload of the answer to the one request of a message, as the
+    /// The payload of the answer to the one request of `request`, as the
     /// server sent it: no setting takes anything out of it or rewrites it
     /// (`Client::send_raw`).
-    pub(crate) fn payload<O: Operation>(&self, response: &ResponseMessage) -> Result<Ttlv, Error> {
-        let fields = super::payload::<O>(only_item(response)?)?;
+    pub(crate) fn payload<O: Operation>(
+        &self,
+        request: &RequestMessage,
+        response: &ResponseMessage,
+        settings: &Settings,
+    ) -> Result<Ttlv, Error> {
+        let item = only_item(response)?;
+        self.about_its_object::<O>(request, item, settings)?;
+        let fields = super::payload::<O>(item)?;
         Ok(Ttlv::structure(Tag::ResponsePayload, fields.to_vec()))
+    }
+
+    /// Checks that a successful answer to the one request of `request` is
+    /// about the object it named, unless `settings` say not to. A request
+    /// alone that names its object by the *ID Placeholder* has nothing to
+    /// compare with.
+    fn about_its_object<O: Operation>(
+        &self,
+        request: &RequestMessage,
+        item: &ResponseBatchItem,
+        settings: &Settings,
+    ) -> Result<(), Error> {
+        if self.identifier_check(settings) == IdentifierCheck::Off {
+            return Ok(());
+        }
+        let (Some(asked), Ok(fields)) = (request.batch_items.first(), super::payload::<O>(item))
+        else {
+            return Ok(());
+        };
+        let named = identifiers::named(asked.operation.known(), &asked.payload);
+        identifiers::same_object(&named, fields, Vec::new)
     }
 
     /// Whether an exchange that failed with `error` is tried again, and
@@ -340,6 +386,19 @@ impl Core {
         self.products.push(product);
         self.text_changed = true;
     }
+}
+
+/// The core of a client `builder` makes, speaking `version` (the one a pool
+/// agreed on), or, before any was agreed, the version the builder names or
+/// the newest it allows: for checking requests without a connection.
+pub(crate) fn of_builder(builder: &ClientBuilder, version: Option<Version>) -> Core {
+    let version = version
+        .or(builder.version)
+        .or_else(|| newest_first(&builder.allowed_versions()).next())
+        .unwrap_or(Version::LATEST);
+    let mut core = Core::new(version);
+    core.configure(&mut builder.clone());
+    core
 }
 
 /// What an exchange that failed with `error` says of the connection:

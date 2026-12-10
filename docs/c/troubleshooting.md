@@ -400,7 +400,7 @@ clients are held for longer than one unit of work ([pools](pools.md)).
 
 | What is seen | Why | What to do |
 |---|---|---|
-| A call takes far longer than `timeout_ms` | `timeout_ms` bounds each read and each write, not a whole call; a retry starts the waits again ([blocking and time](safety.md#blocking-and-time)). | A shorter `timeout_ms` and a `kmip_retry` of zero attempts. |
+| A call takes far longer than `timeout_ms` | `timeout_ms` bounds each read and each write, not a whole call; a server that answers a few bytes at a time keeps each within it, and a retry starts the waits again ([blocking and time](safety.md#blocking-and-time)). | `exchange_timeout_ms` bounds a whole exchange; a `kmip_retry` of zero attempts. |
 | A request cannot be stopped | A request in flight cannot be cancelled, with either pool. | Bound it with `timeout_ms`; another thread cannot interrupt it. |
 | `kmip_pool_get` does not return | Every connection is lent, and `pool_wait_ms` is 0: for as long as it takes. | Set `pool_wait_ms`, free clients sooner, or use `kmip_pool_try_get` ([above](#the-pool-has-no-free-connection)). |
 | `kmip_async_pool_free` does not return | It waits until every request given has been answered and its completion has returned. | Bound the requests with `timeout_ms`; never free the pool from a completion ([callbacks](safety.md#callbacks-and-how-long-they-must-live)). |
@@ -410,6 +410,24 @@ clients are held for longer than one unit of work ([pools](pools.md)).
 A debugger (`gdb -p <pid>`, then `thread apply all bt`) shows each
 thread's stack: a thread waiting for the server is in a read of the socket
 under a `kmip_` function.
+
+### The response is about another object
+
+`KMIP_STATUS_INVALID_RESPONSE`, whose message is:
+
+```text
+the response is about the object `b`, not the one the request named (`a`)
+```
+
+KMIP says the response to an operation on one object (`kmip_get`, `kmip_activate`,
+`kmip_destroy`, `kmip_encrypt`...) names that object, and this one names
+another. The request was sent: the server may have mixed it up with
+another and done it to either object. Check that object before going on.
+
+A server that writes the identifier in a form of its own (the same object,
+spelled another way) is told apart with `identifier_check =
+KMIP_IDENTIFIER_CHECK_OFF` in `kmip_options` for the connection, or in a
+`kmip_call` for one request ([options](options.md#a-response-about-another-object)).
 
 ## The program crashes or leaks
 

@@ -14,7 +14,7 @@ use crate::convert::Context;
 use crate::generated;
 use crate::item::kmip_item;
 use crate::memory::{self, kmip_list, kmip_owner};
-use crate::status::{Failure, guard, kmip_error, kmip_status};
+use crate::status::{Failure, guard, guard_void, kmip_error, kmip_status};
 
 /// A C structure that mirrors a payload.
 ///
@@ -191,6 +191,9 @@ pub struct kmip_call {
     /// says: 0, what the connection says; negative, nothing. It can hold
     /// secrets: for diagnosing a server only.
     pub keep_unread_answer: i64,
+    /// `KMIP_IDENTIFIER_CHECK_*`: whether the response must be about the
+    /// object the request named. 0: what the connection says.
+    pub identifier_check: u32,
 }
 
 /// What a `kmip_call` says, read.
@@ -244,6 +247,7 @@ pub(crate) fn settings_of(call: &kmip_call) -> Result<Settings, Failure> {
         text_reading: call.text_reading,
         unreadable_attributes: call.unreadable_attributes,
         keep_unread_answer: call.keep_unread_answer,
+        identifier_check: call.identifier_check,
     }
     .settings()
 }
@@ -605,24 +609,26 @@ pub unsafe extern "C" fn kmip_request_preview(
 /// too small for the library to have filled it are accepted.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_response_free(response: *mut c_void) {
-    if response.is_null() {
-        return;
-    }
-    // SAFETY: the first field of every response is its size (kmipkit.h).
-    let size = unsafe { response.cast::<usize>().read_unaligned() };
-    if size < RESPONSE_MINIMUM {
-        // The library fills no response this small: nothing to free.
-        return;
-    }
-    // SAFETY: the second field of every response is its owner.
-    let owner = unsafe { response.cast::<usize>().add(1).cast::<*mut kmip_owner>() };
-    // SAFETY: as above.
-    unsafe {
-        if !(*owner).is_null() {
-            drop(Box::from_raw(*owner));
-            owner.write(std::ptr::null_mut());
+    guard_void(|| {
+        if response.is_null() {
+            return;
         }
-    }
+        // SAFETY: the first field of every response is its size (kmipkit.h).
+        let size = unsafe { response.cast::<usize>().read_unaligned() };
+        if size < RESPONSE_MINIMUM {
+            // The library fills no response this small: nothing to free.
+            return;
+        }
+        // SAFETY: the second field of every response is its owner.
+        let owner = unsafe { response.cast::<usize>().add(1).cast::<*mut kmip_owner>() };
+        // SAFETY: as above.
+        unsafe {
+            if !(*owner).is_null() {
+                drop(Box::from_raw(*owner));
+                owner.write(std::ptr::null_mut());
+            }
+        }
+    })
 }
 
 #[cfg(test)]

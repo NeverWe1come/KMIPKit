@@ -48,6 +48,7 @@ __all__ = [
     "Fips186Variation",
     "HashingAlgorithm",
     "IdKind",
+    "IdentifierCheck",
     "InteropFunction",
     "ItemType",
     "JsonDateTimes",
@@ -351,6 +352,19 @@ class UnreadableAttributes(IntEnum):
     #: Such attributes are set apart in `unread_attributes` and the rest is
     #: read.
     KEEP = 0x2
+
+class IdentifierCheck(IntEnum):
+    """Whether a response must be about the object its request named."""
+
+    #: A response about another object than the one its request named (its
+    #: *Unique Identifier* is not the request's) fails with
+    #: `KMIP_STATUS_INVALID_RESPONSE` (the default): what KMIP says the
+    #: responses to Get, Activate, Revoke, Destroy, Encrypt, Decrypt, Sign and
+    #: the other operations on one object are. Nothing changes on the wire.
+    MATCH = 0x1
+    #: The identifier of a response is not compared, for a server known to
+    #: write identifiers in a form of its own.
+    OFF = 0x2
 
 class Connection(IntEnum):
     """When a client opens its connection."""

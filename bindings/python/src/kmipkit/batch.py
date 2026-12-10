@@ -52,13 +52,17 @@ class Batch(BatchOperations):
 
     The settings `tag_names`, `enumeration_names`, `mask_names`,
     `extension_names`, `json_numbers`, `json_date_times`, `structure_types`,
-    `xml_namespace`, `text_reading`, `unreadable_attributes` and
-    `keep_unread_answer` say how the message of the batch is written and
-    read where servers differ, before what the connection says: they are
-    the fields of `Call` of the same names, with the same values; 0 says
-    nothing, and the connection decides. `keep_unread_answer` keeps the
-    start of an answer to the batch that cannot be read in the error
-    `send_batch` raises (`KmipError.unread_answer`); it can hold secrets.
+    `xml_namespace`, `text_reading`, `unreadable_attributes`,
+    `keep_unread_answer` and `identifier_check` say how the message of the
+    batch is written and read where servers differ, before what the
+    connection says: they are the fields of `Call` of the same names, with
+    the same values; 0 says nothing, and the connection decides.
+    `keep_unread_answer` keeps the start of an answer to the batch that
+    cannot be read in the error `send_batch` raises
+    (`KmipError.unread_answer`); it can hold secrets. With
+    `identifier_check` at `IdentifierCheck.MATCH` (the default), an answer
+    to a request by `Id.placeholder()` or `Id.index(n)` must name an object
+    an earlier request of the batch returned.
     """
 
     def __init__(
@@ -77,6 +81,7 @@ class Batch(BatchOperations):
         text_reading: int = 0,
         unreadable_attributes: int = 0,
         keep_unread_answer: int = 0,
+        identifier_check: int = 0,
     ) -> None:
         self.requests: list[Request[Any]] = []
         self.error_continuation = error_continuation
@@ -92,6 +97,7 @@ class Batch(BatchOperations):
         self.text_reading = text_reading
         self.unreadable_attributes = unreadable_attributes
         self.keep_unread_answer = keep_unread_answer
+        self.identifier_check = identifier_check
 
     def set_settings(self, settings: Settings) -> None:
         """Sets what `settings` says over the batch's own settings, in

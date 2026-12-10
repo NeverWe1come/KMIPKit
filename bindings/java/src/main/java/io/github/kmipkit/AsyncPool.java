@@ -367,8 +367,11 @@ public final class AsyncPool implements AsyncOperations, AsyncShortcuts, AutoClo
     }
 
     /**
-     * {@link Client#validateRequest} for a request that would go through the pool.
-     * It waits for a connection of the pool, without sending anything on it.
+     * {@link Client#validateRequest} for a request that would go through the
+     * pool, in the version of KMIP the pool speaks. It needs no connection:
+     * it neither opens one nor waits for one, sends nothing, and may be
+     * called from any thread, from what a future runs on the library's
+     * thread included.
      *
      * @param request the request
      * @param call what it would be sent with, or null
@@ -394,8 +397,9 @@ public final class AsyncPool implements AsyncOperations, AsyncShortcuts, AutoClo
     }
 
     /**
-     * {@link Client#previewRequest} for a request that would go through the pool,
-     * with the same condition as {@link #validateRequest}.
+     * {@link Client#previewRequest} for a request that would go through the
+     * pool: like {@link #validateRequest}, it needs no connection and may be
+     * called from any thread.
      *
      * @param request the request
      * @param call what it would be sent with, or null

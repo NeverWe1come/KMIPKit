@@ -21,6 +21,8 @@ number KMIP_EVENT_RESPONSE 2
 number KMIP_EVENT_RETRYING 4
 number KMIP_EXTENSION_NAMES_BY_NAME 1
 number KMIP_EXTENSION_NAMES_HEXADECIMAL 2
+number KMIP_IDENTIFIER_CHECK_MATCH 1
+number KMIP_IDENTIFIER_CHECK_OFF 2
 number KMIP_ID_INDEX 4
 number KMIP_ID_NAME 2
 number KMIP_ID_PLACEHOLDER 3
@@ -197,6 +199,7 @@ struct-sized kmip_call
     uint32_t text_reading
     uint32_t unreadable_attributes
     int64_t keep_unread_answer
+    uint32_t identifier_check
 struct-sized kmip_cancel_request
     size_t size
     kmip_bytes asynchronous_correlation_value
@@ -1057,6 +1060,8 @@ struct-sized kmip_options
     const char * profile_version
     int64_t keep_unread_answer
     const kmip_retry * connect_retry
+    int64_t exchange_timeout_ms
+    uint32_t identifier_check
 opaque kmip_owner
 struct-sized kmip_ping_request
     size_t size
@@ -1410,6 +1415,7 @@ struct-sized kmip_settings
     uint32_t text_reading
     uint32_t unreadable_attributes
     int64_t keep_unread_answer
+    uint32_t identifier_check
 struct-sized kmip_sign_request
     size_t size
     kmip_id unique_identifier

@@ -23,7 +23,9 @@ use crate::convert::Context;
 use crate::item::kmip_item;
 use crate::memory::kmip_owner;
 use crate::operations::{self, Asked, Structure, Visitor, kmip_call};
-use crate::status::{Failure, KMIP_STATUS_OK, guard, kmip_error, kmip_status};
+use crate::status::{
+    Failure, KMIP_STATUS_OK, guard, guard_value, guard_void, kmip_error, kmip_status,
+};
 
 /// Called when a request is answered, on the thread of the pool, with the
 /// `user` given with the request: `status` says how it went; if it went
@@ -87,24 +89,97 @@ impl Drop for Flight {
 /// Connections to one server for requests that do not block. Can be used
 /// by several threads at once.
 pub struct kmip_async_pool {
+    /// The thread, stopped and joined when the pool is dropped: first,
+    /// before the connections are dropped, as fields drop in this order.
+    _thread: Running,
     pool: Pool,
     context: Context,
     runtime: Handle,
     in_flight: Arc<InFlight>,
+}
+
+/// The thread of a pool: dropping it stops the thread and waits for it to
+/// end, also when making the pool fails after starting it.
+struct Running {
     /// Dropping it stops the thread.
     stop: Option<oneshot::Sender<()>>,
     thread: Option<thread::JoinHandle<()>>,
 }
 
+impl Drop for Running {
+    fn drop(&mut self) {
+        drop(self.stop.take());
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+/// A function of the header that is called once with a status: what a
+/// completion of each kind is called with when its request is lost.
+trait Finish: Copy {
+    /// Calls it with a failure and no result.
+    ///
+    /// # Safety
+    /// The function and `user` are the caller's, as the header asks.
+    unsafe fn finish(self, user: *mut c_void, status: kmip_status, error: *const kmip_error);
+}
+
 /// What a completion function needs to be called from the pool's thread.
-struct Completion<F> {
+///
+/// Armed when its request is queued: from then on it is called exactly
+/// once. If the task of the request ends without calling it (a panic of
+/// the library, which the runtime catches), dropping it calls it with
+/// `KMIP_STATUS_INTERNAL`, so that a caller waiting for it is not left
+/// waiting. The request stays in flight until the function has returned.
+struct Completion<F: Finish> {
     function: F,
     user: *mut c_void,
+    /// Set when the request is queued; taken when the function is called.
+    flight: Option<Flight>,
 }
 
 // SAFETY: the header asks for a function, and a `user`, that can be used
 // from the thread of the pool.
-unsafe impl<F> Send for Completion<F> {}
+unsafe impl<F: Finish> Send for Completion<F> {}
+
+impl<F: Finish> Completion<F> {
+    fn new(function: F, user: *mut c_void) -> Completion<F> {
+        Completion {
+            function,
+            user,
+            flight: None,
+        }
+    }
+
+    /// The completion of a request that is queued now, counted in flight
+    /// until its function returns.
+    fn armed(mut self, flight: Flight) -> Completion<F> {
+        self.flight = Some(flight);
+        self
+    }
+
+    /// The function and its user, to call now; the request leaves the
+    /// count of those in flight when the returned `Flight` is dropped,
+    /// after the call.
+    fn take(mut self) -> (F, *mut c_void, Option<Flight>) {
+        (self.function, self.user, self.flight.take())
+    }
+}
+
+impl<F: Finish> Drop for Completion<F> {
+    fn drop(&mut self) {
+        let Some(flight) = self.flight.take() else {
+            return;
+        };
+        let (status, details) = failed(Failure::Panicked);
+        let details = details.as_ref().map_or(std::ptr::null(), |details| details);
+        // SAFETY: the function the caller gave, with the user it gave,
+        // called once: it was not called before, since `take` was not.
+        unsafe { self.function.finish(self.user, status, details) };
+        drop(flight);
+    }
+}
 
 /// The status and the details of what did not work.
 fn failed(failure: Failure) -> (kmip_status, Option<kmip_error>) {
@@ -119,14 +194,31 @@ fn failed(failure: Failure) -> (kmip_status, Option<kmip_error>) {
 
 type Callback = unsafe extern "C" fn(*mut c_void, kmip_status, *const c_void, *const kmip_error);
 
-impl Completion<Callback> {
+impl Finish for Callback {
+    unsafe fn finish(self, user: *mut c_void, status: kmip_status, error: *const kmip_error) {
+        // SAFETY: the caller's promise.
+        unsafe { self(user, status, std::ptr::null(), error) };
+    }
+}
+
+impl Finish for BatchCallback {
+    unsafe fn finish(self, user: *mut c_void, status: kmip_status, error: *const kmip_error) {
+        // SAFETY: the caller's promise.
+        unsafe { self(user, status, std::ptr::null(), error) };
+    }
+}
+
+impl<F: Finish> Completion<F> {
     fn fail(self, failure: Failure) {
         let (status, details) = failed(failure);
         let details = details.as_ref().map_or(std::ptr::null(), |details| details);
+        let (function, user, _flight) = self.take();
         // SAFETY: the function the caller gave, with the user it gave.
-        unsafe { (self.function)(self.user, status, std::ptr::null(), details) };
+        unsafe { function.finish(user, status, details) };
     }
+}
 
+impl Completion<Callback> {
     fn complete<Rs: Structure>(self, result: Result<Rs::Rust, Error>, context: Context) {
         let mut owner = kmip_owner::default();
         let mut structure = Rs::empty();
@@ -134,24 +226,26 @@ impl Completion<Callback> {
             .map_err(Failure::from)
             .and_then(|response| structure.write(&response, &mut owner, context));
         match written {
-            // SAFETY: the function the caller gave, with the user it gave;
-            // the structure and its owner live until it returns.
-            Ok(()) => unsafe {
+            Ok(()) => {
+                let (function, user, _flight) = self.take();
                 let response: *const Rs = &structure;
-                (self.function)(self.user, KMIP_STATUS_OK, response.cast(), std::ptr::null());
-            },
+                // SAFETY: the function the caller gave, with the user it
+                // gave; the structure and its owner live until it returns.
+                unsafe { function(user, KMIP_STATUS_OK, response.cast(), std::ptr::null()) };
+            }
             Err(failure) => self.fail(failure),
         }
     }
 
     fn complete_raw(self, result: Result<Ttlv, Error>) {
         match result {
-            // SAFETY: the function the caller gave, with the user it gave;
-            // the payload lives until it returns.
-            Ok(payload) => unsafe {
+            Ok(payload) => {
+                let (function, user, _flight) = self.take();
                 let payload: *const kmip_item = &payload;
-                (self.function)(self.user, KMIP_STATUS_OK, payload.cast(), std::ptr::null());
-            },
+                // SAFETY: the function the caller gave, with the user it
+                // gave; the payload lives until it returns.
+                unsafe { function(user, KMIP_STATUS_OK, payload.cast(), std::ptr::null()) };
+            }
             Err(error) => self.fail(Failure::from(error)),
         }
     }
@@ -194,6 +288,12 @@ pub unsafe extern "C" fn kmip_async_pool_new(
                 let _ = runtime.block_on(stopped);
             })
             .map_err(|error| Failure::argument(format!("cannot start the pool: {error}")))?;
+        // From here, a failure stops the thread and waits for it before
+        // this returns: nothing of the pool runs after, its trace included.
+        let thread = Running {
+            stop: Some(stop),
+            thread: Some(thread),
+        };
 
         let connections = builder.pool_async(size);
         let (answer, asked) = std::sync::mpsc::channel();
@@ -210,8 +310,7 @@ pub unsafe extern "C" fn kmip_async_pool_new(
             context: Context { version },
             runtime: handle,
             in_flight: Arc::default(),
-            stop: Some(stop),
-            thread: Some(thread),
+            _thread: thread,
         };
         // SAFETY: the caller gave a place for one pointer.
         unsafe { pool_out.write(Box::into_raw(Box::new(made))) };
@@ -222,7 +321,9 @@ pub unsafe extern "C" fn kmip_async_pool_new(
 /// The version of KMIP the pool speaks (`KMIP_VERSION_*`); 0 if it is null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_async_pool_version(pool_pointer: *const kmip_async_pool) -> u32 {
-    pool(pool_pointer).map_or(0, |pool| client::version_number(pool.context.version))
+    guard_value(0, || {
+        pool(pool_pointer).map_or(0, |pool| client::version_number(pool.context.version))
+    })
 }
 
 /// How many requests and batches sent with this pool are not finished: a
@@ -233,19 +334,21 @@ pub unsafe extern "C" fn kmip_async_pool_version(pool_pointer: *const kmip_async
 /// includes that request; it drops right after the function returns.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_async_pool_in_flight(pool_pointer: *const kmip_async_pool) -> usize {
-    pool(pool_pointer).map_or(0, |pool| *pool.in_flight.count())
+    guard_value(0, || {
+        pool(pool_pointer).map_or(0, |pool| *pool.in_flight.count())
+    })
 }
 
 /// How many connections the pool may have open at once.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_async_pool_size(pool_pointer: *const kmip_async_pool) -> usize {
-    pool(pool_pointer).map_or(0, |pool| pool.pool.size())
+    guard_value(0, || pool(pool_pointer).map_or(0, |pool| pool.pool.size()))
 }
 
 /// How many connections are open and waiting to be used.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_async_pool_idle(pool_pointer: *const kmip_async_pool) -> usize {
-    pool(pool_pointer).map_or(0, |pool| pool.pool.idle())
+    guard_value(0, || pool(pool_pointer).map_or(0, |pool| pool.pool.idle()))
 }
 
 /// Waits until every request given has been answered and its function has
@@ -253,16 +356,16 @@ pub unsafe extern "C" fn kmip_async_pool_idle(pool_pointer: *const kmip_async_po
 /// from a completion function. Null is accepted.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_async_pool_free(pool: *mut kmip_async_pool) {
-    if pool.is_null() {
-        return;
-    }
-    // SAFETY: a pool this library returned, freed once (kmipkit.h).
-    let mut pool = unsafe { Box::from_raw(pool) };
-    pool.in_flight.wait_for_none();
-    drop(pool.stop.take());
-    if let Some(thread) = pool.thread.take() {
-        let _ = thread.join();
-    }
+    guard_void(|| {
+        if pool.is_null() {
+            return;
+        }
+        // SAFETY: a pool this library returned, freed once (kmipkit.h).
+        let pool = unsafe { Box::from_raw(pool) };
+        pool.in_flight.wait_for_none();
+        // Stops the thread and waits for it.
+        drop(pool);
+    })
 }
 
 struct Launch<'a> {
@@ -288,8 +391,8 @@ impl Visitor for Launch<'_> {
         // SAFETY: the structure is the one of the operation (kmipkit.h).
         let (request, call) =
             unsafe { operations::called::<Rq>(self.request, self.call, context) }?;
-        let (connections, completion) = (self.pool.pool.clone(), self.completion);
-        let flight = self.pool.in_flight.one_more();
+        let connections = self.pool.pool.clone();
+        let completion = self.completion.armed(self.pool.in_flight.one_more());
         let raw = self.raw;
         self.pool.runtime.spawn(async move {
             if raw {
@@ -305,7 +408,6 @@ impl Visitor for Launch<'_> {
                 };
                 completion.complete::<Rs>(result.await, context);
             }
-            drop(flight);
         });
         Ok(())
     }
@@ -425,7 +527,7 @@ unsafe fn launch(
                 pool,
                 request,
                 call,
-                completion: Completion { function, user },
+                completion: Completion::new(function, user),
                 raw,
             },
         )?
@@ -453,25 +555,14 @@ impl Visitor for Asking<'_> {
         // SAFETY: the structure is the one of the operation (kmipkit.h).
         let (request, call) =
             unsafe { operations::called::<Rq>(self.request, self.call, context) }?;
-        let (connections, text) = (self.pool.pool.clone(), self.asked.wants_text());
-        let (answer, checked) = std::sync::mpsc::channel();
-        // A connection of the pool is what knows how a request is checked,
-        // and taking one may have to wait: on the thread of the pool.
-        self.pool.runtime.spawn(async move {
-            let result = async {
-                let client = connections.get().await?;
-                let options = &call.options;
-                operations::check(
-                    text,
-                    || client.validate_request(&request, options),
-                    || client.preview_request(&request, options),
-                )
-            };
-            let _ = answer.send(result.await);
-        });
-        let preview = checked
-            .recv()
-            .map_err(|_| Failure::argument("the pool is stopping"))??;
+        // The pool knows how its clients check a request: no connection is
+        // taken or waited for, and nothing runs on its thread.
+        let (connections, options) = (&self.pool.pool, &call.options);
+        let preview = operations::check(
+            self.asked.wants_text(),
+            || connections.validate_request(&request, options),
+            || connections.preview_request(&request, options),
+        )?;
         self.asked.answer(preview);
         Ok(())
     }
@@ -490,11 +581,6 @@ unsafe fn ask(
     guard(error, || {
         let asked = asked.checked()?;
         let pool = pool(pool_pointer)?;
-        if Handle::try_current().is_ok() {
-            return Err(Failure::argument(
-                "not to be called from a completion function: it waits for the thread of the pool",
-            ));
-        }
         operations::dispatch(
             operation,
             Asking {
@@ -507,9 +593,10 @@ unsafe fn ask(
     })
 }
 
-/// `kmip_request_validate` for a request that would go through the pool.
-/// It waits for a connection of the pool, without sending anything on it:
-/// not to be called from a completion function.
+/// `kmip_request_validate` for a request that would go through the pool,
+/// in the version of KMIP the pool speaks. It needs no connection: it
+/// neither opens one nor waits for one, sends nothing, and may be called
+/// from any thread, a completion function included.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_async_request_validate(
     pool_pointer: *const kmip_async_pool,
@@ -531,8 +618,9 @@ pub unsafe extern "C" fn kmip_async_request_validate(
     }
 }
 
-/// `kmip_request_preview` for a request that would go through the pool,
-/// with the same condition as `kmip_async_request_validate`.
+/// `kmip_request_preview` for a request that would go through the pool:
+/// like `kmip_async_request_validate`, it needs no connection and may be
+/// called from any thread, a completion function included.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_async_request_preview(
     pool_pointer: *const kmip_async_pool,
@@ -600,9 +688,8 @@ pub unsafe extern "C" fn kmip_async_retire(
         let reason = RevocationReason::decode(reason, Tag::RevocationReason, context.version)
             .map_err(|_| Failure::argument("reason: not a Revocation Reason"))?;
         let id = Identifier::from(id);
-        let completion = Completion { function, user };
+        let completion = Completion::new(function, user).armed(pool.in_flight.one_more());
         let connections = pool.pool.clone();
-        let flight = pool.in_flight.one_more();
         pool.runtime.spawn(async move {
             let result = async {
                 let mut client = connections.get().await?;
@@ -613,7 +700,6 @@ pub unsafe extern "C" fn kmip_async_retire(
                 call.send().await
             };
             completion.complete::<kmip_destroy_response>(result.await, context);
-            drop(flight);
         });
         Ok(())
     })
@@ -625,13 +711,13 @@ pub unsafe extern "C" fn kmip_async_retire(
 pub unsafe extern "C" fn kmip_async_batch_new(
     pool_pointer: *const kmip_async_pool,
 ) -> *mut kmip_batch {
-    match pool(pool_pointer) {
+    guard_value(std::ptr::null_mut(), || match pool(pool_pointer) {
         Ok(pool) => Box::into_raw(Box::new(kmip_batch::new(
             std::ptr::null_mut(),
             pool.context,
         ))),
         Err(_) => std::ptr::null_mut(),
-    }
+    })
 }
 
 type BatchCallback =
@@ -653,12 +739,11 @@ pub unsafe extern "C" fn kmip_async_batch_send(
         let batch = batch::batch(batch_pointer)?;
         let function: BatchCallback =
             completion.ok_or_else(|| Failure::argument("a completion function is required"))?;
-        let completion = Completion { function, user };
         let waiting = std::mem::take(&mut batch.waiting);
         let (on_error, asynchronous) = (batch.on_error, batch.asynchronous);
         let settings = batch.settings;
         let (connections, context) = (pool.pool.clone(), pool.context);
-        let flight = pool.in_flight.one_more();
+        let completion = Completion::new(function, user).armed(pool.in_flight.one_more());
         pool.runtime.spawn(async move {
             let sent = async {
                 let mut client = connections.get().await?;
@@ -681,29 +766,56 @@ pub unsafe extern "C" fn kmip_async_batch_send(
                     context,
                 })
             };
-            let completion = completion;
             match sent.await {
-                // SAFETY: the function the caller gave, with the user it
-                // gave; the results live until it returns.
-                Ok(results) => unsafe {
-                    (completion.function)(
-                        completion.user,
-                        KMIP_STATUS_OK,
-                        &results,
-                        std::ptr::null(),
-                    );
-                },
-                Err(error) => {
-                    let (status, details) = failed(Failure::from(error));
-                    let details = details.as_ref().map_or(std::ptr::null(), |details| details);
-                    // SAFETY: as above.
-                    unsafe {
-                        (completion.function)(completion.user, status, std::ptr::null(), details);
-                    }
+                Ok(results) => {
+                    let (function, user, _flight) = completion.take();
+                    // SAFETY: the function the caller gave, with the user
+                    // it gave; the results live until it returns.
+                    unsafe { function(user, KMIP_STATUS_OK, &results, std::ptr::null()) };
                 }
+                Err(error) => completion.fail(Failure::from(error)),
             }
-            drop(flight);
         });
         Ok(())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    use super::*;
+    use crate::status::KMIP_STATUS_INTERNAL;
+
+    static STATUS: AtomicU32 = AtomicU32::new(u32::MAX);
+
+    unsafe extern "C" fn record(
+        _user: *mut c_void,
+        status: kmip_status,
+        response: *const c_void,
+        error: *const kmip_error,
+    ) {
+        assert!(response.is_null());
+        // SAFETY: the error the completion was called with.
+        let message = unsafe { crate::status::kmip_error_message(error) };
+        assert!(!message.is_null());
+        STATUS.store(status, Ordering::SeqCst);
+    }
+
+    /// A completion its task drops without calling it (a panic of the
+    /// library, which the runtime catches) is called with
+    /// `KMIP_STATUS_INTERNAL`, and the request leaves the count in flight
+    /// after that call; one never queued is not called.
+    #[test]
+    fn a_lost_completion_is_called_with_internal() {
+        let in_flight = Arc::new(InFlight::default());
+        drop(Completion::<Callback>::new(record, std::ptr::null_mut()));
+        assert_eq!(STATUS.load(Ordering::SeqCst), u32::MAX);
+        let completion =
+            Completion::<Callback>::new(record, std::ptr::null_mut()).armed(in_flight.one_more());
+        assert_eq!(*in_flight.count(), 1);
+        drop(completion);
+        assert_eq!(STATUS.load(Ordering::SeqCst), KMIP_STATUS_INTERNAL);
+        assert_eq!(*in_flight.count(), 0);
+    }
 }

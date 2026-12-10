@@ -66,6 +66,11 @@ class Servers:
     #: request's encoding, with a message that cannot be read: what the
     #: tests of `keep_unread_answer` read.
     unreadable_port: int
+    #: The server over TLS (KMIP 2.1) whose answers name another object
+    #: than their request did (`id` comes back as `id-other`; Create and
+    #: Register are answered as they are): what the tests of
+    #: `identifier_check` send to.
+    other_identifier_port: int
     ca: Path
     certificate: Path
     key: Path
@@ -104,7 +109,7 @@ def servers(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Servers]:
     program = test_server()
     directory = tmp_path_factory.mktemp("servers")
     process = subprocess.Popen(
-        [str(program), str(directory), "--echo", "--unreadable"],
+        [str(program), str(directory), "--echo", "--unreadable", "--other-identifier"],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         text=True,
@@ -116,12 +121,15 @@ def servers(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Servers]:
     assert echo == "echo"
     unreadable, unreadable_port = process.stdout.readline().split()
     assert unreadable == "unreadable"
+    other, other_port = process.stdout.readline().split()
+    assert other == "other-identifier"
     try:
         yield Servers(
             int(tls_port),
             int(https_port),
             int(echo_port),
             int(unreadable_port),
+            int(other_port),
             directory / "ca.pem",
             directory / "client.pem",
             directory / "client.key",

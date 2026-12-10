@@ -156,6 +156,20 @@ The first release, not yet made. What it has:
   `Responder::limits()` (default `Limits::default()`): `s2c::serve`, and so
   `Client::serve` and the connections of a `Listener`, read each request of
   the server within the limits the connection was made with.
+- `IdentifierCheck` and `.identifier_check(..)` on the builder, a call, a
+  batch, `CallOptions` and `Settings`; `Error::IdentifierMismatch
+  { requested, answered }`, of kind `InvalidResponse`. The response to an
+  operation on one object (*Get*, *Activate*, *Destroy*, *Encrypt*...) must
+  name the object its request named, as KMIP says; in a batch, a request
+  by the *ID Placeholder* must be answered about an object an earlier
+  request was. On by default (`Match`); `Off` does not compare. Nothing
+  changes on the wire (decision 0029).
+- `Pool::validate_request` and `Pool::preview_request`, and the same on
+  `aio::Pool` (not `async`): a request checked and described in the
+  version the pool speaks, with no connection opened or waited for.
+- `s2c::Handler::on_message(version)`, with a default that does nothing:
+  told the version of each request message before its requests are
+  answered.
 
 ### Changed
 
@@ -294,6 +308,10 @@ The first release, not yet made. What it has:
   synchronous one does. The `io::Error` inside `transport::Error::Io` of a
   failed read or write on a TLS connection holds that text, no longer the
   `openssl::ssl::Error` (its kind is the same).
+- A response about another object than its request named now fails
+  (`Error::IdentifierMismatch`) where it was read as the answer: the
+  default of the new `identifier_check`. A server that follows KMIP is not
+  affected.
 
 ### Fixed
 

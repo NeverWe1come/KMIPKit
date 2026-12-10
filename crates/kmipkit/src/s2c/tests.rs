@@ -14,6 +14,8 @@ const NOW: i64 = 1_800_000_000;
 struct Recorder {
     puts: Vec<PutRequest>,
     notifications: Vec<NotifyRequest>,
+    /// The version of each message, as `on_message` was told it.
+    versions: Vec<Version>,
 }
 
 impl Handler for Recorder {
@@ -28,6 +30,10 @@ impl Handler for Recorder {
     fn on_notify(&mut self, notification: NotifyRequest) -> Result<(), Refusal> {
         self.notifications.push(notification);
         Ok(())
+    }
+
+    fn on_message(&mut self, version: Version) {
+        self.versions.push(version);
     }
 }
 
@@ -99,6 +105,8 @@ fn put_and_notify_reach_the_handler_in_every_version() {
         let (_, item) = ask(&mut handler, &notification, version);
         payload::<NotifyRequest>(&item, version);
         assert_eq!(handler.notifications, [notification]);
+        // Told before each message, so that it knows what it was given.
+        assert_eq!(handler.versions, [version, version]);
     }
 }
 

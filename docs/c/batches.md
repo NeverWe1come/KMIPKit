@@ -96,6 +96,7 @@ returns for that request.
 | `KMIP_STATUS_OK` | The server performed it: the response is filled. |
 | `KMIP_STATUS_SERVER` | The server refused or failed this request: the error has its *Result Reason*. |
 | `KMIP_STATUS_NOT_PERFORMED` | The server never got to it: an earlier request failed and the batch stopped there. |
+| `KMIP_STATUS_INVALID_RESPONSE` | The answer to it is not valid, or is about another object than the request named (for a request by the placeholder, about an object no earlier request of the batch was answered with): `identifier_check` of the `kmip_call` given with `kmip_batch_set_call` ([options](options.md#a-response-about-another-object)). |
 | `KMIP_STATUS_PENDING` | The server will perform it later ([below](#a-server-that-answers-later)). |
 
 What the server does with the rest of a batch when a request fails is
@@ -127,7 +128,7 @@ it, with *Continue*, and prints the two outcomes shown at the top.
   `kmip_send_with`: a request added to a batch has no `extensions`.
 - **Settings.** A batch is one message, written and read in one form.
   `kmip_batch_set_call(batch, &call, &error)` gives it the settings of a
-  `kmip_call` (`mask_names`, `unreadable_attributes`...) and its
+  `kmip_call` (`mask_names`, `unreadable_attributes`, `identifier_check`...) and its
   `asynchronous`, before those of the connection and its profile; the
   call's `extensions` and `values_as_given` must be empty
   ([options](options.md#one-request-kmip_call)).

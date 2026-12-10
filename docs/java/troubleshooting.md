@@ -37,6 +37,7 @@ hint is often the answer ([exceptions](errors.md#three-questions-three-methods))
 | `... does not exist in KMIP 2.1`, `the server supports no KMIP version this client speaks` | [The KMIP version](#the-kmip-version) |
 | `Operation Not Supported`, `Item Not Found`, `Permission Denied` | [The server refuses](#the-server-refuses) |
 | `INVALID_RESPONSE`: `the response is not valid KMIP JSON`, `the response has attributes that are not as KMIP defines them` | [The server answers something the library does not read](#the-server-answers-something-the-library-does-not-read) |
+| `INVALID_RESPONSE`: `the response is about the object ..., not the one the request named` | [The response is about another object](#the-response-is-about-another-object) |
 | A JSON or XML request refused over a mask or an enumeration name (`invalid type: string "Encrypt\|Decrypt"`, `Unknown enumeration value`) | [The server does not read a form KMIP allows](#the-server-does-not-read-a-form-kmip-allows) |
 | `listener.accept()` throws `TIMEOUT` after five minutes; `LISTENER_CLOSED` | [A thread waits for ever](#a-thread-waits-for-ever), [answering the server](server-requests.md#stopping) |
 | `no connection of the pool was free` | [The pool has no free connection](#the-pool-has-no-free-connection) |
@@ -484,6 +485,29 @@ rewritten, whatever `unreadableAttributes` says
 Item payload = client.sendRaw(new GetAttributesRequest().uniqueIdentifier(key));
 System.out.println(payload.describe());   // byte strings hidden
 ```
+
+## The response is about another object
+
+The kind `INVALID_RESPONSE`, with the message `the response is about the
+object ..., not the one the request named (...)`. KMIP says the response to
+an operation on one object (*Get*, *Activate*, *Revoke*, *Destroy*,
+*Encrypt*, *Decrypt*, *Sign*, *Get Attributes*...) carries the *Unique
+Identifier* its request named, and the library checks it: a server that
+answers with another may have mixed up two requests, and may have done what
+was asked to either object. Check both objects before going on.
+
+<!-- error-hint: other-identifier -->
+```text
+error: the response is about the object `...-other`, not the one the request named (`...`)
+hint: KMIP says the response names the object its request named, and this one names another: the server may have mixed up two requests, and may have done what was asked to either object. Check that object before going on. For a server known to write identifiers in a form of its own, `ClientOptions.identifierCheck(IdentifierCheck.OFF)` or `Call.identifierCheck(IdentifierCheck.OFF)` stops the comparison, for one call or for the connection.
+```
+
+A server that writes the same identifier in a form of its own (another
+case, a prefix) is not a mixed-up answer: for it,
+`identifierCheck(IdentifierCheck.OFF)` on the options, a `Call` or a
+`Batch` stops the comparison
+([settings](settings.md#how-the-library-behaves-with-a-server)). Nothing
+changes on the wire either way.
 
 ## The server does not read a form KMIP allows
 

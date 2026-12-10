@@ -40,6 +40,7 @@ does; the hint is often the answer
 | `Operation Not Supported`, `Item Not Found`, `Permission Denied` | [The server refuses](#the-server-refuses) |
 | `Invalid Message` or another refusal over JSON or XML that works over TTLV, a hint that names `MaskNames` or a profile | [The server does not read a form of JSON or XML](#the-server-does-not-read-a-form-of-json-or-xml) |
 | `INVALID_RESPONSE`, `the response is not valid KMIP JSON`, `UnreadAttributes` | [The server answers something the library does not read](#the-server-answers-something-the-library-does-not-read) |
+| `the response is about the object ..., not the one the request named` | [The response is about another object](#the-response-is-about-another-object) |
 | `no connection of the pool was free` | [The pool has no free connection](#the-pool-has-no-free-connection) |
 | `TIMEOUT: connection failed: no server connected in 300s` from `listener.Accept()` | Not a failure: [accept again](server-requests.md#what-the-listener-accepts) |
 | Goroutines that do not wake up, a cancelled context that changes nothing, many threads | [A goroutine waits for ever](#a-goroutine-waits-for-ever) |
@@ -477,6 +478,26 @@ hint: the server sent something that is not KMIP in this encoding, and it may ha
 If it is the server that does not follow KMIP, tell its vendor; if it is
 the library that reads it wrong, report it with the trace
 ([below](#what-to-send-in-a-report)).
+
+## The response is about another object
+
+The kind is `INVALID_RESPONSE`, and the message names both objects: KMIP
+says the response to an operation on one object (*Get*, *Activate*,
+*Destroy*, *Encrypt*...) names the object its request named, and this one
+names another. The server may have mixed up two requests, and may have
+done what was asked to either object: check that object before going on.
+
+<!-- go-error-hint: other-object -->
+```text
+error: kmipkit: INVALID_RESPONSE: the response is about the object `fake-1-other`, not the one the request named (`fake-1`)
+hint: KMIP says the response names the object its request named, and this one names another: the server may have mixed up two requests, and may have done what was asked to either object. Check that object before going on. For a server known to write identifiers in a form of its own, `Options.IdentifierCheck` or `CallOptions.IdentifierCheck` set to `IdentifierCheckOff` stops the comparison, for one call or for the connection.
+```
+
+A server known to write identifiers in a form of its own (the same object
+under another spelling) is read with `IdentifierCheck:
+kmipkit.IdentifierCheckOff`, in `Options` for the connection, or in
+`CallOptions` or a `Batch` for one request
+([settings](settings.md#a-response-about-another-object)).
 
 ## The pool has no free connection
 

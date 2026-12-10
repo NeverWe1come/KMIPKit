@@ -59,9 +59,10 @@ server that never answers, Ctrl+C sent half a second into the call raised
 `KeyboardInterrupt` 3.6 seconds after the call started.
 
 So the timeouts are what bound a call: `timeout_ms` for each read and
-write, `connect_timeout_ms` for connecting, `pool_wait_ms` for waiting for a
+write, `exchange_timeout_ms` for a request and its whole answer,
+`connect_timeout_ms` for connecting, `pool_wait_ms` for waiting for a
 connection of a pool ([settings](settings.md#waiting)). The defaults are
-30 seconds and, for the pool, for ever.
+30 seconds, no bound on a whole exchange and, for the pool, for ever.
 
 ## Several threads: a pool
 
@@ -153,7 +154,7 @@ blocked meanwhile.
 | `await pool.create(...)`, `await pool.create_aes_key(256)`, `await pool.send(request)`, `await pool.send_batch(batch)` | A request, without blocking: every method of an operation of `Client`, and its shortcuts ([shortcuts](shortcuts.md)), as a coroutine. |
 | `await pool.retire(unique_identifier, reason)` | [`Client.retire`](shortcuts.md#retiring-an-object) without blocking: *Get Attributes*, *Revoke* if Active, *Destroy*, one after the other on one connection of the pool. |
 | `await pool.send_raw(request)` | The payload of the response as the server sent it, as an `Item`, without reading it: [`Client.send_raw`](requests.md#requests-as-objects) without blocking. |
-| `await pool.validate_request(request)`, `await pool.preview_request(request)` | As for a client; they wait for a connection on another thread (`asyncio.to_thread`). |
+| `await pool.validate_request(request)`, `await pool.preview_request(request)` | As for a client, in the version the pool speaks. They need no connection: they neither open one nor wait for one, send nothing, and return at once. |
 | `pool.version`, `pool.size`, `pool.idle`, `pool.in_flight` | The version agreed; the most connections; those open and unused; the requests taken and not yet finished with. |
 | `await pool.aclose()`, or the end of `async with` | Waits for every request in flight (on another thread), closes the connections and stops the pool's thread. `close()` is the same, blocking. |
 

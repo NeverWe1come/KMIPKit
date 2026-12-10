@@ -29,7 +29,7 @@ decides by before, or instead of, looking inside the error.
 | 3 | `Timeout` | The server did not answer in the time allowed. For a listener: no server connected within the accept timeout (5 minutes by default). | Perhaps; for a listener, no. | As for `Connection`. If it is the first request ever, check the port and the transport. A listener accepts again: its timeout is not a failure. |
 | 4 | `Tls` | The TLS handshake failed. | No. | Check the certificates and the name of the server. |
 | 5 | `InvalidRequest` | The request is not one KMIP allows in the connection's version, is too large, cannot be written in the connection's XML (a control character in a text), or uses what the declared product lacks. | No. | Change the request: it is a mistake of the program, or a server older than it was written for. |
-| 6 | `InvalidResponse` | What the server answered is not a valid KMIP response: not TTLV, JSON or XML that arrived whole but is not KMIP, attributes not as KMIP defines them. | Yes: the server may have done it. | Not TTLV: check that the port is the server's KMIP port and the encoding is the one it speaks; a trace cannot show bytes that are not a message. Not KMIP: look at the message with a trace. A server that is not strict may need one of [these settings](configuration.md#how-the-library-behaves-with-a-server) or its [profile](profiles.md); a raw send shows the payload as it arrived ([below](#4-the-message-as-it-arrived)). |
+| 6 | `InvalidResponse` | What the server answered is not a valid KMIP response: not TTLV, JSON or XML that arrived whole but is not KMIP, attributes not as KMIP defines them, a response about another object than the request named. | Yes: the server may have done it. | Not TTLV: check that the port is the server's KMIP port and the encoding is the one it speaks; a trace cannot show bytes that are not a message. Not KMIP: look at the message with a trace. A server that is not strict may need one of [these settings](configuration.md#how-the-library-behaves-with-a-server) or its [profile](profiles.md); a raw send shows the payload as it arrived ([below](#4-the-message-as-it-arrived)). |
 | 7 | `Server` | The server refused or failed: `Error::Server` has its *Result Reason* and message. | Yes. | Read the reason: it says whether the request, the object's state or the user's rights are at fault. |
 | 8 | `Pending` | The server is doing it asynchronously: ask later (`Client::poll`). | Yes. | Not a failure. Keep the value in the error and poll. |
 | 9 | `NotPerformed` | A request of a batch the server skipped because an earlier one failed. | Yes, and not done. | Deal with the request that failed; this one can be sent again. |
@@ -134,7 +134,10 @@ For a request built by hand, the one given to `Client::send` or
 `Client::preview_request`, which take the same `CallOptions` as
 `send_with` (the preview is written in the forms they say:
 [profiles.md](profiles.md)); in C, `kmip_request_validate` and
-`kmip_request_preview` ([c-abi.md](c-abi.md)).
+`kmip_request_preview` ([c-abi.md](c-abi.md)). A `Pool` and an
+`aio::Pool` have the same two, `validate_request` and `preview_request`,
+in the version the pool speaks: they need no connection, and neither open
+one nor wait for one.
 
 ## 3. A trace of every exchange
 

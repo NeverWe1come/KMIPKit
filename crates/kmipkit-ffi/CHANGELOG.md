@@ -138,6 +138,12 @@ The first release, not yet made. ABI 1. What it has:
   Null, the default: one attempt. Appended at the end of `kmip_options`, so
   a program built against the earlier layout still works (its `size` is
   smaller).
+- `exchange_timeout_ms` at the end of `kmip_options`: the longest a whole
+  exchange may take; 0 (the default) or negative, no bound. Additive: ABI 1.
+- `identifier_check` at the end of `kmip_options`, `kmip_call` and
+  `kmip_settings`, with `KMIP_IDENTIFIER_CHECK_MATCH` (the default) and
+  `KMIP_IDENTIFIER_CHECK_OFF`: a response about another object than the
+  request named fails with `KMIP_STATUS_INVALID_RESPONSE`. Additive: ABI 1.
 
 ### Changed
 
@@ -226,6 +232,26 @@ The first release, not yet made. ABI 1. What it has:
 - The messages of OpenSSL's errors leave out the file and line of
   OpenSSL's source (`../ssl/statem/statem_clnt.c:2124`), in every language
   (the Rust library's change; [its changelog](../kmipkit/CHANGELOG.md)).
+- `kmip_async_request_validate` and `kmip_async_request_preview` need no
+  connection: they neither open one nor wait for one, and may be called
+  from a completion function.
+- `kmip_client_add_vendor` also gives the product's names in JSON and XML
+  from then on, as a vendor of `kmip_options` does.
+- A client of `kmip_client_over` closes its transport (calls `close`) when
+  an exchange fails, and every later call fails with
+  `KMIP_STATUS_CONNECTION` without sending anything: a late answer is never
+  read as the answer to the next request.
+- Every function of the header catches a panic of the library (a defect):
+  one that returns a status returns `KMIP_STATUS_INTERNAL`; one that
+  returns a pointer, a number or a `bool`, null, 0 or `false`; a `_free`
+  stops. Before, about half of them, getters and frees among them, would
+  have ended the process.
+- A completion function whose request the library lost (a panic) is
+  called with `KMIP_STATUS_INTERNAL`, instead of never.
+- `kmip_listener_bind` refuses half an identity (`certificate_file` without
+  `key_file`, `certificate_pem` without `key_pem`) with
+  `KMIP_STATUS_INVALID_ARGUMENT`, as `kmip_connect` does; before, it was
+  left out in silence.
 
 ### Fixed
 
@@ -261,3 +287,16 @@ The first release, not yet made. ABI 1. What it has:
   has a hint, which says what each state allows and names `kmip_revoke` and
   `kmip_retire`; Cosmian's refusal of a *Certify* subject names its *Certificate
   Attributes* structure, and the profile when the connection has none.
+- `kmip_async_pool_new` stops and waits for the pool's thread when the
+  first connection fails, instead of leaving it to end by itself.
+- `kmip_listener_accept` gives back its place in the count
+  `kmip_listener_free` waits for, even if accepting panics.
+- A list whose first element has no `size`, or whose `count` of elements
+  cannot be in memory, is refused before anything is reserved for it.
+- Key material given in `key_pem` or `pkcs12` (of `kmip_options` and
+  `kmip_listener_options`), the request given to `kmip_respond`, and an
+  answer of a caller's transport that is replaced or left unread are
+  erased when dropped.
+- `kmip_respond` reads the request once, and within the default limits;
+  `kmip_connection_serve` reads each request within the limits of its
+  listener (`max_message_size`, `max_depth`).

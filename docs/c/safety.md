@@ -71,9 +71,10 @@ arrives or the wait ends: `kmip_connect`, every `kmip_<operation>`,
 `kmip_send`, `kmip_batch_send`, `kmip_pool_get` when the pool is busy.
 Each read and each write waits at most `timeout_ms` (30 seconds unless
 told otherwise), so a call can take longer than one timeout: connecting,
-writing and reading are separate waits, and a retry starts again. To
-bound a whole call, use a shorter `timeout_ms` and a `kmip_retry` of
-zero attempts ([waiting](options.md#waiting)).
+writing and reading are separate waits, and a retry starts again.
+`exchange_timeout_ms` bounds one whole exchange, writing the request and
+reading all of its response. To bound a whole call, set it and use a
+`kmip_retry` of zero attempts ([waiting](options.md#waiting)).
 
 Two functions wait without limit unless told otherwise: `kmip_pool_get`
 (until `pool_wait_ms`, which is for ever by default) and
@@ -126,8 +127,23 @@ one is required, a structure whose `size` is not set, text that is not
 UTF-8 and a number that names nothing are `KMIP_STATUS_INVALID_ARGUMENT`,
 not a crash. A function that sends checks all of them, the places for
 its answer too, before anything is sent: such a refusal never leaves a
-request half done on the server. A panic inside the library is caught at the boundary and
-returned as `KMIP_STATUS_INTERNAL`.
+request half done on the server.
+
+A panic inside the library (a defect) never reaches the program: every
+function of the header runs inside a guard that catches it, and returns
+what that function returns when it has nothing to work on.
+
+| The function returns | After a panic |
+|---|---|
+| `kmip_status` | `KMIP_STATUS_INTERNAL`, with an error object (if `error` is not null) whose message says that the library panicked. |
+| A pointer (a handle, a text, an item) | Null. |
+| A number, a `bool`, a `kmip_bytes` | 0, `false`, no bytes. |
+| Nothing (a `_free`, `kmip_reply_set`...) | It returns. What it had not done yet is not done: a `_free` leaves the rest of its object unfreed, never freed twice. |
+| A request given to the asynchronous pool | Its completion function is called with `KMIP_STATUS_INTERNAL`. |
+
+The panic's own message goes to standard error, as Rust prints it. The
+object the function was working on may be left half changed: free it and
+make it again.
 
 It cannot check the rest, and this is where a C program can break it:
 

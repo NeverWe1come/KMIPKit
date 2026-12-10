@@ -239,6 +239,20 @@ public final class Batch implements AutoCloseable {
     }
 
     /**
+     * Whether each response of the batch must be about the object its
+     * request named ({@link Call#identifierCheck}): with
+     * {@link IdentifierCheck#MATCH}, a request by an ID placeholder or by the
+     * index of an earlier item must also be answered with an identifier an
+     * earlier item of the batch returned.
+     *
+     * @param check whether
+     * @return this batch
+     */
+    public synchronized Batch identifierCheck(IdentifierCheck check) {
+        return with(new Call().identifierCheck(Objects.requireNonNull(check, "check")));
+    }
+
+    /**
      * Sets what {@code settings} says for the message of the batch, over what
      * was set before; what it does not say stays as it was
      * ({@link Call#settings}).

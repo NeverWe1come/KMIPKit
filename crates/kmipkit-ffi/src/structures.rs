@@ -28,7 +28,7 @@ use kmipkit::vendors::cosmian;
 
 use crate::item::kmip_item;
 use crate::memory::{self, kmip_bytes};
-use crate::status::guard_pointer;
+use crate::status::{guard_pointer, guard_value};
 
 fn give(item: Ttlv) -> *mut kmip_item {
     Box::into_raw(Box::new(item))
@@ -123,10 +123,12 @@ pub unsafe extern "C" fn kmip_item_attribute_reference(attribute_tag: u32) -> *m
 /// `object` is null or an item of this library.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_item_object_type(object: *const kmip_item) -> u32 {
-    crate::item::borrowed(object)
-        .and_then(|item| item.tag.known())
-        .and_then(ManagedObject::object_type_of)
-        .map_or(0, |object_type| object_type.value())
+    guard_value(0, || {
+        crate::item::borrowed(object)
+            .and_then(|item| item.tag.known())
+            .and_then(ManagedObject::object_type_of)
+            .map_or(0, |object_type| object_type.value())
+    })
 }
 
 /// *Cryptographic Domain Parameters*, what *Create Key Pair* takes for an
@@ -338,8 +340,10 @@ unsafe fn holding(object: Tag, key_block: *mut kmip_item, before: Vec<Ttlv>) -> 
 /// `key_block` is null or an item the caller owns and gives.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_item_symmetric_key(key_block: *mut kmip_item) -> *mut kmip_item {
-    // SAFETY: the caller's promise.
-    unsafe { holding(Tag::SymmetricKey, key_block, Vec::new()) }
+    guard_value(std::ptr::null_mut(), || {
+        // SAFETY: the caller's promise.
+        unsafe { holding(Tag::SymmetricKey, key_block, Vec::new()) }
+    })
 }
 
 /// A *Private Key* around a key block given away, as
@@ -349,8 +353,10 @@ pub unsafe extern "C" fn kmip_item_symmetric_key(key_block: *mut kmip_item) -> *
 /// `key_block` is null or an item the caller owns and gives.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_item_private_key(key_block: *mut kmip_item) -> *mut kmip_item {
-    // SAFETY: the caller's promise.
-    unsafe { holding(Tag::PrivateKey, key_block, Vec::new()) }
+    guard_value(std::ptr::null_mut(), || {
+        // SAFETY: the caller's promise.
+        unsafe { holding(Tag::PrivateKey, key_block, Vec::new()) }
+    })
 }
 
 /// A *Public Key* around a key block given away, as
@@ -360,8 +366,10 @@ pub unsafe extern "C" fn kmip_item_private_key(key_block: *mut kmip_item) -> *mu
 /// `key_block` is null or an item the caller owns and gives.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_item_public_key(key_block: *mut kmip_item) -> *mut kmip_item {
-    // SAFETY: the caller's promise.
-    unsafe { holding(Tag::PublicKey, key_block, Vec::new()) }
+    guard_value(std::ptr::null_mut(), || {
+        // SAFETY: the caller's promise.
+        unsafe { holding(Tag::PublicKey, key_block, Vec::new()) }
+    })
 }
 
 /// A *Secret Data* of type `secret_data_type`
@@ -376,14 +384,16 @@ pub unsafe extern "C" fn kmip_item_secret_data(
     secret_data_type: u32,
     key_block: *mut kmip_item,
 ) -> *mut kmip_item {
-    if secret_data_type == 0 {
-        // SAFETY: the caller gives the item whatever the result.
-        unsafe { crate::item::kmip_item_free(key_block) };
-        return ptr::null_mut();
-    }
-    let kind = Ttlv::new(Tag::SecretDataType, Value::Enumeration(secret_data_type));
-    // SAFETY: the caller's promise.
-    unsafe { holding(Tag::SecretData, key_block, vec![kind]) }
+    guard_value(std::ptr::null_mut(), || {
+        if secret_data_type == 0 {
+            // SAFETY: the caller gives the item whatever the result.
+            unsafe { crate::item::kmip_item_free(key_block) };
+            return ptr::null_mut();
+        }
+        let kind = Ttlv::new(Tag::SecretDataType, Value::Enumeration(secret_data_type));
+        // SAFETY: the caller's promise.
+        unsafe { holding(Tag::SecretData, key_block, vec![kind]) }
+    })
 }
 
 /// A *Certificate* of type `certificate_type`
@@ -425,21 +435,23 @@ pub unsafe extern "C" fn kmip_item_get_protocol_version(
     item: *const kmip_item,
     version: *mut u32,
 ) -> bool {
-    let Some(item) = crate::item::borrowed(item) else {
-        return false;
-    };
-    let Ok(read) = ProtocolVersion::decode(item, Tag::ProtocolVersion, Version::V2_1) else {
-        return false;
-    };
-    let (Ok(major), Ok(minor)) = (u8::try_from(read.major), u8::try_from(read.minor)) else {
-        return false;
-    };
-    if version.is_null() {
-        return false;
-    }
-    // SAFETY: the caller gave a place for one number.
-    unsafe { version.write((u32::from(major) << 8) | u32::from(minor)) };
-    true
+    guard_value(false, || {
+        let Some(item) = crate::item::borrowed(item) else {
+            return false;
+        };
+        let Ok(read) = ProtocolVersion::decode(item, Tag::ProtocolVersion, Version::V2_1) else {
+            return false;
+        };
+        let (Ok(major), Ok(minor)) = (u8::try_from(read.major), u8::try_from(read.minor)) else {
+            return false;
+        };
+        if version.is_null() {
+            return false;
+        }
+        // SAFETY: the caller gave a place for one number.
+        unsafe { version.write((u32::from(major) << 8) | u32::from(minor)) };
+        true
+    })
 }
 
 /// The names of the versions given so far: each is made once and lives as
@@ -453,18 +465,20 @@ static VERSION_NAMES: Mutex<BTreeMap<u32, &'static std::ffi::CStr>> = Mutex::new
 /// is above 0xFFFF.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_version_name(version: u32) -> *const c_char {
-    if version > 0xFFFF {
-        return ptr::null();
-    }
-    let mut names = VERSION_NAMES
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let name = names.entry(version).or_insert_with(|| {
-        let text = format!("{}.{}", version >> 8, version & 0xFF);
-        let text = CString::new(text).expect("digits and a dot");
-        Box::leak(text.into_boxed_c_str())
-    });
-    name.as_ptr()
+    guard_value(std::ptr::null(), || {
+        if version > 0xFFFF {
+            return ptr::null();
+        }
+        let mut names = VERSION_NAMES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let name = names.entry(version).or_insert_with(|| {
+            let text = format!("{}.{}", version >> 8, version & 0xFF);
+            let text = CString::new(text).expect("digits and a dot");
+            Box::leak(text.into_boxed_c_str())
+        });
+        name.as_ptr()
+    })
 }
 
 /// The fields of Cosmian KMS's *Certificate Attributes* (its tag 0x540001):

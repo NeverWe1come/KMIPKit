@@ -35,6 +35,25 @@ pub struct Server {
 /// closes each after `requests_per_connection` requests, as a server does
 /// with a connection it considers idle. Zero means it never closes one.
 pub fn serve(certificates: &Certificates, requests_per_connection: usize) -> Server {
+    serve_rewriting(certificates, requests_per_connection, |_, response| {
+        response
+    })
+}
+
+/// A server as [`serve`] makes, whose answers name another object than
+/// their requests did ([`crate::fake::about_another_object`]): what the
+/// tests of `IdentifierCheck` send to.
+pub fn serve_other_identifier(certificates: &Certificates) -> Server {
+    serve_rewriting(certificates, 0, crate::fake::about_another_object)
+}
+
+/// A server as [`serve`] makes, whose every answer `rewrite` changes, given
+/// the request it answers.
+fn serve_rewriting(
+    certificates: &Certificates,
+    requests_per_connection: usize,
+    rewrite: fn(&[u8], Vec<u8>) -> Vec<u8>,
+) -> Server {
     let acceptor = certificates.acceptor(SslVersion::TLS1_3).build();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -56,7 +75,7 @@ pub fn serve(certificates: &Certificates, requests_per_connection: usize) -> Ser
             thread::spawn(move || {
                 let mut served = 0;
                 while let Some(request) = read_message(&mut stream) {
-                    let response = state.lock().unwrap().handle(&request);
+                    let response = rewrite(&request, state.lock().unwrap().handle(&request));
                     stream.write_all(&response).unwrap();
                     served += 1;
                     if served == requests_per_connection {

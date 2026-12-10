@@ -416,8 +416,9 @@ func (p *AsyncPool) SendBatch(ctx context.Context, batch *Batch) (*BatchResults,
 }
 
 // ValidateRequest is Client.ValidateRequest for a request that would go
-// through the pool. It waits for a connection of the pool, without sending
-// anything on it.
+// through the pool, against the version of KMIP the pool agreed. It needs
+// no connection of the pool and sends nothing: it does not wait while
+// every connection is in use, and works from any goroutine.
 func (p *AsyncPool) ValidateRequest(request Request, options *CallOptions) error {
 	if err := check(nil, request, nil); err != nil {
 		return err

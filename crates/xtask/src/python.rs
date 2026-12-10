@@ -178,6 +178,12 @@ const LIBRARY_ENUMS: &[(&str, &str, &str, &str)] = &[
         "What a client does with an attribute of a response it cannot read.",
     ),
     (
+        "KMIP_IDENTIFIER_CHECK_",
+        "IdentifierCheck",
+        "",
+        "Whether a response must be about the object its request named.",
+    ),
+    (
         "KMIP_CONNECTION_",
         "Connection",
         "",

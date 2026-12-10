@@ -260,8 +260,10 @@ its response is read, before what the connection and its profile say
 `jsonDateTimes`, `structureTypes`, `xmlNamespace`, `textReading` and
 `unreadableAttributes`; and with `keepUnreadAnswer` how much of an answer
 that cannot be read the exception keeps
-([settings](settings.md#an-answer-that-cannot-be-read)). What it does not
-say, the connection decides. The
+([settings](settings.md#an-answer-that-cannot-be-read)); and with
+`identifierCheck` whether its response must be about the object the request
+named ([settings](settings.md#how-the-library-behaves-with-a-server)). What
+it does not say, the connection decides. The
 same `Call` goes to `client.validateRequest(request, call)` and
 `client.previewRequest(request, call)`, which check and show the request as
 it would be sent with it:

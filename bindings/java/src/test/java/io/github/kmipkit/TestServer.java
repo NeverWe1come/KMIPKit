@@ -18,8 +18,11 @@ import java.time.Duration;
  * loopback interface, and (with {@code --echo}) the server that answers each
  * JSON or XML request with a failure whose message is the request as it
  * arrived, and (with {@code --unreadable}) the server that answers every
- * request with a message that cannot be read. Built with cargo; the tests that need it are skipped
- * when cargo is not there.
+ * request with a message that cannot be read, and (with
+ * {@code --other-identifier}) the server whose answers name another object
+ * than the one the request named. The program is the one the environment
+ * variable {@code KMIPKIT_TEST_SERVER} names, or else the one cargo builds;
+ * the tests that need it are skipped when neither is there.
  */
 final class TestServer {
     private static TestServer started;
@@ -34,6 +37,13 @@ final class TestServer {
      * TLS, in the encoding of the request.
      */
     final int unreadablePort;
+    /**
+     * The server whose answers name another object: KMIP 2.1 only, straight
+     * over TLS; a <em>Unique Identifier</em> {@code id} the request named
+     * comes back as {@code id-other}, and Create and Register are answered as
+     * they are.
+     */
+    final int otherIdentifierPort;
     final Path directory;
     private final Process process;
     private final BufferedReader out;
@@ -61,6 +71,11 @@ final class TestServer {
             throw new IOException("the test server did not start its unreadable server: " + unreadable);
         }
         this.unreadablePort = Integer.parseInt(unreadable.substring("unreadable ".length()));
+        String other = out.readLine();
+        if (other == null || !other.startsWith("other-identifier ")) {
+            throw new IOException("the test server did not start its other-identifier server: " + other);
+        }
+        this.otherIdentifierPort = Integer.parseInt(other.substring("other-identifier ".length()));
     }
 
     static Path repository() {
@@ -81,6 +96,20 @@ final class TestServer {
     }
 
     private static TestServer start() throws IOException, InterruptedException {
+        String given = System.getenv("KMIPKIT_TEST_SERVER");
+        Path program = given != null && !given.isEmpty() ? Path.of(given) : build();
+        Path directory = Files.createTempDirectory("kmipkit-java-test");
+        Process process = new ProcessBuilder(program.toString(),
+                directory.toString(), "--echo", "--unreadable", "--other-identifier")
+            .redirectError(ProcessBuilder.Redirect.INHERIT)
+            .start();
+        TestServer server = new TestServer(process, directory);
+        Runtime.getRuntime().addShutdownHook(new Thread(process::destroy));
+        return server;
+    }
+
+    /** The test server built by cargo, in the shared target directory. */
+    private static Path build() throws IOException, InterruptedException {
         Path repository = repository();
         // The shared target directory, where `cargo build -p kmipkit-ffi`
         // put the library the tests load.
@@ -100,14 +129,7 @@ final class TestServer {
         }
         String name = "kmipkit-test-server"
             + (System.getProperty("os.name").startsWith("Windows") ? ".exe" : "");
-        Path directory = Files.createTempDirectory("kmipkit-java-test");
-        Process process = new ProcessBuilder(repository.resolve("target/debug").resolve(name).toString(),
-                directory.toString(), "--echo", "--unreadable")
-            .redirectError(ProcessBuilder.Redirect.INHERIT)
-            .start();
-        TestServer server = new TestServer(process, directory);
-        Runtime.getRuntime().addShutdownHook(new Thread(process::destroy));
-        return server;
+        return repository.resolve("target/debug").resolve(name);
     }
 
     /** How many objects the TLS server holds. */
@@ -151,6 +173,14 @@ final class TestServer {
      */
     ClientOptions unreadableOptions(Encoding encoding) {
         return options().port(unreadablePort).encoding(encoding).versions(KmipVersion.V2_1);
+    }
+
+    /**
+     * Options for the server whose answers name another object: one
+     * version, 2.1, the one it speaks.
+     */
+    ClientOptions otherIdentifierOptions() {
+        return options().port(otherIdentifierPort).versions(KmipVersion.V2_1);
     }
 
     boolean alive() {

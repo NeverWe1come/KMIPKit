@@ -337,6 +337,26 @@ the server's profile (`ClientBuilder::profile`) sets those it needs, and
 [interop.md](../interop.md#standard-first-flexible-on-request) has the rule
 and what each tested server needed.
 
+## The response is about another object
+
+`Error::IdentifierMismatch`, of kind `InvalidResponse`:
+
+```text
+the response is about the object `b`, not the one the request named (`a`)
+```
+
+KMIP says the
+response to an operation on one object (*Get*, *Activate*, *Destroy*,
+*Encrypt*...) names that object, and this one names another. The request
+was sent: the server may have mixed it up with another and done it to
+either object. Check that object before going on.
+
+A server that writes the identifier in a form of its own (the same object,
+spelled another way) is told apart with
+`.identifier_check(IdentifierCheck::Off)`, on the builder for the
+connection or on one call ([configuration](../configuration.md#how-the-library-behaves-with-a-server),
+[decision 0029](../decisions/0029-a-response-names-the-object-of-its-request.md)).
+
 ## The pool has no free connection
 
 ```text

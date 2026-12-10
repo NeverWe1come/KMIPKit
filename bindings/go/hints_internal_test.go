@@ -47,6 +47,15 @@ func TestInGo(t *testing.T) {
 			"(`kmip_error_unread_answer`), at most `KMIP_UNREAD_ANSWER_MAX` bytes",
 			"`Options.KeepUnreadAnswer` or `CallOptions.KeepUnreadAnswer` keeps their start in the error " +
 				"(`Error.UnreadAnswer`), at most `UnreadAnswerMax` bytes"},
+		// A response about another object: the setting that stops the
+		// comparison, in the connection or in one call.
+		{"For a server known to write identifiers in a form of its own, " +
+			"`identifier_check = KMIP_IDENTIFIER_CHECK_OFF` in `kmip_options` or `kmip_call` " +
+			"stops the comparison, for one call or for the connection.",
+			"For a server known to write identifiers in a form of its own, " +
+				"`Options.IdentifierCheck` or `CallOptions.IdentifierCheck` set to `IdentifierCheckOff` " +
+				"stops the comparison, for one call or for the connection."},
+		{"(`kmip_options.exchange_timeout_ms`)", "(`Options.ExchangeTimeout`)"},
 		// A field two structures have, in a hint that names one of them.
 		{"check `kmip_options`: `ca_file` must be the authority, `server_name` the name",
 			"check `Options`: `Options.CAFile` must be the authority, `Options.ServerName` the name"},

@@ -479,7 +479,7 @@ A client is for one thread at a time. For several threads, see
 | Function | What it changes |
 |---|---|
 | `kmip_client_add_credential` | Adds a credential sent with every request from now on. |
-| `kmip_client_add_vendor` | Tells the client one more product the server is ([vendors](vendors.md)). |
+| `kmip_client_add_vendor` | Tells the client one more product the server is, and from then on uses its names in JSON and XML ([vendors](vendors.md)). |
 | `kmip_client_set_unreadable_attributes` | What is done with attributes the library cannot read: `KMIP_UNREADABLE_ATTRIBUTES_FAIL` or `KMIP_UNREADABLE_ATTRIBUTES_KEEP`. |
 | `kmip_client_set_settings` | Every setting of how messages are written and read, as one `kmip_settings` ([options](options.md#later-on-a-connected-client-kmip_settings)): a field that is 0 stays as it was. `kmip_client_settings` reads them back. |
 | `kmip_client_set_trace` | Sets, or with a null function removes, the function told what the client does ([diagnostics](diagnostics.md#a-trace-of-every-exchange)). |
@@ -538,10 +538,13 @@ static kmip_status connect_over(struct tunnel *tunnel, kmip_client **client, kmi
 | | |
 |---|---|
 | `exchange` | Called by the thread that uses the client, once for each message. It calls `kmip_reply_set` or `kmip_reply_fail` before returning. |
-| `close` | Called once: when the client is freed, or by `kmip_client_over` itself if it fails after taking the transport (agreeing the version, for one). Not called if the structure is refused (a `size` not set, no `exchange`): the program still owns `user` then. May be null. |
+| `close` | Called once: when the client is freed; when an exchange fails (`kmip_reply_fail`, no reply, or one that is not KMIP), so that a late answer is never read as the answer to the next request; or by `kmip_client_over` itself if it fails after taking the transport (agreeing the version, for one). Not called if the structure is refused (a `size` not set, no `exchange`): the program still owns `user` then. May be null. |
 | `user` | Given to both. It must stay valid until `close` has been called. |
 | The `kmip_transport` structure | Started from `KMIP_TRANSPORT_INIT`, which sets its `size`. Read during `kmip_client_over`; it can be a local variable. |
 
 Such a client is not a TLS connection, so the settings of `kmip_options`
-do not apply to it; the transport does its own waiting and its own
-reconnecting.
+do not apply to it; the transport does its own waiting. The client cannot
+open the transport again and repeats nothing: once an exchange has failed
+and `close` has been called, every later call fails with
+`KMIP_STATUS_CONNECTION` without sending anything. Free it and make a new
+client over a new transport.

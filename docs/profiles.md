@@ -106,6 +106,7 @@ The settings, with the values of each (the default first):
 | `text_reading`: `TextReading::{Lenient, Strict}` | `KMIP_TEXT_READING_*` | `textReading`: `TextReading.{LENIENT, STRICT}` | `text_reading`: `TextReading.{LENIENT, STRICT}` | `TextReading`: `TextReading{Lenient, Strict}` |
 | `unreadable_attributes`: `UnreadableAttributes::{Fail, Keep}` | `KMIP_UNREADABLE_ATTRIBUTES_*` | `unreadableAttributes`: `UnreadableAttributes.{FAIL, KEEP}` | `unreadable_attributes`: `UnreadableAttributes.{FAIL, KEEP}` | `UnreadableAttributes`: `UnreadableAttributes{Fail, Keep}` |
 | `negotiation` (the connection only): `Negotiation::{UnreadableIsRefusal, OnlyRefusals}` | `KMIP_NEGOTIATION_*` | `negotiation`: `Negotiation.{UNREADABLE_IS_REFUSAL, ONLY_REFUSALS}` | `negotiation`: `Negotiation.{UNREADABLE_IS_REFUSAL, ONLY_REFUSALS}` | `Negotiation`: `Negotiation{UnreadableIsRefusal, OnlyRefusals}` |
+| `identifier_check` (no profile sets it): `IdentifierCheck::{Match, Off}` | `KMIP_IDENTIFIER_CHECK_*` | `identifierCheck`: `IdentifierCheck.{MATCH, OFF}` | `identifier_check`: `IdentifierCheck.{MATCH, OFF}` | `IdentifierCheck`: `IdentifierCheck{Match, Off}` |
 | `keep_unread_answer` (a number of bytes, for diagnosing; no profile sets it): `Some(0)` none, `Some(n)` up to n | `keep_unread_answer`, `int64_t`: 0 nothing said, negative none, positive up to that | `keepUnreadAnswer`: `Integer`, `null` nothing said, 0 none | `keep_unread_answer`: `int`, 0 nothing said, negative none | `KeepUnreadAnswer`: `int`, 0 nothing said, negative none |
 
 In Go the constants join the type and the value: `MaskNamesNumber`,
@@ -234,6 +235,18 @@ Whatever the settings say, every form the Profiles define is read.
 follows KMIP writes those forms, and reading them harms none
 ([decision 0022](decisions/0022-server-profiles-and-settings-precedence.md)).
 
+### A response about another object
+
+Not a point where servers differ either: KMIP says it, and a server that
+follows KMIP never trips it. It is carried by the same levels so that a
+server known to differ can be told apart:
+
+| Point | Standard default | Setting | Per call | Cosmian KMS 5.30.0 |
+|---|---|---|---|---|
+| The response to an operation on one object (Get, Activate, Destroy, Encrypt...) names another object than its request did | the call fails with `Error::IdentifierMismatch` (kind `InvalidResponse`); in a batch, that request's result | `identifier_check`: `IdentifierCheck::Off` does not compare | yes, and per batch | — (not yet checked against it) |
+
+No profile sets it ([decision 0029](decisions/0029-a-response-names-the-object-of-its-request.md)).
+
 ### Seeing an answer that cannot be read
 
 Not a point where servers differ, but carried by the same levels, so that
@@ -267,6 +280,7 @@ says it (the call, the connection, the pool or its profile):
 | `text_reading` | applies: it says how JSON and XML are read into items, and `Strict` refuses a form the Profiles do not define |
 | The settings of how JSON and XML are written (`tag_names` to `xml_namespace`) | apply to the request, as in every call |
 | `negotiation` | not a setting of a call: it is used only when the version is agreed |
+| `identifier_check` | applies: the payload is not changed, but one about another object than the request named fails as in any other call |
 | `keep_unread_answer` | applies: an answer the raw send cannot read either (JSON or XML that is not KMIP, TTLV that is not valid) is kept in the error as the call or the connection says |
 
 So what a raw send gives differs from the message on the wire only by the

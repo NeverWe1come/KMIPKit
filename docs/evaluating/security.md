@@ -123,8 +123,12 @@ pointers, so it cannot be otherwise. What bounds the risk there:
 - `unsafe_op_in_unsafe_fn` is denied: every unsafe operation is in a
   block of its own.
 - **No panic crosses into C.** Every function of the ABI runs inside
-  `catch_unwind`; a panic becomes the status `KMIP_STATUS_INTERNAL`
-  (`crates/kmipkit-ffi/src/status.rs`).
+  `catch_unwind` (a test of `crates/kmipkit-ffi/src/status.rs` fails if
+  one does not). A function that returns a status returns
+  `KMIP_STATUS_INTERNAL`; one that returns a pointer, a number or a
+  `bool` returns null, 0 or `false`; a `_free` stops where it was, leaving
+  the rest unfreed; a request lost by the asynchronous pool calls its
+  completion with `KMIP_STATUS_INTERNAL` ([C safety](../c/safety.md#what-a-program-can-make-the-library-do)).
 - Memory handed to C that may hold a secret is erased before it is freed.
 - It is tested from C, as C: `crates/kmipkit-ffi/tests/c/abi.c` is
   compiled with every warning as an error and with the address and

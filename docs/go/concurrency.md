@@ -74,6 +74,10 @@ bounded by time, not by a context:
   default); a request that times out is a `StatusTimeout` error and the
   connection is closed and opened again for the next one
   ([connections.md](../connections.md#timeouts)).
+- **`Options.ExchangeTimeout`** bounds a whole exchange, the request
+  written and the whole answer read, when it is set (no bound by default
+  beyond `Timeout`): a server that answers a few bytes at a time cannot
+  stretch it. It is a `StatusTimeout` error too.
 - **`Options.ConnectTimeout`** bounds opening a connection.
 - **`Options.PoolWait`** bounds waiting for a free connection of a pool:
   `StatusPoolTimeout` when it passes (no limit by default).
@@ -292,7 +296,9 @@ func encryptAll(pool *kmipkit.AsyncPool, key kmipkit.ID, messages [][]byte) ([][
   and for a batch its `Results`. Printing it names the operation and says
   how it went, never what it holds.
 - **`Go` returns an error** only for a request the library cannot read:
-  then nothing was sent, and nothing arrives on `done`.
+  then nothing was sent, and nothing arrives on `done`. Otherwise its
+  `Pending` always arrives: a request the library loses (a panic inside
+  it) arrives with an error of kind `StatusInternal`.
 - **The request is read before `Go` returns**: it can be changed or
   reused at once. The response is written by the pool's thread before the
   `Pending` is sent: read it after receiving.
@@ -300,7 +306,9 @@ func encryptAll(pool *kmipkit.AsyncPool, key kmipkit.ID, messages [][]byte) ([][
 - **`InFlight`** is how many requests are in flight, **`Size`** and
   **`Idle`** as for a `Pool`, **`Version`** the KMIP version agreed when
   the pool was made. `ValidateRequest` and `PreviewRequest` are those of a
-  client ([diagnostics](diagnostics.md#checking-and-seeing-a-request-before-sending-it)).
+  client ([diagnostics](diagnostics.md#checking-and-seeing-a-request-before-sending-it)),
+  against that version: they need no connection of the pool, so they do
+  not wait while every connection is in use.
 - **`Close`** waits for the requests in flight to be answered (each within
   `Options.Timeout`), then closes the connections and stops the thread.
   A request given after `Close` fails with

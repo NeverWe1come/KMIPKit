@@ -355,7 +355,15 @@ defines for that request. The server may have done what was asked.
    XML a raw send cannot read this answer either, and `keep_unread_answer`
    is what shows it. This is not a failure of the connection: the exchange
    worked.
-4. If the server is a product with items of its own, see
+4. If the message says `the response is about the object ..., not the one
+   the request named`, the server answered about another object than the
+   request named, and may have done what was asked to either: check that
+   object before going on. For a server known to write identifiers in a
+   form of its own, the hint names the setting:
+   `identifier_check=IdentifierCheck.OFF` in `Options` (or in the `Call` of
+   one request) stops the comparison
+   ([settings](settings.md#a-response-about-another-object)).
+5. If the server is a product with items of its own, see
    [vendors](vendors.md).
 
 To see what the server answered, as items, `client.send_raw(request)` sends
@@ -405,7 +413,9 @@ By default a pool waits for ever, which looks like a call that hangs.
 ## A call that hangs
 
 A call waits for the server for `timeout_ms` (30 seconds by default) for
-each read and write, and Ctrl+C is not seen until it returns
+each read and write; a server that answers a few bytes at a time can make
+one exchange last longer, unless `exchange_timeout_ms` bounds it
+([waiting](settings.md#waiting)). Ctrl+C is not seen until it returns
 ([concurrency](concurrency.md#a-call-cannot-be-interrupted)). A `Pool.get`
 waits for ever unless `pool_wait_ms` says otherwise, and a listener's
 `accept` 5 minutes unless `accept_timeout_ms` says otherwise (another

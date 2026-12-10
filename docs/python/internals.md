@@ -74,6 +74,8 @@ tests that need them are skipped.
 | `tests/test_shortcuts.py` | The 24 starts of the Rust client's shortcuts on `Client`, `AsyncPool` and `Batch`, with Rust's arguments in Rust's order, required, and the `_request` function of each: the request each builds compared with the request form's, and round trips with the test server and with a server in memory ([shortcuts](shortcuts.md#where-they-are-tested)). |
 | `tests/test_profiles.py` | Server profiles and the settings of a connection, a call and a batch: what reaches the wire for each setting, in both its forms, and which level decides, against the test server's `--echo` server. What `crates/kmipkit/tests/profiles.rs` does in Rust. |
 | `tests/test_unread_answer.py` | `keep_unread_answer`: the start of an answer that cannot be read kept in the error, against the test server's `--unreadable` server. |
+| `tests/test_identifier_check.py` | `identifier_check`: a response about another object than its request named refused, and the setting on `Options`, `Call`, `Batch`, `Settings` and the asynchronous pool, against the test server's `--other-identifier` server. |
+| `tests/test_exchange.py` | One exchange, through a relay that holds the server's answers back or passes them a byte at a time: `exchange_timeout_ms`; the asynchronous pool validating and previewing while its only connection is busy; a transport of Python closed after a failed exchange, and nothing sent after it. |
 | `tests/test_docs.py` | This guide: [below](#how-the-guide-is-checked). |
 
 The battery [`verifications/python`](../../verifications/python/README.md)

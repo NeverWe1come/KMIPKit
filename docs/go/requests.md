@@ -408,6 +408,7 @@ name. A response of another operation than the request's is refused with
 | `ValuesAsGiven` | Sends enumeration values as the numbers given, without checking that the version in use defines them. For a server that accepts what KMIP does not say, and for testing servers. |
 | `TagNames`, `EnumerationNames`, `MaskNames`, `ExtensionNames`, `JSONNumbers`, `JSONDateTimes`, `StructureTypes`, `XMLNamespace`, `TextReading`, `UnreadableAttributes` | How this request is written in JSON and XML, and how its response is read, before what the connection and its profile say; 0 leaves each to the connection ([settings](settings.md#a-call), [profiles.md](../profiles.md#three-levels)). |
 | `KeepUnreadAnswer` | How many bytes of an answer to this request that cannot be read the error keeps, for `failure.UnreadAnswer()`; 0 leaves it to the connection, negative keeps nothing. It can hold secrets: for diagnosing only ([settings](settings.md#an-answer-that-cannot-be-read)). |
+| `IdentifierCheck` | Whether the response must name the object the request named (`IdentifierCheckMatch`, the default) or is read whatever object it names (`IdentifierCheckOff`); 0 leaves it to the connection ([settings](settings.md#a-response-about-another-object)). |
 
 `nil` options is `Send`. A setting of a call is for that request only: the
 next one is written as the connection says again.

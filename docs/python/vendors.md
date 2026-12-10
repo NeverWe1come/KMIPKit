@@ -176,6 +176,10 @@ changes what a request means. It is what:
   at 5.30.0, which says nothing of older versions, so none is refused for
   being older.
 
+`client.add_vendor(...)` does all of this from the call on, for every
+exchange: the product's names in JSON and XML are written and read as a
+vendor of `Options(vendors=[...])` has them from the start.
+
 `vendor_products()` lists the products the library has tables of, and
 `vendor_product("cosmian")` gives the full name. `vendor_tag(product,
 name)` and `vendor_value(product, tag, name)` turn the names a vendor

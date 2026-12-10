@@ -15,6 +15,11 @@
  * KMIP_TEST_UNREADABLE_PORT is one that answers every request with a
  * message that cannot be read, in the encoding of the request, with
  * `hunter2` in it: what the tests of `keep_unread_answer` look at.
+ * KMIP_TEST_OTHER_IDENTIFIER_PORT is one whose answers name another object
+ * than their request did (`id` comes back as `id-other`; Create is answered
+ * as it is): what the tests of `identifier_check` look at.
+ * KMIP_TEST_TRICKLING_PORT is one that answers a byte at a time, 20 ms
+ * apart: what the test of `exchange_timeout_ms` looks at.
  */
 
 /* strdup */
@@ -1219,6 +1224,22 @@ static void test_sizes_of_what_the_library_reads(void)
     kmip_error_free(error);
     error = NULL;
 
+    /* A first element whose size is not set is refused before anything
+     * is reserved, whatever the count says. */
+    vendors[0].size = 0;
+    opts.vendors.count = SIZE_MAX / 2;
+    CHECK(kmip_connect(&opts, &client, &error) == KMIP_STATUS_INVALID_ARGUMENT);
+    CHECK(strstr(kmip_error_message(error), "_INIT") != NULL);
+    kmip_error_free(error);
+    error = NULL;
+    /* So is a count of elements that cannot all be in memory. */
+    vendors[0].size = sizeof(kmip_vendor);
+    CHECK(kmip_connect(&opts, &client, &error) == KMIP_STATUS_INVALID_ARGUMENT);
+    CHECK(strstr(kmip_error_message(error), "cannot be in memory") != NULL);
+    kmip_error_free(error);
+    error = NULL;
+    opts.vendors.count = 2;
+
     /* Started from their macros, both are accepted. */
     retry = (kmip_retry)KMIP_RETRY_INIT;
     retry.attempts = 1;
@@ -1323,6 +1344,15 @@ static void test_listener(void)
     CHECK(listening.status == KMIP_STATUS_OK);
     CHECK(listening.how == KMIP_SERVE_END_CLOSED);
     kmip_listener_free(listening.listener);
+
+    /* Half an identity is refused, as by kmip_connect. */
+    kmip_listener_options half = listen;
+    half.key_file = NULL;
+    kmip_listener *refused = NULL;
+    kmip_error *halved = NULL;
+    CHECK(kmip_listener_bind(&half, &refused, &halved) == KMIP_STATUS_INVALID_ARGUMENT);
+    CHECK(refused == NULL && strstr(kmip_error_message(halved), "key_file") != NULL);
+    kmip_error_free(halved);
 
     /* An encrypted key needs its passphrase; an accept can give up. */
     kmip_listener_options timed = listen;
@@ -1688,6 +1718,73 @@ static void on_batch(void *user, kmip_status status, const kmip_batch_results *r
     pthread_mutex_lock(&state->lock);
     state->batches++;
     pthread_mutex_unlock(&state->lock);
+}
+
+/* What a completion that checks a request records. */
+struct inside {
+    const kmip_async_pool *pool;
+    pthread_mutex_t lock;
+    pthread_cond_t done;
+    bool called;
+    kmip_status validated;
+    kmip_status previewed;
+};
+
+/* Checks and previews a request from the thread of the pool: that needs
+ * no connection, so it neither waits for one nor is refused. */
+static void check_inside(void *user, kmip_status status, const void *response,
+                         const kmip_error *error)
+{
+    (void)status;
+    (void)response;
+    (void)error;
+    struct inside *inside = user;
+    kmip_get_request ask = KMIP_GET_REQUEST_INIT;
+    ask.unique_identifier.text = "a-key";
+    kmip_error *failure = NULL;
+    char *message = NULL;
+    kmip_status validated =
+        kmip_async_request_validate(inside->pool, KMIP_OPERATION_GET, &ask, NULL, &failure);
+    kmip_error_free(failure);
+    failure = NULL;
+    kmip_status previewed = kmip_async_request_preview(inside->pool, KMIP_OPERATION_GET, &ask,
+                                                       NULL, &message, &failure);
+    kmip_error_free(failure);
+    kmip_string_free(message);
+    pthread_mutex_lock(&inside->lock);
+    inside->validated = validated;
+    inside->previewed = previewed;
+    inside->called = true;
+    pthread_cond_signal(&inside->done);
+    pthread_mutex_unlock(&inside->lock);
+}
+
+/* A pool of one connection checks a request from a completion function,
+ * while that connection is the completion's. */
+static void test_async_check_inside(void)
+{
+    kmip_options opts = options();
+    kmip_async_pool *pool = NULL;
+    OK(kmip_async_pool_new(&opts, 1, &pool, &error));
+    if (pool == NULL) {
+        return;
+    }
+    struct inside inside = {.pool = pool, .called = false};
+    pthread_mutex_init(&inside.lock, NULL);
+    pthread_cond_init(&inside.done, NULL);
+    kmip_discover_versions_request request = KMIP_DISCOVER_VERSIONS_REQUEST_INIT;
+    OK(kmip_async_send(pool, KMIP_OPERATION_DISCOVER_VERSIONS, &request, check_inside, &inside,
+                       &error));
+    pthread_mutex_lock(&inside.lock);
+    while (!inside.called) {
+        pthread_cond_wait(&inside.done, &inside.lock);
+    }
+    pthread_mutex_unlock(&inside.lock);
+    CHECK(inside.validated == KMIP_STATUS_OK);
+    CHECK(inside.previewed == KMIP_STATUS_OK);
+    kmip_async_pool_free(pool);
+    pthread_cond_destroy(&inside.done);
+    pthread_mutex_destroy(&inside.lock);
 }
 
 static void test_async(void)
@@ -2282,6 +2379,104 @@ static void test_unread_answer(void)
     kmip_client_free(client);
 }
 
+/* Gets `id` from the server of answers about another object, with
+ * `connection` on the connection and `call_checks` in the call (0: says
+ * nothing), and gives the status. */
+static kmip_status get_elsewhere(kmip_client *client, const char *id, uint32_t call_checks)
+{
+    kmip_call call = KMIP_CALL_INIT;
+    call.identifier_check = call_checks;
+    kmip_get_request get = KMIP_GET_REQUEST_INIT;
+    get.unique_identifier.text = id;
+    kmip_get_response got = KMIP_GET_RESPONSE_INIT;
+    kmip_error *error = NULL;
+    kmip_status status = kmip_send_with(client, KMIP_OPERATION_GET, &get, &call, &got, &error);
+    if (status == KMIP_STATUS_OK) {
+        char other[256];
+        snprintf(other, sizeof other, "%s-other", id);
+        CHECK(strcmp(got.unique_identifier.text, other) == 0);
+    } else {
+        CHECK(strstr(kmip_error_message(error), id) != NULL);
+        CHECK(strstr(kmip_error_hint(error), "KMIP_IDENTIFIER_CHECK_OFF") != NULL);
+    }
+    kmip_response_free(&got);
+    kmip_error_free(error);
+    return status;
+}
+
+/* A response about another object than the request named is an error,
+ * unless the connection or the call says not to compare. */
+static void test_identifier_check(void)
+{
+    static const uint32_t version[] = {KMIP_VERSION_2_1};
+    kmip_options opts = options();
+    opts.port = (uint16_t)atoi(env("KMIP_TEST_OTHER_IDENTIFIER_PORT"));
+    opts.versions.items = version;
+    opts.versions.count = 1;
+    kmip_client *client = NULL;
+    OK(kmip_connect(&opts, &client, &error));
+    char *id = create_key(client, "elsewhere");
+    if (id == NULL) {
+        kmip_client_free(client);
+        return;
+    }
+    CHECK(get_elsewhere(client, id, 0) == KMIP_STATUS_INVALID_RESPONSE);
+    CHECK(get_elsewhere(client, id, KMIP_IDENTIFIER_CHECK_OFF) == KMIP_STATUS_OK);
+
+    /* Off for the connection; a call still comes first. */
+    kmip_settings settings = KMIP_SETTINGS_INIT;
+    settings.identifier_check = KMIP_IDENTIFIER_CHECK_OFF;
+    OK(kmip_client_set_settings(client, &settings, &error));
+    kmip_settings read = KMIP_SETTINGS_INIT;
+    OK(kmip_client_settings(client, &read, &error));
+    CHECK(read.identifier_check == KMIP_IDENTIFIER_CHECK_OFF);
+    CHECK(get_elsewhere(client, id, 0) == KMIP_STATUS_OK);
+    CHECK(get_elsewhere(client, id, KMIP_IDENTIFIER_CHECK_MATCH) == KMIP_STATUS_INVALID_RESPONSE);
+    kmip_client_free(client);
+
+    /* The same from the options. */
+    opts.identifier_check = KMIP_IDENTIFIER_CHECK_OFF;
+    OK(kmip_connect(&opts, &client, &error));
+    CHECK(get_elsewhere(client, id, 0) == KMIP_STATUS_OK);
+    kmip_client_free(client);
+
+    /* A number that is no choice is refused. */
+    opts.identifier_check = 7;
+    kmip_error *error = NULL;
+    CHECK(kmip_connect(&opts, &client, &error) == KMIP_STATUS_INVALID_ARGUMENT);
+    kmip_error_free(error);
+    free(id);
+}
+
+/* A server that answers a byte at a time keeps every read within
+ * `timeout_ms`; only `exchange_timeout_ms` stops it, with
+ * KMIP_STATUS_TIMEOUT. */
+static void test_exchange_timeout(void)
+{
+    static const uint32_t version[] = {KMIP_VERSION_2_1};
+    kmip_options opts = options();
+    opts.port = (uint16_t)atoi(env("KMIP_TEST_TRICKLING_PORT"));
+    opts.versions.items = version;
+    opts.versions.count = 1;
+    opts.timeout_ms = 5000;
+    opts.exchange_timeout_ms = 300;
+    kmip_retry never = KMIP_RETRY_INIT;
+    never.attempts = 0;
+    opts.retry = &never;
+    kmip_client *client = NULL;
+    OK(kmip_connect(&opts, &client, &error));
+    kmip_call call = KMIP_CALL_INIT;
+    kmip_discover_versions_request request = KMIP_DISCOVER_VERSIONS_REQUEST_INIT;
+    kmip_discover_versions_response response = KMIP_DISCOVER_VERSIONS_RESPONSE_INIT;
+    kmip_error *error = NULL;
+    time_t started = time(NULL);
+    CHECK(kmip_send_with(client, KMIP_OPERATION_DISCOVER_VERSIONS, &request, &call, &response,
+                         &error) == KMIP_STATUS_TIMEOUT);
+    CHECK(time(NULL) - started < 3);
+    kmip_error_free(error);
+    kmip_client_free(client);
+}
+
 /* Whether two items are the same in TTLV. */
 static bool same_item(const kmip_item *a, const kmip_item *b)
 {
@@ -2707,6 +2902,9 @@ int main(void)
     test_profiles_and_settings();
     test_profile_list_and_live_settings();
     test_unread_answer();
+    test_identifier_check();
+    test_async_check_inside();
+    test_exchange_timeout();
     test_structures_from_named_fields();
     test_shortcuts();
     test_shortcuts_round_trip();

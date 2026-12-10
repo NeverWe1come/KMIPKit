@@ -530,7 +530,8 @@ whose `ResultReason` is `ResultReasonOperationNotSupported`.
 ## How long to wait, and what happens when the connection is lost
 
 A client waits 30 seconds for each read and write unless told otherwise
-(`Timeout`, `ConnectTimeout`), opens its connection again when it is lost,
+(`Timeout`, `ConnectTimeout`; `ExchangeTimeout` bounds a whole exchange),
+opens its connection again when it is lost,
 and sends again only the requests that only read. The rules are in
 [connections.md](../connections.md); the fields in
 [settings](settings.md#waiting-and-trying-again).
@@ -598,10 +599,15 @@ func overLoopback() (*kmipkit.Client, error) {
 The version is the one to speak; `0` asks the other end with *Discover
 Versions*. An error `Exchange` returns fails the request, with its text as
 the message; a panic in it does the same, with `the transport panicked:`
-before it. If the transport is also an `io.Closer`, the client closes it
-once, when the client is closed. A client made this way was given its
-connection and cannot open another: it does not reconnect and repeats
-nothing.
+before it. A client made this way was given its connection and cannot
+open another: it does not reconnect and repeats nothing. Once an exchange
+fails (`Exchange` returns an error or panics, or returns something that
+is not KMIP), the transport is closed, since a late answer must not be
+read as the answer to the next request, and every later call fails with
+an error of kind `StatusConnection` without sending anything: make a new
+client over a new transport then. If the transport is also an
+`io.Closer`, its `Close` is called once: then, or when the client is
+closed.
 
 `Exchange` runs on the goroutine that called the client, inside the call:
 [what such a function may do](safety.md#functions-the-library-calls).

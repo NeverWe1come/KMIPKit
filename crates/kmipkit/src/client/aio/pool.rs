@@ -8,7 +8,9 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use super::Client;
 use crate::Version;
-use crate::client::{ClientBuilder, Error};
+use crate::client::core::{self as client_core, Core};
+use crate::client::{CallOptions, ClientBuilder, Error};
+use crate::protocol::operations::Operation;
 
 /// Up to a number of asynchronous connections to one server, opened when
 /// they are first needed and shared between tasks: what
@@ -144,6 +146,43 @@ impl Pool {
     /// How many connections the pool has opened and nobody is using now.
     pub fn idle(&self) -> usize {
         self.shared.state().idle.len()
+    }
+
+    /// Checks a request built by hand without sending it, as
+    /// [`aio::Client::validate_request`](Client::validate_request) does on
+    /// a client of the pool, without taking one: no connection is opened or
+    /// waited for, so it does not need to be awaited.
+    ///
+    /// The request is checked for the KMIP version the pool speaks, as
+    /// [`client::Pool::validate_request`](crate::client::Pool::validate_request)
+    /// says.
+    pub fn validate_request<O: Operation>(
+        &self,
+        request: &O,
+        options: &CallOptions,
+    ) -> Result<(), Error> {
+        self.core().prepared(request, options).map(drop)
+    }
+
+    /// The whole message a client of the pool would send for a request
+    /// built by hand, as readable text without the values that may be
+    /// secret, after the checks of [`validate_request`](Pool::validate_request).
+    /// Nothing is sent, and no connection is opened or waited for.
+    pub fn preview_request<O: Operation>(
+        &self,
+        request: &O,
+        options: &CallOptions,
+    ) -> Result<String, Error> {
+        let core = self.core();
+        let tree = core.prepared(request, options)?;
+        Ok(core.describe(&tree))
+    }
+
+    /// What a client of the pool knows apart from its connection, as the
+    /// pool would lend it now.
+    fn core(&self) -> Core {
+        let version = self.shared.state().version;
+        client_core::of_builder(&self.shared.builder, version)
     }
 }
 

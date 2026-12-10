@@ -73,6 +73,7 @@ Guide: [connecting](connecting.md).
 |---|---|---|
 | `timeout_ms` | 30 seconds | `.timeout` |
 | `connect_timeout_ms` | As `timeout_ms` | `.connect_timeout` |
+| `exchange_timeout_ms` | 0: no bound beyond `timeout_ms` (negative is the same) | `.exchange_timeout` |
 | `pool_wait_ms` | For as long as it takes (0 and negative are the same) | `.pool_wait` |
 
 `timeout_ms` bounds each read and each write (the TLS handshake, writing a
@@ -80,7 +81,11 @@ request, each part of reading its response) and, unless
 `connect_timeout_ms` is set, opening the connection; `connect_timeout_ms`
 bounds only opening the TCP connection, for each address of the host. Each
 is a limit on one wait, not on a whole call
-([timeouts](../connections.md#timeouts)).
+([timeouts](../connections.md#timeouts)). `exchange_timeout_ms` is the one
+that bounds a whole exchange: writing a request and reading all of its
+response. A server that answers a few bytes at a time keeps every read
+within `timeout_ms`; with it, the call fails with `KMIP_STATUS_TIMEOUT`
+once it has passed, and is sent again only as `retry` says.
 
 ### Trying again: `kmip_retry`
 
@@ -162,6 +167,7 @@ cosmian.mask_names = KMIP_MASK_NAMES_BY_NAME;  /* before the profile */
 | `vendors` | None, or the profile's product | `.vendor`: a list of `kmip_vendor` ([vendors](vendors.md#telling-the-client-which-product-the-server-is)). Also `kmip_client_add_vendor`. |
 | `extension_names` | `KMIP_EXTENSION_NAMES_HEXADECIMAL` | `.extension_names`. The other is `KMIP_EXTENSION_NAMES_BY_NAME`. |
 | `keep_unread_answer` | 0: nothing is kept | `.keep_unread_answer`: an `int64_t`, [below](#keeping-an-answer-that-cannot-be-read). |
+| `identifier_check` | `KMIP_IDENTIFIER_CHECK_MATCH` | `.identifier_check`: whether a response must be about the object its request named. The other is `KMIP_IDENTIFIER_CHECK_OFF`. No profile sets it; [below](#a-response-about-another-object). |
 
 0 in any of them says nothing: the profile decides, or the standard.
 
@@ -183,6 +189,31 @@ It is off by default because the answer can hold secrets (keys,
 passwords): turn it on to diagnose a server whose answers are not read,
 not in production. [configuration.md](../configuration.md#what-it-tells)
 says the same for every language.
+
+#### A response about another object
+
+KMIP says the response to an operation on one object (Get, Activate,
+Revoke, Destroy, Encrypt, Decrypt, Sign, Get Attributes...) names that
+object: its *Unique Identifier* is the one of the request. With
+`identifier_check` at `KMIP_IDENTIFIER_CHECK_MATCH`, the default, a
+response that names another fails with `KMIP_STATUS_INVALID_RESPONSE`,
+whose message names both; the request was sent, and the server may have
+done it to either object. A request of a batch that names its object by
+the *ID Placeholder* or by the index of an earlier request must be
+answered about an object an earlier request of the batch was answered
+with. Nothing changes in what is sent.
+
+`KMIP_IDENTIFIER_CHECK_OFF` stops the comparison, for a server known to
+write identifiers in a form of its own: in `kmip_options` for the
+connection, in `kmip_call` or a batch's call for one request or batch, or
+later with `kmip_settings`. The call comes first.
+[Decision 0029](../decisions/0029-a-response-names-the-object-of-its-request.md)
+says why.
+
+```c
+kmip_call any_id = KMIP_CALL_INIT;
+any_id.identifier_check = KMIP_IDENTIFIER_CHECK_OFF;   /* this request only */
+```
 
 #### Later, on a connected client: `kmip_settings`
 
@@ -272,7 +303,7 @@ Given to `kmip_send_with` and the functions like it; null is the same as
 | `asynchronous` | 0: nothing is said | The *Asynchronous Indicator*: a `KMIP_ASYNCHRONOUS_INDICATOR_*` ([batches](batches.md#a-server-that-answers-later)). |
 | `extensions` | None | Fields of a vendor after those of the request ([vendors](vendors.md#sending)). |
 | `values_as_given` | `false` | Enumeration values sent as given, unchecked ([vendors](vendors.md#what-a-server-accepts-and-kmip-does-not-say)). |
-| `tag_names`, `enumeration_names`, `mask_names`, `extension_names`, `json_numbers`, `json_date_times`, `structure_types`, `xml_namespace`, `text_reading`, `unreadable_attributes`, `keep_unread_answer` | 0: what the connection says | The settings of `kmip_options` of the same names, with the same constants, for this request only: they come before the connection's and its profile's. |
+| `tag_names`, `enumeration_names`, `mask_names`, `extension_names`, `json_numbers`, `json_date_times`, `structure_types`, `xml_namespace`, `text_reading`, `unreadable_attributes`, `keep_unread_answer`, `identifier_check` | 0: what the connection says | The settings of `kmip_options` of the same names, with the same constants, for this request only: they come before the connection's and its profile's. |
 
 ```c
 kmip_call numbers = KMIP_CALL_INIT;

@@ -177,6 +177,19 @@ it, and check that `hunter2` is kept only when asked and is never in what
 an error prints. The same server is `servers::serve_unreadable` of the Rust
 tests and `KMIP_TEST_UNREADABLE_PORT` of `abi.c`.
 
+With `--other-identifier` (with or without the others), it also starts a
+server like the first, over TLS, whose answers name another object than
+their request did: a *Unique Identifier* `id` the request named comes back
+as `id-other`; *Create* and *Register* are answered as they are, so a test
+can make a key and see every request about it answered about another. It
+prints its port last, on a line of its own, `other-identifier <port>`. The
+tests of `identifier_check` in every language
+([decision 0029](decisions/0029-a-response-names-the-object-of-its-request.md))
+send to it. The same server is `servers::serve_other_identifier` of the
+Rust tests and `KMIP_TEST_OTHER_IDENTIFIER_PORT` of `abi.c`, which also
+has `KMIP_TEST_TRICKLING_PORT`, a server that answers a byte at a time
+(`servers::serve_trickling`), for `exchange_timeout_ms`.
+
 ## Fuzzing
 
 `fuzz/` has nine fuzzers ([cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz))

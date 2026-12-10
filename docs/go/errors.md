@@ -180,11 +180,11 @@ is the program's to keep out of logs
 |---|---|---|---|---|
 | `StatusOK` | 0 | `OK` | Not a failure: no `*Error` has it. | |
 | `StatusConfiguration` | 1 | `CONFIGURATION` | A setting cannot be used: a file that cannot be read, a certificate or key that is not PEM, a cipher list OpenSSL refuses. | No. |
-| `StatusConnection` | 2 | `CONNECTION` | The connection could not be opened, or was lost while in use. | Perhaps. |
-| `StatusTimeout` | 3 | `TIMEOUT` | The server did not answer in the time allowed. From `listener.Accept()`: no server connected in the `AcceptTimeout` (5 minutes by default); the listener is still usable, accept again. | Perhaps (nothing, from `Accept`). |
+| `StatusConnection` | 2 | `CONNECTION` | The connection could not be opened, or was lost while in use; for a client over a transport of the program's own (`ClientOver`), every call after an exchange that failed. | Perhaps. |
+| `StatusTimeout` | 3 | `TIMEOUT` | The server did not answer in the time allowed (`Options.Timeout` for each read and write, `Options.ExchangeTimeout` for a whole exchange). From `listener.Accept()`: no server connected in the `AcceptTimeout` (5 minutes by default); the listener is still usable, accept again. | Perhaps (nothing, from `Accept`). |
 | `StatusTLS` | 4 | `TLS` | The TLS handshake failed: a certificate one end did not accept, or no shared version or cipher suite. | No. |
 | `StatusInvalidRequest` | 5 | `INVALID_REQUEST` | The request cannot be written in the connection's KMIP version or in its XML (a control character in a text), is too large, or uses what the declared product lacks. | No. |
-| `StatusInvalidResponse` | 6 | `INVALID_RESPONSE` | What arrived is not a valid KMIP response to the request: invalid TTLV, JSON or XML that is not KMIP in that encoding, or an attribute that is not as KMIP defines it ([troubleshooting](troubleshooting.md#the-server-answers-something-the-library-does-not-read)). | Yes. |
+| `StatusInvalidResponse` | 6 | `INVALID_RESPONSE` | What arrived is not a valid KMIP response to the request: invalid TTLV, JSON or XML that is not KMIP in that encoding, or an attribute that is not as KMIP defines it ([troubleshooting](troubleshooting.md#the-server-answers-something-the-library-does-not-read)), or a response about another object than the one the request named ([troubleshooting](troubleshooting.md#the-response-is-about-another-object)). | Yes. |
 | `StatusServer` | 7 | `SERVER` | The server refused or failed. | Yes. |
 | `StatusPending` | 8 | `PENDING` | The server will perform the request later: not a failure ([batches](batches.md#a-server-that-answers-later)). | Yes. |
 | `StatusNotPerformed` | 9 | `NOT_PERFORMED` | A request of a batch the server skipped after an earlier one failed. | Yes, and not done. |

@@ -27,7 +27,7 @@ import java.util.Objects;
  * ({@link Negotiation}) is not here: the connection makes it once, when it
  * opens ({@link ClientOptions#negotiation}). {@link #keepUnreadAnswer} is
  * here, but no profile sets it: it is for diagnosing, not a property of a
- * server.
+ * server. Nor does any profile set {@link #identifierCheck}.
  */
 public final class Settings {
     private static final long SIZE = Layouts.offset(Structs.KMIP_SETTINGS, "size");
@@ -43,6 +43,7 @@ public final class Settings {
     private static final long UNREADABLE_ATTRIBUTES =
         Layouts.offset(Structs.KMIP_SETTINGS, "unreadable_attributes");
     private static final long KEEP_UNREAD_ANSWER = Layouts.offset(Structs.KMIP_SETTINGS, "keep_unread_answer");
+    private static final long IDENTIFIER_CHECK = Layouts.offset(Structs.KMIP_SETTINGS, "identifier_check");
 
     private final TagNames tagNames;
     private final EnumerationNames enumerationNames;
@@ -55,16 +56,17 @@ public final class Settings {
     private final TextReading textReading;
     private final UnreadableAttributes unreadableAttributes;
     private final Integer keepUnreadAnswer;
+    private final IdentifierCheck identifierCheck;
 
     /** Settings that say nothing: every choice is left to the next level. */
     public Settings() {
-        this(null, null, null, null, null, null, null, null, null, null, null);
+        this(null, null, null, null, null, null, null, null, null, null, null, null);
     }
 
     private Settings(TagNames tagNames, EnumerationNames enumerationNames, MaskNames maskNames,
             ExtensionNames extensionNames, JsonNumbers jsonNumbers, JsonDateTimes jsonDateTimes,
             StructureTypes structureTypes, XmlNamespace xmlNamespace, TextReading textReading,
-            UnreadableAttributes unreadableAttributes, Integer keepUnreadAnswer) {
+            UnreadableAttributes unreadableAttributes, Integer keepUnreadAnswer, IdentifierCheck identifierCheck) {
         this.tagNames = tagNames;
         this.enumerationNames = enumerationNames;
         this.maskNames = maskNames;
@@ -76,6 +78,7 @@ public final class Settings {
         this.textReading = textReading;
         this.unreadableAttributes = unreadableAttributes;
         this.keepUnreadAnswer = keepUnreadAnswer;
+        this.identifierCheck = identifierCheck;
     }
 
     /**
@@ -95,7 +98,7 @@ public final class Settings {
      */
     public Settings tagNames(TagNames names) {
         return new Settings(names, enumerationNames, maskNames, extensionNames, jsonNumbers, jsonDateTimes,
-            structureTypes, xmlNamespace, textReading, unreadableAttributes, keepUnreadAnswer);
+            structureTypes, xmlNamespace, textReading, unreadableAttributes, keepUnreadAnswer, identifierCheck);
     }
 
     /**
@@ -115,7 +118,7 @@ public final class Settings {
      */
     public Settings enumerationNames(EnumerationNames names) {
         return new Settings(tagNames, names, maskNames, extensionNames, jsonNumbers, jsonDateTimes,
-            structureTypes, xmlNamespace, textReading, unreadableAttributes, keepUnreadAnswer);
+            structureTypes, xmlNamespace, textReading, unreadableAttributes, keepUnreadAnswer, identifierCheck);
     }
 
     /**
@@ -135,7 +138,7 @@ public final class Settings {
      */
     public Settings maskNames(MaskNames names) {
         return new Settings(tagNames, enumerationNames, names, extensionNames, jsonNumbers, jsonDateTimes,
-            structureTypes, xmlNamespace, textReading, unreadableAttributes, keepUnreadAnswer);
+            structureTypes, xmlNamespace, textReading, unreadableAttributes, keepUnreadAnswer, identifierCheck);
     }
 
     /**
@@ -155,7 +158,7 @@ public final class Settings {
      */
     public Settings extensionNames(ExtensionNames names) {
         return new Settings(tagNames, enumerationNames, maskNames, names, jsonNumbers, jsonDateTimes,
-            structureTypes, xmlNamespace, textReading, unreadableAttributes, keepUnreadAnswer);
+            structureTypes, xmlNamespace, textReading, unreadableAttributes, keepUnreadAnswer, identifierCheck);
     }
 
     /**
@@ -175,7 +178,7 @@ public final class Settings {
      */
     public Settings jsonNumbers(JsonNumbers numbers) {
         return new Settings(tagNames, enumerationNames, maskNames, extensionNames, numbers, jsonDateTimes,
-            structureTypes, xmlNamespace, textReading, unreadableAttributes, keepUnreadAnswer);
+            structureTypes, xmlNamespace, textReading, unreadableAttributes, keepUnreadAnswer, identifierCheck);
     }
 
     /**
@@ -195,7 +198,7 @@ public final class Settings {
      */
     public Settings jsonDateTimes(JsonDateTimes dateTimes) {
         return new Settings(tagNames, enumerationNames, maskNames, extensionNames, jsonNumbers, dateTimes,
-            structureTypes, xmlNamespace, textReading, unreadableAttributes, keepUnreadAnswer);
+            structureTypes, xmlNamespace, textReading, unreadableAttributes, keepUnreadAnswer, identifierCheck);
     }
 
     /**
@@ -215,7 +218,7 @@ public final class Settings {
      */
     public Settings structureTypes(StructureTypes types) {
         return new Settings(tagNames, enumerationNames, maskNames, extensionNames, jsonNumbers, jsonDateTimes,
-            types, xmlNamespace, textReading, unreadableAttributes, keepUnreadAnswer);
+            types, xmlNamespace, textReading, unreadableAttributes, keepUnreadAnswer, identifierCheck);
     }
 
     /**
@@ -235,7 +238,7 @@ public final class Settings {
      */
     public Settings xmlNamespace(XmlNamespace namespace) {
         return new Settings(tagNames, enumerationNames, maskNames, extensionNames, jsonNumbers, jsonDateTimes,
-            structureTypes, namespace, textReading, unreadableAttributes, keepUnreadAnswer);
+            structureTypes, namespace, textReading, unreadableAttributes, keepUnreadAnswer, identifierCheck);
     }
 
     /**
@@ -255,7 +258,7 @@ public final class Settings {
      */
     public Settings textReading(TextReading reading) {
         return new Settings(tagNames, enumerationNames, maskNames, extensionNames, jsonNumbers, jsonDateTimes,
-            structureTypes, xmlNamespace, reading, unreadableAttributes, keepUnreadAnswer);
+            structureTypes, xmlNamespace, reading, unreadableAttributes, keepUnreadAnswer, identifierCheck);
     }
 
     /**
@@ -275,7 +278,7 @@ public final class Settings {
      */
     public Settings unreadableAttributes(UnreadableAttributes what) {
         return new Settings(tagNames, enumerationNames, maskNames, extensionNames, jsonNumbers, jsonDateTimes,
-            structureTypes, xmlNamespace, textReading, what, keepUnreadAnswer);
+            structureTypes, xmlNamespace, textReading, what, keepUnreadAnswer, identifierCheck);
     }
 
     /**
@@ -303,7 +306,30 @@ public final class Settings {
      */
     public Settings keepUnreadAnswer(Integer bytes) {
         return new Settings(tagNames, enumerationNames, maskNames, extensionNames, jsonNumbers, jsonDateTimes,
-            structureTypes, xmlNamespace, textReading, unreadableAttributes, bytes(bytes));
+            structureTypes, xmlNamespace, textReading, unreadableAttributes, bytes(bytes), identifierCheck);
+    }
+
+    /**
+     * Whether a response must be about the object its request named.
+     *
+     * @return whether, or null if these settings say nothing about it
+     */
+    public IdentifierCheck identifierCheck() {
+        return identifierCheck;
+    }
+
+    /**
+     * These settings, saying whether a response to an operation on one
+     * object must carry the <em>Unique Identifier</em> its request named
+     * ({@link IdentifierCheck#MATCH}, the default) or is not compared
+     * ({@link IdentifierCheck#OFF}). No profile sets it.
+     *
+     * @param check whether, or null to say nothing
+     * @return new settings
+     */
+    public Settings identifierCheck(IdentifierCheck check) {
+        return new Settings(tagNames, enumerationNames, maskNames, extensionNames, jsonNumbers, jsonDateTimes,
+            structureTypes, xmlNamespace, textReading, unreadableAttributes, keepUnreadAnswer, check);
     }
 
     /** A number of bytes to keep, refused if negative. */
@@ -348,7 +374,8 @@ public final class Settings {
             xmlNamespace != null ? xmlNamespace : fallback.xmlNamespace,
             textReading != null ? textReading : fallback.textReading,
             unreadableAttributes != null ? unreadableAttributes : fallback.unreadableAttributes,
-            keepUnreadAnswer != null ? keepUnreadAnswer : fallback.keepUnreadAnswer);
+            keepUnreadAnswer != null ? keepUnreadAnswer : fallback.keepUnreadAnswer,
+            identifierCheck != null ? identifierCheck : fallback.identifierCheck);
     }
 
     /** A {@code kmip_settings} that says what these do. */
@@ -366,6 +393,7 @@ public final class Settings {
         c.set(JAVA_INT, TEXT_READING, textReading == null ? 0 : textReading.number());
         c.set(JAVA_INT, UNREADABLE_ATTRIBUTES, unreadableAttributes == null ? 0 : unreadableAttributes.number());
         c.set(JAVA_LONG, KEEP_UNREAD_ANSWER, keepNumber(keepUnreadAnswer));
+        c.set(JAVA_INT, IDENTIFIER_CHECK, identifierCheck == null ? 0 : identifierCheck.number());
         return c;
     }
 
@@ -389,6 +417,7 @@ public final class Settings {
         int reading = c.get(JAVA_INT, TEXT_READING);
         int unreadable = c.get(JAVA_INT, UNREADABLE_ATTRIBUTES);
         long keep = c.get(JAVA_LONG, KEEP_UNREAD_ANSWER);
+        int identifiers = c.get(JAVA_INT, IDENTIFIER_CHECK);
         return new Settings(
             tag == 0 ? null : TagNames.of(tag),
             enumeration == 0 ? null : EnumerationNames.of(enumeration),
@@ -400,7 +429,8 @@ public final class Settings {
             namespace == 0 ? null : XmlNamespace.of(namespace),
             reading == 0 ? null : TextReading.of(reading),
             unreadable == 0 ? null : UnreadableAttributes.of(unreadable),
-            keep == 0 ? null : (int) Math.max(0, Math.min(keep, Integer.MAX_VALUE)));
+            keep == 0 ? null : (int) Math.max(0, Math.min(keep, Integer.MAX_VALUE)),
+            identifiers == 0 ? null : IdentifierCheck.of(identifiers));
     }
 
     @Override
@@ -416,13 +446,14 @@ public final class Settings {
             && xmlNamespace == that.xmlNamespace
             && textReading == that.textReading
             && unreadableAttributes == that.unreadableAttributes
-            && Objects.equals(keepUnreadAnswer, that.keepUnreadAnswer);
+            && Objects.equals(keepUnreadAnswer, that.keepUnreadAnswer)
+            && identifierCheck == that.identifierCheck;
     }
 
     @Override
     public int hashCode() {
         return Objects.hash(tagNames, enumerationNames, maskNames, extensionNames, jsonNumbers, jsonDateTimes,
-            structureTypes, xmlNamespace, textReading, unreadableAttributes, keepUnreadAnswer);
+            structureTypes, xmlNamespace, textReading, unreadableAttributes, keepUnreadAnswer, identifierCheck);
     }
 
     /** What these settings say, leaving out what they do not: {@code Settings[maskNames=NUMBER]}. */
@@ -439,6 +470,7 @@ public final class Settings {
             "xmlNamespace", xmlNamespace,
             "textReading", textReading,
             "unreadableAttributes", unreadableAttributes,
-            "keepUnreadAnswer", keepUnreadAnswer);
+            "keepUnreadAnswer", keepUnreadAnswer,
+            "identifierCheck", identifierCheck);
     }
 }

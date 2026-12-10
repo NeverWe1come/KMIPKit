@@ -142,6 +142,11 @@ func toCosmian(options kmipkit.Options) (*kmipkit.Client, error) {
 its first word. A product the library has no tables for is an error of the
 kind `StatusInvalidArgument` when the client is made.
 
+`client.AddVendor(vendor)` tells a client that is already connected. From
+then on it checks requests against that product's version and writes and
+reads the product's names in JSON and XML, as a vendor of
+`Options.Vendors` does from the start.
+
 ## Receiving
 
 Nothing is interpreted until the program asks. A vendor's attribute arrives

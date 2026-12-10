@@ -139,9 +139,10 @@ inventory, with what each profile sets, is in [profiles.md](profiles.md).
 | `.xml_namespace(XmlNamespace::...)` | `Omitted` | In XML, whether the message is in `urn:oasis:tc:kmip:xmlns`. | yes | A server requires the namespace. |
 | `.text_reading(TextReading::...)` | `Lenient` | Whether a response in JSON or XML may also use a name that differs from KMIP's only in underscores, or a short hexadecimal number. | yes | Testing that a server writes only the Profiles' forms (`Strict`). |
 | `.unreadable_attributes(UnreadableAttributes::...)` | `Fail` | What happens to a response with an attribute that is not as KMIP defines it: the response fails, or (`Keep`) is read without it and the attribute is kept as it arrived in `unread_attributes`. A raw send gives the payload whole either way ([profiles](profiles.md#what-a-raw-send-gives)). | yes | A server sends such attributes and the rest of the response is needed. |
+| `.identifier_check(IdentifierCheck::...)` | `Match` | Whether the response to an operation on one object (Get, Activate, Destroy, Encrypt...) must name the object its request named, as KMIP says: one about another object fails with `Error::IdentifierMismatch` (kind `InvalidResponse`). In a batch, a request by the *ID Placeholder* or an earlier request's index must be answered about an object an earlier request was answered with. Nothing changes on the wire. `Off` stops the comparison. No profile sets it. | yes | A server known to write identifiers in a form of its own (`Off`). |
 | `.negotiation(Negotiation::...)` | `UnreadableIsRefusal` | Whether an answer to *Discover Versions* that cannot be read is a refusal of that version (the next is tried) or ends the agreement. | no: the version is the connection's | To see the error of such an answer (`OnlyRefusals`). |
 | `.settings(Settings)` | nothing said | Any of the above, as values: for a program that reads them from its configuration. | yes | |
-| `.vendor(product)` | none, or the profile's | Which product the server is ([vendors.md](vendors.md#the-version-of-the-product)). A request that uses something the product's version lacks fails before it is sent; in JSON and XML the product's own names are read. | no | The server is a product the library has tables for and its extensions are used. |
+| `.vendor(product)` | none, or the profile's | Which product the server is ([vendors.md](vendors.md#the-version-of-the-product)). A request that uses something the product's version lacks fails before it is sent; in JSON and XML the product's own names are read. `Client::add_vendor` says it after connecting, with the same effect from then on, JSON and XML names included. | no | The server is a product the library has tables for and its extensions are used. |
 | `.extension_names(ExtensionNames::...)` | `Hexadecimal` | In JSON and XML, whether a vendor's items are written in hexadecimal or by the product's names. | yes | The product only reads its own names. |
 
 `Lenient` and `UnreadableIsRefusal` are on by default although KMIP does not
@@ -149,6 +150,11 @@ ask for them, because they only accept more than KMIP and no server that
 follows it is harmed ([decision 0022](decisions/0022-server-profiles-and-settings-precedence.md)).
 Masks were written as numbers in JSON before profiles existed: a program
 that relied on it sets `MaskNames::Number` or its server's profile.
+
+`identifier_check` is on by default because a response about another
+object is what a server that mixed up two requests sends, and the program
+would go on with the wrong key; a server that follows KMIP never trips it
+([decision 0029](decisions/0029-a-response-names-the-object-of-its-request.md)).
 
 ## What it tells
 

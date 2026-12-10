@@ -5,7 +5,9 @@ package io.github.kmipkit;
  * a tunnel, another protocol, a test double ({@code kmip_transport} in C).
  *
  * <p>The library calls it on the thread of the client's caller, one exchange
- * at a time.
+ * at a time. A client cannot open its transport again: once an exchange
+ * fails, the transport is closed and the client fails every later call with
+ * {@link ErrorKind#CONNECTION}, without sending anything.
  */
 public interface Transport {
     /**
@@ -19,6 +21,12 @@ public interface Transport {
      */
     byte[] exchange(byte[] request) throws Exception;
 
-    /** Called once, when the client is closed. By default nothing. */
+    /**
+     * Called once: when an exchange has failed (what {@link #exchange}
+     * threw, or an answer that is not KMIP), or else when the client is
+     * closed. After a failed exchange the client sends nothing more through
+     * this transport: its later calls fail with {@link ErrorKind#CONNECTION}.
+     * By default nothing.
+     */
     default void close() {}
 }

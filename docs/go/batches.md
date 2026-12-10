@@ -174,6 +174,13 @@ server to undo those already performed, where it can.
   response read, before what the connection and its profile say. A batch
   that says nothing is written as the connection says (an example
   [below](#a-batchs-own-settings)).
+- **Each response names its object.** A response to a request on one
+  object must name the object the request named, and one to a request by
+  the ID placeholder an object an earlier request of the batch was
+  answered with; otherwise `results.Err(receipt)` is an error of kind
+  `StatusInvalidResponse`. `batch.IdentifierCheck =
+  kmipkit.IdentifierCheckOff` stops the comparison for the batch
+  ([settings](settings.md#a-response-about-another-object)).
 - **The raw message.** `results.Raw(kmipkit.EncodingTTLV)` (or JSON, XML)
   is the response message as it arrived, readable even when no request
   succeeded; `results.Wipe()` erases it. `results.Len()` is how many

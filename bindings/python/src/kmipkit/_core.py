@@ -12,6 +12,7 @@ from .constants import (
     DataKind,
     EnumerationNames,
     ExtensionNames,
+    IdentifierCheck,
     IdKind,
     JsonDateTimes,
     JsonNumbers,
@@ -94,7 +95,7 @@ class DataSource:
 class Call:
     """What a request is sent with besides its own fields.
 
-    The settings (`tag_names` to `keep_unread_answer`) say how this
+    The settings (`tag_names` to `identifier_check`) say how this
     request is written and read where servers differ, before what the
     connection says (its `Options` and their `profile`): each is the field
     of `Options` of the same name, with the same values; 0 says nothing,
@@ -138,6 +139,9 @@ class Call:
             keeps), positive keeps up to that many (never more than
             `UnreadAnswer.MAX`, 1 MiB). The answer can hold secrets (keys,
             passwords): for diagnosing a server only.
+        identifier_check: `IdentifierCheck`: whether the response must be
+            about the object the request named (`MATCH`, the default) or
+            is not compared (`OFF`).
     """
 
     asynchronous: int = 0
@@ -154,6 +158,7 @@ class Call:
     text_reading: int = 0
     unreadable_attributes: int = 0
     keep_unread_answer: int = 0
+    identifier_check: int = 0
 
     def with_settings(self, settings: Settings) -> Call:
         """A copy of this call with what `settings` says over its own
@@ -175,6 +180,7 @@ CALL_SETTINGS = (
     "text_reading",
     "unreadable_attributes",
     "keep_unread_answer",
+    "identifier_check",
 )
 
 #: The constants of each setting: what a value read from the library becomes.
@@ -190,6 +196,7 @@ SETTING_TYPES: dict[str, type[Any]] = {
     "xml_namespace": XmlNamespace,
     "text_reading": TextReading,
     "unreadable_attributes": UnreadableAttributes,
+    "identifier_check": IdentifierCheck,
 }
 
 
@@ -205,8 +212,8 @@ class Settings:
     call, then the connection, then its profile, then the standard:
     docs/profiles.md in the repository). `negotiation` is not here: the
     version is agreed once, when the connection opens (`Options.negotiation`).
-    No profile sets `keep_unread_answer`: it is for diagnosing, not a
-    property of a server.
+    No profile sets `keep_unread_answer` (it is for diagnosing, not a
+    property of a server) or `identifier_check`.
 
         numbers = Settings(mask_names=MaskNames.NUMBER)
         options = options.with_settings(numbers)
@@ -225,6 +232,7 @@ class Settings:
         keep_unread_answer: The most bytes of an answer that cannot be read
             kept in the error (`KmipError.unread_answer`); negative: none
             (read back as -1). Off by default; it can hold secrets.
+        identifier_check: `IdentifierCheck`.
     """
 
     tag_names: int = 0
@@ -238,6 +246,7 @@ class Settings:
     text_reading: int = 0
     unreadable_attributes: int = 0
     keep_unread_answer: int = 0
+    identifier_check: int = 0
 
     def or_(self, fallback: Settings) -> Settings:
         """These settings, and those of `fallback` for what these do not

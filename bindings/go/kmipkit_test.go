@@ -732,6 +732,40 @@ func TestTransportAndHandler(t *testing.T) {
 	server.Close()
 }
 
+// failingOnce is a loopBack whose first exchange fails, and which counts
+// its exchanges.
+type failingOnce struct {
+	loopBack
+	exchanges int
+}
+
+func (f *failingOnce) Exchange(request []byte) ([]byte, error) {
+	f.exchanges++
+	if f.exchanges == 1 {
+		return nil, errors.New("the wire broke")
+	}
+	return f.loopBack.Exchange(request)
+}
+
+// Once an exchange has failed, the transport is closed then, and every
+// later call fails without reaching it.
+func TestATransportThatFailedIsClosed(t *testing.T) {
+	r := &received{}
+	transport := &failingOnce{loopBack: loopBack{handler: r.handler()}}
+	client, err := kmipkit.ClientOver(transport, kmipkit.Version21)
+	if err != nil {
+		t.Fatalf("client over: %v", err)
+	}
+	_, err = client.Query(ctx, &kmipkit.QueryRequest{})
+	expect(t, err != nil && strings.Contains(err.Error(), "the wire broke"), fmt.Sprint("the first: ", err))
+	expect(t, transport.closed == 1, "closed when the exchange failed")
+	_, err = client.Query(ctx, &kmipkit.QueryRequest{})
+	expect(t, errors.Is(err, kmipkit.StatusConnection), fmt.Sprint("the next: ", err))
+	expect(t, transport.exchanges == 1, "the next reached the transport")
+	client.Close()
+	expect(t, transport.closed == 1, "closed twice")
+}
+
 type failingTransport struct{}
 
 func (failingTransport) Exchange([]byte) ([]byte, error) { return nil, errors.New("no wire") }

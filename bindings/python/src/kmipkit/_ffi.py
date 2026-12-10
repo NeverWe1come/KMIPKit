@@ -301,6 +301,8 @@ class kmip_options(Structure):
         ("profile_version", c_char_p),
         ("keep_unread_answer", c_int64),
         ("connect_retry", POINTER(kmip_retry)),
+        ("exchange_timeout_ms", c_int64),
+        ("identifier_check", c_uint32),
     ]
 
 
@@ -318,6 +320,7 @@ class kmip_settings(Structure):
         ("text_reading", c_uint32),
         ("unreadable_attributes", c_uint32),
         ("keep_unread_answer", c_int64),
+        ("identifier_check", c_uint32),
     ]
 
 
@@ -363,6 +366,7 @@ class kmip_call(Structure):
         ("text_reading", c_uint32),
         ("unreadable_attributes", c_uint32),
         ("keep_unread_answer", c_int64),
+        ("identifier_check", c_uint32),
     ]
 
 kmip_completion = CFUNCTYPE(None, c_void_p, c_uint32, c_void_p, c_void_p)
@@ -2179,6 +2183,8 @@ KMIP_TEXT_READING_STRICT = 0x2
 KMIP_NEGOTIATION_UNREADABLE_IS_REFUSAL = 0x1
 KMIP_NEGOTIATION_ONLY_REFUSALS = 0x2
 KMIP_UNREAD_ANSWER_MAX = 0x100000
+KMIP_IDENTIFIER_CHECK_MATCH = 0x1
+KMIP_IDENTIFIER_CHECK_OFF = 0x2
 KMIP_UNREADABLE_ATTRIBUTES_FAIL = 0x1
 KMIP_UNREADABLE_ATTRIBUTES_KEEP = 0x2
 KMIP_CONNECTION_PERSISTENT = 0x1

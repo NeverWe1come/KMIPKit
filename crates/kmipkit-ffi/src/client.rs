@@ -7,10 +7,12 @@ use std::ptr;
 use std::sync::OnceLock;
 use std::time::Duration;
 
+use zeroize::Zeroizing;
+
 use kmipkit::client::{
-    ClientBuilder, Connection, EnumerationNames, Event, ExtensionNames, JsonDateTimes, JsonNumbers,
-    MaskNames, Negotiation, Pool, PooledClient, Retry, Settings, StructureTypes, TagNames,
-    TextReading, UnreadableAttributes, XmlNamespace,
+    ClientBuilder, Connection, EnumerationNames, Event, ExtensionNames, IdentifierCheck,
+    JsonDateTimes, JsonNumbers, MaskNames, Negotiation, Pool, PooledClient, Retry, Settings,
+    StructureTypes, TagNames, TextReading, UnreadableAttributes, XmlNamespace,
 };
 use kmipkit::profiles;
 use kmipkit::protocol::credential::Credential;
@@ -23,7 +25,7 @@ use kmipkit::{Client, Secret, Version};
 
 use crate::item::{self, kmip_item};
 use crate::memory::{self, kmip_bytes, kmip_list};
-use crate::status::{Failure, guard, kmip_error, kmip_status};
+use crate::status::{Failure, guard, guard_value, guard_void, kmip_error, kmip_status};
 
 /// A connection to a server (or one lent by a pool). Used by one thread at
 /// a time.
@@ -270,6 +272,16 @@ pub struct kmip_options {
     /// pool's clients connect the same way. `retry` covers the requests of
     /// a client that is connected.
     pub connect_retry: *const kmip_retry,
+    /// The longest a whole exchange may take, in milliseconds: writing a
+    /// request and reading its whole response. 0, the default, or
+    /// negative: no bound beyond `timeout_ms` for each read and write,
+    /// which a server that answers a few bytes at a time can stretch. When
+    /// it passes, the call fails with `KMIP_STATUS_TIMEOUT`, and is sent
+    /// again as `retry` says.
+    pub exchange_timeout_ms: i64,
+    /// `KMIP_IDENTIFIER_CHECK_*`: whether a response must be about the
+    /// object its request named. 0: what the profile says, or it must.
+    pub identifier_check: u32,
 }
 
 /// KMIP 2.0.
@@ -343,6 +355,16 @@ pub const KMIP_NEGOTIATION_ONLY_REFUSALS: u32 = 2;
 /// (`keep_unread_answer` of `kmip_options`, `kmip_call`, `kmip_settings`):
 /// 1 MiB. A larger number keeps this many.
 pub const KMIP_UNREAD_ANSWER_MAX: u32 = 1048576;
+
+/// A response about another object than the one its request named (its
+/// *Unique Identifier* is not the request's) fails with
+/// `KMIP_STATUS_INVALID_RESPONSE` (the default): what KMIP says the
+/// responses to Get, Activate, Revoke, Destroy, Encrypt, Decrypt, Sign and
+/// the other operations on one object are. Nothing changes on the wire.
+pub const KMIP_IDENTIFIER_CHECK_MATCH: u32 = 1;
+/// The identifier of a response is not compared, for a server known to
+/// write identifiers in a form of its own.
+pub const KMIP_IDENTIFIER_CHECK_OFF: u32 = 2;
 
 /// A response with an attribute the library cannot read is an error (the
 /// default).
@@ -562,6 +584,7 @@ pub(crate) struct SettingNumbers {
     pub(crate) text_reading: u32,
     pub(crate) unreadable_attributes: u32,
     pub(crate) keep_unread_answer: i64,
+    pub(crate) identifier_check: u32,
 }
 
 /// `keep_unread_answer` of a structure of the ABI: 0 says nothing, a
@@ -650,6 +673,12 @@ impl SettingNumbers {
             [UnreadableAttributes::Fail, UnreadableAttributes::Keep],
         )?;
         settings.keep_unread_answer = keep_unread_answer(self.keep_unread_answer);
+        settings.identifier_check = choice(
+            self.identifier_check,
+            "identifier_check",
+            "KMIP_IDENTIFIER_CHECK",
+            [IdentifierCheck::Match, IdentifierCheck::Off],
+        )?;
         Ok(settings)
     }
 }
@@ -734,6 +763,8 @@ pub struct kmip_settings {
     /// The most bytes of an answer that cannot be read kept in the error
     /// (`kmip_error_unread_answer`); negative: none. It can hold secrets.
     pub keep_unread_answer: i64,
+    /// `KMIP_IDENTIFIER_CHECK_*`.
+    pub identifier_check: u32,
 }
 
 impl kmip_settings {
@@ -750,6 +781,7 @@ impl kmip_settings {
             text_reading: self.text_reading,
             unreadable_attributes: self.unreadable_attributes,
             keep_unread_answer: self.keep_unread_answer,
+            identifier_check: self.identifier_check,
         }
     }
 
@@ -779,6 +811,7 @@ impl kmip_settings {
                 UnreadableAttributes::Fail,
             ),
             keep_unread_answer: keep_unread_answer_number(settings.keep_unread_answer),
+            identifier_check: number(settings.identifier_check, IdentifierCheck::Match),
         }
     }
 }
@@ -937,14 +970,16 @@ fn all_profiles() -> &'static [kmip_profile] {
 /// prepared for.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_profile_count() -> usize {
-    all_profiles().len()
+    guard_value(0, || all_profiles().len())
 }
 
 /// The profile at `index` (from 0 to `kmip_profile_count() - 1`), or null
 /// beyond. For a program that lists them, or shows what each sets and why.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_profile_at(index: usize) -> *const kmip_profile {
-    all_profiles().get(index).map_or(ptr::null(), ptr::from_ref)
+    guard_value(std::ptr::null(), || {
+        all_profiles().get(index).map_or(ptr::null(), ptr::from_ref)
+    })
 }
 
 /// The profile of `product` (`"Cosmian KMS"`, in any case, or the name of
@@ -985,8 +1020,10 @@ fn known<'a>(profile: *const kmip_profile) -> Option<&'a kmip_profile> {
 /// `profile` is null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_profile_product(profile: *const kmip_profile) -> *const c_char {
-    known(profile).map_or(ptr::null(), |p| {
-        memory::static_text(p.profile.product_name())
+    guard_value(std::ptr::null(), || {
+        known(profile).map_or(ptr::null(), |p| {
+            memory::static_text(p.profile.product_name())
+        })
     })
 }
 
@@ -994,17 +1031,21 @@ pub unsafe extern "C" fn kmip_profile_product(profile: *const kmip_profile) -> *
 /// also accepts: `"cosmian_kms"`. Null if `profile` is null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_profile_name(profile: *const kmip_profile) -> *const c_char {
-    known(profile).map_or(ptr::null(), |p| {
-        let product = p.profile.product_name();
-        let table = profiles::ALL.iter().find(|table| table.product == product);
-        table.map_or(ptr::null(), |table| memory::static_text(table.name))
+    guard_value(std::ptr::null(), || {
+        known(profile).map_or(ptr::null(), |p| {
+            let product = p.profile.product_name();
+            let table = profiles::ALL.iter().find(|table| table.product == product);
+            table.map_or(ptr::null(), |table| memory::static_text(table.name))
+        })
     })
 }
 
 /// The version of the product: `"5.30.0"`. Null if `profile` is null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_profile_version(profile: *const kmip_profile) -> *const c_char {
-    known(profile).map_or(ptr::null(), |p| p.version.as_ptr())
+    guard_value(std::ptr::null(), || {
+        known(profile).map_or(ptr::null(), |p| p.version.as_ptr())
+    })
 }
 
 /// The product whose extensions a connection with this profile is told, as
@@ -1013,17 +1054,19 @@ pub unsafe extern "C" fn kmip_profile_version(profile: *const kmip_profile) -> *
 /// `profile` is null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_profile_vendor(profile: *const kmip_profile) -> *const c_char {
-    known(profile)
-        .and_then(|p| p.profile.product())
-        .map_or(ptr::null(), |product| {
-            memory::static_text(product.vendor.product)
-        })
+    guard_value(std::ptr::null(), || {
+        known(profile)
+            .and_then(|p| p.profile.product())
+            .map_or(ptr::null(), |product| {
+                memory::static_text(product.vendor.product)
+            })
+    })
 }
 
 /// How many settings the profile sets; 0 if `profile` is null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_profile_entry_count(profile: *const kmip_profile) -> usize {
-    known(profile).map_or(0, |p| p.entries.len())
+    guard_value(0, || known(profile).map_or(0, |p| p.entries.len()))
 }
 
 /// The setting at `index` (from 0 to `kmip_profile_entry_count - 1`), with
@@ -1034,9 +1077,11 @@ pub unsafe extern "C" fn kmip_profile_entry_at(
     profile: *const kmip_profile,
     index: usize,
 ) -> *const kmip_profile_entry {
-    known(profile)
-        .and_then(|p| p.entries.get(index))
-        .map_or(ptr::null(), ptr::from_ref)
+    guard_value(std::ptr::null(), || {
+        known(profile)
+            .and_then(|p| p.entries.get(index))
+            .map_or(ptr::null(), ptr::from_ref)
+    })
 }
 
 /// Fills `settings` (from `KMIP_SETTINGS_INIT`) with what the profile sets:
@@ -1058,15 +1103,16 @@ pub unsafe extern "C" fn kmip_profile_settings(
 /// (`KMIP_NEGOTIATION_*`); 0 if it says nothing, or if `profile` is null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_profile_negotiation(profile: *const kmip_profile) -> u32 {
-    known(profile).and_then(|p| p.profile.negotiation()).map_or(
-        0,
-        |negotiation| match negotiation {
-            Negotiation::UnreadableIsRefusal => KMIP_NEGOTIATION_UNREADABLE_IS_REFUSAL,
-            Negotiation::OnlyRefusals => KMIP_NEGOTIATION_ONLY_REFUSALS,
-            // A choice of a later library that this header has no number for.
-            _ => 0,
-        },
-    )
+    guard_value(0, || {
+        known(profile)
+            .and_then(|p| p.profile.negotiation())
+            .map_or(0, |negotiation| match negotiation {
+                Negotiation::UnreadableIsRefusal => KMIP_NEGOTIATION_UNREADABLE_IS_REFUSAL,
+                Negotiation::OnlyRefusals => KMIP_NEGOTIATION_ONLY_REFUSALS,
+                // A choice of a later library that this header has no number for.
+                _ => 0,
+            })
+    })
 }
 
 /// The builder the options describe.
@@ -1081,6 +1127,8 @@ pub(crate) unsafe fn builder(options: *const kmip_options) -> Result<ClientBuild
     let text = |pointer| unsafe { memory::text(pointer) };
     // SAFETY: every bytes of the options is null or that many bytes.
     let bytes = |bytes: kmip_bytes| unsafe { bytes.read() };
+    // SAFETY: the same; a key is erased when dropped, on every path.
+    let secret = |bytes: kmip_bytes| unsafe { bytes.secret() };
     let named = |name: &str, failure: Failure| failure.at(name);
 
     let host = text(options.host)
@@ -1103,14 +1151,16 @@ pub(crate) unsafe fn builder(options: *const kmip_options) -> Result<ClientBuild
             ));
         }
     }
-    match (bytes(options.certificate_pem), bytes(options.key_pem)) {
-        (Some(certificate), Some(key)) => tls = tls.identity_pem(certificate, key),
+    match (bytes(options.certificate_pem), secret(options.key_pem)) {
+        (Some(certificate), Some(mut key)) => {
+            tls = tls.identity_pem(certificate, std::mem::take(&mut *key));
+        }
         (None, None) => {}
         _ => return Err(Failure::argument("certificate_pem and key_pem go together")),
     }
-    if let Some(archive) = bytes(options.pkcs12) {
+    if let Some(mut archive) = secret(options.pkcs12) {
         let password = text(options.pkcs12_password)?.unwrap_or_default();
-        tls = tls.identity_pkcs12(archive, password);
+        tls = tls.identity_pkcs12(std::mem::take(&mut *archive), password);
     }
     if let Some(passphrase) = text(options.key_passphrase)? {
         tls = tls.key_passphrase(passphrase);
@@ -1164,6 +1214,10 @@ pub(crate) unsafe fn builder(options: *const kmip_options) -> Result<ClientBuild
     if let Some(timeout) = wait(options.connect_timeout_ms) {
         builder = builder.connect_timeout(timeout);
     }
+    // 0 says nothing, which is no bound: the same as negative.
+    if let Some(timeout) = wait(options.exchange_timeout_ms) {
+        builder = builder.exchange_timeout(timeout);
+    }
     if options.max_message_size != 0 || options.max_depth != 0 {
         let mut limits = Limits::default();
         if options.max_message_size != 0 {
@@ -1211,6 +1265,7 @@ pub(crate) unsafe fn builder(options: *const kmip_options) -> Result<ClientBuild
         text_reading: options.text_reading,
         unreadable_attributes: options.unreadable_attributes,
         keep_unread_answer: options.keep_unread_answer,
+        identifier_check: options.identifier_check,
     };
     builder = builder.settings(numbers.settings()?);
     if let Some(negotiation) = choice(
@@ -1289,18 +1344,22 @@ pub unsafe extern "C" fn kmip_connect(
 /// called after this returns.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_client_free(client: *mut kmip_client) {
-    if !client.is_null() {
-        // SAFETY: a client this library returned, freed once (kmipkit.h).
-        drop(unsafe { Box::from_raw(client) });
-    }
+    guard_void(|| {
+        if !client.is_null() {
+            // SAFETY: a client this library returned, freed once (kmipkit.h).
+            drop(unsafe { Box::from_raw(client) });
+        }
+    })
 }
 
 /// The version of KMIP the client speaks (`KMIP_VERSION_*`); 0 if `client`
 /// is null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_client_version(client: *mut kmip_client) -> u32 {
-    // SAFETY: the caller's promise (kmipkit.h).
-    unsafe { kmip_client::of(client) }.map_or(0, |client| version_number(client.version()))
+    guard_value(0, || {
+        // SAFETY: the caller's promise (kmipkit.h).
+        unsafe { kmip_client::of(client) }.map_or(0, |client| version_number(client.version()))
+    })
 }
 
 /// Adds a credential sent with every request from now on: a *Credential*
@@ -1321,7 +1380,11 @@ pub unsafe extern "C" fn kmip_client_add_credential(
     })
 }
 
-/// Tells the client one more product the server is.
+/// Tells the client one more product the server is, so that a request
+/// using something its version does not have fails without being sent.
+/// It also gives the names the product uses in JSON and XML: from now on
+/// every exchange writes and reads them so, as a vendor of `kmip_options`
+/// does from the start.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_client_add_vendor(
     client: *mut kmip_client,
@@ -1502,55 +1565,64 @@ pub unsafe extern "C" fn kmip_pool_try_get(
 /// How many connections the pool may have.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_pool_size(pool_pointer: *const kmip_pool) -> usize {
-    pool(pool_pointer).map_or(0, Pool::size)
+    guard_value(0, || pool(pool_pointer).map_or(0, Pool::size))
 }
 
 /// How many connections are open and not in use.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_pool_idle(pool_pointer: *const kmip_pool) -> usize {
-    pool(pool_pointer).map_or(0, Pool::idle)
+    guard_value(0, || pool(pool_pointer).map_or(0, Pool::idle))
 }
 
 /// Closes the pool. The clients it lent are to be freed first. Null is
 /// accepted.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_pool_free(pool: *mut kmip_pool) {
-    if !pool.is_null() {
-        // SAFETY: a pool this library returned, freed once (kmipkit.h).
-        drop(unsafe { Box::from_raw(pool) });
-    }
+    guard_void(|| {
+        if !pool.is_null() {
+            // SAFETY: a pool this library returned, freed once (kmipkit.h).
+            drop(unsafe { Box::from_raw(pool) });
+        }
+    })
 }
 
 // --- A transport of the caller ----------------------------------------------------
 
-/// Where a transport of the caller leaves the answer to a request.
+/// Where a transport of the caller leaves the answer to a request. The
+/// answer can carry a key: a copy given and then replaced, or left over
+/// after a failure, is erased.
 #[derive(Debug, Default)]
 pub struct kmip_reply {
-    message: Option<Vec<u8>>,
+    message: Option<Zeroizing<Vec<u8>>>,
     failure: Option<String>,
 }
 
 /// Gives the answer: one whole response message, in TTLV.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_reply_set(reply: *mut kmip_reply, data: *const u8, len: usize) {
-    // SAFETY: the reply given to the function of the transport; bytes of
-    // the caller (kmipkit.h).
-    if let (Some(reply), Some(message)) = (unsafe { reply.as_mut() }, unsafe {
-        (kmip_bytes { data, len }).read()
-    }) {
-        reply.message = Some(message);
-    }
+    guard_void(|| {
+        // SAFETY: the reply given to the function of the transport; bytes of
+        // the caller (kmipkit.h).
+        if let (Some(reply), Some(message)) = (unsafe { reply.as_mut() }, unsafe {
+            (kmip_bytes { data, len }).secret()
+        }) {
+            // An answer given before is erased as it is replaced.
+            reply.message = Some(message);
+        }
+    })
 }
 
 /// Says why there is no answer.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_reply_fail(reply: *mut kmip_reply, message: *const c_char) {
-    // SAFETY: the reply given to the function of the transport; C text.
-    if let (Some(reply), Ok(Some(message))) =
-        (unsafe { reply.as_mut() }, unsafe { memory::text(message) })
-    {
-        reply.failure = Some(message);
-    }
+    guard_void(|| {
+        // SAFETY: the reply given to the function of the transport; C text.
+        if let (Some(reply), Ok(Some(message))) =
+            (unsafe { reply.as_mut() }, unsafe { memory::text(message) })
+        {
+            reply.failure = Some(message);
+        }
+    })
 }
 
 /// A way of the caller's own to carry messages (a tunnel, a test double...).
@@ -1566,10 +1638,13 @@ pub struct kmip_transport {
     /// with `kmip_reply_set`, or the reason there is none with
     /// `kmip_reply_fail`.
     pub exchange: Option<unsafe extern "C" fn(*mut c_void, *const u8, usize, *mut kmip_reply)>,
-    /// Called once: when the client is freed, or by `kmip_client_over`
-    /// itself when it fails after taking the transport (agreeing on the
-    /// version, for one). Not called when this structure is refused (a
-    /// `size` not set, no `exchange`). May be null.
+    /// Called once: when the client is freed; when an exchange fails (the
+    /// function said `kmip_reply_fail`, or gave no answer, or one that is
+    /// not KMIP), since a late answer must not be read as the answer to the
+    /// next request; or by `kmip_client_over` itself when it fails after
+    /// taking the transport (agreeing on the version, for one). Not called
+    /// when this structure is refused (a `size` not set, no `exchange`).
+    /// May be null.
     pub close: Option<unsafe extern "C" fn(*mut c_void)>,
 }
 
@@ -1592,7 +1667,8 @@ impl Transport for Foreign {
             unsafe { exchange(self.0.user, request.as_ptr(), request.len(), &mut reply) };
         }
         match (reply.message, reply.failure) {
-            (Some(message), None) => Ok(message),
+            // Moved out without a copy; the client erases it once read.
+            (Some(mut message), None) => Ok(std::mem::take(&mut *message)),
             (_, failure) => Err(transport::Error::Io(io::Error::other(
                 failure.unwrap_or_else(|| "the transport gave no response".into()),
             ))),
@@ -1611,6 +1687,11 @@ impl Drop for Foreign {
 
 /// A client over a transport of the caller. `version` is the version of
 /// KMIP to speak (`KMIP_VERSION_*`), or 0 to ask the server which.
+///
+/// The client cannot open the transport again, and repeats nothing: once
+/// an exchange has failed and the transport is closed (its `close`), every
+/// later call fails with `KMIP_STATUS_CONNECTION` without sending
+/// anything. Make a new client over a new transport then.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_client_over(
     transport: *const kmip_transport,
@@ -1661,22 +1742,26 @@ pub(crate) fn vendor(product_name: *const c_char) -> Option<&'static Vendor> {
 /// what `kmip_vendor.product` accepts.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_vendor_product(name: *const c_char) -> *const c_char {
-    vendor(name).map_or(ptr::null(), |vendor| memory::static_text(vendor.product))
+    guard_value(std::ptr::null(), || {
+        vendor(name).map_or(ptr::null(), |vendor| memory::static_text(vendor.product))
+    })
 }
 
 /// How many products the library has the extensions of.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_vendor_product_count() -> usize {
-    vendors::ALL.len()
+    guard_value(0, || vendors::ALL.len())
 }
 
 /// The full name of the product at `index` (from 0 to
 /// `kmip_vendor_product_count() - 1`), or null beyond.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_vendor_product_at(index: usize) -> *const c_char {
-    vendors::ALL
-        .get(index)
-        .map_or(ptr::null(), |vendor| memory::static_text(vendor.product))
+    guard_value(std::ptr::null(), || {
+        vendors::ALL
+            .get(index)
+            .map_or(ptr::null(), |vendor| memory::static_text(vendor.product))
+    })
 }
 
 /// The number of a tag of a vendor from the name of its product and the
@@ -1685,13 +1770,15 @@ pub unsafe extern "C" fn kmip_vendor_product_at(index: usize) -> *const c_char {
 /// product or the name is not known.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_vendor_tag(product: *const c_char, name: *const c_char) -> u32 {
-    // SAFETY: C text (kmipkit.h).
-    let Ok(Some(name)) = (unsafe { memory::text(name) }) else {
-        return 0;
-    };
-    vendor(product)
-        .and_then(|vendor| vendor.tag_named(&name))
-        .map_or(0, |entry| entry.value)
+    guard_value(0, || {
+        // SAFETY: C text (kmipkit.h).
+        let Ok(Some(name)) = (unsafe { memory::text(name) }) else {
+            return 0;
+        };
+        vendor(product)
+            .and_then(|vendor| vendor.tag_named(&name))
+            .map_or(0, |entry| entry.value)
+    })
 }
 
 /// The number of a value a vendor adds to the enumeration of the standard
@@ -1702,13 +1789,16 @@ pub unsafe extern "C" fn kmip_vendor_value(
     tag: u32,
     name: *const c_char,
 ) -> u32 {
-    // SAFETY: C text (kmipkit.h).
-    let (Ok(Some(name)), Some(tag)) = (unsafe { memory::text(name) }, Tag::from_value(tag)) else {
-        return 0;
-    };
-    vendor(product)
-        .and_then(|vendor| vendor.value_named(tag, &name))
-        .map_or(0, |entry| entry.value)
+    guard_value(0, || {
+        // SAFETY: C text (kmipkit.h).
+        let (Ok(Some(name)), Some(tag)) = (unsafe { memory::text(name) }, Tag::from_value(tag))
+        else {
+            return 0;
+        };
+        vendor(product)
+            .and_then(|vendor| vendor.value_named(tag, &name))
+            .map_or(0, |entry| entry.value)
+    })
 }
 
 #[cfg(test)]

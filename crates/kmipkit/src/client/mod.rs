@@ -57,6 +57,7 @@ pub(crate) mod aio;
 mod batch;
 mod calls;
 mod core;
+mod identifiers;
 mod kind;
 mod pool;
 mod settings;
@@ -67,8 +68,8 @@ pub use calls::{Call, Retire};
 pub use kind::ErrorKind;
 pub use pool::{Pool, PooledClient};
 pub use settings::{
-    CallOptions, EnumerationNames, ExtensionNames, JsonDateTimes, JsonNumbers, MaskNames,
-    Negotiation, Settings, StructureTypes, TagNames, TextReading, UnreadableAttributes,
+    CallOptions, EnumerationNames, ExtensionNames, IdentifierCheck, JsonDateTimes, JsonNumbers,
+    MaskNames, Negotiation, Settings, StructureTypes, TagNames, TextReading, UnreadableAttributes,
     XmlNamespace,
 };
 pub use trace::Event;
@@ -207,6 +208,19 @@ pub enum Error {
     },
     /// The response is valid KMIP but is not an answer to the request.
     UnexpectedResponse(String),
+    /// The response is about another object than the one its request
+    /// named: its *Unique Identifier* is not the request's
+    /// ([`IdentifierCheck`]). The server may have done what was asked, to
+    /// either object. Its kind is [`ErrorKind::InvalidResponse`].
+    IdentifierMismatch {
+        /// The identifier the request named, or, for a request of a batch
+        /// that named its object by the *ID Placeholder*, the identifiers
+        /// the earlier requests of the batch were answered with, separated
+        /// by `, `.
+        requested: String,
+        /// The identifier the response carries.
+        answered: String,
+    },
     /// The server accepted the request and is performing it asynchronously:
     /// ask for the result later with [`Client::poll`] and this *Asynchronous
     /// Correlation Value*.
@@ -280,6 +294,14 @@ impl fmt::Display for Error {
                 Ok(())
             }
             Error::UnexpectedResponse(what) => write!(f, "unexpected response: {what}"),
+            Error::IdentifierMismatch {
+                requested,
+                answered,
+            } => write!(
+                f,
+                "the response is about the object `{answered}`, not the one the request named \
+                 (`{requested}`)"
+            ),
             Error::Pending(_) => write!(f, "the server is performing the request asynchronously"),
             Error::NotPerformed => {
                 write!(
@@ -383,6 +405,14 @@ impl Error {
             Error::NotInProduct { .. } => {
                 "the client was told the product and version of the server \
                  (`ClientBuilder::vendor`); if the server is newer, say so there."
+            }
+            Error::IdentifierMismatch { .. } => {
+                "KMIP says the response names the object its request named, and this one names \
+                 another: the server may have mixed up two requests, and may have done what was \
+                 asked to either object. Check that object before going on. For a server known \
+                 to write identifiers in a form of its own, \
+                 `.identifier_check(IdentifierCheck::Off)` stops the comparison, for one call \
+                 or for the connection."
             }
             Error::Encode(_) | Error::UnexpectedResponse(_) | Error::NotPerformed => return None,
         };
@@ -1028,6 +1058,7 @@ impl std::error::Error for Error {
             Error::DecodeText { error, .. } => Some(error),
             Error::Server { .. }
             | Error::UnexpectedResponse(_)
+            | Error::IdentifierMismatch { .. }
             | Error::Pending(_)
             | Error::NotPerformed
             | Error::NotInProduct { .. }
@@ -1401,7 +1432,8 @@ impl Client {
     ) -> Result<Ttlv, Error> {
         let message = self.core.message(request, true, options)?;
         let (response, _raw) = self.round_trip(&message, &options.settings)?;
-        self.core.payload::<O>(&response)
+        self.core
+            .payload::<O>(&message, &response, &options.settings)
     }
 
     /// Checks a request built by hand without sending it: what
@@ -1447,7 +1479,8 @@ impl Client {
     ) -> Result<O::Response, Error> {
         let message = self.core.message(request, authenticated, options)?;
         let (response, raw) = self.round_trip(&message, &options.settings)?;
-        self.core.answer::<O>(&response, &raw, &options.settings)
+        self.core
+            .answer::<O>(&message, &response, &raw, &options.settings)
     }
 
     /// Sends a message and returns the server's, whatever it says, read and

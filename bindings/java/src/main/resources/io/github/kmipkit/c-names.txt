@@ -298,6 +298,8 @@ KMIP_HASHING_ALGORITHM_SHA_512_224	HashingAlgorithm.SHA_512_224
 KMIP_HASHING_ALGORITHM_SHA_512_256	HashingAlgorithm.SHA_512_256
 KMIP_HASHING_ALGORITHM_TIGER	HashingAlgorithm.TIGER
 KMIP_HASHING_ALGORITHM_WHIRLPOOL	HashingAlgorithm.WHIRLPOOL
+KMIP_IDENTIFIER_CHECK_MATCH	IdentifierCheck.MATCH
+KMIP_IDENTIFIER_CHECK_OFF	IdentifierCheck.OFF
 KMIP_ID_INDEX	IdKind.INDEX
 KMIP_ID_NAME	IdKind.NAME
 KMIP_ID_PLACEHOLDER	IdKind.PLACEHOLDER
@@ -1311,10 +1313,12 @@ derivation_method	DeriveKeyRequest.derivationMethod
 derivation_parameters	DeriveKeyRequest.derivationParameters
 digested_data	digestedData
 enumeration_names	ClientOptions.enumerationNames
+exchange_timeout_ms	ClientOptions.exchangeTimeout
 extension_information	QueryResponse.extensionInformation()
 extension_names	ClientOptions.extensionNames
 final_indicator	finalIndicator
 https_path	ClientOptions.httpsPath
+identifier_check	ClientOptions.identifierCheck
 init_indicator	initIndicator
 input_parameters	Pkcs11Request.inputParameters
 insecure_skip_verification	ClientOptions.insecureSkipVerification
@@ -1576,6 +1580,7 @@ kmip_call.asynchronous	Call.asynchronous
 kmip_call.enumeration_names	Call.enumerationNames
 kmip_call.extension_names	Call.extensionNames
 kmip_call.extensions	Call.extension
+kmip_call.identifier_check	Call.identifierCheck
 kmip_call.json_date_times	Call.jsonDateTimes
 kmip_call.json_numbers	Call.jsonNumbers
 kmip_call.keep_unread_answer	Call.keepUnreadAnswer
@@ -1844,10 +1849,12 @@ kmip_options.connect_timeout_ms	ClientOptions.connectTimeout
 kmip_options.connection	ClientOptions.connection
 kmip_options.encoding	ClientOptions.encoding
 kmip_options.enumeration_names	ClientOptions.enumerationNames
+kmip_options.exchange_timeout_ms	ClientOptions.exchangeTimeout
 kmip_options.extension_names	ClientOptions.extensionNames
 kmip_options.host	ClientOptions.host
 kmip_options.https	ClientOptions.https
 kmip_options.https_path	ClientOptions.httpsPath
+kmip_options.identifier_check	ClientOptions.identifierCheck
 kmip_options.insecure_skip_verification	ClientOptions.insecureSkipVerification
 kmip_options.json_date_times	ClientOptions.jsonDateTimes
 kmip_options.json_numbers	ClientOptions.jsonNumbers
@@ -1963,6 +1970,7 @@ kmip_set_endpoint_role_response	SetEndpointRoleResponse
 kmip_settings	Settings
 kmip_settings.enumeration_names	Settings.enumerationNames
 kmip_settings.extension_names	Settings.extensionNames
+kmip_settings.identifier_check	Settings.identifierCheck
 kmip_settings.json_date_times	Settings.jsonDateTimes
 kmip_settings.json_numbers	Settings.jsonNumbers
 kmip_settings.keep_unread_answer	Settings.keepUnreadAnswer

@@ -171,6 +171,42 @@ pub enum UnreadableAttributes {
     Keep,
 }
 
+/// Whether a response must be about the object its request named.
+///
+/// KMIP says that the response to a request that names an object by its
+/// *Unique Identifier* (*Get*, *Get Attributes*, *Activate*, *Revoke*,
+/// *Destroy*, *Encrypt*, *Decrypt*, *Sign* and the rest that act on one
+/// object) carries that same identifier back. A message of one request has
+/// nothing else that ties its response to it, so the client compares the
+/// two: a response about another object is not the answer to this request
+/// (a server that mixed up two requests, a late answer to another one).
+///
+/// Only those operations are compared; the ones whose response names a new
+/// object (*Create*, *Register*, *Re-key*, *Certify*, *Derive Key*,
+/// *Import*...) are not. In a [`Batch`](super::Batch), a request that names
+/// its object by the *ID Placeholder* (no identifier, or a *Unique
+/// Identifier* enumeration or index) must be answered with an identifier an
+/// earlier request of the same batch was answered with. Nothing changes on
+/// the wire: the check only reads the response.
+///
+/// Specification: the *Response Payload* of each operation, and the *ID
+/// Placeholder* at the start of *Client-to-Server Operations* (KMIP 2.0,
+/// 2.1 and 3.0).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+#[non_exhaustive]
+pub enum IdentifierCheck {
+    /// A response that names another object fails with
+    /// [`Error::IdentifierMismatch`], whose kind is
+    /// [`ErrorKind::InvalidResponse`](super::ErrorKind::InvalidResponse):
+    /// what KMIP says a response is.
+    #[default]
+    Match,
+    /// The identifier of the response is not compared, for a server known
+    /// to answer in a form of its own (another spelling of the same
+    /// identifier, a name instead of it).
+    Off,
+}
+
 /// What the agreement on the KMIP version (*Discover Versions*, asked in
 /// the newest version first) makes of an answer it cannot read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
@@ -240,6 +276,8 @@ pub struct Settings {
     /// decision for whoever is diagnosing a server, never a property of
     /// the server.
     pub keep_unread_answer: Option<usize>,
+    /// Whether a response must be about the object its request named.
+    pub identifier_check: Option<IdentifierCheck>,
 }
 
 macro_rules! setters {
@@ -288,6 +326,8 @@ setters! {
     /// Sets [`keep_unread_answer`](Settings::keep_unread_answer): the most
     /// bytes kept, 0 for none.
     keep_unread_answer: usize,
+    /// Sets [`identifier_check`](Settings::identifier_check).
+    identifier_check: IdentifierCheck,
 }
 
 impl Settings {
@@ -302,6 +342,7 @@ impl Settings {
         let text_only = Settings {
             unreadable_attributes: None,
             keep_unread_answer: None,
+            identifier_check: None,
             ..*self
         };
         text_only != Settings::default()
@@ -310,6 +351,12 @@ impl Settings {
     /// What to do with the attributes of a response that cannot be read.
     pub(crate) fn unreadable(&self) -> UnreadableAttributes {
         self.unreadable_attributes.unwrap_or_default()
+    }
+
+    /// Whether a response must be about the object its request named: yes
+    /// unless said otherwise.
+    pub(crate) fn identifiers(&self) -> IdentifierCheck {
+        self.identifier_check.unwrap_or_default()
     }
 
     /// How many bytes of an answer that cannot be read are kept: none
@@ -452,6 +499,17 @@ macro_rules! setting_methods {
             /// the error's `Display` or `Debug`, its hint, or the trace.
             pub fn keep_unread_answer(mut self, bytes: usize) -> Self {
                 self.$($path).+.keep_unread_answer = Some(bytes);
+                self
+            }
+
+            /// Whether a response must be about the object its request
+            /// named: it must, unless told otherwise
+            /// ([`IdentifierCheck`](crate::client::IdentifierCheck)). A
+            /// response to *Get*, *Activate*, *Encrypt*... that names
+            /// another object fails with
+            /// [`Error::IdentifierMismatch`](crate::Error::IdentifierMismatch).
+            pub fn identifier_check(mut self, check: $crate::client::IdentifierCheck) -> Self {
+                self.$($path).+.identifier_check = Some(check);
                 self
             }
 

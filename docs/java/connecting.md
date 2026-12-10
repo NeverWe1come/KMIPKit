@@ -424,7 +424,8 @@ it does not have with a `KmipException` of the kind `SERVER`, whose
 ## How long to wait, and what happens when the connection is lost
 
 A client waits 30 seconds for each read and write unless told otherwise
-(`.timeout(Duration)`, `.connectTimeout(Duration)`), opens its connection
+(`.timeout(Duration)`, `.connectTimeout(Duration)`; `.exchangeTimeout(Duration)`
+bounds a whole exchange), opens its connection
 again when it is lost, and sends again only the requests that only read.
 The rules are in [connections.md](../connections.md); the setters, which
 of them applies to what and which wins, in [settings](settings.md#waiting).
@@ -433,6 +434,7 @@ of them applies to what and which wins, in [settings](settings.md#waiting).
 ClientOptions patient = new ClientOptions().host("kms.example.com")
     .connectTimeout(Duration.ofSeconds(2))
     .timeout(Duration.ofSeconds(10))
+    .exchangeTimeout(Duration.ofSeconds(60))
     .retry(Retry.of(4, Duration.ofMillis(100)));
 ```
 
@@ -474,9 +476,14 @@ static Client loopBack(Handler handler) {
 
 The version is the one to speak; null asks the other end with *Discover
 Versions*. What the transport throws fails the request, as a `KmipException`
-with its message. The client closes the transport (`Transport.close()`) when
-it is closed. A client made this way was given its connection and cannot
-open another: it does not reconnect and repeats nothing.
+with its message. A client made this way was given its connection and
+cannot open another: it does not reconnect and repeats nothing. Once an
+exchange fails (the transport throws, or answers something that is not
+KMIP), the transport is closed at once (`Transport.close()`), and every
+later call of the client fails with the kind `CONNECTION` without sending
+anything: make a new client over a new transport then. Otherwise the
+client closes the transport when it is closed; either way `close()` is
+called once.
 
 The method runs on the thread that called the client, inside the call:
 [what such a function may do](safety.md#functions-the-library-calls).

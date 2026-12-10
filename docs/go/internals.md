@@ -94,6 +94,8 @@ writes, and start the fake KMIP servers of the Rust tests
 HTTPS on the loopback interface; with `--echo`, the server that answers
 each JSON or XML request with the request itself; with `--unreadable`,
 the one that answers every request with a message that cannot be read;
+with `--other-identifier`, one like the first whose answers name another
+object than their request did;
 [the fake server](../testing.md#the-fake-server)). The tests build it with
 cargo, or run the program `KMIPKIT_TEST_SERVER` names; the tests that need
 it are skipped when it cannot be built or found (`server_test.go`).
@@ -101,7 +103,7 @@ it are skipped when it cannot be built or found (`server_test.go`).
 
 | Tests | What they check |
 |---|---|
-| `kmipkit_test.go`, `async_test.go` | What `crates/kmipkit-ffi/tests/c/abi.c` checks in C, in Go: names and statuses, items in the three encodings, attributes, a key's life with its errors, KMIP 3.0 over HTTPS and JSON, batches, a pool shared by goroutines, the asynchronous pool, a transport of the test's own, a handler and a listener; and, in `TestMain`, that every object created was destroyed. |
+| `kmipkit_test.go`, `async_test.go` | What `crates/kmipkit-ffi/tests/c/abi.c` checks in C, in Go: names and statuses, items in the three encodings, attributes, a key's life with its errors, KMIP 3.0 over HTTPS and JSON, batches, a pool shared by goroutines, the asynchronous pool, a transport of the test's own (closed once an exchange fails, and every later call failing with `StatusConnection`), a handler and a listener; and, in `TestMain`, that every object created was destroyed. |
 | `profiles_test.go`, `profiles_async_test.go` | What reaches the wire, read back from the echo server, for each setting of [profiles.md](../profiles.md) in JSON and XML, in both its forms, told by the connection and by one call; that a call comes before the connection, which comes before its profile, which comes before the standard; batches, `SendRaw`, `ValidateRequest` and `PreviewRequest`, a `Pool` and an `AsyncPool`; the Cosmian KMS profile and the error of a version it does not know; values that are not one of the constants; and a listener that writes as its `Naming` says. |
 | `shortcuts_test.go`, `shortcuts_async_test.go` | Every shortcut builds the request the request form builds, as a Go value and as the message it sends; each is sent to the test server ([where they are tested](shortcuts.md#where-they-are-tested)); every start of [shortcuts.md](../shortcuts.md) marked "all" is in the package; an option given to a request it does not refine does not compile; the methods of the shortcuts, `Go`, `ValidateRequest` and `PreviewRequest` of an `AsyncPool`. |
 | `structures_test.go` | The typed structures (`Name`, `RevocationReason`, `CryptographicParameters`, `CryptographicDomainParameters`, the objects for *Register*, `CosmianCertificateAttributes`) as they are put on the wire, read back from a transport of the test's own; `Item.AsProtocolVersion`; required and optional fields; an enumeration value no version defines, sent as given. |
@@ -111,6 +113,8 @@ it are skipped when it cannot be built or found (`server_test.go`).
 | `secrets_test.go` (with `secrets_async_test.go`, `secrets_noasync_test.go`) | No verb of `fmt`, no `fmt.Sprint` and no `encoding/json` shows the secrets of any request or response (every one, filled by reflection), of an item, of the options, of a batch or of a `Pending`. |
 | `hints_test.go`, `hints_internal_test.go`, `hints_all_internal_test.go` | The hints and the messages of the trace say Go's names, as the library writes them in C; every hint of the library (`crates/kmipkit-ffi/tests/hints.txt`) translated, with no name of C or Rust left and every name one the package exports. |
 | `unread_test.go`, `unread_async_test.go` | `KeepUnreadAnswer`, against the server that answers what cannot be read: nothing kept by default; kept and truncated at the limit by the connection, more or nothing by a call, by a batch, a pool, an `AsyncPool`, `SendRaw` and `Connect`; in JSON, XML and TTLV; never shown by the message, the hint, `fmt` or JSON; and as one of `Settings`, set and read back. |
+| `identifier_test.go`, `identifier_async_test.go` | `IdentifierCheck`, against the server whose answers name another object: a *Get* fails by default with a message that names both identifiers and a hint in Go's names; it succeeds when the call, a batch, the connection or `client.SetSettings` turns the check off, and a call that turns it on comes before a connection that turned it off; on an `AsyncPool` too; as one of `Settings`, never set by a profile. And that `ExchangeTimeout` is accepted. |
+| `validate_async_test.go` | `ValidateRequest` and `PreviewRequest` of an `AsyncPool` answer at once while its only connection waits for a server that does not answer. |
 | `options_internal_test.go` | How durations become milliseconds. |
 | `example_test.go` | The examples of `go doc`; those with an `Output` comment run without a server. |
 | `docs_test.go` | The documentation ([below](#how-the-documentation-is-checked)). |

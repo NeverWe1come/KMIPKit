@@ -204,12 +204,12 @@ The rules a completion function lives by:
 
 | | |
 |---|---|
-| It is called exactly once for each request that was accepted | If `kmip_async_<operation>` itself fails (a request the library cannot read), the function is never called for it, and the error is returned the usual way. |
+| It is called exactly once for each request that was accepted | If `kmip_async_<operation>` itself fails (a request the library cannot read), the function is never called for it, and the error is returned the usual way. If the library loses a request it accepted (a defect: it panicked), the function is still called, with `KMIP_STATUS_INTERNAL`. |
 | It runs on the pool's thread, not on yours | What it shares with the rest of the program needs a lock, as `count` above has. |
 | `response` and `error` are lent | They live only during the call. Copy what is kept (`kmip_error_clone` for the error) and free nothing ([memory](memory.md#what-is-lent)). |
 | It may send more requests | `kmip_async_<operation>` from inside it is fine, as `on_key_created` does. |
 | It must not block for long | Every other answer waits for it. |
-| It must not call `kmip_async_pool_free`, `kmip_async_request_validate` or `kmip_async_request_preview` | They wait for the pool, which is waiting for the function. |
+| It must not call `kmip_async_pool_free` | It waits for the pool, which is waiting for the function. `kmip_async_request_validate` and `kmip_async_request_preview` are fine: they need no connection. |
 
 | Function | What it does |
 |---|---|
@@ -219,7 +219,7 @@ The rules a completion function lives by:
 | `kmip_async_pool_size`, `kmip_async_pool_idle`, `kmip_async_pool_in_flight` | How many connections it may have, how many are open and free, and how many requests wait for their answer. |
 | `kmip_async_send`, `kmip_async_send_with` | What every `kmip_async_<operation>` calls: the operation as a number, and with a `kmip_call` ([more than the fields of a request](messages.md#more-than-the-fields-of-a-request)). |
 | `kmip_async_send_raw` | `kmip_send_raw` through the pool: the completion's `response` is the payload as the server sent it, a `const kmip_item *` lent for the call ([diagnostics](diagnostics.md#the-payload-as-the-server-wrote-it)). |
-| `kmip_async_request_validate`, `kmip_async_request_preview` | Check and describe a request as the pool would send it ([diagnostics](diagnostics.md#checking-and-seeing-a-request-before-sending-it)). They wait for a connection of the pool, without sending anything on it. |
+| `kmip_async_request_validate`, `kmip_async_request_preview` | Check and describe a request as the pool would send it, in the version of KMIP the pool speaks ([diagnostics](diagnostics.md#checking-and-seeing-a-request-before-sending-it)). They need no connection: they neither open one nor wait for one, send nothing, and may be called from any thread, a completion function included. |
 | `kmip_async_batch_new`, `kmip_async_batch_send` | A batch through the pool ([batches](batches.md#without-waiting)). |
 
 The pool can be used by every thread at once. More requests than

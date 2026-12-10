@@ -355,6 +355,7 @@ And the numbers of the library itself:
 | `EnumerationNames` | `EnumerationNames.BY_NAME`, `EnumerationNames.HEXADECIMAL` | `enumeration_names` of `Options`, `Call` and `Batch` |
 | `ExtensionNames` | `ExtensionNames.BY_NAME`, `ExtensionNames.HEXADECIMAL` | `extension_names` of `Options`, `Call` and `Batch` |
 | `UnreadableAttributes` | `UnreadableAttributes.FAIL`, `UnreadableAttributes.KEEP` | `unreadable_attributes` of `Options`, `Call` and `Batch` |
+| `IdentifierCheck` | `IdentifierCheck.MATCH`, `IdentifierCheck.OFF` | `identifier_check` of `Options`, `Call`, `Batch` and `Settings` |
 | `MaskNames` | `MaskNames.BY_NAME`, `MaskNames.NUMBER` | `mask_names` of `Options`, `Call` and `Batch` |
 | `TagNames` | `TagNames.BY_NAME`, `TagNames.HEXADECIMAL` | `tag_names` of `Options`, `Call` and `Batch` |
 | `JsonNumbers` | `JsonNumbers.NUMBER`, `JsonNumbers.HEXADECIMAL` | `json_numbers` of `Options`, `Call` and `Batch` |
@@ -454,7 +455,7 @@ def destroy_later(vendor_field: Item) -> None:
 | `asynchronous` | `0`: nothing, which a server takes as Prohibited | Whether the server may answer later (`AsynchronousIndicator`); an answer left pending raises `Pending` ([batches](batches.md#a-server-that-answers-later)). |
 | `extensions` | none | Items with a vendor's tag, sent after the fields of the request ([vendors](vendors.md)). |
 | `values_as_given` | `False` | Send enumeration values as the numbers given, without checking that the KMIP version in use defines them. |
-| `tag_names` ... `unreadable_attributes`, `keep_unread_answer` | `0`: the connection's | How this request is written and read in JSON and XML (and how much of an answer that cannot be read it keeps), before what `Options` and its profile say ([settings](settings.md#call)): `Call(mask_names=MaskNames.NUMBER)`. |
+| `tag_names` ... `unreadable_attributes`, `keep_unread_answer`, `identifier_check` | `0`: the connection's | How this request is written and read in JSON and XML (how much of an answer that cannot be read it keeps, and whether its response must name the object it named), before what `Options` and its profile say ([settings](settings.md#call)): `Call(mask_names=MaskNames.NUMBER)`. |
 
 ## Without a server
 

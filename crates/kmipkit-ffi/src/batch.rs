@@ -15,7 +15,7 @@ use crate::client::kmip_client;
 use crate::convert::Context;
 use crate::memory::kmip_bytes;
 use crate::operations::{self, Structure, Visitor, kmip_call};
-use crate::status::{Failure, guard, kmip_error, kmip_status};
+use crate::status::{Failure, guard, guard_value, guard_void, kmip_error, kmip_status};
 
 /// A request waiting in a batch.
 pub(crate) trait Waiting: Send + Sync {
@@ -155,20 +155,25 @@ fn client_of<'a>(batch: &kmip_batch) -> Result<&'a mut Client, Failure> {
 /// sending it). Null if `client` is null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_batch_new(client: *mut kmip_client) -> *mut kmip_batch {
-    // SAFETY: null or a client of the caller (kmipkit.h).
-    let Ok(version) = (unsafe { kmip_client::of(client) }).map(|client| client.version()) else {
-        return std::ptr::null_mut();
-    };
-    Box::into_raw(Box::new(kmip_batch::new(client, Context { version })))
+    guard_value(std::ptr::null_mut(), || {
+        // SAFETY: null or a client of the caller (kmipkit.h).
+        let Ok(version) = (unsafe { kmip_client::of(client) }).map(|client| client.version())
+        else {
+            return std::ptr::null_mut();
+        };
+        Box::into_raw(Box::new(kmip_batch::new(client, Context { version })))
+    })
 }
 
 /// Frees a batch. Null is accepted.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_batch_free(batch: *mut kmip_batch) {
-    if !batch.is_null() {
-        // SAFETY: a batch this library returned, freed once (kmipkit.h).
-        drop(unsafe { Box::from_raw(batch) });
-    }
+    guard_void(|| {
+        if !batch.is_null() {
+            // SAFETY: a batch this library returned, freed once (kmipkit.h).
+            drop(unsafe { Box::from_raw(batch) });
+        }
+    })
 }
 
 /// What the server does with the rest of the batch when an operation fails
@@ -372,7 +377,9 @@ pub unsafe extern "C" fn kmip_batch_get(
 pub unsafe extern "C" fn kmip_batch_results_count(
     results_pointer: *const kmip_batch_results,
 ) -> usize {
-    results(results_pointer).map_or(0, |sent| sent.outcomes.len())
+    guard_value(0, || {
+        results(results_pointer).map_or(0, |sent| sent.outcomes.len())
+    })
 }
 
 /// The whole response message as it arrived in `encoding`
@@ -383,28 +390,32 @@ pub unsafe extern "C" fn kmip_batch_results_raw(
     results_pointer: *const kmip_batch_results,
     encoding: u32,
 ) -> kmip_bytes {
-    let Ok(sent) = results(results_pointer) else {
-        return kmip_bytes::NONE;
-    };
-    let raw = match encoding {
-        crate::item::KMIP_ENCODING_TTLV => sent.results.raw_ttlv(),
-        crate::item::KMIP_ENCODING_JSON => sent.results.raw_json(),
-        crate::item::KMIP_ENCODING_XML => sent.results.raw_xml(),
-        _ => return kmip_bytes::NONE,
-    };
-    if raw.is_empty() {
-        kmip_bytes::NONE
-    } else {
-        kmip_bytes::of(raw.bytes())
-    }
+    guard_value(kmip_bytes::NONE, || {
+        let Ok(sent) = results(results_pointer) else {
+            return kmip_bytes::NONE;
+        };
+        let raw = match encoding {
+            crate::item::KMIP_ENCODING_TTLV => sent.results.raw_ttlv(),
+            crate::item::KMIP_ENCODING_JSON => sent.results.raw_json(),
+            crate::item::KMIP_ENCODING_XML => sent.results.raw_xml(),
+            _ => return kmip_bytes::NONE,
+        };
+        if raw.is_empty() {
+            kmip_bytes::NONE
+        } else {
+            kmip_bytes::of(raw.bytes())
+        }
+    })
 }
 
 /// Frees the results of a batch. What their response structures point to
 /// is freed apart, with `kmip_response_free`. Null is accepted.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_batch_results_free(results: *mut kmip_batch_results) {
-    if !results.is_null() {
-        // SAFETY: results this library returned, freed once (kmipkit.h).
-        drop(unsafe { Box::from_raw(results) });
-    }
+    guard_void(|| {
+        if !results.is_null() {
+            // SAFETY: results this library returned, freed once (kmipkit.h).
+            drop(unsafe { Box::from_raw(results) });
+        }
+    })
 }

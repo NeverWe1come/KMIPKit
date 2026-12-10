@@ -31,7 +31,7 @@ Everything on this page is a setting of the client, said once on
 | `.connection(Connection::...)` | Whether the connection stays open between requests (`Persistent`) or one is opened and closed for each (`PerRequest`). | `Persistent` |
 | `.retry(Retry::...)` | Whether, how many times and how far apart a request is sent again when the connection fails. | once, at once |
 | `.pool(size)` | How many connections (and so how many requests at once) the threads of the program share. | no pool: one client |
-| `.timeout(...)`, `.connect_timeout(...)` | How long to wait for the server: each read and write, and opening the connection ([timeouts](#timeouts)). | 30 seconds; opening, the same |
+| `.timeout(...)`, `.connect_timeout(...)`, `.exchange_timeout(...)` | How long to wait for the server: each read and write, opening the connection, and a whole exchange ([timeouts](#timeouts)). | 30 seconds; opening, the same; a whole exchange, no bound |
 
 ## Persistent, or one connection per request
 
@@ -56,7 +56,15 @@ new one**, speaking the KMIP version agreed the first time. A client is
 never left unusable.
 
 A client made with `Client::over(transport, version)` was given its
-transport and cannot open another: it reconnects nothing.
+transport and cannot open another: it reconnects nothing and repeats
+nothing. When an exchange fails in a way that leaves the connection in an
+unknown state (a timeout, a broken connection, an answer that is not
+KMIP), it drops the transport, which closes it, so that a late answer is
+never read as the answer to the next request; every call after that fails
+with a connection error, without sending anything. Make a new client over
+a new transport then. The same holds for a transport of your own in every
+binding (C `kmip_client_over`, whose `close` is called then; Java
+`Client.over`; Python `Client.over`; Go `kmipkit.Over`).
 
 ## Connecting to a server that is not ready
 
@@ -165,26 +173,30 @@ let retry = Retry::times(3).also([Operation::Encrypt, Operation::Decrypt]);
 
 ## Timeouts
 
-There are two, and each bounds one wait, not a whole call:
+There are three. The first two bound one wait each, not a whole call;
+the third bounds a whole exchange:
 
 | Setting | Bounds | Default |
 |---|---|---|
 | `timeout` | Each read and each write on the connection: the TLS handshake, writing a request, each part of reading its response (over HTTPS too). Opening the connection as well, unless `connect_timeout` is set. | 30 seconds; `None` waits for ever |
 | `connect_timeout` | Opening the TCP connection: each address the host resolves to is given this long. Then `timeout` applies. | The `timeout` |
+| `exchange_timeout` | One exchange in all: writing a request and reading its whole response. A server that answers a few bytes at a time keeps each read within `timeout`, and can stretch a call as long as it likes without this. Opening the connection is not part of it. | `None`: no bound |
 
-**Which counts.** Both are settings of `ClientBuilder` and also of
-`TlsConfig`: the same two, so a transport made on its own has them. On a
+**Which counts.** All three are settings of `ClientBuilder` and also of
+`TlsConfig`: the same three, so a transport made on its own has them. On a
 builder, what the builder is told counts over what its `TlsConfig` says,
 whichever is called first; what the builder is not told comes from the
 `TlsConfig`, and what neither is told is the default. In the bindings they
-are one setting each, the builder's: C `timeout_ms` and
-`connect_timeout_ms` of `kmip_options`, Java `ClientOptions.timeout` and
-`connectTimeout`, Python `Options.timeout_ms` and `connect_timeout_ms`, Go
-`Options.Timeout` and `ConnectTimeout`.
+are one setting each, the builder's: C `timeout_ms`, `connect_timeout_ms`
+and `exchange_timeout_ms` of `kmip_options`, Java `ClientOptions.timeout`,
+`connectTimeout` and `exchangeTimeout`, Python `Options.timeout_ms`,
+`connect_timeout_ms` and `exchange_timeout_ms`, Go `Options.Timeout`,
+`ConnectTimeout` and `ExchangeTimeout`.
 
-A request that times out is a connection failure like any other: the
-connection is discarded, and the request is sent again only if the table
-above says so. A call can therefore take longer than one timeout: opening
+A request that times out, `exchange_timeout` included, is a connection
+failure like any other (kind `Timeout`): the connection is discarded, and
+the request is sent again only if [the table above](#what-is-sent-again-and-what-is-not)
+says so. A call can therefore take longer than one timeout: opening
 the connection, writing and reading are separate waits, and a repetition
 starts again. `pool_wait`, how long `pool.get()` waits for a free
 connection, is a third wait, before any of these.
@@ -257,10 +269,18 @@ request, the trace. What differs:
 | Answering the server's requests (`serve`, `s2c`) | yes | not yet |
 
 A client serves one request at a time; tasks that talk to the server at once
-share an `aio::Pool`. Dropping the future of a call before it ends (in a
-`select!`, or with a timeout around it) abandons the exchange half way: the
-client opens another connection for its next call, and whether the server
-performed the abandoned request is not known, as with any lost connection.
+share an `aio::Pool`.
+
+**Cancelling a call drops its connection.** Dropping the future of a call
+before it ends (in a `select!`, or with a timeout around it) abandons the
+exchange half way. The connection goes with it: it is closed, never handed
+to the next call, so a late answer to the abandoned request cannot be read
+as the answer to another. A client made by the builder opens another
+connection for its next call; one made with `aio::Client::over` cannot,
+and its next calls fail with a connection error. A client of an
+`aio::Pool` goes back to the pool without a connection, and opens one when
+next lent. Whether the server performed the abandoned request is not
+known, as with any lost connection.
 
 [`crates/kmipkit/examples/async_pool.rs`](../crates/kmipkit/examples/async_pool.rs)
 is a complete program.

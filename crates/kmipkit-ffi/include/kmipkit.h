@@ -255,7 +255,9 @@ typedef struct kmip_profile kmip_profile;
 typedef struct kmip_pool kmip_pool;
 
 /**
- * Where a transport of the caller leaves the answer to a request.
+ * Where a transport of the caller leaves the answer to a request. The
+ * answer can carry a key: a copy given and then replaced, or left over
+ * after a failure, is erased.
  */
 typedef struct kmip_reply kmip_reply;
 
@@ -1899,6 +1901,20 @@ typedef struct kmip_options {
      * a client that is connected.
      */
     const kmip_retry *connect_retry;
+    /**
+     * The longest a whole exchange may take, in milliseconds: writing a
+     * request and reading its whole response. 0, the default, or
+     * negative: no bound beyond `timeout_ms` for each read and write,
+     * which a server that answers a few bytes at a time can stretch. When
+     * it passes, the call fails with `KMIP_STATUS_TIMEOUT`, and is sent
+     * again as `retry` says.
+     */
+    int64_t exchange_timeout_ms;
+    /**
+     * `KMIP_IDENTIFIER_CHECK_*`: whether a response must be about the
+     * object its request named. 0: what the profile says, or it must.
+     */
+    uint32_t identifier_check;
 } kmip_options;
 
 /** A `kmip_options` with nothing set. */
@@ -2047,6 +2063,21 @@ typedef struct kmip_options {
 #define KMIP_UNREAD_ANSWER_MAX 1048576u
 
 /**
+ * A response about another object than the one its request named (its
+ * *Unique Identifier* is not the request's) fails with
+ * `KMIP_STATUS_INVALID_RESPONSE` (the default): what KMIP says the
+ * responses to Get, Activate, Revoke, Destroy, Encrypt, Decrypt, Sign and
+ * the other operations on one object are. Nothing changes on the wire.
+ */
+#define KMIP_IDENTIFIER_CHECK_MATCH 1u
+
+/**
+ * The identifier of a response is not compared, for a server known to
+ * write identifiers in a form of its own.
+ */
+#define KMIP_IDENTIFIER_CHECK_OFF 2u
+
+/**
  * A response with an attribute the library cannot read is an error (the
  * default).
  */
@@ -2166,6 +2197,10 @@ typedef struct kmip_settings {
      * (`kmip_error_unread_answer`); negative: none. It can hold secrets.
      */
     int64_t keep_unread_answer;
+    /**
+     * `KMIP_IDENTIFIER_CHECK_*`.
+     */
+    uint32_t identifier_check;
 } kmip_settings;
 
 /** A `kmip_settings` with nothing set. */
@@ -2347,7 +2382,11 @@ kmip_status kmip_client_add_credential(
     kmip_error **error);
 
 /**
- * Tells the client one more product the server is.
+ * Tells the client one more product the server is, so that a request
+ * using something its version does not have fails without being sent.
+ * It also gives the names the product uses in JSON and XML: from now on
+ * every exchange writes and reads them so, as a vendor of `kmip_options`
+ * does from the start.
  */
 kmip_status kmip_client_add_vendor(
     kmip_client *client,
@@ -2475,10 +2514,13 @@ typedef struct kmip_transport {
      */
     void (*exchange)(void *, const uint8_t *, size_t, kmip_reply *);
     /**
-     * Called once: when the client is freed, or by `kmip_client_over`
-     * itself when it fails after taking the transport (agreeing on the
-     * version, for one). Not called when this structure is refused (a
-     * `size` not set, no `exchange`). May be null.
+     * Called once: when the client is freed; when an exchange fails (the
+     * function said `kmip_reply_fail`, or gave no answer, or one that is
+     * not KMIP), since a late answer must not be read as the answer to the
+     * next request; or by `kmip_client_over` itself when it fails after
+     * taking the transport (agreeing on the version, for one). Not called
+     * when this structure is refused (a `size` not set, no `exchange`).
+     * May be null.
      */
     void (*close)(void *);
 } kmip_transport;
@@ -2494,6 +2536,11 @@ typedef struct kmip_transport {
 /**
  * A client over a transport of the caller. `version` is the version of
  * KMIP to speak (`KMIP_VERSION_*`), or 0 to ask the server which.
+ *
+ * The client cannot open the transport again, and repeats nothing: once
+ * an exchange has failed and the transport is closed (its `close`), every
+ * later call fails with `KMIP_STATUS_CONNECTION` without sending
+ * anything. Make a new client over a new transport then.
  */
 kmip_status kmip_client_over(
     const kmip_transport *transport,
@@ -2619,6 +2666,11 @@ typedef struct kmip_call {
      * secrets: for diagnosing a server only.
      */
     int64_t keep_unread_answer;
+    /**
+     * `KMIP_IDENTIFIER_CHECK_*`: whether the response must be about the
+     * object the request named. 0: what the connection says.
+     */
+    uint32_t identifier_check;
 } kmip_call;
 
 /** A `kmip_call` with nothing set. */
@@ -2936,9 +2988,10 @@ kmip_status kmip_async_send_raw(
     kmip_error **error);
 
 /**
- * `kmip_request_validate` for a request that would go through the pool.
- * It waits for a connection of the pool, without sending anything on it:
- * not to be called from a completion function.
+ * `kmip_request_validate` for a request that would go through the pool,
+ * in the version of KMIP the pool speaks. It needs no connection: it
+ * neither opens one nor waits for one, sends nothing, and may be called
+ * from any thread, a completion function included.
  */
 kmip_status kmip_async_request_validate(
     const kmip_async_pool *pool_pointer,
@@ -2948,8 +3001,9 @@ kmip_status kmip_async_request_validate(
     kmip_error **error);
 
 /**
- * `kmip_request_preview` for a request that would go through the pool,
- * with the same condition as `kmip_async_request_validate`.
+ * `kmip_request_preview` for a request that would go through the pool:
+ * like `kmip_async_request_validate`, it needs no connection and may be
+ * called from any thread, a completion function included.
  */
 kmip_status kmip_async_request_preview(
     const kmip_async_pool *pool_pointer,

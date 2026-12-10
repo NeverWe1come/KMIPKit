@@ -92,6 +92,14 @@ pub trait Handler {
     ) -> Result<QueryResponse, Refusal> {
         Ok(default_query(&query, version))
     }
+
+    /// Told, before the requests of a message are answered, the KMIP
+    /// version the message is written in: the one the payloads given to
+    /// the other methods were read in. For a handler that converts them
+    /// further and needs to know it; nothing, by default.
+    fn on_message(&mut self, version: Version) {
+        let _ = version;
+    }
 }
 
 /// Why a request of the server is refused: what the response carries as
@@ -189,6 +197,7 @@ pub fn respond_with(handler: &mut dyn Handler, request: &[u8], now: i64, limits:
     let response = match request {
         Ok(request) => {
             let version = request.header.version;
+            handler.on_message(version);
             let answer = |item| answer(handler, item, version, &mut role);
             ResponseMessage {
                 header: ResponseHeader::new(version, now),

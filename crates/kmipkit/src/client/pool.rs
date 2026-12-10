@@ -5,8 +5,10 @@ use std::ops::{Deref, DerefMut};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Instant;
 
-use super::{Client, ClientBuilder, Error};
+use super::core::{self as client_core, Core};
+use super::{CallOptions, Client, ClientBuilder, Error};
 use crate::Version;
+use crate::protocol::operations::Operation;
 
 /// Up to a number of connections to one server, opened when they are first
 /// needed and shared between threads.
@@ -140,6 +142,46 @@ impl Pool {
     /// How many connections the pool has opened and nobody is using now.
     pub fn idle(&self) -> usize {
         self.lock().idle.len()
+    }
+
+    /// Checks a request built by hand without sending it, as
+    /// [`Client::validate_request`] does on a client of the pool, without
+    /// taking one: no connection is opened or waited for.
+    ///
+    /// The request is checked for the KMIP version the pool speaks: the one
+    /// its first connection agreed on. Before the pool has opened one, it is
+    /// the version the builder names
+    /// ([`ClientBuilder::version`](super::ClientBuilder::version)) or, if it
+    /// allows several, the newest of them, which is the one the agreement
+    /// asks for first.
+    pub fn validate_request<O: Operation>(
+        &self,
+        request: &O,
+        options: &CallOptions,
+    ) -> Result<(), Error> {
+        self.core().prepared(request, options).map(drop)
+    }
+
+    /// The whole message [`Client::send_with`] would send for a request
+    /// built by hand through a client of the pool, as readable text without
+    /// the values that may be secret, after the checks of
+    /// [`validate_request`](Pool::validate_request). Nothing is sent, and no
+    /// connection is opened or waited for.
+    pub fn preview_request<O: Operation>(
+        &self,
+        request: &O,
+        options: &CallOptions,
+    ) -> Result<String, Error> {
+        let core = self.core();
+        let tree = core.prepared(request, options)?;
+        Ok(core.describe(&tree))
+    }
+
+    /// What a client of the pool knows apart from its connection, as the
+    /// pool would lend it now.
+    fn core(&self) -> Core {
+        let version = self.lock().version;
+        client_core::of_builder(&self.shared.builder, version)
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {

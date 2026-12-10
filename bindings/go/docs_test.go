@@ -569,6 +569,27 @@ func errorCases(s *testServer) map[string]func() error {
 			_, err = client.DiscoverVersions(ctx, &kmipkit.DiscoverVersionsRequest{})
 			return err
 		},
+		"other-object": func() error {
+			options := with(func(o *kmipkit.Options) {
+				o.Port, o.Versions = s.otherPort, []kmipkit.Version{kmipkit.Version21}
+			})
+			client, err := kmipkit.Connect(options)
+			if err != nil {
+				return err
+			}
+			defer client.Close()
+			created, err := client.Create(ctx, aesKey("other object"))
+			if err != nil {
+				return err
+			}
+			id := created.UniqueIdentifier
+			_, err = client.Get(ctx, &kmipkit.GetRequest{UniqueIdentifier: id})
+			off := &kmipkit.CallOptions{IdentifierCheck: kmipkit.IdentifierCheckOff}
+			if destroyErr := client.SendWith(ctx, &kmipkit.DestroyRequest{UniqueIdentifier: id}, nil, off); destroyErr != nil {
+				return destroyErr
+			}
+			return err
+		},
 		"unknown-profile-version": func() error {
 			_, err := kmipkit.FindProfile("Cosmian KMS", "5.31.0")
 			return err

@@ -139,8 +139,40 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   `exceptionally` and `handle` give from a future of an `AsyncPool`), as an
   `Optional`.
 - `ClientOptions.connectRetry(Retry)`: Rust's `ClientBuilder::connect_retry`.
+- `ClientOptions.exchangeTimeout(Duration)`: the longest a whole exchange
+  may take (writing a request and reading its whole response), which
+  `timeout` alone, a bound on each read and write, does not set. Null, the
+  default, or negative: no bound; zero is refused. When it passes the call
+  fails with `TIMEOUT`, and is sent again only as `retry` says. Rust's
+  `ClientBuilder::exchange_timeout`.
+- `identifierCheck`: a response to an operation on one object (Get,
+  Activate, Revoke, Destroy, Encrypt, Decrypt, Sign, Get Attributes...)
+  must carry the Unique Identifier its request named, or the call fails
+  with `INVALID_RESPONSE`; in a batch, a request by an ID placeholder or by
+  an earlier item must be answered with an identifier an earlier item
+  returned. The enum `IdentifierCheck` (`MATCH`, the default, and `OFF`,
+  which compares nothing, for a server that writes identifiers in a form of
+  its own); `ClientOptions.identifierCheck`, `Call.identifierCheck`,
+  `Batch.identifierCheck` and `Settings.identifierCheck`, which
+  `Client.setSettings` and `Client.settings()` carry. No profile sets it.
+  Nothing changes on the wire. Its hint names the Java setters.
+- The tests take the test server from `KMIPKIT_TEST_SERVER` when it names
+  one, instead of building it with cargo.
 
 ### Changed
+
+- `Client.addVendor`: besides checking requests against the product's
+  version, from now on the product's names in JSON and XML (tags,
+  enumerations...) are written and read as that product does, as a vendor
+  given in the options does from the start.
+- `AsyncPool.validateRequest` and `previewRequest` need no connection of
+  the pool: they neither open one nor wait for one, and may be called from
+  any thread, from what a future runs on the library's thread included.
+- A client over a transport of the caller (`Client.over`) closes the
+  transport (`Transport.close()`) as soon as an exchange fails, not only
+  when the client is closed, and every later call fails with `CONNECTION`
+  without sending anything: a new client over a new transport is needed.
+- `ClientOptions.toString()` shows `connectTimeout` and `exchangeTimeout`.
 
 - The hint of an answer that is not TTLV that can be read says to check
   the port and the encoding, instead of saying that a trace shows the

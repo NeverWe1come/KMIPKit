@@ -16,7 +16,7 @@ use kmipkit::ttlv::{TagId, Ttlv, Value};
 
 use crate::item::{self, kmip_item};
 use crate::memory::{self, kmip_bytes};
-use crate::status::{Failure, guard_pointer};
+use crate::status::{Failure, guard_pointer, guard_value, guard_void};
 
 /// A list of attributes. One the caller made (`kmip_attributes_new`) is
 /// freed with `kmip_attributes_free`; the one of a response belongs to the
@@ -107,10 +107,12 @@ pub unsafe extern "C" fn kmip_attributes_new() -> *mut kmip_attributes {
 /// `attributes` is null or a list `kmip_attributes_new` returned.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_attributes_free(attributes: *mut kmip_attributes) {
-    if !attributes.is_null() {
-        // SAFETY: the caller's promise.
-        drop(unsafe { Box::from_raw(attributes) });
-    }
+    guard_void(|| {
+        if !attributes.is_null() {
+            // SAFETY: the caller's promise.
+            drop(unsafe { Box::from_raw(attributes) });
+        }
+    })
 }
 
 /// Adds an attribute whose value is an Integer (*Cryptographic Length*...;
@@ -122,7 +124,7 @@ pub unsafe extern "C" fn kmip_attributes_add_integer(
     tag: u32,
     value: i32,
 ) -> bool {
-    add(attributes, tag, Value::Integer(value))
+    guard_value(false, || add(attributes, tag, Value::Integer(value)))
 }
 
 /// Adds an attribute whose value is a bit mask (*Cryptographic Usage Mask*
@@ -134,7 +136,9 @@ pub unsafe extern "C" fn kmip_attributes_add_mask(
     tag: u32,
     bits: u32,
 ) -> bool {
-    add(attributes, tag, Value::Integer(bits.cast_signed()))
+    guard_value(false, || {
+        add(attributes, tag, Value::Integer(bits.cast_signed()))
+    })
 }
 
 /// Adds the attribute *Cryptographic Usage Mask*: what the new object may
@@ -146,11 +150,13 @@ pub unsafe extern "C" fn kmip_attributes_add_usage(
     attributes: *mut kmip_attributes,
     bits: u32,
 ) -> bool {
-    add(
-        attributes,
-        Tag::CryptographicUsageMask.value(),
-        Value::Integer(bits.cast_signed()),
-    )
+    guard_value(false, || {
+        add(
+            attributes,
+            Tag::CryptographicUsageMask.value(),
+            Value::Integer(bits.cast_signed()),
+        )
+    })
 }
 
 /// Adds an attribute whose value is a Long Integer.
@@ -160,7 +166,7 @@ pub unsafe extern "C" fn kmip_attributes_add_long_integer(
     tag: u32,
     value: i64,
 ) -> bool {
-    add(attributes, tag, Value::LongInteger(value))
+    guard_value(false, || add(attributes, tag, Value::LongInteger(value)))
 }
 
 /// Adds an attribute whose value is an Enumeration (*Cryptographic
@@ -171,7 +177,7 @@ pub unsafe extern "C" fn kmip_attributes_add_enumeration(
     tag: u32,
     value: u32,
 ) -> bool {
-    add(attributes, tag, Value::Enumeration(value))
+    guard_value(false, || add(attributes, tag, Value::Enumeration(value)))
 }
 
 /// Adds an attribute whose value is a Boolean (*Sensitive*, *Extractable*...).
@@ -181,7 +187,7 @@ pub unsafe extern "C" fn kmip_attributes_add_boolean(
     tag: u32,
     value: bool,
 ) -> bool {
-    add(attributes, tag, Value::Boolean(value))
+    guard_value(false, || add(attributes, tag, Value::Boolean(value)))
 }
 
 /// Adds an attribute whose value is a Text String (*Object Group*,
@@ -195,11 +201,13 @@ pub unsafe extern "C" fn kmip_attributes_add_text(
     tag: u32,
     text: *const c_char,
 ) -> bool {
-    // SAFETY: the caller's promise.
-    match unsafe { memory::text(text) } {
-        Ok(Some(text)) => add(attributes, tag, Value::TextString(text)),
-        _ => false,
-    }
+    guard_value(false, || {
+        // SAFETY: the caller's promise.
+        match unsafe { memory::text(text) } {
+            Ok(Some(text)) => add(attributes, tag, Value::TextString(text)),
+            _ => false,
+        }
+    })
 }
 
 /// Adds an attribute whose value is a Byte String.
@@ -213,11 +221,13 @@ pub unsafe extern "C" fn kmip_attributes_add_bytes(
     data: *const u8,
     len: usize,
 ) -> bool {
-    // SAFETY: the caller's promise.
-    match unsafe { (kmip_bytes { data, len }).read() } {
-        Some(bytes) => add(attributes, tag, Value::ByteString(bytes)),
-        None => false,
-    }
+    guard_value(false, || {
+        // SAFETY: the caller's promise.
+        match unsafe { (kmip_bytes { data, len }).read() } {
+            Some(bytes) => add(attributes, tag, Value::ByteString(bytes)),
+            None => false,
+        }
+    })
 }
 
 /// Adds an attribute whose value is a Date Time, in seconds since
@@ -228,7 +238,7 @@ pub unsafe extern "C" fn kmip_attributes_add_date_time(
     tag: u32,
     seconds: i64,
 ) -> bool {
-    add(attributes, tag, Value::DateTime(seconds))
+    guard_value(false, || add(attributes, tag, Value::DateTime(seconds)))
 }
 
 /// Adds an attribute whose value is an Interval, in seconds.
@@ -238,7 +248,7 @@ pub unsafe extern "C" fn kmip_attributes_add_interval(
     tag: u32,
     seconds: u32,
 ) -> bool {
-    add(attributes, tag, Value::Interval(seconds))
+    guard_value(false, || add(attributes, tag, Value::Interval(seconds)))
 }
 
 /// Adds the attribute *Name*: the text and its type (*Uninterpreted Text
@@ -252,19 +262,21 @@ pub unsafe extern "C" fn kmip_attributes_add_name(
     name: *const c_char,
     name_type: u32,
 ) -> bool {
-    // SAFETY: the caller's promise.
-    let Ok(Some(name)) = (unsafe { memory::text(name) }) else {
-        return false;
-    };
-    let name_type = match name_type {
-        0 => NameType::UninterpretedTextString.value(),
-        given => given,
-    };
-    let fields = vec![
-        Ttlv::new(Tag::NameValue, Value::TextString(name)),
-        Ttlv::new(Tag::NameType, Value::Enumeration(name_type)),
-    ];
-    add(attributes, Tag::Name.value(), Value::Structure(fields))
+    guard_value(false, || {
+        // SAFETY: the caller's promise.
+        let Ok(Some(name)) = (unsafe { memory::text(name) }) else {
+            return false;
+        };
+        let name_type = match name_type {
+            0 => NameType::UninterpretedTextString.value(),
+            given => given,
+        };
+        let fields = vec![
+            Ttlv::new(Tag::NameValue, Value::TextString(name)),
+            Ttlv::new(Tag::NameType, Value::Enumeration(name_type)),
+        ];
+        add(attributes, Tag::Name.value(), Value::Structure(fields))
+    })
 }
 
 /// Adds an attribute that is any item: a structure (*Cryptographic
@@ -279,19 +291,21 @@ pub unsafe extern "C" fn kmip_attributes_add_item(
     attributes: *mut kmip_attributes,
     item: *mut kmip_item,
 ) -> bool {
-    if item.is_null() {
-        return false;
-    }
-    // SAFETY: the caller owns `item` and gives it.
-    let item = unsafe { Box::from_raw(item) };
-    // SAFETY: null, or a list the caller owns.
-    match unsafe { attributes.as_mut() } {
-        Some(attributes) => {
-            attributes.items.push(*item);
-            true
+    guard_value(false, || {
+        if item.is_null() {
+            return false;
         }
-        None => false,
-    }
+        // SAFETY: the caller owns `item` and gives it.
+        let item = unsafe { Box::from_raw(item) };
+        // SAFETY: null, or a list the caller owns.
+        match unsafe { attributes.as_mut() } {
+            Some(attributes) => {
+                attributes.items.push(*item);
+                true
+            }
+            None => false,
+        }
+    })
 }
 
 /// Adds an attribute that is sent as it is: the library does not check it
@@ -309,19 +323,23 @@ pub unsafe extern "C" fn kmip_attributes_add_raw(
     attributes: *mut kmip_attributes,
     item: *mut kmip_item,
 ) -> bool {
-    // SAFETY: the caller's promises, passed on.
-    let added = unsafe { kmip_attributes_add_item(attributes, item) };
-    // SAFETY: a list the caller owns, since the item was added to it.
-    if let (true, Some(attributes)) = (added, unsafe { attributes.as_mut() }) {
-        attributes.as_they_are.push(attributes.items.len() - 1);
-    }
-    added
+    guard_value(false, || {
+        // SAFETY: the caller's promises, passed on.
+        let added = unsafe { kmip_attributes_add_item(attributes, item) };
+        // SAFETY: a list the caller owns, since the item was added to it.
+        if let (true, Some(attributes)) = (added, unsafe { attributes.as_mut() }) {
+            attributes.as_they_are.push(attributes.items.len() - 1);
+        }
+        added
+    })
 }
 
 /// How many attributes the list has.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_attributes_count(attributes: *const kmip_attributes) -> usize {
-    list(attributes).map_or(0, |attributes| attributes.items.len())
+    guard_value(0, || {
+        list(attributes).map_or(0, |attributes| attributes.items.len())
+    })
 }
 
 /// The attribute at `index`, or null: an item that belongs to the list,
@@ -331,9 +349,11 @@ pub unsafe extern "C" fn kmip_attributes_at(
     attributes: *const kmip_attributes,
     index: usize,
 ) -> *const kmip_item {
-    list(attributes)
-        .and_then(|attributes| attributes.items.get(index))
-        .map_or(ptr::null(), |item| item)
+    guard_value(std::ptr::null(), || {
+        list(attributes)
+            .and_then(|attributes| attributes.items.get(index))
+            .map_or(ptr::null(), |item| item)
+    })
 }
 
 /// The first attribute with tag `tag`, or null.
@@ -342,9 +362,11 @@ pub unsafe extern "C" fn kmip_attributes_get(
     attributes: *const kmip_attributes,
     tag: u32,
 ) -> *const kmip_item {
-    list(attributes)
-        .and_then(|attributes| attributes.items.iter().find(|item| item.tag.raw() == tag))
-        .map_or(ptr::null(), |item| item)
+    guard_value(std::ptr::null(), || {
+        list(attributes)
+            .and_then(|attributes| attributes.items.iter().find(|item| item.tag.raw() == tag))
+            .map_or(ptr::null(), |item| item)
+    })
 }
 
 /// The text of the first attribute *Name*, for the caller to free with
@@ -353,10 +375,12 @@ pub unsafe extern "C" fn kmip_attributes_get(
 pub unsafe extern "C" fn kmip_attributes_copy_name(
     attributes: *const kmip_attributes,
 ) -> *mut c_char {
-    let name = list(attributes)
-        .and_then(|attributes| attributes.items.iter().find(|item| item.tag == Tag::Name))
-        // A structure in KMIP 2.x, the text itself in 3.0.
-        .and_then(|name| name.child(Tag::NameValue).or(Some(name)));
-    // SAFETY: null, or an item of the list, which is alive.
-    unsafe { item::kmip_item_copy_text(name.map_or(ptr::null(), |name| name)) }
+    guard_value(std::ptr::null_mut(), || {
+        let name = list(attributes)
+            .and_then(|attributes| attributes.items.iter().find(|item| item.tag == Tag::Name))
+            // A structure in KMIP 2.x, the text itself in 3.0.
+            .and_then(|name| name.child(Tag::NameValue).or(Some(name)));
+        // SAFETY: null, or an item of the list, which is alive.
+        unsafe { item::kmip_item_copy_text(name.map_or(ptr::null(), |name| name)) }
+    })
 }

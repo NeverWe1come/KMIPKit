@@ -89,8 +89,9 @@ The tests (`src/test/java`) use the library of `target/debug`, which the
 pom names with `kmipkit.library.path`, and start the fake KMIP servers of
 the Rust tests (`crates/kmipkit-test-server`: KMIP 2.1 over TLS and KMIP
 3.0 over HTTPS on the loopback interface,
-[the fake server](../testing.md#the-fake-server)); the tests that need it
-are skipped when cargo is not there.
+[the fake server](../testing.md#the-fake-server)): the program the
+environment variable `KMIPKIT_TEST_SERVER` names, or else the one cargo
+builds; the tests that need it are skipped when neither is there.
 
 | Test | What it checks |
 |---|---|
@@ -102,6 +103,7 @@ are skipped when cargo is not there.
 | `LoadingTest` | How the native library is found and loaded, and what a library that cannot be used makes the binding throw (another ABI among them), each in a JVM of its own, since a JVM loads it once. |
 | `ProfilesTest` | Server profiles and settings: what reaches the wire for each setting, from a connection, a call and a batch; which level decides (the call, the connection, the profile, the standard); that `Profile.find` knows only the versions a profile was prepared for; `Settings` as one value and `Client.setSettings`; a listener's answers in the forms it is told. Against the echo server of the test server, as `crates/kmipkit/tests/profiles.rs` in Rust. |
 | `UnreadAnswerTest` | `keepUnreadAnswer`, against the test server's `--unreadable`: off by default; kept by the connection, the call (which comes first), a batch and the asynchronous pool; never in the message, the hint or `toString()`, nor in a serialized exception. |
+| `IdentifierCheckTest` | `identifierCheck`, against the test server's `--other-identifier`: a response about another object fails with `INVALID_RESPONSE`, whose message names both identifiers and whose hint names the Java setters; `OFF` on the call, the connection, `Client.setSettings`, a batch and the asynchronous pool, and a call's `MATCH` over the connection's `OFF`. Also that `exchangeTimeout` is accepted, and that a `Transport` whose exchange fails is closed at once and the client then fails with `CONNECTION` without sending anything. |
 | `LayoutTest` | Every structure has the layout C gives it, computed from the header with C's rules, without a C compiler: a second reading, independent of the generator's. |
 | `CNamesTest` | The table of C names is the header's. |
 | `HintNamesTest` | Every hint of the library, as C writes it (`crates/kmipkit-ffi/tests/hints.txt`), read with the names of Java: no `kmip_`, `KMIP_`, `::`, assignment or snake_case name is left, and every `Class.member` it names is public in the jar. |

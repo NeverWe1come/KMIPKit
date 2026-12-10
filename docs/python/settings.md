@@ -67,6 +67,7 @@ How to use them: [connecting](connecting.md).
 |---|---|---|
 | `timeout_ms` | `0`: 30 seconds | How long to wait for each read and each write: the TLS handshake, sending a request, each read of its answer. Also for the connection to open, unless `connect_timeout_ms` says otherwise. Negative: for ever. |
 | `connect_timeout_ms` | `0`: `timeout_ms` | How long to wait for the connection to open (TCP), for each address the host has. Negative: for as long as the system waits. |
+| `exchange_timeout_ms` | `0`: no bound | The longest a whole exchange may take: writing a request and reading its whole answer. When it passes, the call raises `TimeoutFailure`, and is sent again only as `retry` says. Negative: no bound either. |
 | `pool_wait_ms` | `0`: for ever | How long `Pool.get`, or a request of an `AsyncPool`, waits for a free connection before `PoolTimeout`; then the request has the waits above. Negative: for ever too. |
 | `retry` | `None`: once more, at once, the operations that only read | When to send again after the connection failed ([`Retry`](#retry)). |
 | `connect_retry` | `None`: one attempt | How many more times connecting is tried when the first connection cannot be opened, and the waits ([`Retry`](#retry); `also` means nothing here). For a server that is starting or restarting ([connecting to a server that is not ready](../connections.md#connecting-to-a-server-that-is-not-ready)). |
@@ -76,8 +77,13 @@ and `timeout_ms` if not; everything after it (the handshake, and every
 request and answer) waits `timeout_ms`, whatever `connect_timeout_ms` says.
 Each is a bound on one wait, not on the whole call: a call that opens the
 connection, sends and reads its answer in several reads, or is tried again
-(`retry`), can take longer than either. When one runs out the call raises
-`TimeoutFailure`. Nothing else bounds a call: a call cannot be interrupted
+(`retry`), can take longer than either, and a server that answers a few
+bytes at a time can stretch an exchange for as long as it likes.
+`exchange_timeout_ms` bounds each exchange as a whole (a request and its
+whole answer), on top of `timeout_ms` for each read and write; opening the
+connection is not part of it. When one runs out the call raises
+`TimeoutFailure`, and the connection is closed (the next request opens
+another). Nothing else bounds a call: a call cannot be interrupted
 from Python ([concurrency](concurrency.md#a-call-cannot-be-interrupted)).
 
 ### How the library behaves with a server
@@ -102,6 +108,7 @@ decides. Every point, and the same names in the other languages:
 | `text_reading` | `0`: `TextReading.LENIENT` | Whether a response in JSON or XML may also use a name that differs from KMIP's only in underscores, or a short hexadecimal number; `TextReading.STRICT` reads only the Profiles' forms. |
 | `unreadable_attributes` | `0`: `UnreadableAttributes.FAIL` | An attribute of a response that is not as KMIP defines it fails the response; with `UnreadableAttributes.KEEP` the response is read without it, and the attribute is kept, as it came, in `unread_attributes`. `Client.set_unreadable_attributes` changes it later. |
 | `keep_unread_answer` | `0`: nothing is kept | The start of an answer that arrives whole and cannot be read, kept in the error, up to this many bytes: [below](#keeping-an-answer-that-cannot-be-read). For diagnosing only; no profile sets it. |
+| `identifier_check` | `0`: `IdentifierCheck.MATCH` | Whether a response must be about the object its request named: [below](#a-response-about-another-object). `IdentifierCheck.OFF` does not compare. No profile sets it. |
 | `negotiation` | `0`: `Negotiation.UNREADABLE_IS_REFUSAL` | Whether an answer to *Discover Versions* that cannot be read is a refusal of that version (the next is tried) or, with `Negotiation.ONLY_REFUSALS`, ends the agreement with its error. The connection's only: a call cannot change it. |
 | `extension_names` | `0`: `ExtensionNames.HEXADECIMAL` | In JSON and XML, whether the items of the `vendors` are written as numbers or (`ExtensionNames.BY_NAME`) by their names. |
 | `vendors` | empty | The products the server is ([`Vendor`](#vendor), or the name): [vendors](vendors.md). `Client.add_vendor` adds one later. |
@@ -109,8 +116,8 @@ decides. Every point, and the same names in the other languages:
 | `max_depth` | `0`: 64 | The deepest nesting of structures read. |
 | `trace` | `None` | A function given an `Event` for every exchange ([diagnostics](diagnostics.md#a-trace-of-every-exchange)). `Client.set_trace` changes it later. |
 
-Of these, the eleven that a [`Call`](#call) also has (`tag_names` to
-`keep_unread_answer`) change on a connected client with
+Of these, the twelve that a [`Call`](#call) also has (`tag_names` to
+`identifier_check`) change on a connected client with
 `Client.set_settings` ([below](#changing-a-client-that-is-connected)),
 `vendors` with `Client.add_vendor` and `trace` with `Client.set_trace`. The
 rest belongs to the connection, which is open already: TLS, the transport,
@@ -140,6 +147,36 @@ Keep it on while diagnosing a server, not in production. It is not a
 property of a server, so no profile sets it. It also applies to `send_raw`,
 to a batch, to the asynchronous pool, and to the agreement on the version
 when the client connects with `negotiation=Negotiation.ONLY_REFUSALS`.
+
+### A response about another object
+
+KMIP says the response to an operation on one object (Get, Activate,
+Revoke, Destroy, Encrypt, Decrypt, Sign, Get Attributes and the others whose
+response returns the *Unique Identifier*) names the object its request
+named. One that names another raises `InvalidResponse`, whose message names
+both: the server may have mixed up two requests, and may have done what was
+asked to either object. In a batch, the request that got such an answer has
+that error (`BatchResults.get`), and an answer to a request by
+`Id.placeholder()` or `Id.index(n)` must name an object that an earlier
+request of the batch returned. Nothing changes on the wire.
+
+| Value | Says |
+|---|---|
+| `0`, the default | What the next level says: a `Call` or `Batch` says nothing, and the connection decides; on `Options`, `MATCH`. |
+| `IdentifierCheck.MATCH` | The response must name the object of the request. |
+| `IdentifierCheck.OFF` | Nothing is compared: for a server known to write identifiers in a form of its own. |
+
+It is set on `Options`, on a connected client with `Client.set_settings`,
+on a `Call` for one request and on a `Batch` for its message; a call's
+`MATCH` comes before the connection's `OFF`. No profile sets it.
+
+```python
+from kmipkit import Call
+from kmipkit.constants import IdentifierCheck
+
+# This one request is not compared; the connection's setting stays.
+got = client.get(key, call=Call(identifier_check=IdentifierCheck.OFF))
+```
 
 ### Changing a client that is connected
 
@@ -180,7 +217,7 @@ print(settings)
 
 <!-- python-output: guide#repr -->
 ```text
-Options(host='kms.example.com', port=0, ca_file=None, ca_pem=None, certificate_file=None, key_file=None, certificate_pem=None, server_name=None, insecure_skip_verification=False, cipher_list=None, cipher_suites=None, minimum_tls_version=0, https=False, https_path=None, encoding=0, versions=(), timeout_ms=0, connect_timeout_ms=0, max_message_size=0, max_depth=0, pool_wait_ms=0, username='backup-job', vendors=(), extension_names=0, enumeration_names=0, unreadable_attributes=0, tag_names=0, mask_names=0, json_numbers=0, json_date_times=0, structure_types=0, xml_namespace=0, text_reading=0, keep_unread_answer=0, negotiation=0, profile=None, retry=None, connect_retry=None, connection=0, trace=None)
+Options(host='kms.example.com', port=0, ca_file=None, ca_pem=None, certificate_file=None, key_file=None, certificate_pem=None, server_name=None, insecure_skip_verification=False, cipher_list=None, cipher_suites=None, minimum_tls_version=0, https=False, https_path=None, encoding=0, versions=(), timeout_ms=0, connect_timeout_ms=0, exchange_timeout_ms=0, max_message_size=0, max_depth=0, pool_wait_ms=0, username='backup-job', vendors=(), extension_names=0, enumeration_names=0, unreadable_attributes=0, tag_names=0, mask_names=0, json_numbers=0, json_date_times=0, structure_types=0, xml_namespace=0, text_reading=0, keep_unread_answer=0, identifier_check=0, negotiation=0, profile=None, retry=None, connect_retry=None, connection=0, trace=None)
 ```
 
 ## Retry
@@ -235,14 +272,15 @@ its methods raise the same.
 
 ## Settings as one value
 
-`Settings` holds the eleven settings that a call can also give (`tag_names`,
+`Settings` holds the twelve settings that a call can also give (`tag_names`,
 `enumeration_names`, `mask_names`, `extension_names`, `json_numbers`,
 `json_date_times`, `structure_types`, `xml_namespace`, `text_reading`,
-`unreadable_attributes`, `keep_unread_answer`), each `0` or the value of the
-field of `Options` of the same name: for a program that reads them from its
-configuration. A frozen dataclass; `negotiation` is not in it, since the
-version is agreed once, when the connection opens. No profile sets
-`keep_unread_answer`, so `profile.settings()` always has it at `0`.
+`unreadable_attributes`, `keep_unread_answer`, `identifier_check`), each `0`
+or the value of the field of `Options` of the same name: for a program that
+reads them from its configuration. A frozen dataclass; `negotiation` is not
+in it, since the version is agreed once, when the connection opens. No
+profile sets `keep_unread_answer` or `identifier_check`, so
+`profile.settings()` always has them at `0`.
 
 | | Says |
 |---|---|
@@ -260,7 +298,7 @@ version is agreed once, when the connection opens. No profile sets
 | `asynchronous` | `0`: not said (a server takes it as Prohibited) | `AsynchronousIndicator`: whether the server may answer later ([batches](batches.md#a-server-that-answers-later)). |
 | `extensions` | empty | Items with a vendor's tag, sent after the request's fields. |
 | `values_as_given` | `False` | Send enumeration values as given, without checking that the version has them. |
-| `tag_names`, `enumeration_names`, `mask_names`, `extension_names`, `json_numbers`, `json_date_times`, `structure_types`, `xml_namespace`, `text_reading`, `unreadable_attributes`, `keep_unread_answer` | `0`: what the connection says | This request's own settings, before those of `Options` and its profile: the [fields of `Options`](#how-the-library-behaves-with-a-server) of the same names, with the same values. `negotiation` is not among them: the version is agreed once, for the connection. |
+| `tag_names`, `enumeration_names`, `mask_names`, `extension_names`, `json_numbers`, `json_date_times`, `structure_types`, `xml_namespace`, `text_reading`, `unreadable_attributes`, `keep_unread_answer`, `identifier_check` | `0`: what the connection says | This request's own settings, before those of `Options` and its profile: the [fields of `Options`](#how-the-library-behaves-with-a-server) of the same names, with the same values. `negotiation` is not among them: the version is agreed once, for the connection. |
 
 <!-- python-example: bindings/python/tests/guide.py#call-settings -->
 ```python
@@ -280,7 +318,7 @@ A call that keeps it while the connection does not, and what it prints:
 |---|---|---|
 | `error_continuation` | `0`: not said (KMIP: stop) | `BatchErrorContinuationOption`: `STOP`, `CONTINUE` or `UNDO` after a request fails. |
 | `asynchronous` | `0`: not said | `AsynchronousIndicator`, for the whole batch. |
-| `tag_names`, `enumeration_names`, `mask_names`, `extension_names`, `json_numbers`, `json_date_times`, `structure_types`, `xml_namespace`, `text_reading`, `unreadable_attributes`, `keep_unread_answer` | `0`: what the connection says | The settings of the message of the batch, as those of a [`Call`](#call); keyword arguments of `Batch(...)`, and attributes. |
+| `tag_names`, `enumeration_names`, `mask_names`, `extension_names`, `json_numbers`, `json_date_times`, `structure_types`, `xml_namespace`, `text_reading`, `unreadable_attributes`, `keep_unread_answer`, `identifier_check` | `0`: what the connection says | The settings of the message of the batch, as those of a [`Call`](#call); keyword arguments of `Batch(...)`, and attributes. |
 
 ## Naming
 

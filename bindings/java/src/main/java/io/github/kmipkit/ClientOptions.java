@@ -80,6 +80,8 @@ public final class ClientOptions {
     private static final long PROFILE_VERSION = offset("profile_version");
     private static final long KEEP_UNREAD_ANSWER = offset("keep_unread_answer");
     private static final long CONNECT_RETRY = offset("connect_retry");
+    private static final long EXCHANGE_TIMEOUT = offset("exchange_timeout_ms");
+    private static final long IDENTIFIER_CHECK = offset("identifier_check");
 
     private static long offset(String name) {
         return Layouts.offset(Structs.KMIP_OPTIONS, name);
@@ -107,6 +109,7 @@ public final class ClientOptions {
     private List<KmipVersion> versions = List.of();
     private Duration timeout;
     private Duration connectTimeout;
+    private Duration exchangeTimeout;
     private long maxMessageSize;
     private long maxDepth;
     private Duration poolWait;
@@ -124,6 +127,7 @@ public final class ClientOptions {
     private XmlNamespace xmlNamespace;
     private TextReading textReading;
     private Integer keepUnreadAnswer;
+    private IdentifierCheck identifierCheck;
     private Negotiation negotiation;
     private Profile profile;
     private Retry retry;
@@ -360,7 +364,7 @@ public final class ClientOptions {
      * How long to wait for each read and each write: the TLS handshake,
      * writing a request, each part of reading its response, and opening the
      * connection unless {@link #connectTimeout} is set. A limit on each wait,
-     * not on a whole request. A negative duration waits for ever; null: the
+     * not on a whole request: {@link #exchangeTimeout} is that. A negative duration waits for ever; null: the
      * library's default, 30 seconds (docs/configuration.md). Zero is refused:
      * every read would fail at once. Less than a millisecond is a millisecond;
      * longer than the C ABI can say ({@code Long.MAX_VALUE} ms) is that.
@@ -387,6 +391,25 @@ public final class ClientOptions {
      */
     public ClientOptions connectTimeout(Duration timeout) {
         this.connectTimeout = notZero(timeout, "connectTimeout");
+        return this;
+    }
+
+    /**
+     * The longest a whole exchange may take: writing a request and reading
+     * its whole response. {@link #timeout} bounds each read and each write,
+     * which a server that answers a few bytes at a time can stretch; this
+     * bounds them together. When it passes, the call fails with
+     * {@link ErrorKind#TIMEOUT}, and is sent again only as {@link #retry}
+     * says. Null, the default, or negative: no bound beyond {@link #timeout}.
+     * Zero is refused, as by {@link #timeout}; less than a millisecond is a
+     * millisecond. Rust: {@code ClientBuilder::exchange_timeout}.
+     *
+     * @param timeout the time
+     * @return these options
+     * @throws IllegalArgumentException if it is zero
+     */
+    public ClientOptions exchangeTimeout(Duration timeout) {
+        this.exchangeTimeout = notZero(timeout, "exchangeTimeout");
         return this;
     }
 
@@ -611,6 +634,26 @@ public final class ClientOptions {
     }
 
     /**
+     * Whether a response must be about the object its request named. KMIP
+     * says the response to an operation on one object (Get, Activate,
+     * Revoke, Destroy, Encrypt, Decrypt, Sign, Get Attributes...) carries
+     * the <em>Unique Identifier</em> its request named: by default
+     * ({@link IdentifierCheck#MATCH}) one about another object fails with
+     * {@link ErrorKind#INVALID_RESPONSE}, since the server may have mixed up
+     * two requests. {@link IdentifierCheck#OFF} does not compare it, for a
+     * server known to write identifiers in a form of its own. Nothing changes
+     * on the wire. No profile sets it. A call or a batch may say otherwise,
+     * and {@link Client#setSettings} changes it later.
+     *
+     * @param check whether, or null for the default
+     * @return these options
+     */
+    public ClientOptions identifierCheck(IdentifierCheck check) {
+        this.identifierCheck = check;
+        return this;
+    }
+
+    /**
      * Sets what {@code settings} says over what these options said before;
      * what it does not say stays as it was. The same as calling
      * {@link #maskNames}, {@link #enumerationNames}... for each setting it
@@ -625,7 +668,8 @@ public final class ClientOptions {
             .tagNames(tagNames).enumerationNames(enumerationNames).maskNames(maskNames)
             .extensionNames(extensionNames).jsonNumbers(jsonNumbers).jsonDateTimes(jsonDateTimes)
             .structureTypes(structureTypes).xmlNamespace(xmlNamespace).textReading(textReading)
-            .unreadableAttributes(unreadableAttributes).keepUnreadAnswer(keepUnreadAnswer));
+            .unreadableAttributes(unreadableAttributes).keepUnreadAnswer(keepUnreadAnswer)
+            .identifierCheck(identifierCheck));
         tagNames = merged.tagNames();
         enumerationNames = merged.enumerationNames();
         maskNames = merged.maskNames();
@@ -637,6 +681,7 @@ public final class ClientOptions {
         textReading = merged.textReading();
         unreadableAttributes = merged.unreadableAttributes();
         keepUnreadAnswer = merged.keepUnreadAnswer();
+        identifierCheck = merged.identifierCheck();
         return this;
     }
 
@@ -804,6 +849,7 @@ public final class ClientOptions {
         }
         o.set(JAVA_LONG, TIMEOUT, millis(timeout));
         o.set(JAVA_LONG, CONNECT_TIMEOUT, millis(connectTimeout));
+        o.set(JAVA_LONG, EXCHANGE_TIMEOUT, millis(exchangeTimeout));
         o.set(JAVA_LONG, MAX_MESSAGE_SIZE, maxMessageSize);
         o.set(JAVA_LONG, MAX_DEPTH, maxDepth);
         o.set(JAVA_LONG, POOL_WAIT, millis(poolWait));
@@ -830,6 +876,7 @@ public final class ClientOptions {
         o.set(JAVA_INT, TEXT_READING, textReading == null ? 0 : textReading.number());
         o.set(JAVA_INT, NEGOTIATION, negotiation == null ? 0 : negotiation.number());
         o.set(JAVA_LONG, KEEP_UNREAD_ANSWER, Settings.keepNumber(keepUnreadAnswer));
+        o.set(JAVA_INT, IDENTIFIER_CHECK, identifierCheck == null ? 0 : identifierCheck.number());
         if (profile != null) {
             o.set(ADDRESS, PROFILE_PRODUCT, marshal.cText(profile.product(), "ClientOptions.profile"));
             o.set(ADDRESS, PROFILE_VERSION, marshal.cText(profile.version(), "ClientOptions.profile"));
@@ -865,6 +912,8 @@ public final class ClientOptions {
             "encoding", encoding,
             "versions", versions.isEmpty() ? null : versions,
             "timeout", timeout,
+            "connectTimeout", connectTimeout,
+            "exchangeTimeout", exchangeTimeout,
             "username", username,
             "password", password == null ? null : "<set>",
             "vendors", vendors.isEmpty() ? null : vendors,
@@ -880,6 +929,7 @@ public final class ClientOptions {
             "textReading", textReading,
             "unreadableAttributes", unreadableAttributes,
             "keepUnreadAnswer", keepUnreadAnswer,
+            "identifierCheck", identifierCheck,
             "negotiation", negotiation,
             "retry", retry,
             "connectRetry", connectRetry,

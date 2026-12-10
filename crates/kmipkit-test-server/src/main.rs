@@ -36,6 +36,14 @@
 //! own, `unreadable <port>`, after the others: what the tests of keeping
 //! such an answer in the error (`keep_unread_answer`) send to.
 //!
+//! `kmipkit-test-server <directory> --other-identifier` (with or without the
+//! others) also starts a server like the first, over TLS, whose answers name
+//! another object than their request did: a *Unique Identifier* `id` the
+//! request named comes back as `id-other` (`fake::about_another_object`;
+//! Create and Register are answered as they are). It prints its port on a
+//! line of its own, `other-identifier <port>`, last: what the tests of
+//! `identifier_check` send to.
+//!
 //! A test builds it with `cargo build -p kmipkit-test-server` and runs
 //! `target/debug/kmipkit-test-server`.
 
@@ -54,14 +62,16 @@ use std::path::PathBuf;
 use std::{env, fs, io};
 
 fn main() {
-    const USAGE: &str = "usage: kmipkit-test-server <directory> [--echo] [--unreadable]";
+    const USAGE: &str =
+        "usage: kmipkit-test-server <directory> [--echo] [--unreadable] [--other-identifier]";
     let mut arguments = env::args().skip(1);
     let directory = PathBuf::from(arguments.next().expect(USAGE));
-    let (mut echo, mut unreadable) = (false, false);
+    let (mut echo, mut unreadable, mut other) = (false, false, false);
     for argument in arguments {
         match argument.as_str() {
             "--echo" => echo = true,
             "--unreadable" => unreadable = true,
+            "--other-identifier" => other = true,
             _ => panic!("{USAGE}"),
         }
     }
@@ -88,6 +98,11 @@ fn main() {
     if unreadable {
         let port = servers::serve_unreadable(&certificates);
         writeln!(out, "unreadable {port}").unwrap();
+    }
+    // Kept until the end: its port is served for as long as this runs.
+    let other = other.then(|| servers::serve_other_identifier(&certificates));
+    if let Some(other) = &other {
+        writeln!(out, "other-identifier {}", other.port).unwrap();
     }
     out.flush().unwrap();
     for line in io::stdin().lock().lines() {

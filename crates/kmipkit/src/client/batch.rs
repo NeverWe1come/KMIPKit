@@ -33,7 +33,8 @@
 
 use std::marker::PhantomData;
 
-use super::{Client, Error, Sent, Settings, UnreadableAttributes, result};
+use super::identifiers::{self, Named};
+use super::{Client, Error, IdentifierCheck, Sent, Settings, UnreadableAttributes, result};
 use crate::Version;
 #[cfg(doc)]
 use crate::protocol::Identifier;
@@ -84,6 +85,17 @@ pub struct BatchResults {
     unreadable_attributes: UnreadableAttributes,
     /// How the requests were written, for the hint of a refusal.
     sent: Option<Sent>,
+    /// What each request named, in order, if its response's identifier is
+    /// to be compared with it ([`IdentifierCheck`]); empty if not.
+    named: Vec<Named>,
+}
+
+/// What a batch is read with, besides the server's message: the settings
+/// of the batch, then the connection's.
+pub(crate) struct Reading {
+    pub(crate) unreadable_attributes: UnreadableAttributes,
+    pub(crate) identifier_check: IdentifierCheck,
+    pub(crate) sent: Option<Sent>,
 }
 
 impl Client {
@@ -190,9 +202,8 @@ impl Batch<'_> {
         sealed.message.header.credentials = client.core.credentials.clone();
         let response = client.round_trip(&sealed.message, &sealed.settings);
         let (response, raw) = client.core.traced(response, &sealed.settings)?;
-        let unreadable = client.core.unreadable(&sealed.settings);
-        let sent = client.core.sent(&sealed.settings);
-        sealed.results(response, raw, unreadable, sent)
+        let reading = client.core.reading(&sealed.settings);
+        sealed.results(response, raw, reading)
     }
 }
 
@@ -202,8 +213,7 @@ impl Sealed {
         &self,
         response: ResponseMessage,
         raw: RawMessages,
-        unreadable_attributes: UnreadableAttributes,
-        sent: Option<Sent>,
+        reading: Reading,
     ) -> Result<BatchResults, Error> {
         let (requests, identified) = (self.requests, self.identified);
         if response.batch_items.len() > requests {
@@ -231,12 +241,22 @@ impl Sealed {
                 ));
             }
         }
+        let named = match reading.identifier_check {
+            IdentifierCheck::Off => Vec::new(),
+            _ => self
+                .message
+                .batch_items
+                .iter()
+                .map(|item| identifiers::named(item.operation.known(), &item.payload))
+                .collect(),
+        };
         Ok(BatchResults {
             version: response.header.version,
             items,
             raw,
-            unreadable_attributes,
-            sent,
+            unreadable_attributes: reading.unreadable_attributes,
+            sent: reading.sent,
+            named,
         })
     }
 }
@@ -251,9 +271,16 @@ impl BatchResults {
     /// none: the server's refusal ([`Error::Server`]), that it will perform
     /// it later ([`Error::Pending`]), or that it never got to it because an
     /// earlier request failed ([`Error::NotPerformed`]).
+    ///
+    /// A response about another object than the one its request named
+    /// fails with [`Error::IdentifierMismatch`], unless the batch or the
+    /// connection was told otherwise ([`IdentifierCheck`]). A request that
+    /// named its object by the *ID Placeholder* must be answered with an
+    /// object an earlier request of the batch was answered with.
     pub fn get<O: Operation>(&self, receipt: &Receipt<O>) -> Result<O::Response, Error> {
         match self.items.get(receipt.index) {
             Some(Some(item)) => {
+                self.about_its_object::<O>(receipt.index, item)?;
                 result::<O>(item, self.version, &self.raw, self.unreadable_attributes)
                     .map_err(|error| error.sent_as(self.sent))
             }
@@ -262,6 +289,28 @@ impl BatchResults {
                 "the receipt is from a larger batch".into(),
             )),
         }
+    }
+
+    /// Checks that the successful answer `item` to the request at `index`
+    /// is about the object that request named.
+    fn about_its_object<O: Operation>(
+        &self,
+        index: usize,
+        item: &ResponseBatchItem,
+    ) -> Result<(), Error> {
+        let (Some(named), Ok(fields)) = (self.named.get(index), super::payload::<O>(item)) else {
+            return Ok(());
+        };
+        let earlier = || {
+            self.items[..index]
+                .iter()
+                .flatten()
+                .filter(|item| item.is_success())
+                .filter_map(|item| item.payload.as_deref())
+                .flat_map(identifiers::given)
+                .collect()
+        };
+        identifiers::same_object(named, fields, earlier)
     }
 
     /// The response message, as it arrived, if it was TTLV: the `raw_ttlv`

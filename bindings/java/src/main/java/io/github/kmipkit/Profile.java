@@ -198,6 +198,7 @@ public final class Profile {
             case "xml_namespace" -> XmlNamespace.of(number);
             case "text_reading" -> TextReading.of(number);
             case "unreadable_attributes" -> UnreadableAttributes.of(number);
+            case "identifier_check" -> IdentifierCheck.of(number);
             case "negotiation" -> Negotiation.of(number);
             default -> null;
         };

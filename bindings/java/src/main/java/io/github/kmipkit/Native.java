@@ -1823,7 +1823,11 @@ final class Native {
         Library.function("kmip_client_add_vendor", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
 
     /**
-     * Tells the client one more product the server is.
+     * Tells the client one more product the server is, so that a request
+     * using something its version does not have fails without being sent.
+     * It also gives the names the product uses in JSON and XML: from now on
+     * every exchange writes and reads them so, as a vendor of {@code kmip_options}
+     * does from the start.
      */
     static int kmip_client_add_vendor(MemorySegment client, MemorySegment vendor, MemorySegment error) {
         try {
@@ -2025,6 +2029,11 @@ final class Native {
     /**
      * A client over a transport of the caller. {@code version} is the version of
      * KMIP to speak ({@code KMIP_VERSION_*}), or 0 to ask the server which.
+     *
+     * The client cannot open the transport again, and repeats nothing: once
+     * an exchange has failed and the transport is closed (its {@code close}), every
+     * later call fails with {@code KMIP_STATUS_CONNECTION} without sending
+     * anything. Make a new client over a new transport then.
      */
     static int kmip_client_over(MemorySegment transport, int versionNumber, MemorySegment client, MemorySegment error) {
         try {
@@ -2573,9 +2582,10 @@ final class Native {
         Library.function("kmip_async_request_validate", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
 
     /**
-     * {@code kmip_request_validate} for a request that would go through the pool.
-     * It waits for a connection of the pool, without sending anything on it:
-     * not to be called from a completion function.
+     * {@code kmip_request_validate} for a request that would go through the pool,
+     * in the version of KMIP the pool speaks. It needs no connection: it
+     * neither opens one nor waits for one, sends nothing, and may be called
+     * from any thread, a completion function included.
      *
      * Only in a library built with its feature {@code async} (the default).
      */
@@ -2591,8 +2601,9 @@ final class Native {
         Library.function("kmip_async_request_preview", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS));
 
     /**
-     * {@code kmip_request_preview} for a request that would go through the pool,
-     * with the same condition as {@code kmip_async_request_validate}.
+     * {@code kmip_request_preview} for a request that would go through the pool:
+     * like {@code kmip_async_request_validate}, it needs no connection and may be
+     * called from any thread, a completion function included.
      *
      * Only in a library built with its feature {@code async} (the default).
      */
@@ -3062,10 +3073,13 @@ final class Native {
         FunctionDescriptor.ofVoid(ADDRESS, ADDRESS, JAVA_LONG, ADDRESS);
 
     /**
-     * Called once: when the client is freed, or by {@code kmip_client_over}
-     * itself when it fails after taking the transport (agreeing on the
-     * version, for one). Not called when this structure is refused (a
-     * {@code size} not set, no {@code exchange}). May be null.
+     * Called once: when the client is freed; when an exchange fails (the
+     * function said {@code kmip_reply_fail}, or gave no answer, or one that is
+     * not KMIP), since a late answer must not be read as the answer to the
+     * next request; or by {@code kmip_client_over} itself when it fails after
+     * taking the transport (agreeing on the version, for one). Not called
+     * when this structure is refused (a {@code size} not set, no {@code exchange}).
+     * May be null.
      */
     static final FunctionDescriptor KMIP_TRANSPORT_CLOSE =
         FunctionDescriptor.ofVoid(ADDRESS);

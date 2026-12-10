@@ -12,7 +12,9 @@ use kmipkit::transport::Encoding;
 use kmipkit::ttlv::{self, TagId, Ttlv, Value};
 
 use crate::memory::{self, kmip_buffer, kmip_bytes, kmip_list};
-use crate::status::{Failure, guard, guard_pointer, kmip_error, kmip_status};
+use crate::status::{
+    Failure, guard, guard_pointer, guard_value, guard_void, kmip_error, kmip_status,
+};
 
 /// An item of a message: a value with its tag, or a structure of items.
 /// One the caller made (`kmip_item_structure` and the like,
@@ -41,19 +43,21 @@ pub(crate) fn required<'a>(item: *const kmip_item) -> Result<&'a kmip_item, Fail
 /// An empty structure. Null if `tag` is not a tag.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_item_structure(tag: u32) -> *mut kmip_item {
-    new(tag, Value::Structure(Vec::new()))
+    guard_value(std::ptr::null_mut(), || {
+        new(tag, Value::Structure(Vec::new()))
+    })
 }
 
 /// An Integer.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_item_integer(tag: u32, value: i32) -> *mut kmip_item {
-    new(tag, Value::Integer(value))
+    guard_value(std::ptr::null_mut(), || new(tag, Value::Integer(value)))
 }
 
 /// A Long Integer.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_item_long_integer(tag: u32, value: i64) -> *mut kmip_item {
-    new(tag, Value::LongInteger(value))
+    guard_value(std::ptr::null_mut(), || new(tag, Value::LongInteger(value)))
 }
 
 /// A Big Integer: two's complement, big endian.
@@ -66,23 +70,25 @@ pub unsafe extern "C" fn kmip_item_big_integer(
     data: *const u8,
     len: usize,
 ) -> *mut kmip_item {
-    // SAFETY: the caller's promise.
-    match unsafe { (kmip_bytes { data, len }).read() } {
-        Some(bytes) => new(tag, Value::BigInteger(bytes)),
-        None => ptr::null_mut(),
-    }
+    guard_value(std::ptr::null_mut(), || {
+        // SAFETY: the caller's promise.
+        match unsafe { (kmip_bytes { data, len }).read() } {
+            Some(bytes) => new(tag, Value::BigInteger(bytes)),
+            None => ptr::null_mut(),
+        }
+    })
 }
 
 /// An Enumeration.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_item_enumeration(tag: u32, value: u32) -> *mut kmip_item {
-    new(tag, Value::Enumeration(value))
+    guard_value(std::ptr::null_mut(), || new(tag, Value::Enumeration(value)))
 }
 
 /// A Boolean.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_item_boolean(tag: u32, value: bool) -> *mut kmip_item {
-    new(tag, Value::Boolean(value))
+    guard_value(std::ptr::null_mut(), || new(tag, Value::Boolean(value)))
 }
 
 /// # Safety
@@ -101,8 +107,10 @@ unsafe fn textual(tag: u32, text: *const c_char, value: fn(String) -> Value) -> 
 /// `text` is C text.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_item_text(tag: u32, text: *const c_char) -> *mut kmip_item {
-    // SAFETY: the caller's promise.
-    unsafe { textual(tag, text, Value::TextString) }
+    guard_value(std::ptr::null_mut(), || {
+        // SAFETY: the caller's promise.
+        unsafe { textual(tag, text, Value::TextString) }
+    })
 }
 
 /// A Byte String.
@@ -111,23 +119,25 @@ pub unsafe extern "C" fn kmip_item_text(tag: u32, text: *const c_char) -> *mut k
 /// `data` points to `len` bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_item_bytes(tag: u32, data: *const u8, len: usize) -> *mut kmip_item {
-    // SAFETY: the caller's promise.
-    match unsafe { (kmip_bytes { data, len }).read() } {
-        Some(bytes) => new(tag, Value::ByteString(bytes)),
-        None => ptr::null_mut(),
-    }
+    guard_value(std::ptr::null_mut(), || {
+        // SAFETY: the caller's promise.
+        match unsafe { (kmip_bytes { data, len }).read() } {
+            Some(bytes) => new(tag, Value::ByteString(bytes)),
+            None => ptr::null_mut(),
+        }
+    })
 }
 
 /// A Date Time: seconds since 1970-01-01 UTC.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_item_date_time(tag: u32, seconds: i64) -> *mut kmip_item {
-    new(tag, Value::DateTime(seconds))
+    guard_value(std::ptr::null_mut(), || new(tag, Value::DateTime(seconds)))
 }
 
 /// An Interval: seconds.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_item_interval(tag: u32, seconds: u32) -> *mut kmip_item {
-    new(tag, Value::Interval(seconds))
+    guard_value(std::ptr::null_mut(), || new(tag, Value::Interval(seconds)))
 }
 
 /// A Date Time Extended: microseconds since 1970-01-01 UTC.
@@ -136,7 +146,9 @@ pub unsafe extern "C" fn kmip_item_date_time_extended(
     tag: u32,
     microseconds: i64,
 ) -> *mut kmip_item {
-    new(tag, Value::DateTimeExtended(microseconds))
+    guard_value(std::ptr::null_mut(), || {
+        new(tag, Value::DateTimeExtended(microseconds))
+    })
 }
 
 /// An Identifier (KMIP 3.0).
@@ -145,8 +157,10 @@ pub unsafe extern "C" fn kmip_item_date_time_extended(
 /// `text` is C text.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_item_identifier(tag: u32, text: *const c_char) -> *mut kmip_item {
-    // SAFETY: the caller's promise.
-    unsafe { textual(tag, text, Value::Identifier) }
+    guard_value(std::ptr::null_mut(), || {
+        // SAFETY: the caller's promise.
+        unsafe { textual(tag, text, Value::Identifier) }
+    })
 }
 
 /// The identifier of an object inside a structure built by hand (the
@@ -164,20 +178,24 @@ pub unsafe extern "C" fn kmip_item_unique_identifier(
     text: *const c_char,
     version: u32,
 ) -> *mut kmip_item {
-    let value = match crate::client::version(version) {
-        Ok(version) if version >= kmipkit::Version::V3_0 => Value::Identifier,
-        Ok(_) => Value::TextString,
-        Err(_) => return ptr::null_mut(),
-    };
-    // SAFETY: the caller's promise.
-    unsafe { textual(tag, text, value) }
+    guard_value(std::ptr::null_mut(), || {
+        let value = match crate::client::version(version) {
+            Ok(version) if version >= kmipkit::Version::V3_0 => Value::Identifier,
+            Ok(_) => Value::TextString,
+            Err(_) => return ptr::null_mut(),
+        };
+        // SAFETY: the caller's promise.
+        unsafe { textual(tag, text, value) }
+    })
 }
 
 /// An Integer that is a bit mask, given unsigned as the constants of the
 /// header are (`KMIP_CRYPTOGRAPHIC_USAGE_MASK_*`...).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_item_mask(tag: u32, bits: u32) -> *mut kmip_item {
-    new(tag, Value::Integer(bits.cast_signed()))
+    guard_value(std::ptr::null_mut(), || {
+        new(tag, Value::Integer(bits.cast_signed()))
+    })
 }
 
 /// A Reference (KMIP 3.0).
@@ -186,8 +204,10 @@ pub unsafe extern "C" fn kmip_item_mask(tag: u32, bits: u32) -> *mut kmip_item {
 /// `text` is C text.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_item_reference(tag: u32, text: *const c_char) -> *mut kmip_item {
-    // SAFETY: the caller's promise.
-    unsafe { textual(tag, text, Value::Reference) }
+    guard_value(std::ptr::null_mut(), || {
+        // SAFETY: the caller's promise.
+        unsafe { textual(tag, text, Value::Reference) }
+    })
 }
 
 /// A Name Reference (KMIP 3.0).
@@ -196,8 +216,10 @@ pub unsafe extern "C" fn kmip_item_reference(tag: u32, text: *const c_char) -> *
 /// `text` is C text.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_item_name_reference(tag: u32, text: *const c_char) -> *mut kmip_item {
-    // SAFETY: the caller's promise.
-    unsafe { textual(tag, text, Value::NameReference) }
+    guard_value(std::ptr::null_mut(), || {
+        // SAFETY: the caller's promise.
+        unsafe { textual(tag, text, Value::NameReference) }
+    })
 }
 
 /// Adds `child` at the end of the structure `parent`, which becomes its
@@ -211,22 +233,24 @@ pub unsafe extern "C" fn kmip_item_name_reference(tag: u32, text: *const c_char)
 /// the caller owns and gives away.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_item_add(parent: *mut kmip_item, child: *mut kmip_item) -> bool {
-    if child.is_null() {
-        return false;
-    }
-    // SAFETY: the caller owns `child` and gives it.
-    let child = unsafe { Box::from_raw(child) };
-    // SAFETY: null or an item the caller owns.
-    match unsafe { parent.as_mut() } {
-        Some(Ttlv {
-            value: Value::Structure(children),
-            ..
-        }) => {
-            children.push(*child);
-            true
+    guard_value(false, || {
+        if child.is_null() {
+            return false;
         }
-        _ => false,
-    }
+        // SAFETY: the caller owns `child` and gives it.
+        let child = unsafe { Box::from_raw(child) };
+        // SAFETY: null or an item the caller owns.
+        match unsafe { parent.as_mut() } {
+            Some(Ttlv {
+                value: Value::Structure(children),
+                ..
+            }) => {
+                children.push(*child);
+                true
+            }
+            _ => false,
+        }
+    })
 }
 
 /// A copy of an item, for the caller to free. Null if `item` is null.
@@ -242,28 +266,32 @@ pub unsafe extern "C" fn kmip_item_clone(item: *const kmip_item) -> *mut kmip_it
 /// returned as `kmip_item *` and that was not added to another.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_item_free(item: *mut kmip_item) {
-    if !item.is_null() {
-        // SAFETY: the caller's promise. `Value` erases itself when dropped.
-        drop(unsafe { Box::from_raw(item) });
-    }
+    guard_void(|| {
+        if !item.is_null() {
+            // SAFETY: the caller's promise. `Value` erases itself when dropped.
+            drop(unsafe { Box::from_raw(item) });
+        }
+    })
 }
 
 /// The tag of an item, or 0 if it is null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_item_tag(item: *const kmip_item) -> u32 {
-    borrowed(item).map_or(0, |item| item.tag.raw())
+    guard_value(0, || borrowed(item).map_or(0, |item| item.tag.raw()))
 }
 
 /// The type of an item (`KMIP_ITEM_TYPE_*`), or 0 if it is null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_item_type(item: *const kmip_item) -> u32 {
-    borrowed(item).map_or(0, |item| item.value.item_type().value())
+    guard_value(0, || {
+        borrowed(item).map_or(0, |item| item.value.item_type().value())
+    })
 }
 
 /// How many items a structure has; 0 if it is not one.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_item_count(item: *const kmip_item) -> usize {
-    borrowed(item).map_or(0, |item| item.children().len())
+    guard_value(0, || borrowed(item).map_or(0, |item| item.children().len()))
 }
 
 fn or_null(item: Option<&kmip_item>) -> *const kmip_item {
@@ -274,15 +302,20 @@ fn or_null(item: Option<&kmip_item>) -> *const kmip_item {
 /// structure: it lives while it does and is not freed.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_item_at(item: *const kmip_item, index: usize) -> *const kmip_item {
-    or_null(borrowed(item).and_then(|item| item.children().get(index)))
+    guard_value(std::ptr::null(), || {
+        or_null(borrowed(item).and_then(|item| item.children().get(index)))
+    })
 }
 
 /// The first item with tag `tag` directly inside a structure, or null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_item_child(item: *const kmip_item, tag: u32) -> *const kmip_item {
-    or_null(
-        borrowed(item).and_then(|item| item.children().iter().find(|child| child.tag.raw() == tag)),
-    )
+    guard_value(std::ptr::null(), || {
+        or_null(
+            borrowed(item)
+                .and_then(|item| item.children().iter().find(|child| child.tag.raw() == tag)),
+        )
+    })
 }
 
 fn find(item: &kmip_item, tag: u32) -> Option<&kmip_item> {
@@ -296,7 +329,9 @@ fn find(item: &kmip_item, tag: u32) -> Option<&kmip_item> {
 /// itself), looking in depth and in order; null if there is none.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_item_find(item: *const kmip_item, tag: u32) -> *const kmip_item {
-    or_null(borrowed(item).and_then(|item| find(item, tag)))
+    guard_value(std::ptr::null(), || {
+        or_null(borrowed(item).and_then(|item| find(item, tag)))
+    })
 }
 
 /// Writes `value` where `out` says and returns true, if there is one.
@@ -314,74 +349,86 @@ fn give<T>(out: *mut T, value: Option<T>) -> bool {
 /// The value of an Integer. False, and `out` untouched, if it is not one.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_item_get_integer(item: *const kmip_item, out: *mut i32) -> bool {
-    give(
-        out,
-        borrowed(item).and_then(|item| match item.value {
-            Value::Integer(value) => Some(value),
-            _ => None,
-        }),
-    )
+    guard_value(false, || {
+        give(
+            out,
+            borrowed(item).and_then(|item| match item.value {
+                Value::Integer(value) => Some(value),
+                _ => None,
+            }),
+        )
+    })
 }
 
 /// The value of a Long Integer.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_item_get_long_integer(item: *const kmip_item, out: *mut i64) -> bool {
-    give(
-        out,
-        borrowed(item).and_then(|item| match item.value {
-            Value::LongInteger(value) => Some(value),
-            _ => None,
-        }),
-    )
+    guard_value(false, || {
+        give(
+            out,
+            borrowed(item).and_then(|item| match item.value {
+                Value::LongInteger(value) => Some(value),
+                _ => None,
+            }),
+        )
+    })
 }
 
 /// The value of an Enumeration.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_item_get_enumeration(item: *const kmip_item, out: *mut u32) -> bool {
-    give(
-        out,
-        borrowed(item).and_then(|item| match item.value {
-            Value::Enumeration(value) => Some(value),
-            _ => None,
-        }),
-    )
+    guard_value(false, || {
+        give(
+            out,
+            borrowed(item).and_then(|item| match item.value {
+                Value::Enumeration(value) => Some(value),
+                _ => None,
+            }),
+        )
+    })
 }
 
 /// The value of a Boolean.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_item_get_boolean(item: *const kmip_item, out: *mut bool) -> bool {
-    give(
-        out,
-        borrowed(item).and_then(|item| match item.value {
-            Value::Boolean(value) => Some(value),
-            _ => None,
-        }),
-    )
+    guard_value(false, || {
+        give(
+            out,
+            borrowed(item).and_then(|item| match item.value {
+                Value::Boolean(value) => Some(value),
+                _ => None,
+            }),
+        )
+    })
 }
 
 /// The value of a Date Time (seconds) or a Date Time Extended
 /// (microseconds).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_item_get_date_time(item: *const kmip_item, out: *mut i64) -> bool {
-    give(
-        out,
-        borrowed(item).and_then(|item| match item.value {
-            Value::DateTime(value) | Value::DateTimeExtended(value) => Some(value),
-            _ => None,
-        }),
-    )
+    guard_value(false, || {
+        give(
+            out,
+            borrowed(item).and_then(|item| match item.value {
+                Value::DateTime(value) | Value::DateTimeExtended(value) => Some(value),
+                _ => None,
+            }),
+        )
+    })
 }
 
 /// The value of an Interval.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_item_get_interval(item: *const kmip_item, out: *mut u32) -> bool {
-    give(
-        out,
-        borrowed(item).and_then(|item| match item.value {
-            Value::Interval(value) => Some(value),
-            _ => None,
-        }),
-    )
+    guard_value(false, || {
+        give(
+            out,
+            borrowed(item).and_then(|item| match item.value {
+                Value::Interval(value) => Some(value),
+                _ => None,
+            }),
+        )
+    })
 }
 
 fn text_of(item: &kmip_item) -> Option<&str> {
@@ -399,9 +446,11 @@ fn text_of(item: &kmip_item) -> Option<&str> {
 /// byte; `data` is null if the item has no text.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_item_get_text(item: *const kmip_item) -> kmip_bytes {
-    borrowed(item)
-        .and_then(text_of)
-        .map_or(kmip_bytes::NONE, |text| kmip_bytes::of(text.as_bytes()))
+    guard_value(kmip_bytes::NONE, || {
+        borrowed(item)
+            .and_then(text_of)
+            .map_or(kmip_bytes::NONE, |text| kmip_bytes::of(text.as_bytes()))
+    })
 }
 
 /// The same text as C text, for the caller to free with
@@ -415,10 +464,12 @@ pub unsafe extern "C" fn kmip_item_copy_text(item: *const kmip_item) -> *mut c_c
 /// `data` is null if it is neither.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_item_get_bytes(item: *const kmip_item) -> kmip_bytes {
-    match borrowed(item).map(|item| &item.value) {
-        Some(Value::ByteString(bytes) | Value::BigInteger(bytes)) => kmip_bytes::of(bytes),
-        _ => kmip_bytes::NONE,
-    }
+    guard_value(kmip_bytes::NONE, || {
+        match borrowed(item).map(|item| &item.value) {
+            Some(Value::ByteString(bytes) | Value::BigInteger(bytes)) => kmip_bytes::of(bytes),
+            _ => kmip_bytes::NONE,
+        }
+    })
 }
 
 /// The item as text for a person: names instead of numbers, one item per
@@ -694,17 +745,21 @@ pub unsafe extern "C" fn kmip_mask_describe(tag: u32, bits: u32) -> *mut c_char 
 /// if the standard does not define it.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_tag_name(tag: u32) -> *const c_char {
-    Tag::from_value(tag).map_or(ptr::null(), |tag| memory::static_text(tag.name()))
+    guard_value(std::ptr::null(), || {
+        Tag::from_value(tag).map_or(ptr::null(), |tag| memory::static_text(tag.name()))
+    })
 }
 
 /// Whether the specification of `version` (`KMIP_VERSION_*`) defines the
 /// tag. False if either is not one.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_tag_in_version(tag: u32, version: u32) -> bool {
-    match (Tag::from_value(tag), crate::client::version(version)) {
-        (Some(tag), Ok(version)) => tag.is_defined_in(version),
-        _ => false,
-    }
+    guard_value(false, || {
+        match (Tag::from_value(tag), crate::client::version(version)) {
+            (Some(tag), Ok(version)) => tag.is_defined_in(version),
+            _ => false,
+        }
+    })
 }
 
 /// The version of the binary interface this header describes. It changes
@@ -723,14 +778,16 @@ pub const KMIP_ABI_VERSION: u32 = 1;
 /// against a header with another number must not use it.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_abi_version() -> u32 {
-    KMIP_ABI_VERSION
+    guard_value(0, || KMIP_ABI_VERSION)
 }
 
 /// The version of the library (`"0.1.0"`), for information: which release
 /// it is. Whether a program can use it is `kmip_abi_version()`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_library_version() -> *const c_char {
-    memory::static_text(env!("CARGO_PKG_VERSION"))
+    guard_value(std::ptr::null(), || {
+        memory::static_text(env!("CARGO_PKG_VERSION"))
+    })
 }
 
 /// The name the specification gives to a value of the enumeration the tag
@@ -742,9 +799,11 @@ pub unsafe extern "C" fn kmip_library_version() -> *const c_char {
 /// `KMIP_TAG_RESULT_REASON`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_value_name(tag: u32, value: u32) -> *const c_char {
-    Tag::from_value(tag)
-        .and_then(|tag| kmipkit::spec::value_name(tag, value))
-        .map_or(ptr::null(), memory::static_text)
+    guard_value(std::ptr::null(), || {
+        Tag::from_value(tag)
+            .and_then(|tag| kmipkit::spec::value_name(tag, value))
+            .map_or(ptr::null(), memory::static_text)
+    })
 }
 
 /// The key (or secret) of an object as bytes: what is inside the *Key

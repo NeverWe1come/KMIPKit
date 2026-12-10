@@ -275,7 +275,9 @@ final class Structs {
         ADDRESS.withName("profile_product"),
         ADDRESS.withName("profile_version"),
         JAVA_LONG.withName("keep_unread_answer"),
-        ADDRESS.withName("connect_retry"));
+        ADDRESS.withName("connect_retry"),
+        JAVA_LONG.withName("exchange_timeout_ms"),
+        JAVA_INT.withName("identifier_check"));
 
     /**
      * The settings of a connection, a call or a profile as one value: what a
@@ -301,7 +303,8 @@ final class Structs {
         JAVA_INT.withName("xml_namespace"),
         JAVA_INT.withName("text_reading"),
         JAVA_INT.withName("unreadable_attributes"),
-        JAVA_LONG.withName("keep_unread_answer"));
+        JAVA_LONG.withName("keep_unread_answer"),
+        JAVA_INT.withName("identifier_check"));
 
     /**
      * One setting of a profile, with why the profile sets it: the fields of the
@@ -349,7 +352,8 @@ final class Structs {
         JAVA_INT.withName("xml_namespace"),
         JAVA_INT.withName("text_reading"),
         JAVA_INT.withName("unreadable_attributes"),
-        JAVA_LONG.withName("keep_unread_answer"));
+        JAVA_LONG.withName("keep_unread_answer"),
+        JAVA_INT.withName("identifier_check"));
 
     /**
      * What to do with what a server sends. Each function returns 0 to accept

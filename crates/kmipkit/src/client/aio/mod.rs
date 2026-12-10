@@ -222,7 +222,8 @@ impl Client {
     ) -> Result<Ttlv, Error> {
         let message = self.core.message(request, true, options)?;
         let (response, _raw) = self.round_trip(&message, &options.settings).await?;
-        self.core.payload::<O>(&response)
+        self.core
+            .payload::<O>(&message, &response, &options.settings)
     }
 
     /// Checks a request built by hand without sending it: what
@@ -267,7 +268,8 @@ impl Client {
     ) -> Result<O::Response, Error> {
         let message = self.core.message(request, authenticated, options)?;
         let (response, raw) = self.round_trip(&message, &options.settings).await?;
-        self.core.answer::<O>(&response, &raw, &options.settings)
+        self.core
+            .answer::<O>(&message, &response, &raw, &options.settings)
     }
 
     /// Sends a message and returns the server's, whatever it says, read and
@@ -411,9 +413,8 @@ impl Batch<'_, Client> {
         sealed.message.header.credentials = client.core.credentials.clone();
         let response = client.round_trip(&sealed.message, &sealed.settings).await;
         let (response, raw) = client.core.traced(response, &sealed.settings)?;
-        let unreadable = client.core.unreadable(&sealed.settings);
-        let sent = client.core.sent(&sealed.settings);
-        sealed.results(response, raw, unreadable, sent)
+        let reading = client.core.reading(&sealed.settings);
+        sealed.results(response, raw, reading)
     }
 }
 

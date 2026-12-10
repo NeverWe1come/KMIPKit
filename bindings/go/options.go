@@ -78,6 +78,27 @@ const (
 	UnreadableAttributesKeep UnreadableAttributes = C.KMIP_UNREADABLE_ATTRIBUTES_KEEP
 )
 
+// IdentifierCheck says whether a response must be about the object its
+// request named: the responses to Get, Activate, Revoke, Destroy, Encrypt,
+// Decrypt, Sign, Get Attributes and the other operations on one object
+// carry the Unique Identifier of the request, as KMIP says. In a batch, a
+// request that names its object by an ID placeholder must be answered with
+// an identifier an earlier item of the batch returned. Nothing changes on
+// the wire.
+type IdentifierCheck uint32
+
+// Whether the identifier of a response is compared. 0 says nothing: the
+// next level decides, and the default is IdentifierCheckMatch. No profile
+// sets it.
+const (
+	// IdentifierCheckMatch makes a response about another object an error
+	// of kind StatusInvalidResponse that names both identifiers.
+	IdentifierCheckMatch IdentifierCheck = C.KMIP_IDENTIFIER_CHECK_MATCH
+	// IdentifierCheckOff does not compare them, for a server known to write
+	// identifiers in a form of its own.
+	IdentifierCheckOff IdentifierCheck = C.KMIP_IDENTIFIER_CHECK_OFF
+)
+
 // TagNames says how the tags of KMIP are written in JSON and XML.
 type TagNames uint32
 
@@ -329,6 +350,13 @@ type Options struct {
 	// to each address of the host; after that, Timeout applies. 0: the
 	// default, Timeout; negative: for ever.
 	ConnectTimeout time.Duration
+	// ExchangeTimeout is the longest a whole exchange may take: writing a
+	// request and reading its whole response. 0, the default, or negative:
+	// no bound beyond Timeout for each read and write, which a server that
+	// answers a few bytes at a time can stretch. When it passes, the call
+	// fails with an error of kind StatusTimeout, and is sent again as Retry
+	// says. Under a millisecond counts as one.
+	ExchangeTimeout time.Duration
 	// MaxMessageSize is the largest message accepted, in bytes. 0: the
 	// default; negative is refused.
 	MaxMessageSize int
@@ -381,6 +409,10 @@ type Options struct {
 	// sets it. The answer can hold secrets (keys, passwords): for
 	// diagnosing a server only.
 	KeepUnreadAnswer int
+	// IdentifierCheck says whether a response must be about the object its
+	// request named. 0: it must (IdentifierCheckMatch), unless a call says
+	// otherwise. No profile sets it.
+	IdentifierCheck IdentifierCheck
 	// Retry says when to send again. Nil: once, the operations that only
 	// read. It covers the requests of a client that is connected, which
 	// opens its connection again when a request finds it lost.
@@ -495,6 +527,7 @@ func (a *arena) options(options *Options) (*C.kmip_options, cgo.Handle) {
 	c.versions = u32List(a, options.Versions)
 	c.timeout_ms = milliseconds(options.Timeout)
 	c.connect_timeout_ms = milliseconds(options.ConnectTimeout)
+	c.exchange_timeout_ms = milliseconds(options.ExchangeTimeout)
 	c.max_message_size = a.count("Options.MaxMessageSize", options.MaxMessageSize)
 	c.max_depth = a.count("Options.MaxDepth", options.MaxDepth)
 	c.pool_wait_ms = milliseconds(options.PoolWait)
@@ -519,6 +552,7 @@ func (a *arena) options(options *Options) (*C.kmip_options, cgo.Handle) {
 	c.text_reading = C.uint32_t(options.TextReading)
 	c.negotiation = C.uint32_t(options.Negotiation)
 	c.keep_unread_answer = C.int64_t(options.KeepUnreadAnswer)
+	c.identifier_check = C.uint32_t(options.IdentifierCheck)
 	if profile := options.Profile; profile != nil {
 		c.profile_product = a.cText(profile.Product)
 		c.profile_version = a.cText(profile.Version)

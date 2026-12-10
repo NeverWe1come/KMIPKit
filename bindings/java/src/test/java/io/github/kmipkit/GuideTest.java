@@ -28,6 +28,7 @@ import javax.tools.JavaCompiler;
 import javax.tools.JavaFileObject;
 import javax.tools.StandardJavaFileManager;
 import javax.tools.ToolProvider;
+import io.github.kmipkit.spec.CryptographicAlgorithm;
 import io.github.kmipkit.spec.CryptographicUsageMask;
 import io.github.kmipkit.spec.ObjectType;
 import io.github.kmipkit.spec.QueryFunction;
@@ -334,6 +335,22 @@ class GuideTest {
         cases.put("unread-answer", () -> {
             try (Client client = Client.connect(server.unreadableOptions(Encoding.JSON))) {
                 client.query(new QueryRequest().queryFunctions(List.of(QueryFunction.QUERY_OPERATIONS)));
+            }
+        });
+        // The server whose answers name another object than the request did.
+        cases.put("other-identifier", () -> {
+            try (Client client = Client.connect(server.otherIdentifierOptions())) {
+                String id = client.create(new CreateRequest().objectType(ObjectType.SYMMETRIC_KEY)
+                    .attributes(new Attributes()
+                        .addEnumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)
+                        .addInteger(Tag.CRYPTOGRAPHIC_LENGTH, 256)))
+                    .uniqueIdentifier().text();
+                try {
+                    client.get(new GetRequest().uniqueIdentifier(id));
+                } finally {
+                    client.send(new DestroyRequest().uniqueIdentifier(id),
+                        new Call().identifierCheck(IdentifierCheck.OFF));
+                }
             }
         });
         cases.put("unknown-profile", () -> Profile.find("Cosmian KMS", "5.31.0"));

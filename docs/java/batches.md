@@ -118,7 +118,12 @@ the same setters on the batch: `tagNames`, `enumerationNames`, `maskNames`,
 from one [`Settings`](settings.md#settings-as-one-value) with
 `settings(Settings)`; and `keepUnreadAnswer(int)`, which keeps the start
 of an answer to the batch that cannot be read in the exception
-([settings](settings.md#an-answer-that-cannot-be-read)). They come before
+([settings](settings.md#an-answer-that-cannot-be-read)); and
+`identifierCheck(IdentifierCheck)`, whether each response must be about the
+object its request named (by default it must: a request by an ID
+placeholder, or by the identifier of an earlier item, must be answered with
+an identifier an earlier item of the batch returned; `OFF` compares
+nothing). They come before
 the connection's settings and its profile, for this batch only
 ([profiles.md](../profiles.md#in-each-language)):
 
@@ -133,8 +138,9 @@ static BatchResults createTwoWithNumbers(Client client, CreateRequest first, Cre
 ```
 
 Each setter adds to what was said before, and what a batch was told stays
-when it is filled and sent again. Over TTLV only `textReading` and
-`unreadableAttributes` change anything.
+when it is filled and sent again. Over TTLV only `textReading`,
+`unreadableAttributes`, `keepUnreadAnswer` and `identifierCheck` change
+anything.
 
 ## A server that answers later
 

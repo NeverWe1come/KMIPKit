@@ -36,6 +36,7 @@ under the table says so.
 | [0026](0026-branches-and-contributions.md) | Branches and contributions: `main`, branches named for a package's release, pull requests, the DCO | Accepted |
 | [0027](0027-branch-names-and-merges.md) | Branch names: seven prefixes, the merges each allows, enforced by a check | Accepted |
 | [0028](0028-shortcuts-in-every-binding.md) | The shortcuts of the Rust client, in every binding, in the idiom of each | Accepted |
+| [0029](0029-a-response-names-the-object-of-its-request.md) | A response must name the object its request named: compared by the client, on by default, a setting | Accepted |
 
 [0026](0026-branches-and-contributions.md) supersedes
 [0009](0009-commit-directly-to-master.md) as a whole: the default branch is
@@ -85,6 +86,7 @@ to the listener's accept timeout (5 minutes by default).
 | How are three KMIP versions one code base? | [0004](0004-generic-enums-with-version-metadata.md), [0006](0006-request-response-per-operation.md) |
 | What does the library do with a server that is not strict? | [0013](0013-standard-first-flexible-on-request.md), [0022](0022-server-profiles-and-settings-precedence.md), [0012](0012-vendor-extensions.md), [0016](0016-verification-is-its-own-project.md) |
 | What happens to a request when the connection drops? | [0014](0014-connections-reconnect-retry-pool.md) |
+| How does the client know a response is the one to its request? | [0029](0029-a-response-names-the-object-of-its-request.md) |
 | How does a program stop a listener? | [0023](0023-listener-close-sized-outputs-non-exhaustive.md) |
 | How are secrets handled in memory? | [0011](0011-erase-secrets-with-zeroize.md), [0024](0024-keeping-an-answer-that-cannot-be-read.md) |
 | How do I see an answer the library cannot read? | [0024](0024-keeping-an-answer-that-cannot-be-read.md) |

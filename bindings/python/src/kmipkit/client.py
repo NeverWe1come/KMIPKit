@@ -339,6 +339,12 @@ class Options:
             default (30 s); negative: for ever.
         connect_timeout_ms: How long to wait for the connection. 0: the
             default; negative: for ever.
+        exchange_timeout_ms: The longest a whole exchange may take, in
+            milliseconds: writing a request and reading its whole
+            response. 0, the default, or negative: no bound beyond
+            `timeout_ms` for each read and write, which a server that
+            answers a few bytes at a time can stretch. When it passes, the
+            call raises `TimeoutFailure`, and is sent again as `retry` says.
         max_message_size: The largest message accepted, in bytes. 0: the default.
         max_depth: The deepest nesting accepted. 0: the default.
         pool_wait_ms: How long a pool makes a caller wait for a connection,
@@ -372,6 +378,13 @@ class Options:
             negative: nothing, unless a `Call` says otherwise; no profile
             sets it. The answer can hold secrets (keys, passwords): for
             diagnosing a server only.
+        identifier_check: `IdentifierCheck`: whether a response must be
+            about the object its request named. 0: it must
+            (`IdentifierCheck.MATCH`): a response to Get, Activate, Revoke,
+            Destroy, Encrypt, Decrypt, Sign and the other operations on one
+            object that names another is an `InvalidResponse`. `OFF` does
+            not compare, for a server known to write identifiers in a form
+            of its own. No profile sets it.
         negotiation: `Negotiation`: what the agreement on the version makes
             of an answer to *Discover Versions* it cannot read.
         profile: The server's `Profile`: its settings apply where these
@@ -412,6 +425,7 @@ class Options:
     versions: Sequence[int] = field(default_factory=tuple)
     timeout_ms: int = 0
     connect_timeout_ms: int = 0
+    exchange_timeout_ms: int = 0
     max_message_size: int = 0
     max_depth: int = 0
     pool_wait_ms: int = 0
@@ -429,6 +443,7 @@ class Options:
     xml_namespace: int = 0
     text_reading: int = 0
     keep_unread_answer: int = 0
+    identifier_check: int = 0
     negotiation: int = 0
     profile: Profile | None = None
     retry: Retry | None = None
@@ -582,6 +597,7 @@ def options_to_c(options: Options, keep: _convert.Keep) -> tuple[Any, Any]:
         "encoding",
         "timeout_ms",
         "connect_timeout_ms",
+        "exchange_timeout_ms",
         "max_message_size",
         "max_depth",
         "pool_wait_ms",
@@ -596,6 +612,7 @@ def options_to_c(options: Options, keep: _convert.Keep) -> tuple[Any, Any]:
         "xml_namespace",
         "text_reading",
         "keep_unread_answer",
+        "identifier_check",
         "negotiation",
         "connection",
     ):
@@ -634,7 +651,12 @@ def options_to_c(options: Options, keep: _convert.Keep) -> tuple[Any, Any]:
 
 class Transport(Protocol):
     """A way of carrying messages of the caller's own (a tunnel, a test
-    double), for `Client.over`."""
+    double), for `Client.over`.
+
+    It may also have a `close()` method, called once: when the client is
+    closed, or as soon as an exchange fails (`exchange` raised, or what it
+    returned is not KMIP), since a late answer must not be read as the
+    answer to the next request."""
 
     def exchange(self, request: bytes) -> bytes:
         """Sends one request message (TTLV) and returns the response message.
@@ -742,7 +764,13 @@ class Client(Operations):
     def over(cls, transport: Transport, version: int = 0) -> Client:
         """A client that carries its messages through `transport` instead of
         TLS. `version` is the KMIP version to speak (`Version`), or 0 to ask
-        the server which."""
+        the server which.
+
+        The client cannot open the transport again and sends nothing twice:
+        once an exchange has failed, the transport is closed (its `close`,
+        if it has one) and every later call raises `ConnectionFailure`
+        without sending anything. Make a new client over a new transport
+        then."""
         c = _transport_functions(transport)
         handle = c_void_p()
         error = c_void_p()
@@ -960,7 +988,11 @@ class Client(Operations):
         check(status, error)
 
     def add_vendor(self, vendor: Vendor | str) -> None:
-        """Tells the client one more product the server is."""
+        """Tells the client one more product the server is, so that a
+        request using something its version does not have fails without
+        being sent. From now on every exchange also writes and reads the
+        product's names in JSON and XML, as a vendor of `Options.vendors`
+        does from the start."""
         keep = _convert.Keep()
         c = _vendor(vendor, keep)
         error = c_void_p()

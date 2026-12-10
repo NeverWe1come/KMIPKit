@@ -89,6 +89,9 @@ type CallOptions struct {
 	// whatever the connection says. It can hold secrets: for diagnosing a
 	// server only.
 	KeepUnreadAnswer int
+	// IdentifierCheck says whether the response must be about the object
+	// the request named; 0, what the connection says.
+	IdentifierCheck IdentifierCheck
 }
 
 // callSettings are the settings a call and a batch share, as the fields of
@@ -105,12 +108,13 @@ type callSettings struct {
 	textReading          TextReading
 	unreadableAttributes UnreadableAttributes
 	keepUnreadAnswer     int
+	identifierCheck      IdentifierCheck
 }
 
 func (o *CallOptions) settings() callSettings {
 	return callSettings{o.TagNames, o.EnumerationNames, o.MaskNames, o.ExtensionNames,
 		o.JSONNumbers, o.JSONDateTimes, o.StructureTypes, o.XMLNamespace, o.TextReading,
-		o.UnreadableAttributes, o.KeepUnreadAnswer}
+		o.UnreadableAttributes, o.KeepUnreadAnswer, o.IdentifierCheck}
 }
 
 // write puts the settings in c.
@@ -126,6 +130,7 @@ func (s callSettings) write(c *C.kmip_call) {
 	c.text_reading = C.uint32_t(s.textReading)
 	c.unreadable_attributes = C.uint32_t(s.unreadableAttributes)
 	c.keep_unread_answer = C.int64_t(s.keepUnreadAnswer)
+	c.identifier_check = C.uint32_t(s.identifierCheck)
 }
 
 func (a *arena) call(options *CallOptions) *C.kmip_call {
@@ -181,8 +186,9 @@ func (h *clientHeld) free() {
 	// can go.
 	C.kmip_client_free(h.client)
 	deleteHandle(h.trace)
-	// The transport's handle is deleted by its close function, which
-	// kmip_client_free calls.
+	// The transport's handle is deleted by its close function, which the
+	// library calls once: in kmip_client_free, or earlier, when an
+	// exchange fails.
 	if h.pool != nil {
 		h.pool.returned()
 	}
@@ -217,7 +223,10 @@ func Connect(options *Options) (*Client, error) {
 // Transport is a way of the caller's own to carry messages: a tunnel, a test
 // double. Exchange is given one request message in TTLV and returns the
 // whole response message in TTLV. If the value is also an io.Closer, Close
-// is called once when the client is closed.
+// is called once: when an exchange fails (Exchange returns an error or
+// panics, or returns something that is not KMIP), since a late answer must
+// not be read as the answer to the next request, or else when the client
+// is closed.
 type Transport interface {
 	Exchange(request []byte) ([]byte, error)
 }
@@ -225,6 +234,11 @@ type Transport interface {
 // ClientOver is a client whose messages go through a transport of the
 // caller instead of TLS. version is the version of KMIP to speak, or 0 to
 // ask the server which.
+//
+// The client cannot open the transport again and repeats nothing: once an
+// exchange has failed and the transport is closed, every later call fails
+// with an error of kind StatusConnection without sending anything. Make a
+// new client over a new transport then.
 func ClientOver(transport Transport, version Version) (*Client, error) {
 	if transport == nil {
 		return nil, argumentError("no transport")
@@ -442,7 +456,11 @@ func (c *Client) AddCredential(credential *Item) error {
 	})
 }
 
-// AddVendor tells the client one more product the server is.
+// AddVendor tells the client one more product the server is, so that a
+// request using something its version does not have fails without being
+// sent. From then on every exchange also writes and reads the names the
+// product uses in JSON and XML, as a vendor of Options.Vendors does from
+// the start.
 func (c *Client) AddVendor(vendor Vendor) error {
 	return c.with(func(client *C.kmip_client) error {
 		a := newArena()

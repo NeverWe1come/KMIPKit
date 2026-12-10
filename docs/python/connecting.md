@@ -425,6 +425,7 @@ everything and writes what it found.
 |---|---|---|
 | `timeout_ms` | 30 000 | How long to wait for each read and write (the TLS handshake, a request, each read of its answer), in milliseconds; also for the connection to open when `connect_timeout_ms` is not set. Negative: for ever. |
 | `connect_timeout_ms` | `timeout_ms` | How long to wait for the connection to open (TCP, for each address of the host). When set, it is what opening waits, and `timeout_ms` what everything after it waits ([which wins](settings.md#waiting)). |
+| `exchange_timeout_ms` | `0`: no bound | The longest a whole exchange may take (a request and its whole answer), against a server that answers a few bytes at a time; `TimeoutFailure` when it passes. Negative: no bound either. |
 | `retry` | one more try, at once, of what only reads | When to send a request again after the connection failed (`Retry`). |
 | `connect_retry` | `None`: one attempt | How many more times `Client(options)` (and a pool, when it opens a connection) tries to open the first connection, and the waits (`Retry`; its `also` means nothing here): for a server that is starting or restarting ([connecting to a server that is not ready](../connections.md#connecting-to-a-server-that-is-not-ready)). |
 | `connection` | `Connection.PERSISTENT` | One connection kept open, or one per request (`Connection.PER_REQUEST`). |
@@ -482,7 +483,7 @@ class Tunnel:
     def exchange(self, request: bytes) -> bytes:
         return self.send(request)  # the whole response message, in TTLV
 
-    def close(self) -> None:  # optional: called when the client is closed
+    def close(self) -> None:  # optional: called once, at the end (below)
         pass
 
 
@@ -493,7 +494,15 @@ def through(send: Callable[[bytes], bytes]) -> Client:
 - `exchange(request: bytes) -> bytes` is the `Transport` protocol. An
   exception it raises fails that request as a `ConnectionFailure` whose
   message is the exception's text. It runs on the thread of the call.
+- `close()` is optional. It is called once: when the client is closed, or
+  as soon as an exchange fails.
 - `version` is the KMIP version to speak, or `0` to ask the server with a
   first exchange.
-- Such a client reconnects nothing: the transport is what it was given.
+- Such a client reconnects nothing and sends nothing twice: the transport
+  is what it was given. Once an exchange fails (`exchange` raises, or
+  returns something that is not a KMIP message), the transport is closed at
+  once (its `close`, if it has one), since a late answer must not be read
+  as the answer to the next request; every later call raises
+  `ConnectionFailure` without sending anything. Make a new client over a
+  new transport then.
 - `exchange` cannot use the client that called it (`RuntimeError`).

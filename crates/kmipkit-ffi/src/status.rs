@@ -61,6 +61,9 @@ pub(crate) enum Failure {
     Hinted(String, String),
     /// The library's answer.
     Library(Error),
+    /// The library panicked: a defect. What `guard` reports for a panic it
+    /// catches, for a place that learns of the panic after it was caught.
+    Panicked,
 }
 
 impl Failure {
@@ -94,6 +97,7 @@ impl Failure {
                 details
             }
             Failure::Library(error) => kmip_error::of(&error),
+            Failure::Panicked => kmip_error::plain(KMIP_STATUS_INTERNAL, PANICKED),
         }
     }
 }
@@ -191,10 +195,14 @@ impl kmip_error {
 
 /// What the library's hints call by its Rust name, and what the header
 /// calls it. The longer names come first: one may contain another.
-const NAMES_IN_C: [(&str, &str); 41] = [
+const NAMES_IN_C: [(&str, &str); 42] = [
     (
         "`.keep_unread_answer(bytes)`",
         "`keep_unread_answer` in `kmip_options` or `kmip_call`",
+    ),
+    (
+        "`.identifier_check(IdentifierCheck::Off)`",
+        "`identifier_check = KMIP_IDENTIFIER_CHECK_OFF` in `kmip_options` or `kmip_call`",
     ),
     ("`Error::unread_answer`", "`kmip_error_unread_answer`"),
     (
@@ -289,6 +297,9 @@ pub(crate) fn in_c(hint: &str) -> String {
     hint
 }
 
+/// The message of `KMIP_STATUS_INTERNAL`.
+const PANICKED: &str = "the library panicked: this is a defect, report it";
+
 /// Runs the body of a function of the ABI: turns its failure into a status
 /// and an error object, and a panic into `KMIP_STATUS_INTERNAL`, so that nothing
 /// unwinds into C.
@@ -299,10 +310,7 @@ pub(crate) fn guard(
     let details = match catch_unwind(AssertUnwindSafe(body)) {
         Ok(Ok(())) => return KMIP_STATUS_OK,
         Ok(Err(failure)) => failure.into_error(),
-        Err(_) => kmip_error::plain(
-            KMIP_STATUS_INTERNAL,
-            "the library panicked: this is a defect, report it",
-        ),
+        Err(_) => Failure::Panicked.into_error(),
     };
     let status = details.status;
     if !error.is_null() {
@@ -320,6 +328,24 @@ pub(crate) fn guard_pointer<T>(body: impl FnOnce() -> Option<*mut T>) -> *mut T 
         .unwrap_or(ptr::null_mut())
 }
 
+/// The same for a function that returns a value but no status (a getter, a
+/// constructor, a function that answers `true` when it worked): `fallback`
+/// if it panicked, which is what the function returns when it is given
+/// nothing to work on (0, `false`, null, no bytes).
+pub(crate) fn guard_value<T>(fallback: T, body: impl FnOnce() -> T) -> T {
+    catch_unwind(AssertUnwindSafe(body)).unwrap_or(fallback)
+}
+
+/// The same for a function that returns nothing (a `_free`, the setters of
+/// a reply and of a refusal): a panic ends it there, and it returns. What
+/// it had not done yet is not done: a `_free` that panicked leaves the rest
+/// of its object unfreed, never freed twice.
+pub(crate) fn guard_void(body: impl FnOnce()) {
+    // The panic was told to the hook (on standard error, by default); the
+    // caller has no status to read.
+    let _ = catch_unwind(AssertUnwindSafe(body));
+}
+
 fn details<'a>(error: *const kmip_error) -> Option<&'a kmip_error> {
     // SAFETY: null, or an error this library returned and nobody freed.
     unsafe { error.as_ref() }
@@ -332,46 +358,56 @@ fn text(text: Option<&CString>) -> *const c_char {
 /// The status the failed call returned.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_error_status(error: *const kmip_error) -> kmip_status {
-    details(error).map_or(KMIP_STATUS_OK, |error| error.status)
+    guard_value(KMIP_STATUS_INTERNAL, || {
+        details(error).map_or(KMIP_STATUS_OK, |error| error.status)
+    })
 }
 
 /// What happened, in English.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_error_message(error: *const kmip_error) -> *const c_char {
-    text(details(error).map(|error| &error.message))
+    guard_value(std::ptr::null(), || {
+        text(details(error).map(|error| &error.message))
+    })
 }
 
 /// What may fix it, or null if the library has nothing to add.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_error_hint(error: *const kmip_error) -> *const c_char {
-    text(details(error).and_then(|error| error.hint.as_ref()))
+    guard_value(std::ptr::null(), || {
+        text(details(error).and_then(|error| error.hint.as_ref()))
+    })
 }
 
 /// *Result Status* of the server's answer, or 0 if the error is not the
 /// server's.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_error_result_status(error: *const kmip_error) -> u32 {
-    details(error).map_or(0, |error| error.result_status)
+    guard_value(0, || details(error).map_or(0, |error| error.result_status))
 }
 
 /// *Result Reason* of the server's answer, or 0 if there is none.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_error_result_reason(error: *const kmip_error) -> u32 {
-    details(error).map_or(0, |error| error.result_reason)
+    guard_value(0, || details(error).map_or(0, |error| error.result_reason))
 }
 
 /// *Result Message* of the server's answer, or null if there is none.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_error_result_message(error: *const kmip_error) -> *const c_char {
-    text(details(error).and_then(|error| error.server_message.as_ref()))
+    guard_value(std::ptr::null(), || {
+        text(details(error).and_then(|error| error.server_message.as_ref()))
+    })
 }
 
 /// *Asynchronous Correlation Value* of an operation the server left pending
 /// (`KMIP_STATUS_PENDING`): what to give to Poll. Empty otherwise.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_error_correlation_value(error: *const kmip_error) -> kmip_bytes {
-    details(error).map_or(kmip_bytes::NONE, |error| {
-        kmip_bytes::of(&error.correlation_value)
+    guard_value(kmip_bytes::NONE, || {
+        details(error).map_or(kmip_bytes::NONE, |error| {
+            kmip_bytes::of(&error.correlation_value)
+        })
     })
 }
 
@@ -379,13 +415,17 @@ pub unsafe extern "C" fn kmip_error_correlation_value(error: *const kmip_error) 
 /// be sent again without doing anything twice.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_error_nothing_was_sent(error: *const kmip_error) -> bool {
-    details(error).is_some_and(|error| error.nothing_was_sent)
+    guard_value(false, || {
+        details(error).is_some_and(|error| error.nothing_was_sent)
+    })
 }
 
 /// Whether the connection is what failed (and connecting again may help).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_error_is_connection_failure(error: *const kmip_error) -> bool {
-    details(error).is_some_and(|error| error.connection_failure)
+    guard_value(false, || {
+        details(error).is_some_and(|error| error.connection_failure)
+    })
 }
 
 /// Whether the request was refused by the library because something it
@@ -394,7 +434,9 @@ pub unsafe extern "C" fn kmip_error_is_connection_failure(error: *const kmip_err
 /// version of the protocol would not give.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_error_is_not_in_version(error: *const kmip_error) -> bool {
-    details(error).is_some_and(|details| details.not_in_version)
+    guard_value(false, || {
+        details(error).is_some_and(|details| details.not_in_version)
+    })
 }
 
 /// The start of the answer that could not be read, exactly as the server
@@ -410,7 +452,9 @@ pub unsafe extern "C" fn kmip_error_is_not_in_version(error: *const kmip_error) 
 /// them: not its message, its hint, nor the trace.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_error_unread_answer(error: *const kmip_error) -> kmip_bytes {
-    unread(error).map_or(kmip_bytes::NONE, |unread| kmip_bytes::of(&unread.bytes))
+    guard_value(kmip_bytes::NONE, || {
+        unread(error).map_or(kmip_bytes::NONE, |unread| kmip_bytes::of(&unread.bytes))
+    })
 }
 
 /// The length of the whole answer that could not be read, of which
@@ -418,14 +462,16 @@ pub unsafe extern "C" fn kmip_error_unread_answer(error: *const kmip_error) -> k
 /// the start was kept. 0 if nothing was kept.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_error_unread_answer_length(error: *const kmip_error) -> usize {
-    unread(error).map_or(0, |unread| unread.length)
+    guard_value(0, || unread(error).map_or(0, |unread| unread.length))
 }
 
 /// The encoding the answer that could not be read arrived in
 /// (`KMIP_ENCODING_*`); 0, `KMIP_ENCODING_TTLV`, also if nothing was kept.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_error_unread_answer_encoding(error: *const kmip_error) -> u32 {
-    unread(error).map_or(crate::item::KMIP_ENCODING_TTLV, |unread| unread.encoding)
+    guard_value(0, || {
+        unread(error).map_or(crate::item::KMIP_ENCODING_TTLV, |unread| unread.encoding)
+    })
 }
 
 /// The answer that could not be read as text for a person: JSON and XML as
@@ -435,7 +481,9 @@ pub unsafe extern "C" fn kmip_error_unread_answer_encoding(error: *const kmip_er
 /// when the error is freed.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_error_unread_answer_text(error: *const kmip_error) -> *const c_char {
-    unread(error).map_or(ptr::null(), |unread| unread.text.as_ptr().cast())
+    guard_value(std::ptr::null(), || {
+        unread(error).map_or(ptr::null(), |unread| unread.text.as_ptr().cast())
+    })
 }
 
 fn unread<'a>(error: *const kmip_error) -> Option<&'a Unread> {
@@ -453,32 +501,77 @@ pub unsafe extern "C" fn kmip_error_clone(error: *const kmip_error) -> *mut kmip
 /// Frees an error. Null is accepted.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_error_free(error: *mut kmip_error) {
-    if !error.is_null() {
-        // SAFETY: an error this library returned, freed once (kmipkit.h).
-        drop(unsafe { Box::from_raw(error) });
-    }
+    guard_void(|| {
+        if !error.is_null() {
+            // SAFETY: an error this library returned, freed once (kmipkit.h).
+            drop(unsafe { Box::from_raw(error) });
+        }
+    })
 }
 
 /// The name of a status (`"TIMEOUT"`, `"SERVER"`...), or null if the number
 /// is not one.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_status_name(status: kmip_status) -> *const c_char {
-    let name: &'static std::ffi::CStr = match status {
-        KMIP_STATUS_OK => c"OK",
-        KMIP_STATUS_INVALID_ARGUMENT => c"INVALID_ARGUMENT",
-        KMIP_STATUS_INTERNAL => c"INTERNAL",
-        _ => match ErrorKind::from_code(status) {
-            Some(kind) => return memory::static_text(kind.name()),
-            None => return ptr::null(),
-        },
-    };
-    name.as_ptr()
+    guard_value(std::ptr::null(), || {
+        let name: &'static std::ffi::CStr = match status {
+            KMIP_STATUS_OK => c"OK",
+            KMIP_STATUS_INVALID_ARGUMENT => c"INVALID_ARGUMENT",
+            KMIP_STATUS_INTERNAL => c"INTERNAL",
+            _ => match ErrorKind::from_code(status) {
+                Some(kind) => return memory::static_text(kind.name()),
+                None => return ptr::null(),
+            },
+        };
+        name.as_ptr()
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use std::io;
     use std::time::Duration;
+
+    /// Every function of the ABI runs inside `catch_unwind`: its body is a
+    /// call of `guard`, `guard_pointer`, `guard_value` or `guard_void`
+    /// (after `use` lines and comments), or hands everything to another
+    /// function that is (`unsafe { kmip_...(...) }`, or `launch` and `ask`
+    /// of `aio.rs`, which are). A panic never reaches C, and a function
+    /// added without a guard fails here.
+    #[test]
+    fn every_function_of_the_abi_catches_a_panic() {
+        const EXPORTED: &str = "#[unsafe(no_mangle)]\npub unsafe extern \"C\" fn ";
+        const GUARDS: [&str; 4] = ["guard(", "guard_pointer(", "guard_value(", "guard_void("];
+        const DELEGATES: [&str; 3] = ["unsafe { kmip_", "unsafe { launch(", "unsafe { ask("];
+        let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let (mut functions, mut unguarded) = (0, Vec::new());
+        for entry in std::fs::read_dir(&directory).unwrap() {
+            let source = std::fs::read_to_string(entry.unwrap().path()).unwrap();
+            for (at, _) in source.match_indices(EXPORTED) {
+                functions += 1;
+                let rest = &source[at + EXPORTED.len()..];
+                let name = &rest[..rest.find(['(', '<']).unwrap()];
+                let body = &rest[rest.find("{\n").unwrap() + 2..];
+                // The first statement, on one line.
+                let first = body
+                    .lines()
+                    .map(str::trim)
+                    .skip_while(|line| {
+                        line.is_empty() || line.starts_with("//") || line.starts_with("use ")
+                    })
+                    .take(2)
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                let guarded = GUARDS.iter().any(|guard| first.starts_with(guard))
+                    || DELEGATES.iter().any(|delegate| first.starts_with(delegate));
+                if !guarded {
+                    unguarded.push(name.to_string());
+                }
+            }
+        }
+        assert!(functions > 150, "only {functions} functions found");
+        assert!(unguarded.is_empty(), "not guarded: {unguarded:?}");
+    }
 
     use kmipkit::client::{EnumerationNames, MaskNames, Sent, Settings};
     use kmipkit::spec::{ResultReason, ResultStatus};
@@ -580,6 +673,10 @@ mod tests {
             },
             unreadable_text(),
             Error::Pending(vec![1]),
+            Error::IdentifierMismatch {
+                requested: "1".into(),
+                answered: "2".into(),
+            },
             Error::PoolTimeout {
                 waited: Duration::from_secs(1),
             },

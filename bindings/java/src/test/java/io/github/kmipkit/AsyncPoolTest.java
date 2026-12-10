@@ -3,6 +3,7 @@ package io.github.kmipkit;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -16,6 +17,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
@@ -36,6 +38,36 @@ class AsyncPoolTest {
         return new CreateRequest().objectType(ObjectType.SYMMETRIC_KEY).attributes(new Attributes()
             .addEnumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)
             .addInteger(Tag.CRYPTOGRAPHIC_LENGTH, 256));
+    }
+
+    /**
+     * Checking and previewing a request need no connection of the pool: they
+     * work from the library's thread, inside the completion of another
+     * request, while the one connection of the pool is that request's.
+     */
+    @Test
+    void validateAndPreviewNeedNoConnection() throws Exception {
+        GetRequest ask = new GetRequest().uniqueIdentifier("a-key");
+        AtomicReference<AsyncPool> self = new AtomicReference<>();
+        AtomicReference<Throwable> failure = new AtomicReference<>();
+        List<String> previews = new CopyOnWriteArrayList<>();
+        // The futures complete inside the completion, on the library's thread.
+        Executor inCompletion = command -> {
+            try {
+                self.get().validateRequest(ask);
+                previews.add(self.get().previewRequest(ask));
+            } catch (Throwable thrown) {
+                failure.set(thrown);
+            }
+            command.run();
+        };
+        try (AsyncPool pool = AsyncPool.open(TestServer.get().options(), 1, inCompletion)) {
+            self.set(pool);
+            pool.discoverVersions(new DiscoverVersionsRequest()).get(30, TimeUnit.SECONDS);
+        }
+        assertNull(failure.get());
+        assertEquals(1, previews.size());
+        assertTrue(previews.get(0).contains("a-key"), previews.get(0));
     }
 
     @Test

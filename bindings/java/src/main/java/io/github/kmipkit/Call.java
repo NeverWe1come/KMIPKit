@@ -13,7 +13,8 @@ import java.util.Objects;
  * What a request is sent with besides its own fields ({@code kmip_call} in C):
  * whether the server may perform it asynchronously, fields of a vendor after
  * those of KMIP, whether the values of enumerations are checked, and the
- * settings of this call where servers differ.
+ * settings of this call where servers differ (and whether its response must
+ * name the object the request named, {@link #identifierCheck}).
  *
  * <pre>{@code
  * Call call = new Call().asynchronous(AsynchronousIndicator.OPTIONAL);
@@ -53,6 +54,7 @@ public final class Call {
     private static final long TEXT_READING = Layouts.offset(Structs.KMIP_CALL, "text_reading");
     private static final long UNREADABLE_ATTRIBUTES = Layouts.offset(Structs.KMIP_CALL, "unreadable_attributes");
     private static final long KEEP_UNREAD_ANSWER = Layouts.offset(Structs.KMIP_CALL, "keep_unread_answer");
+    private static final long IDENTIFIER_CHECK = Layouts.offset(Structs.KMIP_CALL, "identifier_check");
 
     private int asynchronous;
     private final List<Item> extensions = new ArrayList<>();
@@ -68,6 +70,7 @@ public final class Call {
     private TextReading textReading;
     private UnreadableAttributes unreadableAttributes;
     private Integer keepUnreadAnswer;
+    private IdentifierCheck identifierCheck;
 
     /** Nothing more than the request. */
     public Call() {}
@@ -248,6 +251,21 @@ public final class Call {
     }
 
     /**
+     * Whether the response to this call must be about the object the request
+     * named: {@link IdentifierCheck#MATCH} fails a response that carries
+     * another <em>Unique Identifier</em> with {@link ErrorKind#INVALID_RESPONSE},
+     * {@link IdentifierCheck#OFF} does not compare it, whatever the
+     * connection says.
+     *
+     * @param check whether, or null to leave it to the connection
+     * @return this call
+     */
+    public Call identifierCheck(IdentifierCheck check) {
+        this.identifierCheck = check;
+        return this;
+    }
+
+    /**
      * Sets what {@code settings} says over what this call said before; what
      * it does not say stays as it was. The same as calling {@link #maskNames},
      * {@link #enumerationNames}... for each setting it says.
@@ -261,7 +279,8 @@ public final class Call {
             .tagNames(tagNames).enumerationNames(enumerationNames).maskNames(maskNames)
             .extensionNames(extensionNames).jsonNumbers(jsonNumbers).jsonDateTimes(jsonDateTimes)
             .structureTypes(structureTypes).xmlNamespace(xmlNamespace).textReading(textReading)
-            .unreadableAttributes(unreadableAttributes).keepUnreadAnswer(keepUnreadAnswer));
+            .unreadableAttributes(unreadableAttributes).keepUnreadAnswer(keepUnreadAnswer)
+            .identifierCheck(identifierCheck));
         tagNames = merged.tagNames();
         enumerationNames = merged.enumerationNames();
         maskNames = merged.maskNames();
@@ -273,6 +292,7 @@ public final class Call {
         textReading = merged.textReading();
         unreadableAttributes = merged.unreadableAttributes();
         keepUnreadAnswer = merged.keepUnreadAnswer();
+        identifierCheck = merged.identifierCheck();
         return this;
     }
 
@@ -294,6 +314,7 @@ public final class Call {
         structure.set(JAVA_INT, UNREADABLE_ATTRIBUTES,
             unreadableAttributes == null ? 0 : unreadableAttributes.number());
         structure.set(JAVA_LONG, KEEP_UNREAD_ANSWER, Settings.keepNumber(keepUnreadAnswer));
+        structure.set(JAVA_INT, IDENTIFIER_CHECK, identifierCheck == null ? 0 : identifierCheck.number());
         return structure;
     }
 
@@ -318,6 +339,7 @@ public final class Call {
             "xmlNamespace", xmlNamespace,
             "textReading", textReading,
             "unreadableAttributes", unreadableAttributes,
-            "keepUnreadAnswer", keepUnreadAnswer);
+            "keepUnreadAnswer", keepUnreadAnswer,
+            "identifierCheck", identifierCheck);
     }
 }

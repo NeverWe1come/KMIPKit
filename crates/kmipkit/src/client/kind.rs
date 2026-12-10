@@ -183,7 +183,8 @@ impl Error {
             | Error::UnreadableAttributes { .. }
             | Error::Decode { .. }
             | Error::DecodeText { .. }
-            | Error::UnexpectedResponse(_) => ErrorKind::InvalidResponse,
+            | Error::UnexpectedResponse(_)
+            | Error::IdentifierMismatch { .. } => ErrorKind::InvalidResponse,
             Error::Server { .. } => ErrorKind::Server,
             Error::Pending(_) => ErrorKind::Pending,
             Error::NotPerformed => ErrorKind::NotPerformed,

@@ -238,7 +238,9 @@ options.vendors.count = 1;
 `kmip_client_add_vendor` says the same of a client that is already
 connected. With a version, a request that uses something of that vendor
 which the version does not have fails with `KMIP_STATUS_INVALID_REQUEST`,
-before anything is sent.
+before anything is sent. It also gives the names the product uses in
+JSON and XML: from then on every exchange writes and reads them so, as a
+vendor of `kmip_options` does from the start ([below](#json-and-xml)).
 
 ## JSON and XML
 

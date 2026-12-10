@@ -63,8 +63,12 @@ finally:
 Every call goes through `ctypes` to the C interface of the library
 (`kmipkit_c`), declared function by function from a table generated with
 the C header ([internals](internals.md)). The library is Rust: a panic
-inside it is caught at the C boundary and becomes an `InternalError`, not
-a crash. What can still end the process is what ends any process with
+inside it is caught at the C boundary, not a crash. A call that returns
+a status raises `InternalError`; the few that return a value without a
+status (the count of idle connections, reading a field) give the empty
+value (0, `None`, no bytes) instead, and a request the asynchronous pool
+lost raises `InternalError` from its awaitable. A panic is a defect of
+the library: report it. What can still end the process is what ends any process with
 native code: a library that is not the one the package was generated for
 (refused when it is loaded, if its ABI is another or a function is
 missing; not detected if a
@@ -202,7 +206,7 @@ print(settings)
 
 <!-- python-output: guide#repr -->
 ```text
-Options(host='kms.example.com', port=0, ca_file=None, ca_pem=None, certificate_file=None, key_file=None, certificate_pem=None, server_name=None, insecure_skip_verification=False, cipher_list=None, cipher_suites=None, minimum_tls_version=0, https=False, https_path=None, encoding=0, versions=(), timeout_ms=0, connect_timeout_ms=0, max_message_size=0, max_depth=0, pool_wait_ms=0, username='backup-job', vendors=(), extension_names=0, enumeration_names=0, unreadable_attributes=0, tag_names=0, mask_names=0, json_numbers=0, json_date_times=0, structure_types=0, xml_namespace=0, text_reading=0, keep_unread_answer=0, negotiation=0, profile=None, retry=None, connect_retry=None, connection=0, trace=None)
+Options(host='kms.example.com', port=0, ca_file=None, ca_pem=None, certificate_file=None, key_file=None, certificate_pem=None, server_name=None, insecure_skip_verification=False, cipher_list=None, cipher_suites=None, minimum_tls_version=0, https=False, https_path=None, encoding=0, versions=(), timeout_ms=0, connect_timeout_ms=0, exchange_timeout_ms=0, max_message_size=0, max_depth=0, pool_wait_ms=0, username='backup-job', vendors=(), extension_names=0, enumeration_names=0, unreadable_attributes=0, tag_names=0, mask_names=0, json_numbers=0, json_date_times=0, structure_types=0, xml_namespace=0, text_reading=0, keep_unread_answer=0, identifier_check=0, negotiation=0, profile=None, retry=None, connect_retry=None, connection=0, trace=None)
 ```
 
 <!-- python-example: bindings/python/tests/guide.py#repr-response -->

@@ -12,7 +12,7 @@ use std::sync::{Mutex, OnceLock};
 
 use zeroize::Zeroizing;
 
-use crate::status::Failure;
+use crate::status::{Failure, guard_void};
 
 /// Bytes: a pointer and how many. A null pointer means "none", which is
 /// not the same as empty.
@@ -62,6 +62,18 @@ impl kmip_bytes {
             // SAFETY: the caller's promise.
             Some(unsafe { std::slice::from_raw_parts(self.data, self.len) }.to_vec())
         }
+    }
+
+    /// A copy of bytes that may be secret (a private key, a request that
+    /// carries one), erased when dropped on every path; `None` if the
+    /// pointer is null. Taking the `Vec` out of it (`std::mem::take`) moves
+    /// it without a copy.
+    ///
+    /// # Safety
+    /// As [`kmip_bytes::read`].
+    pub(crate) unsafe fn secret(&self) -> Option<Zeroizing<Vec<u8>>> {
+        // SAFETY: the caller's promise.
+        unsafe { self.read() }.map(Zeroizing::new)
     }
 }
 
@@ -123,26 +135,28 @@ impl kmip_buffer {
 /// `buffer` is null or a buffer this library filled.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_buffer_free(buffer: *mut kmip_buffer) {
-    if buffer.is_null() {
-        return;
-    }
-    // SAFETY: the first field of a buffer is its size; the library fills
-    // only a buffer with room for all of it.
-    let size = unsafe { buffer.cast::<usize>().read_unaligned() };
-    if size < size_of::<kmip_buffer>() {
-        return;
-    }
-    // SAFETY: a valid buffer (kmipkit.h), of the size of this one.
-    let Some(buffer) = (unsafe { buffer.as_mut() }) else {
-        return;
-    };
-    if !buffer.data.is_null() {
-        let bytes = ptr::slice_from_raw_parts_mut(buffer.data, buffer.len);
-        // SAFETY: made by `kmip_buffer::new` and not freed yet.
-        drop(Zeroizing::new(unsafe { Box::from_raw(bytes) }.into_vec()));
-    }
-    buffer.data = ptr::null_mut();
-    buffer.len = 0;
+    guard_void(|| {
+        if buffer.is_null() {
+            return;
+        }
+        // SAFETY: the first field of a buffer is its size; the library fills
+        // only a buffer with room for all of it.
+        let size = unsafe { buffer.cast::<usize>().read_unaligned() };
+        if size < size_of::<kmip_buffer>() {
+            return;
+        }
+        // SAFETY: a valid buffer (kmipkit.h), of the size of this one.
+        let Some(buffer) = (unsafe { buffer.as_mut() }) else {
+            return;
+        };
+        if !buffer.data.is_null() {
+            let bytes = ptr::slice_from_raw_parts_mut(buffer.data, buffer.len);
+            // SAFETY: made by `kmip_buffer::new` and not freed yet.
+            drop(Zeroizing::new(unsafe { Box::from_raw(bytes) }.into_vec()));
+        }
+        buffer.data = ptr::null_mut();
+        buffer.len = 0;
+    })
 }
 
 /// Frees text the library returned as `char *`. Null is accepted.
@@ -151,10 +165,12 @@ pub unsafe extern "C" fn kmip_buffer_free(buffer: *mut kmip_buffer) {
 /// `text` is null or text this library returned for the caller to free.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_string_free(text: *mut c_char) {
-    if !text.is_null() {
-        // SAFETY: made by `CString::into_raw` in `owned_text`.
-        drop(unsafe { CString::from_raw(text) });
-    }
+    guard_void(|| {
+        if !text.is_null() {
+            // SAFETY: made by `CString::into_raw` in `owned_text`.
+            drop(unsafe { CString::from_raw(text) });
+        }
+    })
 }
 
 /// Text for the caller to free with `kmip_string_free`.
@@ -372,10 +388,29 @@ pub(crate) unsafe fn sized_values<T>(list: &kmip_list<T>) -> Result<Vec<T>, Fail
     }
     // SAFETY: the first field of every element is a `usize`.
     let stride = unsafe { list.items.cast::<usize>().read_unaligned() };
-    let mut values = Vec::with_capacity(list.count);
+    // Checked before anything is reserved or stepped over: a size that was
+    // never set, or that is not a size, is refused here.
+    if stride < size_of::<usize>() {
+        return Err(Failure::argument(
+            "the size field of the first element of the list is not set: start each from its \
+             _INIT macro",
+        ));
+    }
+    if stride
+        .checked_mul(list.count)
+        .is_none_or(|end| end > isize::MAX as usize)
+    {
+        return Err(Failure::argument(format!(
+            "a list of {} elements of {stride} bytes cannot be in memory",
+            list.count
+        )));
+    }
+    // Grown as elements are read: `count` is the caller's word, not yet
+    // checked against what is there.
+    let mut values = Vec::new();
     for index in 0..list.count {
-        // SAFETY: the caller's promise: `count` elements of `stride` bytes
-        // (a stride below a `usize` fails on the first element).
+        // SAFETY: the caller's promise: `count` elements of `stride` bytes;
+        // `index * stride` was checked above not to overflow.
         let element = unsafe { list.items.cast::<u8>().add(index * stride) }.cast::<T>();
         // SAFETY: as above.
         let size = unsafe { element.cast::<usize>().read_unaligned() };

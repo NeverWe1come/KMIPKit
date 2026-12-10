@@ -695,6 +695,10 @@ struct Ground {
     /// The one that answers every request with a message that cannot be
     /// read.
     unreadable_port: u16,
+    /// The one whose answers name another object than their request did.
+    other_identifier: servers::Server,
+    /// The one that answers a byte at a time, 20 ms apart.
+    trickling_port: u16,
     certificates: Certificates,
     directory: PathBuf,
 }
@@ -709,6 +713,9 @@ impl Ground {
             servers::serve_https(&certificates, servers::Reply::KeepAlive);
         let echo_port = servers::serve_echo(&certificates);
         let unreadable_port = servers::serve_unreadable(&certificates);
+        let other_identifier = servers::serve_other_identifier(&certificates);
+        let trickling_port =
+            servers::serve_trickling(&certificates, std::time::Duration::from_millis(20));
         let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
         fs::create_dir_all(&directory).unwrap();
         let write = |name: &str, contents: Vec<u8>| {
@@ -732,6 +739,8 @@ impl Ground {
             https_port,
             echo_port,
             unreadable_port,
+            other_identifier,
+            trickling_port,
             certificates,
             directory,
         }
@@ -762,6 +771,11 @@ impl Ground {
                 "KMIP_TEST_UNREADABLE_PORT",
                 self.unreadable_port.to_string(),
             )
+            .env(
+                "KMIP_TEST_OTHER_IDENTIFIER_PORT",
+                self.other_identifier.port.to_string(),
+            )
+            .env("KMIP_TEST_TRICKLING_PORT", self.trickling_port.to_string())
             .env("KMIP_TEST_CA", self.file("ca.pem"))
             .env("KMIP_TEST_CERT", self.file("client.pem"))
             .env("KMIP_TEST_KEY", self.file("client.key"))

@@ -150,6 +150,21 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   `Batch` has no `retire`: it is several messages, not one request.
 - `Options.connect_retry`: Rust's `ClientBuilder::connect_retry`.
 - `kmipkit.vendors` is imported with `kmipkit`.
+- `Options.exchange_timeout_ms`: the longest a whole exchange may take
+  (writing a request and reading its whole answer), Rust's
+  `ClientBuilder::exchange_timeout`. 0, the default, or negative: no bound
+  beyond `timeout_ms` for each read and write. When it passes the call
+  raises `TimeoutFailure`, and is sent again only as `retry` says.
+- `identifier_check` on `Options`, `Call`, `Batch` and `Settings` (so
+  `Client.set_settings` and `Client.settings()` too), with the enumeration
+  `IdentifierCheck` (`MATCH`, the default, and `OFF`): a response to an
+  operation on one object (Get, Activate, Revoke, Destroy, Encrypt,
+  Decrypt, Sign, Get Attributes...) that names another object than its
+  request did raises `InvalidResponse`, naming both; in a batch, an answer
+  to a request by `Id.placeholder()` or `Id.index(n)` must name an object
+  an earlier request returned. Nothing changes on the wire, and no profile
+  sets it. Its hint names `identifier_check = IdentifierCheck.OFF` in
+  `Options` or `Call`.
 
 ### Changed
 
@@ -245,6 +260,18 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   fields in braces, a Byte String or a Big Integer by its size only, a
   password never. It showed the tag and the type only
   (`<Item STATE ENUMERATION>`).
+- `Client.add_vendor` also gives the product's names in JSON and XML: from
+  the call on every exchange writes and reads them as a vendor of
+  `Options.vendors` does from the start (it only checked requests against
+  the product's version).
+- `AsyncPool.validate_request` and `AsyncPool.preview_request` need no
+  connection of the pool: they neither open one nor wait for one, and
+  return at once, without a thread (they waited for a connection on
+  another thread).
+- A client over a transport of the program's (`Client.over`) closes the
+  transport (its `close`) as soon as an exchange fails, not only when the
+  client is closed; every later call raises `ConnectionFailure` without
+  sending anything.
 
 ### Fixed
 
