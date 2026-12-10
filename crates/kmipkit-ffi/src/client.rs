@@ -1120,8 +1120,8 @@ pub unsafe extern "C" fn kmip_profile_built_in(profile: *const kmip_profile) -> 
     })
 }
 
-/// The version of the product is the *Server Version* of *Server
-/// Information*, `major.minor.patch`.
+/// The version of the product is the *Server Version* the server gives,
+/// `major.minor.patch`.
 pub const KMIP_VERSION_FROM_SERVER_VERSION: u32 = 1;
 
 /// How a server says it is the product of a profile, in its answer to

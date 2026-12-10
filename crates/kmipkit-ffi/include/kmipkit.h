@@ -2359,8 +2359,8 @@ const char *kmip_profile_source(const kmip_profile *profile);
 bool kmip_profile_built_in(const kmip_profile *profile);
 
 /**
- * The version of the product is the *Server Version* of *Server
- * Information*, `major.minor.patch`.
+ * The version of the product is the *Server Version* the server gives,
+ * `major.minor.patch`.
  */
 #define KMIP_VERSION_FROM_SERVER_VERSION 1u
 
