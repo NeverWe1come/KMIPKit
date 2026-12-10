@@ -52,8 +52,8 @@ pub struct Function {
     pub returns: String,
     /// Type and name of each.
     pub parameters: Vec<(String, String)>,
-    /// Declared only when the library has its asynchronous pool.
-    pub asynchronous: bool,
+    /// The feature without which the library does not have it.
+    pub feature: Option<&'static str>,
 }
 
 /// What `#if` the parser is inside.
@@ -61,7 +61,8 @@ pub struct Function {
 enum Frame {
     Keep,
     Skip,
-    Asynchronous,
+    /// The declarations of a feature of the library.
+    Feature(&'static str),
 }
 
 /// Reads `header` and the headers it includes from the same directory,
@@ -85,15 +86,18 @@ fn read_into(path: &Path, out: &mut Vec<Declaration>) -> Result<(), String> {
     while index < lines.len() {
         let line = lines[index].trim_end();
         let skipping = frames.contains(&Frame::Skip);
-        let asynchronous = frames.contains(&Frame::Asynchronous);
+        let feature = frames.iter().find_map(|frame| match frame {
+            Frame::Feature(feature) => Some(*feature),
+            _ => None,
+        });
         index += 1;
         // Preprocessor lines are followed even where the rest is skipped.
         if let Some(directive) = line.strip_prefix('#') {
             let directive = directive.trim();
             if directive.starts_with("ifdef __cplusplus") {
                 frames.push(Frame::Skip);
-            } else if directive.starts_with("ifndef KMIP_NO_ASYNC") {
-                frames.push(Frame::Asynchronous);
+            } else if let Some(feature) = crate::ffi_header::feature_of(line) {
+                frames.push(Frame::Feature(feature));
             } else if directive.starts_with("ifndef") || directive.starts_with("if") {
                 frames.push(Frame::Keep);
             } else if directive.starts_with("else") {
@@ -233,7 +237,7 @@ fn read_into(path: &Path, out: &mut Vec<Declaration>) -> Result<(), String> {
                 name,
                 returns,
                 parameters,
-                asynchronous,
+                feature,
             }));
             continue;
         }

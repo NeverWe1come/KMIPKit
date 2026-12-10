@@ -10,7 +10,7 @@ are two:
 | A request | Blocks the thread that sends it until the answer arrives. | Returns at once; the answer is given to a function of yours. |
 | Threads | Yours: one per request in flight. | One, of the library, for every request in flight. |
 | The functions | The same as for one client: `kmip_<operation>`, `kmip_retire`. | `kmip_async_<operation>`, `kmip_async_retire` ([retiring](shortcuts.md#retiring-an-object-kmip_retire)). |
-| Needs | Nothing more. | The feature `async` of the library, which is on unless it was built without ([building](building.md#without-the-asynchronous-pool)). |
+| Needs | Nothing more. | The feature `async` of the library, which is on unless it was built without ([building](building.md#without-the-asynchronous-pool-or-the-probe)). |
 
 What both do when a connection is lost, and what is sent again, is the
 same as for one client: [connections.md](../connections.md).

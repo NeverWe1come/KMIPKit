@@ -36,6 +36,8 @@ pub mod item;
 pub mod logs;
 pub mod memory;
 pub mod operations;
+#[cfg(feature = "probe")]
+pub mod probe;
 pub mod serve;
 pub mod shortcuts;
 pub mod status;

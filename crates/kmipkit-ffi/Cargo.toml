@@ -15,10 +15,14 @@ name = "kmipkit_c"
 crate-type = ["cdylib", "staticlib", "rlib"]
 
 [features]
-default = ["async"]
+default = ["async", "probe"]
 # The kmip_async_* functions: requests that do not block the caller, on a
 # thread of the library (tokio). Without it the library does not have them.
 async = ["kmipkit/tokio", "dep:tokio"]
+# The kmip_probe_* functions: what a server needs beyond the standard,
+# measured and written as a profile (docs/probe.md). Without it the library
+# does not have them.
+probe = ["dep:kmipkit-probe"]
 # OpenSSL built from source and linked into the library, instead of the
 # system's. Off by default; the prebuilt libraries of a release for macOS
 # and Windows, and the Python wheels, are built with it (docs/releases.md).
@@ -27,6 +31,8 @@ vendored-openssl = ["dep:openssl", "openssl/vendored"]
 [dependencies]
 # `profile-files`: kmip_profile_load_file and its like (docs/profiles/format.md).
 kmipkit = { path = "../kmipkit", features = ["profile-files"] }
+# The probe as a library: without its program, which catches signals.
+kmipkit-probe = { path = "../kmipkit-probe", default-features = false, optional = true }
 # Only to turn on its `vendored` feature: the library uses OpenSSL through kmipkit.
 openssl = { version = "0.10", optional = true }
 tokio = { version = "1", default-features = false, features = ["rt", "sync"], optional = true }
@@ -48,3 +54,5 @@ all = { level = "warn", priority = -1 }
 [dev-dependencies]
 # The tests start the fake server of kmipkit's own tests (tests/c.rs).
 openssl = "0.10"
+# The server that departs from KMIP, of the tests of the probe (tests/probe.rs).
+serde_json = "1"

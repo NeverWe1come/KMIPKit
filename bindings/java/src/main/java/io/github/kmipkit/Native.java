@@ -19,7 +19,7 @@ import static java.lang.foreign.ValueLayout.JAVA_SHORT;
  * Every function of the C ABI ({@code kmipkit.h}), as a method that calls it.
  * The names, arguments and documentation are those of the header; what the
  * runtime of the binding builds on. A function the library does not export
- * (one of the asynchronous pool in a library built without it) fails when
+ * (of the asynchronous pool or the probe, if it was built without) fails when
  * it is called, not when the library is loaded.
  */
 @SuppressWarnings("unused")
@@ -3477,6 +3477,452 @@ final class Native {
         }
     }
 
+    private static final MethodHandle KMIP_PROBE_STOP_NEW =
+        Library.function("kmip_probe_stop_new", FunctionDescriptor.of(ADDRESS));
+
+    /**
+     * A new stop, for {@code kmip_probe_options.stop} or {@code kmip_probe_command}.
+     *
+     * Only in a library built with its feature {@code probe} (the default).
+     */
+    static MemorySegment kmip_probe_stop_new() {
+        try {
+            return (MemorySegment) KMIP_PROBE_STOP_NEW.invokeExact();
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_PROBE_STOP_NOW =
+        Library.function("kmip_probe_stop_now", FunctionDescriptor.ofVoid(ADDRESS));
+
+    /**
+     * Tells the runs that have this stop to end: the request under way is
+     * waited for, no other is sent but those of the cleanup, and the run
+     * returns with {@code KMIP_PROBE_EXIT_FAILED} and no profile. From any thread, as many
+     * times as wanted, and from a signal handler: it only writes one flag. Null
+     * is accepted.
+     *
+     * Only in a library built with its feature {@code probe} (the default).
+     */
+    static void kmip_probe_stop_now(MemorySegment stop) {
+        try {
+            KMIP_PROBE_STOP_NOW.invokeExact(stop);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_PROBE_STOP_FREE =
+        Library.function("kmip_probe_stop_free", FunctionDescriptor.ofVoid(ADDRESS));
+
+    /**
+     * Frees a stop. Null is accepted. The runs that have started with it go on.
+     *
+     * Only in a library built with its feature {@code probe} (the default).
+     */
+    static void kmip_probe_stop_free(MemorySegment stop) {
+        try {
+            KMIP_PROBE_STOP_FREE.invokeExact(stop);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_PROBE_RUN =
+        Library.function("kmip_probe_run", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+
+    /**
+     * Measures what the server of {@code options} needs beyond the standard:
+     * {@code result} receives what was found, the profile and the report, to free
+     * with {@code kmip_probe_result_free}. It takes from some seconds to minutes, and
+     * opens its own connections.
+     *
+     * Whatever was found is a result, not an error: so is a run that could not
+     * be done ({@code kmip_probe_result_exit}). The error is for options that cannot
+     * be, before anything is sent.
+     *
+     * Every object the probe made is destroyed before this returns, whether the
+     * run ends, fails or is stopped. The library catches no signal: a program
+     * that wants Ctrl-C to end the run through its cleanup calls
+     * {@code kmip_probe_stop_now} from its handler.
+     *
+     * Only in a library built with its feature {@code probe} (the default).
+     */
+    static int kmip_probe_run(MemorySegment options, MemorySegment result, MemorySegment error) {
+        try {
+            return (int) KMIP_PROBE_RUN.invokeExact(options, result, error);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_PROBE_CLEANUP =
+        Library.function("kmip_probe_cleanup", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+
+    /**
+     * Destroys what a run that was killed left, and nothing else: the objects
+     * {@code ledger} lists, and those with the names of {@code run}. One of the two is
+     * needed. Of the other options it reads {@code connection}, the ports and
+     * {@code transports}, which are those of the run. {@code result} receives what it did,
+     * with a report and without a profile, to free with
+     * {@code kmip_probe_result_free}. Nothing stops it, and it can be repeated: a
+     * ledger whose run left nothing says so from then on.
+     *
+     * Only in a library built with its feature {@code probe} (the default).
+     */
+    static int kmip_probe_cleanup(MemorySegment options, MemorySegment result, MemorySegment error) {
+        try {
+            return (int) KMIP_PROBE_CLEANUP.invokeExact(options, result, error);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_PROBE_COMMAND =
+        Library.function("kmip_probe_command", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_LONG, ADDRESS, ADDRESS, ADDRESS));
+
+    /**
+     * The command {@code kmipkit-probe}, whole, with the {@code count} texts of {@code arguments}
+     * (the options of {@code docs/probe.md}, without the name of the program) and the
+     * variables {@code KMIPKIT_PROBE_*} of the process, where the passwords go: it
+     * writes on the standard output and error of the process, and the profile,
+     * the report and the ledger in files. {@code exit_code} receives the code the
+     * process should end with, also when the arguments are wrong.
+     *
+     * {@code stop} may be null. The program catches the signals, not this function:
+     * the one {@code kmipkit-probe} installs calls {@code kmip_probe_stop_now} at the first
+     * Ctrl-C or SIGTERM and ends the process at the second.
+     *
+     * Only in a library built with its feature {@code probe} (the default).
+     */
+    static int kmip_probe_command(MemorySegment arguments, long count, MemorySegment stop, MemorySegment exitCode, MemorySegment error) {
+        try {
+            return (int) KMIP_PROBE_COMMAND.invokeExact(arguments, count, stop, exitCode, error);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_PROBE_RESULT_EXIT =
+        Library.function("kmip_probe_result_exit", FunctionDescriptor.of(JAVA_INT, ADDRESS));
+
+    /**
+     * How it ended: {@code KMIP_PROBE_EXIT_DONE}, {@code KMIP_PROBE_EXIT_FAILED} or
+     * {@code KMIP_PROBE_EXIT_NEEDS_PERSON}, the exit codes of the command.
+     * {@code KMIP_PROBE_EXIT_FAILED} if {@code result} is null.
+     *
+     * Only in a library built with its feature {@code probe} (the default).
+     */
+    static int kmip_probe_result_exit(MemorySegment result) {
+        try {
+            return (int) KMIP_PROBE_RESULT_EXIT.invokeExact(result);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_PROBE_RESULT_RUN =
+        Library.function("kmip_probe_result_run", FunctionDescriptor.of(ADDRESS, ADDRESS));
+
+    /**
+     * The identifier of the run, in the names of its objects. Null if {@code result}
+     * is null.
+     *
+     * Only in a library built with its feature {@code probe} (the default).
+     */
+    static MemorySegment kmip_probe_result_run(MemorySegment result) {
+        try {
+            return (MemorySegment) KMIP_PROBE_RESULT_RUN.invokeExact(result);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_PROBE_RESULT_PROBLEM_COUNT =
+        Library.function("kmip_probe_result_problem_count", FunctionDescriptor.of(JAVA_LONG, ADDRESS));
+
+    /**
+     * How many reasons there are for it not to have ended with
+     * {@code KMIP_PROBE_EXIT_DONE}.
+     *
+     * Only in a library built with its feature {@code probe} (the default).
+     */
+    static long kmip_probe_result_problem_count(MemorySegment result) {
+        try {
+            return (long) KMIP_PROBE_RESULT_PROBLEM_COUNT.invokeExact(result);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_PROBE_RESULT_PROBLEM_AT =
+        Library.function("kmip_probe_result_problem_at", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_LONG));
+
+    /**
+     * The reason at {@code index} (from 0), for people; null beyond the last.
+     *
+     * Only in a library built with its feature {@code probe} (the default).
+     */
+    static MemorySegment kmip_probe_result_problem_at(MemorySegment result, long index) {
+        try {
+            return (MemorySegment) KMIP_PROBE_RESULT_PROBLEM_AT.invokeExact(result, index);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_PROBE_RESULT_VENDOR_IDENTIFICATION =
+        Library.function("kmip_probe_result_vendor_identification", FunctionDescriptor.of(ADDRESS, ADDRESS));
+
+    /**
+     * The <em>Vendor Identification</em> the server gave in its answer to <em>Query</em>;
+     * null if it gave none, and after a cleanup.
+     *
+     * Only in a library built with its feature {@code probe} (the default).
+     */
+    static MemorySegment kmip_probe_result_vendor_identification(MemorySegment result) {
+        try {
+            return (MemorySegment) KMIP_PROBE_RESULT_VENDOR_IDENTIFICATION.invokeExact(result);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_PROBE_RESULT_SERVER_NAME =
+        Library.function("kmip_probe_result_server_name", FunctionDescriptor.of(ADDRESS, ADDRESS));
+
+    /**
+     * The <em>Server Name</em> it gave; null if none, and after a cleanup.
+     *
+     * Only in a library built with its feature {@code probe} (the default).
+     */
+    static MemorySegment kmip_probe_result_server_name(MemorySegment result) {
+        try {
+            return (MemorySegment) KMIP_PROBE_RESULT_SERVER_NAME.invokeExact(result);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_PROBE_RESULT_PRODUCT_NAME =
+        Library.function("kmip_probe_result_product_name", FunctionDescriptor.of(ADDRESS, ADDRESS));
+
+    /**
+     * The <em>Product Name</em> it gave; null if none, and after a cleanup.
+     *
+     * Only in a library built with its feature {@code probe} (the default).
+     */
+    static MemorySegment kmip_probe_result_product_name(MemorySegment result) {
+        try {
+            return (MemorySegment) KMIP_PROBE_RESULT_PRODUCT_NAME.invokeExact(result);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_PROBE_RESULT_SERVER_VERSION =
+        Library.function("kmip_probe_result_server_version", FunctionDescriptor.of(ADDRESS, ADDRESS));
+
+    /**
+     * The <em>Server Version</em> it gave; null if none, and after a cleanup.
+     *
+     * Only in a library built with its feature {@code probe} (the default).
+     */
+    static MemorySegment kmip_probe_result_server_version(MemorySegment result) {
+        try {
+            return (MemorySegment) KMIP_PROBE_RESULT_SERVER_VERSION.invokeExact(result);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_PROBE_RESULT_FINDING_COUNT =
+        Library.function("kmip_probe_result_finding_count", FunctionDescriptor.of(JAVA_LONG, ADDRESS));
+
+    /**
+     * How many settings the result has something to say of: every one after a
+     * run, none after a cleanup.
+     *
+     * Only in a library built with its feature {@code probe} (the default).
+     */
+    static long kmip_probe_result_finding_count(MemorySegment result) {
+        try {
+            return (long) KMIP_PROBE_RESULT_FINDING_COUNT.invokeExact(result);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_PROBE_RESULT_FINDING_AT =
+        Library.function("kmip_probe_result_finding_at", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_LONG));
+
+    /**
+     * What was found for the setting at {@code index} (from 0), in the order of the
+     * format of a profile; null beyond the last.
+     *
+     * Only in a library built with its feature {@code probe} (the default).
+     */
+    static MemorySegment kmip_probe_result_finding_at(MemorySegment result, long index) {
+        try {
+            return (MemorySegment) KMIP_PROBE_RESULT_FINDING_AT.invokeExact(result, index);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_PROBE_RESULT_OBJECT_COUNT =
+        Library.function("kmip_probe_result_object_count", FunctionDescriptor.of(JAVA_LONG, ADDRESS));
+
+    /**
+     * How many objects of the probe's own the run made.
+     *
+     * Only in a library built with its feature {@code probe} (the default).
+     */
+    static long kmip_probe_result_object_count(MemorySegment result) {
+        try {
+            return (long) KMIP_PROBE_RESULT_OBJECT_COUNT.invokeExact(result);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_PROBE_RESULT_OBJECT_AT =
+        Library.function("kmip_probe_result_object_at", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_LONG));
+
+    /**
+     * The object at {@code index} (from 0) and what remains of it; null beyond the
+     * last.
+     *
+     * Only in a library built with its feature {@code probe} (the default).
+     */
+    static MemorySegment kmip_probe_result_object_at(MemorySegment result, long index) {
+        try {
+            return (MemorySegment) KMIP_PROBE_RESULT_OBJECT_AT.invokeExact(result, index);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_PROBE_RESULT_LOST_COUNT =
+        Library.function("kmip_probe_result_lost_count", FunctionDescriptor.of(JAVA_LONG, ADDRESS));
+
+    /**
+     * How many times the probe cannot say whether an object is there.
+     *
+     * Only in a library built with its feature {@code probe} (the default).
+     */
+    static long kmip_probe_result_lost_count(MemorySegment result) {
+        try {
+            return (long) KMIP_PROBE_RESULT_LOST_COUNT.invokeExact(result);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_PROBE_RESULT_LOST_AT =
+        Library.function("kmip_probe_result_lost_at", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_LONG));
+
+    /**
+     * The names at {@code index} (from 0) that may be on the server, and why it is
+     * not known; null beyond the last.
+     *
+     * Only in a library built with its feature {@code probe} (the default).
+     */
+    static MemorySegment kmip_probe_result_lost_at(MemorySegment result, long index) {
+        try {
+            return (MemorySegment) KMIP_PROBE_RESULT_LOST_AT.invokeExact(result, index);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_PROBE_RESULT_PROFILE =
+        Library.function("kmip_probe_result_profile", FunctionDescriptor.of(ADDRESS, ADDRESS));
+
+    /**
+     * The profile, in the format of {@code docs/profiles/format.md}, which
+     * {@code kmip_profile_load_text} reads. Null when it could not be written (the
+     * run did not finish, nothing answered, the server says no version), and
+     * after a cleanup.
+     *
+     * Only in a library built with its feature {@code probe} (the default).
+     */
+    static MemorySegment kmip_probe_result_profile(MemorySegment result) {
+        try {
+            return (MemorySegment) KMIP_PROBE_RESULT_PROFILE.invokeExact(result);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_PROBE_RESULT_REPORT =
+        Library.function("kmip_probe_result_report", FunctionDescriptor.of(ADDRESS, ADDRESS));
+
+    /**
+     * The report, in Markdown: every request and what it showed. Null if
+     * {@code result} is null.
+     *
+     * Only in a library built with its feature {@code probe} (the default).
+     */
+    static MemorySegment kmip_probe_result_report(MemorySegment result) {
+        try {
+            return (MemorySegment) KMIP_PROBE_RESULT_REPORT.invokeExact(result);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_PROBE_RESULT_TRANSCRIPT =
+        Library.function("kmip_probe_result_transcript", FunctionDescriptor.of(ADDRESS, ADDRESS));
+
+    /**
+     * Every exchange of the run, if {@code record} asked for it, to play it back
+     * ({@code replay}); null otherwise.
+     *
+     * Only in a library built with its feature {@code probe} (the default).
+     */
+    static MemorySegment kmip_probe_result_transcript(MemorySegment result) {
+        try {
+            return (MemorySegment) KMIP_PROBE_RESULT_TRANSCRIPT.invokeExact(result);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_PROBE_RESULT_REPLAY_MISMATCH =
+        Library.function("kmip_probe_result_replay_mismatch", FunctionDescriptor.of(ADDRESS, ADDRESS));
+
+    /**
+     * Where a run played back ({@code replay}) differed from its transcript; null if
+     * it did not.
+     *
+     * Only in a library built with its feature {@code probe} (the default).
+     */
+    static MemorySegment kmip_probe_result_replay_mismatch(MemorySegment result) {
+        try {
+            return (MemorySegment) KMIP_PROBE_RESULT_REPLAY_MISMATCH.invokeExact(result);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_PROBE_RESULT_FREE =
+        Library.function("kmip_probe_result_free", FunctionDescriptor.ofVoid(ADDRESS));
+
+    /**
+     * Frees a result and everything it gave. Null is accepted.
+     *
+     * Only in a library built with its feature {@code probe} (the default).
+     */
+    static void kmip_probe_result_free(MemorySegment result) {
+        try {
+            KMIP_PROBE_RESULT_FREE.invokeExact(result);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
     // ---- The functions the library calls: what they receive and return.
 
     /**
@@ -3522,6 +3968,15 @@ final class Native {
      */
     static final FunctionDescriptor KMIP_BATCH_COMPLETION =
         FunctionDescriptor.ofVoid(ADDRESS, JAVA_INT, ADDRESS, ADDRESS);
+
+    /**
+     * Told of each request of the measuring before it is sent: the {@code user} of
+     * the options, the number of the request and what it asks in a few words,
+     * text that lives only during the call. Called by the thread that runs the
+     * probe. Not called for the cleanup, which nothing stops.
+     */
+    static final FunctionDescriptor KMIP_PROBE_PROGRESS =
+        FunctionDescriptor.ofVoid(ADDRESS, JAVA_LONG, ADDRESS);
 
     /**
      * Sends one request message (TTLV) and leaves the response in {@code reply}
@@ -3775,5 +4230,30 @@ final class Native {
         "kmip_detected_profile_at",
         "kmip_detected_nearest",
         "kmip_detected_text",
-        "kmip_detected_free");
+        "kmip_detected_free",
+        "kmip_probe_stop_new",
+        "kmip_probe_stop_now",
+        "kmip_probe_stop_free",
+        "kmip_probe_run",
+        "kmip_probe_cleanup",
+        "kmip_probe_command",
+        "kmip_probe_result_exit",
+        "kmip_probe_result_run",
+        "kmip_probe_result_problem_count",
+        "kmip_probe_result_problem_at",
+        "kmip_probe_result_vendor_identification",
+        "kmip_probe_result_server_name",
+        "kmip_probe_result_product_name",
+        "kmip_probe_result_server_version",
+        "kmip_probe_result_finding_count",
+        "kmip_probe_result_finding_at",
+        "kmip_probe_result_object_count",
+        "kmip_probe_result_object_at",
+        "kmip_probe_result_lost_count",
+        "kmip_probe_result_lost_at",
+        "kmip_probe_result_profile",
+        "kmip_probe_result_report",
+        "kmip_probe_result_transcript",
+        "kmip_probe_result_replay_mismatch",
+        "kmip_probe_result_free");
 }

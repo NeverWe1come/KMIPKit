@@ -74,6 +74,10 @@ __all__ = [
     "Origin",
     "OtpAlgorithm",
     "PaddingMethod",
+    "ProbeExit",
+    "ProbeOutcome",
+    "ProbeRemains",
+    "ProbeTransport",
     "ProcessingStage",
     "ProfileName",
     "ProtectionLevel",
@@ -434,6 +438,64 @@ class ServeEnd(IntEnum):
     CLOSED = 0x1
     #: The server gave the roles back: the connection is the client's again.
     ROLES_RESTORED = 0x2
+
+class ProbeTransport(IntEnum):
+    """A way of talking to a server that the probe measures (`kmipkit.probe`)."""
+
+    #: KMIP over TLS, in TTLV.
+    TTLV_TLS = 0x1
+    #: KMIP over HTTPS, in TTLV.
+    TTLV_HTTPS = 0x2
+    #: KMIP over HTTPS, in JSON.
+    JSON_HTTPS = 0x3
+    #: KMIP over HTTPS, in XML.
+    XML_HTTPS = 0x4
+
+class ProbeExit(IntEnum):
+    """How a run of the probe ended: the exit code of the command `kmipkit-probe`."""
+
+    #: Every setting was decided, and nothing of the probe's own that can be
+    #: used is left on the server.
+    DONE = 0x0
+    #: The run could not be done or was stopped, or it may have left an object
+    #: that can still be used: `kmip_probe_result_problem_at` says which.
+    FAILED = 0x1
+    #: Something needs a person: no value of a setting works, two ways of
+    #: talking to the server need different values, or the profile could not be
+    #: written.
+    NEEDS_PERSON = 0x2
+
+class ProbeOutcome(IntEnum):
+    """What the probe found for a setting."""
+
+    #: The value of the standard worked everywhere it was tried.
+    STANDARD_WORKS = 0x1
+    #: The server needs `value`, which worked everywhere it was tried.
+    NEEDS = 0x2
+    #: No value of the setting worked somewhere: for a person.
+    NO_VALUE_WORKS = 0x3
+    #: A setting of reading: no answer needed anything but the standard.
+    NOT_OBSERVED = 0x4
+    #: Not measured: `why` says the reason.
+    NOT_PROBED = 0x5
+    #: One way of talking to the server needs a value that another refuses, as
+    #: `why` says: for a person.
+    CONFLICT = 0x6
+
+class ProbeRemains(IntEnum):
+    """What remains on the server of an object the probe made."""
+
+    #: The server knows nothing of the object.
+    NOTHING = 0x1
+    #: The server keeps a record of it in the state *Destroyed*, which KMIP
+    #: allows, and gives nothing that can be used.
+    RECORD = 0x2
+    #: *Get* gives nothing, and the server does not say whether it keeps a
+    #: record.
+    UNUSABLE = 0x3
+    #: The object can still be used, or the server did not say that it cannot:
+    #: `kmip_probe_cleanup` tries again.
+    LEFT = 0x4
 
 class VersionFrom(IntEnum):
     """Where a profile reads the version of its product in a server's answer to

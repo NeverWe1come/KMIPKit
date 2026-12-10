@@ -48,6 +48,7 @@ Markdown file of the repository is missing here (docs/website/README.md). -->
   - [Batches and asynchronous operations](../c/batches.md)
   - [Pools](../c/pools.md)
   - [Answering the server](../c/server-requests.md)
+  - [The probe](../c/probe.md)
   - [Vendor extensions](../c/vendors.md)
   - [Diagnostics](../c/diagnostics.md)
   - [Errors](../c/errors.md)

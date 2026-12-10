@@ -189,7 +189,7 @@ a prebuilt library has to take it from somewhere:
 | Python wheels, every platform | Built in | What Python's packaging expects of a wheel (the `manylinux` rules do not allow linking `libssl`), and what other wheels that use OpenSSL do. | The same as above, for the Python package too. |
 
 A library built from source (`make install`, `cargo build`) links the
-system's OpenSSL unless `FEATURES="async vendored-openssl"` is given, on
+system's OpenSSL unless `FEATURES="async probe vendored-openssl"` is given, on
 every system ([C building](c/building.md)). When OpenSSL publishes an
 advisory that affects TLS clients, the maintainer releases a PATCH of the
 C library and of the Python package with the fixed version.

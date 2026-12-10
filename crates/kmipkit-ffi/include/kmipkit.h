@@ -300,6 +300,20 @@ typedef struct kmip_connection kmip_connection;
  */
 typedef struct kmip_detected kmip_detected;
 
+/**
+ * What stops a probe from another thread, or from a signal handler: made
+ * with `kmip_probe_stop_new`, given in the options of a run or to
+ * `kmip_probe_command`, freed with `kmip_probe_stop_free`. Once told to
+ * stop, it stays so.
+ */
+typedef struct kmip_probe_stop kmip_probe_stop;
+
+/**
+ * What `kmip_probe_run` or `kmip_probe_cleanup` found and did. Freed with
+ * `kmip_probe_result_free`; everything it gives lives as long as it does.
+ */
+typedef struct kmip_probe_result kmip_probe_result;
+
 /** Several values in a row. `items` null: none, not even an empty list. */
 typedef struct kmip_u32_list {
     const uint32_t *items;
@@ -3114,6 +3128,7 @@ void kmip_batch_results_free(kmip_batch_results *results);
 
 /* ---- aio ---- */
 
+/* Not in a library built without its feature `async`. */
 #ifndef KMIP_NO_ASYNC
 
 /**
@@ -3833,6 +3848,510 @@ const char *kmip_detected_text(const kmip_detected *detected);
  * Frees a detection. Null is accepted. The profiles it gave stay.
  */
 void kmip_detected_free(kmip_detected *detected);
+
+/* ---- probe ---- */
+
+/* Not in a library built without its feature `probe`. */
+#ifndef KMIP_NO_PROBE
+
+/**
+ * KMIP over TLS, in TTLV.
+ */
+#define KMIP_PROBE_TRANSPORT_TTLV_TLS 1u
+
+/**
+ * KMIP over HTTPS, in TTLV.
+ */
+#define KMIP_PROBE_TRANSPORT_TTLV_HTTPS 2u
+
+/**
+ * KMIP over HTTPS, in JSON.
+ */
+#define KMIP_PROBE_TRANSPORT_JSON_HTTPS 3u
+
+/**
+ * KMIP over HTTPS, in XML.
+ */
+#define KMIP_PROBE_TRANSPORT_XML_HTTPS 4u
+
+/**
+ * Every setting was decided, and nothing of the probe's own that can be
+ * used is left on the server.
+ */
+#define KMIP_PROBE_EXIT_DONE 0u
+
+/**
+ * The run could not be done or was stopped, or it may have left an object
+ * that can still be used: `kmip_probe_result_problem_at` says which.
+ */
+#define KMIP_PROBE_EXIT_FAILED 1u
+
+/**
+ * Something needs a person: no value of a setting works, two ways of
+ * talking to the server need different values, or the profile could not be
+ * written.
+ */
+#define KMIP_PROBE_EXIT_NEEDS_PERSON 2u
+
+/**
+ * The value of the standard worked everywhere it was tried.
+ */
+#define KMIP_PROBE_OUTCOME_STANDARD_WORKS 1u
+
+/**
+ * The server needs `value`, which worked everywhere it was tried.
+ */
+#define KMIP_PROBE_OUTCOME_NEEDS 2u
+
+/**
+ * No value of the setting worked somewhere: for a person.
+ */
+#define KMIP_PROBE_OUTCOME_NO_VALUE_WORKS 3u
+
+/**
+ * A setting of reading: no answer needed anything but the standard.
+ */
+#define KMIP_PROBE_OUTCOME_NOT_OBSERVED 4u
+
+/**
+ * Not measured: `why` says the reason.
+ */
+#define KMIP_PROBE_OUTCOME_NOT_PROBED 5u
+
+/**
+ * One way of talking to the server needs a value that another refuses, as
+ * `why` says: for a person.
+ */
+#define KMIP_PROBE_OUTCOME_CONFLICT 6u
+
+/**
+ * The server knows nothing of the object.
+ */
+#define KMIP_PROBE_REMAINS_NOTHING 1u
+
+/**
+ * The server keeps a record of it in the state *Destroyed*, which KMIP
+ * allows, and gives nothing that can be used.
+ */
+#define KMIP_PROBE_REMAINS_RECORD 2u
+
+/**
+ * *Get* gives nothing, and the server does not say whether it keeps a
+ * record.
+ */
+#define KMIP_PROBE_REMAINS_UNUSABLE 3u
+
+/**
+ * The object can still be used, or the server did not say that it cannot:
+ * `kmip_probe_cleanup` tries again.
+ */
+#define KMIP_PROBE_REMAINS_LEFT 4u
+
+/**
+ * Told of each request of the measuring before it is sent: the `user` of
+ * the options, the number of the request and what it asks in a few words,
+ * text that lives only during the call. Called by the thread that runs the
+ * probe. Not called for the cleanup, which nothing stops.
+ */
+typedef void (*kmip_probe_progress)(void *, uint64_t, const char *);
+
+/**
+ * What a run of the probe is told. Only `connection` is required: what is
+ * zero or null is the default.
+ */
+typedef struct kmip_probe_options {
+    /**
+     * `sizeof(kmip_probe_options)`: set by `KMIP_PROBE_OPTIONS_INIT`.
+     */
+    size_t size;
+    /**
+     * The server and how to reach it, as for `kmip_connect`: `host`, TLS
+     * (`ca_*`, `certificate_*`, `key_*`, `pkcs12*`, `server_name`,
+     * `insecure_skip_verification`, `cipher_*`, `minimum_tls_version`), the
+     * waiting (`timeout_ms`, `connect_timeout_ms`, `exchange_timeout_ms`),
+     * `username` and `password`, `https_path`, and in `versions` the
+     * versions of KMIP to measure (none: every one the server answers in).
+     * The probe opens every connection and tries every setting itself, so
+     * any other field that is set is refused
+     * (`KMIP_STATUS_INVALID_ARGUMENT`).
+     */
+    const kmip_options *connection;
+    /**
+     * The port of KMIP over TLS. 0: 5696.
+     */
+    uint16_t tls_port;
+    /**
+     * The port of KMIP over HTTPS. 0: 9998.
+     */
+    uint16_t https_port;
+    /**
+     * The ways of talking to the server to measure (`KMIP_PROBE_TRANSPORT_TTLV_TLS`
+     * and the three after it). None: the four. One the server does not
+     * answer on is said in the report, and is not an error.
+     */
+    kmip_u32_list transports;
+    /**
+     * The vendor tables of the product (`"cosmian"`): its items are read by
+     * name, `extension_names` is measured with them, which makes a key pair
+     * and certificates of the probe's own, and the profile says `vendor`.
+     * Null: none.
+     */
+    const char *vendor;
+    /**
+     * The product's name in the profile. Null: what the server says in its
+     * answer to *Query*.
+     */
+    const char *product;
+    /**
+     * The product's version in the profile, `"5.30.0"`. Null: what the
+     * server says.
+     */
+    const char *product_version;
+    /**
+     * The identifier of the run, in the names of its objects
+     * (`kmipkit-probe-<run>-<n>`): letters and digits, at most 32. Null: a
+     * new one, which `kmip_probe_result_run` gives. `kmip_probe_cleanup`
+     * takes the identifier of the run to clean up.
+     */
+    const char *run;
+    /**
+     * The date of the notes of the profile, `YYYY-MM-DD`. Null: today, in
+     * UTC.
+     */
+    const char *date;
+    /**
+     * A file, which must not be there, where the run writes the name of
+     * each object before it asks for it and its identifier when the server
+     * gives it: the only file the library writes. `kmip_probe_cleanup`
+     * reads it. Null: none, and then a process that is killed, or that
+     * ends while the probe runs, leaves behind what it had made with nothing
+     * that lists it; only `run`, if the program kept it, finds it again by
+     * its names, on a server that looks objects up by name.
+     */
+    const char *ledger;
+    /**
+     * Send nothing that creates or changes anything: the settings that need
+     * an object (`unreadable_attributes`, `extension_names`) are not
+     * probed, and no ledger is written.
+     */
+    bool read_only;
+    /**
+     * Keep every exchange, without credentials or key material:
+     * `kmip_probe_result_transcript`.
+     */
+    bool record;
+    /**
+     * Play this transcript back instead of talking to a server, with the
+     * `run` and the `date` of the run it records. Null: no.
+     */
+    const char *replay;
+    /**
+     * Told of each request before it is sent. Null: nobody.
+     */
+    kmip_probe_progress progress;
+    /**
+     * What that function is given as its first argument.
+     */
+    void *progress_user;
+    /**
+     * What stops the run. Null: nothing but its end. It may be freed once
+     * the run has started.
+     */
+    const kmip_probe_stop *stop;
+} kmip_probe_options;
+
+/** A `kmip_probe_options` with nothing set. */
+#ifdef __cplusplus
+#define KMIP_PROBE_OPTIONS_INIT \
+    ([] { kmip_probe_options value = kmip_probe_options(); value.size = sizeof(kmip_probe_options); return value; }())
+#else
+#define KMIP_PROBE_OPTIONS_INIT { .size = sizeof(kmip_probe_options) }
+#endif
+
+/**
+ * What was found for one setting. The library makes it and it lives as
+ * long as its result; a later release may add fields at its end.
+ */
+typedef struct kmip_probe_finding {
+    /**
+     * `sizeof(kmip_probe_finding)` of the library that made it.
+     */
+    size_t size;
+    /**
+     * The setting, by its name in a profile: `mask_names`.
+     */
+    const char *setting;
+    /**
+     * What was found: `KMIP_PROBE_OUTCOME_STANDARD_WORKS` and those after it.
+     */
+    uint32_t outcome;
+    /**
+     * The value the server needs, by its name in a profile
+     * (`KMIP_PROBE_OUTCOME_NEEDS`); null otherwise.
+     */
+    const char *value;
+    /**
+     * Why (`KMIP_PROBE_OUTCOME_NOT_PROBED`, `KMIP_PROBE_OUTCOME_CONFLICT`); null otherwise.
+     */
+    const char *why;
+    /**
+     * The outcome in the words of the report.
+     */
+    const char *text;
+    /**
+     * The numbers of the requests that show it, as the report lists them.
+     */
+    kmip_u32_list evidence;
+    /**
+     * What was found on each way of talking to the server and version.
+     */
+    kmip_text_list details;
+} kmip_probe_finding;
+
+/**
+ * An object the probe made, and what remains of it. The library makes it
+ * and it lives as long as its result; a later release may add fields at its
+ * end.
+ */
+typedef struct kmip_probe_object {
+    /**
+     * `sizeof(kmip_probe_object)` of the library that made it.
+     */
+    size_t size;
+    /**
+     * Its *Unique Identifier*.
+     */
+    const char *unique_identifier;
+    /**
+     * Its name, `kmipkit-probe-<run>-<n>`.
+     */
+    const char *name;
+    /**
+     * What it is, in a few words.
+     */
+    const char *kind;
+    /**
+     * What the server answered to *Destroy*.
+     */
+    const char *destroyed;
+    /**
+     * What remains: `KMIP_PROBE_REMAINS_NOTHING` and those after it.
+     */
+    uint32_t remains;
+    /**
+     * The same in words, with what the server said.
+     */
+    const char *remains_text;
+} kmip_probe_object;
+
+/**
+ * Objects that may be on the server although the probe cannot say so: the
+ * answer to the request that made them was lost, and the server does not
+ * tell them from others. The library makes it and it lives as long as its
+ * result; a later release may add fields at its end.
+ */
+typedef struct kmip_probe_lost {
+    /**
+     * `sizeof(kmip_probe_lost)` of the library that made it.
+     */
+    size_t size;
+    /**
+     * The names they would have.
+     */
+    kmip_text_list names;
+    /**
+     * Why it is not known.
+     */
+    const char *why;
+} kmip_probe_lost;
+
+/**
+ * A new stop, for `kmip_probe_options.stop` or `kmip_probe_command`.
+ */
+kmip_probe_stop *kmip_probe_stop_new(void);
+
+/**
+ * Tells the runs that have this stop to end: the request under way is
+ * waited for, no other is sent but those of the cleanup, and the run
+ * returns with `KMIP_PROBE_EXIT_FAILED` and no profile. From any thread, as many
+ * times as wanted, and from a signal handler: it only writes one flag. Null
+ * is accepted.
+ */
+void kmip_probe_stop_now(const kmip_probe_stop *stop);
+
+/**
+ * Frees a stop. Null is accepted. The runs that have started with it go on.
+ */
+void kmip_probe_stop_free(kmip_probe_stop *stop);
+
+/**
+ * Measures what the server of `options` needs beyond the standard:
+ * `result` receives what was found, the profile and the report, to free
+ * with `kmip_probe_result_free`. It takes from some seconds to minutes, and
+ * opens its own connections.
+ *
+ * Whatever was found is a result, not an error: so is a run that could not
+ * be done (`kmip_probe_result_exit`). The error is for options that cannot
+ * be, before anything is sent.
+ *
+ * Every object the probe made is destroyed before this returns, whether the
+ * run ends, fails or is stopped. The library catches no signal: a program
+ * that wants Ctrl-C to end the run through its cleanup calls
+ * `kmip_probe_stop_now` from its handler.
+ */
+kmip_status kmip_probe_run(
+    const kmip_probe_options *options,
+    kmip_probe_result **result,
+    kmip_error **error);
+
+/**
+ * Destroys what a run that was killed left, and nothing else: the objects
+ * `ledger` lists, and those with the names of `run`. One of the two is
+ * needed. Of the other options it reads `connection`, the ports and
+ * `transports`, which are those of the run. `result` receives what it did,
+ * with a report and without a profile, to free with
+ * `kmip_probe_result_free`. Nothing stops it, and it can be repeated: a
+ * ledger whose run left nothing says so from then on.
+ */
+kmip_status kmip_probe_cleanup(
+    const kmip_probe_options *options,
+    kmip_probe_result **result,
+    kmip_error **error);
+
+/**
+ * The command `kmipkit-probe`, whole, with the `count` texts of `arguments`
+ * (the options of `docs/probe.md`, without the name of the program) and the
+ * variables `KMIPKIT_PROBE_*` of the process, where the passwords go: it
+ * writes on the standard output and error of the process, and the profile,
+ * the report and the ledger in files. `exit_code` receives the code the
+ * process should end with, also when the arguments are wrong.
+ *
+ * `stop` may be null. The program catches the signals, not this function:
+ * the one `kmipkit-probe` installs calls `kmip_probe_stop_now` at the first
+ * Ctrl-C or SIGTERM and ends the process at the second.
+ */
+kmip_status kmip_probe_command(
+    const char *const *arguments,
+    size_t count,
+    const kmip_probe_stop *stop,
+    int32_t *exit_code,
+    kmip_error **error);
+
+/**
+ * How it ended: `KMIP_PROBE_EXIT_DONE`, `KMIP_PROBE_EXIT_FAILED` or
+ * `KMIP_PROBE_EXIT_NEEDS_PERSON`, the exit codes of the command.
+ * `KMIP_PROBE_EXIT_FAILED` if `result` is null.
+ */
+uint32_t kmip_probe_result_exit(const kmip_probe_result *result);
+
+/**
+ * The identifier of the run, in the names of its objects. Null if `result`
+ * is null.
+ */
+const char *kmip_probe_result_run(const kmip_probe_result *result);
+
+/**
+ * How many reasons there are for it not to have ended with
+ * `KMIP_PROBE_EXIT_DONE`.
+ */
+size_t kmip_probe_result_problem_count(const kmip_probe_result *result);
+
+/**
+ * The reason at `index` (from 0), for people; null beyond the last.
+ */
+const char *kmip_probe_result_problem_at(const kmip_probe_result *result, size_t index);
+
+/**
+ * The *Vendor Identification* the server gave in its answer to *Query*;
+ * null if it gave none, and after a cleanup.
+ */
+const char *kmip_probe_result_vendor_identification(const kmip_probe_result *result);
+
+/**
+ * The *Server Name* it gave; null if none, and after a cleanup.
+ */
+const char *kmip_probe_result_server_name(const kmip_probe_result *result);
+
+/**
+ * The *Product Name* it gave; null if none, and after a cleanup.
+ */
+const char *kmip_probe_result_product_name(const kmip_probe_result *result);
+
+/**
+ * The *Server Version* it gave; null if none, and after a cleanup.
+ */
+const char *kmip_probe_result_server_version(const kmip_probe_result *result);
+
+/**
+ * How many settings the result has something to say of: every one after a
+ * run, none after a cleanup.
+ */
+size_t kmip_probe_result_finding_count(const kmip_probe_result *result);
+
+/**
+ * What was found for the setting at `index` (from 0), in the order of the
+ * format of a profile; null beyond the last.
+ */
+const kmip_probe_finding *kmip_probe_result_finding_at(
+    const kmip_probe_result *result,
+    size_t index);
+
+/**
+ * How many objects of the probe's own the run made.
+ */
+size_t kmip_probe_result_object_count(const kmip_probe_result *result);
+
+/**
+ * The object at `index` (from 0) and what remains of it; null beyond the
+ * last.
+ */
+const kmip_probe_object *kmip_probe_result_object_at(
+    const kmip_probe_result *result,
+    size_t index);
+
+/**
+ * How many times the probe cannot say whether an object is there.
+ */
+size_t kmip_probe_result_lost_count(const kmip_probe_result *result);
+
+/**
+ * The names at `index` (from 0) that may be on the server, and why it is
+ * not known; null beyond the last.
+ */
+const kmip_probe_lost *kmip_probe_result_lost_at(const kmip_probe_result *result, size_t index);
+
+/**
+ * The profile, in the format of `docs/profiles/format.md`, which
+ * `kmip_profile_load_text` reads. Null when it could not be written (the
+ * run did not finish, nothing answered, the server says no version), and
+ * after a cleanup.
+ */
+const char *kmip_probe_result_profile(const kmip_probe_result *result);
+
+/**
+ * The report, in Markdown: every request and what it showed. Null if
+ * `result` is null.
+ */
+const char *kmip_probe_result_report(const kmip_probe_result *result);
+
+/**
+ * Every exchange of the run, if `record` asked for it, to play it back
+ * (`replay`); null otherwise.
+ */
+const char *kmip_probe_result_transcript(const kmip_probe_result *result);
+
+/**
+ * Where a run played back (`replay`) differed from its transcript; null if
+ * it did not.
+ */
+const char *kmip_probe_result_replay_mismatch(const kmip_probe_result *result);
+
+/**
+ * Frees a result and everything it gave. Null is accepted.
+ */
+void kmip_probe_result_free(kmip_probe_result *result);
+
+#endif /* KMIP_NO_PROBE */
 
 #ifdef __cplusplus
 }

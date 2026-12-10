@@ -18,6 +18,7 @@ use std::fs;
 use std::path::Path;
 
 use crate::codegen::Spec;
+use crate::ffi_header;
 use crate::ident;
 
 const HEADER: &str = "crates/kmipkit-ffi/include/kmipkit.h";
@@ -828,8 +829,8 @@ struct Function {
     name: String,
     returns: CType,
     arguments: Vec<Declared>,
-    /// Declared only when the library has its `async` feature.
-    optional: bool,
+    /// The feature without which the library does not have it.
+    optional: Option<&'static str>,
 }
 
 #[derive(Default)]
@@ -849,7 +850,7 @@ struct Header {
 fn parse_header(text: &str) -> Result<Header, String> {
     let mut header = Header::default();
     let mut docs: Vec<String> = Vec::new();
-    let mut optional = false;
+    let mut optional = None;
     let mut lines = text.lines().peekable();
     while let Some(line) = lines.next() {
         let trimmed = line.trim();
@@ -862,10 +863,10 @@ fn parse_header(text: &str) -> Result<Header, String> {
             docs = comment_lines(&comment);
             continue;
         }
-        if trimmed == "#ifndef KMIP_NO_ASYNC" {
-            optional = true;
-        } else if trimmed.starts_with("#endif /* KMIP_NO_ASYNC") {
-            optional = false;
+        if let Some(feature) = ffi_header::feature_of(trimmed) {
+            optional = Some(feature);
+        } else if trimmed.starts_with("#endif /* KMIP_NO_") {
+            optional = None;
         } else if let Some(rest) = trimmed.strip_prefix("#define KMIP_") {
             if let Some((name, value)) = rest.split_once(' ')
                 && let Some(value) = value.strip_suffix('u')
@@ -954,7 +955,11 @@ fn parse_header(text: &str) -> Result<Header, String> {
     Ok(header)
 }
 
-fn function(signature: &str, docs: Vec<String>, optional: bool) -> Result<Function, String> {
+fn function(
+    signature: &str,
+    docs: Vec<String>,
+    optional: Option<&'static str>,
+) -> Result<Function, String> {
     let open = signature
         .find('(')
         .ok_or_else(|| format!("`{signature}`: not a function"))?;
@@ -1283,7 +1288,7 @@ fn native(header: &Header) -> Result<String, String> {
          * Every function of the C ABI ({@code kmipkit.h}), as a method that calls it.\n \
          * The names, arguments and documentation are those of the header; what the\n \
          * runtime of the binding builds on. A function the library does not export\n \
-         * (one of the asynchronous pool in a library built without it) fails when\n \
+         * (of the asynchronous pool or the probe, if it was built without) fails when\n \
          * it is called, not when the library is loaded.\n \
          */\n\
          @SuppressWarnings(\"unused\")\n\
@@ -1308,9 +1313,11 @@ fn native(header: &Header) -> Result<String, String> {
             function.name
         );
         let mut docs = function.docs.clone();
-        if function.optional {
+        if let Some(feature) = function.optional {
             docs.push(String::new());
-            docs.push("Only in a library built with its feature `async` (the default).".into());
+            docs.push(format!(
+                "Only in a library built with its feature `{feature}` (the default)."
+            ));
         }
         javadoc(&mut out, "    ", &docs);
         let returns = match &function.returns {
@@ -2617,13 +2624,13 @@ mod tests {
             .find(|f| f.name == "kmip_connect")
             .unwrap();
         assert_eq!(connect.arguments.len(), 3);
-        assert!(!connect.optional);
+        assert_eq!(connect.optional, None);
         let send = header
             .functions
             .iter()
             .find(|f| f.name == "kmip_async_send")
             .unwrap();
-        assert!(send.optional);
+        assert_eq!(send.optional, Some("async"));
         assert!(header.statuses.iter().any(|s| s.name == "STATUS_SERVER"));
         assert!(header.constants.iter().any(|c| c.name == "VERSION_2_1"));
         let options = header

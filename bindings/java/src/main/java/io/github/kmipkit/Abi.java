@@ -346,4 +346,97 @@ public final class Abi {
      */
     public static final int SERVE_END_ROLES_RESTORED = 2;
 
+    /**
+     * KMIP over TLS, in TTLV.
+     */
+    public static final int PROBE_TRANSPORT_TTLV_TLS = 1;
+
+    /**
+     * KMIP over HTTPS, in TTLV.
+     */
+    public static final int PROBE_TRANSPORT_TTLV_HTTPS = 2;
+
+    /**
+     * KMIP over HTTPS, in JSON.
+     */
+    public static final int PROBE_TRANSPORT_JSON_HTTPS = 3;
+
+    /**
+     * KMIP over HTTPS, in XML.
+     */
+    public static final int PROBE_TRANSPORT_XML_HTTPS = 4;
+
+    /**
+     * Every setting was decided, and nothing of the probe's own that can be
+     * used is left on the server.
+     */
+    public static final int PROBE_EXIT_DONE = 0;
+
+    /**
+     * The run could not be done or was stopped, or it may have left an object
+     * that can still be used: {@code kmip_probe_result_problem_at} says which.
+     */
+    public static final int PROBE_EXIT_FAILED = 1;
+
+    /**
+     * Something needs a person: no value of a setting works, two ways of
+     * talking to the server need different values, or the profile could not be
+     * written.
+     */
+    public static final int PROBE_EXIT_NEEDS_PERSON = 2;
+
+    /**
+     * The value of the standard worked everywhere it was tried.
+     */
+    public static final int PROBE_OUTCOME_STANDARD_WORKS = 1;
+
+    /**
+     * The server needs {@code value}, which worked everywhere it was tried.
+     */
+    public static final int PROBE_OUTCOME_NEEDS = 2;
+
+    /**
+     * No value of the setting worked somewhere: for a person.
+     */
+    public static final int PROBE_OUTCOME_NO_VALUE_WORKS = 3;
+
+    /**
+     * A setting of reading: no answer needed anything but the standard.
+     */
+    public static final int PROBE_OUTCOME_NOT_OBSERVED = 4;
+
+    /**
+     * Not measured: {@code why} says the reason.
+     */
+    public static final int PROBE_OUTCOME_NOT_PROBED = 5;
+
+    /**
+     * One way of talking to the server needs a value that another refuses, as
+     * {@code why} says: for a person.
+     */
+    public static final int PROBE_OUTCOME_CONFLICT = 6;
+
+    /**
+     * The server knows nothing of the object.
+     */
+    public static final int PROBE_REMAINS_NOTHING = 1;
+
+    /**
+     * The server keeps a record of it in the state <em>Destroyed</em>, which KMIP
+     * allows, and gives nothing that can be used.
+     */
+    public static final int PROBE_REMAINS_RECORD = 2;
+
+    /**
+     * <em>Get</em> gives nothing, and the server does not say whether it keeps a
+     * record.
+     */
+    public static final int PROBE_REMAINS_UNUSABLE = 3;
+
+    /**
+     * The object can still be used, or the server did not say that it cannot:
+     * {@code kmip_probe_cleanup} tries again.
+     */
+    public static final int PROBE_REMAINS_LEFT = 4;
+
 }

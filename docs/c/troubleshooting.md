@@ -28,7 +28,7 @@ library did before it failed, run the program again with `KMIPKIT_LOG=debug`
 | `kmipkit.h: No such file or directory` | [The compiler does not find the header](#the-compiler-does-not-find-the-header) |
 | `implicit declaration of function 'strdup'` | [strdup is not declared](#strdup-is-not-declared) |
 | `cannot find -lkmipkit_c`, `undefined reference to 'kmip_send'` | [The linker does not find the library](#the-linker-does-not-find-the-library) |
-| `undefined reference to 'kmip_async_...'` | [A library without the asynchronous pool](#a-library-without-the-asynchronous-pool) |
+| `undefined reference to 'kmip_async_...'` or `'kmip_probe_...'` | [A library without the asynchronous pool or the probe](#a-library-without-the-asynchronous-pool-or-the-probe) |
 | `undefined reference to 'BIO_meth_new'`, `SSL_...`, `pthread_...` | [Linking the static library](#linking-the-static-library) |
 | `error while loading shared libraries: libkmipkit_c.so.1`, `Library not loaded`, `kmipkit_c.dll was not found` | [The program does not find the library when it starts](#the-program-does-not-find-the-library-when-it-starts) |
 | `KMIP_STATUS_TLS`: `the certificate of the other end was not accepted` | [The server's certificate is not trusted](#the-servers-certificate-is-not-trusted), [The name in the certificate is not the host](#the-name-in-the-certificate-is-not-the-host) |
@@ -100,14 +100,15 @@ q.c:(.text+0x34): undefined reference to `kmip_send'
 function of an operation (`kmip_create`, `kmip_get`) is written in the
 header and calls `kmip_send`, so that is the name the linker misses first.
 
-### A library without the asynchronous pool
+### A library without the asynchronous pool or the probe
 
 `undefined reference to 'kmip_async_pool_new'` and the like, with a
 library built with `--no-default-features` or `make FEATURES=""`: that
-library has none of the `kmip_async_*` functions. Define `KMIP_NO_ASYNC`
-before including the header, so that a call to one of them fails when
+library has none of the `kmip_async_*` functions. The same with
+`kmip_probe_run` and a library built without its feature `probe`. Define
+`KMIP_NO_ASYNC` or `KMIP_NO_PROBE` before including the header, so that a call to one of them fails when
 compiling instead of when linking, or build the library with the default
-features ([building](building.md#without-the-asynchronous-pool)).
+features ([building](building.md#without-the-asynchronous-pool-or-the-probe)).
 
 ### Linking the static library
 

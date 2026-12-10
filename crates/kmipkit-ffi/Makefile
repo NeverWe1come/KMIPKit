@@ -13,10 +13,11 @@
 #   make uninstall       removes what install put there
 #
 # PREFIX, LIBDIR and INCLUDEDIR say where; DESTDIR is put before them, for
-# who makes a package. FEATURES="" builds without the asynchronous pool (a
-# program that includes the header then defines KMIP_NO_ASYNC);
-# FEATURES="async vendored-openssl" builds OpenSSL from source into the
-# library instead of linking the system's. RUST_TARGET=<triple> builds for
+# who makes a package. FEATURES says which optional parts the library has:
+# without "async" it has no asynchronous pool, without "probe" no
+# kmip_probe_* functions (a program that includes the header then defines
+# KMIP_NO_ASYNC, KMIP_NO_PROBE). FEATURES="async probe vendored-openssl"
+# builds OpenSSL from source into the library instead of linking the system's. RUST_TARGET=<triple> builds for
 # another target (x86_64-apple-darwin on an arm64 Mac).
 #
 # <abi> is the number of the binary interface, KMIP_ABI_VERSION in
@@ -36,7 +37,7 @@
 PREFIX     ?= /usr/local
 LIBDIR     ?= $(PREFIX)/lib
 INCLUDEDIR ?= $(PREFIX)/include
-FEATURES   ?= async
+FEATURES   ?= async probe
 CARGO      ?= cargo
 INSTALL    ?= install
 

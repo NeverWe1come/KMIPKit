@@ -1,0 +1,393 @@
+/*
+ * The probe, used from C: run by tests/c.rs.
+ *
+ *   probe <tls port> <https port> [a line of a scenario]...
+ *
+ * runs one scenario of crates/kmipkit-probe/tests/scenarios (its README.md
+ * says the lines and what is printed) against the server at those ports,
+ * whose certificates are in KMIP_TEST_CA, KMIP_TEST_CERT and KMIP_TEST_KEY;
+ * tests/c.rs compares what it prints with the file of the scenario.
+ *
+ *   probe misuse
+ *
+ * checks what each function says of options that cannot be, and of nothing.
+ *
+ *   probe stop-from-a-thread <tls port> <https port>
+ *
+ * stops a run from another thread, and frees the stop while it ends.
+ */
+
+#define _POSIX_C_SOURCE 200809L
+
+#include <pthread.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "kmipkit.h"
+
+#define CHECK(condition)                                                      \
+    do {                                                                      \
+        if (!(condition)) {                                                   \
+            fprintf(stderr, "%s:%d: CHECK failed: %s\n", __FILE__, __LINE__,  \
+                    #condition);                                              \
+            exit(EXIT_FAILURE);                                               \
+        }                                                                     \
+    } while (0)
+
+static kmip_options connection_to_the_server(void)
+{
+    kmip_options connection = KMIP_OPTIONS_INIT;
+    connection.host = "127.0.0.1";
+    connection.server_name = "localhost";
+    connection.ca_file = getenv("KMIP_TEST_CA");
+    connection.certificate_file = getenv("KMIP_TEST_CERT");
+    connection.key_file = getenv("KMIP_TEST_KEY");
+    return connection;
+}
+
+static const char *or_nothing(const char *text)
+{
+    return text != NULL ? text : "";
+}
+
+/* What a run or a cleanup gave, as the README of the scenarios says. */
+static void print(const kmip_probe_result *result)
+{
+    printf("exit\t%u\n", (unsigned)kmip_probe_result_exit(result));
+    printf("run\t%s\n", kmip_probe_result_run(result));
+    for (size_t i = 0; i < kmip_probe_result_problem_count(result); i++) {
+        printf("problem\t%s\n", kmip_probe_result_problem_at(result, i));
+    }
+    printf("identity\t%s\t%s\t%s\t%s\n",
+           or_nothing(kmip_probe_result_vendor_identification(result)),
+           or_nothing(kmip_probe_result_server_name(result)),
+           or_nothing(kmip_probe_result_product_name(result)),
+           or_nothing(kmip_probe_result_server_version(result)));
+    for (size_t i = 0; i < kmip_probe_result_finding_count(result); i++) {
+        const kmip_probe_finding *found = kmip_probe_result_finding_at(result, i);
+        CHECK(found->size == sizeof *found);
+        printf("finding\t%s\t%u\t%s\t%s\t%s\t", found->setting, (unsigned)found->outcome,
+               or_nothing(found->value), or_nothing(found->why), found->text);
+        for (size_t n = 0; n < found->evidence.count; n++) {
+            printf("%s%u", n == 0 ? "" : ",", (unsigned)found->evidence.items[n]);
+        }
+        printf("\t");
+        for (size_t n = 0; n < found->details.count; n++) {
+            printf("%s%s", n == 0 ? "" : " / ", found->details.items[n]);
+        }
+        printf("\n");
+    }
+    for (size_t i = 0; i < kmip_probe_result_object_count(result); i++) {
+        const kmip_probe_object *object = kmip_probe_result_object_at(result, i);
+        CHECK(object->size == sizeof *object);
+        printf("object\t%s\t%s\t%s\t%u\t%s\t%s\n", object->unique_identifier, object->name,
+               object->kind, (unsigned)object->remains, object->remains_text, object->destroyed);
+    }
+    for (size_t i = 0; i < kmip_probe_result_lost_count(result); i++) {
+        const kmip_probe_lost *lost = kmip_probe_result_lost_at(result, i);
+        CHECK(lost->size == sizeof *lost);
+        printf("lost\t");
+        for (size_t n = 0; n < lost->names.count; n++) {
+            printf("%s%s", n == 0 ? "" : ",", lost->names.items[n]);
+        }
+        printf("\t%s\n", lost->why);
+    }
+    /* tests/c.rs writes here how the server is. */
+    printf("server\n");
+    if (kmip_probe_result_profile(result) != NULL) {
+        printf("profile\n%s", kmip_probe_result_profile(result));
+    }
+    CHECK(kmip_probe_result_finding_at(result, kmip_probe_result_finding_count(result)) == NULL);
+    CHECK(kmip_probe_result_object_at(result, kmip_probe_result_object_count(result)) == NULL);
+    CHECK(kmip_probe_result_lost_at(result, kmip_probe_result_lost_count(result)) == NULL);
+    CHECK(kmip_probe_result_problem_at(result, kmip_probe_result_problem_count(result)) == NULL);
+    CHECK(strncmp(kmip_probe_result_report(result), "# ", 2) == 0);
+    CHECK(kmip_probe_result_transcript(result) == NULL);
+    CHECK(kmip_probe_result_replay_mismatch(result) == NULL);
+}
+
+/* Stops the run at a request that starts with a text. */
+struct stopper {
+    const char *at;
+    kmip_probe_stop *stop;
+    uint64_t last;
+};
+
+static void stop_at(void *user, uint64_t number, const char *what)
+{
+    struct stopper *stopper = user;
+    CHECK(number > stopper->last);
+    stopper->last = number;
+    if (stopper->at != NULL && strncmp(what, stopper->at, strlen(stopper->at)) == 0) {
+        kmip_probe_stop_now(stopper->stop);
+    }
+}
+
+/* The text after `name ` if `line` is that line of a scenario. */
+static const char *after(const char *line, const char *name)
+{
+    size_t length = strlen(name);
+    return strncmp(line, name, length) == 0 && line[length] == ' ' ? line + length + 1 : NULL;
+}
+
+static int scenario(int count, char **arguments)
+{
+    kmip_options connection = connection_to_the_server();
+    kmip_probe_options options = KMIP_PROBE_OPTIONS_INIT;
+    options.connection = &connection;
+    options.tls_port = (uint16_t)atoi(arguments[0]);
+    options.https_port = (uint16_t)atoi(arguments[1]);
+    options.run = "ab12cd34";
+    options.date = "2026-12-10";
+    struct stopper stopper = {NULL, kmip_probe_stop_new(), 0};
+    options.progress = stop_at;
+    options.progress_user = &stopper;
+    options.stop = stopper.stop;
+    uint32_t transports[4];
+    bool cleanup = false;
+    for (int i = 2; i < count; i++) {
+        const char *line = arguments[i];
+        const char *value;
+        if ((value = after(line, "vendor")) != NULL) {
+            options.vendor = value;
+        } else if (strcmp(line, "read-only") == 0) {
+            options.read_only = true;
+        } else if ((value = after(line, "transports")) != NULL) {
+            size_t transport = 0;
+            for (; *value != '\0' && transport < 4; value += value[1] == ',' ? 2 : 1) {
+                transports[transport++] = (uint32_t)(*value - '0');
+            }
+            options.transports.items = transports;
+            options.transports.count = transport;
+        } else if ((value = after(line, "stop")) != NULL) {
+            stopper.at = value;
+        } else if (strcmp(line, "cleanup") == 0) {
+            cleanup = true;
+        } else {
+            fprintf(stderr, "not a line of a scenario: %s\n", line);
+            return EXIT_FAILURE;
+        }
+    }
+    kmip_probe_result *result = NULL;
+    kmip_error *error = NULL;
+    kmip_status status = cleanup ? kmip_probe_cleanup(&options, &result, &error)
+                                 : kmip_probe_run(&options, &result, &error);
+    if (status != KMIP_STATUS_OK) {
+        fprintf(stderr, "%s\n", kmip_error_message(error));
+        return EXIT_FAILURE;
+    }
+    print(result);
+    kmip_probe_result_free(result);
+    kmip_probe_stop_free(stopper.stop);
+    return EXIT_SUCCESS;
+}
+
+/* A run with these options is refused, and its error says `said`. */
+static void refused(const kmip_probe_options *options, const char *said)
+{
+    kmip_probe_result *result = NULL;
+    kmip_error *error = NULL;
+    CHECK(kmip_probe_run(options, &result, &error) == KMIP_STATUS_INVALID_ARGUMENT);
+    CHECK(result == NULL);
+    if (strstr(kmip_error_message(error), said) == NULL) {
+        fprintf(stderr, "not \"%s\": %s\n", said, kmip_error_message(error));
+        exit(EXIT_FAILURE);
+    }
+    CHECK(kmip_error_origin(error) == KMIP_ORIGIN_LIBRARY);
+    CHECK(strncmp(kmip_error_message(error), "KMIPKit: ", 9) == 0);
+    kmip_error_free(error);
+}
+
+static int misuse(void)
+{
+    kmip_options connection = KMIP_OPTIONS_INIT;
+    /* Nothing listens there: what is refused is refused before that. */
+    connection.host = "127.0.0.1";
+    kmip_probe_options options = KMIP_PROBE_OPTIONS_INIT;
+    options.tls_port = 1;
+    options.https_port = 1;
+    refused(NULL, "required");
+    refused(&options, "connection is required");
+    options.connection = &connection;
+
+    connection.host = NULL;
+    refused(&options, "host is required");
+    connection.host = "127.0.0.1";
+    connection.port = 5696;
+    refused(&options, "connection.port is not for a probe");
+    connection.port = 0;
+    connection.mask_names = KMIP_MASK_NAMES_NUMBER;
+    refused(&options, "connection.mask_names is not for a probe");
+    connection.mask_names = 0;
+    connection.profile_product = "Cosmian KMS";
+    refused(&options, "connection.profile_product is not for a probe");
+    connection.profile_product = NULL;
+    connection.password = "hunter2";
+    refused(&options, "password needs username");
+    connection.password = NULL;
+
+    const uint32_t five = 5;
+    options.transports.items = &five;
+    options.transports.count = 1;
+    refused(&options, "transports: 5");
+    options.transports.count = 0;
+    options.vendor = "acme";
+    refused(&options, "vendor acme");
+    options.vendor = NULL;
+    options.run = "a/b";
+    refused(&options, "run a/b: letters and digits");
+    options.run = NULL;
+    options.date = "today";
+    refused(&options, "date today: YYYY-MM-DD");
+    options.date = NULL;
+    options.replay = "not a transcript";
+    refused(&options, "replay: ");
+    options.replay = NULL;
+
+    kmip_error *error = NULL;
+    kmip_probe_result *result = NULL;
+    CHECK(kmip_probe_run(&options, NULL, &error) == KMIP_STATUS_INVALID_ARGUMENT);
+    kmip_error_free(error);
+    /* A cleanup of nothing said, one that could not destroy, and one whose
+     * ledger is not there. */
+    CHECK(kmip_probe_cleanup(&options, &result, &error) == KMIP_STATUS_INVALID_ARGUMENT);
+    CHECK(strstr(kmip_error_message(error), "neither a ledger") != NULL);
+    kmip_error_free(error);
+    options.run = "ab12cd34";
+    options.read_only = true;
+    CHECK(kmip_probe_cleanup(&options, &result, &error) == KMIP_STATUS_INVALID_ARGUMENT);
+    CHECK(strstr(kmip_error_message(error), "read_only") != NULL);
+    kmip_error_free(error);
+    options.read_only = false;
+    options.ledger = "/no/such/ledger";
+    CHECK(kmip_probe_cleanup(&options, &result, &error) == KMIP_STATUS_INVALID_ARGUMENT);
+    CHECK(strstr(kmip_error_message(error), "/no/such/ledger") != NULL);
+    kmip_error_free(error);
+
+    /* A server that is not there, and a ledger that cannot be written, are
+     * results. */
+    CHECK(kmip_probe_run(&options, &result, &error) == KMIP_STATUS_OK);
+    CHECK(kmip_probe_result_exit(result) == KMIP_PROBE_EXIT_FAILED);
+    CHECK(strstr(kmip_probe_result_problem_at(result, 0), "cannot write the ledger") != NULL);
+    CHECK(kmip_probe_result_profile(result) == NULL);
+    kmip_probe_result_free(result);
+    result = NULL;
+    options.ledger = NULL;
+    CHECK(kmip_probe_run(&options, &result, &error) == KMIP_STATUS_OK);
+    CHECK(kmip_probe_result_exit(result) == KMIP_PROBE_EXIT_FAILED);
+    CHECK(kmip_probe_result_problem_count(result) > 0);
+    CHECK(kmip_probe_result_object_count(result) == 0);
+    kmip_probe_result_free(result);
+
+    /* The command: no arguments is an exit code, no place for it an error. */
+    int32_t code = -1;
+    CHECK(kmip_probe_command(NULL, 0, NULL, NULL, &error) == KMIP_STATUS_INVALID_ARGUMENT);
+    kmip_error_free(error);
+    CHECK(kmip_probe_command(NULL, 1, NULL, &code, &error) == KMIP_STATUS_INVALID_ARGUMENT);
+    kmip_error_free(error);
+    const char *const with_null[] = {"--help", NULL};
+    CHECK(kmip_probe_command(with_null, 2, NULL, &code, &error) == KMIP_STATUS_INVALID_ARGUMENT);
+    kmip_error_free(error);
+    CHECK(code == -1);
+    CHECK(kmip_probe_command(NULL, 0, NULL, &code, &error) == KMIP_STATUS_OK);
+    CHECK(code == 1);
+    CHECK(kmip_probe_command(with_null, 1, NULL, &code, &error) == KMIP_STATUS_OK);
+    CHECK(code == 0);
+
+    /* Nothing. */
+    CHECK(kmip_probe_result_exit(NULL) == KMIP_PROBE_EXIT_FAILED);
+    CHECK(kmip_probe_result_run(NULL) == NULL);
+    CHECK(kmip_probe_result_report(NULL) == NULL);
+    CHECK(kmip_probe_result_finding_count(NULL) == 0);
+    CHECK(kmip_probe_result_finding_at(NULL, 0) == NULL);
+    CHECK(kmip_probe_result_lost_at(NULL, 0) == NULL);
+    kmip_probe_result_free(NULL);
+    kmip_probe_stop_now(NULL);
+    kmip_probe_stop_free(NULL);
+    return EXIT_SUCCESS;
+}
+
+struct meeting {
+    pthread_mutex_t lock;
+    pthread_cond_t met;
+    bool measuring;
+    kmip_probe_stop *stop;
+};
+
+static void measuring(void *user, uint64_t number, const char *what)
+{
+    (void)what;
+    struct meeting *meeting = user;
+    if (number == 40) {
+        pthread_mutex_lock(&meeting->lock);
+        meeting->measuring = true;
+        pthread_cond_signal(&meeting->met);
+        /* It goes on once the other thread has stopped it and freed the
+         * stop. */
+        while (meeting->stop != NULL) {
+            pthread_cond_wait(&meeting->met, &meeting->lock);
+        }
+        pthread_mutex_unlock(&meeting->lock);
+    }
+}
+
+static void *stops(void *user)
+{
+    struct meeting *meeting = user;
+    pthread_mutex_lock(&meeting->lock);
+    while (!meeting->measuring) {
+        pthread_cond_wait(&meeting->met, &meeting->lock);
+    }
+    kmip_probe_stop_now(meeting->stop);
+    kmip_probe_stop_now(meeting->stop);
+    kmip_probe_stop_free(meeting->stop);
+    meeting->stop = NULL;
+    pthread_cond_signal(&meeting->met);
+    pthread_mutex_unlock(&meeting->lock);
+    return NULL;
+}
+
+static int stop_from_a_thread(char **arguments)
+{
+    kmip_options connection = connection_to_the_server();
+    kmip_probe_options options = KMIP_PROBE_OPTIONS_INIT;
+    options.connection = &connection;
+    options.tls_port = (uint16_t)atoi(arguments[0]);
+    options.https_port = (uint16_t)atoi(arguments[1]);
+    struct meeting meeting = {
+        PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, false, kmip_probe_stop_new()};
+    options.stop = meeting.stop;
+    options.progress = measuring;
+    options.progress_user = &meeting;
+    options.record = true;
+    pthread_t other;
+    CHECK(pthread_create(&other, NULL, stops, &meeting) == 0);
+    kmip_probe_result *result = NULL;
+    kmip_error *error = NULL;
+    CHECK(kmip_probe_run(&options, &result, &error) == KMIP_STATUS_OK);
+    CHECK(pthread_join(other, NULL) == 0);
+    CHECK(kmip_probe_result_exit(result) == KMIP_PROBE_EXIT_FAILED);
+    CHECK(strstr(kmip_probe_result_problem_at(result, 0), "interrupted") != NULL);
+    CHECK(kmip_probe_result_profile(result) == NULL);
+    CHECK(kmip_probe_result_object_count(result) == 1);
+    CHECK(strlen(kmip_probe_result_run(result)) == 8);
+    CHECK(kmip_probe_result_transcript(result) != NULL);
+    kmip_probe_result_free(result);
+    return EXIT_SUCCESS;
+}
+
+int main(int count, char **arguments)
+{
+    CHECK(count > 1);
+    if (strcmp(arguments[1], "misuse") == 0) {
+        return misuse();
+    }
+    CHECK(count > 2);
+    if (strcmp(arguments[1], "stop-from-a-thread") == 0) {
+        CHECK(count == 4);
+        return stop_from_a_thread(arguments + 2);
+    }
+    return scenario(count - 1, arguments + 1);
+}

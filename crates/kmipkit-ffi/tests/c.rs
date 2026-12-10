@@ -30,6 +30,7 @@
 
 #![cfg(unix)]
 
+mod build;
 #[path = "../../kmipkit/tests/certificates/mod.rs"]
 mod certificates;
 #[path = "../../kmipkit/tests/fake/mod.rs"]
@@ -44,76 +45,13 @@ use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use build::{WARNINGS, compile, compiler, leak_detection};
 use certificates::Certificates;
 use kmipkit::protocol::attributes::Attribute;
 use kmipkit::protocol::objects::{KeyBlock, ManagedObject};
 use kmipkit::protocol::operations::{NotifyRequest, PutRequest};
 use kmipkit::spec::{CryptographicAlgorithm, PutFunction, Tag};
 use kmipkit::{Client, Version};
-
-/// Builds the library as a C program links it (`cargo test` builds only
-/// what the Rust tests need) and says where it is.
-fn library_dir() -> PathBuf {
-    let built = Command::new(env!("CARGO"))
-        .args(["build", "--package", "kmipkit-ffi", "--quiet"])
-        .status()
-        .expect("cargo runs");
-    assert!(built.success(), "`cargo build -p kmipkit-ffi` failed");
-    let target = Path::new(env!("CARGO_TARGET_TMPDIR"))
-        .parent()
-        .expect("the directory for tests is in the target directory");
-    target.join("debug")
-}
-
-fn compiler() -> String {
-    env::var("CC").unwrap_or_else(|_| "cc".into())
-}
-
-/// The warnings every C file of the repository is compiled with.
-const WARNINGS: [&str; 5] = ["-std=c11", "-Wall", "-Wextra", "-Wpedantic", "-Werror"];
-
-/// Compiles and links a C program against the header and the library, with
-/// the sanitizers; `more` is given to the compiler too.
-fn compile(source: &Path, program: &Path, more: &[&str]) {
-    let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let library = library_dir();
-    let compiler = compiler();
-    let output = Command::new(&compiler)
-        .args(WARNINGS)
-        .arg("-g")
-        .args(more)
-        .args([
-            "-fsanitize=address,undefined",
-            "-fno-sanitize-recover=undefined",
-        ])
-        .arg("-I")
-        .arg(crate_dir.join("include"))
-        .arg(source)
-        .arg("-o")
-        .arg(program)
-        .arg("-L")
-        .arg(&library)
-        .arg(format!("-Wl,-rpath,{}", library.display()))
-        .args(["-lkmipkit_c", "-lpthread"])
-        .output()
-        .unwrap_or_else(|error| panic!("cannot run the C compiler `{compiler}`: {error}"));
-    assert!(
-        output.status.success(),
-        "{} does not compile:\n{}",
-        source.display(),
-        String::from_utf8_lossy(&output.stderr)
-    );
-}
-
-fn leak_detection() -> &'static str {
-    if cfg!(target_os = "linux") {
-        "detect_leaks=1"
-    } else {
-        ""
-    }
-}
-
-// --- The C of the documentation ----------------------------------------------
 
 /// The root of the repository.
 fn root() -> PathBuf {
@@ -662,26 +600,40 @@ int main()
     }
 }
 
-/// A library built without its `async` feature has no asynchronous pool:
-/// with `KMIP_NO_ASYNC` the header declares none of it, and says so if it
-/// is used.
+/// A library built without its feature `async` has no asynchronous pool, and
+/// without `probe` no probe: with `KMIP_NO_ASYNC` and `KMIP_NO_PROBE` the
+/// header declares none of it, and says so if it is used.
 #[test]
-fn the_header_leaves_out_what_a_build_without_async_lacks() {
-    let uses_it = "#include \"kmipkit.h\"
+fn the_header_leaves_out_what_a_build_without_a_feature_lacks() {
+    let uses = |name: &str| {
+        format!(
+            "#include \"kmipkit.h\"
 
 int main(void)
-{
-    kmip_async_pool *pool = NULL;
-    kmip_async_pool_free(pool);
+{{
+    {name} *handle = NULL;
+    {name}_free(handle);
     return 0;
-}
-";
+}}
+"
+        )
+    };
     let does_not = "#include \"kmipkit.h\"\n\nint main(void)\n{\n    return 0;\n}\n";
     let compiler = compiler();
-    accepts(&compiler, "c11", &[], uses_it).unwrap();
-    accepts(&compiler, "c11", &["-DKMIP_NO_ASYNC"], does_not).unwrap();
-    let refused = accepts(&compiler, "c11", &["-DKMIP_NO_ASYNC", "-DUSED"], uses_it);
-    assert!(refused.is_err(), "the asynchronous pool is still declared");
+    let both = ["-DKMIP_NO_ASYNC", "-DKMIP_NO_PROBE"];
+    accepts(&compiler, "c11", &both, does_not).unwrap();
+    for (handle, without, other) in [
+        ("kmip_async_pool", both[0], both[1]),
+        ("kmip_probe_result", both[1], both[0]),
+    ] {
+        accepts(&compiler, "c11", &[], &uses(handle)).unwrap();
+        accepts(&compiler, "c11", &[other], &uses(handle)).unwrap();
+        let refused = accepts(&compiler, "c11", &[without], &uses(handle));
+        assert!(
+            refused.is_err(),
+            "{handle} is still declared with {without}"
+        );
+    }
 }
 
 /// The servers of the tests and the files a C program is told of them with.

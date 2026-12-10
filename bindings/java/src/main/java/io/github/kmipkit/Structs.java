@@ -405,4 +405,66 @@ final class Structs {
         JAVA_LONG.withName("accept_timeout_ms"),
         ADDRESS.withName("naming"));
 
+    /**
+     * What a run of the probe is told. Only {@code connection} is required: what is
+     * zero or null is the default.
+     */
+    static final StructLayout KMIP_PROBE_OPTIONS = Layouts.struct("kmip_probe_options",
+        JAVA_LONG.withName("size"),
+        ADDRESS.withName("connection"),
+        JAVA_SHORT.withName("tls_port"),
+        JAVA_SHORT.withName("https_port"),
+        Structs.KMIP_U32_LIST.withName("transports"),
+        ADDRESS.withName("vendor"),
+        ADDRESS.withName("product"),
+        ADDRESS.withName("product_version"),
+        ADDRESS.withName("run"),
+        ADDRESS.withName("date"),
+        ADDRESS.withName("ledger"),
+        JAVA_BOOLEAN.withName("read_only"),
+        JAVA_BOOLEAN.withName("record"),
+        ADDRESS.withName("replay"),
+        ADDRESS.withName("progress"),
+        ADDRESS.withName("progress_user"),
+        ADDRESS.withName("stop"));
+
+    /**
+     * What was found for one setting. The library makes it and it lives as
+     * long as its result; a later release may add fields at its end.
+     */
+    static final StructLayout KMIP_PROBE_FINDING = Layouts.struct("kmip_probe_finding",
+        JAVA_LONG.withName("size"),
+        ADDRESS.withName("setting"),
+        JAVA_INT.withName("outcome"),
+        ADDRESS.withName("value"),
+        ADDRESS.withName("why"),
+        ADDRESS.withName("text"),
+        Structs.KMIP_U32_LIST.withName("evidence"),
+        Structs.KMIP_TEXT_LIST.withName("details"));
+
+    /**
+     * An object the probe made, and what remains of it. The library makes it
+     * and it lives as long as its result; a later release may add fields at its
+     * end.
+     */
+    static final StructLayout KMIP_PROBE_OBJECT = Layouts.struct("kmip_probe_object",
+        JAVA_LONG.withName("size"),
+        ADDRESS.withName("unique_identifier"),
+        ADDRESS.withName("name"),
+        ADDRESS.withName("kind"),
+        ADDRESS.withName("destroyed"),
+        JAVA_INT.withName("remains"),
+        ADDRESS.withName("remains_text"));
+
+    /**
+     * Objects that may be on the server although the probe cannot say so: the
+     * answer to the request that made them was lost, and the server does not
+     * tell them from others. The library makes it and it lives as long as its
+     * result; a later release may add fields at its end.
+     */
+    static final StructLayout KMIP_PROBE_LOST = Layouts.struct("kmip_probe_lost",
+        JAVA_LONG.withName("size"),
+        Structs.KMIP_TEXT_LIST.withName("names"),
+        ADDRESS.withName("why"));
+
 }

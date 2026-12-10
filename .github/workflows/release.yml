@@ -452,8 +452,8 @@ jobs:
         shell: bash
         run: |
           [ -f "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"
-          features=async
-          if [ "$RUNNER_OS" = macOS ]; then features="async vendored-openssl"; fi
+          features="async probe"
+          if [ "$RUNNER_OS" = macOS ]; then features="async probe vendored-openssl"; fi
           make -C crates/kmipkit-ffi dist DISTDIR="$PWD/dist/kmipkit_c" FEATURES="$features"
       - name: "Windows: build the library"
         if: runner.os == 'Windows'
@@ -605,8 +605,8 @@ jobs:
           cargo install cargo-cyclonedx --version 0.5.10 --locked
           mkdir -p out
           for kind in system-openssl vendored-openssl; do
-            features=async
-            if [ "$kind" = vendored-openssl ]; then features="async vendored-openssl"; fi
+            features="async probe"
+            if [ "$kind" = vendored-openssl ]; then features="async probe vendored-openssl"; fi
             cargo cyclonedx --manifest-path crates/kmipkit-ffi/Cargo.toml --format json --spec-version 1.5 \
               --features "$features" --target all --override-filename "kmipkit_c-$VERSION-$kind.cdx"
             cp "crates/kmipkit-ffi/kmipkit_c-$VERSION-$kind.cdx.json" out/

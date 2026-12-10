@@ -16,7 +16,7 @@ CFLAGS ?= -O1 -g
 WARNINGS = -std=c11 -Wall -Wextra -Wpedantic -Wsign-conversion -Werror
 
 EXAMPLES = quickstart connect key_lifecycle encrypt sign wrap_export certificate \
-           pool async_pool batch profiles diagnostics listener
+           pool async_pool batch profiles diagnostics listener probe kmipkit_probe
 
 all: $(EXAMPLES)
 

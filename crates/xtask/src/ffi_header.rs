@@ -31,7 +31,14 @@ const MODULES: [&str; 11] = [
     "batch",
     "aio",
 ];
-const AFTER_OPERATIONS: [&str; 3] = ["serve", "shortcuts", "detect"];
+const AFTER_OPERATIONS: [&str; 4] = ["serve", "shortcuts", "detect", "probe"];
+
+/// The modules a library built without a feature does not have: the module,
+/// the feature and what a program defines to leave its declarations out.
+pub const OPTIONAL: [(&str, &str, &str); 2] = [
+    ("aio", "async", "KMIP_NO_ASYNC"),
+    ("probe", "probe", "KMIP_NO_PROBE"),
+];
 
 /// The lists the structures use: the element in Rust, the name in C and the
 /// element in C.
@@ -44,6 +51,16 @@ const LISTS: [(&str, &str, &str); 7] = [
     ("kmip_vendor", "kmip_vendor_list", "kmip_vendor"),
     ("*const Ttlv", "kmip_item_list", "const kmip_item *"),
 ];
+
+/// The feature whose declarations start at this line of the header, if one
+/// does: `#ifndef KMIP_NO_ASYNC`.
+pub fn feature_of(line: &str) -> Option<&'static str> {
+    let without = line.strip_prefix("#ifndef ")?;
+    OPTIONAL
+        .iter()
+        .find(|(_, _, defined)| *defined == without.trim())
+        .map(|(_, feature, _)| *feature)
+}
 
 enum Item {
     Constant {
@@ -110,16 +127,18 @@ pub fn generate(root: &Path) -> Result<String, String> {
             );
         }
         let _ = writeln!(out, "/* ---- {module} ---- */\n");
-        // What a library built without its `async` feature does not have.
-        let optional = *module == "aio";
-        if optional {
-            out.push_str("#ifndef KMIP_NO_ASYNC\n\n");
+        let optional = OPTIONAL.iter().find(|(name, _, _)| name == module);
+        if let Some((_, feature, without)) = optional {
+            let _ = writeln!(
+                out,
+                "/* Not in a library built without its feature `{feature}`. */\n#ifndef {without}\n"
+            );
         }
         for documented in items {
             write(&mut out, documented)?;
         }
-        if optional {
-            out.push_str("#endif /* KMIP_NO_ASYNC */\n\n");
+        if let Some((_, _, without)) = optional {
+            let _ = writeln!(out, "#endif /* {without} */\n");
         }
     }
     out.push_str("#ifdef __cplusplus\n}\n#endif\n\n#endif /* KMIPKIT_H */\n");
@@ -538,7 +557,13 @@ fn list(out: &mut String, element: &str) {
 
 /// The structures that start with their size and that only the library
 /// makes: no `_INIT` macro for them.
-const LENT: [&str; 2] = ["kmip_event", "kmip_profile_entry"];
+const LENT: [&str; 5] = [
+    "kmip_event",
+    "kmip_profile_entry",
+    "kmip_probe_finding",
+    "kmip_probe_object",
+    "kmip_probe_lost",
+];
 
 fn write(out: &mut String, documented: &Documented) -> Result<(), String> {
     match &documented.item {

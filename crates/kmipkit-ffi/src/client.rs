@@ -407,7 +407,7 @@ pub(crate) fn version_number(version: Version) -> u32 {
 }
 
 /// 0: leave the default; negative: none; positive: that many milliseconds.
-fn wait(milliseconds: i64) -> Option<Option<Duration>> {
+pub(crate) fn wait(milliseconds: i64) -> Option<Option<Duration>> {
     match milliseconds {
         0 => None,
         negative if negative < 0 => Some(None),
@@ -1328,25 +1328,18 @@ pub unsafe extern "C" fn kmip_profile_negotiation(profile: *const kmip_profile) 
     })
 }
 
-/// The builder the options describe.
+/// What the options say of TLS: whom to trust, who the client is, and the
+/// versions and ciphers. Not the waiting, which each caller applies.
 ///
 /// # Safety
-/// `options` is null or points to a `kmip_options` that keeps the rules of
-/// the header.
-pub(crate) unsafe fn builder(options: *const kmip_options) -> Result<ClientBuilder, Failure> {
-    // SAFETY: the caller's promise.
-    let options: kmip_options = unsafe { memory::sized(options) }?;
+/// The texts and the bytes of `options` keep the rules of the header.
+pub(crate) unsafe fn tls_of(options: &kmip_options) -> Result<TlsConfig, Failure> {
     // SAFETY: every text of the options is null or C text.
     let text = |pointer| unsafe { memory::text(pointer) };
     // SAFETY: every bytes of the options is null or that many bytes.
     let bytes = |bytes: kmip_bytes| unsafe { bytes.read() };
     // SAFETY: the same; a key is erased when dropped, on every path.
     let secret = |bytes: kmip_bytes| unsafe { bytes.secret() };
-    let named = |name: &str, failure: Failure| failure.at(name);
-
-    let host = text(options.host)
-        .map_err(|f| named("host", f))?
-        .ok_or_else(|| Failure::argument("host is required"))?;
 
     let mut tls = TlsConfig::new();
     if let Some(path) = text(options.ca_file)? {
@@ -1390,16 +1383,72 @@ pub(crate) unsafe fn builder(options: *const kmip_options) -> Result<ClientBuild
     if let Some(suites) = text(options.cipher_suites)? {
         tls = tls.cipher_suites(suites);
     }
-    tls = match options.minimum_tls_version {
-        0 => tls,
-        KMIP_TLS_1_2 => tls.minimum_version(TlsVersion::Tls12),
-        KMIP_TLS_1_3 => tls.minimum_version(TlsVersion::Tls13),
-        _ => {
-            return Err(Failure::argument(
-                "minimum_tls_version is not one of KMIP_TLS_*",
-            ));
-        }
-    };
+    match options.minimum_tls_version {
+        0 => Ok(tls),
+        KMIP_TLS_1_2 => Ok(tls.minimum_version(TlsVersion::Tls12)),
+        KMIP_TLS_1_3 => Ok(tls.minimum_version(TlsVersion::Tls13)),
+        _ => Err(Failure::argument(
+            "minimum_tls_version is not one of KMIP_TLS_*",
+        )),
+    }
+}
+
+/// The credential of the options, if they have one.
+///
+/// # Safety
+/// The texts of `options` are null or C text.
+pub(crate) unsafe fn credential_of(options: &kmip_options) -> Result<Option<Credential>, Failure> {
+    // SAFETY: the caller's promise.
+    let text = |pointer| unsafe { memory::text(pointer) };
+    match (text(options.username)?, text(options.password)?) {
+        (Some(username), password) => Ok(Some(Credential::UsernameAndPassword {
+            username,
+            password: password.map(Secret::new),
+        })),
+        (None, Some(_)) => Err(Failure::argument("password needs username")),
+        (None, None) => Ok(None),
+    }
+}
+
+/// The server of the options: the one thing they must say.
+///
+/// # Safety
+/// `options.host` is null or C text.
+pub(crate) unsafe fn host_of(options: &kmip_options) -> Result<String, Failure> {
+    // SAFETY: the caller's promise.
+    unsafe { memory::text(options.host) }
+        .map_err(|failure| failure.at("host"))?
+        .ok_or_else(|| Failure::argument("host is required"))
+}
+
+/// The versions of KMIP of a list of the caller.
+///
+/// # Safety
+/// `versions` points to as many numbers as it says.
+pub(crate) unsafe fn versions_of(versions: &kmip_list<u32>) -> Result<Vec<Version>, Failure> {
+    // SAFETY: the caller's promise.
+    unsafe { versions.values() }
+        .iter()
+        .map(|number| version(*number))
+        .collect()
+}
+
+/// The builder the options describe.
+///
+/// # Safety
+/// `options` is null or points to a `kmip_options` that keeps the rules of
+/// the header.
+pub(crate) unsafe fn builder(options: *const kmip_options) -> Result<ClientBuilder, Failure> {
+    // SAFETY: the caller's promise.
+    let options: kmip_options = unsafe { memory::sized(options) }?;
+    // SAFETY: every text of the options is null or C text.
+    let text = |pointer| unsafe { memory::text(pointer) };
+    let named = |name: &str, failure: Failure| failure.at(name);
+
+    // SAFETY: the caller's promise, of every one of these.
+    let host = unsafe { host_of(&options) }?;
+    // SAFETY: the same.
+    let tls = unsafe { tls_of(&options) }?;
 
     let mut builder = Client::builder(host).tls(tls);
     if options.port != 0 {
@@ -1414,8 +1463,7 @@ pub(crate) unsafe fn builder(options: *const kmip_options) -> Result<ClientBuild
     }
     builder = builder.encoding(item::encoding(options.encoding)?);
     // SAFETY: a list of the caller.
-    let versions = unsafe { options.versions.values() }.iter();
-    let versions: Vec<Version> = versions.map(|v| version(*v)).collect::<Result<_, _>>()?;
+    let versions = unsafe { versions_of(&options.versions) }?;
     builder = match versions[..] {
         [] => builder,
         [only] => builder.version(only),
@@ -1444,15 +1492,9 @@ pub(crate) unsafe fn builder(options: *const kmip_options) -> Result<ClientBuild
     if let Some(patience) = wait(options.pool_wait_ms) {
         builder = builder.pool_wait(patience);
     }
-    match (text(options.username)?, text(options.password)?) {
-        (Some(username), password) => {
-            builder = builder.credential(Credential::UsernameAndPassword {
-                username,
-                password: password.map(Secret::new),
-            });
-        }
-        (None, Some(_)) => return Err(Failure::argument("password needs username")),
-        (None, None) => {}
+    // SAFETY: the texts of the options are null or C text.
+    if let Some(credential) = unsafe { credential_of(&options) }? {
+        builder = builder.credential(credential);
     }
     // SAFETY: a list of the caller, of structures that start with their size.
     for vendor in

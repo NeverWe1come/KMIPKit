@@ -387,6 +387,7 @@ C's alone.
 | Use the server from several threads | [Pools](c/pools.md#a-pool-for-several-threads) | [`pool.c`](../crates/kmipkit-ffi/examples/pool.c) |
 | Send requests without waiting, answered through a function | [Pools: the asynchronous pool](c/pools.md#without-waiting-the-asynchronous-pool) | [`async_pool.c`](../crates/kmipkit-ffi/examples/async_pool.c) |
 | Receive what a server sends: *Put*, *Notify*, *Query*; the listener | [Answering the server](c/server-requests.md) | [`listener.c`](../crates/kmipkit-ffi/examples/listener.c) |
+| Measure what a server needs beyond the standard, and write its profile | [The probe](c/probe.md) | [`probe.c`](../crates/kmipkit-ffi/examples/probe.c), [`kmipkit_probe.c`](../crates/kmipkit-ffi/examples/kmipkit_probe.c) |
 | Talk to a server that reads only some forms: its profile, the settings of a connection and of a call; list the profiles and why each sets what it sets; ask the server which profile it needs; load a profile from a file; change the settings of a client already connected | [A server's profile](c/connecting.md#a-servers-profile), [every option: how the library behaves with a server](c/options.md#server-compatibility), [loading a profile, detecting the server's](c/options.md#loading-a-profile-and-detecting-the-servers); for every language, [profiles.md](profiles.md) | [`profiles.c`](../crates/kmipkit-ffi/examples/profiles.c) |
 | Use what a product adds to KMIP | [Vendor extensions](c/vendors.md) | [`certificate.c`](../crates/kmipkit-ffi/examples/certificate.c) |
 | Find out why something fails | [Diagnostics](c/diagnostics.md), [the library's logs](c/diagnostics.md#the-librarys-logs), [Troubleshooting](c/troubleshooting.md) | [`diagnostics.c`](../crates/kmipkit-ffi/examples/diagnostics.c) |
@@ -474,8 +475,9 @@ or the one `CC` names) does all of this:
 | `the_programs_run_and_print_what_the_guide_shows` | `tests/c/guide.c` runs under the sanitizers, and so do `quickstart`, `batch`, `profiles` (with the HTTPS server as its second server) and `listener` (which is sent a *Put* and a *Notify* by the library's own client); a ```` ```text ```` block after `<!-- c-output: name -->` is what they printed. |
 | `the_guide_names_everything_the_header_declares` | Every function, type, constant, field and operation of the header is named somewhere in this guide. |
 | `the_logs_reach_c_from_the_environment_and_from_code` | `tests/c/logs.c` runs with `KMIPKIT_LOG` and `KMIPKIT_LOG_FILE` set, and sets `kmip_log_set`, which wins; no line has a secret. |
+| `tests/probe.rs` | The probe ([testing](testing.md#the-profile-probe)): `tests/c/probe.c` and the examples `probe` and `kmipkit_probe`, with the sanitizers, against a server that departs from KMIP. Each scenario gives what every language gives; whatever ends the run (its end, a stop from another thread, Ctrl-C, SIGTERM, `kill -9` and then `--cleanup`), the server is as it was. |
 | `the_header_is_accepted_by_a_c_plus_plus_compiler` | The header compiles as C++11 and C++17 with every warning an error (if there is a C++ compiler: `c++`, or `CXX`). |
-| `the_header_leaves_out_what_a_build_without_async_lacks` | With `KMIP_NO_ASYNC`, the header declares nothing of the asynchronous pool. |
+| `the_header_leaves_out_what_a_build_without_a_feature_lacks` | With `KMIP_NO_ASYNC`, the header declares nothing of the asynchronous pool; with `KMIP_NO_PROBE`, nothing of the probe. |
 | `hints_name_what_the_header_has` (in `src/status.rs`) | Every hint of the library, as C gives it, names what the header has and nothing of Rust, and is the line of [`tests/hints.txt`](../crates/kmipkit-ffi/tests/hints.txt) the bindings translate ([hints](c/errors.md#hints)). |
 
 `KMIPKIT_WRITE_DOCS=1 cargo test -p kmipkit-ffi` writes the programs and
@@ -483,7 +485,8 @@ their output into the documents instead of failing when they differ.
 
 CI also builds the examples with `make` and CMake on Linux, macOS and
 Windows, installs the library and builds a program with pkg-config, and
-builds the library and a program without the asynchronous pool
+builds the library and a program without the asynchronous pool and the
+probe
 ([`ci.yml`](../.github/workflows/ci.yml)). Against a real server, the
 examples and [`verifications/c`](../verifications/c/README.md) do what
 their Rust counterparts do ([interop.md](interop.md)).

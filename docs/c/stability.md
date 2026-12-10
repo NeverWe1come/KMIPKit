@@ -120,10 +120,11 @@ no name for.
 **Events can be added.** A trace function should ignore a `kind` it does
 not know.
 
-**The asynchronous pool is optional.** A library built without it has
+**The asynchronous pool and the probe are optional.** A library built without it has
 none of the `kmip_async_*` functions, and a program that includes the
 header then defines `KMIP_NO_ASYNC`
-([building](building.md#without-the-asynchronous-pool)).
+([building](building.md#without-the-asynchronous-pool-or-the-probe)). The
+same with the probe, `kmip_probe_*` and `KMIP_NO_PROBE`.
 
 ## What is not protected today
 

@@ -59,6 +59,10 @@ from typing import Any
 
 # kmip_detected: an opaque handle, a c_void_p.
 
+# kmip_probe_stop: an opaque handle, a c_void_p.
+
+# kmip_probe_result: an opaque handle, a c_void_p.
+
 
 class kmip_u32_list(Structure):
     _fields_ = [
@@ -1935,6 +1939,63 @@ class kmip_listener_options(Structure):
         ("naming", POINTER(kmip_naming)),
     ]
 
+kmip_probe_progress = CFUNCTYPE(None, c_void_p, c_uint64, c_char_p)
+
+
+class kmip_probe_options(Structure):
+    _fields_ = [
+        ("size", c_size_t),
+        ("connection", POINTER(kmip_options)),
+        ("tls_port", c_uint16),
+        ("https_port", c_uint16),
+        ("transports", kmip_u32_list),
+        ("vendor", c_char_p),
+        ("product", c_char_p),
+        ("product_version", c_char_p),
+        ("run", c_char_p),
+        ("date", c_char_p),
+        ("ledger", c_char_p),
+        ("read_only", c_bool),
+        ("record", c_bool),
+        ("replay", c_char_p),
+        ("progress", kmip_probe_progress),
+        ("progress_user", c_void_p),
+        ("stop", c_void_p),
+    ]
+
+
+class kmip_probe_finding(Structure):
+    _fields_ = [
+        ("size", c_size_t),
+        ("setting", c_char_p),
+        ("outcome", c_uint32),
+        ("value", c_char_p),
+        ("why", c_char_p),
+        ("text", c_char_p),
+        ("evidence", kmip_u32_list),
+        ("details", kmip_text_list),
+    ]
+
+
+class kmip_probe_object(Structure):
+    _fields_ = [
+        ("size", c_size_t),
+        ("unique_identifier", c_char_p),
+        ("name", c_char_p),
+        ("kind", c_char_p),
+        ("destroyed", c_char_p),
+        ("remains", c_uint32),
+        ("remains_text", c_char_p),
+    ]
+
+
+class kmip_probe_lost(Structure):
+    _fields_ = [
+        ("size", c_size_t),
+        ("names", kmip_text_list),
+        ("why", c_char_p),
+    ]
+
 
 # Every function the library exports: what it returns and its parameters.
 FUNCTIONS: dict[str, tuple[Any, tuple[Any, ...]]] = {
@@ -2145,28 +2206,77 @@ FUNCTIONS: dict[str, tuple[Any, tuple[Any, ...]]] = {
     "kmip_detected_nearest": (c_void_p, (c_void_p,)),
     "kmip_detected_text": (c_char_p, (c_void_p,)),
     "kmip_detected_free": (None, (c_void_p,)),
+    "kmip_probe_stop_new": (c_void_p, ()),
+    "kmip_probe_stop_now": (None, (c_void_p,)),
+    "kmip_probe_stop_free": (None, (c_void_p,)),
+    "kmip_probe_run": (c_uint32, (POINTER(kmip_probe_options), POINTER(c_void_p), POINTER(c_void_p))),
+    "kmip_probe_cleanup": (c_uint32, (POINTER(kmip_probe_options), POINTER(c_void_p), POINTER(c_void_p))),
+    "kmip_probe_command": (c_uint32, (POINTER(c_void_p), c_size_t, c_void_p, c_void_p, POINTER(c_void_p))),
+    "kmip_probe_result_exit": (c_uint32, (c_void_p,)),
+    "kmip_probe_result_run": (c_char_p, (c_void_p,)),
+    "kmip_probe_result_problem_count": (c_size_t, (c_void_p,)),
+    "kmip_probe_result_problem_at": (c_char_p, (c_void_p, c_size_t)),
+    "kmip_probe_result_vendor_identification": (c_char_p, (c_void_p,)),
+    "kmip_probe_result_server_name": (c_char_p, (c_void_p,)),
+    "kmip_probe_result_product_name": (c_char_p, (c_void_p,)),
+    "kmip_probe_result_server_version": (c_char_p, (c_void_p,)),
+    "kmip_probe_result_finding_count": (c_size_t, (c_void_p,)),
+    "kmip_probe_result_finding_at": (POINTER(kmip_probe_finding), (c_void_p, c_size_t)),
+    "kmip_probe_result_object_count": (c_size_t, (c_void_p,)),
+    "kmip_probe_result_object_at": (POINTER(kmip_probe_object), (c_void_p, c_size_t)),
+    "kmip_probe_result_lost_count": (c_size_t, (c_void_p,)),
+    "kmip_probe_result_lost_at": (POINTER(kmip_probe_lost), (c_void_p, c_size_t)),
+    "kmip_probe_result_profile": (c_char_p, (c_void_p,)),
+    "kmip_probe_result_report": (c_char_p, (c_void_p,)),
+    "kmip_probe_result_transcript": (c_char_p, (c_void_p,)),
+    "kmip_probe_result_replay_mismatch": (c_char_p, (c_void_p,)),
+    "kmip_probe_result_free": (None, (c_void_p,)),
 }
 
-# The functions a library built without its asynchronous pool lacks.
-ASYNCHRONOUS = frozenset(
-    {
-        "kmip_async_pool_new",
-        "kmip_async_pool_version",
-        "kmip_async_pool_in_flight",
-        "kmip_async_pool_size",
-        "kmip_async_pool_idle",
-        "kmip_async_pool_free",
-        "kmip_async_send",
-        "kmip_async_send_with",
-        "kmip_async_send_raw",
-        "kmip_async_request_validate",
-        "kmip_async_request_preview",
-        "kmip_async_retire",
-        "kmip_async_detect_profile",
-        "kmip_async_batch_new",
-        "kmip_async_batch_send",
-    }
-)
+# The functions a library built without one of its features lacks, and the
+# feature.
+OPTIONAL: dict[str, str] = {
+    "kmip_async_pool_new": "async",
+    "kmip_async_pool_version": "async",
+    "kmip_async_pool_in_flight": "async",
+    "kmip_async_pool_size": "async",
+    "kmip_async_pool_idle": "async",
+    "kmip_async_pool_free": "async",
+    "kmip_async_send": "async",
+    "kmip_async_send_with": "async",
+    "kmip_async_send_raw": "async",
+    "kmip_async_request_validate": "async",
+    "kmip_async_request_preview": "async",
+    "kmip_async_retire": "async",
+    "kmip_async_detect_profile": "async",
+    "kmip_async_batch_new": "async",
+    "kmip_async_batch_send": "async",
+    "kmip_probe_stop_new": "probe",
+    "kmip_probe_stop_now": "probe",
+    "kmip_probe_stop_free": "probe",
+    "kmip_probe_run": "probe",
+    "kmip_probe_cleanup": "probe",
+    "kmip_probe_command": "probe",
+    "kmip_probe_result_exit": "probe",
+    "kmip_probe_result_run": "probe",
+    "kmip_probe_result_problem_count": "probe",
+    "kmip_probe_result_problem_at": "probe",
+    "kmip_probe_result_vendor_identification": "probe",
+    "kmip_probe_result_server_name": "probe",
+    "kmip_probe_result_product_name": "probe",
+    "kmip_probe_result_server_version": "probe",
+    "kmip_probe_result_finding_count": "probe",
+    "kmip_probe_result_finding_at": "probe",
+    "kmip_probe_result_object_count": "probe",
+    "kmip_probe_result_object_at": "probe",
+    "kmip_probe_result_lost_count": "probe",
+    "kmip_probe_result_lost_at": "probe",
+    "kmip_probe_result_profile": "probe",
+    "kmip_probe_result_report": "probe",
+    "kmip_probe_result_transcript": "probe",
+    "kmip_probe_result_replay_mismatch": "probe",
+    "kmip_probe_result_free": "probe",
+}
 
 # The numbers of kmipkit.h.
 KMIP_STATUS_CONFIGURATION = 0x1
@@ -2245,3 +2355,20 @@ KMIP_EVENT_FAILED = 0x5
 KMIP_VERSION_FROM_SERVER_VERSION = 0x1
 KMIP_SERVE_END_CLOSED = 0x1
 KMIP_SERVE_END_ROLES_RESTORED = 0x2
+KMIP_PROBE_TRANSPORT_TTLV_TLS = 0x1
+KMIP_PROBE_TRANSPORT_TTLV_HTTPS = 0x2
+KMIP_PROBE_TRANSPORT_JSON_HTTPS = 0x3
+KMIP_PROBE_TRANSPORT_XML_HTTPS = 0x4
+KMIP_PROBE_EXIT_DONE = 0x0
+KMIP_PROBE_EXIT_FAILED = 0x1
+KMIP_PROBE_EXIT_NEEDS_PERSON = 0x2
+KMIP_PROBE_OUTCOME_STANDARD_WORKS = 0x1
+KMIP_PROBE_OUTCOME_NEEDS = 0x2
+KMIP_PROBE_OUTCOME_NO_VALUE_WORKS = 0x3
+KMIP_PROBE_OUTCOME_NOT_OBSERVED = 0x4
+KMIP_PROBE_OUTCOME_NOT_PROBED = 0x5
+KMIP_PROBE_OUTCOME_CONFLICT = 0x6
+KMIP_PROBE_REMAINS_NOTHING = 0x1
+KMIP_PROBE_REMAINS_RECORD = 0x2
+KMIP_PROBE_REMAINS_UNUSABLE = 0x3
+KMIP_PROBE_REMAINS_LEFT = 0x4

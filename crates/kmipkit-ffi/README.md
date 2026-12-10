@@ -81,7 +81,7 @@ The `Makefile` of this directory builds the library for release with cargo
 and installs the headers, `libkmipkit_c.so.1` (named for the ABI;
 `libkmipkit_c.1.dylib` on macOS) with the link `libkmipkit_c.so`,
 `libkmipkit_c.a` and `kmipkit.pc`; `make dist` makes the same as a tree
-that can be moved, and `FEATURES="async vendored-openssl"` builds OpenSSL
+that can be moved, and `FEATURES="async probe vendored-openssl"` builds OpenSSL
 into the library. Its variables, static linking,
 Windows (where `cargo build` and CMake are the way) and building without
 the asynchronous pool: [building, installing and

@@ -37,7 +37,8 @@ ABI = _ffi.KMIP_ABI_VERSION
 
 _lock = threading.Lock()
 _library: ctypes.CDLL | None = None
-_asynchronous = False
+#: The features of the library that the loaded one was built without.
+_missing: frozenset[str] = frozenset()
 
 
 def _file_names() -> list[str]:
@@ -77,15 +78,15 @@ def _candidates(explicit: str | os.PathLike[str] | None) -> list[str]:
     return found
 
 
-def _declare(library: ctypes.CDLL) -> bool:
-    """Declares every function; whether the asynchronous ones are there."""
-    asynchronous = True
+def _declare(library: ctypes.CDLL) -> frozenset[str]:
+    """Declares every function; the features the library was built without."""
+    missing: set[str] = set()
     for name, (returns, parameters) in _ffi.FUNCTIONS.items():
         try:
             function: Any = getattr(library, name)
         except AttributeError:
-            if name in _ffi.ASYNCHRONOUS:
-                asynchronous = False
+            if name in _ffi.OPTIONAL:
+                missing.add(_ffi.OPTIONAL[name])
                 continue
             raise OSError(
                 f"{library._name} has no function {name}: it is not the KMIPKit "
@@ -93,7 +94,7 @@ def _declare(library: ctypes.CDLL) -> bool:
             ) from None
         function.restype = returns
         function.argtypes = list(parameters)
-    return asynchronous
+    return frozenset(missing)
 
 
 def _abi_problem(library: ctypes.CDLL) -> str | None:
@@ -137,7 +138,7 @@ def load_library(path: str | os.PathLike[str] | None = None, *, check_abi: bool 
     """
     if not isinstance(check_abi, bool):
         raise TypeError(f"check_abi is True or False, not {type(check_abi).__name__}")
-    global _library, _asynchronous  # noqa: PLW0603 - loaded once, for the process
+    global _library, _missing  # noqa: PLW0603 - loaded once, for the process
     with _lock:
         if _library is not None:
             if path is None:
@@ -155,8 +156,7 @@ def load_library(path: str | os.PathLike[str] | None = None, *, check_abi: bool 
             problem = _abi_problem(library) if check_abi else None
             if problem is not None:
                 raise OSError(f"{library._name}: {problem}")
-            asynchronous = _declare(library)
-            _asynchronous = asynchronous
+            _missing = _declare(library)
             _library = library
             return
         raise OSError(
@@ -181,7 +181,13 @@ def loaded() -> Any:
 def has_async() -> bool:
     """Whether the library was built with its asynchronous pool."""
     lib()
-    return _asynchronous
+    return "async" not in _missing
+
+
+def has_probe() -> bool:
+    """Whether the library was built with the probe."""
+    lib()
+    return "probe" not in _missing
 
 
 def library_path() -> str | None:

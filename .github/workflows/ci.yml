@@ -46,7 +46,7 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Clippy, the library without the asynchronous client
         run: cargo clippy -p kmipkit --all-targets --locked -- -D warnings
-      - name: Clippy, the C library without the asynchronous pool
+      - name: Clippy, the C library without the asynchronous pool and the probe
         run: cargo clippy -p kmipkit-ffi --all-targets --no-default-features --locked -- -D warnings
       - name: Docs
         run: cargo doc --workspace --no-deps --features kmipkit/tokio --locked
@@ -212,14 +212,15 @@ jobs:
           cc -std=c11 -Wall -Wextra -Werror crates/kmipkit-ffi/examples/connect.c \
               -o "$RUNNER_TEMP/connect" $(pkg-config --cflags --libs kmipkit)
       # Its tests too: the C test program, with the sanitizers, against
-      # the library without the asynchronous pool.
-      - name: Test the library without the asynchronous pool
+      # the library without the asynchronous pool and without the probe.
+      - name: Test the library without the asynchronous pool and the probe
         if: runner.os == 'Linux'
         run: |
           cargo test -p kmipkit-ffi --locked --no-default-features
           cargo build -p kmipkit-ffi --locked --no-default-features
-          cc -std=c11 -Wall -Wextra -Werror -DKMIP_NO_ASYNC -Icrates/kmipkit-ffi/include \
-              crates/kmipkit-ffi/examples/connect.c -o "$RUNNER_TEMP/connect-no-async" \
+          cc -std=c11 -Wall -Wextra -Werror -DKMIP_NO_ASYNC -DKMIP_NO_PROBE \
+              -Icrates/kmipkit-ffi/include \
+              crates/kmipkit-ffi/examples/connect.c -o "$RUNNER_TEMP/connect-without" \
               -Ltarget/debug -lkmipkit_c
 
   msrv:

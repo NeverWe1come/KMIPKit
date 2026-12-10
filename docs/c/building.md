@@ -75,7 +75,7 @@ It installs:
 | `PREFIX` | `/usr/local` | Where to install. |
 | `LIBDIR`, `INCLUDEDIR` | `$(PREFIX)/lib`, `$(PREFIX)/include` | The two directories, when they are not those. |
 | `DESTDIR` | empty | Put before the others, for who builds a package. |
-| `FEATURES` | `async` | `FEATURES=""` builds [without the asynchronous pool](#without-the-asynchronous-pool); `FEATURES="async vendored-openssl"` builds [OpenSSL into the library](#openssl-built-into-the-library). |
+| `FEATURES` | `async probe` | The optional parts: without one of them, the library is built [without the asynchronous pool or the probe](#without-the-asynchronous-pool-or-the-probe); `FEATURES="async probe vendored-openssl"` builds [OpenSSL into the library](#openssl-built-into-the-library). |
 | `CARGO`, `INSTALL` | `cargo`, `install` | The two programs. |
 | `TARGET` | `target` of the repository | Where cargo builds. |
 | `RUST_TARGET` | empty | A target of Rust to build for, another than the machine's (`x86_64-apple-darwin` on an arm64 Mac). |
@@ -229,7 +229,7 @@ does not find it there.
 ## OpenSSL built into the library
 
 ```bash
-make -C crates/kmipkit-ffi install PREFIX=$HOME/.local FEATURES="async vendored-openssl"
+make -C crates/kmipkit-ffi install PREFIX=$HOME/.local FEATURES="async probe vendored-openssl"
 cargo build --release -p kmipkit-ffi --features vendored-openssl   # or with cargo
 ```
 
@@ -300,25 +300,31 @@ repository run only on Linux and macOS
 There is no CMake package (`find_package(kmipkit)`) and no `vcpkg` or
 Conan recipe.
 
-## Without the asynchronous pool
+## Without the asynchronous pool or the probe
 
-The `kmip_async_*` functions bring the tokio runtime into the library. A
-build without them:
+Two parts of the library can be left out, each a feature of the crate that
+is on by default:
+
+| Feature | What it brings | Without it, define |
+|---|---|---|
+| `async` | The `kmip_async_*` functions, and with them the tokio runtime. | `KMIP_NO_ASYNC` |
+| `probe` | The `kmip_probe_*` functions ([the probe](probe.md)). | `KMIP_NO_PROBE` |
 
 ```bash
-cargo build --release -p kmipkit-ffi --no-default-features    # or: make FEATURES=""
+cargo build --release -p kmipkit-ffi --no-default-features    # neither; or: make FEATURES=""
+cargo build --release -p kmipkit-ffi --no-default-features --features async    # or: make FEATURES=async
 ```
 
-A program that uses such a library defines `KMIP_NO_ASYNC` before
+A program that uses such a library defines the name of the table before
 including the header, which then declares none of those functions:
 
 ```bash
-cc -std=c11 -DKMIP_NO_ASYNC program.c $(pkg-config --cflags --libs kmipkit)
+cc -std=c11 -DKMIP_NO_ASYNC -DKMIP_NO_PROBE program.c $(pkg-config --cflags --libs kmipkit)
 ```
 
 Without the definition the program still compiles, and fails to link if
 it calls one of them. Everything else is the same: the pool for threads
-(`kmip_pool`) does not need it.
+(`kmip_pool`) does not need `async`.
 
 ## From C++
 

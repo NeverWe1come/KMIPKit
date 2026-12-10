@@ -215,6 +215,30 @@ const LIBRARY_ENUMS: &[(&str, &str, &str, &str)] = &[
         "",
         "How serving the requests of a server ended.",
     ),
+    (
+        "KMIP_PROBE_TRANSPORT_",
+        "ProbeTransport",
+        "",
+        "A way of talking to a server that the probe measures (`kmipkit.probe`).",
+    ),
+    (
+        "KMIP_PROBE_EXIT_",
+        "ProbeExit",
+        "",
+        "How a run of the probe ended: the exit code of the command `kmipkit-probe`.",
+    ),
+    (
+        "KMIP_PROBE_OUTCOME_",
+        "ProbeOutcome",
+        "",
+        "What the probe found for a setting.",
+    ),
+    (
+        "KMIP_PROBE_REMAINS_",
+        "ProbeRemains",
+        "",
+        "What remains on the server of an object the probe made.",
+    ),
     // Longer than `KMIP_VERSION_`, so its members are not versions of KMIP.
     (
         "KMIP_VERSION_FROM_",
@@ -830,7 +854,7 @@ fn ffi(declarations: &[Declaration]) -> Result<String, String> {
          from typing import Any\n\n"
     );
     let mut functions = String::new();
-    let mut asynchronous = Vec::new();
+    let mut optional = String::new();
     let mut numbers = String::new();
     for declaration in declarations {
         match declaration {
@@ -877,8 +901,8 @@ fn ffi(declarations: &[Declaration]) -> Result<String, String> {
                     types.ctypes(&function.returns, Role::Return)?,
                     parameters.join(", ")
                 );
-                if function.asynchronous {
-                    asynchronous.push(function.name.clone());
+                if let Some(feature) = function.feature {
+                    let _ = writeln!(optional, "    \"{}\": \"{feature}\",", function.name);
                 }
             }
             Declaration::Number { name, value, .. } => {
@@ -890,13 +914,11 @@ fn ffi(declarations: &[Declaration]) -> Result<String, String> {
         out,
         "\n# Every function the library exports: what it returns and its parameters.\n\
          FUNCTIONS: dict[str, tuple[Any, tuple[Any, ...]]] = {{\n{functions}}}\n\n\
-         # The functions a library built without its asynchronous pool lacks.\n\
-         ASYNCHRONOUS = frozenset(\n    {{\n"
+         # The functions a library built without one of its features lacks, and the\n\
+         # feature.\n\
+         OPTIONAL: dict[str, str] = {{\n{optional}}}\n\n\
+         # The numbers of kmipkit.h.\n{numbers}"
     );
-    for name in &asynchronous {
-        let _ = writeln!(out, "        \"{name}\",");
-    }
-    let _ = write!(out, "    }}\n)\n\n# The numbers of kmipkit.h.\n{numbers}");
     Ok(out)
 }
 
