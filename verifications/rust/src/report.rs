@@ -161,8 +161,29 @@ fn stable(text: &str) -> String {
     out
 }
 
+/// A text the server or the library wrote, as a table cell or a list line:
+/// on one line, and shown as written. Markdown would take `<id>` for an
+/// HTML tag and hide it, `*` for emphasis, `&lt;` for a character: each
+/// such character is escaped with a backslash.
 fn cell(text: &str) -> String {
-    stable(text).replace('|', "\\|").replace('\n', " ")
+    let mut out = String::new();
+    for ch in stable(text).chars() {
+        match ch {
+            '\n' => out.push(' '),
+            '|' | '\\' | '`' | '*' | '<' | '>' | '&' => {
+                out.push('\\');
+                out.push(ch);
+            }
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+/// Markdown that the claims file wrote (its source has links), or a text
+/// shown in a code span: on one line, and only `|` escaped.
+fn markdown_cell(text: &str) -> String {
+    text.replace('|', "\\|").replace('\n', " ")
 }
 
 /// Days since the epoch to a civil date (proleptic Gregorian).
@@ -333,7 +354,7 @@ pub fn render(run: &Run<'_>) -> String {
         "| Server (from *Query*) | {} {}, vendor identification `{}` |",
         cell(&server.name),
         cell(&server.version),
-        cell(&server.vendor)
+        markdown_cell(&server.vendor)
     )
     .unwrap();
     writeln!(
@@ -353,8 +374,8 @@ pub fn render(run: &Run<'_>) -> String {
         Some(claims) => writeln!(
             w,
             "| Claims compared against | {}: {} |",
-            cell(&claims.product),
-            cell(&claims.source)
+            markdown_cell(&claims.product),
+            markdown_cell(&claims.source)
         ),
         None => writeln!(
             w,
@@ -780,6 +801,19 @@ mod tests {
             vendor: None,
             command: "--host kms.example.com",
         })
+    }
+
+    #[test]
+    fn a_text_is_shown_as_written_on_one_line() {
+        let text = "key 0b3c3c2e-2a0b-4f7e-9d43-58a2a7a3f9a1 is <bad> *now*\nsee `x` & y | z";
+        assert_eq!(
+            cell(text),
+            "key \\<id\\> is \\<bad\\> \\*now\\* see \\`x\\` \\& y \\| z"
+        );
+        assert_eq!(
+            markdown_cell("of <https://example.com> | x"),
+            "of <https://example.com> \\| x"
+        );
     }
 
     #[test]

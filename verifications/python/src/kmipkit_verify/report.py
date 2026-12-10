@@ -126,9 +126,23 @@ def _stable(source: str) -> str:
     return "".join(out)
 
 
+_ESCAPED = frozenset("|\\`*<>&")
+
+
 def _cell(source: str) -> str:
-    """The text of a table cell or a list line."""
-    return _stable(source).replace("|", "\\|").replace("\n", " ")
+    """A text the server or the library wrote, as a table cell or a list line.
+
+    On one line, and shown as written: Markdown would take `<id>` for an HTML
+    tag and hide it, `*` for emphasis, `&lt;` for a character, so each such
+    character is escaped with a backslash.
+    """
+    return "".join(" " if c == "\n" else "\\" + c if c in _ESCAPED else c for c in _stable(source))
+
+
+def _markdown_cell(source: str) -> str:
+    """Markdown the claims file wrote (its source has links), or a text shown in a
+    code span: on one line, and only `|` escaped."""
+    return source.replace("|", "\\|").replace("\n", " ")
 
 
 # ---- The records of one row ------------------------------------------------
@@ -331,13 +345,15 @@ def render(run: Run) -> str:
     w("| | |\n|---|---|\n")
     w(
         f"| Server (from *Query*) | {_cell(server.name)} {_cell(server.version)}, "
-        f"vendor identification `{_cell(server.vendor)}` |\n"
+        f"vendor identification `{_markdown_cell(server.vendor)}` |\n"
     )
     w(f"| KMIP versions the server offers (*Discover Versions*) | {_cell(server.versions)} |\n")
     w(f"| Configurations run | {'; '.join(c.label for c in run.configs)} |\n")
     w(f"| Transports | {'; '.join(f'{t.label} ({t.address()})' for t in transports)} |\n")
     if claims is not None:
-        w(f"| Claims compared against | {_cell(claims.product)}: {_cell(claims.source)} |\n")
+        w(
+            f"| Claims compared against | {_markdown_cell(claims.product)}: {_markdown_cell(claims.source)} |\n"
+        )
     else:
         w("| Claims compared against | None: the tables show only what was measured |\n")
     w(

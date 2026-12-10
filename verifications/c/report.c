@@ -139,18 +139,24 @@ static char *stable(const char *source)
     return out.data;
 }
 
-/* The text of a table cell or a list line, to free(). */
-static char *cell(const char *source)
+/* A text the server or the library wrote, as a table cell or a list line,
+ * to free(): on one line, and shown as written. Markdown would take <id>
+ * for an HTML tag and hide it, * for emphasis, &lt; for a character: each
+ * such character is escaped with a backslash. With markdown, the text is
+ * Markdown the claims file wrote (its source has links) or a text shown in
+ * a code span: only | is escaped. */
+static char *cell_of(const char *source, bool markdown)
 {
-    char *steady = stable(source);
+    char *steady = markdown ? copy_text(source) : stable(source);
     text out = {0};
     text_add(&out, "");
     for (const char *c = steady; *c != '\0'; c++) {
-        if (*c == '|') {
-            text_add(&out, "\\|");
-        } else if (*c == '\n') {
+        if (*c == '\n') {
             text_add(&out, " ");
         } else {
+            if (*c == '|' || (!markdown && strchr("\\`*<>&", *c) != NULL)) {
+                text_add(&out, "\\");
+            }
             text_add_bytes(&out, c, 1);
         }
     }
@@ -158,9 +164,21 @@ static char *cell(const char *source)
     return out.data;
 }
 
+static char *cell(const char *source)
+{
+    return cell_of(source, false);
+}
+
 static void add_cell(text *w, const char *source)
 {
     char *shown = cell(source);
+    text_add(w, shown);
+    free(shown);
+}
+
+static void add_markdown_cell(text *w, const char *source)
+{
+    char *shown = cell_of(source, true);
     text_add(w, shown);
     free(shown);
 }
@@ -524,7 +542,7 @@ char *report_render(const run *r)
     text_add(w, " ");
     add_cell(w, server->version);
     text_add(w, ", vendor identification `");
-    add_cell(w, server->vendor);
+    add_markdown_cell(w, server->vendor);
     text_add(w, "` |\n| KMIP versions the server offers (*Discover Versions*) | ");
     add_cell(w, server->versions);
     text_add(w, " |\n| Configurations run | ");
@@ -542,9 +560,9 @@ char *report_render(const run *r)
     text_add(w, " |\n");
     if (r->claims != NULL) {
         text_add(w, "| Claims compared against | ");
-        add_cell(w, claims_product(r->claims));
+        add_markdown_cell(w, claims_product(r->claims));
         text_add(w, ": ");
-        add_cell(w, claims_source(r->claims));
+        add_markdown_cell(w, claims_source(r->claims));
         text_add(w, " |\n");
     } else {
         text_add(w, "| Claims compared against | None: the tables show only what was measured |\n");

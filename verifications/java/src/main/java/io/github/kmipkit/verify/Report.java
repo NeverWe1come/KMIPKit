@@ -140,9 +140,34 @@ public final class Report {
         return out.toString();
     }
 
-    /** The text of a table cell or a list line. */
+    /**
+     * A text the server or the library wrote, as a table cell or a list line: on one line, and shown
+     * as written. Markdown would take {@code <id>} for an HTML tag and hide it, {@code *} for
+     * emphasis, {@code &lt;} for a character: each such character is escaped with a backslash.
+     */
     static String cell(String source) {
-        return stable(source).replace("|", "\\|").replace("\n", " ");
+        String steady = stable(source);
+        StringBuilder out = new StringBuilder(steady.length());
+        for (int i = 0; i < steady.length(); i++) {
+            char c = steady.charAt(i);
+            if (c == '\n') {
+                out.append(' ');
+            } else {
+                if ("|\\`*<>&".indexOf(c) >= 0) {
+                    out.append('\\');
+                }
+                out.append(c);
+            }
+        }
+        return out.toString();
+    }
+
+    /**
+     * Markdown the claims file wrote (its source has links), or a text shown in a code span: on one
+     * line, and only {@code |} escaped.
+     */
+    static String markdownCell(String source) {
+        return source.replace("|", "\\|").replace("\n", " ");
     }
 
     /** The versions of the configurations, in their order, each once. */
@@ -370,7 +395,7 @@ public final class Report {
             .append(now).append(" UTC. Do not edit it: run the verification again.\n\n");
         w.append("| | |\n|---|---|\n");
         w.append("| Server (from *Query*) | ").append(cell(server.name())).append(' ').append(cell(server.version()))
-            .append(", vendor identification `").append(cell(server.vendor()))
+            .append(", vendor identification `").append(markdownCell(server.vendor()))
             .append("` |\n| KMIP versions the server offers (*Discover Versions*) | ").append(cell(server.versions()))
             .append(" |\n| Configurations run | ");
         for (int i = 0; i < r.configs().size(); i++) {
@@ -383,8 +408,8 @@ public final class Report {
         }
         w.append(" |\n");
         if (claims != null) {
-            w.append("| Claims compared against | ").append(cell(claims.product())).append(": ")
-                .append(cell(claims.source())).append(" |\n");
+            w.append("| Claims compared against | ").append(markdownCell(claims.product())).append(": ")
+                .append(markdownCell(claims.source())).append(" |\n");
         } else {
             w.append("| Claims compared against | None: the tables show only what was measured |\n");
         }

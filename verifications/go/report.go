@@ -137,9 +137,21 @@ func stable(source string) string {
 	return out.String()
 }
 
-// cell is the text of a table cell or a list line.
+// cell is a text the server or the library wrote, as a table cell or a
+// list line: on one line, and shown as written. Markdown would take <id>
+// for an HTML tag and hide it, * for emphasis, &lt; for a character: each
+// such character is escaped with a backslash.
 func cell(source string) string {
-	return strings.NewReplacer("|", "\\|", "\n", " ").Replace(stable(source))
+	return cellEscapes.Replace(stable(source))
+}
+
+var cellEscapes = strings.NewReplacer("\n", " ", "|", "\\|", "\\", "\\\\", "`", "\\`",
+	"*", "\\*", "<", "\\<", ">", "\\>", "&", "\\&")
+
+// markdownCell is Markdown the claims file wrote (its source has links),
+// or a text shown in a code span: on one line, and only | escaped.
+func markdownCell(source string) string {
+	return strings.NewReplacer("|", "\\|", "\n", " ").Replace(source)
 }
 
 // variantRecords are the records of one row with the same variant, in the
@@ -422,7 +434,7 @@ func (r *run) render() string {
 		kmipkit.LibraryVersion(), now)
 	w.WriteString("| | |\n|---|---|\n")
 	fmt.Fprintf(w, "| Server (from *Query*) | %s %s, vendor identification `%s` |\n",
-		cell(server.name), cell(server.version), cell(server.vendor))
+		cell(server.name), cell(server.version), markdownCell(server.vendor))
 	fmt.Fprintf(w, "| KMIP versions the server offers (*Discover Versions*) | %s |\n", cell(server.versions))
 	labels := make([]string, len(r.configs))
 	for i, c := range r.configs {
@@ -435,7 +447,7 @@ func (r *run) render() string {
 	}
 	fmt.Fprintf(w, "| Transports | %s |\n", strings.Join(addresses, "; "))
 	if r.claims != nil {
-		fmt.Fprintf(w, "| Claims compared against | %s: %s |\n", cell(r.claims.product), cell(r.claims.source))
+		fmt.Fprintf(w, "| Claims compared against | %s: %s |\n", markdownCell(r.claims.product), markdownCell(r.claims.source))
 	} else {
 		w.WriteString("| Claims compared against | None: the tables show only what was measured |\n")
 	}
