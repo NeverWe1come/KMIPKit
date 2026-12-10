@@ -77,7 +77,7 @@ installing from Git: [install](../../docs/python/install.md).
 
 ```bash
 cd bindings/python
-uv venv && uv pip install -e . pytest ruff mypy
+uv venv && uv pip install -r requirements-dev.txt -e .   # pytest, ruff, mypy: the versions CI uses
 .venv/bin/pytest -q                                # builds the library and the test server with cargo if needed
 .venv/bin/ruff check . && .venv/bin/ruff format --check . && .venv/bin/mypy
 cargo xtask python --check                         # the generated modules are up to date

@@ -13,7 +13,7 @@ checks that the code agrees with itself is of little value.
 | OASIS test vectors | Encoding of real KMIP messages from the official test cases, and their typed model. | `crates/kmipkit/tests/oasis_vectors.rs`, `oasis_messages.rs`, `oasis_attributes.rs`, `oasis_objects.rs` and `oasis_operations.rs`, vectors in `tests/vectors/oasis/` |
 | Client tests | The client end to end against a small KMIP server written with the same `protocol` types: negotiation, operations, credentials, failures. | `crates/kmipkit/tests/client.rs`, server in `tests/fake/mod.rs` |
 | Transport tests | The same server behind a real TLS listener on localhost, with certificates made by the test: verification, client certificates, minimum TLS version, timeouts. For HTTPS, a small HTTP server written for the tests, which checks the requests against the *HTTPS Profiles* and answers as real servers may (keep-alive, close, chunked); every encoding on both transports. | `crates/kmipkit/tests/tls.rs`, `crates/kmipkit/tests/https.rs` |
-| Asynchronous client | The client of the feature `tokio` against the same loopback servers (`tests/servers/mod.rs`): the calls, batches, reconnection and retries, timeouts, the pool between tasks, the trace, and both transports in every encoding. Run with `cargo test --all-features`. | `crates/kmipkit/tests/aio.rs` |
+| Asynchronous client | The client of the feature `tokio` against the same loopback servers (`tests/servers/mod.rs`): the calls, batches, reconnection and retries, timeouts, the pool between tasks, the trace, and both transports in every encoding. Run by `cargo test --workspace` (the default feature of `kmipkit-ffi` turns `tokio` on for the whole workspace), or `cargo test -p kmipkit --features tokio`. | `crates/kmipkit/tests/aio.rs` |
 | Batch tests | Several requests in one message against the fake server, in every version: answers matched by identifier or position, stopping or continuing after a failure, credentials, the asynchronous indicator and pending answers. | `crates/kmipkit/tests/batch.rs` |
 | Server-to-client tests | `s2c::respond` as a pure function (unit tests in `src/s2c/tests.rs`), and the two ways requests arrive, over real connections: on the client's connection after exchanging roles, and on a listener over TLS and HTTPS in every encoding. The server's part is played by this library's own client. | `crates/kmipkit/tests/s2c.rs` |
 | Interoperability | A real server. Opt-in, because it needs one: see [interop.md](interop.md). One has been tested so far, Cosmian KMS 5.30.0. | `crates/kmipkit/tests/interop.rs` |
@@ -189,8 +189,12 @@ lets other languages call the library through C.
 
 They start from the OASIS vectors, so that the fuzzer changes one thing in
 a real message instead of having to find by chance what a message is.
-CI runs each for a minute on every change and for ten every night
-(`fuzz.yml`); an input that makes one fail is kept with the run.
+CI runs each for twenty seconds on every push and pull request and for
+ten minutes every night (`fuzz.yml`). Every run starts from the corpus the
+last nightly run kept (a cache that only the nightly run writes), plus the
+seeds; inputs are up to 16 KiB, twice the longest HTTP line the library
+accepts, so that a line too long is tried. An input that makes a fuzzer
+fail is kept with the run.
 
 `cargo xtask check` fails if an operation is not in the fuzzer of payloads.
 
@@ -285,12 +289,12 @@ systems are GitHub's hosted runners for Linux, macOS and Windows
 
 | Workflow | What it checks | Also runs |
 |---|---|---|
-| `ci.yml` | **Checks**, on Linux: format, Clippy with and without every feature (warnings are errors), rustdoc, and the repository rules (`xtask check`, `codegen --check`, `ffi --check`, `doc-examples --check`, and the branch's name against the versions, `xtask release branch`: [branching](branching.md#what-checks-the-names)). On a pull request, **the sign-off** (DCO) of every commit. **Tests** on Linux, macOS and Windows, with and without every feature. **C** on the three: the library and its examples built as a C program would use them (every warning an error where the compiler is GCC or Clang; `make` and CMake), and, where the system has them, the C verifier, the library installed with `make install` and found with pkg-config, and the library without its asynchronous pool. **The oldest Rust supported** (1.94) builds the workspace. Each system brings its own OpenSSL (3.0, 4.x and 3.x today), so the tests also cover those; with every feature, `vendored-openssl` builds the OpenSSL of `Cargo.lock` into the library instead, as the prebuilt libraries of a release for macOS and Windows have it ([releases](releases.md#openssl-in-the-prebuilt-libraries)). | Weekly; by hand on a branch (`gh workflow run ci.yml --ref <branch>`) |
+| `ci.yml` | **Checks**, on Linux: format; Clippy, warnings as errors, on the workspace, on the library without its asynchronous client (`-p kmipkit`) and on the C library without its asynchronous pool (`-p kmipkit-ffi --no-default-features`); rustdoc; and the repository rules (`xtask check`, `codegen --check`, `ffi --check`, `doc-examples --check`, and the branch's name against the versions, `xtask release branch`: [branching](branching.md#what-checks-the-names)). On a pull request, **the sign-off** (DCO) of every commit. **Tests** on Linux, macOS and Windows: the workspace (`cargo test --workspace`, which has the asynchronous client: the default feature of `kmipkit-ffi` turns `tokio` on for every crate of the workspace), then the library without it (`cargo test -p kmipkit`). **C** on the three: the library and its examples built as a C program would use them (every warning an error where the compiler is GCC or Clang; `make` and CMake), and, where the system has them, the C verifier, the library installed with `make install` and found with pkg-config, and, on Linux, the library without its asynchronous pool, tested (`cargo test -p kmipkit-ffi --no-default-features`) and linked by a program. **The oldest Rust supported** (1.94) builds the workspace and the library without its asynchronous client. Each system brings its own OpenSSL (3.0, 4.x and 3.x today), and every test uses it: no job builds with `vendored-openssl`, the OpenSSL of `Cargo.lock` built into the library, which only the release workflow uses ([releases](releases.md#openssl-in-the-prebuilt-libraries)). | Weekly; by hand on a branch (`gh workflow run ci.yml --ref <branch>`) |
 | `java.yml` | The generated classes are up to date (`xtask java --check`); the binding's lint, tests and package on the three systems, with Java 22 and 25; the verification program builds and starts. | Weekly; by hand |
-| `python.yml` | The generated modules are up to date (`xtask python --check`); ruff and mypy; the tests on the three systems, with Python 3.10 and 3.15; the verification program installs and starts. | Weekly; by hand |
+| `python.yml` | The generated modules are up to date (`xtask python --check`); ruff and mypy; the tests on the three systems, with Python 3.10 and 3.15; the verification program installs and starts. pytest, ruff and mypy are the versions of `requirements-dev.txt` (in `bindings/python` and `verifications/python`), installed with `--require-hashes`. | Weekly; by hand |
 | `go.yml` | The generated files are up to date (`xtask go --check`); gofmt and `go vet`; the tests on the three systems, with Go 1.24 and the current one, and under the race detector on Linux; the examples and the verification program build. | Weekly; by hand |
 | `dependencies.yml` | `cargo-deny` with the policy in [`deny.toml`](../deny.toml): no known vulnerability, only the licences listed, only crates.io; for the workspace and for the fuzzers ([supply chain](evaluating/supply-chain.md#the-policy-and-who-enforces-it)). | Daily |
-| `fuzz.yml` | The fuzzers of `fuzz/`: a minute each on every change, ten every night. | Nightly; by hand |
+| `fuzz.yml` | The fuzzers of `fuzz/`: twenty seconds each on every push and pull request, ten minutes every night, from the corpus the nightly run keeps ([fuzzing](#fuzzing)). | Nightly; by hand |
 | `zizmor.yml` | The workflows themselves: permissions, actions pinned to a commit, injection. | Weekly |
 | `codeql.yml` | CodeQL on the Rust code and on the workflows. | Weekly |
 | `branches.yml` | **branch names**: the pull request comes from a branch name the branch model allows, into a branch that takes it, and a `hotfix/` branch fixes a published version (`cargo xtask branches check`: [branching](branching.md#what-checks-the-names)). | Only on pull requests |
@@ -304,11 +308,13 @@ branches the branch model does not allow
 that a release waits for (CI, Java, Python, Go, Dependencies) have all
 succeeded on a commit of `main`, `release/*` or `hotfix/*`, or by hand. It compares the C headers
 with those of the last C release (`cargo xtask ffi --since`), builds the
-files of each package to release (the C library on five platforms, each
-tried: a small C program built against it and run, or on Windows the DLL
-loaded; the Python wheels, checked with `auditwheel`
-and the Linux x86-64 one imported), and makes the tags, the GitHub
-releases, the checksums and the attestations
+files of each package to release with a Rust, a uv and a hatchling of
+fixed versions (the C library on five platforms, each tried: a small C
+program built against it and run, or on Windows the DLL loaded; the
+Python wheels, each Linux one failing the release unless `auditwheel`
+finds it consistent with its `manylinux_2_34` tag, and the Linux x86-64
+one installed and imported), and makes the tags, the GitHub releases, the
+checksums and the attestations
 ([releases](releases.md#making-a-release)).
 
 No job has a real KMIP server: the tests run against the fake servers, and

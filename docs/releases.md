@@ -135,7 +135,12 @@ alone reaches their users through the C release.
 Every release has the section of its changelog as notes, `SHA256SUMS`
 over its files, and a [build provenance
 attestation](#checking-a-download) of each file. Built by the release
-workflow from the tagged commit, after the tests of that commit passed.
+workflow from the tagged commit, after the tests of that commit passed,
+with build tools of fixed versions, not the newest of the day: the Rust
+toolchain named by `RUST_TOOLCHAIN` in `release.yml`, the uv named there
+too, and hatchling and what it needs from
+`bindings/python/requirements-build.txt`, each checked against its
+SHA-256.
 
 | Package | Files |
 |---|---|
@@ -157,8 +162,12 @@ The platforms of the C library and of the wheels:
 
 Each C build is tried before it is kept: a C program is compiled against
 the archive with its `kmipkit.pc` and run (Windows: the DLL is loaded and
-asked its ABI). The x86-64 wheel for Linux is installed in a fresh virtual
-environment and imported, and `auditwheel` checks the Linux wheels' tags.
+asked its ABI; macOS x86-64: run only where the runner has Rosetta, built
+otherwise). `auditwheel` reads each Linux wheel, and the release stops
+unless it finds the wheel consistent with its `manylinux_2_34` tag: no
+glibc symbol newer than 2.34, no shared library that manylinux does not
+allow (as `libssl`). The x86-64 wheel for Linux is then installed in a
+fresh virtual environment and imported.
 
 ### OpenSSL in the prebuilt libraries
 

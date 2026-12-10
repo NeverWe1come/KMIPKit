@@ -6,8 +6,16 @@ server create, store, hand out and use keys, certificates and secrets,
 without knowing how the protocol is written.
 
 ```rust
+use kmipkit::spec::CryptographicUsageMask;
+
 let mut client = Client::builder("kms.example.com").tls(tls).connect()?;
-let key = client.create_aes_key(256).name("backups").send()?.unique_identifier;
+let key = client
+    .create_aes_key(256)
+    .name("backups")
+    .usage(CryptographicUsageMask::ENCRYPT | CryptographicUsageMask::DECRYPT)
+    .send()?
+    .unique_identifier;
+client.activate(&key).send()?; // a new key is Pre-Active: it encrypts nothing yet
 let encrypted = client.encrypt(&key, b"the data").send()?;
 ```
 

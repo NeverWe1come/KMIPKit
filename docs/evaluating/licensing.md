@@ -94,7 +94,9 @@ on; it does not contain or redistribute OpenSSL. The exception is the
 feature `vendored-openssl` of the C library, which builds OpenSSL into it:
 the macOS and Windows archives of a release and the Python wheels are made
 so, and contain OpenSSL
-([releases](../releases.md#openssl-in-the-prebuilt-libraries)). No
+([releases](../releases.md#openssl-in-the-prebuilt-libraries)). That
+OpenSSL comes from the crate `openssl-src` (`MIT/Apache-2.0`), which
+carries its source; the version is in `Cargo.lock`. No
 release has been made yet. OpenSSL 3.0 and later are themselves under
 Apache-2.0. If you distribute OpenSSL with your product, inside one of
 those files or beside it, its licence is yours to comply with, as for any

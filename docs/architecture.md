@@ -19,7 +19,7 @@ flowchart TD
     end
     F["crates/kmipkit-ffi: the library kmipkit_c<br/>extern &quot;C&quot; functions, generated headers<br/>no behaviour of its own; the only crate with unsafe"]
     K["crates/kmipkit: the Rust library<br/>client, protocol, encodings, transport"]
-    O["OpenSSL, the system's: TLS"]
+    O["OpenSSL: TLS<br/>the system's, or built into kmipkit_c"]
     S[("KMIP server")]
     X["spec/, vendors/: tables from the specification<br/>crates/xtask generates code for every language"]
     R --> K

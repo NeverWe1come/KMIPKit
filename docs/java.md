@@ -9,7 +9,12 @@ works from any language of the JVM that calls Java (Kotlin, Scala).
 ```java
 static byte[] encryptWithNewKey(ClientOptions options, byte[] data) {
     try (Client client = Client.connect(options)) {
-        Id key = client.createAesKey(256).name("backups").send().uniqueIdentifier();
+        Id key = client.createAesKey(256)
+            .name("backups")
+            .usage(CryptographicUsageMask.ENCRYPT | CryptographicUsageMask.DECRYPT)
+            .send()
+            .uniqueIdentifier();
+        client.activate(key).send(); // a new key is Pre-Active: it encrypts nothing yet
         return client.encrypt(key, data).send().data();
     }
 }
@@ -24,7 +29,7 @@ static byte[] encryptWithNewKey(ClientOptions options, byte[] data) {
 | **How it is made** | The Rust library of this project behind its [C ABI](c-abi.md), called through the Foreign Function & Memory API (`java.lang.foreign`). No JNI, and no C code of the binding's own. |
 | **Needs** | Java 22 or later. The native library `kmipkit_c`, built from this repository (Rust 1.94, OpenSSL 3 with its headers, a C compiler: [platforms.md](platforms.md)). The JVM started with `--enable-native-access` ([why](java/install.md#native-access)). |
 | **Systems** | 64-bit only. The tests run on Linux x86-64, macOS arm64 and Windows x86-64, with Java 22 and Java 25, on every change ([where it is tested](java/install.md#where-it-is-tested)). |
-| **Brings in** | No Java dependency: the jar uses the module `java.base` and nothing else. One native library, which links to the system's OpenSSL. |
+| **Brings in** | No Java dependency: the jar uses the module `java.base` and nothing else. One native library, which, built from source, links to the system's OpenSSL; the C release's archives for macOS and Windows have OpenSSL built in ([which OpenSSL](releases.md#openssl-in-the-prebuilt-libraries)). |
 | **Is not** | Pure Java. A JCA provider or a `KeyStore`: it computes nothing itself, the server does. A KMIP server. |
 | **State** | Version 0.1.0. No release has been made yet and nothing is on Maven Central: it is built from a clone. Releases are tagged `java-vX.Y.Z` and published to Maven Central as `io.github.kmipkit:kmipkit`, with a [changelog](../bindings/java/CHANGELOG.md); the jar needs a `kmipkit_c` of the same ABI ([releases](releases.md)). Tested against one real server so far ([what was tested](interop.md)). See [stability](java/stability.md). |
 | **License** | Apache-2.0. |
@@ -41,7 +46,7 @@ later) installed:
 ```bash
 git clone https://github.com/NeverWe1come/KMIPKit
 cd KMIPKit
-cargo build -p kmipkit-ffi                               # target/debug/libkmipkit_c.so (.dylib, kmipkit_c.dll)
+cargo build -p kmipkit-ffi --release                     # target/release/libkmipkit_c.so (.dylib, kmipkit_c.dll)
 mvn -q -f bindings/java/pom.xml install -DskipTests      # bindings/java/target/kmipkit-0.1.0.jar, and into ~/.m2
 ```
 
@@ -51,7 +56,8 @@ local Maven repository
 If the build does not find OpenSSL, see
 [troubleshooting](rust/troubleshooting.md#the-build-does-not-find-openssl).
 
-[Installing and running](java/install.md) has the rest: a release build,
+[Installing and running](java/install.md) has the rest: the release build
+and the debug one,
 [the files of a release](java/install.md#from-the-files-of-a-release) (the
 jar, and the native library from the archive of the C release), Maven and
 Gradle, where the native library is looked for, the native-access
@@ -190,7 +196,7 @@ export KMIP_PORT=38797
 export KMIP_CA=/tmp/kmipkit-certs/ca.pem
 export KMIP_CERT=/tmp/kmipkit-certs/client.pem KMIP_KEY=/tmp/kmipkit-certs/client.key
 java --enable-native-access=ALL-UNNAMED \
-     -Dkmipkit.library.path=target/debug/libkmipkit_c.so \
+     -Dkmipkit.library.path=target/release/libkmipkit_c.so \
      -cp bindings/java/target/kmipkit-0.1.0.jar \
      bindings/java/examples/Quickstart.java
 ```

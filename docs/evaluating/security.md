@@ -12,7 +12,7 @@ every change. To report a vulnerability, see
 | Vulnerability history | None reported, no advisory published. The history of the repository starts on 2026-12-07, so that says little yet. |
 | Has it been audited? | No. No external security audit, no penetration test, no bug bounty. |
 | What does it parse from the network? | KMIP messages in TTLV (its own decoder), JSON (`serde_json`), XML (`roxmltree`, no DTDs), and HTTP/1.1 responses (its own reader). TLS records are OpenSSL's. |
-| Is that fuzzed? | Yes: nine fuzzers, a minute each on every change and ten minutes each every night. |
+| Is that fuzzed? | Yes: nine fuzzers, twenty seconds each on every push and pull request and ten minutes each every night. |
 | `unsafe` code | Forbidden in the Rust library by the compiler. Allowed in one crate, the C ABI, which is `unsafe` by nature. |
 | Secrets in memory | Overwritten with zeros when freed, where the library controls the memory. A reduction, not a guarantee; the limits are listed. |
 | Secrets in logs | The library logs nothing. What it gives a program to log (traces, previews, `Debug` output) hides keys, passwords and every byte string. |
@@ -91,10 +91,13 @@ cover every row of the table above that is KMIPKit's:
 | `http`, `stream` | HTTP as the transport and the listener read it; where a message ends on a stream. |
 
 They start from the OASIS test cases, so that the fuzzer mutates real
-messages. [`fuzz.yml`](../../.github/workflows/fuzz.yml) runs each for a
-minute on every push and pull request and for ten minutes every night; an
-input that makes one fail is kept with the run. `cargo xtask check` fails
-if an operation is added without adding it to `payloads`.
+messages. [`fuzz.yml`](../../.github/workflows/fuzz.yml) runs each for
+twenty seconds on every push and pull request and for ten minutes every
+night, each run from the corpus the last nightly run kept (a cache only
+the nightly run writes, so a pull request cannot change it), with inputs
+up to 16 KiB; an input that makes one fail is kept with the run.
+`cargo xtask check` fails if an operation is added without adding it to
+`payloads`.
 
 What that is not: the project is not in OSS-Fuzz, there is no continuous
 fuzzing beyond those minutes, and no coverage figure is published. The
@@ -155,7 +158,7 @@ the branch model does not allow. The ones that matter here:
 | Workflow | What it checks | When |
 |---|---|---|
 | `dependencies.yml` | [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) with [`deny.toml`](../../deny.toml): no known vulnerability or unmaintained crate, only the allowed licences, only crates.io. | Every change, and daily. |
-| `fuzz.yml` | The nine fuzzers. | Every change (a minute each), and nightly (ten). |
+| `fuzz.yml` | The nine fuzzers. | Every push and pull request (twenty seconds each), and nightly (ten minutes each). |
 | `codeql.yml` | GitHub's CodeQL static analysis of the Rust code and of the workflows. | Every change, and weekly. |
 | `zizmor.yml` | [zizmor](https://github.com/zizmorcore/zizmor) audits the workflows themselves: permissions, unpinned actions, injection. | Every change, and weekly. |
 | `ci.yml` | Clippy with warnings as errors; the tests on Linux, macOS and Windows; the C test program under the sanitizers; that generated code and headers are what the sources generate; that no protocol number is typed by hand. | Every change, and weekly. |
@@ -171,6 +174,12 @@ The rules the workflows themselves keep
   only the job that makes the tags and releases writes them; and
   `branches-close.yml` may comment on and close pull requests
   (`pull-requests: write`), nothing else;
+- `id-token: write`, which lets a job ask GitHub for an OpenID Connect
+  token that names the workflow and the commit, is given to three jobs,
+  all of the release workflow: `publish` (the build provenance
+  attestations, with `attestations: write`), `crates-io` (crates.io's
+  trusted publishing) and `pypi` (PyPI's trusted publishing and the
+  attestations of its files). No workflow that checks a change has it;
 - checkouts do not keep the token (`persist-credentials: false`);
 - no workflow that checks a change uses a secret: the only secrets are
   the registries', given to the release workflow's registry jobs in their
@@ -202,8 +211,12 @@ request into `main` must pass the check of the branch model
 - Published security advisories (none has been needed).
 - A release. The release workflow exists and attaches checksums, an SBOM
   and a build provenance attestation to every file, but none has been made
-  yet; no file is signed with a key of the project
-  ([supply chain](supply-chain.md#what-does-not-exist)).
+  yet. The project has one signing key, a GPG key
+  ([`docs/release-signing-key.asc`](../release-signing-key.asc)), and it
+  signs only the files published to Maven Central; nothing has been
+  signed with it yet, as nothing has been published
+  ([the key](../releases.md#a-signature-from-maven-central),
+  [supply chain](supply-chain.md#what-does-not-exist)).
 - FIPS validation. Built from source, the library uses whatever OpenSSL
   the system has; with OpenSSL's FIPS provider it has not been tested. The
   OpenSSL built into the macOS and Windows libraries and the wheels of a

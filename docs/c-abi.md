@@ -23,7 +23,7 @@ kmip_response_free(&response);                      /* frees what its fields poi
 | **Operations** | Every client-to-server operation of those versions is a function ([the list](c/operations.md)); the five server-to-client ones are answered ([guide](c/server-requests.md)). |
 | **On the wire** | TTLV, JSON or XML; straight over TLS (port 5696) or as HTTPS requests. TLS 1.2 and 1.3, by OpenSSL. |
 | **Shape** | A function per operation, a request structure in and a response structure out, a status back. Blocking; a pool for threads; an asynchronous pool that calls a function of yours with each answer. |
-| **Your program needs** | A C99 compiler for the header (the examples are C11), or C++11. The library, built from this repository, and the system's OpenSSL 3 (`libssl`, `libcrypto`) at run time. No Rust. |
+| **Your program needs** | A C99 compiler for the header (the examples are C11), or C++11. The library, built from this repository, and the system's OpenSSL 3 (`libssl`, `libcrypto`) at run time; the macOS and Windows archives of a release have OpenSSL built in ([which OpenSSL](releases.md#openssl-in-the-prebuilt-libraries)). No Rust. |
 | **Building the library needs** | Rust 1.94 or later, OpenSSL 3.0 or later with its headers, a C compiler ([building](c/building.md#what-you-need)). |
 | **Systems** | Linux, macOS and Windows: CI builds the library and the examples on the three; the C tests run on Linux and macOS ([where it is tested](platforms.md#where-it-is-tested)). |
 | **Is not** | A KMIP server or proxy, a key store, or a cryptography library: it computes nothing itself; the server does. There is no C++ wrapper: C++ includes the C header. |

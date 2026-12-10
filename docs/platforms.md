@@ -15,7 +15,7 @@ language ([releases](releases.md)):
 | | Needed | Why |
 |---|---|---|
 | Rust toolchain | 1.94 or later (the stable channel) | The library is Rust. The oldest version is checked on every change (`msrv` in `ci.yml`). |
-| OpenSSL | 3.0 or later, with its headers and, on Linux and macOS, `pkg-config` | TLS. The library links to the system's OpenSSL. The feature `vendored-openssl` of `kmipkit-ffi` builds OpenSSL into it instead, which needs `perl` rather than OpenSSL's headers ([C building](c/building.md)). |
+| OpenSSL | 3.0 or later, with its headers and, on Linux and macOS, `pkg-config` | TLS. Built from source, the library links to the system's OpenSSL. The feature `vendored-openssl` of `kmipkit-ffi` builds OpenSSL into it instead, which needs `perl` rather than OpenSSL's headers ([C building](c/building.md)); the macOS and Windows archives of a release, and every Python wheel, are built that way ([which OpenSSL each file has](releases.md#openssl-in-the-prebuilt-libraries)). |
 | A C compiler | `cc`, `clang` or MSVC | The build of the `openssl-sys` crate needs one. |
 
 On Debian and Ubuntu those are the packages `build-essential`, `pkg-config`
@@ -55,10 +55,13 @@ and Windows on x86-64.
 
 | What | Linux | macOS | Windows | Workflow |
 |---|:---:|:---:|:---:|---|
-| The Rust library: tests, with and without every feature | yes | yes | yes | `ci.yml` |
-| Build with the oldest Rust supported (1.94) | yes | | | `ci.yml` |
+| The tests of the Rust workspace (`cargo test --workspace`), with the asynchronous client: the default feature of `kmipkit-ffi`, `async`, turns on the feature `tokio` of `kmipkit` for every crate of the workspace | yes | yes | yes | `ci.yml` |
+| The tests of the Rust library without the asynchronous client (`cargo test -p kmipkit`) | yes | yes | yes | `ci.yml` |
+| Clippy, warnings as errors: the workspace, the library without the asynchronous client, the C library without its asynchronous pool | yes | | | `ci.yml` |
+| Build with the oldest Rust supported (1.94): the workspace, and the library without the asynchronous client | yes | | | `ci.yml` |
 | The C library and its examples built as a C program would | make, CMake | make, CMake | CMake | `ci.yml` |
 | The C test program, with the address and undefined-behaviour sanitizers | yes | yes | | `ci.yml` (part of the Rust tests; Unix only) |
+| The C library without its asynchronous pool: its tests, the C program included, and a program built against it | yes | | | `ci.yml` |
 | The C library installed with `make install` and found with pkg-config | yes | yes | | `ci.yml` |
 | Java 22 and Java 25 | yes | yes | yes | `java.yml` |
 | Python 3.10 and Python 3.15 | yes | yes | yes | `python.yml` |
@@ -76,18 +79,27 @@ Said so that nobody has to find out:
 
 - **Other processors and systems.** No test job runs on Linux arm64, on
   32-bit systems, on musl (Alpine), on the BSDs, on Android or on iOS.
-  Nothing in the code is known to prevent them; nothing proves them
-  either. (For a release, the release workflow builds the C library for
-  Linux arm64 and macOS x86-64 and runs a small C program with it; the
-  tests do not run there.)
+  For Rust, C and Python, nothing in the code is known to prevent them;
+  nothing proves them either. (For a release, the release workflow builds
+  the C library for Linux arm64 and macOS x86-64 and runs a small C
+  program with it; the tests do not run there.)
+- **32-bit systems.** What is known: the Java binding refuses to load on
+  a 32-bit JVM (it checks that `size_t` has 8 bytes;
+  [Java install](java/install.md)). The Go binding is documented for
+  64-bit systems only ([go.md](go.md)), though no build constraint refuses
+  another. Rust, C and Python have no such check, and have never been
+  built or run on a 32-bit system.
 - **Other TLS libraries.** LibreSSL, BoringSSL and AWS-LC are not tested.
   Neither is OpenSSL 1.1.1 or older, nor OpenSSL's FIPS provider.
-- **OpenSSL built into the library.** The tests without features link the
-  system's. With every feature (`cargo test --workspace --all-features`
-  in `ci.yml`), `vendored-openssl` is on and the Rust and C tests run with
-  the OpenSSL of `Cargo.lock` built in, on the three systems; the Java,
-  Python and Go tests use the system's. The release workflow uses it for
-  macOS, Windows and the wheels, and checks that the result loads.
+- **OpenSSL built into the library.** No job of CI builds or tests with
+  the feature `vendored-openssl`: every test, in every language, links the
+  system's OpenSSL. Only the release workflow builds with it (the macOS
+  and Windows archives and every wheel), and it only checks that the
+  result loads: a small C program built against each archive and run
+  (on Windows, the DLL loaded and asked its ABI; the macOS x86-64 program
+  runs only where the runner has Rosetta), and the Linux x86-64 wheel
+  installed and imported
+  ([releases](releases.md#what-a-release-contains)).
 - **Real KMIP servers in CI.** The jobs run against the server of the
   tests. One real server has been tested, by hand:
   [Cosmian KMS 5.30.0](interop/README.md).

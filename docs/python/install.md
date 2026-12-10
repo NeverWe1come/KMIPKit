@@ -26,7 +26,7 @@ platforms.
 |---|---|---|
 | Python | 3.10 or later | The package. It has no dependency outside the standard library. |
 | Rust | 1.94 or later | Building the native library, once. Not at run time. |
-| OpenSSL | 3.0 or later, with its headers (and `pkg-config` on Linux and macOS) | Building the library, which links to the system's OpenSSL; at run time, its shared libraries (`libssl`, `libcrypto`). |
+| OpenSSL | 3.0 or later, with its headers (and `pkg-config` on Linux and macOS) | Building the library, which links to the system's OpenSSL; at run time, its shared libraries (`libssl`, `libcrypto`). A wheel needs neither: its library has OpenSSL built in ([wheels](#installing-a-wheel-file-you-have)). |
 | A C compiler | `cc`, `clang` or MSVC | The build of the `openssl-sys` crate. |
 
 On Debian and Ubuntu that is
@@ -230,11 +230,19 @@ every change and every week:
 |---|---|---|---|
 | `checks` | Linux | 3.10 | `cargo xtask python --check` (the generated modules are up to date); `ruff check`, `ruff format --check` and `mypy --strict` over the package, its tests and examples, and over the battery. |
 | `test` | Linux, macOS, Windows | 3.10 and 3.15 | The library built with cargo (on Windows, against the runner's OpenSSL, with its DLLs copied next to it); the package installed editable with `uv`; `pytest`: every test of the package, against the test servers. |
+
+pytest, ruff and mypy, and what they need, are the versions of
+`requirements-dev.txt` (one in `bindings/python`, one in
+`verifications/python`), installed with `uv pip install --require-hashes
+-r requirements-dev.txt`: each file checked against its SHA-256. The
+command that made it is at its top; Dependabot proposes its updates.
 | `verifier` | Linux | 3.10 | The battery of [`verifications/python`](../../verifications/python/README.md) installed, its command line read, and its failure without a server checked. |
 
-For a release, the release workflow also checks the Linux wheels' tags
-with `auditwheel`, and installs the x86-64 one in a fresh virtual
-environment and imports it.
+For a release, the release workflow also reads each Linux wheel with
+`auditwheel` and stops unless the wheel is consistent with its
+`manylinux_2_34` tag: no glibc symbol newer than 2.34, and no shared
+library that manylinux does not allow (as `libssl`). It installs the
+x86-64 one in a fresh virtual environment and imports it.
 
 The runners are GitHub's `ubuntu-latest` (x86-64), `macos-latest` (arm64)
 and `windows-latest` (x86-64). What is not tested (other processors, musl,

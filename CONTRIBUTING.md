@@ -59,7 +59,7 @@ real KMIP server ([testing](docs/testing.md)).
 | Rust | `cargo build --workspace --locked` | `cargo test --workspace --locked`; with the asynchronous client, `--features kmipkit/tokio` | [testing](docs/testing.md) |
 | C | `cargo build -p kmipkit-ffi --locked`; the examples, `make -C crates/kmipkit-ffi/examples` | `cargo test -p kmipkit-ffi` (Unix; compiles and runs the C test program under the sanitizers) | [C building](docs/c/building.md), [testing](docs/testing.md#the-c-abi) |
 | Java | `mvn -f bindings/java/pom.xml install -DskipTests` | `mvn -f bindings/java/pom.xml install` | [Java internals](docs/java/internals.md) |
-| Python | `cd bindings/python && uv venv && uv pip install -e . pytest ruff mypy` | `.venv/bin/pytest -q`; `.venv/bin/ruff check .`, `.venv/bin/mypy` | [Python internals](docs/python/internals.md) |
+| Python | `cd bindings/python && uv venv && uv pip install -r requirements-dev.txt -e .` (pytest, ruff and mypy at the versions CI uses) | `.venv/bin/pytest -q`; `.venv/bin/ruff check .`, `.venv/bin/mypy` | [Python internals](docs/python/internals.md) |
 | Go | `make -C bindings/go` | `make -C bindings/go test` | [Go internals](docs/go/internals.md) |
 
 ## The specification is the source of truth
@@ -143,6 +143,8 @@ Run these before committing; CI runs the same commands.
 ```bash
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy -p kmipkit --all-targets -- -D warnings          # without the asynchronous client
+cargo clippy -p kmipkit-ffi --all-targets --no-default-features -- -D warnings
 cargo test --workspace
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
 cargo xtask check
@@ -161,8 +163,11 @@ cargo xtask python --check
 cargo xtask go --check
 ```
 
-CI also runs the tests on macOS and Windows, with every feature, and with
-the oldest Rust supported; checks the dependencies against `deny.toml`
+CI also runs the tests on macOS and Windows; the tests of the library
+without its asynchronous client (`cargo test -p kmipkit`) and, on Linux,
+of the C library without its asynchronous pool (`cargo test -p
+kmipkit-ffi --no-default-features`); builds with the oldest Rust
+supported; checks the dependencies against `deny.toml`
 (`cargo deny check`, if you have
 [cargo-deny](https://github.com/EmbarkStudios/cargo-deny)); and runs the
 fuzzers. See [`docs/testing.md`](docs/testing.md#continuous-integration).

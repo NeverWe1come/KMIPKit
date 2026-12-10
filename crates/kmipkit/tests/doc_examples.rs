@@ -1956,8 +1956,16 @@ mod docs_rust_1 {
         let mut client: Client = todo!();
         let key: kmipkit::protocol::Identifier = todo!();
         let data: Vec<u8> = todo!();
+        use kmipkit::spec::CryptographicUsageMask;
+
         let mut client = Client::builder("kms.example.com").tls(tls).connect()?;
-        let key = client.create_aes_key(256).name("backups").send()?.unique_identifier;
+        let key = client
+            .create_aes_key(256)
+            .name("backups")
+            .usage(CryptographicUsageMask::ENCRYPT | CryptographicUsageMask::DECRYPT)
+            .send()?
+            .unique_identifier;
+        client.activate(&key).send()?; // a new key is Pre-Active: it encrypts nothing yet
         let encrypted = client.encrypt(&key, b"the data").send()?;
         Ok(())
     }

@@ -46,15 +46,19 @@ reading; nothing is a plan.
   library with their language's own mechanism. No logic is written twice
   ([diagram](adoption.md#one-core-under-every-language),
   [architecture](../architecture.md)).
-- **What it brings in.** OpenSSL, from the system, for TLS. In Rust, 14
-  linked crates (20 with the optional asynchronous client). In Java,
-  Python and Go: one native library and no package
+- **What it brings in.** OpenSSL for TLS: the system's, when built from
+  source; built into the library in the macOS and Windows archives of a
+  release and in every Python wheel
+  ([which and why](../releases.md#openssl-in-the-prebuilt-libraries)). In
+  Rust, 14 linked crates (20 with the optional asynchronous client). In
+  Java, Python and Go: one native library and no package
   ([the tree, justified](supply-chain.md#the-dependency-tree)).
 - **What it does not bring.** No HTTP library, no logging or
   serialization framework, no async runtime unless asked for.
-- **Duplication.** It uses the OpenSSL you already have. In a product
-  that is rustls-only it adds OpenSSL, by a recorded decision
-  ([0008](../decisions/0008-tls-with-openssl.md)).
+- **Duplication.** Built from source, it uses the OpenSSL you already
+  have; the prebuilt macOS and Windows libraries and the wheels carry a
+  copy of their own. In a product that is rustls-only it adds OpenSSL, by
+  a recorded decision ([0008](../decisions/0008-tls-with-openssl.md)).
 - **Platforms.** Tested on Linux, macOS and Windows on every change;
   Rust 1.94+, Java 22+, Python 3.10+, Go 1.24+
   ([platforms](../platforms.md)).
@@ -79,8 +83,10 @@ reading; nothing is a plan.
   it; never in traces or `Debug` output; the limits are listed
   ([secrets.md](../secrets.md)).
 - **Supply chain.** crates.io only, lock file committed, `--locked`
-  builds, cargo-deny daily against RustSec, actions pinned by commit, no
-  secrets in workflows, CodeQL and zizmor
+  builds, cargo-deny daily against RustSec, Dependabot weekly, actions
+  pinned by commit, CodeQL and zizmor. No secret in any workflow that
+  checks a change; the release workflow's registry jobs have five, in
+  GitHub environments that need the maintainer's approval
   ([policy](supply-chain.md#the-policy-and-who-enforces-it),
   [CI](security.md#what-ci-checks)).
 - **Verifying a build.** No release has been made yet, so there are no
@@ -153,7 +159,6 @@ the current state is described.
 | Benchmarks | None published. |
 | A `NOTICE` file, copyright headers, a contributor licence agreement | None; contributions are signed off under the DCO instead. [Licensing](licensing.md#the-licence-of-kmipkit) |
 | An export classification | None obtained. [Licensing](licensing.md#cryptography-for-an-export-or-compliance-review) |
-| Automated dependency updates | None; advisories are checked daily. [Supply chain](supply-chain.md#what-does-not-exist) |
 | Static analysis of the Java, Python, Go and C code | CodeQL covers Rust and the workflows only. [Security](security.md#what-ci-checks) |
 | Hosted API documentation | None; `cargo doc` builds it from a clone. |
 

@@ -55,7 +55,7 @@ response, and resolves the future with `loop.call_soon_threadsafe`
 
 ```bash
 cd bindings/python
-uv venv && uv pip install -e . pytest ruff mypy
+uv venv && uv pip install -r requirements-dev.txt -e .
 .venv/bin/pytest -q          # builds the library and kmipkit-test-server with cargo if needed
 .venv/bin/ruff check . && .venv/bin/ruff format --check . && .venv/bin/mypy
 ```

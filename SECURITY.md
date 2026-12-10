@@ -34,7 +34,7 @@ pull request, until its release is out.
 
 ## What counts
 
-In scope, in the code of this repository:
+In scope, in the code of this repository and in the files a release ships:
 
 - anything a KMIP server, or anyone on the network, can send that makes
   the library crash, hang, read or write memory it should not, or
@@ -48,14 +48,22 @@ In scope, in the code of this repository:
 - memory errors in the C ABI or in a binding, for a caller that keeps the
   rules of the header;
 - anything in the build, the generated code or the workflows that would
-  let someone else change what is built.
+  let someone else change what is built;
+- a known vulnerability of OpenSSL in a file a release ships with OpenSSL
+  built in: the macOS and Windows archives of the C library and every
+  Python wheel. There the OpenSSL is the project's to update, with a new
+  release of each package that carries it
+  ([OpenSSL in the prebuilt libraries](docs/releases.md#openssl-in-the-prebuilt-libraries),
+  [what is supported](docs/releases.md#what-is-supported)).
 
 Not vulnerabilities of this project, though worth knowing:
 
 - what a particular KMIP server does wrong: report it to its vendor (the
   differences this project has found are in
   [docs/interop/](docs/interop/README.md));
-- vulnerabilities in OpenSSL, which the library uses from the system;
+- vulnerabilities in OpenSSL where the library uses the system's: built
+  from source, and the Linux archives of a release. The system's updates
+  fix them;
 - the effects of options that say what they do: `insecure_skip_verification`,
   `insecure_accept_anyone`;
 - the limits already listed under "What is not erased" in

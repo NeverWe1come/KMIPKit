@@ -6,8 +6,9 @@ hang or contradict itself. A library that other languages call through C
 must never panic on what it reads: there, a panic ends the caller's
 process.
 
-They run in CI on every change, a minute each, and every night, ten minutes
-each ([`fuzz.yml`](../.github/workflows/fuzz.yml)). What they cover of the
+They run in CI on every push and pull request, twenty seconds each, and
+every night, ten minutes each, starting from the corpus the last nightly
+run kept ([`fuzz.yml`](../.github/workflows/fuzz.yml)). What they cover of the
 library's attack surface, and what they do not, is in
 [docs/evaluating/security.md](../docs/evaluating/security.md#how-it-is-fuzzed).
 
@@ -49,8 +50,12 @@ cargo test -p kmipkit --test fuzz_seeds -- --ignored
 Then, from `fuzz/`, one fuzzer for as long as wanted:
 
 ```bash
-cargo +nightly fuzz run payloads -- -max_total_time=600 -max_len=8192
+cargo +nightly fuzz run payloads -- -max_total_time=600 -max_len=16384
 ```
+
+`-max_len=16384` is what CI gives: twice the longest HTTP line the library
+reads (`MAX_LINE`, 8 KiB), so that `http` and `stream` can try a line one
+byte too long.
 
 ## When one fails
 

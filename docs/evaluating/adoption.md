@@ -42,10 +42,11 @@ evidence, not a certificate.
   ([0008](../decisions/0008-tls-with-openssl.md)): the cipher suites the
   KMIP profiles require are not in rustls. A build with another TLS
   library does not exist.
-- **You need a FIPS-validated client stack with papers.** The library
-  uses the OpenSSL of the system and has not been tested with its FIPS
-  provider. The prebuilt macOS and Windows libraries and the Python wheels
-  of a release carry their own OpenSSL, with no FIPS provider
+- **You need a FIPS-validated client stack with papers.** Built from
+  source, the library uses the OpenSSL of the system, and has not been
+  tested with its FIPS provider. The prebuilt macOS and Windows libraries
+  and the Python wheels of a release carry their own OpenSSL, with no FIPS
+  provider
   ([releases](../releases.md#openssl-in-the-prebuilt-libraries)).
 - **Your key manager is not a KMIP server.** The key services of the large
   cloud providers have their own protocols and SDKs. KMIP is for servers
@@ -69,8 +70,11 @@ departs from it; and you can build from source.
 
 It replaces a KMIP client, not a TLS stack or a cryptographic library:
 
-- If your product already links OpenSSL, KMIPKit uses that same OpenSSL;
-  it does not bring a second TLS implementation.
+- If your product already links OpenSSL, KMIPKit built from source uses
+  that same OpenSSL; it does not bring a second TLS implementation. The
+  macOS and Windows libraries and the Python wheels of a release carry
+  a copy of their own
+  ([releases](../releases.md#openssl-in-the-prebuilt-libraries)).
 - If your product is rustls-only, KMIPKit adds OpenSSL to it. That is the
   cost of the decision above.
 - It brings no HTTP client, no async runtime unless you ask for one
@@ -88,7 +92,7 @@ flowchart TD
     P["Python (ctypes)"] --> F
     G["Go (cgo)"] --> F
     F["kmipkit_c: the C ABI<br/>no behaviour of its own"] --> K
-    K["kmipkit: the Rust library"] --> O["OpenSSL (the system's)"]
+    K["kmipkit: the Rust library"] --> O["OpenSSL: the system's,<br/>or built into kmipkit_c"]
     O --> S[("KMIP server")]
 ```
 

@@ -14,8 +14,8 @@ the time of writing.
 | What does each binding add? | Nothing beyond its language's standard library. |
 | What native code? | Built from source, and in the Linux archives of a release: the system's OpenSSL (`libssl`, `libcrypto`), linked dynamically. The macOS and Windows archives of a release and the Python wheels carry OpenSSL built in ([why](../releases.md#openssl-in-the-prebuilt-libraries)). |
 | Where do dependencies come from? | crates.io only. A git or other registry source fails the build of the policy. |
-| Are versions pinned? | `Cargo.lock` is committed and CI builds with `--locked`. |
-| Who watches for vulnerabilities in them? | `cargo-deny`, on every change and every day, against the RustSec advisory database. |
+| Are versions pinned? | `Cargo.lock` is committed and CI builds with `--locked`. The Python package's build backend and test tools are pinned with their SHA-256, and the release workflow builds with a Rust of a fixed version ([below](#the-policy-and-who-enforces-it)). |
+| Who watches for vulnerabilities in them? | `cargo-deny`, on every change and every day, against the RustSec advisory database. Dependabot proposes updates every week ([below](#automated-updates)). |
 | Are there prebuilt binaries? | Not yet. The release workflow builds them, with `SHA256SUMS`, an SBOM and a build provenance attestation of each file, but no release has been made: today you build from source ([releases](../releases.md)). |
 
 ## The dependency tree
@@ -48,7 +48,7 @@ kmipkit v0.1.0
 ├── serde_json v1.0.157
 │   ├── itoa v1.0.19
 │   ├── memchr v2.8.4
-│   ├── serde_core v1.0.229
+│   ├── serde_core v1.0.230
 │   └── zmij v1.0.23
 └── zeroize v1.9.2
 ```
@@ -57,7 +57,7 @@ kmipkit v0.1.0
 
 | Crate | What KMIPKit uses it for | Why this one | What it brings |
 |---|---|---|---|
-| [`openssl`](https://crates.io/crates/openssl) | TLS; reading certificates, keys and PKCS#12 archives; comparing secrets in constant time. | The KMIP profiles require TLS 1.2 cipher suites that rustls does not implement ([decision 0008](../decisions/0008-tls-with-openssl.md)). It is the Rust interface to the system's OpenSSL. | `openssl-sys` (the C declarations), `bitflags`, `cfg-if`, `foreign-types`, `foreign-types-shared`, `libc`; and `openssl-macros`, a procedural macro, with `proc-macro2`, `quote`, `syn` and `unicode-ident`. |
+| [`openssl`](https://crates.io/crates/openssl) | TLS; reading certificates, keys and PKCS#12 archives; comparing secrets in constant time. | The KMIP profiles require TLS 1.2 cipher suites that rustls does not implement ([decision 0008](../decisions/0008-tls-with-openssl.md)). It is the Rust interface to OpenSSL: the system's, or one built into the library ([native code](#native-code)). | `openssl-sys` (the C declarations), `bitflags`, `cfg-if`, `foreign-types`, `foreign-types-shared`, `libc`; and `openssl-macros`, a procedural macro, with `proc-macro2`, `quote`, `syn` and `unicode-ident`. |
 | [`roxmltree`](https://crates.io/crates/roxmltree) | Reading the XML encoding. | Read-only, small, and it refuses DTDs and never fetches external entities. XML is written by KMIPKit's own code. | `memchr` |
 | [`serde_json`](https://crates.io/crates/serde_json) | Reading the JSON encoding. | The JSON parser most Rust programs already have. JSON is written by KMIPKit's own code. | `itoa`, `memchr`, `serde_core`, `zmij` |
 | [`zeroize`](https://crates.io/crates/zeroize) | Overwriting keys, passwords and plaintext in memory before it is freed ([secrets.md](../secrets.md)). | Small, and what RustCrypto and rustls use ([decision 0011](../decisions/0011-erase-secrets-with-zeroize.md)). | Nothing. |
@@ -111,9 +111,21 @@ Built without its `async` feature
 (`cargo build -p kmipkit-ffi --no-default-features`) it is the 19 of the
 first tree.
 
+Built with its feature `vendored-openssl`, as the macOS and Windows
+archives of a release and every Python wheel are
+([why](../releases.md#openssl-in-the-prebuilt-libraries)), one more crate
+comes in: `openssl-src` (300.6.1+3.6.3 in `Cargo.lock`), which carries the
+source of OpenSSL 3.6.3. Its code runs only at build time, but what it
+compiles, OpenSSL, is linked into the library: in those files OpenSSL is
+part of what KMIPKit ships.
+
+```bash
+cargo tree -p kmipkit-ffi -e normal,build --locked --features vendored-openssl
+```
+
 ### What is in `Cargo.lock` and not in the library
 
-`Cargo.lock` lists 74 packages: the 5 of this workspace and 69 from
+`Cargo.lock` lists 75 packages: the 5 of this workspace and 70 from
 crates.io. More than the trees above, because it also holds:
 
 - **the repository's tooling**, `crates/xtask`: `zip`, `sha2` and what they
@@ -121,10 +133,13 @@ crates.io. More than the trees above, because it also holds:
   committed, so building the library never runs it, and the library has no
   build script of its own;
 - **what only tests use**: `tokio`'s runtime and macros;
-- **what only other systems use**: `windows-sys`, `wasi`.
+- **what only other systems use**: `windows-sys`, `wasi`;
+- **what only the build with OpenSSL inside uses**: `openssl-src`
+  ([above](#the-native-library-of-c-java-python-and-go)).
 
-None of these is a dependency of a program that uses KMIPKit. The fuzzers
-are a separate project with their own `fuzz/Cargo.lock`.
+None of these but `openssl-src` is a dependency of a program that uses
+KMIPKit, and that one only through a library built with OpenSSL inside.
+The fuzzers are a separate project with their own `fuzz/Cargo.lock`.
 
 ## What each binding adds
 
@@ -135,22 +150,25 @@ and each manifest shows it:
 | Binding | Calls C with | Run-time dependencies | Where to look | Only to build or test |
 |---|---|---|---|---|
 | Java | `java.lang.foreign` (Java 22), no JNI | None | [`bindings/java/pom.xml`](../../bindings/java/pom.xml): one `<dependency>`, JUnit, with scope `test` | Maven and its standard plugins; JUnit |
-| Python | `ctypes` | None | [`bindings/python/pyproject.toml`](../../bindings/python/pyproject.toml): `dependencies = []` | `hatchling` to build a wheel; `pytest`, `ruff`, `mypy` |
+| Python | `ctypes` | None | [`bindings/python/pyproject.toml`](../../bindings/python/pyproject.toml): `dependencies = []` | `hatchling` to build a wheel; `pytest`, `ruff`, `mypy`: exact versions with their SHA-256 in [`requirements-build.txt`](../../bindings/python/requirements-build.txt) and [`requirements-dev.txt`](../../bindings/python/requirements-dev.txt) |
 | Go | cgo | None | [`bindings/go/go.mod`](../../bindings/go/go.mod): no `require`, and no `go.sum` | A C compiler, as all cgo needs |
 
 For Go, `go list -m all` in `bindings/go` prints one line, the module
 itself.
 
 What every binding does need is the native library, `kmipkit_c`, at run
-time, and through it the system's OpenSSL. That is one shared library you
-build ([below](#building-from-source-and-checking-what-you-built)), not a
-download.
+time. Built from source
+([below](#building-from-source-and-checking-what-you-built)), it links
+the system's OpenSSL. The C archives of a release for macOS and Windows,
+and every Python wheel, carry OpenSSL built into it instead
+([releases](../releases.md#openssl-in-the-prebuilt-libraries)).
 
 ## Native code
 
 | | |
 |---|---|
-| OpenSSL | Linked dynamically: `ldd target/debug/libkmipkit_c.so` shows `libssl.so.3` and `libcrypto.so.3` of the system. Its patches are your system's, not KMIPKit's to ship. The `vendored` option of the `openssl` crate, which compiles a copy, is not used. |
+| OpenSSL, built from source and in the Linux archives of a release | Linked dynamically: `ldd target/debug/libkmipkit_c.so` shows `libssl.so.3` and `libcrypto.so.3` of the system. Its patches are your system's, not KMIPKit's to ship. |
+| OpenSSL, in the macOS and Windows archives of a release and in every Python wheel | Built into the library: the feature `vendored-openssl` of `kmipkit-ffi` turns on the `vendored` option of the `openssl` crate, which compiles the OpenSSL of `openssl-src` (3.6.3 in `Cargo.lock`). Its patches are KMIPKit's to ship, as a new release ([what is supported](../releases.md#what-is-supported)); the SBOM of those files is the `-vendored-openssl` one. |
 | C in this repository | No C is compiled into the library. The C here is examples, tests and the verification program; the Go binding has about a hundred lines of C glue that cgo compiles (`bindings/go/shim.c`). |
 | The headers | `crates/kmipkit-ffi/include/*.h` are generated from the Rust source, and CI fails if they are not what it generates (`cargo xtask ffi --check`). |
 
@@ -174,8 +192,41 @@ cargo-deny installed, `cargo deny check` runs the same locally.
 
 The workflows themselves follow rules too: every action is named by its
 commit, not by a tag that can move; jobs have the least permissions they
-need; no workflow uses a secret; cargo always runs with `--locked`
-([security](security.md#what-ci-checks)).
+need; cargo always runs with `--locked`
+([security](security.md#what-ci-checks)). No workflow that checks a change
+uses a secret. The release workflow uses five, all in its registry jobs,
+each kept in a GitHub environment that gives it only to a job of that
+environment, after the maintainer approves the job, and only on `main`,
+`release/*` and `hotfix/*`. That protection is a setting of each
+environment, not of a file
+([environments and secrets](../releases.md#environments-and-secrets)):
+
+| Environment | Secrets |
+|---|---|
+| `crates-io` | `CARGO_REGISTRY_TOKEN` (the first release only; then crates.io's trusted publishing) |
+| `maven-central` | `MAVEN_CENTRAL_USERNAME`, `MAVEN_CENTRAL_PASSWORD`, `MAVEN_GPG_PRIVATE_KEY`, `MAVEN_GPG_PASSPHRASE` |
+
+PyPI needs none: its job uses trusted publishing.
+
+What builds a release is pinned too: the Rust toolchain by its version
+(`RUST_TOOLCHAIN` in `release.yml`, not "stable"), uv by its version, and
+hatchling and what it needs by version and SHA-256
+(`requirements-build.txt`, checked with `--require-hashes`). The Python
+test tools are installed the same way, from `requirements-dev.txt`.
+
+### Automated updates
+
+[Dependabot](../../.github/dependabot.yml) proposes the updates, one pull
+request a week per ecosystem: the Rust workspace and the fuzzers (cargo),
+the actions of the workflows, Maven (the Java binding and its battery),
+pip (the Python binding's `requirements-*.txt` and `pyproject.toml`, and
+its battery's) and the Go module. A new version waits seven days before it
+is proposed. Each pull request runs every check of a change, and nothing
+merges it automatically. Dependabot's alerts and security updates, which
+come as soon as an advisory is published, are on in the repository's
+settings ([branching](../branching.md#what-github-enforces)). The Rust
+toolchain of the release workflow is not a dependency Dependabot sees: it
+is raised by hand.
 
 ## Building from source and checking what you built
 
@@ -230,12 +281,13 @@ copies the source of every crate of `Cargo.lock` into `vendor/`.
   files of the release, after the maintainer approves the job
   ([registries](../releases.md#registries)). The Go module is not tagged
   yet.
-- **Signatures of our own.** The provenance attestations are GitHub's. The
-  only key of the project is the release key that will sign the files on
-  Maven Central, as Central requires
+- **Signatures of our own, but for Maven Central.** The provenance
+  attestations are GitHub's. The only key of the project is the GPG
+  release key ([`docs/release-signing-key.asc`](../release-signing-key.asc)),
+  which signs the files published to Maven Central, as Central requires
   ([fingerprint and how to check](../releases.md#a-signature-from-maven-central));
-  nothing else is signed with it. Commits are not signed as a rule
-  (`git log --format=%G?` shows it).
+  nothing else is signed with it, and nothing has been yet. Commits are
+  not signed as a rule (`git log --format=%G?` shows it).
 - **Reproducible-build verification**, but for the crate and the jars. The registry
   jobs build the crate and the jars again from the tagged commit and stop
   if they differ from the release's (the crate: the same archive, or the
@@ -244,12 +296,11 @@ copies the source of every crate of `Cargo.lock` into `vendor/`.
   checked it for the C libraries or the wheels.
 - **Independent review of the dependencies.** No `cargo vet` or `cargo
   crev` audits; the check is cargo-deny's advisories and licences.
-- **Automated dependency updates.** No Dependabot or Renovate: the lock
-  file and the pinned actions are updated by hand. The daily cargo-deny
-  run says when an update is needed for security.
-- **A check of the bindings' build tools.** cargo-deny covers Rust.
-  Maven's plugins, `hatchling` and the test tools of each binding are
-  pinned or bounded in their manifests and not audited by a job.
+- **An advisory check of the bindings' build tools.** cargo-deny covers
+  Rust. Maven's plugins are pinned in the pom; `hatchling`, pytest, ruff
+  and mypy by version and SHA-256 in the `requirements-*.txt` files; Go
+  needs none. Dependabot proposes their updates, but no job checks them
+  against an advisory database.
 
 If your process needs an SBOM before a first release, generate it from
 the lock file with your own tool (for example CycloneDX's cargo plugin, the
