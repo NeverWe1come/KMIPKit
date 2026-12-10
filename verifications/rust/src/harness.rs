@@ -402,9 +402,13 @@ fn classify(step: &str, error: Error, encoding: bool) -> Outcome {
             step,
             error: format!("the request cannot be encoded: {error}"),
         },
+        // The detail says where in the answer, and what was found.
         error => Outcome::Library {
             step,
-            error: format!("the response cannot be read: {error}"),
+            error: match error.detail() {
+                Some(detail) => format!("the response cannot be read: {error} ({detail})"),
+                None => format!("the response cannot be read: {error}"),
+            },
         },
     }
 }
@@ -762,14 +766,15 @@ mod tests {
         assert_eq!(unreadable.kind(), ErrorKind::InvalidResponse);
         assert_eq!(
             classify("Get", unreadable, false).to_string(),
-            "library error at Get: the response cannot be read: the response is not valid KMIP \
-             JSON: ResponseMessage: x"
+            "library error at Get: the response cannot be read: KMIPKit: the server's \
+             answer is not KMIP in JSON: x (ResponseMessage: x)"
         );
         // A request XML cannot hold is one the library cannot write.
         let unwritten = Error::Transport(transport::Error::Encoding("U+0001".into()));
         assert_eq!(
             classify("Get", unwritten, false).to_string(),
-            "library error at Get: the request cannot be encoded: cannot write the message: U+0001"
+            "library error at Get: the request cannot be encoded: KMIPKit: the message cannot be \
+             written: U+0001"
         );
         let lost = Error::Transport(transport::Error::Io(
             std::io::ErrorKind::ConnectionReset.into(),

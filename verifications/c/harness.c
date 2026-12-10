@@ -308,7 +308,11 @@ static outcome classify(const char *step, kmip_status status, const kmip_error *
         /* Nothing was sent. */
         what = format_text("the request cannot be encoded: %s", message);
     } else {
-        what = format_text("the response cannot be read: %s", message);
+        /* The detail says where in the answer, and what was found. */
+        const char *detail = error != NULL ? kmip_error_detail(error) : NULL;
+        what = detail != NULL
+                   ? format_text("the response cannot be read: %s (%s)", message, detail)
+                   : format_text("the response cannot be read: %s", message);
     }
     outcome o = outcome_at(OUTCOME_LIBRARY, step, "library error", what);
     free(what);

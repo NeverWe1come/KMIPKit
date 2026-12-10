@@ -291,7 +291,9 @@ def _classify(step: str, error: KmipError) -> Outcome:
         # Nothing was sent.
         what = f"the request cannot be encoded: {message}"
     else:
-        what = f"the response cannot be read: {message}"
+        # The detail says where in the answer, and what was found.
+        where = f" ({error.detail})" if error.detail else ""
+        what = f"the response cannot be read: {message}{where}"
     return _at(Kind.LIBRARY, step, "library error", what)
 
 

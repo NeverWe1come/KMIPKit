@@ -134,7 +134,9 @@ public final class Outcome {
             // Nothing was sent.
             return library(step, "the request cannot be encoded: " + message);
         }
-        return library(step, "the response cannot be read: " + message);
+        // The detail says where in the answer, and what was found.
+        String where = error.detail() != null ? " (" + error.detail() + ")" : "";
+        return library(step, "the response cannot be read: " + message + where);
     }
 
     public Kind kind() {

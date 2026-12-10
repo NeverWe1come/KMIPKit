@@ -313,7 +313,11 @@ func classify(step string, err error) outcome {
 		// Nothing was sent.
 		what = "the request cannot be encoded: " + message
 	} else {
+		// The detail says where in the answer, and what was found.
 		what = "the response cannot be read: " + message
+		if detail := failed.Detail(); detail != "" {
+			what += " (" + detail + ")"
+		}
 	}
 	return outcomeAt(outcomeLibrary, step, "library error", what)
 }
