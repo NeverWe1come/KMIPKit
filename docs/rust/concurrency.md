@@ -58,7 +58,7 @@ block a thread while a request is in flight, `kmipkit::aio::Client`
 ([decision 0015](../decisions/0015-async-is-a-second-client.md)):
 
 ```toml
-kmipkit = { version = "0.1", features = ["tokio"] }
+kmipkit = { version = "0.2", features = ["tokio"] }
 ```
 
 (`cargo add kmipkit --features tokio` writes it; from Git or a clone the

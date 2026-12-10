@@ -18,6 +18,8 @@ its shared library: the notes of each release say which release of
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-10
+
 ### Added
 
 - Which profile a server needs: `Client.DetectProfile` asks it (*Query
@@ -351,5 +353,6 @@ OASIS publishes with KMIP and against one real server, Cosmian KMS 5.30.0.
   Cosmian's subject structure when it names Cosmian KMS. `common.Retire`
   and `key_lifecycle` use `client.Retire`.
 
-[Unreleased]: https://github.com/NeverWe1come/KMIPKit/compare/bindings/go/v0.1.0...HEAD
+[Unreleased]: https://github.com/NeverWe1come/KMIPKit/compare/bindings/go/v0.2.0...HEAD
+[0.2.0]: https://github.com/NeverWe1come/KMIPKit/releases/tag/bindings/go/v0.2.0
 [0.1.0]: https://github.com/NeverWe1come/KMIPKit/releases/tag/bindings/go/v0.1.0

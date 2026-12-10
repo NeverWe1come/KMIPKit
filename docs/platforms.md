@@ -48,10 +48,10 @@ The release workflow builds the C library, and the Python wheels that
 carry it, for Linux x86-64 and arm64 (glibc 2.34 or newer, OpenSSL 3: RHEL
 9, Debian 12, Ubuntu 22.04 and newer), macOS arm64 and x86-64 (11 or
 newer) and Windows x86-64. [releases.md](releases.md#what-a-release-contains)
-has the table and which OpenSSL each uses. The first release, 0.1.0,
-publishes them: the archives `kmipkit_c-0.1.0-<platform>.tar.gz` (`.zip`
-on Windows) on the GitHub release
-[`c-v0.1.0`](https://github.com/NeverWe1come/KMIPKit/releases/tag/c-v0.1.0),
+has the table and which OpenSSL each uses. Every release publishes them
+(the latest, 0.2.0): the archives `kmipkit_c-0.2.0-<platform>.tar.gz`
+(`.zip` on Windows) on the GitHub release
+[`c-v0.2.0`](https://github.com/NeverWe1come/KMIPKit/releases/tag/c-v0.2.0),
 and the wheels on [PyPI](https://pypi.org/project/kmipkit/).
 
 ## Where it is tested

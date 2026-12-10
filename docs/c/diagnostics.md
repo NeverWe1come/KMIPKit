@@ -340,7 +340,7 @@ of a newer KMIP).
 ## Which library is loaded
 
 `kmip_library_version()` is the version of the library the program runs
-with (`"0.1.0"`), and `kmip_abi_version()` the number of its binary
+with (`"0.2.0"`), and `kmip_abi_version()` the number of its binary
 interface (`1`). The header has no version of its own; it has the ABI it
 describes, `KMIP_ABI_VERSION`. A program that compares the two at start
 finds a library it cannot use before its first call

@@ -41,7 +41,7 @@ func encryptWithNewKey(ctx context.Context, options *kmipkit.Options, data []byt
 | **Systems** | 64-bit. The tests run on Linux x86-64 (also with `-race`), macOS arm64 and Windows x86-64, with Go 1.24 and the newest Go, on every change ([where it is tested](go/install.md#where-it-is-tested)). |
 | **Brings in** | No Go module: the package imports the standard library and nothing else. One native library, which, built from source, links to the system's OpenSSL; the C release's archives for macOS and Windows have OpenSSL built in ([which OpenSSL](releases.md#openssl-in-the-prebuilt-libraries)). |
 | **Is not** | Pure Go: `CGO_ENABLED=0` does not build it ([cgo, what it costs](go/install.md#what-cgo-costs)). A `crypto.Signer` or a `crypto/tls` key store: it computes nothing itself, the server does. A KMIP server. |
-| **State** | Version 0.1.0 (`kmipkit.ModuleVersion`), the first release: the tag `bindings/go/v0.1.0`, fetched by `go get` ([installing](go/install.md#installing)). Each release is a tag `bindings/go/vX.Y.Z`, with a [changelog](../bindings/go/CHANGELOG.md); a program needs a `kmipkit_c` of the ABI it was built for ([releases](releases.md)). Tested against one real server so far ([what was tested](interop.md)). See [stability](go/stability.md). |
+| **State** | Version 0.2.0 (`kmipkit.ModuleVersion`), the second release (after 0.1.0): the tag `bindings/go/v0.2.0`, fetched by `go get` ([installing](go/install.md#installing)). Each release is a tag `bindings/go/vX.Y.Z`, with a [changelog](../bindings/go/CHANGELOG.md); a program needs a `kmipkit_c` of the ABI it was built for ([releases](releases.md)). Tested against one real server so far ([what was tested](interop.md)). See [stability](go/stability.md). |
 | **License** | Apache-2.0. |
 
 Using it from another language: [Rust](rust.md), [C](c-abi.md),
@@ -51,16 +51,16 @@ Using it from another language: [Rust](rust.md), [C](c-abi.md),
 
 The Go package and the native library come separately: `go get` fetches the
 package, and the library comes from the archive of a release of the C
-library (`c-v0.1.0`). On Linux x86-64, with Go, a C compiler, pkg-config
+library (`c-v0.2.0`). On Linux x86-64, with Go, a C compiler, pkg-config
 and OpenSSL 3 installed:
 
 ```bash
-curl -LO https://github.com/NeverWe1come/KMIPKit/releases/download/c-v0.1.0/kmipkit_c-0.1.0-linux-x86_64.tar.gz
-tar -xzf kmipkit_c-0.1.0-linux-x86_64.tar.gz
-export PKG_CONFIG_PATH=$PWD/kmipkit_c-0.1.0-linux-x86_64/lib/pkgconfig
-export CGO_LDFLAGS="-Wl,-rpath,$PWD/kmipkit_c-0.1.0-linux-x86_64/lib"   # the program finds the library there
+curl -LO https://github.com/NeverWe1come/KMIPKit/releases/download/c-v0.2.0/kmipkit_c-0.2.0-linux-x86_64.tar.gz
+tar -xzf kmipkit_c-0.2.0-linux-x86_64.tar.gz
+export PKG_CONFIG_PATH=$PWD/kmipkit_c-0.2.0-linux-x86_64/lib/pkgconfig
+export CGO_LDFLAGS="-Wl,-rpath,$PWD/kmipkit_c-0.2.0-linux-x86_64/lib"   # the program finds the library there
 cd your-module
-go get github.com/NeverWe1come/KMIPKit/bindings/go@v0.1.0
+go get github.com/NeverWe1come/KMIPKit/bindings/go@v0.2.0
 ```
 
 The archives are for Linux (x86-64, arm64), macOS (arm64, x86-64) and

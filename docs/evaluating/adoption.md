@@ -32,9 +32,9 @@ evidence, not a certificate.
 
 ## When not to use it
 
-- **You need something mature and supported today.** The first release,
-  0.1.0, is the only one: no release history, an interface that may still
-  change while the version is 0.x, and one maintainer
+- **You need something mature and supported today.** There are two
+  releases, 0.1.0 and 0.2.0, both of 2026-12-10: next to no release
+  history, an interface that may still change while the version is 0.x, and one maintainer
   ([governance](governance.md), [releases](../releases.md)). If your policy needs a supplier, a
   contract or a stable branch, this is not it yet.
 - **Your server speaks only KMIP 1.x.**

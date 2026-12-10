@@ -7,7 +7,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "kmipkit"
-version = "0.1.0"
+version = "0.2.0"
 description = "A KMIP 2.0, 2.1 and 3.0 client: every operation, over TLS or HTTPS, in TTLV, JSON or XML (the KMIPKit C library through ctypes)."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -34,8 +34,8 @@ dependencies = []
 # changes the tag here and in README.md with the version.
 [project.urls]
 Repository = "https://github.com/NeverWe1come/KMIPKit"
-Documentation = "https://github.com/NeverWe1come/KMIPKit/blob/python-v0.1.0/docs/python.md"
-Changelog = "https://github.com/NeverWe1come/KMIPKit/blob/python-v0.1.0/bindings/python/CHANGELOG.md"
+Documentation = "https://github.com/NeverWe1come/KMIPKit/blob/python-v0.2.0/docs/python.md"
+Changelog = "https://github.com/NeverWe1come/KMIPKit/blob/python-v0.2.0/bindings/python/CHANGELOG.md"
 Issues = "https://github.com/NeverWe1come/KMIPKit/issues"
 
 # The tools of development, at their oldest versions that work. CI installs

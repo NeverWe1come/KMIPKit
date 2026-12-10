@@ -11,8 +11,8 @@ interface the package is built on has its own page,
 
 | | Today |
 |---|---|
-| Version | `0.1.0`: `kmipkit.__version__`, and `version` in `pyproject.toml` (`cargo xtask check` fails if they differ). The package's own: the native library has its own version (`kmipkit.library_version()`, `0.1.0` today) and its ABI (`kmipkit.abi_version()`, `1`). |
-| Releases | The first is 0.1.0, tagged `python-v0.1.0`. The release workflow builds each one: the sdist, and a wheel per platform with the library inside ([releases](../releases.md#what-a-release-contains)), and publishes them to PyPI, from where `pip install kmipkit` takes them ([install](install.md#from-pypi)). |
+| Version | `0.2.0`: `kmipkit.__version__`, and `version` in `pyproject.toml` (`cargo xtask check` fails if they differ). The package's own: the native library has its own version (`kmipkit.library_version()`, `0.2.0` today) and its ABI (`kmipkit.abi_version()`, `1`). |
+| Releases | 0.1.0, the first, then 0.2.0, tagged `python-v0.2.0`. The release workflow builds each one: the sdist, and a wheel per platform with the library inside ([releases](../releases.md#what-a-release-contains)), and publishes them to PyPI, from where `pip install kmipkit` takes them ([install](install.md#from-pypi)). |
 | Classifier | `Development Status :: 3 - Alpha`. |
 | Changelog | [`bindings/python/CHANGELOG.md`](../../bindings/python/CHANGELOG.md): a section per release, and what is not released yet under *Unreleased*. |
 | Compatibility promise | Semantic Versioning by compatibility. While the version is 0.x, a PATCH never breaks and a MINOR may, saying how in the changelog ([what a version number says](../releases.md#what-a-version-number-says)). Between two releases, the names, signatures and behaviour of `main` can change from one commit to the next. |
@@ -35,7 +35,7 @@ library is the release the package was generated against, or a newer one
 ([releases](../releases.md#the-abi-of-the-c-library)). A wheel of a
 release carries such a library inside it. With the sdist, or from a
 clone, **install the package and build the library from the same
-checkout** (for the sdist of 0.1.0, the tag `c-v0.1.0`), and rebuild both
+checkout** (for the sdist of 0.2.0, the tag `c-v0.2.0`), and rebuild both
 together. A library that claims
 the package's ABI and lays out a structure otherwise (built apart from a
 modified source, or loaded with the check turned off) loads and then
@@ -111,10 +111,19 @@ def advice(error: KmipError) -> str:
 
 ## Upgrading from one release to another
 
-0.1.0 is the first release: there is nothing yet to migrate from. From the
-next one on, its section of the
-[changelog](../../bindings/python/CHANGELOG.md) says what a MINOR changed
-or removed, and how to move.
+From 0.1.0 to 0.2.0 nothing was removed or renamed: a program written
+for 0.1.0 runs with 0.2.0 as it is. A wheel carries the library it
+needs; with the sdist, build the library 0.2.0 (`c-v0.2.0`) or newer, as
+the package refuses a library that lacks one of its functions, and the
+library 0.1.0 lacks the new ones. What changed in behaviour is under
+*Changed* and *Fixed* in the
+[changelog](../../bindings/python/CHANGELOG.md):
+`Options.exchange_timeout_ms` left at 0 is now 120 seconds, where it was
+no bound (a negative value still sets none); a host with a port fails at
+once with `ConfigurationError`; a `max_depth` above 128 is taken as 128;
+`repr` and `describe()` of an `Item` write a line break in a text
+escaped. From one release to the next, its section of the changelog says
+what a MINOR changed or removed, and how to move.
 
 1. Read the changelog of the package between the two versions.
 2. Install the new version (`pip install kmipkit==X.Y.Z`, or the new pin in

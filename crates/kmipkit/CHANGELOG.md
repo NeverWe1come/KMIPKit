@@ -14,6 +14,8 @@ then made by the release workflow ([docs/releases.md](../../docs/releases.md)).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-10
+
 ### Added
 
 - Which profile a server needs: `Client::detect_profile` (and
@@ -436,5 +438,6 @@ a MINOR release may change the interface
   *Vendor Attribute* by the vendor and name of an
   `AttributeReference::Vendor`.
 
-[Unreleased]: https://github.com/NeverWe1come/KMIPKit/compare/rust-v0.1.0...HEAD
+[Unreleased]: https://github.com/NeverWe1come/KMIPKit/compare/rust-v0.2.0...HEAD
+[0.2.0]: https://github.com/NeverWe1come/KMIPKit/releases/tag/rust-v0.2.0
 [0.1.0]: https://github.com/NeverWe1come/KMIPKit/releases/tag/rust-v0.1.0

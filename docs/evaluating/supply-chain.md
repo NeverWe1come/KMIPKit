@@ -18,7 +18,7 @@ below, a version this page names or its count of the packages of
 | Where do dependencies come from? | crates.io only. A git or other registry source fails the build of the policy. |
 | Are versions pinned? | `Cargo.lock` is committed and CI builds with `--locked`. The Python package's build backend and test tools are pinned with their SHA-256, and the release workflow builds with a Rust of a fixed version ([below](#the-policy-and-who-enforces-it)). |
 | Who watches for vulnerabilities in them? | `cargo-deny`, on every change and every day, against the RustSec advisory database. Dependabot proposes updates every week ([below](#automated-updates)). |
-| Are there prebuilt binaries? | Yes, from 0.1.0 on: the C library for five platforms on its GitHub release, and the Python wheels, which carry it. Each release has `SHA256SUMS`, an SBOM and a build provenance attestation of each file ([releases](../releases.md#what-a-release-contains)). Or you build from source ([below](#building-from-source-and-checking-what-you-built)). |
+| Are there prebuilt binaries? | Yes, from 0.1.0 on: the C library for five platforms on each of its GitHub releases, and the Python wheels, which carry it. Each release has `SHA256SUMS`, an SBOM and a build provenance attestation of each file ([releases](../releases.md#what-a-release-contains)). Or you build from source ([below](#building-from-source-and-checking-what-you-built)). |
 
 ## The dependency tree
 
@@ -27,7 +27,7 @@ cargo tree -p kmipkit -e normal --locked
 ```
 
 ```text
-kmipkit v0.1.0
+kmipkit v0.2.0
 ├── openssl v0.10.82
 │   ├── bitflags v2.13.2
 │   ├── cfg-if v1.0.5
@@ -306,7 +306,7 @@ git rev-parse HEAD
 ```
 
 Record that commit (or check out the tag of a release, such as
-`c-v0.1.0`): it is the version you reviewed. Then, with the
+`c-v0.2.0`): it is the version you reviewed. Then, with the
 dependencies exactly as locked:
 
 ```bash
@@ -316,7 +316,7 @@ cargo build --release --locked -p kmipkit-ffi
 leaves `libkmipkit_c.so` (or `.dylib`, or `kmipkit_c.dll`) and
 `libkmipkit_c.a` in `target/release/`. A Rust program needs no such step:
 it depends on the crate (from crates.io, whose `.crate` file is the one
-of the release `rust-v0.1.0`; or as a `git` dependency, the commit in its
+of the release `rust-v0.2.0`; or as a `git` dependency, the commit in its
 `Cargo.lock`; or on a clone by path), and cargo builds it with the
 program.
 
@@ -337,7 +337,8 @@ copies the source of every crate of `Cargo.lock` into `vendor/`.
 
 ## Known gaps
 
-- **A release history.** One release so far, 0.1.0 of each package. The
+- **A release history.** Two releases so far, 0.1.0 and 0.2.0 of each
+  package, made the same day. The
   release workflow ([`release.yml`](../../.github/workflows/release.yml))
   attaches to every release `SHA256SUMS`, a CycloneDX SBOM and a build
   provenance attestation of each file, signed by GitHub

@@ -266,7 +266,8 @@ request into `main` must pass the check of the branch model
 - An external audit, a penetration test or a bug bounty.
 - A history of handled vulnerabilities to judge the response by.
 - Published security advisories (none has been needed).
-- A release history. 0.1.0 is the first release; the release workflow
+- A release history. There are two releases, 0.1.0 and 0.2.0, of the
+  same day; the release workflow
   attaches checksums, an SBOM and a build provenance attestation to every
   file. The project has one signing key, a GPG key
   ([`docs/release-signing-key.asc`](../release-signing-key.asc)), and it

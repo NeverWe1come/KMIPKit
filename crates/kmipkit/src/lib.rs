@@ -35,7 +35,7 @@
 //! | On the wire | TTLV, JSON or XML, straight over TLS (port 5696) or as HTTPS requests. TLS is OpenSSL's. |
 //! | Clients | Blocking ([`Client`]) and, with the feature `tokio`, asynchronous (`kmipkit::aio`). |
 //! | It is not | A KMIP server or a proxy, nor a cryptography library: the server makes and uses the keys. |
-//! | State | Version 0.1.0, the first release; while it is 0.x, a MINOR release may change the interface. |
+//! | State | Version 0.2.0, the second release (after 0.1.0); while it is 0.x, a MINOR release may change the interface. |
 //!
 //! `cargo add kmipkit` (with `--features tokio` for the asynchronous
 //! client) adds it from crates.io
@@ -43,7 +43,7 @@
 //!
 //! ```toml
 //! [dependencies]
-//! kmipkit = "0.1"
+//! kmipkit = "0.2"
 //! ```
 //!
 //! # How every call is shaped

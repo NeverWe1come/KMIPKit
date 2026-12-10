@@ -202,7 +202,7 @@ dependencies = [
 
 [[package]]
 name = "kmipkit"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "openssl",
  "roxmltree",
@@ -215,7 +215,7 @@ dependencies = [
 
 [[package]]
 name = "kmipkit-ffi"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kmipkit",
  "openssl",
