@@ -67,7 +67,7 @@ needs no server: the request can be written in the KMIP version of the
 connection, uses nothing of a vendor that the declared product lacks, and
 fits in a message. Sending makes the same checks, so validating first is
 never required. It does not know what a particular server supports
-([what it checks and what it does not](../diagnostics.md#2-checking-and-seeing-a-request-before-sending-it)).
+([what it checks and what it does not](../diagnostics.md#checking-and-previewing-a-request)).
 
 `kmip_request_preview` gives the whole message as text, credentials
 included, without its secrets. The text is the caller's, to free with
@@ -219,7 +219,7 @@ connection or its profile, the attributes a typed response would put in
 as `kmip_send_with` does until the payload: JSON or XML that is not KMIP
 (`the response is not valid KMIP JSON: ...`) fails here too, and over TTLV
 (`encoding` left at 0) the same request may be read
-([diagnostics](../diagnostics.md#4-the-message-as-it-arrived)), or
+([diagnostics](../diagnostics.md#the-raw-message)), or
 `keep_unread_answer` keeps the answer in the error
 ([below](#an-answer-that-cannot-be-read-at-all)).
 
@@ -297,7 +297,7 @@ static kmip_status get_raw(const kmip_async_pool *pool, const kmip_get_request *
 
 ## An answer that cannot be read at all
 
-The [shared page](../diagnostics.md#5-an-answer-that-cannot-be-read) says what is kept, what is not, and why it is off by default.
+The [shared page](../diagnostics.md#an-answer-that-cannot-be-read) says what is kept, what is not, and why it is off by default.
 
 TTLV that is not valid, or JSON or XML that is not KMIP, gives no item: the
 trace has only the failure, and a raw send fails the same way. Tell the

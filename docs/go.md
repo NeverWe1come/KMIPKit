@@ -391,7 +391,7 @@ against any KMIP server.
 | Every setting, how Go spells it, its default | [go/settings.md](go/settings.md); when to change each: [configuration.md](configuration.md) |
 | What happens when a connection is lost; what is sent again; pools | [connections.md](connections.md) |
 | Every operation and its method, and its shortcut | [go/operations.md](go/operations.md), [go/shortcuts.md](go/shortcuts.md) |
-| Every kind of error, its cause and what to do | [go/errors.md](go/errors.md), [diagnostics.md](diagnostics.md#0-the-kind-of-error) |
+| Every kind of error, its cause and what to do | [go/errors.md](go/errors.md), [diagnostics.md](diagnostics.md#error-kinds) |
 | Closing, goroutines, cgo, callbacks, what blocks in C | [go/safety.md](go/safety.md), [go/concurrency.md](go/concurrency.md) |
 | Secrets in memory, in `fmt` and in JSON | [go/safety.md](go/safety.md#secrets), [secrets.md](secrets.md) |
 | KMIP versions: how one is chosen, what differs | [versioning.md](versioning.md) |

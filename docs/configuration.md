@@ -13,7 +13,7 @@ again, how many connections to keep) has a default meant to be reasonable
 for most programs, and a setting.
 
 They are set where the client is made, once. The settings of
-[how the library behaves with a server](#how-the-library-behaves-with-a-server)
+[server compatibility](#server-compatibility)
 can also be made by the server's profile, below the connection, and by one
 call or batch, above it ([profiles.md](profiles.md)); the others belong to
 the connection, which every call shares. An asynchronous client or pool
@@ -25,7 +25,7 @@ server also speaks, a connection that stays open and is opened again when
 lost, 30 seconds of patience, and one repetition of the requests that only
 read.
 
-## Where the server is, and who the client is
+## Server address and client identity
 
 | Setting | Default | What it decides | Change it when |
 |---|---|---|---|
@@ -43,11 +43,11 @@ How to use each is in each language's connecting page:
 [Rust](rust/connecting.md), [C](c/connecting.md), [Java](java/connecting.md),
 [Python](python/connecting.md), [Go](go/connecting.md).
 
-## Waiting
+## Timeouts
 
 | Setting | Default | What it decides | Change it when |
 |---|---|---|---|
-| `.timeout(Some(d))` / `None` | 30 seconds | How long to wait for each read and write on the connection: the TLS handshake, writing a request, each part of reading its response; and for the connection to open, unless `connect_timeout` is set. Each wait, not a whole call. `None` waits for ever. | An operation takes the server longer (creating a large RSA key), or the program must give up sooner. |
+| `.timeout(Some(d))` / `None` | 30 seconds | How long to wait for each read and write on the connection: the TLS handshake, writing a request, each part of reading its response; and for the connection to open, unless `connect_timeout` is set. Each wait, not a whole call. `None` waits forever. | An operation takes the server longer (creating a large RSA key), or the program must give up sooner. |
 | `.connect_timeout(Some(d))` / `None` | the timeout | How long to wait for the TCP connection to open, each address of the host (and, in the asynchronous client, for finding the addresses); then `timeout` applies. | To find out soon that a server is not there: usually a few seconds. |
 | `.exchange_timeout(Some(d))` / `None` | `None`: no bound on a whole exchange | How long one exchange may take in all: writing the request and reading the whole response. When it passes, the call fails with kind `Timeout`, the connection is closed, and `retry` decides as after any timeout. Opening the connection is not part of it. | A server could answer a few bytes at a time, each within `timeout`, and a call must still end in bounded time. |
 | `.pool_wait(Some(d))` / `None` | `None`: for as long as it takes | How long `pool.get()` waits when every connection is in use, before failing with `Error::PoolTimeout`. | A request should fail instead of queueing behind the others. |
@@ -57,7 +57,7 @@ transport used on its own; which one counts on a builder is in
 [Rust settings](rust/settings.md#tls-settings-and-the-builder)
 ([timeouts](connections.md#timeouts)).
 
-## Trying again
+## Retries
 
 | Setting | Default | What it decides | Change it when |
 |---|---|---|---|
@@ -92,12 +92,12 @@ it*: the library cannot know, so it does not assume it.
 | `.limits(limits)` (`Limits::default()` with `max_message_size` or `max_depth` changed) | 16 MiB, 64 levels | The largest and most deeply nested response read. | Responses are legitimately larger (a *Locate* of very many objects), or a tighter bound is wanted. |
 | `TlsConfig::minimum_version(TlsVersion::...)` | TLS 1.2 | The oldest TLS accepted. KMIP allows none older, so none is offered. | Only TLS 1.3 is allowed. |
 | `TlsConfig::cipher_list` / `cipher_suites` | OpenSSL's | The TLS 1.2 cipher suites and the TLS 1.3 ones. | A policy names the suites allowed. |
-| `TlsConfig::ca_file`, `server_name`, `insecure_skip_verification` | the system's authorities; the host; verify | How the server's certificate is verified. | See [the first table](#where-the-server-is-and-who-the-client-is). |
+| `TlsConfig::ca_file`, `server_name`, `insecure_skip_verification` | the system's authorities; the host; verify | How the server's certificate is verified. | See [the first table](#server-address-and-client-identity). |
 
 How a version is agreed and what differs between them is in
 [versioning.md](versioning.md).
 
-## How the library behaves with a server
+## Server compatibility
 
 Where KMIP servers differ, the default is what KMIP says
 ([interop.md](interop.md#standard-first-flexible-on-request)). What a known
@@ -136,12 +136,12 @@ object is what a server that mixed up two requests sends, and the program
 would go on with the wrong key; a server that follows KMIP never trips it
 ([decision 0029](decisions/0029-a-response-names-the-object-of-its-request.md)).
 
-## What it tells
+## Tracing and diagnostics
 
 | Setting | Default | What it decides | Change it when |
 |---|---|---|---|
-| `.trace(function)` | nothing | Who is told about every exchange, reconnection and retry ([diagnostics.md](diagnostics.md#3-a-trace-of-every-exchange)). | Finding out why something fails, or logging every exchange. |
-| `.keep_unread_answer(bytes)` | 0: nothing is kept | How many bytes of an answer that arrived whole and cannot be read (TTLV that is not valid, JSON or XML that is not KMIP) are kept in the error, for `Error::unread_answer` ([diagnostics.md](diagnostics.md#5-an-answer-that-cannot-be-read)). At most `UnreadAnswer::MAX`, 1 MiB; a longer answer is kept truncated, and says so. Also per call and per batch, before the connection; in `Settings`. No profile sets it. | Diagnosing a server whose answers are not read, and only then: the answer can hold secrets. |
+| `.trace(function)` | nothing | Who is told about every exchange, reconnection and retry ([diagnostics.md](diagnostics.md#tracing-every-exchange)). | Finding out why something fails, or logging every exchange. |
+| `.keep_unread_answer(bytes)` | 0: nothing is kept | How many bytes of an answer that arrived whole and cannot be read (TTLV that is not valid, JSON or XML that is not KMIP) are kept in the error, for `Error::unread_answer` ([diagnostics.md](diagnostics.md#an-answer-that-cannot-be-read)). At most `UnreadAnswer::MAX`, 1 MiB; a longer answer is kept truncated, and says so. Also per call and per batch, before the connection; in `Settings`. No profile sets it. | Diagnosing a server whose answers are not read, and only then: the answer can hold secrets. |
 
 `keep_unread_answer` is off by default because what it keeps is the
 server's message as it arrived, keys and passwords included, and nothing
@@ -161,7 +161,7 @@ variable: the examples read `KMIP_HOST` and its like, the library does not.
 OpenSSL reads its own (`SSL_CERT_FILE`, `SSL_CERT_DIR`) to find the system's
 authorities.
 
-## A program that listens
+## Listeners
 
 The settings of a listener (`ListenerConfig`), for a program that receives
 what a server sends, are in
@@ -236,5 +236,5 @@ be observed, and that each setting changes what it says, for both clients;
 `crates/kmipkit/tests/s2c.rs` does it for the listener (the 5 minutes of
 `accept_timeout`, a timeout that is accepted again, closing);
 `crates/kmipkit/tests/profiles.rs` checks what reaches the wire for each
-setting of [how the library behaves with a server](#how-the-library-behaves-with-a-server),
+setting of [server compatibility](#server-compatibility),
 for the connection and for a call, and which level wins.

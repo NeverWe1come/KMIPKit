@@ -172,7 +172,7 @@ its port on a line of its own, `unreadable <port>`, after the others. In
 JSON and XML the answer has a tag KMIP does not have (`NoSuchTag`) with the
 value `hunter2`; in TTLV, an item of a type TTLV does not have. The tests
 of `keep_unread_answer` in every language
-([diagnostics.md](diagnostics.md#5-an-answer-that-cannot-be-read)) send to
+([diagnostics.md](diagnostics.md#an-answer-that-cannot-be-read)) send to
 it, and check that `hunter2` is kept only when asked and is never in what
 an error prints. The same server is `servers::serve_unreadable` of the Rust
 tests and `KMIP_TEST_UNREADABLE_PORT` of `abi.c`.

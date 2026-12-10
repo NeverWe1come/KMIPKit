@@ -75,7 +75,7 @@ certificates and correlation values are not secrets and stay `Vec<u8>`.
 ## An answer kept because it could not be read
 
 A program diagnosing a server can ask for the answer it cannot read to be
-kept in the error (`keep_unread_answer`, [configuration](configuration.md#what-it-tells)).
+kept in the error (`keep_unread_answer`, [configuration](configuration.md#tracing-and-diagnostics)).
 That answer is the server's message as it arrived: whatever keys,
 passwords or plaintext it carries are in it, and nothing tells them apart.
 So:

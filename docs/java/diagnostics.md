@@ -83,7 +83,7 @@ the kind `INVALID_REQUEST` for what the version does not have, or for what
 the declared product lacks; `INVALID_ARGUMENT` for a field the operation
 requires that was not given. What it checks, and what it does not (what a
 particular server supports), is in
-[diagnostics.md](../diagnostics.md#2-checking-and-seeing-a-request-before-sending-it).
+[diagnostics.md](../diagnostics.md#checking-and-previewing-a-request).
 
 Both take a `Call` as a second argument, and `AsyncPool` has both too; the
 preview is then written in the forms the call says
@@ -184,13 +184,13 @@ shown it: a message is traced before it is interpreted, as long as it is
 KMIP in its encoding. JSON or XML that is not KMIP (`the response is not
 valid KMIP JSON: ...`) gives no response event: the error says where and
 what was found, and over TTLV the same request may be read
-([diagnostics](../diagnostics.md#4-the-message-as-it-arrived)). `client.sendRaw` (and `AsyncPool.sendRaw`)
+([diagnostics](../diagnostics.md#the-raw-message)). `client.sendRaw` (and `AsyncPool.sendRaw`)
 returns the payload unread, every attribute in it
 ([requests](requests.md#a-response-the-library-will-not-read)).
 
 ## An answer that cannot be read
 
-The [shared page](../diagnostics.md#5-an-answer-that-cannot-be-read) says what is kept, what is not, and why it is off by default.
+The [shared page](../diagnostics.md#an-answer-that-cannot-be-read) says what is kept, what is not, and why it is off by default.
 
 An answer that arrived whole and cannot be read, TTLV that is not valid
 or JSON or XML that is not KMIP, has no response to take it from, no trace

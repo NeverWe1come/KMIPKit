@@ -7,7 +7,7 @@ the time of writing. `cargo xtask check`, in CI, fails when the first tree
 below, a version this page names or its count of the packages of
 `Cargo.lock` no longer agrees with `Cargo.lock`.
 
-## In short
+## Summary
 
 | Question | Answer |
 |---|---|
@@ -57,7 +57,7 @@ kmipkit v0.1.0
 
 ### The four that were chosen
 
-| Crate | What KMIPKit uses it for | Why this one | What it brings |
+| Crate | What KMIPKit uses it for | Why this one | What it pulls in |
 |---|---|---|---|
 | [`openssl`](https://crates.io/crates/openssl) | TLS; reading certificates, keys and PKCS#12 archives; comparing secrets in constant time. | The KMIP profiles require TLS 1.2 cipher suites that rustls does not implement ([decision 0008](../decisions/0008-tls-with-openssl.md)). It is the Rust interface to OpenSSL: the system's, or one built into the library ([native code](#native-code)). | `openssl-sys` (the C declarations), `bitflags`, `cfg-if`, `foreign-types`, `foreign-types-shared`, `libc`; and `openssl-macros`, a procedural macro, with `proc-macro2`, `quote`, `syn` and `unicode-ident`. |
 | [`roxmltree`](https://crates.io/crates/roxmltree) | Reading the XML encoding. | Read-only, small, and it refuses DTDs and never fetches external entities. XML is written by KMIPKit's own code. | `memchr` |
@@ -269,7 +269,7 @@ What you can check on that tree:
 To review or mirror the dependencies offline, `cargo vendor --locked`
 copies the source of every crate of `Cargo.lock` into `vendor/`.
 
-## What does not exist
+## Known gaps
 
 - **A release.** The release workflow
   ([`release.yml`](../../.github/workflows/release.yml)) exists and

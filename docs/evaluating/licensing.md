@@ -4,7 +4,7 @@ What licence KMIPKit has, what licences come with it, what else is in the
 repository, and the facts about cryptography that an export or compliance
 review asks for. This page states facts; it is not legal advice.
 
-## In short
+## Summary
 
 | Question | Answer |
 |---|---|

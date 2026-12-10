@@ -53,7 +53,7 @@ guide says how its language spells it.
 
 ## I am evaluating it
 
-For whoever approves a dependency: security, legal, architecture, risk.
+For those who approve a dependency: security, legal, architecture, risk.
 
 | Read | For |
 |---|---|
@@ -88,7 +88,7 @@ For whoever approves a dependency: security, legal, architecture, risk.
 | [releases.md](releases.md) | You make a release, or change a version or the C ABI. |
 | [decisions/](decisions/README.md) | You wonder *why* something is done a certain way. |
 
-## The documents KMIP is defined by
+## The documents that define KMIP
 
 The OASIS documents this project implements, published at
 <https://docs.oasis-open.org/kmip/>:

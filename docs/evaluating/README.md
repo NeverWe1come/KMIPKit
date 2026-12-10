@@ -67,7 +67,7 @@ reading; nothing is a plan.
 
 - **History.** No vulnerability reported; no audit; the history of
   the repository is days old, so the absence proves little
-  ([security](security.md#in-short)).
+  ([security](security.md#summary)).
 - **Disclosure.** Private reporting through GitHub; one maintainer, no
   committed response time ([`SECURITY.md`](../../SECURITY.md)).
 - **Attack surface.** What a peer can make it parse: TTLV, JSON, XML,
@@ -135,7 +135,7 @@ reading; nothing is a plan.
   repository of every difference found; a program to produce the same report for yours
   ([interop](../interop/README.md)).
 
-## What does not exist
+## Known gaps
 
 In one place, so that nobody has to discover it. Each line links to where
 the current state is described.
@@ -144,13 +144,13 @@ the current state is described.
 |---|---|
 | A release, a tag | None made yet. The release workflow, the tags and the changelogs exist; the first release of each package is made by hand. [Governance](governance.md#releases-and-versions) |
 | Packages on crates.io, Maven Central, PyPI; a Go module tag | None yet: nothing has been released or tagged. The release workflow publishes each package to its registry when it is released, after the maintainer's approval. Built from source until then. [Releases](../releases.md#registries) |
-| Signed artifacts, checksums, an SBOM, SLSA provenance | A release will have checksums, an SBOM and a build provenance attestation signed by GitHub; PyPI's files an attestation each; the jars on Maven Central a GPG signature by the project's release key. None exists until the first release. [Supply chain](supply-chain.md#what-does-not-exist) |
+| Signed artifacts, checksums, an SBOM, SLSA provenance | A release will have checksums, an SBOM and a build provenance attestation signed by GitHub; PyPI's files an attestation each; the jars on Maven Central a GPG signature by the project's release key. None exists until the first release. [Supply chain](supply-chain.md#known-gaps) |
 | A second maintainer; an organisation; adopters | None named. [Governance](governance.md#who-maintains-it) |
 | Review of every change by a second person | No. Contributions come as pull requests that the maintainer reviews; the maintainer's own commits go to `main` directly, which is not protected yet beyond a check of branch names on pull requests. [Governance](governance.md#how-changes-are-made) |
 | Stable or long-term-support branches, backports | None. A release can be stabilised on a `release/` branch (a freeze: fixes, documentation and release preparation only) and a published version fixed from its tag on a `hotfix/` branch, both protected; no long-lived line exists. [Branching](../branching.md) |
 | A compatibility promise | SemVer by compatibility: while 0.x, a PATCH never breaks and a MINOR may; the C library's ABI number says whether binaries fit. [Stability](governance.md#stability) |
 | A support contract, response times | None. [Governance](governance.md#support) |
-| An external security audit, a bug bounty | None. [Security](security.md#what-does-not-exist) |
+| An external security audit, a bug bounty | None. [Security](security.md#known-gaps) |
 | A record of vulnerabilities handled | None yet to show. |
 | FIPS validation, or tests with OpenSSL's FIPS provider | None. |
 | A statement of conformance to a KMIP profile | None; the OASIS test cases are the evidence. [Adoption](adoption.md#what-it-is-and-what-it-is-not) |

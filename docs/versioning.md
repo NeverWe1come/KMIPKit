@@ -56,14 +56,14 @@ What does show:
 
 The error is of the kind `InvalidRequest`: nothing was sent, and it says
 which version the thing does not exist in. `call.validate()` makes the same
-check without sending ([diagnostics.md](diagnostics.md#2-checking-and-seeing-a-request-before-sending-it)).
+check without sending ([diagnostics.md](diagnostics.md#checking-and-previewing-a-request)).
 
 What exists in which version can be asked of the library itself, without a
 connection: [In code](#in-code).
 
 ---
 
-The rest of this page is for whoever works on the library. Getting version
+The rest of this page is for contributors. Getting version
 handling wrong is the easiest way to make the code unreadable, so it sets
 firm rules. The reasoning is in
 [decision 0004](decisions/0004-generic-enums-with-version-metadata.md).

@@ -358,7 +358,7 @@ that runs against any KMIP server; they are the Rust examples, written in C.
 | What | Where |
 |---|---|
 | Every option, its default, and where it is explained | [c/options.md](c/options.md); what each decides, in every language: [configuration.md](configuration.md) |
-| Every status, what causes it, what to do | [c/errors.md](c/errors.md); the kinds, in every language: [diagnostics.md](diagnostics.md#0-the-kind-of-error) |
+| Every status, what causes it, what to do | [c/errors.md](c/errors.md); the kinds, in every language: [diagnostics.md](diagnostics.md#error-kinds) |
 | Who frees what, and when | [c/memory.md](c/memory.md) |
 | Threads, callbacks and their lifetimes, blocking, closing, secrets | [c/safety.md](c/safety.md) |
 | What happens when a connection is lost; what is sent again | [connections.md](connections.md) |

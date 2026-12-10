@@ -8,7 +8,7 @@ registries, [decision 0025](decisions/0025-publishing-to-registries.md). (How th
 library handles the versions *of KMIP* is another page:
 [versioning.md](versioning.md).)
 
-## Where it stands
+## Current status
 
 | | Today |
 |---|---|

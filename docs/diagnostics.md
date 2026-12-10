@@ -9,12 +9,12 @@ that uses them.
 
 | To find out | Use |
 |---|---|
-| What sort of failure it is, and what a program should do | [The kind of error](#0-the-kind-of-error) |
-| What may fix it | [The error's hint](#1-the-errors-hint) |
-| Whether a request is valid, and what would be sent, without a server | [Checking and seeing a request](#2-checking-and-seeing-a-request-before-sending-it) |
-| What was sent and what came back | [A trace](#3-a-trace-of-every-exchange) |
-| The exact bytes the server sent | [The message as it arrived](#4-the-message-as-it-arrived) |
-| What the server sent, when it cannot be read at all | [An answer that cannot be read](#5-an-answer-that-cannot-be-read) |
+| What sort of failure it is, and what a program should do | [Error kinds](#error-kinds) |
+| What may fix it | [Hints](#hints) |
+| Whether a request is valid, and what would be sent, without a server | [Checking and previewing a request](#checking-and-previewing-a-request) |
+| What was sent and what came back | [A trace](#tracing-every-exchange) |
+| The exact bytes the server sent | [The raw message](#the-raw-message) |
+| What the server sent, when it cannot be read at all | [An answer that cannot be read](#an-answer-that-cannot-be-read) |
 
 The errors met first when starting, with what each looks like and its cure,
 are in each language's troubleshooting page
@@ -22,7 +22,7 @@ are in each language's troubleshooting page
 [Java](java/troubleshooting.md), [Python](python/troubleshooting.md),
 [Go](go/troubleshooting.md)).
 
-## 0. The kind of error
+## Error kinds
 
 Every error says which of thirteen kinds it is (in Rust `Error::kind()`;
 each language's errors page names its own): what a program decides by
@@ -35,7 +35,7 @@ before, or instead of, looking inside the error.
 | 3 | `Timeout` | The server did not answer in the time allowed. For a listener: no server connected within the accept timeout (5 minutes by default). | Perhaps; for a listener, no. | As for `Connection`. If it is the first request ever, check the port and the transport. A listener accepts again: its timeout is not a failure. |
 | 4 | `Tls` | The TLS handshake failed. | No. | Check the certificates and the name of the server. |
 | 5 | `InvalidRequest` | The request is not one KMIP allows in the connection's version, is too large, cannot be written in the connection's XML (a control character in a text), or uses what the declared product lacks. | No. | Change the request: it is a mistake of the program, or a server older than it was written for. |
-| 6 | `InvalidResponse` | What the server answered is not a valid KMIP response: not TTLV, JSON or XML that arrived whole but is not KMIP, attributes not as KMIP defines them, a response about another object than the request named. | Yes: the server may have done it. | Not TTLV: check that the port is the server's KMIP port and the encoding is the one it speaks; a trace cannot show bytes that are not a message. Not KMIP: look at the message with a trace. A server that is not strict may need one of [these settings](configuration.md#how-the-library-behaves-with-a-server) or its [profile](profiles.md); a raw send shows the payload as it arrived ([below](#4-the-message-as-it-arrived)). |
+| 6 | `InvalidResponse` | What the server answered is not a valid KMIP response: not TTLV, JSON or XML that arrived whole but is not KMIP, attributes not as KMIP defines them, a response about another object than the request named. | Yes: the server may have done it. | Not TTLV: check that the port is the server's KMIP port and the encoding is the one it speaks; a trace cannot show bytes that are not a message. Not KMIP: look at the message with a trace. A server that is not strict may need one of [these settings](configuration.md#server-compatibility) or its [profile](profiles.md); a raw send shows the payload as it arrived ([below](#the-raw-message)). |
 | 7 | `Server` | The server refused or failed: the error has its *Result Reason* and message. | Yes. | Read the reason: it says whether the request, the object's state or the user's rights are at fault. |
 | 8 | `Pending` | The server is doing it asynchronously: ask later (*Poll*). | Yes. | Not a failure. Keep the value in the error and poll. |
 | 9 | `NotPerformed` | A request of a batch the server skipped because an earlier one failed. | Yes, and not done. | Deal with the request that failed; this one can be sent again. |
@@ -57,7 +57,7 @@ kind gets the next number; zero is never an error
 ([decision 0018](decisions/0018-errors-have-a-kind-with-a-number.md)).
 A test in `client/kind.rs` is the list that must not change.
 
-## 1. The error's hint
+## Hints
 
 An error says what happened. Its hint says, when the library can tell,
 what may fix it: a setting to check, an option to turn on, a question to ask
@@ -85,7 +85,7 @@ exist for connection and TLS failures, HTTP and encoding failures, a JSON
 or XML answer that cannot be read and TTLV that is not valid (what may
 cause it, the profile of a server that writes names of its own, the
 setting that keeps the answer in the error, and the raw send over TTLV to
-see what the server answered: [below](#5-an-answer-that-cannot-be-read)), the server's
+see what the server answered: [below](#an-answer-that-cannot-be-read)), the server's
 refusals whose *Result
 Reason* suggests something, a refusal that sounds like a server that does
 not read masks or enumeration values by name (`MaskNames::Number`,
@@ -95,7 +95,7 @@ response with attributes that are not as KMIP defines them
 `UnreadableAttributes::Keep`), and a listener's accept timeout ("accept
 again") or closing ("stop accepting").
 
-## 2. Checking and seeing a request before sending it
+## Checking and previewing a request
 
 Validating a request makes, without sending anything, every check that needs no
 server: the request can be written in the KMIP version of the connection
@@ -117,7 +117,7 @@ shortcut (in C, `kmip_request_validate` and `kmip_request_preview`). A pool
 and an asynchronous pool have them too, in the version the pool speaks:
 they need no connection, and neither open one nor wait for one.
 
-## 3. A trace of every exchange
+## Tracing every exchange
 
 A trace is a function of the program, given to the client, that is told
 each thing as it happens: a request, a response (with the time it took), a
@@ -157,7 +157,7 @@ numbers, dates, names and identifiers are shown.
 So a trace is safe to write to a log as far as key material goes. Names and
 identifiers are in it; if those are sensitive for you, filter the events.
 
-## 4. The message as it arrived
+## The raw message
 
 Every response keeps the message it was read from, byte for byte (in Rust
 `raw_ttlv`, `raw_json` or `raw_xml`, whichever the connection uses). This
@@ -174,7 +174,7 @@ not valid (`Error::Decode`) or JSON or XML that is not KMIP in that encoding
 version), has no `Response` event: the trace has only the `Failed` one, and
 the error says where in the message and what was found. A raw send in the
 same encoding fails the same way. To see such an answer, keep it in the
-error ([below](#5-an-answer-that-cannot-be-read)); over TTLV, which has no
+error ([below](#an-answer-that-cannot-be-read)); over TTLV, which has no
 names, the same request may also be read, and a raw send shows what the
 server answered. A raw send (in Rust `Client::send_raw`, and
 `aio::Client::send_raw` without blocking) sends a request and gives the
@@ -182,7 +182,7 @@ payload of its response as a tree, unread, with every attribute where the
 server put it ([profiles](profiles.md#what-a-raw-send-gives), which names
 it in every language; the asynchronous pools have it as well).
 
-## 5. An answer that cannot be read
+## An answer that cannot be read
 
 An answer that arrived whole and cannot be read (TTLV that is not valid,
 `Error::Decode`; JSON or XML that is not KMIP, `Error::DecodeText`) is
@@ -201,7 +201,7 @@ the server answered:
 
 - **Off by default, in every language**, and no profile turns it on. One
   call can ask for it alone, a batch too, and a call can turn it off over
-  the connection with 0 ([configuration.md](configuration.md#what-it-tells)).
+  the connection with 0 ([configuration.md](configuration.md#tracing-and-diagnostics)).
 - **Capped**: at most the limit given, and never more than 1 MiB. A longer
   answer is kept truncated, says so, and gives the whole answer's length;
   its text ends with `[truncated: 4096 of 10000 bytes kept]`.

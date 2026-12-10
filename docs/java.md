@@ -378,7 +378,7 @@ against any KMIP server.
 | What happens when a connection is lost; what is sent again; pools | [connections.md](connections.md) |
 | Every operation and its method | [java/operations.md](java/operations.md) |
 | Every shortcut, with its Rust name | [java/shortcuts.md](java/shortcuts.md); what each fills: [shortcuts.md](shortcuts.md) |
-| Every exception, its cause and what to do | [java/errors.md](java/errors.md), [diagnostics.md](diagnostics.md#0-the-kind-of-error) |
+| Every exception, its cause and what to do | [java/errors.md](java/errors.md), [diagnostics.md](diagnostics.md#error-kinds) |
 | Closing, threads, callbacks, native memory, what a crash looks like | [java/safety.md](java/safety.md) |
 | Secrets in memory and in logs | [java/safety.md](java/safety.md#secrets), [secrets.md](secrets.md) |
 | KMIP versions: how one is chosen, what differs | [versioning.md](versioning.md) |

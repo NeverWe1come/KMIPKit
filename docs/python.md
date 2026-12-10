@@ -317,7 +317,7 @@ Python.
 | What | Where |
 |---|---|
 | Every setting, its default and when to change it | [python/settings.md](python/settings.md); what each decides, in every language: [configuration.md](configuration.md) |
-| Every exception, what causes it, what to do | [python/errors.md](python/errors.md); the kinds, in every language: [diagnostics.md](diagnostics.md#0-the-kind-of-error) |
+| Every exception, what causes it, what to do | [python/errors.md](python/errors.md); the kinds, in every language: [diagnostics.md](diagnostics.md#error-kinds) |
 | Threads, the GIL, callbacks, `asyncio` and cancelling | [python/concurrency.md](python/concurrency.md) |
 | Closing, values checked before they cross, secrets, tracebacks, native code | [python/safety.md](python/safety.md) |
 | What happens when a connection is lost; what is sent again | [connections.md](connections.md) |

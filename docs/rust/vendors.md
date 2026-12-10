@@ -52,7 +52,7 @@ client
 ## A vendor's attribute by its vendor and name
 
 A *Vendor Attribute* names itself by its *Vendor Identification* and
-*Attribute Name* ([vendors.md](../vendors.md#a-vendors-attribute-by-its-vendor-and-name)).
+*Attribute Name* ([vendors.md](../vendors.md#vendor-attributes-by-vendor-and-name)).
 In Rust it is `Attribute::Vendor`, and its *Attribute Reference* is
 `AttributeReference::Vendor`, which `get_attributes(..).attribute(..)` and
 `delete_attribute` take as they take a tag:

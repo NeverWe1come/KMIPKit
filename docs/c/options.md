@@ -52,7 +52,7 @@ settings.unreadable_attributes = KMIP_UNREADABLE_ATTRIBUTES_KEEP;
 
 ### Where the server is, and who the client is
 
-| Field | Default | In [configuration.md](../configuration.md#where-the-server-is-and-who-the-client-is) |
+| Field | Default | In [configuration.md](../configuration.md#server-address-and-client-identity) |
 |---|---|---|
 | `host` | none: required | `Client::builder(host)` |
 | `port` | 5696 | `.port` |
@@ -69,7 +69,7 @@ Guide: [connecting](connecting.md).
 
 ### Waiting
 
-| Field | Default | In [configuration.md](../configuration.md#waiting) |
+| Field | Default | In [configuration.md](../configuration.md#timeouts) |
 |---|---|---|
 | `timeout_ms` | 30 seconds | `.timeout` |
 | `connect_timeout_ms` | As `timeout_ms` | `.connect_timeout` |
@@ -89,7 +89,7 @@ once it has passed, and is sent again only as `retry` says.
 
 ### Trying again: `kmip_retry`
 
-| Field | Default | In [configuration.md](../configuration.md#trying-again) |
+| Field | Default | In [configuration.md](../configuration.md#retries) |
 |---|---|---|
 | `retry` of `kmip_options` | Null: once, for the operations that only read | `.retry`. A pointer to a `kmip_retry`, read during the call. |
 | `attempts` | 0: never | `Retry::times` |
@@ -109,7 +109,7 @@ when it opens a connection) tries to open the first connection, and the
 waits, when nothing listens yet, the TLS handshake fails or the connection
 is lost while the version is agreed. Its `also` means nothing. Null, the
 default: one attempt, and its failure is the error of `kmip_connect`. In
-[configuration.md](../configuration.md#trying-again):
+[configuration.md](../configuration.md#retries):
 `ClientBuilder::connect_retry`.
 
 What is sent again and what is not:
@@ -151,7 +151,7 @@ cosmian.profile_version = "5.30.0";
 cosmian.mask_names = KMIP_MASK_NAMES_BY_NAME;  /* before the profile */
 ```
 
-| Field | Default | In [configuration.md](../configuration.md#how-the-library-behaves-with-a-server) |
+| Field | Default | In [configuration.md](../configuration.md#server-compatibility) |
 |---|---|---|
 | `profile_product` and `profile_version` | Null: no profile | `.profile`: `"Cosmian KMS"` and `"5.30.0"`. A version the profile was not prepared for is `KMIP_STATUS_INVALID_ARGUMENT`, whose message names the known ones; `kmip_profile_check` says it before connecting. |
 | `enumeration_names` | `KMIP_ENUMERATION_NAMES_BY_NAME` | `.enumeration_names`. The other is `KMIP_ENUMERATION_NAMES_HEXADECIMAL`. |
@@ -187,7 +187,7 @@ that is not valid, JSON or XML that is not KMIP) in the error, where
 
 It is off by default because the answer can hold secrets (keys,
 passwords): turn it on to diagnose a server whose answers are not read,
-not in production. [configuration.md](../configuration.md#what-it-tells)
+not in production. [configuration.md](../configuration.md#tracing-and-diagnostics)
 says the same for every language.
 
 #### A response about another object
@@ -278,7 +278,7 @@ later release may add fields at the end of the structure.
 
 ### What it tells
 
-| Field | Default | In [configuration.md](../configuration.md#what-it-tells) |
+| Field | Default | In [configuration.md](../configuration.md#tracing-and-diagnostics) |
 |---|---|---|
 | `trace` | Null: nothing | `.trace`: a `kmip_trace_function` ([diagnostics](diagnostics.md#a-trace-of-every-exchange)). Also `kmip_client_set_trace`. |
 | `trace_user` | Null | What that function is given as its first argument. It must stay valid as long as the client or the pool. |

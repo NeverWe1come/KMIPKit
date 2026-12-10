@@ -14,7 +14,7 @@ uses every tool on this page.
 ## The kind of error
 
 `Error::kind()` says which of thirteen kinds a failure is
-([the table](../diagnostics.md#0-the-kind-of-error)): what a program
+([the table](../diagnostics.md#error-kinds)): what a program
 decides by before, or instead of, looking inside the error.
 
 ```rust
@@ -54,7 +54,7 @@ hint: check `TlsConfig`: `ca_file` must be the authority that signed the server'
 ```
 
 Which failures have a hint is in
-[diagnostics.md](../diagnostics.md#1-the-errors-hint).
+[diagnostics.md](../diagnostics.md#hints).
 
 ## Checking and previewing a request
 
@@ -67,7 +67,7 @@ call.send()?;
 
 `validate` makes every check `send` makes and sends nothing; `preview`
 returns the whole message as text, credentials included, without its
-secrets ([what they check](../diagnostics.md#2-checking-and-seeing-a-request-before-sending-it)).
+secrets ([what they check](../diagnostics.md#checking-and-previewing-a-request)).
 
 For a request built by hand, the one given to `Client::send` or
 `Client::send_with`, the same two are `Client::validate_request` and
@@ -96,7 +96,7 @@ The function must be `Send + Sync`: it is called on the thread that makes
 the call, by every client of a pool, so it can be called from several
 threads at once ([safety](safety.md#threads)). What a trace looks like, and
 what it never shows, is in
-[diagnostics.md](../diagnostics.md#3-a-trace-of-every-exchange).
+[diagnostics.md](../diagnostics.md#tracing-every-exchange).
 
 ## The message as it arrived
 
@@ -112,7 +112,7 @@ blocking) sends a request and gives the payload of its response as a tree,
 unread, with every attribute where the server put it
 ([requests](requests.md#a-response-the-library-will-not-read)). Which of
 these shows what, for each way an answer can fail, is in
-[diagnostics.md](../diagnostics.md#4-the-message-as-it-arrived).
+[diagnostics.md](../diagnostics.md#the-raw-message).
 
 ## An answer that cannot be read
 
@@ -157,4 +157,4 @@ arrived; `text()` is it for a person, TTLV in hexadecimal, as a
 `Secret<String>`. It is never in the error's `Display` or `Debug`, which
 give its sizes only, and it is erased from memory with the error. Why it
 is off by default, and what it does not cover, is in
-[diagnostics.md](../diagnostics.md#5-an-answer-that-cannot-be-read).
+[diagnostics.md](../diagnostics.md#an-answer-that-cannot-be-read).

@@ -64,7 +64,7 @@ bytes at a time can keep each wait short and the call long.
 both clients; with `Retry::never()` that bounds the call once it is
 connected. The asynchronous client can also have a timeout of your own
 around the call (see cancelling, below). The settings are in
-[configuration.md](../configuration.md#waiting).
+[configuration.md](../configuration.md#timeouts).
 
 From asynchronous code, do not call the synchronous client on a runtime
 thread: use `kmipkit::aio`, or `spawn_blocking`

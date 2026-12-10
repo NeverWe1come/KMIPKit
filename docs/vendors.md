@@ -53,7 +53,7 @@ profile is told the product as `.vendor(..)` would
   Such a field belongs to the call, not to the request: a request put in a
   batch does not carry it.
 
-### A vendor's attribute by its vendor and name
+### Vendor attributes by vendor and name
 
 KMIP has two ways for a vendor's attribute. One has a tag of the vendor
 (`cosmian::Tag::CertificateAttributes`), and is named by that tag where an
@@ -71,7 +71,7 @@ of `VendorIdentification` and one of `AttributeName`
 [Python](python/vendors.md#a-vendors-attribute-by-its-vendor-and-name),
 [Go](go/vendors.md#a-vendors-attribute-by-its-vendor-and-name)).
 
-### Structures of a vendor, by name
+### Vendor structures by name
 
 A vendor's structure that programs need often has a type of its own, written
 by hand next to the generated module (`crates/kmipkit/src/vendors/structures/`)
@@ -179,7 +179,7 @@ Generation fails, instead of guessing, if a row:
 4. Add what was exchanged with a real server to
    [interop.md](interop.md).
 
-### A vendor of your own
+### Defining your own vendor
 
 A Rust program can describe a vendor this library does not include, in its
 own code, with the same types the generated modules use

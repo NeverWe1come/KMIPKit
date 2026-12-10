@@ -24,7 +24,7 @@ try {
 
 `ErrorKind` is the stable part: each kind has a number that never changes
 (`kind.number()`), the same in every language
-([the kind of error](../diagnostics.md#0-the-kind-of-error)). Decide by the
+([error kinds](../diagnostics.md#error-kinds)). Decide by the
 kind first; look at the rest only for what the kind does not say.
 
 | Method | Gives |
@@ -164,7 +164,7 @@ the server answered Operation Failed (Operation Not Supported): Check is not sup
 
 The first thirteen are the library's, the same in every language; what to do
 about each is in
-[diagnostics.md](../diagnostics.md#0-the-kind-of-error). The last two exist
+[diagnostics.md](../diagnostics.md#error-kinds). The last two exist
 only across the C ABI. `INVALID_ARGUMENT` is a mistake of the program;
 `INTERNAL` is a bug to report
 ([troubleshooting](troubleshooting.md#what-to-send-in-a-report)).

@@ -3,7 +3,7 @@
 Where everything lives and how a request flows. For why it is this way,
 each section links to its [decision record](decisions/README.md).
 
-## The whole, in one picture
+## Overview
 
 There is one implementation of KMIP in this repository: the Rust library,
 `kmipkit`. Every other language reaches it through one door, the C ABI.

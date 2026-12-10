@@ -4,7 +4,7 @@ Part of the [Rust guide](../rust.md). Every call returns
 `Result<_, kmipkit::Error>`. This page is how a Rust program reads that
 error. The thirteen kinds, what causes each and what to do about it are the
 same in every language and live in
-[diagnostics.md](../diagnostics.md#0-the-kind-of-error); hints, previews
+[diagnostics.md](../diagnostics.md#error-kinds); hints, previews
 and traces in Rust are in [diagnostics](diagnostics.md).
 
 ## Three questions, three methods
@@ -142,7 +142,7 @@ be read keeps the transport's error, `Transport(transport::Error::DecodeText
 shows the answer: a trace is made of messages that were read, and a raw
 send fails the same way in the same encoding. A connection or a call told
 to keep it (`keep_unread_answer(bytes)`, off by default,
-[configuration](../configuration.md#what-it-tells)) puts its start in the
+[configuration](../configuration.md#tracing-and-diagnostics)) puts its start in the
 error, and `error.unread_answer()` gives it (what is kept and why it is
 off by default: [diagnostics](diagnostics.md#an-answer-that-cannot-be-read)):
 

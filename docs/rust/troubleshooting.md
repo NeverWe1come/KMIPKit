@@ -167,7 +167,7 @@ again is safe whatever the operation. A firewall that
 drops packets without refusing gives neither: `connect()` waits for the
 connection timeout (30 seconds unless told otherwise) and fails with the
 kind `Timeout`. `connect_timeout` makes that shorter
-([configuration.md](../configuration.md#waiting)).
+([configuration.md](../configuration.md#timeouts)).
 
 ## The first request hangs, or the server closes the connection
 
@@ -278,8 +278,8 @@ server's own message, in the server's words.
 | *Item Not Found*, *Object Not Found* | No such identifier, or the object belongs to another user: a server may answer the same to both. |
 | *Wrong Key Lifecycle State* | The object's state does not allow it: a key that is not *Active* does not encrypt; an *Active* key is not destroyed before it is revoked. Revoke it first, or `client.retire(id, reason)`, which revokes it only if it is Active and then destroys it ([the life of a key](keys.md#the-life-of-a-key)). The hint says what each state allows. |
 | *Permission Denied* | The user may not do that to that object (its certificate or credential), or the object belongs to another user; or the server's policy denies it in the object's state: Cosmian KMS 5.30.0 denies a *Get* of a Deactivated key, which every *Re-key* leaves behind, and gives it with `client.export(id)` ([D17](../interop/cosmian-kms-5.30.0-discrepancies.md#d17-get-of-a-deactivated-key-is-denied)). The hint names both causes. Which of these two reasons a server gives for a state can differ. |
-| *Invalid Field*, "Certify from Subject: the subject name is not found" | Cosmian KMS 5.30.0 reads the subject of *Certify* only from its own structure, `vendors::cosmian::CertificateAttributes`, given as an attribute (`.attribute(subject)`) ([vendors](../vendors.md#structures-of-a-vendor-by-name)). The hint says so, and names the profile if the connection has none. |
-| *Invalid Field*, *Invalid Message*, *Feature Not Supported* | The server does not take something the request has: an attribute, a parameter, a key format. [A preview](../diagnostics.md#2-checking-and-seeing-a-request-before-sending-it) shows what is sent. |
+| *Invalid Field*, "Certify from Subject: the subject name is not found" | Cosmian KMS 5.30.0 reads the subject of *Certify* only from its own structure, `vendors::cosmian::CertificateAttributes`, given as an attribute (`.attribute(subject)`) ([vendors](../vendors.md#vendor-structures-by-name)). The hint says so, and names the profile if the connection has none. |
+| *Invalid Field*, *Invalid Message*, *Feature Not Supported* | The server does not take something the request has: an attribute, a parameter, a key format. [A preview](../diagnostics.md#checking-and-previewing-a-request) shows what is sent. |
 
 How to read the reason in code is in [errors](errors.md#what-the-server-said).
 
@@ -354,7 +354,7 @@ either object. Check that object before going on.
 A server that writes the identifier in a form of its own (the same object,
 spelled another way) is told apart with
 `.identifier_check(IdentifierCheck::Off)`, on the builder for the
-connection or on one call ([configuration](../configuration.md#how-the-library-behaves-with-a-server),
+connection or on one call ([configuration](../configuration.md#server-compatibility),
 [decision 0029](../decisions/0029-a-response-names-the-object-of-its-request.md)).
 
 ## The pool has no free connection

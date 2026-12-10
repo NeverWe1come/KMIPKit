@@ -1,6 +1,6 @@
 # Adopting it: scope, fit, and how to leave
 
-For whoever decides whether KMIPKit goes into a product: what it covers,
+For those who decide whether KMIPKit goes into a product: what it covers,
 when it is the wrong choice, what it costs to learn, how to keep it behind
 an interface of your own, and what leaving it involves.
 
@@ -191,7 +191,7 @@ What makes this easy with KMIPKit:
 - **Keys and data come out as bytes.** (`to_vec()` above makes a copy that
   is yours to erase; see [secrets.md](../secrets.md).)
 - **Errors reduce to a number**: thirteen kinds, the same in every language
-  ([diagnostics.md](../diagnostics.md#0-the-kind-of-error)).
+  ([diagnostics.md](../diagnostics.md#error-kinds)).
 - **A client is a plain value**, or a pool that lends one. No global
   state, no initialisation call, no background thread unless you use the
   asynchronous pool from C or a binding.
@@ -204,7 +204,7 @@ your interface in memory. If you want the real client against a fake
 server instead, `Client::over(transport, version)` takes any transport,
 which is how the library's own tests run.
 
-## Leaving
+## Switching to another library
 
 What you would have to change, and what you would not:
 

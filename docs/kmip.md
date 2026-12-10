@@ -117,7 +117,7 @@ is in [interop.md](interop.md#standard-first-flexible-on-request).
   *Specification* defines the operations and objects; the *Profiles*, the
   encodings and transports; the *Test Cases*, example conversations. The
   versions this library was built from are listed in
-  [the index](README.md#the-documents-kmip-is-defined-by).
+  [the index](README.md#the-documents-that-define-kmip).
 - The [glossary](glossary.md).
 - A first request with KMIPKit: the [README](../README.md#a-first-request),
   then the guide of your language: [Rust](rust.md), [C](c-abi.md),

@@ -98,7 +98,7 @@ kmipkit: INVALID_REQUEST: a Name Reference does not exist in KMIP 2.1
 
 What it checks, and what it does not (what a particular server supports),
 is in
-[diagnostics.md](../diagnostics.md#2-checking-and-seeing-a-request-before-sending-it).
+[diagnostics.md](../diagnostics.md#checking-and-previewing-a-request).
 
 Both take `*CallOptions` as a second argument (`nil` for none), and a
 `Pool` and an `AsyncPool` have both too: a `Pool`'s take one of its
@@ -221,13 +221,13 @@ already shown it: a message is traced before it is interpreted, as long as
 it is KMIP in its encoding. JSON or XML that is not KMIP (`the response
 is not valid KMIP JSON: ...`) gives no response event: the error says
 where and what was found, and over TTLV the same request may be read
-([diagnostics](../diagnostics.md#4-the-message-as-it-arrived)). `client.SendRaw` (and `AsyncPool.SendRaw`,
+([diagnostics](../diagnostics.md#the-raw-message)). `client.SendRaw` (and `AsyncPool.SendRaw`,
 `AsyncPool.GoRaw`) returns the payload unread, every attribute in it
 ([requests](requests.md#a-response-the-library-will-not-read)).
 
 ## An answer that cannot be read
 
-The [shared page](../diagnostics.md#5-an-answer-that-cannot-be-read) says what is kept, what is not, and why it is off by default.
+The [shared page](../diagnostics.md#an-answer-that-cannot-be-read) says what is kept, what is not, and why it is off by default.
 
 An answer that is not valid TTLV, or JSON or XML that is not KMIP, has no
 response event and no raw message: the library never read it. To see it,

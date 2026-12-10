@@ -374,7 +374,7 @@ runs:
 
 No configuration file, no environment variable and nothing else: the
 library reads what `Options` gives it and the certificate files named
-there ([configuration](../configuration.md#what-it-tells)).
+there ([configuration](../configuration.md#tracing-and-diagnostics)).
 
 ## Where it is tested
 

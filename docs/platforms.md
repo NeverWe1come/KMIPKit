@@ -75,7 +75,7 @@ JDK, Python or Go that breaks something is seen without a commit.
 
 ## What is not tested
 
-Said so that nobody has to find out:
+Listed here so that nobody has to find out the hard way:
 
 - **Other processors and systems.** No test job runs on Linux arm64, on
   32-bit systems, on musl (Alpine), on the BSDs, on Android or on iOS.

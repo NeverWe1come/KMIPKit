@@ -5,7 +5,7 @@ reads from the network, where its `unsafe` code is, and what checks run on
 every change. To report a vulnerability, see
 [`SECURITY.md`](../../SECURITY.md).
 
-## In short
+## Summary
 
 | Question | Answer |
 |---|---|
@@ -209,7 +209,7 @@ and `hotfix/` branches and the release tags are protected, and a pull
 request into `main` must pass the check of the branch model
 ([what GitHub enforces](../branching.md#what-github-enforces)).
 
-## What does not exist
+## Known gaps
 
 - An external audit, a penetration test or a bug bounty.
 - A history of handled vulnerabilities to judge the response by.
@@ -221,7 +221,7 @@ request into `main` must pass the check of the branch model
   signs only the files published to Maven Central; nothing has been
   signed with it yet, as nothing has been published
   ([the key](../releases.md#a-signature-from-maven-central),
-  [supply chain](supply-chain.md#what-does-not-exist)).
+  [supply chain](supply-chain.md#known-gaps)).
 - FIPS validation. Built from source, the library uses whatever OpenSSL
   the system has; with OpenSSL's FIPS provider it has not been tested. The
   OpenSSL built into the macOS and Windows libraries and the wheels of a

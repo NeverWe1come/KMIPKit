@@ -4,7 +4,7 @@ Who maintains KMIPKit, how changes and decisions are made, what a version
 number means today, what support exists, and what the library does with
 your data. Stated as it is.
 
-## In short
+## Summary
 
 | Question | Answer |
 |---|---|
@@ -43,7 +43,7 @@ there is no way to write around it. What limits it:
   every structural choice are written down ([decisions/](../decisions/README.md));
   rules that matter are enforced by a command, not by memory
   ([CONTRIBUTING.md](../../CONTRIBUTING.md#hard-rules)).
-- **It can be wrapped and left** ([adoption](adoption.md#leaving)).
+- **It can be wrapped and left** ([adoption](adoption.md#switching-to-another-library)).
 
 ## How changes are made
 

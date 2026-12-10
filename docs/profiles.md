@@ -254,7 +254,7 @@ a call can ask for it alone:
 
 | Point | Standard default | Setting | Per call | Cosmian KMS 5.30.0 |
 |---|---|---|---|---|
-| An answer that arrived whole and cannot be read (TTLV that is not valid, JSON or XML that is not KMIP) | nothing of it is kept: the error says what is wrong and where | `keep_unread_answer(bytes)`: keeps its start, up to 1 MiB, for `Error::unread_answer` ([diagnostics](diagnostics.md#5-an-answer-that-cannot-be-read)) | yes, and per batch | — |
+| An answer that arrived whole and cannot be read (TTLV that is not valid, JSON or XML that is not KMIP) | nothing of it is kept: the error says what is wrong and where | `keep_unread_answer(bytes)`: keeps its start, up to 1 MiB, for `Error::unread_answer` ([diagnostics](diagnostics.md#an-answer-that-cannot-be-read)) | yes, and per batch | — |
 
 **No profile sets it, and none can**: the generator of profiles does not
 know it (`cargo xtask codegen` fails on a row that names it). What it keeps

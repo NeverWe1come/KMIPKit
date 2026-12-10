@@ -231,7 +231,7 @@ is true of the repository, and something checks it.
   of every language is in the global documents; a binding's guide says
   what is particular to it.
 - **What does not exist is said**, in
-  [`docs/evaluating/`](docs/evaluating/README.md#what-does-not-exist), not
+  [`docs/evaluating/`](docs/evaluating/README.md#known-gaps), not
   left for a reader to find.
 - Plain words, short sentences, the concrete thing first. KMIP's own names
   in *italics*, as the specification writes them; names of code as the

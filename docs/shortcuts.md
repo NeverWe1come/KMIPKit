@@ -148,7 +148,7 @@ takes the same two forms:
 | Go | `NewDeleteAttributeRequest(id, kmipkit.TagState)`, `WithAttributeReference(kmipkit.TagState)`: a `Tag` | the same with an `*Item`; both take a `kmipkit.AttributeReference` |
 | C | `kmip_item_attribute_reference(KMIP_TAG_STATE)` | any item, built with `kmip_item_structure` |
 
-[vendors.md](vendors.md#a-vendors-attribute-by-its-vendor-and-name) has
+[vendors.md](vendors.md#vendor-attributes-by-vendor-and-name) has
 the structure; each binding's vendors page shows it in its language.
 
 ## Where the shortcuts are tested

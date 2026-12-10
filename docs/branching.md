@@ -7,7 +7,7 @@ version fixed. The reasons are in
 [decision 0027](decisions/0027-branch-names-and-merges.md), which amends
 it; what a release is and how it is made, in [releases](releases.md).
 
-## In short
+## Summary
 
 | Branch | What for | Cut from | Goes into, by pull request | Who pushes |
 |---|---|---|---|---|

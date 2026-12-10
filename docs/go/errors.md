@@ -35,7 +35,7 @@ the error apart: a `Status` is itself an `error` for that purpose, and
 
 `Status` is the stable part: each kind has a number that never changes,
 the same in every language
-([the kind of error](../diagnostics.md#0-the-kind-of-error)). Decide by the
+([error kinds](../diagnostics.md#error-kinds)). Decide by the
 kind first; look at the rest only for what the kind does not say.
 
 | Field of `Error` | Gives |
@@ -198,7 +198,7 @@ is the program's to keep out of logs
 The thirteen from `StatusConfiguration` to `StatusListenerClosed` are the
 library's kinds, the same in every language; what to do
 about each is in
-[diagnostics.md](../diagnostics.md#0-the-kind-of-error). The last two exist
+[diagnostics.md](../diagnostics.md#error-kinds). The last two exist
 only across the C ABI. `StatusInvalidArgument` is a mistake of the program;
 `StatusInternal` is a bug to report
 ([troubleshooting](troubleshooting.md#what-to-send-in-a-report)). A number

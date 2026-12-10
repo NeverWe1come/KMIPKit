@@ -32,7 +32,7 @@ Three rules:
 ## Every status
 
 The numbers 1 to 13 are the kinds of error of the library, the same in
-every language ([the kind of error](../diagnostics.md#0-the-kind-of-error)
+every language ([error kinds](../diagnostics.md#error-kinds)
 says what to do about each). 100 and 101 are the header's own.
 
 | Number | Status | What happened | Was anything sent? |

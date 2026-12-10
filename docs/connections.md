@@ -146,7 +146,7 @@ the third bounds a whole exchange:
 
 | Setting | Bounds | Default |
 |---|---|---|
-| `timeout` | Each read and each write on the connection: the TLS handshake, writing a request, each part of reading its response (over HTTPS too). Opening the connection as well, unless `connect_timeout` is set. | 30 seconds; `None` waits for ever |
+| `timeout` | Each read and each write on the connection: the TLS handshake, writing a request, each part of reading its response (over HTTPS too). Opening the connection as well, unless `connect_timeout` is set. | 30 seconds; `None` waits forever |
 | `connect_timeout` | Opening the TCP connection: each address the host resolves to is given this long. Then `timeout` applies. | The `timeout` |
 | `exchange_timeout` | One exchange in all: writing a request and reading its whole response. A server that answers a few bytes at a time keeps each read within `timeout`, and can stretch a call as long as it likes without this. Opening the connection is not part of it. | `None`: no bound |
 

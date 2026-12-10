@@ -183,7 +183,7 @@ response object: the trace has it, since each message is traced before it
 is read, as long as it is KMIP in its encoding. JSON or XML that is not
 KMIP (`the response is not valid KMIP JSON: ...`) gives no response event:
 the error says where and what was found, and over TTLV the same request
-may be read ([diagnostics](../diagnostics.md#4-the-message-as-it-arrived)). `client.send_raw(request)` returns the payload of a response as an
+may be read ([diagnostics](../diagnostics.md#the-raw-message)). `client.send_raw(request)` returns the payload of a response as an
 item without reading it, for a server that answers what KMIP does not say:
 every attribute is in it, whatever `unreadable_attributes` says.
 `await pool.send_raw(request)` of an `AsyncPool` does the same without
@@ -192,7 +192,7 @@ seen with `keep_unread_answer` ([below](#an-answer-that-cannot-be-read)).
 
 ## An answer that cannot be read
 
-The [shared page](../diagnostics.md#5-an-answer-that-cannot-be-read) says what is kept, what is not, and why it is off by default.
+The [shared page](../diagnostics.md#an-answer-that-cannot-be-read) says what is kept, what is not, and why it is off by default.
 
 When the answer arrives whole but is not TTLV that can be read, or not KMIP
 in JSON or XML, there is no response, no event of it in the trace, and

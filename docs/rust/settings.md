@@ -15,7 +15,7 @@ as Rust does.
 | `ttlv::Limits` | The largest and most deeply nested message read. | `ClientBuilder::limits`, `ListenerConfig::limits` |
 | `protocol::credential::Credential` | A KMIP credential sent with every request. | `ClientBuilder::credential`, `Client::add_credential` |
 | `profiles::Profile` | A server product at a version, whose settings the library keeps. | `ClientBuilder::profile` |
-| `client::Settings` | The settings of [how the library behaves with a server](../configuration.md#how-the-library-behaves-with-a-server) as one value. | `.settings(s)` of the builder, of a call, of a batch and of `CallOptions`; `Client::set_settings` |
+| `client::Settings` | The settings of [server compatibility](../configuration.md#server-compatibility) as one value. | `.settings(s)` of the builder, of a call, of a batch and of `CallOptions`; `Client::set_settings` |
 | `client::CallOptions` | What a request built by hand is sent with besides its fields, and its own settings. | `Client::send_with`, `send_raw`, `validate_request`, `preview_request` |
 | `transport::listener::ListenerConfig` | Where servers connect to, and how the answers are written. | `Listener::bind` ([answering the server](server-requests.md#what-the-listener-accepts)) |
 | `codec::Naming` | How names and numbers are written and read in JSON and XML, as flags. | `ListenerConfig::naming`, `TlsTransport::with_naming`, `HttpsTransport::with_naming` |
@@ -126,6 +126,6 @@ once, when the connection opens.
 ## Environment variables
 
 None. The library reads no environment variable
-([configuration.md](../configuration.md#what-it-tells)); the examples read
+([configuration.md](../configuration.md#tracing-and-diagnostics)); the examples read
 `KMIP_HOST` and its like, and OpenSSL reads its own (`SSL_CERT_FILE`,
 `SSL_CERT_DIR`) to find the system's authorities.

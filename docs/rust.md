@@ -279,7 +279,7 @@ against any KMIP server.
 | Threads, pools, `async` | [rust/concurrency.md](rust/concurrency.md) |
 | Every operation and its call | [rust/operations.md](rust/operations.md) |
 | Every shortcut and refinement, and which the bindings have | [rust/shortcuts.md](rust/shortcuts.md); what each fills, in every language: [shortcuts.md](shortcuts.md) |
-| Every kind of error, its cause and what to do | [rust/errors.md](rust/errors.md); the kinds, in every language: [diagnostics.md](diagnostics.md#0-the-kind-of-error) |
+| Every kind of error, its cause and what to do | [rust/errors.md](rust/errors.md); the kinds, in every language: [diagnostics.md](diagnostics.md#error-kinds) |
 | Threads, closing, lifetimes, cancelling | [rust/safety.md](rust/safety.md) |
 | Secrets in memory and in logs | [secrets.md](secrets.md), and [in Rust](rust/safety.md#secrets) |
 | KMIP versions: how one is chosen, what differs | [versioning.md](versioning.md) |
