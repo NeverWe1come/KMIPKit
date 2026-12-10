@@ -148,10 +148,10 @@ depend on what it stores.
 
 ## If a run is cut
 
-A process that is killed (`kill -9`, a power cut) cannot clean up. The
-probe writes each name in a **ledger** before it asks for the object, and
-the identifier as soon as it has it: `kmipkit-probe-<run>.ledger`, in the
-directory of `--out`. To finish:
+A process that is killed (`kill -9`, a power cut, a second Ctrl-C while it
+is cleaning up) cannot finish. The probe writes each name in a **ledger**
+before it asks for the object, and the identifier as soon as it has it:
+`kmipkit-probe-<run>.ledger`, in the directory of `--out`. To finish:
 
 ```bash
 kmipkit-probe --cleanup --host kms.example.com \

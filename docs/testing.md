@@ -207,7 +207,7 @@ version), `'acme|Acme KMS|1.0.0'` (an unknown product) and
 run time). The Rust tests set the same on `FakeServer::identity`.
 
 With `--deviant LIST`, it starts one more server, over TLS and over HTTPS,
-that departs from KMIP in the ways of the list (`masks-by-number`...; or
+that departs from KMIP in the ways of the list (`masks-as-numbers`...; or
 `cosmian`, those of Cosmian KMS 5.30.0 that the profile sets something
 for), and prints
 `deviant <tls port> <https port>`. A line `deviant` on its standard input
