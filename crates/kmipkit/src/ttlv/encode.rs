@@ -13,7 +13,13 @@ use crate::spec::Enumeration;
 /// The buffer is allocated once, at its final size: a buffer that grows
 /// leaves copies of what it held, which nothing could erase afterwards.
 pub fn encode(item: &Ttlv) -> Result<Vec<u8>, EncodeError> {
-    let length = encoded_length(item, 1, Limits::default().max_depth)?;
+    encode_within(item, &Limits::default())
+}
+
+/// Like [`encode`], for a tree as deep as `limits` allow: the TTLV of a
+/// JSON or XML message read with those limits.
+pub(crate) fn encode_within(item: &Ttlv, limits: &Limits) -> Result<Vec<u8>, EncodeError> {
+    let length = encoded_length(item, 1, limits.depth())?;
     let mut out = Vec::with_capacity(length);
     write_item(&mut out, item)?;
     debug_assert_eq!(out.len(), length);

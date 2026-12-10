@@ -256,6 +256,9 @@ impl TlsConfig {
 
     /// The name the server's certificate must be for, when it is not the
     /// host name used to connect (connecting by IP address, for example).
+    /// Without it, the host; an IPv6 address without its zone
+    /// (`fe80::1%eth0` is checked as `fe80::1`), since the zone names an
+    /// interface of this computer, not the server.
     pub fn server_name(mut self, name: impl Into<String>) -> TlsConfig {
         self.server_name = Some(name.into());
         self
@@ -361,7 +364,7 @@ impl TlsConfig {
             .configure()
             .map_err(|e| Error::Configuration(OpenSslErrors(&e).to_string()))?;
         settings.set_verify_hostname(self.verify);
-        let name = self.server_name.as_deref().unwrap_or(host);
+        let name = self.peer_name(host);
         settings
             .connect(name, Socket::new(tcp))
             .map_err(|e| Error::Handshake(handshake_failure(&e)))
@@ -378,10 +381,23 @@ impl TlsConfig {
             .configure()
             .map_err(|e| Error::Configuration(OpenSslErrors(&e).to_string()))?;
         settings.set_verify_hostname(self.verify);
-        let name = self.server_name.as_deref().unwrap_or(host);
+        let name = self.peer_name(host);
         settings
             .into_ssl(name)
             .map_err(|e| Error::Configuration(OpenSslErrors(&e).to_string()))
+    }
+
+    /// The name the server's certificate must be for, and the server name
+    /// of the handshake: [`server_name`](TlsConfig::server_name), else the
+    /// host. The zone of an IPv6 host (`fe80::1%eth0`) names an interface
+    /// of this computer, not the server (RFC 4007 §11), and is in no
+    /// certificate: the address is checked without it, as an IP address.
+    fn peer_name<'a>(&'a self, host: &'a str) -> &'a str {
+        match &self.server_name {
+            Some(name) => name,
+            None if is_ipv6(host) => host.split_once('%').map_or(host, |(address, _)| address),
+            None => host,
+        }
     }
 
     /// How long an operation on the connection may take.
@@ -1083,5 +1099,39 @@ impl fmt::Debug for TlsTransport {
             .field("tls_version", &self.tls_version())
             .field("cipher_suite", &self.cipher_suite())
             .finish()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_zone_of_an_ipv6_host_is_not_the_name_of_the_server() {
+        let tls = TlsConfig::new();
+        assert_eq!(tls.peer_name("fe80::1%eth0"), "fe80::1");
+        assert_eq!(tls.peer_name("fe80::1"), "fe80::1");
+        assert_eq!(tls.peer_name("kms.example.com"), "kms.example.com");
+        assert_eq!(tls.peer_name("192.0.2.1"), "192.0.2.1");
+        let named = TlsConfig::new().server_name("kms.example.com");
+        assert_eq!(named.peer_name("fe80::1%eth0"), "kms.example.com");
+    }
+
+    /// An IP address is never sent as the server name of the handshake
+    /// (RFC 6066 §3), with a zone or without.
+    #[cfg(feature = "tokio")]
+    #[test]
+    fn an_ipv6_host_with_a_zone_sends_no_server_name() {
+        use openssl::ssl::NameType;
+        let tls = TlsConfig::new();
+        for host in ["fe80::1%eth0", "fe80::1"] {
+            let session = tls.session(host).unwrap();
+            assert_eq!(session.servername(NameType::HOST_NAME), None, "{host}");
+        }
+        let session = tls.session("kms.example.com").unwrap();
+        assert_eq!(
+            session.servername(NameType::HOST_NAME),
+            Some("kms.example.com")
+        );
     }
 }

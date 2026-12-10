@@ -216,6 +216,15 @@ fn identify_sees_loaded_profiles_first() {
     let detected = profiles::identify(&cosmian);
     assert!(std::ptr::eq(detected.profiles[0].table(), mine));
     assert!(detected.profiles[1].table().built_in);
+    // A version none was prepared for: the nearest older one is chosen in
+    // the same order, the loaded profile before the built-in one, and the
+    // first loaded before the second.
+    cosmian.server_information.as_mut().unwrap().server_version = Some("5.31.0".into());
+    let detected = profiles::identify(&cosmian);
+    assert_eq!(detected.product, Some("Cosmian KMS Patched"));
+    assert!(std::ptr::eq(detected.nearest.unwrap().table(), mine));
+    let detected = profiles::identify(&answer("detected", "2.1.0"));
+    assert!(std::ptr::eq(detected.nearest.unwrap().table(), first));
 }
 
 #[test]

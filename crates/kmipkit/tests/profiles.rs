@@ -17,6 +17,7 @@ use kmipkit::client::{
 };
 use kmipkit::profiles::{self, Setting};
 use kmipkit::protocol::attributes::Attribute;
+use kmipkit::protocol::operations::{QueryResponse, ServerInformation};
 use kmipkit::spec::CryptographicUsageMask;
 use kmipkit::transport::Encoding;
 use kmipkit::vendors::{ProductVersion, cosmian};
@@ -353,10 +354,42 @@ fn a_profile_knows_only_the_versions_it_was_prepared_for() {
     // An older one has nothing to suggest.
     let older = profiles::cosmian_kms("5.0.0").unwrap_err().to_string();
     assert!(!older.contains("ask for"), "{older}");
-    assert!(matches!(
-        profiles::cosmian_kms("5.30"),
-        Err(profiles::Error::InvalidVersion { .. })
-    ));
+    // Each part is digits only, as a profile file writes them: no sign.
+    for invalid in ["5.30", "+5.+30.+0", "5.+30.0", "5..0", "5.30.0.1"] {
+        assert!(
+            matches!(
+                profiles::cosmian_kms(invalid),
+                Err(profiles::Error::InvalidVersion { .. })
+            ),
+            "{invalid}"
+        );
+        assert!(
+            matches!(
+                profiles::find("Cosmian KMS", invalid),
+                Err(profiles::Error::InvalidVersion { .. })
+            ),
+            "{invalid}"
+        );
+    }
+    let mut answer = QueryResponse {
+        vendor_identification: Some("cosmian".into()),
+        server_information: Some(ServerInformation {
+            server_name: Some("Cosmian KMS".into()),
+            server_version: Some("+5.30.0".into()),
+            ..ServerInformation::default()
+        }),
+        ..QueryResponse::default()
+    };
+    let detected = profiles::identify(&answer);
+    assert_eq!((detected.version, detected.profile()), (None, None));
+    // A version that is not one is written as a quoted text: what the
+    // server says breaks no line of a log.
+    answer.server_information.as_mut().unwrap().server_version = Some("5.31.0\nfake".into());
+    let text = profiles::identify(&answer).to_string();
+    assert!(
+        text.starts_with(r#"the server is Cosmian KMS "5.31.0\nfake", and"#),
+        "{text}"
+    );
 
     // By name, as a configuration file says it.
     let found = profiles::find("cosmian kms", "5.30.0").unwrap();

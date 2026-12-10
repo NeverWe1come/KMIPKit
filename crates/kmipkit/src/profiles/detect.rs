@@ -37,7 +37,8 @@ pub struct Detected {
     /// loaded first, then the built-in one. Mostly one, or none.
     pub profiles: Vec<Profile>,
     /// When no profile was prepared for this version: the profile of the
-    /// nearest older version the library knows. Never a profile for this
+    /// nearest older version the library knows; of two for that version,
+    /// the first in the order of `profiles`. Never a profile for this
     /// server: it may have fixed what that one works around, or broken
     /// something else. Only the program can decide to try it.
     pub nearest: Option<Profile>,
@@ -53,7 +54,14 @@ impl Detected {
 
 impl fmt::Display for Detected {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let version = self.server_version.as_deref().unwrap_or("(no version)");
+        // A version that is `major.minor.patch` as it is; any other text,
+        // the server's, quoted and escaped, as below: nothing it says
+        // breaks a line of a log.
+        let version = match (&self.server_version, self.version) {
+            (None, _) => "(no version)".to_string(),
+            (Some(text), Some(_)) => text.clone(),
+            (Some(text), None) => format!("{text:?}"),
+        };
         let Some(product) = self.product else {
             if self.vendor_identification.is_none()
                 && self.server_name.is_none()
@@ -198,7 +206,15 @@ pub fn identify(answer: &QueryResponse) -> Detected {
                         version: *known,
                     })
             })
-            .max_by_key(|profile| profile.version);
+            // The first of the newest: in the order of `identifying`, as
+            // `profiles` are (`max_by_key` would keep the last).
+            .reduce(|best, next| {
+                if next.version > best.version {
+                    next
+                } else {
+                    best
+                }
+            });
     }
     detected
 }

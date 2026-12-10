@@ -135,7 +135,9 @@ impl Encoding {
         let text =
             std::str::from_utf8(&message).map_err(|e| invalid(whole(format!("not UTF-8: {e}"))))?;
         let tree = decode(text, limits, names).map_err(invalid)?;
-        let ttlv = ttlv::encode(&tree).map_err(|e| invalid(whole(e.to_string())))?;
+        // The limits that read it: the default's 64 levels would refuse a
+        // message the limits allow.
+        let ttlv = ttlv::encode_within(&tree, limits).map_err(|e| invalid(whole(e.to_string())))?;
         Ok(Received {
             ttlv,
             text: Some((self, std::mem::take(&mut *message))),
@@ -637,5 +639,54 @@ mod tests {
         let message = ttlv::encode(&control).unwrap();
         let unwritten = Encoding::Xml.write(&message, &limits, &Naming::default());
         assert!(matches!(unwritten, Err(Error::Encoding(_))));
+    }
+
+    /// A JSON or XML message is read as deep as the limits allow, beyond
+    /// the 64 levels of the default: its TTLV is made with the same limits.
+    #[test]
+    fn a_text_message_is_read_as_deep_as_the_limits_allow() {
+        let depth = 100;
+        let limits = Limits {
+            max_depth: depth,
+            ..Limits::default()
+        };
+        let json = format!(
+            "{}{}",
+            r#"{"tag":"ProtocolVersion","value":["#.repeat(depth),
+            "]}".repeat(depth)
+        );
+        let xml = format!(
+            "{}{}",
+            "<ProtocolVersion>".repeat(depth),
+            "</ProtocolVersion>".repeat(depth)
+        );
+        for (encoding, message) in [(Encoding::Json, json), (Encoding::Xml, xml)] {
+            let read = encoding
+                .read_keeping_text(text(message.as_bytes()), &limits, &Naming::default())
+                .unwrap_or_else(|e| panic!("{encoding:?}: {e}"));
+            let tree = ttlv::decode_with(&read.ttlv, &limits).unwrap();
+            let mut item = &tree;
+            let mut levels = 1;
+            while let ttlv::Value::Structure(children) = &item.value {
+                let Some(child) = children.first() else { break };
+                item = child;
+                levels += 1;
+            }
+            assert_eq!(levels, depth, "{encoding:?}");
+            // One level more than the limits allow is refused.
+            let deeper = Limits {
+                max_depth: depth - 1,
+                ..limits
+            };
+            let refused = encoding.read_keeping_text(
+                text(&read.text.as_ref().unwrap().1),
+                &deeper,
+                &Naming::default(),
+            );
+            assert!(
+                matches!(refused, Err(Error::DecodeText { .. })),
+                "{encoding:?}"
+            );
+        }
     }
 }

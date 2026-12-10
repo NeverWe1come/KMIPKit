@@ -22,7 +22,10 @@ then made by the release workflow ([docs/releases.md](../../docs/releases.md)).
   `aio::Client::detect_profile`) sends *Query Server Information* and gives
   a `profiles::Detected`: what the server said of itself, the product a
   profile recognises, the profiles prepared for that version and, when
-  there is none, the nearest older one. `profiles::identify` does the same
+  there is none, the nearest older one (of two for that version, the first
+  in the order of the profiles: loaded before built in). Its `Display`
+  writes a *Server Version* that is not `major.minor.patch` quoted and
+  escaped. `profiles::identify` does the same
   with an answer to *Query*. Nothing is applied: the program decides
   ([decision 0031](../../docs/decisions/0031-discovering-and-loading-server-profiles.md)).
 - A profile says how the server names itself: `Table::identifies`
@@ -68,6 +71,11 @@ then made by the release workflow ([docs/releases.md](../../docs/releases.md)).
   request could be bracketed twice (`[kms.example.com:5696]:5696`). An
   IPv6 address with a zone (`fe80::1%eth0`) is written `[fe80::1%25eth0]`
   in the `Host`.
+  An IPv6 address with a zone (`fe80::1%eth0`) is now verified over TLS
+  as the address without its zone, which names an interface of this
+  computer, and no server name is sent for it; before, `fe80::1%eth0` was
+  sent as the server name and checked as a DNS name, so a certificate for
+  the address `fe80::1` was refused.
 - No `Limits` let a message nest deeper than `Limits::DEEPEST` (128
   levels), in TTLV, JSON and XML: a larger `max_depth` is taken as 128.
   The decoders recurse once per level, and with a very large `max_depth` a
@@ -75,6 +83,12 @@ then made by the release workflow ([docs/releases.md](../../docs/releases.md)).
   overflow the stack of the thread reading it and abort the process. 128
   is twice the default; a thread of 512 KiB reads some 400 levels of JSON.
   `Limits::DEEPEST` is new.
+- A JSON or XML message nested deeper than 64 levels was refused, even
+  with a `max_depth` that allows it (up to 128): the TTLV made of it was
+  written with the default limits. It is now written with those that read
+  it.
+- `profiles::find`, `cosmian_kms` and `identify` took a version with a sign (`+5.30.0`) as `5.30.0`: each part of
+  a version is digits only, as in a profile file.
 - `codec::describe` (and so a trace and `preview`) keeps each item on its
   line: a line break, a tab or another control character in a text is
   written escaped (`\n`, `\t`, `\u{1b}`), and so a backslash is `\\`.

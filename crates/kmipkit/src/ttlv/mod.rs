@@ -34,6 +34,7 @@ mod encode;
 use std::fmt;
 
 pub use decode::{DecodeError, DecodeErrorKind, Limits, decode, decode_with, message_length};
+pub(crate) use encode::encode_within;
 pub use encode::{EncodeError, encode};
 
 use zeroize::Zeroize;

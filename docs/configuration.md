@@ -34,7 +34,7 @@ lost, a 30-second timeout, and one retry of read-only requests.
 | `TlsConfig::ca_file(path)` / `ca_pem(bytes)` | the system's authorities | Who may have signed the server's certificate. | The server's certificate comes from a private authority. |
 | `TlsConfig::identity_files(cert, key)` / `identity_pem` / `identity_pkcs12` | none | The certificate the client presents. | The server identifies clients by certificate (most do). |
 | `TlsConfig::key_passphrase(text)` | none: an encrypted PEM key is an error at once | The passphrase of an encrypted PEM private key. The library never lets OpenSSL ask for it on the terminal. | The key file is encrypted (`BEGIN ENCRYPTED PRIVATE KEY`). A PKCS#12 archive has its own password instead. |
-| `TlsConfig::server_name(name)` | the host | The name the server's certificate must have. | Connecting by IP address or through a tunnel. |
+| `TlsConfig::server_name(name)` | the host, an IPv6 address without its zone | The name the server's certificate must have. | Connecting by IP address or through a tunnel. |
 | `TlsConfig::insecure_skip_verification()` | verify | Whether the server's certificate is checked at all. | Only in a test with throwaway certificates. |
 | `.credential(Credential)` | none | A KMIP credential sent with every request. | The server wants a user name and password, or another credential, besides or instead of the certificate. |
 

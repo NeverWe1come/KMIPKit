@@ -591,9 +591,14 @@ pub fn find(product: &str, version: &str) -> Result<Profile, Error> {
     })
 }
 
-/// `major.minor.patch`.
+/// `major.minor.patch`, each part digits only, as a profile file writes
+/// them: `parse` alone would take a sign (`+5`).
 fn parse_version(text: &str) -> Option<ProductVersion> {
-    let mut parts = text.trim().split('.').map(|part| part.parse::<u16>().ok());
+    let number = |part: &str| {
+        let digits = !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+        digits.then(|| part.parse::<u16>().ok()).flatten()
+    };
+    let mut parts = text.trim().split('.').map(number);
     let version = ProductVersion::new(parts.next()??, parts.next()??, parts.next()??);
     parts.next().is_none().then_some(version)
 }
