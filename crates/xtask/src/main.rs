@@ -15,8 +15,9 @@
 //! - `extract-spec <docs-dir>`: copies the specification tables into `spec/`.
 //! - `doc-examples [--check]`: copies the Rust examples of the documentation
 //!   into a test file, so that they compile (see `docs/testing.md`).
-//! - `codegen [--check]`: generates Rust from `spec/` and `vendors/` (see
-//!   `docs/codegen.md` and `docs/vendors.md`).
+//! - `codegen [--check]`: generates Rust from `spec/`, `vendors/` and
+//!   `profiles/`, and the JSON Schema of the profile files (see
+//!   `docs/codegen.md`, `docs/vendors.md` and `docs/profiles.md`).
 //! - `python [--check]`: generates the Python binding's ctypes declarations,
 //!   constants and operations from the C ABI (see `docs/python.md`).
 //! - `go [--check]`: generates the typed layer of the Go binding (see
@@ -129,7 +130,7 @@ fn print_help() {
          check                    run repository rules (no hand-written KMIP tags, every payload fuzzed, versions and changelogs,\n                           \
          the same catalogue in every verification battery, the supply chain page against Cargo.lock)\n  \
          extract-spec <docs-dir>  copy the spec tables from the OASIS .docx files into spec/\n  \
-         codegen [--check]        generate Rust from spec/ and vendors/ (--check: fail if out of date)\n  \
+         codegen [--check]        generate Rust from spec/, vendors/ and profiles/, and the schema of profile files (--check: fail if out of date)\n  \
          ffi [--check]            generate the C ABI of the operations and the C constants (--check: fail if out of date)\n  \
          ffi --since <abi.txt>    fail if the C ABI breaks that of an earlier library without a new KMIP_ABI_VERSION\n  \
          go [--check]             generate the typed layer of the Go binding (--check: fail if out of date)\n  \

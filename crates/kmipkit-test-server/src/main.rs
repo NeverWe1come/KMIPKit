@@ -6,8 +6,8 @@
 //! an Active key to encrypt with, an Encrypt that is a XOR with the key),
 //! is in the documentation of `crates/kmipkit/tests/fake/mod.rs`: Create,
 //! Register, Get, Get Attributes, Locate, Activate, Revoke, Destroy, Add,
-//! Set, Modify and Delete Attribute, Encrypt, Decrypt and Discover
-//! Versions.
+//! Set, Modify and Delete Attribute, Encrypt, Decrypt, Discover Versions
+//! and Query.
 //!
 //! `kmipkit-test-server <directory>` writes the certificates there (ca.pem,
 //! client.pem, client.key, server.pem, server.key, and the client's key
@@ -44,6 +44,16 @@
 //! line of its own, `other-identifier <port>`, last: what the tests of
 //! `identifier_check` send to.
 //!
+//! `kmipkit-test-server <directory> --identity 'VENDOR|NAME|VERSION'`
+//! (with or without the others, as many times as wanted) also starts, for
+//! each, a server like the first, over TLS, whose answer to *Query* says it
+//! is `VENDOR` (*Vendor Identification*), named `NAME` at `VERSION`
+//! (*Server Name* and *Server Version* of *Server Information*); an empty
+//! part is left out of the answer. It prints the port of each on a line of
+//! its own, `identity <port>`, last, in the order they were given: what
+//! the tests of detecting a server's profile send to. The first server
+//! answers *Query* without saying who it is.
+//!
 //! A test builds it with `cargo build -p kmipkit-test-server` and runs
 //! `target/debug/kmipkit-test-server`.
 
@@ -62,16 +72,22 @@ use std::path::PathBuf;
 use std::{env, fs, io};
 
 fn main() {
-    const USAGE: &str =
-        "usage: kmipkit-test-server <directory> [--echo] [--unreadable] [--other-identifier]";
+    const USAGE: &str = "usage: kmipkit-test-server <directory> [--echo] [--unreadable] \
+                         [--other-identifier] [--identity 'VENDOR|NAME|VERSION']...";
     let mut arguments = env::args().skip(1);
     let directory = PathBuf::from(arguments.next().expect(USAGE));
     let (mut echo, mut unreadable, mut other) = (false, false, false);
-    for argument in arguments {
+    let mut identities: Vec<[String; 3]> = Vec::new();
+    while let Some(argument) = arguments.next() {
         match argument.as_str() {
             "--echo" => echo = true,
             "--unreadable" => unreadable = true,
             "--other-identifier" => other = true,
+            "--identity" => {
+                let identity = arguments.next().expect(USAGE);
+                let parts: Vec<String> = identity.split('|').map(str::to_string).collect();
+                identities.push(parts.try_into().expect(USAGE));
+            }
             _ => panic!("{USAGE}"),
         }
     }
@@ -103,6 +119,18 @@ fn main() {
     let other = other.then(|| servers::serve_other_identifier(&certificates));
     if let Some(other) = &other {
         writeln!(out, "other-identifier {}", other.port).unwrap();
+    }
+    // Kept until the end, as above.
+    let identified: Vec<servers::Server> = identities
+        .iter()
+        .map(|[vendor, name, version]| {
+            let server = servers::serve(&certificates, 0);
+            server.state.lock().unwrap().identity(vendor, name, version);
+            server
+        })
+        .collect();
+    for server in &identified {
+        writeln!(out, "identity {}", server.port).unwrap();
     }
     out.flush().unwrap();
     for line in io::stdin().lock().lines() {

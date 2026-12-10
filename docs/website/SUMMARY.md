@@ -137,6 +137,7 @@ Markdown file of the repository is missing here (docs/website/README.md). -->
 - [Vendor extensions](../vendors.md)
 - [KMIP versions](../versioning.md)
 - [Server profiles and settings](../profiles.md)
+  - [The format of a server profile](../profiles/format.md)
 - [Interoperability](../interop.md)
 
 # Servers
@@ -213,3 +214,4 @@ Markdown file of the repository is missing here (docs/website/README.md). -->
   - [0028. The shortcuts of the Rust client, in every binding, in the idiom of each](../decisions/0028-shortcuts-in-every-binding.md)
   - [0029. A response must name the object its request named](../decisions/0029-a-response-names-the-object-of-its-request.md)
   - [0030. The documentation website: mdBook, from the Markdown of the repository](../decisions/0030-the-documentation-website.md)
+  - [0031. Discovering server profiles, and loading them at run time](../decisions/0031-discovering-and-loading-server-profiles.md)

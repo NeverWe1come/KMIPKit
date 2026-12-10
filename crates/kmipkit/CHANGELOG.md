@@ -14,6 +14,42 @@ then made by the release workflow ([docs/releases.md](../../docs/releases.md)).
 
 ## [Unreleased]
 
+### Added
+
+- Which profile a server needs: `Client::detect_profile` (and
+  `aio::Client::detect_profile`) sends *Query Server Information* and gives
+  a `profiles::Detected`: what the server said of itself, the product a
+  profile recognises, the profiles prepared for that version and, when
+  there is none, the nearest older one. `profiles::identify` does the same
+  with an answer to *Query*. Nothing is applied: the program decides
+  ([decision 0031](../../docs/decisions/0031-discovering-and-loading-server-profiles.md)).
+- A profile says how the server names itself: `Table::identifies`
+  (`Identifies`, `VersionFrom`); Cosmian KMS 5.30.0 is recognised by the
+  *Vendor Identification* `cosmian` and the *Server Name* `Cosmian KMS`.
+  `Table::source` and `Table::built_in`, `Profile::name`,
+  `Profile::table`, `Setting::value` and `Setting::from_names`.
+- Profiles loaded from files at run time, with the new feature
+  `profile-files` (off by default): `profiles::load_file`, `load_str`,
+  `validate`, `Profile::from_file`, `Profile::from_str`, in the format of
+  `docs/profiles/format.md` (provisional, `format: 1`), with the JSON
+  Schema `docs/profiles/profile.schema.json`. A loaded profile belongs to
+  the library and is never freed; `find`, `identify`, `tables` and the
+  hints see it. The same profile loaded twice gives the first; one that
+  contradicts a profile the library has is refused (`Error::Load`, with
+  the line and the key); at most `MAX_LOADED` (256). The feature brings
+  the crate `saphyr-parser`.
+- `profiles::tables()`: every profile, built in and loaded.
+- The hints that name the profiles also say to call
+  `client.detect_profile()`, and name loaded profiles; a request refused
+  as malformed in JSON or XML on a connection without a profile has a
+  hint that says so.
+
+### Changed
+
+- The built-in profiles are generated from one YAML file per product,
+  `profiles/<product>/profile.yaml`, instead of `profile.csv` and
+  `settings.csv`; what they set is the same.
+
 ### Fixed
 
 - `IdentifierCheck` no longer fails a request of a batch that goes on with

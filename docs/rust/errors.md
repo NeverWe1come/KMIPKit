@@ -213,6 +213,33 @@ none ([troubleshooting](troubleshooting.md#the-server-refuses)). A mask
 refused by name is recognised whether it has one bit (`Encrypt`) or
 several (`Encrypt|Decrypt`).
 
+A request refused as malformed (*Invalid Message*, *Invalid Field*, or no
+reason) on a connection in JSON or XML without a profile, when nothing
+more precise is known, has a hint that says servers differ in the forms
+they read and to ask the server which profile it needs:
+`client.detect_profile()`, which names the product and its profile
+([profiles](../profiles.md#detecting-the-profile-of-a-server)). Every hint
+that names the profiles says the same, and names the profiles loaded at
+run time with those built in (`profiles::find("Acme KMS", "2.4.1")` for a
+loaded one).
+
+```rust
+match client.create_aes_key(256).send() {
+    Err(error) if error.kind() == kmipkit::ErrorKind::Server => {
+        eprintln!("error: {error}");
+        if let Some(hint) = error.hint() {
+            eprintln!("hint: {hint}");
+        }
+        // What the server is, and the profile there is for it, if any.
+        let detected = client.detect_profile()?;
+        eprintln!("{detected}");
+    }
+    other => {
+        other?;
+    }
+}
+```
+
 ## What is not an error
 
 - A signature or MAC that does not verify: the call succeeds with

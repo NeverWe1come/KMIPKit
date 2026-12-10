@@ -38,6 +38,7 @@ under the table says so.
 | [0028](0028-shortcuts-in-every-binding.md) | The shortcuts of the Rust client, in every binding, in the idiom of each | Accepted |
 | [0029](0029-a-response-names-the-object-of-its-request.md) | A response must name the object its request named: compared by the client, on by default, a setting | Accepted |
 | [0030](0030-the-documentation-website.md) | The documentation website: mdBook, from the Markdown of the repository | Accepted |
+| [0031](0031-discovering-and-loading-server-profiles.md) | Discovering server profiles, and loading them at run time: hints, a detection that only suggests, one YAML file per profile | Accepted |
 
 [0026](0026-branches-and-contributions.md) supersedes
 [0009](0009-commit-directly-to-master.md) as a whole: the default branch is
@@ -76,6 +77,11 @@ rule 4 of [0015](0015-async-is-a-second-client.md) (more types are
 [0022](0022-server-profiles-and-settings-precedence.md) (`codec::Naming` is
 made from `default()`, not written as a literal), and applies [0017](0017-client-decisions-are-settings.md)
 to the listener's accept timeout (5 minutes by default).
+[0031](0031-discovering-and-loading-server-profiles.md) amends
+[0022](0022-server-profiles-and-settings-precedence.md): a profile is one
+YAML file (`profiles/<product>/profile.yaml`), not two CSV tables, may be
+loaded at run time, and says how the server names itself in *Query*; the
+hints also say how to detect a server's profile.
 
 ## By question
 
@@ -85,7 +91,8 @@ to the listener's accept timeout (5 minutes by default).
 | Why OpenSSL and not rustls? Why no HTTP library? | [0008](0008-tls-with-openssl.md), [0010](0010-https-and-text-encodings-in-the-transport.md) |
 | Where do the protocol's numbers come from? | [0001](0001-rewrite-from-the-specification.md), [0005](0005-no-hardcoded-protocol-constants.md), [0004](0004-generic-enums-with-version-metadata.md) |
 | How are three KMIP versions one code base? | [0004](0004-generic-enums-with-version-metadata.md), [0006](0006-request-response-per-operation.md) |
-| What does the library do with a server that is not strict? | [0013](0013-standard-first-flexible-on-request.md), [0022](0022-server-profiles-and-settings-precedence.md), [0012](0012-vendor-extensions.md), [0016](0016-verification-is-its-own-project.md) |
+| What does the library do with a server that is not strict? | [0013](0013-standard-first-flexible-on-request.md), [0022](0022-server-profiles-and-settings-precedence.md), [0031](0031-discovering-and-loading-server-profiles.md), [0012](0012-vendor-extensions.md), [0016](0016-verification-is-its-own-project.md) |
+| How does a program find out which profile its server needs, or use one the library does not have? | [0031](0031-discovering-and-loading-server-profiles.md) |
 | What happens to a request when the connection drops? | [0014](0014-connections-reconnect-retry-pool.md) |
 | How does the client know a response is the one to its request? | [0029](0029-a-response-names-the-object-of-its-request.md) |
 | How does a program stop a listener? | [0023](0023-listener-close-sized-outputs-non-exhaustive.md) |

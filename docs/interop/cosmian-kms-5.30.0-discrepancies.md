@@ -793,7 +793,7 @@ already handles them.
 | # | Deviation | Verdict | Handling |
 |---|---|---|---|
 | K1 | A KMIP 3.0 request is answered with a message whose header says 3.0 and whose layout is 2.x. | **Cosmian KMS** | `Client::negotiate` falls back (`client/mod.rs`). |
-| K2 | JSON: masks written as names are rejected; numbers are required. | **Cosmian KMS** | `MaskNames::Number`, in the server's profile (`profiles/cosmian-kms/settings.csv`); until 2026-12-09 the JSON encoder always wrote masks as numbers. Since then the verification's standard way writes names, and over JSON every check that sends a mask fails that way, by design. |
+| K2 | JSON: masks written as names are rejected; numbers are required. | **Cosmian KMS** | `MaskNames::Number`, in the server's profile (`profiles/cosmian-kms/profile.yaml`); until 2026-12-09 the JSON encoder always wrote masks as numbers. Since then the verification's standard way writes names, and over JSON every check that sends a mask fails that way, by design. |
 | K3 | JSON responses: enumeration names that differ from the normalized ones in underscores (`Invalid_Message`, `SHA256`). | **Cosmian KMS** | The decoders accept them (`spec/mod.rs`). D1 is the same defect in the other direction, which the library does not handle. |
 
 ## Consistent with the documentation

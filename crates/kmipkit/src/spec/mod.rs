@@ -215,7 +215,7 @@ pub(crate) const fn enumeration_names<T: Enumeration>() -> TagValues {
         // INTEROP
         // Setting:  `TextReading::Lenient` (the default) reads these names
         //           too; `TextReading::Strict` does not.
-        // Profile:  profiles/cosmian-kms/settings.csv, row `text_reading`:
+        // Profile:  profiles/cosmian-kms/profile.yaml, row `text_reading`:
         //           its Date, Server, Change, Reason, Standard and Tested.
         value_like: |n| alike(n, T::ENTRIES.iter().map(|e| (e.wire_name, e.value))),
     })

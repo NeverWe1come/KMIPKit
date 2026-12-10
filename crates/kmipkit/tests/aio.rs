@@ -714,3 +714,25 @@ async fn an_exchange_timeout_bounds_a_server_that_trickles() {
         started.elapsed()
     );
 }
+
+#[tokio::test]
+async fn detect_profile_is_that_of_the_synchronous_client() {
+    let certificates = Certificates::new();
+    let server = serve(&certificates, 0);
+    server
+        .state
+        .lock()
+        .unwrap()
+        .identity("cosmian", "Cosmian KMS", "5.31.0");
+    let mut client = builder(&certificates, &server)
+        .connect_async()
+        .await
+        .unwrap();
+    let detected = client.detect_profile().await.unwrap();
+    assert_eq!(detected.product, Some("Cosmian KMS"));
+    assert_eq!(detected.profile(), None);
+    assert_eq!(
+        detected.nearest,
+        Some(kmipkit::profiles::cosmian_kms("5.30.0").unwrap())
+    );
+}

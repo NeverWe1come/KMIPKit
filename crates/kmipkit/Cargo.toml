@@ -17,6 +17,8 @@ roxmltree = "0.21"
 # `unbounded_depth`: the JSON decoder checks the depth itself, on the text,
 # before parsing (codec/json.rs), so that `Limits::max_depth` holds.
 serde_json = { version = "1", features = ["unbounded_depth"] }
+# The reader of profile files loaded at run time (`profile-files`).
+saphyr-parser = { version = "0.4.1", optional = true }
 tokio = { version = "1", default-features = false, features = ["net", "time", "io-util", "sync"], optional = true }
 tokio-openssl = { version = "0.6", optional = true }
 zeroize = { version = "1", default-features = false, features = ["alloc"] }
@@ -28,9 +30,21 @@ workspace = true
 # The asynchronous client, `kmipkit::aio`, on the tokio runtime. Off by
 # default: without it the crate has no asynchronous dependency.
 tokio = ["dep:tokio", "dep:tokio-openssl"]
+# Loading server profiles from files at run time (`profiles::load_file`,
+# docs/profiles/format.md). Off by default: without it the crate reads no
+# YAML and has no YAML parser. The built-in profiles need nothing.
+profile-files = ["dep:saphyr-parser"]
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "time", "io-util", "sync"] }
+
+[[test]]
+name = "profile_files"
+required-features = ["profile-files"]
+
+[[test]]
+name = "profile_files_limit"
+required-features = ["profile-files"]
 
 [[example]]
 name = "async_pool"

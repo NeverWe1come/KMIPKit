@@ -10,12 +10,18 @@ one version, each with the reason.
   standard.
 - [Profiles](#profiles): which exist, how to choose one, and what an unknown
   version does.
+- [Detecting the profile of a server](#detecting-the-profile-of-a-server):
+  asking the server what it is, and which profile there is for it.
+- [Loading a profile at run time](#loading-a-profile-at-run-time): a
+  profile in a file, for a server the library has none for.
 - [Every point where servers differ](#every-point-where-servers-differ): the
   inventory, with the default, the setting, and who may change it.
 - [Adding a profile](#adding-a-profile).
 
-The decision is [0022](decisions/0022-server-profiles-and-settings-precedence.md);
-what the library does for each server it was tested against is in
+The decisions are [0022](decisions/0022-server-profiles-and-settings-precedence.md)
+and [0031](decisions/0031-discovering-and-loading-server-profiles.md); the
+format of a profile is [profiles/format.md](profiles/format.md); what the
+library does for each server it was tested against is in
 [interop.md](interop.md#servers-tested).
 
 ## Three levels
@@ -76,11 +82,14 @@ language say more: [C](c/options.md#server-compatibility),
 
 | | Rust | C | Java | Python | Go |
 |---|---|---|---|---|---|
-| Every profile | `profiles::ALL` | `kmip_profile_count()`, `kmip_profile_at(i)` | `Profile.all()` | `Profile.all()` | `kmipkit.Profiles()` |
+| Every profile, built in and loaded | `profiles::tables()` (`profiles::ALL`: the built-in ones) | `kmip_profile_count()`, `kmip_profile_at(i)` | `Profile.all()` | `Profile.all()` | `kmipkit.Profiles()` |
 | A profile | `profiles::find(product, version)` | `kmip_profile_find(product, version, &profile, &error)`, or `kmip_profile_check` | `Profile.find(product, version)` | `Profile.find(product, version)` | `kmipkit.FindProfile(product, version)` |
 | ...what it sets, and why | `profile.entries()`: `Entry`, `Note` | `kmip_profile_entry_count`, `kmip_profile_entry_at`: `kmip_profile_entry` | `profile.entries()`: `Profile.Entry`, `Profile.Note` | `profile.entries()`: `ProfileEntry`, `ProfileNote` | `profile.Entries()`: `ProfileEntry`, `ProfileNote` |
 | ...as settings | `profile.settings()`, `profile.negotiation()` | `kmip_profile_settings`, `kmip_profile_negotiation` | `profile.settings()`, `profile.negotiation()` | `profile.settings()`, `profile.negotiation()` | `profile.Settings()`, `profile.Negotiation()` |
 | ...its name and product | `profile.product_name()`, `profile.version()`, `profile.product()` | `kmip_profile_product`, `kmip_profile_version`, `kmip_profile_name`, `kmip_profile_vendor` | `product()`, `version()`, `name()`, `vendor()` | `product`, `version`, `name()`, `vendor()` | `Product`, `Version`, `Name()`, `Vendor()` |
+| ...where it comes from | `profile.table()`: `source`, `built_in`, `identifies` | `kmip_profile_source`, `kmip_profile_built_in`, `kmip_profile_identifies` | `source()`, `builtIn()`, `identifies()` | `source`, `built_in`, `identifies` | `Source()`, `BuiltIn()`, `Identifies()` |
+| Which profile a server needs | `client.detect_profile()`, `profiles::identify(&answer)`: `Detected` | `kmip_profile_detect(client, &detected, &error)`, `kmip_profile_identify(&answer, &detected, &error)`: `kmip_detected` | `client.detectProfile()`, `Profile.identify(answer)`: `Profile.Detected` | `client.detect_profile()`, `Profile.identify(answer)`: `DetectedProfile` | `client.DetectProfile()`, `kmipkit.IdentifyProfile(answer)`: `DetectedProfile` |
+| A profile from a file | `Profile::from_file(path, version)`, `Profile::from_str(text, version)`, `profiles::load_file`, `load_str`, `validate` (feature `profile-files`) | `kmip_profile_load_file`, `kmip_profile_load_text`, `kmip_profile_validate` | `Profile.fromFile`, `fromString`, `load`, `loadText`, `validate` | `Profile.from_file`, `from_text`, `load`, `load_text`, `validate` | `kmipkit.LoadProfile`, `ParseProfile`, `LoadProfileFile`, `LoadProfileText`, `ValidateProfile` |
 | ...for a connection | `.profile(p)` | `profile_product`, `profile_version` of `kmip_options` | `ClientOptions.profile(p)` | `Options(profile=p)` | `Options.Profile` |
 | The connection's settings | `Client::builder(host).mask_names(..)` | fields of `kmip_options` | `ClientOptions.maskNames(..)` | `Options(mask_names=..)` | `Options.MaskNames` |
 | A call's settings | `client.create(..).mask_names(..)`, `CallOptions` for `send_with`, `send_raw`, `validate_request`, `preview_request` | fields of `kmip_call` | `Call.maskNames(..)`, given to `send`, `sendRaw`, `validateRequest`, `previewRequest` (of `Client` and `AsyncPool`) | `Call(mask_names=..)`, the `call=` of every operation and of `send`, `send_raw`, `validate_request`, `preview_request` | `CallOptions.MaskNames`, given to `SendWith`, `SendRaw`, `ValidateRequest`, `PreviewRequest`, and to `AsyncPool.Go`, `GoRaw`, `SendRaw` |
@@ -150,7 +159,9 @@ connection opens.
 
 `profiles::find(product, version)` finds one by the product's name, in any
 case (`"Cosmian KMS"`), or by its function's (`"cosmian_kms"`): for a
-program whose configuration names the server. `profiles::ALL` lists them.
+program whose configuration names the server. It finds the profiles built
+into the library and those [loaded](#loading-a-profile-at-run-time);
+`profiles::tables()` lists them all, `profiles::ALL` the built-in ones.
 
 **A profile knows only the versions it was prepared for.** Any other is an
 error, `profiles::Error::UnknownVersion`, that lists the known ones and, if
@@ -171,7 +182,10 @@ product's vendor tables: the connection is then told the product, as
 
 ### Cosmian KMS 5.30.0
 
-`profiles/cosmian-kms/settings.csv`. Every row has the date, what the
+[`profiles/cosmian-kms/profile.yaml`](../profiles/cosmian-kms/profile.yaml).
+The server is recognised by the *Vendor Identification* `cosmian` and the
+*Server Name* `Cosmian KMS` of its answer to *Query*, and its version by
+the *Server Version* (`5.30.0`). Every row has the date, what the
 setting changes, what the server does, what the standard says and the test;
 `Profile::entries` gives them to a program, and so does every language
 ([in each language](#in-each-language)).
@@ -184,6 +198,94 @@ setting changes, what the server does, what the standard says and the test;
 | `unreadable_attributes` | `Keep` | Its answers to *Get Attributes* and *Export* have attributes not as KMIP defines them (D6, D7, D9). |
 | `text_reading` | `Lenient` | It writes `SHA256` and `Invalid_Message` (K3). The default already; the profile says it so that the default may change. |
 | `negotiation` | `UnreadableIsRefusal` | It answers KMIP 3.0 in the 2.x layout (K1). The default already, as above. |
+
+## Detecting the profile of a server
+
+A program that does not know which server it talks to can ask it. The
+server says who it is in its answer to *Query* (*Vendor Identification*,
+and the *Server Name*, *Product Name* and *Server Version* of *Server
+Information*); each profile says how its product names itself
+(`identifies` in [its file](profiles/format.md#the-keys)).
+
+```rust
+use kmipkit::Client;
+
+let mut client = Client::builder("kms.example.com").tls(tls.clone()).connect()?;
+let detected = client.detect_profile()?;
+println!("{detected}");
+// the server is Cosmian KMS 5.30.0; its profile: Cosmian KMS 5.30.0
+if let Some(profile) = detected.profile() {
+    // The program decides: a new connection, with the profile.
+    client = Client::builder("kms.example.com").tls(tls).profile(profile).connect()?;
+}
+```
+
+**Detection only suggests.** It sends one *Query*, and the connection goes
+on exactly as it was: no setting changes, no profile is applied, and no
+connection ever asks the server what it is by itself. What it gives
+(`Detected`; `kmip_detected` in C, [in each language](#in-each-language)):
+
+| Field | |
+|---|---|
+| `vendor_identification`, `server_name`, `product_name`, `server_version` | What the server wrote, as it wrote it. |
+| `version` | The *Server Version*, when it is `major.minor.patch`. |
+| `product` | The product a profile recognises in the answer, or none. |
+| `profiles` (`profile()`, the first) | The profiles prepared for that product at that version: those [loaded](#loading-a-profile-at-run-time) first, then the built-in one. Mostly one. |
+| `nearest` | When there is none for that version: the profile of the nearest **older** version known. Never one for this server: a newer server may have fixed what it works around, or broken something else. Only the program can decide to try it, as with `UnknownVersion`. |
+
+Texts are compared whole, without regard to ASCII case. A server whose
+answer no profile recognises gives what it said, and no product. A
+refusal of *Query*, or an answer that cannot be read, is the error of
+that call. `profiles::identify(&answer)` does the same with an answer to
+*Query* the program already has: over the asynchronous client, a pool, or
+a *Query* of its own. The asynchronous client also has
+`detect_profile().await`.
+
+The [hints](diagnostics.md) say to detect: a request refused as malformed
+(*Invalid Message*, *Invalid Field* or no reason) in JSON or XML, on a
+connection without a profile, and every hint that names the profiles,
+point to `client.detect_profile()`.
+
+## Loading a profile at run time
+
+A server the library has no profile for, or a version it has not
+measured, gets a profile as a file, in the format of the built-in ones
+([profiles/format.md](profiles/format.md)), loaded without building the
+library again:
+
+```rust
+use kmipkit::{Client, profiles::Profile};
+
+let profile = Profile::from_file("acme-kms.yaml", "2.4.1")?;
+let client = Client::builder("kms.example.com").tls(tls).profile(profile).connect()?;
+```
+
+In Rust this is the feature `profile-files` (off by default, so that a
+program that does not load profiles has no YAML parser); the C library and
+the bindings always have it. Every language has the same functions
+([in each language](#in-each-language)).
+
+- **The file is checked as a built-in one is**, by the same code, and
+  strictly: a file may come from anyone. A refusal names the file, the
+  line, the column and the key
+  (`the profile acme-kms.yaml was refused: line 14, column 12:
+  settings[0].value: mask_names is one of by_name, number, not "numbers"`).
+  `validate` checks a text without loading it.
+- **A loaded profile belongs to the library**, for as long as the program
+  runs: `find`, detection, the list of profiles and the hints see it as they
+  see the built-in ones, and it is never freed nor changed. So a profile
+  stays a small value that can be copied, and in C a pointer to it stays
+  valid, from any thread.
+- **Loading the same profile twice gives the first.** The file of a
+  built-in profile, loaded, gives the built-in profile.
+- **One profile per product and version.** A profile of a product and
+  version the library already has (built in or loaded) is refused, unless
+  it says exactly the same: a loaded profile never replaces one. Another
+  version of the same product is another profile, found by the same name.
+- **At most 256 profiles** are loaded in one program, since none is freed.
+- **A profile sets only the settings above**, never TLS, credentials, the
+  host, the port, the path, `identifier_check` or `keep_unread_answer`
+  ([what a profile never sets](profiles/format.md#what-a-profile-never-sets)).
 
 ## Every point where servers differ
 
@@ -330,23 +432,39 @@ between servers.
 
 ## Adding a profile
 
-A profile is data, generated into the library like the vendor tables:
+A profile is data: one file, `profiles/<product>/profile.yaml`, in
+[the format](profiles/format.md). The same file serves a program that loads
+it at run time and, once contributed, the library, which builds it in.
 
-1. `profiles/<product>/profile.csv`: one row with `product` (the name
-   people use), `vendor` (a directory of `vendors/`, or empty), `versions`
-   (the versions the profile was prepared for, separated by spaces) and
-   `source` (where what it says was measured).
-2. `profiles/<product>/settings.csv`: one row per setting, with
-   `setting` and `value` (the names of `Settings` and of the variants of
-   their types, in `snake_case`: `mask_names`, `number`), `since` and
-   `until` (the versions that need it), and the fields of an `INTEROP`
-   note: `date`, `change`, `reason`, `standard`, `tested`
-   ([interop.md](interop.md#marking-code-written-for-a-server)).
-3. `cargo xtask codegen` writes `crates/kmipkit/src/profiles/generated.rs`:
-   a function named after the directory (`cosmian-kms` is
-   `profiles::cosmian_kms`) and its table. It fails on a setting, a value
-   or a version it does not know, a row without its note, or two rows that
-   set one thing for the same version.
+1. **Measure the server.** Run the verification of
+   [`verifications/`](../verifications/README.md) against it in every
+   encoding it offers, and see which checks fail only because of a form of
+   JSON or XML, an attribute it writes otherwise, or the answer to *Discover
+   Versions*. Each of those is a setting of
+   [the inventory](#every-point-where-servers-differ); try it on a
+   connection (`.mask_names(MaskNames::Number)`...) and run the
+   verification again with it. A later release will have a program that
+   does this setting by setting (`kmipkit-probe`).
+2. **Write the file.** `product`, `versions` (those you measured),
+   `source` (what you ran), `identifies` (what its answer to *Query* says:
+   `client.detect_profile()` shows the raw texts), and one row per setting
+   with its note: the date, what the setting changes, what the server does,
+   what the standard says with its section, and the evidence (a test that
+   runs without the server, or what you ran). `vendor` if the library has
+   the product's vendor tables.
+3. **Use it.** `Profile::from_file(path, version)` (or its equivalent in
+   your language), on the connections to that server. `validate` checks the
+   file in a build or a test.
+4. **Contribute it** ([CONTRIBUTING](../CONTRIBUTING.md#contributing-a-server-profile)):
+   the file in `profiles/<name>/`, named after the product (`Acme KMS` is
+   `acme-kms/`), and `cargo xtask codegen` writes
+   `crates/kmipkit/src/profiles/generated.rs` (a function `profiles::acme_kms`
+   and its table) and the JSON Schema, with the same checks as the loader.
+   The pull request says how the server was measured; tests of the settings
+   it uses that run without the server, if the existing ones do not cover
+   them; the table of [Profiles](#profiles) and a section like
+   [Cosmian KMS 5.30.0](#cosmian-kms-5300); and the rows of
+   [interop.md](interop.md#servers-tested).
 
 A server that needs something no setting does is a reason for a new
 setting, with the standard as its default, not for code that asks which

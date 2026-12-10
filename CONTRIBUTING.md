@@ -33,6 +33,7 @@ The task you have probably come for has its own page:
 | Add a tag, an enumeration value or a correction to the tables | [`docs/codegen.md`](docs/codegen.md) |
 | Add what a vendor's product adds to KMIP | [`docs/vendors.md`](docs/vendors.md) |
 | Record what a server does differently | [`docs/interop.md`](docs/interop.md) |
+| Contribute the profile of a server | [below](#contributing-a-server-profile), and [`docs/profiles.md`](docs/profiles.md#adding-a-profile) |
 | Add a check to the verification of a server | [`verifications/README.md`](verifications/README.md#adding-a-check) |
 | Change the C ABI or a binding | [`docs/c-abi.md`](docs/c-abi.md), [`docs/java.md`](docs/java.md), [`docs/python.md`](docs/python.md), [`docs/go.md`](docs/go.md) |
 | Write or run tests | [`docs/testing.md`](docs/testing.md) |
@@ -123,9 +124,11 @@ be accepted.
   `tests/settings.rs`
   ([decision 0017](docs/decisions/0017-client-decisions-are-settings.md)).
 - **A new dependency is a decision.** The library has four
-  ([why each](docs/evaluating/supply-chain.md#the-four-that-were-chosen));
-  a fifth needs a reason that outweighs what every user then has to
-  review, and must pass [`deny.toml`](deny.toml). The bindings have none.
+  ([why each](docs/evaluating/supply-chain.md#the-four-that-were-chosen)),
+  and one more behind the feature `profile-files`, the YAML parser
+  ([why](docs/evaluating/supply-chain.md#with-profile-files)); another
+  needs a reason that outweighs what every user then has to review, and
+  must pass [`deny.toml`](deny.toml). The bindings have none.
 - **A change says what it changes for users.** A change to a published
   package (the crate, the C library, Java, Python, Go) adds its line under
   *Unreleased* in that package's `CHANGELOG.md`, in the same commit. A
@@ -135,6 +138,36 @@ be accepted.
 - **Tests are never disabled silently.** No `#[cfg(any())]`, no
   commented-out tests. A known failure is marked
   `#[ignore = "reason and tracking note"]`.
+
+## Contributing a server profile
+
+A profile is how a connection talks to one server product at the versions
+it was measured at ([docs/profiles.md](docs/profiles.md)); anyone who has
+the server can write one, and it is data, not code.
+
+1. Measure the server with the verification of
+   [`verifications/`](verifications/README.md), in every encoding it
+   offers, and find the settings that make the failing checks pass
+   ([adding a profile](docs/profiles.md#adding-a-profile)).
+2. Write `profiles/<product>/profile.yaml` in
+   [the format](docs/profiles/format.md): the directory is the product's
+   name in lower case with `-` between its words. Every row has its note,
+   and the note's `evidence` is a test that runs without the server (an
+   existing one, or one you add). Check it on your own program first:
+   every language loads the same file at run time.
+3. Run `cargo xtask codegen`: it checks the file with the library's loader
+   and writes the profile into `crates/kmipkit/src/profiles/generated.rs`
+   and the schema. Commit both.
+4. Add the product to the table of [profiles](docs/profiles.md#profiles)
+   with a section of its settings, its rows to
+   [interop.md](docs/interop.md#servers-tested), and the report of the
+   verification under `docs/interop/` if you can share it. Add a line to
+   the changelog of each package (`crates/kmipkit`, `crates/kmipkit-ffi`,
+   and the bindings, whose built-in profiles are the library's).
+
+A server that needs something no setting does is not a profile: it is a
+new setting, with the standard as its default (see
+[the hard rules](#hard-rules)); open an issue first.
 
 ## Local checks
 

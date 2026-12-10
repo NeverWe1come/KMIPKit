@@ -600,7 +600,6 @@ fn errors_say_what_may_fix_them() {
     let hint = overridden.hint().unwrap();
     assert!(hint.contains("MaskNames::Number"), "{hint}");
     assert!(!hint.contains("ClientBuilder::profile"), "{hint}");
-    // Masks already written as numbers: not the reason.
     let numbers = written(
         ResultReason::InvalidMessage,
         mask,
@@ -610,7 +609,11 @@ fn errors_say_what_may_fix_them() {
             None,
         ),
     );
-    assert_eq!(numbers.hint(), None);
+    // Masks already written as numbers: not the reason. Something else
+    // of how JSON was written may be, on a connection without a profile.
+    let hint = numbers.hint().unwrap();
+    assert!(!hint.contains("MaskNames"), "{hint}");
+    assert!(hint.contains("`client.detect_profile()`"), "{hint}");
     // What a server that does not follow KMIP sends points at the profiles
     // too.
     let unreadable = Error::UnreadableAttributes {

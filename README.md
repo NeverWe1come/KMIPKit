@@ -27,7 +27,7 @@ One library written in Rust, and the same library from **C**, **Java**,
 | Transports | TLS on port 5696, and HTTPS. TLS is OpenSSL's: TLS 1.2 and 1.3, mutual TLS, PEM and PKCS#12. |
 | Client | Blocking, and asynchronous on tokio. Reconnects, repeats only requests that only read, pools of connections, batches. |
 | When it fails | Every error has a kind and, when the library can tell, a hint of what to check. Requests can be validated and previewed before they are sent; traces show every message without its secrets. |
-| Servers that are not strict | The default is what KMIP says. What a particular server needs beyond that is a setting, off unless asked for, of the connection or of one call; a server's **profile** (`profiles::cosmian_kms("5.30.0")`) sets those one product at one version needs ([profiles](docs/profiles.md)). Each vendor's additions are tables of their own. |
+| Servers that are not strict | The default is what KMIP says. What a particular server needs beyond that is a setting, off unless asked for, of the connection or of one call; a server's **profile** (`profiles::cosmian_kms("5.30.0")`) sets those one product at one version needs; `client.detect_profile()` asks the server which profile it needs, without applying it, and a profile for a server the library does not have can be loaded from a file ([profiles](docs/profiles.md), [the format](docs/profiles/format.md)). Each vendor's additions are tables of their own. |
 
 It is a client. It is not a KMIP server or a proxy, and it contains no
 cryptographic algorithm of its own: keys are made and used by the server,

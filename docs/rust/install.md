@@ -129,6 +129,22 @@ asynchronous dependency
 How the asynchronous client is used is in
 [concurrency](concurrency.md#asynchronous-code).
 
+## The `profile-files` feature
+
+For loading server profiles from files at run time
+(`Profile::from_file`, `profiles::load_file`;
+[profiles](../profiles.md#loading-a-profile-at-run-time)), add
+`features = ["profile-files"]`:
+
+```toml
+kmipkit = { version = "0.2", features = ["profile-files"] }
+```
+
+It brings in the YAML parser `saphyr-parser` and what it uses
+([supply chain](../evaluating/supply-chain.md#with-profile-files)); without
+it the crate reads no YAML. The profiles built into the library, and
+detecting a server's (`client.detect_profile()`), need nothing.
+
 ## Which version a project has
 
 From crates.io, the version: `Cargo.lock` holds the one cargo chose

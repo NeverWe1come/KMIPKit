@@ -1,0 +1,35 @@
+# A profile for a product that does not exist, for the tests of loading
+# profiles at run time in every language (docs/profiles/format.md). The
+# test server answers Query as this product when it is started with
+# `--identity 'example|Example KMS|1.2.0'`.
+format: 1
+product: Example KMS
+identifies:
+  vendor_identification: example
+  server_name: Example KMS
+  version_from: server_version
+versions: ["1.2.0"]
+source: none; an example for the tests
+settings:
+  - setting: mask_names
+    value: number
+    since: "1.2.0"
+    note:
+      date: 2026-12-10
+      change: A mask is written as its number.
+      reason: >-
+        An example: the product refuses a mask written with the names of
+        its bits over JSON.
+      standard: >-
+        KMIP Profiles 2.1 §5.5.1.6.4 (JSON) and §5.4.1.6.4 (XML) allow
+        both forms.
+      evidence: crates/kmipkit/tests/profile_files.rs
+  - setting: enumeration_names
+    value: hexadecimal
+    since: "1.2.0"
+    note:
+      date: 2026-12-10
+      change: An enumeration value is written as its number in hexadecimal.
+      reason: An example, as above.
+      standard: KMIP Profiles 2.1 §5.5.1.6.7 and §5.4.1.6.7 allow both forms.
+      evidence: crates/kmipkit/tests/profile_files.rs

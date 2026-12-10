@@ -67,7 +67,10 @@ kmipkit v0.1.0
 There is no HTTP library: the HTTPS transport is a few hundred lines of
 KMIPKit's own, because KMIP needs one `POST`
 ([decision 0010](../decisions/0010-https-and-text-encodings-in-the-transport.md)).
-There is no logging, serialization framework or error-handling crate.
+There is no logging, serialization framework or error-handling crate in
+this tree. The feature `profile-files`, which the native library of the
+other languages turns on, brings one: `thiserror`, which the YAML parser
+uses for its own error type ([below](#with-profile-files)).
 
 ### What ends in your program, and what only runs when compiling
 
@@ -99,6 +102,42 @@ Linux. On Windows `tokio` also brings Microsoft's `windows-sys`.
 cargo tree -p kmipkit -e normal --locked --features tokio
 ```
 
+### With profile files
+
+The feature `profile-files` is off by default. Turned on, it lets a
+program load server profiles from YAML files at run time
+([format](../profiles/format.md),
+[decision 0031](../decisions/0031-discovering-and-loading-server-profiles.md)),
+and adds the YAML parser and what it brings: 5 crates.
+
+```bash
+cargo tree -p saphyr-parser -e normal --locked
+```
+
+```text
+saphyr-parser v0.4.1
+├── arraydeque v0.5.1
+└── thiserror v2.0.21
+    └── thiserror-impl v2.0.21 (proc-macro)
+        ├── proc-macro2 v1.0.107
+        │   └── unicode-ident v1.0.27
+        ├── quote v1.0.47
+        │   └── proc-macro2 v1.0.107 (*)
+        └── syn v3.0.10
+            ├── proc-macro2 v1.0.107 (*)
+            ├── quote v1.0.47 (*)
+            └── unicode-ident v1.0.27
+```
+
+| Crate | What KMIPKit uses it for | Why this one | What it pulls in |
+|---|---|---|---|
+| [`saphyr-parser`](https://crates.io/crates/saphyr-parser) | Reading a profile file as a stream of YAML events, on which KMIPKit's loader refuses anchors, aliases, tags, keys given twice and deep nesting before it reads a value. | Pure Rust, YAML 1.2, maintained, and with an event API that lets the loader be strict; `serde_yaml` is archived and `serde_yml` has an advisory. It has no `unsafe` code and asks for Rust 1.85. | `arraydeque` (a ring buffer of fixed size, its look-ahead; it has `unsafe` code, in that buffer over memory not yet written), and `thiserror` with its procedural macro `thiserror-impl`, which uses `syn` 3. |
+
+Of the 5, two only run in the compiler (`thiserror-impl` and `syn` 3);
+`arraydeque`, `saphyr-parser` and `thiserror` are linked. The built-in
+profiles are generated into the library from the same files by
+`cargo xtask codegen`, with the same module, and need none of them.
+
 ### The native library of C, Java, Python and Go
 
 `kmipkit-ffi` (the library `kmipkit_c`) depends on `kmipkit` with the
@@ -127,7 +166,7 @@ cargo tree -p kmipkit-ffi -e normal,build --locked --features vendored-openssl
 
 ### What is in `Cargo.lock` and not in the library
 
-`Cargo.lock` lists 75 packages: the 5 of this workspace and 70 from
+`Cargo.lock` lists 79 packages: the 5 of this workspace and 74 from
 crates.io. More than the trees above, because it also holds:
 
 - **the repository's tooling**, `crates/xtask`: `zip`, `sha2` and what they

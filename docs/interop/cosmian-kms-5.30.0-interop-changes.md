@@ -27,7 +27,7 @@ as changes of the default:
 On 2026-12-09 every setting this server needs, and the two accommodations
 of [Already done](#already-done) that stay on by default, went into the
 server's profile, `profiles::cosmian_kms("5.30.0")`
-(`profiles/cosmian-kms/settings.csv`, with the date, change, reason,
+(`profiles/cosmian-kms/profile.yaml`, with the date, change, reason,
 standard and test of each): a connection with the profile needs nothing
 else ([profiles.md](../profiles.md)). The masks of [Already done](#already-done)
 became a setting at the same time: the default writes them by name, the form
@@ -92,7 +92,7 @@ The suite confirms all three are still needed with 5.30.0.
 | What the server does | What the library does | Where |
 |---|---|---|
 | Answers a KMIP 3.0 request with a message that says 3.0 and has the 2.x layout. | `Client::negotiate` takes an unreadable answer as a refusal of that version and tries the next. | `crates/kmipkit/src/client/mod.rs`, `INTEROP` block |
-| JSON: rejects masks written as bit names. | The JSON encoder wrote masks as numbers; the decoder reads both. Since 2026-12-09, the setting `MaskNames::Number`, in the profile (see [Status](#status)). | `profiles/cosmian-kms/settings.csv`, row `mask_names` |
+| JSON: rejects masks written as bit names. | The JSON encoder wrote masks as numbers; the decoder reads both. Since 2026-12-09, the setting `MaskNames::Number`, in the profile (see [Status](#status)). | `profiles/cosmian-kms/profile.yaml`, row `mask_names` |
 | JSON responses: enumeration names that differ from the normalized ones in underscores. | The JSON and XML decoders accept a name that matches exactly one value once underscores are ignored. | `crates/kmipkit/src/spec/mod.rs`, `enumeration_names` |
 
 The third one covers reading only. Its counterpart for writing is D1.

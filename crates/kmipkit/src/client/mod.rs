@@ -592,7 +592,7 @@ fn text_not_read() -> String {
          `.keep_unread_answer(bytes)` keeps the start of the answer in the error \
          (`Error::unread_answer`): only while diagnosing, since it can hold secrets. Or \
          `Client::send_raw` on a connection in TTLV, which has no names, gives the payload \
-         unread; in JSON or XML it cannot read this answer either.",
+         unread; in JSON or XML it cannot read this answer either. {DETECT_SENTENCE}",
         latest_profiles()
     )
 }
@@ -602,22 +602,48 @@ fn text_not_read() -> String {
 fn profile_sentence() -> String {
     format!(
         "If the server is a product this library has a profile for, its profile \
-         (`ClientBuilder::profile`) sets this and everything else it needs: {}.",
+         (`ClientBuilder::profile`) sets this and everything else it needs: {}. {DETECT_SENTENCE}",
         latest_profiles()
     )
 }
 
 /// The profiles of the library, each at its latest version, as a hint
-/// names them: `profiles::cosmian_kms("5.30.0")`.
+/// names them: `profiles::cosmian_kms("5.30.0")` for one built in,
+/// `profiles::find("Example KMS", "1.2.0")` for one loaded.
 fn latest_profiles() -> String {
-    let profiles: Vec<String> = crate::profiles::ALL
+    let profiles: Vec<String> = crate::profiles::tables()
         .iter()
         .filter_map(|table| {
-            let version = table.versions.last()?;
-            Some(format!("`profiles::{}(\"{version}\")`", table.name))
+            let version = table.versions.iter().max()?;
+            Some(if table.built_in {
+                format!("`profiles::{}(\"{version}\")`", table.name)
+            } else {
+                format!("`profiles::find(\"{}\", \"{version}\")`", table.product)
+            })
         })
         .collect();
     profiles.join(", ")
+}
+
+/// The sentence of a hint that says how to find which profile a server
+/// needs, when the connection has none.
+const DETECT_SENTENCE: &str = "`client.detect_profile()` asks the server which product it is \
+     and names the profile there is for it, built in or loaded; if there is none, a profile \
+     can be written for it and loaded (docs/profiles.md).";
+
+/// The hint of a request the server refused as it was written in JSON or
+/// XML, on a connection without a profile, when nothing more precise is
+/// known: servers differ in the forms they read where KMIP allows two.
+fn generic_form_hint(sent: &Sent) -> String {
+    let encoding = match sent.encoding {
+        Encoding::Xml => "XML",
+        _ => "JSON",
+    };
+    format!(
+        "the server refused the request as it was written in {encoding}. Servers differ in \
+         the forms of {encoding} they read where KMIP allows two (docs/profiles.md), and this \
+         connection has no profile: {DETECT_SENTENCE}"
+    )
 }
 
 fn transport_hint(error: &transport::Error) -> Option<String> {
@@ -722,6 +748,24 @@ fn server_hint(
     }
     if let Some(hint) = message.and_then(|message| certify_hint(message, sent)) {
         return Some(hint);
+    }
+    // A refusal of how the request was written, in JSON or XML, on a
+    // connection without a profile: the forms may be what the server does
+    // not read.
+    let malformed = match reason {
+        None => true,
+        Some(Enumerated::Known(reason)) => matches!(
+            reason,
+            ResultReason::InvalidMessage | ResultReason::InvalidField
+        ),
+        Some(_) => false,
+    };
+    if malformed
+        && let Some(sent) = sent
+        && sent.encoding != Encoding::Ttlv
+        && sent.profile.is_none()
+    {
+        return Some(generic_form_hint(sent));
     }
     let Some(Enumerated::Known(reason)) = reason else {
         return None;
@@ -828,7 +872,7 @@ fn form_hint(message: &str, sent: Option<&Sent>) -> Option<String> {
     };
     let profile = format!(
         " If the server is a product this library has a profile for, its profile \
-         (`ClientBuilder::profile`) sets everything it needs: {}.",
+         (`ClientBuilder::profile`) sets everything it needs: {}. {DETECT_SENTENCE}",
         latest_profiles()
     );
     Some(match sent {
@@ -1646,7 +1690,7 @@ fn result<O: Operation>(
         },
         // INTEROP
         // Setting:  `UnreadableAttributes::Keep`.
-        // Profile:  profiles/cosmian-kms/settings.csv, row
+        // Profile:  profiles/cosmian-kms/profile.yaml, row
         //           `unreadable_attributes`: its Date, Server, Change,
         //           Reason, Standard and Tested.
         UnreadableAttributes::Keep => {

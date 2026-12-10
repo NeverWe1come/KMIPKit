@@ -370,3 +370,146 @@ fn a_profile_knows_only_the_versions_it_was_prepared_for() {
     }
     assert_eq!(profiles::ALL.len(), 1);
 }
+
+/// A client over TLS to a server that says it is `vendor`, named `name` at
+/// `version`, in its answer to *Query*.
+fn identified(
+    certificates: &Certificates,
+    vendor: &str,
+    name: &str,
+    version: &str,
+) -> (servers::Server, Client) {
+    let server = servers::serve(certificates, 0);
+    server.state.lock().unwrap().identity(vendor, name, version);
+    let client = Client::builder("localhost")
+        .port(server.port)
+        .tls(certificates.config())
+        .version(Version::V2_1)
+        .connect()
+        .unwrap();
+    (server, client)
+}
+
+#[test]
+fn detect_names_the_profile_of_a_known_server_and_applies_nothing() {
+    let certificates = Certificates::new();
+    // As Cosmian KMS 5.30.0 answers (measured on 2026-12-10).
+    let (_server, mut client) = identified(&certificates, "cosmian", "Cosmian KMS", "5.30.0");
+    let detected = client.detect_profile().unwrap();
+    assert_eq!(detected.vendor_identification.as_deref(), Some("cosmian"));
+    assert_eq!(detected.server_name.as_deref(), Some("Cosmian KMS"));
+    assert_eq!(detected.server_version.as_deref(), Some("5.30.0"));
+    assert_eq!(detected.version, Some(ProductVersion::new(5, 30, 0)));
+    assert_eq!(detected.product, Some("Cosmian KMS"));
+    assert_eq!(
+        detected.profile(),
+        Some(profiles::cosmian_kms("5.30.0").unwrap())
+    );
+    assert_eq!(detected.nearest, None);
+    assert!(
+        detected
+            .to_string()
+            .contains("its profile: Cosmian KMS 5.30.0")
+    );
+    // The connection is as it was: no profile, the standard.
+    assert_eq!(client.settings(), Settings::new());
+
+    // The case of the vendor does not matter.
+    let (_server, mut client) = identified(&certificates, "COSMIAN", "cosmian kms", "5.30.0");
+    assert!(client.detect_profile().unwrap().profile().is_some());
+}
+
+#[test]
+fn detect_suggests_only_the_nearest_older_version_and_never_applies_it() {
+    let certificates = Certificates::new();
+    let (_server, mut client) = identified(&certificates, "cosmian", "Cosmian KMS", "5.31.0");
+    let detected = client.detect_profile().unwrap();
+    assert_eq!(detected.product, Some("Cosmian KMS"));
+    assert_eq!(detected.profile(), None);
+    assert_eq!(
+        detected.nearest,
+        Some(profiles::cosmian_kms("5.30.0").unwrap())
+    );
+    assert!(
+        detected.to_string().contains("no profile for that version"),
+        "{detected}"
+    );
+
+    // Older than every version known: nothing to suggest.
+    let (_server, mut client) = identified(&certificates, "cosmian", "Cosmian KMS", "5.29.9");
+    let detected = client.detect_profile().unwrap();
+    assert_eq!((detected.profile(), detected.nearest), (None, None));
+
+    // A version that is not major.minor.patch: the product, and no profile.
+    let (_server, mut client) = identified(&certificates, "cosmian", "Cosmian KMS", "5.30");
+    let detected = client.detect_profile().unwrap();
+    assert_eq!(detected.product, Some("Cosmian KMS"));
+    assert_eq!((detected.version, detected.profile()), (None, None));
+}
+
+#[test]
+fn detect_of_an_unknown_server_gives_what_it_said() {
+    let certificates = Certificates::new();
+    let (_server, mut client) = identified(&certificates, "acme", "Acme KMS", "1.0.0");
+    let detected = client.detect_profile().unwrap();
+    assert_eq!(detected.vendor_identification.as_deref(), Some("acme"));
+    assert_eq!(detected.product, None);
+    assert_eq!((detected.profile(), detected.nearest), (None, None));
+    assert!(detected.to_string().contains("no profile identifies"));
+
+    // The right vendor with another product name is not that product.
+    let (_server, mut client) = identified(&certificates, "cosmian", "Cosmian VM", "5.30.0");
+    assert_eq!(client.detect_profile().unwrap().product, None);
+
+    // A server that says nothing of itself.
+    let (_server, mut client) = identified(&certificates, "", "", "");
+    let detected = client.detect_profile().unwrap();
+    assert_eq!(detected.vendor_identification, None);
+    assert_eq!(detected.product, None);
+}
+
+#[test]
+fn detect_fails_as_the_query_does() {
+    // The echo server refuses every request.
+    let certificates = Certificates::new();
+    let port = servers::serve_echo(&certificates);
+    let mut client = builder(&certificates, port, Encoding::Json)
+        .connect()
+        .unwrap();
+    assert!(matches!(client.detect_profile(), Err(Error::Server { .. })));
+}
+
+#[test]
+fn a_refusal_in_json_without_a_profile_says_how_to_find_one() {
+    use kmipkit::client::Sent;
+    use kmipkit::spec::{ResultReason, ResultStatus};
+    let refused = |reason: Option<ResultReason>, encoding, profile| Error::Server {
+        status: ResultStatus::OperationFailed.into(),
+        reason: reason.map(Into::into),
+        message: Some("cannot parse the request".into()),
+        sent: Some(Box::new(Sent::new(encoding, Settings::new(), profile))),
+    };
+    for reason in [
+        None,
+        Some(ResultReason::InvalidMessage),
+        Some(ResultReason::InvalidField),
+    ] {
+        let hint = refused(reason, Encoding::Json, None).hint().unwrap();
+        assert!(hint.contains("written in JSON"), "{hint}");
+        assert!(hint.contains("`client.detect_profile()`"), "{hint}");
+        assert!(hint.contains("docs/profiles.md"), "{hint}");
+        let hint = refused(reason, Encoding::Xml, None).hint().unwrap();
+        assert!(hint.contains("written in XML"), "{hint}");
+    }
+    // Not over TTLV, which has no forms to choose; not with a profile; not
+    // for a refusal about something else.
+    let profile = profiles::cosmian_kms("5.30.0").ok();
+    for error in [
+        refused(Some(ResultReason::InvalidMessage), Encoding::Ttlv, None),
+        refused(Some(ResultReason::InvalidMessage), Encoding::Json, profile),
+        refused(Some(ResultReason::GeneralFailure), Encoding::Json, None),
+    ] {
+        let hint = error.hint().unwrap_or_default();
+        assert!(!hint.contains("detect_profile"), "{hint}");
+    }
+}

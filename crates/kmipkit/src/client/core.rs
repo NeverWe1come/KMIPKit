@@ -519,7 +519,7 @@ pub(crate) fn agreed(
         // Setting:  `Negotiation::UnreadableIsRefusal` (the default) also
         //           takes an answer that cannot be read as a refusal;
         //           `Negotiation::OnlyRefusals` does not.
-        // Profile:  profiles/cosmian-kms/settings.csv, row `negotiation`:
+        // Profile:  profiles/cosmian-kms/profile.yaml, row `negotiation`:
         //           its Date, Server, Change, Reason, Standard and Tested.
         Err(
             error @ (Error::InvalidResponse(_)

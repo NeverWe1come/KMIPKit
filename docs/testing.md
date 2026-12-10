@@ -146,8 +146,9 @@ second), and answers each line it reads on its standard input with
 cleaned up. It ends when its input is closed. It answers *Create* (of
 symmetric keys), *Register*, *Get*, *Get Attributes*, *Locate*,
 *Activate*, *Revoke*, *Destroy*, *Add*, *Set*, *Modify* and *Delete
-Attribute*, *Encrypt*, *Decrypt* and *Discover Versions*, and refuses
-everything else with *Operation Not Supported*. It keeps its objects in
+Attribute*, *Encrypt*, *Decrypt*, *Discover Versions* and *Query*, and
+refuses everything else with *Operation Not Supported*. Its answer to
+*Query* lists those operations and says nothing of who it is. It keeps its objects in
 memory, checks no permission and, of the rules of the states, only that
 *Encrypt* and *Decrypt* need an Active key; its *Encrypt*
 and *Decrypt* are the same XOR of the data with the key: enough to see a
@@ -189,6 +190,21 @@ send to it. The same server is `servers::serve_other_identifier` of the
 Rust tests and `KMIP_TEST_OTHER_IDENTIFIER_PORT` of `abi.c`, which also
 has `KMIP_TEST_TRICKLING_PORT`, a server that answers a byte at a time
 (`servers::serve_trickling`), for `exchange_timeout_ms`.
+
+With `--identity 'VENDOR|NAME|VERSION'` (with or without the others, as
+many times as needed), it also starts, for each, a server like the first,
+over TLS, whose answer to *Query Server Information* says it is `VENDOR`
+(*Vendor Identification*), named `NAME` at `VERSION` (*Server Name* and
+*Server Version*); an empty part is left out. It prints the port of each
+on a line of its own, `identity <port>`, last, in the order given. The
+tests of detecting a server's profile in every language
+([profiles.md](profiles.md#detecting-the-profile-of-a-server)) start it
+with `--identity 'cosmian|Cosmian KMS|5.30.0'` (a known product at a known
+version), `'cosmian|Cosmian KMS|5.31.0'` (a known product at another
+version), `'acme|Acme KMS|1.0.0'` (an unknown product) and
+`'example|Example KMS|1.2.0'` (the product of the example profile,
+`crates/kmipkit/tests/profile-files/example-kms.yaml`, which they load at
+run time). The Rust tests set the same on `FakeServer::identity`.
 
 ## Fuzzing
 

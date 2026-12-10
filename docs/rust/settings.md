@@ -14,7 +14,7 @@ as Rust does.
 | `client::Connection` | Whether the connection stays open between requests. | `ClientBuilder::connection` |
 | `ttlv::Limits` | The largest and most deeply nested message read. | `ClientBuilder::limits`, `ListenerConfig::limits` |
 | `protocol::credential::Credential` | A KMIP credential sent with every request. | `ClientBuilder::credential`, `Client::add_credential` |
-| `profiles::Profile` | A server product at a version, whose settings the library keeps. | `ClientBuilder::profile` |
+| `profiles::Profile` | A server product at a version, whose settings the library keeps: built in, or loaded from a file ([format](../profiles/format.md)). `client.detect_profile()` says which one a server needs. | `ClientBuilder::profile` |
 | `client::Settings` | The settings of [server compatibility](../configuration.md#server-compatibility) as one value. | `.settings(s)` of the builder, of a call, of a batch and of `CallOptions`; `Client::set_settings` |
 | `client::CallOptions` | What a request built by hand is sent with besides its fields, and its own settings. | `Client::send_with`, `send_raw`, `validate_request`, `preview_request` |
 | `transport::listener::ListenerConfig` | Where servers connect to, and how the answers are written. | `Listener::bind` ([answering the server](server-requests.md#what-the-listener-accepts)) |

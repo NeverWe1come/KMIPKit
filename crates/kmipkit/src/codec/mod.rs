@@ -593,7 +593,7 @@ fn enumeration_text(tag: TagId, value: u32, naming: &Naming) -> String {
     let hexadecimal = || format!("0x{value:08X}");
     // INTEROP
     // Setting:  `EnumerationNames::Hexadecimal` (`hexadecimal_enumerations`).
-    // Profile:  profiles/cosmian-kms/settings.csv, row `enumeration_names`:
+    // Profile:  profiles/cosmian-kms/profile.yaml, row `enumeration_names`:
     //           its Date, Server, Change, Reason, Standard and Tested.
     if naming.hexadecimal_enumerations {
         return hexadecimal();
@@ -615,7 +615,7 @@ fn mask_text(tag: TagId, value: i32, syntax: Syntax, naming: &Naming) -> Option<
     };
     // INTEROP
     // Setting:  `MaskNames::Number` (`mask_numbers`).
-    // Profile:  profiles/cosmian-kms/settings.csv, row `mask_names`: its
+    // Profile:  profiles/cosmian-kms/profile.yaml, row `mask_names`: its
     //           Date, Server, Change, Reason, Standard and Tested.
     if naming.mask_numbers {
         return None;

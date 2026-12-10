@@ -33,6 +33,15 @@ profile and never asks which server it talks to. What the connection or a
 call says explicitly comes before the profile, and the profile before the
 standard ([decision 0022](decisions/0022-server-profiles-and-settings-precedence.md)).
 
+Which profile a server needs can be asked of it: `client.detect_profile()`
+sends *Query* and names the product and its profile, without applying
+anything. A server the library has no profile for gets one as a file,
+loaded at run time (`Profile::from_file`, with the feature
+`profile-files`; the C library and the bindings always have it), in the
+[format of the built-in ones](profiles/format.md)
+([decision 0031](decisions/0031-discovering-and-loading-server-profiles.md);
+[profiles.md](profiles.md#detecting-the-profile-of-a-server)).
+
 The settings that change what is written or read, each also on a call
 (`client.get(id).mask_names(MaskNames::Number)`) and on a batch:
 
@@ -166,12 +175,12 @@ defects of the server and asked nothing of the client:
 has the issue that tracks each. As last checked, on 2026-12-08, no release
 had the fixes.
 When one does, the suite is run against it and the profile gets the new
-version: the rows of `profiles/cosmian-kms/settings.csv` that it no longer
+version: the rows of `profiles/cosmian-kms/profile.yaml` that it no longer
 needs get an `until`. Two differences of this table are not in that report:
 masks as numbers in JSON, and the answer to KMIP 3.0.
 
 Every setting below is in the profile `profiles::cosmian_kms("5.30.0")`
-(`profiles/cosmian-kms/settings.csv`, the row of the setting's name), with
+(`profiles/cosmian-kms/profile.yaml`, the row of the setting's name), with
 its date, change, reason, standard and test: a connection with the profile
 needs nothing else.
 
@@ -187,7 +196,13 @@ needs nothing else.
 | Attributes that are not as KMIP defines them in the answer to an ordinary *Get Attributes* or *Export*: *Short Unique Identifier* as a Text String, *Rotate Interval* and others as a Long Integer, KMIP 2.1 attributes in a 2.0 response (D6, D7, D9). | **Setting:** `UnreadableAttributes::Keep` reads the response without them and keeps them in `unread_attributes`. By default the response fails. | `unreadable_attributes` |
 
 When the server refuses a request for one of these reasons, the hint of the
-error ([diagnostics](diagnostics.md)) names the setting and the profile.
+error ([diagnostics](diagnostics.md)) names the setting and the profile; a
+request refused as malformed in JSON or XML on a connection without a
+profile, and every hint that names the profiles, also say to detect the
+server's (`client.detect_profile()`). The profile recognises the server by
+the *Vendor Identification* `cosmian` and the *Server Name* `Cosmian KMS`
+of its answer to *Query*, and the version by its *Server Version*
+(`5.30.0`; measured over TTLV and JSON on 2026-12-10).
 
 The quick tests do not exercise key pairs, signatures, MAC, certificates,
 attribute changes, *Export*/*Import*, *Re-key* or split keys against this
@@ -262,15 +277,15 @@ does so**, in this form:
 
 Where what the code does for a server is a setting, the note is in the
 server's profile instead ([profiles.md](profiles.md)): a row of
-`profiles/<product>/settings.csv` has the same fields (`date`, `change`,
-`reason`, `standard`, `tested`; the server is the profile's product and the
-row's versions). The code that applies the setting keeps a short note that
-points to it:
+`profiles/<product>/profile.yaml` has the same fields (`date`, `change`,
+`reason`, `standard`, and `evidence` for `Tested`; the server is the
+profile's product and the row's versions; [the format](profiles/format.md)).
+The code that applies the setting keeps a short note that points to it:
 
 ```rust
 // INTEROP
 // Setting:  `MaskNames::Number` (`mask_numbers`).
-// Profile:  profiles/cosmian-kms/settings.csv, row `mask_names`: its
+// Profile:  profiles/cosmian-kms/profile.yaml, row `mask_names`: its
 //           Date, Server, Change, Reason, Standard and Tested.
 ```
 

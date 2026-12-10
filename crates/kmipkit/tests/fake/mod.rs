@@ -2,8 +2,15 @@
 //! as the client: it keeps objects in memory, each with its attributes and
 //! its state, and answers Create (of symmetric keys), Register, Get, Get
 //! Attributes, Locate, Activate, Revoke, Destroy, Add, Set, Modify and
-//! Delete Attribute, Encrypt, Decrypt and Discover Versions. Any other
-//! operation is refused with *Operation Not Supported*.
+//! Delete Attribute, Encrypt, Decrypt, Discover Versions and Query. Any
+//! other operation is refused with *Operation Not Supported*.
+//!
+//! Its answer to *Query* says who it is as its fields
+//! [`FakeServer::vendor_identification`] and
+//! [`FakeServer::server_information`] say (none of either by default),
+//! with *Query Server Information*; and lists the operations it answers,
+//! with *Query Operations*: what the tests of detecting a server's profile
+//! set.
 //!
 //! It is a test server, not a key manager: it checks no permission, and of
 //! the rules of the states only one: Encrypt and Decrypt need an Active key
@@ -53,13 +60,13 @@ use kmipkit::protocol::operations::{
     DiscoverVersionsRequest, DiscoverVersionsResponse, EncryptRequest, EncryptResponse,
     GetAttributesRequest, GetAttributesResponse, GetRequest, GetResponse, LocateRequest,
     LocateResponse, ModifyAttributeRequest, ModifyAttributeResponse, Payload, ProtocolVersion,
-    RegisterRequest, RegisterResponse, RevokeRequest, RevokeResponse, SetAttributeRequest,
-    SetAttributeResponse,
+    QueryRequest, QueryResponse, RegisterRequest, RegisterResponse, RevokeRequest, RevokeResponse,
+    ServerInformation, SetAttributeRequest, SetAttributeResponse,
 };
 use kmipkit::protocol::{Error, Identifier};
 use kmipkit::spec::{
-    BatchErrorContinuationOption, CryptographicAlgorithm, Operation, ResultReason, ResultStatus,
-    RevocationReasonCode, State, Tag,
+    BatchErrorContinuationOption, CryptographicAlgorithm, Operation, QueryFunction, ResultReason,
+    ResultStatus, RevocationReasonCode, State, Tag,
 };
 use kmipkit::transport::{self, Transport};
 use kmipkit::ttlv::{self, Ttlv, Value};
@@ -75,6 +82,10 @@ pub struct FakeServer {
     pub advertised: Option<Vec<ProtocolVersion>>,
     /// Every request message received, oldest first.
     pub received: Vec<RequestMessage>,
+    /// Its *Vendor Identification*, in the answer to *Query*.
+    pub vendor_identification: Option<String>,
+    /// Its *Server Information*, in the answer to *Query*.
+    pub server_information: Option<ServerInformation>,
     objects: HashMap<String, Stored>,
     /// How many objects were made (created or registered): each one's
     /// identifier, and the byte the key of a created one repeats.
@@ -117,10 +128,25 @@ impl FakeServer {
             versions: versions.to_vec(),
             advertised: None,
             received: Vec::new(),
+            vendor_identification: None,
+            server_information: None,
             objects: HashMap::new(),
             created: 0,
             placeholder: None,
         }
+    }
+
+    /// The server says it is `vendor` (*Vendor Identification*), named
+    /// `name` at `version` (*Server Name* and *Server Version*): what it
+    /// answers to *Query*.
+    pub fn identity(&mut self, vendor: &str, name: &str, version: &str) {
+        let text = |text: &str| (!text.is_empty()).then(|| text.to_string());
+        self.vendor_identification = text(vendor);
+        self.server_information = Some(ServerInformation {
+            server_name: text(name),
+            server_version: text(version),
+            ..ServerInformation::default()
+        });
     }
 
     /// The number of objects stored.
@@ -186,6 +212,7 @@ impl FakeServer {
             Some(Operation::Encrypt) => self.encrypt(fields, version),
             Some(Operation::Decrypt) => self.decrypt(fields, version),
             Some(Operation::DiscoverVersions) => self.discover_versions(fields, version),
+            Some(Operation::Query) => self.query(fields, version),
             _ => Err((
                 ResultReason::OperationNotSupported,
                 format!("{} is not supported", item.operation),
@@ -576,6 +603,40 @@ impl FakeServer {
                 format!("cannot find an object by {other:?}"),
             )),
         }
+    }
+
+    fn query(&self, fields: &[Ttlv], version: Version) -> Result<Vec<Ttlv>, Failure> {
+        let request = QueryRequest::decode(fields, version).map_err(invalid)?;
+        let asked = |function: QueryFunction| request.query_functions.contains(&function.into());
+        let mut response = QueryResponse::default();
+        if asked(QueryFunction::QueryOperations) {
+            response.operations = [
+                Operation::Create,
+                Operation::Register,
+                Operation::Get,
+                Operation::GetAttributes,
+                Operation::Locate,
+                Operation::Activate,
+                Operation::Revoke,
+                Operation::Destroy,
+                Operation::AddAttribute,
+                Operation::SetAttribute,
+                Operation::ModifyAttribute,
+                Operation::DeleteAttribute,
+                Operation::Encrypt,
+                Operation::Decrypt,
+                Operation::DiscoverVersions,
+                Operation::Query,
+            ]
+            .into_iter()
+            .map(Into::into)
+            .collect();
+        }
+        if asked(QueryFunction::QueryServerInformation) {
+            response.vendor_identification = self.vendor_identification.clone();
+            response.server_information = self.server_information.clone();
+        }
+        response.encode(version).map_err(invalid)
     }
 
     fn discover_versions(&self, fields: &[Ttlv], version: Version) -> Result<Vec<Ttlv>, Failure> {

@@ -334,6 +334,10 @@ with the same guarantee: `client.send_raw(&request, &options).await`.
 These settings are off by default because the default is what KMIP says;
 the server's profile (`ClientBuilder::profile`) sets those it needs, and
 [profiles.md](../profiles.md) lists every point where servers differ.
+`client.detect_profile()` asks the server what it is and names its
+profile, if the library has one; a server it has none for gets one as a
+file, loaded at run time
+([profiles](../profiles.md#loading-a-profile-at-run-time)).
 [interop.md](../interop.md#standard-first-flexible-on-request) has the rule
 and what each tested server needed.
 

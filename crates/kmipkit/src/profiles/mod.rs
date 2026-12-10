@@ -36,8 +36,21 @@
 //! profile may declare the product's tables on the connection
 //! ([`Profile::product`]), so that their names are read in JSON and XML.
 //!
-//! The profiles are generated from the tables in `profiles/<product>/`
-//! (`docs/profiles.md`); [`ALL`] lists them.
+//! The profiles built into the library are generated from the files in
+//! `profiles/` (`docs/profiles.md`); [`ALL`] lists them.
+//!
+//! **Which profile a server needs** can be asked of the server:
+//! [`Client::detect_profile`](crate::Client::detect_profile) sends *Query*
+//! and says which product it is and which profile there is for it, if
+//! any; [`identify`] does the same with an answer to *Query* already
+//! received. Neither applies anything: the program decides.
+//!
+//! **A profile can also be loaded at run time** from a file in the format
+//! of `docs/profiles/format.md` ([`load_file`], [`Profile::from_file`]),
+//! with the feature `profile-files` (off by default; the C library and the
+//! bindings have it). A loaded profile is checked as the built-in ones are,
+//! belongs to the library from then on and is never freed, and [`find`],
+//! [`identify`] and [`tables`] see it as they see the built-in ones.
 
 use std::fmt;
 
@@ -47,9 +60,17 @@ use crate::client::{
 };
 use crate::vendors::{Product, ProductVersion, Vendor};
 
+mod detect;
+#[cfg(feature = "profile-files")]
+mod format;
 mod generated;
+#[cfg(feature = "profile-files")]
+mod loaded;
 
+pub use detect::{Detected, identify};
 pub use generated::*;
+#[cfg(feature = "profile-files")]
+pub use loaded::{MAX_LOADED, load_file, load_str, validate};
 
 /// One choice a profile makes, with the value it chooses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -99,6 +120,89 @@ impl Setting {
         }
     }
 
+    /// The value, as the profile files write it: `"number"` for
+    /// `MaskNames::Number`.
+    pub fn value(self) -> &'static str {
+        match self {
+            Setting::TagNames(TagNames::ByName)
+            | Setting::EnumerationNames(EnumerationNames::ByName)
+            | Setting::MaskNames(MaskNames::ByName)
+            | Setting::ExtensionNames(ExtensionNames::ByName) => "by_name",
+            Setting::TagNames(TagNames::Hexadecimal)
+            | Setting::EnumerationNames(EnumerationNames::Hexadecimal)
+            | Setting::ExtensionNames(ExtensionNames::Hexadecimal)
+            | Setting::JsonNumbers(JsonNumbers::Hexadecimal)
+            | Setting::JsonDateTimes(JsonDateTimes::Hexadecimal) => "hexadecimal",
+            Setting::MaskNames(MaskNames::Number) | Setting::JsonNumbers(JsonNumbers::Number) => {
+                "number"
+            }
+            Setting::JsonDateTimes(JsonDateTimes::Text) => "text",
+            Setting::StructureTypes(StructureTypes::Omitted)
+            | Setting::XmlNamespace(XmlNamespace::Omitted) => "omitted",
+            Setting::StructureTypes(StructureTypes::Written)
+            | Setting::XmlNamespace(XmlNamespace::Written) => "written",
+            Setting::TextReading(TextReading::Lenient) => "lenient",
+            Setting::TextReading(TextReading::Strict) => "strict",
+            Setting::UnreadableAttributes(UnreadableAttributes::Fail) => "fail",
+            Setting::UnreadableAttributes(UnreadableAttributes::Keep) => "keep",
+            Setting::Negotiation(Negotiation::UnreadableIsRefusal) => "unreadable_is_refusal",
+            Setting::Negotiation(Negotiation::OnlyRefusals) => "only_refusals",
+        }
+    }
+
+    /// The setting named `name` with the value named `value`, as the
+    /// profile files write them (`"mask_names"`, `"number"`); `None` if
+    /// either is not one a profile can set.
+    ///
+    /// ```
+    /// use kmipkit::client::MaskNames;
+    /// use kmipkit::profiles::Setting;
+    ///
+    /// let setting = Setting::from_names("mask_names", "number").unwrap();
+    /// assert_eq!(setting, Setting::MaskNames(MaskNames::Number));
+    /// assert_eq!((setting.name(), setting.value()), ("mask_names", "number"));
+    /// assert!(Setting::from_names("identifier_check", "off").is_none());
+    /// ```
+    pub fn from_names(name: &str, value: &str) -> Option<Setting> {
+        Some(match (name, value) {
+            ("tag_names", "by_name") => Setting::TagNames(TagNames::ByName),
+            ("tag_names", "hexadecimal") => Setting::TagNames(TagNames::Hexadecimal),
+            ("enumeration_names", "by_name") => Setting::EnumerationNames(EnumerationNames::ByName),
+            ("enumeration_names", "hexadecimal") => {
+                Setting::EnumerationNames(EnumerationNames::Hexadecimal)
+            }
+            ("mask_names", "by_name") => Setting::MaskNames(MaskNames::ByName),
+            ("mask_names", "number") => Setting::MaskNames(MaskNames::Number),
+            ("extension_names", "hexadecimal") => {
+                Setting::ExtensionNames(ExtensionNames::Hexadecimal)
+            }
+            ("extension_names", "by_name") => Setting::ExtensionNames(ExtensionNames::ByName),
+            ("json_numbers", "number") => Setting::JsonNumbers(JsonNumbers::Number),
+            ("json_numbers", "hexadecimal") => Setting::JsonNumbers(JsonNumbers::Hexadecimal),
+            ("json_date_times", "text") => Setting::JsonDateTimes(JsonDateTimes::Text),
+            ("json_date_times", "hexadecimal") => {
+                Setting::JsonDateTimes(JsonDateTimes::Hexadecimal)
+            }
+            ("structure_types", "omitted") => Setting::StructureTypes(StructureTypes::Omitted),
+            ("structure_types", "written") => Setting::StructureTypes(StructureTypes::Written),
+            ("xml_namespace", "omitted") => Setting::XmlNamespace(XmlNamespace::Omitted),
+            ("xml_namespace", "written") => Setting::XmlNamespace(XmlNamespace::Written),
+            ("text_reading", "lenient") => Setting::TextReading(TextReading::Lenient),
+            ("text_reading", "strict") => Setting::TextReading(TextReading::Strict),
+            ("unreadable_attributes", "fail") => {
+                Setting::UnreadableAttributes(UnreadableAttributes::Fail)
+            }
+            ("unreadable_attributes", "keep") => {
+                Setting::UnreadableAttributes(UnreadableAttributes::Keep)
+            }
+            ("negotiation", "unreadable_is_refusal") => {
+                Setting::Negotiation(Negotiation::UnreadableIsRefusal)
+            }
+            ("negotiation", "only_refusals") => Setting::Negotiation(Negotiation::OnlyRefusals),
+            _ => return None,
+        })
+    }
+
     /// Puts the setting in `settings`, or in `negotiation`.
     fn apply(self, settings: &mut Settings, negotiation: &mut Option<Negotiation>) {
         match self {
@@ -130,7 +234,9 @@ pub struct Note {
     pub reason: &'static str,
     /// What the specification or the Profiles say, with the section.
     pub standard: &'static str,
-    /// The test that shows what the setting does without the server.
+    /// What shows it: the test that shows what the setting does without
+    /// the server, or the request that measured it. The `evidence` of a
+    /// profile file.
     pub tested: &'static str,
 }
 
@@ -156,15 +262,41 @@ impl Entry {
     }
 }
 
-/// The table of one product's profile, as generated from
-/// `profiles/<product>/`.
+/// How the answer to *Query* names a product: what [`identify`] compares.
+///
+/// Texts are compared whole, without regard to ASCII case; what is `None`
+/// is not compared.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub struct Identifies {
+    /// *Vendor Identification*: `"cosmian"`.
+    pub vendor_identification: &'static str,
+    /// *Server Name* of *Server Information*, if it must be this too.
+    pub server_name: Option<&'static str>,
+    /// *Product Name* of *Server Information*, if it must be this too.
+    pub product_name: Option<&'static str>,
+    /// Where the product's version is.
+    pub version_from: VersionFrom,
+}
+
+/// Where the answer to *Query* has the product's version.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum VersionFrom {
+    /// *Server Version* of *Server Information* (`server_version`).
+    ServerVersion,
+}
+
+/// The table of one product's profile: built into the library (generated
+/// from `profiles/<product>/profile.yaml`) or loaded ([`load_file`]).
 #[derive(Debug)]
 #[non_exhaustive]
 pub struct Table {
     /// The product, as people call it: `"Cosmian KMS"`.
     pub product: &'static str,
-    /// The name of its function in this module, and of its directory with
-    /// `-` for `_`: `"cosmian_kms"`.
+    /// The product's name in lower case, with `_` between its words:
+    /// `"cosmian_kms"`. For a built-in profile it is also the name of its
+    /// function in this module, and of its directory with `-` for `_`.
     pub name: &'static str,
     /// The vendor tables the product's own items are in, if the library has
     /// them.
@@ -173,6 +305,12 @@ pub struct Table {
     pub versions: &'static [ProductVersion],
     /// Its settings.
     pub entries: &'static [Entry],
+    /// How the answer to *Query* names the product, if the profile says.
+    pub identifies: Option<Identifies>,
+    /// Where what the profile says was measured.
+    pub source: &'static str,
+    /// Whether the library was built with it; `false` for a loaded one.
+    pub built_in: bool,
 }
 
 impl Table {
@@ -219,6 +357,18 @@ impl Profile {
     /// The product: `"Cosmian KMS"`.
     pub fn product_name(&self) -> &'static str {
         self.table.product
+    }
+
+    /// The product's name in lower case with `_` between its words, which
+    /// [`find`] also takes: `"cosmian_kms"`.
+    pub fn name(&self) -> &'static str {
+        self.table.name
+    }
+
+    /// The table the profile is of: every version it knows, how the server
+    /// is identified, where it was measured, whether it is built in.
+    pub fn table(&self) -> &'static Table {
+        self.table
     }
 
     /// Its version.
@@ -296,13 +446,56 @@ pub enum Error {
         /// The versions the profile knows.
         known: &'static [ProductVersion],
     },
+    /// A profile file was refused ([`load_file`], [`load_str`]): it is not
+    /// in the format, or it contradicts a profile the library has.
+    Load(LoadError),
 }
+
+/// Why a profile file was refused: where in it, and what is wrong.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct LoadError {
+    /// The file, if it was read from one.
+    pub file: Option<String>,
+    /// The line, from 1; 0 when it is about the whole file.
+    pub line: usize,
+    /// The column, from 1; 0 with no line.
+    pub column: usize,
+    /// The key the problem is in (`settings[2].value`), or empty.
+    pub key: String,
+    /// What is wrong.
+    pub message: String,
+}
+
+impl fmt::Display for LoadError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("the profile ")?;
+        if let Some(file) = &self.file {
+            write!(f, "{file} ")?;
+        }
+        f.write_str("was refused: ")?;
+        if self.line > 0 {
+            write!(f, "line {}, column {}: ", self.line, self.column)?;
+        }
+        if !self.key.is_empty() {
+            write!(f, "{}: ", self.key)?;
+        }
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for LoadError {}
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Error::UnknownProduct { product } => {
-                let known: Vec<&str> = ALL.iter().map(|table| table.product).collect();
+                let mut known: Vec<&str> = Vec::new();
+                for table in tables() {
+                    if !known.contains(&table.product) {
+                        known.push(table.product);
+                    }
+                }
                 write!(
                     f,
                     "this library has no profile for {product:?}; it has: {}",
@@ -333,16 +526,27 @@ impl fmt::Display for Error {
                 }
                 Ok(())
             }
+            Error::Load(error) => error.fmt(f),
         }
     }
 }
 
 impl std::error::Error for Error {}
 
+/// Every profile the library has: those built into it ([`ALL`]), then those
+/// loaded, in the order they were loaded.
+pub fn tables() -> Vec<&'static Table> {
+    #[cfg(feature = "profile-files")]
+    return ALL.iter().copied().chain(loaded::loaded()).collect();
+    #[cfg(not(feature = "profile-files"))]
+    ALL.to_vec()
+}
+
 /// The profile of `product` at `version`, by name: the product as people
-/// call it (`"Cosmian KMS"`, in any case), or the name of its function
+/// call it (`"Cosmian KMS"`, in any case), or its [`Profile::name`]
 /// (`"cosmian_kms"`). For a program that reads which server it talks to
-/// from its configuration.
+/// from its configuration. It finds the profiles built into the library
+/// and those loaded ([`tables`]).
 ///
 /// ```
 /// let profile = kmipkit::profiles::find("Cosmian KMS", "5.30.0")?;
@@ -352,13 +556,39 @@ impl std::error::Error for Error {}
 /// ```
 pub fn find(product: &str, version: &str) -> Result<Profile, Error> {
     let wanted = product.trim().to_lowercase();
-    let table = ALL
-        .iter()
-        .find(|table| table.product.to_lowercase() == wanted || table.name == wanted)
-        .ok_or_else(|| Error::UnknownProduct {
+    let candidates: Vec<&'static Table> = tables()
+        .into_iter()
+        .filter(|table| table.product.to_lowercase() == wanted || table.name == wanted)
+        .collect();
+    let Some(first) = candidates.first() else {
+        return Err(Error::UnknownProduct {
             product: product.to_string(),
-        })?;
-    table.at(version)
+        });
+    };
+    if let [only] = candidates.as_slice() {
+        return only.at(version);
+    }
+    // A product loaded at other versions than those built in: the table
+    // that knows the version, or every version known.
+    let parsed = parse_version(version).ok_or_else(|| Error::InvalidVersion {
+        product: first.product,
+        version: version.to_string(),
+    })?;
+    if let Some(table) = candidates
+        .iter()
+        .find(|table| table.versions.contains(&parsed))
+    {
+        return table.at(version);
+    }
+    #[cfg(feature = "profile-files")]
+    let known = loaded::known_versions(first.name).unwrap_or(first.versions);
+    #[cfg(not(feature = "profile-files"))]
+    let known = first.versions;
+    Err(Error::UnknownVersion {
+        product: first.product,
+        version: parsed,
+        known,
+    })
 }
 
 /// `major.minor.patch`.

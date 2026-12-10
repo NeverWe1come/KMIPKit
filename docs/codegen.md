@@ -160,6 +160,19 @@ The same command generates one module per directory of `vendors/`, from
 tables of the same kind with the version of the product in every row. The
 format, the checks and how to add a vendor are in [vendors.md](vendors.md).
 
+## Server profiles
+
+The same command generates `crates/kmipkit/src/profiles/generated.rs`, a
+function and a static table per directory of `profiles/`, from its
+`profile.yaml`, and the JSON Schema of the format,
+`docs/profiles/profile.schema.json`, from the table of settings. It reads
+each file with the module the library loads profiles with at run time
+(`crates/kmipkit/src/profiles/format.rs`, included by `#[path]`), so a
+built-in profile obeys the same rules as a loaded one, and fails on what
+that module refuses, with the line and the key. The format is
+[profiles/format.md](profiles/format.md); how to add a profile,
+[profiles.md](profiles.md#adding-a-profile).
+
 ## Rules
 
 - Do not edit files under `generated/`. Change `spec/` or the generator.

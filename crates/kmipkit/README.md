@@ -49,7 +49,7 @@ maintainer.
 | Operations | A call for every operation a client sends in those versions; answering the five a server can send (*Put*, *Notify*, *Query*, *Discover Versions*, *Set Endpoint Role*). |
 | On the wire | TTLV, JSON or XML, straight over TLS (port 5696) or as HTTPS requests. |
 | TLS | OpenSSL's: TLS 1.2 and 1.3, mutual TLS, PEM and PKCS#12. |
-| Servers that differ | What KMIP says, unless told otherwise. A server's profile (`profiles::cosmian_kms("5.30.0")`) sets what one product at one version needs; the connection, then one call or batch, can say more ([profiles](https://github.com/NeverWe1come/KMIPKit/blob/rust-v0.1.0/docs/profiles.md)). |
+| Servers that differ | What KMIP says, unless told otherwise. A server's profile (`profiles::cosmian_kms("5.30.0")`, or one loaded from a file) sets what one product at one version needs, and `client.detect_profile()` says which one a server needs; the connection, then one call or batch, can say more ([profiles](https://github.com/NeverWe1come/KMIPKit/blob/rust-v0.1.0/docs/profiles.md)). |
 | Being called by the server | A listener for the connections a server opens to push objects and notices; it can be closed from another thread ([answering the server](https://github.com/NeverWe1come/KMIPKit/blob/rust-v0.1.0/docs/rust/server-requests.md)). |
 | Clients | Blocking, and asynchronous on tokio (feature `tokio`). A pool of connections for each. |
 | Connections | Opened again when lost. Only requests that only read are sent again by themselves. |
@@ -81,6 +81,7 @@ clone by path ([installation](https://github.com/NeverWe1come/KMIPKit/blob/rust-
 | Feature | Default | Adds |
 |---|---|---|
 | `tokio` | off | The asynchronous client, `kmipkit::aio`, and the crates `tokio` and `tokio-openssl`. |
+| `profile-files` | off | Loading server profiles from YAML files at run time (`Profile::from_file`), and the crate `saphyr-parser`. |
 
 It depends on four crates: `openssl`, `zeroize`, `serde_json` and
 `roxmltree`.

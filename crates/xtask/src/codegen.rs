@@ -1,5 +1,7 @@
 //! `cargo xtask codegen [--check]`: generates `crates/kmipkit/src/spec/generated/`
-//! from the CSV tables in `spec/`.
+//! from the CSV tables in `spec/`; the vendor tables from `vendors/`
+//! (`vendors.rs`), and the server profiles and the JSON Schema of their
+//! format from `profiles/` (`profiles.rs`).
 //!
 //! The three versions of each table are merged into one Rust type whose
 //! entries record the versions they appear in (see
@@ -51,11 +53,15 @@ pub fn run(root: &Path, check: bool) -> Result<(), String> {
         .map(|(name, source)| (format!("{GENERATED_DIR}/{name}"), source))
         .collect();
     files.extend(crate::vendors::generate(root, &spec)?);
-    files.push(crate::profiles::generate(root)?);
+    files.extend(crate::profiles::generate(root)?);
 
     let mut stale = Vec::new();
     for (name, source) in files {
-        let formatted = rustfmt(root, &source)?;
+        let formatted = if name.ends_with(".rs") {
+            rustfmt(root, &source)?
+        } else {
+            source
+        };
         let path = root.join(&name);
         let current = fs::read_to_string(&path).unwrap_or_default();
         if current == formatted {
