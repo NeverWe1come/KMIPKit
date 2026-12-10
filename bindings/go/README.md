@@ -57,6 +57,11 @@ JSON and XML. Each of those is also a setting of `Options`, of
 specific first: a program that talks to
 several servers makes one client for each and never asks which server it
 is talking to ([a server's profile](../../docs/go/connecting.md#a-servers-profile)).
+`client.DetectProfile()` asks a server which product it is and names the
+profile the library has for it, without applying it; a server the library
+has no profile for can be given one from a file
+(`kmipkit.LoadProfile`,
+[loading a profile](../../docs/go/connecting.md#loading-a-profile-at-run-time)).
 
 The guide is [`docs/go.md`](../../docs/go.md); the examples, one program
 per task, are in [`examples`](examples/README.md); `go doc` has the

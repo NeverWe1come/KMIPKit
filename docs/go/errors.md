@@ -259,6 +259,17 @@ binding rewrites the names in them into Go's: a hint says `Options.CAFile`,
 the C ABI has it (`kmip_...`); that is a gap to report, not a different
 error.
 
+A hint of a refusal fits the connection it came on: it names a form of
+JSON and XML (`MaskNames`, `EnumerationNames`) only on a connection in
+JSON or XML, and the server's profile only on a connection that has none.
+A request refused as malformed (*Invalid Message*, *Invalid Field*, or no
+reason) on a connection in JSON or XML without a profile, when nothing
+more precise is known, has a hint that says servers differ in the forms
+they read. Every hint that names the profiles also names
+`Client.DetectProfile`, which asks the server which product it is and
+names its profile, built in or loaded
+([connecting](connecting.md#detecting-the-profile-of-a-server)).
+
 ## What is not an error
 
 - A signature or MAC that does not verify: the call succeeds with

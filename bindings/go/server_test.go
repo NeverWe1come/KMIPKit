@@ -13,7 +13,10 @@ package kmipkit_test
 // send to; and with --other-identifier: a server like the first whose
 // answers name another object than their request did (an identifier `id`
 // comes back as `id-other`), which the tests of IdentifierCheck
-// (identifier_test.go) send to.
+// (identifier_test.go) send to; and with --identity, once for each of
+// identities: servers like the first whose answer to Query says which
+// product they are, which the tests of detecting a server's profile
+// (detect_test.go) send to.
 
 import (
 	"bufio"
@@ -38,11 +41,29 @@ type testServer struct {
 	echoPort           uint16
 	unreadablePort     uint16
 	otherPort          uint16
-	dir                string
-	mu                 sync.Mutex
-	in                 io.WriteCloser
-	out                *bufio.Reader
-	cmd                *exec.Cmd
+	// identityPorts are those of the servers of identities, in order.
+	identityPorts []uint16
+	// program is the test server's program, for a test that runs in a
+	// process of its own (inOwnProcess).
+	program string
+	dir     string
+	mu      sync.Mutex
+	in      io.WriteCloser
+	out     *bufio.Reader
+	cmd     *exec.Cmd
+}
+
+// identities are the products the servers started with --identity say
+// they are, VENDOR|NAME|VERSION: a known product at a known version, the
+// same at a version no profile was prepared for, a product no profile
+// identifies, and the product of the example profile file
+// (crates/kmipkit/tests/profile-files/example-kms.yaml), which the tests
+// load at run time.
+var identities = []string{
+	"cosmian|Cosmian KMS|5.30.0",
+	"cosmian|Cosmian KMS|5.31.0",
+	"acme|Acme KMS|1.0.0",
+	"example|Example KMS|1.2.0",
 }
 
 var (
@@ -89,7 +110,11 @@ func startServer() (*testServer, string) {
 		}
 		program = built
 	}
-	cmd := exec.Command(program, dir, "--echo", "--unreadable", "--other-identifier")
+	arguments := []string{dir, "--echo", "--unreadable", "--other-identifier"}
+	for _, identity := range identities {
+		arguments = append(arguments, "--identity", identity)
+	}
+	cmd := exec.Command(program, arguments...)
 	cmd.Stderr = os.Stderr
 	in, err := cmd.StdinPipe()
 	if err != nil {
@@ -127,7 +152,7 @@ func startServer() (*testServer, string) {
 		return nil, fmt.Sprintf("the fake server did not start its unreadable server: %q %v", line, err)
 	}
 	unreadablePort, _ := strconv.Atoi(fields[1])
-	// With --other-identifier, the last line: other-identifier <port>.
+	// With --other-identifier, a fifth line: other-identifier <port>.
 	line, err = out.ReadString('\n')
 	fields = strings.Fields(line)
 	if err != nil || len(fields) != 2 || fields[0] != "other-identifier" {
@@ -135,12 +160,26 @@ func startServer() (*testServer, string) {
 		return nil, fmt.Sprintf("the fake server did not start its other-identifier server: %q %v", line, err)
 	}
 	otherPort, _ := strconv.Atoi(fields[1])
+	// With --identity, the last lines: identity <port>, one for each.
+	var identityPorts []uint16
+	for range identities {
+		line, err = out.ReadString('\n')
+		fields = strings.Fields(line)
+		if err != nil || len(fields) != 2 || fields[0] != "identity" {
+			_ = cmd.Process.Kill()
+			return nil, fmt.Sprintf("the fake server did not start its identity servers: %q %v", line, err)
+		}
+		port, _ := strconv.Atoi(fields[1])
+		identityPorts = append(identityPorts, uint16(port))
+	}
 	return &testServer{
 		tlsPort:        uint16(tlsPort),
 		httpsPort:      uint16(httpsPort),
 		echoPort:       uint16(echoPort),
 		unreadablePort: uint16(unreadablePort),
 		otherPort:      uint16(otherPort),
+		identityPorts:  identityPorts,
+		program:        program,
 		dir:            dir,
 		in:             in,
 		out:            out,

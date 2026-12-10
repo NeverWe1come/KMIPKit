@@ -11,7 +11,8 @@ import (
 )
 
 // Profile is a server profile: one product at one version, whose settings
-// the library keeps (docs/profiles.md). It is chosen once, for a
+// the library keeps (docs/profiles.md): built into the library, or loaded
+// from a file at run time (LoadProfile). It is chosen once, for a
 // connection (Options.Profile); what the connection's options or a call
 // say explicitly comes before it.
 //
@@ -20,16 +21,15 @@ import (
 // asks which server it is talking to.
 type Profile struct {
 	// Product is the product, as people call it: "Cosmian KMS" (any case),
-	// or the name of its function in Rust, "cosmian_kms". FindProfile and
-	// Profiles give the first.
+	// or its Name, "cosmian_kms". FindProfile and Profiles give the first.
 	Product string
 	// Version is the version of the product: "5.30.0".
 	Version string
 }
 
 // FindProfile is the profile of product at version, if the library has
-// one, with the product as the library names it ("Cosmian KMS" for
-// "cosmian_kms"). A product it has no profile for, or a version the
+// one, built in or loaded, with the product as the library names it
+// ("Cosmian KMS" for "cosmian_kms"). A product it has no profile for, or a version the
 // profile was not prepared for, is an error of kind StatusInvalidArgument
 // that names the products or the versions it knows, and suggests the
 // nearest older version for the program to ask for explicitly: a newer
@@ -51,8 +51,10 @@ func FindProfile(product, version string) (*Profile, error) {
 }
 
 // Profiles are every profile the library has: one per product and version
-// it was prepared for, for a program that lists them or shows what each
-// sets and why (Entries).
+// it was prepared for, those built in first, then those loaded, in the
+// order they were loaded. For a program that lists them or shows what each
+// sets and why (Entries). Each call reads the list again: a profile loaded
+// since the last one is in it.
 func Profiles() []*Profile {
 	count := int(C.kmip_profile_count())
 	profiles := make([]*Profile, 0, count)
@@ -62,6 +64,106 @@ func Profiles() []*Profile {
 		}
 	}
 	return profiles
+}
+
+// LoadProfile loads the profile in the file at path (in the format of
+// docs/profiles/format.md) for the rest of the program, and gives it at
+// version ("1.2.0"). From then on FindProfile, Profiles, Options.Profile,
+// Client.DetectProfile and the hints know it, as they know the built-in
+// ones; it is never freed nor changed. The same profile loaded again is
+// the one loaded first, and the file of a built-in profile gives the
+// built-in one.
+//
+// The file is checked as strictly as a built-in profile is: it is refused,
+// with an error of kind StatusInvalidArgument whose message names the
+// file, the line, the column and the key, if it is not in the format, if
+// it sets what a profile never sets (TLS, credentials, the server's
+// address, IdentifierCheck, KeepUnreadAnswer), if it says something else
+// than a profile the library has for the same product and version, or if
+// the program has loaded as many as it may (256). A version the file was
+// not prepared for is an error too. Safe from any goroutine.
+func LoadProfile(path, version string) (*Profile, error) {
+	a := newArena()
+	defer a.free()
+	cPath, cVersion := a.cText(path), a.cText(version)
+	if a.err != nil {
+		return nil, a.err
+	}
+	var loaded *C.kmip_profile
+	var failure *C.kmip_error
+	if status := C.kmip_profile_load_file(cPath, cVersion, &loaded, &failure); status != C.KMIP_STATUS_OK {
+		return nil, newError(status, failure)
+	}
+	return profileOf(loaded), nil
+}
+
+// ParseProfile loads a profile from its text, as LoadProfile does from a
+// file, and gives it at version: for a program that keeps its profiles
+// elsewhere than in files.
+func ParseProfile(text, version string) (*Profile, error) {
+	a := newArena()
+	defer a.free()
+	cText, cVersion := a.cText(text), a.cText(version)
+	if a.err != nil {
+		return nil, a.err
+	}
+	var loaded *C.kmip_profile
+	var failure *C.kmip_error
+	if status := C.kmip_profile_load_text(cText, cVersion, &loaded, &failure); status != C.KMIP_STATUS_OK {
+		return nil, newError(status, failure)
+	}
+	return profileOf(loaded), nil
+}
+
+// LoadProfileFile loads the profile in the file at path, as LoadProfile
+// does, without giving it at a version: FindProfile finds it afterwards,
+// at each version it was prepared for.
+func LoadProfileFile(path string) error {
+	a := newArena()
+	defer a.free()
+	cPath := a.cText(path)
+	if a.err != nil {
+		return a.err
+	}
+	var failure *C.kmip_error
+	if status := C.kmip_profile_load_file(cPath, nil, nil, &failure); status != C.KMIP_STATUS_OK {
+		return newError(status, failure)
+	}
+	return nil
+}
+
+// LoadProfileText loads a profile from its text, as LoadProfileFile does
+// from a file.
+func LoadProfileText(text string) error {
+	a := newArena()
+	defer a.free()
+	cText := a.cText(text)
+	if a.err != nil {
+		return a.err
+	}
+	var failure *C.kmip_error
+	if status := C.kmip_profile_load_text(cText, nil, nil, &failure); status != C.KMIP_STATUS_OK {
+		return newError(status, failure)
+	}
+	return nil
+}
+
+// ValidateProfile checks the text of a profile as LoadProfileText would,
+// without loading it: nil, or an error of kind StatusInvalidArgument that
+// says where (the line, the column, the key) and what is wrong. It does not
+// compare it with the profiles the library has.
+func ValidateProfile(text string) error {
+	a := newArena()
+	defer a.free()
+	cText := a.cText(text)
+	if a.err != nil {
+		return a.err
+	}
+	var failure *C.kmip_error
+	if status := C.kmip_profile_validate(cText, &failure); status != C.KMIP_STATUS_OK {
+		return newError(status, failure)
+	}
+	return nil
 }
 
 func profileOf(profile *C.kmip_profile) *Profile {
@@ -89,9 +191,10 @@ func (p Profile) known() *C.kmip_profile {
 // String is the product and its version: "Cosmian KMS 5.30.0".
 func (p Profile) String() string { return p.Product + " " + p.Version }
 
-// Name is the name of the profile's function in Rust, which FindProfile
-// also accepts: "cosmian_kms". "" for a profile the library does not have
-// (one made by hand: FindProfile says why).
+// Name is the product in lower case with _ between its words, which
+// FindProfile also accepts, and the name of the profile's function in Rust
+// if it is built in: "cosmian_kms". "" for a profile the library does not
+// have (one made by hand: FindProfile says why).
 func (p Profile) Name() string {
 	found := p.known()
 	if found == nil {
@@ -99,6 +202,70 @@ func (p Profile) Name() string {
 	}
 	return goText(C.kmip_profile_name(found))
 }
+
+// Source is where what the profile sets was measured: the source of its
+// file, as its author wrote it (for Cosmian KMS, the reports of its
+// verification). "" for a profile the library does not have.
+func (p Profile) Source() string {
+	found := p.known()
+	if found == nil {
+		return ""
+	}
+	return goText(C.kmip_profile_source(found))
+}
+
+// BuiltIn is true for a profile built into the library, false for one
+// loaded at run time (LoadProfile) and for one the library does not have.
+func (p Profile) BuiltIn() bool {
+	found := p.known()
+	return found != nil && bool(C.kmip_profile_built_in(found))
+}
+
+// Identifies is how a server says, in its answer to Query, that it is the
+// product of the profile: what Client.DetectProfile compares. Nil if the
+// profile does not say (it cannot be detected), or if the library does not
+// have it.
+func (p Profile) Identifies() *ProfileIdentity {
+	found := p.known()
+	if found == nil {
+		return nil
+	}
+	identity := C.kmip_profile_identity{size: C.sizeof_kmip_profile_identity}
+	if !C.kmip_profile_identifies(found, &identity) {
+		return nil
+	}
+	return &ProfileIdentity{
+		VendorIdentification: goText(identity.vendor_identification),
+		ServerName:           goText(identity.server_name),
+		ProductName:          goText(identity.product_name),
+		VersionFrom:          VersionFrom(identity.version_from),
+	}
+}
+
+// ProfileIdentity is how a server says it is the product of a profile, in
+// its answer to Query (Profile.Identifies). Each text is compared whole,
+// without regard to ASCII case.
+type ProfileIdentity struct {
+	// VendorIdentification is the Vendor Identification the server gives:
+	// "cosmian".
+	VendorIdentification string
+	// ServerName is the Server Name of its Server Information, or "" if
+	// the profile does not compare it: "Cosmian KMS".
+	ServerName string
+	// ProductName is the Product Name of its Server Information, or "" if
+	// the profile does not compare it.
+	ProductName string
+	// VersionFrom is where the answer has the version of the product.
+	VersionFrom VersionFrom
+}
+
+// VersionFrom is where a server's answer to Query has the version of its
+// product (ProfileIdentity.VersionFrom).
+type VersionFrom uint32
+
+// VersionFromServerVersion: the Server Version of Server Information,
+// major.minor.patch.
+const VersionFromServerVersion VersionFrom = C.KMIP_VERSION_FROM_SERVER_VERSION
 
 // Vendor is the product whose extensions a connection with this profile is
 // told, at the profile's version, as Options.Vendors would; nil if the

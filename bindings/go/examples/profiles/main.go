@@ -4,7 +4,9 @@
 // settings the library keeps for a product at a version (masks written as
 // numbers, enumeration values in hexadecimal... for Cosmian KMS 5.30.0). The
 // code that uses them never asks which server it talks to. One request then
-// says something of its own, before what its connection says.
+// says something of its own, before what its connection says. Each server
+// is also asked which product it is, and which profile there is for it:
+// only a suggestion, which the program prints.
 //
 //	KMIP_PROFILE_PORT=9998 KMIP_PROFILE_HTTPS=1 KMIP_PROFILE="Cosmian KMS 5.30.0" \
 //	    go run ./examples/profiles
@@ -13,7 +15,8 @@
 // that follows KMIP. The second is on the same host, at KMIP_PROFILE_PORT
 // (the same port if not set; with KMIP_PROFILE_HTTPS set, in HTTPS and
 // JSON), with the profile KMIP_PROFILE names: the product and its version
-// (Cosmian KMS 5.30.0 if not set).
+// (Cosmian KMS 5.30.0 if not set). KMIP_PROFILE_FILE is a profile to load
+// first (docs/profiles/format.md), which KMIP_PROFILE can then name.
 package main
 
 import (
@@ -34,6 +37,12 @@ type server struct {
 }
 
 func servers() ([]server, error) {
+	// A profile the library does not have, from a file.
+	if file := common.Variable("KMIP_PROFILE_FILE"); file != "" {
+		if err := kmipkit.LoadProfileFile(file); err != nil {
+			return nil, err
+		}
+	}
 	standard := common.StandardOptions()
 	named := common.Variable("KMIP_PROFILE")
 	if named == "" {
@@ -97,6 +106,18 @@ func use(ctx context.Context, client *kmipkit.Client) error {
 	return nil
 }
 
+// detectAndUse prints what the server says it is, and its profile, then
+// does the work. The program decides whether to use the profile: detecting
+// changes nothing on the connection.
+func detectAndUse(ctx context.Context, client *kmipkit.Client) error {
+	detected, err := client.DetectProfile()
+	if err != nil {
+		return err
+	}
+	fmt.Println("  " + detected.String())
+	return use(ctx, client)
+}
+
 func main() {
 	ctx := context.Background()
 	all, err := servers()
@@ -105,7 +126,7 @@ func main() {
 		fmt.Printf("%s:\n", s.name)
 		client, err := kmipkit.Connect(s.options)
 		if err == nil {
-			err = use(ctx, client)
+			err = detectAndUse(ctx, client)
 			client.Close()
 		}
 		common.Exit(err)

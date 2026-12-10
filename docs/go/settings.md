@@ -149,7 +149,7 @@ field of this table, 0 leaves it unset: the next level decides.
 
 | `Options` | Default | What it decides |
 |---|---|---|
-| `Profile` | `nil`: none, the standard | The server's profile, a `*Profile` that `kmipkit.FindProfile(product, version)` makes: the settings below that the product at that version needs, where the options say nothing. Its product is also told, as `Vendors` would ([connecting](connecting.md#a-servers-profile)). |
+| `Profile` | `nil`: none, the standard | The server's profile, a `*Profile` that `kmipkit.FindProfile(product, version)` makes (or `kmipkit.LoadProfile(path, version)`, for one loaded from a file): the settings below that the product at that version needs, where the options say nothing. Its product is also told, as `Vendors` would ([connecting](connecting.md#a-servers-profile)). |
 | `EnumerationNames` | `EnumerationNamesByName` | In JSON and XML, whether enumeration values are written by name or in hexadecimal (`EnumerationNamesHexadecimal`). Both are always read. |
 | `MaskNames` | `MaskNamesByName` | In JSON and XML, whether a mask is written by the names of its bits (`"Encrypt\|Decrypt"`) or as its number (`MaskNamesNumber`: `12`). Both are always read. |
 | `TagNames` | `TagNamesByName` | In JSON and XML, whether KMIP's tags are written by name or in hexadecimal (`TagNamesHexadecimal`: `"0x420001"`). |
@@ -184,19 +184,23 @@ the library names it (`"Cosmian KMS"` for `"cosmian_kms"`), or fails with
 knows; a `Profile` written by hand fails the same way when the client is
 made. `profile.String()` is `"Cosmian KMS 5.30.0"`.
 
-`kmipkit.Profiles()` lists every profile the library has, and each says
-what it sets and why:
+`kmipkit.Profiles()` lists every profile the library has, those built in
+and then those [loaded](connecting.md#loading-a-profile-at-run-time) (it
+reads the list again on each call), and each says what it sets and why:
 
 | `Profile` method | What it gives |
 |---|---|
-| `Name()` | The name of its function in Rust, which `FindProfile` also accepts: `"cosmian_kms"`. |
+| `Name()` | The product in lower case with `_` between its words, which `FindProfile` also accepts, and the name of its function in Rust if it is built in: `"cosmian_kms"`. |
+| `BuiltIn()` | `true` if it is built into the library, `false` if it was loaded at run time. |
+| `Source()` | Where what it sets was measured: the `source` of its file, as its author wrote it. |
+| `Identifies()` | How its server says, in its answer to *Query*, that it is the product: a `*ProfileIdentity` with `VendorIdentification` (`"cosmian"`), `ServerName` (`"Cosmian KMS"`), `ProductName` (`""` when the profile does not compare them) and `VersionFrom` (`VersionFromServerVersion`: the *Server Version*). `nil` if the profile does not say: it cannot be detected ([connecting](connecting.md#detecting-the-profile-of-a-server)). |
 | `Vendor()` | The `*Vendor` the connection is told, at the profile's version; `nil` if the library has no extensions of the product. |
 | `Entries()` | A `ProfileEntry` per setting: `Setting` (`"mask_names"`), `Value` (the constant of the setting's own type, `MaskNamesNumber`), `Since` and `Until` (the versions that need it; `Until` is `""` for every later one the profile knows), and `Note`, a `ProfileNote` with why: `Date`, `Change`, `Reason`, `Standard`, `Tested`. |
 | `Settings()` | What it sets, as `Settings`, 0 where it says nothing. |
 | `Negotiation()` | What it says of the agreement on the version, 0 if nothing. |
 
 For a `Profile` the library does not have (one written by hand), each is
-the zero value: `FindProfile` says why.
+the zero value (`nil` for `Identifies()`): `FindProfile` says why.
 
 ```go
 func showProfiles() {

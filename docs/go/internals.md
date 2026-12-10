@@ -16,8 +16,8 @@ bindings/go/
   constants_gen.go              generated: every tag, enumeration and mask
   operations_gen.go             generated: a request and a response per operation, and its method
   hints_gen.go                  generated: C name -> Go name, for messages and hints
-  kmipkit.go, abi.go, version.go, options.go, profiles.go, client.go,
-  pool.go, async.go, batch.go, serve.go, item.go, attributes.go,
+  kmipkit.go, abi.go, version.go, options.go, profiles.go, detect.go,
+  client.go, pool.go, async.go, batch.go, serve.go, item.go, attributes.go,
   structures.go, shortcuts.go, retire.go, retire_async.go, vendors.go,
   memory.go, callbacks.go, names.go, hints.go
                                 written by hand
@@ -96,7 +96,10 @@ HTTPS on the loopback interface; with `--echo`, the server that answers
 each JSON or XML request with the request itself; with `--unreadable`,
 the one that answers every request with a message that cannot be read;
 with `--other-identifier`, one like the first whose answers name another
-object than their request did;
+object than their request did; with `--identity`, four like the first
+whose answer to *Query* says they are Cosmian KMS 5.30.0 and 5.31.0, a
+product no profile identifies and the product of the example profile
+file;
 [the fake server](../testing.md#the-fake-server)). The tests build it with
 cargo, or run the program `KMIPKIT_TEST_SERVER` names; the tests that need
 it are skipped when it cannot be built or found (`server_test.go`).
@@ -106,6 +109,7 @@ it are skipped when it cannot be built or found (`server_test.go`).
 |---|---|
 | `kmipkit_test.go`, `async_test.go` | What `crates/kmipkit-ffi/tests/c/abi.c` checks in C, in Go: names and statuses, items in the three encodings, attributes, a key's life with its errors, KMIP 3.0 over HTTPS and JSON, batches, a pool shared by goroutines, the asynchronous pool, a transport of the test's own (closed once an exchange fails, and every later call failing with `StatusConnection`), a handler and a listener; and, in `TestMain`, that every object created was destroyed. |
 | `profiles_test.go`, `profiles_async_test.go` | What reaches the wire, read back from the echo server, for each setting of [profiles.md](../profiles.md) in JSON and XML, in both its forms, told by the connection and by one call; that a call comes before the connection, which comes before its profile, which comes before the standard; batches, `SendRaw`, `ValidateRequest` and `PreviewRequest`, a `Pool` and an `AsyncPool`; the Cosmian KMS profile and the error of a version it does not know; values that are not one of the constants; and a listener that writes as its `Naming` says. |
+| `detect_test.go`, `detect_async_test.go` | Detecting the profile of a server, against the servers started with `--identity`: a known product at a known version gives its profile and changes no setting of the connection; a newer version gives none, only the nearest older one; an unknown product, and the first server, which says nothing of itself, give no product; `IdentifyProfile` on an answer to *Query* of a client and of an `AsyncPool`. Loading the example profile file (`crates/kmipkit/tests/profile-files/example-kms.yaml`): found by `FindProfile`, listed once by `Profiles` after the built-in ones, not `BuiltIn`, the same when loaded again from the file or its text, detected on its server and used there; a refused text names the line and the key; a file that is not there; `Source`, `BuiltIn` and `Identifies` of a built-in profile. |
 | `shortcuts_test.go`, `shortcuts_async_test.go` | Every shortcut builds the request the request form builds, as a Go value and as the message it sends; each is sent to the test server ([where they are tested](shortcuts.md#where-they-are-tested)); every start of [shortcuts.md](../shortcuts.md) marked "all" is in the package; an option given to a request it does not refine does not compile; the methods of the shortcuts, `Go`, `ValidateRequest` and `PreviewRequest` of an `AsyncPool`. |
 | `structures_test.go` | The typed structures (`Name`, `RevocationReason`, `CryptographicParameters`, `CryptographicDomainParameters`, the objects for *Register*, `CosmianCertificateAttributes`) as they are put on the wire, read back from a transport of the test's own; `Item.AsProtocolVersion`; required and optional fields; an enumeration value no version defines, sent as given. |
 | `abi_test.go` | Every function of `kmipkit.h` is called by the binding, or is listed as one it does not need. |

@@ -18,6 +18,38 @@ its shared library: the notes of each release say which release of
 
 ## [Unreleased]
 
+### Added
+
+- Which profile a server needs: `Client.DetectProfile` asks it (*Query
+  Server Information*) and `IdentifyProfile` reads an answer to *Query*
+  the program has (from an `AsyncPool`, which has no `DetectProfile`, or a
+  `Pool`); both give a `DetectedProfile`: what the server said, the
+  product, `Profiles` (`Profile()`, the first), the `Nearest` older one
+  when there is none for that version, and `String()`, the sentence for
+  people. Nothing is applied: the program decides
+  ([decision 0031](../../docs/decisions/0031-discovering-and-loading-server-profiles.md)).
+- Profiles loaded at run time from a file or a text, in the format of
+  `docs/profiles/format.md` (provisional, `format: 1`): `LoadProfile`,
+  `ParseProfile`, `LoadProfileFile`, `LoadProfileText`, `ValidateProfile`.
+  A loaded profile is the library's for the rest of the program:
+  `FindProfile`, `Profiles`, `Options.Profile`, the detection and the hints
+  know it; a file is refused with an error of kind `StatusInvalidArgument`
+  that says its line, column and key.
+- `Profile.Source`, `Profile.BuiltIn`, and `Profile.Identifies`, a
+  `*ProfileIdentity` with `VersionFrom` (`VersionFromServerVersion`).
+- The hints that name the profiles also name `Client.DetectProfile`; a
+  request refused as malformed in JSON or XML on a connection without a
+  profile has a hint that says so.
+- The example `profiles` prints what each server says it is, and loads
+  `KMIP_PROFILE_FILE` first if it is set.
+
+### Changed
+
+- `Profile.Name` is the product in lower case with `_` between its words,
+  for a loaded profile too; for a built-in profile it is what it was.
+- `Profiles` lists the loaded profiles after the built-in ones, and reads
+  the list again on each call.
+
 ### Fixed
 
 - The identifier check (`identifier_check`) no longer fails a request of a

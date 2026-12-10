@@ -305,7 +305,9 @@ func createEverywhere(ctx context.Context) error {
 The same as a whole program, against two servers, is
 [`examples/profiles`](../../bindings/go/examples/profiles/main.go): one as
 KMIP says, one with the profile of Cosmian KMS 5.30.0, and one request with
-a setting of its own:
+a setting of its own. It also asks each server which product it is
+([below](#detecting-the-profile-of-a-server)), and loads the profile in
+`KMIP_PROFILE_FILE` first if it is set:
 
 <!-- go-example: bindings/go/examples/profiles/main.go -->
 ```go
@@ -315,7 +317,9 @@ a setting of its own:
 // settings the library keeps for a product at a version (masks written as
 // numbers, enumeration values in hexadecimal... for Cosmian KMS 5.30.0). The
 // code that uses them never asks which server it talks to. One request then
-// says something of its own, before what its connection says.
+// says something of its own, before what its connection says. Each server
+// is also asked which product it is, and which profile there is for it:
+// only a suggestion, which the program prints.
 //
 //	KMIP_PROFILE_PORT=9998 KMIP_PROFILE_HTTPS=1 KMIP_PROFILE="Cosmian KMS 5.30.0" \
 //	    go run ./examples/profiles
@@ -324,7 +328,8 @@ a setting of its own:
 // that follows KMIP. The second is on the same host, at KMIP_PROFILE_PORT
 // (the same port if not set; with KMIP_PROFILE_HTTPS set, in HTTPS and
 // JSON), with the profile KMIP_PROFILE names: the product and its version
-// (Cosmian KMS 5.30.0 if not set).
+// (Cosmian KMS 5.30.0 if not set). KMIP_PROFILE_FILE is a profile to load
+// first (docs/profiles/format.md), which KMIP_PROFILE can then name.
 package main
 
 import (
@@ -345,6 +350,12 @@ type server struct {
 }
 
 func servers() ([]server, error) {
+	// A profile the library does not have, from a file.
+	if file := common.Variable("KMIP_PROFILE_FILE"); file != "" {
+		if err := kmipkit.LoadProfileFile(file); err != nil {
+			return nil, err
+		}
+	}
 	standard := common.StandardOptions()
 	named := common.Variable("KMIP_PROFILE")
 	if named == "" {
@@ -408,6 +419,18 @@ func use(ctx context.Context, client *kmipkit.Client) error {
 	return nil
 }
 
+// detectAndUse prints what the server says it is, and its profile, then
+// does the work. The program decides whether to use the profile: detecting
+// changes nothing on the connection.
+func detectAndUse(ctx context.Context, client *kmipkit.Client) error {
+	detected, err := client.DetectProfile()
+	if err != nil {
+		return err
+	}
+	fmt.Println("  " + detected.String())
+	return use(ctx, client)
+}
+
 func main() {
 	ctx := context.Background()
 	all, err := servers()
@@ -416,7 +439,7 @@ func main() {
 		fmt.Printf("%s:\n", s.name)
 		client, err := kmipkit.Connect(s.options)
 		if err == nil {
-			err = use(ctx, client)
+			err = detectAndUse(ctx, client)
 			client.Close()
 		}
 		common.Exit(err)
@@ -432,10 +455,16 @@ second server (`KMIP_PROFILE_PORT=<https port> KMIP_PROFILE_HTTPS=1`) and
 <!-- go-output: profiles -->
 ```text
 the standard:
+  the server does not say which product it is
   created a key of 256 bits and read it back
 Cosmian KMS 5.30.0:
+  the server does not say which product it is
   created a key of 256 bits and read it back
 ```
+
+That is what the test server says (`kmipkit-test-server`), which does not
+say which product it is. Cosmian KMS 5.30.0 says it, and the line is
+`the server is Cosmian KMS 5.30.0; its profile: Cosmian KMS 5.30.0`.
 
 A client already connected can be given other settings later
 (`client.SetSettings`), and `kmipkit.Profiles()` lists the profiles with
@@ -446,6 +475,128 @@ Without a profile, the settings are the fields of `Options` themselves:
 does not read every name KMIP gives its values,
 `MaskNames: kmipkit.MaskNamesNumber` for one that reads masks only as
 numbers ([standard first, flexible on request](../interop.md#standard-first-flexible-on-request)).
+
+### Detecting the profile of a server
+
+A program that does not know which server it talks to can ask it.
+`client.DetectProfile()` sends one *Query* (*Query Server Information*):
+the server says who it is in its *Vendor Identification* and its *Server
+Information*, and each profile says how its product names itself
+(`profile.Identifies()`). **It only suggests**: the connection goes on
+exactly as it was, no setting changes and no profile is applied; the
+program decides whether to connect again with the profile. No connection
+ever asks the server what it is by itself
+([profiles.md](../profiles.md#detecting-the-profile-of-a-server)).
+
+```go
+func connectWithItsProfile(options *kmipkit.Options) (*kmipkit.Client, error) {
+	client, err := kmipkit.Connect(options)
+	if err != nil {
+		return nil, err
+	}
+	detected, err := client.DetectProfile()
+	if err != nil {
+		client.Close()
+		return nil, err
+	}
+	fmt.Println(detected) // the server is Cosmian KMS 5.30.0; its profile: Cosmian KMS 5.30.0
+	profile := detected.Profile()
+	if profile == nil {
+		return client, nil // no profile for this server: the standard
+	}
+	// The program decides: a new connection, with the profile.
+	client.Close()
+	withProfile := *options
+	withProfile.Profile = profile
+	return kmipkit.Connect(&withProfile)
+}
+```
+
+What it gives is a `DetectedProfile`:
+
+| `DetectedProfile` | |
+|---|---|
+| `VendorIdentification`, `ServerName`, `ProductName`, `ServerVersion` | What the server wrote, as it wrote it; `""` for what it did not give. |
+| `Version` | The *Server Version*, when it is `major.minor.patch`. |
+| `Product` | The product a profile recognises in the answer (`"Cosmian KMS"`), or `""`. |
+| `Profiles` | The profiles prepared for that product at that version: those loaded first, then the built-in one. Mostly one. `Profile()` is the first, or `nil`. |
+| `Nearest` | When there is none for that version, the profile of the nearest **older** version known, or `nil`. Never a profile for this server: a newer server may have fixed what it works around, or broken something else. Only the program can decide to try it. |
+| `String()` | All of it in one sentence, for people. |
+
+The sentence for a server of a known product at a version no profile was
+prepared for, and for one no profile recognises:
+
+```text
+the server is Cosmian KMS 5.31.0, and there is no profile for that version; the nearest older one is Cosmian KMS 5.30.0, which may not suit it: only the program can decide to use it
+no profile identifies the server: Vendor Identification "acme", Server Name "Acme KMS", Product Name "", Server Version "1.0.0"
+```
+
+Texts are compared whole, without regard to ASCII case. A refusal of
+*Query*, or an answer that cannot be read, is the error of that call.
+`kmipkit.IdentifyProfile(answer)` does the same with an answer to *Query*
+the program already has: one sent with an `AsyncPool`, which has no
+`DetectProfile`, or a *Query* of its own (a `Pool` lends a `Client`,
+which has it):
+
+```go
+func identifyOverAsyncPool(ctx context.Context, pool *kmipkit.AsyncPool) (*kmipkit.Profile, error) {
+	answer, err := pool.Query(ctx, &kmipkit.QueryRequest{
+		QueryFunctions: []kmipkit.QueryFunction{kmipkit.QueryFunctionQueryServerInformation},
+	})
+	if err != nil {
+		return nil, err
+	}
+	detected, err := kmipkit.IdentifyProfile(answer)
+	if err != nil {
+		return nil, err
+	}
+	return detected.Profile(), nil // nil: no profile for this server
+}
+```
+
+### Loading a profile at run time
+
+A server the library has no profile for, or a version it has not
+measured, gets a profile as a file, in the format of the built-in ones
+([profiles/format.md](../profiles/format.md)), loaded without building the
+library again:
+
+```go
+func toAcme() (*kmipkit.Client, error) {
+	profile, err := kmipkit.LoadProfile("acme-kms.yaml", "2.4.1")
+	if err != nil {
+		return nil, err // the file, the line, the column and the key
+	}
+	return kmipkit.Connect(&kmipkit.Options{Host: "kms.example.com", CAFile: "ca.pem", Profile: profile})
+}
+```
+
+| Function | Does |
+|---|---|
+| `kmipkit.LoadProfile(path, version)` | Loads the profile in the file for the rest of the program and gives it at `version`, a `*Profile` for `Options.Profile`. |
+| `kmipkit.ParseProfile(text, version)` | The same from the text of a file: for a program that keeps its profiles elsewhere. |
+| `kmipkit.LoadProfileFile(path)`, `kmipkit.LoadProfileText(text)` | Only load it: `FindProfile` finds it afterwards, at each version it was prepared for. |
+| `kmipkit.ValidateProfile(text)` | Checks the text as loading would, without loading it. |
+
+- **A loaded profile belongs to the library** for as long as the program
+  runs: `FindProfile`, `Profiles()` (after the built-in ones),
+  `Options.Profile`, `DetectProfile` and the hints know it as they know
+  the built-in ones, and it is never freed nor changed. `BuiltIn()` is
+  `false` for it. Loading is safe from any goroutine.
+- **Loading the same profile twice gives the first**, and the file of a
+  built-in profile gives the built-in one. A profile of a product and
+  version the library already has is refused unless it says exactly the
+  same: a loaded profile never replaces one.
+- **The file is checked as strictly as a built-in one**: a file may come
+  from anyone. It is refused with an error of kind `StatusInvalidArgument`
+  if it is not in the format, if it sets what a profile never sets (TLS,
+  credentials, the server's address, `IdentifierCheck`,
+  `KeepUnreadAnswer`), or after the 256th; the message says where (for a
+  file, after its name):
+
+```text
+error: kmipkit: INVALID_ARGUMENT: the profile was refused: line 7, column 12: settings[0].value: mask_names is one of by_name, number, not "numbers"
+```
 
 ## User names, passwords and other credentials
 
