@@ -405,10 +405,16 @@ pub(crate) fn of_builder(builder: &ClientBuilder, version: Option<Version>) -> C
 /// whether it can still be used, and whether the request may have reached
 /// the server.
 ///
-/// A setting that cannot be used, a message the encoding cannot hold
-/// (nothing was sent) and an answer that arrived whole but could not be
-/// read leave the connection as it was. Any other failure leaves it in an
+/// A setting that cannot be used and a message the encoding cannot hold
+/// (nothing was sent), and an answer that arrived whole but could not be
+/// read, leave the connection as it was. Any other failure leaves it in an
 /// unknown state: half a request written, or an answer partly read.
+///
+/// A transport raises a [`Configuration`](transport::Error::Configuration)
+/// error only before it writes anything (the head of an HTTP request, the
+/// TLS settings of a connection it opens again), as the
+/// [`Transport`](transport::Transport) contract requires of an error after
+/// which the connection is as it was.
 pub(crate) fn after_failure(error: &transport::Error) -> (bool, bool) {
     let usable = matches!(
         error,
@@ -416,7 +422,10 @@ pub(crate) fn after_failure(error: &transport::Error) -> (bool, bool) {
             | transport::Error::Encoding(_)
             | transport::Error::DecodeText { .. }
     );
-    let sent = !matches!(error, transport::Error::Encoding(_));
+    let sent = !matches!(
+        error,
+        transport::Error::Configuration(_) | transport::Error::Encoding(_)
+    );
     (usable, sent)
 }
 
@@ -525,6 +534,31 @@ pub(crate) fn agreed(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_a_failure_says_of_the_connection_and_the_request() {
+        use transport::Error as E;
+        let io = || std::io::Error::from(std::io::ErrorKind::ConnectionReset);
+        // Usable, nothing sent: raised before anything is written.
+        assert_eq!(
+            after_failure(&E::Configuration("a bad host".into())),
+            (true, false)
+        );
+        assert_eq!(
+            after_failure(&E::Encoding("too deep".into())),
+            (true, false)
+        );
+        // The answer arrived whole: the request was sent.
+        let unreadable = E::DecodeText {
+            encoding: transport::Encoding::Json,
+            error: crate::codec::Error::new("", "not JSON"),
+            answer: None,
+        };
+        assert_eq!(after_failure(&unreadable), (true, true));
+        // The connection is in an unknown state.
+        assert_eq!(after_failure(&E::Io(io())), (false, true));
+        assert_eq!(after_failure(&E::Http("500".into())), (false, true));
+    }
 
     #[test]
     fn a_refusal_carries_how_the_request_was_written() {

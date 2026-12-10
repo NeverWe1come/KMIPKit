@@ -21,6 +21,10 @@ then made by the release workflow ([docs/releases.md](../../docs/releases.md)).
   Identifier*) after a request that made another object: its key is the
   one of the operation it continues, so it is not taken for a request by
   the ID Placeholder, and not compared ([decision 0029](../../docs/decisions/0029-a-response-names-the-object-of-its-request.md)).
+- A `transport::Error::Configuration` during an exchange is taken as
+  raised before anything was written (as the `Transport` contract says),
+  not as a request that may have been sent. No call behaved differently:
+  only a lost connection (`Io`) is ever sent again.
 
 ## [0.1.0] - 2026-12-10
 
