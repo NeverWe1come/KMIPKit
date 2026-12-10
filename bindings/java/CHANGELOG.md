@@ -125,7 +125,7 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   take a tag. A vendor's attribute named by its vendor and name (Rust's
   `AttributeReference::Vendor`) is asked for and deleted with the
   shortcuts, as in Rust and Python
-  ([docs/java/vendors.md](../../docs/java/vendors.md#a-vendors-attribute-by-its-vendor-and-name)).
+  ([docs/java/vendors.md](../../docs/java/vendors.md#vendor-attributes-by-vendor-and-name)).
 
 - `client.retire(id, reason)`, a `RetireCall` with `.state(..)` and
   `send()`: Rust's `client.retire`, over `kmip_retire`.

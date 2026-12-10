@@ -61,7 +61,7 @@ covers ([below](#a-field-no-shortcut-covers)).
 - A shortcut can be sent again, or changed and sent again. It is for one
   thread at a time, like a request.
 
-## The starts
+## Starting calls
 
 The 24 of [the Rust shortcuts](../rust/shortcuts.md#starting-calls), the requests
 programs write most. Each takes Rust's arguments in Rust's order; where
@@ -115,7 +115,7 @@ attribute in either of two forms, as Rust's take a `Tag` or an
   *Attribute Reference*; a number that is not a tag is `INVALID_ARGUMENT`;
 - **the *Attribute Reference* itself**, an `Item`, sent as it is: what
   names a vendor's attribute by its vendor and name
-  ([vendors](vendors.md#a-vendors-attribute-by-its-vendor-and-name)).
+  ([vendors](vendors.md#vendor-attributes-by-vendor-and-name)).
 
 ```java
 Item tier = Item.structure(Tag.ATTRIBUTE_REFERENCE,

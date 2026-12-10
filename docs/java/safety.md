@@ -21,7 +21,7 @@ What that changes for a Java program:
 | Starting the JVM | nothing special | `--enable-native-access` ([install](install.md#native-access)). |
 | A blocked thread | can be interrupted | cannot ([threads](concurrency.md#a-request-cannot-be-interrupted)). |
 | A virtual thread that blocks | unmounts | is pinned ([virtual threads](concurrency.md#virtual-threads)). |
-| TLS | JSSE, `KeyStore` | OpenSSL, PEM files ([connecting](connecting.md#it-is-not-the-jdks-tls)). |
+| TLS | JSSE, `KeyStore` | OpenSSL, PEM files ([connecting](connecting.md#openssl-not-the-jdks-tls)). |
 | Memory | all on the Java heap | part of it native, freed by `close()` ([below](#closing)). |
 | A bug in the library | an exception | an exception, or, for a memory fault in native code, the end of the process ([below](#when-native-code-fails)). |
 | A security manager, an agent, a heap dump | see everything | do not see inside the native library. |
@@ -158,7 +158,7 @@ generated against or newer, or both built from the same commit
 `Kmip.abiVersion()` its ABI, for a start-up check or a log line. What to send when reporting a crash is in
 [troubleshooting](troubleshooting.md#the-jvm-crashes).
 
-## What a server can make the library do
+## What a faulty or malicious server can do
 
 Everything read from the network is read by the Rust library, not by Java,
 and is bounded and parsed into errors:

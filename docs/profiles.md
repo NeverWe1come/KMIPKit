@@ -70,7 +70,7 @@ Every language has every setting, the profile, and the three levels; only
 the spelling changes. Each value is an enumeration of the language; what is
 not given (`null`, `None`, `0`) is left to the next level. The pages of each
 language say more: [C](c/options.md#server-compatibility),
-[Java](java/settings.md#how-the-library-behaves-with-a-server),
+[Java](java/settings.md#server-compatibility),
 [Python](python/settings.md#how-the-library-behaves-with-a-server),
 [Go](go/settings.md#how-the-library-behaves-with-a-server).
 

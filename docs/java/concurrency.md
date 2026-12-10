@@ -37,8 +37,8 @@ A thread that is waiting for an answer is waiting inside native code.
 `Thread.interrupt()` does not wake it, and neither does closing the client
 from another thread: `close()` waits for the request to end. What bounds
 the wait is the timeout of the options: 30 seconds for each read and write
-unless said otherwise ([settings](settings.md#waiting)). Choose it with
-that in mind; do not set it to wait for ever in a service that must shut
+unless said otherwise ([settings](settings.md#timeouts)). Choose it with
+that in mind; do not set it to wait forever in a service that must shut
 down in bounded time.
 
 ## Several threads: a pool
@@ -212,10 +212,10 @@ static void createMany(ClientOptions options, CreateRequest request) {
   `timeout`; `orTimeout` on the future stops the waiting, not the request.
 - **A call's settings.** `pool.send(request, call)` sends one request with
   a `Call`, as `client.send` does; the pool's own settings do not change
-  once it is opened ([settings](settings.md#changing-a-client-that-is-connected)).
+  once it is opened ([settings](settings.md#changing-a-connected-client)).
 - **A response the library will not read.** `pool.sendRaw(request)` (or
   `sendRaw(request, call)`) completes with the payload as the server sent it
-  ([requests](requests.md#a-response-the-library-will-not-read)).
+  ([requests](requests.md#payloads-the-library-does-not-read)).
 - **Batches.** `pool.batch()` makes a batch whose `sendAsync()` gives a
   `CompletableFuture<BatchResults>` ([batches](batches.md)).
 - **Counters.** `pool.inFlight()` is how many requests have not been

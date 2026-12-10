@@ -6,7 +6,7 @@ promises that hold for every language are in [releases](../releases.md) and
 [governance](../evaluating/governance.md#releases-and-versions); this page
 is what they mean for a Java program.
 
-## Where it stands
+## Current status
 
 | | Today |
 |---|---|
@@ -80,7 +80,7 @@ passes unseen.
 KMIP 3.0 is still a draft at OASIS. What the library has of it follows the
 draft, and will follow the standard if it changes.
 
-## Written to grow without breaking
+## How the interface grows without breaking
 
 | What may be added | What a program does about it |
 |---|---|
@@ -109,7 +109,7 @@ static String advice(KmipException error) {
 | Virtual threads | A native call pins its virtual thread in every Java so far ([virtual threads](concurrency.md#virtual-threads)). If a later Java changes that, the binding needs no change to benefit. |
 | Raising the minimum | Not decided: there is no policy, such as "the last two long-term-support releases". Raising it changes `maven.compiler.release` and the enforcer rule, so the build says so. |
 
-## Moving from one commit to the next
+## Upgrading from one commit to another
 
 There is no migration guide because there is nothing yet to migrate from.
 Once there are releases, the changelog says what a MINOR changed or
@@ -134,7 +134,7 @@ A program that keeps the binding behind an interface of its own has one
 place to change
 ([how](../evaluating/adoption.md#keeping-it-behind-an-interface-of-your-own)).
 
-## What does not exist
+## Known gaps
 
 - A release or a tag (the release workflow exists; none has been made
   yet), a jar on Maven Central or any repository (the workflow publishes

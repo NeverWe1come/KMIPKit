@@ -40,7 +40,7 @@ The options are read when the client is made. Changing the `ClientOptions`
 afterwards changes nothing in a client that exists; the same options can
 make several clients.
 
-## It is not the JDK's TLS
+## OpenSSL, not the JDK's TLS
 
 TLS is done by OpenSSL inside the native library. So:
 
@@ -80,7 +80,7 @@ then encrypted but not authenticated: whoever can intercept it reads and
 changes every message. It is for tests against servers with throwaway
 certificates, and for nothing else.
 
-## Who the client is: mutual TLS
+## Client certificates: mutual TLS
 
 Most KMIP servers identify the user by the certificate the client presents.
 The certificate and its private key are given in one of three forms:
@@ -352,9 +352,9 @@ static void explain() {
 ```
 
 Every setting, the default and who may change it are in
-[settings](settings.md#how-the-library-behaves-with-a-server).
+[settings](settings.md#server-compatibility).
 
-## A user name and password, or another credential
+## User names, passwords and other credentials
 
 Besides the certificate, a server may ask for a credential in every request.
 Given to the options, it is sent with each one:
@@ -421,14 +421,14 @@ for (int operation : answer.operations()) {
 it does not have with a `KmipException` of the kind `SERVER`, whose
 `resultReason()` is `ResultReason.OPERATION_NOT_SUPPORTED`.
 
-## How long to wait, and what happens when the connection is lost
+## Timeouts, retries and reconnection
 
 A client waits 30 seconds for each read and write unless told otherwise
 (`.timeout(Duration)`, `.connectTimeout(Duration)`; `.exchangeTimeout(Duration)`
 bounds a whole exchange), opens its connection
 again when it is lost, and sends again only the requests that only read.
 The rules are in [connections.md](../connections.md); the setters, which
-of them applies to what and which wins, in [settings](settings.md#waiting).
+of them applies to what and which wins, in [settings](settings.md#timeouts).
 
 ```java
 ClientOptions patient = new ClientOptions().host("kms.example.com")
@@ -461,7 +461,7 @@ the server first, as TLS asks
 of the client. What closing waits for, and what happens to a client that is
 never closed, is in [safety](safety.md#closing).
 
-## A transport of your own
+## Custom transports
 
 `Client.connect` covers TLS and HTTPS. For anything else (a tunnel, a test
 double, a transport the library does not have) implement `Transport`, one

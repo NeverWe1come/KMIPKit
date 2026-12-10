@@ -87,7 +87,7 @@ The program leaves nothing behind when a step fails: it retires what it
 created in a `finally`. A program of yours that creates keys in a test
 should do the same.
 
-## Other kinds of key
+## Other key types
 
 A key pair is two objects. Each gets its own usage mask; what both share
 goes in the common attributes:
@@ -136,7 +136,7 @@ Id derived = client.deriveKey(new DeriveKeyRequest()
 ```
 
 A secret that is not a key (a password, a seed) is a *Secret Data* object,
-stored with [*Register*](#getting-keys-in-and-out). Split keys are
+stored with [*Register*](#importing-and-exporting-keys). Split keys are
 `client.createSplitKey` and `client.joinSplitKey`. Which algorithms,
 lengths and curves a server has is the server's to say:
 [what was tested](../interop.md) lists them for the server this project
@@ -231,7 +231,7 @@ Without attributes, *Locate* returns every object the client may see.
 `locatedItems()`, when the server sends it, is how many objects match in
 all; it is null when it does not.
 
-## Getting keys in and out
+## Importing and exporting keys
 
 Program: [`WrapExport.java`](../../bindings/java/examples/WrapExport.java).
 

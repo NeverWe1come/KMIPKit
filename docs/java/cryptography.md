@@ -97,7 +97,7 @@ boolean valid = verified.validityIndicator() == ValidityIndicator.VALID;
 A signature that does not match is **not an exception**: the call succeeds
 and `validityIndicator()` is `ValidityIndicator.INVALID`. Check it. The
 private key needs `CryptographicUsageMask.SIGN` and the public key `VERIFY`
-([other kinds of key](keys.md#other-kinds-of-key)); the public key can also
+([other key types](keys.md#other-key-types)); the public key can also
 be fetched with *Get* and used locally.
 
 A digest the program computed is signed in the request form: a
@@ -126,7 +126,7 @@ byte[] random = client.rngRetrieve(new RngRetrieveRequest().dataLength(32)).data
 KMIP 3.0 adds key encapsulation: `client.encapsulate(...)` with a public
 key and `client.decapsulate(...)` with the private one.
 
-## Data in several requests
+## Data in several parts
 
 Data that does not fit in one message, or that arrives in parts, is sent in
 several requests that the server joins. The first says so; each answer
@@ -156,7 +156,7 @@ server says whether it does.
 The largest message the library reads is a setting, 16 MiB by default
 ([settings](settings.md#what-is-accepted)).
 
-## What comes out of an operation going into the next
+## Chaining operations in a batch
 
 In a [batch](batches.md), the data of a request can be the result of an
 earlier one, without the program seeing it: `OperationData.outputOf(...)`

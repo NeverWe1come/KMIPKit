@@ -69,7 +69,7 @@ java --enable-native-access=ALL-UNNAMED -Dkmipkit.library.path=/opt/kmipkit/libk
 
 [Installing and running](../../docs/java/install.md) has the details: the
 files of a release (the jar, and the native library from the archive of the
-C release: [from the files of a release](../../docs/java/install.md#from-the-files-of-a-release)),
+C release: [from a release's files](../../docs/java/install.md#from-a-releases-files)),
 the module path, what to ship, the systems tested.
 
 ## What is in it

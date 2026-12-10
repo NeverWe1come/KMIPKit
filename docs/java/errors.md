@@ -151,9 +151,9 @@ the server answered Operation Failed (Operation Not Supported): Check is not sup
 | `TIMEOUT` | 3 | The server did not answer in the time allowed. From `listener.accept()`: no server connected in the accept timeout (5 minutes by default); the listener is still usable, accept again. | Perhaps (nothing, from `accept()`). |
 | `TLS` | 4 | The TLS handshake failed: a certificate one end did not accept, or no shared version or cipher suite. | No. |
 | `INVALID_REQUEST` | 5 | The request cannot be written in the connection's KMIP version or in its XML (a control character in a text), is too large, or uses what the declared product lacks. | No. |
-| `INVALID_RESPONSE` | 6 | What arrived is not a valid KMIP response to the request: not KMIP in the connection's version, an attribute not as KMIP defines it, or JSON or XML that arrived whole but is not KMIP in that encoding (`the response is not valid KMIP JSON: ...`), or a response about another object than the one the request named (`the response is about the object ...`: the server may have done what was asked to either; `identifierCheck(IdentifierCheck.OFF)` on the options or a `Call` stops the comparison, [settings](settings.md#how-the-library-behaves-with-a-server)). `client.sendRaw` shows what the server sent, over TTLV for JSON or XML that is not KMIP; `keepUnreadAnswer` keeps an answer that cannot be read in `unreadAnswer()` ([above](#the-answer-that-could-not-be-read), [troubleshooting](troubleshooting.md#the-server-answers-something-the-library-does-not-read)). | Yes. |
+| `INVALID_RESPONSE` | 6 | What arrived is not a valid KMIP response to the request: not KMIP in the connection's version, an attribute not as KMIP defines it, or JSON or XML that arrived whole but is not KMIP in that encoding (`the response is not valid KMIP JSON: ...`), or a response about another object than the one the request named (`the response is about the object ...`: the server may have done what was asked to either; `identifierCheck(IdentifierCheck.OFF)` on the options or a `Call` stops the comparison, [settings](settings.md#server-compatibility)). `client.sendRaw` shows what the server sent, over TTLV for JSON or XML that is not KMIP; `keepUnreadAnswer` keeps an answer that cannot be read in `unreadAnswer()` ([above](#the-answer-that-could-not-be-read), [troubleshooting](troubleshooting.md#the-server-answers-something-the-library-does-not-read)). | Yes. |
 | `SERVER` | 7 | The server refused or failed. | Yes. |
-| `PENDING` | 8 | The server will perform the request later: not a failure ([batches](batches.md#a-server-that-answers-later)). | Yes. |
+| `PENDING` | 8 | The server will perform the request later: not a failure ([batches](batches.md#asynchronous-operations)). | Yes. |
 | `NOT_PERFORMED` | 9 | A request of a batch the server skipped after an earlier one failed. | Yes, and not done. |
 | `POOL_TIMEOUT` | 10 | Every connection of the pool was in use for as long as `poolWait` allows. | No. |
 | `NO_COMMON_VERSION` | 11 | The server offers none of the KMIP versions the client may speak. | Only *Discover Versions*. |
@@ -198,7 +198,7 @@ From an `AsyncPool`, a `KmipException` arrives as the cause of a
 
 ## Hints, and the names in them
 
-`error.hint()` is advice for whoever writes or runs the program: a setting
+`error.hint()` is advice for the person who writes or runs the program: a setting
 to check, an option to turn on. It is not part of `getMessage()`, so that
 the message stays what happened; print it next to the message, as the
 examples do. It is null when there is nothing to add. Its text is for

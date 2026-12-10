@@ -18,7 +18,7 @@ A `Handler` says what to do with them. It serves in one of three places:
 connections a server opens to a `Listener`, the client's own connection
 (`client.serve`), or message by message (`Kmip.respond`).
 
-## A program that listens
+## Running a listener
 
 Program: [`ListenerExample.java`](../../bindings/java/examples/ListenerExample.java).
 It needs a certificate to present and the authority that signed the servers
@@ -257,7 +257,7 @@ has `ListenerOptions.timeout`. `Thread.interrupt()` does not interrupt
 request (30 seconds unless said otherwise): past it, `serve` throws a
 `KmipException` of the kind `TIMEOUT`.
 
-## On the client's own connection
+## Answering on the client's connection
 
 A server can also send its requests on a connection the client opened,
 after the two exchange roles with *Set Endpoint Role*. `client.serve` asks
@@ -275,7 +275,7 @@ It needs a persistent connection (the default), and waiting for each
 request is subject to the client's timeout: make the client with
 `.timeout(Duration.ofSeconds(-1))` to wait for as long as it takes.
 
-## Saying more to Query
+## Customising the Query answer
 
 By default the library answers *Query* with the five operations above and
 every object type of the connection's KMIP version. `onQuery` receives that
@@ -287,7 +287,7 @@ Handler named = new Handler()
     .onQuery((query, version, answer) -> answer.withVendorIdentification("my client"));
 ```
 
-## Message by message
+## Carrying the messages yourself
 
 For a program that carries the messages itself, `Kmip.respond(handler,
 requestBytes)` turns one request message, in TTLV, into its response

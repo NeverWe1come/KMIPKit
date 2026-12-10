@@ -46,7 +46,7 @@ compiles every block of it.
 
 In the fragments, `key`, `privateKey`, `publicKey` and `certificate` are
 identifiers (`String`), `data` and `signature` are `byte[]`, and `client` is
-a connected `Client`, as in the [rest of the guide](../java.md#how-every-call-is-shaped).
+a connected `Client`, as in the [rest of the guide](../java.md#how-calls-work).
 
 ## Objects: create, store, fetch, retire
 
@@ -105,7 +105,7 @@ client.createCredential(new CreateCredentialRequest()                           
 ```
 
 Guides: [keys, certificates and attributes](keys.md);
-[getting keys in and out](keys.md#getting-keys-in-and-out) for *Register*,
+[importing and exporting keys](keys.md#importing-and-exporting-keys) for *Register*,
 *Export* and *Import*.
 
 ## Attributes
@@ -176,10 +176,10 @@ client.interop(new InteropRequest()                                             
 ```
 
 Guides: [what the server supports](connecting.md#what-the-server-supports),
-[a server that answers later](batches.md#a-server-that-answers-later),
-[another credential](connecting.md#a-user-name-and-password-or-another-credential)
+[asynchronous operations](batches.md#asynchronous-operations),
+[another credential](connecting.md#user-names-passwords-and-other-credentials)
 for the ticket of *Login*. `client.serve(handler)` sends *Set Endpoint
-Role* itself ([answering the server](server-requests.md#on-the-clients-own-connection)).
+Role* itself ([answering the server](server-requests.md#answering-on-the-clients-connection)).
 
 ## What only a server sends
 
@@ -203,7 +203,7 @@ client.notify(new NotifyRequest()                                               
 | A request started from what it always needs, as in Rust | `client.createAesKey(256)`, `client.get(key)`... and `.send()` ([shortcuts](shortcuts.md)) |
 | Several requests in one message | `client.batch()` ([batches](batches.md)) |
 | Any request, with a `Call` (asynchronous indicator, vendor fields, the settings of that request) | `client.send(request, call)` ([a call](requests.md#more-than-the-fields-a-call)) |
-| A response the library does not read into a record | `client.sendRaw(request)` or `sendRaw(request, call)`, the same of an `AsyncPool` ([requests](requests.md#a-response-the-library-will-not-read)) |
-| A check or a preview without sending | `client.validateRequest(request)`, `client.previewRequest(request)` ([diagnostics](diagnostics.md#checking-and-seeing-a-request-before-sending-it)) |
-| The key of a managed object as bytes | `client.keyBytes(object)` ([keys](keys.md#getting-keys-in-and-out)) |
+| A response the library does not read into a record | `client.sendRaw(request)` or `sendRaw(request, call)`, the same of an `AsyncPool` ([requests](requests.md#payloads-the-library-does-not-read)) |
+| A check or a preview without sending | `client.validateRequest(request)`, `client.previewRequest(request)` ([diagnostics](diagnostics.md#checking-and-previewing-a-request)) |
+| The key of a managed object as bytes | `client.keyBytes(object)` ([keys](keys.md#importing-and-exporting-keys)) |
 | An identifier inside an item, typed for the connection's version | `client.uniqueIdentifier(tag, text)` ([items](requests.md#items-any-structure-of-kmip)) |

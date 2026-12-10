@@ -19,7 +19,7 @@ what the other pages start with. The request form is the one to use:
 
 `bindings/java/examples/Diagnostics.java` is written this way.
 
-## The pieces
+## Main types
 
 | Java | What it is | In C |
 |---|---|---|
@@ -27,7 +27,7 @@ what the other pages start with. The request form is the one to use:
 | `client.createAesKey(256)`, `client.get(key)`... | A shortcut: the request of the operation, started as Rust starts it ([shortcuts](shortcuts.md)); `.request()` is that request. | `kmip_create_request_set_aes_key`... |
 | `CreateRequest`, `CreateResponse`... | The request (a class with fluent setters) and the response (a record) of each operation. | `kmip_create_request`... |
 | `client.send(request)`, `client.send(request, call)` | Sends any request; the response has the type the request says. | `kmip_send_with` |
-| `client.sendRaw(request)`, `client.sendRaw(request, call)` | Sends any request and gives the payload of the response unread, as an `Item` ([below](#a-response-the-library-will-not-read)). | `kmip_send_raw` |
+| `client.sendRaw(request)`, `client.sendRaw(request, call)` | Sends any request and gives the payload of the response unread, as an `Item` ([below](#payloads-the-library-does-not-read)). | `kmip_send_raw` |
 | `Id` | A *Unique Identifier*: a text, or one of the special forms. | `kmip_id` |
 | `Attributes` | The attributes of an object: a list of items. | `kmip_attributes` |
 | `Item` | Any structure of KMIP that is not a field of a request. | `kmip_item` |
@@ -96,13 +96,13 @@ A form the connection's version does not have is refused before anything is
 sent. In a response, `id.text()` is the identifier, and `id.toString()`
 prints it.
 
-### What every response has
+### Fields of every response
 
 Besides its own fields:
 
 | | |
 |---|---|
-| `rawTtlv()`, `rawJson()`, `rawXml()` | The response message as it arrived, in the encoding it came in; null in the other two ([diagnostics](diagnostics.md#the-message-as-it-arrived)). |
+| `rawTtlv()`, `rawJson()`, `rawXml()` | The response message as it arrived, in the encoding it came in; null in the other two ([diagnostics](diagnostics.md#the-raw-message)). |
 | `extensions()` | The fields with a vendor's tag ([vendor extensions](vendors.md)). |
 | `unreadAttributes()` | The attributes kept as they arrived when the client was told `UnreadableAttributes.KEEP` ([interop.md](../interop.md#standard-first-flexible-on-request)). |
 
@@ -190,7 +190,7 @@ System.out.println(Kmip.maskDescribe(Tag.CRYPTOGRAPHIC_USAGE_MASK, 12)); // "Enc
   connection's KMIP version uses (a Text String before 3.0, an Identifier
   from 3.0). Inside an item the library cannot know which.
 - `client.keyBytes(object)` gives the key of a managed object, whatever the
-  format the server sent it in ([keys](keys.md#getting-keys-in-and-out)).
+  format the server sent it in ([keys](keys.md#importing-and-exporting-keys)).
 
 ### The structures every program builds
 
@@ -204,7 +204,7 @@ to write:
 | *Revocation Reason* | `Structures.revocationReason(code)`, `Structures.revocationReason(code, message)` |
 | *Name* | `Structures.name(value)`, for `newAttribute` (in a list of attributes, `Attributes.addName`) |
 | *Cryptographic Domain Parameters* | `Structures.cryptographicDomainParameters(recommendedCurve, qlength)`, 0 for one left out |
-| *Key Block* in the clear, and the objects of *Register* around it | `Structures.keyBlock(format, material, algorithm, length)`; `Structures.symmetricKey(block)`, `privateKey`, `publicKey`, `secretData(type, block)`; `Structures.certificate(type, der)` ([keys](keys.md#getting-keys-in-and-out)) |
+| *Key Block* in the clear, and the objects of *Register* around it | `Structures.keyBlock(format, material, algorithm, length)`; `Structures.symmetricKey(block)`, `privateKey`, `publicKey`, `secretData(type, block)`; `Structures.certificate(type, der)` ([keys](keys.md#importing-and-exporting-keys)) |
 | *Protocol Version* | `ProtocolVersion.all(response.protocolVersions())` reads those of *Discover Versions*; `toString()` is `"2.1"`; `new ProtocolVersion(2, 1).item()` writes one |
 | Cosmian KMS's *Certificate Attributes* | `io.github.kmipkit.vendors.CosmianCertificateAttributes` ([vendors](vendors.md#cosmian-kms-certificate-attributes)) |
 
@@ -249,7 +249,7 @@ A shortcut takes the same `Call` with `.call(call)`, and sets its
 and `.extensionField(...)` ([shortcuts](shortcuts.md#what-a-request-is-sent-with)).
 Each of the three is in [settings](settings.md#a-call); a server that
 answers later is in
-[batches and asynchronous operations](batches.md#a-server-that-answers-later).
+[batches and asynchronous operations](batches.md#asynchronous-operations).
 
 ### How this request is written
 
@@ -262,7 +262,7 @@ its response is read, before what the connection and its profile say
 that cannot be read the exception keeps
 ([settings](settings.md#an-answer-that-cannot-be-read)); and with
 `identifierCheck` whether its response must be about the object the request
-named ([settings](settings.md#how-the-library-behaves-with-a-server)). What
+named ([settings](settings.md#server-compatibility)). What
 it does not say, the connection decides. The
 same `Call` goes to `client.validateRequest(request, call)` and
 `client.previewRequest(request, call)`, which check and show the request as
@@ -280,7 +280,7 @@ static void maskAsNumber(Client client, CreateRequest request) {
 A call cannot change what the connection shares with every call: TLS, the
 transport, the encoding and the KMIP version.
 
-## A response the library will not read
+## Payloads the library does not read
 
 `client.sendRaw(request)` (or `sendRaw(request, call)`, with what the call
 adds) sends the request as always and returns the payload of the response

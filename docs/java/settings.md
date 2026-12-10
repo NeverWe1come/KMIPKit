@@ -33,7 +33,7 @@ Each setter returns the options, so they chain. A setting that is not set
 is the library's default. The options are read when a `Client`, `Pool` or
 `AsyncPool` is made from them.
 
-## Where the server is, and who the client is
+## Server address and client identity
 
 | `ClientOptions` | Default | What it decides |
 |---|---|---|
@@ -51,7 +51,7 @@ is the library's default. The options are read when a `Client`, `Pool` or
 
 How to use each: [Connecting](connecting.md).
 
-## Waiting
+## Timeouts
 
 | `ClientOptions` | Default | What it decides |
 |---|---|---|
@@ -91,11 +91,11 @@ A `Duration` here means:
 | Value | `timeout`, `connectTimeout`, `exchangeTimeout` | `poolWait` |
 |---|---|---|
 | null | The default. | The default. |
-| Negative (`Duration.ofSeconds(-1)`) | Waits for ever (`exchangeTimeout`: no bound, its default). | Waits for ever. |
+| Negative (`Duration.ofSeconds(-1)`) | Waits forever (`exchangeTimeout`: no bound, its default). | Waits forever. |
 | Zero | Refused with `IllegalArgumentException`: every read would fail at once. | Does not wait (it is sent as one millisecond). |
 | Less than a millisecond | One millisecond. | One millisecond. |
 
-## Trying again
+## Retries
 
 | `ClientOptions` | Default | What it decides |
 |---|---|---|
@@ -142,7 +142,7 @@ executor)` (`ForkJoinPool.commonPool()` if not given).
 | `cipherList(String)` | OpenSSL's | The TLS 1.2 cipher suites, in OpenSSL's format. |
 | `cipherSuites(String)` | OpenSSL's | The TLS 1.3 cipher suites, in OpenSSL's format. |
 
-## How the library behaves with a server
+## Server compatibility
 
 Where KMIP servers differ, the default is what KMIP says
 ([interop.md](../interop.md#standard-first-flexible-on-request)). What a
@@ -231,14 +231,14 @@ static Client numbers(ClientOptions options, Call call) {
 |---|---|
 | `ClientOptions.settings(Settings)`, `Call.settings(Settings)`, `Batch.settings(Settings)` | Set what the settings say over what was set; what they do not say stays. |
 | `or(Settings fallback)` | These settings, and those of `fallback` for what these do not say. |
-| `Client.setSettings(Settings)`, `Client.settings()` | The connection's, later ([below](#changing-a-client-that-is-connected)). |
+| `Client.setSettings(Settings)`, `Client.settings()` | The connection's, later ([below](#changing-a-connected-client)). |
 | `Profile.settings()` | What a profile sets. |
 
-## What it tells
+## Tracing and diagnostics
 
 | `ClientOptions` | Default | What it decides |
 |---|---|---|
-| `trace(Consumer<Event>)` | nothing | A function told about every exchange, reconnection and retry ([diagnostics](diagnostics.md#a-trace-of-every-exchange)). |
+| `trace(Consumer<Event>)` | nothing | A function told about every exchange, reconnection and retry ([diagnostics](diagnostics.md#tracing-every-exchange)). |
 | `keepUnreadAnswer(Integer)` | null: off | Keeps up to this many bytes of an answer that arrived whole and cannot be read in the exception, for `unreadAnswer()` ([below](#an-answer-that-cannot-be-read)). 0 keeps nothing. It can hold secrets. |
 
 ### An answer that cannot be read
@@ -266,7 +266,7 @@ static Client keeping(ClientOptions options) {
 
 It is off by default, and no profile turns it on, because the answer can
 hold secrets: a key the server sent, a password. Keeping it is a decision
-for whoever is diagnosing a server, not a property of the server. It
+for someone diagnosing a server, not a property of the server. It
 applies to every answer read: those of the operations and of `send`, of
 `sendRaw`, of a batch, of an `AsyncPool`, and of the agreement on the
 version when connecting (with `negotiation(Negotiation.ONLY_REFUSALS)` an answer to
@@ -283,7 +283,7 @@ find the system's authorities. (Finding the native library is the binding's
 own business, and does read one of each:
 [install](install.md#finding-the-native-library).)
 
-## Changing a client that is connected
+## Changing a connected client
 
 After `Client.connect`, these change the client from now on; a call or a
 batch still says otherwise for its own message. What belongs to the
@@ -323,7 +323,7 @@ threads share them: a request that needs other settings says so with a
 
 | `Call` | Default | What it decides |
 |---|---|---|
-| `asynchronous(int)` | 0: not said, which a server takes as prohibited | Whether the server may perform the request later: a value of `AsynchronousIndicator` ([a server that answers later](batches.md#a-server-that-answers-later)). |
+| `asynchronous(int)` | 0: not said, which a server takes as prohibited | Whether the server may perform the request later: a value of `AsynchronousIndicator` ([asynchronous operations](batches.md#asynchronous-operations)). |
 | `extension(Item)` | none | A vendor's field, sent after the request's own. Call it once per field ([vendor extensions](vendors.md)). |
 | `valuesAsGiven(boolean)` | false: checked | Sends enumeration values as the numbers given, without checking that the connection's KMIP version defines them. Everything else is checked as always. For what a server accepts and KMIP does not say, and for testing servers. |
 | `tagNames(TagNames)` | null: the connection's | As the option of the same name, for this request only. |
@@ -380,8 +380,8 @@ the system choose one, which `listener.port()` then says.
 | `caPem(byte[])` | | The same, in memory. |
 | `encoding(Encoding)` | `TTLV` | The encoding of the messages, straight over TLS. |
 | `https(String)` | straight over TLS | Messages arrive as HTTPS `POST` requests to this path (null: `/kmip`), each in the encoding its `Content-Type` says. |
-| `timeout(Duration)` | 30 seconds | How long to wait for each read and write, and so for a server's next request. Negative waits for ever; zero is refused. |
-| `acceptTimeout(Duration)` | 5 minutes | How long `listener.accept()` waits for a server to connect before it throws `TIMEOUT` (hint: "accept again"); the listener is still usable, and a loop that serves accepts again. Negative waits for ever; zero is refused. `listener.close()` interrupts the wait either way. |
+| `timeout(Duration)` | 30 seconds | How long to wait for each read and write, and so for a server's next request. Negative waits forever; zero is refused. |
+| `acceptTimeout(Duration)` | 5 minutes | How long `listener.accept()` waits for a server to connect before it throws `TIMEOUT` (hint: "accept again"); the listener is still usable, and a loop that serves accepts again. Negative waits forever; zero is refused. `listener.close()` interrupts the wait either way. |
 | `maxMessageSize(long)` | 16 MiB | The largest request read. |
 | `maxDepth(long)` | 64 levels | The most deeply nested request read. |
 | `insecureAcceptAnyone(boolean)` | false | Accepts any peer, with or without a certificate. Whoever reaches the port can then push keys to the program. Only for tests. |

@@ -64,7 +64,7 @@ throw: its error is what `results.get(receipt)` throws for that request.
 | returns the response | The server performed it. |
 | throws a `KmipException` of the kind `SERVER` | The server refused or failed this request. |
 | throws one of the kind `NOT_PERFORMED` | The server never got to it: an earlier request failed and the batch stopped there. |
-| throws one of the kind `PENDING` | The server will perform it later ([below](#a-server-that-answers-later)). |
+| throws one of the kind `PENDING` | The server will perform it later ([below](#asynchronous-operations)). |
 
 `results.succeeded(receipt)` says which without throwing. What the server
 does with the rest of a batch when a request fails is said on the batch:
@@ -85,7 +85,7 @@ static String outcomes(Client client, String key) {
 next request; `UNDO` asks the server to undo the ones already performed,
 where the server can.
 
-### What to know
+### Caveats
 
 - **Retries.** After a lost connection a batch is sent again only if every
   request in it only reads
@@ -143,7 +143,7 @@ when it is filled and sent again. Over TTLV only `textReading`,
 `unreadableAttributes`, `keepUnreadAnswer` and `identifierCheck` change
 anything.
 
-## A server that answers later
+## Asynchronous operations
 
 A server may take a request and perform it later. It does so only when the
 request lets it, with a [`Call`](requests.md#more-than-the-fields-a-call),

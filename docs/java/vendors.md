@@ -14,7 +14,7 @@ product, Cosmian KMS. This page is how Java spells it.
 | `ClientOptions.vendor(vendor)`, `client.addVendor(vendor)` | Tells a client: from the start, or from now on. Either way a request that uses what the product's version does not have fails without being sent, and the product's names in JSON and XML (its tags, enumerations...) are written and read as it does. |
 | `io.github.kmipkit.vendors.CosmianCertificateAttributes` | Cosmian KMS's *Certificate Attributes*, the subject of *Certify* as that server reads it ([below](#cosmian-kms-certificate-attributes)). |
 | `Attributes.addItem(item)` | A vendor's attribute, sent among the others. |
-| `getAttributes(id).attribute(reference)`, `deleteAttribute(id, reference)` | A vendor's attribute asked for or deleted by its *Attribute Reference* ([below](#a-vendors-attribute-by-its-vendor-and-name)). |
+| `getAttributes(id).attribute(reference)`, `deleteAttribute(id, reference)` | A vendor's attribute asked for or deleted by its *Attribute Reference* ([below](#vendor-attributes-by-vendor-and-name)). |
 | `Call.extension(item)` | A vendor's field of a request, sent after the request's own. |
 | `response.extensions()` | The vendor's fields of a response, as items. |
 | `Kmip.vendorTag`, `Kmip.vendorValue`, `Kmip.vendorProducts()` | The same numbers found by name, at run time. |
@@ -43,7 +43,7 @@ value starts with the name of the standard enumeration it extends
 [`Certificate.java`](../../bindings/java/examples/Certificate.java) is a
 whole program that sends a vendor's attribute (`KMIP_PROFILE="Cosmian KMS 5.30.0"`).
 
-## A vendor's attribute by its vendor and name
+## Vendor attributes by vendor and name
 
 KMIP has two ways for a vendor's attribute. One has a tag of the vendor
 (`Cosmian.TAG_CERTIFICATE_ATTRIBUTES`): it is asked for and deleted by that
@@ -52,7 +52,7 @@ The other is a *Vendor Attribute*, an *Attribute* structure that names
 itself by its *Vendor Identification* and *Attribute Name*. Its *Attribute
 Reference* is a structure with those two, given to the shortcuts as an
 `Item` and sent as it is
-([shortcuts](shortcuts.md#the-starts)):
+([shortcuts](shortcuts.md#starting-calls)):
 
 ```java
 // The attribute: its vendor, its name and its value.
@@ -108,7 +108,7 @@ unless the program does: to a server that follows KMIP, send the standard
 attributes. [`Certificate.java`](../../bindings/java/examples/Certificate.java)
 sends one or the other (`KMIP_PROFILE="Cosmian KMS 5.30.0"`).
 
-## Telling the client which product the server is
+## Declaring the server's product
 
 A client that is told checks what the product's version has before
 sending, and reads the product's names in JSON and XML (writing them is

@@ -39,9 +39,9 @@ hint is often the answer ([exceptions](errors.md#three-questions-three-methods))
 | `INVALID_RESPONSE`: `the response is not valid KMIP JSON`, `the response has attributes that are not as KMIP defines them` | [The server answers something the library does not read](#the-server-answers-something-the-library-does-not-read) |
 | `INVALID_RESPONSE`: `the response is about the object ..., not the one the request named` | [The response is about another object](#the-response-is-about-another-object) |
 | A JSON or XML request refused over a mask or an enumeration name (`invalid type: string "Encrypt\|Decrypt"`, `Unknown enumeration value`) | [The server does not read a form KMIP allows](#the-server-does-not-read-a-form-kmip-allows) |
-| `listener.accept()` throws `TIMEOUT` after five minutes; `LISTENER_CLOSED` | [A thread waits for ever](#a-thread-waits-for-ever), [answering the server](server-requests.md#stopping) |
+| `listener.accept()` throws `TIMEOUT` after five minutes; `LISTENER_CLOSED` | [A thread waits forever](#a-thread-waits-forever), [answering the server](server-requests.md#stopping) |
 | `no connection of the pool was free` | [The pool has no free connection](#the-pool-has-no-free-connection) |
-| Threads that do not wake up, a program that stops moving | [A thread waits for ever](#a-thread-waits-for-ever) |
+| Threads that do not wake up, a program that stops moving | [A thread waits forever](#a-thread-waits-forever) |
 | `# A fatal error has been detected by the Java Runtime Environment` | [The JVM crashes](#the-jvm-crashes) |
 
 ## The build does not find OpenSSL
@@ -229,7 +229,7 @@ ClientOptions trusting = new ClientOptions().host("kms.example.com").caFile(Path
 ```
 
 The JDK's `cacerts`, `javax.net.ssl.trustStore` and a `TrustManager` play no
-part: TLS is OpenSSL's ([why](connecting.md#it-is-not-the-jdks-tls)). To see
+part: TLS is OpenSSL's ([why](connecting.md#openssl-not-the-jdks-tls)). To see
 the certificate the server presents:
 
 ```bash
@@ -436,7 +436,7 @@ that arrived whole but is not KMIP in its encoding, `the response has
 attributes that are not as KMIP defines them (...)` for a response that
 would be valid without them.
 
-1. Turn on [a trace](diagnostics.md#a-trace-of-every-exchange) and look at
+1. Turn on [a trace](diagnostics.md#tracing-every-exchange) and look at
    the response: a message is traced before it is read, if it is KMIP in
    its encoding. TTLV that is not valid, and JSON or XML that is not KMIP
    (step 3), have only the failure in the trace, and the message of the
@@ -479,7 +479,7 @@ try {
 To see what the server answered, as items, `client.sendRaw` sends the
 request as always and gives the payload unread. Nothing is set apart or
 rewritten, whatever `unreadableAttributes` says
-([requests](requests.md#a-response-the-library-will-not-read)):
+([requests](requests.md#payloads-the-library-does-not-read)):
 
 ```java
 Item payload = client.sendRaw(new GetAttributesRequest().uniqueIdentifier(key));
@@ -506,7 +506,7 @@ A server that writes the same identifier in a form of its own (another
 case, a prefix) is not a mixed-up answer: for it,
 `identifierCheck(IdentifierCheck.OFF)` on the options, a `Call` or a
 `Batch` stops the comparison
-([settings](settings.md#how-the-library-behaves-with-a-server)). Nothing
+([settings](settings.md#server-compatibility)). Nothing
 changes on the wire either way.
 
 ## The server does not read a form KMIP allows
@@ -535,7 +535,7 @@ What to do, the first that applies:
 - Otherwise, the setting the hint names, on the options for every request
   (`.maskNames(MaskNames.NUMBER)`, `.enumerationNames(EnumerationNames.HEXADECIMAL)`),
   or on a `Call` or a batch for the requests that need it
-  ([settings](settings.md#how-the-library-behaves-with-a-server)).
+  ([settings](settings.md#server-compatibility)).
 - TTLV has one form of each: a server that offers TTLV avoids the question.
 
 ## The server has no profile for that version
@@ -554,7 +554,7 @@ message says what to do.
 A newer version may have fixed what the profile works around, or broken
 something else: the library does not guess. If the server behaves as the
 version named did, ask for that one; if not, set the settings it needs
-([settings](settings.md#how-the-library-behaves-with-a-server)).
+([settings](settings.md#server-compatibility)).
 
 ## The pool has no free connection
 
@@ -570,7 +570,7 @@ so the usual cause is a client held across work that does not use it, or
 taken without a try-with-resources. From virtual threads it can also happen
 with connections free: [virtual threads](concurrency.md#virtual-threads).
 
-## A thread waits for ever
+## A thread waits forever
 
 | What is seen | Why | What to do |
 |---|---|---|
@@ -578,7 +578,7 @@ with connections free: [virtual threads](concurrency.md#virtual-threads).
 | `close()` of a client or a connection does not return | It waits for the call another thread is making with it. | Bound that call with `timeout`. A listener's `close()` does not wait for a server: it interrupts the `accept` in a few milliseconds ([stopping](server-requests.md#stopping)). |
 | Many virtual threads, and nothing moves | Virtual threads waiting in `pool.get()` pin every carrier thread. | Use the `AsyncPool`, or a `Semaphore` in front of the pool ([virtual threads](concurrency.md#virtual-threads)). |
 | `listener.accept()` throws a `KmipException` of the kind `TIMEOUT` | No server connected in the accept timeout, 5 minutes unless `ListenerOptions.acceptTimeout` says otherwise. Nothing is wrong: the listener is still usable. | Accept again in the loop; stop it with `listener.close()` from another thread, after which `accept()` throws `LISTENER_CLOSED` ([stopping](server-requests.md#stopping)). |
-| `client.serve(...)` returns with the kind `TIMEOUT` | The server sent nothing for as long as the timeout. | `.timeout(Duration.ofSeconds(-1))` on that client ([answering the server](server-requests.md#on-the-clients-own-connection)). |
+| `client.serve(...)` returns with the kind `TIMEOUT` | The server sent nothing for as long as the timeout. | `.timeout(Duration.ofSeconds(-1))` on that client ([answering the server](server-requests.md#answering-on-the-clients-connection)). |
 
 `jcmd <pid> Thread.print` shows where each thread is; a thread in a request
 shows `io.github.kmipkit.Native.kmip_...` at the top of its Java frames.
@@ -630,7 +630,7 @@ The issue tracker of the repository is where to report. Say:
   (`client.version()`).
 - The exception with its kind, message and hint (`error.toString()` has the
   three), and its stack trace.
-- A trace of the exchange ([diagnostics](diagnostics.md#a-trace-of-every-exchange)).
+- A trace of the exchange ([diagnostics](diagnostics.md#tracing-every-exchange)).
   A trace never shows key material, but it has identifiers, names and the
   server's messages: read it before posting it.
 - For a crash, the `hs_err_pid*.log` file. It has the command line, the

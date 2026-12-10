@@ -8,16 +8,16 @@ all is [`Diagnostics.java`](../../bindings/java/examples/Diagnostics.java).
 | To find out | In Java |
 |---|---|
 | What sort of failure it is, and what to do | `error.kind()`: [exceptions](errors.md#every-kind) |
-| What may fix it | `error.hint()`: [below](#the-errors-hint) |
-| Whether a request is valid, and what would be sent, without a server | `client.validateRequest(request)`, `client.previewRequest(request)`: [below](#checking-and-seeing-a-request-before-sending-it) |
-| What was sent and what came back | `ClientOptions.trace(...)`: [below](#a-trace-of-every-exchange) |
-| The exact bytes the server sent | `response.rawTtlv()`: [below](#the-message-as-it-arrived) |
+| What may fix it | `error.hint()`: [below](#hints) |
+| Whether a request is valid, and what would be sent, without a server | `client.validateRequest(request)`, `client.previewRequest(request)`: [below](#checking-and-previewing-a-request) |
+| What was sent and what came back | `ClientOptions.trace(...)`: [below](#tracing-every-exchange) |
+| The exact bytes the server sent | `response.rawTtlv()`: [below](#the-raw-message) |
 | An answer that could not be read | `keepUnreadAnswer(bytes)`, then `error.unreadAnswer()`: [below](#an-answer-that-cannot-be-read) |
 
 The failures met first, with what each looks like, are in
 [troubleshooting](troubleshooting.md).
 
-## The error's hint
+## Hints
 
 ```java
 try {
@@ -36,14 +36,14 @@ error: the server answered Operation Failed (Item Not Found): no object there is
 hint: no object has that identifier for this client: `Client.locate` finds objects by name or other attributes.
 ```
 
-The hint is advice for whoever writes or runs the program, null when there
+The hint is advice for the person who writes or runs the program, null when there
 is nothing to add. The library writes it once for every language; the
 binding puts Java's names in it (`Client.locate`, `ClientOptions.caFile`)
 in place of the C ABI's. It is not part of `getMessage()`, and its words may
 change between versions: print it, do not match on it
 ([exceptions](errors.md#hints-and-the-names-in-them)).
 
-## Checking and seeing a request before sending it
+## Checking and previewing a request
 
 ```java
 CreateRequest create = new CreateRequest()
@@ -96,7 +96,7 @@ A [shortcut](shortcuts.md#checking-and-previewing) has the two as methods:
 message as above, and `.validate()` checks it, with the call the shortcut
 was given.
 
-## A trace of every exchange
+## Tracing every exchange
 
 ```java
 static Client traced(ClientOptions options) {
@@ -163,7 +163,7 @@ kmip: hint: no object has that identifier for this client: `Client.locate` finds
 `Diagnostics.java` always traces, to standard error; the other examples
 trace when `KMIP_TRACE` is set to anything (`Common.java`).
 
-## The message as it arrived
+## The raw message
 
 ```java
 GetResponse got = client.get(new GetRequest().uniqueIdentifier(key));
@@ -186,7 +186,7 @@ valid KMIP JSON: ...`) gives no response event: the error says where and
 what was found, and over TTLV the same request may be read
 ([diagnostics](../diagnostics.md#the-raw-message)). `client.sendRaw` (and `AsyncPool.sendRaw`)
 returns the payload unread, every attribute in it
-([requests](requests.md#a-response-the-library-will-not-read)).
+([requests](requests.md#payloads-the-library-does-not-read)).
 
 ## An answer that cannot be read
 

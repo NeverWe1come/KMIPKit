@@ -1,7 +1,7 @@
 # How the binding is made and tested
 
-Part of the [Java guide](../java.md). For whoever changes the binding, or
-reviews it: what is generated and what is written by hand, how a call
+Part of the [Java guide](../java.md). For contributors who change the binding, and
+for reviewers: what is generated and what is written by hand, how a call
 reaches the native library, and what the tests check. Why there are
 bindings over a C ABI at all is
 [decision 0020](../decisions/0020-the-bindings.md); the C ABI itself is
@@ -135,7 +135,7 @@ Windows.
 
 | What a page shows | What checks it |
 |---|---|
-| A block of Java | `GuideTest` compiles it, with every warning an error. A block that declares a class is compiled as it is; one that starts with `static` goes into a class of its page; any other is the body of a method that has what the guide takes as given (`client`, `options`, `key`, `data`... [the list](../java.md#how-every-call-is-shaped)). |
+| A block of Java | `GuideTest` compiles it, with every warning an error. A block that declares a class is compiled as it is; one that starts with `static` goes into a class of its page; any other is the body of a method that has what the guide takes as given (`client`, `options`, `key`, `data`... [the list](../java.md#how-calls-work)). |
 | A program of `examples/`, marked `<!-- java-example: path -->` | `GuideTest`: the block is the file, to the letter. |
 | What a program prints, marked `<!-- output: Name -->` | `ExamplesTest` runs the program in a JVM of its own against the test server, as a reader would run it, and compares (identifiers and ports aside). Today: `Quickstart`, `BatchExample`, `Profiles` (with the test server's HTTPS port as its second server), `ListenerExample`. |
 | An error and its hint, marked `<!-- error: case -->` or `<!-- error-hint: case -->` | `GuideTest` reproduces the case against the test server and compares the hint, and with `error:` the message too. A message with the text of OpenSSL or of the system is marked `error-hint`. |

@@ -17,7 +17,7 @@ generated for (its ABI, `Kmip.abiVersion()`), see
 [the library and the jar](#the-library-and-the-jar). No release of either
 has been made yet.
 
-## What you need
+## Requirements
 
 | | Version | For |
 |---|---|---|
@@ -33,7 +33,7 @@ OpenSSL; the macOS and Windows archives of a C release carry it built in
 ([OpenSSL in the prebuilt libraries](../releases.md#openssl-in-the-prebuilt-libraries)).
 TLS is done there, not by the JDK: `javax.net.ssl`, `KeyStore`
 and the JDK's trust store play no part
-([Connecting](connecting.md#it-is-not-the-jdks-tls)).
+([Connecting](connecting.md#openssl-not-the-jdks-tls)).
 
 ## Building
 
@@ -63,7 +63,7 @@ the native library and of the test server
 (`cargo build -p kmipkit-ffi -p kmipkit-test-server`); without the flag,
 `mvn install` runs them ([how it is tested](internals.md#how-it-is-tested)).
 
-## From the files of a release
+## From a release's files
 
 A release is two GitHub releases of the repository: the jar's, tagged
 `java-vX.Y.Z`, and the native library's, tagged `c-vA.B.C`, each with its
@@ -181,7 +181,7 @@ For a team, the same three jars can be put in the organisation's own
 repository manager with its usual `deploy` step; the native library is then
 distributed by whatever distributes native code there (a system package, a
 container image layer). The project has no recipe for either yet
-([stability](stability.md#what-does-not-exist)).
+([stability](stability.md#known-gaps)).
 
 **Kotlin and Scala** call the same classes: there is nothing Java-only in
 the interface (no annotation processor, no reflection asked of the caller).

@@ -37,7 +37,7 @@ static byte[] encryptWithNewKey(ClientOptions options, byte[] data) {
 Using it from another language: [Rust](rust.md), [C](c-abi.md),
 [Python](python.md), [Go](go.md).
 
-## Install
+## Installation
 
 Nothing is published yet, so the jar and the native library are built from
 a clone of the repository. With Rust, a JDK (22 or later) and Maven (3.9 or
@@ -58,7 +58,7 @@ If the build does not find OpenSSL, see
 
 [Installing and running](java/install.md) has the rest: the release build
 and the debug one,
-[the files of a release](java/install.md#from-the-files-of-a-release) (the
+[the files of a release](java/install.md#from-a-releases-files) (the
 jar, and the native library from the archive of the C release), Maven and
 Gradle, where the native library is looked for, the native-access
 flag, the module path, the systems tested.
@@ -267,7 +267,7 @@ and the program is started with the same two flags. Gradle, the module path
 and where to put the native library in a deployment are in
 [Installing and running](java/install.md).
 
-## How every call is shaped
+## How calls work
 
 A request is started with a shortcut, refined, and sent:
 
@@ -358,7 +358,7 @@ against any KMIP server.
 | Build any request, read a response; attributes; any structure of KMIP | [Requests, responses, attributes and items](java/requests.md) | [`Diagnostics.java`](../bindings/java/examples/Diagnostics.java) |
 | Create a key, find it, activate it, rotate it, retire it | [Keys: the life of a key](java/keys.md#the-life-of-a-key) | [`KeyLifecycle.java`](../bindings/java/examples/KeyLifecycle.java) |
 | Read and change attributes; find objects with *Locate* | [Keys: attributes](java/keys.md#attributes) | [`KeyLifecycle.java`](../bindings/java/examples/KeyLifecycle.java) |
-| Store a key you have; take one out, wrapped or in the clear | [Keys: getting keys in and out](java/keys.md#getting-keys-in-and-out) | [`WrapExport.java`](../bindings/java/examples/WrapExport.java) |
+| Store a key you have; take one out, wrapped or in the clear | [Keys: getting keys in and out](java/keys.md#importing-and-exporting-keys) | [`WrapExport.java`](../bindings/java/examples/WrapExport.java) |
 | Have the server issue a certificate | [Keys: certificates](java/keys.md#certificates) | [`Certificate.java`](../bindings/java/examples/Certificate.java) |
 | Encrypt and decrypt with a key that stays on the server | [Cryptography](java/cryptography.md#encrypt-and-decrypt) | [`Encrypt.java`](../bindings/java/examples/Encrypt.java) |
 | Sign and verify; MAC; hash; random bytes | [Cryptography](java/cryptography.md#sign-and-verify) | [`Sign.java`](../bindings/java/examples/Sign.java) |
@@ -366,7 +366,7 @@ against any KMIP server.
 | Use the server from several threads, or from virtual threads | [Threads, pools and futures](java/concurrency.md) | [`PoolExample.java`](../bindings/java/examples/PoolExample.java) |
 | Send requests without a thread waiting for each: `CompletableFuture` | [Threads, pools and futures](java/concurrency.md#without-blocking-the-asynchronous-pool) | [`AsyncPoolExample.java`](../bindings/java/examples/AsyncPoolExample.java) |
 | Receive what a server sends: *Put*, *Notify*, *Query*; stop listening | [Answering the server](java/server-requests.md), [stopping](java/server-requests.md#stopping) | [`ListenerExample.java`](../bindings/java/examples/ListenerExample.java) |
-| Talk to a server that reads only some forms: its profile, the settings of a connection, a call or a batch | [Connecting: a server's profile](java/connecting.md#a-servers-profile), [every setting](java/settings.md#how-the-library-behaves-with-a-server), [profiles.md](profiles.md) | [`Profiles.java`](../bindings/java/examples/Profiles.java) |
+| Talk to a server that reads only some forms: its profile, the settings of a connection, a call or a batch | [Connecting: a server's profile](java/connecting.md#a-servers-profile), [every setting](java/settings.md#server-compatibility), [profiles.md](profiles.md) | [`Profiles.java`](../bindings/java/examples/Profiles.java) |
 | Use what a product adds to KMIP | [Vendor extensions](java/vendors.md) | [`Certificate.java`](../bindings/java/examples/Certificate.java) |
 | Find out why something fails | [Diagnostics](java/diagnostics.md), [Troubleshooting](java/troubleshooting.md) | [`Diagnostics.java`](../bindings/java/examples/Diagnostics.java) |
 
@@ -400,7 +400,7 @@ mvn -q -f bindings/java/pom.xml javadoc:javadoc
 `mvn install` also leaves it as a jar, `kmipkit-0.1.0-javadoc.jar`, next to
 the library and its sources jar, which an IDE attaches by itself.
 
-## Leaving
+## Switching to another library
 
 A program that wants to be able to move to another library keeps this one behind an
 interface of its own with the few things it does (`encrypt`, `decrypt`,
