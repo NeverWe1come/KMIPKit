@@ -989,8 +989,15 @@ const char *kmip_value_name(uint32_t tag, uint32_t value);
  * as it is not wrapped. `object` is the item of a response (`object` of
  * Get, for example), `version` the one of the client that got it
  * (`kmip_client_version`), and `out` (from `KMIP_BUFFER_INIT`) receives a
- * copy to free with `kmip_buffer_free`. Fails if the object has no such
- * bytes.
+ * copy to free with `kmip_buffer_free`.
+ *
+ * Fails with `KMIP_STATUS_INVALID_ARGUMENT`, and `out` left as it was, if
+ * the object has no key in bytes; the message says why and the hint
+ * what to read instead: a Certificate, a Certificate Request or an Opaque
+ * Object holds no key (its bytes are its *Certificate Value*, *Certificate
+ * Request Value* or *Opaque Data Value* item); a wrapped key is not the
+ * key; a *Key Material* in a transparent format is a structure of fields;
+ * a credential holds no key at all.
  */
 kmip_status kmip_object_key_bytes(
     const kmip_item *object,
@@ -2950,6 +2957,33 @@ kmip_status kmip_async_request_preview(
     const void *request,
     const kmip_call *call,
     char **text,
+    kmip_error **error);
+
+/**
+ * `kmip_retire` without waiting: revokes the object `unique_identifier`
+ * if it is Active, then destroys it, through a connection of the pool. It
+ * returns once its arguments are read, and `completion` is called with
+ * `user` on the thread of the pool when the last request is answered: if
+ * it went well, its `response` is a `const kmip_destroy_response *`, the
+ * response to *Destroy*. Retiring is a convenience of this library over
+ * standard operations, not an operation of KMIP: it sends the requests
+ * `kmip_retire` says, one after the other on one connection, each in a
+ * message of its own (so it cannot be a request of a batch). `state` is
+ * the object's state as the program knows it (`KMIP_STATE_*`), or 0 to
+ * read it from the server. `reason` stays the caller's, and can be freed
+ * once this returns.
+ *
+ * Fails with `KMIP_STATUS_INVALID_ARGUMENT`, nothing is sent and
+ * `completion` is never called, if `pool`, `unique_identifier`, `reason`
+ * or `completion` is null, or `reason` is not a *Revocation Reason*.
+ */
+kmip_status kmip_async_retire(
+    const kmip_async_pool *pool_pointer,
+    const char *unique_identifier,
+    const kmip_item *reason,
+    uint32_t state,
+    kmip_completion completion,
+    void *user,
     kmip_error **error);
 
 /**

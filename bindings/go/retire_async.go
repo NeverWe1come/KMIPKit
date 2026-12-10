@@ -1,0 +1,58 @@
+//go:build !kmipkit_no_async
+
+package kmipkit
+
+/*
+#include "kmipkit.h"
+#include "shim.h"
+*/
+import "C"
+
+import (
+	"context"
+	"runtime/cgo"
+)
+
+// Retire is Client.Retire through the pool: it revokes the object id if it
+// is Active, then destroys it, on a connection of the pool, and waits for
+// the response to Destroy, or for the end of the context (then the
+// requests go on and their answer is dropped). The library sends the
+// requests Client.Retire lists one after the other, on its own thread,
+// each in a message of its own: a Batch cannot hold it.
+//
+// Rust: `client.retire(id, reason).send().await`, on a client of
+// `kmipkit::aio::Pool`.
+func (p *AsyncPool) Retire(ctx context.Context, id ID, reason *Item, options ...RetireOption) (*DestroyResponse, error) {
+	told, err := retireArguments(ctx, id, reason, options)
+	if err != nil {
+		return nil, err
+	}
+	response := &DestroyResponse{}
+	pending := &Pending{Response: response, Done: pendingChannel(nil), retire: true}
+	err = p.with(func(pool *C.kmip_async_pool) error {
+		a := newArena()
+		defer a.free()
+		text := a.cText(id.Text)
+		r := a.item(reason)
+		if a.err != nil {
+			return a.err
+		}
+		handle := cgo.NewHandle(pending)
+		var failure *C.kmip_error
+		status := C.kmipkit_go_async_retire(pool, text, r, C.uint32_t(told.state),
+			C.uintptr_t(handle), &failure)
+		if status != C.KMIP_STATUS_OK {
+			// The completion function is never called then.
+			handle.Delete()
+			return newError(status, failure)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err := wait(ctx, pending); err != nil {
+		return nil, err
+	}
+	return response, nil
+}

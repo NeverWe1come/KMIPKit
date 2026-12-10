@@ -82,6 +82,7 @@ NAMES: dict[str, str] = {
     "kmip_async_re_provision": "AsyncPool.re_provision",
     "kmip_async_recover": "AsyncPool.recover",
     "kmip_async_register": "AsyncPool.register",
+    "kmip_async_retire": "AsyncPool.retire",
     "kmip_async_revoke": "AsyncPool.revoke",
     "kmip_async_rng_retrieve": "AsyncPool.rng_retrieve",
     "kmip_async_rng_seed": "AsyncPool.rng_seed",

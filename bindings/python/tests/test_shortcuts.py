@@ -782,6 +782,24 @@ def test_retire_revokes_only_an_active_object_then_destroys_it(
         client.retire(active, reason, state=0)
 
 
+def test_retire_without_blocking(servers: Servers) -> None:
+    reason = RevocationReason(RevocationReasonCode.CESSATION_OF_OPERATION).to_item()
+
+    async def run() -> None:
+        async with await AsyncPool.connect(options(servers), 2) as pool:
+            active = str((await pool.create_aes_key(128)).unique_identifier)
+            await pool.activate(active)
+            assert (await pool.retire(active, reason)).unique_identifier == active
+            # The first request that fails is the error: the object is gone.
+            with pytest.raises(kmipkit.KmipError):
+                await pool.retire(active, reason, state=State.DEACTIVATED)
+            with pytest.raises(TypeError):
+                await pool.retire(active, None)  # type: ignore[arg-type]
+
+    asyncio.run(run())
+    assert servers.stored() == 0
+
+
 def test_encrypt_then_decrypt(client: Client, registered: str | Id) -> None:
     # The test server's cipher (a XOR with the key) ignores the parameters,
     # which are sent all the same.

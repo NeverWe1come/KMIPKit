@@ -184,8 +184,9 @@ What is in Python's memory is the program's, and Python cannot erase it:
 ### What `repr` shows
 
 The fields that can hold a secret are left out of the `repr` of the
-dataclasses (settings, requests and responses), and an item shows its tag
-and type, never its value:
+dataclasses (settings, requests and responses), and an item shows its
+value as `describe()` does, without a Byte String or a Big Integer (a key,
+a digest), which it shows by its size, nor a password:
 
 <!-- python-example: bindings/python/tests/guide.py#repr -->
 ```python
@@ -213,7 +214,7 @@ print(got.object.describe())
 
 <!-- python-output: guide#repr-response -->
 ```text
-GetResponse(object_type=2, unique_identifier='fake-2', object=<Item SYMMETRIC_KEY Structure of 1>)
+GetResponse(object_type=2, unique_identifier='fake-2', object=<Item SymmetricKey={KeyBlock={KeyFormatType=Raw, KeyValue={KeyMaterial=(32 bytes, hidden)}, CryptographicAlgorithm=AES, CryptographicLength=256}}>)
 SymmetricKey
   KeyBlock
     KeyFormatType: Raw
@@ -223,9 +224,9 @@ SymmetricKey
     CryptographicLength: 256
 ```
 
-`Attributes` shows the tags it holds. `describe()`, a trace and a preview
-show every Byte String and Big Integer by its size only, and passwords not
-at all ([diagnostics](diagnostics.md#a-trace-of-every-exchange)). The
+`Attributes` shows its attributes the same way. `describe()`, a trace and
+a preview show every Byte String and Big Integer by its size only, and
+passwords not at all ([diagnostics](diagnostics.md#a-trace-of-every-exchange)). The
 raw messages are not in any `repr`.
 
 ### In tracebacks and logs

@@ -29,7 +29,7 @@ connection from 127.0.0.1:48718
 put: key-1 (New, Symmetric Key, 32 bytes of key)
 notify: key-1 (1 attributes changed, 0 deleted)
 the connection ended: Closed
-not accepted: the handshake failed: error:0A0000C7:SSL routines:tls_process_client_certificate:peer did not return a certificate:../ssl/statem/statem_srvr.c:3751:
+not accepted: error:0A0000C7:SSL routines:tls_process_client_certificate:peer did not return a certificate
 ```
 
 That is what it printed when a peer pushed a key and a notification, and

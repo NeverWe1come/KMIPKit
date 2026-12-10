@@ -368,7 +368,10 @@ define them, and `Decode(encoding, data)` reads one; `EncodeNaming` and
 
 `ObjectKeyBytes(object, version)` takes the key material out of a managed
 object (a *Symmetric Key*, a *Secret Data*, a key in PKCS #8...) that is not
-wrapped, as a `Secret`, whatever format the server sent it in.
+wrapped, as a `Secret`, in any format whose material is bytes. On anything
+else (a certificate, a wrapped key, a transparent format) it fails with
+`StatusInvalidArgument`, whose message says why and whose hint what to
+read instead: a certificate's bytes are its `Child(kmipkit.TagCertificateValue)`.
 
 ## Any request: Send
 

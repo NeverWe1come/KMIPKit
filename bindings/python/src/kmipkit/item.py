@@ -543,7 +543,14 @@ class Item:
         """The key (or secret) of an object as bytes: what is inside the *Key
         Material* of a Symmetric Key, a Secret Data, a key in PKCS #8... as
         long as it is not wrapped. `version` is the one of the client that
-        got it (`client.version`)."""
+        got it (`client.version`).
+
+        An object with no key in bytes raises `InvalidArgument`, whose
+        message says why and whose hint what to read instead: a wrapped key,
+        a key in a transparent format (a structure of fields), a credential;
+        a Certificate, a Certificate Request or an Opaque Object, whose
+        bytes are their *Certificate Value*, *Certificate Request Value* or
+        *Opaque Data Value* (`child(Tag.CERTIFICATE_VALUE)`)."""
         version = number(version, c_uint32, "the version")
         out = _new_buffer()
         error = c_void_p()
@@ -565,13 +572,63 @@ class Item:
     __hash__ = None  # type: ignore[assignment]
 
     def __repr__(self) -> str:
-        # The values are left out: an item may hold a key.
-        tag = self.tag
-        name = tag.name if isinstance(tag, Tag) else f"{tag:#08x}"
-        kind = self.type
-        if kind == ItemType.STRUCTURE:
-            return f"<Item {name} Structure of {len(self)}>"
-        return f"<Item {name} {kind.name}>"
+        """The item with its value, as people read it, as `Attributes`
+        shows each of its own: `<Item State=PreActive>`,
+        `<Item CryptographicUsageMask=Encrypt|Decrypt>`, `<Item Name='k'>`,
+        a structure with its fields in braces. Tags and values by the names
+        KMIP gives them in JSON and XML, a value KMIP does not name in
+        hexadecimal; a Byte String or a Big Integer (a key, a digest) only
+        by its size, and a password never (`describe`, which shows every
+        field one per line, hides the same)."""
+        try:
+            return f"<Item {_shown(self)}>"
+        except Exception:  # noqa: BLE001 - a repr does not raise
+            tag = self.tag
+            name = tag.name if isinstance(tag, Tag) else f"{tag:#08x}"
+            return f"<Item {name} {self.type.name}>"
+
+
+def _shown(item: Item) -> str:
+    """One item as `Name=value` (the `repr` of an `Item`, and of each item
+    of `Attributes`), from `Item.describe`, which hides what may be
+    secret."""
+    lines = item.describe().splitlines()
+    head, _, value = lines[0].partition(": ") if lines else ("?", "", "")
+    if len(lines) > 1 or item.type == ItemType.STRUCTURE:
+        children = _children(lines[1:], "  ")
+        # A Name of KMIP 2.x is its text.
+        if head == "Name" and children and children[0].startswith("NameValue="):
+            return f"Name={children[0].removeprefix('NameValue=')!r}"
+        return f"{head}={{{', '.join(children)}}}"
+    text = item.get_text()
+    if text is not None and text == value:
+        return f"{head}={text!r}"
+    bits = item.get_integer()
+    if bits is not None:
+        mask = mask_describe(item.tag, bits)
+        if mask:
+            return f"{head}={mask.replace(' | ', '|')}"
+    return f"{head}={value}"
+
+
+def _children(lines: list[str], indent: str) -> list[str]:
+    """The fields of a structure as `describe` writes them, one level down
+    from `indent`, each as `Name=value` or `Name={...}`."""
+    shown: list[str] = []
+    index = 0
+    while index < len(lines):
+        line = lines[index].removeprefix(indent)
+        head, _, value = line.partition(": ")
+        inner: list[str] = []
+        index += 1
+        while index < len(lines) and lines[index].startswith(indent + "  "):
+            inner.append(lines[index])
+            index += 1
+        if inner:
+            shown.append(f"{head}={{{', '.join(_children(inner, indent + '  '))}}}")
+        else:
+            shown.append(f"{head}={value}")
+    return shown
 
 
 def tag_name(tag: int) -> str | None:

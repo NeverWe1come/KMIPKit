@@ -54,7 +54,7 @@ use openssl::ssl::{SslAcceptor, SslMethod, SslStream, SslVerifyMode};
 use zeroize::Zeroizing;
 
 use super::https::{DEFAULT_PATH, Rest, read_line};
-use super::tls::{Identity, Pem, trust_store};
+use super::tls::{Identity, OpenSslErrors, Pem, handshake_failure, trust_store};
 use super::{Encoding, Error, Responder};
 use crate::codec::Naming;
 use crate::ttlv::Limits;
@@ -240,7 +240,8 @@ impl ListenerConfig {
     }
 
     fn acceptor(&self) -> Result<SslAcceptor, Error> {
-        let invalid = |e: openssl::error::ErrorStack| Error::Configuration(e.to_string());
+        let invalid =
+            |e: openssl::error::ErrorStack| Error::Configuration(OpenSslErrors(&e).to_string());
         // TLS 1.2 or later, with the cipher suites Mozilla recommends for
         // servers.
         let mut builder =
@@ -369,7 +370,7 @@ impl Listener {
         let stream = self
             .acceptor
             .accept(super::tls::Socket(tcp))
-            .map_err(|e| Error::Handshake(e.to_string()))?;
+            .map_err(|e| Error::Handshake(handshake_failure(&e)))?;
         Ok(Connection {
             stream,
             framing: self.config.framing.clone(),

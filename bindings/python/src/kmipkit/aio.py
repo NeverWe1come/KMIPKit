@@ -32,7 +32,7 @@ from ._values import number
 from .constants import Version
 from .errors import check, error_from
 from .item import Item, _take_string
-from .operations import AsyncOperations
+from .operations import AsyncOperations, DestroyResponse
 
 if TYPE_CHECKING:
     from .batch import Batch, BatchResults
@@ -324,6 +324,43 @@ class AsyncPool(AsyncOperations):
             check(status, error)
         payload: Item = await future
         return payload
+
+    async def retire(
+        self, unique_identifier: str, reason: Item, state: int | None = None
+    ) -> DestroyResponse:
+        """`Client.retire` without blocking: revokes the object if it is
+        Active, then destroys it, through a connection of the pool, and
+        returns the response to *Destroy*. A convenience of this library over
+        standard operations, not an operation of KMIP: it sends the requests
+        `Client.retire` lists, one after the other on one connection, each in
+        a message of its own (so a `Batch` has no `retire`). The first
+        request that fails raises its `KmipError`, and what was done stays
+        done (Rust: `client.retire(id, reason)` on a client of
+        `kmipkit::aio::Pool`)."""
+        from .client import _retire_arguments
+
+        known = _retire_arguments(unique_identifier, reason, state)
+        keep = _convert.Keep()
+        error = c_void_p()
+        ticket = 0
+        try:
+            identifier = keep.text(unique_identifier, "unique_identifier")
+            ticket, future = self._register(DestroyResponse)
+            with self._life.call() as handle:
+                status = _lib().kmip_async_retire(
+                    handle, identifier, reason._handle, known, _COMPLETION, ticket, byref(error)
+                )
+        except BaseException:
+            self._forget(ticket)
+            raise
+        finally:
+            keep.wipe()
+        if status != 0:
+            # The completion function is never called then.
+            self._forget(ticket)
+            check(status, error)
+        response: DestroyResponse = await future
+        return response
 
     async def send_batch(self, batch: Batch) -> BatchResults:
         """Sends a batch without blocking and waits for its results."""

@@ -555,6 +555,70 @@ pub unsafe extern "C" fn kmip_async_request_preview(
     }
 }
 
+/// `kmip_retire` without waiting: revokes the object `unique_identifier`
+/// if it is Active, then destroys it, through a connection of the pool. It
+/// returns once its arguments are read, and `completion` is called with
+/// `user` on the thread of the pool when the last request is answered: if
+/// it went well, its `response` is a `const kmip_destroy_response *`, the
+/// response to *Destroy*. Retiring is a convenience of this library over
+/// standard operations, not an operation of KMIP: it sends the requests
+/// `kmip_retire` says, one after the other on one connection, each in a
+/// message of its own (so it cannot be a request of a batch). `state` is
+/// the object's state as the program knows it (`KMIP_STATE_*`), or 0 to
+/// read it from the server. `reason` stays the caller's, and can be freed
+/// once this returns.
+///
+/// Fails with `KMIP_STATUS_INVALID_ARGUMENT`, nothing is sent and
+/// `completion` is never called, if `pool`, `unique_identifier`, `reason`
+/// or `completion` is null, or `reason` is not a *Revocation Reason*.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_async_retire(
+    pool_pointer: *const kmip_async_pool,
+    unique_identifier: *const c_char,
+    reason: *const kmip_item,
+    state: u32,
+    completion: kmip_completion,
+    user: *mut c_void,
+    error: *mut *mut kmip_error,
+) -> kmip_status {
+    use kmipkit::protocol::Item as _;
+    use kmipkit::protocol::attributes::RevocationReason;
+    use kmipkit::protocol::{Enumerated, Identifier};
+    use kmipkit::spec::Tag;
+
+    use crate::generated::destroy::kmip_destroy_response;
+
+    guard(error, || {
+        let pool = pool(pool_pointer)?;
+        let function =
+            completion.ok_or_else(|| Failure::argument("a completion function is required"))?;
+        // SAFETY: null or C text (kmipkit.h).
+        let id = unsafe { crate::memory::required_text(unique_identifier) }
+            .map_err(|failure| failure.at("unique_identifier"))?;
+        let reason = crate::item::required(reason).map_err(|failure| failure.at("reason"))?;
+        let context = pool.context;
+        let reason = RevocationReason::decode(reason, Tag::RevocationReason, context.version)
+            .map_err(|_| Failure::argument("reason: not a Revocation Reason"))?;
+        let id = Identifier::from(id);
+        let completion = Completion { function, user };
+        let connections = pool.pool.clone();
+        let flight = pool.in_flight.one_more();
+        pool.runtime.spawn(async move {
+            let result = async {
+                let mut client = connections.get().await?;
+                let mut call = client.retire(id, reason);
+                if state != 0 {
+                    call = call.state(Enumerated::from_value(state));
+                }
+                call.send().await
+            };
+            completion.complete::<kmip_destroy_response>(result.await, context);
+            drop(flight);
+        });
+        Ok(())
+    })
+}
+
 /// An empty batch to send through the pool with `kmip_async_batch_send`,
 /// filled like any other. Null if `pool` is null.
 #[unsafe(no_mangle)]

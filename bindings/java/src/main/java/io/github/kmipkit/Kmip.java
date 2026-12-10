@@ -168,7 +168,13 @@ public final class Kmip {
      * @param object the object of a response ({@link GetResponse#object()})
      * @param version the version of the client that got it
      * @return a copy of the bytes
-     * @throws KmipException if the object has no such bytes
+     * @throws KmipException ({@link ErrorKind#INVALID_ARGUMENT}) if the object
+     *     has no key in bytes; its message says why and its hint what to read
+     *     instead: a wrapped key, a key in a transparent format (a structure of
+     *     fields), a credential; a Certificate, a Certificate Request or an
+     *     Opaque Object, whose bytes are their <em>Certificate Value</em>,
+     *     <em>Certificate Request Value</em> or <em>Opaque Data Value</em>
+     *     ({@code object.child(Tag.CERTIFICATE_VALUE)})
      */
     public static byte[] objectKeyBytes(Item object, KmipVersion version) {
         Objects.requireNonNull(object, "object");

@@ -147,7 +147,7 @@ A server that is not accepted makes `listener.accept()` throw a
 example goes on to the next connection:
 
 ```text
-not accepted: TLS handshake failed: the handshake failed: error:0A0000C7:SSL routines:tls_process_client_certificate:peer did not return a certificate:../ssl/statem/statem_srvr.c:3751:
+not accepted: TLS handshake failed: error:0A0000C7:SSL routines:tls_process_client_certificate:peer did not return a certificate
 ```
 
 `connection.peer()` (the address, as text) and

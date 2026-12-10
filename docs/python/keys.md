@@ -253,7 +253,8 @@ They are the item `Item.structure(Tag.SYMMETRIC_KEY, Item.structure(Tag.KEY_BLOC
 `repr` of a `KeyBlock` leaves its key material out.
 
 **Taking it out in the clear** is *Get*; `key_bytes` reads the key out of
-the object whatever format the server sent it in. A server gives a key out
+the object in any format whose material is bytes (Raw, PKCS #8...). A
+server gives a key out
 like this only if it is extractable and not sensitive.
 
 ```python

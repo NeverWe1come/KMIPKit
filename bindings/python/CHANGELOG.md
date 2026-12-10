@@ -145,6 +145,9 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
 
 - `client.retire(unique_identifier, reason, state=None)`: Rust's
   `client.retire`, over `kmip_retire`.
+- `await pool.retire(unique_identifier, reason, state=None)` on an
+  `AsyncPool`: the same without blocking, over `kmip_async_retire`.
+  `Batch` has no `retire`: it is several messages, not one request.
 - `Options.connect_retry`: Rust's `ClientBuilder::connect_retry`.
 - `kmipkit.vendors` is imported with `kmipkit`.
 
@@ -226,6 +229,22 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
 - A hint names `kmipkit.vendors.Cosmian.CertificateAttributes`,
   `Client.retire` and `Item.decode` where the C library names its
   functions.
+- `Item.key_bytes` on an object with no key in bytes says which it is and what to
+  read instead (the C library's change): a Certificate, a Certificate
+  Request or an Opaque Object (whose bytes are their *Certificate Value*,
+  *Certificate Request Value* or *Opaque Data Value*, the hint says), a
+  wrapped key, a key in a transparent format or a credential. Still an
+  invalid argument.
+- The messages of OpenSSL's errors leave out the file and line of
+  OpenSSL's source (`../ssl/statem/statem_clnt.c:2124`), and a failed
+  handshake no longer says `the handshake failed: ` twice (the Rust
+  library's change); the troubleshooting page shows the new text.
+- `repr(item)` shows the item's value, as `repr` of `Attributes` shows
+  each attribute: `<Item State=PreActive>`,
+  `<Item CryptographicUsageMask=Encrypt|Decrypt>`, a structure with its
+  fields in braces, a Byte String or a Big Integer by its size only, a
+  password never. It showed the tag and the type only
+  (`<Item STATE ENUMERATION>`).
 
 ### Fixed
 

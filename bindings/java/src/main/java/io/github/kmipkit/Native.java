@@ -997,8 +997,15 @@ final class Native {
      * as it is not wrapped. {@code object} is the item of a response ({@code object} of
      * Get, for example), {@code version} the one of the client that got it
      * ({@code kmip_client_version}), and {@code out} (from {@code KMIP_BUFFER_INIT}) receives a
-     * copy to free with {@code kmip_buffer_free}. Fails if the object has no such
-     * bytes.
+     * copy to free with {@code kmip_buffer_free}.
+     *
+     * Fails with {@code KMIP_STATUS_INVALID_ARGUMENT}, and {@code out} left as it was, if
+     * the object has no key in bytes; the message says why and the hint
+     * what to read instead: a Certificate, a Certificate Request or an Opaque
+     * Object holds no key (its bytes are its <em>Certificate Value</em>, <em>Certificate</em>
+     * Request Value* or <em>Opaque Data Value</em> item); a wrapped key is not the
+     * key; a <em>Key Material</em> in a transparent format is a structure of fields;
+     * a credential holds no key at all.
      */
     static int kmip_object_key_bytes(MemorySegment object, int version, MemorySegment out, MemorySegment error) {
         try {
@@ -2597,6 +2604,37 @@ final class Native {
         }
     }
 
+    private static final MethodHandle KMIP_ASYNC_RETIRE =
+        Library.function("kmip_async_retire", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+
+    /**
+     * {@code kmip_retire} without waiting: revokes the object {@code unique_identifier}
+     * if it is Active, then destroys it, through a connection of the pool. It
+     * returns once its arguments are read, and {@code completion} is called with
+     * {@code user} on the thread of the pool when the last request is answered: if
+     * it went well, its {@code response} is a {@code const kmip_destroy_response *}, the
+     * response to <em>Destroy</em>. Retiring is a convenience of this library over
+     * standard operations, not an operation of KMIP: it sends the requests
+     * {@code kmip_retire} says, one after the other on one connection, each in a
+     * message of its own (so it cannot be a request of a batch). {@code state} is
+     * the object's state as the program knows it ({@code KMIP_STATE_*}), or 0 to
+     * read it from the server. {@code reason} stays the caller's, and can be freed
+     * once this returns.
+     *
+     * Fails with {@code KMIP_STATUS_INVALID_ARGUMENT}, nothing is sent and
+     * {@code completion} is never called, if {@code pool}, {@code unique_identifier}, {@code reason}
+     * or {@code completion} is null, or {@code reason} is not a <em>Revocation Reason</em>.
+     *
+     * Only in a library built with its feature {@code async} (the default).
+     */
+    static int kmip_async_retire(MemorySegment poolPointer, MemorySegment uniqueIdentifier, MemorySegment reason, int state, MemorySegment completion, MemorySegment user, MemorySegment error) {
+        try {
+            return (int) KMIP_ASYNC_RETIRE.invokeExact(poolPointer, uniqueIdentifier, reason, state, completion, user, error);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
     private static final MethodHandle KMIP_ASYNC_BATCH_NEW =
         Library.function("kmip_async_batch_new", FunctionDescriptor.of(ADDRESS, ADDRESS));
 
@@ -3219,6 +3257,7 @@ final class Native {
         "kmip_async_send_raw",
         "kmip_async_request_validate",
         "kmip_async_request_preview",
+        "kmip_async_retire",
         "kmip_async_batch_new",
         "kmip_async_batch_send",
         "kmip_refusal_set_message",

@@ -752,8 +752,15 @@ pub unsafe extern "C" fn kmip_value_name(tag: u32, value: u32) -> *const c_char 
 /// as it is not wrapped. `object` is the item of a response (`object` of
 /// Get, for example), `version` the one of the client that got it
 /// (`kmip_client_version`), and `out` (from `KMIP_BUFFER_INIT`) receives a
-/// copy to free with `kmip_buffer_free`. Fails if the object has no such
-/// bytes.
+/// copy to free with `kmip_buffer_free`.
+///
+/// Fails with `KMIP_STATUS_INVALID_ARGUMENT`, and `out` left as it was, if
+/// the object has no key in bytes; the message says why and the hint
+/// what to read instead: a Certificate, a Certificate Request or an Opaque
+/// Object holds no key (its bytes are its *Certificate Value*, *Certificate
+/// Request Value* or *Opaque Data Value* item); a wrapped key is not the
+/// key; a *Key Material* in a transparent format is a structure of fields;
+/// a credential holds no key at all.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_object_key_bytes(
     object: *const kmip_item,
@@ -765,15 +772,91 @@ pub unsafe extern "C" fn kmip_object_key_bytes(
     guard(error, || {
         let version = crate::client::version(version)?;
         let object = ManagedObject::decode(required(object)?, version)?;
-        let bytes = object.key_bytes().ok_or_else(|| {
-            Failure::argument(
-                "the object has no key in bytes (it may be wrapped, or split in fields)",
-            )
-        })?;
+        let bytes = object.key_bytes().ok_or_else(|| no_key_bytes(&object))?;
         if out.is_null() {
             return Err(Failure::argument("out is required"));
         }
         // SAFETY: the caller gave a buffer (from KMIP_BUFFER_INIT).
         unsafe { kmip_buffer::give(out, bytes.to_vec()) }
     })
+}
+
+/// Why `object` has no key in bytes, and what to read instead: the failure
+/// of `kmip_object_key_bytes`. Its words are those of KMIP, the same in
+/// every language.
+pub(crate) fn no_key_bytes(object: &kmipkit::protocol::objects::ManagedObject) -> Failure {
+    use kmipkit::protocol::objects::{KeyValue, ManagedObject};
+    let holds = |what: &str, value: &str| {
+        Failure::argument_with_hint(
+            format!("the object is {what}, which holds no key: its bytes are its {value}"),
+            format!("read the {value} item inside the object."),
+        )
+    };
+    let block = match object {
+        ManagedObject::Certificate(_) => return holds("a Certificate", "Certificate Value"),
+        ManagedObject::CertificateRequest(_) => {
+            return holds("a Certificate Request", "Certificate Request Value");
+        }
+        ManagedObject::OpaqueObject(_) => return holds("an Opaque Object", "Opaque Data Value"),
+        _ => match object.key_block() {
+            Some(block) => block,
+            None => return Failure::argument("the object is a credential, which holds no key"),
+        },
+    };
+    match &block.key_value {
+        None => Failure::argument(
+            "the object's Key Block has no Key Value: the server gave the description of the \
+             key, not the key",
+        ),
+        Some(KeyValue::Wrapped(_)) => Failure::argument_with_hint(
+            "the key is wrapped (its Key Block has Key Wrapping Data): its bytes are the key \
+             encrypted with another, not the key",
+            "unwrap it with the key that wrapped it, or ask Get for it without a Key Wrapping \
+             Specification if the server lets the key leave in the clear.",
+        ),
+        Some(KeyValue::Plain { .. }) => Failure::argument_with_hint(
+            "the key's Key Material is a structure of fields (a transparent Key Format Type), \
+             not bytes",
+            "ask Get for a Key Format Type whose Key Material is bytes (Raw for a symmetric key \
+             or a secret, PKCS#8 for a private key, X.509 or PKCS#1 for a public key), or read \
+             the fields of the Key Material item.",
+        ),
+    }
+}
+
+/// One object of each kind `kmip_object_key_bytes` refuses, with what it
+/// says of each: for the test of every hint (`tests/hints.txt`).
+#[cfg(test)]
+pub(crate) fn every_key_bytes_failure() -> Vec<Failure> {
+    use kmipkit::protocol::objects::{
+        Certificate, CertificateRequest, KeyBlock, KeyMaterial, KeyValue, ManagedObject,
+        OpaqueObject,
+    };
+    use kmipkit::spec::{CertificateRequestType, CertificateType, KeyFormatType};
+
+    let block = |key_value| KeyBlock {
+        key_value: Some(key_value),
+        ..KeyBlock::new(KeyFormatType::Raw, vec![1])
+    };
+    [
+        ManagedObject::Certificate(Certificate::new(CertificateType::X509, vec![1])),
+        ManagedObject::CertificateRequest(CertificateRequest {
+            certificate_request_type: CertificateRequestType::Pkcs10.into(),
+            certificate_request_value: vec![1],
+        }),
+        ManagedObject::OpaqueObject(OpaqueObject {
+            opaque_data_type: 0x8000_0001,
+            opaque_data_value: vec![1].into(),
+        }),
+        ManagedObject::SymmetricKey(block(KeyValue::Wrapped(vec![1]))),
+        ManagedObject::SymmetricKey(block(KeyValue::Plain {
+            key_material: KeyMaterial::TransparentSymmetricKey {
+                key: vec![1].into(),
+            },
+            attributes: Vec::new(),
+        })),
+    ]
+    .iter()
+    .map(no_key_bytes)
+    .collect()
 }

@@ -276,7 +276,7 @@ from KMIP answers with an error whose hint names the profile to use.
 
 <!-- go-error-hint: untrusted -->
 ```text
-error: kmipkit: TLS: TLS handshake failed: the handshake failed: error:0A000086:SSL routines:tls_post_process_server_certificate:certificate verify failed:../ssl/statem/statem_clnt.c:2124:: self-signed certificate in certificate chain
+error: kmipkit: TLS: TLS handshake failed: error:0A000086:SSL routines:tls_post_process_server_certificate:certificate verify failed: self-signed certificate in certificate chain
 hint: check `Options`: `Options.CAFile` must be the authority that signed the server's certificate, `Options.ServerName` the name in it if that is not the host, and `Options.CertificateFile` and `Options.KeyFile` the certificate the server expects from this client.
 ```
 

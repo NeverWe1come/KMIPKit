@@ -7,8 +7,9 @@ what to do.
 
 Every message shown here was printed when the case was reproduced, on
 Linux with Go 1.27.5 and OpenSSL 3, against the test server of this
-repository. The text of OpenSSL (between `error:0A...` and the last colon)
-and of the operating system (`os error 111`) changes with their versions;
+repository. The text of OpenSSL (from `error:` to its reason, as OpenSSL
+writes it, without the file and line of its source) and of the operating
+system (`os error 111`) changes with their versions;
 the rest is the library's or Go's. A test of the binding
 (`TestDocumentationErrors`) reproduces the cases whose blocks are marked in
 this page's source, and fails if the library's hint (and, where nothing of
@@ -216,7 +217,7 @@ since it is the same build.
 
 <!-- go-error-hint: untrusted -->
 ```text
-error: kmipkit: TLS: TLS handshake failed: the handshake failed: error:0A000086:SSL routines:tls_post_process_server_certificate:certificate verify failed:../ssl/statem/statem_clnt.c:2124:: self-signed certificate in certificate chain
+error: kmipkit: TLS: TLS handshake failed: error:0A000086:SSL routines:tls_post_process_server_certificate:certificate verify failed: self-signed certificate in certificate chain
 hint: check `Options`: `Options.CAFile` must be the authority that signed the server's certificate, `Options.ServerName` the name in it if that is not the host, and `Options.CertificateFile` and `Options.KeyFile` the certificate the server expects from this client.
 ```
 
@@ -248,7 +249,7 @@ who the server is. It is for a test with throwaway certificates.
 
 <!-- go-error-hint: mismatch -->
 ```text
-error: kmipkit: TLS: TLS handshake failed: the handshake failed: error:0A000086:SSL routines:tls_post_process_server_certificate:certificate verify failed:../ssl/statem/statem_clnt.c:2124:: IP address mismatch
+error: kmipkit: TLS: TLS handshake failed: error:0A000086:SSL routines:tls_post_process_server_certificate:certificate verify failed: IP address mismatch
 hint: check `Options`: `Options.CAFile` must be the authority that signed the server's certificate, `Options.ServerName` the name in it if that is not the host, and `Options.CertificateFile` and `Options.KeyFile` the certificate the server expects from this client.
 ```
 
@@ -296,7 +297,7 @@ hint: check the files given to `Options`: PEM certificates and keys, or a PKCS#1
 ```
 
 ```text
-error: kmipkit: CONFIGURATION: invalid transport settings: invalid private key: error:1E08010C:DECODER routines:OSSL_DECODER_from_bio:unsupported:../crypto/encode_decode/decoder_lib.c:104:No supported data to decode. Input type: PEM
+error: kmipkit: CONFIGURATION: invalid transport settings: invalid private key: error:1E08010C:DECODER routines:OSSL_DECODER_from_bio:unsupported:No supported data to decode. Input type: PEM
 hint: check the files given to `Options`: PEM certificates and keys, or a PKCS#12 archive with its password.
 ```
 

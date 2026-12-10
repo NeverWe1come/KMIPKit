@@ -237,7 +237,7 @@ refuses something a profile fixes, the error's hint names the profile.
 
 <!-- error-hint: untrusted -->
 ```text
-error: TLS handshake failed: the handshake failed: error:0A000086:SSL routines:tls_post_process_server_certificate:certificate verify failed:../ssl/statem/statem_clnt.c:2124:: self-signed certificate in certificate chain
+error: TLS handshake failed: error:0A000086:SSL routines:tls_post_process_server_certificate:certificate verify failed: self-signed certificate in certificate chain
 hint: check `ClientOptions`: `ClientOptions.caFile` must be the authority that signed the server's certificate, `ClientOptions.serverName` the name in it if that is not the host, and `ClientOptions.certificateFile` and `ClientOptions.keyFile` the certificate the server expects from this client.
 ```
 

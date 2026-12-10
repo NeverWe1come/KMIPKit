@@ -99,6 +99,14 @@ kmip_status kmipkit_go_async_batch_send(const kmip_async_pool *pool, kmip_batch 
     return kmip_async_batch_send(pool, batch, kmipkit_go_batch_completion, (void *)handle, error);
 }
 
+kmip_status kmipkit_go_async_retire(const kmip_async_pool *pool, const char *unique_identifier,
+                                    const kmip_item *reason, uint32_t state, uintptr_t handle,
+                                    kmip_error **error)
+{
+    return kmip_async_retire(pool, unique_identifier, reason, state, kmipkit_go_completion,
+                             (void *)handle, error);
+}
+
 void kmipkit_go_completion(void *user, kmip_status status, const void *response,
                            const kmip_error *error)
 {

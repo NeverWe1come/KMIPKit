@@ -132,6 +132,7 @@ function kmip_async_pool_size(const kmip_async_pool *) -> size_t
 function kmip_async_pool_version(const kmip_async_pool *) -> uint32_t
 function kmip_async_request_preview(const kmip_async_pool *, uint32_t, const void *, const kmip_call *, char **, kmip_error **) -> kmip_status
 function kmip_async_request_validate(const kmip_async_pool *, uint32_t, const void *, const kmip_call *, kmip_error **) -> kmip_status
+function kmip_async_retire(const kmip_async_pool *, const char *, const kmip_item *, uint32_t, kmip_completion, void *, kmip_error **) -> kmip_status
 function kmip_async_send(const kmip_async_pool *, uint32_t, const void *, kmip_completion, void *, kmip_error **) -> kmip_status
 function kmip_async_send_raw(const kmip_async_pool *, uint32_t, const void *, const kmip_call *, kmip_completion, void *, kmip_error **) -> kmip_status
 function kmip_async_send_with(const kmip_async_pool *, uint32_t, const void *, const kmip_call *, kmip_completion, void *, kmip_error **) -> kmip_status

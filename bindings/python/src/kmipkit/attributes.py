@@ -30,7 +30,7 @@ from typing import Any, NoReturn
 from . import _library
 from ._values import flag, number
 from .constants import Tag
-from .item import Item, _call_with_bytes, _tag, _take_string, _text, mask_describe
+from .item import Item, _call_with_bytes, _shown, _tag, _take_string, _text
 
 
 def _lib() -> Any:
@@ -237,48 +237,6 @@ class Attributes:
         and a password never (`Item.describe`)."""
         shown = ", ".join(_shown(item) for item in self)
         return f"<Attributes {shown}>" if shown else "<Attributes>"
-
-
-def _shown(item: Item) -> str:
-    """One attribute as `Name=value`, from `Item.describe`, which hides what
-    may be secret."""
-    lines = item.describe().splitlines()
-    head, _, value = lines[0].partition(": ") if lines else ("?", "", "")
-    if len(lines) > 1:
-        children = _children(lines[1:], "  ")
-        # A Name of KMIP 2.x is its text.
-        if head == "Name" and children and children[0].startswith("NameValue="):
-            return f"Name={children[0].removeprefix('NameValue=')!r}"
-        return f"{head}={{{', '.join(children)}}}"
-    text = item.get_text()
-    if text is not None and text == value:
-        return f"{head}={text!r}"
-    bits = item.get_integer()
-    if bits is not None:
-        mask = mask_describe(item.tag, bits)
-        if mask:
-            return f"{head}={mask.replace(' | ', '|')}"
-    return f"{head}={value}"
-
-
-def _children(lines: list[str], indent: str) -> list[str]:
-    """The fields of a structure as `describe` writes them, one level down
-    from `indent`, each as `Name=value` or `Name={...}`."""
-    shown: list[str] = []
-    index = 0
-    while index < len(lines):
-        line = lines[index].removeprefix(indent)
-        head, _, value = line.partition(": ")
-        inner: list[str] = []
-        index += 1
-        while index < len(lines) and lines[index].startswith(indent + "  "):
-            inner.append(lines[index])
-            index += 1
-        if inner:
-            shown.append(f"{head}={{{', '.join(_children(inner, indent + '  '))}}}")
-        else:
-            shown.append(f"{head}={value}")
-    return shown
 
 
 __all__ = ["Attributes"]

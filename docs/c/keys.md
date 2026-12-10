@@ -335,7 +335,8 @@ The whole program for this section is
 
 **Out, in the clear.** *Get* returns the object as an item: a *Symmetric
 Key* with a *Key Block* inside. `kmip_object_key_bytes` gives the bytes of
-the key whatever the format the server sent it in. A server lets a key out
+the key in any format whose *Key Material* is bytes (Raw, PKCS #8, X.509,
+PKCS #1...), the one the server sent. A server lets a key out
 like this only if it is extractable and not sensitive; many keys should be
 neither.
 
@@ -393,8 +394,14 @@ kmip_response_free(&wrapped);
 kmip_item_free(wrapping);   /* frees `information` and `parameters` with it */
 ```
 
-`kmip_object_key_bytes` fails on a wrapped key: its bytes are not the
-key.
+`kmip_object_key_bytes` fails, with `KMIP_STATUS_INVALID_ARGUMENT`, on an
+object that has no key in bytes, and its message says why and its hint
+what to read instead: a wrapped key (its bytes are not the key), a key in
+a transparent format (its *Key Material* is a structure of fields: ask
+*Get* for Raw or PKCS #8), and a Certificate, a Certificate Request or an
+Opaque Object, which hold no key: their bytes are their *Certificate
+Value*, *Certificate Request Value* or *Opaque Data Value*
+(`kmip_item_get_bytes(kmip_item_child(object, KMIP_TAG_CERTIFICATE_VALUE))`).
 
 **In.** *Register* stores an object the program has. The object is an
 item, built the way *Get* returns it: a *Key Block* around the bytes, and

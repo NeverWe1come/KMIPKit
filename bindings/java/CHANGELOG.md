@@ -129,6 +129,15 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
 
 - `client.retire(id, reason)`, a `RetireCall` with `.state(..)` and
   `send()`: Rust's `client.retire`, over `kmip_retire`.
+- `asyncPool.retire(id, reason)`: the same without waiting, over
+  `kmip_async_retire`; its `send()` returns a
+  `CompletableFuture<DestroyResponse>`. `RetireCall` is now
+  `RetireCall<T>`, typed by what `send()` returns, as the other shortcuts
+  are: `RetireCall<DestroyResponse>` from a `Client`.
+- `KmipException.from(Throwable)`: the `KmipException` inside a
+  `CompletionException` or an `ExecutionException` (what `join()`, `get()`,
+  `exceptionally` and `handle` give from a future of an `AsyncPool`), as an
+  `Optional`.
 - `ClientOptions.connectRetry(Retry)`: Rust's `ClientBuilder::connect_retry`.
 
 ### Changed
@@ -212,6 +221,16 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   use `client.retire`.
 - A hint names `CosmianCertificateAttributes.item()` and `client.retire`
   where the C library names its functions.
+- `Kmip.objectKeyBytes` on an object with no key in bytes says which it is and what to
+  read instead (the C library's change): a Certificate, a Certificate
+  Request or an Opaque Object (whose bytes are their *Certificate Value*,
+  *Certificate Request Value* or *Opaque Data Value*, the hint says), a
+  wrapped key, a key in a transparent format or a credential. Still an
+  invalid argument.
+- The messages of OpenSSL's errors leave out the file and line of
+  OpenSSL's source (`../ssl/statem/statem_clnt.c:2124`), and a failed
+  handshake no longer says `the handshake failed: ` twice (the Rust
+  library's change); the troubleshooting page shows the new text.
 
 ### Fixed
 

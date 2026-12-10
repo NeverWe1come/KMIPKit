@@ -185,7 +185,7 @@ Encrypt | Decrypt
 | Its tag and type | `item.tag` (a `Tag`, or an `int` for a vendor's), `item.type` (`ItemType`) |
 | A value | `get_integer()`, `get_long_integer()`, `get_enumeration()`, `get_boolean()`, `get_date_time()`, `get_interval()`, `get_text()`, `get_bytes()`; or `value`, whatever the type |
 | What is inside a structure | `len(item)`, `item[i]`, iteration, `child(tag)` (the first directly inside), `children(tag)` (all of them), `find(tag)` (the first at any depth) |
-| The key of an object, whatever its format | `item.key_bytes(version)`: the *Key Material* of a Symmetric Key, a Secret Data, a key in PKCS #8... as long as it is not wrapped |
+| The key of an object | `item.key_bytes(version)`: the *Key Material* of a Symmetric Key, a Secret Data, a key in PKCS #8... in a format whose material is bytes, as long as it is not wrapped. Anything else (a certificate, a wrapped key, a transparent format) raises `InvalidArgument`, whose message says why and whose hint says what to read instead (a certificate's bytes are its `child(Tag.CERTIFICATE_VALUE)`) |
 | It as text for a person | `item.describe()`: names, and the size instead of every Byte String, Big Integer and password |
 | It encoded | `item.encode(encoding, naming=None)`: TTLV, or the UTF-8 text of JSON or XML |
 
@@ -196,8 +196,12 @@ Encrypt | Decrypt
   hashable.
 - An item is always true (`if parent.child(tag):` means "if there is
   one"), even a structure with nothing in it.
-- `repr(item)` shows its tag and type, never its value
-  (`<Item SYMMETRIC_KEY Structure of 1>`).
+- `repr(item)` shows its tag and its value by the names KMIP gives them
+  in JSON and XML, as `repr` of `Attributes` shows each attribute:
+  `<Item State=PreActive>`, `<Item CryptographicUsageMask=Encrypt|Decrypt>`,
+  a structure with its fields in braces. A Byte String or a Big Integer
+  (a key) shows only its size, and a password nothing
+  (`<Item KeyMaterial=(32 bytes, hidden)>`, `<Item Password=(hidden)>`).
 - `Naming(vendors=..., vendor_names=..., hexadecimal_enumerations=...)`
   says, for `decode` and `encode` in JSON and XML, which vendors' names are
   understood, whether their items are written by name, and whether

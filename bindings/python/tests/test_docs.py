@@ -174,10 +174,9 @@ def printed_part(output: str, name: str) -> str | None:
 
 
 def normalized(text: str) -> str:
-    """What differs from one run to the next made the same: OpenSSL's source
-    file and line, a duration, and every number of four digits or more (a
-    port, a process)."""
-    text = re.sub(r"[\w./-]+\.c:\d+", "#", text)
+    """What differs from one run to the next made the same: a duration, and
+    every number of four digits or more (a port, a process). OpenSSL's
+    source file and line are not in the library's messages."""
     text = re.sub(r"after [\d.]+\s*[µnm]?s\b", "after #", text)
     text = re.sub(r"\d{4,}", "#", text)
     return text.rstrip("\n")
@@ -233,9 +232,7 @@ def test_the_parser_finds_blocks_and_markers() -> None:
     assert part_of("x\n    # [a]\n    1\n      2\n    # [/a]\n", "a") == "1\n  2\n"
     assert part_of("# [a]\n1\n", "b") is None
     assert printed_part("[a]\n1\n[b]\n2\n3\n", "b") == "2\n3\n"
-    assert (
-        normalized("port 40312, 32 bytes, after 1.5ms, x.c:918:") == "port #, 32 bytes, after #, #:"
-    )
+    assert normalized("port 40312, 32 bytes, after 1.5ms") == "port #, 32 bytes, after #"
 
 
 def test_there_are_fragments() -> None:

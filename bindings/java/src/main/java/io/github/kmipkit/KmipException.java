@@ -113,6 +113,40 @@ public class KmipException extends RuntimeException {
     }
 
     /**
+     * The {@code KmipException} inside what a future of an {@link AsyncPool}
+     * threw or gave: {@code failure} itself if it is one, or the one it wraps
+     * in a {@link java.util.concurrent.CompletionException} ({@code join()},
+     * and what {@code exceptionally} and {@code handle} receive from an
+     * earlier stage) or an {@link java.util.concurrent.ExecutionException}
+     * ({@code get()}), however many of those wrap it. Empty for any other
+     * failure, and for a {@code KmipException} that another exception wraps:
+     * only the wrappers of futures are looked into.
+     *
+     * <pre>{@code
+     * try {
+     *     pool.get(id).send().join();
+     * } catch (CompletionException failure) {
+     *     KmipException error = KmipException.from(failure).orElseThrow(() -> failure);
+     *     System.err.println(error.kind() + ": " + error.getMessage());
+     * }
+     * }</pre>
+     *
+     * @param failure what was thrown, or null
+     * @return the {@code KmipException}, if that is what failed
+     */
+    public static Optional<KmipException> from(Throwable failure) {
+        Throwable inside = failure;
+        while (inside instanceof java.util.concurrent.CompletionException
+            || inside instanceof java.util.concurrent.ExecutionException) {
+            if (inside.getCause() == null || inside.getCause() == inside) {
+                return Optional.empty();
+            }
+            inside = inside.getCause();
+        }
+        return inside instanceof KmipException error ? Optional.of(error) : Optional.empty();
+    }
+
+    /**
      * The exception for an error the library lent (the one a completion
      * function receives): read, not freed.
      */

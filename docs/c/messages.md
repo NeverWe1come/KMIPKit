@@ -457,8 +457,9 @@ static void print_format(const kmip_item *object)
 ```
 
 For the commonest reading there is one function: `kmip_object_key_bytes`
-gives the bytes of the key or secret of an object, whatever the format
-the server sent it in, as long as it is not wrapped
+gives the bytes of the key or secret of an object, in any format whose
+*Key Material* is bytes, as long as it is not wrapped; on anything else (a
+certificate, a wrapped key) it fails and says what to read instead
 ([keys](keys.md#getting-keys-in-and-out)).
 
 ### Items and the three encodings

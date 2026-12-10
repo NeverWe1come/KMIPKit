@@ -3,9 +3,10 @@
 The failures people meet first, each with the message it really prints:
 every block below is the output of
 [`tests/guide.py`](../../bindings/python/tests/guide.py), compared with
-this page by the tests on Linux (with OpenSSL's file names and line
-numbers, and durations, left out of the comparison: they change with the
-OpenSSL build). Read the hint first: it names the setting to look at.
+this page by the tests on Linux (with durations and ports left out of the
+comparison: they change from one run to the next). The text that starts
+with `error:` is OpenSSL's: its code, its part, its function and its
+reason, as OpenSSL writes them, which change with its version. Read the hint first: it names the setting to look at.
 
 | Symptom | Section |
 |---|---|
@@ -99,7 +100,7 @@ one:
 
 <!-- python-output: guide#untrusted -->
 ```text
-TLS: TLS handshake failed: the handshake failed: error:0A000086:SSL routines:tls_post_process_server_certificate:certificate verify failed:../ssl/statem/statem_clnt.c:2124:: self-signed certificate in certificate chain
+TLS: TLS handshake failed: error:0A000086:SSL routines:tls_post_process_server_certificate:certificate verify failed: self-signed certificate in certificate chain
 hint: check `Options`: `ca_file` must be the authority that signed the server's certificate, `server_name` the name in it if that is not the host, and `certificate_file` and `key_file` the certificate the server expects from this client.
 ```
 
@@ -115,7 +116,7 @@ tunnel:
 
 <!-- python-output: guide#name-mismatch -->
 ```text
-TLS: TLS handshake failed: the handshake failed: error:0A000086:SSL routines:tls_post_process_server_certificate:certificate verify failed:../ssl/statem/statem_clnt.c:2124:: IP address mismatch
+TLS: TLS handshake failed: error:0A000086:SSL routines:tls_post_process_server_certificate:certificate verify failed: IP address mismatch
 hint: check `Options`: `ca_file` must be the authority that signed the server's certificate, `server_name` the name in it if that is not the host, and `certificate_file` and `key_file` the certificate the server expects from this client.
 ```
 
@@ -131,7 +132,7 @@ rather than a `TlsError`:
 
 <!-- python-output: guide#no-client-certificate -->
 ```text
-CONNECTION: connection failed: error:0A00045C:SSL routines:ssl3_read_bytes:tlsv13 alert certificate required:../ssl/record/rec_layer_s3.c:918:SSL alert number 116
+CONNECTION: connection failed: error:0A00045C:SSL routines:ssl3_read_bytes:tlsv13 alert certificate required:SSL alert number 116
 hint: the server did not accept the client's certificate, or wants one: `certificate_file` and `key_file` of `Options`.
 ```
 
@@ -151,7 +152,7 @@ is not the certificate's:
 
 <!-- python-output: guide#key-mismatch -->
 ```text
-CONFIGURATION: invalid transport settings: invalid identity: error:05800074:x509 certificate routines:ossl_x509_check_private_key:key values mismatch:../crypto/x509/x509_cmp.c:413:
+CONFIGURATION: invalid transport settings: invalid identity: error:05800074:x509 certificate routines:ossl_x509_check_private_key:key values mismatch
 hint: check the files given to `Options`: PEM certificates and keys, or a PKCS#12 archive with its password.
 ```
 
@@ -176,7 +177,7 @@ A PKCS #12 archive with the wrong password:
 
 <!-- python-output: guide#pkcs12-password -->
 ```text
-CONFIGURATION: invalid transport settings: invalid PKCS#12 archive: error:11800071:PKCS12 routines:PKCS12_parse:mac verify failure:../crypto/pkcs12/p12_kiss.c:71:
+CONFIGURATION: invalid transport settings: invalid PKCS#12 archive: error:11800071:PKCS12 routines:PKCS12_parse:mac verify failure
 hint: check the files given to `Options`: PEM certificates and keys, or a PKCS#12 archive with its password.
 ```
 

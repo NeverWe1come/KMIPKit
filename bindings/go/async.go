@@ -148,6 +148,8 @@ type Pending struct {
 
 	batch *sentBatch
 	raw   bool
+	// retire is a Pending of AsyncPool.Retire, which has no Request.
+	retire bool
 	// mu makes the answer and the abandonment of a Send whose context
 	// ended exclusive: an abandoned Pending's response is not written.
 	mu        sync.Mutex
@@ -164,8 +166,11 @@ func (p *Pending) String() string {
 		return "<nil>"
 	}
 	what := "batch"
-	if p.Request != nil {
+	switch {
+	case p.Request != nil:
 		what = describeOperation(p.Request)
+	case p.retire:
+		what = "Retire"
 	}
 	if p.Results != nil {
 		what += ", " + p.Results.String()

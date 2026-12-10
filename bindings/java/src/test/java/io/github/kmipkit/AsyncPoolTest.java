@@ -1,7 +1,9 @@
 package io.github.kmipkit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -14,6 +16,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -124,6 +127,21 @@ class AsyncPoolTest {
             assertEquals(ObjectType.SYMMETRIC_KEY, got.child(Tag.OBJECT_TYPE).enumerationValue());
             pool.destroy(new DestroyRequest().uniqueIdentifier(id)).get(30, TimeUnit.SECONDS);
         }
+    }
+
+    /** KmipException.from looks only into the wrappers of futures. */
+    @Test
+    void aFailureIsUnwrappedFromTheWrappersOfFutures() {
+        KmipException error = new KmipException(ErrorKind.SERVER, "refused");
+        assertSame(error, KmipException.from(error).orElseThrow());
+        assertSame(error, KmipException.from(new CompletionException(error)).orElseThrow());
+        assertSame(error, KmipException.from(new ExecutionException(error)).orElseThrow());
+        assertSame(error,
+            KmipException.from(new CompletionException(new ExecutionException(error))).orElseThrow());
+        assertFalse(KmipException.from(new IllegalStateException(error)).isPresent());
+        assertFalse(KmipException.from(new CompletionException(new IllegalStateException("closed"))).isPresent());
+        assertFalse(KmipException.from(new CompletionException((Throwable) null)).isPresent());
+        assertFalse(KmipException.from(null).isPresent());
     }
 
     @Test

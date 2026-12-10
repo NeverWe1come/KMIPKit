@@ -6,8 +6,10 @@ after it. Each entry has what is seen and what to do.
 
 Every error and hint shown here is what the library printed when the case
 was reproduced, with OpenSSL 3.5 on Linux, against the test server of this
-repository. The text between `error:0A...` and the last colon is OpenSSL's
-and changes with its version; the rest is the library's.
+repository. The text that starts with `error:` is OpenSSL's (its code,
+its part, its function and its reason, as OpenSSL writes them, without
+the file and line of its source) and changes with its version; the rest is
+the library's.
 
 Print both the error and its hint, as
 [`quickstart.rs`](../../crates/kmipkit/examples/quickstart.rs) does. The hint
@@ -60,7 +62,7 @@ is not something this project turns on or tests.
 ## The server's certificate is not trusted
 
 ```text
-error: TLS handshake failed: the handshake failed: error:0A000086:SSL routines:tls_post_process_server_certificate:certificate verify failed:../ssl/statem/statem_clnt.c:2124:: self-signed certificate in certificate chain
+error: TLS handshake failed: error:0A000086:SSL routines:tls_post_process_server_certificate:certificate verify failed: self-signed certificate in certificate chain
 hint: check `TlsConfig`: `ca_file` must be the authority that signed the server's certificate, `server_name` the name in it if that is not the host, and `identity_files` the certificate the server expects from this client.
 ```
 
@@ -87,7 +89,7 @@ the server is. It is for a test with throwaway certificates
 ## The name in the certificate is not the host
 
 ```text
-error: TLS handshake failed: the handshake failed: error:0A000086:SSL routines:tls_post_process_server_certificate:certificate verify failed:../ssl/statem/statem_clnt.c:2124:: IP address mismatch
+error: TLS handshake failed: error:0A000086:SSL routines:tls_post_process_server_certificate:certificate verify failed: IP address mismatch
 ```
 
 `IP address mismatch` or `hostname mismatch`: the certificate is trusted but
@@ -103,7 +105,7 @@ let mut client = Client::builder("10.0.0.7").tls(tls).connect()?;
 ## The server does not accept the client
 
 ```text
-error: connection failed: error:0A00045C:SSL routines:ssl3_read_bytes:tlsv13 alert certificate required:../ssl/record/rec_layer_s3.c:918:SSL alert number 116
+error: connection failed: error:0A00045C:SSL routines:ssl3_read_bytes:tlsv13 alert certificate required:SSL alert number 116
 hint: the server did not accept the client's certificate, or wants one: `TlsConfig::identity_files`.
 ```
 
@@ -135,7 +137,7 @@ hint: check the files given to `TlsConfig`: PEM certificates and keys, or a PKCS
 ```
 
 ```text
-error: invalid transport settings: invalid private key: error:1E08010C:DECODER routines:OSSL_DECODER_from_bio:unsupported:../crypto/encode_decode/decoder_lib.c:104:No supported data to decode. Input type: PEM
+error: invalid transport settings: invalid private key: error:1E08010C:DECODER routines:OSSL_DECODER_from_bio:unsupported:No supported data to decode. Input type: PEM
 ```
 
 | Seen | Cause |

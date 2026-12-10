@@ -169,7 +169,8 @@ one thread the library owns: a thousand requests are one thread, not a
 thousand. It has every operation `Client` has, with the same names (the
 interface `AsyncOperations`), and the same
 [shortcuts](shortcuts.md#without-waiting-an-asyncpool) (the interface
-`AsyncShortcuts`), whose `send()` returns the future.
+`AsyncShortcuts`), whose `send()` returns the future; `pool.retire(id,
+reason).send()` too ([retiring](shortcuts.md#retiring-an-object)).
 
 ```java
 static void createMany(ClientOptions options, CreateRequest request) {
@@ -230,30 +231,48 @@ static void createMany(ClientOptions options, CreateRequest request) {
 the method that waits for the future throws it wrapped: `join()` in a
 `CompletionException` (unchecked), `get()` in an `ExecutionException`
 (checked). The `KmipException`, with its kind, its hint and what the server
-said, is the cause:
+said, is the cause. `KmipException.from(failure)` gives it, as an
+`Optional`, whichever of the two wraps it (and however many times), or
+the failure itself if it is not wrapped; it is empty for any other
+failure (an `IllegalStateException` of a closed pool, say):
 
 ```java
 static String createOrReport(AsyncPool pool, CreateRequest request) {
     try {
         return pool.create(request).join().uniqueIdentifier().text();
     } catch (CompletionException failure) {
-        if (failure.getCause() instanceof KmipException error) {
-            System.err.println(error.kind() + ": " + error.getMessage());
-            if (error.hint() != null) {
-                System.err.println("hint: " + error.hint());
-            }
-            return null;
+        KmipException error = KmipException.from(failure).orElseThrow(() -> failure);
+        System.err.println(error.kind() + ": " + error.getMessage());
+        if (error.hint() != null) {
+            System.err.println("hint: " + error.hint());
         }
-        throw failure;
+        return null;
     }
 }
 ```
 
-With `get()`, catch `ExecutionException` and look at `getCause()` the same
-way (and `InterruptedException`). Inside a chain, `exceptionally` and
-`handle` may receive it wrapped in a `CompletionException` too, when it
-comes through a stage before them: unwrap it there the same way.
-`AsyncPoolExample.java` does it in its `main`.
+With `get()`, catch `ExecutionException` (and `InterruptedException`) and
+unwrap it the same way. Inside a chain, `exceptionally` and `handle`
+receive the failure wrapped in a `CompletionException` when it comes
+through a stage before them, and unwrapped when it does not:
+`KmipException.from` takes both.
+
+```java
+static CompletableFuture<String> createOrNull(AsyncPool pool, CreateRequest request) {
+    return pool.create(request)
+        .thenApply(created -> created.uniqueIdentifier().text())
+        .exceptionally(failure -> {
+            // A refusal of the server gives null; anything else fails the chain.
+            KmipException error = KmipException.from(failure)
+                .orElseThrow(() -> new CompletionException(failure));
+            System.err.println(error.kind() + ": " + error.getMessage());
+            return null;
+        });
+}
+```
+
+`getCause()` and `instanceof` do the same by hand.
+`AsyncPoolExample.java` unwraps in its `main`.
 
 The library's thread is a daemon thread it starts itself; it is not a
 thread of any Java executor, and it does not keep the JVM alive.

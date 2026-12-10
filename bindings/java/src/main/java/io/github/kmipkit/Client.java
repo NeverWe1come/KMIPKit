@@ -426,8 +426,8 @@ public final class Client implements Operations, Shortcuts, AutoCloseable {
      * @param reason a <em>Revocation Reason</em> ({@link Structures#revocationReason(int)})
      * @return the call, sent by {@link RetireCall#send()}
      */
-    public RetireCall retire(String id, Item reason) {
-        return new RetireCall(this, id, reason);
+    public RetireCall<DestroyResponse> retire(String id, Item reason) {
+        return new RetireCall<>(this::sendRetire, id, reason);
     }
 
     /**
@@ -439,11 +439,28 @@ public final class Client implements Operations, Shortcuts, AutoCloseable {
      * @return the call
      * @throws IllegalArgumentException if {@code id} is not a text
      */
-    public RetireCall retire(Id id, Item reason) {
-        if (id.kind() != IdKind.TEXT) {
-            throw new IllegalArgumentException("retire takes the identifier a server returned, not " + id);
-        }
-        return new RetireCall(this, id.text(), reason);
+    public RetireCall<DestroyResponse> retire(Id id, Item reason) {
+        return retire(Id.serverText(id, "retire"), reason);
+    }
+
+    /** What {@link RetireCall#send()} does on this client. */
+    private DestroyResponse sendRetire(String id, Item reason, int state) {
+        DestroyRequest destroy = new DestroyRequest();
+        return with(() -> {
+            try (Marshal marshal = new Marshal()) {
+                MemorySegment response = marshal.sized(destroy.responseLayout());
+                MemorySegment error = marshal.pointer();
+                int status = Native.kmip_retire(pointer(), marshal.cText(id, "id"),
+                    marshal.cItem(reason), state, response, error);
+                try {
+                    KmipException.check(status, error);
+                    return destroy.read(response);
+                } finally {
+                    // Accepts a structure the call did not fill.
+                    Native.kmip_response_free(response);
+                }
+            }
+        });
     }
 
     /**

@@ -242,8 +242,9 @@ func encryptAsync(ctx context.Context, options *kmipkit.Options, key kmipkit.ID,
 ```
 
 Its methods are those of a `Client`, the [shortcuts](shortcuts.md)
-`CreateAESKey` and `CreateSymmetricKey` among them, and `Go` takes the
-request a shortcut builds as any other.
+`CreateAESKey` and `CreateSymmetricKey` among them, and `Retire`, whose
+requests the pool sends one after the other on one of its connections;
+`Go` takes the request a shortcut builds as any other.
 
 The `AsyncPool` hands each request to the library, which advances all of
 them over its connections on one thread of its own (a tokio runtime in the

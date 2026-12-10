@@ -77,9 +77,18 @@ if let Err(error) = client.get(&id).send() {
 ```
 
 ```text
-error: TLS handshake failed: the handshake failed: error:0A000086:SSL routines:tls_post_process_server_certificate:certificate verify failed:../ssl/statem/statem_clnt.c:2124:: self-signed certificate in certificate chain
+error: TLS handshake failed: error:0A000086:SSL routines:tls_post_process_server_certificate:certificate verify failed: self-signed certificate in certificate chain
 hint: check `TlsConfig`: `ca_file` must be the authority that signed the server's certificate, `server_name` the name in it if that is not the host, and `identity_files` the certificate the server expects from this client.
 ```
+
+The part that starts with `error:` is OpenSSL's, each of its errors as
+OpenSSL's own `ERR_error_string` writes it (its code, its part, its
+function, its reason), followed by what the error carries besides (`:SSL
+alert number 116`) and, after a handshake, why the other end's certificate
+was not accepted (`: self-signed certificate in certificate chain`). The
+file and line of OpenSSL's source each error was raised at are left out:
+they say nothing to whoever reads the message. The library writes this
+text once, for every language.
 
 A hint is advice for whoever writes the program: it is not part of
 `Display`, and it is `None` when the error says all there is to say. Hints

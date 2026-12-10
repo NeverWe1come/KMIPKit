@@ -28,7 +28,7 @@ use super::https::{
     Body, DEFAULT_PATH, Head, MAX_LINE, Response, chunk_size, request_head, status, text_line,
     too_large,
 };
-use super::tls::TlsConfig;
+use super::tls::{OpenSslErrors, TlsConfig, tls_failure, with_verification};
 use super::{Encoding, Error, Received};
 use crate::codec::Naming;
 use crate::ttlv::{self, Limits};
@@ -147,8 +147,8 @@ async fn open(host: &str, port: u16, config: &TlsConfig) -> Result<SslStream<Tcp
     let timeout = config.time_allowed();
     let tcp = timed(config.time_to_connect(), connect_tcp(host, port)).await?;
     tcp.set_nodelay(true)?;
-    let mut stream =
-        SslStream::new(session, tcp).map_err(|e| Error::Configuration(e.to_string()))?;
+    let mut stream = SslStream::new(session, tcp)
+        .map_err(|e| Error::Configuration(OpenSslErrors(&e).to_string()))?;
     let handshake = Pin::new(&mut stream).connect();
     let done = match timeout {
         None => handshake.await,
@@ -157,7 +157,12 @@ async fn open(host: &str, port: u16, config: &TlsConfig) -> Result<SslStream<Tcp
             Err(_) => return Err(Error::Io(io::ErrorKind::TimedOut.into())),
         },
     };
-    done.map_err(|e| Error::Handshake(e.to_string()))?;
+    done.map_err(|e| {
+        Error::Handshake(with_verification(
+            tls_failure(&e),
+            stream.ssl().verify_result(),
+        ))
+    })?;
     Ok(stream)
 }
 

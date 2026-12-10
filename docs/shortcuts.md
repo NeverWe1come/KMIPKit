@@ -171,9 +171,32 @@ and what was done stays done.
 | C | `kmip_retire(client, id, reason, 0, &destroyed, &error)` | `KMIP_STATE_ACTIVE` instead of 0 |
 
 The reason is a *Revocation Reason*: `RevocationReason::new(code)` in
-Rust, and the same structure in each binding. Rust's asynchronous client
-has it too; a binding's pool has it where the pool has the operations
-(Go's `Pool.Retire`).
+Rust, and the same structure in each binding.
+
+### Where retire is
+
+Retire is wherever the shortcuts send something: on every client, on a
+client a pool lends, and on every asynchronous pool, where it returns as
+the other shortcuts return there (a future, a coroutine, a callback). The
+asynchronous pool sends its requests one after the other on one of its
+connections, without blocking the caller.
+
+| Language | A client (and one a pool lends) | A synchronous pool itself | An asynchronous pool |
+|---|---|---|---|
+| Rust | `client.retire(..)` | `pool.get()?.retire(..)`: a pool lends clients and has no calls of its own | `pool.get().await?.retire(..).send().await` (`aio::Pool` lends `aio::Client`s) |
+| Java | `client.retire(..)`, `RetireCall<DestroyResponse>` | `pool.get().retire(..)`: as in Rust | `pool.retire(..).send()`, `RetireCall<CompletableFuture<DestroyResponse>>` |
+| Python | `client.retire(..)` | `pool.get().retire(..)`: as in Rust | `await pool.retire(..)` |
+| Go | `client.Retire(..)` | `pool.Retire(..)`: a Go pool has the methods of a client | `pool.Retire(..)`, which waits for the answer as the pool's other methods do |
+| C | `kmip_retire` | `kmip_pool_get`, then `kmip_retire`: as in Rust | `kmip_async_retire`, whose completion receives a `kmip_destroy_response` |
+
+**Not in a batch.** A batch is one message whose requests the server
+carries out in one go, and retire is up to three messages, the second and
+third depending on the answer to the first. So it has no request of its
+own: Python's `Batch`, which has a method for each shortcut, has no
+`retire`, and no `retire` gives anything to `batch.add` in any language.
+In a batch, write what retire would send, *Revoke* and then *Destroy*
+(of an object you know to be Active), with the requests of their
+shortcuts.
 
 ### A tag or an Attribute Reference
 

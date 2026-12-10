@@ -124,9 +124,10 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   the versions a server lists, as `Version`, whose `String()` is `2.1`
   (and `1.4` for a version the library does not speak).
 
-- `client.Retire(ctx, id, reason, options...)` and `Pool.Retire`, with
-  `WithState` (a `RetireOption`): Rust's `client.retire`, over
-  `kmip_retire`. A method, as it sends several requests.
+- `client.Retire(ctx, id, reason, options...)`, `Pool.Retire` and
+  `AsyncPool.Retire`, with `WithState` (a `RetireOption`): Rust's
+  `client.retire`, over `kmip_retire` and `kmip_async_retire`. A method,
+  as it sends several requests.
 - `Options.ConnectRetry`: Rust's `ClientBuilder::connect_retry`.
 - A getter for every optional field of a request or response that is a
   pointer to a value (`QueryResponse.GetVendorIdentification()`): the
@@ -232,6 +233,16 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
 - docs/go: why `err.Error()` starts with `kmipkit: SERVER:`, how to print
   a `Secret`, which shortcuts are methods (and why `Retire` is one), and
   pkg.go.dev once a version is tagged.
+- `ObjectKeyBytes` on an object with no key in bytes says which it is and what to
+  read instead (the C library's change): a Certificate, a Certificate
+  Request or an Opaque Object (whose bytes are their *Certificate Value*,
+  *Certificate Request Value* or *Opaque Data Value*, the hint says), a
+  wrapped key, a key in a transparent format or a credential. Still an
+  invalid argument.
+- The messages of OpenSSL's errors leave out the file and line of
+  OpenSSL's source (`../ssl/statem/statem_clnt.c:2124`), and a failed
+  handshake no longer says `the handshake failed: ` twice (the Rust
+  library's change); the troubleshooting page shows the new text.
 
 ### Fixed
 

@@ -50,10 +50,13 @@ Go has no overloading, and the methods named after the operations
   of one operation but several requests in a row (*Get Attributes*,
   *Revoke* if the object is Active, *Destroy*), Rust's `client.retire(id,
   reason)` ([retiring an object](../shortcuts.md#retiring-an-object)).
-  `Client` and `Pool` have it:
+  `Client`, `Pool` and `AsyncPool` have it:
   `client.Retire(ctx, kmipkit.TextID(key), reason.Item())`, with
   `kmipkit.WithState(state)`, a `RetireOption`, for a state the program
-  knows.
+  knows. `AsyncPool.Retire` waits for the answer as the pool's other
+  methods do; the pool sends the requests one after the other on one of
+  its connections. There is no request to give to `Go` or to a `Batch`
+  ([where retire is](../shortcuts.md#where-retire-is)).
 
 So the rule is: a method where Rust's name is free in Go or where there is
 no single request to build; a `New…Request` constructor everywhere else.

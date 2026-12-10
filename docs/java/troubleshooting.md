@@ -7,8 +7,9 @@ seen and what to do.
 
 Every message shown here was printed when the case was reproduced, on
 Linux with Java 25 and OpenSSL 3.5, against the test server of this
-repository. The text of OpenSSL (between `error:0A...` and the last colon)
-and of the operating system (`os error 111`) changes with their versions;
+repository. The text of OpenSSL (from `error:` to its reason, as OpenSSL
+writes it, without the file and line of its source) and of the operating
+system (`os error 111`) changes with their versions;
 the rest is the library's or the JVM's. A test of the binding
 (`GuideTest`) reproduces the cases whose blocks are marked in this page's
 source, and fails if the library's hint (and, where nothing of the system is
@@ -211,7 +212,7 @@ wrong when a library and a jar do not agree is in
 
 <!-- error-hint: untrusted -->
 ```text
-error: TLS handshake failed: the handshake failed: error:0A000086:SSL routines:tls_post_process_server_certificate:certificate verify failed:../ssl/statem/statem_clnt.c:2124:: self-signed certificate in certificate chain
+error: TLS handshake failed: error:0A000086:SSL routines:tls_post_process_server_certificate:certificate verify failed: self-signed certificate in certificate chain
 hint: check `ClientOptions`: `ClientOptions.caFile` must be the authority that signed the server's certificate, `ClientOptions.serverName` the name in it if that is not the host, and `ClientOptions.certificateFile` and `ClientOptions.keyFile` the certificate the server expects from this client.
 ```
 
@@ -241,7 +242,7 @@ who the server is. It is for a test with throwaway certificates.
 
 <!-- error-hint: mismatch -->
 ```text
-error: TLS handshake failed: the handshake failed: error:0A000086:SSL routines:tls_post_process_server_certificate:certificate verify failed:../ssl/statem/statem_clnt.c:2124:: IP address mismatch
+error: TLS handshake failed: error:0A000086:SSL routines:tls_post_process_server_certificate:certificate verify failed: IP address mismatch
 hint: check `ClientOptions`: `ClientOptions.caFile` must be the authority that signed the server's certificate, `ClientOptions.serverName` the name in it if that is not the host, and `ClientOptions.certificateFile` and `ClientOptions.keyFile` the certificate the server expects from this client.
 ```
 
@@ -295,7 +296,7 @@ hint: check the files given to `ClientOptions`: PEM certificates and keys, or a 
 ```
 
 ```text
-error: invalid transport settings: invalid private key: error:1E08010C:DECODER routines:OSSL_DECODER_from_bio:unsupported:../crypto/encode_decode/decoder_lib.c:104:No supported data to decode. Input type: PEM
+error: invalid transport settings: invalid private key: error:1E08010C:DECODER routines:OSSL_DECODER_from_bio:unsupported:No supported data to decode. Input type: PEM
 hint: check the files given to `ClientOptions`: PEM certificates and keys, or a PKCS#12 archive with its password.
 ```
 

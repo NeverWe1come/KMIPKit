@@ -46,7 +46,7 @@ uint32_t kmipkit_go_on_query(void *user, const kmip_query_request *request, uint
                              kmip_query_response *response, kmip_refusal *refusal);
 
 #ifndef KMIP_NO_ASYNC
-/* kmip_async_send_with, kmip_async_send_raw and kmip_async_batch_send,
+/* kmip_async_send_with, kmip_async_send_raw, kmip_async_batch_send and kmip_async_retire,
  * answered to handle. */
 kmip_status kmipkit_go_async_send(const kmip_async_pool *pool, uint32_t operation,
                                   const void *request, const kmip_call *call, uintptr_t handle,
@@ -56,6 +56,9 @@ kmip_status kmipkit_go_async_send_raw(const kmip_async_pool *pool, uint32_t oper
                                       uintptr_t handle, kmip_error **error);
 kmip_status kmipkit_go_async_batch_send(const kmip_async_pool *pool, kmip_batch *batch,
                                         uintptr_t handle, kmip_error **error);
+kmip_status kmipkit_go_async_retire(const kmip_async_pool *pool, const char *unique_identifier,
+                                    const kmip_item *reason, uint32_t state, uintptr_t handle,
+                                    kmip_error **error);
 
 void kmipkit_go_completion(void *user, kmip_status status, const void *response,
                            const kmip_error *error);

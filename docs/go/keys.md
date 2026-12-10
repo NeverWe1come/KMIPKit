@@ -292,7 +292,7 @@ program's to `Wipe`, and the item's (`Item.Wipe`) too.
 ### Taking a key out: Get, wrapped or in the clear
 
 `Get` returns the object. In the clear, `ObjectKeyBytes` takes its bytes
-out, whatever format the server sent it in:
+out, in any format whose material is bytes (Raw, PKCS #8...):
 
 ```go
 func keyInTheClear(ctx context.Context, client *kmipkit.Client, id kmipkit.ID) (kmipkit.Secret, error) {

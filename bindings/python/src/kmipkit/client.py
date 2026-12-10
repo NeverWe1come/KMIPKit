@@ -926,14 +926,7 @@ class Client(Operations):
         and what was done stays done: an object revoked and not destroyed
         is Deactivated (or Compromised, as `reason` says).
         """
-        if not isinstance(unique_identifier, str):
-            given = type(unique_identifier).__name__
-            raise TypeError(f"unique_identifier is the str a server gave, not {given}")
-        if not isinstance(reason, Item):
-            raise TypeError(f"reason is an Item (a Revocation Reason), not {type(reason).__name__}")
-        known = 0 if state is None else number(state, c_uint32, "state")
-        if state is not None and known == 0:
-            raise ValueError("state is a State, not 0: None reads it from the server")
+        known = _retire_arguments(unique_identifier, reason, state)
         keep = _convert.Keep()
         c_response = DestroyResponse._C()
         c_response.size = sizeof(DestroyResponse._C)  # as its _INIT macro sets it
@@ -1041,6 +1034,20 @@ class Client(Operations):
             return _serve_with(
                 handler, lambda c, how, err: _lib().kmip_client_serve(handle, c, how, err)
             )
+
+
+def _retire_arguments(unique_identifier: object, reason: object, state: int | None) -> int:
+    """Checks the arguments of `retire` (`Client.retire`, `AsyncPool.retire`)
+    and gives the state as C takes it: 0 to read it from the server."""
+    if not isinstance(unique_identifier, str):
+        given = type(unique_identifier).__name__
+        raise TypeError(f"unique_identifier is the str a server gave, not {given}")
+    if not isinstance(reason, Item):
+        raise TypeError(f"reason is an Item (a Revocation Reason), not {type(reason).__name__}")
+    known = 0 if state is None else number(state, c_uint32, "state")
+    if state is not None and known == 0:
+        raise ValueError("state is a State, not 0: None reads it from the server")
+    return known
 
 
 # ---------------------------------------------------------------------------

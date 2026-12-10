@@ -153,6 +153,16 @@ fn the_server_certificate_must_be_trusted_and_match_the_name() {
     let connect = |host: &str, config: TlsConfig| TlsTransport::connect(host, port, &config);
     let handshake_failed =
         |result: Result<TlsTransport, _>| matches!(result, Err(transport::Error::Handshake(_)));
+    // OpenSSL's code and reason, and why the certificate was not accepted;
+    // not the file and line of OpenSSL's source the error was raised at.
+    let handshake_failed_with_reason = |result: &Result<TlsTransport, transport::Error>| {
+        let Err(transport::Error::Handshake(reason)) = result else {
+            return false;
+        };
+        reason.starts_with("error:")
+            && reason.contains(":certificate verify failed: ")
+            && !reason.contains(".c:")
+    };
 
     // An authority that did not sign the server's certificate; then the
     // system's authorities, which did not either.
@@ -170,7 +180,8 @@ fn the_server_certificate_must_be_trusted_and_match_the_name() {
     assert!(trusted.is_ok(), "any of the authorities given: {trusted:?}");
     // The server takes one connection at a time.
     drop(trusted);
-    assert!(handshake_failed(connect("localhost", only_other)));
+    let refused = connect("localhost", only_other);
+    assert!(handshake_failed_with_reason(&refused), "{refused:?}");
     let system = TlsConfig::new().identity_pem(
         certificates.client.certificate_pem(),
         certificates.client.key_pem(),

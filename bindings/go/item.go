@@ -640,8 +640,14 @@ func DecodeNaming(encoding Encoding, data []byte, naming *Naming) (*Item, error)
 // ObjectKeyBytes is the key (or secret) of an object as bytes: what is
 // inside the Key Material of a Symmetric Key, a Secret Data, a key in
 // PKCS #8... as long as it is not wrapped. object is the item of a response
-// (Object of Get), version the one of the client that got it. Fails if the
-// object has no such bytes.
+// (Object of Get), version the one of the client that got it.
+//
+// An object with no key in bytes is a StatusInvalidArgument error, whose
+// message says why and whose hint what to read instead: a wrapped key, a
+// key in a transparent format (a structure of fields), a credential; a
+// Certificate, a Certificate Request or an Opaque Object, whose bytes are
+// their Certificate Value, Certificate Request Value or Opaque Data Value
+// (object.Child(TagCertificateValue)).
 func ObjectKeyBytes(object *Item, version Version) (Secret, error) {
 	if object == nil {
 		return nil, argumentError("no object")

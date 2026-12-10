@@ -600,6 +600,18 @@ class ShortcutsTest {
             assertEquals(ResultReason.OPERATION_NOT_SUPPORTED,
                 assertInstanceOf(KmipException.class, failure.getCause()).resultReason());
 
+            // retire without waiting: an Active key is revoked, then destroyed;
+            // one already gone fails the future with the server's refusal.
+            Item reason = Structures.revocationReason(RevocationReasonCode.CESSATION_OF_OPERATION);
+            Id active = pool.createAesKey(128).send().join().uniqueIdentifier();
+            pool.activate(active).send().join();
+            CompletableFuture<DestroyResponse> retired = pool.retire(active, reason).send();
+            assertEquals(active.text(), retired.get(30, TimeUnit.SECONDS).uniqueIdentifier().text());
+            CompletionException gone = assertThrows(CompletionException.class,
+                () -> pool.retire(active, reason).state(State.DEACTIVATED).send().join());
+            assertTrue(KmipException.from(gone).isPresent(), gone::toString);
+            assertThrows(IllegalArgumentException.class, () -> pool.retire(Id.placeholder(1), reason));
+
             CreateCall<CompletableFuture<CreateResponse>> call = pool.createAesKey(256).name("checked");
             call.validate();
             assertTrue(call.preview().contains("checked"), call::preview);

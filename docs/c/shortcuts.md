@@ -136,6 +136,14 @@ kmip_response_free(&destroyed);
 kmip_item_free(reason);
 ```
 
+Through an asynchronous pool, `kmip_async_retire(pool, key, reason, 0,
+completion, user, &error)` returns once it has read its arguments (the
+reason can be freed then); the pool sends the requests one after the
+other on one of its connections, and calls `completion` with a `const
+kmip_destroy_response *` when *Destroy* is answered, or with the error of
+the first request that failed. There is no request of retire to add to a
+batch ([where retire is](../shortcuts.md#where-retire-is)).
+
 ## Batches
 
 Rust starts a batch from the client, `client.batch()`, and C does the

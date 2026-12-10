@@ -189,8 +189,8 @@ static CompletableFuture<DestroyResponse> makeAndDestroy(AsyncPool pool) {
 ```
 
 A request that fails gives a future that fails with the `KmipException`
-(`join()` wraps it in a `CompletionException`), as `pool.send(request)`
-does. `validate()` and `preview()` of a shortcut of the pool are those of
+(`join()` wraps it in a `CompletionException`, which
+`KmipException.from(failure)` unwraps), as `pool.send(request)` does. `validate()` and `preview()` of a shortcut of the pool are those of
 the pool ([concurrency](concurrency.md#without-blocking-the-asynchronous-pool)).
 
 ## In a batch
@@ -297,8 +297,12 @@ one request but a `RetireCall` that sends three, each in a message of its
 own (*Get Attributes* of the *State*, *Revoke* only if the object is
 Active, *Destroy*), and returns the *Destroy* response.
 `.state(State.DEACTIVATED)` gives the state the program knows and saves
-the first. It has no request to put in a batch or send without waiting
-([retiring an object](../shortcuts.md#retiring-an-object)).
+the first. An `AsyncPool` has it too: `pool.retire(id, reason).send()`
+returns at once with a `CompletableFuture<DestroyResponse>`, and the pool
+sends the requests one after the other on one of its connections
+(`RetireCall<T>` is typed by what `send()` returns, as the other shortcuts
+are). It has no request to put in a batch
+([where retire is](../shortcuts.md#where-retire-is)).
 
 ## Where they are tested
 

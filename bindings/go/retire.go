@@ -64,25 +64,12 @@ func WithState(state State) RetireOption {
 //
 // Rust: `client.retire(id, reason).send()`.
 func (c *Client) Retire(ctx context.Context, id ID, reason *Item, options ...RetireOption) (*DestroyResponse, error) {
-	if ctx != nil {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-	}
-	if id.Kind != IDText || id.Text == "" {
-		return nil, argumentError("Retire takes the identifier a server returned (TextID), not %v", id)
-	}
-	if reason == nil {
-		return nil, argumentError("Retire needs a reason: RevocationReason{...}.Item()")
-	}
-	var told retirement
-	for _, o := range options {
-		if o != nil {
-			o.applyRetire(&told)
-		}
+	told, err := retireArguments(ctx, id, reason, options)
+	if err != nil {
+		return nil, err
 	}
 	response := &DestroyResponse{}
-	err := c.with(func(client *C.kmip_client) error {
+	err = c.with(func(client *C.kmip_client) error {
 		a := newArena()
 		defer a.free()
 		text := a.cText(id.Text)
@@ -105,6 +92,29 @@ func (c *Client) Retire(ctx context.Context, id ID, reason *Item, options ...Ret
 		return nil, err
 	}
 	return response, nil
+}
+
+// retireArguments checks what Retire is given, before anything is sent,
+// and reads its options.
+func retireArguments(ctx context.Context, id ID, reason *Item, options []RetireOption) (retirement, error) {
+	var told retirement
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return told, err
+		}
+	}
+	if id.Kind != IDText || id.Text == "" {
+		return told, argumentError("Retire takes the identifier a server returned (TextID), not %v", id)
+	}
+	if reason == nil {
+		return told, argumentError("Retire needs a reason: RevocationReason{...}.Item()")
+	}
+	for _, o := range options {
+		if o != nil {
+			o.applyRetire(&told)
+		}
+	}
+	return told, nil
 }
 
 // Retire takes a connection, retires the object on it as Client.Retire

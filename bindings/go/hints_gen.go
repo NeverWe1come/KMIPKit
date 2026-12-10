@@ -1448,6 +1448,7 @@ var goNamesTable = [...][2]string{
 	{"kmip_async_register", "AsyncPool.Register"},
 	{"kmip_async_request_preview", "AsyncPool.PreviewRequest"},
 	{"kmip_async_request_validate", "AsyncPool.ValidateRequest"},
+	{"kmip_async_retire", "AsyncPool.Retire"},
 	{"kmip_async_revoke", "AsyncPool.Revoke"},
 	{"kmip_async_rng_retrieve", "AsyncPool.RNGRetrieve"},
 	{"kmip_async_rng_seed", "AsyncPool.RNGSeed"},

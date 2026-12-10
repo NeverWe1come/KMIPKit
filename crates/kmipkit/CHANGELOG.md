@@ -237,6 +237,18 @@ The first release, not yet made. What it has:
   `certificate.rs` sends Cosmian's subject structure when it names Cosmian
   KMS. `KMIP_VENDOR` is gone. `common::retire` and `key_lifecycle.rs` use
   `client.retire`.
+- The text of an OpenSSL error (a TLS handshake, a read or a write on a
+  TLS connection, a certificate, key or PKCS#12 archive that cannot be
+  used) leaves out the file and line of OpenSSL's source each error was
+  raised at (`../ssl/statem/statem_clnt.c:2124`): each error is written as
+  OpenSSL's `ERR_error_string` writes it, with the data it carries. A failed
+  handshake reads `TLS handshake failed: error:0A000086:...:certificate
+  verify failed: self-signed certificate in certificate chain`, without the
+  `the handshake failed: ` the `openssl` crate adds; the asynchronous
+  transport adds why the certificate was not accepted too, as the
+  synchronous one does. The `io::Error` inside `transport::Error::Io` of a
+  failed read or write on a TLS connection holds that text, no longer the
+  `openssl::ssl::Error` (its kind is the same).
 
 ### Fixed
 

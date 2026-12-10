@@ -1408,6 +1408,7 @@ kmip_async_recover	AsyncPool.recover
 kmip_async_register	AsyncPool.register
 kmip_async_request_preview	AsyncPool.previewRequest
 kmip_async_request_validate	AsyncPool.validateRequest
+kmip_async_retire	AsyncPool.retire
 kmip_async_revoke	AsyncPool.revoke
 kmip_async_rng_retrieve	AsyncPool.rngRetrieve
 kmip_async_rng_seed	AsyncPool.rngSeed
@@ -1727,6 +1728,7 @@ kmip_hash	Client.hash
 kmip_hash_request	HashRequest
 kmip_hash_response	HashResponse
 kmip_id	Id
+kmip_id.kind	Id.kind()
 kmip_id.number	Id.number()
 kmip_id.text	Id.text()
 kmip_import	Client.import_

@@ -1,11 +1,10 @@
 package io.github.kmipkit;
 
-import java.lang.foreign.MemorySegment;
 import java.util.Objects;
 
 /**
  * An object being retired: what {@link Client#retire(String, Item)} returns
- * (a client of a {@link Pool} too).
+ * (a client of a {@link Pool} too), and {@link AsyncPool#retire(String, Item)}.
  * Rust: {@code kmipkit::client::Retire}.
  *
  * <p>Retiring is a convenience of this library over standard operations, not
@@ -27,25 +26,41 @@ import java.util.Objects;
  * <p>An object whose state the server does not give is destroyed without
  * revoking it. The first request that fails ends the call with its error, and
  * what was done stays done: an object revoked and not destroyed is
- * Deactivated (or Compromised, as the reason says).
+ * Deactivated (or Compromised, as the reason says). Since it is several
+ * messages, it has no request of its own and cannot be added to a batch.
  *
  * <pre>{@code
  * Item reason = Structures.revocationReason(RevocationReasonCode.CESSATION_OF_OPERATION);
  * client.retire(key, reason).send();
  * // A program that knows the state saves the Get Attributes.
  * client.retire(other, reason).state(State.ACTIVE).send();
+ * // Without waiting: the requests are sent one after the other on a
+ * // connection of the pool, and the future completes with the last answer.
+ * CompletableFuture<DestroyResponse> retired = pool.retire(key, reason).send();
  * }</pre>
  *
- * <p>It does nothing until it is sent. Over C: {@code kmip_retire}.
+ * <p>It does nothing until it is sent. Over C: {@code kmip_retire},
+ * {@code kmip_async_retire}.
+ *
+ * @param <T> what {@link #send()} returns: the response from a
+ *     {@link Client} ({@code RetireCall<DestroyResponse>}), a
+ *     {@link java.util.concurrent.CompletableFuture} of it from an
+ *     {@link AsyncPool} ({@code RetireCall<CompletableFuture<DestroyResponse>>})
  */
-public final class RetireCall {
-    private final Client client;
+public final class RetireCall<T> {
+    /** What sends it: the {@link Client} or the {@link AsyncPool} that started it. */
+    @FunctionalInterface
+    interface Sender<T> {
+        T send(String id, Item reason, int state);
+    }
+
+    private final Sender<T> sender;
     private final String id;
     private final Item reason;
     private int state;
 
-    RetireCall(Client client, String id, Item reason) {
-        this.client = client;
+    RetireCall(Sender<T> sender, String id, Item reason) {
+        this.sender = Objects.requireNonNull(sender, "sender");
         this.id = Objects.requireNonNull(id, "id");
         this.reason = Objects.requireNonNull(reason, "reason");
     }
@@ -59,37 +74,24 @@ public final class RetireCall {
      *     from the server, as when this is not called
      * @return this call
      */
-    public RetireCall state(int state) {
+    public RetireCall<T> state(int state) {
         this.state = state;
         return this;
     }
 
     /**
-     * Sends the requests (above) and returns the response to <em>Destroy</em>.
-     * Rust: {@code .send()}.
+     * Sends the requests (above) and returns the response to <em>Destroy</em>:
+     * from a {@link Client}, once it arrives; from an {@link AsyncPool}, at
+     * once, as a future that completes with it. Rust: {@code .send()}.
      *
-     * @return the response to <em>Destroy</em>
+     * @return the response to <em>Destroy</em>, or its future
      * @throws KmipException if one of the requests could not be sent, or the
      *     server refused it; or ({@link ErrorKind#INVALID_ARGUMENT}, nothing
-     *     sent) if the reason is not a <em>Revocation Reason</em>
+     *     sent) if the reason is not a <em>Revocation Reason</em>. From an
+     *     {@link AsyncPool}, the future fails with it instead.
      */
-    public DestroyResponse send() {
-        DestroyRequest destroy = new DestroyRequest();
-        return client.with(() -> {
-            try (Marshal marshal = new Marshal()) {
-                MemorySegment response = marshal.sized(destroy.responseLayout());
-                MemorySegment error = marshal.pointer();
-                int status = Native.kmip_retire(client.pointer(), marshal.cText(id, "id"),
-                    marshal.cItem(reason), state, response, error);
-                try {
-                    KmipException.check(status, error);
-                    return destroy.read(response);
-                } finally {
-                    // Accepts a structure the call did not fill.
-                    Native.kmip_response_free(response);
-                }
-            }
-        });
+    public T send() {
+        return sender.send(id, reason, state);
     }
 
     @Override

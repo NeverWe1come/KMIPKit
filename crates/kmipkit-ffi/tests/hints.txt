@@ -4,6 +4,7 @@
 # which translate every line into the names of their language.
 Cosmian KMS reads the subject of a new certificate only from a structure of its own, not from KMIP's Certificate Subject attributes: build it with `kmip_item_cosmian_certificate_attributes` and give it to the call as an attribute (`kmip_attributes_add_item`).
 Cosmian KMS reads the subject of a new certificate only from a structure of its own, not from KMIP's Certificate Subject attributes: build it with `kmip_item_cosmian_certificate_attributes` and give it to the call as an attribute (`kmip_attributes_add_item`). Its profile (`profile_product` and `profile_version` of `kmip_options`) is `"Cosmian KMS"` and `"5.30.0"`: over JSON and XML it writes that structure as the server reads it.
+ask Get for a Key Format Type whose Key Material is bytes (Raw for a symmetric key or a secret, PKCS#8 for a private key, X.509 or PKCS#1 for a public key), or read the fields of the Key Material item.
 ask for less at a time (for `kmip_locate`, `maximum_items` and `offset_items`).
 ask for the result later with `kmip_poll` and the value in this error.
 check `kmip_options`: `ca_file` must be the authority that signed the server's certificate, `server_name` the name in it if that is not the host, and `certificate_file` and `key_file` the certificate the server expects from this client.
@@ -18,6 +19,9 @@ no object has that identifier for this client: `kmip_locate` finds objects by na
 nothing listens there: check the host and the port (5696 is KMIP over TLS; HTTPS usually has another).
 nothing was sent: the message cannot be written in the connection's encoding (XML cannot hold control characters but tab, line feed and carriage return). TTLV holds every message (`kmip_options.encoding`).
 nothing was sent: the request is not one KMIP allows in the version the connection speaks (`kmip_client_version`).
+read the Certificate Request Value item inside the object.
+read the Certificate Value item inside the object.
+read the Opaque Data Value item inside the object.
 the answer is not TTLV that can be read, and the server may have done what was asked. Check that the port is the server's KMIP port and that it speaks the encoding the connection writes (`kmip_options.encoding`); if the server is a product with extensions of its own, see `kmip_options.vendors`. To see the bytes it sent, `keep_unread_answer` in `kmip_options` or `kmip_call` keeps their start in the error (`kmip_error_unread_answer`): only while diagnosing, since it can hold secrets.
 the client was told the product and version of the server (`kmip_options.vendors`); if the server is newer, say so there.
 the connection speaks the KMIP version `kmip_client_version` says, agreed with the server when connecting; what the request uses belongs to another.
@@ -41,3 +45,4 @@ the server may not read the names KMIP gives to enumeration values: `enumeration
 the server sent something KMIP does not define, and it may have done what was asked. A trace (`kmip_options.trace`) shows the message; if the server is a product with extensions of its own, see `kmip_options.vendors`. If the server is a product this library has a profile for, its profile (`profile_product` and `profile_version` of `kmip_options`) sets this and everything else it needs: `"Cosmian KMS"` and `"5.30.0"`.
 the server sent something that is not KMIP in this encoding, and it may have done what was asked; the error says where in the answer, and what was found. A server may write names KMIP does not define: if it is a product this library has a profile for, its profile (`profile_product` and `profile_version` of `kmip_options`) reads its names and sets the rest it needs: `"Cosmian KMS"` and `"5.30.0"`. It may also answer in a KMIP version other than the one asked (`kmip_options.versions`), or not offer this encoding (`kmip_options.encoding`). To see what it answers, `keep_unread_answer` in `kmip_options` or `kmip_call` keeps the start of the answer in the error (`kmip_error_unread_answer`): only while diagnosing, since it can hold secrets. Or `kmip_send_raw` on a connection in TTLV, which has no names, gives the payload unread; in JSON or XML it cannot read this answer either.
 this library speaks KMIP 2.0, 2.1 and 3.0, or those of them the client was limited to (`kmip_options.versions`); the server offers none of them.
+unwrap it with the key that wrapped it, or ask Get for it without a Key Wrapping Specification if the server lets the key leave in the clear.

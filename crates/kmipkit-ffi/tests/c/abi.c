@@ -376,6 +376,22 @@ static void test_key_lifecycle(void)
     kmip_buffer_free(&key);
     kmip_response_free(&got);
 
+    /* A certificate holds no key: the error says what to read instead. */
+    static const uint8_t der[] = {0x30, 0x00};
+    kmip_item *certificate = kmip_item_structure(KMIP_TAG_CERTIFICATE);
+    kmip_item_add(certificate,
+                  kmip_item_enumeration(KMIP_TAG_CERTIFICATE_TYPE, KMIP_CERTIFICATE_TYPE_X_509));
+    kmip_item_add(certificate, kmip_item_bytes(KMIP_TAG_CERTIFICATE_VALUE, der, sizeof der));
+    kmip_error *no_key = NULL;
+    CHECK(kmip_object_key_bytes(certificate, KMIP_VERSION_2_1, &key, &no_key) ==
+          KMIP_STATUS_INVALID_ARGUMENT);
+    CHECK(key.data == NULL && key.len == 0);
+    CHECK(no_key != NULL && strstr(kmip_error_message(no_key), "Certificate") != NULL);
+    CHECK(kmip_error_hint(no_key) != NULL &&
+          strstr(kmip_error_hint(no_key), "Certificate Value") != NULL);
+    kmip_error_free(no_key);
+    kmip_item_free(certificate);
+
     /* A request the caller got wrong never leaves: nothing was sent. */
     kmip_get_request empty = KMIP_GET_REQUEST_INIT;
     empty.unique_identifier.kind = 77;
@@ -1558,6 +1574,7 @@ struct async_state {
     int refused;
     int batches;
     int raw;
+    int retired;
     char raw_created[128];
 };
 
@@ -1629,6 +1646,19 @@ static void on_created(void *user, kmip_status status, const void *response,
     kmip_destroy_request destroy = KMIP_DESTROY_REQUEST_INIT;
     destroy.unique_identifier = created->unique_identifier;
     OK(kmip_async_destroy(state->pool, &destroy, on_destroyed, state, &error));
+}
+
+static void on_retired(void *user, kmip_status status, const void *response,
+                       const kmip_error *error)
+{
+    struct async_state *state = user;
+    const kmip_destroy_response *destroyed = response;
+    CHECK(status == KMIP_STATUS_OK && error == NULL);
+    CHECK(destroyed != NULL && destroyed->size == sizeof(kmip_destroy_response));
+    CHECK(destroyed != NULL && destroyed->unique_identifier.text != NULL);
+    pthread_mutex_lock(&state->lock);
+    state->retired++;
+    pthread_mutex_unlock(&state->lock);
 }
 
 static void on_refused(void *user, kmip_status status, const void *response,
@@ -1731,6 +1761,23 @@ static void test_async(void)
                               &raw_error) == KMIP_STATUS_INVALID_ARGUMENT);
     kmip_error_free(raw_error);
 
+    /* Retiring without waiting: a Pre-Active key is destroyed; one that
+     * does not exist is the server's refusal; no reason, nothing sent. */
+    char *retire_id = direct != NULL ? create_key(direct, "abi-async-retire") : NULL;
+    kmip_item *reason =
+        kmip_item_revocation_reason(KMIP_REVOCATION_REASON_CODE_CESSATION_OF_OPERATION, NULL);
+    if (retire_id != NULL) {
+        OK(kmip_async_retire(pool, retire_id, reason, 0, on_retired, &state, &error));
+    }
+    OK(kmip_async_retire(pool, "no-such-object", reason, KMIP_STATE_DEACTIVATED, on_refused,
+                         &state, &error));
+    kmip_error *retire_error = NULL;
+    CHECK(kmip_async_retire(pool, "no-such-object", NULL, 0, on_refused, &state,
+                            &retire_error) == KMIP_STATUS_INVALID_ARGUMENT);
+    kmip_error_free(retire_error);
+    /* The reason was read: it can go before the answers arrive. */
+    kmip_item_free(reason);
+
     /* A request the library cannot read fails here, and no function is called. */
     kmip_get_request wrong = KMIP_GET_REQUEST_INIT;
     wrong.unique_identifier.kind = 77;
@@ -1754,7 +1801,9 @@ static void test_async(void)
     /* Freeing the pool waits for everything in flight. */
     kmip_async_pool_free(pool);
     CHECK(state.created == ASYNC_KEYS && state.destroyed == ASYNC_KEYS);
-    CHECK(state.refused == 2 && state.batches == 1);
+    CHECK(state.refused == 3 && state.batches == 1);
+    CHECK(state.retired == (retire_id != NULL ? 1 : 0));
+    free(retire_id);
     CHECK(state.raw == (raw_id != NULL ? 3 : 1));
     if (direct != NULL) {
         CHECK(state.raw_created[0] != 0);

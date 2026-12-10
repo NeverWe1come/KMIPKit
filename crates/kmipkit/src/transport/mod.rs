@@ -228,7 +228,9 @@ impl From<io::Error> for Error {
     fn from(error: io::Error) -> Error {
         // One kind for a connection the other end closed, whatever the
         // version of OpenSSL calls it.
-        if tls::closed_without_notice(&error) {
+        let closed = tls::closed_without_notice(&error);
+        let error = tls::without_source_lines(error);
+        if closed {
             return Error::Io(io::Error::new(io::ErrorKind::UnexpectedEof, error));
         }
         Error::Io(error)

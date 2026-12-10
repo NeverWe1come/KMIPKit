@@ -34,10 +34,11 @@ use openssl::error::ErrorStack;
 use openssl::pkcs12::Pkcs12;
 use openssl::pkey::{PKey, Private};
 use openssl::ssl::{
-    SslConnector, SslContextBuilder, SslMethod, SslStream, SslVerifyMode, SslVersion,
+    HandshakeError, SslConnector, SslContextBuilder, SslMethod, SslStream, SslVerifyMode,
+    SslVersion,
 };
-use openssl::x509::X509;
 use openssl::x509::store::{X509Store, X509StoreBuilder};
+use openssl::x509::{X509, X509VerifyResult};
 use zeroize::Zeroizing;
 
 use super::{Encoding, Error, Received, Responder, Transport};
@@ -324,12 +325,12 @@ impl TlsConfig {
         tcp.set_nodelay(true)?;
         let mut settings = connector
             .configure()
-            .map_err(|e| Error::Configuration(e.to_string()))?;
+            .map_err(|e| Error::Configuration(OpenSslErrors(&e).to_string()))?;
         settings.set_verify_hostname(self.verify);
         let name = self.server_name.as_deref().unwrap_or(host);
         settings
             .connect(name, Socket(tcp))
-            .map_err(|e| Error::Handshake(e.to_string()))
+            .map_err(|e| Error::Handshake(handshake_failure(&e)))
     }
 
     /// The TLS session of a connection to `host` that is not open yet, with
@@ -340,12 +341,12 @@ impl TlsConfig {
         let mut settings = self
             .connector()?
             .configure()
-            .map_err(|e| Error::Configuration(e.to_string()))?;
+            .map_err(|e| Error::Configuration(OpenSslErrors(&e).to_string()))?;
         settings.set_verify_hostname(self.verify);
         let name = self.server_name.as_deref().unwrap_or(host);
         settings
             .into_ssl(name)
-            .map_err(|e| Error::Configuration(e.to_string()))
+            .map_err(|e| Error::Configuration(OpenSslErrors(&e).to_string()))
     }
 
     /// How long an operation on the connection may take.
@@ -394,7 +395,95 @@ impl TlsConfig {
 /// Maps an OpenSSL error to a configuration error that says what was being
 /// set.
 fn invalid(what: &str) -> impl Fn(ErrorStack) -> Error + '_ {
-    move |error| Error::Configuration(format!("{what}: {error}"))
+    move |error| Error::Configuration(format!("{what}: {}", OpenSslErrors(&error)))
+}
+
+/// OpenSSL's errors as its own `ERR_error_string` writes each
+/// (`error:0A000086:SSL routines:tls_post_process_server_certificate:certificate verify failed`),
+/// followed by what some of them carry besides (`:SSL alert number 116`),
+/// and separated by `, `. Unlike the `Display` of the `openssl` crate, it
+/// leaves out the file and line of OpenSSL's source each was raised at
+/// (`../ssl/statem/statem_clnt.c:2124`), which tell whoever reads the
+/// message nothing: the code and the reason are what say what happened.
+pub(super) struct OpenSslErrors<'a>(pub(super) &'a ErrorStack);
+
+impl fmt::Display for OpenSslErrors<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let errors = self.0.errors();
+        if errors.is_empty() {
+            return f.write_str("OpenSSL error");
+        }
+        for (index, error) in errors.iter().enumerate() {
+            if index > 0 {
+                f.write_str(", ")?;
+            }
+            write!(f, "error:{:08X}:", error.code())?;
+            match error.library() {
+                Some(library) => f.write_str(library)?,
+                None => write!(f, "lib({})", error.library_code())?,
+            }
+            // OpenSSL 3 no longer names the function: empty, as OpenSSL
+            // writes it then.
+            write!(f, ":{}:", error.function().unwrap_or(""))?;
+            match error.reason() {
+                Some(reason) => f.write_str(reason)?,
+                None => write!(f, "reason({})", error.reason_code())?,
+            }
+            if let Some(data) = error.data().filter(|data| !data.is_empty()) {
+                write!(f, ":{data}")?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// What went wrong on a TLS connection (in the handshake, a read, a
+/// write), with OpenSSL's errors as [`OpenSslErrors`] writes them.
+pub(super) fn tls_failure(error: &openssl::ssl::Error) -> String {
+    match error.ssl_error() {
+        Some(stack) => OpenSslErrors(stack).to_string(),
+        None => error.to_string(),
+    }
+}
+
+/// Why a handshake failed: OpenSSL's errors and, if the certificate of the
+/// other end was not accepted, why (`self-signed certificate in certificate
+/// chain`).
+pub(super) fn handshake_failure<S>(error: &HandshakeError<S>) -> String {
+    match error {
+        HandshakeError::SetupFailure(stack) => OpenSslErrors(stack).to_string(),
+        HandshakeError::Failure(stream) | HandshakeError::WouldBlock(stream) => {
+            with_verification(tls_failure(stream.error()), stream.ssl().verify_result())
+        }
+    }
+}
+
+/// `failure`, followed by why the certificate of the other end was not
+/// accepted, if it was not.
+pub(super) fn with_verification(failure: String, verification: X509VerifyResult) -> String {
+    if verification == X509VerifyResult::OK {
+        failure
+    } else {
+        format!("{failure}: {}", verification.error_string())
+    }
+}
+
+/// An error of a TLS connection as text without where in OpenSSL's source
+/// it was raised ([`OpenSslErrors`]), of the same kind; any other error as
+/// it is.
+pub(super) fn without_source_lines(error: io::Error) -> io::Error {
+    let text = match error.get_ref() {
+        Some(inner) => match inner.downcast_ref::<openssl::ssl::Error>() {
+            Some(tls) if tls.ssl_error().is_some() => tls_failure(tls),
+            Some(_) => return error,
+            None => match inner.downcast_ref::<ErrorStack>() {
+                Some(stack) => OpenSslErrors(stack).to_string(),
+                None => return error,
+            },
+        },
+        None => return error,
+    };
+    io::Error::new(error.kind(), text)
 }
 
 /// A certificate store with the authorities of these PEMs and no others.
@@ -504,9 +593,9 @@ fn private_key(pem: &[u8], passphrase: Option<&str>) -> Result<PKey<Private>, Er
     });
     read.map_err(|error| {
         if encrypted {
-            Error::Configuration(format!("{KEY_NOT_DECRYPTED}: {error}"))
+            Error::Configuration(format!("{KEY_NOT_DECRYPTED}: {}", OpenSslErrors(&error)))
         } else {
-            Error::Configuration(format!("invalid private key: {error}"))
+            Error::Configuration(format!("invalid private key: {}", OpenSslErrors(&error)))
         }
     })
 }
@@ -518,7 +607,7 @@ fn set_identity(
     chain: Vec<X509>,
     key: &PKey<Private>,
 ) -> Result<(), Error> {
-    let invalid = |e: ErrorStack| Error::Configuration(format!("invalid identity: {e}"));
+    let invalid = |e: ErrorStack| invalid("invalid identity")(e);
     let mut chain = chain.into_iter();
     let certificate = chain
         .next()

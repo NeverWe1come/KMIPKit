@@ -129,6 +129,10 @@ The first release, not yet made. ABI 1. What it has:
 - `kmip_retire(client, id, reason, state, &response, &error)`: Rust's
   `client.retire`, *Get Attributes* of the *State* (unless `state` gives
   it), *Revoke* only if Active, then *Destroy*.
+- `kmip_async_retire(pool, id, reason, state, completion, user, &error)`:
+  `kmip_retire` through an asynchronous pool, without waiting; the
+  completion receives a `const kmip_destroy_response *`. Only a function is
+  added: `KMIP_ABI_VERSION` stays 1.
 - `kmip_options.connect_retry`, a `kmip_retry`: how `kmip_connect` (and a
   pool opening a connection) tries again to open the first connection.
   Null, the default: one attempt. Appended at the end of `kmip_options`, so
@@ -212,6 +216,16 @@ The first release, not yet made. ABI 1. What it has:
   `common_retire` and `key_lifecycle.c` use `kmip_retire`; `batch.c` and
   `async_pool.c` build the key with `kmip_create_request_set_aes_key` and
   `kmip_attributes_add_usage`.
+- `kmip_object_key_bytes` on an object with no key in bytes says which it
+  is and what to read instead: its message names a Certificate, a
+  Certificate Request or an Opaque Object (whose bytes are their
+  *Certificate Value*, *Certificate Request Value* or *Opaque Data Value*,
+  the hint says), a wrapped key, a key in a transparent format or a
+  credential, and its hint says what to do; it was one message for all,
+  with no hint. Still `KMIP_STATUS_INVALID_ARGUMENT`, and `out` untouched.
+- The messages of OpenSSL's errors leave out the file and line of
+  OpenSSL's source (`../ssl/statem/statem_clnt.c:2124`), in every language
+  (the Rust library's change; [its changelog](../kmipkit/CHANGELOG.md)).
 
 ### Fixed
 

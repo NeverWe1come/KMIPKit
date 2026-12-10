@@ -106,3 +106,12 @@ one request and builds no request of its own, so it is a method in every
 binding, Go included, and in C one function, `kmip_retire`. Go's rule is
 then: a method where Rust's name is free in Go or where there is no single
 request to build; a `New…Request` constructor everywhere else.
+
+The same day, retire was given the reach of the other shortcuts: every
+asynchronous pool has it (Java's `AsyncPool.retire`, Python's
+`AsyncPool.retire`, Go's `AsyncPool.Retire`, C's `kmip_async_retire`;
+Rust's `aio::Pool` lends `aio::Client`s, which had it). The one place it
+is not is a batch: a batch is one message, and retire is up to three, each
+depending on the answer to the one before, so it has no request to add.
+Java's `RetireCall` became `RetireCall<T>`, typed by what `send()`
+returns, as the other shortcuts are.

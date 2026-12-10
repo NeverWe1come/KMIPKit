@@ -56,6 +56,9 @@ struct Unread {
 pub(crate) enum Failure {
     /// The caller's mistake.
     Argument(String),
+    /// The caller's mistake, with what to do instead: its message and its
+    /// hint, in the words of KMIP, which every language shares.
+    Hinted(String, String),
     /// The library's answer.
     Library(Error),
 }
@@ -65,10 +68,19 @@ impl Failure {
         Failure::Argument(message.into())
     }
 
+    /// A mistake of the caller with a hint: what to do instead.
+    pub(crate) fn argument_with_hint(
+        message: impl Into<String>,
+        hint: impl Into<String>,
+    ) -> Failure {
+        Failure::Hinted(message.into(), hint.into())
+    }
+
     /// Names the field of the C structure the failure is about.
     pub(crate) fn at(self, field: &str) -> Failure {
         match self {
             Failure::Argument(message) => Failure::Argument(format!("{field}: {message}")),
+            Failure::Hinted(message, hint) => Failure::Hinted(format!("{field}: {message}"), hint),
             library => library,
         }
     }
@@ -76,6 +88,11 @@ impl Failure {
     fn into_error(self) -> kmip_error {
         match self {
             Failure::Argument(message) => kmip_error::plain(KMIP_STATUS_INVALID_ARGUMENT, &message),
+            Failure::Hinted(message, hint) => {
+                let mut details = kmip_error::plain(KMIP_STATUS_INVALID_ARGUMENT, &message);
+                details.hint = Some(memory::c_string(&hint));
+                details
+            }
             Failure::Library(error) => kmip_error::of(&error),
         }
     }
@@ -607,8 +624,14 @@ mod tests {
     #[test]
     fn hints_name_what_the_header_has() {
         let mut hints = std::collections::BTreeSet::new();
-        for failure in every_hint() {
-            let Some(hint) = kmip_error::of(&failure).hint else {
+        let errors = every_hint().iter().map(kmip_error::of).collect::<Vec<_>>();
+        let errors = errors.into_iter().chain(
+            crate::item::every_key_bytes_failure()
+                .into_iter()
+                .map(Failure::into_error),
+        );
+        for details in errors {
+            let Some(hint) = details.hint else {
                 continue;
             };
             let hint = hint.to_string_lossy().into_owned();

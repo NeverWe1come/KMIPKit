@@ -160,7 +160,7 @@ def test_items_are_built_and_read() -> None:
     assert Item.integer(Tag.TAG_LENGTH, 0) and Item.structure(Tag.CRYPTOGRAPHIC_PARAMETERS)
     assert parameters.find(Tag.TAG_LENGTH) == Item.integer(Tag.TAG_LENGTH, 16)
     assert "TagLength: 16" in parameters.describe()
-    assert "16" not in repr(parameters)
+    assert repr(parameters) == "<Item CryptographicParameters={BlockCipherMode=GCM, TagLength=16}>"
 
     # A child is a copy: changing it does not change its parent, and it
     # outlives it.
@@ -448,3 +448,35 @@ def test_attributes_print_their_values() -> None:
         "CryptographicUsageMask=Encrypt|Decrypt, CryptographicLength=256, Password=(hidden)>"
     ), shown
     assert repr(Attributes()) == "<Attributes>"
+
+
+def test_an_item_prints_its_value() -> None:
+    """`repr` of an item shows its value as `Attributes` shows each of its
+    own: names for enumerations and masks, never a key or a password."""
+    assert repr(Item.enumeration(Tag.STATE, State.PRE_ACTIVE)) == "<Item State=PreActive>"
+    assert repr(Item.enumeration(Tag.STATE, 0x80000001)) == "<Item State=0x80000001>"
+    usage = CryptographicUsageMask.ENCRYPT | CryptographicUsageMask.DECRYPT
+    assert (
+        repr(Item.integer(Tag.CRYPTOGRAPHIC_USAGE_MASK, usage))
+        == "<Item CryptographicUsageMask=Encrypt|Decrypt>"
+    )
+    assert repr(Item.text(Tag.UNIQUE_IDENTIFIER, "k-1")) == "<Item UniqueIdentifier='k-1'>"
+    assert repr(Item.text(Tag.PASSWORD, "hunter2")) == "<Item Password=(hidden)>"
+    key = Item.bytes(Tag.KEY_MATERIAL, b"top secret")
+    assert repr(key) == "<Item KeyMaterial=(10 bytes, hidden)>"
+    assert repr(Item.structure(Tag.CRYPTOGRAPHIC_PARAMETERS)) == "<Item CryptographicParameters={}>"
+
+
+def test_a_certificate_has_no_key_bytes_and_the_error_says_what_to_read() -> None:
+    certificate = Item.structure(
+        Tag.CERTIFICATE,
+        Item.enumeration(Tag.CERTIFICATE_TYPE, constants.CertificateType.X_509),
+        Item.bytes(Tag.CERTIFICATE_VALUE, b"\x30\x00"),
+    )
+    with pytest.raises(kmipkit.KmipError) as raised:
+        certificate.key_bytes(constants.Version.V2_1)
+    assert raised.value.kind == constants.Status.INVALID_ARGUMENT
+    assert "Certificate" in str(raised.value)
+    assert raised.value.hint is not None and "Certificate Value" in raised.value.hint
+    value = certificate.child(Tag.CERTIFICATE_VALUE)
+    assert value is not None and value.get_bytes() == b"\x30\x00"

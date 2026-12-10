@@ -249,6 +249,81 @@ public final class AsyncPool implements AsyncOperations, AsyncShortcuts, AutoClo
         return future;
     }
 
+    /**
+     * Revokes the object {@code id} if it is Active, then destroys it, without
+     * waiting: {@link Client#retire(String, Item)} through a connection of the
+     * pool. A convenience of this library over standard operations, not an
+     * operation of KMIP: {@link RetireCall} says which requests it sends, one
+     * after the other on one connection. {@code send()} returns at once, and
+     * its future completes with the response to <em>Destroy</em>, or fails
+     * with the {@link KmipException} of the first request that failed.
+     * Rust: {@code client.retire(id, reason)} on a client of
+     * {@code kmipkit::aio::Pool}.
+     *
+     * <pre>{@code
+     * pool.retire(key, Structures.revocationReason(RevocationReasonCode.CESSATION_OF_OPERATION))
+     *     .send()
+     *     .join();
+     * }</pre>
+     *
+     * @param id the object, as the server named it
+     * @param reason a <em>Revocation Reason</em> ({@link Structures#revocationReason(int)})
+     * @return the call, sent by {@link RetireCall#send()}
+     */
+    public RetireCall<CompletableFuture<DestroyResponse>> retire(String id, Item reason) {
+        return new RetireCall<>(this::sendRetire, id, reason);
+    }
+
+    /**
+     * {@link #retire(String, Item)} with an {@link Id}, which must be the text
+     * a server returned.
+     *
+     * @param id the object
+     * @param reason a <em>Revocation Reason</em>
+     * @return the call
+     * @throws IllegalArgumentException if {@code id} is not a text
+     */
+    public RetireCall<CompletableFuture<DestroyResponse>> retire(Id id, Item reason) {
+        return retire(Id.serverText(id, "retire"), reason);
+    }
+
+    /** What {@link RetireCall#send()} does on this pool. */
+    private CompletableFuture<DestroyResponse> sendRetire(String id, Item reason, int state) {
+        DestroyRequest destroy = new DestroyRequest();
+        CompletableFuture<DestroyResponse> future = new CompletableFuture<>();
+        MemorySegment user = Upcalls.register((Upcalls.Completion) (status, response, error) -> {
+            // The response lives only during this call: read now, deliver later.
+            DestroyResponse value = null;
+            Throwable failure = null;
+            try {
+                if (status == 0) {
+                    value = destroy.read(response.reinterpret(destroy.responseLayout().byteSize()));
+                } else {
+                    failure = KmipException.lent(status, error);
+                }
+            } catch (Throwable unread) {
+                failure = unread;
+            }
+            deliver(future, value, failure);
+        });
+        try {
+            shared(pool -> {
+                try (Marshal marshal = new Marshal()) {
+                    MemorySegment error = marshal.pointer();
+                    int status = Native.kmip_async_retire(pool, marshal.cText(id, "id"), marshal.cItem(reason),
+                        state, Upcalls.Completions.FUNCTION, user, error);
+                    // If the call itself fails, the function is never called.
+                    KmipException.check(status, error);
+                }
+                return null;
+            });
+        } catch (RuntimeException failure) {
+            Upcalls.unregister(user);
+            future.completeExceptionally(failure);
+        }
+        return future;
+    }
+
     CompletableFuture<BatchResults> sendBatch(MemorySegment batch, List<Receipt<?>> receipts) {
         CompletableFuture<BatchResults> future = new CompletableFuture<>();
         MemorySegment user = Upcalls.register((Upcalls.Completion) (status, results, error) -> {

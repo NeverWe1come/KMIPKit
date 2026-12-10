@@ -188,7 +188,8 @@ Java programs expect:
 | `UnsatisfiedLinkError` | The native library cannot be used: it was not found, is not a file, cannot be loaded as a library, has another ABI than the jar ([troubleshooting](troubleshooting.md#the-library-has-another-abi)), or native access is denied ([troubleshooting](troubleshooting.md#unsatisfiedlinkerror-the-library-is-not-found)). Every use of the binding in that JVM throws the same, with the file and the reason. |
 
 From an `AsyncPool`, a `KmipException` arrives as the cause of a
-`CompletionException` (`join()`) or an `ExecutionException` (`get()`)
+`CompletionException` (`join()`) or an `ExecutionException` (`get()`);
+`KmipException.from(failure)` unwraps it
 ([futures](concurrency.md#without-blocking-the-asynchronous-pool)).
 
 `KmipRefusal` is not a failure of the library: it is what a function of a
