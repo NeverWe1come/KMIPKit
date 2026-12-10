@@ -400,16 +400,18 @@ any protection.
 
 ### What is set up
 
-As last checked, on 2026-12-10, after the first release (0.1.0 of
+As last checked, on 2026-12-10, after the second release (0.2.0 of
 every package, run
+[48637457892](https://github.com/NeverWe1come/KMIPKit/actions/runs/48637457892);
+the first, 0.1.0, was run
 [48550985301](https://github.com/NeverWe1come/KMIPKit/actions/runs/48550985301)):
 
 | Registry | Done | Still to do |
 |---|---|---|
-| crates.io | The environment `crates-io` (approval; `main`, `release/*`, `hotfix/*`) and its secret `CARGO_REGISTRY_TOKEN`; `kmipkit` 0.1.0 published with that token. | Trusted publishing, then the token deleted from the environment and revoked on crates.io ([crates.io](#cratesio)). |
-| PyPI | The trusted publisher (project `kmipkit`, `NeverWe1come/KMIPKit`, `release.yml`, environment `pypi`); the environment `pypi` (approval; `main`, `release/*`, `hotfix/*`); `kmipkit` 0.1.0 published (sdist and five wheels). | Nothing. |
-| Maven Central | The environment `maven-central` and its four secrets; the [release key](#a-signature-from-maven-central), found on keyserver.ubuntu.com on 2026-12-10; the namespace `io.github.kmipkit`, *Verified* through the GitHub organisation `KMIPKit`; `io.github.kmipkit:kmipkit` 0.1.0 uploaded and validated, published by Central. | Nothing. |
-| Go | Nothing is needed; proxy.golang.org serves `v0.1.0`. | |
+| crates.io | The environment `crates-io` (approval; `main`, `release/*`, `hotfix/*`) and its secret `CARGO_REGISTRY_TOKEN`; `kmipkit` 0.1.0 and 0.2.0 published with that token. | Trusted publishing, then the token deleted from the environment and revoked on crates.io ([crates.io](#cratesio)). |
+| PyPI | The trusted publisher (project `kmipkit`, `NeverWe1come/KMIPKit`, `release.yml`, environment `pypi`); the environment `pypi` (approval; `main`, `release/*`, `hotfix/*`); `kmipkit` 0.1.0 and 0.2.0 published (each a sdist and five wheels). | Nothing. |
+| Maven Central | The environment `maven-central` and its four secrets; the [release key](#a-signature-from-maven-central), found on keyserver.ubuntu.com on 2026-12-10; the namespace `io.github.kmipkit`, *Verified* through the GitHub organisation `KMIPKit`; `io.github.kmipkit:kmipkit` 0.1.0 and 0.2.0 uploaded and validated, published by Central. | Nothing. |
+| Go | Nothing is needed; proxy.golang.org serves `v0.1.0` and `v0.2.0`. | |
 
 ### crates.io
 
