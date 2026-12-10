@@ -15,8 +15,6 @@ import io.github.kmipkit.spec.QueryFunction;
 import io.github.kmipkit.spec.Tag;
 import io.github.kmipkit.vendors.Cosmian;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -33,8 +31,9 @@ import org.junit.jupiter.api.Test;
  * each call carries what the client wrote, through the whole path a request
  * takes (crates/kmipkit/tests/profiles.rs is the same in Rust). Detection
  * runs against the servers of {@link TestServer#IDENTITIES}, which say they
- * are a product at a version, and loading reads the example profile of the
- * tests of every language (as {@code abi.c} does in C).
+ * are a product at a version. Loading a profile is {@link ProfileLoadingTest},
+ * in a JVM of its own: a loaded profile lasts as long as the process, and
+ * the hints of every other test would name it.
  */
 class ProfilesTest {
     /** 2001-01-01T00:00:00Z. */
@@ -339,15 +338,9 @@ class ProfilesTest {
         assertEquals(null, settings.tagNames());
     }
 
-    /** The example profile of the tests of every language: Example KMS 1.2.0. */
-    private static Path exampleFile() {
-        return TestServer.repository().resolve("crates/kmipkit/tests/profile-files/example-kms.yaml");
-    }
-
     private static final String COSMIAN = "cosmian|Cosmian KMS|5.30.0";
     private static final String COSMIAN_NEXT = "cosmian|Cosmian KMS|5.31.0";
     private static final String ACME = "acme|Acme KMS|1.0.0";
-    private static final String EXAMPLE = "example|Example KMS|1.2.0";
 
     private static Profile.Detected detect(TestServer test, String identity) {
         try (Client client = Client.connect(test.identityOptions(identity))) {
@@ -418,61 +411,6 @@ class ProfilesTest {
     }
 
     @Test
-    void aProfileLoadedFromAFileIsOneOfTheLibrarys() throws Exception {
-        TestServer test = TestServer.get();
-        // Loaded profiles are the process's: another test may have loaded it.
-        if (Profile.all().stream().noneMatch(p -> p.product().equals("Example KMS"))) {
-            assertNull(detect(test, EXAMPLE).product());
-            assertThrows(KmipException.class, () -> Profile.find("Example KMS", "1.2.0"));
-        }
-
-        Profile example = Profile.fromFile(exampleFile(), "1.2.0");
-        assertEquals("Example KMS", example.product());
-        assertEquals("1.2.0", example.version());
-        assertEquals("example_kms", example.name());
-        assertFalse(example.builtIn());
-        assertEquals("none; an example for the tests", example.source());
-        assertNull(example.vendor());
-        assertEquals("example", example.identifies().vendorIdentification());
-        assertEquals(MaskNames.NUMBER, example.settings().maskNames());
-        assertEquals(EnumerationNames.HEXADECIMAL, example.settings().enumerationNames());
-        assertEquals(2, example.entries().size());
-
-        // Loaded again, from the file or its text: the same profile.
-        assertEquals(example, Profile.fromFile(exampleFile(), "1.2.0"));
-        String text = Files.readString(exampleFile());
-        assertEquals(example, Profile.fromString(text, "1.2.0"));
-        Profile.load(exampleFile());
-        Profile.loadText(text);
-        Profile.validate(text);
-        assertEquals(example, Profile.find("example kms", "1.2.0"));
-        assertEquals(example, Profile.find("example_kms", "1.2.0"));
-        List<Profile> all = Profile.all();
-        assertTrue(all.contains(example), all.toString());
-        assertEquals(1, all.stream().filter(example::equals).count(), all.toString());
-        assertTrue(all.get(0).builtIn(), all.toString());
-
-        // Detection names it now, and a connection takes it by name.
-        Profile.Detected detected = detect(test, EXAMPLE);
-        assertEquals("Example KMS", detected.product());
-        assertEquals(example, detected.profile());
-        try (Client client = Client.connect(test.identityOptions(EXAMPLE).profile(detected.profile()))) {
-            assertEquals(MaskNames.NUMBER, client.settings().maskNames());
-            // The same from an answer to Query the program has.
-            QueryResponse answer = client.query(new QueryRequest()
-                .queryFunctions(List.of(QueryFunction.QUERY_SERVER_INFORMATION)));
-            Profile.Detected identified = Profile.identify(answer);
-            assertEquals("example", identified.vendorIdentification());
-            assertEquals(example, identified.profile());
-            assertEquals(detected.toString(), identified.toString());
-        }
-
-        // A version the file does not have.
-        KmipException missing = assertThrows(KmipException.class, () -> Profile.fromFile(exampleFile(), "9.9.9"));
-        assertEquals(ErrorKind.INVALID_ARGUMENT, missing.kind());
-    }
-
-    @Test
     void anAnswerToQueryIsIdentifiedWithoutAServer() {
         Item information = Item.structure(Tag.SERVER_INFORMATION,
             Item.text(Tag.SERVER_NAME, "Cosmian KMS"),
@@ -483,39 +421,6 @@ class ProfilesTest {
         assertEquals("COSMIAN", detected.vendorIdentification());
         assertEquals(Profile.find("Cosmian KMS", "5.30.0"), detected.profile());
         assertThrows(NullPointerException.class, () -> Profile.identify(null));
-    }
-
-    @Test
-    void aRefusedProfileSaysWhereAndWhy() {
-        String never = """
-            format: 1
-            product: Bad KMS
-            versions: ["1.0.0"]
-            source: a test
-            settings:
-              - setting: identifier_check
-                value: off
-                since: "1.0.0"
-                note: {date: 2026-12-10, change: c, reason: r, standard: s, evidence: e}
-            """;
-        for (Runnable refused : List.<Runnable>of(
-                () -> Profile.validate(never),
-                () -> Profile.loadText(never),
-                () -> Profile.fromString(never, "1.0.0"))) {
-            KmipException error = assertThrows(KmipException.class, refused::run);
-            assertEquals(ErrorKind.INVALID_ARGUMENT, error.kind());
-            assertTrue(error.getMessage().contains("line 6"), error.getMessage());
-            assertTrue(error.getMessage().contains("settings[0].setting"), error.getMessage());
-            assertTrue(error.getMessage().contains("never"), error.getMessage());
-        }
-        assertThrows(KmipException.class, () -> Profile.find("Bad KMS", "1.0.0"));
-
-        KmipException absent = assertThrows(KmipException.class,
-            () -> Profile.load(Path.of("no-such-dir", "profile.yaml")));
-        assertEquals(ErrorKind.INVALID_ARGUMENT, absent.kind());
-        assertTrue(absent.getMessage().contains("profile.yaml"), absent.getMessage());
-        assertThrows(NullPointerException.class, () -> Profile.fromFile(null, "1.0.0"));
-        assertThrows(NullPointerException.class, () -> Profile.validate(null));
     }
 
     @Test

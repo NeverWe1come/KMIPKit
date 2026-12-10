@@ -195,6 +195,32 @@
             <kmipkit.repository>${project.basedir}/../..</kmipkit.repository>
           </systemPropertyVariables>
         </configuration>
+        <executions>
+          <!-- A profile loaded at run time lasts as long as the JVM, and the
+               hints of the errors name every profile the library has: the
+               tests that load one run in a JVM of their own, after the
+               others, which never see it (docs/java/internals.md). -->
+          <execution>
+            <id>default-test</id>
+            <configuration>
+              <excludes>
+                <exclude>**/ProfileLoadingTest.java</exclude>
+              </excludes>
+            </configuration>
+          </execution>
+          <execution>
+            <id>profile-loading</id>
+            <phase>test</phase>
+            <goals>
+              <goal>test</goal>
+            </goals>
+            <configuration>
+              <includes>
+                <include>**/ProfileLoadingTest.java</include>
+              </includes>
+            </configuration>
+          </execution>
+        </executions>
       </plugin>
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
