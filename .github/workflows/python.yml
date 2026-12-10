@@ -41,11 +41,15 @@ jobs:
           rustup default stable
       - name: The generated modules are up to date
         run: cargo xtask python --check
+      # pytest, ruff and mypy, and what they need, at the versions of
+      # requirements-dev.txt, each checked against its SHA-256 there
+      # (Dependabot proposes the updates).
       - name: The package
         working-directory: bindings/python
         run: |
           uv venv --python 3.10
-          uv pip install -e . pytest ruff mypy
+          uv pip install --require-hashes -r requirements-dev.txt
+          uv pip install -e .
           .venv/bin/ruff check .
           .venv/bin/ruff format --check .
           .venv/bin/mypy
@@ -53,7 +57,8 @@ jobs:
         working-directory: verifications/python
         run: |
           uv venv --python 3.10
-          uv pip install -e . -e ../../bindings/python ruff mypy
+          uv pip install --require-hashes -r requirements-dev.txt
+          uv pip install -e . -e ../../bindings/python
           .venv/bin/ruff check src
           .venv/bin/ruff format --check src
           .venv/bin/mypy
@@ -98,7 +103,8 @@ jobs:
         shell: bash
         run: |
           uv venv --python "$PYTHON"
-          uv pip install -e . pytest mypy
+          uv pip install --require-hashes -r requirements-dev.txt
+          uv pip install -e .
         env:
           PYTHON: ${{ matrix.python }}
       # The tests start the fake servers of the Rust tests with the

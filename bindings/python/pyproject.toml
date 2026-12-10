@@ -1,4 +1,7 @@
 [build-system]
+# The oldest hatchling that builds the package, for whoever builds the
+# sdist. The release workflow builds with the exact versions, and SHA-256,
+# of requirements-build.txt.
 requires = ["hatchling>=1.25"]
 build-backend = "hatchling.build"
 
@@ -30,6 +33,9 @@ dependencies = []
 Repository = "https://github.com/NeverWe1come/KMIPKit"
 Documentation = "https://github.com/NeverWe1come/KMIPKit/blob/main/docs/python.md"
 
+# The tools of development, at their oldest versions that work. CI installs
+# the exact versions, with their SHA-256, of requirements-dev.txt, made from
+# this group (the command is at its top) and updated by Dependabot.
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.8", "mypy>=1.13"]
 

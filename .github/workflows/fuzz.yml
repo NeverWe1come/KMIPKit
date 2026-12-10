@@ -1,8 +1,11 @@
 name: Fuzz
 
 # The fuzzers in fuzz/ against what the library reads from the other end:
-# a minute each on every change, ten minutes each every night. A crash is
-# kept as an artifact of the run. docs/testing.md says what each one does.
+# twenty seconds each on every push and pull request, ten minutes each
+# every night. Every run starts from the corpus the last nightly run kept
+# (a cache), plus the seeds of the OASIS vectors; only the nightly run
+# saves what it found. A crash is kept as an artifact of the run.
+# docs/testing.md says what each one does.
 
 on:
   push:
@@ -25,7 +28,11 @@ env:
   # cargo-fuzz needs a nightly compiler. A date, not "nightly": the fuzzers
   # must not break because of a compiler nobody chose.
   NIGHTLY: nightly-2026-12-07
-  SECONDS_EACH: ${{ github.event_name == 'schedule' && '600' || '60' }}
+  SECONDS_EACH: ${{ github.event_name == 'schedule' && '600' || '20' }}
+  # The longest input a fuzzer tries: twice the longest HTTP line the
+  # library reads (MAX_LINE, 8 KiB, in crates/kmipkit/src/transport/https.rs),
+  # so that a line one byte too long, and more, can be tried.
+  MAX_LEN: '16384'
 
 jobs:
   fuzz:
@@ -42,6 +49,15 @@ jobs:
           rustup default stable
           rustup toolchain install "$NIGHTLY" --profile minimal
           cargo install cargo-fuzz --version 0.13.2 --locked
+      # What the fuzzers found before: the corpus the last nightly run
+      # saved. The cache is written only by the nightly run, on main, so a
+      # pull request reads it and cannot change it.
+      - name: Restore the corpus
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: fuzz/corpus
+          key: fuzz-corpus-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: fuzz-corpus-
       - name: Write the seeds, from the OASIS vectors
         run: cargo test --locked -p kmipkit --test fuzz_seeds -- --ignored
       - name: Build the fuzzers
@@ -54,14 +70,23 @@ jobs:
           for target in $(cargo "+$NIGHTLY" fuzz list); do
             echo "::group::$target"
             cargo "+$NIGHTLY" fuzz run "$target" -- \
-              -max_total_time="$SECONDS_EACH" -max_len=8192 -timeout=10 -print_final_stats=1 \
+              -max_total_time="$SECONDS_EACH" -max_len="$MAX_LEN" -timeout=10 -print_final_stats=1 \
               || failed=1
             echo "::endgroup::"
           done
           exit "$failed"
+      # The corpus as this run leaves it, for the next runs: nightly only,
+      # failed or not (what was found before a crash is still worth
+      # keeping).
+      - name: Save the corpus
+        if: ${{ !cancelled() && github.event_name == 'schedule' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: fuzz/corpus
+          key: fuzz-corpus-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Keep what made a fuzzer fail
         if: failure()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: fuzz-artifacts
           path: fuzz/artifacts

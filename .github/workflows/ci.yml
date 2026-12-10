@@ -38,10 +38,16 @@ jobs:
           rustup default stable
       - name: Format
         run: cargo fmt --all --check
+      # The workspace: the default feature of kmipkit-ffi, `async`, turns on
+      # kmipkit's `tokio` for every crate built with it, so this is the
+      # library with its asynchronous client. No job of this workflow turns
+      # on `vendored-openssl`: only the release workflow builds with it.
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - name: Clippy, with every feature
-        run: cargo clippy --workspace --all-targets --features kmipkit/tokio --locked -- -D warnings
+      - name: Clippy, the library without the asynchronous client
+        run: cargo clippy -p kmipkit --all-targets --locked -- -D warnings
+      - name: Clippy, the C library without the asynchronous pool
+        run: cargo clippy -p kmipkit-ffi --all-targets --no-default-features --locked -- -D warnings
       - name: Docs
         run: cargo doc --workspace --no-deps --features kmipkit/tokio --locked
         env:
@@ -140,12 +146,16 @@ jobs:
         run: |
           echo 'OPENSSL_LIB_DIR=C:\Program Files\OpenSSL\lib\VC\x64\MD' >> "$GITHUB_ENV"
           echo 'OPENSSL_INCLUDE_DIR=C:\Program Files\OpenSSL\include' >> "$GITHUB_ENV"
+      # The workspace, with the asynchronous client (kmipkit-ffi's default
+      # feature `async` turns on kmipkit's `tokio` for every crate built
+      # with it), then the library alone without it, as a Rust program that
+      # does not ask for `tokio` builds it. Not `vendored-openssl`, which
+      # only the release workflow builds: CI tests against the OpenSSL of
+      # each system.
       - name: Test
         run: cargo test --workspace --locked
-      # Every feature but `vendored-openssl`, which only the release
-      # builds: CI tests against the OpenSSL of each system.
-      - name: Test, with the asynchronous client
-        run: cargo test --workspace --features kmipkit/tokio --locked
+      - name: Test the library without the asynchronous client
+        run: cargo test -p kmipkit --locked
 
   c:
     name: C / ${{ matrix.os }}
@@ -195,9 +205,12 @@ jobs:
           export PKG_CONFIG_PATH="$RUNNER_TEMP/kmipkit/lib/pkgconfig"
           cc -std=c11 -Wall -Wextra -Werror crates/kmipkit-ffi/examples/connect.c \
               -o "$RUNNER_TEMP/connect" $(pkg-config --cflags --libs kmipkit)
-      - name: Build the library without the asynchronous pool
+      # Its tests too: the C test program, with the sanitizers, against
+      # the library without the asynchronous pool.
+      - name: Test the library without the asynchronous pool
         if: runner.os == 'Linux'
         run: |
+          cargo test -p kmipkit-ffi --locked --no-default-features
           cargo build -p kmipkit-ffi --locked --no-default-features
           cc -std=c11 -Wall -Wextra -Werror -DKMIP_NO_ASYNC -Icrates/kmipkit-ffi/include \
               crates/kmipkit-ffi/examples/connect.c -o "$RUNNER_TEMP/connect-no-async" \
@@ -212,8 +225,10 @@ jobs:
           persist-credentials: false
       - name: Install Rust 1.94
         run: rustup toolchain install 1.94 --profile minimal
+      # The workspace has the asynchronous client (see `checks`); the
+      # library alone, without it.
       - run: cargo +1.94 build --workspace --locked
-      - run: cargo +1.94 build --workspace --features kmipkit/tokio --locked
+      - run: cargo +1.94 build -p kmipkit --locked
 
   # One check that stands for every job above: the one the rulesets
   # require (docs/branching.md), so that a job added, renamed or with
