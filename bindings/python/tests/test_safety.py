@@ -772,7 +772,13 @@ def test_an_async_pool_collected_on_its_own_thread(servers: Servers) -> None:
             real_free = aio._free_holding
             def spy(handle, trace):
                 real_free(handle, trace)
-                print("freed on", threading.current_thread().name, flush=True)
+                # Late on purpose: the exit must wait for the free. The
+                # collector runs on the pool's thread, which Python did not
+                # start, and a thread started from there was a daemon the
+                # exit did not wait for (seen on Windows: no line here).
+                time.sleep(0.5)
+                print("freed on", threading.current_thread().name,
+                      threading.current_thread().daemon, flush=True)
             aio._free_holding = spy
             real = _convert.payload_from_c
             def collecting(cls, c):
@@ -801,9 +807,8 @@ def test_an_async_pool_collected_on_its_own_thread(servers: Servers) -> None:
             timeout=60,
         )
     )
-    assert output.split() == ["collected:", "True", "freed", "on", "kmipkit-free"] or (
-        output.split() == ["freed", "on", "kmipkit-free", "collected:", "True"]
-    )
+    freed = ["freed", "on", "kmipkit-free", "False"]
+    assert output.split() in (["collected:", "True", *freed], [*freed, "collected:", "True"])
 
 
 @pytest.mark.parametrize("does", ["drop", "close"])

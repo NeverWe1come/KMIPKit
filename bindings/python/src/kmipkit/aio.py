@@ -165,10 +165,15 @@ def _finalize(life: Life, trace: Any) -> None:
     # pools still alive) no thread can be started, or one would not be
     # waited for: the pool is freed here, as before the exit, unless this is
     # its own thread; then it is left to the end of the process.
+    #
+    # The thread is not a daemon, so that the exit waits for the free: a
+    # thread started from one Python did not start (the pool's own thread,
+    # where the collector may run) would be a daemon by default, as that
+    # thread is, and the exit would cut the free short.
     if threading.main_thread().is_alive():
         try:
             threading.Thread(
-                target=_free_holding, args=(handle, trace), name="kmipkit-free"
+                target=_free_holding, args=(handle, trace), name="kmipkit-free", daemon=False
             ).start()
         except RuntimeError:
             pass

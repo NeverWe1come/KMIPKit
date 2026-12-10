@@ -41,6 +41,10 @@ of the package (docs/releases.md).
   `<Item NameValue='line1\nline2'>` and `<Item Name='line1\nline2'>`.
   `describe()` keeps each item on its line: a line break in a text is
   written `\n`, a backslash `\\`.
+- A pool collected on its own thread (where the collector may run) is
+  freed by a `kmipkit-free` thread that the exit of the interpreter waits
+  for, as documented. Started from the pool's thread, which Python did not
+  start, it was a daemon, and an exit right after could cut the free short.
 
 ## [0.1.0] - 2026-12-10
 
