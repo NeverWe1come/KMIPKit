@@ -34,6 +34,13 @@ of the package (docs/releases.md).
   at most 128 levels: a larger value is taken as 128. With a very large
   one, a deep enough message could overflow the stack of the thread
   reading it and abort the process.
+- `repr` of an `Item` (and of `Attributes`) decides what is a structure by
+  the item's type, not by the lines of its description: a text with a line
+  break was shown as a structure (`<Item NameValue={line2=}>`), and a
+  *Name* holding one was cut at the break (`<Item Name='line1'>`). Now
+  `<Item NameValue='line1\nline2'>` and `<Item Name='line1\nline2'>`.
+  `describe()` keeps each item on its line: a line break in a text is
+  written `\n`, a backslash `\\`.
 
 ## [0.1.0] - 2026-12-10
 

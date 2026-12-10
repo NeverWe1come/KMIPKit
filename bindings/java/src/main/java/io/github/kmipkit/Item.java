@@ -484,8 +484,9 @@ public final class Item {
 
     /**
      * The item as text for a person, as the library writes it: names instead
-     * of numbers, one item per line. Unlike {@link #toString()}, it shows
-     * every value, bytes included.
+     * of numbers, one item per line (a line break in a text is written
+     * {@code \n}). Like {@link #toString()}, it shows the size of a Byte
+     * String or a Big Integer in place of its bytes, and hides a password.
      *
      * @return the text
      */
@@ -754,6 +755,41 @@ public final class Item {
     }
 
     /**
+     * {@code text} with every character that could break or hide a line (a
+     * control character, a line or paragraph separator) escaped as the
+     * library's {@link #describe()} escapes it, and so every backslash:
+     * {@code \n} and {@code \t}, another control character as a backslash,
+     * {@code u} and its number in hexadecimal in braces, and {@code \\}.
+     */
+    static String onOneLine(String text) {
+        StringBuilder out = null;
+        for (int index = 0; index < text.length(); ) {
+            int c = text.codePointAt(index);
+            boolean escaped = c == '\\' || Character.isISOControl(c) || c == 0x2028 || c == 0x2029;
+            if (escaped && out == null) {
+                out = new StringBuilder(text.length() + 8).append(text, 0, index);
+            }
+            if (out != null) {
+                switch (c) {
+                    case '\\' -> out.append("\\\\");
+                    case '\n' -> out.append("\\n");
+                    case '\r' -> out.append("\\r");
+                    case '\t' -> out.append("\\t");
+                    default -> {
+                        if (escaped) {
+                            out.append("\\u{").append(Integer.toHexString(c)).append('}');
+                        } else {
+                            out.appendCodePoint(c);
+                        }
+                    }
+                }
+            }
+            index += Character.charCount(c);
+        }
+        return out == null ? text : out.toString();
+    }
+
+    /**
      * The tag by its name and the value, without the bytes, which may be
      * secret: {@code Cryptographic Length=256},
      * {@code Key Material=<32 bytes>},
@@ -761,7 +797,9 @@ public final class Item {
      * enumeration is written by the name the specification gives its value
      * ({@code State=Pre-Active}), or in hexadecimal if the standard does not
      * define it ({@code 0x80000001}, a vendor's); a mask by the names of its
-     * bits ({@code Cryptographic Usage Mask=Encrypt | Decrypt}).
+     * bits ({@code Cryptographic Usage Mask=Encrypt | Decrypt}). A text is
+     * on one line, as {@link #describe()} writes it: {@code Name Value=a\nb}
+     * for a line break.
      */
     @Override
     public String toString() {
@@ -776,6 +814,7 @@ public final class Item {
             }
             case byte[] bytes -> out.append("=<").append(bytes.length).append(" bytes>");
             case String text when isSecretText(tag) -> out.append("=<").append(text.length()).append(" characters>");
+            case String text -> out.append('=').append(onOneLine(text));
             case Integer number when type == ItemType.ENUMERATION -> {
                 String name = Kmip.valueName(tag, number);
                 out.append('=').append(name != null ? name : String.format("0x%08X", number));

@@ -473,7 +473,9 @@ pub unsafe extern "C" fn kmip_item_get_bytes(item: *const kmip_item) -> kmip_byt
 }
 
 /// The item as text for a person: names instead of numbers, one item per
-/// line. For the caller to free with `kmip_string_free`.
+/// line (a line break in a text is written `\n`, a backslash `\\`), the
+/// bytes of a Byte String or a Big Integer and a password hidden. For the
+/// caller to free with `kmip_string_free`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_item_describe(item: *const kmip_item) -> *mut c_char {
     guard_pointer(|| Some(memory::owned_text(&codec::describe(borrowed(item)?))))

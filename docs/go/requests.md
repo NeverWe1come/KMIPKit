@@ -337,8 +337,8 @@ has that type. `Clone` is a deep copy; `Wipe` overwrites its bytes and
 those of every item inside with zeros.
 
 **Printing** an item gives the library's description of it, names instead
-of numbers, one item per line, and never the bytes of a byte string, a big
-integer or a password:
+of numbers, one item per line (a line break in a text is written `\n`),
+and never the bytes of a byte string, a big integer or a password:
 
 ```text
 CryptographicParameters

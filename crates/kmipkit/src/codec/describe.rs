@@ -2,6 +2,7 @@
 //! that may be secret left out. It is not a KMIP encoding: nothing reads it
 //! back.
 
+use std::borrow::Cow;
 use std::fmt::Write as _;
 
 use super::{Naming, Syntax, tag_label, value_text};
@@ -20,6 +21,12 @@ const SECRET_TEXT: [Tag; 2] = [Tag::Password, Tag::OneTimePassword];
 /// Tags, enumeration values, numbers, dates, names and identifiers are
 /// shown. To see everything, a response keeps the message as it arrived
 /// (`raw_ttlv`, `raw_json`, `raw_xml`).
+///
+/// Every item is on a line of its own, whatever its text: a line break, a
+/// tab or another control character in a value is written as Rust writes
+/// it in a string (`\n`, `\t`, `\u{1b}`), and so a backslash is `\\`. A
+/// value that came from the server cannot start a line that looks like
+/// another item.
 ///
 /// ```
 /// use kmipkit::codec::describe;
@@ -84,7 +91,56 @@ fn write_item(out: &mut String, item: &Ttlv, depth: usize, names: &Naming) {
         _ if secret_text => writeln!(out, "{:indent$}{label}: (hidden)", "").unwrap(),
         value => {
             let text = value_text(item.tag, value, Syntax::Xml, names);
+            let text = on_one_line(&text);
             writeln!(out, "{:indent$}{label}: {text}", "").unwrap();
         }
+    }
+}
+
+/// `text` with every character that could break or hide a line (a control
+/// character, a line or paragraph separator) escaped as Rust escapes it in
+/// a string, and so every backslash: what it says can be read back.
+fn on_one_line(text: &str) -> Cow<'_, str> {
+    let escaped = |c: char| c == '\\' || c.is_control() || matches!(c, '\u{2028}' | '\u{2029}');
+    if !text.chars().any(escaped) {
+        return Cow::Borrowed(text);
+    }
+    let mut out = String::with_capacity(text.len() + 8);
+    for c in text.chars() {
+        if escaped(c) {
+            out.extend(c.escape_default());
+        } else {
+            out.push(c);
+        }
+    }
+    Cow::Owned(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_text_stays_on_its_line() {
+        let text = |text: &str| Ttlv::new(Tag::NameValue, Value::TextString(text.into()));
+        assert_eq!(describe(&text("k")), "NameValue: k\n");
+        assert_eq!(
+            describe(&text("line1\nline2")),
+            "NameValue: line1\\nline2\n"
+        );
+        // Inside a structure, the next line is still the next item.
+        let name = Ttlv::structure(
+            Tag::Name,
+            vec![
+                text("a\r\n  Password: x\t\u{1b}[0m\u{2028}"),
+                text("c:\\keys"),
+            ],
+        );
+        assert_eq!(
+            describe(&name),
+            "Name\n  NameValue: a\\r\\n  Password: x\\t\\u{1b}[0m\\u{2028}\n  NameValue: c:\\\\keys\n"
+        );
+        // Other characters are as they are.
+        assert_eq!(describe(&text("clé ☃")), "NameValue: clé ☃\n");
     }
 }

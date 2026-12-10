@@ -154,6 +154,11 @@ tree cannot tell a key from a certificate, so it hides them all: keys,
 plaintext, ciphertext, IVs, signatures, digests. Tags, enumeration values,
 numbers, dates, names and identifiers are shown.
 
+Each item is on a line of its own: a line break, a tab or another control
+character in a text is written escaped (`\n`, `\t`, `\u{1b}`), and so a
+backslash is `\\`, so that a value the server sent cannot start a line
+that looks like another item in a log.
+
 So a trace is safe to write to a log as far as key material goes. Names and
 identifiers are in it; if those are sensitive for you, filter the events.
 

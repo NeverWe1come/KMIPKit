@@ -306,8 +306,8 @@ func wipeItems(items []*Item) {
 }
 
 // String is the item as text for a person, as the library describes it:
-// names instead of numbers, one item per line, with no newline after the
-// last. Byte strings, big integers
+// names instead of numbers, one item per line (a line break in a text is
+// written \n), with no newline after the last. Byte strings, big integers
 // and passwords are left out: an item that holds a key can be printed.
 func (i *Item) String() string {
 	if i == nil {

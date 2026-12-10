@@ -202,6 +202,9 @@ Encrypt | Decrypt
   a structure with its fields in braces. A Byte String or a Big Integer
   (a key) shows only its size, and a password nothing
   (`<Item KeyMaterial=(32 bytes, hidden)>`, `<Item Password=(hidden)>`).
+  Whether an item is a structure is its type: a text with a line break is
+  a text (`<Item NameValue='a\nb'>`). `describe()` keeps each item on
+  its line too, the line break written `\n`.
 - `Naming(vendors=..., vendor_names=..., hexadecimal_enumerations=...)`
   says, for `decode` and `encode` in JSON and XML, which vendors' names are
   understood, whether their items are written by name, and whether

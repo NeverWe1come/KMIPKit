@@ -384,6 +384,17 @@ func TestItemStringHasNoTrailingNewline(t *testing.T) {
 		fmt.Sprintf("attributes: %q", attributes.String()))
 }
 
+// A line break in a text does not start a line of its own: each item of
+// the description is on its line, alone or in a structure.
+func TestItemStringKeepsATextOnItsLine(t *testing.T) {
+	text := kmipkit.Text(kmipkit.TagNameValue, "line1\nline2")
+	expect(t, text.String() == `NameValue: line1\nline2`, fmt.Sprintf("%q", text.String()))
+	name := kmipkit.Structure(kmipkit.TagName, text,
+		kmipkit.Enumeration(kmipkit.TagNameType, kmipkit.NameTypeUninterpretedTextString))
+	want := "Name\n  NameValue: line1\\nline2\n  NameType: UninterpretedTextString"
+	expect(t, name.String() == want, fmt.Sprintf("%q", name.String()))
+}
+
 // Without cgo the package does not build, and says why in one line.
 func TestWithoutCgoTheBuildSaysCgoIsNeeded(t *testing.T) {
 	command := goCommand(t, ".", "", "build", ".")

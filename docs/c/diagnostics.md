@@ -265,7 +265,8 @@ ResponsePayload
 ```
 
 `kmip_item_describe` gives any item as the same text a trace has, secrets
-hidden; `kmip_item_encode` gives it in TTLV, JSON or XML with everything
+hidden, one item per line (a line break in a text is written `\n`,
+[diagnostics](../diagnostics.md#what-a-trace-never-shows)); `kmip_item_encode` gives it in TTLV, JSON or XML with everything
 in it ([items and the three encodings](messages.md#items-and-the-three-encodings)).
 The item is the caller's, to free with `kmip_item_free`; it is a
 *Response Payload* with no fields if the server sent no payload.

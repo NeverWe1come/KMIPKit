@@ -795,7 +795,9 @@ kmip_bytes kmip_item_get_bytes(const kmip_item *item);
 
 /**
  * The item as text for a person: names instead of numbers, one item per
- * line. For the caller to free with `kmip_string_free`.
+ * line (a line break in a text is written `\n`, a backslash `\\`), the
+ * bytes of a Byte String or a Big Integer and a password hidden. For the
+ * caller to free with `kmip_string_free`.
  */
 char *kmip_item_describe(const kmip_item *item);
 

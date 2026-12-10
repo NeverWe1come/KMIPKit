@@ -34,6 +34,10 @@ native library alone is a release of the C library, not of the jar.
   at most 128 levels: a larger value is taken as 128. With a very large
   one, a deep enough message could overflow the stack of the thread
   reading it and abort the process.
+- `Item.describe()` and `Item.toString()` keep a text on its line: a line
+  break, a tab or another control character is written escaped (`\n`,
+  `\t`, `\u{1b}`), and so a backslash is `\\`. The documentation of
+  `describe()` said it shows bytes: like `toString()`, it shows their size.
 
 ## [0.1.0] - 2026-12-10
 

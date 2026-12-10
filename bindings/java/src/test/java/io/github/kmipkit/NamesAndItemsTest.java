@@ -165,6 +165,21 @@ class NamesAndItemsTest {
     }
 
     @Test
+    void aTextOnSeveralLinesStaysOnItsLine() {
+        // As describe() writes it: the line break escaped, a structure still
+        // one, the next item still the next.
+        Item text = Item.text(Tag.NAME_VALUE, "line1\nline2");
+        assertEquals("Name Value=line1\\nline2", text.toString());
+        assertEquals("NameValue: line1\\nline2\n", text.describe());
+        Item name = new Attributes().addName("a\r\n\tb\u001b c:\\k\u2028").items().get(0);
+        assertEquals("Name{Name Value=a\\r\\n\\tb\\u{1b} c:\\\\k\\u{2028}, Name Type=Uninterpreted Text String}",
+            name.toString());
+        assertEquals("Name\n  NameValue: a\\r\\n\\tb\\u{1b} c:\\\\k\\u{2028}\n  NameType: UninterpretedTextString\n",
+            name.describe());
+        assertEquals("Name Value=clé ☃", Item.text(Tag.NAME_VALUE, "clé ☃").toString());
+    }
+
+    @Test
     void attributes() {
         Attributes attributes = new Attributes()
             .addName("a key")

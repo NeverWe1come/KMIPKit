@@ -18,6 +18,7 @@ from kmipkit.constants import (
     CryptographicUsageMask,
     Encoding,
     ItemType,
+    NameType,
     ObjectType,
     Operation,
     State,
@@ -465,6 +466,31 @@ def test_an_item_prints_its_value() -> None:
     key = Item.bytes(Tag.KEY_MATERIAL, b"top secret")
     assert repr(key) == "<Item KeyMaterial=(10 bytes, hidden)>"
     assert repr(Item.structure(Tag.CRYPTOGRAPHIC_PARAMETERS)) == "<Item CryptographicParameters={}>"
+
+
+def test_a_text_on_several_lines_is_a_text() -> None:
+    """A line break in a text neither makes the item a structure nor cuts
+    the text, alone, in a Name or deeper; `describe` keeps each item on its
+    line."""
+    text = Item.text(Tag.NAME_VALUE, "line1\nline2")
+    assert repr(text) == "<Item NameValue='line1\\nline2'>"
+    assert text.describe() == "NameValue: line1\\nline2\n"
+    name = Item.structure(
+        Tag.NAME, text, Item.enumeration(Tag.NAME_TYPE, NameType.UNINTERPRETED_TEXT_STRING)
+    )
+    assert repr(name) == "<Item Name='line1\\nline2'>"
+    assert name.describe() == (
+        "Name\n  NameValue: line1\\nline2\n  NameType: UninterpretedTextString\n"
+    )
+    deeper = Item.structure(Tag.ATTRIBUTES, name, Item.text(Tag.UNIQUE_IDENTIFIER, "a\r\nb"))
+    assert repr(deeper) == (
+        "<Item Attributes={Name={NameValue=line1\\nline2, NameType=UninterpretedTextString},"
+        " UniqueIdentifier=a\\r\\nb}>"
+    )
+    attributes = Attributes().add_name("line1\nline2")
+    assert repr(attributes) == "<Attributes Name='line1\\nline2'>"
+    # A password is hidden however many lines it has.
+    assert repr(Item.text(Tag.PASSWORD, "hunter\n2")) == "<Item Password=(hidden)>"
 
 
 def test_a_certificate_has_no_key_bytes_and_the_error_says_what_to_read() -> None:

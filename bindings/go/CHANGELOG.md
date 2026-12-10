@@ -34,6 +34,11 @@ its shared library: the notes of each release say which release of
   at most 128 levels: a larger value is taken as 128. With a very large
   one, a deep enough message could overflow the stack of the thread
   reading it and abort the process.
+- `Item.String` (and `Attributes.String`) keeps each item on its line: a
+  line break, a tab or another control character in a text is written
+  escaped (`\n`, `\t`, `\u{1b}`), and so a backslash is `\\`. Before, a
+  text with a line break went on to the next line, where it looked like
+  another item.
 
 ## [0.1.0] - 2026-12-10
 

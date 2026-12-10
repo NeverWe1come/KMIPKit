@@ -518,9 +518,9 @@ class Item:
 
     def describe(self) -> str:
         """The item as text for a person: names instead of numbers, one item
-        per line. What may be a secret is replaced by its size: every Byte
-        String and Big Integer, and the Password and One Time Password of a
-        credential."""
+        per line (a line break in a text is written `\\n`). What may be a
+        secret is replaced by its size: every Byte String and Big Integer,
+        and the Password and One Time Password of a credential."""
         return _take_string(_lib().kmip_item_describe(self._handle)) or ""
 
     def encode(self, encoding: int = Encoding.TTLV, naming: Naming | None = None) -> builtins.bytes:
@@ -588,20 +588,28 @@ class Item:
             return f"<Item {name} {self.type.name}>"
 
 
+# The texts that are secrets, which `describe` hides and so `repr` too: the
+# same list as the library's (SECRET_TEXT of crates/kmipkit/src/codec/describe.rs).
+_SECRET_TEXT = (Tag.PASSWORD, Tag.ONE_TIME_PASSWORD)
+
+
 def _shown(item: Item) -> str:
     """One item as `Name=value` (the `repr` of an `Item`, and of each item
-    of `Attributes`), from `Item.describe`, which hides what may be
-    secret."""
-    lines = item.describe().splitlines()
-    head, _, value = lines[0].partition(": ") if lines else ("?", "", "")
-    if len(lines) > 1 or item.type == ItemType.STRUCTURE:
-        children = _children(lines[1:], "  ")
+    of `Attributes`): a text in quotes, a mask by the names of its bits,
+    a structure as its fields in braces. What is a structure is said by its
+    type, never by its text; names, and what is hidden, by `Item.describe`,
+    which hides what may be secret."""
+    if item.type == ItemType.STRUCTURE:
+        fields = list(item)
         # A Name of KMIP 2.x is its text.
-        if head == "Name" and children and children[0].startswith("NameValue="):
-            return f"Name={children[0].removeprefix('NameValue=')!r}"
-        return f"{head}={{{', '.join(children)}}}"
+        if item.tag == Tag.NAME and fields and fields[0].tag == Tag.NAME_VALUE:
+            text = fields[0].get_text()
+            if text is not None:
+                return f"Name={text!r}"
+        return _field(item, fields)
+    head, value = _line(item)
     text = item.get_text()
-    if text is not None and text == value:
+    if text is not None and item.tag not in _SECRET_TEXT:
         return f"{head}={text!r}"
     bits = item.get_integer()
     if bits is not None:
@@ -611,24 +619,24 @@ def _shown(item: Item) -> str:
     return f"{head}={value}"
 
 
-def _children(lines: list[str], indent: str) -> list[str]:
-    """The fields of a structure as `describe` writes them, one level down
-    from `indent`, each as `Name=value` or `Name={...}`."""
-    shown: list[str] = []
-    index = 0
-    while index < len(lines):
-        line = lines[index].removeprefix(indent)
-        head, _, value = line.partition(": ")
-        inner: list[str] = []
-        index += 1
-        while index < len(lines) and lines[index].startswith(indent + "  "):
-            inner.append(lines[index])
-            index += 1
-        if inner:
-            shown.append(f"{head}={{{', '.join(_children(inner, indent + '  '))}}}")
-        else:
-            shown.append(f"{head}={value}")
-    return shown
+def _field(item: Item, fields: list[Item] | None = None) -> str:
+    """An item inside a structure as `describe` writes it, `Name=value`
+    (a text as it is, with a line break as `\\n`), or a structure as
+    `Name={...}`."""
+    if item.type != ItemType.STRUCTURE:
+        head, value = _line(item)
+        return f"{head}={value}"
+    # The name alone: what `describe` writes of a structure with nothing in it.
+    head = Item.structure(item.tag).describe().strip()
+    inside = item if fields is None else fields
+    return f"{head}={{{', '.join(_field(field) for field in inside)}}}"
+
+
+def _line(item: Item) -> tuple[str, str]:
+    """The name and the value `describe` writes for an item that is not a
+    structure: one line, with every line break of a text escaped."""
+    head, _, value = item.describe().removesuffix("\n").partition(": ")
+    return head, value
 
 
 def tag_name(tag: int) -> str | None:

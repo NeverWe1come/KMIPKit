@@ -40,6 +40,11 @@ then made by the release workflow ([docs/releases.md](../../docs/releases.md)).
   overflow the stack of the thread reading it and abort the process. 128
   is twice the default; a thread of 512 KiB reads some 400 levels of JSON.
   `Limits::DEEPEST` is new.
+- `codec::describe` (and so a trace and `preview`) keeps each item on its
+  line: a line break, a tab or another control character in a text is
+  written escaped (`\n`, `\t`, `\u{1b}`), and so a backslash is `\\`.
+  Before, a text with a line break went on to the next line, where it
+  looked like another item.
 
 ## [0.1.0] - 2026-12-10
 
