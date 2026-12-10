@@ -206,7 +206,9 @@ a real message instead of having to find by chance what a message is.
 CI runs each for twenty seconds on every pull request and every push to
 `main`, `release/*` and `hotfix/*`, and for ten minutes every night
 (`fuzz.yml`). Every run starts from the corpus the
-last nightly run kept (a cache that only the nightly run writes), plus the
+last nightly run kept (a cache that only the nightly run writes, after
+reducing each fuzzer's corpus with `cargo fuzz cmin` to the inputs that
+still reach new code, so that it does not grow every night), plus the
 seeds; inputs are up to 16 KiB, twice the longest HTTP line the library
 accepts, so that a line too long is tried. An input that makes a fuzzer
 fail is kept with the run.

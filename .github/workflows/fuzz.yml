@@ -4,7 +4,8 @@ name: Fuzz
 # twenty seconds each on every push and pull request, ten minutes each
 # every night. Every run starts from the corpus the last nightly run kept
 # (a cache), plus the seeds of the OASIS vectors; only the nightly run
-# saves what it found. A crash is kept as an artifact of the run.
+# saves what it found, minimized first. A crash is kept as an artifact of
+# the run.
 # docs/testing.md says what each one does.
 
 on:
@@ -75,6 +76,23 @@ jobs:
             echo "::endgroup::"
           done
           exit "$failed"
+      # Each fuzzer's corpus reduced to the inputs that still reach new
+      # code (cargo fuzz cmin), so that the saved corpus does not grow
+      # every night: nightly only, before it is saved. A corpus that cannot
+      # be reduced is kept whole.
+      - name: Minimize the corpus
+        if: ${{ !cancelled() && github.event_name == 'schedule' }}
+        working-directory: fuzz
+        run: |
+          for target in $(cargo "+$NIGHTLY" fuzz list); do
+            if [ -d "corpus/$target" ]; then
+              echo "::group::$target: $(find "corpus/$target" -type f | wc -l) inputs"
+              cargo "+$NIGHTLY" fuzz cmin "$target" -- -max_len="$MAX_LEN" -timeout=10 \
+                || echo "::warning::$target: the corpus could not be minimized; kept whole"
+              echo "$(find "corpus/$target" -type f | wc -l) inputs left"
+              echo "::endgroup::"
+            fi
+          done
       # The corpus as this run leaves it, for the next runs: nightly only,
       # failed or not (what was found before a crash is still worth
       # keeping).

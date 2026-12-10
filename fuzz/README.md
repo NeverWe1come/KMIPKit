@@ -8,7 +8,8 @@ process.
 
 They run in CI on every push and pull request, twenty seconds each, and
 every night, ten minutes each, starting from the corpus the last nightly
-run kept ([`fuzz.yml`](../.github/workflows/fuzz.yml)). What they cover of the
+run kept, minimized (`cargo fuzz cmin`) before it is saved
+([`fuzz.yml`](../.github/workflows/fuzz.yml)). What they cover of the
 library's attack surface, and what they do not, is in
 [docs/evaluating/security.md](../docs/evaluating/security.md#how-it-is-fuzzed).
 
