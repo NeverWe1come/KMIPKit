@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -83,6 +84,32 @@ def test_a_built_in_profile_says_where_it_comes_from_and_how_it_is_detected() ->
         _ = Profile("Cosmian KMS", "5.31.0").built_in
 
 
+@pytest.mark.parametrize("number", [0, 2])
+def test_a_version_from_this_package_does_not_know_is_its_number(
+    monkeypatch: pytest.MonkeyPatch, number: int
+) -> None:
+    # A newer library of the same ABI may say a place this package does not
+    # name (0: one it has no number for; 2: one added later).
+    import kmipkit.client as module
+
+    library = module._lib()
+
+    class Newer:
+        def __getattr__(self, name: str) -> Any:
+            return getattr(library, name)
+
+        def kmip_profile_identifies(self, profile: int, identity: Any) -> bool:
+            found = bool(library.kmip_profile_identifies(profile, identity))
+            identity._obj.version_from = number
+            return found
+
+    monkeypatch.setattr(module, "_lib", Newer)
+    identity = Profile.find("Cosmian KMS", "5.30.0").identifies
+    assert identity is not None
+    assert identity.version_from == number
+    assert not isinstance(identity.version_from, VersionFrom)
+
+
 def test_a_known_product_at_a_known_version_is_given_its_profile(servers: Servers) -> None:
     with Client(options(servers, COSMIAN)) as client:
         before = client.settings()
@@ -134,6 +161,10 @@ def test_an_answer_the_program_has_is_identified(servers: Servers) -> None:
     # Only Vendor Identification and Server Information are read.
     other = dataclasses.replace(answer, vendor_identification="acme")
     assert Profile.identify(other).product is None
+    # What else the answer has is not read, nor converted: a value no C
+    # structure could hold is no error.
+    unread = dataclasses.replace(answer, application_namespaces=("a\0b",), operations=(1 << 40,))
+    assert Profile.identify(unread).profile == Profile.find("Cosmian KMS", "5.30.0")
     with pytest.raises(TypeError, match="QueryResponse"):
         Profile.identify("cosmian")  # type: ignore[arg-type]
 

@@ -225,10 +225,17 @@ def response_to_c(response: Response, c: Any, keep: Keep) -> None:
     """Writes the fields of a response into its C structure (for the answer a
     handler gives to *Query*); its `owner` is left as it is. `keep` holds
     what it points to, the items included."""
+    fields_to_c(response, c, tuple(name for name, _ in response._FIELDS), keep)
+
+
+def fields_to_c(response: Response, c: Any, names: tuple[str, ...], keep: Keep) -> None:
+    """Writes only the fields `names` of a response into its C structure,
+    as `response_to_c` writes them all."""
     keep.alive.append(response)
     owner = type(response).__name__
     for name, kind in response._FIELDS:
-        to_c_field(c, name, kind, getattr(response, name), keep, what=f"{owner}.{name}")
+        if name in names:
+            to_c_field(c, name, kind, getattr(response, name), keep, what=f"{owner}.{name}")
 
 
 def call_to_c(call: Call | None, keep: Keep) -> Any:

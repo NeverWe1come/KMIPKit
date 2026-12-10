@@ -1408,6 +1408,7 @@ var goNamesTable = [...][2]string{
 	{"kmip_async_delete_attribute", "AsyncPool.DeleteAttribute"},
 	{"kmip_async_derive_key", "AsyncPool.DeriveKey"},
 	{"kmip_async_destroy", "AsyncPool.Destroy"},
+	{"kmip_async_detect_profile", "AsyncPool.DetectProfile"},
 	{"kmip_async_discover_versions", "AsyncPool.DiscoverVersions"},
 	{"kmip_async_encapsulate", "AsyncPool.Encapsulate"},
 	{"kmip_async_encrypt", "AsyncPool.Encrypt"},

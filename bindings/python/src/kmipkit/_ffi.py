@@ -2105,6 +2105,7 @@ FUNCTIONS: dict[str, tuple[Any, tuple[Any, ...]]] = {
     "kmip_async_request_validate": (c_uint32, (c_void_p, c_uint32, c_void_p, POINTER(kmip_call), POINTER(c_void_p))),
     "kmip_async_request_preview": (c_uint32, (c_void_p, c_uint32, c_void_p, POINTER(kmip_call), POINTER(c_void_p), POINTER(c_void_p))),
     "kmip_async_retire": (c_uint32, (c_void_p, c_char_p, c_void_p, c_uint32, kmip_completion, c_void_p, POINTER(c_void_p))),
+    "kmip_async_detect_profile": (c_uint32, (c_void_p, kmip_completion, c_void_p, POINTER(c_void_p))),
     "kmip_async_batch_new": (c_void_p, (c_void_p,)),
     "kmip_async_batch_send": (c_uint32, (c_void_p, c_void_p, kmip_batch_completion, c_void_p, POINTER(c_void_p))),
     "kmip_refusal_set_message": (None, (c_void_p, c_char_p)),
@@ -2154,6 +2155,7 @@ ASYNCHRONOUS = frozenset(
         "kmip_async_request_validate",
         "kmip_async_request_preview",
         "kmip_async_retire",
+        "kmip_async_detect_profile",
         "kmip_async_batch_new",
         "kmip_async_batch_send",
     }

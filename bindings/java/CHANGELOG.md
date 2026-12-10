@@ -29,8 +29,11 @@ native library alone is a release of the C library, not of the jar.
   (`product()`), the profiles for it (`profiles()`, `profile()`), the
   nearest older one when there is none (`nearest()`), and a sentence
   (`toString()`). Only a suggestion: nothing is applied to the connection.
+  `pool.detectProfile()` does the same on an `AsyncPool`, with a future.
   `Profile.identify(answer)` does the same with an answer to *Query* the
-  program has (from an `AsyncPool`, a `Pool`, or its own *Query*).
+  program has (from an `AsyncPool`, a `Pool`, or its own *Query*): only
+  *Vendor Identification* and *Server Information* are given to the
+  library, so what else the answer holds is never an error.
 - Profiles loaded at run time from a file or a text, in the format of
   docs/profiles/format.md (provisional, `format: 1`): `Profile.fromFile(path, version)`,
   `Profile.fromString(text, version)`, `Profile.load(path)`,
@@ -59,10 +62,21 @@ native library alone is a release of the C library, not of the jar.
   with `CONFIGURATION` that says why, before any address is looked up; the
   port is a setting of its own, and the hint says so
   (`ClientOptions.port`). Before, the name was looked up and not found.
+  An IPv6 address with a zone (`fe80::1%eth0`) is now verified over TLS
+  as the address without its zone, which names an interface of this
+  computer, and no server name is sent for it; before, `fe80::1%eth0` was
+  sent as the server name and checked as a DNS name, so a certificate for
+  the address `fe80::1` was refused.
 - The deepest nesting read (`maxDepth`, of a client and of a listener) is
   at most 128 levels: a larger value is taken as 128. With a very large
   one, a deep enough message could overflow the stack of the thread
   reading it and abort the process.
+- A JSON or XML message nested deeper than 64 levels was refused, even
+  with a `maxDepth` that allows it (up to 128): the TTLV made of it was
+  written with the default limits. It is now written with those that read
+  it.
+- `Profile.find` and the detection took a version with a sign (`+5.30.0`) as `5.30.0`: each part of
+  a version is digits only, as in a profile file.
 - `Item.describe()` and `Item.toString()` keep a text on its line: a line
   break, a tab or another control character is written escaped (`\n`,
   `\t`, `\u{1b}`), and so a backslash is `\\`. The documentation of

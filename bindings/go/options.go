@@ -326,7 +326,8 @@ type Options struct {
 	// StatusConfiguration when connecting; nothing asks for it on the
 	// terminal. It prints as <redacted>.
 	KeyPassphrase SecretText
-	// ServerName is the name the server's certificate must have, if not Host.
+	// ServerName is the name the server's certificate must have, if not Host
+	// (an IPv6 host without its zone).
 	ServerName string
 	// InsecureSkipVerification does not verify the server's certificate.
 	// For tests only.

@@ -1792,7 +1792,9 @@ final class Native {
      * than a profile the library has for the same product and version, or if
      * the program has loaded as many as it may (256). A {@code version} the file
      * does not have fails with the same status, and leaves the profile loaded
-     * at the versions it has. Safe from any thread.
+     * at the versions it has; a {@code version} that is not UTF-8, or one with
+     * {@code profile} null, fails with it before anything is loaded. Safe from any
+     * thread.
      */
     static int kmip_profile_load_file(MemorySegment path, MemorySegment version, MemorySegment profile, MemorySegment error) {
         try {
@@ -2758,6 +2760,35 @@ final class Native {
         }
     }
 
+    private static final MethodHandle KMIP_ASYNC_DETECT_PROFILE =
+        Library.function("kmip_async_detect_profile", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS));
+
+    /**
+     * {@code kmip_profile_detect} without waiting: asks the server what it is
+     * (<em>Query</em> with <em>Query Server Information</em>) and which profile there is for
+     * it, through a connection of the pool. It returns at once, and
+     * {@code completion} is called with {@code user} on the thread of the pool when the
+     * answer arrives: if it went well, its {@code response} is a
+     * {@code const kmip_detected *}, lent for the call as a response structure is
+     * (the profiles it gives live as long as the program; what else is kept is
+     * copied, and it is not freed). Only a suggestion: the pool goes on as it
+     * was, and the program decides whether to make another with the profile.
+     * A refusal of <em>Query</em>, or an answer that cannot be read, is the error the
+     * function receives.
+     *
+     * Fails with {@code KMIP_STATUS_INVALID_ARGUMENT}, nothing is sent and
+     * {@code completion} is never called, if {@code pool} or {@code completion} is null.
+     *
+     * Only in a library built with its feature {@code async} (the default).
+     */
+    static int kmip_async_detect_profile(MemorySegment poolPointer, MemorySegment completion, MemorySegment user, MemorySegment error) {
+        try {
+            return (int) KMIP_ASYNC_DETECT_PROFILE.invokeExact(poolPointer, completion, user, error);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
     private static final MethodHandle KMIP_ASYNC_BATCH_NEW =
         Library.function("kmip_async_batch_new", FunctionDescriptor.of(ADDRESS, ADDRESS));
 
@@ -3364,8 +3395,9 @@ final class Native {
      * Called when a request is answered, on the thread of the pool, with the
      * {@code user} given with the request: {@code status} says how it went; if it went
      * well {@code response} points to the response structure of the operation (a
-     * {@code const kmip_item *}, the payload, for {@code kmip_async_send_raw}), and if
-     * not {@code error} has the details. Both live only during the call: what is
+     * {@code const kmip_item *}, the payload, for {@code kmip_async_send_raw}; a
+     * {@code const kmip_detected *} for {@code kmip_async_detect_profile}), and if not
+     * {@code error} has the details. Both live only during the call: what is
      * to be kept is copied ({@code kmip_item_clone} for a payload,
      * {@code kmip_error_clone} for the error), and nothing is freed. A response
      * structure has its {@code size} set by the library. {@code user} must stay valid
@@ -3597,6 +3629,7 @@ final class Native {
         "kmip_async_request_validate",
         "kmip_async_request_preview",
         "kmip_async_retire",
+        "kmip_async_detect_profile",
         "kmip_async_batch_new",
         "kmip_async_batch_send",
         "kmip_refusal_set_message",

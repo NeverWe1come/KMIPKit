@@ -1370,6 +1370,7 @@ kmip_async_delegated_login	AsyncPool.delegatedLogin
 kmip_async_delete_attribute	AsyncPool.deleteAttribute
 kmip_async_derive_key	AsyncPool.deriveKey
 kmip_async_destroy	AsyncPool.destroy
+kmip_async_detect_profile	AsyncPool.detectProfile()
 kmip_async_discover_versions	AsyncPool.discoverVersions
 kmip_async_encapsulate	AsyncPool.encapsulate
 kmip_async_encrypt	AsyncPool.encrypt

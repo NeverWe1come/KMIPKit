@@ -295,3 +295,21 @@ func TestAProfileThatCannotBeLoadedIsRefusedWithWhereAndWhy(t *testing.T) {
 	_, err = kmipkit.IdentifyProfile(nil)
 	refused("no answer", err, "answer")
 }
+
+// Only VendorIdentification and ServerInformation are read, nor given to
+// the library: a value elsewhere that no C structure could hold is no error.
+func TestOnlyWhatIdentifiesAServerIsGivenToTheLibrary(t *testing.T) {
+	vendor := "cosmian"
+	answer := &kmipkit.QueryResponse{
+		VendorIdentification: &vendor,
+		ServerInformation: kmipkit.Structure(kmipkit.TagServerInformation,
+			kmipkit.Text(kmipkit.TagServerName, "Cosmian KMS"),
+			kmipkit.Text(kmipkit.TagServerVersion, "5.30.0")),
+		ApplicationNamespaces: []string{"a\x00b"},
+	}
+	detected, err := kmipkit.IdentifyProfile(answer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expect(t, detected.Profile() != nil && detected.Profile().String() == "Cosmian KMS 5.30.0", detected.String())
+}

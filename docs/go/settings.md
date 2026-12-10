@@ -52,7 +52,7 @@ made, and one `Options` can make several.
 | `PKCS12` | none | Certificate and key as a PKCS #12 archive: a `Secret`. |
 | `PKCS12Password` | none | The archive's password: a `SecretText`. |
 | `KeyPassphrase` | none: an encrypted key is `StatusConfiguration` when connecting | The passphrase of the PEM private key, if it is encrypted: a `SecretText`. Nothing asks for it on the terminal. |
-| `ServerName` | the host | The name the server's certificate must have. |
+| `ServerName` | the host, an IPv6 address without its zone | The name the server's certificate must have. |
 | `InsecureSkipVerification` | false: verify | Whether the server's certificate is checked at all. Only for tests. |
 | `Username` | none | A *Username and Password* credential sent with every request. Other credentials: `client.AddCredential`. |
 | `Password` | none | Its password: a `SecretText`. |

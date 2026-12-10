@@ -261,7 +261,8 @@ public final class ClientOptions {
     }
 
     /**
-     * The name the server's certificate must have, if not {@link #host}.
+     * The name the server's certificate must have, if not {@link #host}
+     * (an IPv6 host without its zone).
      *
      * @param name the name
      * @return these options

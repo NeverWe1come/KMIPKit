@@ -41,7 +41,7 @@ made, before anything is sent ([values](safety.md#values)).
 | `pkcs12` | `None` | Certificate and key as the bytes of a PKCS #12 archive. Not in the `repr`. |
 | `pkcs12_password` | `None` | The password of the archive. Not in the `repr`. |
 | `key_passphrase` | `None`: an encrypted key is a `ConfigurationError` when connecting | The passphrase of the PEM private key, if it is encrypted. Nothing asks for it on the terminal. Not in the `repr`. |
-| `server_name` | `None`: `host` | The name the server's certificate must have. |
+| `server_name` | `None`: `host`, an IPv6 address without its zone | The name the server's certificate must have. |
 | `insecure_skip_verification` | `False` | Do not verify the server's certificate. For tests only. |
 | `minimum_tls_version` | `0`: TLS 1.2 | `TlsVersion.TLS_1_2` or `TlsVersion.TLS_1_3`. |
 | `cipher_list` | `None`: OpenSSL's | The TLS 1.2 ciphers, in OpenSSL's syntax. |

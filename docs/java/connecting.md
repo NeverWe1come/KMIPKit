@@ -410,11 +410,21 @@ static Client withItsProfile(ClientOptions options) {
 | `toString()` | All of it in one sentence, for people. |
 
 It is a copy, with nothing to close. A refusal of *Query*, or an answer
-that cannot be read, is a `KmipException`, as for any call. With an answer
-to *Query* the program already has (from an
-[`AsyncPool`](concurrency.md), a [`Pool`](concurrency.md), or a *Query* of
-its own), `Profile.identify(answer)` gives the same: only *Vendor
-Identification* and *Server Information* are read.
+that cannot be read, is a `KmipException`, as for any call.
+`pool.detectProfile()` does the same on an [`AsyncPool`](concurrency.md),
+without waiting: a `CompletableFuture`, which fails as a request of the
+pool does.
+
+```java
+static void detectThroughAnAsyncPool(AsyncPool pool) {
+    pool.detectProfile().thenAccept(System.out::println);
+}
+```
+
+With an answer to *Query* the program already has (from a
+[`Pool`](concurrency.md), an `AsyncPool`, or a *Query* of its own),
+`Profile.identify(answer)` gives the same: only *Vendor Identification*
+and *Server Information* are read.
 
 ```java
 static void identifyFromAPool(AsyncPool pool) {

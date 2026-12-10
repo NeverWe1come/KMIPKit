@@ -243,12 +243,7 @@ class Profile:
         """The product in lower case with `_` between its words, which `find`
         also accepts, and the name of its function in Rust if it is built
         in: `"cosmian_kms"`."""
-        for handle in _profile_handles():
-            if _profile_of(handle) == self:
-                return _profile_text(_lib().kmip_profile_name(handle))
-        # Not one the library has: `find` says why.
-        Profile.find(self.product, self.version)
-        raise AssertionError("find raises for a profile the library does not have")
+        return _profile_text(_lib().kmip_profile_name(self._handle()))
 
     def vendor(self) -> Vendor | None:
         """The product whose extensions a connection with this profile is
@@ -324,11 +319,17 @@ class Profile:
         c.size = sizeof(_ffi.kmip_profile_identity)
         if not _lib().kmip_profile_identifies(self._handle(), byref(c)):
             return None
+        # A newer library may say a place this package has no name for: its
+        # number, then, as `ProfileEntry.value` gives a value it does not know.
+        try:
+            version_from: VersionFrom | int = VersionFrom(c.version_from)
+        except ValueError:
+            version_from = int(c.version_from)
         return ProfileIdentity(
             vendor_identification=_profile_text(c.vendor_identification),
             server_name=None if c.server_name is None else _profile_text(c.server_name),
             product_name=None if c.product_name is None else _profile_text(c.product_name),
-            version_from=VersionFrom(c.version_from),
+            version_from=version_from,
         )
 
     # ---- Which profile a server needs ------------------------------------
@@ -348,7 +349,9 @@ class Profile:
         detected = c_void_p()
         error = c_void_p()
         try:
-            _convert.response_to_c(answer, c, keep)
+            # Only the two fields read: a value elsewhere that no C structure
+            # could hold is no error of this.
+            _convert.fields_to_c(answer, c, ("vendor_identification", "server_information"), keep)
             status = _lib().kmip_profile_identify(byref(c), byref(detected), byref(error))
         finally:
             keep.wipe()
@@ -450,13 +453,14 @@ class ProfileIdentity:
         product_name: The *Product Name* of its *Server Information*, or None
             if the profile does not compare it.
         version_from: Where the version of the product is read
-            (`VersionFrom.SERVER_VERSION`).
+            (`VersionFrom.SERVER_VERSION`), or its number if this package
+            does not know it (a newer library of the same ABI may say one).
     """
 
     vendor_identification: str
     server_name: str | None
     product_name: str | None
-    version_from: VersionFrom
+    version_from: VersionFrom | int
 
 
 @dataclass(frozen=True)
@@ -509,32 +513,38 @@ class DetectedProfile:
 
 def _take_detected(detected: c_void_p) -> DetectedProfile:
     """A copy of a `kmip_detected`, which is freed."""
-    lib = _lib()
     handle = detected.value
     assert handle is not None
     try:
-
-        def optional(value: bytes | None) -> str | None:
-            return None if value is None else _profile_text(value)
-
-        nearest = lib.kmip_detected_nearest(handle)
-        return DetectedProfile(
-            vendor_identification=optional(lib.kmip_detected_vendor_identification(handle)),
-            server_name=optional(lib.kmip_detected_server_name(handle)),
-            product_name=optional(lib.kmip_detected_product_name(handle)),
-            server_version=optional(lib.kmip_detected_server_version(handle)),
-            version=optional(lib.kmip_detected_version(handle)),
-            product=optional(lib.kmip_detected_product(handle)),
-            profiles=tuple(
-                _profile_of(lib.kmip_detected_profile_at(handle, index))
-                for index in range(lib.kmip_detected_profile_count(handle))
-            ),
-            nearest=None if nearest is None else _profile_of(nearest),
-            _text=_profile_text(lib.kmip_detected_text(handle)),
-        )
+        return _read_detected(handle)
     finally:
-        lib.kmip_detected_free(handle)
+        _lib().kmip_detected_free(handle)
         detected.value = None
+
+
+def _read_detected(handle: int) -> DetectedProfile:
+    """A copy of a `kmip_detected`: one the library gave, or one it lends to
+    a completion. Its profiles live as long as the program."""
+    lib = _lib()
+
+    def optional(value: bytes | None) -> str | None:
+        return None if value is None else _profile_text(value)
+
+    nearest = lib.kmip_detected_nearest(handle)
+    return DetectedProfile(
+        vendor_identification=optional(lib.kmip_detected_vendor_identification(handle)),
+        server_name=optional(lib.kmip_detected_server_name(handle)),
+        product_name=optional(lib.kmip_detected_product_name(handle)),
+        server_version=optional(lib.kmip_detected_server_version(handle)),
+        version=optional(lib.kmip_detected_version(handle)),
+        product=optional(lib.kmip_detected_product(handle)),
+        profiles=tuple(
+            _profile_of(lib.kmip_detected_profile_at(handle, index))
+            for index in range(lib.kmip_detected_profile_count(handle))
+        ),
+        nearest=None if nearest is None else _profile_of(nearest),
+        _text=_profile_text(lib.kmip_detected_text(handle)),
+    )
 
 
 @dataclass(kw_only=True)
@@ -560,7 +570,8 @@ class Options:
             `key_pem`, if it is encrypted. None: an encrypted key is a
             `ConfigurationError` when connecting; nothing asks for it on
             the terminal.
-        server_name: The name the server's certificate must have, if not `host`.
+        server_name: The name the server's certificate must have, if not
+            `host` (an IPv6 host without its zone).
         insecure_skip_verification: Do not verify the server's certificate.
             For tests only.
         cipher_list: The TLS 1.2 ciphers, in OpenSSL's syntax.

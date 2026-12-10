@@ -54,7 +54,7 @@ it is honoured as far as the library can be stopped:
 | `Client`: every operation, `Send`, `SendBatch`, `SendRaw` | returns `ctx.Err()`; nothing sent | **not noticed**: the request goes on until it is answered or `Options.Timeout` (a read or write) or `Options.ExchangeTimeout` (the whole exchange) passes |
 | `Pool`: every operation, `Send` | returns `ctx.Err()`; nothing sent | **not noticed**, neither while waiting for a free connection (`Options.PoolWait` bounds that) nor while the request is out |
 | `Pool.Acquire` | returns `ctx.Err()` | **not noticed** while waiting: `Options.PoolWait` |
-| `AsyncPool`: every operation, `Send`, `SendBatch`, `SendRaw` | returns `ctx.Err()`; nothing sent | **returns `ctx.Err()` at once**; the request goes on, its answer is dropped and its response left as it was |
+| `AsyncPool`: every operation, `Send`, `SendBatch`, `SendRaw`, `Retire`, `DetectProfile` | returns `ctx.Err()`; nothing sent | **returns `ctx.Err()` at once**; the request goes on, its answer is dropped and its response left as it was |
 | `Connect`, `NewPool`, `NewAsyncPool`, `Listen` | take no context | `Options.ConnectTimeout` and `Options.Timeout`; `Options.ConnectRetry` tries again a first connection that fails |
 
 The error returned for a context is the context's own (`context.Canceled`,
@@ -304,6 +304,10 @@ func encryptAll(pool *kmipkit.AsyncPool, key kmipkit.ID, messages [][]byte) ([][
   reused at once. The response is written by the pool's thread before the
   `Pending` is sent: read it after receiving.
 - **`GoBatch` and `SendBatch`** do the same for a [batch](batches.md).
+- **`DetectProfile`** is that of a client
+  ([a server's profile](connecting.md#detecting-the-profile-of-a-server)):
+  its *Query* goes on a connection of the pool, and it waits as `Send`
+  does. Only a suggestion: the pool goes on as it was.
 - **`InFlight`** is how many requests are in flight, **`Size`** and
   **`Idle`** as for a `Pool`, **`Version`** the KMIP version agreed when
   the pool was made. `ValidateRequest` and `PreviewRequest` are those of a

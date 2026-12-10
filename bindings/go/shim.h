@@ -69,6 +69,8 @@ kmip_status kmipkit_go_async_batch_send(const kmip_async_pool *pool, kmip_batch 
 kmip_status kmipkit_go_async_retire(const kmip_async_pool *pool, const char *unique_identifier,
                                     const kmip_item *reason, uint32_t state, uintptr_t handle,
                                     kmip_error **error);
+kmip_status kmipkit_go_async_detect_profile(const kmip_async_pool *pool, uintptr_t handle,
+                                            kmip_error **error);
 
 void kmipkit_go_completion(void *user, kmip_status status, const void *response,
                            const kmip_error *error);

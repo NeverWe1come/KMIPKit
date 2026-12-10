@@ -23,9 +23,11 @@ its shared library: the notes of each release say which release of
 ### Added
 
 - Which profile a server needs: `Client.DetectProfile` asks it (*Query
-  Server Information*) and `IdentifyProfile` reads an answer to *Query*
-  the program has (from an `AsyncPool`, which has no `DetectProfile`, or a
-  `Pool`); both give a `DetectedProfile`: what the server said, the
+  Server Information*), `AsyncPool.DetectProfile` asks it through the
+  pool, and `IdentifyProfile` reads an answer to *Query* the program has
+  (only its `VendorIdentification` and `ServerInformation` are given to
+  the library, so what else it holds is never an error); all give a
+  `DetectedProfile`: what the server said, the
   product, `Profiles` (`Profile()`, the first), the `Nearest` older one
   when there is none for that version, and `String()`, the sentence for
   people. Nothing is applied: the program decides
@@ -58,10 +60,21 @@ its shared library: the notes of each release say which release of
   with `StatusConfiguration` that says why, before any address is looked
   up; the port is a setting of its own, and the hint says so
   (`Options.Port`). Before, the name was looked up and not found.
+  An IPv6 address with a zone (`fe80::1%eth0`) is now verified over TLS
+  as the address without its zone, which names an interface of this
+  computer, and no server name is sent for it; before, `fe80::1%eth0` was
+  sent as the server name and checked as a DNS name, so a certificate for
+  the address `fe80::1` was refused.
 - The deepest nesting read (`MaxDepth`, of a client and of a listener) is
   at most 128 levels: a larger value is taken as 128. With a very large
   one, a deep enough message could overflow the stack of the thread
   reading it and abort the process.
+- A JSON or XML message nested deeper than 64 levels was refused, even
+  with a `MaxDepth` that allows it (up to 128): the TTLV made of it was
+  written with the default limits. It is now written with those that read
+  it.
+- `FindProfile` and the detection took a version with a sign (`+5.30.0`) as `5.30.0`: each part of
+  a version is digits only, as in a profile file.
 - `Item.String` (and `Attributes.String`) keeps each item on its line: a
   line break, a tab or another control character in a text is written
   escaped (`\n`, `\t`, `\u{1b}`), and so a backslash is `\\`. Before, a

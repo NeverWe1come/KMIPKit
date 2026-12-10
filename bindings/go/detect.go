@@ -62,8 +62,8 @@ func (d DetectedProfile) String() string { return d.text }
 // connect again with the profile. A refusal of Query, or an answer that
 // cannot be read, is the error of that call.
 //
-// A pool lends a Client, which has DetectProfile; over an AsyncPool,
-// IdentifyProfile reads the answer to a Query sent with it.
+// A pool lends a Client, which has DetectProfile; an AsyncPool has its
+// own DetectProfile.
 func (c *Client) DetectProfile() (DetectedProfile, error) {
 	var detected DetectedProfile
 	err := c.with(func(client *C.kmip_client) error {
@@ -80,7 +80,7 @@ func (c *Client) DetectProfile() (DetectedProfile, error) {
 
 // IdentifyProfile is which profile the server that gave answer (an answer
 // to Query) needs, as Client.DetectProfile says it: for an answer the
-// program already has, from an AsyncPool, a Pool or a Query of its own.
+// program already has, from a Query of its own.
 // Only VendorIdentification and ServerInformation are read; Query them
 // with QueryFunctionQueryServerInformation.
 func IdentifyProfile(answer *QueryResponse) (DetectedProfile, error) {
@@ -89,7 +89,12 @@ func IdentifyProfile(answer *QueryResponse) (DetectedProfile, error) {
 	}
 	a := newArena()
 	defer a.free()
-	c := (*C.kmip_query_response)(answer.toC(a))
+	// Only the two fields read: a value elsewhere that no C structure could
+	// hold is no error of this.
+	c := (*C.kmip_query_response)(a.alloc(C.sizeof_kmip_query_response))
+	c.size = C.sizeof_kmip_query_response
+	c.vendor_identification = a.optionalText(answer.VendorIdentification)
+	c.server_information = a.item(answer.ServerInformation)
 	if a.err != nil {
 		return DetectedProfile{}, a.err
 	}
@@ -101,11 +106,16 @@ func IdentifyProfile(answer *QueryResponse) (DetectedProfile, error) {
 	return takeDetected(found), nil
 }
 
-// takeDetected copies a detection of the library into Go and frees it. The
-// profiles it names live as long as the program; their product and version
-// are copied too.
+// takeDetected copies a detection of the library into Go and frees it.
 func takeDetected(found *C.kmip_detected) DetectedProfile {
 	defer C.kmip_detected_free(found)
+	return readDetected(found)
+}
+
+// readDetected copies a detection of the library into Go: one it gave, or
+// one it lends to a completion. The profiles it names live as long as the
+// program; their product and version are copied too.
+func readDetected(found *C.kmip_detected) DetectedProfile {
 	detected := DetectedProfile{
 		VendorIdentification: goText(C.kmip_detected_vendor_identification(found)),
 		ServerName:           goText(C.kmip_detected_server_name(found)),

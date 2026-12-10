@@ -150,6 +150,9 @@ type Pending struct {
 	raw   bool
 	// retire is a Pending of AsyncPool.Retire, which has no Request.
 	retire bool
+	// detected is where AsyncPool.DetectProfile, which has no Request,
+	// receives what the library lends its completion.
+	detected *DetectedProfile
 	// mu makes the answer and the abandonment of a Send whose context
 	// ended exclusive: an abandoned Pending's response is not written.
 	mu        sync.Mutex
@@ -171,6 +174,8 @@ func (p *Pending) String() string {
 		what = describeOperation(p.Request)
 	case p.retire:
 		what = "Retire"
+	case p.detected != nil:
+		what = "DetectProfile"
 	}
 	if p.Results != nil {
 		what += ", " + p.Results.String()
@@ -479,6 +484,9 @@ func goCompletion(user C.uintptr_t, status C.kmip_status, response unsafe.Pointe
 		} else if pending.raw {
 			// The payload of kmip_async_send_raw, lent for this call: copied.
 			pending.Payload = getItem((*C.kmip_item)(response))
+		} else if pending.detected != nil {
+			// The detection of kmip_async_detect_profile, lent: copied.
+			*pending.detected = readDetected((*C.kmip_detected)(response))
 		} else if pending.Response != nil {
 			pending.Response.fromC(response)
 		}

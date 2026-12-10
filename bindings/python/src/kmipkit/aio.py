@@ -29,7 +29,7 @@ from . import _convert, _ffi, _library
 from ._core import Call, Request, Response
 from ._life import Life
 from ._values import number
-from .constants import QueryFunction, Version
+from .constants import Version
 from .errors import check, error_from
 from .item import Item, _take_string
 from .operations import AsyncOperations, DestroyResponse
@@ -103,6 +103,8 @@ def _deliver(user: int | None, read: Any) -> None:
 
 # What a raw send waits for, in place of a response class: the payload.
 _RAW = object()
+# What a detection waits for: the `kmip_detected` lent to the completion.
+_DETECTED = object()
 
 
 def _on_completion(user: int | None, status: int, response: int | None, error: int | None) -> None:
@@ -112,6 +114,11 @@ def _on_completion(user: int | None, status: int, response: int | None, error: i
         if response_class is _RAW:
             # The payload of kmip_async_send_raw, lent for this call: copied.
             return Item._copy_of(response)
+        if response_class is _DETECTED:
+            # The detection of kmip_async_detect_profile, lent: copied.
+            from .client import _read_detected
+
+            return _read_detected(response or 0)
         c_response = response_class._C.from_address(response)
         # The structure lives only during this call: everything is copied.
         return _convert.payload_from_c(response_class, c_response)
@@ -475,12 +482,25 @@ class AsyncPool(AsyncOperations):
     async def detect_profile(self) -> DetectedProfile:
         """Asks the server what it is and which profile there is for it, as
         `Client.detect_profile` does: *Query* with *Query Server
-        Information*, sent without blocking, and `Profile.identify` of the
-        answer. Only a suggestion: the pool goes on as it was."""
-        from .client import Profile
-
-        answer = await self.query(query_functions=[QueryFunction.QUERY_SERVER_INFORMATION])
-        return Profile.identify(answer)
+        Information* through a connection of the pool, without blocking,
+        and the profiles for the server's answer. Only a suggestion: the pool
+        goes on as it was. A refusal of *Query*, or an answer that cannot be
+        read, raises its `KmipError`."""
+        error = c_void_p()
+        ticket = 0
+        try:
+            ticket, future = self._register(_DETECTED)
+            with self._life.call() as handle:
+                status = _lib().kmip_async_detect_profile(handle, _COMPLETION, ticket, byref(error))
+        except BaseException:
+            self._forget(ticket)
+            raise
+        if status != 0:
+            # The completion function is never called then.
+            self._forget(ticket)
+            check(status, error)
+        detected: DetectedProfile = await future
+        return detected
 
     def _validate(self, request: Request[Any], call: Call | None) -> None:
         _convert.check_request(request)

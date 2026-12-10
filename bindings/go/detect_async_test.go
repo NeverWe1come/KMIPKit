@@ -3,13 +3,16 @@
 package kmipkit_test
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"testing"
 
 	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
 )
 
-// Over the asynchronous pool, which has no DetectProfile: its answer to
-// Query, identified.
+// Over the asynchronous pool: DetectProfile, and its answer to Query,
+// identified.
 func TestTheAsynchronousPoolsAnswerToQueryIsIdentified(t *testing.T) {
 	s := needServer(t)
 	options := s.options()
@@ -29,4 +32,14 @@ func TestTheAsynchronousPoolsAnswerToQueryIsIdentified(t *testing.T) {
 		t.Fatal(err)
 	}
 	expect(t, detected.Profile() != nil && detected.Profile().String() == "Cosmian KMS 5.30.0", detected.String())
+	asked, err := pool.DetectProfile(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expect(t, asked.String() == detected.String(), asked.String())
+	// A context already done: nothing sent.
+	done, cancel := context.WithCancel(ctx)
+	cancel()
+	_, err = pool.DetectProfile(done)
+	expect(t, errors.Is(err, context.Canceled), fmt.Sprint(err))
 }

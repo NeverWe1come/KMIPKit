@@ -171,7 +171,9 @@ thousand. It has every operation `Client` has, with the same names (the
 interface `AsyncOperations`), and the same
 [shortcuts](shortcuts.md#without-waiting-an-asyncpool) (the interface
 `AsyncShortcuts`), whose `send()` returns the future; `pool.retire(id,
-reason).send()` too ([retiring](shortcuts.md#retiring-an-object)).
+reason).send()` too ([retiring](shortcuts.md#retiring-an-object)), and
+`pool.detectProfile()`, the future of `Client.detectProfile()`
+([a server's profile](connecting.md#detecting-a-servers-profile)).
 
 ```java
 static void createMany(ClientOptions options, CreateRequest request) {

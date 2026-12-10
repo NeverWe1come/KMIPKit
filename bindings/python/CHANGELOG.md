@@ -31,7 +31,9 @@ of the package (docs/releases.md).
   for that version, the `nearest` older one. Only a suggestion: nothing is
   applied, the connection goes on as it was. `await
   async_pool.detect_profile()` on an `AsyncPool`, and
-  `Profile.identify(answer)` with an answer to *Query* the program has
+  `Profile.identify(answer)` with an answer to *Query* the program has,
+  of which only `vendor_identification` and `server_information` are
+  given to the library, so what else it holds is never an error
   (docs/python/connecting.md, "Detecting a server's profile").
 - Profiles loaded at run time, from a file in the format of the built-in
   ones (docs/profiles/format.md, provisional, `format: 1`): `Profile.from_file(path, version)`,
@@ -42,7 +44,8 @@ of the package (docs/releases.md).
   `all()`, the detection and the hints know it.
 - `Profile.source`, `Profile.built_in` and `Profile.identifies` (a
   `ProfileIdentity`: how a server says it is the product in its answer to
-  *Query*), and the enumeration `VersionFrom`.
+  *Query*), and the enumeration `VersionFrom`; a place of the version this
+  package does not name (from a newer library) is its number.
 - The hints that name the profiles also name `Client.detect_profile`, and a
   request refused as malformed in JSON or XML, on a connection without a
   profile, has a hint that says servers differ in the forms they read
@@ -63,10 +66,24 @@ of the package (docs/releases.md).
   with `ConfigurationError` that says why, before any address is looked
   up; the port is a setting of its own, and the hint says so
   (`Options.port`). Before, the name was looked up and not found.
+  An IPv6 address with a zone (`fe80::1%eth0`) is now verified over TLS
+  as the address without its zone, which names an interface of this
+  computer, and no server name is sent for it; before, `fe80::1%eth0` was
+  sent as the server name and checked as a DNS name, so a certificate for
+  the address `fe80::1` was refused.
 - The deepest nesting read (`max_depth`, of a client and of a listener) is
   at most 128 levels: a larger value is taken as 128. With a very large
   one, a deep enough message could overflow the stack of the thread
   reading it and abort the process.
+- A JSON or XML message nested deeper than 64 levels was refused, even
+  with a `max_depth` that allows it (up to 128): the TTLV made of it was
+  written with the default limits. It is now written with those that read
+  it.
+- `Profile.find` and the detection took a version with a sign (`+5.30.0`) as `5.30.0`: each part of
+  a version is digits only, as in a profile file.
+- `Profile.name()` of a profile made directly with the name `find` takes
+  (`Profile("cosmian_kms", "5.30.0")`) or in another case raised
+  `AssertionError`; it is now the profile's name, as `find` would give it.
 - `repr` of an `Item` (and of `Attributes`) decides what is a structure by
   the item's type, not by the lines of its description: a text with a line
   break was shown as a structure (`<Item NameValue={line2=}>`), and a

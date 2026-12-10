@@ -431,7 +431,8 @@ print(Profile.identify(answer))
 How each profile recognises its product is `profile.identifies`: a
 `ProfileIdentity` with the `vendor_identification` (`"cosmian"`), the
 `server_name` and `product_name` it compares (`None` when it does not), and
-where the version is read, `version_from` (`VersionFrom.SERVER_VERSION`);
+where the version is read, `version_from` (`VersionFrom.SERVER_VERSION`, or
+the number of a place this package does not name, from a newer library);
 `None` for a profile that cannot be detected. Texts are compared whole,
 without regard to ASCII case.
 

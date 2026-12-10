@@ -532,11 +532,23 @@ no profile identifies the server: Vendor Identification "acme", Server Name "Acm
 ```
 
 Texts are compared whole, without regard to ASCII case. A refusal of
-*Query*, or an answer that cannot be read, is the error of that call.
+*Query*, or an answer that cannot be read, is the error of that call. An
+`AsyncPool` has `DetectProfile(ctx)` too, which waits for the answer as
+its other methods do (a `Pool` lends a `Client`, which has it):
+
+```go
+func detectOverAsyncPool(ctx context.Context, pool *kmipkit.AsyncPool) (*kmipkit.Profile, error) {
+	detected, err := pool.DetectProfile(ctx)
+	if err != nil {
+		return nil, err
+	}
+	fmt.Println(detected) // only a suggestion: the pool goes on as it was
+	return detected.Profile(), nil
+}
+```
+
 `kmipkit.IdentifyProfile(answer)` does the same with an answer to *Query*
-the program already has: one sent with an `AsyncPool`, which has no
-`DetectProfile`, or a *Query* of its own (a `Pool` lends a `Client`,
-which has it):
+the program already has, from a *Query* of its own:
 
 ```go
 func identifyOverAsyncPool(ctx context.Context, pool *kmipkit.AsyncPool) (*kmipkit.Profile, error) {

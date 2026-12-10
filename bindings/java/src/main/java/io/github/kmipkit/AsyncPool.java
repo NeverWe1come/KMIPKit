@@ -418,6 +418,56 @@ public final class AsyncPool implements AsyncOperations, AsyncShortcuts, AutoClo
     }
 
     /**
+     * Asks the server what it is and which profile there is for it, as
+     * {@link Client#detectProfile()} does, without waiting: <em>Query</em>
+     * with <em>Query Server Information</em> on a connection of the pool, and
+     * the profiles for the server's answer. Only a suggestion: the pool goes
+     * on as it was, and the program decides whether to open another with the
+     * profile.
+     *
+     * <pre>{@code
+     * Profile.Detected detected = pool.detectProfile().join();
+     * }</pre>
+     *
+     * @return what the server says it is, and the profiles for it, when the
+     *     answer arrives; a future that failed with a {@link KmipException}
+     *     if the server refused <em>Query</em> or its answer cannot be read
+     */
+    public CompletableFuture<Profile.Detected> detectProfile() {
+        CompletableFuture<Profile.Detected> future = new CompletableFuture<>();
+        MemorySegment user = Upcalls.register((Upcalls.Completion) (status, response, error) -> {
+            // The detection lives only during this call: read now, deliver later.
+            Profile.Detected value = null;
+            Throwable failure = null;
+            try {
+                if (status == 0) {
+                    value = Profile.Detected.lent(response);
+                } else {
+                    failure = KmipException.lent(status, error);
+                }
+            } catch (Throwable unread) {
+                failure = unread;
+            }
+            deliver(future, value, failure);
+        });
+        try {
+            shared(pool -> {
+                try (Marshal marshal = new Marshal()) {
+                    MemorySegment error = marshal.pointer();
+                    int status = Native.kmip_async_detect_profile(pool, Upcalls.Completions.FUNCTION, user, error);
+                    // If the call itself fails, the function is never called.
+                    KmipException.check(status, error);
+                }
+                return null;
+            });
+        } catch (RuntimeException failure) {
+            Upcalls.unregister(user);
+            future.completeExceptionally(failure);
+        }
+        return future;
+    }
+
+    /**
      * An empty batch to send through the pool with {@link Batch#sendAsync()}.
      *
      * @return the batch, to close when done

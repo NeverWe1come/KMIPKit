@@ -50,6 +50,8 @@ public final class Profile {
     private static final long IDENTITY_VENDOR =
         Layouts.offset(Structs.KMIP_PROFILE_IDENTITY, "vendor_identification");
     private static final long IDENTITY_SERVER = Layouts.offset(Structs.KMIP_PROFILE_IDENTITY, "server_name");
+    private static final long ANSWER_VENDOR = Layouts.offset(QueryResponse.LAYOUT, "vendor_identification");
+    private static final long ANSWER_SERVER = Layouts.offset(QueryResponse.LAYOUT, "server_information");
     private static final long IDENTITY_PRODUCT = Layouts.offset(Structs.KMIP_PROFILE_IDENTITY, "product_name");
     private static final long IDENTITY_VERSION_FROM = Layouts.offset(Structs.KMIP_PROFILE_IDENTITY, "version_from");
 
@@ -210,6 +212,14 @@ public final class Profile {
         }
 
         /**
+         * Copies the {@code kmip_detected} the library lends a completion,
+         * which it frees itself.
+         */
+        static Detected lent(MemorySegment detected) {
+            return new Detected(detected);
+        }
+
+        /**
          * The <em>Vendor Identification</em> the server gave, without spaces
          * around it.
          *
@@ -364,8 +374,12 @@ public final class Profile {
     public static Detected identify(QueryResponse answer) {
         Objects.requireNonNull(answer, "answer");
         try (Marshal marshal = new Marshal()) {
+            // Only the two fields read: a value elsewhere that no C structure
+            // could hold is no error of this.
             MemorySegment structure = marshal.sized(QueryResponse.LAYOUT);
-            answer.write(marshal, structure);
+            marshal.text(structure, ANSWER_VENDOR, answer.vendorIdentification(),
+                "QueryResponse.vendorIdentification");
+            marshal.item(structure, ANSWER_SERVER, answer.serverInformation());
             MemorySegment detected = marshal.pointer();
             MemorySegment error = marshal.pointer();
             KmipException.check(Native.kmip_profile_identify(structure, detected, error), error);

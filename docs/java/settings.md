@@ -44,7 +44,7 @@ is the library's default. The options are read when a `Client`, `Pool` or
 | `certificatePem(byte[])`, `keyPem(byte[])` | none | The same, in memory. |
 | `pkcs12(byte[], String)` | none | The same as a PKCS#12 archive and its password (null if it has none). |
 | `keyPassphrase(String)` | none: an encrypted key is `CONFIGURATION` when connecting | The passphrase of the PEM private key, if it is encrypted. Nothing asks for it on the terminal. |
-| `serverName(String)` | the host | The name the server's certificate must have. |
+| `serverName(String)` | the host, an IPv6 address without its zone | The name the server's certificate must have. |
 | `insecureSkipVerification(boolean)` | false: verify | Whether the server's certificate is checked at all. Only for tests. |
 | `credential(String, String)` | none | A *Username and Password* credential sent with every request; the password may be null. Other credentials: `client.addCredential`. |
 

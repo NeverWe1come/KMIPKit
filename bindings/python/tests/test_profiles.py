@@ -275,6 +275,11 @@ def test_every_profile_is_listed_with_what_it_sets_and_why() -> None:
     assert cosmian == Profile("Cosmian KMS", "5.30.0") == Profile.find("COSMIAN KMS", "5.30.0")
     assert cosmian in profiles
     assert cosmian.name() == "cosmian_kms"
+    # One made directly, as `find` takes it: the same profile.
+    for made in (Profile("cosmian_kms", "5.30.0"), Profile("COSMIAN KMS", "5.30.0")):
+        assert made.name() == "cosmian_kms"
+    with pytest.raises(kmipkit.InvalidArgument):
+        Profile("Cosmian KMS", "5.31.0").name()
     assert cosmian.vendor() == Vendor("Cosmian KMS", (5, 30, 0))
     entries = cosmian.entries()
     masks = [entry for entry in entries if entry.setting == "mask_names"]

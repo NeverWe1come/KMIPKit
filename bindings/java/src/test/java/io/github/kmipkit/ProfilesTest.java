@@ -383,6 +383,13 @@ class ProfilesTest {
         assertNull(known.nearest());
         assertTrue(known.toString().contains("its profile: Cosmian KMS 5.30.0"), known.toString());
 
+        // The same through an asynchronous pool, without waiting.
+        try (AsyncPool pool = AsyncPool.open(test.identityOptions(COSMIAN), 1)) {
+            Profile.Detected detected = pool.detectProfile().join();
+            assertEquals(cosmian, detected.profile());
+            assertEquals(known.toString(), detected.toString());
+        }
+
         // Another version: no profile, only the nearest older one.
         Profile.Detected next = detect(test, COSMIAN_NEXT);
         assertEquals("Cosmian KMS", next.product());
@@ -421,6 +428,11 @@ class ProfilesTest {
         assertEquals("COSMIAN", detected.vendorIdentification());
         assertEquals(Profile.find("Cosmian KMS", "5.30.0"), detected.profile());
         assertThrows(NullPointerException.class, () -> Profile.identify(null));
+        // Only those two are read, nor given to the library: a value
+        // elsewhere that no C structure could hold is no error of it.
+        QueryResponse unread = new QueryResponse(null, null, "cosmian", information, List.of("a\0b"), null,
+            null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+        assertEquals(Profile.find("Cosmian KMS", "5.30.0"), Profile.identify(unread).profile());
     }
 
     @Test
