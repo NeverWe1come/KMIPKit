@@ -546,7 +546,10 @@ mod tests {
         let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let (mut functions, mut unguarded) = (0, Vec::new());
         for entry in std::fs::read_dir(&directory).unwrap() {
-            let source = std::fs::read_to_string(entry.unwrap().path()).unwrap();
+            // Checked out with CRLF on Windows.
+            let source = std::fs::read_to_string(entry.unwrap().path())
+                .unwrap()
+                .replace("\r\n", "\n");
             for (at, _) in source.match_indices(EXPORTED) {
                 functions += 1;
                 let rest = &source[at + EXPORTED.len()..];
