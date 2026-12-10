@@ -376,8 +376,11 @@ func TestShortcutsAgainstTheServer(t *testing.T) {
 	expect(t, err == nil && stateOf(id) == kmipkit.StateActive, fmt.Sprint("activate: ", err))
 
 	// encrypt(id, data), decrypt(id, what it gave), with the key
-	// registered: the test server's cipher (a XOR with the key) ignores the
-	// parameters, which are sent all the same.
+	// registered, once active: a new key is Pre-Active, and KMIP refuses to
+	// encrypt with it. The test server's cipher (a XOR with the key)
+	// ignores the parameters, which are sent all the same.
+	_, err = client.Activate(ctx, kmipkit.NewActivateRequest(registered.UniqueIdentifier))
+	expect(t, err == nil, fmt.Sprint("activate the registered key: ", err))
 	gcm := kmipkit.CryptographicParameters{BlockCipherMode: kmipkit.BlockCipherModeGCM}.Item()
 	encrypted, err := client.Encrypt(ctx, kmipkit.NewEncryptRequest(registered.UniqueIdentifier, []byte("pay 100"), kmipkit.WithParameters(gcm),
 		kmipkit.WithIV(make([]byte, 12)), kmipkit.WithAdditionalData([]byte("aad"))))

@@ -801,8 +801,10 @@ def test_retire_without_blocking(servers: Servers) -> None:
 
 
 def test_encrypt_then_decrypt(client: Client, registered: str | Id) -> None:
-    # The test server's cipher (a XOR with the key) ignores the parameters,
-    # which are sent all the same.
+    # A new key is Pre-Active, and KMIP refuses to encrypt with it. The test
+    # server's cipher (a XOR with the key) ignores the parameters, which are
+    # sent all the same.
+    client.activate(registered)
     encrypted = client.encrypt(
         registered,
         b"pay 100",
