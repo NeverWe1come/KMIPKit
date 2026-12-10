@@ -10,8 +10,10 @@ publish = false
 
 [dependencies]
 kmipkit = { path = "../kmipkit" }
+# `replay`: what the probe's run against the real Cosmian KMS must write.
+kmipkit-probe = { path = "../kmipkit-probe", default-features = false }
 openssl = "0.10"
-# `--deviant`: the server that looks at the text of a request in JSON.
+# `probe`: the server that looks at the text of a request in JSON.
 serde_json = "1"
 
 [lints]

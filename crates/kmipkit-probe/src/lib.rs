@@ -60,7 +60,7 @@ mod vendor;
 mod wire;
 
 use std::panic::{self, AssertUnwindSafe};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
@@ -169,6 +169,28 @@ impl Options {
             command: String::new(),
         }
     }
+
+    /// What the options say that cannot be: an identifier of a run or a
+    /// date not written as one, a vendor KMIPKit has no tables for. [`run`]
+    /// asks nothing of the server then.
+    pub fn validate(&self) -> Result<(), String> {
+        self.check().map(drop)
+    }
+
+    /// The same, and the tables of the vendor, if one is named.
+    fn check(&self) -> Result<Option<&'static kmipkit::vendors::Vendor>, String> {
+        if let Some(run) = &self.run_id
+            && !is_run_id(run)
+        {
+            return Err(format!("run {run}: {RUN_ID_RULE}"));
+        }
+        if let Some(date) = &self.date
+            && !is_date(date)
+        {
+            return Err(format!("date {date}: YYYY-MM-DD"));
+        }
+        self.vendor.as_deref().map(vendor_table).transpose()
+    }
 }
 
 /// How a run ended: the process's exit code.
@@ -259,6 +281,8 @@ pub struct Probe {
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct Cleanup {
+    /// The identifier of the run it was about.
+    pub run: String,
     /// How it ended: [`Exit::Failed`] if something can still be used.
     pub exit: Exit,
     /// Every object of the run, and what remains of it.
@@ -319,20 +343,10 @@ pub fn run(options: &Options) -> Probe {
     let run = options.run_id.clone().unwrap_or_else(new_run_id);
     let date = options.date.clone().unwrap_or_else(today);
     let mut problems = Vec::new();
-    if !is_run_id(&run) {
-        problems.push(format!(
-            "nothing was measured: the identifier of the run, {run}: {RUN_ID_RULE}"
-        ));
-    }
-    if !is_date(&date) {
-        problems.push(format!(
-            "nothing was measured: the date, {date}: YYYY-MM-DD"
-        ));
-    }
-    let vendor = match options.vendor.as_deref().map(vendor_table).transpose() {
+    let vendor = match options.check() {
         Ok(vendor) => vendor,
         Err(problem) => {
-            problems.push(problem);
+            problems.push(format!("nothing was measured: {problem}"));
             None
         }
     };
@@ -919,6 +933,7 @@ pub fn cleanup(options: &Options, ledger: &LedgerFile) -> Cleanup {
             ledger.server
         );
         return Cleanup {
+            run: ledger.run.clone(),
             exit: Exit::Failed,
             objects: Vec::new(),
             lost: Vec::new(),
@@ -1025,12 +1040,38 @@ pub fn cleanup(options: &Options, ledger: &LedgerFile) -> Cleanup {
         &session,
     );
     Cleanup {
+        run: ledger.run.clone(),
         exit,
         objects,
         lost,
         problems,
         report,
     }
+}
+
+/// Cleans up one run from what [`Options::ledger`] and [`Options::run_id`]
+/// say of it, together or one of them ([`LedgerFile::to_clean`]), and writes
+/// in the ledger that nothing is left when nothing is. What `--cleanup` does
+/// with each run. An error only when there is nothing to start from: the
+/// ledger cannot be read, or neither was given.
+pub fn cleanup_run(options: &Options) -> Result<Cleanup, String> {
+    let ledger = LedgerFile::to_clean(options.ledger.as_deref(), options.run_id.as_deref())?;
+    Ok(finish(options, &ledger, options.ledger.as_deref()))
+}
+
+/// [`cleanup`], and the ledger at `path` marked when nothing is left.
+fn finish(options: &Options, ledger: &LedgerFile, path: Option<&Path>) -> Cleanup {
+    let mut done = cleanup(options, ledger);
+    if done.exit == Exit::Done
+        && let Some(path) = path
+        && let Err(why) = LedgerFile::mark_clean(path)
+    {
+        done.exit = Exit::Failed;
+        done.problems.push(format!(
+            "nothing is left, but the ledger could not be told: {why}"
+        ));
+    }
+    done
 }
 
 /// The server of `options`, as a ledger names it.
@@ -1068,7 +1109,7 @@ pub(crate) fn vendor_table(name: &str) -> Result<&'static kmipkit::vendors::Vend
         || kmipkit::profiles::validate(&check).is_err()
     {
         return Err(format!(
-            "--vendor {name}: KMIPKit has vendor tables for {}",
+            "vendor {name}: KMIPKit has vendor tables for {}",
             known.join(", ")
         ));
     }
@@ -1078,7 +1119,7 @@ pub(crate) fn vendor_table(name: &str) -> Result<&'static kmipkit::vendors::Vend
         .copied()
         .ok_or_else(|| {
             format!(
-                "--vendor {name}: KMIPKit has vendor tables for {}",
+                "vendor {name}: KMIPKit has vendor tables for {}",
                 known.join(", ")
             )
         })

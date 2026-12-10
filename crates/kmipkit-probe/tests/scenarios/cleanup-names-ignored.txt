@@ -1,0 +1,9 @@
+server locate-ignores-names,active-keys,keeps-records left
+cleanup
+expect
+exit	1
+run	ab12cd34
+problem	an object may be left on the server: kmipkit-probe-ab12cd34-1 to kmipkit-probe-ab12cd34-32 (32 names): this server does not look for objects by their Name: for a name no object has, Locate gave 3. Nothing Locate gave was used or touched
+identity				
+lost	kmipkit-probe-ab12cd34-1,kmipkit-probe-ab12cd34-2,kmipkit-probe-ab12cd34-3,kmipkit-probe-ab12cd34-4,kmipkit-probe-ab12cd34-5,kmipkit-probe-ab12cd34-6,kmipkit-probe-ab12cd34-7,kmipkit-probe-ab12cd34-8,kmipkit-probe-ab12cd34-9,kmipkit-probe-ab12cd34-10,kmipkit-probe-ab12cd34-11,kmipkit-probe-ab12cd34-12,kmipkit-probe-ab12cd34-13,kmipkit-probe-ab12cd34-14,kmipkit-probe-ab12cd34-15,kmipkit-probe-ab12cd34-16,kmipkit-probe-ab12cd34-17,kmipkit-probe-ab12cd34-18,kmipkit-probe-ab12cd34-19,kmipkit-probe-ab12cd34-20,kmipkit-probe-ab12cd34-21,kmipkit-probe-ab12cd34-22,kmipkit-probe-ab12cd34-23,kmipkit-probe-ab12cd34-24,kmipkit-probe-ab12cd34-25,kmipkit-probe-ab12cd34-26,kmipkit-probe-ab12cd34-27,kmipkit-probe-ab12cd34-28,kmipkit-probe-ab12cd34-29,kmipkit-probe-ab12cd34-30,kmipkit-probe-ab12cd34-31,kmipkit-probe-ab12cd34-32	this server does not look for objects by their Name: for a name no object has, Locate gave 3. Nothing Locate gave was used or touched
+server	untouched 1 0 DiscoverVersions,Locate

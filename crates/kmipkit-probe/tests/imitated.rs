@@ -24,8 +24,7 @@ use std::{env, fs, thread};
 use certificates::Certificates;
 use deviant::{Deviant, Deviation, Fault};
 use kmipkit::spec::Operation;
-use kmipkit::transport::tls::{TlsConfig, TlsTransport};
-use kmipkit::{Client, Version};
+use kmipkit::transport::tls::TlsConfig;
 use kmipkit_probe::{Exit, Options, Outcome, Probe, Progress, Remains};
 
 /// Where the server listens. Not `localhost`: Windows tries `::1` first,
@@ -54,30 +53,8 @@ fn started(deviations: &[Deviation]) -> (Deviant, Options, Certificates) {
 
 /// Objects that are not the probe's: a key, and one with the name of
 /// another run of the probe.
-fn owned_by_others(server: &Deviant, config: TlsConfig) {
-    others(server, config, &["backups", "kmipkit-probe-ffffffff-1"]);
-}
-
-/// Keys that are not the probe's, with these names.
-fn others(server: &Deviant, config: TlsConfig, names: &[&str]) {
-    let transport = TlsTransport::connect(HOST, server.tls_port, &config).unwrap();
-    let mut client = Client::over(transport, Version::V2_1);
-    for name in names {
-        client.create_aes_key(256).name(*name).send().unwrap();
-    }
-}
-
-/// The objects of `before` ([`fake::FakeServer::live`]) are as they were,
-/// and no request to revoke or destroy one of them was received.
-fn untouched(server: &Deviant, before: &[String]) {
-    let live = server.state().live();
-    let mut asked = server.asked_for(Operation::Revoke);
-    asked.extend(server.asked_for(Operation::Destroy));
-    for object in before {
-        assert!(live.contains(object), "{object} is not in {live:?}");
-        let id = object.split(':').next().unwrap();
-        assert!(!asked.iter().any(|asked| asked == id), "{id}: {asked:?}");
-    }
+fn owned_by_others(server: &Deviant, certificates: &Certificates) {
+    server.create(certificates, &["backups", "kmipkit-probe-ffffffff-1"]);
 }
 
 /// What each setting needs, for those that need something.
@@ -114,7 +91,7 @@ const READING: [Operation; 5] = [
 #[test]
 fn the_profile_of_cosmian_kms() {
     let (server, options, certificates) = started(Deviation::COSMIAN);
-    owned_by_others(&server, tls(&certificates));
+    owned_by_others(&server, &certificates);
     let before = server.state().live();
 
     let probe = kmipkit_probe::run(&options);
@@ -153,7 +130,7 @@ fn the_profile_of_cosmian_kms() {
 #[test]
 fn a_server_that_follows_the_standard() {
     let (server, options, certificates) = started(&[Deviation::ReadableAttributes]);
-    owned_by_others(&server, tls(&certificates));
+    owned_by_others(&server, &certificates);
     let before = server.state().live();
     let probe = kmipkit_probe::run(&options);
     assert_eq!(needs(&probe), [], "{}", probe.report);
@@ -248,7 +225,7 @@ fn no_value_works() {
 #[test]
 fn read_only_changes_nothing() {
     let (server, mut options, certificates) = started(Deviation::COSMIAN);
-    owned_by_others(&server, tls(&certificates));
+    owned_by_others(&server, &certificates);
     let (before, asked) = (server.state().live(), server.operations().len());
     options.read_only = true;
     options.vendor = Some("cosmian".into());
@@ -274,7 +251,7 @@ fn read_only_changes_nothing() {
 #[test]
 fn an_object_whose_create_was_not_answered() {
     let (server, options, certificates) = started(Deviation::COSMIAN);
-    owned_by_others(&server, tls(&certificates));
+    owned_by_others(&server, &certificates);
     let before = server.state().live();
     server.lose(Operation::Create, Fault::Drop);
     let probe = kmipkit_probe::run(&options);
@@ -323,7 +300,7 @@ fn ends_early(end: impl Fn() + Send + Sync + 'static, options: &mut Options) {
 #[test]
 fn a_run_that_is_stopped() {
     let (server, mut options, certificates) = started(Deviation::COSMIAN);
-    owned_by_others(&server, tls(&certificates));
+    owned_by_others(&server, &certificates);
     let before = server.state().live();
     let stop = Arc::new(AtomicBool::new(false));
     options.stop = Some(Arc::clone(&stop));
@@ -341,7 +318,7 @@ fn a_run_that_is_stopped() {
 #[test]
 fn a_run_that_panics() {
     let (server, mut options, certificates) = started(Deviation::COSMIAN);
-    owned_by_others(&server, tls(&certificates));
+    owned_by_others(&server, &certificates);
     let before = server.state().live();
     ends_early(|| panic!("on purpose"), &mut options);
     let probe = kmipkit_probe::run(&options);
@@ -413,7 +390,7 @@ fn until_lost(server: &Deviant, child: &mut Child) {
 fn a_run_that_is_killed_and_cleaned_up() {
     for waits_for in [Operation::Create, Operation::Get] {
         let (server, _, certificates) = started(Deviation::COSMIAN);
-        owned_by_others(&server, tls(&certificates));
+        owned_by_others(&server, &certificates);
         let before = server.state().live();
         let directory = Directory::new(&format!("killed-{waits_for:?}"));
         server.lose(waits_for, Fault::Hold);
@@ -446,7 +423,7 @@ fn a_run_that_is_killed_and_cleaned_up() {
 #[test]
 fn a_run_that_is_told_to_end() {
     let (server, _, certificates) = started(Deviation::COSMIAN);
-    owned_by_others(&server, tls(&certificates));
+    owned_by_others(&server, &certificates);
     let before = server.state().live();
     let directory = Directory::new("terminated");
     // It waits for an answer that does not come, at most a second.
@@ -533,7 +510,7 @@ const IGNORES_NAMES: [Deviation; 3] = [
 fn a_locate_that_gives_every_object() {
     for how in ["whole", "stopped", "lost"] {
         let (server, mut options, certificates) = started(&IGNORES_NAMES);
-        owned_by_others(&server, tls(&certificates));
+        owned_by_others(&server, &certificates);
         let before = server.state().live();
         match how {
             "stopped" => {
@@ -545,7 +522,7 @@ fn a_locate_that_gives_every_object() {
             _ => {}
         }
         let probe = kmipkit_probe::run(&options);
-        untouched(&server, &before);
+        assert!(server.untouched(&before));
         let said = probe.problems.join("\n");
         assert!(!said.contains("the probe's own"), "{how}: {said}");
         if how == "lost" {
@@ -577,7 +554,7 @@ fn a_cleanup_where_locate_gives_every_object() {
     for waits_for in [Operation::Create, Operation::Get] {
         for how in ["ledger", "run", "run alone"] {
             let (server, _, certificates) = started(&IGNORES_NAMES);
-            owned_by_others(&server, tls(&certificates));
+            owned_by_others(&server, &certificates);
             let before = server.state().live();
             let name = format!("every-{waits_for:?}-{}", how.replace(' ', "-"));
             let directory = Directory::new(&name);
@@ -602,7 +579,7 @@ fn a_cleanup_where_locate_gives_every_object() {
             let output = command.output().unwrap();
             let said = String::from_utf8_lossy(&output.stderr).into_owned();
             let what = format!("{waits_for:?}, {how}: {said}");
-            untouched(&server, &before);
+            assert!(server.untouched(&before));
             // Its identifier is known only from the ledger, and only after
             // the answer to Create; with `--run`, the names the ledger does
             // not have cannot be looked for either.
@@ -633,12 +610,12 @@ fn an_object_that_is_not_proved_to_be_of_the_probe() {
             deviations.push(Deviation::NamesRefused);
         }
         let (server, options, certificates) = started(&deviations);
-        others(&server, tls(&certificates), &vec![another; foreign]);
+        server.create(&certificates, &vec![another; foreign]);
         let before = server.state().live();
         server.lose(Operation::Create, Fault::Drop);
         let probe = kmipkit_probe::run(&options);
         assert!(server.lost());
-        untouched(&server, &before);
+        assert!(server.untouched(&before));
         let left = usize::from(!destroyed);
         assert_eq!(server.state().live().len(), before.len() + left);
         assert_eq!(probe.objects.len(), usize::from(destroyed));
@@ -665,14 +642,13 @@ fn an_object_that_is_not_proved_to_be_of_the_probe() {
 #[test]
 fn another_object_with_the_name_of_the_run() {
     let (server, mut options, certificates) = started(Deviation::COSMIAN);
-    owned_by_others(&server, tls(&certificates));
+    owned_by_others(&server, &certificates);
     let before = server.state().live();
-    let config = tls(&certificates);
     let (again, once) = (server.clone(), AtomicBool::new(false));
     ends_early(
         move || {
             if !once.swap(true, Ordering::SeqCst) {
-                others(&again, config.clone(), &["kmipkit-probe-ab12cd34-1"]);
+                again.create(&certificates, &["kmipkit-probe-ab12cd34-1"]);
             }
         },
         &mut options,
@@ -690,7 +666,7 @@ fn another_object_with_the_name_of_the_run() {
 #[test]
 fn a_ledger_whose_identifiers_are_of_others() {
     let (server, _, certificates) = started(&[Deviation::ActiveKeys]);
-    owned_by_others(&server, tls(&certificates));
+    owned_by_others(&server, &certificates);
     let before = server.state().live();
     let id = before[0].split(':').next().unwrap();
     let (tls_port, https_port) = (server.tls_port, server.https_port);
@@ -710,7 +686,7 @@ fn a_ledger_whose_identifiers_are_of_others() {
             .output()
             .unwrap();
         let said = String::from_utf8_lossy(&output.stderr);
-        untouched(&server, &before);
+        assert!(server.untouched(&before));
         assert_eq!(server.state().live(), before);
         assert_eq!(output.status.code(), Some(1), "{said}");
         assert!(said.contains(reason), "{said}");

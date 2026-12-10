@@ -1,0 +1,46 @@
+server locate-ignores-names,active-keys,keeps-records
+expect
+exit	0
+run	ab12cd34
+identity	cosmian	Cosmian KMS		5.30.0
+finding	tag_names	1			standard works		JSON/HTTPS 2.1: standard works; by_name works (#15, #16, #17, #18), hexadecimal works (#15, #17, #19, #20) / JSON/HTTPS 2.0: standard works; by_name works (#44, #45, #46, #47), hexadecimal works (#44, #46, #48, #49) / XML/HTTPS 2.1: standard works; by_name works (#15, #17, #73, #74), hexadecimal works (#15, #17, #75, #76) / XML/HTTPS 2.0: standard works; by_name works (#44, #46, #90, #91), hexadecimal works (#44, #46, #92, #93)
+finding	enumeration_names	1			standard works		JSON/HTTPS 2.1: standard works; by_name works (#21, #22, #23, #24, #25, #26), hexadecimal works (#21, #23, #25, #27, #28, #29) / JSON/HTTPS 2.0: standard works; by_name works (#50, #51, #52, #53, #54, #55), hexadecimal works (#50, #52, #54, #56, #57, #58) / XML/HTTPS 2.1: standard works; by_name works (#21, #23, #25, #77, #78, #79), hexadecimal works (#21, #23, #25, #80, #81, #82) / XML/HTTPS 2.0: standard works; by_name works (#50, #52, #54, #94, #95, #96), hexadecimal works (#50, #52, #54, #97, #98, #99)
+finding	mask_names	1			standard works		JSON/HTTPS 2.1: standard works; by_name works (#30, #31, #32, #33), number works (#30, #32, #34, #35) / JSON/HTTPS 2.0: standard works; by_name works (#59, #60, #61, #62), number works (#59, #61, #63, #64) / XML/HTTPS 2.1: standard works; by_name works (#30, #32, #83, #84), number works (#30, #32, #85, #86) / XML/HTTPS 2.0: standard works; by_name works (#59, #61, #100, #101), number works (#59, #61, #102, #103)
+finding	extension_names	5		no vendor was named (--vendor)	not probed: no vendor was named (--vendor)		
+finding	json_numbers	1			standard works		JSON/HTTPS 2.1: standard works; number works (#36, #37), hexadecimal works (#36, #38) / JSON/HTTPS 2.0: standard works; number works (#65, #66), hexadecimal works (#65, #67)
+finding	json_date_times	1			standard works		JSON/HTTPS 2.1: standard works; text works (#39, #40), hexadecimal works (#39, #41) / JSON/HTTPS 2.0: standard works; text works (#68, #69), hexadecimal works (#68, #70)
+finding	structure_types	1			standard works		JSON/HTTPS 2.1: standard works; omitted works (#15, #16, #17, #18), written works (#15, #17, #42, #43) / JSON/HTTPS 2.0: standard works; omitted works (#44, #45, #46, #47), written works (#44, #46, #71, #72) / XML/HTTPS 2.1: standard works; omitted works (#15, #17, #73, #74), written works (#15, #17, #87, #88) / XML/HTTPS 2.0: standard works; omitted works (#44, #46, #90, #91), written works (#44, #46, #104, #105)
+finding	xml_namespace	1			standard works		XML/HTTPS 2.1: standard works; omitted works (#17, #74), written works (#17, #89) / XML/HTTPS 2.0: standard works; omitted works (#46, #91), written works (#46, #106)
+finding	text_reading	4			not observed		
+finding	unreadable_attributes	2	keep		needs keep	107,108,109,110,111,112,113,114,115,116,117,118,119,120,121,122	TTLV/TLS 2.1: not read (#107: unreadable: KMIPKit: the server's answer has attributes that are not as KMIP defines them (Short Unique Identifier) (Short Unique Identifier must be a Byte String, found a Text String)); read with keep (#108) / TTLV/TLS 2.0: not read (#109: unreadable: KMIPKit: the server's answer has attributes that are not as KMIP defines them (Short Unique Identifier) (Short Unique Identifier must be a Byte String, found a Text String)); read with keep (#110) / TTLV/HTTPS 2.1: not read (#111: unreadable: KMIPKit: the server's answer has attributes that are not as KMIP defines them (Short Unique Identifier) (Short Unique Identifier must be a Byte String, found a Text String)); read with keep (#112) / TTLV/HTTPS 2.0: not read (#113: unreadable: KMIPKit: the server's answer has attributes that are not as KMIP defines them (Short Unique Identifier) (Short Unique Identifier must be a Byte String, found a Text String)); read with keep (#114) / JSON/HTTPS 2.1: not read (#115: unreadable: KMIPKit: the server's answer has attributes that are not as KMIP defines them (Short Unique Identifier) (Short Unique Identifier must be a Byte String, found a Text String)); read with keep (#116) / JSON/HTTPS 2.0: not read (#117: unreadable: KMIPKit: the server's answer has attributes that are not as KMIP defines them (Short Unique Identifier) (Short Unique Identifier must be a Byte String, found a Text String)); read with keep (#118) / XML/HTTPS 2.1: not read (#119: unreadable: KMIPKit: the server's answer has attributes that are not as KMIP defines them (Short Unique Identifier) (Short Unique Identifier must be a Byte String, found a Text String)); read with keep (#120) / XML/HTTPS 2.0: not read (#121: unreadable: KMIPKit: the server's answer has attributes that are not as KMIP defines them (Short Unique Identifier) (Short Unique Identifier must be a Byte String, found a Text String)); read with keep (#122)
+finding	negotiation	1			standard works	1,2,3,4,5,6,7,8,9,10,11,12	TTLV/TLS 3.0: refused: Invalid Message (cannot read the request) (#1) / TTLV/TLS 2.1: done (#2); it lists 2.1, 2.0 / TTLV/TLS 2.0: done (#3); it lists 2.1, 2.0 / TTLV/HTTPS 3.0: refused: Invalid Message (cannot read the request) (#4) / TTLV/HTTPS 2.1: done (#5); it lists 2.1, 2.0 / TTLV/HTTPS 2.0: done (#6); it lists 2.1, 2.0 / JSON/HTTPS 3.0: refused: Invalid Message (cannot read the request) (#7) / JSON/HTTPS 2.1: done (#8); it lists 2.1, 2.0 / JSON/HTTPS 2.0: done (#9); it lists 2.1, 2.0 / XML/HTTPS 3.0: refused: Invalid Message (cannot read the request) (#10) / XML/HTTPS 2.1: done (#11); it lists 2.1, 2.0 / XML/HTTPS 2.0: done (#12); it lists 2.1, 2.0
+object	fake-3	kmipkit-probe-ab12cd34-1	an AES key of 128 bits	2	Get Attributes answers State Destroyed (#128); Get gives nothing (#127)	destroyed after Revoke (#123: refused: Wrong Key Lifecycle State (fake-3 is active); #124: done; #125: done)
+server	untouched 0 1 Create,Destroy,DiscoverVersions,Get,GetAttributes,Locate,Query,Revoke
+profile
+# The profile of Cosmian KMS, measured by kmipkit-probe X.Y.Z (run ab12cd34, 2026-12-10):
+# what a connection to it needs beyond KMIP, setting by setting, with why.
+# The report of the run lists every request it names.
+# The format is docs/profiles/format.md.
+format: 1
+product: "Cosmian KMS"
+identifies:
+  vendor_identification: "cosmian"
+  server_name: "Cosmian KMS"
+  version_from: server_version
+versions: ["5.30.0"]
+source: >-
+  kmipkit-probe X.Y.Z, run ab12cd34 of 2026-12-10: TTLV/TLS (KMIP 2.1, 2.0), TTLV/HTTPS (KMIP 2.1, 2.0), JSON/HTTPS (KMIP 2.1, 2.0), XML/HTTPS (KMIP 2.1, 2.0); its report lists every request
+settings:
+  - setting: unreadable_attributes
+    value: keep
+    since: "5.30.0"
+    note:
+      date: 2026-12-10
+      change: >-
+        A response is read without the attributes that cannot be read, which are kept, as they arrived, in its unread_attributes field, instead of failing.
+      reason: >-
+        The server answers Get Attributes with attributes that are not as KMIP defines them: TTLV/TLS 2.1: not read (#107: unreadable: KMIPKit: the server's answer has attributes that are not as KMIP defines them (Short Unique Identifier) (Short Unique Identifier must be a Byte String, found a Text String)); read with keep (#108); TTLV/TLS 2.0: not read (#109: unreadable: KMIPKit: the server's answer has attributes that are not as KMIP defines them (Short Unique Identifier) (Short Unique Identifier must be a Byte String, found a Text String)); read with keep (#110); TTLV/HTTPS 2.1: not read (#111: unreadable: KMIPKit: the server's answer has attributes that are not as KMIP defines them (Short Unique Identifier) (Short Unique Identifier must be a Byte String, found a Text String)); read with keep (#112); TTLV/HTTPS 2.0: not read (#113: unreadable: KMIPKit: the server's answer has attributes that are not as KMIP defines them (Short Unique Identifier) (Short Unique Identifier must be a Byte String, found a Text String)); read with keep (#114).
+      standard: >-
+        An attribute has the type KMIP defines for it in the version of the message (KMIP 2.1 §4, Attributes), and nothing says what a client does with a response that has one otherwise: failing stays the default.
+      evidence: >-
+        kmipkit-probe X.Y.Z, run ab12cd34 of 2026-12-10: requests #107, #108, #109, #110, #111, #112, #113, #114, #115, #116, #117, #118 of its report and 4 more

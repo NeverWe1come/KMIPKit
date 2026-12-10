@@ -1,0 +1,21 @@
+server cosmian
+stop Locate (a Name no object has)
+expect
+exit	1
+run	ab12cd34
+problem	the run was interrupted (Ctrl-C or SIGTERM): the cleanup ran, and the settings not measured are not probed
+problem	no profile was written: the run did not finish
+identity	cosmian	Cosmian KMS		5.30.0
+finding	tag_names	5		JSON/HTTPS 2.1: the server did not take its requests in TTLV either: Locate (a Name no object has) in TTLV: not sent: a setting cannot be used: the run was interrupted (#30); Query (operations, object types) in TTLV: not sent: a setting cannot be used: the run was interrupted (#31)	not probed: JSON/HTTPS 2.1: the server did not take its requests in TTLV either: Locate (a Name no object has) in TTLV: not sent: a setting cannot be used: the run was interrupted (#30); Query (operations, object types) in TTLV: not sent: a setting cannot be used: the run was interrupted (#31)		JSON/HTTPS 2.1: not probed: the server did not take its requests in TTLV either: Locate (a Name no object has) in TTLV: not sent: a setting cannot be used: the run was interrupted (#30); Query (operations, object types) in TTLV: not sent: a setting cannot be used: the run was interrupted (#31)
+finding	enumeration_names	5		JSON/HTTPS 2.1: the run was interrupted	not probed: JSON/HTTPS 2.1: the run was interrupted		JSON/HTTPS 2.1: not probed: the run was interrupted
+finding	mask_names	5		JSON/HTTPS 2.1: the run was interrupted	not probed: JSON/HTTPS 2.1: the run was interrupted		JSON/HTTPS 2.1: not probed: the run was interrupted
+finding	extension_names	5		no vendor was named (--vendor)	not probed: no vendor was named (--vendor)		
+finding	json_numbers	5		JSON/HTTPS 2.1: the run was interrupted	not probed: JSON/HTTPS 2.1: the run was interrupted		JSON/HTTPS 2.1: not probed: the run was interrupted
+finding	json_date_times	5		JSON/HTTPS 2.1: the run was interrupted	not probed: JSON/HTTPS 2.1: the run was interrupted		JSON/HTTPS 2.1: not probed: the run was interrupted
+finding	structure_types	5		JSON/HTTPS 2.1: the run was interrupted	not probed: JSON/HTTPS 2.1: the run was interrupted		JSON/HTTPS 2.1: not probed: the run was interrupted
+finding	xml_namespace	5		no channel in JSON or XML where it matters answered	not probed: no channel in JSON or XML where it matters answered		
+finding	text_reading	5		the run was interrupted	not probed: the run was interrupted		
+finding	unreadable_attributes	5		the run was interrupted	not probed: the run was interrupted		
+finding	negotiation	2	unreadable_is_refusal		needs unreadable_is_refusal	1,2,3,4,5,6,7,8,9,10,11,12	TTLV/TLS 3.0: unreadable: KMIPKit: the server's answer is not valid KMIP: Batch Count does not exist in KMIP 3.0 (#1) / TTLV/TLS 2.1: done (#2); it lists 2.1, 2.0 / TTLV/TLS 2.0: done (#3); it lists 2.1, 2.0 / TTLV/HTTPS 3.0: unreadable: KMIPKit: the server's answer is not valid KMIP: Batch Count does not exist in KMIP 3.0 (#4) / TTLV/HTTPS 2.1: done (#5); it lists 2.1, 2.0 / TTLV/HTTPS 2.0: done (#6); it lists 2.1, 2.0 / JSON/HTTPS 3.0: unreadable: KMIPKit: the server's answer is not valid KMIP: Batch Count does not exist in KMIP 3.0 (#7) / JSON/HTTPS 2.1: done (#8); it lists 2.1, 2.0 / JSON/HTTPS 2.0: done (#9); it lists 2.1, 2.0 / XML/HTTPS 3.0: refused by HTTP: the server answered 422 Unprocessable Entity (#10) / XML/HTTPS 2.1: refused by HTTP: the server answered 422 Unprocessable Entity (#11) / XML/HTTPS 2.0: refused by HTTP: the server answered 422 Unprocessable Entity (#12)
+object	fake-3	kmipkit-probe-ab12cd34-1	an AES key of 128 bits	2	Get Attributes answers State Destroyed (#38); Get gives nothing (#37)	destroyed after Revoke (#32: refused: Wrong Key Lifecycle State (fake-3 is active); #33: done; #34: done)
+server	untouched 0 1 Create,Destroy,DiscoverVersions,Get,GetAttributes,Locate,Query,Revoke

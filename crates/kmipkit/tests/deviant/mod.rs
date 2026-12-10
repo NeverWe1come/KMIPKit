@@ -21,11 +21,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 
-use kmipkit::Version;
 use kmipkit::protocol::message::{RequestMessage, ResponseHeader, ResponseMessage};
 use kmipkit::spec::{Enumeration, Operation, ResultReason, Tag};
 use kmipkit::transport::Encoding;
+use kmipkit::transport::tls::TlsTransport;
 use kmipkit::ttlv::{self, Ttlv, Value};
+use kmipkit::{Client, Version};
 use openssl::ssl::SslVersion;
 use serde_json::Value as Json;
 
@@ -221,6 +222,60 @@ impl Deviant {
         }
     }
 
+    /// The server of a scenario of the probe
+    /// (`crates/kmipkit-probe/tests/scenarios`), from its line `server`:
+    /// the deviations, then `lose-create` if the answer to the first
+    /// *Create* is to be lost, and `left` if a run was killed there before.
+    /// It says it is Cosmian KMS 5.30.0, and has two keys that are not of
+    /// the run, one with the name of another run's. `None`: not such a
+    /// line.
+    pub fn scenario(certificates: &Certificates, line: &str) -> Option<Scenario> {
+        let mut words = line.split_whitespace();
+        let deviations = Deviation::parse(words.next()?)?;
+        let words: Vec<&str> = words.collect();
+        if words.iter().any(|w| !["lose-create", "left"].contains(w)) {
+            return None;
+        }
+        let server = Deviant::start(certificates, &deviations);
+        server.state().identity("cosmian", "Cosmian KMS", "5.30.0");
+        server.create(certificates, &["backups", "kmipkit-probe-ffffffff-1"]);
+        let before = server.state().live();
+        if words.contains(&"left") {
+            server.create(certificates, &["kmipkit-probe-ab12cd34-1"]);
+        }
+        if words.contains(&"lose-create") {
+            server.lose(Operation::Create, Fault::Drop);
+        }
+        let asked = server.operations().len();
+        Some(Scenario {
+            server,
+            before,
+            asked,
+        })
+    }
+
+    /// Makes an AES key with each name, as a client of the server.
+    pub fn create(&self, certificates: &Certificates, names: &[&str]) {
+        let config = certificates.config().server_name("localhost");
+        let transport = TlsTransport::connect("127.0.0.1", self.tls_port, &config).unwrap();
+        let mut client = Client::over(transport, Version::V2_1);
+        for name in names {
+            client.create_aes_key(256).name(*name).send().unwrap();
+        }
+    }
+
+    /// Whether the objects of `before` ([`FakeServer::live`]) are as they
+    /// were, and no request to revoke or destroy one of them was received.
+    pub fn untouched(&self, before: &[String]) -> bool {
+        let live = self.state().live();
+        let mut asked = self.asked_for(Operation::Revoke);
+        asked.extend(self.asked_for(Operation::Destroy));
+        before.iter().all(|object| {
+            let id = object.split(':').next().unwrap();
+            live.contains(object) && !asked.iter().any(|asked| asked == id)
+        })
+    }
+
     /// The server's objects and what it says of itself.
     pub fn state(&self) -> MutexGuard<'_, FakeServer> {
         self.shared.server.lock().unwrap()
@@ -258,6 +313,37 @@ impl Deviant {
     /// Whether the answer [`Deviant::lose`] asked for was lost.
     pub fn lost(&self) -> bool {
         self.shared.faulted.load(Ordering::SeqCst)
+    }
+}
+
+/// A server as a scenario of the probe starts it, and how it was.
+pub struct Scenario {
+    pub server: Deviant,
+    before: Vec<String>,
+    asked: usize,
+}
+
+impl Scenario {
+    /// How the server is now, in a line: `untouched` or `TOUCHED`, for the
+    /// objects that are not of the run; how many others it has that can be
+    /// used; how many records of destroyed ones; and the operations it was
+    /// asked for, each once, in order of name.
+    pub fn state(&self) -> String {
+        let others = if self.server.untouched(&self.before) {
+            "untouched"
+        } else {
+            "TOUCHED"
+        };
+        let live = self.server.state().live();
+        let left = live.iter().filter(|o| !self.before.contains(o)).count();
+        let records = self.server.state().records().len();
+        let mut asked: Vec<String> = self.server.operations()[self.asked..]
+            .iter()
+            .map(|operation| format!("{operation:?}"))
+            .collect();
+        asked.sort_unstable();
+        asked.dedup();
+        format!("{others} {left} {records} {}", asked.join(","))
     }
 }
 

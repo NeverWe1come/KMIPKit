@@ -229,8 +229,10 @@ name = "kmipkit-ffi"
 version = "0.2.0"
 dependencies = [
  "kmipkit",
+ "kmipkit-probe",
  "log",
  "openssl",
+ "serde_json",
  "tokio",
  "zeroize",
 ]
@@ -251,6 +253,7 @@ name = "kmipkit-test-server"
 version = "0.1.0"
 dependencies = [
  "kmipkit",
+ "kmipkit-probe",
  "openssl",
  "serde_json",
 ]

@@ -205,7 +205,11 @@ fn cleanup(cli: Cli, stop: &AtomicBool) -> Result<Exit, String> {
             ledger.run,
             path.display()
         );
-        let cleanup = crate::cleanup(&cli.options, &ledger);
+        let cleanup = crate::finish(
+            &cli.options,
+            &ledger,
+            path.exists().then_some(path.as_path()),
+        );
         for checked in &cleanup.objects {
             say!(
                 "  object {} ({}): {}",
@@ -223,11 +227,7 @@ fn cleanup(cli: Cli, stop: &AtomicBool) -> Result<Exit, String> {
         fs::write(&report, &cleanup.report)
             .map_err(|error| format!("{}: {error}", report.display()))?;
         say!("report written to {}", report.display());
-        if cleanup.exit == Exit::Done {
-            if path.exists() {
-                LedgerFile::mark_clean(&path)?;
-            }
-        } else {
+        if cleanup.exit != Exit::Done {
             exit = Exit::Failed;
         }
     }

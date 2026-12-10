@@ -323,7 +323,7 @@ pub fn parse(
         });
     }
     if let Some(vendor) = option("vendor") {
-        crate::vendor_table(&vendor)?;
+        crate::vendor_table(&vendor).map_err(|error| format!("--{error}"))?;
         options.vendor = Some(vendor.to_lowercase());
     }
     options.product = option("product");
@@ -341,6 +341,7 @@ pub fn parse(
     {
         return Err(format!("--run {run}: {RUN_ID_RULE}"));
     }
+    options.run_id = run.clone();
     options.command = command(&option);
     let cli = Cli {
         out: PathBuf::from(option("out").unwrap_or_else(|| ".".into())),

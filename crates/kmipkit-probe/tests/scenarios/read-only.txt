@@ -1,0 +1,87 @@
+server cosmian
+vendor cosmian
+read-only
+expect
+exit	0
+run	ab12cd34
+identity	cosmian	Cosmian KMS		5.30.0
+finding	tag_names	1			standard works		JSON/HTTPS 2.1: standard works; by_name works (#29, #31, #63, #64), hexadecimal works (#29, #31, #67, #68) / JSON/HTTPS 2.0: standard works; by_name works (#80, #82, #114, #115), hexadecimal works (#80, #82, #118, #119)
+finding	enumeration_names	2	hexadecimal		needs hexadecimal	35,38,41,69,70,71,72,73,74,75,76,77,78,79,86,89,92,120,121,122,123,124,125,126,127,128,129,130	JSON/HTTPS 2.1: needs hexadecimal; by_name refused (#35, #38, #41, #69, #70, #71, #72, #73, #74), hexadecimal works (#35, #38, #41, #75, #76, #77, #78, #79) / JSON/HTTPS 2.0: needs hexadecimal; by_name refused (#86, #89, #92, #120, #121, #122, #123, #124, #125), hexadecimal works (#86, #89, #92, #126, #127, #128, #129, #130)
+finding	mask_names	2	number		needs number	49,50,51,52,53,54,55,56,100,101,102,103,104,105,106,107	JSON/HTTPS 2.1: needs number; by_name refused (#49, #50, #51, #52, #53, #54), number works (#49, #52, #55, #56) / JSON/HTTPS 2.0: needs number; by_name refused (#100, #101, #102, #103, #104, #105), number works (#100, #103, #106, #107)
+finding	extension_names	5		--read-only: it needs an object of the probe's own	not probed: --read-only: it needs an object of the probe's own		
+finding	json_numbers	1			standard works		JSON/HTTPS 2.1: standard works; number works (#57, #58), hexadecimal works (#57, #59) / JSON/HTTPS 2.0: standard works; number works (#108, #109), hexadecimal works (#108, #110)
+finding	json_date_times	1			standard works		JSON/HTTPS 2.1: standard works; text works (#60, #61), hexadecimal works (#60, #62) / JSON/HTTPS 2.0: standard works; text works (#111, #112), hexadecimal works (#111, #113)
+finding	structure_types	1			standard works		JSON/HTTPS 2.1: standard works; omitted works (#29, #31, #63, #64), written works (#29, #31, #65, #66) / JSON/HTTPS 2.0: standard works; omitted works (#80, #82, #114, #115), written works (#80, #82, #116, #117)
+finding	xml_namespace	5		no channel in JSON or XML where it matters answered	not probed: no channel in JSON or XML where it matters answered		
+finding	text_reading	2	lenient		needs lenient	36,37,39,40,42,43,44,45,47,48,50,51,53,54,69,70,71,72,73,74,75,76,78,79,87,88,90,91,93,94,95,96,98,99,101,102,104,105,120,121,122,123,124,125,126,127,129,130	JSON/HTTPS 2.1: the answer to #36 could not be read strictly, and was read leniently (#37) / JSON/HTTPS 2.1: the answer to #39 could not be read strictly, and was read leniently (#40) / JSON/HTTPS 2.1: the answer to #42 could not be read strictly, and was read leniently (#43) / JSON/HTTPS 2.1: the answer to #44 could not be read strictly, and was read leniently (#45) / JSON/HTTPS 2.1: the answer to #47 could not be read strictly, and was read leniently (#48) / JSON/HTTPS 2.1: the answer to #50 could not be read strictly, and was read leniently (#51) / JSON/HTTPS 2.1: the answer to #53 could not be read strictly, and was read leniently (#54) / JSON/HTTPS 2.1: the answer to #69 could not be read strictly, and was read leniently (#70) / JSON/HTTPS 2.1: the answer to #71 could not be read strictly, and was read leniently (#72) / JSON/HTTPS 2.1: the answer to #73 could not be read strictly, and was read leniently (#74) / JSON/HTTPS 2.1: the answer to #75 could not be read strictly, and was read leniently (#76) / JSON/HTTPS 2.1: the answer to #78 could not be read strictly, and was read leniently (#79) / JSON/HTTPS 2.0: the answer to #87 could not be read strictly, and was read leniently (#88) / JSON/HTTPS 2.0: the answer to #90 could not be read strictly, and was read leniently (#91) / JSON/HTTPS 2.0: the answer to #93 could not be read strictly, and was read leniently (#94) / JSON/HTTPS 2.0: the answer to #95 could not be read strictly, and was read leniently (#96) / JSON/HTTPS 2.0: the answer to #98 could not be read strictly, and was read leniently (#99) / JSON/HTTPS 2.0: the answer to #101 could not be read strictly, and was read leniently (#102) / JSON/HTTPS 2.0: the answer to #104 could not be read strictly, and was read leniently (#105) / JSON/HTTPS 2.0: the answer to #120 could not be read strictly, and was read leniently (#121) / JSON/HTTPS 2.0: the answer to #122 could not be read strictly, and was read leniently (#123) / JSON/HTTPS 2.0: the answer to #124 could not be read strictly, and was read leniently (#125) / JSON/HTTPS 2.0: the answer to #126 could not be read strictly, and was read leniently (#127) / JSON/HTTPS 2.0: the answer to #129 could not be read strictly, and was read leniently (#130)
+finding	unreadable_attributes	5		--read-only: it needs an object of the probe's own	not probed: --read-only: it needs an object of the probe's own		
+finding	negotiation	2	unreadable_is_refusal		needs unreadable_is_refusal	1,2,3,4,5,6,7,8,9,10,11,12	TTLV/TLS 3.0: unreadable: KMIPKit: the server's answer is not valid KMIP: Batch Count does not exist in KMIP 3.0 (#1) / TTLV/TLS 2.1: done (#2); it lists 2.1, 2.0 / TTLV/TLS 2.0: done (#3); it lists 2.1, 2.0 / TTLV/HTTPS 3.0: unreadable: KMIPKit: the server's answer is not valid KMIP: Batch Count does not exist in KMIP 3.0 (#4) / TTLV/HTTPS 2.1: done (#5); it lists 2.1, 2.0 / TTLV/HTTPS 2.0: done (#6); it lists 2.1, 2.0 / JSON/HTTPS 3.0: unreadable: KMIPKit: the server's answer is not valid KMIP: Batch Count does not exist in KMIP 3.0 (#7) / JSON/HTTPS 2.1: done (#8); it lists 2.1, 2.0 / JSON/HTTPS 2.0: done (#9); it lists 2.1, 2.0 / XML/HTTPS 3.0: refused by HTTP: the server answered 422 Unprocessable Entity (#10) / XML/HTTPS 2.1: refused by HTTP: the server answered 422 Unprocessable Entity (#11) / XML/HTTPS 2.0: refused by HTTP: the server answered 422 Unprocessable Entity (#12)
+server	untouched 0 0 DiscoverVersions,Get,GetAttributes,Locate,Query
+profile
+# The profile of Cosmian KMS, measured by kmipkit-probe X.Y.Z (run ab12cd34, 2026-12-10):
+# what a connection to it needs beyond KMIP, setting by setting, with why.
+# The report of the run lists every request it names.
+# The format is docs/profiles/format.md.
+format: 1
+product: "Cosmian KMS"
+vendor: cosmian
+identifies:
+  vendor_identification: "cosmian"
+  server_name: "Cosmian KMS"
+  version_from: server_version
+versions: ["5.30.0"]
+source: >-
+  kmipkit-probe X.Y.Z, run ab12cd34 of 2026-12-10: TTLV/TLS (KMIP 2.1, 2.0), TTLV/HTTPS (KMIP 2.1, 2.0), JSON/HTTPS (KMIP 2.1, 2.0); its report lists every request
+settings:
+  - setting: enumeration_names
+    value: hexadecimal
+    since: "5.30.0"
+    note:
+      date: 2026-12-10
+      change: >-
+        Every enumeration value of KMIP is written as its number in hexadecimal ("0x00000006") instead of by name in JSON and XML. Reading accepts both.
+      reason: >-
+        The server does not answer a request written in the standard form as it answers the same request in TTLV, and does in this one: JSON/HTTPS 2.1: needs hexadecimal; by_name refused (#35, #38, #41, #69, #70, #71, #72, #73, #74), hexadecimal works (#35, #38, #41, #75, #76, #77, #78, #79); JSON/HTTPS 2.0: needs hexadecimal; by_name refused (#86, #89, #92, #120, #121, #122, #123, #124, #125), hexadecimal works (#86, #89, #92, #126, #127, #128, #129, #130). For example, over JSON/HTTPS in KMIP 2.1, Get (an object that does not exist; Key Format Type PKCS_8): unreadable in the standard form (#69), refused: Item Not Found with enumeration_names: hexadecimal (#76).
+      standard: >-
+        Both forms are valid. XML: the value "is either a hex string or the CamelCase enum text" (KMIP Profiles 2.1 §5.4.1.6.7, Enumeration); JSON: the value may contain a "Hex string representation of 32-bit unsigned big-endian value" (§5.5.1.6.7). The name stays the default.
+      evidence: >-
+        kmipkit-probe X.Y.Z, run ab12cd34 of 2026-12-10: requests #35, #38, #41, #69, #70, #71, #72, #73, #74, #75, #76, #77 of its report and 16 more
+  - setting: mask_names
+    value: number
+    since: "5.30.0"
+    note:
+      date: 2026-12-10
+      change: >-
+        A mask (Cryptographic Usage Mask...) is written as its number, like any other Integer, never as the names of its bits ("Encrypt|Decrypt"). Reading still accepts both.
+      reason: >-
+        The server does not answer a request written in the standard form as it answers the same request in TTLV, and does in this one: JSON/HTTPS 2.1: needs number; by_name refused (#49, #50, #51, #52, #53, #54), number works (#49, #52, #55, #56); JSON/HTTPS 2.0: needs number; by_name refused (#100, #101, #102, #103, #104, #105), number works (#100, #103, #106, #107). For example, over JSON/HTTPS in KMIP 2.1, Locate (the Name; a mask of one bit, Encrypt): unreadable in the standard form (#50), done with mask_names: number (#55).
+      standard: >-
+        Both forms are valid: a mask "can also be encoded as a String containing mask components" (KMIP Profiles 2.1 §5.4.1.6.4 for XML and §5.5.1.6.4 for JSON, Integer - Special case for Masks); every mask of the test cases of KMIP is written with names, which stays the default.
+      evidence: >-
+        kmipkit-probe X.Y.Z, run ab12cd34 of 2026-12-10: requests #49, #50, #51, #52, #53, #54, #55, #56, #100, #101, #102, #103 of its report and 4 more
+  - setting: text_reading
+    value: lenient
+    since: "5.30.0"
+    note:
+      date: 2026-12-10
+      change: >-
+        When reading XML or JSON, a name that is not the normalized one is also accepted if exactly one value has a name that differs from it only in underscores. Writing always uses the normalized name. (Lenient is also the default: the profile says it so that the default may change without breaking this server.)
+      reason: >-
+        In JSON or XML the server writes names that are not the normalized ones: JSON/HTTPS 2.1: the answer to #36 could not be read strictly, and was read leniently (#37); JSON/HTTPS 2.1: the answer to #39 could not be read strictly, and was read leniently (#40); JSON/HTTPS 2.1: the answer to #42 could not be read strictly, and was read leniently (#43); JSON/HTTPS 2.1: the answer to #44 could not be read strictly, and was read leniently (#45).
+      standard: >-
+        The normalized names are those of the KMIP Profiles (2.1 §5.4.1.1 for XML and §5.5.1.1 for JSON, Normalizing Names): "SHA_256", "InvalidMessage".
+      evidence: >-
+        kmipkit-probe X.Y.Z, run ab12cd34 of 2026-12-10: requests #36, #37, #39, #40, #42, #43, #44, #45, #47, #48, #50, #51 of its report and 36 more
+  - setting: negotiation
+    value: unreadable_is_refusal
+    since: "5.30.0"
+    note:
+      date: 2026-12-10
+      change: >-
+        An answer to Discover Versions that cannot be read also counts as a refusal of the version it was asked in, and the next one is tried. (It is also the default: the profile says it so that the default may change without breaking this server.)
+      reason: >-
+        The server answers Discover Versions in a version it does not have with a message that cannot be read, not a refusal: TTLV/TLS 3.0: unreadable: KMIPKit: the server's answer is not valid KMIP: Batch Count does not exist in KMIP 3.0 (#1); TTLV/HTTPS 3.0: unreadable: KMIPKit: the server's answer is not valid KMIP: Batch Count does not exist in KMIP 3.0 (#4); JSON/HTTPS 3.0: unreadable: KMIPKit: the server's answer is not valid KMIP: Batch Count does not exist in KMIP 3.0 (#7).
+      standard: >-
+        A message has the layout of the version in its header (KMIP 2.1 §9.16 and 3.0 §9.14, Protocol Version), and a server refuses a version it does not support with the Result Reason Unsupported Protocol Version.
+      evidence: >-
+        kmipkit-probe X.Y.Z, run ab12cd34 of 2026-12-10: requests #1, #2, #3, #4, #5, #6, #7, #8, #9, #10, #11, #12 of its report
