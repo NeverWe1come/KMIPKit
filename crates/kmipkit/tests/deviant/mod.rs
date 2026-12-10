@@ -30,7 +30,7 @@ use openssl::ssl::SslVersion;
 use serde_json::Value as Json;
 
 use crate::certificates::Certificates;
-use crate::fake::{FakeServer, NOW, failure};
+use crate::fake::{FakeServer, NOW, NameSearch, failure};
 use crate::servers::{Request, from_ttlv, read_message, read_request, to_ttlv};
 
 /// One way the server departs from KMIP, or is stricter than it asks.
@@ -68,11 +68,19 @@ pub enum Deviation {
     /// Makes keys already active, and does not destroy an active one
     /// before it is revoked.
     ActiveKeys,
+    /// *Locate* does not look at the *Name* it is asked for: it finds every
+    /// object.
+    LocateIgnoresNames,
+    /// *Locate* finds the objects whose *Name* begins with the one it is
+    /// asked for.
+    LocateByPrefix,
+    /// Refuses *Get Attributes* when the *Name* is asked for.
+    NamesRefused,
 }
 
 impl Deviation {
     /// Every one, with its name on the command line of the test server.
-    pub const ALL: [(&'static str, Deviation); 14] = [
+    pub const ALL: [(&'static str, Deviation); 17] = [
         ("masks-as-numbers", Deviation::MasksAsNumbers),
         ("no-masks", Deviation::NoMasks),
         ("no-underscores", Deviation::NoUnderscores),
@@ -87,6 +95,9 @@ impl Deviation {
         ("readable-attributes", Deviation::ReadableAttributes),
         ("keeps-records", Deviation::KeepsRecords),
         ("active-keys", Deviation::ActiveKeys),
+        ("locate-ignores-names", Deviation::LocateIgnoresNames),
+        ("locate-by-prefix", Deviation::LocateByPrefix),
+        ("names-refused", Deviation::NamesRefused),
     ];
 
     /// Those of Cosmian KMS 5.30.0
@@ -159,6 +170,12 @@ impl Deviant {
         server.sends_unreadable_attribute = !has(Deviation::ReadableAttributes);
         server.keeps_records = has(Deviation::KeepsRecords);
         server.active_keys = has(Deviation::ActiveKeys);
+        server.refuses_names = has(Deviation::NamesRefused);
+        if has(Deviation::LocateIgnoresNames) {
+            server.locates_names = NameSearch::Ignored;
+        } else if has(Deviation::LocateByPrefix) {
+            server.locates_names = NameSearch::Prefix;
+        }
         let shared = Arc::new(Shared {
             server: Mutex::new(server),
             deviations: deviations.to_vec(),
@@ -213,6 +230,23 @@ impl Deviant {
     /// refused for their form.
     pub fn operations(&self) -> Vec<Operation> {
         self.shared.operations.lock().unwrap().clone()
+    }
+
+    /// The *Unique Identifier* of every request for `operation` that the
+    /// server read, oldest first.
+    pub fn asked_for(&self, operation: Operation) -> Vec<String> {
+        self.state()
+            .received
+            .iter()
+            .flat_map(|message| &message.batch_items)
+            .filter(|item| item.operation == operation)
+            .flat_map(|item| &item.payload)
+            .filter(|field| field.tag == Tag::UniqueIdentifier)
+            .filter_map(|field| match &field.value {
+                Value::TextString(id) => Some(id.clone()),
+                _ => None,
+            })
+            .collect()
     }
 
     /// The next answer to `operation` is lost.

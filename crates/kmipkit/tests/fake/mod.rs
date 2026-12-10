@@ -101,6 +101,11 @@ pub struct FakeServer {
     /// before it is revoked (*Wrong Key Lifecycle State*). False by
     /// default.
     pub active_keys: bool,
+    /// What *Locate* does with the *Name* it is asked for.
+    pub locates_names: NameSearch,
+    /// Whether it refuses *Get Attributes* when the *Name* is asked for.
+    /// False by default.
+    pub refuses_names: bool,
     objects: HashMap<String, Stored>,
     /// How many objects were made (created or registered): each one's
     /// identifier, and the byte the key of a created one repeats.
@@ -108,6 +113,34 @@ pub struct FakeServer {
     /// The ID Placeholder: the object of the last request of the batch that
     /// had one.
     placeholder: Option<String>,
+}
+
+/// Which objects *Locate* finds for a *Name*.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NameSearch {
+    /// Those that have it, as KMIP says.
+    Exact,
+    /// Those with one that begins with it.
+    Prefix,
+    /// All: it does not look at the *Name*.
+    Ignored,
+}
+
+impl NameSearch {
+    /// Whether an object with the attributes `all` is found for `wanted`.
+    fn finds(self, all: &[Attribute], wanted: &Attribute) -> bool {
+        let Attribute::Name(wanted_name) = wanted else {
+            return all.contains(wanted);
+        };
+        match self {
+            NameSearch::Exact => all.contains(wanted),
+            NameSearch::Ignored => true,
+            NameSearch::Prefix => all.iter().any(|attribute| {
+                matches!(attribute, Attribute::Name(name)
+                    if name.value.starts_with(&wanted_name.value))
+            }),
+        }
+    }
 }
 
 /// Why a batch item failed: reason and message.
@@ -148,6 +181,8 @@ impl FakeServer {
             sends_unreadable_attribute: true,
             keeps_records: false,
             active_keys: false,
+            locates_names: NameSearch::Exact,
+            refuses_names: false,
             objects: HashMap::new(),
             created: 0,
             placeholder: None,
@@ -324,6 +359,13 @@ impl FakeServer {
         let request = GetAttributesRequest::decode(fields, version).map_err(invalid)?;
         let id = self.target(request.unique_identifier)?;
         let stored = self.object(&id)?;
+        let name = AttributeReference::Standard(Tag::Name.into());
+        if self.refuses_names && request.attribute_references.contains(&name) {
+            return Err((
+                ResultReason::PermissionDenied,
+                "the names are not yours to read".into(),
+            ));
+        }
         let length = stored.object.key_bytes().map_or(0, |key| key.len() * 8);
         let mut attributes = vec![Attribute::CryptographicLength(
             i32::try_from(length).unwrap_or(i32::MAX),
@@ -406,7 +448,10 @@ impl FakeServer {
             .filter(|(_, stored)| stored.state != State::Destroyed)
             .filter(|(_, stored)| {
                 let all = stored.all_attributes();
-                request.attributes.iter().all(|wanted| all.contains(wanted))
+                request
+                    .attributes
+                    .iter()
+                    .all(|wanted| self.locates_names.finds(&all, wanted))
             })
             .map(|(id, stored)| (stored.number, id))
             .collect();

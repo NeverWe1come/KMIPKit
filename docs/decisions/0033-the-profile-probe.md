@@ -40,16 +40,28 @@ certificates, only when a vendor is named).
 
 1. An object is made only for those two settings, with the name
    `kmipkit-probe-<run>-<n>`. The name is written in a ledger before the
-   request, and the identifier when it arrives.
+   request, and synced, and the identifier when it arrives. If it cannot be
+   written, the object is not made: after a kill nobody would know of it.
 2. The cleanup runs after success, an error, a panic, Ctrl-C and SIGTERM:
    *Destroy* in reverse order, with *Revoke* first only where the server
    asks for it.
-3. Then the server is asked: *Locate* by each name, *Get* of each
-   identifier. What could not be checked counts as left. Anything left
-   makes the exit code 1, with its identifier in the report; `--cleanup`
-   finishes from the ledger, also after a kill.
-4. No request acts on an object that is not in the ledger. A ledger with
-   another name in it is refused.
+3. Then the server is asked: *Get* of each identifier, *Locate* by each
+   name. What could not be checked counts as left. Anything left makes the
+   exit code 1, with its identifier in the report; `--cleanup` finishes
+   from the ledger, also after a kill.
+4. No request acts on an object that is not proved to be the probe's. An
+   identifier is trusted only from the answer to the request that made the
+   object, and only those are written in the ledger. One that *Locate* gave
+   is used only if *Locate* gives nothing for a name no object has, and if
+   *Get Attributes* of that identifier answers exactly the name looked for.
+   Otherwise the object is not touched, and the name whose answer was lost
+   is reported as one that may be left, with exit code 1. A server that
+   ignores the *Name* in *Locate* answers with everybody's objects, and
+   servers with such departures are what the probe is for. (The first
+   version of the cleanup, never published, destroyed what *Locate* gave.)
+   An identifier read from a ledger file is checked too, when the server
+   says its name, and a ledger of another server, or with a name that is not
+   the probe's, is refused.
 5. Only standard KMIP removes anything. Cosmian KMS can remove the record
    of a destroyed object with a request of its own; the probe does not use
    it: a program that promises to be harmless does not send what KMIP does

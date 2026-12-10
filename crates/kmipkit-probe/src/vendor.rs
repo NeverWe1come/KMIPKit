@@ -31,7 +31,7 @@ use kmipkit::vendors::{Vendor, cosmian};
 
 use crate::knobs::{Choice, Knob};
 use crate::method::{Outcome, numbers_text};
-use crate::objects::{Ledger, Place, not_made};
+use crate::objects::{Ledger, Place};
 use crate::session::{Session, answer_of};
 use crate::wire::Channel;
 
@@ -140,8 +140,14 @@ pub(crate) fn probe(
 /// An RSA key pair of 2048 bits, both keys activated, with two names of
 /// the ledger: the public key.
 fn key_pair(session: &mut Session, place: Place, ledger: &mut Ledger) -> Result<String, String> {
-    let private_name = ledger.reserve();
-    let public_name = ledger.reserve();
+    let private_name = ledger.reserve()?;
+    let public_name = match ledger.reserve() {
+        Ok(name) => name,
+        Err(why) => {
+            ledger.unused(&private_name);
+            return Err(why);
+        }
+    };
     let request = CreateKeyPairRequest {
         common_attributes: Some(vec![
             Attribute::CryptographicAlgorithm(CryptographicAlgorithm::Rsa.into()),
@@ -172,8 +178,8 @@ fn key_pair(session: &mut Session, place: Place, ledger: &mut Ledger) -> Result<
     let pair = match result {
         Ok(pair) => pair,
         Err(error) => {
-            not_made(session, place, ledger, &error, &private_name);
-            not_made(session, place, ledger, &error, &public_name);
+            ledger.not_made(&error, &private_name);
+            ledger.not_made(&error, &public_name);
             return Err(format!(
                 "Create Key Pair (#{number}): {}",
                 answer_of(&error).describe()
@@ -182,12 +188,17 @@ fn key_pair(session: &mut Session, place: Place, ledger: &mut Ledger) -> Result<
     };
     let private = pair.private_key_unique_identifier.to_string();
     let public = pair.public_key_unique_identifier.to_string();
-    ledger.record(
-        &private,
-        &private_name,
-        "the private key of an RSA key pair",
-    );
-    ledger.record(&public, &public_name, "the public key of an RSA key pair");
+    // Both before anything else: each is an object to destroy.
+    let recorded = [
+        (
+            &private,
+            &private_name,
+            "the private key of an RSA key pair",
+        ),
+        (&public, &public_name, "the public key of an RSA key pair"),
+    ]
+    .map(|(id, name, what)| ledger.record(id, name, what));
+    recorded.into_iter().collect::<Result<(), String>>()?;
     for id in [&private, &public] {
         let request = ActivateRequest {
             unique_identifier: Some(id.clone().into()),
@@ -221,7 +232,10 @@ fn certify(
     ledger: &mut Ledger,
     public: &str,
 ) -> (bool, String, Vec<usize>) {
-    let name = ledger.reserve();
+    let name = match ledger.reserve() {
+        Ok(name) => name,
+        Err(why) => return (false, why, Vec::new()),
+    };
     let request = CertifyRequest {
         unique_identifier: Some(public.to_string().into()),
         attributes: Some(vec![
@@ -244,7 +258,7 @@ fn certify(
     let certificate = match result {
         Ok(response) => response.unique_identifier.to_string(),
         Err(error) => {
-            not_made(session, place, ledger, &error, &name);
+            ledger.not_made(&error, &name);
             return (
                 false,
                 format!("#{number}: {}", answer_of(&error).describe()),
@@ -252,7 +266,9 @@ fn certify(
             );
         }
     };
-    ledger.record(&certificate, &name, "a certificate");
+    if let Err(why) = ledger.record(&certificate, &name, "a certificate") {
+        return (false, why, vec![number]);
+    }
     // A certificate is public: reading it is not reading key material.
     let request = GetRequest {
         unique_identifier: Some(certificate.clone().into()),

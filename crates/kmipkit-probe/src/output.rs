@@ -13,7 +13,7 @@ use kmipkit::profiles;
 
 use crate::knobs::Knob;
 use crate::method::{Outcome, numbers_text};
-use crate::objects::{Checked, Remains};
+use crate::objects::{Checked, Lost, Remains};
 use crate::session::{Logged, Session};
 use crate::{Exit, Finding, Identity, Options, State};
 
@@ -351,6 +351,8 @@ pub(crate) struct Run<'a> {
     pub identity: &'a Identity,
     pub findings: &'a [Finding],
     pub objects: &'a [Checked],
+    pub lost: &'a [Lost],
+    pub by_name: &'a str,
     pub session: &'a Session,
     pub state: &'a State,
     pub profile: Option<&'a str>,
@@ -490,6 +492,8 @@ pub(crate) fn report(run: &Run<'_>) -> String {
     objects_section(
         &mut md,
         run.objects,
+        run.lost,
+        run.by_name,
         run.state.no_object.as_deref(),
         run.options.read_only,
     );
@@ -569,9 +573,16 @@ fn compare(md: &mut String, run: &Run<'_>) {
     md.push('\n');
 }
 
-fn objects_section(md: &mut String, objects: &[Checked], no_object: Option<&str>, read_only: bool) {
+fn objects_section(
+    md: &mut String,
+    objects: &[Checked],
+    lost: &[Lost],
+    by_name: &str,
+    no_object: Option<&str>,
+    read_only: bool,
+) {
     md.push_str("## The probe's own objects, and what remains of them\n\n");
-    if objects.is_empty() {
+    if objects.is_empty() && lost.is_empty() {
         let why = if read_only {
             "With `--read-only` the probe sent no request that creates or changes anything."
                 .to_string()
@@ -582,7 +593,8 @@ fn objects_section(md: &mut String, objects: &[Checked], no_object: Option<&str>
             }
         };
         let _ = writeln!(md, "{why}\n");
-    } else {
+    }
+    if !objects.is_empty() {
         md.push_str(
             "Each was made only to measure a setting that needs one, named \
              `kmipkit-probe-<run>-<n>`, and destroyed by the cleanup, newest first.\n\n",
@@ -605,6 +617,17 @@ fn objects_section(md: &mut String, objects: &[Checked], no_object: Option<&str>
                 escape(&remains, 300).replace("\\*\\*", "**")
             );
         }
+        let _ = writeln!(md, "\n{}\n", escape(by_name, 2000));
+    }
+    if !lost.is_empty() {
+        md.push_str(
+            "**Objects that may be left.** The probe asked for an object with each of these \
+             names, or may have, and cannot tell whether the server has it. Look for them on the \
+             server by its own means:\n\n",
+        );
+        for lost in lost {
+            let _ = writeln!(md, "- {}: {}.", names(&lost.names), escape(&lost.why, 600));
+        }
         md.push('\n');
     }
     md.push_str(
@@ -616,6 +639,30 @@ fn objects_section(md: &mut String, objects: &[Checked], no_object: Option<&str>
          objects, so what may remain is a record of objects named `kmipkit-probe-<run>-<n>` \
          that hold nothing usable, and the server's log of the requests below.\n\n",
     );
+}
+
+/// Names in a list: the first and the last if there are many.
+fn names(names: &[String]) -> String {
+    match names {
+        [first, _, _, .., last] => format!(
+            "{} to {} ({} names)",
+            escape(first, 80),
+            escape(last, 80),
+            names.len()
+        ),
+        _ => escape(&names.join(", "), 300),
+    }
+}
+
+impl Lost {
+    /// The names and the reason, in one line.
+    pub fn describe(&self) -> String {
+        format!(
+            "an object may be left on the server: {}: {}",
+            names(&self.names),
+            self.why
+        )
+    }
 }
 
 fn requests(md: &mut String, log: &[Logged]) {
@@ -666,6 +713,8 @@ pub(crate) fn cleanup_report(
     reached: bool,
     tried: &[String],
     objects: &[Checked],
+    lost: &[Lost],
+    by_name: &str,
     session: &Session,
 ) -> String {
     let mut md = String::new();
@@ -681,13 +730,20 @@ pub(crate) fn cleanup_report(
         }
         md.push('\n');
     }
-    objects_section(
-        &mut md,
-        objects,
-        Some("nothing of the run was found"),
-        false,
-    );
+    if reached {
+        let none = Some("nothing of the run was found");
+        objects_section(&mut md, objects, lost, by_name, none, false);
+    }
     md.push_str("## Every request\n\n");
     requests(&mut md, &session.log);
     md
+}
+
+/// The report of a `--cleanup` that asked the server nothing.
+pub(crate) fn refused_cleanup_report(run: &str, why: &str) -> String {
+    format!(
+        "# Cleanup of the run `{}` of kmipkit-probe\n\nNothing was done: {}.\n",
+        escape(run, 40),
+        escape(why, 600)
+    )
 }

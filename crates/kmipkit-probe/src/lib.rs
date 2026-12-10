@@ -33,12 +33,15 @@
 //! and `extension_names` (a certificate, with `--vendor`).
 //!
 //! **Nothing is left.** Only where a setting needs an object does the
-//! probe make one, named `kmipkit-probe-<run>-<n>` and written in a ledger
-//! as soon as the server gives its identifier; it never acts on an object
-//! it did not make. Whatever happens (an error, a panic, Ctrl-C or SIGTERM
-//! in the command), its cleanup destroys every object of the ledger,
-//! newest first (revoking one the server will not destroy while active),
-//! and then checks that none can still be used. [`Options::read_only`]
+//! probe make one, named `kmipkit-probe-<run>-<n>`: its name is written in
+//! a ledger before the request, and its identifier when the server gives
+//! it. It never acts on an object it did not make: one found by its name,
+//! because the answer to the request that made it was lost, counts only
+//! when the server says that object has that name. Whatever happens (an
+//! error, a panic, Ctrl-C or SIGTERM in the command), its cleanup destroys
+//! every object of the ledger, newest first (revoking one the server will
+//! not destroy while active), and then checks that none can still be used;
+//! what it cannot know is in [`Probe::lost`]. [`Options::read_only`]
 //! sends nothing that creates or changes anything. What KMIP cannot erase
 //! (a record of a destroyed object, the server's own logs) is said in the
 //! report.
@@ -71,12 +74,12 @@ use kmipkit::transport::tls::TlsConfig;
 
 use crate::knobs::{Choice, Knob};
 use crate::method::{Asked, Cell, Measure};
-use crate::objects::{Ledger, Place};
+use crate::objects::{Cleaned, Ledger, Place, ToClean};
 use crate::session::{Answer, Session};
 
 pub use crate::method::Outcome;
 pub use crate::objects::{
-    Checked, LedgerFile, MAX_OBJECTS, Made, Remains, is_probe_name, ledger_file,
+    Checked, LedgerFile, Lost, MAX_OBJECTS, Made, Remains, is_probe_name, ledger_file,
 };
 pub use crate::session::Progress;
 pub use crate::wire::{Channel, Transcript};
@@ -123,7 +126,9 @@ pub struct Options {
     /// The date of the notes, `YYYY-MM-DD`: today by default (UTC).
     pub date: Option<String>,
     /// Where the ledger is written as the run goes: what `--cleanup` reads
-    /// after a run that was killed.
+    /// after a run that was killed. The file must not be there, and while it
+    /// cannot be written no object is made. Without one, only the process
+    /// knows its objects. Not written with [`read_only`](Options::read_only).
     pub ledger: Option<PathBuf>,
     /// Keep a transcript of every exchange ([`Probe::transcript`]).
     pub record: bool,
@@ -233,6 +238,9 @@ pub struct Probe {
     pub findings: Vec<Finding>,
     /// Every object of the probe's own, and what remains of it.
     pub objects: Vec<Checked>,
+    /// The names of objects that may be on the server: their answers were
+    /// lost.
+    pub lost: Vec<Lost>,
     /// The profile, checked by the library's reader; `None` when it could
     /// not be written (the run did not finish, no channel answered, no
     /// version).
@@ -252,8 +260,12 @@ pub struct Probe {
 pub struct Cleanup {
     /// How it ended: [`Exit::Failed`] if something can still be used.
     pub exit: Exit,
-    /// Every object found, and what remains of it.
+    /// Every object of the run, and what remains of it.
     pub objects: Vec<Checked>,
+    /// The names of objects that may be on the server.
+    pub lost: Vec<Lost>,
+    /// Why it did not end with [`Exit::Done`].
+    pub problems: Vec<String>,
     /// The report, as text.
     pub report: String,
 }
@@ -321,11 +333,16 @@ pub fn run(options: &Options) -> Probe {
         options.stop.clone(),
         options.progress.clone(),
     );
-    let mut ledger = match Ledger::new(&run, options.ledger.clone()) {
+    let server = server(options);
+    // A run that makes nothing needs none.
+    let file = options.ledger.clone().filter(|_| !options.read_only);
+    let mut ledger = match Ledger::new(&run, &server, file) {
         Ok(ledger) => ledger,
         Err(problem) => {
-            problems.push(format!("cannot write the ledger: {problem}"));
-            Ledger::new(&run, None).expect("a ledger without a file")
+            problems.push(format!(
+                "nothing was measured: cannot write the ledger {problem}"
+            ));
+            Ledger::new(&run, &server, None).expect("a ledger without a file")
         }
     };
 
@@ -349,26 +366,42 @@ pub fn run(options: &Options) -> Probe {
     let interrupted = session.interrupted();
 
     // The cleanup.
-    let objects = match state.place {
-        Some(place) if !ledger.names.is_empty() => {
-            objects::clean(&mut session, place, &ledger.objects, &ledger.names)
-        }
-        _ => Vec::new(),
+    let Cleaned {
+        objects,
+        lost,
+        by_name,
+    } = match state.place {
+        Some(place) => objects::clean(
+            &mut session,
+            place,
+            &ToClean {
+                run: &run,
+                objects: &ledger.objects,
+                from_file: false,
+                asked: &ledger.unanswered(),
+                possible: &[],
+            },
+        ),
+        None => Cleaned::default(),
     };
     let left: Vec<&Checked> = objects
         .iter()
         .filter(|checked| matches!(checked.remains, Remains::Left(_)))
         .collect();
-    if left.is_empty() && !ledger.names.is_empty() {
+    if left.is_empty() && lost.is_empty() {
         ledger.finished();
     }
     for checked in &left {
         problems.push(format!(
             "an object of the probe's own may still be usable on the server: {} ({}): {}; `kmipkit-probe --cleanup` destroys what the ledger lists",
-            if checked.made.id.is_empty() { "identifier not known" } else { &checked.made.id },
+            checked.made.id,
             checked.made.name,
             checked.remains.describe()
         ));
+    }
+    problems.extend(lost.iter().map(Lost::describe));
+    if let Some(why) = &ledger.failure {
+        problems.push(format!("{why}; no object was made after that"));
     }
     if interrupted {
         problems.push("the run was interrupted (Ctrl-C or SIGTERM): the cleanup ran, and the settings not measured are not probed".into());
@@ -441,6 +474,8 @@ pub fn run(options: &Options) -> Probe {
         identity: &identity,
         findings: &findings,
         objects: &objects,
+        lost: &lost,
+        by_name: &by_name,
         session: &session,
         state: &state,
         profile: profile.as_deref(),
@@ -452,6 +487,7 @@ pub fn run(options: &Options) -> Probe {
         identity,
         findings,
         objects,
+        lost,
         profile,
         report,
         transcript: link.transcript(),
@@ -854,11 +890,28 @@ fn negotiation(reached: &Reached) -> Finding {
     }
 }
 
-/// Destroys the objects `ledger` lists, and those with its names, and
-/// checks what remains: for a run that was killed before its cleanup.
-/// It acts only on objects the ledger names (by identifier, or by a name
-/// `kmipkit-probe-<run>-<n>`).
+/// Destroys the objects `ledger` lists and checks what remains: for a run
+/// that was killed before its cleanup. It acts only on objects whose
+/// identifier the server gave to the run (unless the server says now that
+/// the object has another name), and on those the server says have the name
+/// of one the run asked for. A ledger of a run against another server is
+/// refused: its identifiers may be of other objects here.
 pub fn cleanup(options: &Options, ledger: &LedgerFile) -> Cleanup {
+    let here = server(options);
+    if !ledger.server.is_empty() && ledger.server != here {
+        let problem = format!(
+            "the ledger is of a run against another server (host and ports: {}; here: {here}), so \
+             nothing was asked of this one",
+            ledger.server
+        );
+        return Cleanup {
+            exit: Exit::Failed,
+            objects: Vec::new(),
+            lost: Vec::new(),
+            report: output::refused_cleanup_report(&ledger.run, &problem),
+            problems: vec![problem],
+        };
+    }
     let link = link(options);
     let mut session = Session::new(link, options.credential.clone(), None, None, None);
     let versions: Vec<Version> = if options.versions.is_empty() {
@@ -900,30 +953,75 @@ pub fn cleanup(options: &Options, ledger: &LedgerFile) -> Cleanup {
             what: "listed in the ledger".into(),
         })
         .collect();
-    let mut names = ledger.names.clone();
-    for (_, name) in &ledger.objects {
-        if !names.contains(name) {
-            names.push(name.clone());
-        }
-    }
-    let objects = match place {
-        Some(place) => objects::clean(&mut session, place, &made, &names),
-        None => Vec::new(),
-    };
-    let left = objects
+    let asked: Vec<String> = ledger
+        .names
         .iter()
-        .any(|checked| matches!(checked.remains, Remains::Left(_)));
-    let exit = if place.is_none() || left {
-        Exit::Failed
-    } else {
-        Exit::Done
+        .filter(|name| !made.iter().any(|made| made.name == **name))
+        .cloned()
+        .collect();
+    let Cleaned {
+        objects,
+        lost,
+        by_name,
+    } = match place {
+        Some(place) => objects::clean(
+            &mut session,
+            place,
+            &ToClean {
+                run: &ledger.run,
+                objects: &made,
+                from_file: true,
+                asked: &asked,
+                possible: &ledger.possible,
+            },
+        ),
+        None => Cleaned::default(),
     };
-    let report = output::cleanup_report(&ledger.run, place.is_some(), &tried, &objects, &session);
+    let mut problems: Vec<String> = objects
+        .iter()
+        .filter(|checked| matches!(checked.remains, Remains::Left(_)))
+        .map(|checked| {
+            format!(
+                "an object of the probe's own may still be usable on the server: {} ({}): {}",
+                checked.made.id,
+                checked.made.name,
+                checked.remains.describe()
+            )
+        })
+        .collect();
+    problems.extend(lost.iter().map(Lost::describe));
+    if place.is_none() {
+        problems.push(format!(
+            "no channel answered, so nothing was destroyed: {}",
+            tried.join("; ")
+        ));
+    }
+    let exit = if problems.is_empty() {
+        Exit::Done
+    } else {
+        Exit::Failed
+    };
+    let report = output::cleanup_report(
+        &ledger.run,
+        place.is_some(),
+        &tried,
+        &objects,
+        &lost,
+        &by_name,
+        &session,
+    );
     Cleanup {
         exit,
         objects,
+        lost,
+        problems,
         report,
     }
+}
+
+/// The server of `options`, as a ledger names it.
+fn server(options: &Options) -> String {
+    objects::server_name(&options.host, options.tls_port, options.https_port)
 }
 
 fn link(options: &Options) -> wire::Link {

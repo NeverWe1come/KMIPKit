@@ -8,7 +8,7 @@
 
 mod logs;
 
-use std::io::{IsTerminal, Write};
+use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -150,11 +150,13 @@ fn cleanup(mut cli: Cli) -> Result<Exit, String> {
             let mut ledger = LedgerFile::of_run(run);
             if path.exists() {
                 let file = LedgerFile::read(&path)?;
-                for name in file.names {
-                    if !ledger.names.contains(&name) {
-                        ledger.names.push(name);
-                    }
-                }
+                // The names the ledger has were asked for; the others may
+                // have been.
+                ledger.possible.retain(|name| {
+                    !file.names.contains(name) && !file.objects.iter().any(|(_, of)| of == name)
+                });
+                ledger.server = file.server;
+                ledger.names = file.names;
                 ledger.objects = file.objects;
             }
             ledgers.push((path, ledger));
@@ -210,6 +212,9 @@ fn cleanup(mut cli: Cli) -> Result<Exit, String> {
                 checked.made.id, checked.made.name, checked.destroy
             );
         }
+        for problem in &cleanup.problems {
+            eprintln!("kmipkit-probe: {problem}");
+        }
         let report = cli
             .out
             .join(format!("kmipkit-probe-{}-cleanup.md", ledger.run));
@@ -218,11 +223,7 @@ fn cleanup(mut cli: Cli) -> Result<Exit, String> {
         println!("report written to {}", report.display());
         if cleanup.exit == Exit::Done {
             if path.exists() {
-                let mut file = fs::OpenOptions::new()
-                    .append(true)
-                    .open(&path)
-                    .map_err(|error| format!("{}: {error}", path.display()))?;
-                writeln!(file, "clean").map_err(|error| format!("{}: {error}", path.display()))?;
+                LedgerFile::mark_clean(&path)?;
             }
         } else {
             exit = Exit::Failed;

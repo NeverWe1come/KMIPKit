@@ -21,15 +21,17 @@ time in Rust, C, Java, Python and Go, and `<product>-<version>-report.md`.
 without creating anything. For the other two it makes objects of its own,
 named `kmipkit-probe-<run>-<n>`, destroys them whatever happens (an error,
 a panic, Ctrl-C, SIGTERM) and checks with the server that none can be used.
-`--read-only` makes none. KMIP cannot erase the record a server may keep of
-a destroyed object, nor its logs:
+It touches no other object: one that it finds by its name counts as its own
+only when the server says it has that name. `--read-only` makes none. KMIP
+cannot erase the record a server may keep of a destroyed object, nor its
+logs:
 [what that means](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/probe.md#what-it-leaves-on-the-server).
 
 | Exit code | Means |
 |---|---|
 | 0 | Every setting was decided or says why it was not probed. |
 | 2 | Something needs a person: no value of a setting works, or two channels need different ones. |
-| 1 | The run could not be done, or an object of its own may still be usable. |
+| 1 | The run could not be done, or an object of its own may be left. |
 
 [The guide](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/probe.md)
 has every option, what the account needs, how each setting is measured and

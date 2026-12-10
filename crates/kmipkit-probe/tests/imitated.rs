@@ -55,10 +55,28 @@ fn started(deviations: &[Deviation]) -> (Deviant, Options, Certificates) {
 /// Objects that are not the probe's: a key, and one with the name of
 /// another run of the probe.
 fn owned_by_others(server: &Deviant, config: TlsConfig) {
+    others(server, config, &["backups", "kmipkit-probe-ffffffff-1"]);
+}
+
+/// Keys that are not the probe's, with these names.
+fn others(server: &Deviant, config: TlsConfig, names: &[&str]) {
     let transport = TlsTransport::connect(HOST, server.tls_port, &config).unwrap();
     let mut client = Client::over(transport, Version::V2_1);
-    for name in ["backups", "kmipkit-probe-ffffffff-1"] {
-        client.create_aes_key(256).name(name).send().unwrap();
+    for name in names {
+        client.create_aes_key(256).name(*name).send().unwrap();
+    }
+}
+
+/// The objects of `before` ([`fake::FakeServer::live`]) are as they were,
+/// and no request to revoke or destroy one of them was received.
+fn untouched(server: &Deviant, before: &[String]) {
+    let live = server.state().live();
+    let mut asked = server.asked_for(Operation::Revoke);
+    asked.extend(server.asked_for(Operation::Destroy));
+    for object in before {
+        assert!(live.contains(object), "{object} is not in {live:?}");
+        let id = object.split(':').next().unwrap();
+        assert!(!asked.iter().any(|asked| asked == id), "{id}: {asked:?}");
     }
 }
 
@@ -449,4 +467,245 @@ fn a_run_that_is_told_to_end() {
     assert!(text.contains("interrupted"), "{text}");
     assert_eq!(server.state().live(), before);
     assert_eq!(server.state().records().len(), 1);
+}
+
+/// The deviations of a server whose *Locate* gives every object, and which
+/// has to be told to revoke before it destroys.
+const IGNORES_NAMES: [Deviation; 3] = [
+    Deviation::LocateIgnoresNames,
+    Deviation::ActiveKeys,
+    Deviation::KeepsRecords,
+];
+
+/// *Locate* gives every object of the server, whatever the name: none but
+/// the probe's is touched, by a run that ends, by one that is stopped, and
+/// by one whose Create was not answered, which cannot know whether its
+/// object is there and says so.
+#[test]
+fn a_locate_that_gives_every_object() {
+    for how in ["whole", "stopped", "lost"] {
+        let (server, mut options, certificates) = started(&IGNORES_NAMES);
+        owned_by_others(&server, tls(&certificates));
+        let before = server.state().live();
+        match how {
+            "stopped" => {
+                let stop = Arc::new(AtomicBool::new(false));
+                options.stop = Some(Arc::clone(&stop));
+                ends_early(move || stop.store(true, Ordering::SeqCst), &mut options);
+            }
+            "lost" => server.lose(Operation::Create, Fault::Drop),
+            _ => {}
+        }
+        let probe = kmipkit_probe::run(&options);
+        untouched(&server, &before);
+        let said = probe.problems.join("\n");
+        assert!(!said.contains("the probe's own"), "{how}: {said}");
+        if how == "lost" {
+            assert!(server.lost());
+            assert_eq!(probe.exit, Exit::Failed, "{}", probe.report);
+            assert_eq!(probe.objects, [], "{}", probe.report);
+            for text in [&said, &probe.report] {
+                assert!(text.contains("kmipkit-probe-ab12cd34-1"), "{text}");
+                assert!(text.contains("does not look for objects by their Name"));
+            }
+            assert_eq!(server.state().live().len(), before.len() + 1);
+        } else {
+            assert_eq!(server.state().live(), before, "{how}");
+            assert_eq!(probe.objects.len(), 1, "{how}: {}", probe.report);
+            let checked = "could not be looked for by their names too";
+            assert!(probe.report.contains(checked), "{}", probe.report);
+            if how == "whole" {
+                assert_eq!(probe.exit, Exit::Done, "{said}");
+            }
+        }
+    }
+}
+
+/// The same for `--cleanup`, after a run killed before it knew its object
+/// and after one killed later: from the ledger, with `--run` too, and with
+/// `--run` alone, the ledger lost.
+#[test]
+fn a_cleanup_where_locate_gives_every_object() {
+    for waits_for in [Operation::Create, Operation::Get] {
+        for how in ["ledger", "run", "run alone"] {
+            let (server, _, certificates) = started(&IGNORES_NAMES);
+            owned_by_others(&server, tls(&certificates));
+            let before = server.state().live();
+            let name = format!("every-{waits_for:?}-{}", how.replace(' ', "-"));
+            let directory = Directory::new(&name);
+            server.lose(waits_for, Fault::Hold);
+            let mut child = command(&server, &certificates, &directory.0)
+                .args(["--run", "ab12cd34"])
+                .spawn()
+                .unwrap();
+            until_lost(&server, &mut child);
+            child.kill().unwrap();
+            child.wait().unwrap();
+
+            let ledger = directory.0.join("kmipkit-probe-ab12cd34.ledger");
+            let mut command = command(&server, &certificates, &directory.0);
+            command.arg("--cleanup");
+            if how != "ledger" {
+                command.args(["--run", "ab12cd34"]);
+            }
+            if how == "run alone" {
+                fs::remove_file(&ledger).unwrap();
+            }
+            let output = command.output().unwrap();
+            let said = String::from_utf8_lossy(&output.stderr).into_owned();
+            let what = format!("{waits_for:?}, {how}: {said}");
+            untouched(&server, &before);
+            // Its identifier is known only from the ledger, and only after
+            // the answer to Create; with `--run`, the names the ledger does
+            // not have cannot be looked for either.
+            let known = waits_for == Operation::Get && how != "run alone";
+            let left = usize::from(!known);
+            assert_eq!(server.state().live().len(), before.len() + left, "{what}");
+            let done = waits_for == Operation::Get && how == "ledger";
+            assert_eq!(output.status.code(), Some(i32::from(!done)), "{what}");
+            if !done {
+                let reason = "does not look for objects by their Name";
+                assert!(said.contains(reason), "{what}");
+            }
+            assert!(!said.contains("the probe's own"), "{what}");
+        }
+    }
+}
+
+/// *Locate* gives an object with another name: it is not touched, whether
+/// the server says its name or refuses to. The probe's own, whose Create
+/// was not answered, is destroyed only if its name is read. A server that
+/// gives many is not asked for the name of each.
+#[test]
+fn an_object_that_is_not_proved_to_be_of_the_probe() {
+    let another = "kmipkit-probe-ab12cd34-1 of somebody else";
+    for (refused, foreign, destroyed) in [(false, 1, true), (true, 1, false), (false, 9, false)] {
+        let mut deviations = vec![Deviation::LocateByPrefix, Deviation::ActiveKeys];
+        if refused {
+            deviations.push(Deviation::NamesRefused);
+        }
+        let (server, options, certificates) = started(&deviations);
+        others(&server, tls(&certificates), &vec![another; foreign]);
+        let before = server.state().live();
+        server.lose(Operation::Create, Fault::Drop);
+        let probe = kmipkit_probe::run(&options);
+        assert!(server.lost());
+        untouched(&server, &before);
+        let left = usize::from(!destroyed);
+        assert_eq!(server.state().live().len(), before.len() + left);
+        assert_eq!(probe.objects.len(), usize::from(destroyed));
+        let said = probe.problems.join("\n");
+        assert!(!said.contains("the probe's own"), "{said}");
+        if destroyed {
+            assert_eq!(probe.exit, Exit::Done, "{said}");
+        } else {
+            assert_eq!(probe.exit, Exit::Failed);
+            assert!(said.contains("they were not touched"), "{said}");
+        }
+        let asked = server.asked_for(Operation::GetAttributes);
+        let of_others = asked.iter().filter(|id| {
+            let start = format!("{id}:");
+            before.iter().any(|object| object.starts_with(&start))
+        });
+        assert!(of_others.count() <= 4, "{asked:?}");
+    }
+}
+
+/// The Create reached the server twice, as a proxy that sends it again
+/// makes it: the probe knows one of the two objects, and the search by name
+/// after the cleanup finds the other, which has the same name.
+#[test]
+fn another_object_with_the_name_of_the_run() {
+    let (server, mut options, certificates) = started(Deviation::COSMIAN);
+    owned_by_others(&server, tls(&certificates));
+    let before = server.state().live();
+    let config = tls(&certificates);
+    let (again, once) = (server.clone(), AtomicBool::new(false));
+    ends_early(
+        move || {
+            if !once.swap(true, Ordering::SeqCst) {
+                others(&again, config.clone(), &["kmipkit-probe-ab12cd34-1"]);
+            }
+        },
+        &mut options,
+    );
+    let probe = kmipkit_probe::run(&options);
+    assert_eq!(server.state().live(), before, "{}", probe.report);
+    assert_eq!(probe.objects.len(), 2, "{}", probe.report);
+    assert_eq!(server.state().records().len(), 2);
+    assert_eq!(probe.exit, Exit::Done, "{:?}", probe.problems);
+}
+
+/// A ledger is for the server of its run: at another, the same identifier
+/// may be somebody's. And at the same one, an identifier whose object has
+/// now another name is not the probe's.
+#[test]
+fn a_ledger_whose_identifiers_are_of_others() {
+    let (server, _, certificates) = started(&[Deviation::ActiveKeys]);
+    owned_by_others(&server, tls(&certificates));
+    let before = server.state().live();
+    let id = before[0].split(':').next().unwrap();
+    let (tls_port, https_port) = (server.tls_port, server.https_port);
+    for (ports, reason) in [
+        (format!("{tls_port} {https_port}"), "with another name"),
+        ("5696 9998".to_string(), "against another server"),
+    ] {
+        let directory = Directory::new("of-others");
+        let ledger = directory.0.join("kmipkit-probe-ab12cd34.ledger");
+        let text = format!(
+            "kmipkit-probe ledger 1\nrun ab12cd34\nserver {HOST} {ports}\n\
+             name kmipkit-probe-ab12cd34-1\nobject kmipkit-probe-ab12cd34-1 \"{id}\"\n"
+        );
+        fs::write(&ledger, &text).unwrap();
+        let output = command(&server, &certificates, &directory.0)
+            .arg("--cleanup")
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&output.stderr);
+        untouched(&server, &before);
+        assert_eq!(server.state().live(), before);
+        assert_eq!(output.status.code(), Some(1), "{said}");
+        assert!(said.contains(reason), "{said}");
+        // It is still to be done.
+        assert_eq!(fs::read_to_string(&ledger).unwrap(), text);
+    }
+}
+
+/// No object is made that the ledger does not have first: not when the
+/// file cannot be made, nor when one is there already (it may list objects
+/// that are left), nor when it is lost while the run goes on.
+#[test]
+fn no_ledger_no_object() {
+    for how in ["no directory", "there already", "lost"] {
+        let (server, mut options, _) = started(&[Deviation::ReadableAttributes]);
+        let directory = Directory::new(&format!("ledger-{}", how.replace(' ', "-")));
+        let ledger = directory.0.join("kmipkit-probe-ab12cd34.ledger");
+        options.ledger = Some(match how {
+            "no directory" => directory.0.join("none").join("a.ledger"),
+            _ => ledger.clone(),
+        });
+        if how == "there already" {
+            fs::write(&ledger, "the ledger of a run that was killed").unwrap();
+        }
+        if how == "lost" {
+            let ledger = ledger.clone();
+            options.progress = Some(Progress::new(move |_, what| {
+                // Before the name of the key is written, and not after.
+                if what.starts_with("Discover Versions") || what.starts_with("Query") {
+                    let _ = fs::remove_file(&ledger);
+                }
+            }));
+        }
+        let probe = kmipkit_probe::run(&options);
+        let operations = server.operations();
+        assert!(!operations.contains(&Operation::Create), "{how}");
+        assert_eq!(server.state().stored(), 0, "{how}");
+        assert_eq!(probe.exit, Exit::Failed, "{how}");
+        let said = probe.problems.join("\n");
+        assert!(said.contains("cannot write the ledger"), "{how}: {said}");
+        if how == "there already" {
+            let text = fs::read_to_string(&ledger).unwrap();
+            assert_eq!(text, "the ledger of a run that was killed");
+        }
+    }
 }

@@ -49,7 +49,7 @@ kmipkit-probe --host kms.example.com \
 It tries KMIP over TLS (port 5696) and over HTTPS (port 9998, path
 `/kmip`) in TTLV, JSON and XML, in KMIP 3.0, 2.1 and 2.0, and leaves out
 what the server does not answer. Against Cosmian KMS 5.30.0 it takes some
-20 seconds and 240 requests:
+20 seconds and 150 requests:
 
 ```text
 kmipkit-probe: run 3f09c2b7 against kms.example.com
@@ -76,7 +76,7 @@ but two settings are measured the same.
 |---|---|
 | 0 | Every setting was decided (or says why it was not probed), and nothing of the probe's own can be used. |
 | 2 | The measure is done and [something needs a person](#when-something-needs-a-person). |
-| 1 | The run could not be done or was interrupted, or an object of its own may still be usable: the report says which. |
+| 1 | The run could not be done or was interrupted, or an object of its own may still be usable or be left: the report says which. |
 
 To see what the library does under a run (each connection, request and
 refusal), turn on [its logs](diagnostics.md#the-librarys-logs), which carry
@@ -107,16 +107,36 @@ Two settings cannot be measured without an object:
 `kmipkit-probe-<run>-<n>`, with the random identifier of the run. It
 activates, revokes, destroys and reads the objects it made and no others:
 it never adds or changes an attribute, and never reads the key material of
-anyone.
+anyone. An object is its own when the server gave its identifier in the
+answer to the request that made it. What *Locate* gives is not trusted: a
+server that does not read the *Name* it is asked for may answer with every
+object the client can see. So:
+
+- Before any search by name, the probe asks *Locate* for a name no object
+  has. If the server gives something for it, nothing that *Locate* gives is
+  used.
+- An object found by its name is the probe's only if the server, asked for
+  the *Name* of that identifier (*Get Attributes*), answers exactly the name
+  looked for and no other. With another name, none, or an error, the object
+  is not touched. At most four are asked for each name.
 
 **It always cleans up, and then checks.** When the measure ends, fails,
 panics, or is stopped with Ctrl-C or SIGTERM, it destroys every object it
 made, the newest first (with *Revoke* before, where the server does not
 destroy an active object). An object whose *Create* was not answered is
-looked for by its name. Then it asks the server: *Locate* by every name and
-*Get* of every identifier must give nothing. Only an answer of the server
-counts: if the check could not be made, the object is reported as one that
-may still be usable and the exit code is 1.
+looked for by its name, and destroyed if it is proved to be the probe's.
+Then it asks the server: *Get* of every identifier must give nothing, and
+*Locate* by every name no other object of the probe. Only an answer of the
+server counts: if *Get* could not be asked, the object is reported as one
+that may still be usable and the exit code is 1.
+
+**It says what it cannot know.** If the answer to a *Create* was lost and
+the object could not be found, or what was found could not be proved to be
+the probe's, the report has its name under *Objects that may be left*, with
+the reason, and the exit code is 1. That does not mean it is there: a
+server may not have made it, or may not keep the name of every object
+(Cosmian KMS 5.30.0 keeps none of a certificate). Look for it with the
+server's own tools.
 
 ### What KMIP cannot erase
 
@@ -161,7 +181,10 @@ depend on what it stores.
 A process that is killed (`kill -9`, a power cut, a second Ctrl-C while it
 is cleaning up) cannot finish. The probe writes each name in a **ledger**
 before it asks for the object, and the identifier as soon as it has it:
-`kmipkit-probe-<run>.ledger`, in the directory of `--out`. To finish:
+`kmipkit-probe-<run>.ledger`, in the directory of `--out`. If the ledger
+cannot be made, or a line of it cannot be written, the probe makes no
+object from then on and the exit code is 1. It never writes over a ledger
+that is there. `--read-only` writes none. To finish:
 
 ```bash
 kmipkit-probe --cleanup --host kms.example.com \
@@ -169,12 +192,23 @@ kmipkit-probe --cleanup --host kms.example.com \
 ```
 
 destroys what the ledgers of that directory list, checks it as above, and
-writes a report. Ledgers of runs that ended clean are passed over.
+writes a report. Ledgers of runs that ended clean are passed over. If the
+server says now that an object of the ledger has another name, its
+identifier is of somebody else's object: it is not touched, and the report
+says so. The ledger has the host and the ports of its run, and `--cleanup`
+does nothing with the ledger of another server: give them as they were then.
 
 Without the ledger, `--cleanup --run 3f09c2b7` looks for the names of that
 run, from `kmipkit-probe-3f09c2b7-1` to `-32`. KMIP has no search by the
 start of a name, so the identifier of the run is needed; it is the first
-line the program prints.
+line the program prints. Here every object comes from *Locate*, so each one
+must be proved to be the probe's as above. The search is 33 requests, and a
+*Locate* can be slow on a server with hundreds of thousands of objects:
+each object is destroyed as soon as it is found, and the command can be
+given again if it was cut.
+
+If `--cleanup` keeps saying that an object may be left and you have seen on
+the server that it is not, delete the ledger.
 
 ## What the account needs
 

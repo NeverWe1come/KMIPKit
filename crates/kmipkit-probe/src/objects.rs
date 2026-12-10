@@ -1,21 +1,34 @@
 //! The probe's own objects: made only where a setting cannot be measured
-//! without one, each named `kmipkit-probe-<run>-<n>` and written in the
-//! ledger as soon as the server gives its identifier; and the cleanup,
-//! which destroys every one of them, newest first, and then checks that
-//! none is left that can be used.
+//! without one, each named `kmipkit-probe-<run>-<n>`; the ledger that lists
+//! them; and the cleanup, which destroys every one of them, newest first,
+//! and then checks that none is left that can be used.
 //!
-//! The ledger is also a file (`kmipkit-probe-<run>.ledger` in the
-//! directory of the output, [`ledger_file`]), written line by line as the
-//! run goes: the name before the request that may make an object with it,
-//! the identifier as soon as it is known. If the process is killed before
-//! its cleanup, `kmipkit-probe --cleanup` reads the file and destroys what
-//! it lists, and nothing else.
+//! **What the probe may destroy.** An object is the probe's if the server
+//! gave its identifier in the answer to the request that made it. That is
+//! the only way an identifier enters the ledger. What *Locate* gives is
+//! never trusted: a server that does not read the *Name* it is asked for
+//! may answer with every object its client can see, and such a server is
+//! what the probe is for. So before *Locate* is used ([`find`]: for a name
+//! whose answer was lost, and to check at the end that nothing has the name
+//! of an object destroyed) it is asked for a name no object has, as a
+//! control; and each object it gives is asked for its *Name*, which must
+//! be exactly the one looked for. Anything else is not touched.
+//!
+//! **The ledger** is also a file (`kmipkit-probe-<run>.ledger` in the
+//! directory of the output, [`ledger_file`]), written and synced line by
+//! line as the run goes: the name before the request that may make an
+//! object with it, the identifier as soon as it is known. If a line cannot
+//! be written, no object is made. If the process is killed before its
+//! cleanup, `kmipkit-probe --cleanup` reads the file and destroys what it
+//! lists, and nothing else.
 //!
 //! An object counts as gone only when the server said so: an answer that
-//! did not arrive, or that could not be read, is not a *no*.
+//! did not arrive, or that could not be read, is not a *no*; and neither is
+//! a *Locate* that finds nothing (Cosmian KMS 5.30.0 keeps no *Name* of a
+//! certificate).
 
-use std::fs::{self, OpenOptions};
-use std::io::Write as _;
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Seek as _, SeekFrom, Write as _};
 use std::path::{Path, PathBuf};
 
 use kmipkit::Version;
@@ -45,6 +58,10 @@ const LEDGER_HEADER: &str = "kmipkit-probe ledger 1";
 /// name when there is no ledger.
 pub const MAX_OBJECTS: usize = 32;
 
+/// The most objects that *Locate* gives for one name that are asked for
+/// their *Name*: a server that looks by name gives one.
+const MAX_ASKED: usize = 4;
+
 /// An object the probe made.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Made {
@@ -62,16 +79,35 @@ pub(crate) struct Ledger {
     pub run: String,
     next: usize,
     pub objects: Vec<Made>,
+    /// Every name asked for that the server did not refuse.
     pub names: Vec<String>,
     file: Option<PathBuf>,
+    /// How much of the file is whole lines.
+    written: u64,
+    /// Why the file could not be written, once it could not: no object is
+    /// made from then on.
+    pub failure: Option<String>,
 }
 
 impl Ledger {
-    /// A ledger for `run`, also written to `file` if given.
-    pub fn new(run: &str, file: Option<PathBuf>) -> Result<Ledger, String> {
+    /// A ledger for `run` against `server` ([`server_name`]), also written
+    /// to `file` if given: a new one, since an old one may list objects that
+    /// are still there.
+    pub fn new(run: &str, server: &str, file: Option<PathBuf>) -> Result<Ledger, String> {
+        let mut written = 0;
         if let Some(path) = &file {
-            fs::write(path, format!("{LEDGER_HEADER}\nrun {run}\n"))
-                .map_err(|error| format!("{}: {error}", path.display()))?;
+            let header = format!("{LEDGER_HEADER}\nrun {run}\nserver {server}\n");
+            create(path, &header).map_err(|error| {
+                let why = if error.kind() == io::ErrorKind::AlreadyExists {
+                    "it is there already: finish that run with --cleanup, or give this one another \
+                     --run"
+                        .to_string()
+                } else {
+                    error.to_string()
+                };
+                format!("{}: {why}", path.display())
+            })?;
+            written = header.len() as u64;
         }
         Ok(Ledger {
             run: run.to_string(),
@@ -79,75 +115,162 @@ impl Ledger {
             objects: Vec::new(),
             names: Vec::new(),
             file,
+            written,
+            failure: None,
         })
     }
 
-    fn write(&self, line: &str) {
-        if let Some(path) = &self.file {
-            // The ledger is what makes a cleanup possible after a kill:
-            // written before anything else happens. A failure to write it is
-            // said, and the run goes on (its own cleanup does not need it).
-            let written = OpenOptions::new()
-                .append(true)
-                .open(path)
-                .and_then(|mut file| {
-                    file.write_all(format!("{line}\n").as_bytes())?;
-                    file.sync_data()
-                });
-            if let Err(error) = written {
-                eprintln!(
-                    "kmipkit-probe: cannot write the ledger {}: {error}",
-                    path.display()
-                );
+    /// Writes `line` and syncs it. The file is opened each time, so that one
+    /// that was removed is noticed.
+    fn write(&mut self, line: &str) -> Result<(), String> {
+        let Some(path) = &self.file else {
+            return Ok(());
+        };
+        let line = format!("{line}\n");
+        let written = OpenOptions::new()
+            .write(true)
+            .open(path)
+            .and_then(|mut file| {
+                if file.metadata()?.len() < self.written {
+                    return Err(io::Error::other("it is shorter than it was"));
+                }
+                // Without what a write that failed left half-done.
+                file.set_len(self.written)?;
+                file.seek(SeekFrom::End(0))?;
+                file.write_all(line.as_bytes())?;
+                file.sync_data()
+            });
+        match written {
+            Ok(()) => {
+                self.written += line.len() as u64;
+                Ok(())
+            }
+            Err(error) => {
+                let why = format!("cannot write the ledger {}: {error}", path.display());
+                self.failure = Some(why.clone());
+                Err(why)
             }
         }
     }
 
-    /// The name of the next object, written down before it is asked for.
-    pub fn reserve(&mut self) -> String {
+    /// The name of the next object, written down before it is asked for. If
+    /// it cannot be written, the object must not be asked for: after a kill
+    /// nobody would know of it.
+    pub fn reserve(&mut self) -> Result<String, String> {
+        if let Some(why) = &self.failure {
+            return Err(why.clone());
+        }
+        if self.next == MAX_OBJECTS {
+            return Err(format!("a run makes at most {MAX_OBJECTS} objects"));
+        }
+        let name = format!("kmipkit-probe-{}-{}", self.run, self.next + 1);
+        self.write(&format!("name {name}"))?;
         self.next += 1;
-        let name = format!("kmipkit-probe-{}-{}", self.run, self.next);
         self.names.push(name.clone());
-        self.write(&format!("name {name}"));
-        name
+        Ok(name)
     }
 
-    /// The server refused to make the object it was asked for with `name`
-    /// (or was never asked): no object has it.
+    /// The object with the name `name` was never asked for, or the server
+    /// refused to make it: none has it.
     pub fn unused(&mut self, name: &str) {
         self.names.retain(|known| known != name);
-        self.write(&format!("unused {name}"));
+        // If it cannot be written, a cleanup looks for a name nothing has.
+        let _ = self.write(&format!("unused {name}"));
     }
 
-    /// The server made the object `id` with the name `name`.
-    pub fn record(&mut self, id: &str, name: &str, what: &str) {
-        if self.objects.iter().any(|made| made.id == id) {
-            return;
+    /// The request that was to make the object `name` failed with `error`.
+    /// If the server refused it, or it was never sent, there is no object;
+    /// otherwise the answer was lost, the object may be there, and its name
+    /// stays for the cleanup to look for.
+    pub fn not_made(&mut self, error: &kmipkit::Error, name: &str) {
+        if matches!(error, kmipkit::Error::Server { .. }) || error.nothing_was_sent() {
+            self.unused(name);
         }
-        // The identifier is the server's text: any characters.
-        self.write(&format!("object {name} {}", serde_json::json!(id)));
+    }
+
+    /// The server made the object `id` with the name `name`: it said so in
+    /// the answer to the request that made it. No other identifier may be
+    /// recorded.
+    pub fn record(&mut self, id: &str, name: &str, what: &str) -> Result<(), String> {
+        if id.is_empty() {
+            return Err(format!(
+                "the server made the object {name} and gave no identifier"
+            ));
+        }
+        if self.objects.iter().any(|made| made.id == id) {
+            return Err(format!(
+                "the server gave the identifier of another object of the run for {name}"
+            ));
+        }
         self.objects.push(Made {
             id: id.to_string(),
             name: name.to_string(),
             what: what.to_string(),
         });
+        // The identifier is the server's text: any characters.
+        self.write(&format!("object {name} {}", serde_json::json!(id)))
+    }
+
+    /// The names asked for whose object is not known.
+    pub fn unanswered(&self) -> Vec<String> {
+        let known = |name: &String| self.objects.iter().any(|made| made.name == *name);
+        self.names
+            .iter()
+            .filter(|name| !known(name))
+            .cloned()
+            .collect()
     }
 
     /// The cleanup found nothing left that can be used.
-    pub fn finished(&self) {
-        self.write("clean");
+    pub fn finished(&mut self) {
+        // If it cannot be written, `--cleanup` looks again and finds the
+        // same.
+        let _ = self.write("clean");
     }
+}
+
+/// Makes the file `path` with `text`, which must not be there, and syncs
+/// it and its directory.
+fn create(path: &Path, text: &str) -> io::Result<()> {
+    let mut file = File::create_new(path)?;
+    file.write_all(text.as_bytes())?;
+    file.sync_all()?;
+    // Only Unix opens a directory to sync it.
+    if cfg!(unix)
+        && let Some(directory) = path.parent()
+    {
+        let directory = if directory.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            directory
+        };
+        File::open(directory)?.sync_all()?;
+    }
+    Ok(())
+}
+
+/// The server of a run, as its ledger names it: the host and both ports.
+pub(crate) fn server_name(host: &str, tls_port: u16, https_port: u16) -> String {
+    format!("{} {tls_port} {https_port}", host.to_ascii_lowercase())
 }
 
 /// What a ledger file lists.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct LedgerFile {
     /// The run.
     pub run: String,
-    /// Every name the run gave or was about to give.
+    /// The server of the run: its host and its two ports, separated by
+    /// spaces. Empty if it is not known: then no identifier is.
+    pub server: String,
+    /// Every name the run asked an object for, but those the server
+    /// refused.
     pub names: Vec<String>,
-    /// Every object the server made, with its name.
+    /// Every object the server made, with its name: the identifier is the
+    /// one it answered.
     pub objects: Vec<(String, String)>,
+    /// The names the run may have asked for, when there is no ledger.
+    pub possible: Vec<String>,
     /// Whether the run's cleanup ended with nothing left.
     pub clean: bool,
 }
@@ -160,9 +283,11 @@ impl LedgerFile {
         LedgerFile::parse(&text).map_err(|error| format!("{}: {error}", path.display()))
     }
 
-    /// Reads a ledger from its text.
+    /// Reads a ledger from its text. A last line without its end was being
+    /// written when the process ended, and is not read: what it announced
+    /// had not been asked for, or is looked for by its name.
     pub fn parse(text: &str) -> Result<LedgerFile, String> {
-        let mut lines = text.lines();
+        let mut lines = whole_lines(text).lines();
         if lines.next() != Some(LEDGER_HEADER) {
             return Err(format!(
                 "not a ledger: the first line is not `{LEDGER_HEADER}`"
@@ -173,6 +298,9 @@ impl LedgerFile {
             let mut words = line.splitn(3, ' ');
             match (words.next(), words.next(), words.next()) {
                 (Some("run"), Some(run), None) => file.run = run.to_string(),
+                (Some("server"), Some(host), Some(ports)) => {
+                    file.server = format!("{host} {ports}");
+                }
                 (Some("name"), Some(name), None) if is_probe_name(name) => {
                     file.names.push(name.to_string());
                 }
@@ -190,21 +318,41 @@ impl LedgerFile {
         if file.run.is_empty() {
             return Err("no `run` line".into());
         }
+        // The first ledgers did not say their server, and had identifiers
+        // that Locate gave: only their names are used.
+        if file.server.is_empty() {
+            for (_, name) in std::mem::take(&mut file.objects) {
+                if !file.names.contains(&name) {
+                    file.names.push(name);
+                }
+            }
+        }
         Ok(file)
     }
 
-    /// The names of a run of which only the identifier is known: those it
-    /// may have given.
+    /// A run of which only the identifier is known, not the ledger: the
+    /// names it may have asked for.
     pub fn of_run(run: &str) -> LedgerFile {
         LedgerFile {
             run: run.to_string(),
-            names: (1..=MAX_OBJECTS)
+            possible: (1..=MAX_OBJECTS)
                 .map(|n| format!("kmipkit-probe-{run}-{n}"))
                 .collect(),
-            objects: Vec::new(),
-            clean: false,
+            ..LedgerFile::default()
         }
     }
+
+    /// Writes in the ledger at `path` that nothing of its run is left.
+    pub fn mark_clean(path: &Path) -> Result<(), String> {
+        fs::read_to_string(path)
+            .and_then(|text| fs::write(path, format!("{}clean\n", whole_lines(&text))))
+            .map_err(|error| format!("{}: {error}", path.display()))
+    }
+}
+
+/// `text` up to the end of its last whole line.
+fn whole_lines(text: &str) -> &str {
+    &text[..text.rfind('\n').map_or(0, |end| end + 1)]
 }
 
 /// Whether `name` is one the probe gives: `kmipkit-probe-<run>-<n>`.
@@ -238,7 +386,7 @@ pub(crate) fn make_key(
     place: Place,
     ledger: &mut Ledger,
 ) -> Result<(String, String), String> {
-    let name = ledger.reserve();
+    let name = ledger.reserve()?;
     let request = CreateRequest {
         object_type: ObjectType::SymmetricKey.into(),
         attributes: vec![
@@ -264,11 +412,11 @@ pub(crate) fn make_key(
     match result {
         Ok(response) => {
             let id = response.unique_identifier.to_string();
-            ledger.record(&id, &name, "an AES key of 128 bits");
+            ledger.record(&id, &name, "an AES key of 128 bits")?;
             Ok((id, name))
         }
         Err(error) => {
-            not_made(session, place, ledger, &error, &name);
+            ledger.not_made(&error, &name);
             Err(format!(
                 "Create (#{number}): {}",
                 answer_of(&error).describe()
@@ -277,30 +425,9 @@ pub(crate) fn make_key(
     }
 }
 
-/// After a request that was to make an object named `name` and failed with
-/// `error`: if the server refused it, or it was never sent, there is none;
-/// otherwise the answer was lost and the object may be there, so it is
-/// looked for by its name, which only the probe gives.
-pub(crate) fn not_made(
-    session: &mut Session,
-    place: Place,
-    ledger: &mut Ledger,
-    error: &kmipkit::Error,
-    name: &str,
-) {
-    if matches!(error, kmipkit::Error::Server { .. }) || error.nothing_was_sent() {
-        ledger.unused(name);
-        return;
-    }
-    // Not found, or not answered: the name stays in the ledger, and the
-    // cleanup looks for it again.
-    for id in locate(session, place, name).unwrap_or_default() {
-        ledger.record(&id, name, "an object whose making was not answered");
-    }
-}
-
-/// The identifiers of the objects named `name`, or why the server did not
-/// say. Sent even if the run was interrupted.
+/// The identifiers *Locate* gives for the name `name`, or why the server
+/// did not say. They are what the server says, not objects of the probe:
+/// see [`find`]. Sent even if the run was interrupted.
 fn locate(session: &mut Session, place: Place, name: &str) -> Result<Vec<String>, String> {
     let request = crate::cases::locate(vec![Attribute::Name(Name::new(name.to_string()))], None);
     let what = format!("Locate (the Name {name})");
@@ -321,6 +448,186 @@ fn locate(session: &mut Session, place: Place, name: &str) -> Result<Vec<String>
             .collect()),
         Err(error) => Err(format!("#{number}: {}", answer_of(&error).describe())),
     }
+}
+
+/// The *Name*s the server says the object `id` has, or why it did not say.
+/// `which` is the object in the report's words: an identifier that is not
+/// known to be of the probe is somebody's, and is not written there.
+fn names_of(
+    session: &mut Session,
+    place: Place,
+    id: &str,
+    which: &str,
+) -> Result<Vec<String>, String> {
+    let request = GetAttributesRequest {
+        unique_identifier: Some(id.to_string().into()),
+        attribute_references: vec![AttributeReference::Standard(Tag::Name.into())],
+    };
+    let (number, result) = session.send(
+        place.channel,
+        place.version,
+        &format!("Get Attributes ({which}, its Name)"),
+        &place.choice.forms(place.channel),
+        &request,
+        // Another attribute that cannot be read does not hide the Name; a
+        // Name that cannot be read is not one.
+        place
+            .choice
+            .settings()
+            .unreadable_attributes(kmipkit::client::UnreadableAttributes::Keep),
+        true,
+    );
+    match result {
+        Ok(response) => Ok(response
+            .attributes
+            .into_iter()
+            .filter_map(|attribute| match attribute {
+                Attribute::Name(name) => Some(name.value),
+                _ => None,
+            })
+            .collect()),
+        Err(error) => Err(format!("#{number}: {}", answer_of(&error).describe())),
+    }
+}
+
+/// Names whose objects may be on the server: the probe asked for them, the
+/// answer was lost, and it could not find them, or not prove that what it
+/// found is its own.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Lost {
+    /// The names, `kmipkit-probe-<run>-<n>`.
+    pub names: Vec<String>,
+    /// Why it is not known.
+    pub why: String,
+}
+
+/// What [`find`] found.
+#[derive(Default)]
+struct Found {
+    /// The objects proved to be the probe's, and how destroying each went
+    /// ([`destroy`]).
+    destroyed: Vec<(Made, bool, String)>,
+    /// The names whose objects may be there.
+    lost: Vec<Lost>,
+    /// How the search went for the names whose object is known: for the
+    /// report.
+    said: String,
+}
+
+/// Looks for the objects of `work` by their names, other than those whose
+/// identifier is known: the object of a name whose answer was lost, and any
+/// other that has the name of one known. Each is destroyed as soon as it is
+/// proved to be the probe's: the search may be long, and be cut.
+///
+/// An object *Locate* gives is proved to be the probe's when the server,
+/// asked for the *Name* of that identifier, answers that name and no
+/// other. If *Locate* finds something for the name no object has
+/// ([`crate::cases::absent`]), the server does not look by name, and
+/// nothing it gives is used.
+fn find(session: &mut Session, place: Place, work: &ToClean<'_>) -> Found {
+    let mut found = Found::default();
+    let known: Vec<&String> = work.objects.iter().map(|made| &made.name).collect();
+    let unknown: Vec<&String> = work.asked.iter().rev().chain(work.possible).collect();
+    if known.is_empty() && unknown.is_empty() {
+        return found;
+    }
+    let control = match locate(session, place, &crate::cases::absent(work.run)) {
+        Ok(given) if given.is_empty() => None,
+        Ok(given) => Some(format!(
+            "this server does not look for objects by their Name: for a name no object has, \
+             Locate gave {}. Nothing Locate gave was used or touched",
+            given.len()
+        )),
+        Err(why) => Some(format!("the server cannot be asked for a name ({why})")),
+    };
+    if let Some(why) = control {
+        found.said = format!("They could not be looked for by their names too: {why}.");
+        if !unknown.is_empty() {
+            let names = unknown.into_iter().cloned().collect();
+            found.lost.push(Lost { names, why });
+        }
+        return found;
+    }
+    let mut doubts = Vec::new();
+    for name in known.iter().chain(&unknown).copied() {
+        let is_known = known.contains(&name);
+        let given = match locate(session, place, name) {
+            Ok(given) => given,
+            Err(why) => {
+                let why = format!("the server did not say whether it has it ({why})");
+                if is_known {
+                    doubts.push(format!("{name}: {why}"));
+                } else {
+                    found.lost.push(Lost {
+                        names: vec![name.clone()],
+                        why,
+                    });
+                }
+                continue;
+            }
+        };
+        // A server may list the record of an object already destroyed.
+        let others: Vec<&String> = given
+            .iter()
+            .filter(|id| !work.objects.iter().any(|made| made.id == **id))
+            .collect();
+        // Of those asked: proved to be the probe's, known to be another's
+        // (it has another name), and the rest, which may be either.
+        let (mut ours, mut of_others) = (0, 0);
+        for (n, id) in others.iter().take(MAX_ASKED).enumerate() {
+            let which = format!("object {} of {} that Locate gave", n + 1, others.len());
+            match names_of(session, place, id, &which) {
+                Ok(names) if names == [name.as_str()] => {
+                    ours += 1;
+                    let made = Made {
+                        id: (*id).clone(),
+                        name: name.clone(),
+                        what: "an object found by its name".into(),
+                    };
+                    let (done, how) = destroy(session, place, &made.id);
+                    found.destroyed.push((made, done, how));
+                }
+                Ok(names) if !names.is_empty() && !names.contains(name) => of_others += 1,
+                _ => {}
+            }
+        }
+        let doubtful = others.len() - ours - of_others;
+        let why = if doubtful > 0 {
+            format!(
+                "of {} that Locate gave for it, {doubtful} cannot be told to be the probe's or \
+                 another's (the server did not say its Name, or they are too many to ask for): \
+                 they were not touched",
+                others.len()
+            )
+        } else if ours > 0 || is_known {
+            continue;
+        } else if of_others > 0 {
+            format!(
+                "Locate gave {of_others} for it, with other names: they are not the probe's, and \
+                 they were not touched"
+            )
+        } else if work.asked.contains(name) {
+            "Locate finds nothing with that name, but not every server keeps the name of every \
+             object"
+                .into()
+        } else {
+            continue;
+        };
+        found.lost.push(Lost {
+            names: vec![name.clone()],
+            why,
+        });
+    }
+    found.said = if doubts.is_empty() {
+        "Then Locate was asked for each of their names, to see that no other object has one.".into()
+    } else {
+        format!(
+            "Then Locate was asked for each of their names. {}.",
+            doubts.join("; ")
+        )
+    };
+    found
 }
 
 /// What is known of an object after the cleanup.
@@ -352,81 +659,75 @@ pub struct Checked {
     pub remains: Remains,
 }
 
-/// Destroys every object of `objects`, newest first, revoking one the
-/// server will not destroy while it is active; then looks for every name
-/// in `names` and every object, and says what remains. Requests are sent
-/// even if the run was interrupted.
-pub(crate) fn clean(
-    session: &mut Session,
-    place: Place,
-    objects: &[Made],
-    names: &[String],
-) -> Vec<Checked> {
-    let mut all: Vec<Made> = objects.to_vec();
-    let mut checked = Vec::new();
-    // An object with one of the run's names that the ledger does not list:
-    // made by a request whose answer was lost.
-    for name in names {
-        let found = locate(session, place, name);
-        if let Err(why) = &found
-            && !objects.iter().any(|made| made.name == *name)
-        {
-            checked.push(Checked {
-                made: Made {
-                    id: String::new(),
-                    name: name.clone(),
-                    what: "an object that may have been made: the server did not say".into(),
-                },
-                destroy: "not destroyed: its identifier is not known".into(),
-                remains: Remains::Left(format!("it could not be looked for by its name ({why})")),
-            });
-        }
-        for id in found.unwrap_or_default() {
-            if !all.iter().any(|made| made.id == id) {
-                all.push(Made {
-                    id,
-                    name: name.clone(),
-                    what: "an object found by its name".into(),
+/// What the cleanup has to see to.
+pub(crate) struct ToClean<'a> {
+    /// The run.
+    pub run: &'a str,
+    /// The objects whose identifier the server gave when it made them, in
+    /// the order they were made.
+    pub objects: &'a [Made],
+    /// Whether they were read from a ledger file: time has passed, and the
+    /// server may have given an identifier to somebody else's object.
+    pub from_file: bool,
+    /// The names asked for whose answer was lost.
+    pub asked: &'a [String],
+    /// The names that may have been asked for.
+    pub possible: &'a [String],
+}
+
+/// What the cleanup did.
+#[derive(Default)]
+pub(crate) struct Cleaned {
+    /// Every object of the probe's, and what remains of it.
+    pub objects: Vec<Checked>,
+    /// The names whose objects may be there.
+    pub lost: Vec<Lost>,
+    /// How the search by name went, for the report.
+    pub by_name: String,
+}
+
+/// Destroys the objects of `work`, newest first, revoking one the server
+/// will not destroy while it is active; then those that [`find`] proves to
+/// be of its names; and says what remains of each, and the names whose
+/// objects may be there. Requests are sent even if the run was interrupted.
+pub(crate) fn clean(session: &mut Session, place: Place, work: &ToClean<'_>) -> Cleaned {
+    let mut lost = Vec::new();
+    let mut destroyed = Vec::new();
+    for made in work.objects.iter().rev() {
+        // The server need not say its name (Cosmian KMS 5.30.0 says none of
+        // a certificate); if it says another, the object is another's.
+        if work.from_file {
+            let which = "an object of the ledger";
+            let names = names_of(session, place, &made.id, which).unwrap_or_default();
+            if !names.is_empty() && !names.contains(&made.name) {
+                lost.push(Lost {
+                    names: vec![made.name.clone()],
+                    why: "the identifier the ledger has for it is now of an object with another \
+                          name, which was not touched"
+                        .into(),
                 });
+                continue;
             }
         }
+        let (done, how) = destroy(session, place, &made.id);
+        destroyed.push((made.clone(), done, how));
     }
-    let destroyed: Vec<(Made, bool, String)> = all
-        .iter()
-        .rev()
-        .map(|made| {
-            let (done, how) = destroy(session, place, &made.id);
-            (made.clone(), done, how)
-        })
-        .collect();
-    for (made, done, destroy) in destroyed {
-        let remains = remains(session, place, &made, done);
-        checked.push(Checked {
+    let found = find(session, place, work);
+    lost.extend(found.lost);
+    destroyed.extend(found.destroyed);
+    let objects = destroyed
+        .into_iter()
+        .map(|(made, done, destroy)| Checked {
+            remains: remains(session, place, &made, done),
             made,
             destroy,
-            remains,
-        });
+        })
+        .collect();
+    Cleaned {
+        objects,
+        lost,
+        by_name: found.said,
     }
-    // Locate by every name again: what it finds must be among the objects
-    // checked, gone or a record of a destroyed one.
-    for name in names {
-        for id in locate(session, place, name).unwrap_or_default() {
-            if !checked.iter().any(|entry| entry.made.id == id) {
-                let made = Made {
-                    id,
-                    name: name.clone(),
-                    what: "an object found by its name after the cleanup".into(),
-                };
-                let remains = remains(session, place, &made, false);
-                checked.push(Checked {
-                    made,
-                    destroy: "not destroyed: found after the cleanup".into(),
-                    remains,
-                });
-            }
-        }
-    }
-    checked
 }
 
 /// *Destroy*, and if the server refuses it because the object is active,
@@ -623,12 +924,15 @@ mod tests {
     #[test]
     fn a_ledger_is_read_back() {
         let file = LedgerFile::parse(
-            "kmipkit-probe ledger 1\nrun ab12\nname kmipkit-probe-ab12-1\n\
+            "kmipkit-probe ledger 1\nrun ab12\nserver kms.example.com 5696 9998\n\
+             name kmipkit-probe-ab12-1\n\
              object kmipkit-probe-ab12-1 \"an id with \\\"spaces\\\"\"\n\
-             name kmipkit-probe-ab12-2\nunused kmipkit-probe-ab12-2\n",
+             name kmipkit-probe-ab12-2\nunused kmipkit-probe-ab12-2\nname kmipkit-probe-ab12-3",
         )
         .unwrap();
         assert_eq!(file.run, "ab12");
+        assert_eq!(file.server, "kms.example.com 5696 9998");
+        // The last line was not finished: not `-3`, which may be `-31`.
         assert_eq!(file.names, ["kmipkit-probe-ab12-1"]);
         assert_eq!(
             file.objects,
@@ -663,5 +967,42 @@ mod tests {
         ] {
             assert!(!is_probe_name(name), "{name}");
         }
+    }
+    /// The ledgers that do not say their server may have identifiers that
+    /// *Locate* gave: their names are used, to be proved, and nothing else.
+    #[test]
+    fn a_ledger_without_its_server_has_no_identifiers() {
+        let file = LedgerFile::parse(
+            "kmipkit-probe ledger 1\nrun ab12\nname kmipkit-probe-ab12-1\n\
+             object kmipkit-probe-ab12-1 \"1\"\n",
+        )
+        .unwrap();
+        assert_eq!(file.objects, []);
+        assert_eq!(file.names, ["kmipkit-probe-ab12-1"]);
+    }
+
+    /// What is asked for is in the file first; what a failed write leaves
+    /// half-done does not reach the next line; and one that cannot be
+    /// written ends the making of objects.
+    #[test]
+    fn a_name_is_written_before_it_is_given() {
+        let path = std::env::temp_dir().join(format!("kmipkit-ledger-{}", std::process::id()));
+        let _ = fs::remove_file(&path);
+        let mut ledger = Ledger::new("ab12", "h 1 2", Some(path.clone())).unwrap();
+        let read = || fs::read_to_string(&path).unwrap();
+        let name = ledger.reserve().unwrap();
+        assert!(read().ends_with(&format!("name {name}\n")));
+        assert!(Ledger::new("ab12", "h 1 2", Some(path.clone())).is_err());
+
+        fs::write(&path, format!("{}obj", read())).unwrap();
+        ledger.record("7", &name, "a key").unwrap();
+        assert!(read().ends_with(&format!("name {name}\nobject {name} \"7\"\n")));
+        assert!(ledger.record("", &name, "a key").is_err());
+
+        fs::write(&path, "").unwrap();
+        assert!(ledger.reserve().is_err());
+        assert_eq!(ledger.names, [name]);
+        fs::remove_file(&path).unwrap();
+        assert!(ledger.reserve().is_err());
     }
 }

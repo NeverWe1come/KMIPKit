@@ -227,7 +227,12 @@ server:
   an empty one; with each alone, its setting; and where no value works, say
   so. The same tests compare the objects of the server before and after:
   when the run ends, when it is stopped, when it panics, when an answer is
-  lost and when the process is killed and `--cleanup` finishes. With
+  lost and when the process is killed and `--cleanup` finishes. They do it
+  too with a *Locate* that gives every object whatever the name, with one
+  that gives objects with another name, and with the names refused: no
+  *Revoke* or *Destroy* may be received for an object that is not the
+  probe's. And with a ledger that cannot be written, or of another server:
+  no object is made, or touched. With
   `--read-only` the server must receive only operations that read.
 - **`replay.rs`** plays back `transcripts/cosmian-kms-5.30.0.jsonl`, a run
   against the real Cosmian KMS, and needs the same settings as the

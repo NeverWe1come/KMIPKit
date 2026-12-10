@@ -143,7 +143,7 @@ pub const FLAGS: &[Flag] = &[
         "run",
         "ID",
         "With --cleanup: the run whose objects to destroy, by its identifier (in the names \
-         kmipkit-probe-ID-N). Without --cleanup: the identifier of this run.",
+         kmipkit-probe-ID-N), also without its ledger. Without --cleanup: the identifier of this run.",
     ),
     flag(
         "transcript",
