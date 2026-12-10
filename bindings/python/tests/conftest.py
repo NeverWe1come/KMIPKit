@@ -17,7 +17,7 @@ import shutil
 import subprocess
 import sys
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
@@ -77,6 +77,10 @@ class Servers:
     server_certificate: Path
     server_key: Path
     process: subprocess.Popen[str]
+    #: Servers like the TLS one whose answer to *Query Server Information*
+    #: says which product they are, by what they say (`IDENTITIES`): what
+    #: the tests of detecting a server's profile ask.
+    identity_ports: dict[str, int] = field(default_factory=dict)
 
     def stored(self) -> int:
         """How many objects the TLS server holds."""
@@ -104,12 +108,36 @@ def test_server() -> Path:
     return ROOT / "target" / "debug" / name
 
 
+#: What the servers of `Servers.identity_ports` say they are, as
+#: `kmipkit-test-server --identity` takes it: a known product at a known
+#: version, the same at a version no profile was prepared for, a product no
+#: profile identifies, and the product of the example profile
+#: (`PROFILE_FILE`), which the tests load.
+IDENTITIES = (
+    "cosmian|Cosmian KMS|5.30.0",
+    "cosmian|Cosmian KMS|5.31.0",
+    "acme|Acme KMS|1.0.0",
+    "example|Example KMS|1.2.0",
+)
+
+#: The example profile of the Rust tests: Example KMS 1.2.0, which writes
+#: masks as numbers and enumeration values in hexadecimal.
+PROFILE_FILE = ROOT / "crates" / "kmipkit" / "tests" / "profile-files" / "example-kms.yaml"
+
+
 @pytest.fixture(scope="session")
 def servers(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Servers]:
     program = test_server()
     directory = tmp_path_factory.mktemp("servers")
     process = subprocess.Popen(
-        [str(program), str(directory), "--echo", "--unreadable", "--other-identifier"],
+        [
+            str(program),
+            str(directory),
+            "--echo",
+            "--unreadable",
+            "--other-identifier",
+            *(argument for identity in IDENTITIES for argument in ("--identity", identity)),
+        ],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         text=True,
@@ -123,6 +151,11 @@ def servers(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Servers]:
     assert unreadable == "unreadable"
     other, other_port = process.stdout.readline().split()
     assert other == "other-identifier"
+    identity_ports = {}
+    for identity in IDENTITIES:
+        said, port = process.stdout.readline().split()
+        assert said == "identity"
+        identity_ports[identity] = int(port)
     try:
         yield Servers(
             int(tls_port),
@@ -136,6 +169,7 @@ def servers(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Servers]:
             directory / "server.pem",
             directory / "server.key",
             process,
+            identity_ports,
         )
     finally:
         assert process.stdin is not None

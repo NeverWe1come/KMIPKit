@@ -128,6 +128,17 @@ examples print it next to the message. It is `None` when there is nothing
 to add. Its text is for people and may change between versions: do not
 match on it.
 
+A hint of a refusal fits the connection it came on: a form of JSON or XML
+(`mask_names = MaskNames.NUMBER` in `Options` or `Call`) only on a
+connection in JSON or XML whose request was written that way, and the
+server's profile only on a connection that has none. A request refused as
+malformed (*Invalid Message*, *Invalid Field*, or no reason) on a
+connection in JSON or XML without a profile, when nothing more precise is
+known, has a hint that says servers differ in the forms they read. Every
+hint that names the profiles also names `Client.detect_profile`, which asks
+the server which product it is and names its profile, built in or loaded
+([detecting a server's profile](connecting.md#detecting-a-servers-profile)).
+
 The library writes its messages and hints once, for every language, and
 the package rewrites the names in them into Python's: the names of the C
 interface (`kmip_locate`, `kmip_options.timeout_ms`) become what Python

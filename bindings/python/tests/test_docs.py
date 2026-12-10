@@ -522,6 +522,7 @@ LIBRARY_ENUMERATIONS = [
     constants.TlsVersion,
     constants.IdKind,
     constants.DataKind,
+    constants.VersionFrom,
 ]
 
 GENERATED_METHODS = (operations.Operations, operations.AsyncOperations, operations.BatchOperations)

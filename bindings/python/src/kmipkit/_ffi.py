@@ -57,6 +57,8 @@ from typing import Any
 
 # kmip_connection: an opaque handle, a c_void_p.
 
+# kmip_detected: an opaque handle, a c_void_p.
+
 
 class kmip_u32_list(Structure):
     _fields_ = [
@@ -337,6 +339,16 @@ class kmip_profile_entry(Structure):
         ("reason", c_char_p),
         ("standard", c_char_p),
         ("tested", c_char_p),
+    ]
+
+
+class kmip_profile_identity(Structure):
+    _fields_ = [
+        ("size", c_size_t),
+        ("vendor_identification", c_char_p),
+        ("server_name", c_char_p),
+        ("product_name", c_char_p),
+        ("version_from", c_uint32),
     ]
 
 
@@ -2033,6 +2045,12 @@ FUNCTIONS: dict[str, tuple[Any, tuple[Any, ...]]] = {
     "kmip_profile_vendor": (c_char_p, (c_void_p,)),
     "kmip_profile_entry_count": (c_size_t, (c_void_p,)),
     "kmip_profile_entry_at": (POINTER(kmip_profile_entry), (c_void_p, c_size_t)),
+    "kmip_profile_source": (c_char_p, (c_void_p,)),
+    "kmip_profile_built_in": (c_bool, (c_void_p,)),
+    "kmip_profile_identifies": (c_bool, (c_void_p, POINTER(kmip_profile_identity))),
+    "kmip_profile_load_file": (c_uint32, (c_char_p, c_char_p, POINTER(c_void_p), POINTER(c_void_p))),
+    "kmip_profile_load_text": (c_uint32, (c_char_p, c_char_p, POINTER(c_void_p), POINTER(c_void_p))),
+    "kmip_profile_validate": (c_uint32, (c_char_p, POINTER(c_void_p))),
     "kmip_profile_settings": (c_uint32, (c_void_p, POINTER(kmip_settings), POINTER(c_void_p))),
     "kmip_profile_negotiation": (c_uint32, (c_void_p,)),
     "kmip_connect": (c_uint32, (POINTER(kmip_options), POINTER(c_void_p), POINTER(c_void_p))),
@@ -2106,6 +2124,19 @@ FUNCTIONS: dict[str, tuple[Any, tuple[Any, ...]]] = {
     "kmip_create_key_pair_request_set_algorithm": (c_uint32, (POINTER(kmip_create_key_pair_request), c_void_p, c_uint32, c_int32, POINTER(c_void_p))),
     "kmip_register_request_set_object": (c_uint32, (POINTER(kmip_register_request), c_void_p, c_void_p, POINTER(c_void_p))),
     "kmip_retire": (c_uint32, (c_void_p, c_char_p, c_void_p, c_uint32, POINTER(kmip_destroy_response), POINTER(c_void_p))),
+    "kmip_profile_detect": (c_uint32, (c_void_p, POINTER(c_void_p), POINTER(c_void_p))),
+    "kmip_profile_identify": (c_uint32, (POINTER(kmip_query_response), POINTER(c_void_p), POINTER(c_void_p))),
+    "kmip_detected_vendor_identification": (c_char_p, (c_void_p,)),
+    "kmip_detected_server_name": (c_char_p, (c_void_p,)),
+    "kmip_detected_product_name": (c_char_p, (c_void_p,)),
+    "kmip_detected_server_version": (c_char_p, (c_void_p,)),
+    "kmip_detected_version": (c_char_p, (c_void_p,)),
+    "kmip_detected_product": (c_char_p, (c_void_p,)),
+    "kmip_detected_profile_count": (c_size_t, (c_void_p,)),
+    "kmip_detected_profile_at": (c_void_p, (c_void_p, c_size_t)),
+    "kmip_detected_nearest": (c_void_p, (c_void_p,)),
+    "kmip_detected_text": (c_char_p, (c_void_p,)),
+    "kmip_detected_free": (None, (c_void_p,)),
 }
 
 # The functions a library built without its asynchronous pool lacks.
@@ -2194,5 +2225,6 @@ KMIP_EVENT_RESPONSE = 0x2
 KMIP_EVENT_RECONNECTING = 0x3
 KMIP_EVENT_RETRYING = 0x4
 KMIP_EVENT_FAILED = 0x5
+KMIP_VERSION_FROM_SERVER_VERSION = 0x1
 KMIP_SERVE_END_CLOSED = 0x1
 KMIP_SERVE_END_ROLES_RESTORED = 0x2

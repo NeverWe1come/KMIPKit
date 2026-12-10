@@ -36,6 +36,7 @@ certificate store play no part.
 | Restrict TLS versions and suites | [TLS versions and cipher suites](#tls-versions-and-cipher-suites) |
 | Use HTTPS, JSON or XML | [HTTPS, JSON and XML](#https-json-and-xml) |
 | Talk to a server that reads only some forms; several servers at once | [A server that is not strict: its profile](#a-server-that-is-not-strict-its-profile) |
+| Ask a server which profile it needs; load a profile from a file | [Detecting a server's profile](#detecting-a-servers-profile), [loading a profile from a file](#loading-a-profile-from-a-file) |
 | Send a user name and password | [User names, passwords and other credentials](#user-names-passwords-and-other-credentials) |
 | Choose the KMIP version | [The KMIP version](#the-kmip-version) |
 | Know what the server supports | [What the server supports](#what-the-server-supports) |
@@ -266,7 +267,9 @@ Each server gets its own `Options`; one of them a server profile, the
 settings the library keeps for a product at a version (masks written as
 numbers, enumeration values in hexadecimal... for Cosmian KMS 5.30.0). The
 code that uses them never asks which server it talks to. One request then
-says something of its own, before what its connection says.
+says something of its own, before what its connection says. Each server is
+also asked which product it is, and which profile there is for it: only a
+suggestion, which the program prints.
 
     KMIP_PROFILE_PORT=9998 KMIP_PROFILE_HTTPS=1 KMIP_PROFILE="Cosmian KMS 5.30.0" \\
         python profiles.py
@@ -275,7 +278,8 @@ The first server is the one KMIP_HOST, KMIP_PORT... name, taken as one
 that follows KMIP. The second is on the same host, at KMIP_PROFILE_PORT
 (the same port if not set; with KMIP_PROFILE_HTTPS set, in HTTPS and JSON),
 with the profile KMIP_PROFILE names: the product and its version
-(Cosmian KMS 5.30.0 if not set).
+(Cosmian KMS 5.30.0 if not set). KMIP_PROFILE_FILE is a profile to load
+first (docs/profiles/format.md), which KMIP_PROFILE can then name.
 """
 
 from __future__ import annotations
@@ -291,6 +295,11 @@ from kmipkit.constants import CryptographicUsageMask, Encoding, KeyFormatType, U
 
 def servers() -> dict[str, Options]:
     """Each server, by what the program calls it, with its options."""
+    # A profile the library does not have, from a file: loaded first, so
+    # that KMIP_PROFILE can name it.
+    file = variable("KMIP_PROFILE_FILE")
+    if file is not None:
+        Profile.load(file)
     # KMIP_PROFILE is the second server's here: the first has none.
     standard = dataclasses.replace(options(), profile=None)
     product, _, version = (variable("KMIP_PROFILE") or "Cosmian KMS 5.30.0").rpartition(" ")
@@ -333,6 +342,10 @@ def main() -> int:
         for name, settings in servers().items():
             print(f"{name}:")
             with Client(settings) as client:
+                # What the server says it is, and its profile: the program
+                # decides whether to use it.
+                detected = client.detect_profile()
+                print(f"  {detected}")
                 use(client)
     except KmipError as error:
         return report(error)
@@ -346,16 +359,124 @@ if __name__ == "__main__":
 <!-- python-output: profiles -->
 ```text
 the standard:
+  the server does not say which product it is
   created a key of 256 bits and read it back
 Cosmian KMS 5.30.0:
+  the server does not say which product it is
   created a key of 256 bits and read it back
 ```
+
+That is what the test server says (`kmipkit-test-server`), which does not
+say which product it is. Cosmian KMS 5.30.0 says it, and the line is
+`the server is Cosmian KMS 5.30.0; its profile: Cosmian KMS 5.30.0`
+([detecting a server's profile](#detecting-a-servers-profile)).
 
 `Profile.find` knows only the versions a profile was prepared for: another
 is `InvalidArgument`, whose message names the ones it knows
 ([troubleshooting](troubleshooting.md#the-server-has-no-profile-for-that-version)).
 Which profiles exist, what each sets and why, and the same names in the
 other languages: [profiles.md](../profiles.md#in-each-language).
+
+### Detecting a server's profile
+
+A program that does not know which server it talks to can ask it.
+`client.detect_profile()` sends one *Query* (*Query Server Information*)
+and gives a `DetectedProfile`: what the server says it is, and the profile
+there is for it, built in or [loaded](#loading-a-profile-from-a-file)
+([profiles.md](../profiles.md#detecting-the-profile-of-a-server)).
+**It only suggests**: the connection goes on exactly as it was, no setting
+changes, and no connection ever asks this by itself. The program decides
+whether to connect again with the profile:
+
+```python
+import dataclasses
+
+from kmipkit import Client, Options
+
+
+def with_its_profile(options: Options) -> Client:
+    client = Client(options)
+    detected = client.detect_profile()
+    print(detected)  # the server is Cosmian KMS 5.30.0; its profile: Cosmian KMS 5.30.0
+    if detected.profile is None:
+        return client  # as KMIP says
+    client.close()
+    return Client(dataclasses.replace(options, profile=detected.profile))
+```
+
+| `DetectedProfile` | |
+|---|---|
+| `vendor_identification`, `server_name`, `product_name`, `server_version` | What the server wrote, as it wrote it; `None` for what it did not say. |
+| `version` | The *Server Version*, when it is `major.minor.patch` (`"5.30.0"`); `None` otherwise. |
+| `product` | The product a profile recognises in the answer (`"Cosmian KMS"`), or `None`. |
+| `profiles`, `profile` | The profiles prepared for that product at that version, loaded ones first, as a tuple; `profile` is the first, or `None`. Mostly one. |
+| `nearest` | When there is none for that version, the profile of the nearest **older** one, or `None`. Never a profile for this server: a newer server may have fixed what it works around, or broken something else. Only the program can decide to try it. |
+| `str(detected)` | All of it in one sentence, for people. |
+
+A frozen dataclass: a copy, with nothing to close. A refusal of *Query*,
+or an answer that cannot be read, is a `KmipError`, as for any call.
+`await async_pool.detect_profile()` does the same on an `AsyncPool`. With
+an answer to *Query* the program already has (from a `Pool`, or a *Query*
+of its own), `Profile.identify(answer)` gives the same: only *Vendor
+Identification* and *Server Information* are read.
+
+```python
+from kmipkit import Profile
+from kmipkit.constants import QueryFunction
+
+answer = client.query(query_functions=[QueryFunction.QUERY_SERVER_INFORMATION])
+print(Profile.identify(answer))
+```
+
+How each profile recognises its product is `profile.identifies`: a
+`ProfileIdentity` with the `vendor_identification` (`"cosmian"`), the
+`server_name` and `product_name` it compares (`None` when it does not), and
+where the version is read, `version_from` (`VersionFrom.SERVER_VERSION`);
+`None` for a profile that cannot be detected. Texts are compared whole,
+without regard to ASCII case.
+
+### Loading a profile from a file
+
+A server the library has no profile for, or a version it has not
+measured, gets a profile as a file, in the format of the built-in ones
+([profiles/format.md](../profiles/format.md)), loaded at run time:
+
+```python
+import dataclasses
+
+from kmipkit import Client, Options, Profile
+
+
+def acme(options: Options) -> Client:
+    profile = Profile.from_file("acme-kms.yaml", "2.4.1")
+    return Client(dataclasses.replace(options, profile=profile))
+```
+
+| `Profile` | |
+|---|---|
+| `Profile.from_file(path, version)`, `Profile.from_text(text, version)` | Load the profile in the file (a `str` or a `pathlib.Path`), or in the text, and give it at that version. |
+| `Profile.load(path)`, `Profile.load_text(text)` | Load it, every version, without giving one: `Profile.find` names it after. |
+| `Profile.validate(text)` | Checks the text as loading would, without loading it. |
+| `built_in`, `source` | Whether a profile is built into the library (`False`: loaded), and where what it sets was measured (the `source` of its file). |
+
+- **The file is checked as strictly as a built-in profile**: a file may
+  come from anyone. A refusal is `InvalidArgument` whose message names the
+  file, the line, the column and the key (`the profile acme-kms.yaml was
+  refused: line 14, column 12: settings[0].value: ...`); a file that cannot
+  be read, or a version it does not have, is the same.
+- **A loaded profile belongs to the library** for as long as the program
+  runs: `Profile.find`, `Profile.all()` (after the built-in ones),
+  `detect_profile()` and the hints of the errors see it as they see the
+  built-in ones. It is never freed nor changed, and can be used from any
+  thread.
+- **Loading the same profile twice gives the first**, an equal `Profile`.
+  A profile of a product and version the library already has is refused
+  unless it says exactly the same: a loaded profile never replaces one.
+  At most 256 are loaded in one program.
+- **A profile sets only the settings of
+  [server compatibility](settings.md#server-compatibility)**: never TLS,
+  credentials, the host, the port, `identifier_check` or
+  `keep_unread_answer`.
 
 ## User names, passwords and other credentials
 

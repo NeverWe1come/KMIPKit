@@ -8,7 +8,9 @@ sends to the client. It writes what KMIP says by default; a server that
 reads only some of the forms KMIP allows gets them from its **profile**
 (`Options(profile=Profile.find("Cosmian KMS", "5.30.0"))`) or from a
 setting of the connection, of one call or of a batch, so that one program
-talks to several servers with the same code. It is the native library of
+talks to several servers with the same code; `client.detect_profile()`
+asks a server which profile it needs, and a profile the library does not
+have is loaded from a file at run time. It is the native library of
 KMIPKit (Rust, with a C interface) called through `ctypes`; the package
 has no other dependency.
 

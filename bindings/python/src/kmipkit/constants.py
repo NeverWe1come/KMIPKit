@@ -107,6 +107,7 @@ __all__ = [
     "ValidationType",
     "ValidityIndicator",
     "Version",
+    "VersionFrom",
     "WrappingMethod",
     "XmlNamespace",
     "TAG_EXTENSION_FIRST",
@@ -396,6 +397,14 @@ class ServeEnd(IntEnum):
     CLOSED = 0x1
     #: The server gave the roles back: the connection is the client's again.
     ROLES_RESTORED = 0x2
+
+class VersionFrom(IntEnum):
+    """Where a profile reads the version of its product in a server's answer to
+    *Query* (`ProfileIdentity.version_from`)."""
+
+    #: The version of the product is the *Server Version* the server gives,
+    #: `major.minor.patch`.
+    SERVER_VERSION = 0x1
 
 class Tag(IntEnum):
     """A tag of KMIP: what an item of a message is."""

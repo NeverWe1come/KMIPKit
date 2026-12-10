@@ -29,14 +29,14 @@ from . import _convert, _ffi, _library
 from ._core import Call, Request, Response
 from ._life import Life
 from ._values import number
-from .constants import Version
+from .constants import QueryFunction, Version
 from .errors import check, error_from
 from .item import Item, _take_string
 from .operations import AsyncOperations, DestroyResponse
 
 if TYPE_CHECKING:
     from .batch import Batch, BatchResults
-    from .client import Event, Options, Trace
+    from .client import DetectedProfile, Event, Options, Trace
 
 _R = TypeVar("_R", bound=Response)
 
@@ -471,6 +471,16 @@ class AsyncPool(AsyncOperations):
                 c.kmip_batch_free(handle)
         results: BatchResults = await future
         return results
+
+    async def detect_profile(self) -> DetectedProfile:
+        """Asks the server what it is and which profile there is for it, as
+        `Client.detect_profile` does: *Query* with *Query Server
+        Information*, sent without blocking, and `Profile.identify` of the
+        answer. Only a suggestion: the pool goes on as it was."""
+        from .client import Profile
+
+        answer = await self.query(query_functions=[QueryFunction.QUERY_SERVER_INFORMATION])
+        return Profile.identify(answer)
 
     def _validate(self, request: Request[Any], call: Call | None) -> None:
         _convert.check_request(request)

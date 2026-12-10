@@ -201,6 +201,14 @@ const LIBRARY_ENUMS: &[(&str, &str, &str, &str)] = &[
         "",
         "How serving the requests of a server ended.",
     ),
+    // Longer than `KMIP_VERSION_`, so its members are not versions of KMIP.
+    (
+        "KMIP_VERSION_FROM_",
+        "VersionFrom",
+        "",
+        "Where a profile reads the version of its product in a server's answer to\n    \
+         *Query* (`ProfileIdentity.version_from`).",
+    ),
 ];
 
 /// Names of the client's own methods, which no operation may take.

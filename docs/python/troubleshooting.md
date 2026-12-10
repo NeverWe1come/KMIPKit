@@ -21,6 +21,7 @@ reason, as OpenSSL writes them, which change with its version. Read the hint fir
 | `SERVER: ... Operation Not Supported`, `Item Not Found`, another *Result Reason* | [The server refuses](#the-server-refuses) |
 | `SERVER: ...` naming a mask or an enumeration value, over JSON or XML | [The server does not read a form KMIP allows](#the-server-does-not-read-a-form-kmip-allows) |
 | `INVALID_ARGUMENT: the profile of ... was not prepared for ...` | [The server has no profile for that version](#the-server-has-no-profile-for-that-version) |
+| `INVALID_ARGUMENT: the profile ... was refused: line ...` | The file of a profile being loaded: the line, the column and the key say what is wrong ([loading a profile](connecting.md#loading-a-profile-from-a-file), [the format](../profiles/format.md)) |
 | `INVALID_RESPONSE: ...` | [The server answers something the library does not read](#the-server-answers-something-the-library-does-not-read) |
 | `POOL_TIMEOUT` | [The pool has no free connection](#the-pool-has-no-free-connection) |
 | A call that never returns, Ctrl+C that does nothing | [A call that hangs](#a-call-that-hangs) |
@@ -326,13 +327,29 @@ second refuses the request; when its message sounds like it, the hint says
 which setting writes the other form and which profiles the library has:
 `mask_names = MaskNames.NUMBER` in `Options` or `Call` writes their numbers
 instead ... its profile (`Options.profile`) sets everything it needs:
-`Profile.find("Cosmian KMS", "5.30.0")`.
+`Profile.find("Cosmian KMS", "5.30.0")`. `Client.detect_profile` asks the
+server which product it is and names the profile there is for it, built in
+or loaded .... A request refused as malformed in JSON or XML, on a
+connection without a profile, when nothing more precise is known, has a
+hint of its own: servers differ in the forms of JSON or XML they read.
 
-If the server is one the library has a profile for, give it as
-`Options.profile`; if not, set the field the hint names in `Options`, or in
-the `Call` of the one request that needs it
-([connecting](connecting.md#a-server-that-is-not-strict-its-profile)). Over
-TTLV none of this arises: TTLV has one form.
+What to do, the first that applies:
+
+- If the server is one the library has a profile for, give it as
+  `Options.profile`
+  ([connecting](connecting.md#a-server-that-is-not-strict-its-profile)). A
+  version the profile does not know is refused with the versions it knows;
+  choose one explicitly. If which product the server is is not known,
+  `client.detect_profile()` asks it, and names its profile if there is one
+  ([detecting a server's profile](connecting.md#detecting-a-servers-profile)).
+- The library has no profile for it: one can be written and loaded,
+  `Profile.from_file(path, version)`
+  ([loading a profile](connecting.md#loading-a-profile-from-a-file)).
+- Otherwise, set the field the hint names in `Options`, or in the `Call` of
+  the one request that needs it
+  ([settings](settings.md#server-compatibility)).
+
+Over TTLV none of this arises: TTLV has one form.
 
 ## The server answers something the library does not read
 
@@ -399,7 +416,12 @@ INVALID_ARGUMENT: the profile of Cosmian KMS was not prepared for 5.31.0; it kno
 A newer version may have fixed what the profile works around, or broken
 something else: the library does not guess. If the server behaves as the
 version named did, ask for that one; if not, set the fields of `Options`
-it needs ([settings](settings.md#server-compatibility)).
+it needs ([settings](settings.md#server-compatibility)), or write a profile
+for that version and load it
+([loading a profile](connecting.md#loading-a-profile-from-a-file)).
+`client.detect_profile()` on such a server gives no profile, and in
+`nearest` the one of the nearest older version: only for the program to
+decide to try.
 
 ## The pool has no free connection
 

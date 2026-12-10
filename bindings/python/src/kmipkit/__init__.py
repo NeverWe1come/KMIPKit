@@ -25,8 +25,10 @@ What is where:
                          Rust client's shortcuts take the arguments of its
                          call first: client.create_aes_key(256, name="k"),
                          client.encrypt(key, data).
-    Profile, Call        A server's profile, for its connection; the
-                         settings of one call, before the connection's.
+    Profile, Call        A server's profile, for its connection (built in,
+                         or loaded from a file; client.detect_profile()
+                         says which one a server needs); the settings of
+                         one call, before the connection's.
     Settings             The settings as one value: for Options, a Call,
                          a Batch, or a client already connected.
     Pool, AsyncPool      Connections shared by threads; the same for asyncio.
@@ -63,11 +65,13 @@ from .attributes import Attributes
 from .batch import Batch, BatchResults
 from .client import (
     Client,
+    DetectedProfile,
     Event,
     Options,
     Pool,
     Profile,
     ProfileEntry,
+    ProfileIdentity,
     ProfileNote,
     Retry,
     Trace,
@@ -141,6 +145,7 @@ __all__ = [
     "CryptographicDomainParameters",
     "CryptographicParameters",
     "DataSource",
+    "DetectedProfile",
     "Event",
     "Handler",
     "HttpError",
@@ -166,6 +171,7 @@ __all__ = [
     "PrivateKey",
     "Profile",
     "ProfileEntry",
+    "ProfileIdentity",
     "ProfileNote",
     "PublicKey",
     "Receipt",

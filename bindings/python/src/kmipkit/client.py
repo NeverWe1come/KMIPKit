@@ -29,10 +29,10 @@ from ._core import _given as _given_settings
 from ._life import Life
 from ._values import buffer, number, set_field, wipe
 from ._values import text as c_text
-from .constants import EventKind, Negotiation, ServeEnd, Version
+from .constants import EventKind, Negotiation, ServeEnd, Version, VersionFrom
 from .errors import check, in_python
 from .item import Item, _take_string
-from .operations import DestroyResponse, Operations
+from .operations import DestroyResponse, Operations, QueryResponse
 
 if TYPE_CHECKING:
     from .batch import Batch, BatchResults
@@ -197,14 +197,16 @@ def _find_profile(product: str, version: str) -> int:
 @dataclass(frozen=True)
 class Profile:
     """A server's profile: one product at one version, whose settings the
-    library keeps (`kmip_profile` in C; docs/profiles.md in the
-    repository). Given to `Options.profile`, its settings apply where the
-    options say nothing (0), and the product is declared as
-    `Options.vendors` would.
+    library keeps, built in or loaded from a file (`kmip_profile` in C;
+    docs/profiles.md in the repository). Given to `Options.profile`, its
+    settings apply where the options say nothing (0), and the product is
+    declared as `Options.vendors` would.
 
     Made with `Profile.find`, which says at once if the library has no
-    profile for it, or listed with `Profile.all`; one made directly is
-    checked when it connects, and by the methods that read it.
+    profile for it, listed with `Profile.all`, loaded with
+    `Profile.from_file`, or suggested for a server by
+    `Client.detect_profile`; one made directly is checked when it connects,
+    and by the methods that read it.
 
     Attributes:
         product: The product, as people call it: `"Cosmian KMS"`.
@@ -217,8 +219,9 @@ class Profile:
 
     @classmethod
     def all(cls) -> list[Profile]:
-        """Every profile the library has, one per product and version
-        (`profiles::ALL` in Rust)."""
+        """Every profile the library has, one per product and version: the
+        built-in ones, then those loaded, in the order they were loaded
+        (`profiles::tables()` in Rust). Read again at each call."""
         return [_profile_of(handle) for handle in _profile_handles()]
 
     @classmethod
@@ -236,8 +239,9 @@ class Profile:
         return _find_profile(self.product, self.version)
 
     def name(self) -> str:
-        """The name of its function in Rust, which `find` also accepts:
-        `"cosmian_kms"`."""
+        """The product in lower case with `_` between its words, which `find`
+        also accepts, and the name of its function in Rust if it is built
+        in: `"cosmian_kms"`."""
         for handle in _profile_handles():
             if _profile_of(handle) == self:
                 return _profile_text(_lib().kmip_profile_name(handle))
@@ -297,8 +301,236 @@ class Profile:
         value = _lib().kmip_profile_negotiation(self._handle())
         return Negotiation(value) if value else 0
 
+    @property
+    def source(self) -> str:
+        """Where what the profile sets was measured: the `source` of its
+        file, as its author wrote it (for Cosmian KMS, the reports of its
+        verification)."""
+        return _profile_text(_lib().kmip_profile_source(self._handle()))
+
+    @property
+    def built_in(self) -> bool:
+        """Whether the profile is built into the library (True) or was
+        loaded from a file or a text (`Profile.load`)."""
+        return bool(_lib().kmip_profile_built_in(self._handle()))
+
+    @property
+    def identifies(self) -> ProfileIdentity | None:
+        """How a server says it is the product of the profile, in its answer
+        to *Query*: what `Client.detect_profile` compares. None if the
+        profile does not say: it cannot be detected."""
+        c = _ffi.kmip_profile_identity()
+        c.size = sizeof(_ffi.kmip_profile_identity)
+        if not _lib().kmip_profile_identifies(self._handle(), byref(c)):
+            return None
+        return ProfileIdentity(
+            vendor_identification=_profile_text(c.vendor_identification),
+            server_name=None if c.server_name is None else _profile_text(c.server_name),
+            product_name=None if c.product_name is None else _profile_text(c.product_name),
+            version_from=VersionFrom(c.version_from),
+        )
+
+    # ---- Which profile a server needs ------------------------------------
+
+    @classmethod
+    def identify(cls, answer: QueryResponse) -> DetectedProfile:
+        """Which profile the server that gave `answer` (an answer to *Query*
+        the program already has: `client.query(...)`, from a `Pool` or an
+        `AsyncPool`) needs, as `Client.detect_profile` says it. Only its
+        *Vendor Identification* and *Server Information* are read. It
+        suggests and applies nothing."""
+        if not isinstance(answer, QueryResponse):
+            raise TypeError(f"answer is a QueryResponse, not {type(answer).__name__}")
+        c = _ffi.kmip_query_response()
+        c.size = sizeof(_ffi.kmip_query_response)
+        keep = _convert.Keep()
+        detected = c_void_p()
+        error = c_void_p()
+        try:
+            _convert.response_to_c(answer, c, keep)
+            status = _lib().kmip_profile_identify(byref(c), byref(detected), byref(error))
+        finally:
+            keep.wipe()
+        check(status, error)
+        return _take_detected(detected)
+
+    # ---- Profiles from files ---------------------------------------------
+
+    @classmethod
+    def from_file(cls, path: str | os.PathLike[str], version: str) -> Profile:
+        """Loads the profile in the file at `path` (docs/profiles/format.md
+        in the repository), as `load` does, and gives it at `version`."""
+        found = c_void_p()
+        error = c_void_p()
+        status = _lib().kmip_profile_load_file(
+            _file(path), c_text(version, "version"), byref(found), byref(error)
+        )
+        check(status, error)
+        assert found.value is not None
+        return _profile_of(found.value)
+
+    @classmethod
+    def from_text(cls, text: str, version: str) -> Profile:
+        """Loads the profile in `text`, as `load_text` does, and gives it at
+        `version`."""
+        found = c_void_p()
+        error = c_void_p()
+        status = _lib().kmip_profile_load_text(
+            c_text(text, "text"), c_text(version, "version"), byref(found), byref(error)
+        )
+        check(status, error)
+        assert found.value is not None
+        return _profile_of(found.value)
+
+    @classmethod
+    def load(cls, path: str | os.PathLike[str]) -> None:
+        """Loads the profile in the file at `path`, in the format of the
+        built-in ones (docs/profiles/format.md in the repository), for the
+        rest of the program: from then on `find`, `all`, `Options.profile`,
+        the detection and the hints know it, at every version it was
+        prepared for. Nothing is applied by itself.
+
+        The file is checked strictly, as a built-in profile is: it is
+        refused with `InvalidArgument`, whose message says the file, the
+        line, the column and the key, if it is not in the format, if it sets
+        what a profile never sets (TLS, credentials, the server's address,
+        `identifier_check`, `keep_unread_answer`), if it says something else
+        than a profile the library has for the same product and version, or
+        once the program has loaded 256. The same profile loaded again is
+        the one loaded first; a loaded profile is never freed nor changed.
+        Safe from any thread."""
+        error = c_void_p()
+        check(_lib().kmip_profile_load_file(_file(path), None, None, byref(error)), error)
+
+    @classmethod
+    def load_text(cls, text: str) -> None:
+        """Loads the profile in `text`, as `load` does from a file: for a
+        program that keeps its profiles elsewhere."""
+        error = c_void_p()
+        check(
+            _lib().kmip_profile_load_text(c_text(text, "text"), None, None, byref(error)),
+            error,
+        )
+
+    @classmethod
+    def validate(cls, text: str) -> None:
+        """Checks the text of a profile as `load_text` would, without loading
+        it: `InvalidArgument`, whose message says where and what is wrong,
+        if it would be refused. It does not compare it with the profiles the
+        library has."""
+        error = c_void_p()
+        check(_lib().kmip_profile_validate(c_text(text, "text"), byref(error)), error)
+
     def __str__(self) -> str:
         return f"{self.product} {self.version}"
+
+
+def _file(path: str | os.PathLike[str]) -> bytes:
+    """The path of a profile's file, for C."""
+    if not isinstance(path, (str, os.PathLike)):
+        raise TypeError(f"path is a str or a path, not {type(path).__name__}")
+    return c_text(os.fspath(path), "path")
+
+
+@dataclass(frozen=True)
+class ProfileIdentity:
+    """How a server says it is the product of a profile, in its answer to
+    *Query* (`Profile.identifies`; `kmip_profile_identity` in C). Each text
+    is compared whole, without regard to case.
+
+    Attributes:
+        vendor_identification: The *Vendor Identification* the server gives:
+            `"cosmian"`.
+        server_name: The *Server Name* of its *Server Information*, or None
+            if the profile does not compare it: `"Cosmian KMS"`.
+        product_name: The *Product Name* of its *Server Information*, or None
+            if the profile does not compare it.
+        version_from: Where the version of the product is read
+            (`VersionFrom.SERVER_VERSION`).
+    """
+
+    vendor_identification: str
+    server_name: str | None
+    product_name: str | None
+    version_from: VersionFrom
+
+
+@dataclass(frozen=True)
+class DetectedProfile:
+    """What a server says it is, and the profiles there are for it
+    (`Client.detect_profile`, `Profile.identify`; `kmip_detected` in C). A
+    suggestion for the program, which decides: nothing applies a profile by
+    itself. `str()` says it in one sentence: `the server is Cosmian KMS
+    5.30.0; its profile: Cosmian KMS 5.30.0`.
+
+    Attributes:
+        vendor_identification: The *Vendor Identification* the server gave,
+            or None.
+        server_name: The *Server Name* of its *Server Information*, or None.
+        product_name: The *Product Name* of its *Server Information*, or None.
+        server_version: The *Server Version* of its *Server Information*, as
+            it wrote it, or None.
+        version: The version of the product (`"5.30.0"`), when its *Server
+            Version* is `major.minor.patch`; None otherwise.
+        product: The product, as a profile names it (`"Cosmian KMS"`), when a
+            profile identifies the server; None when none does.
+        profiles: The profiles prepared for this product at this version:
+            those loaded first, then the built-in one. Mostly one, or none.
+        nearest: When no profile was prepared for this version: the profile
+            of the nearest older version the library knows, or None. Never a
+            profile for this server: it may have fixed what that one works
+            around, or broken something else. Only the program can decide to
+            try it.
+    """
+
+    vendor_identification: str | None
+    server_name: str | None
+    product_name: str | None
+    server_version: str | None
+    version: str | None
+    product: str | None
+    profiles: tuple[Profile, ...]
+    nearest: Profile | None
+    _text: str = field(default="", repr=False, compare=False)
+
+    @property
+    def profile(self) -> Profile | None:
+        """The first of `profiles`: the profile for the server, if there is
+        one."""
+        return self.profiles[0] if self.profiles else None
+
+    def __str__(self) -> str:
+        return self._text
+
+
+def _take_detected(detected: c_void_p) -> DetectedProfile:
+    """A copy of a `kmip_detected`, which is freed."""
+    lib = _lib()
+    handle = detected.value
+    assert handle is not None
+    try:
+
+        def optional(value: bytes | None) -> str | None:
+            return None if value is None else _profile_text(value)
+
+        nearest = lib.kmip_detected_nearest(handle)
+        return DetectedProfile(
+            vendor_identification=optional(lib.kmip_detected_vendor_identification(handle)),
+            server_name=optional(lib.kmip_detected_server_name(handle)),
+            product_name=optional(lib.kmip_detected_product_name(handle)),
+            server_version=optional(lib.kmip_detected_server_version(handle)),
+            version=optional(lib.kmip_detected_version(handle)),
+            product=optional(lib.kmip_detected_product(handle)),
+            profiles=tuple(
+                _profile_of(lib.kmip_detected_profile_at(handle, index))
+                for index in range(lib.kmip_detected_profile_count(handle))
+            ),
+            nearest=None if nearest is None else _profile_of(nearest),
+            _text=_profile_text(lib.kmip_detected_text(handle)),
+        )
+    finally:
+        lib.kmip_detected_free(handle)
+        detected.value = None
 
 
 @dataclass(kw_only=True)
@@ -1060,6 +1292,21 @@ class Client(Operations):
             status = _lib().kmip_client_settings(handle, byref(c), byref(error))
         check(status, error)
         return read_settings(c)
+
+    def detect_profile(self) -> DetectedProfile:
+        """Asks the server what it is (*Query* with *Query Server
+        Information*) and which profile there is for it, built in or loaded
+        (`Profile.identify` of the answer). Only a suggestion: the
+        connection goes on exactly as it was, and the program decides
+        whether to make another with the profile (`Options.profile`). A
+        refusal of *Query*, or an answer that cannot be read, is the error
+        of that call."""
+        detected = c_void_p()
+        error = c_void_p()
+        with self._life.call() as handle:
+            status = _lib().kmip_profile_detect(handle, byref(detected), byref(error))
+        check(status, error)
+        return _take_detected(detected)
 
     def set_trace(self, trace: Trace | None) -> None:
         """Sets the function told what the client does from now on (None:

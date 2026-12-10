@@ -4,7 +4,9 @@ Each server gets its own `Options`; one of them a server profile, the
 settings the library keeps for a product at a version (masks written as
 numbers, enumeration values in hexadecimal... for Cosmian KMS 5.30.0). The
 code that uses them never asks which server it talks to. One request then
-says something of its own, before what its connection says.
+says something of its own, before what its connection says. Each server is
+also asked which product it is, and which profile there is for it: only a
+suggestion, which the program prints.
 
     KMIP_PROFILE_PORT=9998 KMIP_PROFILE_HTTPS=1 KMIP_PROFILE="Cosmian KMS 5.30.0" \\
         python profiles.py
@@ -13,7 +15,8 @@ The first server is the one KMIP_HOST, KMIP_PORT... name, taken as one
 that follows KMIP. The second is on the same host, at KMIP_PROFILE_PORT
 (the same port if not set; with KMIP_PROFILE_HTTPS set, in HTTPS and JSON),
 with the profile KMIP_PROFILE names: the product and its version
-(Cosmian KMS 5.30.0 if not set).
+(Cosmian KMS 5.30.0 if not set). KMIP_PROFILE_FILE is a profile to load
+first (docs/profiles/format.md), which KMIP_PROFILE can then name.
 """
 
 from __future__ import annotations
@@ -29,6 +32,11 @@ from kmipkit.constants import CryptographicUsageMask, Encoding, KeyFormatType, U
 
 def servers() -> dict[str, Options]:
     """Each server, by what the program calls it, with its options."""
+    # A profile the library does not have, from a file: loaded first, so
+    # that KMIP_PROFILE can name it.
+    file = variable("KMIP_PROFILE_FILE")
+    if file is not None:
+        Profile.load(file)
     # KMIP_PROFILE is the second server's here: the first has none.
     standard = dataclasses.replace(options(), profile=None)
     product, _, version = (variable("KMIP_PROFILE") or "Cosmian KMS 5.30.0").rpartition(" ")
@@ -71,6 +79,10 @@ def main() -> int:
         for name, settings in servers().items():
             print(f"{name}:")
             with Client(settings) as client:
+                # What the server says it is, and its profile: the program
+                # decides whether to use it.
+                detected = client.detect_profile()
+                print(f"  {detected}")
                 use(client)
     except KmipError as error:
         return report(error)

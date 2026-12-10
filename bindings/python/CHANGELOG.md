@@ -18,6 +18,36 @@ of the package (docs/releases.md).
 
 ## [Unreleased]
 
+### Added
+
+- `client.detect_profile()` asks the server which product it is (*Query*
+  with *Query Server Information*) and which profile there is for it, built
+  in or loaded: a `DetectedProfile` with what the server said
+  (`vendor_identification`, `server_name`, `product_name`,
+  `server_version`), its `version`, the `product` a profile recognises, the
+  `profiles` prepared for it (`profile`, the first) and, when there is none
+  for that version, the `nearest` older one. Only a suggestion: nothing is
+  applied, the connection goes on as it was. `await
+  async_pool.detect_profile()` on an `AsyncPool`, and
+  `Profile.identify(answer)` with an answer to *Query* the program has
+  (docs/python/connecting.md, "Detecting a server's profile").
+- Profiles loaded at run time, from a file in the format of the built-in
+  ones (docs/profiles/format.md): `Profile.from_file(path, version)`,
+  `Profile.from_text(text, version)`, `Profile.load(path)`,
+  `Profile.load_text(text)` and `Profile.validate(text)`. A refused file is
+  `InvalidArgument`, whose message says the line, the column and the key. A
+  loaded profile is the library's for the rest of the program: `find`,
+  `all()`, the detection and the hints know it.
+- `Profile.source`, `Profile.built_in` and `Profile.identifies` (a
+  `ProfileIdentity`: how a server says it is the product in its answer to
+  *Query*), and the enumeration `VersionFrom`.
+- The hints that name the profiles also name `Client.detect_profile`, and a
+  request refused as malformed in JSON or XML, on a connection without a
+  profile, has a hint that says servers differ in the forms they read
+  (from the native library).
+- `examples/profiles.py` prints what each server says it is, and loads
+  `KMIP_PROFILE_FILE` first if it is set.
+
 ### Fixed
 
 - The identifier check (`identifier_check`) no longer fails a request of a

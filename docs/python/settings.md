@@ -93,11 +93,15 @@ is what KMIP says. What a known server needs is its `profile`; a field of
 `Options` comes before the profile, and the same field of a [`Call`](#call)
 or a [`Batch`](#batch) before `Options`. `0` leaves it unset: the next
 level decides. Every point, and the same names in the other languages:
-[profiles.md](../profiles.md#in-each-language).
+[profiles.md](../profiles.md#in-each-language). Which profile a server
+needs, `client.detect_profile()` asks it, and a profile the library does
+not have is loaded from a file, `Profile.from_file(path, version)`
+([connecting](connecting.md#detecting-a-servers-profile)): nothing is
+applied by itself, the program gives the profile here.
 
 | Field | Default | Meaning |
 |---|---|---|
-| `profile` | `None`: the standard | The server's [`Profile`](#profile): `Profile.find("Cosmian KMS", "5.30.0")`. Its settings apply where these fields are `0`, and the product is declared as `vendors` would. |
+| `profile` | `None`: the standard | The server's [`Profile`](#profile), built in or loaded: `Profile.find("Cosmian KMS", "5.30.0")`. Its settings apply where these fields are `0`, and the product is declared as `vendors` would. |
 | `enumeration_names` | `0`: `EnumerationNames.BY_NAME` | In JSON and XML, whether enumeration values are written by name or (`EnumerationNames.HEXADECIMAL`) as numbers. Both are always read. |
 | `mask_names` | `0`: `MaskNames.BY_NAME` | In JSON and XML, whether a mask is written by the names of its bits (`"Encrypt\|Decrypt"`) or (`MaskNames.NUMBER`) as its number (`12`). Both are always read. |
 | `tag_names` | `0`: `TagNames.BY_NAME` | In JSON and XML, whether KMIP's tags are written by name or (`TagNames.HEXADECIMAL`) as numbers (`"0x420001"`). |
@@ -252,16 +256,22 @@ sent again, and why only what only reads: [connections.md](../connections.md#wha
 
 ## Profile
 
-A server product at one version, whose settings the library keeps
+A server product at one version, whose settings the library keeps:
+built into the library, or loaded from a file
 ([profiles.md](../profiles.md#profiles)). A frozen dataclass.
 
 | | Meaning |
 |---|---|
 | `Profile.find(product, version)` | The profile, or `InvalidArgument` if the library has none: the message names the products it has or the versions it knows, and suggests the nearest older one to ask for explicitly. The product is its name in any case (`"Cosmian KMS"`) or its Rust function's (`"cosmian_kms"`); the profile found has the product's own name. |
-| `Profile.all()` | Every profile the library has, one per product and version. |
+| `Profile.all()` | Every profile the library has, one per product and version: the built-in ones, then those loaded, in the order they were loaded. Read again at each call, so it has those loaded since. |
+| `Profile.identify(answer)` | Which profile the server that gave an answer to *Query* needs: a `DetectedProfile`, as `client.detect_profile()` gives ([connecting](connecting.md#detecting-a-servers-profile)). |
+| `Profile.from_file(path, version)`, `Profile.from_text(text, version)`, `Profile.load(path)`, `Profile.load_text(text)`, `Profile.validate(text)` | A profile from a file or a text, for the rest of the program ([connecting](connecting.md#loading-a-profile-from-a-file)); a refusal is `InvalidArgument` with the line and the key. |
 | `product` | The product, as people call it: `"Cosmian KMS"`. |
 | `version` | The version: `"5.30.0"`. |
-| `name()` | The name of its Rust function, which `find` also accepts: `"cosmian_kms"`. |
+| `name()` | The product in lower case with `_` between its words, which `find` also accepts, and the name of its Rust function if it is built in: `"cosmian_kms"`. |
+| `built_in` | Whether it is built into the library; `False` for one loaded. |
+| `source` | Where what it sets was measured: the `source` of its file. |
+| `identifies` | How the server says it is the product in its answer to *Query*: a `ProfileIdentity` (`vendor_identification`, `server_name`, `product_name`, `version_from`), or `None` if the profile does not say. |
 | `vendor()` | The product whose extensions the connection is told, at the profile's version (`Vendor("Cosmian KMS", (5, 30, 0))`), or `None`. |
 | `entries()` | What it sets, each a `ProfileEntry`: `setting` (`"mask_names"`), `value` (`MaskNames.NUMBER`), `since` and `until` (the versions of the product that need it; `until` is `None` when the later ones do too), and `note`, a `ProfileNote` with why: `date`, `change`, `reason`, `standard`, `tested`. |
 | `settings()` | What it sets, as [`Settings`](#settings-as-one-value). |
