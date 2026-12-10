@@ -4,10 +4,10 @@ Part of the [C guide](../c-abi.md). No release has been made yet: there
 is no package and no prebuilt binary so far. The library is built from a
 clone of the repository, with cargo, and a C program links to what that
 leaves. A release of the C library (`c-vX.Y.Z`) will carry an archive per
-platform with what `make dist` makes ([below](#a-tree-to-move-make-dist),
+platform with what `make dist` makes ([below](#a-relocatable-tree-make-dist),
 [releases](../releases.md#what-a-release-contains)).
 
-## What you need
+## Requirements
 
 | | Needed | For |
 |---|---|---|
@@ -78,7 +78,7 @@ It installs:
 | `CARGO`, `INSTALL` | `cargo`, `install` | The two programs. |
 | `TARGET` | `target` of the repository | Where cargo builds. |
 | `RUST_TARGET` | empty | A target of Rust to build for, another than the machine's (`x86_64-apple-darwin` on an arm64 Mac). |
-| `DISTDIR` | none | For `make dist` only: the directory it fills ([below](#a-tree-to-move-make-dist)). |
+| `DISTDIR` | none | For `make dist` only: the directory it fills ([below](#a-relocatable-tree-make-dist)). |
 
 `make -C crates/kmipkit-ffi uninstall` with the same variables removes
 what was installed.
@@ -109,7 +109,7 @@ a program built for another ABI keeps finding its own
 ([the ABI](../releases.md#the-abi-of-the-c-library)). `make uninstall`
 removes what `make install` put there.
 
-### A tree to move: make dist
+### A relocatable tree: make dist
 
 ```bash
 make -C crates/kmipkit-ffi dist DISTDIR=$PWD/dist/kmipkit_c
@@ -121,7 +121,7 @@ unpacked anywhere: its `kmipkit.pc` finds the rest from where it is
 `@rpath/libkmipkit_c.1.dylib`, so a program finds it through its rpath.
 It is what the archive of a release holds.
 
-### From the archive of a release
+### From a release archive
 
 The archive of a release (`kmipkit_c-X.Y.Z-<platform>.tar.gz`,
 [what it holds](../releases.md#what-a-release-contains)) is that tree:
@@ -161,7 +161,7 @@ Any of these fixes it:
 | Write the directory into the program | Add `-Wl,-rpath,$HOME/.local/lib` to the command that links it. |
 | Say it when running | `LD_LIBRARY_PATH=$HOME/.local/lib ./program` (on macOS, `DYLD_LIBRARY_PATH`). |
 
-## Static
+## Static linking
 
 The static library puts KMIPKit inside your program. OpenSSL and the
 system's libraries are still linked the usual way. `pkg-config --static`

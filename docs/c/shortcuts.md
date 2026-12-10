@@ -42,7 +42,7 @@ What the functions have in common:
   message: a request not declared from its macro, a null list, an
   algorithm of 0, an object that is not a managed object. Nothing is sent.
 
-## The starts
+## Starting calls
 
 | Rust | C |
 |---|---|
@@ -74,14 +74,14 @@ What the functions have in common:
 Where Rust takes a tag or an `AttributeReference`, C takes an item:
 `kmip_item_attribute_reference(tag)` for a tag, and for a vendor's
 attribute named by its vendor and name the structure of its reference,
-built as any item ([vendors](vendors.md#a-vendors-attribute-by-its-vendor-and-name)).
+built as any item ([vendors](vendors.md#vendor-attributes-by-vendor-and-name)).
 
 An identifier is `request.unique_identifier.text = id` (a `kmip_id`,
 [identifiers](messages.md#identifiers-kmip_id)); data is
 `request.data.data` and `request.data.len` (a `kmip_data`,
 [data](messages.md#data-kmip_data)).
 
-## What refines a call
+## Refinements
 
 | Rust | C |
 |---|---|
@@ -97,7 +97,7 @@ An identifier is `request.unique_identifier.text = id` (a `kmip_id`,
 | `.replacing(current)` | `current_attribute` of the *Modify Attribute* request |
 | `.parameters(p)` | `cryptographic_parameters` (`kmip_item_cryptographic_parameters`) |
 | `.iv(bytes)`, `.additional_data(bytes)`, `.tag(bytes)` | `iv_counter_nonce`, `authenticated_encryption_additional_data`, `authenticated_encryption_tag` |
-| `.first_part()`, `.next_part(value)`, `.last_part()` | `init_indicator`, `correlation_value`, `final_indicator` ([data in several requests](cryptography.md#data-in-several-requests)) |
+| `.first_part()`, `.next_part(value)`, `.last_part()` | `init_indicator`, `correlation_value`, `final_indicator` ([data in several parts](cryptography.md#data-in-several-parts)) |
 | `.asynchronous(i)`, `.extension_field(item)`, a setting of the call | a `kmip_call`, sent with `kmip_send_with` ([more than the fields of a request](messages.md#more-than-the-fields-of-a-request)) |
 | `.validate()`, `.preview()` | `kmip_request_validate`, `kmip_request_preview` ([diagnostics](diagnostics.md)) |
 | `.into_request()`, then a batch | the request itself, given to `kmip_batch_add_<operation>` ([batches](batches.md)) |

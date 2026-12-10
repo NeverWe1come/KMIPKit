@@ -36,7 +36,7 @@ hint is often the answer ([what an error says](errors.md#what-an-error-says)).
 | `KMIP_STATUS_SERVER`: *Operation Not Supported*, *Item Not Found*, *Permission Denied* | [The server refuses](#the-server-refuses) |
 | `KMIP_STATUS_INVALID_RESPONSE` | [The server answers something the library does not read](#the-server-answers-something-the-library-does-not-read) |
 | `KMIP_STATUS_POOL_TIMEOUT` | [The pool has no free connection](#the-pool-has-no-free-connection) |
-| A call that does not return, a thread that waits for ever | [A thread waits for ever](#a-thread-waits-for-ever) |
+| A call that does not return, a thread that waits forever | [A thread waits forever](#a-thread-waits-forever) |
 | A crash, or the sanitizer reports a use after free, a double free or a leak | [The program crashes or leaks](#the-program-crashes-or-leaks) |
 
 ## Building and linking
@@ -111,7 +111,7 @@ undefined reference to `BIO_meth_new'
 they come after it on the command line. On Linux,
 `-lssl -lcrypto -lpthread -ldl -lm`; `pkg-config --static --libs kmipkit`
 lists them for the system it was installed on
-([static](building.md#static)).
+([static](building.md#static-linking)).
 
 ### The program does not find the library when it starts
 
@@ -184,7 +184,7 @@ required`, `unknown ca`, `bad certificate`).
 
 | Check | |
 |---|---|
-| A certificate is given | `certificate_file` and `key_file`, `certificate_pem` and `key_pem`, or `pkcs12` and `pkcs12_password` ([who the client is](connecting.md#who-the-client-is-mutual-tls)). |
+| A certificate is given | `certificate_file` and `key_file`, `certificate_pem` and `key_pem`, or `pkcs12` and `pkcs12_password` ([who the client is](connecting.md#client-certificates-mutual-tls)). |
 | It is the one the server knows | Signed by an authority the server trusts, and registered with the server as a user if it asks for that. |
 | The chain is complete | The certificate file has the intermediate certificates after the client's own. |
 
@@ -265,7 +265,7 @@ nothing was sent: false
 | Anything, without a client certificate | Mutual TLS | [The server does not accept the client](#the-server-does-not-accept-the-client). |
 
 What the server sent back, if anything, is in a
-[trace](diagnostics.md#a-trace-of-every-exchange).
+[trace](diagnostics.md#tracing-every-exchange).
 
 ### No KMIP version in common
 
@@ -328,7 +328,7 @@ it. What to do depends on why
 | *Operation Not Supported* | The server does not have that operation. *Query* lists those it has ([what the server supports](connecting.md#what-the-server-supports)). |
 | *Item Not Found* | No object with that identifier, or one the client may not see. |
 | *Permission Denied* | The client's identity (its certificate, its credential) may not do that to that object, or it belongs to another user; or the server's policy denies it in the object's state: Cosmian KMS 5.30.0 denies a *Get* of a Deactivated key, which every *Re-key* leaves behind, and gives it with *Export* ([D17](../interop/cosmian-kms-5.30.0-discrepancies.md#d17-get-of-a-deactivated-key-is-denied)). The hint names both causes. |
-| *Invalid Field*, *Invalid Message* | The server reads a field differently from the specification. The *Result Message* often says which; a [preview](diagnostics.md#checking-and-seeing-a-request-before-sending-it) shows what was sent. |
+| *Invalid Field*, *Invalid Message* | The server reads a field differently from the specification. The *Result Message* often says which; a [preview](diagnostics.md#checking-and-previewing-a-request) shows what was sent. |
 | *Wrong Key Lifecycle State* | The key is not *Active* (use) or is *Active* (destroy): revoke it first, or `kmip_retire`, which revokes it only if it is Active and then destroys it ([the life of a key](keys.md#the-life-of-a-key)). The hint says what each state allows. |
 | *Invalid Field*, "Certify from Subject: the subject name is not found" | Cosmian KMS 5.30.0 reads the subject of *Certify* only from its own structure: `kmip_item_cosmian_certificate_attributes` ([vendors](vendors.md#cosmian-kms-the-subject-of-a-certificate)). The hint says so, and names the profile if the connection has none. |
 
@@ -337,7 +337,7 @@ written by name in JSON or XML, the error's hint says so and names the setting
 (`mask_names = KMIP_MASK_NAMES_NUMBER`, `enumeration_names =
 KMIP_ENUMERATION_NAMES_HEXADECIMAL`) and the profiles
 (`profile_product` and `profile_version`): a server that reads only some of
-the forms KMIP allows ([options](options.md#how-the-library-behaves-with-a-server)).
+the forms KMIP allows ([options](options.md#server-compatibility)).
 
 What one real server accepts and refuses, check by check, is in
 [interop.md](../interop.md).
@@ -370,7 +370,7 @@ have performed the request.
 - An attribute the library cannot read makes the whole response fail by
   default. `unreadable_attributes = KMIP_UNREADABLE_ATTRIBUTES_KEEP` keeps
   them, as they arrived, in `unread_attributes` of the response
-  ([options](options.md#how-the-library-behaves-with-a-server)).
+  ([options](options.md#server-compatibility)).
 - `kmip_send_raw` (and `kmip_async_send_raw` through a pool) gives the
   payload as the server wrote it, every attribute in it whatever
   `unreadable_attributes` says, to see what it was
@@ -396,16 +396,16 @@ nothing was sent: true
 pool that is always full is too small for the threads that use it, or its
 clients are held for longer than one unit of work ([pools](pools.md)).
 
-### A thread waits for ever
+### A thread waits forever
 
 | What is seen | Why | What to do |
 |---|---|---|
-| A call takes far longer than `timeout_ms` | `timeout_ms` bounds each read and each write, not a whole call; a server that answers a few bytes at a time keeps each within it, and a retry starts the waits again ([blocking and time](safety.md#blocking-and-time)). | `exchange_timeout_ms` bounds a whole exchange; a `kmip_retry` of zero attempts. |
+| A call takes far longer than `timeout_ms` | `timeout_ms` bounds each read and each write, not a whole call; a server that answers a few bytes at a time keeps each within it, and a retry starts the waits again ([blocking and timeouts](safety.md#blocking-and-timeouts)). | `exchange_timeout_ms` bounds a whole exchange; a `kmip_retry` of zero attempts. |
 | A request cannot be stopped | A request in flight cannot be cancelled, with either pool. | Bound it with `timeout_ms`; another thread cannot interrupt it. |
 | `kmip_pool_get` does not return | Every connection is lent, and `pool_wait_ms` is 0: for as long as it takes. | Set `pool_wait_ms`, free clients sooner, or use `kmip_pool_try_get` ([above](#the-pool-has-no-free-connection)). |
 | `kmip_async_pool_free` does not return | It waits until every request given has been answered and its completion has returned. | Bound the requests with `timeout_ms`; never free the pool from a completion ([callbacks](safety.md#callbacks-and-how-long-they-must-live)). |
-| `kmip_listener_accept` does not return | It waits `accept_timeout_ms`, 5 minutes by default, or for ever if negative. | `kmip_listener_close` from another thread ends it within a few milliseconds ([what the listener accepts](server-requests.md#what-the-listener-accepts)). |
-| `kmip_client_serve` returns `KMIP_STATUS_TIMEOUT` | The server sent nothing for as long as `timeout_ms`. | Connect that client with a negative `timeout_ms` ([on the client's own connection](server-requests.md#on-the-clients-own-connection)). |
+| `kmip_listener_accept` does not return | It waits `accept_timeout_ms`, 5 minutes by default, or forever if negative. | `kmip_listener_close` from another thread ends it within a few milliseconds ([what the listener accepts](server-requests.md#what-the-listener-accepts)). |
+| `kmip_client_serve` returns `KMIP_STATUS_TIMEOUT` | The server sent nothing for as long as `timeout_ms`. | Connect that client with a negative `timeout_ms` ([answering on the client's connection](server-requests.md#answering-on-the-clients-connection)). |
 
 A debugger (`gdb -p <pid>`, then `thread apply all bt`) shows each
 thread's stack: a thread waiting for the server is in a read of the socket
@@ -446,7 +446,7 @@ panic, caught at the boundary. Report it.
 Open an issue in the repository with:
 
 - the status, the message and the hint, as the program printed them;
-- a trace of the exchange ([diagnostics](diagnostics.md#a-trace-of-every-exchange)):
+- a trace of the exchange ([diagnostics](diagnostics.md#tracing-every-exchange)):
   it hides keys, data and passwords, but shows names and identifiers, so
   read it before posting it;
 - `kmip_library_version()` and `kmip_abi_version()`, the release the

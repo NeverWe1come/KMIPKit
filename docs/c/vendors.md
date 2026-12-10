@@ -7,7 +7,7 @@ written in C.
 
 A program that uses only what KMIP defines needs nothing of this page.
 
-## What the header has of a vendor
+## What the header has for a vendor
 
 A vendor's tags and values are numbers like the standard ones, in the
 ranges KMIP leaves to vendors:
@@ -78,7 +78,7 @@ kmip_attributes_free(attributes);
 [`certificate.c`](../../crates/kmipkit-ffi/examples/certificate.c) sends
 a vendor's attribute this way when it is told the server is that product.
 
-### A vendor's attribute by its vendor and name
+### Vendor attributes by vendor and name
 
 KMIP has two ways for a vendor's attribute. One has a tag of the vendor,
 as above. The other is the standard *Vendor Attribute*: an *Attribute*
@@ -213,7 +213,7 @@ field: compare it with the `KMIP_<VENDOR>_...` constant. `kmip_value_name`
 and `kmip_tag_name` answer null for it, because they name only what the
 standard defines.
 
-## Telling the client which product the server is
+## Declaring the server's product
 
 It is optional, and never changes what a request means
 ([the version of the product](../vendors.md#the-version-of-the-product)).

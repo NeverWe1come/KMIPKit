@@ -64,7 +64,7 @@ What every one of them must respect:
   and is how one request follows another
   ([pools](pools.md#without-waiting-the-asynchronous-pool)).
 
-## Blocking and time
+## Blocking and timeouts
 
 Every function that talks to a server blocks its thread until the answer
 arrives or the wait ends: `kmip_connect`, every `kmip_<operation>`,
@@ -74,13 +74,13 @@ told otherwise), so a call can take longer than one timeout: connecting,
 writing and reading are separate waits, and a retry starts again.
 `exchange_timeout_ms` bounds one whole exchange, writing the request and
 reading all of its response. To bound a whole call, set it and use a
-`kmip_retry` of zero attempts ([waiting](options.md#waiting)).
+`kmip_retry` of zero attempts ([waiting](options.md#timeouts)).
 
 Two functions wait without limit unless told otherwise: `kmip_pool_get`
-(until `pool_wait_ms`, which is for ever by default) and
+(until `pool_wait_ms`, which is forever by default) and
 `kmip_async_pool_free` (until every request given has been answered).
 `kmip_listener_accept` waits 5 minutes by default (`accept_timeout_ms`;
-negative is for ever), and `kmip_listener_close` or `kmip_listener_free`
+negative is forever), and `kmip_listener_close` or `kmip_listener_free`
 from another thread interrupts it within a few milliseconds
 ([stopping](server-requests.md#what-the-listener-accepts)).
 
@@ -104,7 +104,7 @@ The order that is always right is the reverse of the order things were
 made in. A program that ends without freeing anything closes its sockets
 as any process does; the server sees the connection end.
 
-## What a server can make the library do
+## What a faulty or malicious server can do
 
 Everything read from the network is bounded, and what is wrong with it
 becomes a status:

@@ -14,7 +14,7 @@ operations, in which the server sends the request and the client answers:
 Any other operation the server sends is refused with *Operation Not
 Supported*.
 
-## A program that listens
+## Running a listener
 
 A server opens connections to clients that listen for it. This program
 accepts them and prints what arrives. It is
@@ -258,7 +258,7 @@ authority gets in**: what arrives here is key material to trust.
 | `ca_file`, `ca_pem` | none: required | The authorities whose servers are accepted. |
 | `encoding` | TTLV | The encoding of the messages, straight over TLS: a `KMIP_ENCODING_*`. |
 | `https`, `https_path` | straight over TLS; `/kmip` | Messages arrive as HTTPS `POST` requests to that path. |
-| `timeout_ms` | 30 seconds | How long to wait for a server to speak, and so for its next request. Negative: for ever. |
+| `timeout_ms` | 30 seconds | How long to wait for a server to speak, and so for its next request. Negative: forever. |
 | `accept_timeout_ms` | 0: 5 minutes | How long `kmip_listener_accept` waits for a server to connect before it returns `KMIP_STATUS_TIMEOUT`, after which the listener is still usable: accept again. Negative: for as long as it takes. Either way `kmip_listener_close` interrupts the wait. |
 | `max_message_size`, `max_depth` | 16 MiB, 64 levels | The largest and most deeply nested request read. |
 | `naming` | null: the forms of the standard | In JSON and XML, a `kmip_naming`: the forms the answers are written in, how strictly the requests are read, and which products' names are understood ([options](options.md#names-in-json-and-xml-kmip_naming)). |
@@ -377,7 +377,7 @@ static void accept_all(const kmip_listener *listener)
 The functions of a handler shared by several threads are then called by
 several threads at once: what they share needs a lock.
 
-## On the client's own connection
+## Answering on the client's connection
 
 A server can also send its requests on a connection the client opened,
 after the two exchange roles with *Set Endpoint Role*. `kmip_client_serve`
@@ -411,7 +411,7 @@ It needs a persistent connection (the default), and waiting for each
 request is subject to the client's timeout: connect with a negative
 `timeout_ms` to wait for as long as it takes.
 
-## Saying more to Query
+## Customising the Query answer
 
 By default the library answers *Query* with the five operations above and
 every object type of the request's KMIP version. `on_query` receives that

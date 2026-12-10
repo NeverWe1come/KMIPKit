@@ -8,9 +8,9 @@ this page is how each is used from C.
 |---|---|
 | What sort of failure it is | The status ([errors](errors.md#every-status)) |
 | What may fix it | `kmip_error_hint` ([errors](errors.md#what-an-error-says)) |
-| Whether a request is valid, and what would be sent, without a server answering | [`kmip_request_validate`, `kmip_request_preview`](#checking-and-seeing-a-request-before-sending-it) |
-| What was sent and what came back | [A trace](#a-trace-of-every-exchange) |
-| The exact bytes the server sent | [`raw_ttlv`, `raw_json`, `raw_xml`](#the-message-as-it-arrived) |
+| Whether a request is valid, and what would be sent, without a server answering | [`kmip_request_validate`, `kmip_request_preview`](#checking-and-previewing-a-request) |
+| What was sent and what came back | [A trace](#tracing-every-exchange) |
+| The exact bytes the server sent | [`raw_ttlv`, `raw_json`, `raw_xml`](#the-raw-message) |
 | What a server answered that the library does not read | [`kmip_send_raw`](#the-payload-as-the-server-wrote-it) |
 | What a server answered that cannot be read at all (not TTLV, JSON or XML that is not KMIP) | [`keep_unread_answer`, `kmip_error_unread_answer`](#an-answer-that-cannot-be-read-at-all) |
 | What a number of KMIP means | [`kmip_value_name` and the like](#names-for-numbers) |
@@ -20,7 +20,7 @@ cure, are in [troubleshooting](troubleshooting.md).
 [`diagnostics.c`](../../crates/kmipkit-ffi/examples/diagnostics.c) uses
 these tools against a server.
 
-## Checking and seeing a request before sending it
+## Checking and previewing a request
 
 <!-- c-example: crates/kmipkit-ffi/tests/c/guide.c#preview -->
 ```c
@@ -76,7 +76,7 @@ included, without its secrets. The text is the caller's, to free with
 Both need a client, and so a connection, because the checks depend on the
 KMIP version agreed with the server.
 
-## A trace of every exchange
+## Tracing every exchange
 
 A function of the program that the client calls as each thing happens:
 
@@ -198,7 +198,7 @@ passwords of credentials: keys, plaintext, ciphertext, IVs, signatures
 and digests are all hidden. Names and identifiers are shown
 ([what a trace never shows](../diagnostics.md#what-a-trace-never-shows)).
 
-## The message as it arrived
+## The raw message
 
 Every response has three fields more than those of KMIP: `raw_ttlv`,
 `raw_json` and `raw_xml`. The one of the encoding the connection uses has
@@ -332,7 +332,7 @@ of a newer KMIP).
 | `kmip_mask_describe(tag, mask)` | The bits of a mask, by name; a bit KMIP does not define is written as its number. The text is the caller's, to free with `kmip_string_free`. | `"Encrypt \| Decrypt"` |
 | `kmip_tag_in_version(tag, version)` | Whether a KMIP version defines a tag. | `false` for `KMIP_TAG_PROTECTION_STORAGE_MASK` and `KMIP_VERSION_2_0` |
 
-## Which library is this
+## Which library is loaded
 
 `kmip_library_version()` is the version of the library the program runs
 with (`"0.1.0"`), and `kmip_abi_version()` the number of its binary

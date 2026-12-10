@@ -329,7 +329,7 @@ No object found is not an error: the list is empty. `maximum_items` and
 `offset_items` page through many results
 ([an optional number is a pointer](messages.md#the-fields)).
 
-## Getting keys in and out
+## Importing and exporting keys
 
 The whole program for this section is
 [`wrap_export.c`](../../crates/kmipkit-ffi/examples/wrap_export.c).

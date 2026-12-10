@@ -8,7 +8,7 @@ and a server that answers later.
 
 Program: [`batch.c`](../../crates/kmipkit-ffi/examples/batch.c). Against
 the test server of the repository
-([how to start it](../c-abi.md#no-kmip-server-at-hand)):
+([how to start it](../c-abi.md#without-a-kmip-server)):
 
 ```bash
 make -C crates/kmipkit-ffi/examples batch
@@ -97,7 +97,7 @@ returns for that request.
 | `KMIP_STATUS_SERVER` | The server refused or failed this request: the error has its *Result Reason*. |
 | `KMIP_STATUS_NOT_PERFORMED` | The server never got to it: an earlier request failed and the batch stopped there. |
 | `KMIP_STATUS_INVALID_RESPONSE` | The answer to it is not valid, or is about another object than the request named (for a request by the placeholder, about an object no earlier request of the batch was answered with): `identifier_check` of the `kmip_call` given with `kmip_batch_set_call` ([options](options.md#a-response-about-another-object)). |
-| `KMIP_STATUS_PENDING` | The server will perform it later ([below](#a-server-that-answers-later)). |
+| `KMIP_STATUS_PENDING` | The server will perform it later ([below](#asynchronous-operations)). |
 
 What the server does with the rest of a batch when a request fails is
 said on the batch, before sending it:
@@ -117,7 +117,7 @@ kmip_status status = kmip_batch_set_error_continuation(
 The second half of `batch.c` is this: it destroys a key and then asks for
 it, with *Continue*, and prints the two outcomes shown at the top.
 
-### What to know
+### Caveats
 
 - **Retries.** After a lost connection a batch is sent again only if
   every request in it only reads
@@ -139,7 +139,7 @@ it, with *Continue*, and prints the two outcomes shown at the top.
   another encoding), readable even when no request succeeded. It belongs
   to the results, and holds every secret of the answer.
 - **The output of one request as the data of the next**:
-  [cryptography](cryptography.md#in-a-batch-the-output-of-one-as-the-input-of-the-next).
+  [cryptography](cryptography.md#chaining-operations-in-a-batch).
 
 ### Without waiting
 
@@ -180,7 +180,7 @@ static kmip_status send_batch(const kmip_async_pool *async_pool,
 }
 ```
 
-## A server that answers later
+## Asynchronous operations
 
 A server may take a request and perform it later. KMIP calls these
 *asynchronous operations*; they have nothing to do with the asynchronous

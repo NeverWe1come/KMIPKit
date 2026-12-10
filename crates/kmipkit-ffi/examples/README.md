@@ -95,7 +95,7 @@ export KMIP_HOST=kms.example.com KMIP_CA=ca.pem KMIP_CERT=client.pem KMIP_KEY=cl
 `quickstart`, `batch` and `profiles` need only *Create*, *Get*, *Destroy*
 and *Discover Versions*, so they also run against the test server of the
 repository (which has a few operations more:
-[which](../../../docs/testing.md#the-fake-server)) ([no KMIP server at hand](../../../docs/c-abi.md#no-kmip-server-at-hand)),
+[which](../../../docs/testing.md#the-fake-server)) ([no KMIP server at hand](../../../docs/c-abi.md#without-a-kmip-server)),
 `profiles` with its HTTPS port as the second server
 (`KMIP_PROFILE_PORT=<HTTPS port> KMIP_PROFILE_HTTPS=1`).
 

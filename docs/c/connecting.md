@@ -48,7 +48,7 @@ configuration file: what is not in the options is the default.
 A KMIP server almost always has a certificate from a private authority,
 so `ca_file` is almost always needed.
 
-## Who the client is: mutual TLS
+## Client certificates: mutual TLS
 
 Most KMIP servers identify the client by its certificate. It is given in
 one of three ways:
@@ -130,7 +130,7 @@ at one version needs, each with its reason
 ([profiles.md](../profiles.md#profiles)). It is chosen per connection, by
 the product and its version (`profile_product` and `profile_version` of
 `kmip_options`); a field of the options comes before it, and a field of
-`kmip_call` before both ([every setting](options.md#how-the-library-behaves-with-a-server)).
+`kmip_call` before both ([every setting](options.md#server-compatibility)).
 
 A program that talks to several servers makes one client for each, each
 with its server's profile, and the same calls go to all of them: it never
@@ -290,7 +290,7 @@ it knows, for the program to choose one explicitly. The profiles the
 library has, what each sets and why, are
 [listed in options](options.md#the-profiles-the-library-has-kmip_profile).
 
-## A user name and password, or another credential
+## User names, passwords and other credentials
 
 ```c
 options.username = "alice";
@@ -421,11 +421,11 @@ kmip_response_free(&response);
 
 [`connect.c`](../../crates/kmipkit-ffi/examples/connect.c) prints both.
 
-## How long to wait, and what happens when the connection is lost
+## Timeouts, retries and reconnection
 
 | Field | Default | Meaning |
 |---|---|---|
-| `timeout_ms` | 30 seconds | The wait for each read and each write. Negative: for ever. |
+| `timeout_ms` | 30 seconds | The wait for each read and each write. Negative: forever. |
 | `connect_timeout_ms` | As `timeout_ms` | The wait for the connection to open. |
 | `retry` | Once, for the operations that only read | When a request is sent again after the connection failed: a `kmip_retry`. |
 | `connect_retry` | Null: one attempt | How `kmip_connect` tries again to open the first connection: a `kmip_retry`. For a server that is starting or restarting, which may accept the TCP connection before its TLS is ready. |
@@ -462,7 +462,7 @@ Each attempt is a `KMIP_EVENT_RETRYING` of the trace. A handshake refused
 for a certificate fails the same way every time, so a long
 `connect_retry` only delays that error. What is sent again and what is not, and why, is in
 [connections.md](../connections.md#what-is-sent-again-and-what-is-not);
-[every option](options.md#trying-again-kmip_retry) has the fields of
+[every option](options.md#retries-kmip_retry) has the fields of
 `kmip_retry`.
 
 ## Closing
@@ -474,7 +474,7 @@ first call and nothing to clean up after the last.
 A client is for one thread at a time. For several threads, see
 [pools](pools.md).
 
-## Changing a client after connecting
+## Changing a connected client
 
 | Function | What it changes |
 |---|---|
@@ -482,7 +482,7 @@ A client is for one thread at a time. For several threads, see
 | `kmip_client_add_vendor` | Tells the client one more product the server is, and from then on uses its names in JSON and XML ([vendors](vendors.md)). |
 | `kmip_client_set_unreadable_attributes` | What is done with attributes the library cannot read: `KMIP_UNREADABLE_ATTRIBUTES_FAIL` or `KMIP_UNREADABLE_ATTRIBUTES_KEEP`. |
 | `kmip_client_set_settings` | Every setting of how messages are written and read, as one `kmip_settings` ([options](options.md#later-on-a-connected-client-kmip_settings)): a field that is 0 stays as it was. `kmip_client_settings` reads them back. |
-| `kmip_client_set_trace` | Sets, or with a null function removes, the function told what the client does ([diagnostics](diagnostics.md#a-trace-of-every-exchange)). |
+| `kmip_client_set_trace` | Sets, or with a null function removes, the function told what the client does ([diagnostics](diagnostics.md#tracing-every-exchange)). |
 
 Each applies to the requests that start after it returns. Like every
 function that takes a client, none is called while another thread uses
@@ -492,7 +492,7 @@ asynchronous pool have nothing to change once made: their threads share
 their options, and a request that needs other settings says so in its
 `kmip_call`.
 
-## A transport of your own
+## Custom transports
 
 `kmip_client_over` makes a client that carries its messages through a
 function of yours instead of a TLS connection: a tunnel, a device, a test

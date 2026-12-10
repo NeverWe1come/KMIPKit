@@ -71,7 +71,7 @@ with `size` and then `owner`, which is what it frees. A binding allocates
 a response with `size` set to the `sizeof` of its layout, as the `_INIT`
 macro does; the library writes only the fields that fit in it.
 
-## The layout of the structures
+## Structure layout
 
 Everything a binding marshals is in the three headers, and they keep to a
 small part of C that a program can read: `typedef struct name { fields }
@@ -173,7 +173,7 @@ What that asks of a binding:
 The rules a C program follows are the same ([callbacks and how long they
 must live](safety.md#callbacks-and-how-long-they-must-live)).
 
-## Errors and their words
+## Mapping statuses to errors
 
 A status is a number that does not change meaning: 1 to 13 are the kinds
 of error of every language, 100 and 101 the ABI's own
@@ -214,7 +214,7 @@ those are decided once, by the library.
 
 - **The test server.** `crates/kmipkit-test-server` is the fake server of
   the Rust tests as a program
-  ([no KMIP server at hand](../c-abi.md#no-kmip-server-at-hand)). It
+  ([no KMIP server at hand](../c-abi.md#without-a-kmip-server)). It
   prints its ports, and on each line of its standard input says how many
   objects it holds, so a test can check that it left none.
 - **The battery.** Each binding has the verification of a server in

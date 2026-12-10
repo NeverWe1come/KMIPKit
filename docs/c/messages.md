@@ -142,9 +142,9 @@ The three kinds and the values of the *Data* enumeration all start with
 
 | Field | What |
 |---|---|
-| `raw_ttlv`, `raw_json`, `raw_xml` | The whole response message as it arrived, in the encoding it arrived in; the other two have a null `.data`. It holds every secret of the response: not for a log ([diagnostics](diagnostics.md#the-message-as-it-arrived)). |
+| `raw_ttlv`, `raw_json`, `raw_xml` | The whole response message as it arrived, in the encoding it arrived in; the other two have a null `.data`. It holds every secret of the response: not for a log ([diagnostics](diagnostics.md#the-raw-message)). |
 | `extensions` | The fields of the payload with a vendor's tag, as items ([vendors](vendors.md#receiving)). |
-| `unread_attributes` | With `KMIP_UNREADABLE_ATTRIBUTES_KEEP`, the attributes the library could not read, as they arrived ([options](options.md#how-the-library-behaves-with-a-server)). |
+| `unread_attributes` | With `KMIP_UNREADABLE_ATTRIBUTES_KEEP`, the attributes the library could not read, as they arrived ([options](options.md#server-compatibility)). |
 
 ## Constants
 
@@ -319,7 +319,7 @@ value that is 0).
 | `kmip_item_cryptographic_parameters(&parameters)` | *Cryptographic Parameters* from a `kmip_cryptographic_parameters` (`KMIP_CRYPTOGRAPHIC_PARAMETERS_INIT`): an enumeration left out with 0, a number or Boolean with a null pointer, bytes with null `data`. The fields of KMIP 3.0 make a request of an older version fail when it is sent. | `cryptographic_parameters` of *Encrypt*, *Decrypt*, *Sign*, *Signature Verify*, *MAC*, *Hash*...; an attribute |
 | `kmip_item_cryptographic_domain_parameters(curve, qlength)` | *Cryptographic Domain Parameters*; 0 leaves either out | An attribute of *Create Key Pair* (`kmip_attributes_add_item`) |
 | `kmip_item_revocation_reason(code, message)` | *Revocation Reason*; `message` may be null | `revocation_reason` of *Revoke* |
-| `kmip_item_attribute_reference(tag)` | *Attribute Reference* to the attribute of a tag (a standard one, or one with a tag of a vendor): an Enumeration whose value is the tag; a vendor's attribute named by its vendor and name has a structure instead ([vendors](vendors.md#a-vendors-attribute-by-its-vendor-and-name)) | `attribute_reference` of *Delete Attribute*, `attribute_references` of *Get Attributes* |
+| `kmip_item_attribute_reference(tag)` | *Attribute Reference* to the attribute of a tag (a standard one, or one with a tag of a vendor): an Enumeration whose value is the tag; a vendor's attribute named by its vendor and name has a structure instead ([vendors](vendors.md#vendor-attributes-by-vendor-and-name)) | `attribute_reference` of *Delete Attribute*, `attribute_references` of *Get Attributes* |
 | `kmip_item_name(value)` | *Name* of type *Uninterpreted Text String*, sent as the connection's version writes it (a structure in 2.x, text in 3.0) | `new_attribute` of *Add Attribute*, *Modify Attribute*; a list of attributes |
 | `kmip_item_key_block(format, material, len, algorithm, length)` | *Key Block* in the clear; 0 leaves the algorithm or the length out | What the objects below hold |
 | `kmip_item_symmetric_key(block)`, `kmip_item_private_key(block)`, `kmip_item_public_key(block)` | The object around a key block, which they take ([memory](memory.md#the-functions-that-take-what-they-are-given)) | `object` of *Register* |
@@ -460,7 +460,7 @@ For the commonest reading there is one function: `kmip_object_key_bytes`
 gives the bytes of the key or secret of an object, in any format whose
 *Key Material* is bytes, as long as it is not wrapped; on anything else (a
 certificate, a wrapped key) it fails and says what to read instead
-([keys](keys.md#getting-keys-in-and-out)).
+([keys](keys.md#importing-and-exporting-keys)).
 
 ### Items and the three encodings
 
@@ -495,7 +495,7 @@ a request may be written and read in forms of its own. They are given in a
 
 | Field of `kmip_call` | Default | Meaning |
 |---|---|---|
-| `asynchronous` | 0: nothing is said, which a server takes as Prohibited | Whether the server may answer later: `KMIP_ASYNCHRONOUS_INDICATOR_OPTIONAL`, `_MANDATORY` or `_PROHIBITED` ([batches](batches.md#a-server-that-answers-later)). |
+| `asynchronous` | 0: nothing is said, which a server takes as Prohibited | Whether the server may answer later: `KMIP_ASYNCHRONOUS_INDICATOR_OPTIONAL`, `_MANDATORY` or `_PROHIBITED` ([batches](batches.md#asynchronous-operations)). |
 | `extensions` | none | Fields of a vendor sent after those of the request ([vendors](vendors.md#sending)). |
 | `values_as_given` | `false` | Send enumeration values as the numbers given, without checking that the KMIP version of the connection defines them ([vendors](vendors.md#what-a-server-accepts-and-kmip-does-not-say)). |
 | `mask_names`, `enumeration_names` and the other settings of a message | 0: what the connection says | The forms of JSON and XML and how strictly the response is read, for this request only ([options](options.md#one-request-kmip_call)). |

@@ -328,7 +328,7 @@ kmip_async_pool_free(async_pool); /* waits for the answer and for `on_created` *
 `on_query` is the one place where the direction is reversed: what it sets
 in the response is read by the library *after* it returns, so it must stay
 valid until the request has been answered
-([answering the server](server-requests.md#saying-more-to-query)).
+([answering the server](server-requests.md#customising-the-query-answer)).
 
 ## Every object and its function
 

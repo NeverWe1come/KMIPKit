@@ -24,7 +24,7 @@ kmip_response_free(&response);                      /* frees what its fields poi
 | **On the wire** | TTLV, JSON or XML; straight over TLS (port 5696) or as HTTPS requests. TLS 1.2 and 1.3, by OpenSSL. |
 | **Shape** | A function per operation, a request structure in and a response structure out, a status back. Blocking; a pool for threads; an asynchronous pool that calls a function of yours with each answer. |
 | **Your program needs** | A C99 compiler for the header (the examples are C11), or C++11. The library, built from this repository, and the system's OpenSSL 3 (`libssl`, `libcrypto`) at run time; the macOS and Windows archives of a release have OpenSSL built in ([which OpenSSL](releases.md#openssl-in-the-prebuilt-libraries)). No Rust. |
-| **Building the library needs** | Rust 1.94 or later, OpenSSL 3.0 or later with its headers, a C compiler ([building](c/building.md#what-you-need)). |
+| **Building the library needs** | Rust 1.94 or later, OpenSSL 3.0 or later with its headers, a C compiler ([building](c/building.md#requirements)). |
 | **Systems** | Linux, macOS and Windows: CI builds the library and the examples on the three; the C tests run on Linux and macOS ([where it is tested](platforms.md#where-it-is-tested)). |
 | **Is not** | A KMIP server or proxy, a key store, or a cryptography library: it computes nothing itself; the server does. There is no C++ wrapper: C++ includes the C header. |
 | **State** | Version 0.1.0, ABI 1 (`KMIP_ABI_VERSION`). No release has been made yet: no package and no prebuilt binary so far. Releases are tagged `c-vX.Y.Z` and carry prebuilt libraries for Linux, macOS and Windows, with a [changelog](../crates/kmipkit-ffi/CHANGELOG.md) ([releases](releases.md)); the ABI number changes only when a program built against an older header could no longer use the library ([stability](c/stability.md)). Tested against one real server so far ([what was tested](interop.md)). |
@@ -33,7 +33,7 @@ kmip_response_free(&response);                      /* frees what its fields poi
 Using it from Rust, Java, Python or Go: [rust.md](rust.md),
 [java.md](java.md), [python.md](python.md), [go.md](go.md).
 
-## Install
+## Installation
 
 Nothing is published, so the library is built from a clone of the
 repository. On Linux and macOS, with Rust, OpenSSL's headers and a C
@@ -57,7 +57,7 @@ cc -std=c11 program.c $(pkg-config --cflags --libs kmipkit) -Wl,-rpath,$HOME/.lo
 From the archive of a release, unpacked anywhere, the same command works
 with `PKG_CONFIG_PATH=<archive>/lib/pkgconfig` and
 `-Wl,-rpath,<archive>/lib`: the archive's `kmipkit.pc` adds no rpath
-([from the archive of a release](c/building.md#from-the-archive-of-a-release)).
+([from a release archive](c/building.md#from-a-release-archive)).
 
 On Debian and Ubuntu what the build needs is
 `sudo apt install build-essential pkg-config libssl-dev`, and Rust from
@@ -237,7 +237,7 @@ destroyed fake-1
 The identifier is whatever the server chose; `fake-1` is what the test
 server of this repository answers.
 
-### No KMIP server at hand?
+### Without a KMIP server
 
 The repository has the one its tests use. It answers *Create*, *Get*,
 *Destroy* and *Discover Versions*, which is what this program needs, and a
@@ -268,7 +268,7 @@ certificate is not trusted and the hint names `ca_file`
 ([what that looks like](c/errors.md#what-an-error-says)). The failures met
 first are in [troubleshooting](c/troubleshooting.md).
 
-## How every call is shaped
+## How calls work
 
 There is one pattern, and the sixty-six operations follow it:
 
@@ -340,7 +340,7 @@ that runs against any KMIP server; they are the Rust examples, written in C.
 | Write a request and read a response: fields, lists, identifiers, attributes, items, constants | [How KMIP looks in C](c/messages.md) | |
 | Write in C what a Rust program writes with `create_aes_key(256).name("k")`: every shortcut of the Rust client and its C | [Shortcuts](c/shortcuts.md) | [`quickstart.c`](../crates/kmipkit-ffi/examples/quickstart.c), [`key_lifecycle.c`](../crates/kmipkit-ffi/examples/key_lifecycle.c) |
 | Create a key, find it, activate it, rotate it, retire it; attributes and *Locate* | [Keys, certificates and attributes](c/keys.md) | [`key_lifecycle.c`](../crates/kmipkit-ffi/examples/key_lifecycle.c) |
-| Store a key you have; take one out, wrapped or in the clear | [Keys: getting keys in and out](c/keys.md#getting-keys-in-and-out) | [`wrap_export.c`](../crates/kmipkit-ffi/examples/wrap_export.c) |
+| Store a key you have; take one out, wrapped or in the clear | [Keys: getting keys in and out](c/keys.md#importing-and-exporting-keys) | [`wrap_export.c`](../crates/kmipkit-ffi/examples/wrap_export.c) |
 | Have the server issue a certificate | [Keys: certificates](c/keys.md#certificates) | [`certificate.c`](../crates/kmipkit-ffi/examples/certificate.c) |
 | Encrypt and decrypt with a key that stays on the server | [Cryptography](c/cryptography.md#encrypt-and-decrypt) | [`encrypt.c`](../crates/kmipkit-ffi/examples/encrypt.c) |
 | Sign and verify; MAC; hash; random bytes | [Cryptography](c/cryptography.md#sign-and-verify) | [`sign.c`](../crates/kmipkit-ffi/examples/sign.c) |
@@ -348,7 +348,7 @@ that runs against any KMIP server; they are the Rust examples, written in C.
 | Use the server from several threads | [Pools](c/pools.md#a-pool-for-several-threads) | [`pool.c`](../crates/kmipkit-ffi/examples/pool.c) |
 | Send requests without waiting, answered through a function | [Pools: the asynchronous pool](c/pools.md#without-waiting-the-asynchronous-pool) | [`async_pool.c`](../crates/kmipkit-ffi/examples/async_pool.c) |
 | Receive what a server sends: *Put*, *Notify*, *Query*; the listener | [Answering the server](c/server-requests.md) | [`listener.c`](../crates/kmipkit-ffi/examples/listener.c) |
-| Talk to a server that reads only some forms: its profile, the settings of a connection and of a call; list the profiles and why each sets what it sets; change the settings of a client already connected | [A server's profile](c/connecting.md#a-servers-profile), [every option: how the library behaves with a server](c/options.md#how-the-library-behaves-with-a-server); for every language, [profiles.md](profiles.md) | [`profiles.c`](../crates/kmipkit-ffi/examples/profiles.c) |
+| Talk to a server that reads only some forms: its profile, the settings of a connection and of a call; list the profiles and why each sets what it sets; change the settings of a client already connected | [A server's profile](c/connecting.md#a-servers-profile), [every option: how the library behaves with a server](c/options.md#server-compatibility); for every language, [profiles.md](profiles.md) | [`profiles.c`](../crates/kmipkit-ffi/examples/profiles.c) |
 | Use what a product adds to KMIP | [Vendor extensions](c/vendors.md) | [`certificate.c`](../crates/kmipkit-ffi/examples/certificate.c) |
 | Find out why something fails | [Diagnostics](c/diagnostics.md), [Troubleshooting](c/troubleshooting.md) | [`diagnostics.c`](../crates/kmipkit-ffi/examples/diagnostics.c) |
 | Write a binding for another language over this ABI | [For binding authors](c/bindings.md) | |
@@ -448,7 +448,7 @@ builds the library and a program without the asynchronous pool
 examples and [`verifications/c`](../verifications/c/README.md) do what
 their Rust counterparts do ([interop.md](interop.md)).
 
-## Leaving
+## Switching to another library
 
 A program that wants to be able to change library keeps KMIPKit behind a
 few functions of its own (`encrypt`, `decrypt`, `new_key`...): nothing in

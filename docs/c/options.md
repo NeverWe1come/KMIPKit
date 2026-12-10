@@ -11,7 +11,7 @@ Four rules hold for every structure on this page:
 - **Zero or null is the default.** A program sets only what it wants
   different.
 - Times are in milliseconds. In the fields that are an `int64_t`, 0 is
-  the default and a negative number means "for ever".
+  the default and a negative number means "forever".
 - The library copies what it needs during the call
   ([memory](memory.md#what-you-give)). The exception is `trace` and
   `trace_user`.
@@ -50,7 +50,7 @@ settings.vendors.count = 1;
 settings.unreadable_attributes = KMIP_UNREADABLE_ATTRIBUTES_KEEP;
 ```
 
-### Where the server is, and who the client is
+### Server address and client identity
 
 | Field | Default | In [configuration.md](../configuration.md#server-address-and-client-identity) |
 |---|---|---|
@@ -67,7 +67,7 @@ settings.unreadable_attributes = KMIP_UNREADABLE_ATTRIBUTES_KEEP;
 
 Guide: [connecting](connecting.md).
 
-### Waiting
+### Timeouts
 
 | Field | Default | In [configuration.md](../configuration.md#timeouts) |
 |---|---|---|
@@ -87,7 +87,7 @@ response. A server that answers a few bytes at a time keeps every read
 within `timeout_ms`; with it, the call fails with `KMIP_STATUS_TIMEOUT`
 once it has passed, and is sent again only as `retry` says.
 
-### Trying again: `kmip_retry`
+### Retries: `kmip_retry`
 
 | Field | Default | In [configuration.md](../configuration.md#retries) |
 |---|---|---|
@@ -135,7 +135,7 @@ What is sent again and what is not:
 | `minimum_tls_version` | `KMIP_TLS_1_2` | `TlsConfig::minimum_version`. The other is `KMIP_TLS_1_3`. |
 | `cipher_list`, `cipher_suites` | OpenSSL's | `TlsConfig::cipher_list`, `cipher_suites` |
 
-### How the library behaves with a server
+### Server compatibility
 
 The default is what KMIP says. What a known server needs is its profile,
 named by product and version; a field set here comes before the profile,
@@ -164,7 +164,7 @@ cosmian.mask_names = KMIP_MASK_NAMES_BY_NAME;  /* before the profile */
 | `text_reading` | `KMIP_TEXT_READING_LENIENT` | `.text_reading`. The other is `KMIP_TEXT_READING_STRICT`. |
 | `unreadable_attributes` | `KMIP_UNREADABLE_ATTRIBUTES_FAIL` | `.unreadable_attributes`. With `KMIP_UNREADABLE_ATTRIBUTES_KEEP` they are in `unread_attributes` of the response. Also `kmip_client_set_unreadable_attributes`. |
 | `negotiation` | `KMIP_NEGOTIATION_UNREADABLE_IS_REFUSAL` | `.negotiation`. The other is `KMIP_NEGOTIATION_ONLY_REFUSALS`. The connection's only. |
-| `vendors` | None, or the profile's product | `.vendor`: a list of `kmip_vendor` ([vendors](vendors.md#telling-the-client-which-product-the-server-is)). Also `kmip_client_add_vendor`. |
+| `vendors` | None, or the profile's product | `.vendor`: a list of `kmip_vendor` ([vendors](vendors.md#declaring-the-servers-product)). Also `kmip_client_add_vendor`. |
 | `extension_names` | `KMIP_EXTENSION_NAMES_HEXADECIMAL` | `.extension_names`. The other is `KMIP_EXTENSION_NAMES_BY_NAME`. |
 | `keep_unread_answer` | 0: nothing is kept | `.keep_unread_answer`: an `int64_t`, [below](#keeping-an-answer-that-cannot-be-read). |
 | `identifier_check` | `KMIP_IDENTIFIER_CHECK_MATCH` | `.identifier_check`: whether a response must be about the object its request named. The other is `KMIP_IDENTIFIER_CHECK_OFF`. No profile sets it; [below](#a-response-about-another-object). |
@@ -225,7 +225,7 @@ opens.
 
 | Function | What it does |
 |---|---|
-| `kmip_client_set_settings` | What the structure says, over what the client had; a field that is 0 stays as it was. A `kmip_call` still comes first. For the requests that start after it, and the connections the client opens again ([connecting](connecting.md#changing-a-client-after-connecting) says who may call it, and what a pool does). |
+| `kmip_client_set_settings` | What the structure says, over what the client had; a field that is 0 stays as it was. A `kmip_call` still comes first. For the requests that start after it, and the connections the client opens again ([connecting](connecting.md#changing-a-connected-client) says who may call it, and what a pool does). |
 | `kmip_client_settings` | Fills the structure with what the client uses: what it was told, and its profile's where it was told nothing; 0 where neither says anything, which is the standard. |
 | `kmip_profile_settings` | Fills it with what a profile sets (below). |
 
@@ -276,11 +276,11 @@ if (kmip_profile_find("Cosmian KMS", "5.30.0", &profile, &error) == KMIP_STATUS_
 The entry, and every text in it, lives as long as the program too; a
 later release may add fields at the end of the structure.
 
-### What it tells
+### Tracing and diagnostics
 
 | Field | Default | In [configuration.md](../configuration.md#tracing-and-diagnostics) |
 |---|---|---|
-| `trace` | Null: nothing | `.trace`: a `kmip_trace_function` ([diagnostics](diagnostics.md#a-trace-of-every-exchange)). Also `kmip_client_set_trace`. |
+| `trace` | Null: nothing | `.trace`: a `kmip_trace_function` ([diagnostics](diagnostics.md#tracing-every-exchange)). Also `kmip_client_set_trace`. |
 | `trace_user` | Null | What that function is given as its first argument. It must stay valid as long as the client or the pool. |
 | `keep_unread_answer` | 0: nothing is kept | The start of an answer that cannot be read, kept in the error for `kmip_error_unread_answer` ([above](#keeping-an-answer-that-cannot-be-read)). Never in a trace. |
 
@@ -300,7 +300,7 @@ Given to `kmip_send_with` and the functions like it; null is the same as
 
 | Field | Default | Meaning |
 |---|---|---|
-| `asynchronous` | 0: nothing is said | The *Asynchronous Indicator*: a `KMIP_ASYNCHRONOUS_INDICATOR_*` ([batches](batches.md#a-server-that-answers-later)). |
+| `asynchronous` | 0: nothing is said | The *Asynchronous Indicator*: a `KMIP_ASYNCHRONOUS_INDICATOR_*` ([batches](batches.md#asynchronous-operations)). |
 | `extensions` | None | Fields of a vendor after those of the request ([vendors](vendors.md#sending)). |
 | `values_as_given` | `false` | Enumeration values sent as given, unchecked ([vendors](vendors.md#what-a-server-accepts-and-kmip-does-not-say)). |
 | `tag_names`, `enumeration_names`, `mask_names`, `extension_names`, `json_numbers`, `json_date_times`, `structure_types`, `xml_namespace`, `text_reading`, `unreadable_attributes`, `keep_unread_answer`, `identifier_check` | 0: what the connection says | The settings of `kmip_options` of the same names, with the same constants, for this request only: they come before the connection's and its profile's. |
@@ -364,9 +364,9 @@ its `size` set.
 
 | Structure | Fields | Guide |
 |---|---|---|
-| `kmip_transport` | `size`, `user`, `exchange`, `close` | [A transport of your own](connecting.md#a-transport-of-your-own) |
+| `kmip_transport` | `size`, `user`, `exchange`, `close` | [Custom transports](connecting.md#custom-transports) |
 | `kmip_handler` | `size`, `user`, `on_put`, `on_notify`, `on_query` | [The handler](server-requests.md#the-handler) |
-| `kmip_event` | `size`, `kind`, `text`, `message`, `elapsed_us`, `host`, `port`, `attempt`, `attempts`, `error`, `hint`: filled by the library, read by a trace function | [A trace of every exchange](diagnostics.md#a-trace-of-every-exchange) |
+| `kmip_event` | `size`, `kind`, `text`, `message`, `elapsed_us`, `host`, `port`, `attempt`, `attempts`, `error`, `hint`: filled by the library, read by a trace function | [Tracing every exchange](diagnostics.md#tracing-every-exchange) |
 
 ## What is not a setting
 

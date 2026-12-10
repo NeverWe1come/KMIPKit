@@ -5,7 +5,7 @@ change, and how the header was written to grow. The project's releases
 and the promises that hold for every language are in
 [governance](../evaluating/governance.md#releases-and-versions).
 
-## Where it stands
+## Current status
 
 | | Today |
 |---|---|
@@ -81,7 +81,7 @@ ABI number: within one ABI,
   (every structure a pointer is passed to; the values inside one,
   `kmip_bytes`, `kmip_id`, `kmip_data` and the lists, never change).
 
-## Written to grow without breaking
+## How the interface grows without breaking
 
 **Structures start with their size.** Every request, `kmip_options`,
 `kmip_listener_options`, `kmip_call`, `kmip_naming`, `kmip_settings`,
@@ -141,7 +141,7 @@ the number moves (it moves once per release). A program built from a
 clone is still best compiled against the headers of the same commit as
 the library it runs with.
 
-## Moving from one commit to the next
+## Upgrading from one commit to another
 
 There is no migration guide because there is nothing yet to migrate from.
 Once there are releases, the changelog says what each changed. Until then:
@@ -165,7 +165,7 @@ Once there are releases, the changelog says what each changed. Until then:
    another.
 
 A program that keeps the library behind a few functions of its own has one
-place to change ([leaving](../c-abi.md#leaving)).
+place to change ([leaving](../c-abi.md#switching-to-another-library)).
 
 ## KMIP versions
 
@@ -178,9 +178,9 @@ change names and numbers of what only 3.0 has.
 
 What is built and tested, and where, is in
 [platforms](../platforms.md); what a program needs is in
-[building](building.md#what-you-need).
+[building](building.md#requirements).
 
-## What does not exist
+## Known gaps
 
 Said here so that nobody looks for it:
 

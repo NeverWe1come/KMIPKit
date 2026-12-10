@@ -45,7 +45,7 @@ says what to do about each). 100 and 101 are the header's own.
 | 5 | `KMIP_STATUS_INVALID_REQUEST` | The request is not one KMIP allows in the connection's version, is too large, cannot be written in the connection's XML (a control character in a text), or uses what the declared product lacks. | No. |
 | 6 | `KMIP_STATUS_INVALID_RESPONSE` | What the server answered is not a valid KMIP response: not valid TTLV, not KMIP in the connection's JSON or XML (a name KMIP does not define, an answer in another KMIP version), or a field the version does not have; or it is about another object than the one the request named (`identifier_check`, [options](options.md#a-response-about-another-object)). | Yes: the server may have done it. |
 | 7 | `KMIP_STATUS_SERVER` | The server refused or failed. The error has its *Result Status*, *Result Reason* and *Result Message*. | Yes. |
-| 8 | `KMIP_STATUS_PENDING` | The server is doing it asynchronously. Not a failure ([batches](batches.md#a-server-that-answers-later)). | Yes. |
+| 8 | `KMIP_STATUS_PENDING` | The server is doing it asynchronously. Not a failure ([batches](batches.md#asynchronous-operations)). | Yes. |
 | 9 | `KMIP_STATUS_NOT_PERFORMED` | A request of a batch the server skipped because an earlier one failed. | Yes, and not done. |
 | 10 | `KMIP_STATUS_POOL_TIMEOUT` | Every connection of the pool was in use for as long as `pool_wait_ms` says. | No. |
 | 11 | `KMIP_STATUS_NO_COMMON_VERSION` | The server speaks none of the client's KMIP versions. | Only *Discover Versions*. |
@@ -195,7 +195,7 @@ no, and the server's *Result Reason*.
 
 ### Hints
 
-`kmip_error_hint` is advice for whoever writes or runs the program: a
+`kmip_error_hint` is advice for the person who writes or runs the program: a
 field of `kmip_options` or `kmip_call` to check, a function to call. It is
 not part of the message, so that the message stays what happened; print it
 next to it, as `report` above does. It is null when there is nothing to
@@ -253,7 +253,7 @@ kmip_error_free(error);
 ```
 
 The library never sends such a request again by itself, unless it is told
-to ([trying again](options.md#trying-again-kmip_retry)).
+to ([trying again](options.md#retries-kmip_retry)).
 
 ## What the server said
 
@@ -292,7 +292,7 @@ What to do depends on why it happened:
   ([what a server accepts and KMIP does not say](vendors.md#what-a-server-accepts-and-kmip-does-not-say)).
 
 `kmip_request_validate` makes the same check without sending anything
-([diagnostics](diagnostics.md#checking-and-seeing-a-request-before-sending-it)).
+([diagnostics](diagnostics.md#checking-and-previewing-a-request)).
 
 ## In a batch, in a completion function, in a handler
 

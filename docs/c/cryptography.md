@@ -182,7 +182,7 @@ kmip_response_free(&bytes);
 `kmip_rng_seed` gives the server's generator more to work with. KMIP 3.0
 adds key encapsulation: `kmip_encapsulate` and `kmip_decapsulate`.
 
-## Data in several requests
+## Data in several parts
 
 Data that does not fit in one message, or that arrives in parts, is sent
 in several requests that the server joins. The first says so; each answer
@@ -223,7 +223,7 @@ the same three fields. Not every server streams: a *Query* with
 library reads is a setting, 16 MiB by default
 ([options](options.md#what-is-accepted)).
 
-## In a batch: the output of one as the input of the next
+## Chaining operations in a batch
 
 In a batch, the data of a request can be what an earlier request of the
 same batch produced, without it coming back to the program in between: a

@@ -130,9 +130,9 @@ Guide: [cryptography on the server](cryptography.md).
 | *Interop* | `kmip_interop` | all |
 
 Guides: [what the server supports](connecting.md#what-the-server-supports),
-[a server that answers later](batches.md#a-server-that-answers-later).
+[asynchronous operations](batches.md#asynchronous-operations).
 `kmip_client_serve` sends *Set Endpoint Role* itself
-([answering the server](server-requests.md#on-the-clients-own-connection)).
+([answering the server](server-requests.md#answering-on-the-clients-connection)).
 
 ## What only a server sends
 
@@ -151,6 +151,6 @@ them to play the server's part.
 |---|---|
 | Several requests in one message | `kmip_batch_new` ([batches](batches.md)) |
 | A request with an *Asynchronous Indicator*, or with fields of a vendor | `kmip_send_with` and a `kmip_call` ([more than the fields of a request](messages.md#more-than-the-fields-of-a-request)) |
-| A check or a preview without sending | `kmip_request_validate`, `kmip_request_preview` ([diagnostics](diagnostics.md#checking-and-seeing-a-request-before-sending-it)) |
+| A check or a preview without sending | `kmip_request_validate`, `kmip_request_preview` ([diagnostics](diagnostics.md#checking-and-previewing-a-request)) |
 | The response as the server wrote it, unread | `kmip_send_raw`, or `kmip_async_send_raw` through an asynchronous pool ([diagnostics](diagnostics.md#the-payload-as-the-server-wrote-it)) |
 | An operation of a vendor, which has no structure in the header | Not possible through this header: `kmip_send` takes only the operations above. What a vendor adds *to* a standard operation is sent with `kmip_call.extensions` ([vendors](vendors.md)). |
