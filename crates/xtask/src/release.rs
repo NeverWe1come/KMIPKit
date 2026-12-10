@@ -8,6 +8,10 @@
 //! - `release notes <package> [--or-unreleased]`: the section of the
 //!   package's changelog for its version (with `--or-unreleased`, the
 //!   *Unreleased* one if there is none: for a run that publishes nothing).
+//! - `release head <package> --repo <owner/name> [--releasing <p,...>]`: what
+//!   the notes start with: how to install the package, and a table of the
+//!   other languages' releases (those of `--releasing`, made in the same
+//!   run, at their version; the others at their last tag).
 //! - `release branch <name>`: what a branch releases by its name under the
 //!   branch model (`docs/branching.md`; decisions 0026 and 0027), checked
 //!   against the versions of the tree: on `release/<package>-X.Y.Z` and
@@ -279,6 +283,188 @@ fn notes(root: &Path, package: &Package, or_unreleased: bool) -> Result<String, 
     ))
 }
 
+/// Where a package's version is published, and how to install it, for the
+/// head of release notes. `repo` is `owner/name` on GitHub.
+struct Install {
+    /// The language's name, as a reader looks for it.
+    language: &'static str,
+    /// The registry's page of the version, or none (C: the GitHub release).
+    registry: Option<(&'static str, String)>,
+    /// The guide that says how to install it, from the root.
+    guide: &'static str,
+}
+
+fn install(package: &str, version: &str, repo: &str) -> Install {
+    match package {
+        "rust" => Install {
+            language: "Rust",
+            registry: Some((
+                "crates.io",
+                format!("https://crates.io/crates/kmipkit/{version}"),
+            )),
+            guide: "docs/rust.md#installation",
+        },
+        "c" => Install {
+            language: "C",
+            registry: None,
+            guide: "docs/c/building.md#from-a-release-archive",
+        },
+        "java" => Install {
+            language: "Java",
+            registry: Some((
+                "Maven Central",
+                format!(
+                    "https://central.sonatype.com/artifact/io.github.kmipkit/kmipkit/{version}"
+                ),
+            )),
+            guide: "docs/java/install.md",
+        },
+        "python" => Install {
+            language: "Python",
+            registry: Some((
+                "PyPI",
+                format!("https://pypi.org/project/kmipkit/{version}/"),
+            )),
+            guide: "docs/python/install.md",
+        },
+        _ => Install {
+            language: "Go",
+            registry: Some((
+                "pkg.go.dev",
+                format!("https://pkg.go.dev/github.com/{repo}/bindings/go@v{version}"),
+            )),
+            guide: "docs/go/install.md",
+        },
+    }
+}
+
+/// The head of the notes of the release of `package` at `version`: how to
+/// install it, and where the other languages' releases are. `others` has
+/// each other package with the version of its release to link (the one
+/// made with this one, or the last), or none if it has none; `c` is the C
+/// library's release that Java and Go load (and the sdist of Python
+/// builds against), and `abi` its binary interface.
+fn head(
+    package: &str,
+    version: &str,
+    others: &[(&str, Option<String>)],
+    c: Option<&str>,
+    abi: &str,
+    repo: &str,
+) -> String {
+    let releases = format!("https://github.com/{repo}/releases");
+    let tag = PACKAGES
+        .iter()
+        .find(|p| p.name == package)
+        .expect("a package of PACKAGES")
+        .tag(version);
+    let blob = |path: &str| format!("https://github.com/{repo}/blob/{tag}/{path}");
+    let this = install(package, version, repo);
+    let c_archives = match c {
+        Some(c) => {
+            let link = |label: &str, platform: &str, ext: &str| {
+                format!("[{label}]({releases}/download/c-v{c}/kmipkit_c-{c}-{platform}.{ext})")
+            };
+            format!(
+                "the archive of your platform from the release [c-v{c}]({releases}/tag/c-v{c}): \
+                 {}, {}, {}, {}, {}",
+                link("Linux x86_64", "linux-x86_64", "tar.gz"),
+                link("Linux aarch64", "linux-aarch64", "tar.gz"),
+                link("macOS arm64", "macos-arm64", "tar.gz"),
+                link("macOS x86_64", "macos-x86_64", "tar.gz"),
+                link("Windows x86_64", "windows-x86_64", "zip"),
+            )
+        }
+        None => "a build of it from the source (docs/c/building.md)".to_string(),
+    };
+    let mut out = String::from("### Install\n\n");
+    match package {
+        "rust" => out.push_str(&format!(
+            "```bash\ncargo add kmipkit@{version}\n```\n\nNeeds Rust 1.94 or later and OpenSSL 3 \
+             with its headers.\n"
+        )),
+        "c" => out.push_str(&format!(
+            "Download the archive of your platform below, `kmipkit_c-{version}-<platform>.tar.gz` \
+             (`linux-x86_64`, `linux-aarch64`, `macos-arm64`, `macos-x86_64`) or \
+             `kmipkit_c-{version}-windows-x86_64.zip`, and unpack it anywhere: it holds the \
+             headers, the shared and static library and a pkg-config file. ABI {abi}.\n"
+        )),
+        "java" => out.push_str(&format!(
+            "```xml\n<dependency>\n  <groupId>io.github.kmipkit</groupId>\n  \
+             <artifactId>kmipkit</artifactId>\n  <version>{version}</version>\n</dependency>\n```\n\n\
+             The jar holds no native library: it also needs `kmipkit_c` of ABI {abi}, \
+             {c_archives}.\n"
+        )),
+        "python" => out.push_str(&format!(
+            "```bash\npip install kmipkit=={version}\n```\n\nThe wheels (Linux, macOS, Windows) \
+             carry the C library: nothing else to install.\n"
+        )),
+        _ => out.push_str(&format!(
+            "```bash\ngo get github.com/{repo}/bindings/go@v{version}\n```\n\n`go get` fetches \
+             the Go code only: it also needs `kmipkit_c` of ABI {abi}, {c_archives}, found \
+             through pkg-config.\n"
+        )),
+    }
+    out.push_str(&format!(
+        "\nThe whole of it: [{}]({}).\n\n### The other languages\n\n\
+         | Language | Release | Registry |\n|---|---|---|\n",
+        this.guide.split('#').next().unwrap_or(this.guide),
+        blob(this.guide)
+    ));
+    for (name, released) in others {
+        let package = PACKAGES
+            .iter()
+            .find(|p| p.name == *name)
+            .expect("a package of PACKAGES");
+        let row = match released {
+            Some(version) => {
+                let other = install(name, version, repo);
+                let tag = package.tag(version);
+                let registry = other.registry.map_or_else(
+                    || "none: the GitHub release".to_string(),
+                    |(registry, url)| format!("[{registry}]({url})"),
+                );
+                format!(
+                    "| {} | [{tag}]({releases}/tag/{tag}) | {registry} |",
+                    other.language
+                )
+            }
+            None => format!(
+                "| {} | not released yet | |",
+                install(name, "", repo).language
+            ),
+        };
+        out.push_str(&row);
+        out.push('\n');
+    }
+    out.push_str("\n---\n\n");
+    out
+}
+
+/// The versions of a package that are tagged, highest last.
+fn tagged(root: &Path, package: &Package) -> Result<Vec<String>, String> {
+    let output = std::process::Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(["tag", "--list", &format!("{}*", package.tag_prefix)])
+        .output()
+        .map_err(|e| format!("git tag: {e}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "git tag: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+    let mut found: Vec<String> = String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter_map(|line| line.strip_prefix(package.tag_prefix))
+        .filter(|version| is_version(version))
+        .map(String::from)
+        .collect();
+    found.sort_by_key(|version| numbers(version));
+    Ok(found)
+}
+
 /// What is wrong with the versions and changelogs, one line each.
 pub fn problems(root: &Path) -> Vec<String> {
     let mut found = Vec::new();
@@ -333,8 +519,8 @@ pub fn problems(root: &Path) -> Vec<String> {
 
 /// `cargo xtask release ...`.
 pub fn run(root: &Path, args: &[String]) -> Result<(), String> {
-    let usage =
-        "usage: cargo xtask release versions | notes <package> [--or-unreleased] | branch <name>";
+    let usage = "usage: cargo xtask release versions | notes <package> [--or-unreleased] | head <package> \
+         --repo <owner/name> [--releasing <package,...>] | branch <name>";
     match args.first().map(String::as_str) {
         Some("versions") => {
             let found = problems(root);
@@ -355,6 +541,64 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), String> {
                 .ok_or_else(|| format!("no package `{name}`; {usage}"))?;
             let or_unreleased = args.get(2).map(String::as_str) == Some("--or-unreleased");
             print!("{}", notes(root, package, or_unreleased)?);
+            Ok(())
+        }
+        Some("head") => {
+            let name = args.get(1).ok_or(usage)?;
+            let package = PACKAGES
+                .iter()
+                .find(|package| package.name == name)
+                .ok_or_else(|| format!("no package `{name}`; {usage}"))?;
+            let mut repo = None;
+            let mut releasing: Vec<String> = Vec::new();
+            let mut rest = args[2..].iter();
+            while let Some(arg) = rest.next() {
+                match arg.as_str() {
+                    "--repo" => repo = rest.next().cloned(),
+                    "--releasing" => {
+                        releasing = rest
+                            .next()
+                            .map(|list| {
+                                list.split(',')
+                                    .filter(|s| !s.is_empty())
+                                    .map(String::from)
+                                    .collect()
+                            })
+                            .unwrap_or_default();
+                    }
+                    other => return Err(format!("unknown argument `{other}`; {usage}")),
+                }
+            }
+            let repo = repo.ok_or_else(|| format!("--repo owner/name is needed; {usage}"))?;
+            let abi = read(root, "crates/kmipkit-ffi/abi.txt")?
+                .lines()
+                .find_map(|line| line.strip_prefix("abi ").map(|n| n.trim().to_string()))
+                .ok_or("crates/kmipkit-ffi/abi.txt: no line `abi N`")?;
+            // The release of each package to link: the one made with this
+            // one, or the last one tagged.
+            let mut others = Vec::new();
+            let mut c = None;
+            for other in &PACKAGES {
+                let current = other.version(root)?;
+                let tags = tagged(root, other)?;
+                let made = releasing.iter().any(|r| r == other.name) || tags.contains(&current);
+                if other.name == "c" && made {
+                    c = Some(current.clone());
+                }
+                if other.name != package.name {
+                    let linked = if made {
+                        Some(current)
+                    } else {
+                        tags.last().cloned()
+                    };
+                    others.push((other.name, linked));
+                }
+            }
+            let version = package.version(root)?;
+            print!(
+                "{}",
+                head(package.name, &version, &others, c.as_deref(), &abi, &repo)
+            );
             Ok(())
         }
         Some("branch") => {
@@ -404,6 +648,44 @@ mod tests {
             notes(&root(), package, true).unwrap();
         }
         assert_eq!(PACKAGES[4].tag("1.2.3"), "bindings/go/v1.2.3");
+    }
+
+    #[test]
+    fn the_head_of_notes_says_how_to_install_and_links_the_others() {
+        let others = [
+            ("rust", Some("0.2.0".to_string())),
+            ("c", Some("0.1.1".to_string())),
+            ("java", Some("0.1.0".to_string())),
+            ("python", None),
+        ];
+        let go = head("go", "0.1.2", &others, Some("0.1.1"), "1", "o/r");
+        assert!(go.starts_with("### Install\n"));
+        assert!(go.contains("go get github.com/o/r/bindings/go@v0.1.2"));
+        assert!(go.contains("[c-v0.1.1](https://github.com/o/r/releases/tag/c-v0.1.1)"));
+        assert!(go.contains(
+            "[Windows x86_64](https://github.com/o/r/releases/download/c-v0.1.1/\
+             kmipkit_c-0.1.1-windows-x86_64.zip)"
+        ));
+        assert!(go.contains("https://github.com/o/r/blob/bindings/go/v0.1.2/docs/go/install.md"));
+        assert!(go.contains(
+            "| Rust | [rust-v0.2.0](https://github.com/o/r/releases/tag/rust-v0.2.0) | \
+             [crates.io](https://crates.io/crates/kmipkit/0.2.0) |"
+        ));
+        assert!(
+            go.contains("| C | [c-v0.1.1](https://github.com/o/r/releases/tag/c-v0.1.1) | none")
+        );
+        assert!(go.contains("| Python | not released yet | |"));
+        assert!(go.ends_with("\n---\n\n"));
+        let java = head("java", "0.1.0", &others, None, "1", "o/r");
+        assert!(java.contains("<version>0.1.0</version>"));
+        assert!(java.contains("a build of it from the source"));
+        let python = head("python", "0.1.0", &others, None, "1", "o/r");
+        assert!(python.contains("pip install kmipkit==0.1.0"));
+        let c = head("c", "0.1.1", &others, Some("0.1.1"), "1", "o/r");
+        assert!(c.contains("kmipkit_c-0.1.1-windows-x86_64.zip"));
+        assert!(c.contains("ABI 1"));
+        let rust = head("rust", "0.2.0", &others, None, "1", "o/r");
+        assert!(rust.contains("cargo add kmipkit@0.2.0"));
     }
 
     /// A tree with the crate's manifest and changelog, as `check_branch`

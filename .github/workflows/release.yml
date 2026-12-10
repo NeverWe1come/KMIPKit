@@ -278,7 +278,8 @@ jobs:
           fi
           git show "$last:crates/kmipkit-ffi/abi.txt" > "$RUNNER_TEMP/abi-$last.txt"
           cargo xtask ffi --since "$RUNNER_TEMP/abi-$last.txt"
-      # The notes of each release: the section of its changelog, and what it
+      # The notes of each release: how to install it and where the other
+      # languages' releases are, the section of its changelog, and what it
       # needs of the others.
       - name: Release notes
         if: steps.plan.outputs.build != '[]'
@@ -296,12 +297,17 @@ jobs:
           else
             c_release="not released yet: build it from this commit (docs/c/building.md)"
           fi
+          # The packages released in this run, as `rust,c,...`.
+          releasing="$(printf '%s' "$RELEASE" | tr -d '[]" ')"
           for package in rust c java python go; do
             printf '%s' "$BUILD" | grep -q "\"$package\"" || continue
+            # First how to install it and where the other languages are,
+            # then its changelog section.
+            cargo xtask release head "$package" --repo "$GITHUB_REPOSITORY" --releasing "$releasing" > "notes/$package.md"
             if printf '%s' "$RELEASE" | grep -q "\"$package\""; then
-              cargo xtask release notes "$package" > "notes/$package.md"
+              cargo xtask release notes "$package" >> "notes/$package.md"
             else
-              cargo xtask release notes "$package" --or-unreleased > "notes/$package.md"
+              cargo xtask release notes "$package" --or-unreleased >> "notes/$package.md"
             fi
             {
               echo

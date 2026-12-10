@@ -132,9 +132,13 @@ alone reaches their users through the C release.
 
 ## What a release contains
 
-Every release has the section of its changelog as notes, `SHA256SUMS`
-over its files, and a [build provenance
-attestation](#checking-a-download) of each file. Built by the release
+Every release has notes, `SHA256SUMS` over its files, and a [build provenance
+attestation](#checking-a-download) of each file. The notes start with
+how to install that release (the registry's command, and for Java and Go
+a link to each archive of the C library they load) and a table of the
+other languages' releases, the ones made with it or else the last of
+each (`cargo xtask release head`); then comes the section of its
+changelog. Built by the release
 workflow from the tagged commit, after the tests of that commit passed,
 with build tools of fixed versions, not the newest of the day: the Rust
 toolchain named by `RUST_TOOLCHAIN` in `release.yml` (in the Linux
@@ -149,7 +153,7 @@ SHA-256.
 | `c` | One archive per platform, `kmipkit_c-X.Y.Z-<platform>.tar.gz` (`.zip` on Windows): `include/` (the three headers), the shared and the static library, `lib/pkgconfig/kmipkit.pc` (it finds the rest from where it is: unpack anywhere), `LICENSE`, `CHANGELOG.md`, a `README.txt`. Two SBOMs: `kmipkit_c-X.Y.Z-system-openssl.cdx.json` (Linux) and `-vendored-openssl.cdx.json` (macOS, Windows). |
 | `java` | `kmipkit-X.Y.Z.jar`, `-sources.jar`, `-javadoc.jar` and the pom: the files published to [Maven Central](#maven-central), there with a GPG signature each. No native library inside: it needs the C library. |
 | `python` | The sdist (no native library) and a wheel per platform carrying `kmipkit_c` in `kmipkit/_lib/`, the files published to [PyPI](#pypi); the SBOM of that library. |
-| `go` | The tag and the notes: which C release, and which ABI, it needs. Go fetches the module by its tag ([Go](#go)). |
+| `go` | The tag and the notes: `go get` and the C release, and ABI, it needs, with a link to each archive. Go fetches the module by its tag ([Go](#go)). |
 
 The platforms of the C library and of the wheels:
 
