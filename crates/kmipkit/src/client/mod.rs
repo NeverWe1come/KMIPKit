@@ -641,7 +641,7 @@ fn generic_form_hint(sent: &Sent) -> String {
     };
     format!(
         "the server refused the request as it was written in {encoding}. Servers differ in \
-         the forms of {encoding} they read where KMIP allows two (docs/profiles.md), and this \
+         the forms of {encoding} they read where KMIP allows two, and this \
          connection has no profile: {DETECT_SENTENCE}"
     )
 }

@@ -466,6 +466,10 @@ fn detect_of_an_unknown_server_gives_what_it_said() {
     let detected = client.detect_profile().unwrap();
     assert_eq!(detected.vendor_identification, None);
     assert_eq!(detected.product, None);
+    assert_eq!(
+        detected.to_string(),
+        "the server does not say which product it is"
+    );
 }
 
 #[test]

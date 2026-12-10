@@ -51,6 +51,13 @@ impl fmt::Display for Detected {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let version = self.server_version.as_deref().unwrap_or("(no version)");
         let Some(product) = self.product else {
+            if self.vendor_identification.is_none()
+                && self.server_name.is_none()
+                && self.product_name.is_none()
+                && self.server_version.is_none()
+            {
+                return f.write_str("the server does not say which product it is");
+            }
             return write!(
                 f,
                 "no profile identifies the server: Vendor Identification {:?}, Server Name {:?}, \
