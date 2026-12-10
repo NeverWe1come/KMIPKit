@@ -28,15 +28,25 @@ use kmipkit::transport::tls::{TlsConfig, TlsTransport};
 use kmipkit::{Client, Version};
 use kmipkit_probe::{Exit, Options, Outcome, Probe, Progress, Remains};
 
+/// Where the server listens. Not `localhost`: Windows tries `::1` first,
+/// where nothing listens, and takes two seconds to say so at each of the
+/// many connections of a run.
+const HOST: &str = "127.0.0.1";
+
+/// The TLS of a client of the server: its certificate is of `localhost`.
+fn tls(certificates: &Certificates) -> TlsConfig {
+    certificates.config().server_name("localhost")
+}
+
 /// The server, and the options that reach it.
 fn started(deviations: &[Deviation]) -> (Deviant, Options, Certificates) {
     let certificates = Certificates::new();
     let server = Deviant::start(&certificates, deviations);
     server.state().identity("cosmian", "Cosmian KMS", "5.30.0");
-    let mut options = Options::new("localhost");
+    let mut options = Options::new(HOST);
     options.tls_port = server.tls_port;
     options.https_port = server.https_port;
-    options.tls = certificates.config();
+    options.tls = tls(&certificates);
     options.run_id = Some("ab12cd34".into());
     options.date = Some("2026-12-10".into());
     (server, options, certificates)
@@ -45,7 +55,7 @@ fn started(deviations: &[Deviation]) -> (Deviant, Options, Certificates) {
 /// Objects that are not the probe's: a key, and one with the name of
 /// another run of the probe.
 fn owned_by_others(server: &Deviant, config: TlsConfig) {
-    let transport = TlsTransport::connect("localhost", server.tls_port, &config).unwrap();
+    let transport = TlsTransport::connect(HOST, server.tls_port, &config).unwrap();
     let mut client = Client::over(transport, Version::V2_1);
     for name in ["backups", "kmipkit-probe-ffffffff-1"] {
         client.create_aes_key(256).name(name).send().unwrap();
@@ -86,7 +96,7 @@ const READING: [Operation; 5] = [
 #[test]
 fn the_profile_of_cosmian_kms() {
     let (server, options, certificates) = started(Deviation::COSMIAN);
-    owned_by_others(&server, certificates.config());
+    owned_by_others(&server, tls(&certificates));
     let before = server.state().live();
 
     let probe = kmipkit_probe::run(&options);
@@ -125,7 +135,7 @@ fn the_profile_of_cosmian_kms() {
 #[test]
 fn a_server_that_follows_the_standard() {
     let (server, options, certificates) = started(&[Deviation::ReadableAttributes]);
-    owned_by_others(&server, certificates.config());
+    owned_by_others(&server, tls(&certificates));
     let before = server.state().live();
     let probe = kmipkit_probe::run(&options);
     assert_eq!(needs(&probe), [], "{}", probe.report);
@@ -220,7 +230,7 @@ fn no_value_works() {
 #[test]
 fn read_only_changes_nothing() {
     let (server, mut options, certificates) = started(Deviation::COSMIAN);
-    owned_by_others(&server, certificates.config());
+    owned_by_others(&server, tls(&certificates));
     let (before, asked) = (server.state().live(), server.operations().len());
     options.read_only = true;
     options.vendor = Some("cosmian".into());
@@ -246,7 +256,7 @@ fn read_only_changes_nothing() {
 #[test]
 fn an_object_whose_create_was_not_answered() {
     let (server, options, certificates) = started(Deviation::COSMIAN);
-    owned_by_others(&server, certificates.config());
+    owned_by_others(&server, tls(&certificates));
     let before = server.state().live();
     server.lose(Operation::Create, Fault::Drop);
     let probe = kmipkit_probe::run(&options);
@@ -295,7 +305,7 @@ fn ends_early(end: impl Fn() + Send + Sync + 'static, options: &mut Options) {
 #[test]
 fn a_run_that_is_stopped() {
     let (server, mut options, certificates) = started(Deviation::COSMIAN);
-    owned_by_others(&server, certificates.config());
+    owned_by_others(&server, tls(&certificates));
     let before = server.state().live();
     let stop = Arc::new(AtomicBool::new(false));
     options.stop = Some(Arc::clone(&stop));
@@ -313,7 +323,7 @@ fn a_run_that_is_stopped() {
 #[test]
 fn a_run_that_panics() {
     let (server, mut options, certificates) = started(Deviation::COSMIAN);
-    owned_by_others(&server, certificates.config());
+    owned_by_others(&server, tls(&certificates));
     let before = server.state().live();
     ends_early(|| panic!("on purpose"), &mut options);
     let probe = kmipkit_probe::run(&options);
@@ -350,7 +360,7 @@ fn command(server: &Deviant, certificates: &Certificates, directory: &Path) -> C
     };
     let mut command = Command::new(env!("CARGO_BIN_EXE_kmipkit-probe"));
     command
-        .args(["--host", "localhost"])
+        .args(["--host", HOST, "--server-name", "localhost"])
         .args(["--tls-port", &server.tls_port.to_string()])
         .args(["--https-port", &server.https_port.to_string()])
         .arg("--ca")
@@ -385,7 +395,7 @@ fn until_lost(server: &Deviant, child: &mut Child) {
 fn a_run_that_is_killed_and_cleaned_up() {
     for waits_for in [Operation::Create, Operation::Get] {
         let (server, _, certificates) = started(Deviation::COSMIAN);
-        owned_by_others(&server, certificates.config());
+        owned_by_others(&server, tls(&certificates));
         let before = server.state().live();
         let directory = Directory::new(&format!("killed-{waits_for:?}"));
         server.lose(waits_for, Fault::Hold);
@@ -418,7 +428,7 @@ fn a_run_that_is_killed_and_cleaned_up() {
 #[test]
 fn a_run_that_is_told_to_end() {
     let (server, _, certificates) = started(Deviation::COSMIAN);
-    owned_by_others(&server, certificates.config());
+    owned_by_others(&server, tls(&certificates));
     let before = server.state().live();
     let directory = Directory::new("terminated");
     // It waits for an answer that does not come, at most a second.
