@@ -438,7 +438,7 @@ has:
 
 ```text
 error: kmipkit: SERVER: the server answered Operation Failed (Invalid Message): ...
-hint: if this connection uses JSON or XML, the server may not read masks written with the names of their bits: `Options.MaskNames` or `CallOptions.MaskNames` set to `MaskNamesNumber` writes their numbers instead, which is KMIP too. If the server is a product this library has a profile for, its profile (`Options.Profile`) sets everything it needs: `FindProfile("Cosmian KMS", "5.30.0")`. `Client.DetectProfile` asks the server which product it is and names the profile there is for it, built in or loaded; if there is none, a profile can be written for it and loaded (docs/profiles.md).
+hint: if this connection uses JSON or XML, the server may not read masks written with the names of their bits: `Options.MaskNames` or `CallOptions.MaskNames` set to `MaskNamesNumber` writes their numbers instead, which is KMIP too. If the server is a product this library has a profile for, its profile (`Options.Profile`) sets everything it needs: `FindProfile("Cosmian KMS", "5.30.0")`. `Client.DetectProfile` asks the server which product it is and names the profile there is for it, built in or loaded; if there is none, the command `kmipkit-probe` measures what the server needs and writes its profile, to be loaded (docs/probe.md).
 ```
 
 The server's profile (`Options.Profile`) sets everything a known product
@@ -456,7 +456,7 @@ profile, when nothing more precise is known, has a hint that says so:
 
 ```text
 error: kmipkit: SERVER: the server answered Operation Failed (Invalid Message): ...
-hint: the server refused the request as it was written in JSON. Servers differ in the forms of JSON they read where KMIP allows two, and this connection has no profile: `Client.DetectProfile` asks the server which product it is and names the profile there is for it, built in or loaded; if there is none, a profile can be written for it and loaded (docs/profiles.md).
+hint: the server refused the request as it was written in JSON. Servers differ in the forms of JSON they read where KMIP allows two, and this connection has no profile: `Client.DetectProfile` asks the server which product it is and names the profile there is for it, built in or loaded; if there is none, the command `kmipkit-probe` measures what the server needs and writes its profile, to be loaded (docs/probe.md).
 ```
 A version the profile was not prepared for is refused when the profile is
 asked for, with the versions it knows:
@@ -501,7 +501,7 @@ A JSON answer with a tag KMIP does not have reads:
 <!-- go-error: not-kmip -->
 ```text
 error: kmipkit: INVALID_RESPONSE: the response is not valid KMIP JSON: ResponseMessage: unknown tag "NoSuchTag"; tags this library does not know must be written in hexadecimal
-hint: the server sent something that is not KMIP in this encoding, and it may have done what was asked; the error says where in the answer, and what was found. A server may write names KMIP does not define: if it is a product this library has a profile for, its profile (`Options.Profile`) reads its names and sets the rest it needs: `FindProfile("Cosmian KMS", "5.30.0")`. It may also answer in a KMIP version other than the one asked (`Options.Versions`), or not offer this encoding (`Options.Encoding`). To see what it answers, `Options.KeepUnreadAnswer` or `CallOptions.KeepUnreadAnswer` keeps the start of the answer in the error (`Error.UnreadAnswer`): only while diagnosing, since it can hold secrets. Or `Client.SendRaw` on a connection in TTLV, which has no names, gives the payload unread; in JSON or XML it cannot read this answer either. `Client.DetectProfile` asks the server which product it is and names the profile there is for it, built in or loaded; if there is none, a profile can be written for it and loaded (docs/profiles.md).
+hint: the server sent something that is not KMIP in this encoding, and it may have done what was asked; the error says where in the answer, and what was found. A server may write names KMIP does not define: if it is a product this library has a profile for, its profile (`Options.Profile`) reads its names and sets the rest it needs: `FindProfile("Cosmian KMS", "5.30.0")`. It may also answer in a KMIP version other than the one asked (`Options.Versions`), or not offer this encoding (`Options.Encoding`). To see what it answers, `Options.KeepUnreadAnswer` or `CallOptions.KeepUnreadAnswer` keeps the start of the answer in the error (`Error.UnreadAnswer`): only while diagnosing, since it can hold secrets. Or `Client.SendRaw` on a connection in TTLV, which has no names, gives the payload unread; in JSON or XML it cannot read this answer either. `Client.DetectProfile` asks the server which product it is and names the profile there is for it, built in or loaded; if there is none, the command `kmipkit-probe` measures what the server needs and writes its profile, to be loaded (docs/probe.md).
 ```
 
 If it is the server that does not follow KMIP, tell its vendor; if it is

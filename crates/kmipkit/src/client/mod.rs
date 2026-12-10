@@ -628,8 +628,9 @@ fn latest_profiles() -> String {
 /// The sentence of a hint that says how to find which profile a server
 /// needs, when the connection has none.
 const DETECT_SENTENCE: &str = "`client.detect_profile()` asks the server which product it is \
-     and names the profile there is for it, built in or loaded; if there is none, a profile \
-     can be written for it and loaded (docs/profiles.md).";
+     and names the profile there is for it, built in or loaded; if there is none, \
+     the command `kmipkit-probe` measures what the server needs and writes its profile, to be \
+     loaded (docs/probe.md).";
 
 /// The hint of a request the server refused as it was written in JSON or
 /// XML, on a connection without a profile, when nothing more precise is

@@ -762,6 +762,8 @@ mod tests {
                 continue;
             };
             let hint = hint.to_string_lossy().into_owned();
+            // The command has the same name in every language.
+            let names = hint.replace("`kmipkit-probe`", "");
             for rust in [
                 "::",
                 "`client.",
@@ -770,7 +772,7 @@ mod tests {
                 "ListenerConfig",
                 "kmipkit",
             ] {
-                assert!(!hint.contains(rust), "{rust} in: {hint}");
+                assert!(!names.contains(rust), "{rust} in: {hint}");
             }
             hints.insert(hint);
         }
