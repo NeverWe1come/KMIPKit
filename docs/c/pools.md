@@ -221,6 +221,7 @@ The rules a completion function lives by:
 | `kmip_async_send_raw` | `kmip_send_raw` through the pool: the completion's `response` is the payload as the server sent it, a `const kmip_item *` lent for the call ([diagnostics](diagnostics.md#the-payload-as-the-server-wrote-it)). |
 | `kmip_async_request_validate`, `kmip_async_request_preview` | Check and describe a request as the pool would send it, in the version of KMIP the pool speaks ([diagnostics](diagnostics.md#checking-and-previewing-a-request)). They need no connection: they neither open one nor wait for one, send nothing, and may be called from any thread, a completion function included. |
 | `kmip_async_batch_new`, `kmip_async_batch_send` | A batch through the pool ([batches](batches.md#without-waiting)). |
+| `kmip_async_retire` | `kmip_retire` through the pool: its requests are sent one after the other on one of its connections, and the completion receives the `kmip_destroy_response` ([retiring an object](shortcuts.md#retiring-an-object-kmip_retire)). |
 
 The pool can be used by every thread at once. More requests than
 connections is fine: the ones that do not have a connection yet wait for

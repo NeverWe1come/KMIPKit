@@ -23,7 +23,11 @@ layer of cgo over it. So:
 - **The library has its own threads** only in an `AsyncPool` (one tokio
   runtime per pool). A `Client`, a `Pool` and a `Listener` start none.
 - **A crash in C ends the process.** A panic of the Rust library is caught
-  at the C boundary and becomes a `StatusInternal` error; a fault that is
+  at the C boundary: a function that returns a status gives a
+  `StatusInternal` error, one that returns a value gives an empty one (nil,
+  0, `false`), and one that returns nothing just returns
+  ([the C table](../c/safety.md#what-a-program-can-make-the-library-do)).
+  A fault that is
   not a panic (a segmentation fault in C, in OpenSSL) is a signal Go
   cannot recover from: the runtime prints the signal and a trace of the
   goroutines, and the program exits. `recover` does not catch it. None has
@@ -56,7 +60,7 @@ Each is closed with `defer x.Close()` where it is made. `Close` returns an
 `error` to satisfy `io.Closer`; it is always `nil`. Closing twice does
 nothing; using an object after `Close` fails with `StatusInvalidArgument`
 (`the client is closed`, `the pool is closed`, `the asynchronous pool is
-closed`...), but `Accept` on a closed listener, which fails with
+closed`...), except `Accept` on a closed listener, which fails with
 `StatusListenerClosed`, the end of accepting.
 
 **A value that is never closed** is closed when the garbage collector
@@ -102,6 +106,10 @@ and is bounded and parsed into errors:
   `Options.MaxDepth` change both).
 - A response that is not valid KMIP is an error of the kind
   `StatusInvalidResponse`, never skipped over in silence.
+- A server that answers a few bytes at a time keeps each read within
+  `Options.Timeout` and can stretch a call for as long as it likes;
+  `Options.ExchangeTimeout` bounds the whole exchange
+  ([timeouts](settings.md#which-timeout-applies-where)).
 - The server's certificate is verified, and its name, unless the program
   turns that off.
 

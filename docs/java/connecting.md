@@ -450,7 +450,8 @@ ClientOptions starting = new ClientOptions().host("kms.example.com")
 ```
 
 A thread waiting in a request is waiting in native code:
-`Thread.interrupt()` does not wake it. The timeout is what bounds the wait
+`Thread.interrupt()` does not wake it. The timeouts are what bound the
+wait: `exchangeTimeout` a whole exchange, `timeout` each read and write
 ([threads](concurrency.md#a-request-cannot-be-interrupted)).
 
 ## Closing
@@ -482,12 +483,13 @@ filled with zeros as soon as `exchange` returns or throws, since it holds
 the whole message, key material included: copy what must outlive the
 call ([secrets](safety.md#secrets)). A client made this way was given its connection and
 cannot open another: it does not reconnect and repeats nothing. Once an
-exchange fails (the transport throws, or answers something that is not
-KMIP), the transport is closed at once (`Transport.close()`), and every
+exchange fails (the transport throws, or answers null), the transport is
+closed at once (`Transport.close()`), and every
 later call of the client fails with the kind `CONNECTION` without sending
-anything: make a new client over a new transport then. Otherwise the
-client closes the transport when it is closed; either way `close()` is
-called once.
+anything: make a new client over a new transport then. An answer that
+comes back keeps the transport, even one that cannot be read (the call
+fails with `INVALID_RESPONSE`). Otherwise the client closes the transport
+when it is closed; either way `close()` is called once.
 
 The method runs on the thread that called the client, inside the call:
 [what such a function may do](safety.md#functions-the-library-calls).

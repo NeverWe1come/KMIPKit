@@ -64,6 +64,7 @@ throw: its error is what `results.get(receipt)` throws for that request.
 | returns the response | The server performed it. |
 | throws a `KmipException` of the kind `SERVER` | The server refused or failed this request. |
 | throws one of the kind `NOT_PERFORMED` | The server never got to it: an earlier request failed and the batch stopped there. |
+| throws one of the kind `INVALID_RESPONSE` | The answer to it is not valid, or is about another object than the request named (for a request by the placeholder, about an object no earlier request of the batch was answered with; [decision 0029](../decisions/0029-a-response-names-the-object-of-its-request.md)). `batch.identifierCheck(IdentifierCheck.OFF)` does not compare. |
 | throws one of the kind `PENDING` | The server will perform it later ([below](#asynchronous-operations)). |
 
 `results.succeeded(receipt)` says which without throwing. What the server
@@ -139,9 +140,8 @@ static BatchResults createTwoWithNumbers(Client client, CreateRequest first, Cre
 ```
 
 Each setter adds to what was said before, and what a batch was told stays
-when it is filled and sent again. Over TTLV only `textReading`,
-`unreadableAttributes`, `keepUnreadAnswer` and `identifierCheck` change
-anything.
+when it is filled and sent again. Over TTLV only `unreadableAttributes`,
+`keepUnreadAnswer` and `identifierCheck` change anything.
 
 ## Asynchronous operations
 

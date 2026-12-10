@@ -337,7 +337,8 @@ func newKey(ctx context.Context, options *kmipkit.Options) (kmipkit.ID, error) {
   It is Go memory: it stays valid after the client is closed.
 - **The context** comes first, as everywhere in Go. On a `Client` it is
   looked at before the request is sent; a request on the wire is bounded by
-  `Options.Timeout`, not by the context. The `AsyncPool` stops waiting when
+  `Options.Timeout` (each read and write) and `Options.ExchangeTimeout` (a
+  whole exchange), not by the context. The `AsyncPool` stops waiting when
   the context ends ([what a context does](go/concurrency.md#what-a-context-does)).
 - **An error** is a `*kmipkit.Error`. `errors.Is(err, kmipkit.StatusServer)`
   asks for a kind; `errors.As` gives the kind, the server's reason and a

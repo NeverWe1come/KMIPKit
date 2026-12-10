@@ -177,7 +177,7 @@ a prebuilt library has to take it from somewhere:
 | | OpenSSL | Why | What it costs |
 |---|---|---|---|
 | Linux archives | The system's, `libssl.so.3`, linked dynamically | What every library of a Linux system does: the distribution's security updates apply at once, and its FIPS provider and configuration are used. | The system must have OpenSSL 3 (all those in the table above do). |
-| macOS and Windows archives | Built into the library (feature `vendored-openssl`, the OpenSSL that `Cargo.lock` pins in `openssl-src`) | Neither system has an OpenSSL a library can link: macOS has none, Windows has none. A library that depends on Homebrew's or on an installer's would not load elsewhere. | A vulnerability of OpenSSL is fixed only by a new release of `kmipkit_c` (a PATCH, built with the fixed `openssl-src`). No FIPS provider. |
+| macOS and Windows archives | Built into the library (feature `vendored-openssl`, the OpenSSL that `Cargo.lock` pins in `openssl-src`) | Neither system has an OpenSSL a library can link. A library that depends on Homebrew's or on an installer's would not load elsewhere. | A vulnerability of OpenSSL is fixed only by a new release of `kmipkit_c` (a PATCH, built with the fixed `openssl-src`). No FIPS provider. |
 | Python wheels, every platform | Built in | What Python's packaging expects of a wheel (the `manylinux` rules do not allow linking `libssl`), and what other wheels that use OpenSSL do. | The same as above, for the Python package too. |
 
 A library built from source (`make install`, `cargo build`) links the
@@ -389,12 +389,13 @@ any protection.
 
 ### What is set up
 
-As last checked, on 2026-12-09:
+As last checked, on 2026-12-09 (the three environments again on
+2026-12-10, with `gh api repos/NeverWe1come/KMIPKit/environments`):
 
 | Registry | Done | Still to do |
 |---|---|---|
 | crates.io | The environment `crates-io` (approval; `main`, `release/*`, `hotfix/*`) and its secret `CARGO_REGISTRY_TOKEN`. | After the first release: trusted publishing, and the token deleted ([crates.io](#cratesio)). |
-| PyPI | The pending publisher (project `kmipkit`, `NeverWe1come/KMIPKit`, `release.yml`, environment `pypi`). | The environment `pypi` with its protection, if it is not made yet. |
+| PyPI | The pending publisher (project `kmipkit`, `NeverWe1come/KMIPKit`, `release.yml`, environment `pypi`); the environment `pypi` (approval; `main`, `release/*`, `hotfix/*`). | Nothing before the first release. |
 | Maven Central | The environment `maven-central` and its four secrets; the [release key](#a-signature-from-maven-central). | The namespace `io.github.kmipkit`, being verified through the GitHub organisation `KMIPKit`. The key on keyserver.ubuntu.com, where it was not found yet. |
 | Go | Nothing is needed. | |
 
@@ -450,8 +451,7 @@ by PyPI's trusted publishing, and with an attestation of each file
 (PEP 740). The summary lists the files PyPI has for the version, with their
 SHA-256.
 
-Before the first release (done but for the environment: [what is set
-up](#what-is-set-up)):
+Before the first release (both done: [what is set up](#what-is-set-up)):
 
 1. On [pypi.org](https://pypi.org), the maintainer's account (PyPI asks for
    two-factor authentication), *Your account > Publishing*: add a pending

@@ -130,13 +130,6 @@ TypeError: GetRequest.unique_identifier is a str or an Id, not int
 | A path | a `str` or an `os.PathLike` | `bytes` |
 | An identifier | a `str` or an `Id` | a number |
 
-Known exceptions, reported as defects: the numbers given to `tag_name`,
-`value_name`, `Item.encode` and `Item.decode` (the encoding), and
-`Batch.error_continuation` and `Batch.asynchronous` are handed to `ctypes`
-unchecked, which keeps the low 32 bits of a number too large
-(`tag_name(2**32 + Tag.ACTIVATION_DATE)` is `"Activation Date"`) and takes
-`True` as 1. Within range, they behave as documented.
-
 What the library then checks (that a value exists in the version of the
 connection, that a request can be written) raises `InvalidRequest` before
 anything is sent ([diagnostics](diagnostics.md#checking-and-previewing-a-request)).

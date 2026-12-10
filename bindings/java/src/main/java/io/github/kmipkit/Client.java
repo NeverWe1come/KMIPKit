@@ -98,11 +98,12 @@ public final class Client implements Operations, Shortcuts, AutoCloseable {
      * double.
      *
      * <p>The client cannot open the transport again, and repeats nothing.
-     * Once an exchange fails (the transport throws, or gives an answer that
-     * is not KMIP), the transport is closed ({@link Transport#close()} is
-     * called then, not when the client is closed), and every later call
-     * fails with {@link ErrorKind#CONNECTION} without sending anything: make
-     * a new client over a new transport then.
+     * Once an exchange fails (the transport throws, or answers null), the
+     * transport is closed ({@link Transport#close()} is called then, not
+     * when the client is closed), and every later call fails with
+     * {@link ErrorKind#CONNECTION} without sending anything: make a new
+     * client over a new transport then. An answer that comes back keeps the
+     * transport, even one that cannot be read.
      *
      * @param transport what carries the messages
      * @param version the version of KMIP to speak, or null to ask the server

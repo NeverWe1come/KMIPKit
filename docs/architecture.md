@@ -235,7 +235,9 @@ version negotiation, and fluent calls such as
   `Client` take what the operation always needs, those of the call what is
   asked most often, and `Call::with` reaches every other field. They are in
   `client/calls/`, one file per group: `objects`, `attributes`,
-  `cryptography`, `server`.
+  `cryptography`, `server`; and `retire`, `client.retire(id, reason)`,
+  which is not one operation but up to three requests in a row
+  ([shortcuts.md](shortcuts.md#retiring-an-object)).
 - Attributes are given in two equivalent ways, which mix:
   `.attribute(Attribute::Extractable(false))`, or `.extractable(false)`, a
   method of the `WithAttributes` trait. The trait has one method per
@@ -258,6 +260,12 @@ version negotiation, and fluent calls such as
   the *Unique Batch Item IDs* where the version has them and matches answers
   by them, or by position. `Identifier::placeholder()` names the object of
   the request before.
+- `client/identifiers.rs` checks that a response to an operation on one
+  object carries the *Unique Identifier* its request named, on the TTLV
+  tree as it travels, the same for every operation and version: a single
+  request, each request of a batch, a raw send. A mismatch is
+  `Error::IdentifierMismatch`; `IdentifierCheck::Off` turns it off
+  ([decision 0029](decisions/0029-a-response-names-the-object-of-its-request.md)).
 - Every response type has three fields of type `Raw`: `raw_ttlv`, `raw_json`
   and `raw_xml`. The one of the connection's encoding holds the whole
   response message exactly as the server sent it (`bytes()`, and `text()`

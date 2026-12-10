@@ -135,7 +135,11 @@ connection, TLS, a response that cannot be read). A request the server
 refuses is the error of that request alone, raised by `results.get` for its
 receipt: a `ServerError` as it would be alone, or `NotPerformed` for a
 request the server skipped because an earlier one failed and the batch says
-`STOP`. A request not performed can be sent again.
+`STOP`. A request not performed can be sent again. A response about another
+object than its request named (for a request by the placeholder, about an
+object no earlier request of the batch was answered with) is that request's
+`InvalidResponse` ([decision 0029](../decisions/0029-a-response-names-the-object-of-its-request.md));
+`Batch(identifier_check=IdentifierCheck.OFF)` does not compare.
 
 A batch is all or nothing only if the server undoes what was done
 (`BatchErrorContinuationOption.UNDO`), and not every server does.

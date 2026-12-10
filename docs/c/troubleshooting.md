@@ -35,6 +35,7 @@ hint is often the answer ([what an error says](errors.md#what-an-error-says)).
 | `KMIP_STATUS_INVALID_REQUEST`: `... does not exist in KMIP 2.1` | [The request is not of the connection's version](#the-request-is-not-of-the-connections-version) |
 | `KMIP_STATUS_SERVER`: *Operation Not Supported*, *Item Not Found*, *Permission Denied* | [The server refuses](#the-server-refuses) |
 | `KMIP_STATUS_INVALID_RESPONSE` | [The server answers something the library does not read](#the-server-answers-something-the-library-does-not-read) |
+| `KMIP_STATUS_INVALID_RESPONSE`: `the response is about the object ...` | [The response is about another object](#the-response-is-about-another-object) |
 | `KMIP_STATUS_POOL_TIMEOUT` | [The pool has no free connection](#the-pool-has-no-free-connection) |
 | A call that does not return, a thread that waits forever | [A thread waits forever](#a-thread-waits-forever) |
 | A crash, or the sanitizer reports a use after free, a double free or a leak | [The program crashes or leaks](#the-program-crashes-or-leaks) |
@@ -401,9 +402,9 @@ clients are held for longer than one unit of work ([pools](pools.md)).
 | What is seen | Why | What to do |
 |---|---|---|
 | A call takes far longer than `timeout_ms` | `timeout_ms` bounds each read and each write, not a whole call; a server that answers a few bytes at a time keeps each within it, and a retry starts the waits again ([blocking and timeouts](safety.md#blocking-and-timeouts)). | `exchange_timeout_ms` bounds a whole exchange; a `kmip_retry` of zero attempts. |
-| A request cannot be stopped | A request in flight cannot be cancelled, with either pool. | Bound it with `timeout_ms`; another thread cannot interrupt it. |
+| A request cannot be stopped | A request in flight cannot be cancelled, with either pool. | Bound it with `exchange_timeout_ms`, which bounds a whole exchange (`timeout_ms` bounds each read and write); another thread cannot interrupt it. |
 | `kmip_pool_get` does not return | Every connection is lent, and `pool_wait_ms` is 0: for as long as it takes. | Set `pool_wait_ms`, free clients sooner, or use `kmip_pool_try_get` ([above](#the-pool-has-no-free-connection)). |
-| `kmip_async_pool_free` does not return | It waits until every request given has been answered and its completion has returned. | Bound the requests with `timeout_ms`; never free the pool from a completion ([callbacks](safety.md#callbacks-and-how-long-they-must-live)). |
+| `kmip_async_pool_free` does not return | It waits until every request given has been answered and its completion has returned. | Bound the requests with `exchange_timeout_ms`; never free the pool from a completion ([callbacks](safety.md#callbacks-and-how-long-they-must-live)). |
 | `kmip_listener_accept` does not return | It waits `accept_timeout_ms`, 5 minutes by default, or forever if negative. | `kmip_listener_close` from another thread ends it within a few milliseconds ([what the listener accepts](server-requests.md#what-the-listener-accepts)). |
 | `kmip_client_serve` returns `KMIP_STATUS_TIMEOUT` | The server sent nothing for as long as `timeout_ms`. | Connect that client with a negative `timeout_ms` ([answering on the client's connection](server-requests.md#answering-on-the-clients-connection)). |
 
@@ -425,7 +426,7 @@ another. The request was sent: the server may have mixed it up with
 another and done it to either object. Check that object before going on.
 
 A server that writes the identifier in a form of its own (the same object,
-spelled another way) is told apart with `identifier_check =
+spelled another way) is accepted by setting `identifier_check =
 KMIP_IDENTIFIER_CHECK_OFF` in `kmip_options` for the connection, or in a
 `kmip_call` for one request ([options](options.md#a-response-about-another-object)).
 

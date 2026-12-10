@@ -1079,8 +1079,9 @@ mod docs_rust_keys_1 {
         // the old one still decrypts what it encrypted.
         let replacement = client.re_key(&key).send()?.unique_identifier;
 
-        // Retire. Revoking says why. KMIP destroys only a Pre-Active or Deactivated
-        // key (KMIP 2.1 §6.1.15), so an active one is revoked first.
+        // Retire. Revoking says why. KMIP destroys only a Pre-Active, Deactivated
+        // or Compromised key (KMIP 2.1 §6.1.15, state model §4.57), so an active one
+        // is revoked first.
         let reason = RevocationReason::new(RevocationReasonCode::CessationOfOperation).message("replaced");
         client.revoke(&key, reason).send()?;
         client.destroy(&key).send()?;

@@ -6,7 +6,7 @@ decides, its default, and when to change it is the same in every language
 and is in [configuration.md](../configuration.md), which names the settings
 as Rust does.
 
-| Type | Says | Given to |
+| Type | Meaning | Given to |
 |---|---|---|
 | [`ClientBuilder`](#the-builder) | Everything about a connection to a server: made by `Client::builder(host)`. | `connect`, `connect_async`, `pool`, `pool_async` |
 | `transport::tls::TlsConfig` | TLS: whom to trust, who the client is, the server's name, TLS versions and cipher suites, and the three timeouts. | `ClientBuilder::tls`, `TlsTransport::connect` |
@@ -22,7 +22,7 @@ as Rust does.
 
 ## The builder
 
-Every setting of a connection is said once, on `Client::builder(host)`,
+Every setting of a connection is set once, on `Client::builder(host)`,
 where the client is made. The asynchronous client (`connect_async`,
 `pool_async`) takes the same builder, and every setting means the same for
 it.

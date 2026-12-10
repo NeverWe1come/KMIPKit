@@ -13,7 +13,7 @@ they print.
 |---|---|
 | [`quickstart.c`](quickstart.c) | The first request: connect, create a key (with `kmip_create_request_set_aes_key`, Rust's `create_aes_key`: [shortcuts](../../../docs/c/shortcuts.md)), read it back, destroy it. A whole program that uses nothing of the others: copy it to start a project. |
 | [`connect.c`](connect.c) | Connect with mutual TLS; ask the server which KMIP versions, operations and objects it offers. **Run this first** against a server you do not know. |
-| [`key_lifecycle.c`](key_lifecycle.c) | Create a key, find it by name, activate it, rotate it, revoke and destroy it. |
+| [`key_lifecycle.c`](key_lifecycle.c) | Create a key, find it by name, activate it, rotate it, and retire it with `kmip_retire` (revoked only if Active, then destroyed). |
 | [`encrypt.c`](encrypt.c) | Encrypt and decrypt (AES-GCM, with additional authenticated data) with a key that never leaves the server. |
 | [`sign.c`](sign.c) | Create a key pair; sign (RSASSA-PSS) on the server and verify. |
 | [`wrap_export.c`](wrap_export.c) | Take a key out of the server wrapped with another key (AES Key Wrap). |
@@ -148,7 +148,7 @@ CI with `make` and CMake, and run only against a real server, by hand.
 
 | Date | Server | Result |
 |---|---|---|
-| 2026-12-08 | Cosmian KMS 5.30.0, TTLV over TLS, KMIP 2.1 | The nine examples then written (all but `quickstart`, `batch` and `listener`) pass, also under `-fsanitize=address,undefined` with leak detection; `certificate` needs `KMIP_VENDOR=cosmian`, which `KMIP_PROFILE="Cosmian KMS 5.30.0"` replaced on 2026-12-10 (the server reads the subject only from a structure of its own: discrepancy D13 of `docs/interop/`). |
+| 2026-12-08 | Cosmian KMS 5.30.0, TTLV over TLS, KMIP 2.1 | The nine examples then written (all but `quickstart`, `batch`, `profiles` and `listener`) pass, also under `-fsanitize=address,undefined` with leak detection; `certificate` needs `KMIP_VENDOR=cosmian`, which `KMIP_PROFILE="Cosmian KMS 5.30.0"` replaced on 2026-12-10 (the server reads the subject only from a structure of its own: discrepancy D13 of `docs/interop/`). |
 | 2026-12-09 | The test server of the repository (`kmipkit-test-server`) | `quickstart` and `batch` pass, also under `-fsanitize=address,undefined` with leak detection. `quickstart`, `batch` and `listener` were written after the run against Cosmian KMS and have not been run against a real server. |
 | 2026-12-09 | The test server of the repository, its TLS port and its HTTPS port (JSON) as the second server | `profiles` passes, also under the sanitizers. Written after the run against Cosmian KMS: not run against a real server yet. |
 
@@ -162,5 +162,7 @@ KMS's structure with `kmip_item_cosmian_certificate_attributes`. The
 helpers are tested by `cargo test -p kmipkit-ffi` (each structure against
 what the Rust type reads, each shortcut against the request written field
 by field: `test_structures_from_named_fields` and `test_shortcuts` of
-`tests/c/abi.c`), and CI builds the examples; the changed files have not
-been run against a real server again.
+`tests/c/abi.c`), and CI builds the examples. On 2026-12-10
+`key_lifecycle` changed again: it retires both keys with `kmip_retire`
+instead of revoking and destroying them. The changed files have not been
+run against a real server again.

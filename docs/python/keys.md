@@ -23,14 +23,16 @@ fragments below use a connected `client` ([connecting](connecting.md)).
 A key on a KMIP server has a *state*. It is created Pre-Active (nobody can
 use it yet), becomes Active, and is revoked (Deactivated or Compromised)
 when it is retired. KMIP destroys an object only in the Pre-Active or
-Deactivated state (KMIP 2.1 §6.1.15), so an Active key is revoked first: that
-works with every server, and records why. The library does not check the
-state; the server does, and a server may not follow the rule. Cosmian KMS 5.30.0 refuses it (*Wrong Key Lifecycle State*, in the
+Deactivated state (KMIP 2.1 §6.1.15), and a Compromised one becomes
+Destroyed Compromised (the state model, §4.57), so an Active key is revoked
+first: that works with every server, and records why. The library does not
+check the state; the server does. A server may not enforce the rule;
+Cosmian KMS 5.30.0 does (it refuses with *Wrong Key Lifecycle State*, in the
 [verification](../interop/README.md)). A key that has been re-keyed is no
 longer Active: Cosmian's Re-Key leaves the old key Deactivated, and it can
 be destroyed without revoking it. Cosmian KMS 5.30.0 also refuses to
-revoke a key that is still Pre-Active. `client.retire(key_id, reason)` does the right
-thing in every state (below).
+revoke a key that is still Pre-Active. `client.retire(key_id,
+reason.to_item())` does the right thing in every state (below).
 
 Cosmian KMS 5.30.0 refuses a *Get* of a Deactivated key, so of the old key
 after every Re-key: *Permission Denied*, `DENIED`. It is the server's
@@ -76,7 +78,7 @@ client.destroy(key_id)
   gets ([certificates](#certificates)).
 - `deactivate`, `archive`, `recover`, `obliterate` and the other operations
   of a key's life are methods too ([every operation](operations.md)).
-- `client.retire(key_id, reason)` takes an object out of use whatever its
+- `client.retire(key_id, reason.to_item())` takes an object out of use whatever its
   state: a convenience of this library over standard operations, not an
   operation of KMIP. It sends, each in a message of its own: *Get
   Attributes* of the object's *State* (only the state is read: an

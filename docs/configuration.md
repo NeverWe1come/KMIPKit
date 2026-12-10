@@ -22,8 +22,7 @@ takes the same settings, and every setting means the same for it.
 A program that sets nothing but the host and the certificates gets: port
 5696, TTLV straight over TLS 1.2 or later, the newest KMIP version the
 server also speaks, a connection that stays open and is opened again when
-lost, 30 seconds of patience, and one repetition of the requests that only
-read.
+lost, a 30-second timeout, and one retry of read-only requests.
 
 ## Server address and client identity
 
@@ -151,12 +150,13 @@ its errors that its logs could reach. It is never shown by the error's
 gives it, and it is erased from memory with the error
 ([secrets.md](secrets.md#what-is-erased-and-when)). A call turns it on for
 itself (`client.get(id).keep_unread_answer(4096)`), or off over the
-connection (`.keep_unread_answer(0)`). In C, Python and Go 0 says nothing
-and a negative number keeps nothing; in Java `null` says nothing and 0
-keeps nothing ([decision 0024](decisions/0024-keeping-an-answer-that-cannot-be-read.md)).
+connection (`.keep_unread_answer(0)`). In C, Python and Go 0 leaves it
+unset and a negative number keeps nothing; in Java `null` leaves it unset
+and 0 keeps nothing ([decision 0024](decisions/0024-keeping-an-answer-that-cannot-be-read.md)).
 
 The library writes nothing anywhere by itself: no log, no standard output,
-no file. It reads the certificate files it is given and no environment
+no file. The one exception is the message of a panic (a defect), which
+Rust's panic hook prints on standard error. It reads the certificate files it is given and no environment
 variable: the examples read `KMIP_HOST` and its like, the library does not.
 OpenSSL reads its own (`SSL_CERT_FILE`, `SSL_CERT_DIR`) to find the system's
 authorities.

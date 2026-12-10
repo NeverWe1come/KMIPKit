@@ -11,13 +11,16 @@ Four rules hold for every structure on this page:
 - **Zero or null is the default.** A program sets only what it wants
   different.
 - Times are in milliseconds. In the fields that are an `int64_t`, 0 is
-  the default and a negative number means "forever".
+  the default and a negative number means "forever". The exception is
+  `keep_unread_answer`, a number of bytes, where a negative number keeps
+  nothing ([below](#keeping-an-answer-that-cannot-be-read)).
 - The library copies what it needs during the call
   ([memory](memory.md#what-you-give)). The exception is `trace` and
   `trace_user`.
 
 The library reads no environment variable and no file of its own, and
-writes nothing anywhere by itself. OpenSSL reads `SSL_CERT_FILE` and
+writes nothing anywhere by itself, except the message of a panic (a
+defect), on standard error ([safety](safety.md#what-a-program-can-make-the-library-do)). OpenSSL reads `SSL_CERT_FILE` and
 `SSL_CERT_DIR` to find the system's authorities.
 
 ## A connection: `kmip_options`
@@ -25,8 +28,8 @@ writes nothing anywhere by itself. OpenSSL reads `SSL_CERT_FILE` and
 Given to `kmip_connect`, `kmip_pool_new` and `kmip_async_pool_new`. With
 only the host and the certificates set, a program gets: port 5696, TTLV
 straight over TLS 1.2 or later, the newest KMIP version the server also
-speaks, a connection that stays open and is opened again when lost, 30
-seconds of patience, and one repetition of the requests that only read.
+speaks, a connection that stays open and is opened again when lost, a
+30-second timeout, and one retry of read-only requests.
 
 ```c
 static const uint32_t versions[] = {KMIP_VERSION_2_1, KMIP_VERSION_2_0};
@@ -169,7 +172,7 @@ cosmian.mask_names = KMIP_MASK_NAMES_BY_NAME;  /* before the profile */
 | `keep_unread_answer` | 0: nothing is kept | `.keep_unread_answer`: an `int64_t`, [below](#keeping-an-answer-that-cannot-be-read). |
 | `identifier_check` | `KMIP_IDENTIFIER_CHECK_MATCH` | `.identifier_check`: whether a response must be about the object its request named. The other is `KMIP_IDENTIFIER_CHECK_OFF`. No profile sets it; [below](#a-response-about-another-object). |
 
-0 in any of them says nothing: the profile decides, or the standard.
+0 in any of them leaves it unset: the profile decides, or the standard.
 
 #### Keeping an answer that cannot be read
 
@@ -181,7 +184,7 @@ that is not valid, JSON or XML that is not KMIP) in the error, where
 
 | Value | Means |
 |---|---|
-| 0 | Says nothing: a call leaves it to the connection, and the connection keeps nothing. No profile sets it. |
+| 0 | Leaves it unset: a call leaves it to the connection, and the connection keeps nothing. No profile sets it. |
 | negative | Keeps nothing: for a call, or `kmip_client_set_settings`, to turn it off over the connection. `kmip_client_settings` reads it back as -1. |
 | positive | Keeps up to that many bytes; an answer longer is kept truncated, and says so. Never more than `KMIP_UNREAD_ANSWER_MAX` (1048576, 1 MiB): a larger number keeps that many. |
 
@@ -219,7 +222,7 @@ any_id.identifier_check = KMIP_IDENTIFIER_CHECK_OFF;   /* this request only */
 
 The same settings as one structure, for a client already connected and to
 read back what one uses. Its fields are those of the table above of the
-same names, with the same constants; 0 says nothing. The agreement on the
+same names, with the same constants; 0 leaves a field unset. The agreement on the
 version (`negotiation`) is not in it: it is made once, when the connection
 opens.
 

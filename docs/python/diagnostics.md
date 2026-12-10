@@ -139,7 +139,7 @@ kmip: hint: no object has that identifier for this client: `Client.locate` finds
 | `EventKind.REQUEST` | A message is about to be sent. | `message`: the message as text |
 | `EventKind.RESPONSE` | A message arrived. | `message`; `elapsed_us`: how long the server took |
 | `EventKind.RECONNECTING` | The connection is opened again. | `host`, `port` |
-| `EventKind.RETRYING` | A request is sent again after the connection failed. | `attempt`, `attempts`, `error` |
+| `EventKind.RETRYING` | A request is sent again after the connection failed, or connecting is tried again (`connect_retry`). | `attempt`, `attempts`, `error` |
 | `EventKind.FAILED` | A call failed. | `error`, `hint` |
 
 `event.text` is the event in one line, then the message if there is one:

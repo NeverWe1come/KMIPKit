@@ -73,8 +73,10 @@ Each read and each write waits at most `timeout_ms` (30 seconds unless
 told otherwise), so a call can take longer than one timeout: connecting,
 writing and reading are separate waits, and a retry starts again.
 `exchange_timeout_ms` bounds one whole exchange, writing the request and
-reading all of its response. To bound a whole call, set it and use a
-`kmip_retry` of zero attempts ([waiting](options.md#timeouts)).
+reading all of its response. To bound a whole call, set it, use a
+`kmip_retry` of zero attempts, and set `connect_timeout_ms` too: opening
+again a connection that was lost happens before the exchange, outside
+`exchange_timeout_ms` ([timeouts](options.md#timeouts)).
 
 Two functions wait without limit unless told otherwise: `kmip_pool_get`
 (until `pool_wait_ms`, which is forever by default) and

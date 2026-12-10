@@ -29,7 +29,7 @@ A release/ branch is a freeze: it takes fix/, doc/, chore/ and Dependabot,
 never feature/ (a late feature goes into main, for the next version).
 A hotfix/ branch takes fix/ and Dependabot only. Each fix into a release/
 or hotfix/ branch is already on main or comes back to it when the branch
-is merged back. Any other name is closed and fails the check
-`branch names`; `cargo xtask branches check --head <branch> --base <branch>`
+is merged back. Any other name fails the check `branch names`, and a
+comment on the pull request says the rules; `cargo xtask branches check --head <branch> --base <branch>`
 says it before you open the pull request.
 -->

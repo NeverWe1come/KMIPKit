@@ -31,7 +31,7 @@ driven by the kind of each field the generated modules declare:
 | `_values.py` | Checks each value against its C type before it crosses ([values](safety.md#values)); copies bytes into C buffers and erases them. |
 | `_convert.py` | Converts a request into its C structure and a C response into its dataclass, field by field, from the kind the generated table gives. |
 | `_life.py` | When a native object may be freed: calls in progress counted per thread, closing waits for them, a call from a callback into its own caller refused. |
-| `_core.py` | `Request`, `Response`, `Id`, `DataSource`, `Call`, `Receipt`. |
+| `_core.py` | `Request`, `Response`, `Id`, `DataSource`, `Call`, `Settings`, `Receipt`. |
 | `client.py`, `aio.py`, `batch.py`, `serve.py` | `Client` and `Pool`; `AsyncPool`; `Batch`; `Handler`, `Listener`, `respond`. |
 | `item.py`, `attributes.py` | `Item` and the name functions; `Attributes`. |
 | `structures.py`, `_vendor_cosmian.py` | The structures from named fields (`CryptographicParameters`, `KeyBlock`, `SymmetricKey`...), and Cosmian KMS's `CertificateAttributes`: each fills its C structure or arguments and calls the C function that builds the item. |

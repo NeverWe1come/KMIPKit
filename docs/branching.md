@@ -80,7 +80,7 @@ gh pr create --base main                       # or on GitHub's page
   the project's licence: the [Developer Certificate of
   Origin](https://developercertificate.org)
   ([CONTRIBUTING](../CONTRIBUTING.md#signing-off-commits-dco)). The job
-  `sign-off (DCO)` of CI checks every commit of the pull request (but
+  `sign-off (DCO)` of CI checks every commit of the pull request (except
   Dependabot's, which cannot sign off); a
   commit without it is fixed with
   `git rebase --signoff origin/main` and a push with `--force-with-lease`.
@@ -328,8 +328,8 @@ keeps the default separator `/`, which the check needs.
 | A pull request, into any branch | On every push to it (with no secret, from a fork too), and the check `branch names` | Never |
 | Anything else (`fix/*`, `feature/*`, `chore/*`, `doc/*`) | Only through their pull request, or by hand (`gh workflow run ci.yml --ref <branch>`) | Never (a dry run by hand: [releases](releases.md#making-a-release)) |
 
-Also on a schedule, on `main`: each workflow weekly, Dependencies and
-Fuzz every night, for what changes without a commit (a new compiler, a new
+Also on a schedule, on `main`: CI, Java, Python, Go, CodeQL and zizmor
+weekly, Dependencies and Fuzz every night, for what changes without a commit (a new compiler, a new
 advisory).
 
 ## What GitHub enforces

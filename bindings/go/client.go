@@ -224,9 +224,9 @@ func Connect(options *Options) (*Client, error) {
 // double. Exchange is given one request message in TTLV and returns the
 // whole response message in TTLV. If the value is also an io.Closer, Close
 // is called once: when an exchange fails (Exchange returns an error or
-// panics, or returns something that is not KMIP), since a late answer must
-// not be read as the answer to the next request, or else when the client
-// is closed.
+// panics), since a late answer must not be read as the answer to the next
+// request, or else when the client is closed. A response that comes back
+// keeps the transport, even one that cannot be read.
 type Transport interface {
 	Exchange(request []byte) ([]byte, error)
 }

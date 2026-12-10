@@ -72,10 +72,9 @@ func retire(ctx context.Context, client *kmipkit.Client, key kmipkit.ID) error {
 		Code:    kmipkit.RevocationReasonCodeCessationOfOperation,
 		Message: "replaced", // optional: "" sends none
 	}.Item()
-	if _, err := client.Revoke(ctx, kmipkit.NewRevokeRequest(key, reason)); err != nil {
-		return err
-	}
-	_, err := client.Destroy(ctx, kmipkit.NewDestroyRequest(key))
+	// Revoke only if the key is Active, then Destroy: what KMIP allows in
+	// every state (client.Revoke and client.Destroy send one each).
+	_, err := client.Retire(ctx, key, reason)
 	return err
 }
 ```
@@ -169,6 +168,7 @@ func playTheServer(ctx context.Context, toTheClient *kmipkit.Client, key kmipkit
 | | How |
 |---|---|
 | Several requests in one message | `kmipkit.NewBatch()`, `client.SendBatch` ([batches](batches.md)) |
+| Taking an object out of use whatever its state | `client.Retire(ctx, id, reason)`: *Get Attributes*, *Revoke* if Active, *Destroy*, each in a message of its own ([shortcuts](shortcuts.md#the-two-forms)) |
 | Any request, with the response to fill | `client.Send(ctx, request, response)` ([requests](requests.md#sending-any-request-send)) |
 | Any request with `CallOptions` (asynchronous indicator, vendor fields) | `client.SendWith(ctx, request, response, options)` ([more than the fields](requests.md#more-than-the-fields-calloptions)) |
 | A response the library does not read into a struct | `client.SendRaw(ctx, request, options)`, `pool.SendRaw` and `pool.GoRaw` of an `AsyncPool` ([requests](requests.md#payloads-the-library-does-not-read)) |

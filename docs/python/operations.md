@@ -7,7 +7,8 @@ Each is:
   arguments plus `call=` ([`Call`](requests.md#more-than-the-fields-call)),
   and returns the response; the operations the Rust client has a
   shortcut for (the list is below) take the arguments of its call first,
-  by position, in its order, required as in Rust ([shortcuts](shortcuts.md)),
+  in its order, by position or by name, required as in Rust
+  ([shortcuts](shortcuts.md)),
   and each is also a function of `kmipkit.operations` that returns the
   request without sending it (`operations.get_request(key)`);
 - a coroutine of `AsyncPool` with the same name and arguments
@@ -154,3 +155,13 @@ tries them.
 | *Notify* | `notify` | `NotifyRequest` | `NotifyResponse` | 2.0, 2.1, 3.0 | Attributes of an object changed. |
 | *Set Endpoint Role* | `set_endpoint_role` | `SetEndpointRoleRequest` | `SetEndpointRoleResponse` | 2.0, 2.1, 3.0 | The roles of client and server exchanged. |
 
+## Not operations
+
+| | How |
+|---|---|
+| Several requests in one message | `client.send_batch(batch)` ([batches](batches.md)) |
+| Taking an object out of use whatever its state | `client.retire(unique_identifier, reason.to_item())`: *Get Attributes*, *Revoke* if Active, *Destroy*, each in a message of its own ([shortcuts](shortcuts.md#retiring-an-object)) |
+| A request built beforehand, with a `Call` (asynchronous indicator, vendor fields, the settings of that request) | `client.send(request, call=...)` ([requests](requests.md#requests-as-objects)) |
+| A response the library does not read into a class | `client.send_raw(request)`, `await pool.send_raw(request)` ([diagnostics](diagnostics.md#the-raw-message)) |
+| A check or a preview without sending | `client.validate_request(request)`, `client.preview_request(request)` ([diagnostics](diagnostics.md#checking-and-previewing-a-request)) |
+| Answering what a server sends | `client.serve(handler)`, a listener ([answering the server](server-requests.md)) |

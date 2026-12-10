@@ -2515,9 +2515,10 @@ typedef struct kmip_transport {
     void (*exchange)(void *, const uint8_t *, size_t, kmip_reply *);
     /**
      * Called once: when the client is freed; when an exchange fails (the
-     * function said `kmip_reply_fail`, or gave no answer, or one that is
-     * not KMIP), since a late answer must not be read as the answer to the
-     * next request; or by `kmip_client_over` itself when it fails after
+     * function said `kmip_reply_fail`, or gave no answer), since a late
+     * answer must not be read as the answer to the next request; an answer
+     * given with `kmip_reply_set` keeps the transport even when it cannot
+     * be read; or by `kmip_client_over` itself when it fails after
      * taking the transport (agreeing on the version, for one). Not called
      * when this structure is refused (a `size` not set, no `exchange`).
      * May be null.
@@ -3429,12 +3430,13 @@ kmip_status kmip_register_request_set_object(
 /**
  * Revokes the object `unique_identifier` if it is Active, then destroys
  * it: Rust's `client.retire(id, reason)`, a convenience of this library
- * over standard operations, not an operation of KMIP. KMIP lets a
- * Pre-Active, Deactivated or Compromised object be destroyed but not an
- * Active one, which must be revoked first, and a server may refuse to
- * revoke an object that is not Active (Cosmian KMS 5.30.0 refuses it for
- * a Pre-Active one). So it sends, in this order, each in a message of its
- * own:
+ * over standard operations, not an operation of KMIP. KMIP destroys an
+ * object only in the Pre-Active or Deactivated state (KMIP 2.1, section
+ * 6.1.15), and a Compromised one becomes Destroyed Compromised (the state
+ * model, section 4.57), so an Active object must be revoked first; and a
+ * server may refuse to revoke an object that is not Active (Cosmian KMS
+ * 5.30.0 refuses it for a Pre-Active one). So it sends, in this order,
+ * each in a message of its own:
  *
  * 1. *Get Attributes* of the object's *State*, unless `state` gives it
  *    (`KMIP_STATE_*`; 0: read it). Only the state is read: an attribute

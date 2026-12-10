@@ -563,7 +563,8 @@ func starting() *kmipkit.Options {
 ```
 
 A goroutine waiting in a request is waiting in C: cancelling its context
-does not wake it. The timeout is what bounds the wait
+does not wake it. The timeouts are what bound the wait: `Timeout` each
+read and write, `ExchangeTimeout` a whole exchange
 ([what a context does](concurrency.md#what-a-context-does)).
 
 ## Closing
@@ -604,11 +605,12 @@ included, and the binding fills it with zeros as soon as `Exchange`
 returns or panics: copy what must outlive the call
 ([secrets](safety.md#secrets)). A client made this way was given its connection and cannot
 open another: it does not reconnect and repeats nothing. Once an exchange
-fails (`Exchange` returns an error or panics, or returns something that
-is not KMIP), the transport is closed, since a late answer must not be
-read as the answer to the next request, and every later call fails with
-an error of kind `StatusConnection` without sending anything: make a new
-client over a new transport then. If the transport is also an
+fails (`Exchange` returns an error or panics), the transport is closed,
+since a late answer must not be read as the answer to the next request,
+and every later call fails with an error of kind `StatusConnection`
+without sending anything: make a new client over a new transport then. A
+response that comes back keeps the transport, even one that cannot be
+read (the call fails with `StatusInvalidResponse`). If the transport is also an
 `io.Closer`, its `Close` is called once: then, or when the client is
 closed.
 

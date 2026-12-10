@@ -203,8 +203,9 @@ lets other languages call the library through C.
 
 They start from the OASIS vectors, so that the fuzzer changes one thing in
 a real message instead of having to find by chance what a message is.
-CI runs each for twenty seconds on every push and pull request and for
-ten minutes every night (`fuzz.yml`). Every run starts from the corpus the
+CI runs each for twenty seconds on every pull request and every push to
+`main`, `release/*` and `hotfix/*`, and for ten minutes every night
+(`fuzz.yml`). Every run starts from the corpus the
 last nightly run kept (a cache that only the nightly run writes), plus the
 seeds; inputs are up to 16 KiB, twice the longest HTTP line the library
 accepts, so that a line too long is tried. An input that makes a fuzzer
@@ -308,7 +309,7 @@ systems are GitHub's hosted runners for Linux, macOS and Windows
 | `python.yml` | The generated modules are up to date (`xtask python --check`); ruff and mypy; the tests on the three systems, with Python 3.10 and 3.15; the verification program installs and starts. pytest, ruff and mypy are the versions of `requirements-dev.txt` (in `bindings/python` and `verifications/python`), installed with `--require-hashes`. | Weekly; by hand |
 | `go.yml` | The generated files are up to date (`xtask go --check`); gofmt and `go vet`; the tests on the three systems, with Go 1.24 and the current one, and under the race detector on Linux; the examples and the verification program build. | Weekly; by hand |
 | `dependencies.yml` | `cargo-deny` with the policy in [`deny.toml`](../deny.toml): no known vulnerability, only the licences listed, only crates.io; for the workspace and for the fuzzers ([supply chain](evaluating/supply-chain.md#the-policy-and-who-enforces-it)). | Daily |
-| `fuzz.yml` | The fuzzers of `fuzz/`: twenty seconds each on every push and pull request, ten minutes every night, from the corpus the nightly run keeps ([fuzzing](#fuzzing)). | Nightly; by hand |
+| `fuzz.yml` | The fuzzers of `fuzz/`: twenty seconds each on every change, ten minutes every night, from the corpus the nightly run keeps ([fuzzing](#fuzzing)). | Nightly; by hand |
 | `zizmor.yml` | The workflows themselves: permissions, actions pinned to a commit, injection. | Weekly |
 | `codeql.yml` | CodeQL on the Rust code and on the workflows. | Weekly |
 | `branches.yml` | **branch names**: the pull request comes from a branch name the branch model allows, into a branch that takes it, and a `hotfix/` branch fixes a published version (`cargo xtask branches check`: [branching](branching.md#what-checks-the-names)). | Only on pull requests |
@@ -324,7 +325,8 @@ succeeded on a commit of `main`, `release/*` or `hotfix/*`, or by hand. It compa
 with those of the last C release (`cargo xtask ffi --since`), builds the
 files of each package to release with a Rust, a uv and a hatchling of
 fixed versions (the C library on five platforms, each tried: a small C
-program built against it and run, or on Windows the DLL loaded; the
+program built against it and run, or on Windows the DLL loaded; on macOS
+x86-64 the program is only built when the runner has no Rosetta; the
 Python wheels, each Linux one failing the release unless `auditwheel`
 finds it consistent with its `manylinux_2_34` tag, and the Linux x86-64
 one installed and imported), and makes the tags, the GitHub releases, the

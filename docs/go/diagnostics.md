@@ -165,14 +165,15 @@ and the response to a *Get* that worked, with the key replaced by its size:
 | `EventRequest` | A request message is sent. | `Message`: the message alone. |
 | `EventResponse` | A response message arrived. | `Message`; `Elapsed`, how long the server took. |
 | `EventReconnecting` | The connection is opened again. | `Host`, `Port`. |
-| `EventRetrying` | A request is sent again ([what is](../connections.md#what-is-sent-again-and-what-is-not)). | `Attempt`, `Attempts`, `Error`. |
+| `EventRetrying` | A request is sent again ([what is](../connections.md#what-is-sent-again-and-what-is-not)), or connecting is tried again (`ConnectRetry`). | `Attempt`, `Attempts`, `Error`. |
 | `EventFailed` | A request failed. | `Error`, `Hint`. |
 
 An event of a newer native library that this package does not know has a
 `Kind` of its own number; its `Text` still says what.
 
-- **No logging package.** The library writes nothing anywhere by itself;
-  the trace is how it tells. Send `event.Text` to `log/slog`, `log`, zap
+- **No logging package.** The library writes nothing anywhere by itself
+  (except the message of a panic, a defect, on standard error); the trace
+  is how it tells. Send `event.Text` to `log/slog`, `log`, zap
   or zerolog from the function: the package depends on none of them.
 - **Where it runs.** On the goroutine that called the client, inside the
   call. The clients of a `Pool` each call it, perhaps at the same time. The

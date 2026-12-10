@@ -9,7 +9,7 @@ any knowledge of the protocol. The guide that explains them is
 |---|---|
 | [`quickstart.rs`](quickstart.rs) | The first request: connect, have the server make a key, read it back, destroy it. It uses nothing of the other examples, so it can be copied as the `src/main.rs` of a new project. |
 | [`connect.rs`](connect.rs) | Connect with mutual TLS; ask the server which KMIP versions, operations and objects it offers. **Run this first against a real server.** |
-| [`key_lifecycle.rs`](key_lifecycle.rs) | Create a key, find it by name, activate it, rotate it, revoke and destroy it. |
+| [`key_lifecycle.rs`](key_lifecycle.rs) | Create a key, find it by name, activate it, rotate it, and retire it with `client.retire` (revoked only if Active, then destroyed). |
 | [`encrypt.rs`](encrypt.rs) | Encrypt and decrypt (AES-GCM, with additional authenticated data) with a key that never leaves the server. |
 | [`sign.rs`](sign.rs) | Create a key pair; sign (RSASSA-PSS) on the server and verify. |
 | [`wrap_export.rs`](wrap_export.rs) | Take a key out of the server wrapped with another key (AES Key Wrap). |

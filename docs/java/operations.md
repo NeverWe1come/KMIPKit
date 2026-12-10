@@ -202,6 +202,7 @@ client.notify(new NotifyRequest()                                               
 |---|---|
 | A request started from what it always needs, as in Rust | `client.createAesKey(256)`, `client.get(key)`... and `.send()` ([shortcuts](shortcuts.md)) |
 | Several requests in one message | `client.batch()` ([batches](batches.md)) |
+| Taking an object out of use whatever its state | `client.retire(id, reason).send()`: *Get Attributes*, *Revoke* if Active, *Destroy*, each in a message of its own ([shortcuts](shortcuts.md#retiring-an-object)) |
 | Any request, with a `Call` (asynchronous indicator, vendor fields, the settings of that request) | `client.send(request, call)` ([a call](requests.md#more-than-the-fields-a-call)) |
 | A response the library does not read into a record | `client.sendRaw(request)` or `sendRaw(request, call)`, the same of an `AsyncPool` ([requests](requests.md#payloads-the-library-does-not-read)) |
 | A check or a preview without sending | `client.validateRequest(request)`, `client.previewRequest(request)` ([diagnostics](diagnostics.md#checking-and-previewing-a-request)) |

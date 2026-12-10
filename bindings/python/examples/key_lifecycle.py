@@ -3,9 +3,11 @@ retire it and destroy it.
 
 A key on a KMIP server has a *state*. It is created Pre-Active (nobody can
 use it yet), becomes Active, and is revoked (Deactivated or Compromised)
-when it is retired. KMIP destroys an object only when it is Pre-Active or
-Deactivated, so an Active key is revoked first: that works with every
-server. The library does not check the state; the server does.
+when it is retired. KMIP destroys an object only in the Pre-Active or
+Deactivated state (KMIP 2.1 §6.1.15), and a Compromised one becomes
+Destroyed Compromised (the state model, §4.57), so an Active key is revoked
+first: that works with every server. The library does not check the state;
+the server does.
 
 Each call is a shortcut of the Rust client (`client.create_aes_key(256)`,
 `client.activate(key)`...), with the same name and arguments

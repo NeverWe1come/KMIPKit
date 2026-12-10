@@ -37,12 +37,13 @@ What a reviewer will notice, said here first:
   name them "The KMIPKit contributors".
 - **No contributor licence agreement; a sign-off instead.** There is no
   CLA. Contributions are under Apache-2.0 by its section 5 ("Submission of
-  Contributions"), and from 2026-12-09 every commit of a pull request is
-  signed off under the [Developer Certificate of Origin
-  1.1](https://developercertificate.org), which CI checks
+  Contributions"), and from commit `300a3a8` (2026-12-10) on, every
+  commit is signed off under the [Developer Certificate of Origin
+  1.1](https://developercertificate.org), except merge commits and
+  Dependabot's; CI checks the commits of each pull request the same way
   ([CONTRIBUTING](../../CONTRIBUTING.md#signing-off-commits-dco);
   [decision 0026](../decisions/0026-branches-and-contributions.md)). The
-  commits before that date carry no sign-off; every one of them is the
+  commits before it carry no sign-off; every one of them is the
   maintainer's ([governance](governance.md#who-maintains-it)).
 
 ## The licences of the dependencies
@@ -72,7 +73,7 @@ ship a binary that contains KMIPKit, your usual tool for collecting the
 notices of Rust crates (for example `cargo about` or `cargo license`)
 collects these; the project does not ship a ready-made attribution file.
 
-### How it is kept so
+### How CI keeps the licences to this list
 
 [`deny.toml`](../../deny.toml) allows four licences and nothing else:
 `Apache-2.0`, `MIT`, `Unicode-3.0` and `Zlib`. A crate that cannot be taken

@@ -127,7 +127,6 @@ The first release, not yet made. What it has:
   *Vendor Attribute* by the vendor and name of an
   `AttributeReference::Vendor`.
   Test code only: nothing of the crate changes.
-
 - `client.retire(id, reason)` (and on the asynchronous client): *Get
   Attributes* of the object's *State*, *Revoke* only if it is Active, then
   *Destroy*; `.state(..)` saves the first request. A convenience over
@@ -174,7 +173,7 @@ The first release, not yet made. What it has:
 ### Changed
 
 - **Breaking.** `Secret<T>` no longer implements `DerefMut`: a secret is
-  read through `Deref` (or `expose`), and changed by making a new one.
+  read through `Deref`, and changed by making a new one.
   Through `&mut`, a `Vec` inside could grow and leave a copy of the secret
   behind that nothing erases. `Secret::from([u8; N])` now erases the array
   it is given after copying it (the caller's own copies are still theirs).
@@ -215,9 +214,10 @@ The first release, not yet made. What it has:
   and of an answer that is not KMIP name the profiles too: a known server's
   profile sets what it needs.
 - The docs: an active key is revoked before it is destroyed because KMIP
-  says so (2.1 §6.1.15), though a server may not check
-  (Cosmian KMS 5.30.0 refuses it; a key it destroyed
-  in the trial had been re-keyed, and its Re-Key leaves the old key Deactivated); which timeout bounds what, and that the builder's
+  says so (2.1 §6.1.15), though a server may not enforce it (Cosmian KMS
+  5.30.0 does: it refuses with *Wrong Key Lifecycle State*; a key it
+  destroyed in the trial had been re-keyed, and its Re-Key leaves the old
+  key Deactivated); which timeout bounds what, and that the builder's
   counts over `TlsConfig`'s (docs/connections.md#timeouts).
 - **Breaking.** `Error::Decode(DecodeError)` is `Error::Decode { error,
   answer }`, and `Error::DecodeText` and `transport::Error::DecodeText`
@@ -228,7 +228,6 @@ The first release, not yet made. What it has:
 - The hints of `Error::Decode` and `Error::DecodeText` name
   `.keep_unread_answer(bytes)` and `Error::unread_answer`, and say that the
   answer can hold secrets.
-
 - The hint of `Error::DecodeText` (a JSON or XML answer that is not KMIP)
   says what to do: the profile of a server that writes names of its own
   (`ClientBuilder::profile`, naming the profiles the library has), and
@@ -283,7 +282,6 @@ The first release, not yet made. What it has:
   SHA-256), and cargo takes the crate as a `git` dependency,
   `kmipkit = { git = "https://github.com/NeverWe1come/KMIPKit" }`,
   besides a clone by path (docs/rust.md). Every commit has a new name.
-
 - **Breaking.** `WithAttributes::extension_attribute` is gone:
   `.attribute(..)` takes `impl Into<Attribute>`, so a vendor's attribute
   is given as any other (`.attribute(subject)`), with the name every

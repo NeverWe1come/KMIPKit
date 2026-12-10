@@ -12,7 +12,7 @@ every change. To report a vulnerability, see
 | Vulnerability history | None reported, no advisory published. The history of the repository starts on 2026-12-07, so that says little yet. |
 | Has it been audited? | No. No external security audit, no penetration test, no bug bounty. |
 | What does it parse from the network? | KMIP messages in TTLV (its own decoder), JSON (`serde_json`), XML (`roxmltree`, no DTDs), and HTTP/1.1 responses (its own reader). TLS records are OpenSSL's. |
-| Is that fuzzed? | Yes: nine fuzzers, twenty seconds each on every push and pull request and ten minutes each every night. |
+| Is that fuzzed? | Yes: nine fuzzers, twenty seconds each on every pull request and every push to `main`, `release/*` and `hotfix/*`, and ten minutes each every night. |
 | `unsafe` code | Forbidden in the Rust library by the compiler. Allowed in one crate, the C ABI, which is `unsafe` by nature. |
 | Secrets in memory | Overwritten with zeros when freed, where the library controls the memory. A reduction, not a guarantee; the limits are listed. |
 | Secrets in logs | The library logs nothing. What it gives a program to log (traces, previews, `Debug` output) hides keys, passwords and every byte string. |
@@ -92,8 +92,8 @@ cover every row of the table above that is KMIPKit's:
 
 They start from the OASIS test cases, so that the fuzzer mutates real
 messages. [`fuzz.yml`](../../.github/workflows/fuzz.yml) runs each for
-twenty seconds on every push and pull request and for ten minutes every
-night, each run from the corpus the last nightly run kept (a cache only
+twenty seconds on every pull request and every push to `main`, `release/*`
+and `hotfix/*`, and for ten minutes every night, each run from the corpus the last nightly run kept (a cache only
 the nightly run writes, so a pull request cannot change it), with inputs
 up to 16 KiB; an input that makes one fail is kept with the run.
 `cargo xtask check` fails if an operation is added without adding it to
@@ -116,8 +116,9 @@ pointers, so it cannot be otherwise. What bounds the risk there:
 
 - It adds no behaviour. Each of its functions converts what C gives into
   the Rust types, calls the library and converts the answer back
-  ([decision 0019](../decisions/0019-the-c-abi.md)). About 13,000 lines,
-  7,400 of them generated from the Rust source by `cargo xtask ffi`.
+  ([decision 0019](../decisions/0019-the-c-abi.md)). About 13,000 lines
+  of code, blank lines and comments left out; 6,600 of them, in
+  `src/generated.rs`, generated from the Rust source by `cargo xtask ffi`.
 - The contract is short and stated once, at the top of the header: seven
   rules on who owns what and for how long ([c-abi.md](../c-abi.md)).
 - `unsafe_op_in_unsafe_fn` is denied: every unsafe operation is in a
@@ -157,14 +158,16 @@ key from a certificate.
 
 Nine workflows in [`.github/workflows/`](../../.github/workflows) check
 changes; two more make releases and comment on pull requests between
-branches the branch model does not allow. The ones that matter here:
+branches the branch model does not allow. "Every change" below is every
+pull request and every push to `main`, `release/*` and `hotfix/*`. The
+ones that matter here:
 
 | Workflow | What it checks | When |
 |---|---|---|
 | `dependencies.yml` | [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) with [`deny.toml`](../../deny.toml): no known vulnerability or unmaintained crate, only the allowed licences, only crates.io. | Every change, and daily. |
-| `fuzz.yml` | The nine fuzzers. | Every push and pull request (twenty seconds each), and nightly (ten minutes each). |
-| `codeql.yml` | GitHub's CodeQL static analysis of the Rust code and of the workflows. | Every change, and weekly. |
-| `zizmor.yml` | [zizmor](https://github.com/zizmorcore/zizmor) audits the workflows themselves: permissions, unpinned actions, injection. | Every change, and weekly. |
+| `fuzz.yml` | The nine fuzzers. | Every change (twenty seconds each), and nightly (ten minutes each). |
+| `codeql.yml` | GitHub's CodeQL static analysis of the Rust code and of the workflows. | Every change but a pull request from a fork (which has no permission to publish findings), and weekly. |
+| `zizmor.yml` | [zizmor](https://github.com/zizmorcore/zizmor) audits the workflows themselves: permissions, unpinned actions, injection. | Every change but a pull request from a fork (which has no permission to publish findings), and weekly. |
 | `ci.yml` | Clippy with warnings as errors; the tests on Linux, macOS and Windows; the C test program under the sanitizers; that generated code and headers are what the sources generate; that no protocol number is typed by hand. | Every change, and weekly. |
 | `java.yml`, `python.yml`, `go.yml` | Each binding's tests on the three systems; Go also under the race detector. | Every change, and weekly. |
 

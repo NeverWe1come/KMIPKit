@@ -18,8 +18,9 @@ bindings/go/
   hints_gen.go                  generated: C name -> Go name, for messages and hints
   kmipkit.go, abi.go, version.go, options.go, profiles.go, client.go,
   pool.go, async.go, batch.go, serve.go, item.go, attributes.go,
-  structures.go, shortcuts.go, vendors.go, memory.go, callbacks.go,
-  names.go, hints.go            written by hand
+  structures.go, shortcuts.go, retire.go, retire_async.go, vendors.go,
+  memory.go, callbacks.go, names.go, hints.go
+                                written by hand
   link_pkgconfig.go             #cgo pkg-config: kmipkit (left out by the tag kmipkit_manual)
   noasync.go                    what replaces async.go under the tag kmipkit_no_async
   nocgo.go                      built only without cgo: stops the build with "kmipkit needs cgo"

@@ -88,7 +88,7 @@ draft, and will follow the standard if it changes.
 | A field of a request or a response | Pass fields by keyword: the methods of operations take only keywords, but for the arguments of the Rust call that the 24 shortcuts take first, by position or by name, in Rust's order ([shortcuts](shortcuts.md#starting-calls)). New fields come with a default. |
 | A kind of error (`Status`) | A kind of a newer native library that this package does not know is raised as an `InternalError`, of kind `Status.INTERNAL`. Catch `KmipError` last, as [what to catch](errors.md#what-to-catch) does, and a new subclass is caught too. |
 | A kind of event of the trace | `Event.kind` is a plain `int` for a kind this package has no `EventKind` member for: ignore what you do not know. |
-| A setting | A new field of `Options`, `Call` and `Settings`, with a default that keeps today's behaviour. |
+| A setting | A new field of `Options`, `Call`, `Batch` and `Settings`, with a default that keeps today's behaviour. |
 | A [shortcut](shortcuts.md), or a keyword of one | A new method or keyword argument; nothing changes for what exists. |
 
 ```python

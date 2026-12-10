@@ -184,7 +184,7 @@ is the program's to keep out of logs
 | `StatusTimeout` | 3 | `TIMEOUT` | The server did not answer in the time allowed (`Options.Timeout` for each read and write, `Options.ExchangeTimeout` for a whole exchange). From `listener.Accept()`: no server connected in the `AcceptTimeout` (5 minutes by default); the listener is still usable, accept again. | Perhaps (nothing, from `Accept`). |
 | `StatusTLS` | 4 | `TLS` | The TLS handshake failed: a certificate one end did not accept, or no shared version or cipher suite. | No. |
 | `StatusInvalidRequest` | 5 | `INVALID_REQUEST` | The request cannot be written in the connection's KMIP version or in its XML (a control character in a text), is too large, or uses what the declared product lacks. | No. |
-| `StatusInvalidResponse` | 6 | `INVALID_RESPONSE` | What arrived is not a valid KMIP response to the request: invalid TTLV, JSON or XML that is not KMIP in that encoding, or an attribute that is not as KMIP defines it ([troubleshooting](troubleshooting.md#the-server-answers-something-the-library-does-not-read)), or a response about another object than the one the request named ([troubleshooting](troubleshooting.md#the-response-is-about-another-object)). | Yes. |
+| `StatusInvalidResponse` | 6 | `INVALID_RESPONSE` | What arrived is not a valid KMIP response to the request: invalid TTLV, JSON or XML that is not KMIP in that encoding, or an attribute that is not as KMIP defines it ([troubleshooting](troubleshooting.md#the-server-answers-something-the-library-does-not-read)), or a response about another object than the one the request named ([troubleshooting](troubleshooting.md#the-response-is-about-another-object); `IdentifierCheck: kmipkit.IdentifierCheckOff` stops the comparison, [settings](settings.md#a-response-about-another-object)). | Yes. |
 | `StatusServer` | 7 | `SERVER` | The server refused or failed. | Yes. |
 | `StatusPending` | 8 | `PENDING` | The server will perform the request later: not a failure ([batches](batches.md#asynchronous-operations)). | Yes. |
 | `StatusNotPerformed` | 9 | `NOT_PERFORMED` | A request of a batch the server skipped after an earlier one failed. | Yes, and not done. |
@@ -193,7 +193,7 @@ is the program's to keep out of logs
 | `StatusHTTP` | 12 | `HTTP` | The HTTPS request was answered with a status other than 200, or with something that is not HTTP. | Perhaps. |
 | `StatusListenerClosed` | 13 | `LISTENER_CLOSED` | `listener.Accept()` on a listener that was closed (`listener.Close()`), before or while it waited. Not a failure: the end of accepting. | No. |
 | `StatusInvalidArgument` | 100 | `INVALID_ARGUMENT` | The program gave something that cannot be passed on: no host in the options, a field the operation requires left out, a text with a zero byte, a nil request, a response of another operation, a negative size, a product the library has no tables for, an object used after `Close` (except `listener.Accept()`, which fails with `StatusListenerClosed`). | No. |
-| `StatusInternal` | 101 | `INTERNAL` | A defect of the library: it panicked, and the panic was caught at the C boundary. | Not known. |
+| `StatusInternal` | 101 | `INTERNAL` | A defect of the library: it panicked, and the panic was caught at the C boundary. Only a function that returns a status gives it; a getter gives an empty value instead ([safety](safety.md#c-code-in-a-go-program)). | Not known. |
 
 The thirteen from `StatusConfiguration` to `StatusListenerClosed` are the
 library's kinds, the same in every language; what to do

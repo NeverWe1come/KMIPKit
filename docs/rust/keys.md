@@ -21,10 +21,11 @@ cargo run -p kmipkit --example key_lifecycle
 
 An object on a KMIP server has a *state*, and KMIP has the server enforce
 the order: a key is created Pre-Active, must be activated before it is
-used, and must be revoked before it is destroyed (KMIP 2.1 §6.1.15: an
-object is destroyed only in the Pre-Active or Deactivated state). The
-library does not check the state; the server does, and a server may not
-follow the rule. Cosmian KMS 5.30.0 refuses it (*Wrong Key Lifecycle State*, in the
+used, and must be revoked before it is destroyed. KMIP destroys an object
+only in the Pre-Active or Deactivated state (KMIP 2.1 §6.1.15), and a
+Compromised one becomes Destroyed Compromised (the state model, §4.57), so
+an Active key is revoked first. The library does not check the state; the
+server does. A server may not enforce the rule; Cosmian KMS 5.30.0 does (it refuses with *Wrong Key Lifecycle State*, in the
 [verification](../interop/README.md)), and it also refuses to revoke a key
 that is still Pre-Active. A key that has been re-keyed is no longer
 active: Cosmian's Re-Key leaves the old key Deactivated, and it can be
@@ -70,8 +71,9 @@ client.activate(&key).send()?;
 // the old one still decrypts what it encrypted.
 let replacement = client.re_key(&key).send()?.unique_identifier;
 
-// Retire. Revoking says why. KMIP destroys only a Pre-Active or Deactivated
-// key (KMIP 2.1 §6.1.15), so an active one is revoked first.
+// Retire. Revoking says why. KMIP destroys only a Pre-Active, Deactivated
+// or Compromised key (KMIP 2.1 §6.1.15, state model §4.57), so an active one
+// is revoked first.
 let reason = RevocationReason::new(RevocationReasonCode::CessationOfOperation).message("replaced");
 client.revoke(&key, reason).send()?;
 client.destroy(&key).send()?;

@@ -1639,9 +1639,10 @@ pub struct kmip_transport {
     /// `kmip_reply_fail`.
     pub exchange: Option<unsafe extern "C" fn(*mut c_void, *const u8, usize, *mut kmip_reply)>,
     /// Called once: when the client is freed; when an exchange fails (the
-    /// function said `kmip_reply_fail`, or gave no answer, or one that is
-    /// not KMIP), since a late answer must not be read as the answer to the
-    /// next request; or by `kmip_client_over` itself when it fails after
+    /// function said `kmip_reply_fail`, or gave no answer), since a late
+    /// answer must not be read as the answer to the next request; an answer
+    /// given with `kmip_reply_set` keeps the transport even when it cannot
+    /// be read; or by `kmip_client_over` itself when it fails after
     /// taking the transport (agreeing on the version, for one). Not called
     /// when this structure is refused (a `size` not set, no `exchange`).
     /// May be null.

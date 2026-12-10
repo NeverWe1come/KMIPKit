@@ -6,7 +6,7 @@ takes the library's default, the same in every language. Why each default
 is what it is, and when to change it, is in
 [configuration.md](../configuration.md).
 
-| Class | Says | Given to |
+| Class | Meaning | Given to |
 |---|---|---|
 | [`Options`](#options) | Everything about a connection to a server. | `Client`, `Pool`, `AsyncPool` |
 | [`Retry`](#retry) | When to send a request again after the connection failed. | `Options.retry` |
@@ -28,7 +28,7 @@ made, before anything is sent ([values](safety.md#values)).
 
 ### Server address and TLS
 
-| Field | Default | Says |
+| Field | Default | Meaning |
 |---|---|---|
 | `host` | required | The server: a name or an address. |
 | `port` | `0`: 5696 | Its port (KMIP's). |
@@ -51,7 +51,7 @@ How to use them: [connecting](connecting.md).
 
 ### The protocol
 
-| Field | Default | Says |
+| Field | Default | Meaning |
 |---|---|---|
 | `https` | `False` | Send the messages in HTTPS POST requests, not straight over TLS. |
 | `https_path` | `None`: `/kmip` | The path of those requests. |
@@ -63,7 +63,7 @@ How to use them: [connecting](connecting.md).
 
 ### Timeouts
 
-| Field | Default | Says |
+| Field | Default | Meaning |
 |---|---|---|
 | `timeout_ms` | `0`: 30 seconds | How long to wait for each read and each write: the TLS handshake, sending a request, each read of its answer. Also for the connection to open, unless `connect_timeout_ms` says otherwise. Negative: forever. |
 | `connect_timeout_ms` | `0`: `timeout_ms` | How long to wait for the connection to open (TCP), for each address the host has. Negative: for as long as the system waits. |
@@ -91,11 +91,11 @@ from Python ([concurrency](concurrency.md#a-call-cannot-be-interrupted)).
 Where KMIP allows two forms, or a server does not follow KMIP, the default
 is what KMIP says. What a known server needs is its `profile`; a field of
 `Options` comes before the profile, and the same field of a [`Call`](#call)
-or a [`Batch`](#batch) before `Options`. `0` says nothing: the next level
-decides. Every point, and the same names in the other languages:
+or a [`Batch`](#batch) before `Options`. `0` leaves it unset: the next
+level decides. Every point, and the same names in the other languages:
 [profiles.md](../profiles.md#in-each-language).
 
-| Field | Default | Says |
+| Field | Default | Meaning |
 |---|---|---|
 | `profile` | `None`: the standard | The server's [`Profile`](#profile): `Profile.find("Cosmian KMS", "5.30.0")`. Its settings apply where these fields are `0`, and the product is declared as `vendors` would. |
 | `enumeration_names` | `0`: `EnumerationNames.BY_NAME` | In JSON and XML, whether enumeration values are written by name or (`EnumerationNames.HEXADECIMAL`) as numbers. Both are always read. |
@@ -116,8 +116,11 @@ decides. Every point, and the same names in the other languages:
 | `max_depth` | `0`: 64 | The deepest nesting of structures read. |
 | `trace` | `None` | A function given an `Event` for every exchange ([diagnostics](diagnostics.md#tracing-every-exchange)). `Client.set_trace` changes it later. |
 
-Of these, the twelve that a [`Call`](#call) also has (`tag_names` to
-`identifier_check`) change on a connected client with
+Of these, the twelve that a [`Call`](#call) also has (`tag_names`,
+`enumeration_names`, `mask_names`, `extension_names`, `json_numbers`,
+`json_date_times`, `structure_types`, `xml_namespace`, `text_reading`,
+`unreadable_attributes`, `keep_unread_answer`, `identifier_check`) change
+on a connected client with
 `Client.set_settings` ([below](#changing-a-connected-client)),
 `vendors` with `Client.add_vendor` and `trace` with `Client.set_trace`. The
 rest belongs to the connection, which is open already: TLS, the transport,
@@ -135,7 +138,7 @@ the error, as `KmipError.unread_answer`
 
 | Value | Keeps |
 |---|---|
-| `0`, the default | What the next level says: a `Call` or `Batch` says nothing, and the connection decides; on `Options`, nothing. |
+| `0`, the default | What the next level says: a `Call` or `Batch` leaves it unset, and the connection decides; on `Options`, nothing. |
 | negative | Nothing: a call turns off what the connection keeps. `Client.settings()` reads it back as `-1`. |
 | positive | Up to that many bytes; a larger number keeps `UnreadAnswer.MAX` (1 MiB). |
 
@@ -160,15 +163,18 @@ that error (`BatchResults.get`), and an answer to a request by
 `Id.placeholder()` or `Id.index(n)` must name an object that an earlier
 request of the batch returned. Nothing changes on the wire.
 
-| Value | Says |
+| Value | Meaning |
 |---|---|
-| `0`, the default | What the next level says: a `Call` or `Batch` says nothing, and the connection decides; on `Options`, `MATCH`. |
+| `0`, the default | What the next level says: a `Call` or `Batch` leaves it unset, and the connection decides; on `Options`, `MATCH`. |
 | `IdentifierCheck.MATCH` | The response must name the object of the request. |
 | `IdentifierCheck.OFF` | Nothing is compared: for a server known to write identifiers in a form of its own. |
 
 It is set on `Options`, on a connected client with `Client.set_settings`,
 on a `Call` for one request and on a `Batch` for its message; a call's
-`MATCH` comes before the connection's `OFF`. No profile sets it.
+`MATCH` comes before the connection's `OFF`. No profile sets it. The check
+runs wherever a response is read: `send_raw`, a batch, and the requests
+of an `AsyncPool` too
+([decision 0029](../decisions/0029-a-response-names-the-object-of-its-request.md)).
 
 ```python
 from kmipkit import Call
@@ -187,7 +193,7 @@ client.set_settings(Settings(mask_names=MaskNames.NUMBER))
 print(client.settings().mask_names == MaskNames.NUMBER)
 ```
 
-| Method | Says |
+| Method | Meaning |
 |---|---|
 | `Client.set_settings(settings)` | What the [`Settings`](#settings-as-one-value) say, over what the client had (its `Options`, their profile, and what it was told since). A `Call` still comes first. `Client.set_unreadable_attributes(value)` is the same for that one setting. |
 | `Client.settings()` | The client's settings now, as `Settings`: what it was told and, where it was told nothing, its profile's; `0` where neither says anything, which is the standard. |
@@ -222,7 +228,7 @@ Options(host='kms.example.com', port=0, ca_file=None, ca_pem=None, certificate_f
 
 ## Retry
 
-| Field | Default | Says |
+| Field | Default | Meaning |
 |---|---|---|
 | `attempts` | `0`: never | How many times more, at most. |
 | `delay_ms` | `0`: at once | How long to wait before the first, in milliseconds. |
@@ -236,7 +242,7 @@ sent again, and why only what only reads: [connections.md](../connections.md#wha
 
 ## Vendor
 
-| Field | Default | Says |
+| Field | Default | Meaning |
 |---|---|---|
 | `product` | required | `"Cosmian KMS"`, or its first word, `"cosmian"`. |
 | `version` | `None`: any | The version of the product, `(major, minor, patch)`. With it, what that version does not have is refused before it is sent. |
@@ -246,7 +252,7 @@ sent again, and why only what only reads: [connections.md](../connections.md#wha
 A server product at one version, whose settings the library keeps
 ([profiles.md](../profiles.md#profiles)). A frozen dataclass.
 
-| | Says |
+| | Meaning |
 |---|---|
 | `Profile.find(product, version)` | The profile, or `InvalidArgument` if the library has none: the message names the products it has or the versions it knows, and suggests the nearest older one to ask for explicitly. The product is its name in any case (`"Cosmian KMS"`) or its Rust function's (`"cosmian_kms"`); the profile found has the product's own name. |
 | `Profile.all()` | Every profile the library has, one per product and version. |
@@ -282,7 +288,7 @@ in it, since the version is agreed once, when the connection opens. No
 profile sets `keep_unread_answer` or `identifier_check`, so
 `profile.settings()` always has them at `0`.
 
-| | Says |
+| | Meaning |
 |---|---|
 | `settings.or_(fallback)` | These settings, and those of `fallback` for what these leave at `0`: a call's over a connection's. |
 | `options.with_settings(settings)` | A copy of the `Options` with what `settings` says over its fields. |
@@ -293,7 +299,7 @@ profile sets `keep_unread_answer` or `identifier_check`, so
 
 ## Call
 
-| Field | Default | Says |
+| Field | Default | Meaning |
 |---|---|---|
 | `asynchronous` | `0`: not said (a server takes it as Prohibited) | `AsynchronousIndicator`: whether the server may answer later ([batches](batches.md#asynchronous-operations)). |
 | `extensions` | empty | Items with a vendor's tag, sent after the request's fields. |
@@ -314,7 +320,7 @@ A call that keeps it while the connection does not, and what it prints:
 
 ## Batch
 
-| Field | Default | Says |
+| Field | Default | Meaning |
 |---|---|---|
 | `error_continuation` | `0`: not said (KMIP: stop) | `BatchErrorContinuationOption`: `STOP`, `CONTINUE` or `UNDO` after a request fails. |
 | `asynchronous` | `0`: not said | `AsynchronousIndicator`, for the whole batch. |
@@ -327,7 +333,7 @@ a listener (`ListenerOptions.naming`, [answering the server](server-requests.md#
 and for `Item.encode` and `Item.decode` ([vendors](vendors.md)). A frozen
 dataclass; every flag is `False` by default, the standard's form.
 
-| Field | Says, when `True` |
+| Field | Meaning, when `True` |
 |---|---|
 | `vendors` | (A list of products, `vendor_product`.) Their names are understood when reading. |
 | `vendor_names` | Their items are written by name instead of in hexadecimal. |

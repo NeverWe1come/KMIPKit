@@ -14,6 +14,11 @@ operations, in which the server sends the request and the client answers:
 Any other operation the server sends is refused with *Operation Not
 Supported*. The module is `kmipkit::s2c`.
 
+A handler that needs the KMIP version a message is written in (to convert
+the payloads further) also overrides `Handler::on_message(version)`,
+called before the requests of each message are answered; by default it
+does nothing.
+
 ## Running a listener
 
 Program: [`listener.rs`](../../crates/kmipkit/examples/listener.rs).

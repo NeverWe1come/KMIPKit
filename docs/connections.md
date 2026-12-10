@@ -31,7 +31,7 @@ concurrency page ([Rust](rust/concurrency.md#one-client-one-connection),
 Everything on this page is a setting of the client, said once where the
 client is made and the same for every request:
 
-| Setting | Says | Default |
+| Setting | Meaning | Default |
 |---|---|---|
 | `.connection(Connection::...)` | Whether the connection stays open between requests (`Persistent`) or one is opened and closed for each (`PerRequest`). | `Persistent` |
 | `.retry(Retry::...)` | Whether, how many times and how far apart a request is sent again when the connection fails. | once, at once |
@@ -63,11 +63,13 @@ never left unusable.
 A client made with `Client::over(transport, version)` was given its
 transport and cannot open another: it reconnects nothing and repeats
 nothing. When an exchange fails in a way that leaves the connection in an
-unknown state (a timeout, a broken connection, an answer that is not
-KMIP), it drops the transport, which closes it, so that a late answer is
+unknown state (a timeout, a broken connection, an answer that could not be
+framed), it drops the transport, which closes it, so that a late answer is
 never read as the answer to the next request; every call after that fails
 with a connection error, without sending anything. Make a new client over
-a new transport then. The same holds for a transport of your own in every
+a new transport then. An answer that came back whole keeps the transport,
+even one that cannot be read: the error says what is wrong with it, and
+the next request goes over the same transport. The same holds for a transport of your own in every
 binding (C `kmip_client_over`, whose `close` is called then; Java
 `Client.over`; Python `Client.over`; Go `kmipkit.Over`).
 
@@ -165,7 +167,7 @@ the request is sent again only if [the table above](#what-is-sent-again-and-what
 says so. A call can therefore take longer than one timeout: opening
 the connection, writing and reading are separate waits, and a repetition
 starts again. `pool_wait`, how long `pool.get()` waits for a free
-connection, is a third wait, before any of these.
+connection, is another wait, before any of these.
 
 Every setting of the client, its default and when to change it is in
 [configuration.md](configuration.md).

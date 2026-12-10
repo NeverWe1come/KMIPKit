@@ -88,3 +88,16 @@ in the rustdoc of `kmipkit::Client`.
 A batch takes requests: in Rust `call.into_request()`, in each binding the
 request its shortcut builds (each guide shows how).
 
+
+## Retiring an object
+
+`client.retire(id, reason)` is not the shortcut of one request: it sends
+up to three, each in a message of its own (*Get Attributes* of the
+*State*, *Revoke* only if the object is Active, *Destroy*), and returns
+the *Destroy* response. `.state(state)` gives the state the program knows
+and saves the first. `kmipkit::aio::Client` has it too, with each request
+awaited. It has no request to put in a batch. The C, Java, Python and Go
+equivalents are `kmip_retire`, `client.retire`, `client.retire` and
+`client.Retire`. The example and what each state does are in
+[the life of a key](keys.md#the-life-of-a-key); why it exists, in
+[shortcuts.md](../shortcuts.md#retiring-an-object).

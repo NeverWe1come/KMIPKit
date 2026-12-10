@@ -36,9 +36,10 @@ Every other object of the binding:
 A thread that is waiting for an answer is waiting inside native code.
 `Thread.interrupt()` does not wake it, and neither does closing the client
 from another thread: `close()` waits for the request to end. What bounds
-the wait is the timeout of the options: 30 seconds for each read and write
-unless said otherwise ([settings](settings.md#timeouts)). Choose it with
-that in mind; do not set it to wait forever in a service that must shut
+the wait are the timeouts of the options: `timeout`, 30 seconds for each
+read and write unless said otherwise, and `exchangeTimeout`, for a whole
+exchange, which a server that answers a few bytes at a time cannot stretch
+([settings](settings.md#timeouts)). Choose them with that in mind; do not set it to wait forever in a service that must shut
 down in bounded time.
 
 ## Several threads: a pool
@@ -209,7 +210,7 @@ static void createMany(ClientOptions options, CreateRequest request) {
 - **Cancelling a future does not cancel the request.** `future.cancel(...)`
   only completes the Java future; the request goes on and its answer is
   dropped. There is no timeout on a future other than the options'
-  `timeout`; `orTimeout` on the future stops the waiting, not the request.
+  `timeout` and `exchangeTimeout`; `orTimeout` on the future stops the waiting, not the request.
 - **A call's settings.** `pool.send(request, call)` sends one request with
   a `Call`, as `client.send` does; the pool's own settings do not change
   once it is opened ([settings](settings.md#changing-a-connected-client)).

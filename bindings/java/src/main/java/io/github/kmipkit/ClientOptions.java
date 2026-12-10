@@ -368,7 +368,7 @@ public final class ClientOptions {
      * library's default, 30 seconds (docs/configuration.md). Zero is refused:
      * every read would fail at once. Less than a millisecond is a millisecond;
      * longer than the C ABI can say ({@code Long.MAX_VALUE} ms) is that.
-     * Which wait applies to what: docs/java/settings.md, "Waiting".
+     * Which wait applies to what: docs/java/settings.md, "Timeouts".
      *
      * @param timeout the time
      * @return these options

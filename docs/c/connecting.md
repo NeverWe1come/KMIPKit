@@ -340,8 +340,8 @@ speaking KMIP 2.1
 
 A version is one number, `KMIP_VERSION_2_0`, `KMIP_VERSION_2_1` or
 `KMIP_VERSION_3_0`, so versions compare with `<` and `>=`;
-`kmip_version_name` writes it as people do, `"2.1"`, text of the library
-that is not freed.
+`kmip_version_name` gives it as text, `"2.1"`: a string owned by the
+library, which the program must not free.
 `kmip_async_pool_version` is the same for an asynchronous pool.
 
 By default the client accepts the three and speaks the newest the server
@@ -427,6 +427,8 @@ kmip_response_free(&response);
 |---|---|---|
 | `timeout_ms` | 30 seconds | The wait for each read and each write. Negative: forever. |
 | `connect_timeout_ms` | As `timeout_ms` | The wait for the connection to open. |
+| `exchange_timeout_ms` | 0: no bound | The wait for a whole exchange: writing a request and reading all of its response. Opening the connection is not part of it. |
+| `pool_wait_ms` | 0: for as long as it takes | How long `kmip_pool_get` waits for a free connection ([pools](pools.md)). |
 | `retry` | Once, for the operations that only read | When a request is sent again after the connection failed: a `kmip_retry`. |
 | `connect_retry` | Null: one attempt | How `kmip_connect` tries again to open the first connection: a `kmip_retry`. For a server that is starting or restarting, which may accept the TCP connection before its TLS is ready. |
 | `connection` | `KMIP_CONNECTION_PERSISTENT` | Or `KMIP_CONNECTION_PER_REQUEST`: a connection opened and closed for each request. |
@@ -538,7 +540,7 @@ static kmip_status connect_over(struct tunnel *tunnel, kmip_client **client, kmi
 | | |
 |---|---|
 | `exchange` | Called by the thread that uses the client, once for each message. It calls `kmip_reply_set` or `kmip_reply_fail` before returning. |
-| `close` | Called once: when the client is freed; when an exchange fails (`kmip_reply_fail`, no reply, or one that is not KMIP), so that a late answer is never read as the answer to the next request; or by `kmip_client_over` itself if it fails after taking the transport (agreeing the version, for one). Not called if the structure is refused (a `size` not set, no `exchange`): the program still owns `user` then. May be null. |
+| `close` | Called once: when the client is freed; when an exchange fails (`kmip_reply_fail`, or no reply), so that a late answer is never read as the answer to the next request; or by `kmip_client_over` itself if it fails after taking the transport (agreeing the version, for one). Not called if the structure is refused (a `size` not set, no `exchange`): the program still owns `user` then. May be null. |
 | `user` | Given to both. It must stay valid until `close` has been called. |
 | The `kmip_transport` structure | Started from `KMIP_TRANSPORT_INIT`, which sets its `size`. Read during `kmip_client_over`; it can be a local variable. |
 
@@ -547,4 +549,6 @@ do not apply to it; the transport does its own waiting. The client cannot
 open the transport again and repeats nothing: once an exchange has failed
 and `close` has been called, every later call fails with
 `KMIP_STATUS_CONNECTION` without sending anything. Free it and make a new
-client over a new transport.
+client over a new transport. A reply given with `kmip_reply_set` keeps the
+transport even when it cannot be read: the call fails with
+`KMIP_STATUS_INVALID_RESPONSE`, and the next one uses the same transport.

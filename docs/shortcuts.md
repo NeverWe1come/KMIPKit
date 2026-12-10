@@ -76,8 +76,9 @@ Each guide's batches page has the whole of it:
 ## Retiring an object
 
 Taking an object out of use takes one or two operations, depending on its
-state: KMIP destroys a Pre-Active, Deactivated or Compromised object but
-not an Active one, which is revoked first (KMIP 2.1 §6.1.15); and a server
+state: KMIP destroys an object only in the Pre-Active or Deactivated state
+(KMIP 2.1 §6.1.15), and a Compromised one becomes Destroyed Compromised
+(the state model, §4.57), so an Active object is revoked first; and a server
 may refuse to revoke an object that is not Active (Cosmian KMS 5.30.0
 refuses it for a Pre-Active one). So every language has *retire*, a
 convenience of this library over standard operations, not an operation of
@@ -97,12 +98,15 @@ and what was done stays done.
 |---|---|---|
 | Rust | `client.retire(id, reason).send()?` | `.state(State::Active)` |
 | Java | `client.retire(id, reason).send()` | `.state(State.ACTIVE)` |
-| Python | `client.retire(id, reason)` | `state=State.ACTIVE` |
+| Python | `client.retire(id, reason.to_item())` | `state=State.ACTIVE` |
 | Go | `client.Retire(ctx, kmipkit.TextID(id), reason.Item())` | `kmipkit.WithState(kmipkit.StateActive)` |
 | C | `kmip_retire(client, id, reason, 0, &destroyed, &error)` | `KMIP_STATE_ACTIVE` instead of 0 |
 
 The reason is a *Revocation Reason*: `RevocationReason::new(code)` in
-Rust, and the same structure in each binding.
+Rust; in the bindings an item of that structure, as each makes one: Java
+`Structures.revocationReason(code)`, Python `RevocationReason(...).to_item()`,
+Go `kmipkit.RevocationReason{...}.Item()`, C
+`kmip_item_revocation_reason`.
 
 ### Where retire is
 

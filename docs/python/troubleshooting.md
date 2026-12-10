@@ -24,6 +24,7 @@ reason, as OpenSSL writes them, which change with its version. Read the hint fir
 | `INVALID_RESPONSE: ...` | [The server answers something the library does not read](#the-server-answers-something-the-library-does-not-read) |
 | `POOL_TIMEOUT` | [The pool has no free connection](#the-pool-has-no-free-connection) |
 | A call that never returns, Ctrl+C that does nothing | [A call that hangs](#a-call-that-hangs) |
+| `INTERNAL: the library panicked: this is a defect, report it` (`InternalError`) | [Still not working](#still-not-working) |
 
 ## The build does not find OpenSSL
 
@@ -427,6 +428,12 @@ program that is stuck, `py-spy dump --pid` shows where each thread is
 `SIGABRT`, which also ends it).
 
 ## Still not working
+
+`InternalError` (kind `INTERNAL`, `the library panicked: this is a defect,
+report it`) is a defect of the native library, not of the program: the
+call failed and the process goes on. Close that client and make another,
+and report it with the request that caused it, as
+`client.preview_request(request)` prints it.
 
 [Diagnostics](diagnostics.md) has the tools in the order that finds things
 soonest. The project has one maintainer: when reporting what is wrong,

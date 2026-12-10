@@ -22,8 +22,7 @@ native library.
 
 The `kind` of each is a `Status`, the same number in every language and the
 numbered `ErrorKind` of the Rust library ([diagnostics.md](../diagnostics.md)).
-"Reached the server" is what decides whether a request can be sent again
-without thinking.
+"Reached the server" decides whether a request can safely be sent again.
 
 | Exception | `kind` | Means | Reached the server? |
 |---|---|---|---|
@@ -40,7 +39,7 @@ without thinking.
 | `NoCommonVersion` | `Status.NO_COMMON_VERSION` | The server speaks none of the KMIP versions asked for. | Only *Discover Versions* |
 | `HttpError` | `Status.HTTP` | The HTTPS server answered without a KMIP message: a status other than 200, or what is not HTTP. | Maybe |
 | `ListenerClosed` | `Status.LISTENER_CLOSED` | `Listener.accept` on a listener that was closed (`Listener.close`), before or while it waited. Not a failure: the end of accepting. | No |
-| `InvalidArgument` | `Status.INVALID_ARGUMENT` | The native library was given something it cannot use. The package checks values before they cross, so it is a defect of the package if it happens. | No |
+| `InvalidArgument` | `Status.INVALID_ARGUMENT` | The program gave something the native library cannot use: a field the operation requires left out (`client.create(0, ...)`), a number that names no constant (`item.encode(7)`, `Settings(text_reading=7)`), a profile or product the library does not have (`Profile.find`), the key bytes of an object that has none as bytes (`Item.key_bytes`). The message names what and, where it can, what to use instead. The package checks the type and range of each value before it crosses (a `TypeError` or `ValueError` then); this is what only the library can check. | No |
 | `InternalError` | `Status.INTERNAL` | A defect of the native library: it panicked. To report, with the trace. | Maybe |
 
 `Status.OK` is success and is never raised.

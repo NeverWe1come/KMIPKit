@@ -333,6 +333,14 @@ Each starts from a program of
 [`crates/kmipkit-ffi/examples/`](../crates/kmipkit-ffi/examples/README.md)
 that runs against any KMIP server; they are the Rust examples, written in C.
 
+Some C pages have other names than the same pages of the other languages:
+[options](c/options.md) is their *settings*, [pools](c/pools.md) their
+*concurrency*, [messages](c/messages.md) their *requests*,
+[building](c/building.md) their *install*, and their *internals* is
+[how it is made](#how-it-is-made) and [how it is tested](#how-it-is-tested)
+below. [Memory](c/memory.md) and [for binding authors](c/bindings.md) are
+C's alone.
+
 | To | Read | Program |
 |---|---|---|
 | Build the library, install it, link to it: pkg-config, static, Windows, macOS, C++ | [Building, installing and linking](c/building.md) | |

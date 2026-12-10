@@ -664,8 +664,9 @@ class Transport(Protocol):
 
     It may also have a `close()` method, called once: when the client is
     closed, or as soon as an exchange fails (`exchange` raised, or what it
-    returned is not KMIP), since a late answer must not be read as the
-    answer to the next request."""
+    returned is not bytes), since a late answer must not be read as the
+    answer to the next request. Bytes that come back keep the transport,
+    even bytes that cannot be read as a response."""
 
     def exchange(self, request: bytes) -> bytes:
         """Sends one request message (TTLV) and returns the response message.
@@ -949,11 +950,12 @@ class Client(Operations):
         A convenience of this library over standard operations, not an
         operation of KMIP (Rust: `client.retire(id, reason)`).
 
-        KMIP lets a Pre-Active, Deactivated or Compromised object be
-        destroyed, but not an Active one, which must be revoked first; and a
-        server may refuse to revoke an object that is not Active (Cosmian
-        KMS 5.30.0 refuses it for a Pre-Active one). So it sends, in this
-        order, each in a message of its own:
+        KMIP destroys an object only in the Pre-Active or Deactivated state
+        (KMIP 2.1 §6.1.15), and a Compromised one becomes Destroyed
+        Compromised (the state model, §4.57), so an Active object must be
+        revoked first; and a server may refuse to revoke an object that is
+        not Active (Cosmian KMS 5.30.0 refuses it for a Pre-Active one). So
+        it sends, in this order, each in a message of its own:
 
         1. *Get Attributes* of the object's *State*, unless `state` gives it
            (`State.ACTIVE`...; None: read it). Only the state is read: an

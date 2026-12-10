@@ -112,8 +112,11 @@ The first release, not yet made. ABI 1. What it has:
   archive of a release: its `kmipkit.pc` adds no rpath, so the program is
   linked with `-Wl,-rpath,<archive>/lib` (docs/c/building.md).
 - The docs: an active key is revoked before it is destroyed because KMIP
-  says so, though a server may not check (Cosmian KMS 5.30.0 refuses it; a key it destroyed
-  in the trial had been re-keyed, and its Re-Key leaves the old key Deactivated); `timeout_ms` and `connect_timeout_ms` say what each bounds.
+  says so (2.1 §6.1.15), though a server may not enforce it (Cosmian KMS
+  5.30.0 does: it refuses with *Wrong Key Lifecycle State*; a key it
+  destroyed in the trial had been re-keyed, and its Re-Key leaves the old
+  key Deactivated); `timeout_ms` and `connect_timeout_ms` say what each
+  bounds.
 - The shortcuts of the Rust client that fill more than their arguments
   (docs/c/shortcuts.md, decision 0028): `kmip_create_request_set_aes_key`,
   `kmip_create_request_set_symmetric_key`,
@@ -125,7 +128,6 @@ The first release, not yet made. ABI 1. What it has:
   bindings use for theirs. The quickstart and `key_lifecycle.c` use them;
   the guide shows the request written field by field too. Functions only:
   `KMIP_ABI_VERSION` stays 1.
-
 - `kmip_retire(client, id, reason, state, &response, &error)`: Rust's
   `client.retire`, *Get Attributes* of the *State* (unless `state` gives
   it), *Revoke* only if Active, then *Destroy*.
@@ -209,7 +211,6 @@ The first release, not yet made. ABI 1. What it has:
   "accept again", or sets a negative `accept_timeout_ms`.
 - `kmip_listener_free` no longer requires that no thread be in
   `kmip_listener_accept`: it interrupts it and waits for it.
-
 - The hints name `kmip_retire`, `kmip_export`, `kmip_get_attributes`,
   `kmip_revoke`, `kmip_item_cosmian_certificate_attributes` and
   `kmip_attributes_add_item` where Rust's name those of its own.

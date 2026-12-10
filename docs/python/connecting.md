@@ -47,7 +47,7 @@ certificate store play no part.
 The client verifies the server's certificate against the authorities it is
 given, and that the certificate is for the host:
 
-| Option | Says |
+| Option | Meaning |
 |---|---|
 | `ca_file` | A PEM file with the certificates of the authorities to trust. |
 | `ca_pem` | The same, in memory (`bytes` of PEM). |
@@ -155,7 +155,7 @@ erased once the client is made; the password, a `str`, cannot be
 
 ## TLS versions and cipher suites
 
-| Option | Default | Says |
+| Option | Default | Meaning |
 |---|---|---|
 | `minimum_tls_version` | `0`: TLS 1.2 | `TlsVersion.TLS_1_2` or `TlsVersion.TLS_1_3`. KMIP allows nothing older than 1.2. |
 | `cipher_list` | OpenSSL's | The TLS 1.2 suites, in OpenSSL's syntax (`"ECDHE-ECDSA-AES256-GCM-SHA384"`). |
@@ -181,7 +181,7 @@ made.
 By default the messages are TTLV, straight over TLS. A server may offer
 KMIP in HTTPS requests too (usually on another port), and in JSON or XML:
 
-| Option | Default | Says |
+| Option | Default | Meaning |
 |---|---|---|
 | `https` | `False` | Send each message in an HTTPS POST request. |
 | `https_path` | `/kmip` | The path of those requests. Only used when `https` is `True`. |
@@ -245,7 +245,7 @@ a server that follows KMIP: a key made and destroyed
 Cosmian KMS 5.30.0: a key made and destroyed
 ```
 
-Three levels decide what a message uses, the most specific first: a
+Four levels decide what a message uses, the most specific first: a
 [`Call`](settings.md#call) (or the [`Batch`](settings.md#batch)), then
 `Options`, then the profile, then the standard. A field of `Options` set
 with a profile comes before what the profile says for it;
@@ -421,7 +421,7 @@ everything and writes what it found.
 
 ## Timeouts, retries and reconnection
 
-| Option | Default | Says |
+| Option | Default | Meaning |
 |---|---|---|
 | `timeout_ms` | 30 000 | How long to wait for each read and write (the TLS handshake, a request, each read of its answer), in milliseconds; also for the connection to open when `connect_timeout_ms` is not set. Negative: forever. |
 | `connect_timeout_ms` | `timeout_ms` | How long to wait for the connection to open (TCP, for each address of the host). When set, it is what opening waits, and `timeout_ms` what everything after it waits ([which wins](settings.md#timeouts)). |
@@ -504,9 +504,10 @@ def through(send: Callable[[bytes], bytes]) -> Client:
   first exchange.
 - Such a client reconnects nothing and sends nothing twice: the transport
   is what it was given. Once an exchange fails (`exchange` raises, or
-  returns something that is not a KMIP message), the transport is closed at
+  returns something that is not bytes), the transport is closed at
   once (its `close`, if it has one), since a late answer must not be read
   as the answer to the next request; every later call raises
   `ConnectionFailure` without sending anything. Make a new client over a
-  new transport then.
+  new transport then. Bytes that come back keep the transport, even bytes
+  that cannot be read as a response (the call raises `InvalidResponse`).
 - `exchange` cannot use the client that called it (`RuntimeError`).

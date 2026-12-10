@@ -6,9 +6,12 @@ any knowledge of the protocol. They are the examples of the C library
 ([`crates/kmipkit-ffi/examples`](../../../crates/kmipkit-ffi/examples)) and of
 the Rust library ([`crates/kmipkit/examples`](../../../crates/kmipkit/examples))
 written in Python: the same steps, the same output. The guide of the Python
-package is [`docs/python.md`](../../../docs/python.md), which shows
-`quickstart.py`, `batch.py`, `listener.py` and `profiles.py` whole, with
-what they print: its tests run them and compare. `profiles.py` is
+package ([`docs/python.md`](../../../docs/python.md)) shows four of them
+whole, with what they print, and its tests run them and compare:
+`quickstart.py` in [`docs/python.md`](../../../docs/python.md),
+`batch.py` in [batches](../../../docs/python/batches.md), `listener.py` in
+[answering the server](../../../docs/python/server-requests.md) and
+`profiles.py` in [connecting](../../../docs/python/connecting.md). `profiles.py` is
 `profiles.rs`, `profiles.c`, `Profiles.java` and `examples/profiles` in the
 other languages ([profiles.md](../../../docs/profiles.md#in-each-language)).
 
@@ -16,7 +19,7 @@ other languages ([profiles.md](../../../docs/profiles.md#in-each-language)).
 |---|---|
 | [`quickstart.py`](quickstart.py) | The first request: connect, create a key, read it back, destroy it. One file that uses nothing of the others, to copy as the start of a project. |
 | [`connect.py`](connect.py) | Connect with mutual TLS; ask the server which KMIP versions, operations and objects it offers. **Run this first against a new server.** |
-| [`key_lifecycle.py`](key_lifecycle.py) | Create a key, find it by name, activate it, rotate it, revoke and destroy it. |
+| [`key_lifecycle.py`](key_lifecycle.py) | Create a key, find it by name, activate it, rotate it, and retire it with `client.retire` (revoked only if Active, then destroyed). |
 | [`encrypt.py`](encrypt.py) | Encrypt and decrypt (AES-GCM, with additional authenticated data) with a key that never leaves the server. |
 | [`sign.py`](sign.py) | Create a key pair; sign (RSASSA-PSS) on the server and verify. |
 | [`wrap_export.py`](wrap_export.py) | Take a key out of the server wrapped with another key (AES Key Wrap). |

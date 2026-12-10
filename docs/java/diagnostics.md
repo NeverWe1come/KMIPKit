@@ -138,12 +138,13 @@ kmip: hint: no object has that identifier for this client: `Client.locate` finds
 | `REQUEST` | A request message is sent. | `message()`: the message alone. |
 | `RESPONSE` | A response message arrived. | `message()`; `elapsedMicros()`, how long the server took. |
 | `RECONNECTING` | The connection is opened again. | `host()`, `port()`. |
-| `RETRYING` | A request is sent again ([what is](../connections.md#what-is-sent-again-and-what-is-not)). | `attempt()`, `attempts()`, `error()`. |
+| `RETRYING` | A request is sent again ([what is](../connections.md#what-is-sent-again-and-what-is-not)), or connecting is tried again (`connectRetry`). | `attempt()`, `attempts()`, `error()`. |
 | `FAILED` | A request failed. | `error()`, `hint()`. |
 | `OTHER` | An event of a newer native library that this jar does not know. | `text()` says what. |
 
-- **No logging framework.** The library writes nothing anywhere by itself;
-  the trace is how it tells. Send `event.text()` to `System.Logger`, SLF4J,
+- **No logging framework.** The library writes nothing anywhere by itself
+  (except the message of a panic, a defect, on standard error); the trace
+  is how it tells. Send `event.text()` to `System.Logger`, SLF4J,
   Log4j or `java.util.logging` from the function: the binding depends on
   none of them.
 - **Where it runs.** On the thread that called the client, inside the call.

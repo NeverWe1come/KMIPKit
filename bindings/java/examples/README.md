@@ -19,7 +19,7 @@ field has, and says when to use it.
 |---|---|
 | [`Quickstart.java`](Quickstart.java) | The first request: connect, have the server make a key, read it back, destroy it. It uses nothing of the other examples, so it can be copied as the main class of a new project. |
 | [`Connect.java`](Connect.java) | Connect with mutual TLS; ask the server which KMIP versions, operations and objects it offers. **Run this first against a real server.** |
-| [`KeyLifecycle.java`](KeyLifecycle.java) | Create a key, find it by name, activate it, rotate it, revoke and destroy it. |
+| [`KeyLifecycle.java`](KeyLifecycle.java) | Create a key, find it by name, activate it, rotate it, and retire it with `client.retire` (revoked only if Active, then destroyed). |
 | [`Encrypt.java`](Encrypt.java) | Encrypt and decrypt (AES-GCM, with additional authenticated data) with a key that never leaves the server. |
 | [`Sign.java`](Sign.java) | Create a key pair; sign (RSASSA-PSS) on the server and verify. |
 | [`WrapExport.java`](WrapExport.java) | Take a key out of the server wrapped with another key (AES Key Wrap). |
@@ -131,7 +131,7 @@ java --enable-native-access=ALL-UNNAMED -Dkmipkit.library.path=../../target/debu
 ### The listener
 
 `ListenerExample.java` is a server for the five operations a KMIP server may
-send to a client, so its variables are other:
+send to a client, so it reads other variables:
 
 | Variable | Meaning | Default |
 |---|---|---|

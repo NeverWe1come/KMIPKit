@@ -230,13 +230,13 @@ every change and every week:
 |---|---|---|---|
 | `checks` | Linux | 3.10 | `cargo xtask python --check` (the generated modules are up to date); `ruff check`, `ruff format --check` and `mypy --strict` over the package, its tests and examples, and over the battery. |
 | `test` | Linux, macOS, Windows | 3.10 and 3.15 | The library built with cargo (on Windows, against the runner's OpenSSL, with its DLLs copied next to it); the package installed editable with `uv`; `pytest`: every test of the package, against the test servers. |
+| `verifier` | Linux | 3.10 | The battery of [`verifications/python`](../../verifications/python/README.md) installed, its command line read, and its failure without a server checked. |
 
 pytest, ruff and mypy, and what they need, are the versions of
 `requirements-dev.txt` (one in `bindings/python`, one in
 `verifications/python`), installed with `uv pip install --require-hashes
 -r requirements-dev.txt`: each file checked against its SHA-256. The
 command that made it is at its top; Dependabot proposes its updates.
-| `verifier` | Linux | 3.10 | The battery of [`verifications/python`](../../verifications/python/README.md) installed, its command line read, and its failure without a server checked. |
 
 For a release, the release workflow also reads each Linux wheel with
 `auditwheel` and stops unless the wheel is consistent with its

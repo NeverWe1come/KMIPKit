@@ -106,10 +106,15 @@ fine.
 
 **2. The library panics.** A defect in the Rust code that Rust itself
 detects (an index out of range, an arithmetic overflow in a debug build).
-Every function of the C ABI catches it at the boundary and returns an
-error: the program sees a `KmipException` of the kind `INTERNAL` with the
-message `the library panicked: this is a defect, report it`. The JVM goes
-on. Close that client and open another; report it.
+Every function of the C ABI catches it at the boundary. One that returns
+a status returns an error: the program sees a `KmipException` of the kind
+`INTERNAL` with the message `the library panicked: this is a defect,
+report it`. One that returns a value (a getter of a response, an item's
+field) returns an empty one instead, null, 0 or `false`, not an error;
+one that returns nothing (a `_free`) just returns
+([the C table](../c/safety.md#what-a-program-can-make-the-library-do)).
+The panic's message goes to standard error. The JVM goes on. Close that
+client and open another; report it.
 
 **3. Native code crashes.** A memory fault (`SIGSEGV`, an access violation
 on Windows) in the library or in OpenSSL cannot be caught: the operating

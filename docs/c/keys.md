@@ -110,9 +110,10 @@ client's identity; *Export* (`kmip_export`) gives the key
 ([D17](../interop/cosmian-kms-5.30.0-discrepancies.md#d17-get-of-a-deactivated-key-is-denied)).
 
 **Retire.** KMIP destroys an object only in the Pre-Active or Deactivated
-state (KMIP 2.1 §6.1.15), so an active key is revoked first, and revoking
-says why. The library does not check the state; the server does, and a
-server may not follow the rule. Cosmian KMS 5.30.0 refuses it (*Wrong Key Lifecycle State*, in the
+state (KMIP 2.1 §6.1.15), and a Compromised one becomes Destroyed
+Compromised (the state model, §4.57), so an Active key is revoked first,
+and revoking says why. The library does not check the state; the server
+does. A server may not enforce the rule; Cosmian KMS 5.30.0 does (it refuses with *Wrong Key Lifecycle State*, in the
 [verification](../interop/README.md)), and it also refuses to revoke a
 key that is still Pre-Active. A key that has been re-keyed is no
 longer active: Cosmian's Re-Key leaves the old key Deactivated, and it can

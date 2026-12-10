@@ -8,11 +8,12 @@ import java.util.Objects;
  * Rust: {@code kmipkit::client::Retire}.
  *
  * <p>Retiring is a convenience of this library over standard operations, not
- * an operation of KMIP. KMIP lets a Pre-Active, Deactivated or Compromised
- * object be destroyed but not an Active one, which must be revoked first; and
- * a server may refuse to revoke an object that is not Active (Cosmian KMS
- * 5.30.0 refuses it for a Pre-Active one). So {@link #send()} sends, in this
- * order, each in a message of its own:
+ * an operation of KMIP. KMIP destroys an object only in the Pre-Active or
+ * Deactivated state (KMIP 2.1 &sect;6.1.15), and a Compromised one becomes
+ * Destroyed Compromised (the state model, &sect;4.57), so an Active object
+ * must be revoked first; and a server may refuse to revoke an object that is
+ * not Active (Cosmian KMS 5.30.0 refuses it for a Pre-Active one). So
+ * {@link #send()} sends, in this order, each in a message of its own:
  *
  * <ol>
  * <li><em>Get Attributes</em> of the object's <em>State</em>, unless

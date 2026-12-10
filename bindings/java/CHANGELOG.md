@@ -118,7 +118,7 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   literal as the argument no longer compiles
   (*reference to register is ambiguous*); neither method takes null. A
   variable of the request's type chooses the request form, as before
-  (docs/java/shortcuts.md, "The starts").
+  (docs/java/shortcuts.md, "Starting calls").
 - `deleteAttribute(id, Item)` on `Client` and `AsyncPool` and
   `GetAttributesCall.attribute(Item)`: the attribute named by an
   *Attribute Reference* item, sent as it is, beside the overloads that
@@ -126,7 +126,6 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   `AttributeReference::Vendor`) is asked for and deleted with the
   shortcuts, as in Rust and Python
   ([docs/java/vendors.md](../../docs/java/vendors.md#vendor-attributes-by-vendor-and-name)).
-
 - `client.retire(id, reason)`, a `RetireCall` with `.state(..)` and
   `send()`: Rust's `client.retire`, over `kmip_retire`.
 - `asyncPool.retire(id, reason)`: the same without waiting, over
@@ -172,8 +171,16 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   transport (`Transport.close()`) as soon as an exchange fails, not only
   when the client is closed, and every later call fails with `CONNECTION`
   without sending anything: a new client over a new transport is needed.
+- A panic of the native library (a defect) no longer ends the process
+  (the C library's change): a call throws a `KmipException` of the kind
+  `INTERNAL`, a request of an `AsyncPool` that the library loses completes
+  its future with one instead of never, and a getter of the library
+  returns an empty value (docs/java/safety.md).
+- `Listener.bind` refuses half an identity (`certificateFile` without
+  `keyFile`, `certificatePem` without `keyPem`) with `INVALID_ARGUMENT`,
+  as `Client.connect` does (the C library's change); before, it was left
+  out in silence.
 - `ClientOptions.toString()` shows `connectTimeout` and `exchangeTimeout`.
-
 - The hint of an answer that is not TTLV that can be read says to check
   the port and the encoding, instead of saying that a trace shows the
   message: a trace has no message for bytes that are not one.
@@ -208,7 +215,6 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   `kmip_profile_entry`, `kmip_retry`, `kmip_vendor`, `kmip_transport` and
   `kmip_handler` start with `size`, as the C ABI's now do; the jar sets it
   on what it gives the library (each vendor of a list too).
-
 - The examples and the guide build *Cryptographic Parameters*, *Revocation
   Reason*, *Name*, the objects of Register and Cosmian's Certificate
   Attributes with the new builders, and read Discover Versions with
@@ -233,7 +239,7 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   `https://github.com/NeverWe1come/KMIPKit`, the repository's new name; the
   guide clones from there.
 - The Javadoc of `ClientOptions.timeout` and `connectTimeout`, and the
-  guide (docs/java/settings.md, "Waiting"), say which wait each bounds and
+  guide (docs/java/settings.md, "Timeouts"), say which wait each bounds and
   which wins: `connectTimeout` opening the connection, to each address of
   the host; `timeout` the TLS handshake and each read and write after it,
   and opening the connection when `connectTimeout` is not set.
@@ -243,7 +249,6 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   profile, and troubleshooting has a version a profile was not prepared
   for (checked by `GuideTest`). The Javadoc of the package starts with a
   shortcut.
-
 - `Item.toString()` names the value of an enumeration (`State=Pre-Active`,
   a vendor's value in hexadecimal) and the bits of a mask
   (`Cryptographic Usage Mask=Encrypt | Decrypt`); it printed their numbers.
@@ -273,10 +278,11 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   (`HintNamesTest`, over every hint of the library); the hint of too many
   items says `LocateRequest.maximumItems` and `LocateRequest.offsetItems`.
 - The guide said an active key cannot be destroyed. KMIP destroys an object
-  only when it is Pre-Active or Deactivated, so the examples revoke first,
-  but whether a server refuses is the server's: Cosmian KMS 5.30.0 refuses it; a key it destroyed
-  in the trial had been re-keyed, and its Re-Key leaves the old key Deactivated.
-
+  only when it is Pre-Active or Deactivated (2.1 §6.1.15), so the examples
+  revoke first, but whether a server enforces it is the server's: Cosmian
+  KMS 5.30.0 does (it refuses with *Wrong Key Lifecycle State*); a key it
+  destroyed in the trial had been re-keyed, and its Re-Key leaves the old
+  key Deactivated.
 - `Client.sendRaw` gives every attribute of the payload. With
   `UnreadableAttributes.KEEP` in the call, the connection or its profile,
   it left out the attributes a typed response would set apart, although it

@@ -272,7 +272,9 @@ const (
 type Event struct {
 	// Kind is what happened.
 	Kind EventKind
-	// Text is the event in one line, for a log.
+	// Text is the event as text for a log: its first line says what
+	// happened; a request or a response follows on the next lines, and a
+	// hint on a line of its own.
 	Text string
 	// Message is the message sent or received, as text for a person, with
 	// the secrets masked (EventRequest, EventResponse).

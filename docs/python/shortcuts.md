@@ -315,8 +315,9 @@ place and send it in another, or add it to a batch with `batch.add`
 `client.retire`: not the shortcut of one request but three, each in a
 message of its own (*Get Attributes* of the *State*, *Revoke* only if the
 object is Active, *Destroy*), and it returns the `DestroyResponse`.
-`state=State.DEACTIVATED` gives the state the program knows and saves the
-first. An `AsyncPool` has it too, as a coroutine with the same arguments:
+`reason` is an `Item`, as `RevocationReason(code).to_item()` makes it;
+a `RevocationReason` itself raises `TypeError`. `state=State.DEACTIVATED`
+gives the state the program knows and saves the first. An `AsyncPool` has it too, as a coroutine with the same arguments:
 `await pool.retire(unique_identifier, reason)`, whose requests the pool
 sends one after the other on one of its connections. `Batch` has no
 `retire`: it has no request to put in a batch

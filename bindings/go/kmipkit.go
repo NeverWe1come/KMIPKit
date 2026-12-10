@@ -34,7 +34,9 @@
 //	created, err := client.CreateAESKey(ctx, 256, kmipkit.WithName("backups"))
 //	got, err := client.Get(ctx, kmipkit.NewGetRequest(created.UniqueIdentifier))
 //
-// docs/go/shortcuts.md lists them.
+// Retire, a method of the three too, is Rust's client.retire: it revokes an
+// object only if it is Active, then destroys it. docs/go/shortcuts.md
+// lists them.
 //
 // Every structure of KMIP that a request does not spell out (Cryptographic
 // Parameters, a key, a certificate) is an [Item]: a tag and a value, or a
@@ -71,7 +73,8 @@
 //
 // A call of a Client or a Pool waits in C, holding its OS thread, and its
 // context is looked at only before the request is sent: a request on the
-// wire is bounded by [Options.Timeout], and waiting for a connection of a
+// wire is bounded by [Options.Timeout] for each read and write and by
+// [Options.ExchangeTimeout] as a whole, and waiting for a connection of a
 // pool by [Options.PoolWait]. An AsyncPool stops waiting when the context
 // ends (the request goes on, and its answer is dropped).
 //

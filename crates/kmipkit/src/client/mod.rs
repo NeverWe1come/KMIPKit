@@ -1209,7 +1209,7 @@ impl Client {
     ///
     /// After an exchange fails in a way that leaves the connection in an
     /// unknown state (an [`Io`](transport::Error::Io) error such as a
-    /// timeout, a response that is not KMIP, an HTTP failure), the client
+    /// timeout, a response that could not be framed, an HTTP failure), the client
     /// drops the transport, which closes it: a late answer must not be read
     /// as the answer to the next request. Every call after that fails with
     /// a [`Connection`](ErrorKind::Connection) error saying that the

@@ -76,8 +76,9 @@ amended by [decision 0027](../decisions/0027-branch-names-and-merges.md);
   `hotfix/<package>-X.Y.Z` or `dependabot/`, and goes only where that
   name may go: a release branch, for instance, is a freeze that takes no
   feature. A required check, `branch names`, enforces it on `main`, on
-  the `release/` and on the `hotfix/` branches, and a workflow closes a
-  pull request that breaks it when it is opened. GitHub cannot refuse
+  the `release/` and on the `hotfix/` branches, and a workflow comments
+  on a pull request that breaks it, saying the allowed names; it does not
+  close it. GitHub cannot refuse
   the name of a branch on this plan, so a branch of any name can still be
   pushed by someone with write access (only the maintainer today); it
   cannot be merged by a pull request. The maintainer can go around the
@@ -103,8 +104,8 @@ amended by [decision 0027](../decisions/0027-branch-names-and-merges.md);
 
 Every decision that shapes the library has a record in
 [`docs/decisions/`](../decisions/README.md): the context, what was decided
-and what follows from it. There are twenty-seven. A record is never rewritten to
-change a decision: a new one supersedes it and both stay, so the history of
+and what follows from it; [the index](../decisions/README.md) lists them.
+A record is never rewritten to change a decision: a new one supersedes it and both stay, so the history of
 why is in the repository, not in someone's head.
 
 Decisions about one server are recorded apart: each difference found

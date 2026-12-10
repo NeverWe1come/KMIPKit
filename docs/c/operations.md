@@ -29,7 +29,7 @@ anything is sent (`KMIP_STATUS_INVALID_REQUEST`;
 is refused by the server (`KMIP_STATUS_SERVER`, with the *Result Reason*
 *Operation Not Supported*).
 
-Four operations have a function that fills their request as a shortcut of
+Three operations have a function that fills their request as a shortcut of
 the Rust client does: *Create* (`kmip_create_request_set_aes_key`,
 `kmip_create_request_set_symmetric_key`), *Create Key Pair*
 (`kmip_create_key_pair_request_set_algorithm`) and *Register*
@@ -150,6 +150,7 @@ them to play the server's part.
 | | How |
 |---|---|
 | Several requests in one message | `kmip_batch_new` ([batches](batches.md)) |
+| Taking an object out of use whatever its state | `kmip_retire`: *Get Attributes*, *Revoke* if Active, *Destroy*, each in a message of its own ([shortcuts](shortcuts.md#retiring-an-object-kmip_retire)) |
 | A request with an *Asynchronous Indicator*, or with fields of a vendor | `kmip_send_with` and a `kmip_call` ([more than the fields of a request](messages.md#more-than-the-fields-of-a-request)) |
 | A check or a preview without sending | `kmip_request_validate`, `kmip_request_preview` ([diagnostics](diagnostics.md#checking-and-previewing-a-request)) |
 | The response as the server wrote it, unread | `kmip_send_raw`, or `kmip_async_send_raw` through an asynchronous pool ([diagnostics](diagnostics.md#the-payload-as-the-server-wrote-it)) |

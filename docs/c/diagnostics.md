@@ -172,7 +172,7 @@ A field that is not set for an event is null or 0.
 | `KMIP_EVENT_REQUEST` | A request message is about to be sent. |
 | `KMIP_EVENT_RESPONSE` | A response message arrived, before it is interpreted. Only one that is KMIP in its encoding: for JSON or XML that is not KMIP, or TTLV that is not valid, there is only `KMIP_EVENT_FAILED`. |
 | `KMIP_EVENT_RECONNECTING` | The connection was lost and is being opened again. |
-| `KMIP_EVENT_RETRYING` | A request is being sent again. |
+| `KMIP_EVENT_RETRYING` | A request is being sent again, or connecting is being tried again (`connect_retry`). |
 | `KMIP_EVENT_FAILED` | A request failed. |
 
 ### The rules of a trace function
@@ -221,7 +221,11 @@ as `kmip_send_with` does until the payload: JSON or XML that is not KMIP
 (`encoding` left at 0) the same request may be read
 ([diagnostics](../diagnostics.md#the-raw-message)), or
 `keep_unread_answer` keeps the answer in the error
-([below](#an-answer-that-cannot-be-read-at-all)).
+([below](#an-answer-that-cannot-be-read-at-all)). The identifier check
+runs on a raw send too: a payload about another object than the request
+named is `KMIP_STATUS_INVALID_RESPONSE`, unless `identifier_check` is
+`KMIP_IDENTIFIER_CHECK_OFF` in the call or the connection
+([options](options.md#a-response-about-another-object)).
 
 <!-- c-example: crates/kmipkit-ffi/tests/c/guide.c#raw -->
 ```c

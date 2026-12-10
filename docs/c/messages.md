@@ -517,6 +517,6 @@ kmip_response_free(&response);
 cannot check that they are the ones of that operation, so prefer the typed
 function when there is no `kmip_call` to give. `kmip_request_validate`,
 `kmip_request_preview`, `kmip_send_raw`, `kmip_async_send_with`,
-`kmip_async_send_raw` and `kmip_async_request_validate` take a `kmip_call`
-too; null is the same as
+`kmip_async_send_raw`, `kmip_async_request_validate` and
+`kmip_async_request_preview` take a `kmip_call` too; null is the same as
 `KMIP_CALL_INIT`.

@@ -84,7 +84,7 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
 - Everything the Rust library has of profiles and settings: `Profiles()`
   lists the profiles of the library, and each `Profile` says what it sets
   and why (`Name`, `Vendor`, `Entries` with `ProfileEntry` and
-  `ProfileNote`, `Settings`, `Negotiation`); `Settings`, the eleven settings
+  `ProfileNote`, `Settings`, `Negotiation`); `Settings`, the twelve settings
   of a connection, a call and a batch as one value, with `Settings.Or`,
   `Options.SetSettings`, `CallOptions.SetSettings` and `Batch.SetSettings`;
   `Client.SetSettings` and `Client.Settings`, to change the settings of a
@@ -123,7 +123,6 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
 - `Item.AsProtocolVersion()` and `DiscoverVersionsResponse.Versions()`:
   the versions a server lists, as `Version`, whose `String()` is `2.1`
   (and `1.4` for a version the library does not speak).
-
 - `client.Retire(ctx, id, reason, options...)`, `Pool.Retire` and
   `AsyncPool.Retire`, with `WithState` (a `RetireOption`): Rust's
   `client.retire`, over `kmip_retire` and `kmip_async_retire`. A method,
@@ -168,7 +167,14 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
 - A request of an `AsyncPool` that the library loses (a panic inside it)
   arrives on its channel with `StatusInternal`; it never arrived (the C
   library's change).
-
+- A panic of the native library (a defect) no longer ends the process
+  (the C library's change): a call returns an `*Error` of kind
+  `StatusInternal`, and a getter of the library returns an empty value
+  (docs/go/safety.md).
+- `Listen` refuses half an identity (`CertificateFile` without `KeyFile`,
+  `CertificatePEM` without `KeyPEM`) with `StatusInvalidArgument`, as
+  `Connect` does (the C library's change); before, it was left out in
+  silence.
 - `Attributes.AddName(name, 0)` keeps the type it is written with,
   `NameTypeUninterpretedTextString`, as `WithName` does: the two lists are
   now equal as Go values (`reflect.DeepEqual`), as their messages already
@@ -212,12 +218,13 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
 - `Options.Timeout` and `Options.ConnectTimeout` say what each bounds: the
   connect timeout the TCP connection only, to each address of the host;
   the timeout each read and write after it, the TLS handshake's too
-  (docs/go/settings.md, "Which wait applies to what").
+  (docs/go/settings.md, "Which timeout applies where").
 - The guide: the first pages show a server's profile when the server is
   known (Cosmian KMS); an active key is revoked before it is
-  destroyed, as KMIP says (2.1 §6.1.15), though a server may not check:
-  Cosmian KMS 5.30.0 refuses it; a key it destroyed
-  in the trial had been re-keyed, and its Re-Key leaves the old key Deactivated; installing the
+  destroyed, as KMIP says (2.1 §6.1.15), though a server may not enforce
+  it: Cosmian KMS 5.30.0 does (it refuses with *Wrong Key Lifecycle
+  State*); a key it destroyed in the trial had been re-keyed, and its
+  Re-Key leaves the old key Deactivated; installing the
   native library from the archive of a release, once there is one, with
   `PKG_CONFIG_PATH` and an rpath or `LD_LIBRARY_PATH` (docs/go/install.md).
 - The hint of an answer that is not TTLV that can be read says to check
@@ -256,7 +263,6 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   (it was `github.com/NeverWe1come/KMIPKit-Final/bindings/go`): the
   repository is named KMIPKit. A program changes its imports and its
   `go.mod`.
-
 - The examples take the server's profile from `KMIP_PROFILE`, all of them
   (`common.Options`); `certificate` sends Cosmian's subject structure when
   it names Cosmian KMS (`KMIP_VENDOR` is gone). `common.Retire` and

@@ -26,8 +26,7 @@ static Pool pool() {
 A program that sets nothing but the host and the certificates gets: port
 5696, TTLV straight over TLS 1.2 or later, the newest KMIP version the
 server also speaks, a connection that stays open and is opened again when
-lost, 30 seconds of patience, and one repetition of the requests that only
-read.
+lost, a 30-second timeout, and one retry of read-only requests.
 
 Each setter returns the options, so they chain. A setting that is not set
 is the library's default. The options are read when a `Client`, `Pool` or
@@ -57,7 +56,7 @@ How to use each: [Connecting](connecting.md).
 |---|---|---|
 | `timeout(Duration)` | 30 seconds | How long to wait for each read and each write on the connection, the TLS handshake's included; also for the connection to open, unless `connectTimeout` is set. |
 | `connectTimeout(Duration)` | the timeout | How long to wait for the connection to open (TCP), each address of the host in turn. |
-| `exchangeTimeout(Duration)` | none | The longest a whole exchange may take: writing a request and reading its whole response. |
+| `exchangeTimeout(Duration)` | none | The longest a whole exchange may take: writing a request and reading its whole response. Opening the connection is not part of it. When it passes, the call fails with `TIMEOUT` and the connection is closed. |
 | `poolWait(Duration)` | for as long as it takes | How long `pool.get()` waits when every connection is in use, before throwing `POOL_TIMEOUT`. |
 
 Which applies to what, and which wins:
@@ -199,22 +198,23 @@ and why (the fields of the note the library keeps with each setting,
 | `negotiation(Negotiation)` | `UNREADABLE_IS_REFUSAL` | Whether an answer to *Discover Versions* that cannot be read is a refusal of that version (the next is tried) or ends the agreement (`ONLY_REFUSALS`). The connection's only: the version is agreed once. |
 | `vendor(Vendor)` | none, or the profile's | Which product the server is. It adds one: call it once per product ([vendor extensions](vendors.md)). |
 | `extensionNames(ExtensionNames)` | `HEXADECIMAL` | In JSON and XML, whether a vendor's items are written in hexadecimal or by the product's names (`BY_NAME`). |
-| `identifierCheck(IdentifierCheck)` | `MATCH` | Whether a response to an operation on one object (Get, Activate, Revoke, Destroy, Encrypt, Decrypt, Sign, Get Attributes...) must carry the *Unique Identifier* its request named, as KMIP says: one about another object fails with `INVALID_RESPONSE`. `OFF` does not compare it, for a server known to write identifiers in a form of its own. Nothing changes on the wire, and no profile sets it. |
+| `identifierCheck(IdentifierCheck)` | `MATCH` | Whether a response to an operation on one object (Get, Activate, Revoke, Destroy, Encrypt, Decrypt, Sign, Get Attributes...) must carry the *Unique Identifier* its request named, as KMIP says: one about another object fails with `INVALID_RESPONSE`. `OFF` does not compare it, for a server known to write identifiers in a form of its own. Nothing changes on the wire, and no profile sets it ([decision 0029](../decisions/0029-a-response-names-the-object-of-its-request.md)). |
 | `settings(Settings)` | | Sets the eleven settings above that are not `profile`, `negotiation` or `vendor` at once, from one [`Settings`](#settings-as-one-value), and [`keepUnreadAnswer`](#an-answer-that-cannot-be-read): what it says over what was set. |
 
 The default of each is what applies when neither a call, nor the options,
 nor the profile says anything; null leaves it to the next level. Each value
 is an enum with the number the C ABI gives it (`MaskNames.NUMBER.number()`,
-`MaskNames.of(2)`). Over TTLV only `textReading`, `unreadableAttributes`
-and `identifierCheck` change anything: TTLV has one form.
+`MaskNames.of(2)`). Over TTLV only `unreadableAttributes`,
+`identifierCheck` and [`keepUnreadAnswer`](#an-answer-that-cannot-be-read)
+change anything: TTLV has one form.
 
 ### Settings as one value
 
 `Settings` holds the twelve settings that a connection, a call and a batch
 share (all of the table above but `profile`, `negotiation` and `vendor`,
 and [`keepUnreadAnswer`](#an-answer-that-cannot-be-read); no profile sets
-it or `identifierCheck`), for a program that reads them from its configuration or passes them
-around. It is immutable: `new Settings()` says nothing, and each wither
+it or `identifierCheck`), for a program that reads them from its
+configuration or passes them around. It is immutable: `new Settings()` says nothing, and each wither
 returns a new value; the getters of the same names (`maskNames()`) give
 the value or null.
 
@@ -277,7 +277,8 @@ number). What is kept, and what never shows it, is in
 [secrets](safety.md#secrets).
 
 The library writes nothing anywhere by itself: no log, no standard output,
-no file. It reads no system property and no environment variable to decide
+no file. The one exception is the message of a panic of the library (a
+defect), on standard error ([safety](safety.md)). It reads no system property and no environment variable to decide
 how to connect; OpenSSL reads its own (`SSL_CERT_FILE`, `SSL_CERT_DIR`) to
 find the system's authorities. (Finding the native library is the binding's
 own business, and does read one of each:
@@ -338,7 +339,7 @@ threads share them: a request that needs other settings says so with a
 | `unreadableAttributes(UnreadableAttributes)` | null: the connection's | The same, for the response to this request. |
 | `keepUnreadAnswer(Integer)` | null: the connection's | How many bytes of an answer to this request that cannot be read the exception keeps; 0 keeps nothing, over the connection ([above](#an-answer-that-cannot-be-read)). It can hold secrets. |
 | `identifierCheck(IdentifierCheck)` | null: the connection's | The same, for the response to this request. |
-| `settings(Settings)` | | Sets the twelve above at once, from one [`Settings`](#settings-as-one-value): what it says over what the call said. |
+| `settings(Settings)` | | Sets the twelve of `Settings` at once (the rows above from `tagNames` to `identifierCheck`), from one [`Settings`](#settings-as-one-value): what it says over what the call said. |
 
 A call cannot change what belongs to the connection, which every call
 shares: TLS, the transport, the encoding, and the agreement on the version

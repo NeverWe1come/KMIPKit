@@ -105,8 +105,9 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   handshake and every read and write, `connect_timeout_ms` for opening the
   connection when set), how to install a wheel file, and that an Active
   key is revoked before it is destroyed, as KMIP says (2.1 §6.1.15), though
-  a server may not check: Cosmian KMS 5.30.0 refuses it; a key it destroyed
-  in the trial had been re-keyed, and its Re-Key leaves the old key Deactivated.
+  a server may not enforce it: Cosmian KMS 5.30.0 does (it refuses with
+  *Wrong Key Lifecycle State*); a key it destroyed in the trial had been
+  re-keyed, and its Re-Key leaves the old key Deactivated.
 - The shortcuts of the Rust client (docs/shortcuts.md, decision 0028), on
   `Client`, `AsyncPool` (coroutines) and `Batch` (each adds its request):
   the methods of the 22 operations Rust has a shortcut for take the
@@ -142,7 +143,6 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   exception; in safety, what a server can make the library do; in
   stability, what can change and how to move from one commit to the next.
   The outputs shown are checked by tests/test_docs.py.
-
 - `client.retire(unique_identifier, reason, state=None)`: Rust's
   `client.retire`, over `kmip_retire`.
 - `await pool.retire(unique_identifier, reason, state=None)` on an
@@ -233,7 +233,6 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   its main branch is `main` (it was `master`): the `Repository` and
   `Documentation` addresses of `pyproject.toml`, and the Git address to
   install from, say so.
-
 - `repr` of `Attributes` shows each attribute with its value, by the names
   KMIP gives them, hiding what may be secret:
   `<Attributes Name='k', State=PreActive, CryptographicUsageMask=Encrypt|Decrypt>`;
@@ -272,6 +271,15 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   transport (its `close`) as soon as an exchange fails, not only when the
   client is closed; every later call raises `ConnectionFailure` without
   sending anything.
+- A panic of the native library (a defect) no longer ends the process
+  (the C library's change): a call raises `InternalError`
+  (`Status.INTERNAL`), a request of an `AsyncPool` that the library loses
+  raises it instead of never completing, and a getter of the library
+  returns an empty value (docs/c/safety.md).
+- `Listener(options)` refuses half an identity (`certificate_file`
+  without `key_file`, `certificate_pem` without `key_pem`) with
+  `InvalidArgument`, as `Client` does (the C library's change); before,
+  it was left out in silence.
 
 ### Fixed
 

@@ -59,7 +59,7 @@ real KMIP server ([testing](docs/testing.md)).
 | Rust | `cargo build --workspace --locked` | `cargo test --workspace --locked`; with the asynchronous client, `--features kmipkit/tokio` | [testing](docs/testing.md) |
 | C | `cargo build -p kmipkit-ffi --locked`; the examples, `make -C crates/kmipkit-ffi/examples` | `cargo test -p kmipkit-ffi` (Unix; compiles and runs the C test program under the sanitizers) | [C building](docs/c/building.md), [testing](docs/testing.md#the-c-abi) |
 | Java | `mvn -f bindings/java/pom.xml install -DskipTests` | `mvn -f bindings/java/pom.xml install` | [Java internals](docs/java/internals.md) |
-| Python | `cd bindings/python && uv venv && uv pip install -r requirements-dev.txt -e .` (pytest, ruff and mypy at the versions CI uses) | `.venv/bin/pytest -q`; `.venv/bin/ruff check .`, `.venv/bin/mypy` | [Python internals](docs/python/internals.md) |
+| Python | `cd bindings/python && uv venv && uv pip install --require-hashes -r requirements-dev.txt && uv pip install -e .` (pytest, ruff and mypy at the versions CI uses, checked against their hashes) | `.venv/bin/pytest -q`; `.venv/bin/ruff check .`, `.venv/bin/mypy` | [Python internals](docs/python/internals.md) |
 | Go | `make -C bindings/go` | `make -C bindings/go test` | [Go internals](docs/go/internals.md) |
 
 ## The specification is the source of truth
@@ -142,11 +142,11 @@ Run these before committing; CI runs the same commands.
 
 ```bash
 cargo fmt --all --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo clippy -p kmipkit --all-targets -- -D warnings          # without the asynchronous client
-cargo clippy -p kmipkit-ffi --all-targets --no-default-features -- -D warnings
-cargo test --workspace
-RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo clippy -p kmipkit --all-targets --locked -- -D warnings          # without the asynchronous client
+cargo clippy -p kmipkit-ffi --all-targets --no-default-features --locked -- -D warnings
+cargo test --workspace --locked
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --features kmipkit/tokio --locked
 cargo xtask check
 cargo xtask codegen --check
 cargo xtask ffi --check

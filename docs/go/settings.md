@@ -29,8 +29,7 @@ func configuredPool() (*kmipkit.Pool, error) {
 A program that sets nothing but the host and the certificates gets: port
 5696, TTLV straight over TLS 1.2 or later, the newest KMIP version the
 server also speaks, a connection that stays open and is opened again when
-lost, 30 seconds of patience, and one repetition of the requests that only
-read.
+lost, a 30-second timeout, and one retry of read-only requests.
 
 **The zero value of every field is the library's default**: `Options` is a
 plain struct, and what is left out is not said. The options are read when a
@@ -146,7 +145,7 @@ known server needs is its **profile**; what the options say comes before
 the profile, and what a call or a batch says comes before the options
 ([profiles.md](../profiles.md), which has the same names in every
 language: [in each language](../profiles.md#in-each-language)). For every
-field of this table, 0 says nothing: the next level decides.
+field of this table, 0 leaves it unset: the next level decides.
 
 | `Options` | Default | What it decides |
 |---|---|---|
@@ -163,7 +162,7 @@ field of this table, 0 says nothing: the next level decides.
 | `Negotiation` | `NegotiationUnreadableIsRefusal` | Whether an answer to *Discover Versions* that cannot be read is a refusal of that version (the next is tried) or ends the agreement (`NegotiationOnlyRefusals`). The connection's only: a call cannot change it. |
 | `Vendors` | none | Which products the server is: a `Vendor` each ([vendor extensions](vendors.md)). |
 | `ExtensionNames` | `ExtensionNamesHexadecimal` | In JSON and XML, whether a vendor's items are written in hexadecimal or by the product's names (`ExtensionNamesByName`). |
-| `IdentifierCheck` | `IdentifierCheckMatch` | Whether a response must be about the object its request named ([below](#a-response-about-another-object)). |
+| `IdentifierCheck` | `IdentifierCheckMatch` | Whether a response must be about the object its request named; `IdentifierCheckOff` does not compare ([below](#a-response-about-another-object)). |
 
 Each of `TagNames`, `EnumerationNames`, `MaskNames`, `ExtensionNames`,
 `JSONNumbers`, `JSONDateTimes`, `StructureTypes`, `XMLNamespace`,
@@ -215,7 +214,7 @@ func showProfiles() {
 `Settings` holds the twelve settings that a connection, a call and a batch
 share, with the same names and types as the fields of `Options` (all but
 `Negotiation`, which belongs to the connection): for a program that reads
-them from its configuration. 0 says nothing.
+them from its configuration. 0 leaves a field unset.
 
 | `Settings` | Default | What it decides |
 |---|---|---|
@@ -266,7 +265,8 @@ A `Vendor`:
 | `KeepUnreadAnswer` | 0: nothing kept | How many bytes of an answer that cannot be read the error keeps, for `failure.UnreadAnswer()` ([below](#an-answer-that-cannot-be-read)). |
 
 The library writes nothing anywhere by itself: no log, no standard output,
-no file. It reads no environment variable to decide how to connect;
+no file. The one exception is the message of a panic of the library (a
+defect), on standard error ([safety](safety.md)). It reads no environment variable to decide how to connect;
 OpenSSL reads its own (`SSL_CERT_FILE`, `SSL_CERT_DIR`) to find the
 system's authorities. Finding the native library is the build's business
 ([install](install.md#how-the-native-library-is-found)).
@@ -282,7 +282,7 @@ start in the error, where `failure.UnreadAnswer()` gives it
 
 | `KeepUnreadAnswer` | |
 |---|---|
-| `0` | Says nothing: the next level decides. For the connection, nothing is kept. |
+| `0` | Leaves it unset: the next level decides. For the connection, nothing is kept. |
 | Negative (`-1`) | Keeps nothing, whatever the connection says: what a call or a batch gives to turn it off for one request. |
 | Positive | Keeps up to that many bytes; more than `kmipkit.UnreadAnswerMax` (1 MiB) keeps that many. |
 
@@ -314,7 +314,7 @@ earlier item of the same batch returned. Nothing changes on the wire.
 
 | `IdentifierCheck` | |
 |---|---|
-| `0` | Says nothing: the next level decides. For the connection, `IdentifierCheckMatch`. |
+| `0` | Leaves it unset: the next level decides. For the connection, `IdentifierCheckMatch`. |
 | `IdentifierCheckMatch` | The response must name the object of the request. |
 | `IdentifierCheckOff` | The identifiers are not compared: for a server known to write identifiers in a form of its own. |
 
@@ -329,7 +329,7 @@ What can change after `Connect`:
 
 | `Client` | |
 |---|---|
-| `SetSettings(settings)` | The settings of the [table above](#server-compatibility) but `Negotiation`, as one `Settings`: what it says over what the client had; a field that is 0 stays as it was. A call or a batch still comes first ([below](#a-call)). |
+| `SetSettings(settings)` | The twelve fields of [`Settings`](#settings-as-one-value) (the [table above](#server-compatibility) except `Profile`, `Vendors` and `Negotiation`, and with [`KeepUnreadAnswer`](#an-answer-that-cannot-be-read)), as one `Settings`: what it says over what the client had; a field that is 0 stays as it was. A call or a batch still comes first ([below](#a-call)). |
 | `Settings()` | The connection's settings now: what it was told, and its profile's where it was told nothing; 0 where neither says anything, the standard. |
 | `SetUnreadableAttributes(choice)` | As the option. |
 | `AddCredential(item)` | One more credential sent with every request from now on. |

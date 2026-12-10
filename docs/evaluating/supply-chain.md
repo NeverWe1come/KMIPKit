@@ -211,10 +211,22 @@ environment, not of a file
 PyPI needs none: its job uses trusted publishing.
 
 What builds a release is pinned too: the Rust toolchain by its version
-(`RUST_TOOLCHAIN` in `release.yml`, not "stable"), uv by its version, and
-hatchling and what it needs by version and SHA-256
+(`RUST_TOOLCHAIN` in `release.yml`, not "stable"); uv by its version;
+cargo-cyclonedx, which writes the SBOMs, by its version and `--locked`;
+`wheel` and `auditwheel`, which tag and check the Linux wheels, by
+version; the AlmaLinux 9 image the Linux libraries are built in, by its
+digest; and hatchling and what it needs by version and SHA-256
 (`requirements-build.txt`, checked with `--require-hashes`). The Python
 test tools are installed the same way, from `requirements-dev.txt`.
+
+Not pinned in `release.yml`: the rustup script, fetched from
+`sh.rustup.rs` inside the Linux container (the toolchain it installs is
+pinned); the packages `dnf` installs there (`gcc`, `perl`,
+`openssl-devel`...), whatever AlmaLinux 9 has that day; Java, by its
+major version (25) only; the Maven of the runner image (the plugins are
+pinned in the pom); the Perl of the Windows runner, which builds the
+vendored OpenSSL; and the Go of the job that asks proxy.golang.org for the
+module (`stable`), which builds nothing.
 
 ### Automated updates
 
@@ -283,15 +295,15 @@ copies the source of every crate of `Cargo.lock` into `vendor/`.
   files of the release, after the maintainer approves the job
   ([registries](../releases.md#registries)). The Go module is not tagged
   yet.
-- **Signatures of our own, but for Maven Central.** The provenance
+- **Signatures of our own, except for Maven Central.** The provenance
   attestations are GitHub's. The only key of the project is the GPG
   release key ([`docs/release-signing-key.asc`](../release-signing-key.asc)),
   which signs the files published to Maven Central, as Central requires
   ([fingerprint and how to check](../releases.md#a-signature-from-maven-central));
   nothing else is signed with it, and nothing has been yet. Commits are
   not signed as a rule (`git log --format=%G?` shows it).
-- **Reproducible-build verification**, but for the crate and the jars. The registry
-  jobs build the crate and the jars again from the tagged commit and stop
+- **Reproducible-build verification**, except for the crate and the
+  jars. The registry jobs build the crate and the jars again from the tagged commit and stop
   if they differ from the release's (the crate: the same archive, or the
   same files in it); `cargo package` gives the same archive after the
   sources' timestamps change, and so does the jar build

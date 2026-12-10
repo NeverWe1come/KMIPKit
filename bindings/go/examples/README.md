@@ -15,7 +15,7 @@ the package is [`docs/go.md`](../../../docs/go.md).
 |---|---|
 | [`quickstart`](quickstart/main.go) | The first request: connect, create a key, read it back, destroy it. A whole program that uses nothing of the others, to copy as the `main.go` of a new module. |
 | [`connect`](connect/main.go) | Connect with mutual TLS; ask the server which KMIP versions, operations and objects it offers. **Run this first** against a new server. |
-| [`key_lifecycle`](key_lifecycle/main.go) | Create a key, find it by name, activate it, rotate it, revoke and destroy it. |
+| [`key_lifecycle`](key_lifecycle/main.go) | Create a key, find it by name, activate it, rotate it, and retire it with `client.Retire` (revoked only if Active, then destroyed). |
 | [`encrypt`](encrypt/main.go) | Encrypt and decrypt (AES-GCM, with additional authenticated data) with a key that never leaves the server. |
 | [`sign`](sign/main.go) | Create a key pair; sign (RSASSA-PSS) on the server and verify. |
 | [`wrap_export`](wrap_export/main.go) | Take a key out of the server wrapped with another key (AES Key Wrap). |

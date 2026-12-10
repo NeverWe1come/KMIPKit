@@ -51,11 +51,11 @@ it is honoured as far as the library can be stopped:
 
 | Call | Context done before the call | Context done during the call |
 |---|---|---|
-| `Client`: every operation, `Send`, `SendBatch`, `SendRaw` | returns `ctx.Err()`; nothing sent | **not noticed**: the request goes on until it is answered or `Options.Timeout` passes |
+| `Client`: every operation, `Send`, `SendBatch`, `SendRaw` | returns `ctx.Err()`; nothing sent | **not noticed**: the request goes on until it is answered or `Options.Timeout` (a read or write) or `Options.ExchangeTimeout` (the whole exchange) passes |
 | `Pool`: every operation, `Send` | returns `ctx.Err()`; nothing sent | **not noticed**, neither while waiting for a free connection (`Options.PoolWait` bounds that) nor while the request is out |
 | `Pool.Acquire` | returns `ctx.Err()` | **not noticed** while waiting: `Options.PoolWait` |
 | `AsyncPool`: every operation, `Send`, `SendBatch`, `SendRaw` | returns `ctx.Err()`; nothing sent | **returns `ctx.Err()` at once**; the request goes on, its answer is dropped and its response left as it was |
-| `Connect`, `NewPool`, `NewAsyncPool`, `Listen` | take no context | `Options.ConnectTimeout` and `Options.Timeout` |
+| `Connect`, `NewPool`, `NewAsyncPool`, `Listen` | take no context | `Options.ConnectTimeout` and `Options.Timeout`; `Options.ConnectRetry` tries again a first connection that fails |
 
 The error returned for a context is the context's own (`context.Canceled`,
 `context.DeadlineExceeded`), not a `*kmipkit.Error`:
@@ -97,7 +97,7 @@ starts another thread for the other goroutines. Which calls:
 | Waits in C | For |
 |---|---|
 | `Connect`, `NewAsyncPool` | the TCP connection, TLS, *Discover Versions*: `NewAsyncPool` opens its first connection to agree on the version. `NewPool` opens nothing. |
-| Every operation of a `Client` or a `Pool`, their `Send` and `SendWith`; `SendBatch`, `SendRaw` and `Serve` of a `Client` | the answer, up to `Options.Timeout` per read or write |
+| Every operation of a `Client` or a `Pool`, their `Send` and `SendWith`; `SendBatch`, `SendRaw` and `Serve` of a `Client` | the answer, up to `Options.Timeout` per read or write and `Options.ExchangeTimeout` in all |
 | `Pool.Acquire` (and the methods of a `Pool`, its `ValidateRequest` and `PreviewRequest` too) | a free connection, up to `Options.PoolWait`, then the request |
 | `Client.Close` | the TLS close, a short write |
 | `AsyncPool.Close` | every request in flight to be answered |
@@ -195,7 +195,8 @@ func createAndActivate(ctx context.Context, pool *kmipkit.Pool, request *kmipkit
 ```
 
 A `Pool` has the methods of the [shortcuts](shortcuts.md) that send
-(`pool.CreateAESKey(ctx, 256, ...)`, `pool.CreateSymmetricKey(...)`), and
+(`pool.CreateAESKey(ctx, 256, ...)`, `pool.CreateSymmetricKey(...)`,
+`pool.Retire(ctx, id, reason)`), and
 takes the requests the others build, as a `Client` does.
 
 - **`Acquire`** waits as long as `Options.PoolWait` says (no limit by

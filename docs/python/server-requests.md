@@ -206,7 +206,7 @@ A `Handler` is subclassed with the methods of the operations to answer:
 
 `ListenerOptions` says where to listen and whom to accept:
 
-| Option | Default | Says |
+| Option | Default | Meaning |
 |---|---|---|
 | `address` | required | Where to listen: `"0.0.0.0:5697"`, `"127.0.0.1:0"` (any free port; `listener.port` says which). |
 | `certificate_file` and `key_file`, or `certificate_pem` and `key_pem`, or `pkcs12` and `pkcs12_password` | required | The certificate the listener presents, as for a client ([connecting](connecting.md#client-certificates-mutual-tls)). |
