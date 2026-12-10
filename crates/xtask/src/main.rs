@@ -2,11 +2,16 @@
 //!
 //! Commands:
 //!
-//! - `check`: repository rules that `cargo clippy` cannot express: no KMIP tag
-//!   value is written by hand outside generated code (see
-//!   `docs/decisions/0005-no-hardcoded-protocol-constants.md`), and the
-//!   fuzzer of payloads reads every operation (`docs/testing.md`).
-//!
+//! - `check`: repository rules that `cargo clippy` cannot express. It runs
+//!   them all and reports every problem before it fails:
+//!   - no KMIP tag value is written by hand outside generated code (see
+//!     `docs/decisions/0005-no-hardcoded-protocol-constants.md`);
+//!   - the fuzzer of payloads reads every operation (`docs/testing.md`);
+//!   - the versions and changelogs of the packages agree (`release`);
+//!   - the catalogues of the verification battery, one per language under
+//!     `verifications/`, hold the same tables and rows (`verifications.rs`);
+//!   - `docs/evaluating/supply-chain.md` states the trees, versions and
+//!     package count of `Cargo.lock` (`supply_chain.rs`).
 //! - `extract-spec <docs-dir>`: copies the specification tables into `spec/`.
 //! - `doc-examples [--check]`: copies the Rust examples of the documentation
 //!   into a test file, so that they compile (see `docs/testing.md`).
@@ -16,6 +21,9 @@
 //!   constants and operations from the C ABI (see `docs/python.md`).
 //! - `go [--check]`: generates the typed layer of the Go binding (see
 //!   `docs/go.md`).
+//! - `java [--check]`: generates the generated part of the Java binding
+//!   (`Native`, the layouts, constants, requests and responses) from the C
+//!   ABI (see `docs/java.md`).
 //! - `ffi [--check | --since <abi.txt>]`: generates the C ABI; with
 //!   `--since`, fails if it breaks the ABI of an earlier `abi.txt` without
 //!   a new `KMIP_ABI_VERSION` (see `docs/releases.md`).
@@ -49,7 +57,9 @@ mod profiles;
 mod python;
 mod python_c;
 mod release;
+mod supply_chain;
 mod vendors;
+mod verifications;
 
 /// The KMIP versions whose specifications are extracted, oldest first. Must
 /// match `kmipkit::Version::ALL`.
@@ -112,7 +122,8 @@ fn print_help() {
     println!(
         "usage: cargo xtask <command>\n\n\
          commands:\n  \
-         check                    run repository rules (no hand-written KMIP tags, every payload fuzzed, versions and changelogs)\n  \
+         check                    run repository rules (no hand-written KMIP tags, every payload fuzzed, versions and changelogs,\n                           \
+         the same catalogue in every verification battery, the supply chain page against Cargo.lock)\n  \
          extract-spec <docs-dir>  copy the spec tables from the OASIS .docx files into spec/\n  \
          codegen [--check]        generate Rust from spec/ and vendors/ (--check: fail if out of date)\n  \
          ffi [--check]            generate the C ABI of the operations and the C constants (--check: fail if out of date)\n  \
@@ -151,59 +162,87 @@ fn repo_root() -> PathBuf {
 }
 
 fn check() -> ExitCode {
-    let src = repo_root().join("crates/kmipkit/src");
-    let violations = match hardcoded_tags::scan_dir(&src) {
-        Ok(v) => v,
+    let root = repo_root();
+    // Each rule reports every problem it finds; the summary names the rules
+    // that failed.
+    let mut failed: Vec<String> = Vec::new();
+    let src = root.join("crates/kmipkit/src");
+    match hardcoded_tags::scan_dir(&src) {
+        Ok(violations) => {
+            for v in &violations {
+                let path = v.path.strip_prefix(&root).unwrap_or(&v.path);
+                eprintln!(
+                    "{}:{}: hand-written KMIP tag `{}`; use the generated `Tag` enum instead",
+                    path.display(),
+                    v.line,
+                    v.literal
+                );
+            }
+            if !violations.is_empty() {
+                failed.push(format!("{} hand-written KMIP tag(s)", violations.len()));
+            }
+        }
         Err(e) => {
             eprintln!("error: cannot scan {}: {e}", src.display());
-            return ExitCode::FAILURE;
+            failed.push("the scan for hand-written KMIP tags could not run".into());
         }
-    };
-    let unfuzzed = match fuzzed::missing(&repo_root()) {
-        Ok(names) => names,
+    }
+    match fuzzed::missing(&root) {
+        Ok(unfuzzed) => {
+            for name in &unfuzzed {
+                eprintln!(
+                    "fuzz/fuzz_targets/payloads.rs: `{name}` is not in the list of payloads the fuzzer reads"
+                );
+            }
+            if !unfuzzed.is_empty() {
+                failed.push(format!("{} payload(s) not fuzzed", unfuzzed.len()));
+            }
+        }
         Err(e) => {
             eprintln!("error: {e}");
-            return ExitCode::FAILURE;
+            failed.push("the list of fuzzed payloads could not be read".into());
         }
-    };
-    for name in &unfuzzed {
-        eprintln!(
-            "fuzz/fuzz_targets/payloads.rs: `{name}` is not in the list of payloads the fuzzer reads"
-        );
     }
-    let releases = release::problems(&repo_root());
+    let releases = release::problems(&root);
     for problem in &releases {
         eprintln!("{problem}");
     }
     if !releases.is_empty() {
-        eprintln!(
-            "check: {} problem(s) of versions and changelogs",
+        failed.push(format!(
+            "{} problem(s) of versions and changelogs",
             releases.len()
-        );
-        return ExitCode::FAILURE;
+        ));
     }
-    if violations.is_empty() && unfuzzed.is_empty() {
+    let mut rule = |name: &str, result: Result<Vec<String>, String>| match result {
+        Ok(problems) => {
+            for problem in &problems {
+                eprintln!("{problem}");
+            }
+            if !problems.is_empty() {
+                failed.push(format!("{} problem(s) of {name}", problems.len()));
+            }
+        }
+        Err(e) => {
+            eprintln!("error: {e}");
+            failed.push(format!("the check of {name} could not run"));
+        }
+    };
+    rule(
+        "the catalogues of the verifications",
+        verifications::problems(&root),
+    );
+    rule("the supply chain page", supply_chain::problems(&root));
+    if failed.is_empty() {
         println!(
             "check: ok (no hand-written KMIP tags outside generated code; every payload is fuzzed; \
-             versions and changelogs agree)"
+             versions and changelogs agree; the catalogues of the verifications agree; \
+             the supply chain page agrees with Cargo.lock)"
         );
-        return ExitCode::SUCCESS;
+        ExitCode::SUCCESS
+    } else {
+        eprintln!("check: {}", failed.join("; "));
+        ExitCode::FAILURE
     }
-    if violations.is_empty() {
-        eprintln!("check: {} payload(s) not fuzzed", unfuzzed.len());
-        return ExitCode::FAILURE;
-    }
-    for v in &violations {
-        let path = v.path.strip_prefix(repo_root()).unwrap_or(&v.path);
-        eprintln!(
-            "{}:{}: hand-written KMIP tag `{}`; use the generated `Tag` enum instead",
-            path.display(),
-            v.line,
-            v.literal
-        );
-    }
-    eprintln!("check: {} violation(s)", violations.len());
-    ExitCode::FAILURE
 }
 
 /// Recursively lists `.rs` files under `dir`, skipping any directory named

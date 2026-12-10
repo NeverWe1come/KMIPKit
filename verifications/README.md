@@ -143,6 +143,13 @@ must give the same counts against the same server, and that is how a
 forgotten one is noticed
 ([decision 0020](../docs/decisions/0020-the-bindings.md)).
 
+A new row goes in the catalogue of every language: `cargo xtask check`
+fails, naming each row that differs, unless the five catalogues
+(`catalogue.rs`, `catalogue.c`, `catalogue.go`, `Catalogue.java`,
+`catalogue.py`) hold the same tables and the same rows in the same order.
+It compares the rows, not the checks of each row: those are code, and only
+a run against a server shows a check that one program lacks.
+
 ## Status
 
 One server has been verified: Cosmian KMS 5.30.0, in KMIP 2.0 and 2.1, over

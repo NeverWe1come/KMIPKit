@@ -3,7 +3,9 @@
 What comes into your build when you depend on KMIPKit, why each piece is
 there, and how to check it yourself. Every number on this page comes from a
 command you can run in a clone; the numbers are those of `Cargo.lock` at
-the time of writing.
+the time of writing. `cargo xtask check`, in CI, fails when the first tree
+below, a version this page names or its count of the packages of
+`Cargo.lock` no longer agrees with `Cargo.lock`.
 
 ## In short
 

@@ -17,7 +17,7 @@ checks that the code agrees with itself is of little value.
 | Batch tests | Several requests in one message against the fake server, in every version: answers matched by identifier or position, stopping or continuing after a failure, credentials, the asynchronous indicator and pending answers. | `crates/kmipkit/tests/batch.rs` |
 | Server-to-client tests | `s2c::respond` as a pure function (unit tests in `src/s2c/tests.rs`), and the two ways requests arrive, over real connections: on the client's connection after exchanging roles, and on a listener over TLS and HTTPS in every encoding. The server's part is played by this library's own client. | `crates/kmipkit/tests/s2c.rs` |
 | Interoperability | A real server. Opt-in, because it needs one: see [interop.md](interop.md). One has been tested so far, Cosmian KMS 5.30.0. | `crates/kmipkit/tests/interop.rs` |
-| Verification of a server | Everything KMIP defines, tried against a real server and written as a report: some 540 checks per configuration, the same from Rust, C, Java, Python and Go. Not a test of the library alone: it measures the server too. | [`verifications/`](../verifications/README.md) |
+| Verification of a server | Everything KMIP defines, tried against a real server and written as a report: some 540 checks per configuration, the same from Rust, C, Java, Python and Go. Not a test of the library alone: it measures the server too. `cargo xtask check` fails if the five catalogues of tables and rows differ. | [`verifications/`](../verifications/README.md) |
 
 ## Specification examples
 
