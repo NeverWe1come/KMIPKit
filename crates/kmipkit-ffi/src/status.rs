@@ -763,7 +763,7 @@ mod tests {
             };
             let hint = hint.to_string_lossy().into_owned();
             // The command has the same name in every language.
-            let names = hint.replace("`kmipkit-probe`", "");
+            let names = hint.replace("kmipkit-probe", "");
             for rust in [
                 "::",
                 "`client.",

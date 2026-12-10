@@ -534,7 +534,7 @@ fn a_refusal_in_json_without_a_profile_says_how_to_find_one() {
         let hint = refused(reason, Encoding::Json, None).hint().unwrap();
         assert!(hint.contains("written in JSON"), "{hint}");
         assert!(hint.contains("`client.detect_profile()`"), "{hint}");
-        assert!(hint.contains("`kmipkit-probe`"), "{hint}");
+        assert!(hint.contains("kmipkit-probe"), "{hint}");
         assert!(hint.contains("docs/probe.md"), "{hint}");
         let hint = refused(reason, Encoding::Xml, None).hint().unwrap();
         assert!(hint.contains("written in XML"), "{hint}");
