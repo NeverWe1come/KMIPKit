@@ -26,7 +26,7 @@ made, before anything is sent ([values](safety.md#values)).
 
 ## Options
 
-### Where, and the TLS of the connection
+### Server address and TLS
 
 | Field | Default | Says |
 |---|---|---|
@@ -61,14 +61,14 @@ How to use them: [connecting](connecting.md).
 | `password` | `None` | Its *Password*. Not in the `repr`. |
 | `connection` | `0`: persistent | `Connection.PERSISTENT`, or `Connection.PER_REQUEST`: one connection per request. |
 
-### Waiting
+### Timeouts
 
 | Field | Default | Says |
 |---|---|---|
-| `timeout_ms` | `0`: 30 seconds | How long to wait for each read and each write: the TLS handshake, sending a request, each read of its answer. Also for the connection to open, unless `connect_timeout_ms` says otherwise. Negative: for ever. |
+| `timeout_ms` | `0`: 30 seconds | How long to wait for each read and each write: the TLS handshake, sending a request, each read of its answer. Also for the connection to open, unless `connect_timeout_ms` says otherwise. Negative: forever. |
 | `connect_timeout_ms` | `0`: `timeout_ms` | How long to wait for the connection to open (TCP), for each address the host has. Negative: for as long as the system waits. |
 | `exchange_timeout_ms` | `0`: no bound | The longest a whole exchange may take: writing a request and reading its whole answer. When it passes, the call raises `TimeoutFailure`, and is sent again only as `retry` says. Negative: no bound either. |
-| `pool_wait_ms` | `0`: for ever | How long `Pool.get`, or a request of an `AsyncPool`, waits for a free connection before `PoolTimeout`; then the request has the waits above. Negative: for ever too. |
+| `pool_wait_ms` | `0`: forever | How long `Pool.get`, or a request of an `AsyncPool`, waits for a free connection before `PoolTimeout`; then the request has the waits above. Negative: forever too. |
 | `retry` | `None`: once more, at once, the operations that only read | When to send again after the connection failed ([`Retry`](#retry)). |
 | `connect_retry` | `None`: one attempt | How many more times connecting is tried when the first connection cannot be opened, and the waits ([`Retry`](#retry); `also` means nothing here). For a server that is starting or restarting ([connecting to a server that is not ready](../connections.md#connecting-to-a-server-that-is-not-ready)). |
 
@@ -86,7 +86,7 @@ connection is not part of it. When one runs out the call raises
 another). Nothing else bounds a call: a call cannot be interrupted
 from Python ([concurrency](concurrency.md#a-call-cannot-be-interrupted)).
 
-### How the library behaves with a server
+### Server compatibility
 
 Where KMIP allows two forms, or a server does not follow KMIP, the default
 is what KMIP says. What a known server needs is its `profile`; a field of
@@ -114,11 +114,11 @@ decides. Every point, and the same names in the other languages:
 | `vendors` | empty | The products the server is ([`Vendor`](#vendor), or the name): [vendors](vendors.md). `Client.add_vendor` adds one later. |
 | `max_message_size` | `0`: 16 MiB | The largest response read, in bytes. |
 | `max_depth` | `0`: 64 | The deepest nesting of structures read. |
-| `trace` | `None` | A function given an `Event` for every exchange ([diagnostics](diagnostics.md#a-trace-of-every-exchange)). `Client.set_trace` changes it later. |
+| `trace` | `None` | A function given an `Event` for every exchange ([diagnostics](diagnostics.md#tracing-every-exchange)). `Client.set_trace` changes it later. |
 
 Of these, the twelve that a [`Call`](#call) also has (`tag_names` to
 `identifier_check`) change on a connected client with
-`Client.set_settings` ([below](#changing-a-client-that-is-connected)),
+`Client.set_settings` ([below](#changing-a-connected-client)),
 `vendors` with `Client.add_vendor` and `trace` with `Client.set_trace`. The
 rest belongs to the connection, which is open already: TLS, the transport,
 the version and `negotiation`. A call or a batch says otherwise for itself.
@@ -178,7 +178,7 @@ from kmipkit.constants import IdentifierCheck
 got = client.get(key, call=Call(identifier_check=IdentifierCheck.OFF))
 ```
 
-### Changing a client that is connected
+### Changing a connected client
 
 <!-- python-example: bindings/python/tests/guide.py#set-settings -->
 ```python
@@ -288,17 +288,17 @@ profile sets `keep_unread_answer` or `identifier_check`, so
 | `options.with_settings(settings)` | A copy of the `Options` with what `settings` says over its fields. |
 | `call.with_settings(settings)` | The same for a [`Call`](#call). |
 | `batch.set_settings(settings)` | The same for a [`Batch`](#batch), in place. |
-| `client.set_settings(settings)`, `client.settings()` | A connected client's ([above](#changing-a-client-that-is-connected)). |
+| `client.set_settings(settings)`, `client.settings()` | A connected client's ([above](#changing-a-connected-client)). |
 | `profile.settings()` | What a profile sets. |
 
 ## Call
 
 | Field | Default | Says |
 |---|---|---|
-| `asynchronous` | `0`: not said (a server takes it as Prohibited) | `AsynchronousIndicator`: whether the server may answer later ([batches](batches.md#a-server-that-answers-later)). |
+| `asynchronous` | `0`: not said (a server takes it as Prohibited) | `AsynchronousIndicator`: whether the server may answer later ([batches](batches.md#asynchronous-operations)). |
 | `extensions` | empty | Items with a vendor's tag, sent after the request's fields. |
 | `values_as_given` | `False` | Send enumeration values as given, without checking that the version has them. |
-| `tag_names`, `enumeration_names`, `mask_names`, `extension_names`, `json_numbers`, `json_date_times`, `structure_types`, `xml_namespace`, `text_reading`, `unreadable_attributes`, `keep_unread_answer`, `identifier_check` | `0`: what the connection says | This request's own settings, before those of `Options` and its profile: the [fields of `Options`](#how-the-library-behaves-with-a-server) of the same names, with the same values. `negotiation` is not among them: the version is agreed once, for the connection. |
+| `tag_names`, `enumeration_names`, `mask_names`, `extension_names`, `json_numbers`, `json_date_times`, `structure_types`, `xml_namespace`, `text_reading`, `unreadable_attributes`, `keep_unread_answer`, `identifier_check` | `0`: what the connection says | This request's own settings, before those of `Options` and its profile: the [fields of `Options`](#server-compatibility) of the same names, with the same values. `negotiation` is not among them: the version is agreed once, for the connection. |
 
 <!-- python-example: bindings/python/tests/guide.py#call-settings -->
 ```python

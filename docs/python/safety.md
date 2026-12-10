@@ -10,7 +10,7 @@ go. The same questions for the library itself are answered in
 | When connections end, and what closing waits for | [Closing](#closing) |
 | What runs in native code, and what can crash the process | [Native code](#native-code) |
 | What is refused before it crosses to C | [Values](#values) |
-| What a server can make the library do | [What a server can make the library do](#what-a-server-can-make-the-library-do) |
+| What a server can make the library do | [What a faulty or malicious server can do](#what-a-faulty-or-malicious-server-can-do) |
 | What is erased, what `repr` shows, what a log or traceback can show | [Secrets](#secrets) |
 
 ## Closing
@@ -139,10 +139,10 @@ unchecked, which keeps the low 32 bits of a number too large
 
 What the library then checks (that a value exists in the version of the
 connection, that a request can be written) raises `InvalidRequest` before
-anything is sent ([diagnostics](diagnostics.md#checking-and-seeing-a-request-before-sending-it)).
+anything is sent ([diagnostics](diagnostics.md#checking-and-previewing-a-request)).
 mypy finds most of the type mistakes earlier ([types](requests.md#types)).
 
-## What a server can make the library do
+## What a faulty or malicious server can do
 
 Everything read from the network is read by the Rust library, not by
 Python, and is bounded and parsed into errors:
@@ -233,7 +233,7 @@ SymmetricKey
 
 `Attributes` shows its attributes the same way. `describe()`, a trace and
 a preview show every Byte String and Big Integer by its size only, and
-passwords not at all ([diagnostics](diagnostics.md#a-trace-of-every-exchange)). The
+passwords not at all ([diagnostics](diagnostics.md#tracing-every-exchange)). The
 raw messages are not in any `repr`.
 
 ### In tracebacks and logs

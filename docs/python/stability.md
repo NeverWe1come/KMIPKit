@@ -7,7 +7,7 @@ and the promises that hold for every language are in
 interface the package is built on has its own page,
 [C stability](../c/stability.md), and everything said there holds here.
 
-## Where it stands
+## Current status
 
 | | Today |
 |---|---|
@@ -80,12 +80,12 @@ change passes unseen.
 KMIP 3.0 is still a draft at OASIS. What the library has of it follows the
 draft, and will follow the standard if it changes.
 
-## Written to grow without breaking
+## How the interface grows without breaking
 
 | What may be added | What a program does about it |
 |---|---|
 | A value of an enumeration of KMIP, or a vendor's | Nothing: a response gives plain `int`s, so a number with no member yet is received as it is, and `value_name` returns `None` for it. |
-| A field of a request or a response | Pass fields by keyword: the methods of operations take only keywords, but for the arguments of the Rust call that the 24 shortcuts take first, by position or by name, in Rust's order ([shortcuts](shortcuts.md#the-starts)). New fields come with a default. |
+| A field of a request or a response | Pass fields by keyword: the methods of operations take only keywords, but for the arguments of the Rust call that the 24 shortcuts take first, by position or by name, in Rust's order ([shortcuts](shortcuts.md#starting-calls)). New fields come with a default. |
 | A kind of error (`Status`) | A kind of a newer native library that this package does not know is raised as an `InternalError`, of kind `Status.INTERNAL`. Catch `KmipError` last, as [what to catch](errors.md#what-to-catch) does, and a new subclass is caught too. |
 | A kind of event of the trace | `Event.kind` is a plain `int` for a kind this package has no `EventKind` member for: ignore what you do not know. |
 | A setting | A new field of `Options`, `Call` and `Settings`, with a default that keeps today's behaviour. |
@@ -103,7 +103,7 @@ def advice(error: KmipError) -> str:
     return error.message
 ```
 
-## Moving from one commit to the next
+## Upgrading from one commit to another
 
 There is no migration guide because there is nothing yet to migrate from.
 Once there are releases, the changelog says what a MINOR changed or
@@ -140,7 +140,7 @@ the newest, 3.10 and 3.15 ([install](install.md#where-it-is-tested)). There
 is no policy yet for when a version stops being supported. The
 free-threaded build is not tested.
 
-## What does not exist
+## Known gaps
 
 Said here so that nobody looks for it:
 

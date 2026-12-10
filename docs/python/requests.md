@@ -34,7 +34,7 @@ data)`: [shortcuts](shortcuts.md)); the response is a frozen dataclass.
 | A number, an enumeration, a mask | `int`: the enumerations of `kmipkit.constants` are `IntEnum` and `IntFlag`. `0` (or `None` where the field is optional) is "not given". | `int`, or `None` if absent. A plain `int`, not the enumeration: compare with it (`== ObjectType.SYMMETRIC_KEY`) or name it with `value_name`. |
 | A boolean | `bool`, or `None` for "not given" | `bool` or `None` |
 | Text | `str` | `str` or `None` |
-| Bytes (*Data*, *IV/Counter/Nonce*...) | `bytes`, `bytearray` or `memoryview`; *Data* can also be a `DataSource` in a batch ([batches](batches.md#what-one-request-gives-the-next)) | `bytes` or `None` |
+| Bytes (*Data*, *IV/Counter/Nonce*...) | `bytes`, `bytearray` or `memoryview`; *Data* can also be a `DataSource` in a batch ([batches](batches.md#chaining-requests-in-a-batch)) | `bytes` or `None` |
 | A date | `int`: seconds since 1970-01-01 UTC | `int` |
 | *Attributes* | `Attributes` | `Attributes` |
 | A structure (*Cryptographic Parameters*, *Revocation Reason*...) | `Item` | `Item` |
@@ -45,7 +45,7 @@ Every response also has `raw_ttlv`, `raw_json` and `raw_xml` (the whole
 message as it arrived, in the encoding of the connection; the others are
 `None`), `extensions` (the fields with a vendor's tag) and
 `unread_attributes` (what a lenient client could not read:
-[settings](settings.md#how-the-library-behaves-with-a-server)). None of them
+[settings](settings.md#server-compatibility)). None of them
 is in the `repr` of the response.
 
 What a request holds is read when it is sent: the same request can be
@@ -69,7 +69,7 @@ An `Id` is a frozen dataclass of `kind` (`IdKind.TEXT`,
 `IdKind.REFERENCE`, `IdKind.NAME`, `IdKind.PLACEHOLDER`, `IdKind.INDEX`),
 `text` and `number`. A form the KMIP version of the connection does not
 have is refused before it is sent
-([as here](diagnostics.md#checking-and-seeing-a-request-before-sending-it)).
+([as here](diagnostics.md#checking-and-previewing-a-request)).
 Inside an item built by hand, where the library cannot know the version,
 `Item.unique_identifier(tag, text, client.version)` writes an identifier as
 that version does: a Text String before 3.0, an Identifier from 3.0.
@@ -222,7 +222,7 @@ keyword arguments; `to_item()` gives the item a request takes, the same
 | `RevocationReason(code, message=None)` | *Revocation Reason* | `revocation_reason` of Revoke |
 | `Name(value)` | *Name* (Uninterpreted Text String), in the form of the connection's version | Add Attribute, Modify Attribute |
 | `KeyBlock(key_format_type, key_material, cryptographic_algorithm=0, cryptographic_length=0)` | *Key Block* in the clear | inside the objects below |
-| `SymmetricKey(block)`, `PrivateKey(block)`, `PublicKey(block)`, `SecretData(secret_data_type, block)`, `Certificate(certificate_type, value)` | the objects | `object` of Register ([keys](keys.md#getting-keys-in-and-out)) |
+| `SymmetricKey(block)`, `PrivateKey(block)`, `PublicKey(block)`, `SecretData(secret_data_type, block)`, `Certificate(certificate_type, value)` | the objects | `object` of Register ([keys](keys.md#importing-and-exporting-keys)) |
 | `Item.protocol_version(version)`, `item.get_protocol_version()` | *Protocol Version*, as a `Version` | `protocol_versions` of Discover Versions |
 
 <!-- python-example: bindings/python/tests/guide.py#structures -->
@@ -364,13 +364,13 @@ And the numbers of the library itself:
 | `XmlNamespace` | `XmlNamespace.OMITTED`, `XmlNamespace.WRITTEN` | `xml_namespace` of `Options`, `Call` and `Batch` |
 | `TextReading` | `TextReading.LENIENT`, `TextReading.STRICT` | `text_reading` of `Options`, `Call` and `Batch` |
 | `Negotiation` | `Negotiation.UNREADABLE_IS_REFUSAL`, `Negotiation.ONLY_REFUSALS` | `Options.negotiation` |
-| `EventKind` | `EventKind.REQUEST`, `EventKind.RESPONSE`, `EventKind.RECONNECTING`, `EventKind.RETRYING`, `EventKind.FAILED` | `Event.kind` ([diagnostics](diagnostics.md#a-trace-of-every-exchange)) |
+| `EventKind` | `EventKind.REQUEST`, `EventKind.RESPONSE`, `EventKind.RECONNECTING`, `EventKind.RETRYING`, `EventKind.FAILED` | `Event.kind` ([diagnostics](diagnostics.md#tracing-every-exchange)) |
 | `ServeEnd` | `ServeEnd.CLOSED`, `ServeEnd.ROLES_RESTORED` | what `serve` returns ([answering the server](server-requests.md)) |
 | `IdKind` | `IdKind.TEXT`, `IdKind.REFERENCE`, `IdKind.NAME`, `IdKind.PLACEHOLDER`, `IdKind.INDEX` | `Id.kind` |
 | `DataKind` | `DataKind.BYTES`, `DataKind.OUTPUT_OF`, `DataKind.INDEX` | `DataSource.kind` |
 
 The settings that use them, with the server profiles that set them for a
-known server: [settings](settings.md#how-the-library-behaves-with-a-server)
+known server: [settings](settings.md#server-compatibility)
 and [profiles.md](../profiles.md).
 
 Names at run time, from the library's tables:
@@ -417,7 +417,7 @@ payload = client.send_raw(request)        # the payload of the response as an It
 |---|---|
 | `send(request, call=None)` | Sends any request and returns its response, typed as the request's (`GetRequest` gives `GetResponse`). |
 | `send_raw(request, call=None)` | Sends it and returns the payload of the response as an `Item`, without reading it: to see what a server that does not follow KMIP answered. Nothing is set apart or rewritten, whatever `unreadable_attributes` says ([profiles](../profiles.md#what-a-raw-send-gives)). An answer that is not even a message it can read is an `InvalidResponse`, as for `send`; `keep_unread_answer` keeps its start ([diagnostics](diagnostics.md#an-answer-that-cannot-be-read)). |
-| `validate_request(request, call=None)` | Every check `send` makes before sending, and nothing sent ([diagnostics](diagnostics.md#checking-and-seeing-a-request-before-sending-it)). |
+| `validate_request(request, call=None)` | Every check `send` makes before sending, and nothing sent ([diagnostics](diagnostics.md#checking-and-previewing-a-request)). |
 | `preview_request(request, call=None)` | The whole message as text, without the values that may be secret. Nothing sent. |
 
 `AsyncPool` has the same four, as coroutines: `await pool.send_raw(request,
@@ -452,7 +452,7 @@ def destroy_later(vendor_field: Item) -> None:
 
 | Field | Default | Says |
 |---|---|---|
-| `asynchronous` | `0`: nothing, which a server takes as Prohibited | Whether the server may answer later (`AsynchronousIndicator`); an answer left pending raises `Pending` ([batches](batches.md#a-server-that-answers-later)). |
+| `asynchronous` | `0`: nothing, which a server takes as Prohibited | Whether the server may answer later (`AsynchronousIndicator`); an answer left pending raises `Pending` ([batches](batches.md#asynchronous-operations)). |
 | `extensions` | none | Items with a vendor's tag, sent after the fields of the request ([vendors](vendors.md)). |
 | `values_as_given` | `False` | Send enumeration values as the numbers given, without checking that the KMIP version in use defines them. |
 | `tag_names` ... `unreadable_attributes`, `keep_unread_answer`, `identifier_check` | `0`: the connection's | How this request is written and read in JSON and XML (how much of an answer that cannot be read it keeps, and whether its response must name the object it named), before what `Options` and its profile say ([settings](settings.md#call)): `Call(mask_names=MaskNames.NUMBER)`. |
@@ -460,7 +460,7 @@ def destroy_later(vendor_field: Item) -> None:
 ## Without a server
 
 `Client.over(transport, version)` makes a client that hands each message to
-an object of the program's ([connecting](connecting.md#a-transport-of-your-own)).
+an object of the program's ([connecting](connecting.md#custom-transports)).
 Over one that sends nothing, every request of every operation can be
 validated and previewed in any version: for tests, and for seeing what a
 request will look like before a server is at hand.

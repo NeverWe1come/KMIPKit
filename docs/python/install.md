@@ -11,7 +11,7 @@ platforms.
 
 | To | Read |
 |---|---|
-| Know what is needed | [What you need](#what-you-need) |
+| Know what is needed | [Requirements](#requirements) |
 | Build the native library | [Building the library](#building-the-library) |
 | Put the package in a project | [Installing the package](#installing-the-package) |
 | Know where the library is looked for, and point at it | [How the library is found](#how-the-library-is-found) |
@@ -20,7 +20,7 @@ platforms.
 | Install a wheel file you have | [Installing a wheel file you have](#installing-a-wheel-file-you-have) |
 | Know what is tested | [Where it is tested](#where-it-is-tested) |
 
-## What you need
+## Requirements
 
 | | Needed | For |
 |---|---|---|

@@ -88,8 +88,8 @@ get after destroy: refused (the server answered Operation Failed (Item Not Found
 |---|---|
 | Build, send and read a batch | [Several requests in one message](#several-requests-in-one-message) |
 | Know what a failed request does to the others | [Each request has its own outcome](#each-request-has-its-own-outcome) |
-| Use what one request made in the next | [What one request gives the next](#what-one-request-gives-the-next) |
-| Let the server answer later | [A server that answers later](#a-server-that-answers-later) |
+| Use what one request made in the next | [Chaining requests in a batch](#chaining-requests-in-a-batch) |
+| Let the server answer later | [Asynchronous operations](#asynchronous-operations) |
 
 ## Several requests in one message
 
@@ -140,7 +140,7 @@ request the server skipped because an earlier one failed and the batch says
 A batch is all or nothing only if the server undoes what was done
 (`BatchErrorContinuationOption.UNDO`), and not every server does.
 
-## What one request gives the next
+## Chaining requests in a batch
 
 A request of a batch can name what an earlier one of the same batch made:
 
@@ -175,7 +175,7 @@ sent. Not every server implements these references; the
 [verification battery](../../verifications/python/README.md) says which
 does.
 
-## A server that answers later
+## Asynchronous operations
 
 A request sent with `Call(asynchronous=AsynchronousIndicator.OPTIONAL)` (or
 `MANDATORY`) lets the server answer later. If it does, the call raises

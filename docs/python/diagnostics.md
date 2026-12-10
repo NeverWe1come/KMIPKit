@@ -13,7 +13,7 @@ Every `KmipError` says its kind, what happened and, most of the time, what
 may fix it ([exceptions](errors.md#what-a-kmiperror-says)). Read the hint
 first: it names the setting or the method to look at, with its Python name.
 
-## Checking and seeing a request before sending it
+## Checking and previewing a request
 
 `validate_request` makes every check `send` makes and sends nothing:
 whether each field and value exists in the KMIP version of the connection,
@@ -74,7 +74,7 @@ Both work without a server, over a transport that sends nothing
 ([requests](requests.md#without-a-server)), and `AsyncPool` has both as
 coroutines.
 
-## A trace of every exchange
+## Tracing every exchange
 
 `Options(trace=function)`, or `client.set_trace(function)` later, gives the
 function (its type is `kmipkit.Trace`: `Callable[[Event], None]`) an `Event`
@@ -159,7 +159,7 @@ what the examples above write.
 - `set_trace(None)` stops tracing. A pool's clients have the pool's trace;
   `set_trace` on a lent client lasts until it is given back.
 
-## The message as it arrived
+## The raw message
 
 Every response keeps the message it was read from, byte for byte:
 `raw_ttlv`, `raw_json` or `raw_xml`, whichever the connection uses (and

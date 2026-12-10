@@ -32,15 +32,15 @@ certificate store play no part.
 | To | Read |
 |---|---|
 | Trust the server's certificate | [The server's certificate](#the-servers-certificate) |
-| Present a client certificate | [Who the client is: mutual TLS](#who-the-client-is-mutual-tls) |
+| Present a client certificate | [Client certificates: mutual TLS](#client-certificates-mutual-tls) |
 | Restrict TLS versions and suites | [TLS versions and cipher suites](#tls-versions-and-cipher-suites) |
 | Use HTTPS, JSON or XML | [HTTPS, JSON and XML](#https-json-and-xml) |
 | Talk to a server that reads only some forms; several servers at once | [A server that is not strict: its profile](#a-server-that-is-not-strict-its-profile) |
-| Send a user name and password | [A user name and password, or another credential](#a-user-name-and-password-or-another-credential) |
+| Send a user name and password | [User names, passwords and other credentials](#user-names-passwords-and-other-credentials) |
 | Choose the KMIP version | [The KMIP version](#the-kmip-version) |
 | Know what the server supports | [What the server supports](#what-the-server-supports) |
-| Bound the waits; survive a lost connection | [How long to wait, and what happens when the connection is lost](#how-long-to-wait-and-what-happens-when-the-connection-is-lost) |
-| Carry KMIP over something else | [A transport of your own](#a-transport-of-your-own) |
+| Bound the waits; survive a lost connection | [Timeouts, retries and reconnection](#timeouts-retries-and-reconnection) |
+| Carry KMIP over something else | [Custom transports](#custom-transports) |
 
 ## The server's certificate
 
@@ -72,7 +72,7 @@ with Client(by_address) as client:
 the certificate of localhost, at 127.0.0.1: True
 ```
 
-## Who the client is: mutual TLS
+## Client certificates: mutual TLS
 
 Most KMIP servers identify the user by the certificate the client presents.
 Give it in one of three ways:
@@ -211,7 +211,7 @@ By default the client writes and reads what KMIP says, which every server
 that follows the standard understands. Where KMIP allows two forms (a mask
 by the names of its bits or as a number, in JSON and XML), or a server does
 not follow it, a setting of `Options` chooses
-([settings](settings.md#how-the-library-behaves-with-a-server)). What a
+([settings](settings.md#server-compatibility)). What a
 server the library knows needs is its **profile**: a product at a version,
 `Profile.find("Cosmian KMS", "5.30.0")`, given as `Options.profile`.
 
@@ -357,7 +357,7 @@ is `InvalidArgument`, whose message names the ones it knows
 Which profiles exist, what each sets and why, and the same names in the
 other languages: [profiles.md](../profiles.md#in-each-language).
 
-## A user name and password, or another credential
+## User names, passwords and other credentials
 
 ```python
 from kmipkit import Client, Item, Options
@@ -419,12 +419,12 @@ What a server says it supports and what it does are not always the same:
 the [verification battery](../../verifications/python/README.md) tries
 everything and writes what it found.
 
-## How long to wait, and what happens when the connection is lost
+## Timeouts, retries and reconnection
 
 | Option | Default | Says |
 |---|---|---|
-| `timeout_ms` | 30 000 | How long to wait for each read and write (the TLS handshake, a request, each read of its answer), in milliseconds; also for the connection to open when `connect_timeout_ms` is not set. Negative: for ever. |
-| `connect_timeout_ms` | `timeout_ms` | How long to wait for the connection to open (TCP, for each address of the host). When set, it is what opening waits, and `timeout_ms` what everything after it waits ([which wins](settings.md#waiting)). |
+| `timeout_ms` | 30 000 | How long to wait for each read and write (the TLS handshake, a request, each read of its answer), in milliseconds; also for the connection to open when `connect_timeout_ms` is not set. Negative: forever. |
+| `connect_timeout_ms` | `timeout_ms` | How long to wait for the connection to open (TCP, for each address of the host). When set, it is what opening waits, and `timeout_ms` what everything after it waits ([which wins](settings.md#timeouts)). |
 | `exchange_timeout_ms` | `0`: no bound | The longest a whole exchange may take (a request and its whole answer), against a server that answers a few bytes at a time; `TimeoutFailure` when it passes. Negative: no bound either. |
 | `retry` | one more try, at once, of what only reads | When to send a request again after the connection failed (`Retry`). |
 | `connect_retry` | `None`: one attempt | How many more times `Client(options)` (and a pool, when it opens a connection) tries to open the first connection, and the waits (`Retry`; its `also` means nothing here): for a server that is starting or restarting ([connecting to a server that is not ready](../connections.md#connecting-to-a-server-that-is-not-ready)). |
@@ -461,7 +461,7 @@ nothing. A client nobody closed is closed when it is garbage collected.
 What closing waits for, and what happens at the exit of the interpreter, is
 in [safety](safety.md#closing).
 
-## A transport of your own
+## Custom transports
 
 `Client.over(transport, version)` makes a client that hands each message,
 as TTLV bytes, to an object of the program's, to carry KMIP over something

@@ -60,12 +60,12 @@ A `Pool` lends clients, which have them.
 
 | To | Read |
 |---|---|
-| Find the Python of a Rust call | [The starts](#the-starts), [what refines a call](#what-refines-a-call) |
+| Find the Python of a Rust call | [The starts](#starting-calls), [refinements](#refinements) |
 | Know what a shortcut adds to the request | [What a shortcut fills](#what-a-shortcut-fills) |
 | Get the request without sending it; batch, send without blocking, let the server answer later, preview | [With batches, asyncio, Call and previews](#with-batches-asyncio-call-and-previews) |
 | Give a field no shortcut has | [A field no shortcut has](#a-field-no-shortcut-has) |
 
-## The starts
+## Starting calls
 
 The 24 calls every binding has ([the Rust shortcuts](../rust/shortcuts.md#starting-calls)).
 The arguments of the Rust call come first, by position or by name (the
@@ -114,7 +114,7 @@ have no shortcut in Python: their methods take the fields of the request
 by name (`client.check(unique_identifier=key, cryptographic_usage_mask=...)`),
 as every method does ([operations](operations.md)).
 
-## What refines a call
+## Refinements
 
 Each refinement of Rust is a keyword of the same method. `name=` and
 `usage=` are the two that build something; the others are the fields of
@@ -132,7 +132,7 @@ the request, named as the specification names them.
 | `.key_format(format)` | `get` | `key_format_type=KeyFormatType.RAW` |
 | `.key_wrap_type(type)` | `get` | `key_wrap_type=` |
 | `.key_compression(type)` | `get` | `key_compression_type=` |
-| `.wrapped_with(specification)` | `get` | `key_wrapping_specification=` ([keys](keys.md#getting-keys-in-and-out)) |
+| `.wrapped_with(specification)` | `get` | `key_wrapping_specification=` ([keys](keys.md#importing-and-exporting-keys)) |
 | `.attribute(tag)` | `get_attributes` | `attribute_references=[Tag.STATE, Tag.NAME]`: tags, or *Attribute Reference* items |
 | `.compromised_at(seconds)` | `revoke` | `compromise_occurrence_date=` |
 | `.replacing(current)` | `modify_attribute` | `current_attribute=` |
@@ -206,7 +206,7 @@ What is particular to Python:
   `attribute_references` of `get_attributes`) is the reference to the
   attribute of that tag, a standard one or one with a tag of a vendor; an
   item is sent as it is: the reference that names a vendor's attribute by
-  its vendor and name ([vendors](vendors.md#a-vendors-attribute-by-its-vendor-and-name)).
+  its vendor and name ([vendors](vendors.md#vendor-attributes-by-vendor-and-name)).
 
 ## With batches, asyncio, Call and previews
 
@@ -238,11 +238,11 @@ async def rotate(name: str) -> str:
     return str(replaced.unique_identifier)
 ```
 
-### A server that answers later
+### Asynchronous operations
 
 Rust's `.asynchronous(indicator)` is a field of `Call`, which every method
 of the client and of the asynchronous pool takes as `call=`; an answer left
-pending raises `Pending` ([batches](batches.md#a-server-that-answers-later)).
+pending raises `Pending` ([batches](batches.md#asynchronous-operations)).
 A batch says it for all its requests (`Batch(asynchronous=...)`).
 
 ```python

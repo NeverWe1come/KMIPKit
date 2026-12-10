@@ -34,7 +34,7 @@ without thinking.
 | `InvalidRequest` | `Status.INVALID_REQUEST` | The request is not valid KMIP in the version in use (`is_not_in_version`), cannot be written in the connection's XML (a control character in a text: nothing was sent, and TTLV holds every request), is too large to encode, or uses what the declared product does not have. | No |
 | `InvalidResponse` | `Status.INVALID_RESPONSE` | The answer is not a KMIP response the library can read: larger or more deeply nested than `max_message_size` or `max_depth`, an attribute not as KMIP defines it (`unreadable_attributes`), not TTLV, or a JSON or XML answer that arrived whole but is not KMIP in that encoding (a name KMIP does not define, a document that is not JSON or XML), or a response about another object than the one its request named ([`identifier_check`](settings.md#a-response-about-another-object)). Not a transport failure: the exchange worked. With `keep_unread_answer`, `unread_answer` has the start of the answer ([below](#an-answer-that-cannot-be-read)). | Yes: the server may have done what was asked |
 | `ServerError` | `Status.SERVER` | The server refused or failed: `result_reason` says why, `result_message` in its words. | Yes |
-| `Pending` | `Status.PENDING` | Not a failure: the server will do it later; *Poll* with `correlation_value` ([batches](batches.md#a-server-that-answers-later)). | Yes |
+| `Pending` | `Status.PENDING` | Not a failure: the server will do it later; *Poll* with `correlation_value` ([batches](batches.md#asynchronous-operations)). | Yes |
 | `NotPerformed` | `Status.NOT_PERFORMED` | In a batch: not done, because an earlier request failed. | Yes, and not done |
 | `PoolTimeout` | `Status.POOL_TIMEOUT` | Every connection of the pool was in use for `pool_wait_ms`. | No |
 | `NoCommonVersion` | `Status.NO_COMMON_VERSION` | The server speaks none of the KMIP versions asked for. | Only *Discover Versions* |
@@ -122,7 +122,7 @@ not, send again.
 
 ## Hints, and the names in them
 
-`error.hint` is advice for whoever writes or runs the program: a setting to
+`error.hint` is advice for the person who writes or runs the program: a setting to
 check, a method to use. It is not part of `message`, so that the message
 stays what happened; `str(error)` prints it on a line of its own, and the
 examples print it next to the message. It is `None` when there is nothing
@@ -240,7 +240,7 @@ ValueError: the client is closed
   [batches](batches.md#each-request-has-its-own-outcome)).
 - An exception raised by a trace function: Python reports it through
   `sys.unraisablehook`, and the request goes on
-  ([diagnostics](diagnostics.md#a-trace-of-every-exchange)).
+  ([diagnostics](diagnostics.md#tracing-every-exchange)).
 
 ## In a traceback and in a log
 
@@ -265,7 +265,7 @@ The package logs one thing itself: a handler of a server's request that
 raises something other than `Refusal` is logged to the logger `kmipkit` at
 `ERROR`, with its traceback ([answering the server](server-requests.md#what-a-handler-does)).
 Everything else is told to the trace function, if there is one
-([diagnostics](diagnostics.md#a-trace-of-every-exchange)).
+([diagnostics](diagnostics.md#tracing-every-exchange)).
 
 ## What to catch
 
@@ -291,4 +291,4 @@ def find_key(identifier: str) -> bytes | None:
 ```
 
 The library already sends again what only reads, once, after a lost
-connection ([connecting](connecting.md#how-long-to-wait-and-what-happens-when-the-connection-is-lost)).
+connection ([connecting](connecting.md#timeouts-retries-and-reconnection)).

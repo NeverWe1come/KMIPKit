@@ -36,11 +36,11 @@ with Client(options) as client:
 Using it from another language: [Rust](rust.md), [C](c-abi.md),
 [Java](java.md), [Go](go.md).
 
-## Install
+## Installation
 
 Nothing is published yet, so the package and its native library come from
 a clone of the repository. With Rust, OpenSSL's headers and a C compiler
-installed ([what that is on each system](python/install.md#what-you-need)):
+installed ([what that is on each system](python/install.md#requirements)):
 
 ```bash
 git clone https://github.com/NeverWe1come/KMIPKit
@@ -204,7 +204,7 @@ destroyed fake-1
 The identifier is whatever the server chose; `fake-1` is what the test
 server of this repository answers.
 
-### No KMIP server at hand?
+### Without a KMIP server
 
 The repository has the one its tests use. It answers *Create*, *Get*,
 *Destroy* and *Discover Versions*, which is what this program needs, and
@@ -237,7 +237,7 @@ certificate is not trusted, and the hint names `ca_file`
 ([what that looks like](python/troubleshooting.md#the-servers-certificate-is-not-trusted)).
 The failures met first are in [troubleshooting](python/troubleshooting.md).
 
-## How every call is shaped
+## How calls work
 
 There is one pattern, and the sixty-six operations follow it:
 
@@ -296,12 +296,12 @@ Python.
 |---|---|---|
 | Install the package and the library; how the library is found; wheels, Windows, the systems tested | [Installing and running](python/install.md) | |
 | Connect: TLS, a client certificate, HTTPS, JSON or XML, a user name and password, a KMIP version | [Connecting](python/connecting.md) | [`connect.py`](../bindings/python/examples/connect.py) |
-| Talk to a server that reads only some forms of KMIP, or to several servers at once: profiles and the settings of a connection, a call, a batch | [Connecting: a server that is not strict](python/connecting.md#a-server-that-is-not-strict-its-profile), [every setting](python/settings.md#how-the-library-behaves-with-a-server) | [`profiles.py`](../bindings/python/examples/profiles.py) |
+| Talk to a server that reads only some forms of KMIP, or to several servers at once: profiles and the settings of a connection, a call, a batch | [Connecting: a server that is not strict](python/connecting.md#a-server-that-is-not-strict-its-profile), [every setting](python/settings.md#server-compatibility) | [`profiles.py`](../bindings/python/examples/profiles.py) |
 | Write a request and read a response: fields, identifiers, attributes, items, constants, `Call` | [How KMIP looks in Python](python/requests.md) | [`diagnostics.py`](../bindings/python/examples/diagnostics.py) (the request form) |
 | Write what a Rust program writes: `create_aes_key(256, name=...)`, `encrypt(key, data)`; each Rust call and refinement in Python | [Shortcuts: the Rust calls in Python](python/shortcuts.md) | [`key_lifecycle.py`](../bindings/python/examples/key_lifecycle.py) |
 | Build *Cryptographic Parameters*, a *Revocation Reason*, a key to register... from named fields | [Structures from named fields](python/requests.md#structures-from-named-fields) | [`encrypt.py`](../bindings/python/examples/encrypt.py) |
 | Create a key, find it, activate it, rotate it, retire it; attributes and *Locate* | [Keys, certificates and attributes](python/keys.md) | [`key_lifecycle.py`](../bindings/python/examples/key_lifecycle.py) |
-| Store a key you have; take one out, wrapped or in the clear | [Keys: getting keys in and out](python/keys.md#getting-keys-in-and-out) | [`wrap_export.py`](../bindings/python/examples/wrap_export.py) |
+| Store a key you have; take one out, wrapped or in the clear | [Keys: getting keys in and out](python/keys.md#importing-and-exporting-keys) | [`wrap_export.py`](../bindings/python/examples/wrap_export.py) |
 | Have the server issue a certificate | [Keys: certificates](python/keys.md#certificates) | [`certificate.py`](../bindings/python/examples/certificate.py) |
 | Encrypt and decrypt with a key that stays on the server | [Cryptography](python/cryptography.md#encrypt-and-decrypt) | [`encrypt.py`](../bindings/python/examples/encrypt.py) |
 | Sign and verify; MAC; hash; random bytes | [Cryptography](python/cryptography.md#sign-and-verify) | [`sign.py`](../bindings/python/examples/sign.py) |
@@ -345,7 +345,7 @@ No rendered reference is published with a release: the docstrings are
 the reference, and `pydoc` shows them as they are in the version
 installed.
 
-## Leaving
+## Switching to another library
 
 A program that wants to be able to change library keeps `kmipkit` behind a
 few functions or a `Protocol` of its own (`encrypt`, `decrypt`, `new_key`...):

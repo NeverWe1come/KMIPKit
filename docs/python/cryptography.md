@@ -12,12 +12,12 @@ answered. The programs are
 | Encrypt and decrypt | [Encrypt and decrypt](#encrypt-and-decrypt) |
 | Sign and verify | [Sign and verify](#sign-and-verify) |
 | MAC, hash, random bytes | [MAC, hash and random bytes](#mac-hash-and-random-bytes) |
-| Data too large for one request | [Data in several requests](#data-in-several-requests) |
+| Data too large for one request | [Data in several parts](#data-in-several-parts) |
 | Give what one operation made to the next | [In a batch](#in-a-batch) |
 
 Each operation is a method whose first arguments are those of the Rust
 client's call, the key and the data (`client.encrypt(key, data)`); the
-rest are its fields by name ([shortcuts](shortcuts.md#what-refines-a-call)
+rest are its fields by name ([shortcuts](shortcuts.md#refinements)
 maps each refinement of Rust to its keyword).
 
 How to compute is a *Cryptographic Parameters* structure:
@@ -128,7 +128,7 @@ random_bytes = client.rng_retrieve(data_length=32).data
 `rng_seed` gives the server entropy; `derive_key` derives a key from others
 ([every operation](operations.md)).
 
-## Data in several requests
+## Data in several parts
 
 Data too large for one message is sent in parts: the first request says
 `init_indicator=True`, the server answers with a `correlation_value`, each
@@ -167,4 +167,4 @@ the program starts the stream over.
 In a batch, the *Data* of a request can be what an earlier request of the
 same batch produced, and its key the object an earlier one made:
 `DataSource.output_of(...)` and `Id.placeholder()`
-([batches](batches.md#what-one-request-gives-the-next)).
+([batches](batches.md#chaining-requests-in-a-batch)).

@@ -10,16 +10,16 @@ program, or over the client's own connection after the two exchange roles.
 
 | To | Read |
 |---|---|
-| Accept the connections a server opens | [A program that listens](#a-program-that-listens) |
+| Accept the connections a server opens | [Running a listener](#running-a-listener) |
 | Know what a handler's methods may do | [What a handler does](#what-a-handler-does) |
 | Choose the address and certificates of the listener | [What the listener accepts](#what-the-listener-accepts) |
 | Serve several servers; stop | [More than one server, and stopping](#more-than-one-server-and-stopping) |
-| Answer on the client's own connection | [On the client's own connection](#on-the-clients-own-connection) |
-| Change the answer to *Query* | [Saying more to Query](#saying-more-to-query) |
-| Answer messages carried some other way | [Message by message](#message-by-message) |
+| Answer on the client's own connection | [Answering on the client's connection](#answering-on-the-clients-connection) |
+| Change the answer to *Query* | [Customising the Query answer](#customising-the-query-answer) |
+| Answer messages carried some other way | [Carrying the messages yourself](#carrying-the-messages-yourself) |
 | Know what is not done | [Limits](#limits) |
 
-## A program that listens
+## Running a listener
 
 [`examples/listener.py`](../../bindings/python/examples/listener.py)
 accepts the connections a server opens and prints what it is sent:
@@ -181,7 +181,7 @@ A `Handler` is subclassed with the methods of the operations to answer:
 |---|---|---|---|
 | `on_put(request)` | a `PutRequest`: `unique_identifier`, `put_function` (`PutFunction.NEW` or `REPLACE`), `replaced_unique_identifier`, `object` (an `Item`), `attributes` | return | raise `Refusal(reason, message)` |
 | `on_notify(request)` | a `NotifyRequest`: `unique_identifier`, `attributes` (the changed ones, with their new values), `deleted_attributes` | return | raise `Refusal` |
-| `on_query(request, version, response)` | a `QueryRequest`, the KMIP version (a `Version`), and the library's answer | return `None`, or another `QueryResponse` ([below](#saying-more-to-query)) | raise `Refusal` |
+| `on_query(request, version, response)` | a `QueryRequest`, the KMIP version (a `Version`), and the library's answer | return `None`, or another `QueryResponse` ([below](#customising-the-query-answer)) | raise `Refusal` |
 
 - A method the handler does not define is refused as not supported (*Put*,
   *Notify*) or answered by the library (*Query*, *Discover Versions*).
@@ -209,13 +209,13 @@ A `Handler` is subclassed with the methods of the operations to answer:
 | Option | Default | Says |
 |---|---|---|
 | `address` | required | Where to listen: `"0.0.0.0:5697"`, `"127.0.0.1:0"` (any free port; `listener.port` says which). |
-| `certificate_file` and `key_file`, or `certificate_pem` and `key_pem`, or `pkcs12` and `pkcs12_password` | required | The certificate the listener presents, as for a client ([connecting](connecting.md#who-the-client-is-mutual-tls)). |
+| `certificate_file` and `key_file`, or `certificate_pem` and `key_pem`, or `pkcs12` and `pkcs12_password` | required | The certificate the listener presents, as for a client ([connecting](connecting.md#client-certificates-mutual-tls)). |
 | `key_passphrase` | `None`: an encrypted key is a `ConfigurationError` of `Listener` | The passphrase of the PEM private key, if it is encrypted. |
 | `ca_file` or `ca_pem` | required, unless `insecure_accept_anyone` | The authorities whose servers are accepted: what connects must present a certificate they signed. |
 | `insecure_accept_anyone` | `False` | Accept whoever connects, with or without a certificate. For tests. |
 | `encoding` | `Encoding.TTLV` | The encoding the servers speak. |
 | `https`, `https_path` | `False`, `/kmip` | Expect the messages in HTTPS POST requests, at that path. |
-| `timeout_ms` | the library's (30 s) | How long to wait for a server to speak; negative: for ever. |
+| `timeout_ms` | the library's (30 s) | How long to wait for a server to speak; negative: forever. |
 | `accept_timeout_ms` | `0`: 5 minutes | How long `accept` waits for a server to connect before it raises `TimeoutFailure` (hint: "accept again"); the listener is still usable, and a loop that serves accepts again. Negative: for as long as it takes. `listener.close()` interrupts the wait either way. |
 | `max_message_size`, `max_depth` | the library's (16 MiB, 64) | The largest and most deeply nested message accepted. |
 | `naming` | `None`: the standard's forms, KMIP's names only | How the answers are written in JSON and XML, how strictly the requests are read, and which products' names are understood: a [`Naming`](settings.md#naming) ([below](#how-the-answers-are-written)). |
@@ -320,19 +320,19 @@ A handshake under way when the listener is closed is finished first; it has
 ends when the server closes the connection or `timeout_ms` passes without a
 request.
 
-## On the client's own connection
+## Answering on the client's connection
 
 A server may ask a client it is connected to for the roles to be exchanged
 (*Set Endpoint Role*), and then send its requests over the same connection.
 `client.serve(handler)` does that and answers with the handler until the
 server closes the connection or gives the roles back, which it returns.
 Only a connection over TLS can receive the server's requests: over HTTPS,
-or a [transport of the program's](connecting.md#a-transport-of-your-own),
+or a [transport of the program's](connecting.md#custom-transports),
 it raises `ConfigurationError` (`this transport cannot receive requests from
 the server`). A server that takes another role than the one asked makes it
 raise `InvalidResponse`.
 
-## Saying more to Query
+## Customising the Query answer
 
 The library answers *Query* with what it supports. `on_query` can change
 that answer, with `dataclasses.replace` of the response it is given:
@@ -352,13 +352,13 @@ class Described(Handler):
         return dataclasses.replace(response, vendor_identification="payments-service 4.2")
 ```
 
-## Message by message
+## Carrying the messages yourself
 
 `respond(handler, message)` answers one request message (TTLV bytes) of a
 server and returns the response message and the role the client has after
 it (`EndpointRole`): for a program that receives the messages its own way.
 Here it answers the messages of a client in the same process, as a
-[transport](connecting.md#a-transport-of-your-own) would carry them:
+[transport](connecting.md#custom-transports) would carry them:
 
 <!-- python-example: bindings/python/tests/guide.py#handler -->
 ```python

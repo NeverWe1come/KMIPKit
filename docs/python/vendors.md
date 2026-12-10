@@ -77,7 +77,7 @@ print(hex(vendor_value("Cosmian KMS", Tag.BLOCK_CIPHER_MODE, "GCMSIV")))
 - `tag_name` and `value_name` name what the specification defines, so
   they give `None` for a vendor's numbers.
 
-## A vendor's attribute by its vendor and name
+## Vendor attributes by vendor and name
 
 KMIP has two ways for a vendor's attribute. One has a tag of the vendor
 (`Cosmian.Tag.CERTIFICATE_ATTRIBUTES`): it is asked for and deleted by that
@@ -158,7 +158,7 @@ when `KMIP_PROFILE` names Cosmian KMS (`"Cosmian KMS 5.30.0"`). It is the librar
 recorded with the others in [interop.md](../interop.md); nothing sends it
 unless the program does.
 
-## Telling the client what the server is
+## Declaring the server's product
 
 `Options(vendors=[...])`, or `client.add_vendor(...)` on a client already
 made, says which products the server is: a name (`"Cosmian KMS"`, or

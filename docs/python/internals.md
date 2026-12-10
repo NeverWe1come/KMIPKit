@@ -1,6 +1,6 @@
 # How the package is made and tested
 
-For a reviewer, and for whoever changes the package. Using it needs none of
+For reviewers, and for contributors who change the package. Using it needs none of
 this.
 
 ## How it is made

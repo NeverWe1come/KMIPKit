@@ -37,7 +37,7 @@ say. A `Pool` and an `AsyncPool` themselves have no settings to change once
 made: every thread or task shares them, and a change would reach whichever
 requests happened to be in flight. A request that needs other settings says
 so itself, with `call=Call(...)`
-([settings](settings.md#changing-a-client-that-is-connected)).
+([settings](settings.md#changing-a-connected-client)).
 
 ## The GIL
 
@@ -62,8 +62,8 @@ server that never answers, Ctrl+C sent half a second into the call raised
 So the timeouts are what bound a call: `timeout_ms` for each read and
 write, `exchange_timeout_ms` for a request and its whole answer,
 `connect_timeout_ms` for connecting, `pool_wait_ms` for waiting for a
-connection of a pool ([settings](settings.md#waiting)). The defaults are
-30 seconds, no bound on a whole exchange and, for the pool, for ever.
+connection of a pool ([settings](settings.md#timeouts)). The defaults are
+30 seconds, no bound on a whole exchange and, for the pool, forever.
 
 ## Several threads: a pool
 
@@ -96,7 +96,7 @@ with Pool(dataclasses.replace(options, pool_wait_ms=5_000), 2) as pool:
 
 | | |
 |---|---|
-| `pool.get()` | A client of the pool, waiting for one if all are in use, for as long as `Options.pool_wait_ms` says (by default for ever); past it, `PoolTimeout`. |
+| `pool.get()` | A client of the pool, waiting for one if all are in use, for as long as `Options.pool_wait_ms` says (by default forever); past it, `PoolTimeout`. |
 | `pool.try_get()` | The same without waiting: `None` if every connection is in use. |
 | `client.close()`, or the end of its `with` | Gives the connection back. |
 | `pool.size`, `pool.idle` | How many connections it may have; how many are open and not lent. |
@@ -267,7 +267,7 @@ Rules for all of them:
   transport raises fails that request; one a handler raises refuses the
   server's request ([answering the server](server-requests.md#what-a-handler-does)).
 - A function given to a client lives as long as the client; one that refers
-  to its client does not keep it alive for ever.
+  to its client does not keep it alive forever.
 
 ## Processes and fork
 

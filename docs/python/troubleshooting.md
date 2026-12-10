@@ -182,7 +182,7 @@ hint: check the files given to `Options`: PEM certificates and keys, or a PKCS#1
 ```
 
 **A private key encrypted with a passphrase** needs it in
-`key_passphrase` ([connecting](connecting.md#who-the-client-is-mutual-tls)).
+`key_passphrase` ([connecting](connecting.md#client-certificates-mutual-tls)).
 Without it, connecting fails at once, and nothing is asked on the terminal:
 `CONFIGURATION: invalid transport settings: the private key is encrypted
 and no passphrase was given for it`, with a hint that names
@@ -245,7 +245,7 @@ kind: INVALID_REQUEST is_not_in_version: True
 Nothing was sent (`nothing_was_sent` is true). The library knows what each
 KMIP version has, and refuses a request the agreed version does not define
 instead of letting the server answer something obscure; the same goes for
-a field or a value ([diagnostics](diagnostics.md#checking-and-seeing-a-request-before-sending-it)).
+a field or a value ([diagnostics](diagnostics.md#checking-and-previewing-a-request)).
 [Every operation](operations.md) marks the operations that are not in all
 three versions, and `client.version` says which one the connection
 speaks. A program for servers of several versions asks first:
@@ -307,7 +307,7 @@ hint: no object has that identifier for this client: `Client.locate` finds objec
 | *Wrong Key Lifecycle State* | The object's state does not allow it: a key that is not *Active* does not encrypt; an *Active* key is not destroyed before it is revoked. Revoke it first, or `client.retire(id, reason)`, which revokes it only if it is Active and then destroys it ([the life of a key](keys.md#the-life-of-a-key)). The hint says what each state allows. |
 | *Permission Denied* | The user may not do that to that object (its certificate or credential), or the object belongs to another user; or the server's policy denies it in the object's state: Cosmian KMS 5.30.0 denies a *Get* of a Deactivated key, which every *Re-key* leaves behind, and gives it with `client.export(id)` ([D17](../interop/cosmian-kms-5.30.0-discrepancies.md#d17-get-of-a-deactivated-key-is-denied)). The hint names both causes. Which of these two reasons a server gives for a state can differ. |
 | *Invalid Field*, "Certify from Subject: the subject name is not found" | Cosmian KMS 5.30.0 reads the subject of *Certify* only from its own structure, `kmipkit.vendors.Cosmian.CertificateAttributes(...).to_item()`, given as an attribute ([vendors](vendors.md#cosmian-kms-the-subject-of-a-certificate)). The hint says so, and names the profile if the connection has none. |
-| *Invalid Field*, *Invalid Message*, *Feature Not Supported* | The server does not take something the request has: an attribute, a parameter, a key format. [A preview](diagnostics.md#checking-and-seeing-a-request-before-sending-it) shows what is sent. |
+| *Invalid Field*, *Invalid Message*, *Feature Not Supported* | The server does not take something the request has: an attribute, a parameter, a key format. [A preview](diagnostics.md#checking-and-previewing-a-request) shows what is sent. |
 
 How to read the reason in code: [exceptions](errors.md#what-a-kmiperror-says).
 
@@ -334,7 +334,7 @@ TTLV none of this arises: TTLV has one form.
 `InvalidResponse` (`Status.INVALID_RESPONSE`): the answer is not what KMIP
 defines for that request. The server may have done what was asked.
 
-1. Turn on [a trace](diagnostics.md#a-trace-of-every-exchange) and look at
+1. Turn on [a trace](diagnostics.md#tracing-every-exchange) and look at
    the message. JSON or XML that is not KMIP, and TTLV that is not valid
    (step 3), are not in it: the trace has only the failure, and the
    message of the error says where and what was found. To see that answer,
@@ -394,7 +394,7 @@ INVALID_ARGUMENT: the profile of Cosmian KMS was not prepared for 5.31.0; it kno
 A newer version may have fixed what the profile works around, or broken
 something else: the library does not guess. If the server behaves as the
 version named did, ask for that one; if not, set the fields of `Options`
-it needs ([settings](settings.md#how-the-library-behaves-with-a-server)).
+it needs ([settings](settings.md#server-compatibility)).
 
 ## The pool has no free connection
 
@@ -408,20 +408,20 @@ hint: every connection was in use: make the pool larger, wait longer (`Options.p
 
 Give clients back sooner (the end of their `with` block), make the pool
 larger, or wait longer ([concurrency](concurrency.md#several-threads-a-pool)).
-By default a pool waits for ever, which looks like a call that hangs.
+By default a pool waits forever, which looks like a call that hangs.
 
 ## A call that hangs
 
 A call waits for the server for `timeout_ms` (30 seconds by default) for
 each read and write; a server that answers a few bytes at a time can make
 one exchange last longer, unless `exchange_timeout_ms` bounds it
-([waiting](settings.md#waiting)). Ctrl+C is not seen until it returns
+([waiting](settings.md#timeouts)). Ctrl+C is not seen until it returns
 ([concurrency](concurrency.md#a-call-cannot-be-interrupted)). A `Pool.get`
-waits for ever unless `pool_wait_ms` says otherwise, and a listener's
+waits forever unless `pool_wait_ms` says otherwise, and a listener's
 `accept` 5 minutes unless `accept_timeout_ms` says otherwise (another
 thread can end it within a few milliseconds with `listener.close()`:
 [stopping](server-requests.md#more-than-one-server-and-stopping)). A trace
-shows the last thing that happened ([diagnostics](diagnostics.md#a-trace-of-every-exchange)); in a
+shows the last thing that happened ([diagnostics](diagnostics.md#tracing-every-exchange)); in a
 program that is stuck, `py-spy dump --pid` shows where each thread is
 (and a program started with `python -X faulthandler` prints it when sent
 `SIGABRT`, which also ends it).

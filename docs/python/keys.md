@@ -12,10 +12,10 @@ fragments below use a connected `client` ([connecting](connecting.md)).
 | To | Read |
 |---|---|
 | Create, find, activate, rotate, revoke and destroy a key | [The life of a key](#the-life-of-a-key) |
-| Make a key pair (RSA, elliptic curve) or derive a key | [Other kinds of key](#other-kinds-of-key) |
+| Make a key pair (RSA, elliptic curve) or derive a key | [Other key types](#other-key-types) |
 | Read, set, change and delete attributes | [Attributes](#attributes) |
 | Find objects by what they are | [Locate](#locate) |
-| Bring a key you have; take one out, in the clear or wrapped | [Getting keys in and out](#getting-keys-in-and-out) |
+| Bring a key you have; take one out, in the clear or wrapped | [Importing and exporting keys](#importing-and-exporting-keys) |
 | Have a key pair certified | [Certificates](#certificates) |
 
 ## The life of a key
@@ -91,7 +91,7 @@ client.destroy(key_id)
   sent again by itself: find it by name before trying again
   ([what is sent again](../connections.md#what-is-sent-again-and-what-is-not)).
 
-### Other kinds of key
+### Other key types
 
 A key pair is two objects, made by one *Create Key Pair*. The algorithm and
 the length, and `name=`, go in the common attributes; `usage=` is the
@@ -149,7 +149,7 @@ derived = client.derive_key(
 ```
 
 A secret that is not a key (a password, a seed) is a *Secret Data* object,
-stored with [*Register*](#getting-keys-in-and-out). Split keys are
+stored with [*Register*](#importing-and-exporting-keys). Split keys are
 `client.create_split_key` and `client.join_split_key`. Which algorithms,
 lengths and curves a server has is the server's to say:
 [what was tested](../interop.md) lists them for the server this project
@@ -192,7 +192,7 @@ An *Attribute Reference*, what `attribute_references` and
 (`Tag.STATE`), which the method turns into the reference, or an item
 (`Item.enumeration(Tag.ATTRIBUTE_REFERENCE, Tag.STATE)` is the same; a
 vendor's attribute named by its vendor and name is a structure,
-[vendors](vendors.md#a-vendors-attribute-by-its-vendor-and-name)). A server may refuse to change the attributes it manages
+[vendors](vendors.md#vendor-attributes-by-vendor-and-name)). A server may refuse to change the attributes it manages
 itself (*State*, *Unique Identifier*): that is a `ServerError`.
 
 ## Locate
@@ -218,7 +218,7 @@ by_name = client.locate(name="payments-2026").unique_identifiers   # Rust: .loca
 `maximum_items` and `offset_items` page through many results;
 `located_items` says how many there are, if the server tells.
 
-## Getting keys in and out
+## Importing and exporting keys
 
 **Bringing a key in** is *Register*, with the object as an `Item`.
 `SymmetricKey` and its `KeyBlock` build it from named fields, and
