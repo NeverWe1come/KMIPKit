@@ -1,6 +1,6 @@
 //! The format of a profile file: one YAML document per profile, as
-//! `docs/profiles/format.md` specifies it (`format: 1`, provisional until
-//! the profile probe has written the profiles of real servers with it).
+//! `docs/profiles/format.md` specifies it. `format: 1` is settled: what it
+//! accepts today is read the same way for ever (decision 0033).
 //!
 //! This module reads and checks a file, and nothing else: it knows the
 //! names of the settings and their values, and not the library's types.

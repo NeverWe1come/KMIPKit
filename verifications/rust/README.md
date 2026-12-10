@@ -35,6 +35,22 @@ kmipkit-verify: cannot connect over TTLV/TLS: connection failed: Connection refu
 **Run it against a test server**: it creates, revokes and destroys
 objects.
 
+## With a profile
+
+`--profile FILE` gives a [server profile](../../docs/profiles/format.md),
+such as the one [`kmipkit-probe`](../../docs/probe.md) writes. The flexible
+way is then the settings of that profile, at its newest version, and
+nothing else: a check that passes shows that the profile is enough for it.
+The report says which profile it was.
+
+```bash
+cargo run -p kmipkit-verify -- --host kms.example.com \
+    --ca ca.pem --cert client-cert.pem --key client-key.pem \
+    --transports json-https --profile acme-kms-1.2.0-profile.yaml
+```
+
+Only this program has the option.
+
 ## How it is made
 
 It uses the library as any other program does, through its public

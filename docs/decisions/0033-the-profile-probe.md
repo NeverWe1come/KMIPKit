@@ -1,0 +1,101 @@
+# 0033. The profile probe: what it measures, and no trace on the server
+
+**Status:** Accepted · 2026-12-10. Amends
+[0031](0031-discovering-and-loading-server-profiles.md)
+
+## Context
+
+[Decision 0031](0031-discovering-and-loading-server-profiles.md) let a
+program load the profile of a server the library does not know, and left
+for a second phase the program that writes one. Until then, writing a
+profile meant running the complete verification (some 540 checks, hundreds
+of objects created), reading which checks failed for a form of JSON or an
+attribute, and trying the settings by hand. And the format of the files was
+provisional, because nothing had yet written one by measuring.
+
+The owner set one condition above the others: the probe must leave the
+server as it found it, and must say what it cannot undo.
+
+## Decision
+
+`kmipkit-probe` is a crate of its own (`crates/kmipkit-probe`), a library
+and a command, over the public API of `kmipkit`.
+
+**It decides by comparing.** TTLV has one form for everything; JSON and XML
+have several. A form works if the server answers a request written with it
+as it answers the same request in TTLV. Each setting is tried with the
+others as found so far, on each channel and version, until nothing changes.
+The standard form is kept wherever it works. There is no guess and no
+score: the same answers give the same profile, so a run can be recorded and
+played back, which is how CI checks it against a real server's answers.
+
+**It creates nothing where it can avoid it.** Nine of the eleven settings
+are measured with *Query*, *Discover Versions*, and *Locate*, *Get* and
+*Get Attributes* that match no object: the reason of a refusal tells a
+request that was read from one that was not. Only two need an object:
+`unreadable_attributes` (one AES key) and `extension_names` (a key pair and
+certificates, only when a vendor is named).
+
+**No trace.** As rules of the code:
+
+1. An object is made only for those two settings, with the name
+   `kmipkit-probe-<run>-<n>`. The name is written in a ledger before the
+   request, and the identifier when it arrives.
+2. The cleanup runs after success, an error, a panic, Ctrl-C and SIGTERM:
+   *Destroy* in reverse order, with *Revoke* first only where the server
+   asks for it.
+3. Then the server is asked: *Locate* by each name, *Get* of each
+   identifier. What could not be checked counts as left. Anything left
+   makes the exit code 1, with its identifier in the report; `--cleanup`
+   finishes from the ledger, also after a kill.
+4. No request acts on an object that is not in the ledger. A ledger with
+   another name in it is refused.
+5. Only standard KMIP removes anything. Cosmian KMS can remove the record
+   of a destroyed object with a request of its own; the probe does not use
+   it: a program that promises to be harmless does not send what KMIP does
+   not define.
+6. `--read-only` sends nothing that creates or changes anything.
+7. The tests compare the server's objects before and after, in each of
+   these endings.
+
+**It says what it cannot undo.** KMIP has no operation that removes the
+record of a destroyed object, nor one that touches a server's logs. The
+report says so for each object, and
+[probe.md](../probe.md#what-kmip-cannot-erase) has what one real server
+keeps, compared in its database.
+
+**The format is settled.** The probe wrote the profile of Cosmian KMS
+5.30.0 with the same six settings as the one written by hand, and
+`identifies` had what it needed, so `format: 1` no longer changes: what
+does not fit gets a new number.
+
+**The hints name the probe** where they said that a profile could be
+written.
+
+## Alternatives
+
+- **Deriving the profile from the verification.** It creates and changes
+  hundreds of objects, against the owner's condition, and its result is
+  about operations, not settings.
+- **A mode of `kmipkit-verify`.** That program is not published and exists
+  in five languages with one catalogue; the probe is one program for
+  everyone, and needs none of the catalogue.
+- **The probe inside `kmipkit`.** Every program that uses the library would
+  carry it. Outside, it also proves that the public API is enough.
+- **Measuring with objects of the server's.** Their attributes are there to
+  read. But they belong to someone, and the report would have their names.
+
+## Consequences
+
+- One more crate with its own version (0.1.0) and changelog, and three more
+  packages in `Cargo.lock` (`signal-hook` and the two it brings). None is
+  in the library.
+- The test server can depart from KMIP on request (`--deviant`), also for
+  the tests of the bindings.
+- The Rust verification takes a profile (`--profile FILE`), so that what
+  the probe wrote can be tried on everything KMIP defines.
+- A server that ignores what it does not understand, without refusing it,
+  is not told apart from one that reads it, except for `extension_names`.
+  [The guide](../probe.md#how-each-setting-is-measured) says so.
+- Not done here: prebuilt programs and the publication of the crate, and
+  the probe in the C library and the bindings.

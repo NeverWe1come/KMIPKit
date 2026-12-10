@@ -39,6 +39,7 @@ under the table says so.
 | [0029](0029-a-response-names-the-object-of-its-request.md) | A response must name the object its request named: compared by the client, on by default, a setting | Accepted |
 | [0030](0030-the-documentation-website.md) | The documentation website: mdBook, from the Markdown of the repository | Accepted |
 | [0031](0031-discovering-and-loading-server-profiles.md) | Discovering server profiles, and loading them at run time: hints, a detection that only suggests, one YAML file per profile | Accepted |
+| [0033](0033-the-profile-probe.md) | The profile probe: what it measures, and no trace on the server | Accepted |
 
 [0026](0026-branches-and-contributions.md) supersedes
 [0009](0009-commit-directly-to-master.md) as a whole: the default branch is
@@ -82,6 +83,9 @@ to the listener's accept timeout (5 minutes by default).
 YAML file (`profiles/<product>/profile.yaml`), not two CSV tables, may be
 loaded at run time, and says how the server names itself in *Query*; the
 hints also say how to detect a server's profile.
+[0033](0033-the-profile-probe.md) amends
+[0031](0031-discovering-and-loading-server-profiles.md): the format of a
+profile file is settled (`format: 1`), and the hints name `kmipkit-probe`.
 
 ## By question
 

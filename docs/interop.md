@@ -140,6 +140,13 @@ The same verification exists in C, Java, Python and Go, written with each
 language's library, with the same options and the same report:
 [`verifications/`](../verifications/README.md) has them all.
 
+With `--profile FILE`, the Rust verification takes the flexible way from a
+profile instead ([its README](../verifications/rust/README.md)).
+
+To find out which settings a server needs, and not everything it does, use
+[`kmipkit-probe`](probe.md): it measures each setting, writes the server's
+profile, and destroys the few objects it makes.
+
 ## Servers tested
 
 When a server is tested, a row is added here with the date, the server and
@@ -160,6 +167,7 @@ accommodates it is decided afterwards.
 | 2026-12-08 | Cosmian KMS 5.30.0 | 2.1 | JSON over HTTPS, `ENUMERATION_NAMES=hexadecimal`, `UNREADABLE_ATTRIBUTES=keep`, `VENDOR=cosmian`, `EXTENSION_NAMES=names` | All six tests pass, the batch with the ID Placeholder included. |
 | 2026-12-08 | Cosmian KMS 5.30.0, `CONNECTION=per-request` | 2.1 | TTLV over TLS; TTLV and JSON over HTTPS (JSON with `ENUMERATION_NAMES=hexadecimal`, `EXTENSION_NAMES=names`) | All six tests pass. |
 | 2026-12-08 | Cosmian KMS 5.30.0, the asynchronous client (`--features tokio`) | 2.0, 2.1 | TTLV over TLS (also with `CONNECTION=per-request`); TTLV and JSON over HTTPS (JSON with the flexible options) | `the_asynchronous_client_does_the_same` passes: the life of a key, a batch, and six tasks encrypting over a pool of three connections. |
+| 2026-12-10 | Cosmian KMS 5.30.0, measured by `kmipkit-probe` 0.1.0 (`--vendor cosmian`) | 2.0, 2.1 | TTLV over TLS; TTLV and JSON over HTTPS | The same six settings as `profiles/cosmian-kms/profile.yaml`. Its five other settings: four work as the standard says, and `xml_namespace` cannot be measured without XML. [What was left on the server](probe.md#what-kmip-cannot-erase): the records of the six objects, *Destroyed*. |
 
 No other server has been tested. Utimaco ESKM is the next one intended.
 

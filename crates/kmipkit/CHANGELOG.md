@@ -14,6 +14,15 @@ then made by the release workflow ([docs/releases.md](../../docs/releases.md)).
 
 ## [Unreleased]
 
+### Changed
+
+- The hints that said a profile can be written for a server the library has
+  none for now name the program that writes it, `kmipkit-probe`
+  ([docs/probe.md](../../docs/probe.md)).
+- The format of a profile file is settled: a file with `format: 1` will be
+  read the same way by every later version
+  ([decision 0033](../../docs/decisions/0033-the-profile-probe.md)).
+
 ## [0.2.0] - 2026-12-10
 
 ### Added

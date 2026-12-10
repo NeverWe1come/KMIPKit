@@ -126,11 +126,10 @@ header then defines `KMIP_NO_ASYNC`
 
 ## What is not protected today
 
-The format of a server profile file (what `kmip_profile_load_file`
-reads) is provisional: it may change in a minor release until the profile
-probe (`kmipkit-probe`, a later release) has written the profiles of real
-servers with it, `identifies` most likely ([format](../profiles/format.md)).
-Such a change is not a change of the ABI number: the functions stay.
+The format of a server profile file is settled: a file with `format: 1`
+will be read the same way by every later version
+([format](../profiles/format.md)).
+A new format would not be a change of the ABI number: the functions stay.
 
 Two things do not have what the structures above have:
 

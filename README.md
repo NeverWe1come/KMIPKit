@@ -156,6 +156,7 @@ From there:
 | Have never used KMIP | [What KMIP is](docs/kmip.md) and the [glossary](docs/glossary.md) |
 | Have to approve it as a dependency (security, legal, architecture, risk) | [docs/evaluating/](docs/evaluating/README.md): each question answered in a few lines, with the evidence |
 | Want to know what a server really does | [`verifications/`](verifications/README.md): some 540 checks against any KMIP server, written as a report. [The one of Cosmian KMS 5.30.0](docs/interop/README.md) |
+| Have a server KMIPKit has no profile for | [`kmipkit-probe`](docs/probe.md): measures what it needs and writes its profile |
 | Want to change KMIPKit | [CONTRIBUTING.md](CONTRIBUTING.md), [docs/architecture.md](docs/architecture.md) and [docs/branching.md](docs/branching.md); everyone follows the [code of conduct](CODE_OF_CONDUCT.md) |
 | Found a vulnerability | [SECURITY.md](SECURITY.md) |
 
@@ -169,6 +170,7 @@ whole documentation, with a sidebar and search, is also a website:
 |---|---|
 | `crates/kmipkit` | The Rust library. |
 | `crates/kmipkit-ffi` | The C ABI: the library `kmipkit_c`, its headers (generated from the Rust source) and the C examples. |
+| `crates/kmipkit-probe` | The program that measures what a server needs and writes its profile. |
 | `bindings/` | The Java, Python and Go bindings, on the C ABI. |
 | `verifications/` | Programs that verify what a KMIP server does and write it as a report: one per language, the same checks. |
 | `spec/` | Tables extracted from the OASIS specification: the one source of every protocol number, in every language. |

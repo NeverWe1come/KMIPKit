@@ -7,12 +7,12 @@ for the profiles built into KMIPKit (`profiles/<product>/profile.yaml`) and
 for those a program loads at run time. It is an open format: any tool may
 read or write it.
 
-> **Provisional.** This is `format: 1`, and it may still change in a minor
-> release until the profile probe (`kmipkit-probe`, a later release) has
-> written the profiles of real servers with it; `identifies` is the part
-> most likely to. A change is announced in the changelogs.
-> [Decision 0031](../decisions/0031-discovering-and-loading-server-profiles.md)
-> says why.
+`format: 1` is settled: a file written as this page says will be read the
+same way by every later version of the libraries. What does not fit in it
+gets a new number, and this one is still read. A new setting or a new value
+of one is not a new format: an older library says it does not know it, with
+its line ([decision 0033](../decisions/0033-the-profile-probe.md)).
+[`kmipkit-probe`](../probe.md) writes these files by measuring a server.
 
 - [An example](#an-example)
 - [The keys](#the-keys)

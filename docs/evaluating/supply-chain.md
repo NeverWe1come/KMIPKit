@@ -167,13 +167,17 @@ cargo tree -p kmipkit-ffi -e normal,build --locked --features vendored-openssl
 
 ### What is in `Cargo.lock` and not in the library
 
-`Cargo.lock` lists 79 packages: the 5 of this workspace and 74 from
+`Cargo.lock` lists 83 packages: the 6 of this workspace and 77 from
 crates.io. More than the trees above, because it also holds:
 
 - **the repository's tooling**, `crates/xtask`: `zip`, `sha2` and what they
   bring, to read the OASIS documents and generate code. Its output is
   committed, so building the library never runs it, and the library has no
   build script of its own;
+- **what only the [profile probe](../probe.md) uses**, a program apart
+  (`crates/kmipkit-probe`): `signal-hook` and what it brings
+  (`signal-hook-registry`, `errno`), so that Ctrl-C ends a run through its
+  cleanup;
 - **what only tests use**: `tokio`'s runtime and macros;
 - **what only other systems use**: `windows-sys`, `wasi`;
 - **what only the build with OpenSSL inside uses**: `openssl-src`

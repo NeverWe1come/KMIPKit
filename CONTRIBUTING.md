@@ -145,23 +145,26 @@ A profile is how a connection talks to one server product at the versions
 it was measured at ([docs/profiles.md](docs/profiles.md)); anyone who has
 the server can write one, and it is data, not code.
 
-1. Measure the server with the verification of
-   [`verifications/`](verifications/README.md), in every encoding it
-   offers, and find the settings that make the failing checks pass
-   ([adding a profile](docs/profiles.md#adding-a-profile)).
-2. Write `profiles/<product>/profile.yaml` in
-   [the format](docs/profiles/format.md): the directory is the product's
-   name in lower case with `-` between its words. Every row has its note,
-   and the note's `evidence` is a test that runs without the server (an
-   existing one, or one you add). Check it on your own program first:
-   every language loads the same file at run time.
+1. Measure the server with [`kmipkit-probe`](docs/probe.md): it writes the
+   profile and a report of every request. It destroys every object it
+   makes; `--read-only` makes none. What no setting fixes is in the report
+   as *no value works*: open an issue with it.
+2. Put the file in `profiles/<product>/profile.yaml`
+   ([the format](docs/profiles/format.md)): the directory is the product's
+   name in lower case with `-` between its words. Every row has its note;
+   make its `evidence` a test that runs without the server where there is
+   one (an existing one, or one you add), beside the requests of the
+   report. Check it on your own program first: every language loads the
+   same file at run time.
 3. Run `cargo xtask codegen`: it checks the file with the library's loader
    and writes the profile into `crates/kmipkit/src/profiles/generated.rs`
    and the schema. Commit both.
 4. Add the product to the table of [profiles](docs/profiles.md#profiles)
    with a section of its settings, its rows to
    [interop.md](docs/interop.md#servers-tested), and the report of the
-   verification under `docs/interop/` if you can share it. Add a line to
+   probe, and of the verification ([`verifications/`](verifications/README.md)),
+   under `docs/interop/` if you can share them: read them first, they have
+   the names your server gives. Add a line to
    the changelog of each package (`crates/kmipkit`, `crates/kmipkit-ffi`,
    and the bindings, whose built-in profiles are the library's).
 

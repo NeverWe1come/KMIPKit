@@ -33,7 +33,10 @@ module that is not at the root of its repository:
 `go get github.com/NeverWe1come/KMIPKit/bindings/go@v0.2.0` looks
 for the tag `bindings/go/v0.2.0`. The other crates of the workspace
 (xtask, the test server, the verification) are not published, keep the
-workspace's version and are never tagged.
+workspace's version and are never tagged. The [profile probe](probe.md)
+(`crates/kmipkit-probe`) has a version and a
+[changelog](../crates/kmipkit-probe/CHANGELOG.md) of its own, and is not
+released yet: it is installed from the repository.
 
 `cargo xtask release versions` prints the five, and `cargo xtask check`
 fails if Python's two versions differ or a released package's version has

@@ -14,13 +14,16 @@ one version, each with the reason.
   asking the server what it is, and which profile there is for it.
 - [Loading a profile at run time](#loading-a-profile-at-run-time): a
   profile in a file, for a server the library has none for.
+- [Making a profile with the probe](#making-a-profile-with-the-probe):
+  measuring a server there is no profile for.
 - [Every point where servers differ](#every-point-where-servers-differ): the
   inventory, with the default, the setting, and who may change it.
 - [Adding a profile](#adding-a-profile).
 
 The decisions are [0022](decisions/0022-server-profiles-and-settings-precedence.md)
 and [0031](decisions/0031-discovering-and-loading-server-profiles.md); the
-format of a profile is [profiles/format.md](profiles/format.md); what the
+format of a profile is [profiles/format.md](profiles/format.md); the
+program that writes one is [probe.md](probe.md); what the
 library does for each server it was tested against is in
 [interop.md](interop.md#servers-tested).
 
@@ -296,6 +299,16 @@ the bindings always have it. Every language has the same functions
   host, the port, the path, `identifier_check` or `keep_unread_answer`
   ([what a profile never sets](profiles/format.md#what-a-profile-never-sets)).
 
+## Making a profile with the probe
+
+[`kmipkit-probe`](probe.md) measures a server setting by setting and writes
+its profile, ready to load, with a report of every request. Nine of the
+eleven settings are measured without creating anything on the server; for
+the other two it creates objects of its own and destroys them, and with
+`--read-only` it skips those two. [Its guide](probe.md) says how to
+install and run it, what it leaves on the server and how to read what it
+writes.
+
 ## Every point where servers differ
 
 Every place where the client makes a choice that a server may need made
@@ -446,22 +459,24 @@ A profile is data: one file, `profiles/<product>/profile.yaml`, in
 [the format](profiles/format.md). The same file serves a program that loads
 it at run time and, once contributed, the library, which builds it in.
 
-1. **Measure the server.** Run the verification of
-   [`verifications/`](../verifications/README.md) against it in every
-   encoding it offers, and see which checks fail only because of a form of
-   JSON or XML, an attribute it writes otherwise, or the answer to *Discover
-   Versions*. Each of those is a setting of
-   [the inventory](#every-point-where-servers-differ); try it on a
-   connection (`.mask_names(MaskNames::Number)`...) and run the
-   verification again with it. A later release will have a program that
-   does this setting by setting (`kmipkit-probe`).
-2. **Write the file.** `product`, `versions` (those you measured),
+1. **Measure the server** with [`kmipkit-probe`](probe.md), which tries
+   every setting and writes the file and a report:
+
+   ```bash
+   kmipkit-probe --host kms.example.com \
+       --ca ca.pem --cert client-cert.pem --key client-key.pem --out probe/
+   ```
+
+   It leaves no object on the server that can be used
+   ([what it leaves](probe.md#what-it-leaves-on-the-server)).
+2. **Read the file and the report.** The notes say what the server did,
+   with the numbers of the requests in the report. Improve the text where
+   you know more: the version that fixes it, the issue you opened. A file
+   can also be written by hand: `product`, `versions` (those you measured),
    `source` (what you ran), `identifies` (what its answer to *Query* says:
-   `client.detect_profile()` shows the raw texts), and one row per setting
-   with its note: the date, what the setting changes, what the server does,
-   what the standard says with its section, and the evidence (a test that
-   runs without the server, or what you ran). `vendor` if the library has
-   the product's vendor tables.
+   `client.detect_profile()` shows the raw texts), one row per setting
+   with its note, and `vendor` if the library has the product's vendor
+   tables.
 3. **Use it.** `Profile::from_file(path, version)` (or its equivalent in
    your language), on the connections to that server. `validate` checks the
    file in a build or a test.
@@ -470,7 +485,7 @@ it at run time and, once contributed, the library, which builds it in.
    `acme-kms/`), and `cargo xtask codegen` writes
    `crates/kmipkit/src/profiles/generated.rs` (a function `profiles::acme_kms`
    and its table) and the JSON Schema, with the same checks as the loader.
-   The pull request says how the server was measured; tests of the settings
+   The pull request has the report of the probe; tests of the settings
    it uses that run without the server, if the existing ones do not cover
    them; the table of [Profiles](#profiles) and a section like
    [Cosmian KMS 5.30.0](#cosmian-kms-5300); and the rows of

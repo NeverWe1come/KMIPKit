@@ -138,7 +138,7 @@ impl Knob {
     pub fn change(self, value: Setting) -> &'static str {
         match (self, value.value()) {
             (Knob::TagNames, _) => {
-                "Every tag of KMIP is written as its number in hexadecimal (\"0x420001\") instead of by name in JSON and XML."
+                "Every tag of KMIP is written as its number in hexadecimal instead of by name in JSON and XML."
             }
             (Knob::EnumerationNames, _) => {
                 "Every enumeration value of KMIP is written as its number in hexadecimal (\"0x00000006\") instead of by name in JSON and XML. Reading accepts both."

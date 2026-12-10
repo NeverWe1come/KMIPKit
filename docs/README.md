@@ -44,6 +44,7 @@ guide says how its language spells it.
 | [versioning.md](versioning.md) | How one code base handles KMIP 2.0, 2.1 and 3.0. |
 | [profiles.md](profiles.md) | Every point where servers differ, its default and its setting; the profile of each known server, and which setting wins; asking a server which profile it needs, and loading a profile from a file at run time. |
 | [profiles/format.md](profiles/format.md) | The format of a profile file (YAML), what a reader refuses, and its JSON Schema. |
+| [probe.md](probe.md) | `kmipkit-probe`: measuring what a server needs, setting by setting, and writing its profile; what it leaves on the server. |
 | [interop.md](interop.md) | Servers that are not strict: the options that adapt the library, and the servers tested. |
 
 ## API references

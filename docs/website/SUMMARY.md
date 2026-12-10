@@ -138,6 +138,9 @@ Markdown file of the repository is missing here (docs/website/README.md). -->
 - [KMIP versions](../versioning.md)
 - [Server profiles and settings](../profiles.md)
   - [The format of a server profile](../profiles/format.md)
+- [The profile probe](../probe.md)
+  - [The package's README](../../crates/kmipkit-probe/README.md)
+  - [Changelog](../../crates/kmipkit-probe/CHANGELOG.md)
 - [Interoperability](../interop.md)
 
 # Servers
@@ -215,3 +218,4 @@ Markdown file of the repository is missing here (docs/website/README.md). -->
   - [0029. A response must name the object its request named](../decisions/0029-a-response-names-the-object-of-its-request.md)
   - [0030. The documentation website: mdBook, from the Markdown of the repository](../decisions/0030-the-documentation-website.md)
   - [0031. Discovering server profiles, and loading them at run time](../decisions/0031-discovering-and-loading-server-profiles.md)
+  - [0033. The profile probe: what it measures, and no trace on the server](../decisions/0033-the-profile-probe.md)

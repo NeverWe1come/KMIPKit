@@ -1,0 +1,40 @@
+# kmipkit-probe
+
+Measures what a KMIP server needs from its clients beyond the standard, and
+writes it as a [KMIPKit](https://github.com/NeverWe1come/KMIPKit) server
+profile, with a report of every request.
+
+KMIP servers differ in the forms of JSON and XML they read and in the
+attributes they write. A profile holds the settings that make a client work
+with one product. This program finds them: it tries each setting against the
+server and compares the answer with the same request in TTLV.
+
+```bash
+kmipkit-probe --host kms.example.com \
+    --ca ca.pem --cert client-cert.pem --key client-key.pem --out probe/
+```
+
+It writes `<product>-<version>-profile.yaml`, which KMIPKit loads at run
+time in Rust, C, Java, Python and Go, and `<product>-<version>-report.md`.
+
+**What it leaves on the server.** Nine of the eleven settings are measured
+without creating anything. For the other two it makes objects of its own,
+named `kmipkit-probe-<run>-<n>`, destroys them whatever happens (an error,
+a panic, Ctrl-C, SIGTERM) and checks with the server that none can be used.
+`--read-only` makes none. KMIP cannot erase the record a server may keep of
+a destroyed object, nor its logs:
+[what that means](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/probe.md#what-it-leaves-on-the-server).
+
+| Exit code | Means |
+|---|---|
+| 0 | Every setting was decided or says why it was not probed. |
+| 2 | Something needs a person: no value of a setting works, or two channels need different ones. |
+| 1 | The run could not be done, or an object of its own may still be usable. |
+
+[The guide](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/probe.md)
+has every option, what the account needs, how each setting is measured and
+how to read the report. The crate is also a library: `kmipkit_probe::run`.
+
+It needs Rust 1.94 or later and OpenSSL with its headers, as `kmipkit` does.
+
+Licensed under the Apache License 2.0.

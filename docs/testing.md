@@ -206,6 +206,40 @@ version), `'acme|Acme KMS|1.0.0'` (an unknown product) and
 `crates/kmipkit/tests/profile-files/example-kms.yaml`, which they load at
 run time). The Rust tests set the same on `FakeServer::identity`.
 
+With `--deviant LIST`, it starts one more server, over TLS and over HTTPS,
+that departs from KMIP in the ways of the list (`masks-by-number`...; or
+`cosmian`, those of Cosmian KMS 5.30.0 that the profile sets something
+for), and prints
+`deviant <tls port> <https port>`. A line `deviant` on its standard input
+is answered with how many objects it has and how many records of destroyed
+ones. In the Rust tests it is `Deviant`, in
+`crates/kmipkit/tests/deviant/mod.rs`, with the list of departures.
+
+## The profile probe
+
+`crates/kmipkit-probe/tests/` runs [`kmipkit-probe`](probe.md) with no real
+server:
+
+- **`imitated.rs`**, against the server above. With the departures of
+  Cosmian KMS the probe must write the built-in profile of Cosmian KMS
+  (but `extension_names`, which needs a server that certifies); with none,
+  an empty one; with each alone, its setting; and where no value works, say
+  so. The same tests compare the objects of the server before and after:
+  when the run ends, when it is stopped, when it panics, when an answer is
+  lost and when the process is killed and `--cleanup` finishes. With
+  `--read-only` the server must receive only operations that read.
+- **`replay.rs`** plays back `transcripts/cosmian-kms-5.30.0.jsonl`, a run
+  against the real Cosmian KMS, and needs the same settings as the
+  built-in profile, `extension_names` included. A change in what the probe
+  asks makes it fail until the transcript is recorded again:
+
+  ```bash
+  kmipkit-probe --host localhost ... --vendor cosmian --transcript FILE
+  ```
+
+  The transcript has no credential and no key material, and a test checks
+  it.
+
 ## Fuzzing
 
 `fuzz/` has ten fuzzers ([cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz))

@@ -1,6 +1,7 @@
 # 0031. Discovering server profiles, and loading them at run time
 
-**Status:** Accepted · 2026-12-10
+**Status:** Accepted · 2026-12-10. The second phase, the probe, is
+[0033](0033-the-profile-probe.md), which also settles the format.
 
 ## Context
 

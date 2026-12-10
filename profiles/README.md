@@ -19,8 +19,9 @@ for why.
 
 The same file can be loaded by a program at run time, without building the
 library again (`Profile::from_file`, and its equivalent in every language):
-a profile for a server the library does not have starts that way, and comes
-here when it is contributed
+a profile for a server the library does not have starts that way, written
+by [`kmipkit-probe`](../docs/probe.md), and comes here when it is
+contributed
 ([CONTRIBUTING](../CONTRIBUTING.md#contributing-a-server-profile)).
 
 - `product`, `vendor` (a directory of [`vendors/`](../vendors/README.md),
@@ -44,14 +45,16 @@ here when it is contributed
 - The note is the `INTEROP` note of [`docs/interop.md`](../docs/interop.md#marking-code-written-for-a-server),
   every field required: when it was seen, what the setting changes, what the
   server does, what the standard says, and the evidence (a test that runs
-  without the server, or the request that measured it). The server is the profile's product, at the row's
+  without the server, or the request that measured it, by its number in the
+  report of the probe). The server is the profile's product, at the row's
   versions.
 - A row may say what the default already does (`text_reading` is `lenient`
   for Cosmian KMS): the profile then keeps working if the default changes,
   and says why the server needs it.
 
 A version not in `versions` is an error of the function, never a guess:
-adding one is measuring it (with [`verifications/`](../verifications/README.md))
+adding one is measuring it (with [`kmipkit-probe`](../docs/probe.md), and
+[`verifications/`](../verifications/README.md) for the rest of what it does)
 and adding it here, with an `until` on the rows it no longer needs.
 
 The generator also writes the JSON Schema of the format,

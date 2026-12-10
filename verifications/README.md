@@ -103,6 +103,10 @@ only numbers, as Cosmian KMS 5.30.0 does in JSON, gets them from its
 profile or, here, the flexible way. Against such a server every JSON check
 that sends a mask fails the standard way, by design.
 
+The Rust program can take the flexible way from a server profile instead
+(`--profile FILE`, as [`kmipkit-probe`](../docs/probe.md) writes it):
+[its README](rust/README.md#with-a-profile) says how.
+
 The flexible way, a check may also follow a rule the standard lets a server
 have and gives no way to learn. There is one: a *Rotate Name* is then the
 *Unique Identifier* of its object, set with *Add Attribute*.

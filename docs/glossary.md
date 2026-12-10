@@ -59,6 +59,7 @@ exactly as the specification writes them. For the ideas behind them, read
 | **Hint** | The sentence an error carries that says what to check ([diagnostics.md](diagnostics.md)). |
 | **`INTEROP` note** | The comment that marks code written because one server departs from the standard ([interop.md](interop.md#marking-code-written-for-a-server)). |
 | **Listener** | The part of a program that accepts the connections a server opens to send its own requests (*Put*, *Notify*): a TLS or HTTPS server for KMIP. It can be closed from another thread ([answering the server](rust/server-requests.md)). |
+| **Probe** | `kmipkit-probe`: the program that measures which settings a server needs and writes its server profile ([probe.md](probe.md)). |
 | **Server profile** | Not a KMIP *Profile*: this library's name for the settings one server product at one version needs, each with why (`profiles::cosmian_kms("5.30.0")`). Chosen per connection; what the connection or a call says comes first ([profiles.md](profiles.md)). |
 | **Standard way**, **flexible way** | A verification tries each check with the library as it is by default (strictly KMIP), and only if that fails, with the options that adapt it to a server. The report says which one passed ([interop.md](interop.md#standard-first-flexible-on-request)). |
 | **Vendor tables** | What one vendor's product adds to KMIP, as data in `vendors/<vendor>/` ([vendors.md](vendors.md)). |

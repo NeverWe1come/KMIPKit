@@ -1,0 +1,326 @@
+# The profile probe: `kmipkit-probe`
+
+A KMIP server may need something from its clients that KMIP does not say:
+masks written as numbers, names in hexadecimal, an answer read with a
+setting. A [server profile](profiles.md) holds what one product needs.
+`kmipkit-probe` finds it out: it talks to the server, tries each setting,
+and writes
+
+- the **profile**, a file every KMIPKit library loads, each setting with
+  why and the requests that show it;
+- a **report** of everything it tried and what the server answered.
+
+It decides by rules, with the same result for the same answers, and it
+**leaves nothing of its own on the server that can be used**
+([what that means exactly](#what-it-leaves-on-the-server)).
+
+- [Installing it](#installing-it)
+- [Running it](#running-it)
+- [What it leaves on the server](#what-it-leaves-on-the-server)
+- [If a run is cut](#if-a-run-is-cut)
+- [What the account needs](#what-the-account-needs)
+- [How each setting is measured](#how-each-setting-is-measured)
+- [Reading the report](#reading-the-report)
+- [When something needs a person](#when-something-needs-a-person)
+- [Using the profile](#using-the-profile)
+- [Options](#options)
+- [As a library](#as-a-library)
+
+## Installing it
+
+It is a Rust program and needs what the library needs
+([platforms](platforms.md)): Rust and OpenSSL with its headers. It has not
+been published yet; until it is, install it from the repository:
+
+```bash
+cargo install --git https://github.com/NeverWe1come/KMIPKit --locked kmipkit-probe
+```
+
+or run it from a clone, with `cargo run -p kmipkit-probe --` in the place
+of `kmipkit-probe`.
+
+## Running it
+
+```bash
+kmipkit-probe --host kms.example.com \
+    --ca ca.pem --cert client-cert.pem --key client-key.pem --out probe/
+```
+
+It tries KMIP over TLS (port 5696) and over HTTPS (port 9998, path
+`/kmip`) in TTLV, JSON and XML, in KMIP 3.0, 2.1 and 2.0, and leaves out
+what the server does not answer. Against Cosmian KMS 5.30.0 it takes some
+20 seconds and 240 requests:
+
+```text
+kmipkit-probe: run 3f09c2b7 against kms.example.com
+  tag_names              standard works
+  enumeration_names      needs hexadecimal
+  mask_names             needs number
+  extension_names        not probed: no vendor was named (--vendor)
+  json_numbers           standard works
+  json_date_times        standard works
+  structure_types        standard works
+  xml_namespace          not probed: no channel in JSON or XML where it matters answered
+  text_reading           needs lenient
+  unreadable_attributes  needs keep
+  negotiation            needs unreadable_is_refusal
+  object 5193f0d9-db46-472a-a742-03249ff3a758 (kmipkit-probe-3f09c2b7-1): destroyed; the server keeps a record
+profile written to probe/cosmian-kms-5.30.0-profile.yaml
+report written to probe/cosmian-kms-5.30.0-report.md
+```
+
+To send nothing that creates or changes anything, add `--read-only`. All
+but two settings are measured the same.
+
+| Exit code | Means |
+|---|---|
+| 0 | Every setting was decided (or says why it was not probed), and nothing of the probe's own can be used. |
+| 2 | The measure is done and [something needs a person](#when-something-needs-a-person). |
+| 1 | The run could not be done or was interrupted, or an object of its own may still be usable: the report says which. |
+
+## What it leaves on the server
+
+**It creates as little as it can.** Nine of the eleven settings are
+measured with requests that create and change nothing: *Query*, *Discover
+Versions*, *Locate* of a name no object has, *Get* of an identifier that
+does not exist. A refusal says enough: *Item Not Found* shows that the
+server read the request, *Invalid Message* that it did not.
+
+Two settings cannot be measured without an object:
+
+| Setting | What the probe makes | When |
+|---|---|---|
+| `unreadable_attributes` | One AES key of 128 bits, to read its attributes. The *ID Placeholder* case of `enumeration_names` uses the same key. | Always, but with `--read-only` |
+| `extension_names` | An RSA key pair and a few certificates of it. | Only with `--vendor cosmian`, and not with `--read-only` |
+
+**It touches only what it made.** Its objects are named
+`kmipkit-probe-<run>-<n>`, with the random identifier of the run. It
+activates, revokes, destroys and reads the objects it made and no others:
+it never adds or changes an attribute, and never reads the key material of
+anyone.
+
+**It always cleans up, and then checks.** When the measure ends, fails,
+panics, or is stopped with Ctrl-C or SIGTERM, it destroys every object it
+made, the newest first (with *Revoke* before, where the server does not
+destroy an active object). An object whose *Create* was not answered is
+looked for by its name. Then it asks the server: *Locate* by every name and
+*Get* of every identifier must give nothing. Only an answer of the server
+counts: if the check could not be made, the object is reported as one that
+may still be usable and the exit code is 1.
+
+### What KMIP cannot erase
+
+*Destroy* is the strongest operation KMIP has. It destroys the key
+material; KMIP has no operation that removes the trace of the object. So
+two things may stay, and the probe cannot avoid them:
+
+- **A record of each destroyed object**, where the server keeps them: its
+  name, its dates and other attributes, in the state *Destroyed*. The
+  report says it for each object.
+- **The server's own logs**, with every request received, these included.
+  No KMIP request reads or changes them, so the report cannot say what they
+  have.
+
+With `--read-only` there is no object, and so no record: only the logs.
+
+Measured on Cosmian KMS 5.30.0 (2026-12-10), comparing its database before
+and after:
+
+| | After `--read-only` | After a complete run |
+|---|---|---|
+| Objects that were there | The same, unchanged | The same, unchanged |
+| *Locate* without attributes | The same identifiers | The same identifiers |
+| What is new | Nothing | One record for each object the probe made (one, or six with `--vendor cosmian`), in the state *Destroyed* |
+
+In that server, the record of a destroyed **key** keeps its attributes
+(name, algorithm, length, usage mask, dates, links, the reason of the
+revocation, and the SHA-256 digest of the destroyed material) and not the
+key material, which is empty. The record of a destroyed **certificate**
+keeps the certificate itself, which is public, with the name the probe gave
+it as its subject. *Get* of any of them is refused (*Object Destroyed*),
+*Locate* does not find them, and *Get Attributes* still answers. Cosmian
+KMS has a way of its own to remove a record, outside KMIP; the probe does
+not use it, as it uses nothing that is not KMIP.
+
+If not even a record may stay, use `--read-only`, or run the probe against
+a test installation of the same version: what a product needs does not
+depend on what it stores.
+
+## If a run is cut
+
+A process that is killed (`kill -9`, a power cut) cannot clean up. The
+probe writes each name in a **ledger** before it asks for the object, and
+the identifier as soon as it has it: `kmipkit-probe-<run>.ledger`, in the
+directory of `--out`. To finish:
+
+```bash
+kmipkit-probe --cleanup --host kms.example.com \
+    --ca ca.pem --cert client-cert.pem --key client-key.pem --out probe/
+```
+
+destroys what the ledgers of that directory list, checks it as above, and
+writes a report. Ledgers of runs that ended clean are passed over.
+
+Without the ledger, `--cleanup --run 3f09c2b7` looks for the names of that
+run, from `kmipkit-probe-3f09c2b7-1` to `-32`. KMIP has no search by the
+start of a name, so the identifier of the run is needed; it is the first
+line the program prints.
+
+## What the account needs
+
+The client's certificate or credential must be allowed to do:
+
+| For | Operations |
+|---|---|
+| Everything, `--read-only` included | *Discover Versions*, *Query*, *Locate*, *Get*, *Get Attributes* |
+| `unreadable_attributes`, and the cleanup | *Create*, *Revoke*, *Destroy* |
+| `extension_names` (`--vendor cosmian`) | Also *Create Key Pair*, *Activate*, *Certify* |
+
+An account of its own, with no access to other keys, is the safest. If the
+server refuses *Create*, the settings that need an object are not probed
+and the report says why; the rest is measured.
+
+Give passwords in the environment (`KMIPKIT_PROBE_PASSWORD`,
+`KMIPKIT_PROBE_PKCS12_PASSWORD`), where other users do not see them. No
+password is in any file the probe writes.
+
+## How each setting is measured
+
+A form of JSON or XML **works** when the server answers a request written
+that way as it answers the same request in TTLV, where there is only one
+form. If TTLV is refused too, the request says nothing and is not used.
+
+| Setting | The requests | Object |
+|---|---|---|
+| `tag_names` | *Locate* of a name no object has; *Query* | no |
+| `enumeration_names` | *Get* of an object that does not exist, asking for `PKCS_8`; *Locate* with `X_509`; *Locate* and *Get Attributes* of the *ID Placeholder* in one message | the last one, the probe's key |
+| `mask_names` | *Locate* with a mask of one bit, and of two | no |
+| `json_numbers` | *Locate* with *Maximum Items* | no |
+| `json_date_times` | *Locate* with an *Activation Date* | no |
+| `structure_types` | *Query*; *Locate* | no |
+| `xml_namespace` | *Query* | no |
+| `text_reading` | Every answer in JSON and XML is read strictly first; if that fails and reading it leniently does not, the server needs `lenient` | no |
+| `negotiation` | *Discover Versions* in each version: an answer that cannot be read where a refusal was due | no |
+| `unreadable_attributes` | *Get Attributes* of the probe's key, on every channel and version | the probe's key |
+| `extension_names` | *Certify* with the subject in the vendor's own structure, in each form; the certificate must have it | a key pair and certificates |
+
+For each channel in JSON or XML and each version, the probe starts from the
+standard forms and tries each setting with each of its values, the others
+as found so far, until a round changes nothing. A setting no value of which
+works alone is tried together with each other one. If the server answers no
+message at all in the standard forms, the probe first looks for the forms
+it does answer, the fewest changes first. Where the standard form works, it
+stays.
+
+**What it cannot see.** A server that ignores what it does not understand,
+and answers as if nothing had happened, looks like one that read it. That
+is why `extension_names` needs certificates. For the rest, the complete
+[verification](interop.md#verifying-a-server-completely) with the profile
+is the check that remains.
+
+## Reading the report
+
+| Outcome | Means | In the profile |
+|---|---|---|
+| **standard works** | KMIP's own form works everywhere it was tried. | — |
+| **needs** *value* | The standard form does not work, and this value does, everywhere. | the setting |
+| **no value works** | Neither value works. | — |
+| **conflict** | One channel or version needs a value that another refuses. | — |
+| **not observed** | No answer needed the setting. | — |
+| **not probed** | It was not measured; it says why. | — |
+
+The report has, in order: the result; how it compares with the profile the
+library has of that server, if it has one; the table of settings and, for
+each, what happened on each channel; the probe's own objects and what
+remains of them; and every request, numbered. The notes of the profile
+refer to those numbers: the report is its evidence, so keep both.
+
+There are no passwords or key material in it. What the server wrote is
+shown as text and cannot format the page. It does have the host name, and
+the messages of the server may name things of yours: read it before you
+publish it.
+
+## When something needs a person
+
+Exit code 2. The profile is still written, with the settings that were
+decided.
+
+- **No value works.** First look at the messages of the server in *Every
+  request*: perhaps it does not support the operation or the attribute, and
+  no form would help. If it supports it and reads no form of it, this is a
+  deviation KMIPKit has no setting for:
+  [open an issue](https://github.com/NeverWe1come/KMIPKit/issues) with the
+  report.
+- **Conflict.** A profile has one value for each setting. Put in it the one
+  of the channel you use and give the other on the connection that needs it
+  ([three levels](profiles.md#three-levels)), or measure only your channel:
+  `--transports json-https`.
+- **No profile was written.** The server does not say its name or its
+  version in `major.minor.patch`: say them with `--product` and
+  `--product-version`.
+
+## Using the profile
+
+Load it and give it to the connection
+([loading a profile](profiles.md#loading-a-profile-at-run-time)):
+
+```rust,ignore
+use kmipkit::{Client, profiles::Profile};
+
+let profile = Profile::from_file("acme-kms-profile.yaml", "1.2.0")?;
+let mut client = Client::builder("kms.example.com").profile(profile).connect()?;
+```
+
+To see what the server does with it, run the verification with the profile
+([interop.md](interop.md#verifying-a-server-completely)): it creates many
+objects, so use a test server.
+
+```bash
+cargo run -p kmipkit-verify -- --host kms.example.com \
+    --ca ca.pem --cert client-cert.pem --key client-key.pem \
+    --transports ttlv-tls,json-https --profile probe/acme-kms-1.2.0-profile.yaml
+```
+
+Then [contribute it](../CONTRIBUTING.md#contributing-a-server-profile), so
+that everyone has it without measuring.
+
+If the library already has a profile of that product and version, it does
+not load another that says something else. The report says where the two
+differ. To try yours all the same, give it another name with `--product`.
+
+## Options
+
+Those of the connection are the ones of `kmipkit-verify`. Each can be given
+in the environment too: `--tls-port` is `KMIPKIT_PROBE_TLS_PORT`. A flag
+wins.
+
+| Option | What it is |
+|---|---|
+| `--host HOST` | The server. The only one required. |
+| `--transports LIST` | `ttlv-tls`, `ttlv-https`, `json-https`, `xml-https`, separated by commas. Default: all. Keep one in TTLV: JSON and XML are compared with it. |
+| `--versions LIST` | `2.0`, `2.1`, `3.0`. Default: all. |
+| `--tls-port`, `--https-port`, `--https-path` | Default: 5696, 9998 and `/kmip`. |
+| `--ca`, `--cert`, `--key`, `--pkcs12`, `--pkcs12-password`, `--server-name`, `--cipher-list`, `--insecure` | TLS: how the server is verified and who the client is. |
+| `--timeout SECONDS` | How long to wait in each read and write. Default: 30. |
+| `--username`, `--password` | A *Username and Password* credential in every request. |
+| `--vendor NAME` | The product's [vendor tables](vendors.md), if KMIPKit has them (`cosmian`): the profile then has `vendor`, and `extension_names` is measured. |
+| `--product NAME`, `--product-version X.Y.Z` | What the profile says the product is, instead of what the server says. |
+| `--read-only` | Send nothing that creates or changes anything. |
+| `--out DIR` | Where the files go. Default: the current directory. |
+| `--cleanup`, `--run ID` | [Finish a run that was cut](#if-a-run-is-cut). Without `--cleanup`, `--run` sets the identifier of this run. |
+| `--transcript FILE` | Also write every exchange, without credentials or key material, to play the run back. |
+| `--replay FILE`, `--date YYYY-MM-DD` | Play a transcript back instead of talking to a server: the same `--run`, `--date`, `--vendor`... as the run it records. |
+
+## As a library
+
+The crate is also a library: `kmipkit_probe::run(&options)` gives a `Probe`
+with the findings, the objects, the profile and the report as values, and
+writes nothing but the ledger, if it is given a path.
+`Options::stop` is a flag that stops the measure and runs the cleanup, and
+`Options::progress` is told each request before it is sent.
+`cargo doc -p kmipkit-probe --open` has the reference. The C library, Java,
+Python and Go do not have it yet; they load the profiles it writes.
+
+How it is tested, and against what:
+[testing.md](testing.md#the-profile-probe). Why it is made this way:
+[decision 0033](decisions/0033-the-profile-probe.md).
