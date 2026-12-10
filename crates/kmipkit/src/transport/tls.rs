@@ -790,6 +790,9 @@ impl TlsTransport {
 #[derive(Debug)]
 pub(super) struct Socket {
     tcp: TcpStream,
+    /// The timeouts of the connection, given back after each exchange.
+    read: Option<Duration>,
+    write: Option<Duration>,
     deadline: Option<Deadline>,
 }
 
@@ -808,33 +811,45 @@ pub(super) fn deadline(limit: Option<Duration>) -> Option<Instant> {
 }
 
 impl Socket {
+    /// `tcp`, whose timeouts are already those of the connection: they are
+    /// kept, to give back to the socket after each exchange.
     pub(super) fn new(tcp: TcpStream) -> Socket {
+        let read = tcp.read_timeout().unwrap_or(None);
+        let write = tcp.write_timeout().unwrap_or(None);
         Socket {
             tcp,
+            read,
+            write,
             deadline: None,
         }
     }
 
     /// Bounds every read and write from now on by `at` as well as by the
     /// socket's timeouts, or, with `None`, by those alone again.
+    ///
+    /// The timeouts are changed on the socket with `setsockopt`, which a
+    /// socket whose other end is gone may refuse (macOS answers `EINVAL`).
+    /// That is not the failure to report: it is ignored, and the read or
+    /// write that follows says what is wrong with the connection. The
+    /// deadline itself is checked before every read and write whatever the
+    /// socket said, so an exchange still ends at most one step after it.
     pub(super) fn set_deadline(&mut self, at: Option<Instant>) -> io::Result<()> {
-        if let Some(old) = self.deadline.take() {
-            self.tcp.set_read_timeout(old.read)?;
-            self.tcp.set_write_timeout(old.write)?;
+        if self.deadline.take().is_some() {
+            let _ = self.tcp.set_read_timeout(self.read);
+            let _ = self.tcp.set_write_timeout(self.write);
         }
-        if let Some(at) = at {
-            self.deadline = Some(Deadline {
-                at,
-                read: self.tcp.read_timeout()?,
-                write: self.tcp.write_timeout()?,
-            });
-        }
+        self.deadline = at.map(|at| Deadline {
+            at,
+            read: self.read,
+            write: self.write,
+        });
         Ok(())
     }
 
     /// Before a read (`reading`) or a write: gives the socket what is left
     /// of the deadline as its timeout, if that is less than its own; fails
-    /// if nothing is left.
+    /// if nothing is left. A socket that refuses the timeout is used as it
+    /// is ([`set_deadline`](Socket::set_deadline) says why).
     fn within_deadline(&self, reading: bool) -> io::Result<()> {
         let Some(deadline) = &self.deadline else {
             return Ok(());
@@ -849,11 +864,12 @@ impl Socket {
             deadline.write
         };
         let limit = Some(step.map_or(left, |step| step.min(left)));
-        if reading {
+        let _ = if reading {
             self.tcp.set_read_timeout(limit)
         } else {
             self.tcp.set_write_timeout(limit)
-        }
+        };
+        Ok(())
     }
 
     fn uninterrupted<T>(

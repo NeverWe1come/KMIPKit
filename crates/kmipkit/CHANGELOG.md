@@ -45,6 +45,12 @@ then made by the release workflow ([docs/releases.md](../../docs/releases.md)).
   written escaped (`\n`, `\t`, `\u{1b}`), and so a backslash is `\\`.
   Before, a text with a line break went on to the next line, where it
   looked like another item.
+- With an exchange timeout (now the default), a connection the server had
+  closed failed on macOS with an `InvalidInput` error and no hint, instead
+  of a lost connection: macOS refuses to change the timeout of such a
+  socket (`EINVAL`). That refusal is now ignored, and the read or write
+  that follows reports what happened to the connection; the bound on the
+  exchange is checked before every read and write as before.
 
 ### Changed
 

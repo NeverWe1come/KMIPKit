@@ -40,6 +40,10 @@ says so, and the heading of the release gives the new number.
   (`\n`, `\t`, `\u{1b}`), and so a backslash is `\\`. Before, a text with
   a line break went on to the next line, where it looked like another
   item.
+- With an exchange timeout (now the default), a connection the server had
+  closed failed on macOS with a status other than a lost connection, and
+  no hint: macOS refuses to change the timeout of such a socket. It is now
+  reported as the lost connection it is.
 
 ### Changed
 
