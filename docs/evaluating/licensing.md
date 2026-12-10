@@ -50,7 +50,7 @@ What a reviewer will notice, said here first:
 ## The licences of the dependencies
 
 The crates a program links when it uses the library, with the asynchronous
-client included (the 25 of [the dependency tree](supply-chain.md#the-dependency-tree),
+client and profile files included (the 30 of [the dependency tree](supply-chain.md#the-native-library-of-c-java-python-and-go),
 on Linux):
 
 ```bash
@@ -59,7 +59,7 @@ cargo tree -p kmipkit-ffi -e normal --locked --prefix none --format "{p} {l}"
 
 | Licence expression | Crates |
 |---|---|
-| `MIT OR Apache-2.0` (also written `MIT/Apache-2.0`, `Apache-2.0 OR MIT`) | `bitflags`, `cfg-if`, `foreign-types`, `foreign-types-shared`, `itoa`, `libc`, `openssl-macros`, `pin-project-lite`, `proc-macro2`, `quote`, `roxmltree`, `serde_core`, `serde_json`, `socket2`, `syn`, `tokio-openssl`, `zeroize` |
+| `MIT OR Apache-2.0` (also written `MIT/Apache-2.0`, `Apache-2.0 OR MIT`) | `arraydeque`, `bitflags`, `cfg-if`, `foreign-types`, `foreign-types-shared`, `itoa`, `libc`, `openssl-macros`, `pin-project-lite`, `proc-macro2`, `quote`, `roxmltree`, `saphyr-parser`, `serde_core`, `serde_json`, `socket2`, `syn` (two versions), `thiserror`, `thiserror-impl`, `tokio-openssl`, `zeroize` |
 | `Apache-2.0` | `openssl` |
 | `MIT` | `bytes`, `mio`, `openssl-sys`, `tokio`, `zmij` |
 | `Unlicense OR MIT` | `memchr` |
@@ -67,7 +67,9 @@ cargo tree -p kmipkit-ffi -e normal --locked --prefix none --format "{p} {l}"
 
 Every one can be taken under MIT or Apache-2.0. Without the asynchronous
 client, `bytes`, `mio`, `pin-project-lite`, `socket2`, `tokio` and
-`tokio-openssl` are not there.
+`tokio-openssl` are not there; without profile files (the Rust library
+by default), `arraydeque`, `saphyr-parser`, `thiserror`, `thiserror-impl`
+and the second `syn`.
 
 MIT and Apache-2.0 both ask that their notice travel with copies. If you
 ship a binary that contains KMIPKit, your usual tool for collecting the

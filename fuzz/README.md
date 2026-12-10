@@ -23,6 +23,7 @@ library's attack surface, and what they do not, is in
 | `serve` | The client answering a server (server-to-client operations) that sends anything. |
 | `http` | HTTP responses and requests, as the HTTPS transport and the listener read them. |
 | `stream` | Where a TTLV, JSON or XML message ends on a connection without HTTP. |
+| `profiles` | Any text as a server profile file, as a program loads one (feature `profile-files`). |
 
 ## Running them
 

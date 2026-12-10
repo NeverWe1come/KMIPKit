@@ -119,5 +119,22 @@ fn write_the_seeds_of_the_fuzzers() {
     corpus.add("ttlv", ttlv::encode(&deepest).unwrap());
     corpus.add("json", json::encode(&deepest).unwrap().into_bytes());
     corpus.add("xml", xml::encode(&deepest).unwrap().into_bytes());
+    // The profiles of the repository, built in and of the tests.
+    let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    for directory in ["profiles", "crates/kmipkit/tests/profile-files"] {
+        let mut files = Vec::new();
+        for entry in fs::read_dir(repository.join(directory)).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                files.push(path.join("profile.yaml"));
+            } else if path.extension().is_some_and(|e| e == "yaml") {
+                files.push(path);
+            }
+        }
+        files.sort();
+        for file in files.into_iter().filter(|file| file.is_file()) {
+            corpus.add("profiles", fs::read(file).unwrap());
+        }
+    }
     println!("{} seeds", corpus.written.len());
 }

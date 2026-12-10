@@ -11,8 +11,8 @@ below, a version this page names or its count of the packages of
 
 | Question | Answer |
 |---|---|
-| How many crates does the Rust library bring? | 19 on Linux: 4 chosen, 15 that those bring. 14 end in your program; 5 only run in the compiler. With the asynchronous client, 6 more. |
-| And the native library every other language loads? | The same 25, and nothing else. |
+| How many crates does the Rust library bring? | 19 on Linux: 4 chosen, 15 that those bring. 14 end in your program; 5 only run in the compiler. With the asynchronous client, 6 more; with profile files, 5 more. |
+| And the native library every other language loads? | Those 25, and the 5 of [profile files](#with-profile-files): 30, and nothing else. |
 | What does each binding add? | Nothing beyond its language's standard library. |
 | What native code? | Built from source, and in the Linux archives of a release: the system's OpenSSL (`libssl`, `libcrypto`), linked dynamically. The macOS and Windows archives of a release and the Python wheels carry OpenSSL built in ([why](../releases.md#openssl-in-the-prebuilt-libraries)). |
 | Where do dependencies come from? | crates.io only. A git or other registry source fails the build of the policy. |
@@ -141,8 +141,9 @@ profiles are generated into the library from the same files by
 ### The native library of C, Java, Python and Go
 
 `kmipkit-ffi` (the library `kmipkit_c`) depends on `kmipkit` with the
-asynchronous client, and on `tokio` and `zeroize`, which are already there:
-the same 25 crates.
+asynchronous client and profile files, and on `tokio` and `zeroize`, which
+are already there: 30 crates, the 25 of the asynchronous client and the 5
+of profile files.
 
 ```bash
 cargo tree -p kmipkit-ffi -e normal --locked
@@ -150,7 +151,7 @@ cargo tree -p kmipkit-ffi -e normal --locked
 
 Built without its `async` feature
 (`cargo build -p kmipkit-ffi --no-default-features`) it is the 19 of the
-first tree.
+first tree and the 5 of profile files.
 
 Built with its feature `vendored-openssl`, as the macOS and Windows
 archives of a release and every Python wheel are

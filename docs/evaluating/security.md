@@ -12,7 +12,7 @@ every change. To report a vulnerability, see
 | Vulnerability history | None reported, no advisory published. The history of the repository starts on 2026-12-07, so that says little yet. |
 | Has it been audited? | No. No external security audit, no penetration test, no bug bounty. |
 | What does it parse from the network? | KMIP messages in TTLV (its own decoder), JSON (`serde_json`), XML (`roxmltree`, no DTDs), and HTTP/1.1 responses (its own reader). TLS records are OpenSSL's. |
-| Is that fuzzed? | Yes: nine fuzzers, twenty seconds each on every pull request and every push to `main`, `release/*` and `hotfix/*`, and ten minutes each every night. |
+| Is that fuzzed? | Yes: ten fuzzers, twenty seconds each on every pull request and every push to `main`, `release/*` and `hotfix/*`, and ten minutes each every night. |
 | `unsafe` code | Forbidden in the Rust library by the compiler. Allowed in one crate, the C ABI, which is `unsafe` by nature. |
 | Secrets in memory | Overwritten with zeros when freed, where the library controls the memory. A reduction, not a guarantee; the limits are listed. |
 | Secrets in logs | The library logs nothing. What it gives a program to log (traces, previews, `Debug` output) hides keys, passwords and every byte string. |
@@ -71,13 +71,22 @@ Everything a peer can make the library read, and what reads it:
 | HTTP/1.1 responses (and requests, in the listener) | `transport/https.rs`, written for this library | Status line, headers, `Content-Length` and chunked bodies. Bounded lines and header counts. No redirects, no cookies, no compression. |
 | KMIP messages, payloads, attributes, objects | `protocol` | Every field is checked against the version of the message; a field that is not understood is an error, not skipped. Unknown enumeration values and vendors' items are kept as they are, not interpreted. |
 
+A server profile file is not read from the network, but a program may
+load one it was handed (`profiles::load_file`, feature `profile-files`,
+off by default): `saphyr-parser` reads its YAML as events, and
+`profiles/format.rs` refuses anchors, aliases, tags, keys given twice,
+more than four levels, lists of more than 256 items, files over 64 KiB and
+every key and value the format does not have, with the line and the key.
+A profile never sets TLS, credentials or where the server is
+([format](../profiles/format.md#what-a-profile-never-sets)).
+
 Two parsers are dependencies (`serde_json`, `roxmltree`); the rest is in
 `crates/kmipkit/src`. A program that only uses TTLV over TLS never reaches
 the JSON, XML or HTTP code.
 
 ## How it is fuzzed
 
-[`fuzz/`](../../fuzz/README.md) has nine fuzzers
+[`fuzz/`](../../fuzz/README.md) has ten fuzzers
 ([cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz), libFuzzer) that
 cover every row of the table above that is KMIPKit's:
 
@@ -89,6 +98,7 @@ cover every row of the table above that is KMIPKit's:
 | `client` | The whole client against a server that answers anything. |
 | `serve` | The client answering a server that sends anything. |
 | `http`, `stream` | HTTP as the transport and the listener read it; where a message ends on a stream. |
+| `profiles` | Any text as a server profile file (feature `profile-files`). |
 
 They start from the OASIS test cases, so that the fuzzer mutates real
 messages. [`fuzz.yml`](../../.github/workflows/fuzz.yml) runs each for
@@ -166,7 +176,7 @@ ones that matter here:
 | Workflow | What it checks | When |
 |---|---|---|
 | `dependencies.yml` | [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) with [`deny.toml`](../../deny.toml): no known vulnerability or unmaintained crate, only the allowed licences, only crates.io. | Every change, and daily. |
-| `fuzz.yml` | The nine fuzzers. | Every change (twenty seconds each), and nightly (ten minutes each). |
+| `fuzz.yml` | The ten fuzzers. | Every change (twenty seconds each), and nightly (ten minutes each). |
 | `codeql.yml` | GitHub's CodeQL static analysis of the Rust code and of the workflows. | Every change but a pull request from a fork (which has no permission to publish findings), and weekly. |
 | `zizmor.yml` | [zizmor](https://github.com/zizmorcore/zizmor) audits the workflows themselves: permissions, unpinned actions, injection. | Every change but a pull request from a fork (which has no permission to publish findings), and weekly. |
 | `ci.yml` | Clippy with warnings as errors; the tests on Linux, macOS and Windows; the C test program under the sanitizers; that generated code and headers are what the sources generate; that no protocol number is typed by hand. | Every change, and weekly. |
