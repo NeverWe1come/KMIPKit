@@ -208,6 +208,8 @@ fn run(root: &Path, command: &str) -> Result<String, String> {
     let args: Vec<&str> = command.split_whitespace().skip(1).collect();
     let output = Command::new(cargo)
         .args(&args)
+        // CI sets CARGO_TERM_COLOR=always; the page has no colours.
+        .env("CARGO_TERM_COLOR", "never")
         .current_dir(root)
         .output()
         .map_err(|e| format!("`{command}`: {e}"))?;
