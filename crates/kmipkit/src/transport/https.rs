@@ -112,14 +112,13 @@ pub(super) fn request_head(
             "{path:?} is not an HTTP path"
         )));
     }
-    // Nor may the host break the line.
-    if host.is_empty() || host.chars().any(|c| c.is_control() || c.is_whitespace()) {
-        return Err(Error::Configuration(format!("{host:?} is not a host name")));
-    }
+    // Nor may the host break the line, nor hold a port of its own.
+    super::tls::check_host(host)?;
     // An IPv6 address goes in brackets, so that its colons are not taken
-    // for the one before the port (RFC 9110 §7.2, RFC 3986 §3.2.2).
-    let host = if host.contains(':') && !host.starts_with('[') {
-        format!("[{host}]")
+    // for the one before the port, and the `%` before its zone is written
+    // `%25` (RFC 9110 §7.2, RFC 3986 §3.2.2, RFC 6874 §2).
+    let host = if super::tls::is_ipv6(host) {
+        format!("[{}]", host.replace('%', "%25"))
     } else {
         host.to_string()
     };
@@ -631,15 +630,50 @@ mod tests {
     fn the_host_is_written_as_http_wants_it() {
         let head = |host| request_head("/kmip", host, 5696, Encoding::Ttlv, 0);
         assert!(head("::1").unwrap().contains("\r\nHost: [::1]:5696\r\n"));
-        assert!(head("[::1]").unwrap().contains("\r\nHost: [::1]:5696\r\n"));
+        assert!(
+            head("fe80::1%eth0")
+                .unwrap()
+                .contains("\r\nHost: [fe80::1%25eth0]:5696\r\n")
+        );
+        assert!(
+            head("192.0.2.1")
+                .unwrap()
+                .contains("\r\nHost: 192.0.2.1:5696\r\n")
+        );
         assert!(
             head("kms.example.com")
                 .unwrap()
                 .contains("\r\nHost: kms.example.com:5696\r\n")
         );
-        for bad in ["kms\r\nX-Injected: 1", "kms example", ""] {
-            assert!(matches!(head(bad), Err(Error::Configuration(_))), "{bad:?}");
+        let bad = [
+            "kms\r\nX-Injected: 1",
+            "kms example",
+            "",
+            // A port is a setting of its own, and an IPv6 address has no
+            // brackets: written so, it would be bracketed twice.
+            "kms.example.com:5696",
+            "[::1]",
+            "[::1]:5696",
+            "::g",
+            "fe80::1%",
+            "kms.example.com/kmip",
+            "kms?x",
+            "kms#x",
+            "user@kms",
+            "kms%41",
+        ];
+        for bad in bad {
+            let refused = head(bad);
+            assert!(matches!(&refused, Err(Error::Configuration(_))), "{bad:?}");
+            assert!(
+                refused
+                    .unwrap_err()
+                    .to_string()
+                    .contains("is not a host name")
+            );
         }
+        let port = head("kms.example.com:5696").unwrap_err().to_string();
+        assert!(port.contains("the port is a setting of its own"), "{port}");
     }
 
     #[test]

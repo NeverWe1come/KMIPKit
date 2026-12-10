@@ -41,7 +41,7 @@ made, and one `Options` can make several.
 
 | `Options` | Default | What it decides |
 |---|---|---|
-| `Host` | none: it is required | The server's name or address. Without it: `kmipkit: INVALID_ARGUMENT: host is required`. |
+| `Host` | none: it is required | The server: a name, an IPv4 address, or an IPv6 address without brackets (`::1`, `fe80::1%eth0`). Never with a port, which is a setting of its own: `kms.example.com:5696`, `[::1]`, or a host with `/`, `?`, `#`, `@` or a space, is refused before connecting (`StatusConfiguration`). Without it: `kmipkit: INVALID_ARGUMENT: host is required`. |
 | `Port` | 5696 | The server's port. |
 | `CAFile` | the authorities OpenSSL finds on the system | A PEM file with who may have signed the server's certificate. Then only those are trusted. |
 | `CAPEM` | | The same, in memory. |

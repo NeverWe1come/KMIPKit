@@ -36,7 +36,7 @@ is the library's default. The options are read when a `Client`, `Pool` or
 
 | `ClientOptions` | Default | What it decides |
 |---|---|---|
-| `host(String)` | none: it is required | The server's name or address. |
+| `host(String)` | none: it is required | The server: a name, an IPv4 address, or an IPv6 address without brackets (`::1`, `fe80::1%eth0`). Never with a port, which is a setting of its own: `kms.example.com:5696`, `[::1]`, or a host with `/`, `?`, `#`, `@` or a space, is refused before connecting (kind `CONFIGURATION`). |
 | `port(int)` | 5696 | The server's port. |
 | `caFile(Path)` | the authorities OpenSSL finds on the system | A PEM file with who may have signed the server's certificate. Then only those are trusted. |
 | `caPem(byte[])` | | The same, in memory. |

@@ -25,6 +25,11 @@ its shared library: the notes of each release say which release of
   no *Unique Identifier*, KMIP 2.x) after a request that made another
   object: its key is the one of the operation it continues, and it is not
   compared.
+- A host with a port (`kms.example.com:5696`), an IPv6 address in brackets
+  (`[::1]`), or a host with `/`, `?`, `#`, `@` or a space, fails to connect
+  with a configuration error that says why, before any address is looked
+  up; the port is a setting of its own. Before, the name was looked up and
+  not found.
 
 ## [0.1.0] - 2026-12-10
 

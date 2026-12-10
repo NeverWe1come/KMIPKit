@@ -57,7 +57,7 @@ settings.unreadable_attributes = KMIP_UNREADABLE_ATTRIBUTES_KEEP;
 
 | Field | Default | In [configuration.md](../configuration.md#server-address-and-client-identity) |
 |---|---|---|
-| `host` | none: required | `Client::builder(host)` |
+| `host` | none: required | `Client::builder(host)`: a name, an IPv4 address or an IPv6 address without brackets, never with a port (`KMIP_STATUS_CONFIGURATION` otherwise) |
 | `port` | 5696 | `.port` |
 | `ca_file`, `ca_pem` | The system's authorities | `TlsConfig::ca_file`, `ca_pem` |
 | `certificate_file` and `key_file` | No client certificate | `TlsConfig::identity_files` |

@@ -25,6 +25,14 @@ then made by the release workflow ([docs/releases.md](../../docs/releases.md)).
   raised before anything was written (as the `Transport` contract says),
   not as a request that may have been sent. No call behaved differently:
   only a lost connection (`Io`) is ever sent again.
+- A host with a port (`kms.example.com:5696`), an IPv6 address in brackets
+  (`[::1]`), or a host with `/`, `?`, `#`, `@`, `%` (outside the zone of an
+  IPv6 address) or a space, fails to connect with a `Configuration` error
+  that says why, before any address is looked up, over TLS and HTTPS,
+  blocking or asynchronous. Before, the name was looked up and not found,
+  and the `Host` of an HTTPS request could be bracketed twice
+  (`[kms.example.com:5696]:5696`). An IPv6 address with a zone
+  (`fe80::1%eth0`) is written `[fe80::1%25eth0]` in the `Host`.
 
 ## [0.1.0] - 2026-12-10
 

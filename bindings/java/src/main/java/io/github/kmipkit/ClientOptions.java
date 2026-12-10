@@ -139,7 +139,8 @@ public final class ClientOptions {
     public ClientOptions() {}
 
     /**
-     * The server. Required.
+     * The server. Required: a name, an IPv4 address or an IPv6 address
+     * without brackets, never with a port ({@link #port(int)}).
      *
      * @param host a host name or an address
      * @return these options

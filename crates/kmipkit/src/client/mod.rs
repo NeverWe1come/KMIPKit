@@ -1158,6 +1158,12 @@ impl Client {
     /// Starts configuring a connection to `host`: TTLV over TLS on port
     /// 5696, unless the builder is told otherwise.
     ///
+    /// `host` is a name, an IPv4 address or an IPv6 address without
+    /// brackets (`::1`), never with a port ([`ClientBuilder::port`]):
+    /// `kms.example.com:5696` or `[::1]` fails to connect with a
+    /// [`Configuration`](crate::ErrorKind::Configuration) error, before
+    /// anything is looked up.
+    ///
     /// Nothing is opened until [`ClientBuilder::connect`] (or
     /// [`ClientBuilder::pool`], which opens connections as they are
     /// needed).

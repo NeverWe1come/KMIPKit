@@ -343,6 +343,7 @@ impl TlsConfig {
     /// Opens a TCP connection to `host:port` and completes the TLS
     /// handshake on it.
     pub(super) fn open(&self, host: &str, port: u16) -> Result<SslStream<Socket>, Error> {
+        check_host(host)?;
         let connector = self.connector()?;
         let tcp = connect_tcp(host, port, self.time_to_connect())?;
         tcp.set_read_timeout(self.timeout)?;
@@ -363,6 +364,7 @@ impl TlsConfig {
     /// which do the handshake themselves.
     #[cfg(feature = "tokio")]
     pub(super) fn session(&self, host: &str) -> Result<openssl::ssl::Ssl, Error> {
+        check_host(host)?;
         let mut settings = self
             .connector()?
             .configure()
@@ -897,6 +899,55 @@ impl Write for Socket {
 /// What finding the addresses of a host failed with, as an error of kind
 /// `NotFound` that names the host: the system's own kind for it is not one
 /// a program can test, and differs between systems.
+/// Checks that `host` is what a connection can be opened to, and what the
+/// name of the server's certificate and the `Host` of an HTTP request are
+/// made from: a name, an IPv4 address or an IPv6 address (with its zone
+/// after `%`, if it needs one). An IPv6 address is written without
+/// brackets, and no host has a port: that is a setting of its own.
+pub(super) fn check_host(host: &str) -> Result<(), Error> {
+    let refuse = |why: &str| {
+        Err(Error::Configuration(format!(
+            "{host:?} is not a host name: {why}"
+        )))
+    };
+    if host.is_empty() {
+        return refuse("it is empty");
+    }
+    // Nothing may break the line of a request, or the name looked up.
+    if let Some(bad) = host.chars().find(|c| c.is_control() || c.is_whitespace()) {
+        return refuse(&format!("it has {bad:?}"));
+    }
+    if host.contains(':') {
+        if is_ipv6(host) {
+            return Ok(());
+        }
+        return refuse(
+            "a host has a ':' only if it is an IPv6 address, written without brackets; \
+             the port is a setting of its own",
+        );
+    }
+    // What would end the host in a URL, or start a user name.
+    if let Some(bad) = host.chars().find(|c| "/?#@[]\\%".contains(*c)) {
+        return refuse(&format!("it has {bad:?}, which no host name has"));
+    }
+    Ok(())
+}
+
+/// Whether `host` is an IPv6 address, with or without a zone (`fe80::1%eth0`).
+pub(super) fn is_ipv6(host: &str) -> bool {
+    let (address, zone) = match host.split_once('%') {
+        Some((address, zone)) => (address, Some(zone)),
+        None => (host, None),
+    };
+    let zone_valid = zone.is_none_or(|zone| {
+        !zone.is_empty()
+            && zone
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
+    });
+    address.parse::<std::net::Ipv6Addr>().is_ok() && zone_valid
+}
+
 pub(super) fn unresolved(host: &str, error: io::Error) -> io::Error {
     io::Error::new(
         io::ErrorKind::NotFound,

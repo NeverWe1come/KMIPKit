@@ -1676,7 +1676,8 @@ typedef struct kmip_options {
      */
     size_t size;
     /**
-     * The server.
+     * The server: a name, an IPv4 address or an IPv6 address without
+     * brackets, never with a port (`port`).
      */
     const char *host;
     /**

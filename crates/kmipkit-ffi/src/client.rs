@@ -140,7 +140,8 @@ pub type kmip_trace_function = Option<unsafe extern "C" fn(*mut c_void, *const k
 pub struct kmip_options {
     /// `sizeof(kmip_options)`: set by `KMIP_OPTIONS_INIT`.
     pub size: usize,
-    /// The server.
+    /// The server: a name, an IPv4 address or an IPv6 address without
+    /// brackets, never with a port (`port`).
     pub host: *const c_char,
     /// Its port. 0: 5696.
     pub port: u16,

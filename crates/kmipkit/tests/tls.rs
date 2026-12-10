@@ -392,6 +392,24 @@ fn invalid_settings_are_reported_before_connecting() {
     assert!(unknown.hint().unwrap().contains("DNS"));
     assert!(unknown.nothing_was_sent());
 
+    // A host with a port, or an IPv6 address in brackets, is not a host:
+    // refused before any address is looked up, by the client too.
+    for host in ["localhost:9", "[::1]", "kms/kmip"] {
+        let refused = TlsTransport::connect(host, 9, &TlsConfig::new());
+        assert!(
+            matches!(&refused, Err(transport::Error::Configuration(reason))
+                if reason.contains("is not a host name")),
+            "{host}: {refused:?}"
+        );
+        let refused = Client::builder(host).port(9).connect().unwrap_err();
+        assert_eq!(
+            refused.kind(),
+            kmipkit::ErrorKind::Configuration,
+            "{refused:?}"
+        );
+        assert!(refused.nothing_was_sent());
+    }
+
     let debug = format!("{:?}", TlsConfig::new().identity_pkcs12(vec![1], "hunter2"));
     assert!(!debug.contains("hunter2"), "{debug}");
 }

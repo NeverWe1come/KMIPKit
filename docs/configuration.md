@@ -28,7 +28,7 @@ lost, a 30-second timeout, and one retry of read-only requests.
 
 | Setting | Default | What it decides | Change it when |
 |---|---|---|---|
-| `Client::builder(host)` | none: it is required | The server's name or address. | |
+| `Client::builder(host)` | none: it is required | The server: a name, an IPv4 address, or an IPv6 address without brackets (`::1`, `fe80::1%eth0`). Never with a port, which is a setting of its own: `kms.example.com:5696`, `[::1]`, or a host with `/`, `?`, `#`, `@` or a space, is refused before connecting (kind `Configuration`). | |
 | `.port(n)` | 5696 | The server's port. | The server listens elsewhere, or HTTPS has another port. |
 | `.tls(TlsConfig)` | the system's authorities, no client certificate | Everything about TLS: the rows of `TlsConfig` below. | Almost always: a KMIP server usually has a private authority and wants a client certificate. |
 | `TlsConfig::ca_file(path)` / `ca_pem(bytes)` | the system's authorities | Who may have signed the server's certificate. | The server's certificate comes from a private authority. |

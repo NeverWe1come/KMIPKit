@@ -308,7 +308,8 @@ class Options:
     (docs/configuration.md and docs/python/settings.md in the repository).
 
     Attributes:
-        host: The server.
+        host: The server: a name, an IPv4 address or an IPv6 address
+            without brackets, never with a port (`port`).
         port: Its port. 0: 5696.
         ca_file: A file with the CA certificates to trust, in PEM. Neither
             this nor `ca_pem`: the authorities of the system.

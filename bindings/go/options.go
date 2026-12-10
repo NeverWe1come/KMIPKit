@@ -297,7 +297,8 @@ type Event struct {
 // required: what is zero is the default of the library
 // (docs/configuration.md).
 type Options struct {
-	// Host is the server.
+	// Host is the server: a name, an IPv4 address or an IPv6 address
+	// without brackets, never with a port (Port).
 	Host string
 	// Port is its port. 0: 5696.
 	Port uint16
