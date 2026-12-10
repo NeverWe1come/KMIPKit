@@ -240,12 +240,12 @@ fingerprint above, and warns that the key is not certified by anyone you
 trust: it is not, and whether to trust it is yours to decide, by comparing
 the fingerprint with this page (on GitHub, over HTTPS) and with the file.
 
-The key was also sent to the key servers. On 2026-12-09
-`gpg --keyserver hkps://keys.openpgp.org --recv-keys 29C3530694DB050589F354BCB1B080DFFD2C1A70`
-did not import it: keys.openpgp.org publishes a user ID only with a
-verified e-mail address, and this one has none, so it serves the key
-without one, which gpg skips (`contains no user ID - skipped`).
-keyserver.ubuntu.com did not find it yet. Use the file.
+The key was also sent to the key servers, but do not count on them: use
+the file. keys.openpgp.org publishes a user ID only with a verified e-mail
+address, and this key has none, so it serves the key without one, which
+`gpg --recv-keys` skips (`contains no user ID - skipped`); keyserver.ubuntu.com
+had not found it when it was last tried
+([what was tried](decisions/0025-publishing-to-registries.md#record-before-the-first-release)).
 
 ## Making a release
 
@@ -389,7 +389,7 @@ any protection.
 
 ### What is set up
 
-On 2026-12-09:
+As last checked, on 2026-12-09:
 
 | Registry | Done | Still to do |
 |---|---|---|
@@ -461,7 +461,7 @@ up](#what-is-set-up)):
 2. Make the environment `pypi` in GitHub ([above](#environments-and-secrets)).
 
 A pending publisher does not reserve the name: if someone else registers
-`kmipkit` on PyPI first, it is void (the name was free on 2026-12-09). The
+`kmipkit` on PyPI first, it is void. The
 first upload makes the project and turns the pending publisher into its
 publisher. No password or token exists at any point.
 
@@ -552,7 +552,8 @@ MAVEN_GPG_KEY="$(cat "$GNUPGHOME/key.asc")" MAVEN_GPG_PASSPHRASE=test \
   mvn -B -f bindings/java/pom.xml -P release deploy -DskipTests -DskipUpload=true
 ```
 
-(Run on 2026-12-09 with GnuPG 2.4, Maven 3.9 and Java 25.)
+(Tested with GnuPG 2.4, Maven 3.9 and Java 25:
+[what was tried](decisions/0025-publishing-to-registries.md#record-before-the-first-release).)
 
 `bindings/java/target/central-publishing/central-bundle.zip` then holds the
 pom and the three jars, each with its `.asc` and four checksums. (The

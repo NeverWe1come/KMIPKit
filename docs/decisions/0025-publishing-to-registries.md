@@ -92,3 +92,37 @@ workflow, started by a commit to `master` or by hand.
   version go together, or the package is published by hand.
 - Moving the Maven coordinates later costs Java users a change of their
   build and their imports, once.
+
+## Record: before the first release
+
+What was tried while the registries were set up, and the packages could
+only be taken from the repository. The guides state what holds; this is
+the evidence, with its dates.
+
+- **The crate from Git** (2026-12-09), each in an empty project: cargo
+  1.100.1 fetched and built `kmipkit = { git = "..." }` with no `rev`, with
+  `rev`, with `branch` and with `features = ["tokio"]`; cargo 1.94.1, the
+  oldest the crate supports, with no `rev`; and `cargo fetch` worked with
+  `net.git-fetch-with-cli = true` (the system's `git`, 2.53)
+  ([install](../rust.md#install)).
+- **The crate from its `.crate` file** (2026-12-10): a new project built
+  against the unpacked `kmipkit-0.1.0.crate` of `cargo package`, with
+  `cargo build --offline` and the dependencies in cargo's cache.
+- **The Go module from Git** (2026-12-09): with Go 1.27.5, `go get` also
+  worked with `@master`, through the proxy and with `GOPROXY=direct`; each
+  form resolved the last commit of `master`, the default branch then (it
+  has been `main` since). After the repository was renamed KMIPKit, Go
+  1.27.5 resolved `v0.0.0-20261209181835-826fd9046b4a` through the proxy
+  and with `GOPROXY=direct` ([Go install](../go/install.md#installing-today)).
+- **Reproducible builds** (2026-12-09): `cargo package` gave the same
+  archive after the sources' timestamps changed, and so did the jars.
+- **The release key on the key servers** (2026-12-09): `gpg --keyserver
+  hkps://keys.openpgp.org --recv-keys 29C3530694DB050589F354BCB1B080DFFD2C1A70`
+  did not import it, because keys.openpgp.org serves a key without a user
+  ID unless its e-mail address is verified, and gpg skips such a key;
+  keyserver.ubuntu.com did not find it yet.
+- **The name on PyPI** (2026-12-09): `kmipkit` was free; a pending
+  publisher does not reserve it.
+- **The Maven Central bundle** (2026-12-09): the dry run of
+  [releases](../releases.md#maven-central), signed with a throwaway key,
+  ran with GnuPG 2.4, Maven 3.9 and Java 25.

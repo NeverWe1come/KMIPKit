@@ -21,9 +21,9 @@ The package imports nothing outside the standard library: `go.mod` has no
 ## Installing today
 
 Nothing is tagged yet: no release of the module has been made, and `go
-get` resolves a pseudo-version of the default branch
-(`v0.0.0-20261209181835-826fd9046b4a` on 2026-12-09, for the commit of
-that time). Once
+get` resolves a pseudo-version of the default branch: the date and time
+of its last commit, then that commit
+(`v0.0.0-20261209181835-826fd9046b4a`, for example). Once
 the module is released it is tagged `bindings/go/v0.1.0`, and
 `go get github.com/NeverWe1come/KMIPKit/bindings/go@v0.1.0` fetches
 it ([releases](../releases.md)). Two things are needed: the Go package,
@@ -87,23 +87,24 @@ with `go build -a` ([the build cache](#the-build-cache-and-kmipkitpc)).
 go get github.com/NeverWe1come/KMIPKit/bindings/go
 ```
 
-What was tried on 2026-12-09, each from an empty module cache and an empty
+Tested on 2026-12-09, each from an empty module cache and an empty
 `GOPATH`, with Git 2.53, then building a program that calls the library
 against the library of [the section above](#the-native-library):
 
 | Go | How the module is fetched | Result |
 |---|---|---|
 | 1.24.13 | the default proxy (`GOPROXY=https://proxy.golang.org,direct`) | Works. |
-| 1.27.5 | the default proxy | Works, also with `@master`. |
+| 1.27.5 | the default proxy | Works. |
 | 1.24.13 | from Git itself (`GOPROXY=direct`) | Works. |
-| 1.27.5 | from Git itself (`GOPROXY=direct`) | Works, also with `@master`. |
+| 1.27.5 | from Git itself (`GOPROXY=direct`) | Works. |
 | 1.24.13 | from Git itself, because of `GOPRIVATE=github.com/NeverWe1come` | Works. |
 
-Each resolved the last commit of `master` then; the default branch has
-been `main` since, so the same command today is `@main`. Checked again after the
-repository was renamed KMIPKit, with Go 1.27.5 through the proxy and with
-`GOPROXY=direct`: both resolved `v0.0.0-20261209181835-826fd9046b4a`. So `go get` works through the public proxy and where Go fetches from Git
-itself; 1.25 and 1.26 were not tried, and neither was a company proxy.
+With no version, `go get` takes the default branch, `main`; `@main` says
+so. Under the repository's present name, Go 1.27.5 fetches it both through
+the proxy and with `GOPROXY=direct`
+([what was tried](../decisions/0025-publishing-to-registries.md#record-before-the-first-release)). So `go get` works through the
+public proxy and where Go fetches from Git itself; 1.25 and 1.26 were not
+tried, and neither was a company proxy.
 `go get` brings only the Go package: until the native library is
 installed, `go build` stops with `Package kmipkit was not found in the
 pkg-config search path`

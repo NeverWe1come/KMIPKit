@@ -242,7 +242,7 @@ the check on the pull request that finally goes there.
 
 GitHub cannot refuse a branch name in this repository: a ruleset rule on
 branch names (`branch_name_pattern`) is refused on the free plan of a
-personal account (HTTP 422, tried on 2026-12-09). So the names are
+personal account (HTTP 422: [decision 0027](decisions/0027-branch-names-and-merges.md)). So the names are
 enforced where they matter, on the pull request, by three things:
 
 **The check `branch names`**: the job of

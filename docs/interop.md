@@ -163,7 +163,8 @@ The differences were reported to Cosmian
 (<https://github.com/Cosmian/kms/issues/1674>), which accepted most of them as
 defects of the server and asked nothing of the client:
 [what Cosmian answered](interop/cosmian-kms-5.30.0-discrepancies.md#what-cosmian-answered)
-has the issue that tracks each. No release has the fixes yet (2026-12-08).
+has the issue that tracks each. As last checked, on 2026-12-08, no release
+had the fixes.
 When one does, the suite is run against it and the profile gets the new
 version: the rows of `profiles/cosmian-kms/settings.csv` that it no longer
 needs get an `until`. Two differences of this table are not in that report:

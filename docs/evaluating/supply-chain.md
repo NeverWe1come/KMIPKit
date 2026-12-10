@@ -293,8 +293,9 @@ copies the source of every crate of `Cargo.lock` into `vendor/`.
 - **Reproducible-build verification**, but for the crate and the jars. The registry
   jobs build the crate and the jars again from the tagged commit and stop
   if they differ from the release's (the crate: the same archive, or the
-  same files in it); on 2026-12-09 `cargo package` gave the same archive
-  after the sources' timestamps changed, and so did the jars. Nobody has
+  same files in it); `cargo package` gives the same archive after the
+  sources' timestamps change, and so does the jar build
+  ([checked once, by hand](../decisions/0025-publishing-to-registries.md#record-before-the-first-release)). Nobody has
   checked it for the C libraries or the wheels.
 - **Independent review of the dependencies.** No `cargo vet` or `cargo
   crev` audits; the check is cargo-deny's advisories and licences.

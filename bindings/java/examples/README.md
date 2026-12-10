@@ -196,8 +196,7 @@ ignores that attribute and reads the subject only from a structure of its own
 Operation Failed (Invalid Field): Invalid Request: Certify from Subject: the subject name is not found in the attributes
 ```
 
-With `KMIP_PROFILE="Cosmian KMS 5.30.0"` the example sends that structure instead
-(until 2026-12-10, `KMIP_VENDOR=cosmian` said so), which
+With `KMIP_PROFILE="Cosmian KMS 5.30.0"` the example sends that structure instead, which
 `io.github.kmipkit.vendors.CosmianCertificateAttributes` builds with every
 field ([vendors](../../../docs/java/vendors.md#cosmian-kms-certificate-attributes)). A server that follows the standard needs no profile. The error's hint says the same, and names the profile when the connection has none. The fake
 server of the tests (`crates/kmipkit-test-server`) cannot stand in: it does

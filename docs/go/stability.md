@@ -10,7 +10,7 @@ is what they mean for a Go program.
 
 | | Today |
 |---|---|
-| Version | `0.1.0`, the module's own: `ModuleVersion` in `bindings/go/version.go`. It is not tagged yet, so `go get` resolves a pseudo-version of the default branch (`v0.0.0-20261209181835-826fd9046b4a` on 2026-12-09). The native library has its own version (`kmipkit.LibraryVersion()`, `0.1.0` today) and its ABI (`kmipkit.ABIVersion()`, `1`). |
+| Version | `0.1.0`, the module's own: `ModuleVersion` in `bindings/go/version.go`. It is not tagged yet, so `go get` resolves a pseudo-version of the default branch (`v0.0.0-<date and time>-<commit>`: [install](install.md#installing-today)). The native library has its own version (`kmipkit.LibraryVersion()`, `0.1.0` today) and its ABI (`kmipkit.ABIVersion()`, `1`). |
 | Releases | None made yet. The release workflow tags the module `bindings/go/vX.Y.Z` (the form Go requires of a module in a subdirectory) and makes a GitHub release whose notes say which `kmipkit_c` and which ABI it needs. Once tagged, `go get ...@v0.1.0` fetches it; no registry is involved. After the tag, the workflow asks proxy.golang.org for the new version, so that the proxy keeps it and pkg.go.dev learns of it ([releases](../releases.md#go)). |
 | Changelog | [`bindings/go/CHANGELOG.md`](../../bindings/go/CHANGELOG.md); what exists is under *Unreleased*. |
 | Compatibility promise | Semantic Versioning by compatibility. While the version is 0.x, a PATCH never breaks and a MINOR may, saying how in the changelog ([what a version number says](../releases.md#what-a-version-number-says)); a `v0` module promises nothing more in Go's own terms. Between two releases, the interface can change from one commit to the next. |

@@ -55,11 +55,11 @@ kmipkit = { git = "https://github.com/NeverWe1come/KMIPKit" }
 Cargo finds the crate `kmipkit` inside the repository by its name, fetches
 the default branch, and records the commit in `Cargo.lock`. Add
 `rev = "<commit>"` to name the commit yourself, or `branch = "main"` to
-say which branch. Tried on 2026-12-09, each in an empty project: cargo
-1.100.1 fetched and built it with no `rev`, with `rev`, with `branch` and
-with `features = ["tokio"]`; cargo 1.94.1, the oldest the crate supports,
-with no `rev`; and `cargo fetch` worked with `net.git-fetch-with-cli =
-true` too (the system's `git`, 2.53).
+say which branch. Each form works from an empty project: with cargo
+1.100.1, no `rev`, `rev`, `branch` and `features = ["tokio"]`; with cargo
+1.94.1, the oldest the crate supports, no `rev`; and `cargo fetch` with
+`net.git-fetch-with-cli = true`, which uses the system's `git`
+([what was tried](decisions/0025-publishing-to-registries.md#record-before-the-first-release)).
 
 Or clone the repository next to your project and depend on the clone by
 path, which is what to do to work on the crate itself:
@@ -103,9 +103,10 @@ dependencies still come from crates.io, or from a mirror or a `cargo
 vendor` directory configured in `.cargo/config.toml` (`[source]`); a
 project that already depends on `kmipkit` from crates.io or git can point
 it at the unpacked copy with `[patch.crates-io]` or `[patch."<git url>"]`
-instead of changing the dependency. Tried on 2026-12-10: a new project
-built against the unpacked `kmipkit-0.1.0.crate` of `cargo package`, with
-`cargo build --offline` and the dependencies in cargo's cache.
+instead of changing the dependency. A new project builds against the
+unpacked `kmipkit-0.1.0.crate` of `cargo package` with `cargo build
+--offline` and the dependencies in cargo's cache
+([what was tried](decisions/0025-publishing-to-registries.md#record-before-the-first-release)).
 
 Until a first release, a version is a commit: `Cargo.lock` holds the one
 a `git` dependency is at (`source = "git+https://...#<commit>"`), and
