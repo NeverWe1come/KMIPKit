@@ -60,8 +60,9 @@ updates:
   # The Python binding (no dependency; the build backend and the tools of
   # its development group) and its battery (cryptography). The exact
   # versions, with their SHA-256, are in requirements-build.txt (the
-  # backend the release builds with) and requirements-dev.txt (pytest,
-  # ruff, mypy, as CI installs them); pyproject.toml has the oldest that
+  # backend the release and CI build with), requirements-dev.txt (pytest,
+  # ruff, mypy, as CI installs them) and the battery's requirements.txt
+  # (cryptography, as CI installs it); pyproject.toml has the oldest that
   # work.
   - package-ecosystem: pip
     directories: [/bindings/python, /verifications/python]

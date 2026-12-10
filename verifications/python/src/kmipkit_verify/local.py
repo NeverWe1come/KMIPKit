@@ -192,7 +192,9 @@ def _cipher(cipher: str, key: bytes, iv: bytes | None) -> tuple[Any, int]:
     if cipher == "des-ede3-cbc":
         from cryptography.hazmat.decrepit.ciphers.algorithms import TripleDES
 
-        return Cipher(TripleDES(key), modes.CBC(iv or b"")), 64
+        # Weak on purpose: the check of a server's 3DES-CBC (a KMIP
+        # algorithm) compares with this. SonarCloud S5542, S5547.
+        return Cipher(TripleDES(key), modes.CBC(iv or b"")), 64  # NOSONAR
     raise ValueError(f"no cipher {cipher}")
 
 
@@ -312,7 +314,9 @@ def pbkdf2(
 def hkdf(hashing_algorithm: int, key: bytes, salt: bytes, info: bytes, length: int) -> bytes | None:
     """HKDF (extract and expand)."""
     algorithm: hashes.HashAlgorithm = {
-        HashingAlgorithm.SHA_1: hashes.SHA1(),
+        # Weak on purpose: the check of a server's HKDF with SHA-1 (a KMIP
+        # hashing algorithm) compares with this. SonarCloud S4790.
+        HashingAlgorithm.SHA_1: hashes.SHA1(),  # NOSONAR
         HashingAlgorithm.SHA_384: hashes.SHA384(),
         HashingAlgorithm.SHA_512: hashes.SHA512(),
     }.get(hashing_algorithm, hashes.SHA256())  # type: ignore[call-overload]
@@ -373,7 +377,9 @@ def ec_key(curve: Curve) -> ec.EllipticCurvePrivateKey:
 def dsa_key() -> dsa.DSAPrivateKey:
     """The DSA key pair of the run (2048 bits)."""
     if "dsa" not in _run_keys:
-        _run_keys["dsa"] = dsa.generate_private_key(2048)
+        # 2048 is the key size; SonarCloud S4426 reads the first argument as
+        # an RSA public exponent.
+        _run_keys["dsa"] = dsa.generate_private_key(key_size=2048)  # NOSONAR
     key: dsa.DSAPrivateKey = _run_keys["dsa"]
     return key
 

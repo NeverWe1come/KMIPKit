@@ -215,14 +215,18 @@ What builds a release is pinned too: the Rust toolchain by its version
 cargo-cyclonedx, which writes the SBOMs, by its version and `--locked`;
 `wheel` and `auditwheel`, which tag and check the Linux wheels, by
 version; the AlmaLinux 9 image the Linux libraries are built in, by its
-digest; and hatchling and what it needs by version and SHA-256
-(`requirements-build.txt`, checked with `--require-hashes`). The Python
-test tools are installed the same way, from `requirements-dev.txt`.
+digest; hatchling and what it needs by version and SHA-256
+(`requirements-build.txt`, checked with `--require-hashes`); and, in the
+Linux container, rustup's installer, `rustup-init`, by version and
+SHA-256. CI installs the Python test tools, the battery's `cryptography`
+and that build backend the same way, as wheels only: from
+`requirements-dev.txt`, `verifications/python/requirements.txt` and
+`requirements-build.txt`
+([Python CI](../python/install.md#where-it-is-tested)).
 
-Not pinned in `release.yml`: the rustup script, fetched from
-`sh.rustup.rs` inside the Linux container (the toolchain it installs is
-pinned); the packages `dnf` installs there (`gcc`, `perl`,
-`openssl-devel`...), whatever AlmaLinux 9 has that day; Java, by its
+Not pinned in `release.yml`: the packages `dnf` installs in the Linux
+container (`gcc`, `perl`, `openssl-devel`...), whatever AlmaLinux 9 has
+that day; Java, by its
 major version (25) only; the Maven of the runner image (the plugins are
 pinned in the pom); the Perl of the Windows runner, which builds the
 vendored OpenSSL; and the Go of the job that asks proxy.golang.org for the

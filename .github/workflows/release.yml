@@ -42,6 +42,10 @@ on:
   # zizmor: ignore[dangerous-triggers] Runs only for a push to main, a
   # release/ or a hotfix/ branch of this repository (the `if` of `plan`),
   # checks out that commit, and never runs code from a pull request.
+  # Every other job needs `plan`, so none runs when it is skipped. For the
+  # same reason SonarCloud's githubactions:S7631 ("untrusted code from a
+  # fork") is ignored for this file in the project's settings on SonarCloud
+  # (docs/evaluating/security.md, "SonarCloud").
   workflow_run:
     workflows: [CI, Java, Python, Go, Dependencies]
     types: [completed]
@@ -395,14 +399,34 @@ jobs:
       # The oldest macOS the libraries run on.
       MACOSX_DEPLOYMENT_TARGET: '11.0'
     steps:
+      # rustup's installer, rustup-init, at a version and checked against
+      # its SHA-256 before it runs (what https://sh.rustup.rs would fetch,
+      # without the script). Raised by hand, as RUST_TOOLCHAIN: the
+      # version and the hashes are those of
+      # https://static.rust-lang.org/rustup/archive/<version>/<target>/rustup-init.sha256.
       - name: "Linux: what the build needs"
         if: runner.os == 'Linux'
         shell: bash
+        env:
+          RUSTUP_VERSION: '1.29.3'
+          RUSTUP_SHA256_X86_64: b1c8cb14e30889e7e2999e6b69e62d9e9b9ffc0f4df8180564d306d9680e6c55
+          RUSTUP_SHA256_AARCH64: 9f608c142e0e38a78957d0661ba1dfaf0b6fb37184cfaa4b9a0aa57af6184282
         run: |
+          set -euo pipefail
           dnf install -y --setopt=install_weak_deps=False \
             gcc make perl openssl-devel pkgconf-pkg-config tar gzip findutils
-          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
-            | sh -s -- -y --profile minimal --default-toolchain "$RUST_TOOLCHAIN"
+          processor="$(uname -m)"
+          case "$processor" in
+            x86_64) sha256="$RUSTUP_SHA256_X86_64" ;;
+            aarch64) sha256="$RUSTUP_SHA256_AARCH64" ;;
+            *) echo "::error::no rustup-init known for $processor"; exit 1 ;;
+          esac
+          installer="$RUNNER_TEMP/rustup-init"
+          curl --proto '=https' --tlsv1.2 -sSf -o "$installer" \
+            "https://static.rust-lang.org/rustup/archive/$RUSTUP_VERSION/$processor-unknown-linux-gnu/rustup-init"
+          echo "$sha256  $installer" | sha256sum --check --strict -
+          chmod +x "$installer"
+          "$installer" -y --profile minimal --default-toolchain "$RUST_TOOLCHAIN"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.plan.outputs.sha }}
@@ -910,7 +934,7 @@ jobs:
           set -euo pipefail
           crate="kmipkit-$VERSION.crate"
           for attempt in 1 2 3 4 5 6; do
-            if curl -sSfL -o "$RUNNER_TEMP/$crate" "https://static.crates.io/crates/kmipkit/$crate"; then break; fi
+            if curl --proto '=https' --tlsv1.2 -sSfL -o "$RUNNER_TEMP/$crate" "https://static.crates.io/crates/kmipkit/$crate"; then break; fi
             if [ "$attempt" = 6 ]; then echo "::error::crates.io does not serve $crate yet"; exit 1; fi
             sleep 20
           done

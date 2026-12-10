@@ -9,7 +9,8 @@
 //! granted. The file is built with the rest of the tests; `--check` fails
 //! when it no longer says what the documentation says.
 //!
-//! The functions are never called: they only have to compile.
+//! The functions are never called: they only have to compile. A fragment
+//! that uses `.await` is put in an `async fn`; any other, in a plain `fn`.
 //!
 //! A block opened with ```` ```rust,ignore ```` is left out. Use it only for
 //! what cannot compile by nature (pseudocode), and say why next to it.
@@ -436,9 +437,17 @@ fn write_example(out: &mut String, file: &str, number: usize, body: &str) {
     let _ = writeln!(out, "#[rustfmt::skip]");
     let _ = writeln!(out, "mod {name}_{number} {{");
     let _ = writeln!(out, "    use super::given::*;\n");
+    // `async` only for a fragment that awaits: a blocking fragment in an
+    // `async fn` reads as a blocking call inside asynchronous code, which
+    // it is not.
+    let asynchronous = if body.contains(".await") {
+        "async "
+    } else {
+        ""
+    };
     let _ = writeln!(
         out,
-        "    async fn example() -> Result<(), Box<dyn std::error::Error>> {{"
+        "    {asynchronous}fn example() -> Result<(), Box<dyn std::error::Error>> {{"
     );
     for (word, declaration) in GIVEN {
         if mentions(body, word) {

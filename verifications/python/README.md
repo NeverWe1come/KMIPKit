@@ -19,7 +19,8 @@ how it finds the library named below, in
 ```sh
 cargo build -p kmipkit-ffi                    # the library, in target/debug
 cd verifications/python
-uv venv && uv pip install -e . -e ../../bindings/python
+uv venv && uv pip install --require-hashes -r requirements.txt   # cryptography, at the version CI uses
+uv pip install -e . -e ../../bindings/python
 export KMIPKIT_LIBRARY=$PWD/../../target/debug/libkmipkit_c.so
 ```
 

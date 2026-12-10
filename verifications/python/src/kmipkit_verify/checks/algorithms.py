@@ -1873,7 +1873,9 @@ def derivation_base(s: Session, material: bytes) -> str | None:
 
 
 def derive_pbkdf2(s: Session, hashing: int) -> bool:
-    password = b"correct horse battery staple"
+    # Not a credential: the input of the PBKDF2 check, known on both sides
+    # so that the key the server derives can be compared. SonarCloud S2068.
+    password = b"correct horse battery staple"  # NOSONAR
     base = operations.register_password(s, password)
     if base is None:
         return False

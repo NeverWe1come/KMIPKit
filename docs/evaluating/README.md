@@ -84,7 +84,7 @@ reading; nothing is a plan.
   ([secrets.md](../secrets.md)).
 - **Supply chain.** crates.io only, lock file committed, `--locked`
   builds, cargo-deny daily against RustSec, Dependabot weekly, actions
-  pinned by commit, CodeQL and zizmor. No secret in any workflow that
+  pinned by commit, CodeQL, SonarCloud and zizmor. No secret in any workflow that
   checks a change; the release workflow's registry jobs have five, in
   GitHub environments that need the maintainer's approval
   ([policy](supply-chain.md#the-policy-and-who-enforces-it),
@@ -160,7 +160,7 @@ the current state is described.
 | Benchmarks | None published. |
 | A `NOTICE` file, copyright headers, a contributor licence agreement | None; contributions are signed off under the DCO instead. [Licensing](licensing.md#the-licence-of-kmipkit) |
 | An export classification | None obtained. [Licensing](licensing.md#cryptography-for-an-export-or-compliance-review) |
-| Static analysis of the Java, Python, Go and C code | CodeQL covers Rust and the workflows only. [Security](security.md#what-ci-checks) |
+| Static analysis of the Java and C code | CodeQL covers Rust and the workflows; SonarCloud covers Rust, Python, Go and the workflows. [Security](security.md#sonarcloud) |
 | Hosted API documentation | Rust: docs.rs builds it from the published crate. Go: pkg.go.dev, from the module. Java: the Javadoc is a jar on Maven Central, not a site of the project. C and Python: none hosted; the guides in this repository, and `cargo doc` in a clone. |
 
 ## Checking it yourself

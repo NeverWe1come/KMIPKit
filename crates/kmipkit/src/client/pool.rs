@@ -216,9 +216,9 @@ impl Pool {
         // Until the client exists, the count is given back when this
         // returns: on an error, and on a panic unwinding through here (a
         // trace function that panics while the connection is opened).
-        let slot = Slot(&self.shared);
+        let slot = Slot(Some(&self.shared));
         let client = builder.connect()?;
-        std::mem::forget(slot);
+        slot.filled();
         self.lock().version.get_or_insert(client.version());
         Ok(self.lend(client))
     }
@@ -232,20 +232,30 @@ impl Pool {
 }
 
 /// A connection [`Pool::next`] counted and [`Pool::open`] has not opened
-/// yet: dropping it takes it off the count.
-struct Slot<'a>(&'a Shared);
+/// yet: dropping it takes it off the count, unless [`Slot::filled`] has
+/// said that the connection is open.
+struct Slot<'a>(Option<&'a Shared>);
+
+impl Slot<'_> {
+    /// The connection is open: it stays counted.
+    fn filled(mut self) {
+        self.0 = None;
+    }
+}
 
 impl Drop for Slot<'_> {
     fn drop(&mut self) {
-        let mut state = self
-            .0
+        let Some(shared) = self.0 else {
+            return;
+        };
+        let mut state = shared
             .state
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         state.open -= 1;
         drop(state);
         // Whoever waits may open the connection this one could not.
-        self.0.returned.notify_one();
+        shared.returned.notify_one();
     }
 }
 

@@ -11,7 +11,9 @@ requires-python = ">=3.10"
 license = "Apache-2.0"
 authors = [{ name = "The KMIPKit contributors" }]
 # The binding has no dependency; the battery computes on its own side with
-# `cryptography`, to compare with what the server answers.
+# `cryptography`, to compare with what the server answers. CI installs the
+# exact versions, with their SHA-256, of requirements.txt, made from this
+# list (the command is at its top) and updated by Dependabot.
 dependencies = ["kmipkit", "cryptography>=42"]
 
 [project.scripts]

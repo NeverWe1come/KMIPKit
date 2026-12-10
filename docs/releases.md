@@ -137,8 +137,9 @@ over its files, and a [build provenance
 attestation](#checking-a-download) of each file. Built by the release
 workflow from the tagged commit, after the tests of that commit passed,
 with build tools of fixed versions, not the newest of the day: the Rust
-toolchain named by `RUST_TOOLCHAIN` in `release.yml`, the uv named there
-too, and hatchling and what it needs from
+toolchain named by `RUST_TOOLCHAIN` in `release.yml` (in the Linux
+container, installed by a `rustup-init` of a fixed version, checked
+against its SHA-256), the uv named there too, and hatchling and what it needs from
 `bindings/python/requirements-build.txt`, each checked against its
 SHA-256.
 

@@ -39,7 +39,7 @@ mod given {
 mod readme_1 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let tls: TlsConfig = todo!();
         let mut client: Client = todo!();
         let key: kmipkit::protocol::Identifier = todo!();
@@ -74,7 +74,7 @@ mod readme_1 {
 mod crates_kmipkit_readme_1 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let tls: TlsConfig = todo!();
         let mut client: Client = todo!();
         let key: kmipkit::protocol::Identifier = todo!();
@@ -123,7 +123,7 @@ mod crates_kmipkit_readme_2 {
 mod crates_kmipkit_readme_3 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         let id: kmipkit::protocol::Identifier = todo!();
         let error: kmipkit::Error = todo!();
@@ -145,7 +145,7 @@ mod crates_kmipkit_readme_3 {
 mod docs_evaluating_adoption_1 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let id: kmipkit::protocol::Identifier = todo!();
         let key: kmipkit::protocol::Identifier = todo!();
         let object: kmipkit::protocol::objects::ManagedObject = todo!();
@@ -211,7 +211,7 @@ mod docs_evaluating_adoption_1 {
 mod docs_interop_1 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let tls: TlsConfig = todo!();
         let mut client: Client = todo!();
         let client = Client::builder("kms.example.com")
@@ -227,7 +227,7 @@ mod docs_interop_1 {
 mod docs_interop_2 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         // INTEROP
         // Date:     2026-12-07
         // Server:   Cosmian KMS 5.30.0
@@ -244,7 +244,7 @@ mod docs_interop_2 {
 mod docs_interop_3 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         // INTEROP
         // Setting:  `MaskNames::Number` (`mask_numbers`).
         // Profile:  profiles/cosmian-kms/settings.csv, row `mask_names`: its
@@ -258,7 +258,7 @@ mod docs_interop_3 {
 mod docs_profiles_1 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let tls: TlsConfig = todo!();
         let mut client: Client = todo!();
         use kmipkit::client::{EnumerationNames, MaskNames};
@@ -285,7 +285,7 @@ mod docs_profiles_1 {
 mod docs_rust_batches_1 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         let key: kmipkit::protocol::Identifier = todo!();
         use kmipkit::protocol::Identifier;
@@ -310,7 +310,7 @@ mod docs_rust_batches_1 {
 mod docs_rust_batches_2 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         use kmipkit::spec::BatchErrorContinuationOption;
 
@@ -324,7 +324,7 @@ mod docs_rust_batches_2 {
 mod docs_rust_batches_3 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         let correlation_value: Vec<u8> = todo!();
         use std::time::Duration;
@@ -357,7 +357,7 @@ mod docs_rust_batches_3 {
 mod docs_rust_concurrency_1 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let tls: TlsConfig = todo!();
         let mut client: Client = todo!();
         let pool: kmipkit::client::Pool = todo!();
@@ -414,7 +414,7 @@ mod docs_rust_concurrency_3 {
 mod docs_rust_connecting_1 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let tls: TlsConfig = todo!();
         let mut client: Client = todo!();
         let key: kmipkit::protocol::Identifier = todo!();
@@ -435,7 +435,7 @@ mod docs_rust_connecting_1 {
 mod docs_rust_connecting_2 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let tls: TlsConfig = todo!();
         let mut client: Client = todo!();
         use kmipkit::profiles;
@@ -453,7 +453,7 @@ mod docs_rust_connecting_2 {
 mod docs_rust_connecting_3 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let tls: TlsConfig = todo!();
         let mut client: Client = todo!();
         let tls = TlsConfig::new().ca_file("ca.pem").server_name("kms.internal");
@@ -467,7 +467,7 @@ mod docs_rust_connecting_3 {
 mod docs_rust_connecting_4 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let tls: TlsConfig = todo!();
         let mut client: Client = todo!();
         let key: kmipkit::protocol::Identifier = todo!();
@@ -493,7 +493,7 @@ mod docs_rust_connecting_4 {
 mod docs_rust_connecting_5 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let tls: TlsConfig = todo!();
         let mut client: Client = todo!();
         let key: kmipkit::protocol::Identifier = todo!();
@@ -510,7 +510,7 @@ mod docs_rust_connecting_5 {
 mod docs_rust_connecting_6 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let tls: TlsConfig = todo!();
         use kmipkit::transport::tls::TlsVersion;
 
@@ -528,7 +528,7 @@ mod docs_rust_connecting_6 {
 mod docs_rust_connecting_7 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let tls: TlsConfig = todo!();
         let mut client: Client = todo!();
         use kmipkit::transport::Encoding;
@@ -548,7 +548,7 @@ mod docs_rust_connecting_7 {
 mod docs_rust_connecting_8 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let tls: TlsConfig = todo!();
         let mut client: Client = todo!();
         let key: kmipkit::protocol::Identifier = todo!();
@@ -577,7 +577,7 @@ mod docs_rust_connecting_8 {
 mod docs_rust_connecting_9 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let tls: TlsConfig = todo!();
         let mut client: Client = todo!();
         use kmipkit::protocol::credential::Credential;
@@ -598,7 +598,7 @@ mod docs_rust_connecting_9 {
 mod docs_rust_connecting_10 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         use kmipkit::Version;
 
         // One of these two only, the newest the server has.
@@ -614,7 +614,7 @@ mod docs_rust_connecting_10 {
 mod docs_rust_connecting_11 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         use kmipkit::spec::QueryFunction;
 
@@ -633,7 +633,7 @@ mod docs_rust_connecting_11 {
 mod docs_rust_connecting_12 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let tls: TlsConfig = todo!();
         let mut client: Client = todo!();
         use std::time::Duration;
@@ -652,7 +652,7 @@ mod docs_rust_connecting_12 {
 mod docs_rust_connecting_13 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         use std::time::Duration;
         use kmipkit::client::Retry;
@@ -670,7 +670,7 @@ mod docs_rust_connecting_13 {
 mod docs_rust_connecting_14 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         use kmipkit::spec::Operation;
 
         let retry = Retry::times(3).also([Operation::Encrypt, Operation::Decrypt]);
@@ -683,7 +683,7 @@ mod docs_rust_connecting_14 {
 mod docs_rust_connecting_15 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         let error: kmipkit::Error = todo!();
         match client.create_aes_key(256).name("backups").send() {
@@ -703,7 +703,7 @@ mod docs_rust_connecting_15 {
 mod docs_rust_connecting_16 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let tls: TlsConfig = todo!();
         let mut client: Client = todo!();
         use kmipkit::Version;
@@ -720,7 +720,7 @@ mod docs_rust_connecting_16 {
 mod docs_rust_cryptography_1 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         let key: kmipkit::protocol::Identifier = todo!();
         let data: Vec<u8> = todo!();
@@ -767,7 +767,7 @@ mod docs_rust_cryptography_1 {
 mod docs_rust_cryptography_2 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         let public_key: kmipkit::protocol::Identifier = todo!();
         let private_key: kmipkit::protocol::Identifier = todo!();
@@ -801,7 +801,7 @@ mod docs_rust_cryptography_2 {
 mod docs_rust_cryptography_3 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         let key: kmipkit::protocol::Identifier = todo!();
         let data: Vec<u8> = todo!();
@@ -832,7 +832,7 @@ mod docs_rust_cryptography_3 {
 mod docs_rust_cryptography_4 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         let key: kmipkit::protocol::Identifier = todo!();
         let correlation_value: Vec<u8> = todo!();
@@ -856,7 +856,7 @@ mod docs_rust_cryptography_4 {
 mod docs_rust_diagnostics_1 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         let key: kmipkit::protocol::Identifier = todo!();
         let error: kmipkit::Error = todo!();
@@ -878,7 +878,7 @@ mod docs_rust_diagnostics_1 {
 mod docs_rust_diagnostics_2 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         let id: kmipkit::protocol::Identifier = todo!();
         let error: kmipkit::Error = todo!();
@@ -897,7 +897,7 @@ mod docs_rust_diagnostics_2 {
 mod docs_rust_diagnostics_3 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         let call = client.create_aes_key(256).name("backups");
         call.validate()?;                 // can it be sent on this connection?
@@ -912,7 +912,7 @@ mod docs_rust_diagnostics_3 {
 mod docs_rust_diagnostics_4 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         let client = Client::builder("kms.example.com")
             .trace(|event| eprintln!("{event}"))
@@ -926,7 +926,7 @@ mod docs_rust_diagnostics_4 {
 mod docs_rust_diagnostics_5 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let tls: TlsConfig = todo!();
         let mut client: Client = todo!();
         let id: kmipkit::protocol::Identifier = todo!();
@@ -953,7 +953,7 @@ mod docs_rust_diagnostics_5 {
 mod docs_rust_errors_1 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         let id: kmipkit::protocol::Identifier = todo!();
         let error: kmipkit::Error = todo!();
@@ -979,7 +979,7 @@ mod docs_rust_errors_1 {
 mod docs_rust_errors_2 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         let key: kmipkit::protocol::Identifier = todo!();
         let error: kmipkit::Error = todo!();
@@ -1003,7 +1003,7 @@ mod docs_rust_errors_2 {
 mod docs_rust_errors_3 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         let id: kmipkit::protocol::Identifier = todo!();
         let object: kmipkit::protocol::objects::ManagedObject = todo!();
@@ -1033,7 +1033,7 @@ mod docs_rust_errors_3 {
 mod docs_rust_errors_4 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         let id: kmipkit::protocol::Identifier = todo!();
         let error: kmipkit::Error = todo!();
@@ -1056,7 +1056,7 @@ mod docs_rust_errors_4 {
 mod docs_rust_keys_1 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         let key: kmipkit::protocol::Identifier = todo!();
         let reason: kmipkit::protocol::attributes::RevocationReason = todo!();
@@ -1094,7 +1094,7 @@ mod docs_rust_keys_1 {
 mod docs_rust_keys_2 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         let id: kmipkit::protocol::Identifier = todo!();
         let key: kmipkit::protocol::Identifier = todo!();
@@ -1114,7 +1114,7 @@ mod docs_rust_keys_2 {
 mod docs_rust_keys_3 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         let key: kmipkit::protocol::Identifier = todo!();
         let public_key: kmipkit::protocol::Identifier = todo!();
@@ -1167,7 +1167,7 @@ mod docs_rust_keys_3 {
 mod docs_rust_keys_4 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         use kmipkit::client::WithAttributes;      // the methods named after attributes
         use kmipkit::protocol::attributes::Attribute;
@@ -1187,7 +1187,7 @@ mod docs_rust_keys_4 {
 mod docs_rust_keys_5 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         let key: kmipkit::protocol::Identifier = todo!();
         let tag: Vec<u8> = todo!();
@@ -1221,7 +1221,7 @@ mod docs_rust_keys_5 {
 mod docs_rust_keys_6 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         let key: kmipkit::protocol::Identifier = todo!();
         let object: kmipkit::protocol::objects::ManagedObject = todo!();
@@ -1244,7 +1244,7 @@ mod docs_rust_keys_6 {
 mod docs_rust_keys_7 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         let id: kmipkit::protocol::Identifier = todo!();
         use kmipkit::client::WithAttributes;
@@ -1274,7 +1274,7 @@ mod docs_rust_keys_7 {
 mod docs_rust_keys_8 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         let key: kmipkit::protocol::Identifier = todo!();
         let object: kmipkit::protocol::objects::ManagedObject = todo!();
@@ -1292,7 +1292,7 @@ mod docs_rust_keys_8 {
 mod docs_rust_keys_9 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         let key: kmipkit::protocol::Identifier = todo!();
         let wrapping_key: kmipkit::protocol::Identifier = todo!();
@@ -1332,7 +1332,7 @@ mod docs_rust_keys_9 {
 mod docs_rust_keys_10 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         let id: kmipkit::protocol::Identifier = todo!();
         let key: kmipkit::protocol::Identifier = todo!();
@@ -1357,7 +1357,7 @@ mod docs_rust_keys_10 {
 mod docs_rust_keys_11 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         let id: kmipkit::protocol::Identifier = todo!();
         use kmipkit::protocol::objects::{KeyBlock, ManagedObject, SecretData};
@@ -1378,7 +1378,7 @@ mod docs_rust_keys_11 {
 mod docs_rust_keys_12 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let tls: TlsConfig = todo!();
         let mut client: Client = todo!();
         let key: kmipkit::protocol::Identifier = todo!();
@@ -1398,7 +1398,7 @@ mod docs_rust_keys_12 {
 mod docs_rust_keys_13 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         let key: kmipkit::protocol::Identifier = todo!();
         let public_key: kmipkit::protocol::Identifier = todo!();
@@ -1431,7 +1431,7 @@ mod docs_rust_keys_13 {
 mod docs_rust_operations_1 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         let id: kmipkit::protocol::Identifier = todo!();
         let key: kmipkit::protocol::Identifier = todo!();
@@ -1490,7 +1490,7 @@ mod docs_rust_operations_1 {
 mod docs_rust_operations_2 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         let id: kmipkit::protocol::Identifier = todo!();
         use kmipkit::protocol::attributes::Attribute;
@@ -1512,7 +1512,7 @@ mod docs_rust_operations_2 {
 mod docs_rust_operations_3 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         let key: kmipkit::protocol::Identifier = todo!();
         let public_key: kmipkit::protocol::Identifier = todo!();
@@ -1541,7 +1541,7 @@ mod docs_rust_operations_3 {
 mod docs_rust_operations_4 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         let correlation_value: Vec<u8> = todo!();
         let rights: kmipkit::protocol::operations::Rights = todo!();
@@ -1574,7 +1574,7 @@ mod docs_rust_operations_4 {
 mod docs_rust_requests_1 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         let key: kmipkit::protocol::Identifier = todo!();
         use kmipkit::protocol::Identifier;
@@ -1606,7 +1606,7 @@ mod docs_rust_requests_1 {
 mod docs_rust_requests_2 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let tag: Vec<u8> = todo!();
         let item: Ttlv = todo!();
         use kmipkit::spec::Tag;
@@ -1631,7 +1631,7 @@ mod docs_rust_requests_2 {
 mod docs_rust_requests_3 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         let key: kmipkit::protocol::Identifier = todo!();
         use kmipkit::client::CallOptions;
@@ -1649,7 +1649,7 @@ mod docs_rust_requests_3 {
 mod docs_rust_requests_4 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         let key: kmipkit::protocol::Identifier = todo!();
         let tag: Vec<u8> = todo!();
@@ -1669,7 +1669,7 @@ mod docs_rust_requests_4 {
 mod docs_rust_safety_1 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         let listener: kmipkit::transport::listener::Listener = todo!();
         fn is_send<T: Send>() {}
@@ -1699,7 +1699,7 @@ mod docs_rust_safety_1 {
 mod docs_rust_server_requests_1 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         let object: kmipkit::protocol::objects::ManagedObject = todo!();
         use kmipkit::protocol::operations::{NotifyRequest, PutRequest};
@@ -1732,7 +1732,7 @@ mod docs_rust_server_requests_1 {
 mod docs_rust_server_requests_2 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         let key: kmipkit::protocol::Identifier = todo!();
         let certificate: kmipkit::protocol::Identifier = todo!();
@@ -1770,7 +1770,7 @@ mod docs_rust_server_requests_2 {
 mod docs_rust_server_requests_3 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let error: kmipkit::Error = todo!();
         let mut handler = AnyHandler;
         let new_handler = || AnyHandler;
@@ -1800,7 +1800,7 @@ mod docs_rust_server_requests_3 {
 mod docs_rust_server_requests_4 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         let key: kmipkit::protocol::Identifier = todo!();
         let error: kmipkit::Error = todo!();
@@ -1843,7 +1843,7 @@ mod docs_rust_server_requests_4 {
 mod docs_rust_server_requests_5 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         let mut handler = AnyHandler;
         use kmipkit::s2c::End;
@@ -1862,7 +1862,7 @@ mod docs_rust_server_requests_5 {
 mod docs_rust_settings_1 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let tls: TlsConfig = todo!();
         let mut client: Client = todo!();
         let pool: kmipkit::client::Pool = todo!();
@@ -1893,7 +1893,7 @@ mod docs_rust_settings_1 {
 mod docs_rust_settings_2 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let tls: TlsConfig = todo!();
         let mut client: Client = todo!();
         use kmipkit::ttlv::Limits;
@@ -1910,7 +1910,7 @@ mod docs_rust_settings_2 {
 mod docs_rust_settings_3 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         let id: kmipkit::protocol::Identifier = todo!();
         use kmipkit::client::{CallOptions, MaskNames, Settings};
@@ -1936,7 +1936,7 @@ mod docs_rust_settings_3 {
 mod docs_rust_shortcuts_1 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         use kmipkit::spec::CryptographicUsageMask;
 
@@ -1954,7 +1954,7 @@ mod docs_rust_shortcuts_1 {
 mod docs_rust_stability_1 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let error: kmipkit::Error = todo!();
         use kmipkit::ErrorKind;
 
@@ -1972,7 +1972,7 @@ mod docs_rust_stability_1 {
 mod docs_rust_troubleshooting_1 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         let id: kmipkit::protocol::Identifier = todo!();
         let error: kmipkit::Error = todo!();
@@ -1991,7 +1991,7 @@ mod docs_rust_troubleshooting_1 {
 mod docs_rust_troubleshooting_2 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let tls: TlsConfig = todo!();
         let tls = TlsConfig::new().ca_file("ca.pem");
         Ok(())
@@ -2003,7 +2003,7 @@ mod docs_rust_troubleshooting_2 {
 mod docs_rust_troubleshooting_3 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let tls: TlsConfig = todo!();
         let mut client: Client = todo!();
         let tls = TlsConfig::new().ca_file("ca.pem").server_name("kms.example.com");
@@ -2017,7 +2017,7 @@ mod docs_rust_troubleshooting_3 {
 mod docs_rust_troubleshooting_4 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let tls: TlsConfig = todo!();
         let mut client: Client = todo!();
         let key: kmipkit::protocol::Identifier = todo!();
@@ -2033,7 +2033,7 @@ mod docs_rust_troubleshooting_4 {
 mod docs_rust_troubleshooting_5 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let tls: TlsConfig = todo!();
         let mut client: Client = todo!();
         use kmipkit::transport::Encoding;
@@ -2053,7 +2053,7 @@ mod docs_rust_troubleshooting_5 {
 mod docs_rust_troubleshooting_6 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let tls: TlsConfig = todo!();
         let mut client: Client = todo!();
         use kmipkit::Version;
@@ -2071,7 +2071,7 @@ mod docs_rust_troubleshooting_6 {
 mod docs_rust_troubleshooting_7 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         let key: kmipkit::protocol::Identifier = todo!();
         let reason: kmipkit::protocol::attributes::RevocationReason = todo!();
@@ -2091,7 +2091,7 @@ mod docs_rust_troubleshooting_7 {
 mod docs_rust_troubleshooting_8 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         let id: kmipkit::protocol::Identifier = todo!();
         use kmipkit::client::CallOptions;
@@ -2108,7 +2108,7 @@ mod docs_rust_troubleshooting_8 {
 mod docs_rust_vendors_1 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         let public_key: kmipkit::protocol::Identifier = todo!();
         let tag: Vec<u8> = todo!();
@@ -2138,7 +2138,7 @@ mod docs_rust_vendors_1 {
 mod docs_rust_vendors_2 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         let key: kmipkit::protocol::Identifier = todo!();
         use kmipkit::protocol::attributes::{Attribute, VendorAttribute};
@@ -2167,7 +2167,7 @@ mod docs_rust_vendors_2 {
 mod docs_rust_vendors_3 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         let public_key: kmipkit::protocol::Identifier = todo!();
         let item: Ttlv = todo!();
@@ -2192,7 +2192,7 @@ mod docs_rust_vendors_3 {
 mod docs_rust_vendors_4 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         let id: kmipkit::protocol::Identifier = todo!();
         let tag: Vec<u8> = todo!();
@@ -2213,7 +2213,7 @@ mod docs_rust_vendors_4 {
 mod docs_rust_vendors_5 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         let host: &str = todo!();
         let client = Client::builder(host)
@@ -2228,7 +2228,7 @@ mod docs_rust_vendors_5 {
 mod docs_rust_vendors_6 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         let host: &str = todo!();
         use kmipkit::vendors::{Life, ProductVersion, Since, TagEntry, Vendor};
@@ -2252,7 +2252,7 @@ mod docs_rust_vendors_6 {
 mod docs_rust_1 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let tls: TlsConfig = todo!();
         let mut client: Client = todo!();
         let key: kmipkit::protocol::Identifier = todo!();
@@ -2277,7 +2277,7 @@ mod docs_rust_1 {
 mod docs_rust_2 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         let key: kmipkit::protocol::Identifier = todo!();
         use kmipkit::client::WithAttributes;
@@ -2297,7 +2297,7 @@ mod docs_rust_2 {
 mod docs_secrets_1 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         let id: kmipkit::protocol::Identifier = todo!();
         let key: kmipkit::protocol::Identifier = todo!();
@@ -2319,7 +2319,7 @@ mod docs_secrets_1 {
 mod docs_versioning_1 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         let tls: TlsConfig = todo!();
         let mut client: Client = todo!();
         use kmipkit::Version;
@@ -2339,7 +2339,7 @@ mod docs_versioning_1 {
 mod docs_versioning_2 {
     use super::given::*;
 
-    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
         use kmipkit::spec::{Enumeration, Operation, Tag};
         use kmipkit::{Version, VersionSet};
 

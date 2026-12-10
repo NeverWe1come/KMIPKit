@@ -1716,7 +1716,9 @@ def create_key_pair_rsa(s: Session, argument: Any) -> bool:
 
 
 def derive_key_pbkdf2(s: Session, argument: Any) -> bool:
-    password = b"correct horse battery staple"
+    # Not a credential: the input of the PBKDF2 check, known on both sides
+    # so that the key the server derives can be compared. SonarCloud S2068.
+    password = b"correct horse battery staple"  # NOSONAR
     base = register_password(s, password)
     if base is None:
         return False

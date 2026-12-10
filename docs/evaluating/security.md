@@ -203,8 +203,41 @@ The rules the workflows themselves keep
   ([branching](../branching.md#what-checks-the-names));
 - cargo runs with `--locked`.
 
-What is not checked: CodeQL analyses Rust and the workflows, not the Java,
-Python, Go or C in the repository. The maintainer commits to `main`
+### SonarCloud
+
+[SonarCloud](https://sonarcloud.io/project/overview?id=NeverWe1come_KMIPKit-Final2)
+also analyses the repository, outside the workflows: its automatic
+analysis reads `main` and every pull request, with no workflow and no
+token in the repository. It covers the Rust, Python and Go code and the
+workflows, not the Java or the C. Its quality gate is on the code that is
+new since the previous version.
+
+A finding is fixed, unless it is not a fault. Then it is kept from being
+reported, and the reason is written down:
+
+- When the finding is on a line that can hold a comment, that line ends
+  in `NOSONAR`, with the rule and the reason in a comment above it. This
+  covers the weak algorithms and the test passphrase that the Python
+  battery uses on purpose, to check a server's 3DES, SHA-1 and PBKDF2
+  (`verifications/python/src/kmipkit_verify/`), and the installs of the
+  repository's own Python packages from the checkout in `python.yml`.
+- Otherwise the rule is ignored for that one file in the project's
+  settings on SonarCloud (Analysis Scope, "Ignore Issues on Multiple
+  Criteria"), and every such entry is listed below. Automatic analysis does
+  not read issue exclusions from the repository (`.sonarcloud.properties`
+  holds only the scope of the analysis). The scanner that would read them
+  runs in a workflow with a token, and no workflow that checks a change
+  has one.
+
+| Rule | Where | Why it is not a fault |
+|---|---|---|
+| `githubactions:S7631`, untrusted code from a fork | `.github/workflows/release.yml`, its checkouts | The workflow runs on `workflow_run` only after a push to `main`, `release/` or `hotfix/` of this repository: the `if` of `plan` checks it, and every other job needs `plan`. A pull request, from a fork or not, starts nothing. The comment at the trigger says so; it cannot go on the checkout lines, whose comment Dependabot rewrites. |
+| `text:S8565`, no lock file | `bindings/python/pyproject.toml` | The package has no dependency (`dependencies = []`). What builds and tests it is locked, with SHA-256, in `requirements-build.txt` and `requirements-dev.txt`, which the rule does not count. |
+| `text:S8566`, no `go.sum` | `verifications/go/go.mod` | Its one requirement is the binding, replaced by a directory of this repository. Go keeps no checksum for a directory, so `go.sum` would be empty. |
+
+What is not checked: CodeQL analyses Rust and the workflows, and
+SonarCloud analyses Rust, Python, Go and the workflows. Neither analyses
+the Java or the C in the repository. The maintainer commits to `main`
 directly (contributions come as pull requests), so for his changes the
 checks run after a commit lands, not before, and no second person reviews
 them ([governance](governance.md#how-changes-are-made)). The `release/`

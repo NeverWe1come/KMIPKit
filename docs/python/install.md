@@ -274,11 +274,22 @@ every change and every week:
 | `test` | Linux, macOS, Windows | 3.10 and 3.15 | The library built with cargo (on Windows, against the runner's OpenSSL, with its DLLs copied next to it); the package installed editable with `uv`; `pytest`: every test of the package, against the test servers. |
 | `verifier` | Linux | 3.10 | The battery of [`verifications/python`](../../verifications/python/README.md) installed, its command line read, and its failure without a server checked. |
 
-pytest, ruff and mypy, and what they need, are the versions of
-`requirements-dev.txt` (one in `bindings/python`, one in
-`verifications/python`), installed with `uv pip install --require-hashes
--r requirements-dev.txt`: each file checked against its SHA-256. The
-command that made it is at its top; Dependabot proposes its updates.
+Every package CI takes from PyPI is a wheel (`--only-binary :all:`, so
+that no setup script runs) at the version of a requirements file, checked
+against its SHA-256 there:
+
+- pytest, ruff and mypy, and what they need: `requirements-dev.txt` (one
+  in `bindings/python`, one in `verifications/python`), installed with
+  `uv pip install --require-hashes --only-binary :all: -r requirements-dev.txt`;
+- the battery's `cryptography`, and what it needs:
+  `verifications/python/requirements.txt`, installed the same way;
+- the build backend, hatchling, and what it needs:
+  `bindings/python/requirements-build.txt`, given to the editable install
+  of the package with `--build-constraints`, which installs nothing else
+  (`--no-deps`).
+
+The command that made each file is at its top; Dependabot proposes their
+updates.
 
 For a release, the release workflow also reads each Linux wheel with
 `auditwheel` and stops unless the wheel is consistent with its
