@@ -27,11 +27,11 @@ static byte[] encryptWithNewKey(ClientOptions options, byte[] data) {
 | **On the wire** | TTLV, JSON or XML; straight over TLS (port 5696) or as HTTPS requests. TLS 1.2 and 1.3, by OpenSSL inside the native library, not by the JDK. |
 | **Shape** | A blocking `Client`, closed with try-with-resources. A `Pool` for threads. An `AsyncPool` whose methods return `CompletableFuture`s. |
 | **How it is made** | The Rust library of this project behind its [C ABI](c-abi.md), called through the Foreign Function & Memory API (`java.lang.foreign`). No JNI, and no C code of the binding's own. |
-| **Needs** | Java 22 or later. The native library `kmipkit_c`, built from this repository (Rust 1.94, OpenSSL 3 with its headers, a C compiler: [platforms.md](platforms.md)). The JVM started with `--enable-native-access` ([why](java/install.md#native-access)). |
+| **Needs** | Java 22 or later. The native library `kmipkit_c`: the archive of a C release for the platform, or built from this repository (Rust 1.94, OpenSSL 3 with its headers, a C compiler: [platforms.md](platforms.md)). The JVM started with `--enable-native-access` ([why](java/install.md#native-access)). |
 | **Systems** | 64-bit only. The tests run on Linux x86-64, macOS arm64 and Windows x86-64, with Java 22 and Java 25, on every change ([where it is tested](java/install.md#where-it-is-tested)). |
 | **Brings in** | No Java dependency: the jar uses the module `java.base` and nothing else. One native library, which, built from source, links to the system's OpenSSL; the C release's archives for macOS and Windows have OpenSSL built in ([which OpenSSL](releases.md#openssl-in-the-prebuilt-libraries)). |
 | **Is not** | Pure Java. A JCA provider or a `KeyStore`: it computes nothing itself, the server does. A KMIP server. |
-| **State** | Version 0.1.0. No release has been made yet and nothing is on Maven Central: it is built from a clone. Releases are tagged `java-vX.Y.Z` and published to Maven Central as `io.github.kmipkit:kmipkit`, with a [changelog](../bindings/java/CHANGELOG.md); the jar needs a `kmipkit_c` of the same ABI ([releases](releases.md)). Tested against one real server so far ([what was tested](interop.md)). See [stability](java/stability.md). |
+| **State** | Version 0.1.0, the first release: on Maven Central as `io.github.kmipkit:kmipkit:0.1.0`, tagged `java-v0.1.0`, with a [changelog](../bindings/java/CHANGELOG.md). The jar needs a `kmipkit_c` of the same ABI, released apart as `c-v0.1.0` ([releases](releases.md)). Alpha: while it is 0.x, a MINOR release may change the interface. Tested against one real server so far ([what was tested](interop.md)). See [stability](java/stability.md). |
 | **License** | Apache-2.0. |
 
 Using it from another language: [Rust](rust.md), [C](c-abi.md),
@@ -39,9 +39,40 @@ Using it from another language: [Rust](rust.md), [C](c-abi.md),
 
 ## Installation
 
-Nothing is published yet, so the jar and the native library are built from
-a clone of the repository. With Rust, a JDK (22 or later) and Maven (3.9 or
-later) installed:
+The jar from Maven Central, the native library from the archive of the C
+release for your platform. Maven:
+
+```xml
+<dependency>
+  <groupId>io.github.kmipkit</groupId>
+  <artifactId>kmipkit</artifactId>
+  <version>0.1.0</version>
+</dependency>
+```
+
+Gradle: `implementation("io.github.kmipkit:kmipkit:0.1.0")`, with
+`repositories { mavenCentral() }`
+([both, with the JVM flags](java/install.md#in-a-maven-or-gradle-project)).
+
+The jar has no native code. The library is one file of the archive
+`kmipkit_c-0.1.0-<platform>.tar.gz` (`.zip` on Windows) of the GitHub
+release [`c-v0.1.0`](https://github.com/NeverWe1come/KMIPKit/releases/tag/c-v0.1.0),
+for `linux-x86_64`, `linux-aarch64`, `macos-arm64`, `macos-x86_64` or
+`windows-x86_64`; the JVM is given that file and allowed native access:
+
+```bash
+curl -LO https://github.com/NeverWe1come/KMIPKit/releases/download/c-v0.1.0/kmipkit_c-0.1.0-linux-x86_64.tar.gz
+tar -xzf kmipkit_c-0.1.0-linux-x86_64.tar.gz
+java --enable-native-access=ALL-UNNAMED \
+     -Dkmipkit.library.path=$PWD/kmipkit_c-0.1.0-linux-x86_64/lib/libkmipkit_c.so \
+     -cp kmipkit-0.1.0.jar:app.jar app.Main
+```
+
+The Linux library links to the system's OpenSSL 3; the macOS and Windows
+ones carry OpenSSL inside.
+
+**From source**, for another platform or a commit that is not released:
+with Rust, a JDK (22 or later) and Maven (3.9 or later) installed,
 
 ```bash
 git clone https://github.com/NeverWe1come/KMIPKit
@@ -50,18 +81,14 @@ cargo build -p kmipkit-ffi --release                     # target/release/libkmi
 mvn -q -f bindings/java/pom.xml install -DskipTests      # bindings/java/target/kmipkit-0.1.0.jar, and into ~/.m2
 ```
 
-A Maven or Gradle project then depends on what `mvn install` put in the
-local Maven repository
-([how](java/install.md#in-a-maven-or-gradle-project)).
 If the build does not find OpenSSL, see
 [troubleshooting](rust/troubleshooting.md#the-build-does-not-find-openssl).
 
-[Installing and running](java/install.md) has the rest: the release build
-and the debug one,
-[the files of a release](java/install.md#from-a-releases-files) (the
-jar, and the native library from the archive of the C release), Maven and
-Gradle, where the native library is looked for, the native-access
-flag, the module path, the systems tested.
+[Installing and running](java/install.md) has the rest: Maven and
+Gradle, [the files of a release](java/install.md#from-a-releases-files)
+and how to check them, the release build and the debug one, where the
+native library is looked for, the native-access flag, the module path,
+the systems tested.
 
 ## The first request
 
@@ -390,15 +417,15 @@ The Javadoc is the reference to search: every operation is a method of
 `Client` (the interface `Operations`), every shortcut too (the interface
 `Shortcuts`, the classes it returns), every request and response a class of
 `io.github.kmipkit`, every tag, enumeration and mask of the specification a
-constant of `io.github.kmipkit.spec`. It is not hosted anywhere yet; build it
-from the clone and open `bindings/java/target/reports/apidocs/index.html`:
+constant of `io.github.kmipkit.spec`. It is published with the jar, as
+`kmipkit-0.1.0-javadoc.jar` on Maven Central (and in the GitHub release
+`java-v0.1.0`), which an IDE attaches by itself, as it does the sources
+jar. The project hosts no Javadoc web site. To read it in a browser, build
+it from a clone and open `bindings/java/target/reports/apidocs/index.html`:
 
 ```bash
 mvn -q -f bindings/java/pom.xml javadoc:javadoc
 ```
-
-`mvn install` also leaves it as a jar, `kmipkit-0.1.0-javadoc.jar`, next to
-the library and its sources jar, which an IDE attaches by itself.
 
 ## Switching to another library
 

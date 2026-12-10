@@ -6,9 +6,10 @@
 //
 // # Building
 //
-// The package needs cgo and the native library kmipkit_c, built from the
-// repository: it finds it with pkg-config (kmipkit.pc), or, with the build
-// tag kmipkit_manual, through CGO_CFLAGS and CGO_LDFLAGS. With cgo off
+// The package needs cgo and the native library kmipkit_c, of the ABI it is
+// built for ([ABI]): the archive of a release of the C library, or a build
+// from the repository. It finds it with pkg-config (kmipkit.pc), or, with
+// the build tag kmipkit_manual, through CGO_CFLAGS and CGO_LDFLAGS. With cgo off
 // the build stops with "kmipkit needs cgo: set CGO_ENABLED=1 and install a
 // C compiler". The tag kmipkit_no_async leaves
 // out [AsyncPool], for a library built without it. docs/go/install.md has

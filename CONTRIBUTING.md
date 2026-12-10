@@ -192,7 +192,12 @@ GitHub release, then publishes to the registries
    `bindings/python/pyproject.toml` with `__version__` in
    `src/kmipkit/__init__.py`, or `bindings/go/version.go`.
 2. In its `CHANGELOG.md`, move the lines under *Unreleased* to
-   `## [X.Y.Z] - YYYY-MM-DD`, and leave an empty *Unreleased*.
+   `## [X.Y.Z] - YYYY-MM-DD`, and leave an empty *Unreleased*. For the
+   crate and the Python package, the links of the page the registry shows
+   name the release's tag: change `rust-vX.Y.Z` in
+   `crates/kmipkit/README.md`, or `python-vX.Y.Z` in
+   `bindings/python/README.md` and in the `[project.urls]` of
+   `pyproject.toml`, to the new version.
 3. For the C library, if its binary interface broke since its last
    release, give `KMIP_ABI_VERSION` (in `crates/kmipkit-ffi/src/item.rs`)
    the next number and run `cargo xtask ffi`, `java`, `python` and `go`.
@@ -211,9 +216,12 @@ When CI, Java, Python, Go and Dependencies pass on that commit,
 Then it publishes the crate to crates.io, the Python package to PyPI and
 the jar to Maven Central, each after the maintainer approves its job
 ([registries](docs/releases.md#registries)); the Go module needs only its
-tag. The first release of a package is started by hand:
-`gh workflow run release.yml --ref main -f package=<package> -f publish=true`,
-after a dry run with `publish=false`, which publishes nothing.
+tag. A dry run by hand,
+`gh workflow run release.yml -f package=all -f publish=false`, builds the
+files of a release and publishes nothing. The first release of a package,
+0.1.0 for each of the five, was started by hand
+(`gh workflow run release.yml --ref <branch> -f package=<package> -f publish=true`);
+a package released before is released by the workflow itself.
 
 ## Documentation
 

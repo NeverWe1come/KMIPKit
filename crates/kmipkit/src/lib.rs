@@ -35,15 +35,15 @@
 //! | On the wire | TTLV, JSON or XML, straight over TLS (port 5696) or as HTTPS requests. TLS is OpenSSL's. |
 //! | Clients | Blocking ([`Client`]) and, with the feature `tokio`, asynchronous (`kmipkit::aio`). |
 //! | It is not | A KMIP server or a proxy, nor a cryptography library: the server makes and uses the keys. |
-//! | State | Version 0.1.0, not released yet; while it is 0.x, a MINOR release may change the interface. |
+//! | State | Version 0.1.0, the first release; while it is 0.x, a MINOR release may change the interface. |
 //!
-//! The crate is not on crates.io yet. Depend on it from the repository, or
-//! on a clone by path
+//! `cargo add kmipkit` (with `--features tokio` for the asynchronous
+//! client) adds it from crates.io
 //! ([installation](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/rust/install.md)):
 //!
 //! ```toml
 //! [dependencies]
-//! kmipkit = { git = "https://github.com/NeverWe1come/KMIPKit" }
+//! kmipkit = "0.1"
 //! ```
 //!
 //! # How every call is shaped

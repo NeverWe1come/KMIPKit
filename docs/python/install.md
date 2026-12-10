@@ -2,18 +2,17 @@
 
 The package `kmipkit` is pure Python; what it calls is a native library,
 `kmipkit_c`, which is the Rust library of this project behind its C ABI.
-Today both come from a clone of the repository: no release has been made
-yet and nothing is on PyPI. The release workflow builds a wheel per
-platform with the library inside ([wheels](#wheels)) and publishes the
-wheels and the sdist to PyPI ([releases](../releases.md#pypi)): once the
-package is released, `pip install kmipkit` is all a program needs on those
-platforms.
+Both are on PyPI: `pip install kmipkit` takes the wheel of the platform,
+which carries the library ([from PyPI](#from-pypi)). Elsewhere pip takes
+the sdist, which has no library, and the library is installed apart. A
+clone of the repository is the way to a commit that is not released.
 
 | To | Read |
 |---|---|
 | Know what is needed | [Requirements](#requirements) |
+| Install the package from PyPI | [From PyPI](#from-pypi) |
 | Build the native library | [Building the library](#building-the-library) |
-| Put the package in a project | [Installing the package](#installing-the-package) |
+| Put the package in a project from a clone or from Git | [Installing the package](#installing-the-package) |
 | Know where the library is looked for, and point at it | [How the library is found](#how-the-library-is-found) |
 | Know which library a package can use | [The package and the library](#the-package-and-the-library) |
 | Ship the library inside the package | [Wheels](#wheels) |
@@ -25,10 +24,11 @@ platforms.
 | | Needed | For |
 |---|---|---|
 | Python | 3.10 or later | The package. It has no dependency outside the standard library. |
-| Rust | 1.94 or later | Building the native library, once. Not at run time. |
+| Rust | 1.94 or later | Building the native library, once, when it does not come in a wheel. Not at run time. |
 | OpenSSL | 3.0 or later, with its headers (and `pkg-config` on Linux and macOS) | Building the library, which links to the system's OpenSSL; at run time, its shared libraries (`libssl`, `libcrypto`). A wheel needs neither: its library has OpenSSL built in ([wheels](#installing-a-wheel-file-you-have)). |
 | A C compiler | `cc`, `clang` or MSVC | The build of the `openssl-sys` crate. |
 
+With a wheel from PyPI, only the first line applies.
 On Debian and Ubuntu that is
 `sudo apt install build-essential pkg-config libssl-dev python3-venv` and
 Rust from <https://rustup.rs>. On macOS, OpenSSL is Homebrew's. What each
@@ -36,9 +36,47 @@ system needs in detail is in [platforms.md](../platforms.md); if the build
 does not find OpenSSL, see
 [the Rust troubleshooting](../rust/troubleshooting.md#the-build-does-not-find-openssl).
 
+## From PyPI
+
+Into the virtual environment of a project:
+
+```bash
+python -m pip install kmipkit          # or: uv pip install kmipkit, uv add kmipkit
+```
+
+The release workflow publishes the package to PyPI with each release
+`python-vX.Y.Z`, the first being 0.1.0 ([releases](../releases.md#pypi)):
+the sdist and five wheels. pip takes the wheel of the machine when there is
+one:
+
+| System | Wheel tag |
+|---|---|
+| Linux x86-64, glibc 2.34 or newer | `manylinux_2_34_x86_64` |
+| Linux arm64, glibc 2.34 or newer | `manylinux_2_34_aarch64` |
+| macOS 11 or newer, Apple silicon | `macosx_11_0_arm64` |
+| macOS 11 or newer, Intel | `macosx_11_0_x86_64` |
+| Windows 10 or newer, x86-64 | `win_amd64` |
+
+Each wheel is `py3-none-<tag>`: one for every Python from 3.10 on. It
+carries `kmipkit_c` in `kmipkit/_lib/`, with OpenSSL built in: nothing else
+is installed, no cargo, no OpenSSL, no `KMIPKIT_LIBRARY`
+([wheels](#wheels)). The library inside is `kmipkit_c` built from the
+same commit as the package; the notes of the GitHub release
+`python-vX.Y.Z` give its version and ABI.
+
+Anywhere else (Linux with musl, a glibc older than 2.34, another
+processor), pip takes the sdist, `kmipkit-X.Y.Z.tar.gz`. It installs the
+package and no library: `import kmipkit` works, and the first `Client` or
+`load_library()` raises `OSError` until a `kmipkit_c` of the package's ABI
+is [found](#how-the-library-is-found). The archives of a C release are
+built for the same systems as the wheels, so there the library is built
+from source ([below](#building-the-library)), from the release's tag
+(`c-v0.1.0` for the package 0.1.0), and `KMIPKIT_LIBRARY` names the file
+([the package and the library](#the-package-and-the-library)).
+
 ## Building the library
 
-In the clone:
+In a clone of the repository:
 
 ```bash
 cargo build -p kmipkit-ffi --release
@@ -72,7 +110,8 @@ library without its asynchronous pool. The package loads it as well; only
 
 ## Installing the package
 
-Into the virtual environment of a project, from the clone:
+For a commit that is not released, into the virtual environment of a
+project, from the clone:
 
 ```bash
 python -m pip install ./bindings/python          # or: uv pip install ./bindings/python
@@ -88,14 +127,16 @@ What else works, as tested on 2026-12-09:
 | `pip install "kmipkit @ git+https://github.com/NeverWe1come/KMIPKit#subdirectory=bindings/python"` | yes | Tried with pip 26.3 (Python 3.15, Git 2.53), in an empty virtual environment. pip clones with the system's `git`. It installs the package only: `import kmipkit` works, and the first `Client` or `load_library()` raises `OSError` (`the KMIPKit C library (kmipkit_c) cannot be loaded; ...`) until the native library is [built with cargo](#building-the-library) and [found](#how-the-library-is-found). |
 | The same with `uv pip install`, or `uv add` (a `git` source in `[tool.uv.sources]`) | yes | Tried with uv 0.13.13. The same: the package only. |
 | The same address with a commit, `...KMIPKit@<commit>#subdirectory=bindings/python` | yes | Installs that commit. Tried with uv 0.13.13. |
-| `pip install kmipkit` | not yet | Nothing is on PyPI until the first release of the package; the release workflow publishes it there as `kmipkit` ([releases](../releases.md#pypi)). On the five platforms of the [wheels](#wheels), pip then takes the wheel, with the library inside; elsewhere it takes the sdist, which needs the library [built with cargo](#building-the-library). |
+| The same address with a release's tag, `...KMIPKit@python-v0.1.0#subdirectory=bindings/python` | expected | Not tried: a tag is a Git reference as a commit is. PyPI is the simpler way to a release. |
 
-Until a first release, a version is a commit: note which one your clone
-is at (`git rev-parse HEAD`), or name it in the Git address (`@<commit>`;
-`uv add` records it in `uv.lock`), and move it on purpose
-([stability](stability.md)). A package installed from Git and a library
-built from a clone come from two places: build the library at the commit
-of the package ([the package and the library](#the-package-and-the-library)).
+Installed this way, a version is a commit: the package still says the
+version of the last release in its `pyproject.toml` until the next one is
+prepared. Note which commit (`git rev-parse HEAD` in the clone), or name it
+in the Git address (`@<commit>`; `uv add` records it in `uv.lock`), and
+move it on purpose ([stability](stability.md)). A package installed from
+Git and a library built from a clone come from two places: build the
+library at the commit of the package
+([the package and the library](#the-package-and-the-library)).
 
 ### The package and the library
 
@@ -114,8 +155,10 @@ The package is generated for one binary interface of the library, its ABI
 A package and a library work together when they have the same ABI and the
 library is the release the package was generated against, or a newer one
 ([releases](../releases.md#the-abi-of-the-c-library)). The versions of the
-two are their own and need not be equal. From a clone, building both from
-the same checkout is the simple way to have that. The check cannot see a
+two are their own and need not be equal. A wheel of a release carries such
+a library; for the sdist, `kmipkit_c` 0.1.0 (the C release `c-v0.1.0`, ABI
+1) fits the package 0.1.0. From a clone, building both from the same
+checkout is the simple way to have that. The check cannot see a
 library that claims the package's ABI and lays out a structure otherwise
 (one built apart from a modified source): build both from one clone.
 
@@ -181,11 +224,10 @@ Python release: the sdist (no library), and one wheel per platform, tagged
 `macosx_11_0_x86_64` and `win_amd64`. The library inside each has OpenSSL
 built in, as Python's packaging expects of a wheel
 ([OpenSSL in the prebuilt libraries](../releases.md#openssl-in-the-prebuilt-libraries)).
-No release has been made yet, and nothing is on PyPI. Once released, the
-sdist and the wheels are published to PyPI, where `pip install kmipkit`
-chooses the wheel of the platform; the same files are on the GitHub
-release, and a wheel can be installed from there with `pip install <url of
-the wheel>` ([releases](../releases.md#pypi)).
+The sdist and the wheels are published to PyPI, where `pip install kmipkit`
+chooses the wheel of the platform ([from PyPI](#from-pypi)); the same files
+are on the GitHub release `python-vX.Y.Z`, and a wheel can be installed from
+there with `pip install <url of the wheel>` ([releases](../releases.md#pypi)).
 
 A wheel built by hand from the clone works the same way: the library is
 copied to `src/kmipkit/_lib/` (listed in `.gitignore`), and `hatchling`

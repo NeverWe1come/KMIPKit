@@ -8,9 +8,12 @@ evidence.
 
 ## What every language needs
 
-No release has been made yet and nothing is published in a package
-registry, so the library is built from this repository, whatever the
-language ([releases](releases.md)):
+What builds the library from source. A program that takes a prebuilt
+library does not need it: the C archives of a release and the Python
+wheels carry `kmipkit_c` already built ([prebuilt libraries](#prebuilt-libraries-of-a-release)).
+The Rust crate from crates.io, a binding on a platform without a prebuilt
+library, and any commit that is not released are built from source
+([releases](releases.md)):
 
 | | Needed | Why |
 |---|---|---|
@@ -45,7 +48,11 @@ The release workflow builds the C library, and the Python wheels that
 carry it, for Linux x86-64 and arm64 (glibc 2.34 or newer, OpenSSL 3: RHEL
 9, Debian 12, Ubuntu 22.04 and newer), macOS arm64 and x86-64 (11 or
 newer) and Windows x86-64. [releases.md](releases.md#what-a-release-contains)
-has the table and which OpenSSL each uses. No release has been made yet.
+has the table and which OpenSSL each uses. The first release, 0.1.0,
+publishes them: the archives `kmipkit_c-0.1.0-<platform>.tar.gz` (`.zip`
+on Windows) on the GitHub release
+[`c-v0.1.0`](https://github.com/NeverWe1come/KMIPKit/releases/tag/c-v0.1.0),
+and the wheels on [PyPI](https://pypi.org/project/kmipkit/).
 
 ## Where it is tested
 
@@ -103,9 +110,11 @@ Listed here so that nobody has to find out the hard way:
 - **Real KMIP servers in CI.** The jobs run against the server of the
   tests. One real server has been tested, by hand:
   [Cosmian KMS 5.30.0](interop/README.md).
-- **Prebuilt packages.** None yet: the release workflow builds them and
-  publishes them to the registries, but no release has been made. No
-  crate on crates.io, no jar on Maven Central, no wheel on PyPI, no
-  tagged Go module
-  ([releases](releases.md),
+- **The published packages themselves.** The tests run on the source of
+  each commit. What a release publishes (the crate on crates.io, the jar on
+  Maven Central, the wheels on PyPI, the Go module's tag, the C archives)
+  is checked only as the item above says: the C archives and the Linux
+  x86-64 wheel load, and the crate and the jars that reach a registry are
+  the files of the release
+  ([releases](releases.md#registries),
   [governance](evaluating/governance.md#releases-and-versions)).

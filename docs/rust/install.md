@@ -1,18 +1,18 @@
 # Installation
 
 Part of the [Rust guide](../rust.md). How to add `kmipkit` to a project:
-from Git or a clone today, from crates.io once the crate is released, or
+from crates.io, from Git or a clone (for what is not released yet), or
 from the `.crate` file of a release; what the build needs; and the
 feature of the asynchronous client.
 
 | To | Read |
 |---|---|
 | Know what the build needs | [Requirements](#requirements) |
-| Add the crate to a project today | [From Git](#from-git), [from a clone](#from-a-clone) |
-| Add it once it is released | [From crates.io](#from-cratesio) |
+| Add the crate to a project | [From crates.io](#from-cratesio) |
+| Use what is on `main` and not released yet | [From Git](#from-git), [from a clone](#from-a-clone) |
 | Use the `.crate` file of a release | [From a release's files](#from-a-releases-files) |
 | Use the asynchronous client | [The `tokio` feature](#the-tokio-feature) |
-| Know which version a project has | [Versions before the first release](#versions-before-the-first-release) |
+| Know which version a project has | [Which version a project has](#which-version-a-project-has) |
 
 ## Requirements
 
@@ -29,19 +29,30 @@ If the build does not find OpenSSL, see
 
 ## From crates.io
 
-Once the crate is released, it is on crates.io, and this is all:
+The crate is published on [crates.io](https://crates.io/crates/kmipkit),
+from version 0.1.0, and this is all:
 
 ```sh
 cargo add kmipkit                    # cargo add kmipkit --features tokio: with the asynchronous client
 ```
 
-**Nothing is on crates.io yet**: the release workflow publishes the crate
-there with its first release ([releases](../releases.md#cratesio)). Until
-then, take it from Git or from a clone.
+It writes the dependency into `Cargo.toml`:
+
+```toml
+[dependencies]
+kmipkit = "0.1.0"
+```
+
+While the version is 0.x, `"0.1.0"` (as `"0.1"`) takes the PATCH releases
+of 0.1 and no MINOR, which may change the interface ([stability](stability.md)). The
+release workflow publishes each release there
+([releases](../releases.md#cratesio)), and docs.rs builds its reference:
+[docs.rs/kmipkit](https://docs.rs/kmipkit).
 
 ## From Git
 
-Cargo takes the crate from the repository on GitHub:
+For a change on `main` that is not released yet, cargo takes the crate
+from the repository on GitHub:
 
 ```toml
 [dependencies]
@@ -56,6 +67,7 @@ say which branch. Each form works from an empty project: with cargo
 1.94.1, the oldest the crate supports, no `rev`; and `cargo fetch` with
 `net.git-fetch-with-cli = true`, which uses the system's `git`
 ([what was tried](../decisions/0025-publishing-to-registries.md#record-before-the-first-release)).
+`tag = "rust-v0.1.0"` names a release the same way.
 
 ## From a clone
 
@@ -75,11 +87,10 @@ kmipkit = { path = "../KMIPKit/crates/kmipkit" }
 
 A GitHub release of the crate (tag `rust-vX.Y.Z`) has
 `kmipkit-X.Y.Z.crate` among its files ([releases](../releases.md#what-a-release-contains)),
-the file crates.io serves for that version. Once the crate is on
-crates.io, `cargo add kmipkit` is the normal way and takes the same file.
-Without crates.io (a machine with no access to it, or to check a release
-before it is published), the `.crate` is a gzipped tar of the crate's
-sources: unpack it into the project and depend on it by path.
+the file crates.io serves for that version: `cargo add kmipkit` is the
+normal way and takes the same file. Without crates.io (a machine with no
+access to it), the `.crate` is a gzipped tar of the crate's sources:
+unpack it into the project and depend on it by path.
 
 ```bash
 mkdir -p vendor
@@ -109,7 +120,7 @@ For the asynchronous client, `kmipkit::aio`, add `features = ["tokio"]`
 to the dependency, whichever form it has:
 
 ```toml
-kmipkit = { git = "https://github.com/NeverWe1come/KMIPKit", features = ["tokio"] }
+kmipkit = { version = "0.1", features = ["tokio"] }
 ```
 
 It brings in `tokio` and `tokio-openssl`; without it the crate has no
@@ -118,11 +129,15 @@ asynchronous dependency
 How the asynchronous client is used is in
 [concurrency](concurrency.md#asynchronous-code).
 
-## Versions before the first release
+## Which version a project has
 
-Until a first release, a version is a commit: `Cargo.lock` holds the one
-a `git` dependency is at (`source = "git+https://...#<commit>"`), and
+From crates.io, the version: `Cargo.lock` holds the one cargo chose
+within what `Cargo.toml` allows (`cargo tree -p kmipkit --depth 0`
+prints it), and the tag `rust-vX.Y.Z` names the commit it was built from
+([releases](../releases.md)). What each version changed is in the
+[changelog](../../crates/kmipkit/CHANGELOG.md).
+
+From Git or a clone, a commit: `Cargo.lock` holds the one a `git`
+dependency is at (`source = "git+https://...#<commit>"`), and
 `git rev-parse HEAD` the one of a clone. Move it on purpose
-([stability](stability.md)). Once the crate is released, its version
-on crates.io names it (`kmipkit = "0.1"`), and the tag `rust-vX.Y.Z` the
-commit it was built from ([releases](../releases.md)).
+([stability](stability.md)).

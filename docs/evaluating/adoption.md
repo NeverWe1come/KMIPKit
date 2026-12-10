@@ -32,9 +32,9 @@ evidence, not a certificate.
 
 ## When not to use it
 
-- **You need something released and supported today.** No release has
-  been made yet (the workflow that makes them exists), there is no package
-  in a registry, and there is one maintainer
+- **You need something mature and supported today.** The first release,
+  0.1.0, is the only one: no release history, an interface that may still
+  change while the version is 0.x, and one maintainer
   ([governance](governance.md), [releases](../releases.md)). If your policy needs a supplier, a
   contract or a stable branch, this is not it yet.
 - **Your server speaks only KMIP 1.x.**
@@ -64,7 +64,8 @@ evidence, not a certificate.
 And when it fits: you talk to a KMIP 2.x or 3.0 server, perhaps to more
 than one product, from one or several of these five languages; you want
 the standard's behaviour by default and a written record of where a server
-departs from it; and you can build from source.
+departs from it; and you can take a prebuilt library (Linux, macOS and
+Windows on the processors the release builds for) or build from source.
 
 ## Does it duplicate something you have?
 

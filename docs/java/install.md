@@ -1,41 +1,180 @@
 # Installing and running
 
 Part of the [Java guide](../java.md). What the binding needs, how to get it
-into a project today, and how the JVM must be started.
+into a project, and how the JVM must be started.
 
 Two things make up the binding, and a program needs both:
 
 | | What | Where it comes from |
 |---|---|---|
-| `kmipkit-0.1.0.jar` | The Java classes. No dependency: the module `java.base` only. | `mvn install` in `bindings/java`; or, once the Java binding is released, Maven Central, as `io.github.kmipkit:kmipkit` ([in a Maven or Gradle project](#in-a-maven-or-gradle-project)) |
-| `libkmipkit_c.so` (Linux), `libkmipkit_c.dylib` (macOS), `kmipkit_c.dll` (Windows) | The library itself, in Rust, behind its C ABI. Built for one system and processor. | `cargo build -p kmipkit-ffi`; or, once the C library is released, the archive of a `kmipkit_c` release for the platform ([releases](../releases.md#what-a-release-contains)) |
+| `kmipkit-0.1.0.jar` | The Java classes. No dependency: the module `java.base` only. | Maven Central, as `io.github.kmipkit:kmipkit:0.1.0` ([in a Maven or Gradle project](#in-a-maven-or-gradle-project)); or built with `mvn install` in `bindings/java` ([building from source](#building-from-source)) |
+| `libkmipkit_c.so` (Linux), `libkmipkit_c.dylib` (macOS), `kmipkit_c.dll` (Windows) | The library itself, in Rust, behind its C ABI. Built for one system and processor. | The archive of the C release for the platform, `kmipkit_c-0.1.0-<platform>.tar.gz` (`.zip` on Windows) ([from a release's files](#from-a-releases-files)); or built with `cargo build -p kmipkit-ffi` |
 
 The jar does not carry the native library. They are two files, and the JVM
 is told where the second one is. They are released apart, each with its
 own version: the jar needs a library of the binary interface it was
 generated for (its ABI, `Kmip.abiVersion()`), see
-[the library and the jar](#the-library-and-the-jar). No release of either
-has been made yet.
+[the library and the jar](#the-library-and-the-jar). The first release of
+each is 0.1.0: the jar is tagged `java-v0.1.0`, the library `c-v0.1.0`,
+both of ABI 1.
 
 ## Requirements
 
+Where the program runs:
+
 | | Version | For |
 |---|---|---|
-| A JDK | 22 or later | The Foreign Function & Memory API (`java.lang.foreign`) is final from Java 22. Java 21 and earlier cannot load the classes: they are compiled for 22. |
+| A Java runtime | 22 or later | The Foreign Function & Memory API (`java.lang.foreign`) is final from Java 22. Java 21 and earlier cannot load the classes: they are compiled for 22. |
+| OpenSSL | 3.0 or later | The shared libraries (`libssl.so.3`, `libcrypto.so.3`), for a library built from source or from a Linux archive of a C release. The macOS and Windows archives carry OpenSSL built in ([OpenSSL in the prebuilt libraries](../releases.md#openssl-in-the-prebuilt-libraries)). |
+
+To build the jar and the library from source, also:
+
+| | Version | For |
+|---|---|---|
 | Maven | 3.9 or later | Building the jar. The build refuses older ones. |
 | Rust | 1.94 or later | Building the native library ([platforms.md](../platforms.md#what-every-language-needs)). |
-| OpenSSL | 3.0 or later | With its headers to build; the shared libraries (`libssl.so.3`, `libcrypto.so.3`) where the program runs. |
+| OpenSSL's headers | 3.0 or later | Building the native library. |
 | A C compiler | | The Rust build of OpenSSL's bindings needs one. The binding itself has no C code. |
 
-Where the program runs, only two are needed: a Java runtime 22 or later, and
-OpenSSL 3. The native library built from source links to the system's
-OpenSSL; the macOS and Windows archives of a C release carry it built in
-([OpenSSL in the prebuilt libraries](../releases.md#openssl-in-the-prebuilt-libraries)).
-TLS is done there, not by the JDK: `javax.net.ssl`, `KeyStore`
-and the JDK's trust store play no part
+TLS is done by the native library, not by the JDK: `javax.net.ssl`,
+`KeyStore` and the JDK's trust store play no part
 ([Connecting](connecting.md#openssl-not-the-jdks-tls)).
 
-## Building
+## In a Maven or Gradle project
+
+The coordinates are **`io.github.kmipkit:kmipkit:<version>`**, published to
+Maven Central by the release workflow with the release `java-vX.Y.Z`
+([releases](../releases.md#maven-central)): the jar, its sources and its
+Javadoc, each with a GPG signature (`.asc`) made with the project's
+release key ([a signature from Maven
+Central](../releases.md#a-signature-from-maven-central)). The jar of Maven
+Central is the jar of the GitHub release, with no native library in it: the
+library comes from a C release or a build
+([from a release's files](#from-a-releases-files)). The group id is
+expected to move to a domain of the project's own in a future MAJOR
+version ([stability](stability.md#the-maven-coordinates)).
+
+Maven:
+
+```xml
+<dependency>
+  <groupId>io.github.kmipkit</groupId>
+  <artifactId>kmipkit</artifactId>
+  <version>0.1.0</version>
+</dependency>
+```
+
+with `<maven.compiler.release>22</maven.compiler.release>` or later, and for
+the tests, the two flags of [the next sections](#native-access) in the
+`argLine` of the Surefire plugin:
+
+```xml
+<plugin>
+  <artifactId>maven-surefire-plugin</artifactId>
+  <configuration>
+    <argLine>--enable-native-access=ALL-UNNAMED -Dkmipkit.library.path=/path/to/libkmipkit_c.so</argLine>
+  </configuration>
+</plugin>
+```
+
+Gradle (Kotlin DSL):
+
+```kotlin
+plugins { application }
+
+repositories { mavenCentral() }
+
+dependencies { implementation("io.github.kmipkit:kmipkit:0.1.0") }
+
+val kmipkitFlags = listOf(
+    "--enable-native-access=ALL-UNNAMED",
+    "-Dkmipkit.library.path=/path/to/libkmipkit_c.so",
+)
+application {
+    mainClass = "app.Main"
+    applicationDefaultJvmArgs = kmipkitFlags
+}
+tasks.withType<Test> { jvmArgs(kmipkitFlags) }
+```
+
+The Maven dependency and the Gradle file were tried by hand against the test
+server of the repository (Maven 3.9, Gradle 9, Java 25), before the first
+release, with the jar taken from the local Maven repository (`mavenLocal()`
+in Gradle) where `mvn install` had put it; the Surefire lines are those of
+the binding's own `pom.xml`. No job of the continuous integration builds a
+project that depends on the jar.
+
+To use a version of the binding that is not released (a commit of `main`),
+build it from source: `mvn install` puts it in the local Maven repository
+under the version of its `pom.xml`, and Gradle reads that repository with
+`repositories { mavenLocal() }`. Services and plugins that build a
+dependency from its Git address (JitPack, Gradle's source dependencies) were
+not tried; one that did would build only the jar, not the native library.
+
+For a team, the same three jars can be put in the organisation's own
+repository manager (as a proxy of Maven Central, or with its usual `deploy`
+step); the native library is then distributed by whatever distributes
+native code there (a system package, a container image layer). The project
+has no recipe for the second ([stability](stability.md#known-gaps)).
+
+## From a release's files
+
+A release is two GitHub releases of the repository: the jar's, tagged
+`java-vX.Y.Z`, and the native library's, tagged `c-vA.B.C`, each with its
+own version ([what a release contains](../releases.md#what-a-release-contains)).
+Check what you download against the release's `SHA256SUMS` and its
+attestations first ([checking a download](../releases.md#checking-a-download)).
+
+**The native library.** The jar has none: it comes from the archive of a
+`c-vA.B.C` release for the platform the program runs on,
+`kmipkit_c-A.B.C-<platform>.tar.gz` (`.zip` on Windows), of the ABI the jar
+was generated for, the release it was generated against or a newer one
+([the library and the jar](#the-library-and-the-jar)). The platforms are
+`linux-x86_64`, `linux-aarch64`, `macos-arm64`, `macos-x86_64` and
+`windows-x86_64` ([which systems each runs on](../releases.md#what-a-release-contains)).
+Unpack it anywhere: the library is one file of it, and the JVM is given
+that **file**:
+
+| Platform | The file, in the unpacked archive | |
+|---|---|---|
+| Linux | `lib/libkmipkit_c.so` | Links to the system's OpenSSL 3. |
+| macOS | `lib/libkmipkit_c.dylib` | OpenSSL inside. |
+| Windows | `bin/kmipkit_c.dll` | OpenSSL inside. |
+
+```bash
+curl -LO https://github.com/NeverWe1come/KMIPKit/releases/download/c-v0.1.0/kmipkit_c-0.1.0-linux-x86_64.tar.gz
+tar -xzf kmipkit_c-0.1.0-linux-x86_64.tar.gz
+java --enable-native-access=ALL-UNNAMED \
+     -Dkmipkit.library.path=$PWD/kmipkit_c-0.1.0-linux-x86_64/lib/libkmipkit_c.so \
+     -cp kmipkit-0.1.0.jar:app.jar app.Main
+```
+
+`-Dkmipkit.library.path` names the file, not its directory
+([finding the native library](#finding-the-native-library)). The headers,
+the static library and `kmipkit.pc` of the archive are for C programs:
+Java needs none of them. [What to ship](#what-to-ship) is the same as for
+a build.
+
+**The jar, without Maven Central.** The `java-vX.Y.Z` release has
+`kmipkit-X.Y.Z.jar`, `kmipkit-X.Y.Z-sources.jar`,
+`kmipkit-X.Y.Z-javadoc.jar` and `kmipkit-X.Y.Z.pom`: the files Maven
+Central serves, without their signatures. A program run by hand needs only
+the jar, on the class path; the jar has no dependency. To use them from
+Maven or Gradle without Maven Central, put them in the local Maven
+repository:
+
+```bash
+mvn install:install-file -Dfile=kmipkit-0.1.0.jar -DpomFile=kmipkit-0.1.0.pom \
+    -Dsources=kmipkit-0.1.0-sources.jar -Djavadoc=kmipkit-0.1.0-javadoc.jar
+```
+
+The project then depends on `io.github.kmipkit:kmipkit` as in
+[the section above](#in-a-maven-or-gradle-project), reading `mavenLocal()`.
+
+## Building from source
+
+For a platform no C release has an archive for, a library that links to
+the system's OpenSSL everywhere, or a commit that is not released:
 
 ```bash
 git clone https://github.com/NeverWe1come/KMIPKit
@@ -62,126 +201,10 @@ mvn -q -f bindings/java/pom.xml install -DskipTests
 the native library and of the test server
 (`cargo build -p kmipkit-ffi -p kmipkit-test-server`); without the flag,
 `mvn install` runs them ([how it is tested](internals.md#how-it-is-tested)).
-
-## From a release's files
-
-A release is two GitHub releases of the repository: the jar's, tagged
-`java-vX.Y.Z`, and the native library's, tagged `c-vA.B.C`, each with its
-own version ([what a release contains](../releases.md#what-a-release-contains)).
-Check what you download against the release's `SHA256SUMS` and its
-attestations first ([checking a download](../releases.md#checking-a-download)).
-
-**The jar.** The `java-vX.Y.Z` release has `kmipkit-X.Y.Z.jar`,
-`kmipkit-X.Y.Z-sources.jar`, `kmipkit-X.Y.Z-javadoc.jar` and
-`kmipkit-X.Y.Z.pom`: the files Maven Central serves. To use them from Maven
-or Gradle before they are there, or without it, put them in the local Maven
-repository:
-
-```bash
-mvn install:install-file -Dfile=kmipkit-0.1.0.jar -DpomFile=kmipkit-0.1.0.pom \
-    -Dsources=kmipkit-0.1.0-sources.jar -Djavadoc=kmipkit-0.1.0-javadoc.jar
-```
-
-The project then depends on `io.github.kmipkit:kmipkit` as in
-[the next section](#in-a-maven-or-gradle-project). A program run by hand
-needs only the jar, on the class path; the jar has no dependency.
-
-**The native library.** The jar has none: it comes from the archive of a
-`c-vA.B.C` release for the platform the program runs on,
-`kmipkit_c-A.B.C-<platform>.tar.gz` (`.zip` on Windows), of the ABI the jar
-was generated for, the release it was generated against or a newer one
-([the library and the jar](#the-library-and-the-jar)). Unpack it anywhere: the library is one file of
-it, and the JVM is given that **file**:
-
-| Platform | The file, in the unpacked archive | |
-|---|---|---|
-| Linux | `lib/libkmipkit_c.so` | Links to the system's OpenSSL 3. |
-| macOS | `lib/libkmipkit_c.dylib` | OpenSSL inside. |
-| Windows | `bin/kmipkit_c.dll` | OpenSSL inside. |
-
-```bash
-tar -xzf kmipkit_c-0.1.0-linux-x86_64.tar.gz
-java --enable-native-access=ALL-UNNAMED \
-     -Dkmipkit.library.path=$PWD/kmipkit_c-0.1.0-linux-x86_64/lib/libkmipkit_c.so \
-     -cp kmipkit-0.1.0.jar:app.jar app.Main
-```
-
-`-Dkmipkit.library.path` names the file, not its directory
-([finding the native library](#finding-the-native-library)). The headers,
-the static library and `kmipkit.pc` of the archive are for C programs:
-Java needs none of them. [What to ship](#what-to-ship) is the same as for
-a build.
-
-## In a Maven or Gradle project
-
-The coordinates are **`io.github.kmipkit:kmipkit:<version>`**. The group
-id is expected to move to a domain of the project's own in a future MAJOR
-version ([stability](stability.md#the-maven-coordinates)).
-
-**Nothing is on Maven Central yet.** When the Java binding is released, the
-release workflow publishes the jar, its sources and its Javadoc there,
-signed ([releases](../releases.md#maven-central)): the jar of Maven Central
-is the jar of the GitHub release, with no native library in it, which still
-comes from a C release or a build. Until then, what works is the local
-Maven repository of the machine that ran `mvn install`. Services and
-plugins that build a dependency from its Git address (JitPack, Gradle's
-source dependencies) were not tried; one that did would build only the
-jar, not the native library.
-
-Maven:
-
-```xml
-<dependency>
-  <groupId>io.github.kmipkit</groupId>
-  <artifactId>kmipkit</artifactId>
-  <version>0.1.0</version>
-</dependency>
-```
-
-with `<maven.compiler.release>22</maven.compiler.release>` or later, and for
-the tests, the two flags of [the next sections](#native-access) in the
-`argLine` of the Surefire plugin:
-
-```xml
-<plugin>
-  <artifactId>maven-surefire-plugin</artifactId>
-  <configuration>
-    <argLine>--enable-native-access=ALL-UNNAMED -Dkmipkit.library.path=/path/to/libkmipkit_c.so</argLine>
-  </configuration>
-</plugin>
-```
-
-Gradle (Kotlin DSL), reading the same local repository (once the jar is
-on Maven Central, `mavenCentral()` in place of `mavenLocal()`):
-
-```kotlin
-plugins { application }
-
-repositories { mavenLocal() }    // where "mvn install" put io.github.kmipkit:kmipkit
-
-dependencies { implementation("io.github.kmipkit:kmipkit:0.1.0") }
-
-val kmipkitFlags = listOf(
-    "--enable-native-access=ALL-UNNAMED",
-    "-Dkmipkit.library.path=/path/to/libkmipkit_c.so",
-)
-application {
-    mainClass = "app.Main"
-    applicationDefaultJvmArgs = kmipkitFlags
-}
-tasks.withType<Test> { jvmArgs(kmipkitFlags) }
-```
-
-The Maven dependency and the Gradle file were tried by hand against the test
-server of the repository (Maven 3.9, Gradle 9, Java 25); the Surefire lines
-are those of the binding's own `pom.xml`. No job of the continuous
-integration builds a project that depends on the jar.
-
-For a team, the same three jars can be put in the organisation's own
-repository manager with its usual `deploy` step; the native library is then
-distributed by whatever distributes native code there (a system package, a
-container image layer). The project has no recipe for either yet
-([stability](stability.md#known-gaps)).
+A jar built at a commit after a release still says the version of its
+`pom.xml`, which is the last release's until the next one is prepared: in
+the local Maven repository it takes the place of the released jar of that
+version.
 
 **Kotlin and Scala** call the same classes: there is nothing Java-only in
 the interface (no annotation processor, no reflection asked of the caller).
@@ -256,8 +279,9 @@ The first two name the **file**, not its directory. A file named and not
 found is an error at once; the search does not go on to the next row.
 
 The file's own dependencies are found by the system, not by Java: OpenSSL 3
-must be where the system's loader finds it. On Windows that means the
-directory of OpenSSL's DLLs in `PATH`
+must be where the system's loader finds it, unless the library carries it
+(the macOS and Windows archives of a C release do). For a library built from
+source on Windows, that means the directory of OpenSSL's DLLs in `PATH`
 (`C:\Program Files\OpenSSL\bin` in the project's tests).
 
 Only 64-bit systems are supported: the binding refuses to load on a 32-bit
@@ -281,8 +305,9 @@ system property `kmipkit.library.checkAbi` is `false`
 
 A jar and a library work together when they have the same ABI and the
 library is the release the jar was generated against, or a newer one
-([releases](../releases.md#the-abi-of-the-c-library)). Building both from
-the same commit of a clone is still the simple way to have that. An older
+([releases](../releases.md#the-abi-of-the-c-library)). The jar of
+`java-v0.1.0` and the library of `c-v0.1.0` are such a pair, and so are a
+jar and a library built from the same commit. An older
 library of the same ABI may lack a function the jar has: calling it
 throws `UnsupportedOperationException`.
 

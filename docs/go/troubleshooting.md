@@ -59,6 +59,7 @@ Package 'kmipkit' not found
 
 The package asks pkg-config for `kmipkit.pc`, and there is none where it
 looks. Point `PKG_CONFIG_PATH` at the directory that has it:
+`<archive>/lib/pkgconfig` of an unpacked C release,
 `$PREFIX/lib/pkgconfig` after `make install`, or `bindings/go/.pkgconfig`
 of a clone after `make` there
 ([how the library is found](install.md#how-the-native-library-is-found)).
@@ -544,9 +545,10 @@ kind `INTERNAL`.
 The issue tracker of the repository is where to report. Say:
 
 - The version and ABI of the native library, `kmipkit.LibraryVersion()`
-  and `kmipkit.ABIVersion()`, the module's version (`kmipkit.ModuleVersion`,
-  or the pseudo-version in `go.mod`), and the commit the library was built
-  from (`git rev-parse HEAD` in the clone) or its release.
+  and `kmipkit.ABIVersion()`; where the library came from (the archive of
+  a C release, with its platform, or the commit it was built from:
+  `git rev-parse HEAD` in the clone); and the module's version as `go.mod`
+  has it (`v0.1.0`, or a pseudo-version for a commit not released).
 - `go version`, `go env CGO_ENABLED CC`, the system and processor, and the
   OpenSSL the library loaded (`openssl version` on the machine).
 - The server, its version, and the KMIP version of the connection

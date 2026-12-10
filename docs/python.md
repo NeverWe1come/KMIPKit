@@ -25,12 +25,12 @@ with Client(options) as client:
 | **Servers that are not strict** | The default is what KMIP says. A server that reads only some of the forms KMIP allows gets them from a setting of its connection, of one call or of a batch, or from its **profile** (`Options(profile=Profile.find("Cosmian KMS", "5.30.0"))`); a program that talks to several servers gives each its own, and never asks which one it talks to ([connecting](python/connecting.md#a-server-that-is-not-strict-its-profile), [profiles.md](profiles.md)). |
 | **Shape** | A blocking `Client`, closed by a `with` block. A `Pool` for threads. An `AsyncPool` whose methods are coroutines, for `asyncio`. |
 | **How it is made** | The Rust library of this project behind its [C ABI](c-abi.md), called through `ctypes`. The package is pure Python: no compiled extension, nothing to build at install time. |
-| **Needs** | Python 3.10 or later. The native library `kmipkit_c`, built from this repository (Rust 1.94, OpenSSL 3 with its headers, a C compiler: [platforms.md](platforms.md)), and the system's OpenSSL 3 at run time. A wheel of a release carries the library, with OpenSSL built in, and needs neither ([wheels](python/install.md#installing-a-wheel-file-you-have)). |
+| **Needs** | Python 3.10 or later. The native library `kmipkit_c`: the wheels on PyPI carry it, with OpenSSL built in, for Linux (x86-64 and arm64, glibc 2.34 or newer), macOS 11 or newer (arm64 and x86-64) and Windows (x86-64) ([from PyPI](python/install.md#from-pypi)). Elsewhere it is built from this repository (Rust 1.94, OpenSSL 3 with its headers, a C compiler: [platforms.md](platforms.md)) and links to the system's OpenSSL 3. |
 | **Systems** | Linux, macOS and Windows: the tests run on the three, with Python 3.10 and 3.15, on every change ([where it is tested](python/install.md#where-it-is-tested)). |
 | **Brings in** | No Python dependency (`dependencies = []`): the standard library's `ctypes`. One native library, which, built from source, links to the system's OpenSSL; in a wheel it has OpenSSL built in ([which OpenSSL](releases.md#openssl-in-the-prebuilt-libraries)). |
 | **Typed** | Yes: the package ships `py.typed`, and CI checks it, its tests and its examples with `mypy --strict`. |
 | **Is not** | A KMIP server or proxy. A cryptography library: it computes nothing itself, the server does. Pure Python all the way down: the protocol runs in native code. |
-| **State** | Version 0.1.0. No release has been made yet and nothing is on PyPI: it is installed from a clone. Releases are tagged `python-vX.Y.Z` and published to PyPI (`pip install kmipkit`), with wheels that carry the C library and a [changelog](../bindings/python/CHANGELOG.md) ([releases](releases.md)). Tested against one real server so far ([what was tested](interop.md)). See [stability](python/stability.md). |
+| **State** | Version 0.1.0, the first release: on PyPI as `kmipkit` (`pip install kmipkit`), tagged `python-v0.1.0`, with a [changelog](../bindings/python/CHANGELOG.md) ([releases](releases.md)). Alpha: while it is 0.x, a MINOR release may change the interface. Tested against one real server so far ([what was tested](interop.md)). See [stability](python/stability.md). |
 | **License** | Apache-2.0. |
 
 Using it from another language: [Rust](rust.md), [C](c-abi.md),
@@ -38,9 +38,21 @@ Using it from another language: [Rust](rust.md), [C](c-abi.md),
 
 ## Installation
 
-Nothing is published yet, so the package and its native library come from
-a clone of the repository. With Rust, OpenSSL's headers and a C compiler
-installed ([what that is on each system](python/install.md#requirements)):
+Into the virtual environment of your project:
+
+```bash
+python -m pip install kmipkit              # or: uv add kmipkit
+```
+
+On Linux (x86-64 and arm64, glibc 2.34 or newer), macOS 11 or newer and
+Windows x86-64, pip takes a wheel that carries the native library, with
+OpenSSL built in: nothing else to install. Anywhere else it takes the
+sdist, which has no library: build it with cargo and point
+`KMIPKIT_LIBRARY` at it, as below ([from PyPI](python/install.md#from-pypi)).
+
+**From a clone**, for a commit that is not released, or where no wheel
+fits: with Rust, OpenSSL's headers and a C compiler installed
+([what that is on each system](python/install.md#requirements)),
 
 ```bash
 git clone https://github.com/NeverWe1come/KMIPKit
@@ -68,8 +80,8 @@ print("package", kmipkit.__version__, "library", kmipkit.library_version())
 package 0.1.0 library 0.1.0
 ```
 
-The package alone can also be installed from the repository without a
-clone, with pip or uv:
+The package alone can also be installed from the repository at a commit,
+without a clone, with pip or uv:
 
 ```bash
 python -m pip install "kmipkit @ git+https://github.com/NeverWe1come/KMIPKit#subdirectory=bindings/python"
@@ -79,8 +91,8 @@ That brings only the Python package: `import kmipkit` works, and the first
 call that needs the native library (a `Client`, `load_library()`) raises
 `OSError` until the library is built with cargo and found, through
 `KMIPKIT_LIBRARY` as above. [Installing and running](python/install.md) has the
-rest: what works and what does not, a wheel with the library inside,
-Windows, a build without the asynchronous pool, the systems tested.
+rest: the wheels and the sdist, what works and what does not, Windows, a
+build without the asynchronous pool, the systems tested.
 
 ## The first request
 

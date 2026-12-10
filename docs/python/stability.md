@@ -12,10 +12,10 @@ interface the package is built on has its own page,
 | | Today |
 |---|---|
 | Version | `0.1.0`: `kmipkit.__version__`, and `version` in `pyproject.toml` (`cargo xtask check` fails if they differ). The package's own: the native library has its own version (`kmipkit.library_version()`, `0.1.0` today) and its ABI (`kmipkit.abi_version()`, `1`). |
-| Releases | None made yet. The release workflow builds them, tagged `python-vX.Y.Z`: the sdist, and a wheel per platform with the library inside ([releases](../releases.md#what-a-release-contains)), and publishes them to PyPI, from where `pip install kmipkit` takes them ([releases](../releases.md#pypi)). Nothing is on PyPI yet: today the package is installed from a clone, with the library built from the same clone ([install](install.md)). |
+| Releases | The first is 0.1.0, tagged `python-v0.1.0`. The release workflow builds each one: the sdist, and a wheel per platform with the library inside ([releases](../releases.md#what-a-release-contains)), and publishes them to PyPI, from where `pip install kmipkit` takes them ([install](install.md#from-pypi)). |
 | Classifier | `Development Status :: 3 - Alpha`. |
-| Changelog | [`bindings/python/CHANGELOG.md`](../../bindings/python/CHANGELOG.md); what exists is under *Unreleased*. |
-| Compatibility promise | Semantic Versioning by compatibility. While the version is 0.x, a PATCH never breaks and a MINOR may, saying how in the changelog ([what a version number says](../releases.md#what-a-version-number-says)). Between two releases, names, signatures and behaviour can change from one commit to the next. |
+| Changelog | [`bindings/python/CHANGELOG.md`](../../bindings/python/CHANGELOG.md): a section per release, and what is not released yet under *Unreleased*. |
+| Compatibility promise | Semantic Versioning by compatibility. While the version is 0.x, a PATCH never breaks and a MINOR may, saying how in the changelog ([what a version number says](../releases.md#what-a-version-number-says)). Between two releases, the names, signatures and behaviour of `main` can change from one commit to the next. |
 | Maintainers | One. |
 
 ## The package and the library
@@ -33,9 +33,10 @@ library of another ABI anyway;
 A package and a library work together when they have the same ABI and the
 library is the release the package was generated against, or a newer one
 ([releases](../releases.md#the-abi-of-the-c-library)). A wheel of a
-release carries such a library inside it. From a clone, **install the
-package and build the library from the same checkout**, and rebuild both
-together: that is still the simple way to have it. A library that claims
+release carries such a library inside it. With the sdist, or from a
+clone, **install the package and build the library from the same
+checkout** (for the sdist of 0.1.0, the tag `c-v0.1.0`), and rebuild both
+together. A library that claims
 the package's ABI and lays out a structure otherwise (built apart from a
 modified source, or loaded with the check turned off) loads and then
 reads or writes memory wrongly; nothing can check that.
@@ -103,31 +104,35 @@ def advice(error: KmipError) -> str:
     return error.message
 ```
 
-## Upgrading from one commit to another
+## Upgrading from one release to another
 
-There is no migration guide because there is nothing yet to migrate from.
-Once there are releases, the changelog says what a MINOR changed or
-removed. Until then:
+0.1.0 is the first release: there is nothing yet to migrate from. From the
+next one on, its section of the
+[changelog](../../bindings/python/CHANGELOG.md) says what a MINOR changed
+or removed, and how to move.
 
-1. Stay at a commit, and write down which (`git rev-parse HEAD`, or the
-   commit in the Git address: [install](install.md#installing-the-package)).
-2. To move, read `git log <old>..<new> -- bindings/python crates/kmipkit-ffi crates/kmipkit`
-   in the clone: the commit messages say what changed, and
-   [`bindings/python/CHANGELOG.md`](../../bindings/python/CHANGELOG.md)
-   lists what changed for this package, with what breaks marked
-   **Breaking**.
-3. Install the package and build the library again, both from the new
-   commit. mypy (`--strict` finds the most) finds what was renamed. What
-   it cannot find is a change of behaviour, and those are the commits to
-   read: a default, what is retried, what is validated.
-4. Deploy the new package and the new native library together, never one
-   of them alone ([the package and the library](#the-package-and-the-library)).
-   Once there are releases, a newer release of `kmipkit_c` of the same ABI
-   can replace the library alone: that is how a fix of the library reaches
-   a program ([releases](../releases.md#which-packages-a-change-releases)).
-5. Run the program against your server before trusting it. The library is
+1. Read the changelog of the package between the two versions.
+2. Install the new version (`pip install kmipkit==X.Y.Z`, or the new pin in
+   the project's requirements). mypy (`--strict` finds the most) finds
+   what was renamed. What it cannot find is a change of behaviour, and
+   those are the entries to read: a default, what is retried, what is
+   validated.
+3. A wheel carries its library: a fix of the library reaches a program as
+   a new release of the package, whose wheels carry the fixed library
+   ([releases](../releases.md#which-packages-a-change-releases)). With the
+   sdist, the library is built again from the C release the notes of
+   `python-vX.Y.Z` name, or a newer release of the same ABI.
+4. Run the program against your server before trusting it. The library is
    tested against one real server
    ([what was tested](../interop.md#servers-tested)); yours may be another.
+
+**A program that installs commits of `main`** stays at one commit and
+writes down which (`git rev-parse HEAD`, or the commit in the Git address:
+[install](install.md#installing-the-package)); to move, it reads
+`git log <old>..<new> -- bindings/python crates/kmipkit-ffi crates/kmipkit`,
+installs the package and builds the library again, both from the new
+commit, and deploys them together, never one of them alone
+([the package and the library](#the-package-and-the-library)).
 
 A program that keeps the package behind an interface of its own has one
 place to change
@@ -144,8 +149,10 @@ free-threaded build is not tested.
 
 Said here so that nobody looks for it:
 
-- A release (the release workflow exists, builds the wheels and publishes
-  them to PyPI; none has been made yet), a package on PyPI.
+- A wheel for a system other than the five of the release (Linux on
+  musl, a glibc older than 2.34, Windows on arm64): there pip takes the
+  sdist, and the library is built from source
+  ([from PyPI](install.md#from-pypi)).
 - A deprecation policy before 1.0 (from 1.0 on, what is deprecated is said
   one MINOR before it is removed), or a list of what changed between two
   commits other than the commit log; the changelog lists what changes

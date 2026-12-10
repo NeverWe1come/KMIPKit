@@ -45,14 +45,25 @@ All three are built the same way
   or a newer one of the same ABI
   ([releases](../docs/releases.md#the-abi-of-the-c-library)).
 
+## Installing
+
+Each has its own version, changelog and tag (`java-vX.Y.Z`,
+`python-vX.Y.Z`, `bindings/go/vX.Y.Z`), released by CI; the first
+release of each is 0.1.0 ([registries](../docs/releases.md#registries)):
+
+| Binding | Published as | The native library |
+|---|---|---|
+| Java | `io.github.kmipkit:kmipkit:0.1.0` on Maven Central | Not in the jar: an archive of the C release [`c-v0.1.0`](https://github.com/NeverWe1come/KMIPKit/releases/tag/c-v0.1.0), or built from source |
+| Python | `kmipkit` 0.1.0 on PyPI | Inside the wheel on Linux (x86-64, arm64), macOS (arm64, x86-64) and Windows (x86-64); elsewhere pip takes the sdist, and the library is built from source |
+| Go | `github.com/NeverWe1come/KMIPKit/bindings/go@v0.1.0` | An archive of the C release, or built from source, found with pkg-config |
+
+Each guide has the details: [Java](../docs/java/install.md),
+[Python](../docs/python/install.md), [Go](../docs/go/install.md).
+
 ## Building
 
-None is published in a package registry yet, and no release has been
-made. Each has its own version, changelog and tag (`java-vX.Y.Z`,
-`python-vX.Y.Z`, `bindings/go/vX.Y.Z`), released by CI, which publishes
-the jar to Maven Central and the Python package to PyPI; Go fetches the
-module by its tag ([registries](../docs/releases.md#registries)). Until then each is used from this
-repository, with the native library built first:
+To work on a binding, or to use a commit that is not released, each is
+used from this repository, with the native library built first:
 
 ```bash
 cargo build -p kmipkit-ffi

@@ -10,24 +10,26 @@ is what they mean for a Go program.
 
 | | Today |
 |---|---|
-| Version | `0.1.0`, the module's own: `ModuleVersion` in `bindings/go/version.go`. It is not tagged yet, so `go get` resolves a pseudo-version of the default branch (`v0.0.0-<date and time>-<commit>`: [install](install.md#installing-today)). The native library has its own version (`kmipkit.LibraryVersion()`, `0.1.0` today) and its ABI (`kmipkit.ABIVersion()`, `1`). |
-| Releases | None made yet. The release workflow tags the module `bindings/go/vX.Y.Z` (the form Go requires of a module in a subdirectory) and makes a GitHub release whose notes say which `kmipkit_c` and which ABI it needs. Once tagged, `go get ...@v0.1.0` fetches it; no registry is involved. After the tag, the workflow asks proxy.golang.org for the new version, so that the proxy keeps it and pkg.go.dev learns of it ([releases](../releases.md#go)). |
-| Changelog | [`bindings/go/CHANGELOG.md`](../../bindings/go/CHANGELOG.md); what exists is under *Unreleased*. |
-| Compatibility promise | Semantic Versioning by compatibility. While the version is 0.x, a PATCH never breaks and a MINOR may, saying how in the changelog ([what a version number says](../releases.md#what-a-version-number-says)); a `v0` module promises nothing more in Go's own terms. Between two releases, the interface can change from one commit to the next. |
+| Version | `0.1.0`, the module's own: `ModuleVersion` in `bindings/go/version.go`, released as the tag `bindings/go/v0.1.0` (`go get github.com/NeverWe1come/KMIPKit/bindings/go@v0.1.0`: [install](install.md#installing)). The native library has its own version (`kmipkit.LibraryVersion()`, `0.1.0` today) and its ABI (`kmipkit.ABIVersion()`, `1`). |
+| Releases | The first is 0.1.0. The release workflow tags the module `bindings/go/vX.Y.Z` (the form Go requires of a module in a subdirectory) and makes a GitHub release whose notes say which `kmipkit_c` and which ABI it needs. `go get ...@vX.Y.Z` fetches it; no registry is involved. After the tag, the workflow asks proxy.golang.org for the new version, so that the proxy keeps it and pkg.go.dev learns of it ([releases](../releases.md#go)). |
+| Changelog | [`bindings/go/CHANGELOG.md`](../../bindings/go/CHANGELOG.md): a section per release, and what is not released yet under *Unreleased*. |
+| Compatibility promise | Semantic Versioning by compatibility. While the version is 0.x, a PATCH never breaks and a MINOR may, saying how in the changelog ([what a version number says](../releases.md#what-a-version-number-says)); a `v0` module promises nothing more in Go's own terms. Between two releases, the interface can change from one commit to the next: a commit that is not tagged promises nothing. |
 | The package and the native library | Compiled against the C headers, for their ABI (`kmipkit.ABI`, `1`). When the program starts, a library of another ABI stops it ([troubleshooting](troubleshooting.md#the-library-has-another-abi)). They work together when they have the same ABI and the library is the release of the headers or newer; an older library of the same ABI shows as a link error (a function that is not there). |
 
-Until a first release, a version of the binding is a commit. The
-pseudo-version in `go.mod` names the commit of the package; the native
-library is whatever was built from the clone:
+A program that uses a release has its version in `go.mod`
+(`github.com/NeverWe1come/KMIPKit/bindings/go v0.1.0`), and runs with a
+`kmipkit_c` of its ABI: the C release its notes name (`c-v0.1.0` for
+0.1.0), or a newer one of that ABI. A program that uses a commit that is
+not released has a pseudo-version in `go.mod` instead, and needs the
+native library built from that same commit:
 
 ```bash
-go list -m github.com/NeverWe1come/KMIPKit/bindings/go   # the commit of the package
+go list -m github.com/NeverWe1come/KMIPKit/bindings/go   # the version, or the commit, of the package
 git -C KMIPKit rev-parse HEAD                              # the commit the library was built from
 ```
 
-Keep the two the same, the simple way to have a library the package fits,
-and write the commit down where a reviewer reads it (the project's README,
-the image's labels).
+Keep the two the same, and write the commit down where a reviewer reads it
+(the project's README, the image's labels).
 
 ## What does not change
 
@@ -92,25 +94,25 @@ func advice(err error) string {
 | `runtime.AddCleanup`, `runtime/cgo.Handle` | What the package relies on beyond cgo itself; both are in Go 1.24. |
 | Raising the minimum | Not decided: there is no policy, such as "the two newest Go releases" (the ones the Go project supports). Raising it changes the `go` line of `go.mod`, and with `GOTOOLCHAIN=local` an older Go then says so. |
 
-## Upgrading from one commit to another
+## Upgrading from one version to another
 
-There is no migration guide because there is nothing yet to migrate from.
-Once there are releases, the changelog says what a MINOR changed or
-removed. Until then:
+0.1.0 is the first release, so there is no migration guide yet: the
+changelog of each release says what it changed or removed, under
+*Changed* and *Removed*. To move:
 
-1. Stay at a commit, and write down which: the pseudo-version in `go.mod`
-   does that for the package.
-2. To move, read `git log <old>..<new> -- bindings/go crates/kmipkit-ffi crates/kmipkit`
-   in the clone: the commit messages say what changed.
-3. `go get github.com/NeverWe1come/KMIPKit/bindings/go@<commit>` (or
-   move the clone), and build the native library again from the same
-   commit. The compiler finds what was renamed. What it cannot find is a
-   change of behaviour, and those are the commits to read: a default, what
-   is retried, what is validated.
-4. Build the program with `go build -a` once, if the library is found
+1. Read the changelog's sections between the two versions; to follow
+   commits that are not released, `git log <old>..<new> -- bindings/go
+   crates/kmipkit-ffi crates/kmipkit` in a clone.
+2. `go get github.com/NeverWe1come/KMIPKit/bindings/go@vX.Y.Z` (or
+   `@<commit>`), and take the native library of the same release (the C
+   release its notes name) or build it from the same commit. The compiler
+   finds what was renamed. What it cannot find is a change of behaviour:
+   a default, what is retried, what is validated. Those are what to read
+   for in the changelog (and in the commits).
+3. Build the program with `go build -a` once, if the library is found
    through pkg-config ([why](install.md#the-build-cache-and-kmipkitpc)),
    and deploy it with the new native library, never one of them alone.
-5. Run the program against your server before trusting it. The library is
+4. Run the program against your server before trusting it. The library is
    tested against one real server
    ([what was tested](../interop.md#servers-tested)); yours may be another.
 
@@ -120,12 +122,11 @@ place to change
 
 ## Known gaps
 
-- A release or a tag of the module (the release workflow exists; none has
-  been made yet), a page on pkg.go.dev to count on, anything signed with a
-  key of the project.
-- A build of the native library to download, until the first release of
-  `kmipkit_c`: it is built from a clone
-  ([installing today](install.md#installing-today)).
+- Anything signed with a key of the project: the tag of the module is not
+  signed; Go's checksum database (sum.golang.org) records the module's
+  hash the first time it is fetched. The C archives have GitHub's
+  attestations, not a signature of the project
+  ([checking a download](../releases.md#checking-a-download)).
 - A check, when the program starts, that the native library is the very
   build the package was compiled against: the package checks the ABI, not
   the release.

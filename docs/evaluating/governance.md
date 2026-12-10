@@ -11,7 +11,7 @@ your data. Stated as it is.
 | Who maintains it? | One person, the owner of the repository. |
 | Is there an organisation behind it? | None is named. |
 | How long has it existed? | The history of the repository starts on 2026-12-07. |
-| Is there a release? | Not yet. Five packages, each with its own version (all 0.1.0), changelog and tag, released by CI; none has been made, nothing is in a package registry. |
+| Is there a release? | One: 0.1.0, the first, of each of the five packages (each with its own version, changelog and tag, released by CI), published to crates.io, Maven Central and PyPI, the Go module by its tag, the C library on its GitHub release. |
 | What compatibility is promised? | Semantic Versioning: while a package is 0.x, a PATCH never breaks and a MINOR may. The C library has an ABI number that says whether binaries fit. A few things are already fixed for good: see [Stability](#stability). |
 | What support is there? | The issue tracker of the repository, answered by the maintainer when he can. No contract, no response times. |
 | How do I report a vulnerability? | Privately, as [`SECURITY.md`](../../SECURITY.md) says. |
@@ -123,15 +123,15 @@ the reasons are in [decision 0021](../decisions/0021-versions-and-releases.md)):
 |---|---|
 | Versions | One per published package, each with its own tag: the Rust crate (`rust-vX.Y.Z`), the C library `kmipkit_c` (`c-vX.Y.Z`), Java (`java-vX.Y.Z`), Python (`python-vX.Y.Z`), the Go module (`bindings/go/vX.Y.Z`). All `0.1.0`. Semantic Versioning, by compatibility. |
 | The C library's binary interface | An ABI number of its own, `1` (`KMIP_ABI_VERSION`, `kmip_abi_version()`). It changes only when a program built against an older header could no longer use the library; CI checks it, and every binding refuses a library of another ABI. |
-| Tags and releases | None made yet. Releases are built by the workflow [`release.yml`](../../.github/workflows/release.yml), from a commit whose checks all passed, on `main` or on a `release/` or `hotfix/` branch; the first release of each package is started by hand. The release tags are protected: never moved or deleted. |
+| Tags and releases | 0.1.0 of each package: `rust-v0.1.0`, `c-v0.1.0`, `java-v0.1.0`, `python-v0.1.0`, `bindings/go/v0.1.0`. Releases are built by the workflow [`release.yml`](../../.github/workflows/release.yml), from a commit whose checks all passed, on `main` or on a `release/` or `hotfix/` branch; the first release of each package was started by hand, the later ones start by themselves. The release tags are protected: never moved or deleted. |
 | What a release has | The files of the package, `SHA256SUMS`, an SBOM and a build provenance attestation of each file ([what a release contains](../releases.md#what-a-release-contains)). |
-| Published packages | None yet: not on crates.io, Maven Central or PyPI. The release workflow publishes each package to its registry when it is released, after the maintainer approves the job; the Go module will be fetched by its tag ([registries](../releases.md#registries)). |
-| Changelog | One per package, `CHANGELOG.md` next to its version; what exists is under *Unreleased*. |
-| Branches | `main`. A release can be stabilised on a branch `release/<package>-X.Y.Z` (one package) or `release/<name>` (several), and a published version fixed on `hotfix/<package>-X.Y.Z`, cut from its tag; all are kept and protected ([branching](../branching.md)). None exists yet. Changes come on `feature/`, `fix/`, `doc/` and `chore/` branches. No long-term-support branch: an older line is fixed, when it is, from its tag. |
+| Published packages | The crate `kmipkit` on crates.io, `io.github.kmipkit:kmipkit` on Maven Central, `kmipkit` on PyPI, published with 0.1.0 by the release workflow after the maintainer approved each job; the Go module is fetched by its tag; the C library is the archives of its GitHub release ([registries](../releases.md#registries)). |
+| Changelog | One per package, `CHANGELOG.md` next to its version: a section per release, and what is not released yet under *Unreleased*. |
+| Branches | `main`. A release can be stabilised on a branch `release/<package>-X.Y.Z` (one package) or `release/<name>` (several), and a published version fixed on `hotfix/<package>-X.Y.Z`, cut from its tag; all are kept and protected ([branching](../branching.md)). Changes come on `feature/`, `fix/`, `doc/` and `chore/` branches. No long-term-support branch: an older line is fixed, when it is, from its tag. |
 | Release process | Written: [making a release](../releases.md#making-a-release). |
 
-Until the first release, a "version" of KMIPKit is still a commit. If you
-evaluate or use it, record the commit you built
+If you evaluate or use a release, record its version; if you use a
+commit between releases, record the commit you built
 ([how](supply-chain.md#building-from-source-and-checking-what-you-built)).
 
 ## Stability

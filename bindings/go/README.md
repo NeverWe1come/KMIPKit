@@ -65,26 +65,30 @@ reference of every type and function.
 ## Installing
 
 Two parts: the Go package, which `go get` fetches, and the native library
-`kmipkit_c`, which is built from a clone of the repository (Rust 1.94 and
-OpenSSL 3 with its headers) and found with pkg-config (`kmipkit.pc`), or
-with the build tag `kmipkit_manual` and `CGO_CFLAGS`/`CGO_LDFLAGS`. A C
+`kmipkit_c`, of ABI 1: the archive of a release of the C library
+(`c-v0.1.0`, for Linux x86-64 and arm64, macOS arm64 and x86-64, and
+Windows x86-64), or built from a clone of the repository (Rust 1.94 and
+OpenSSL 3 with its headers). It is found with pkg-config (`kmipkit.pc`),
+or with the build tag `kmipkit_manual` and `CGO_CFLAGS`/`CGO_LDFLAGS`. A C
 compiler is needed, as for any cgo package: without one Go turns cgo off,
 and the build stops with `kmipkit needs cgo: set CGO_ENABLED=1 and install
 a C compiler`.
 
+On Linux x86-64, with the archive of the C release:
+
 ```bash
-git clone https://github.com/NeverWe1come/KMIPKit
-make -C KMIPKit/crates/kmipkit-ffi install PREFIX=$HOME/.local   # the library and kmipkit.pc
-export PKG_CONFIG_PATH=$HOME/.local/lib/pkgconfig
-export LD_LIBRARY_PATH=$HOME/.local/lib                                  # Linux; not needed on macOS
-go get github.com/NeverWe1come/KMIPKit/bindings/go
+curl -LO https://github.com/NeverWe1come/KMIPKit/releases/download/c-v0.1.0/kmipkit_c-0.1.0-linux-x86_64.tar.gz
+tar -xzf kmipkit_c-0.1.0-linux-x86_64.tar.gz
+export PKG_CONFIG_PATH=$PWD/kmipkit_c-0.1.0-linux-x86_64/lib/pkgconfig
+export CGO_LDFLAGS="-Wl,-rpath,$PWD/kmipkit_c-0.1.0-linux-x86_64/lib"   # the program finds the library there
+go get github.com/NeverWe1come/KMIPKit/bindings/go@v0.1.0
 ```
 
-No version is tagged yet: `go get` resolves a pseudo-version of the
-default branch, through the default module proxy or from Git itself
-(`GOPROXY=direct`), with Go 1.24 and later. It brings only the Go package:
-`go build` needs the native library above, found with pkg-config. A clone
-and a `replace` work as well. All
+`go get` fetches the tag `bindings/go/v0.1.0`, through the default module
+proxy or from Git itself (`GOPROXY=direct`), with Go 1.24 and later. It
+brings only the Go package: `go build` needs the native library above,
+found with pkg-config. The library built from source, and a clone with a
+`replace` for changes not released yet, work as well. All
 of it, with Windows, the build tags, static linking, cross-compiling and
 the race detector, is in
 [installing and building](../../docs/go/install.md).
@@ -113,7 +117,7 @@ The module has its own version, `ModuleVersion` in
 [`version.go`](version.go) (0.1.0), released as a tag `bindings/go/vX.Y.Z`
 (the form Go requires of a module in a subdirectory of the repository) by
 CI ([releases](../../docs/releases.md)); what changes is in the
-[changelog](CHANGELOG.md). No release has been made yet. The C library has
+[changelog](CHANGELOG.md). The first release is 0.1.0. The C library has
 its own version; what must match is its ABI (`kmipkit.ABI`, 1): a program
 run with a library of another ABI stops when it starts
 ([stability](../../docs/go/stability.md)). Apache-2.0, by the KMIPKit

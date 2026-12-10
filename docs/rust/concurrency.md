@@ -58,11 +58,11 @@ block a thread while a request is in flight, `kmipkit::aio::Client`
 ([decision 0015](../decisions/0015-async-is-a-second-client.md)):
 
 ```toml
-kmipkit = { git = "https://github.com/NeverWe1come/KMIPKit", features = ["tokio"] }
+kmipkit = { version = "0.1", features = ["tokio"] }
 ```
 
-(The crate is not on crates.io yet, so it is taken from the repository, or
-from a clone by path: [installation](install.md#the-tokio-feature).)
+(`cargo add kmipkit --features tokio` writes it; from Git or a clone the
+feature is given the same way: [installation](install.md#the-tokio-feature).)
 
 ```rust
 let mut client = Client::builder("kms.example.com")

@@ -3,11 +3,10 @@
 //! It needs the feature `tokio`:
 //!
 //! ```toml
-//! kmipkit = { path = "../KMIPKit/crates/kmipkit", features = ["tokio"] }
+//! kmipkit = { version = "0.1", features = ["tokio"] }
 //! ```
 //!
-//! (The crate is not on crates.io yet, so it is used from a clone of the
-//! repository.)
+//! (`cargo add kmipkit --features tokio` writes it.)
 //!
 //! It is the client of [`client`](crate::client) with `.await` after
 //! `send()`, and nothing else changes: the same builder and options, the

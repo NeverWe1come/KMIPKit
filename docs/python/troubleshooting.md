@@ -48,8 +48,12 @@ in has it ([how it is found](install.md#how-the-library-is-found)):
 OSError: the KMIPKit C library (kmipkit_c) cannot be loaded; build it with `cargo build -p kmipkit-ffi` and name it in KMIPKIT_LIBRARY, or give its path to kmipkit.load_library(). Tried: lib/libkmipkit_c.so: lib/libkmipkit_c.so: cannot open shared object file: No such file or directory
 ```
 
-The message ends with every path tried and why each failed. Build the
-library and name it:
+The message ends with every path tried and why each failed. After
+`pip install kmipkit`, it means pip took the sdist, which has no library,
+because no wheel fits the system ([from PyPI](install.md#from-pypi)): the
+installed package then has no `kmipkit/_lib/`. A `KMIPKIT_LIBRARY` that
+names a file that does not load fails too, even with a wheel's library
+there: when it is set, it is the only place looked at. Build the library and name it:
 
 ```bash
 cargo build -p kmipkit-ffi --release

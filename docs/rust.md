@@ -29,7 +29,7 @@ let encrypted = client.encrypt(&key, b"the data").send()?;
 | **Systems** | Linux, macOS and Windows: the tests run on the three on every change ([where it is tested](platforms.md#where-it-is-tested)). |
 | **Brings in** | Four crates and what they need: `openssl`, `zeroize`, `serde_json` (JSON) and `roxmltree` (XML). With the feature `tokio`, also `tokio` and `tokio-openssl`. |
 | **Is not** | A KMIP server or proxy, a key store, or a cryptography library: it computes nothing itself; the server does. |
-| **State** | Version 0.1.0. No release has been made yet and the crate is not on crates.io; releases are tagged `rust-vX.Y.Z` and published to crates.io, with a [changelog](../crates/kmipkit/CHANGELOG.md) ([releases](releases.md)). Tested against one real server so far ([what was tested](interop.md)). See [stability](rust/stability.md). |
+| **State** | Version 0.1.0, the first release, on [crates.io](https://crates.io/crates/kmipkit). Releases are tagged `rust-vX.Y.Z` and published to crates.io, each with its section of the [changelog](../crates/kmipkit/CHANGELOG.md) ([releases](releases.md)). While the version is 0.x a MINOR release may change the interface. Tested against one real server so far ([what was tested](interop.md)). See [stability](rust/stability.md). |
 | **License** | Apache-2.0. |
 
 Using it from C, Java, Python or Go: [c-abi.md](c-abi.md),
@@ -37,17 +37,15 @@ Using it from C, Java, Python or Go: [c-abi.md](c-abi.md),
 
 ## Installation
 
-Nothing is on crates.io yet: the release workflow publishes the crate
-there with its first release. Until then, cargo takes it from the
-repository on GitHub:
+The crate is on crates.io:
 
-```toml
-[dependencies]
-kmipkit = { git = "https://github.com/NeverWe1come/KMIPKit" }
+```bash
+cargo add kmipkit
 ```
 
-Once it is released, `cargo add kmipkit` is all. For the asynchronous
-client add `features = ["tokio"]`. The build needs Rust 1.94 or later,
+That writes `kmipkit = "0.1.0"` under `[dependencies]`, which takes any
+later 0.1.x as well. For the asynchronous client,
+`cargo add kmipkit --features tokio`. The build needs Rust 1.94 or later,
 OpenSSL 3.0 or later with its headers, and a C compiler; on Debian and
 Ubuntu:
 
@@ -55,8 +53,9 @@ Ubuntu:
 sudo apt install build-essential pkg-config libssl-dev
 ```
 
-[Installation](rust/install.md) has the rest: a clone, the files of a
-release, which commit a project is at, and what each system needs.
+[Installation](rust/install.md) has the rest: what is not released yet
+from Git or a clone, the `.crate` file of a release, and what each system
+needs.
 
 ## The first request
 
@@ -252,7 +251,7 @@ against any KMIP server.
 
 | To | Read | Program |
 |---|---|---|
-| Add the crate to a project: from Git, a clone or a release's file; what the build needs | [Installation](rust/install.md) | |
+| Add the crate to a project: from crates.io, Git, a clone or a release's file; what the build needs | [Installation](rust/install.md) | |
 | Connect: TLS, a client certificate, HTTPS, JSON or XML, a user name and password, a KMIP version | [Connecting](rust/connecting.md) | [`connect.rs`](../crates/kmipkit/examples/connect.rs) |
 | Talk to a server that reads only some forms: its profile, the settings of a connection and of a call; several servers at once | [Server profiles and settings](profiles.md), [connecting: a server's profile](rust/connecting.md#a-servers-profile), [settings](rust/settings.md) | [`profiles.rs`](../crates/kmipkit/examples/profiles.rs) |
 | Write a request whole, read a response, build any structure of KMIP; send a request built by hand | [Requests, responses, attributes and items](rust/requests.md) | [`diagnostics.rs`](../crates/kmipkit/examples/diagnostics.rs) |
@@ -290,7 +289,9 @@ against any KMIP server.
 The rustdoc is the reference to search: every operation is a method of
 `Client`, every request and response a type of `kmipkit::protocol::operations`,
 every tag, enumeration and mask of the specification a constant of
-`kmipkit::spec`. It is not hosted anywhere yet; build it from a clone:
+`kmipkit::spec`. docs.rs builds it for every version published on
+crates.io, with every feature: [docs.rs/kmipkit](https://docs.rs/kmipkit).
+To read it offline, or for a commit not released, build it in a clone:
 
 ```bash
 cargo doc -p kmipkit --all-features --no-deps --open

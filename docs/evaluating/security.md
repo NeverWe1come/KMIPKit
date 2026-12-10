@@ -217,12 +217,11 @@ request into `main` must pass the check of the branch model
 - An external audit, a penetration test or a bug bounty.
 - A history of handled vulnerabilities to judge the response by.
 - Published security advisories (none has been needed).
-- A release. The release workflow exists and attaches checksums, an SBOM
-  and a build provenance attestation to every file, but none has been made
-  yet. The project has one signing key, a GPG key
+- A release history. 0.1.0 is the first release; the release workflow
+  attaches checksums, an SBOM and a build provenance attestation to every
+  file. The project has one signing key, a GPG key
   ([`docs/release-signing-key.asc`](../release-signing-key.asc)), and it
-  signs only the files published to Maven Central; nothing has been
-  signed with it yet, as nothing has been published
+  signs only the files published to Maven Central
   ([the key](../releases.md#a-signature-from-maven-central),
   [supply chain](supply-chain.md#known-gaps)).
 - FIPS validation. Built from source, the library uses whatever OpenSSL

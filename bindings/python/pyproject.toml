@@ -29,9 +29,14 @@ classifiers = [
 # None: the binding is the standard library's ctypes and the C library.
 dependencies = []
 
+# Shown on PyPI, as README.md's links are: at the tag of this version
+# (`python-vX.Y.Z`), so that they say what the release says. A release
+# changes the tag here and in README.md with the version.
 [project.urls]
 Repository = "https://github.com/NeverWe1come/KMIPKit"
-Documentation = "https://github.com/NeverWe1come/KMIPKit/blob/main/docs/python.md"
+Documentation = "https://github.com/NeverWe1come/KMIPKit/blob/python-v0.1.0/docs/python.md"
+Changelog = "https://github.com/NeverWe1come/KMIPKit/blob/python-v0.1.0/bindings/python/CHANGELOG.md"
+Issues = "https://github.com/NeverWe1come/KMIPKit/issues"
 
 # The tools of development, at their oldest versions that work. CI installs
 # the exact versions, with their SHA-256, of requirements-dev.txt, made from

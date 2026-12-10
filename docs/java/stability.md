@@ -11,14 +11,15 @@ is what they mean for a Java program.
 | | Today |
 |---|---|
 | Version | `0.1.0` in `bindings/java/pom.xml`, the jar's own: the C library has its own version ([releases](../releases.md#five-packages-five-versions)). |
-| Releases | None made yet. The release workflow builds them, tagged `java-vX.Y.Z`, with the jar, its sources, its Javadoc and the pom, and publishes those files to Maven Central, signed, as `io.github.kmipkit:kmipkit:X.Y.Z` ([releases](../releases.md#maven-central)). Nothing is on Maven Central yet, and there is no hosted Javadoc. |
-| Changelog | [`bindings/java/CHANGELOG.md`](../../bindings/java/CHANGELOG.md); what exists is under *Unreleased*. |
-| Compatibility promise | Semantic Versioning by compatibility. While the version is 0.x, a PATCH never breaks and a MINOR may, saying how in the changelog ([what a version number says](../releases.md#what-a-version-number-says)). Between two releases, the interface can change from one commit to the next. |
+| Releases | The first is 0.1.0, tagged `java-v0.1.0`. The release workflow builds each one, with the jar, its sources, its Javadoc and the pom, and publishes those files to Maven Central, signed, as `io.github.kmipkit:kmipkit:X.Y.Z` ([releases](../releases.md#maven-central)). The Javadoc is the `-javadoc.jar` published with it; the project hosts no Javadoc web site. |
+| Changelog | [`bindings/java/CHANGELOG.md`](../../bindings/java/CHANGELOG.md): a section per release, and what is not released yet under *Unreleased*. |
+| Compatibility promise | Semantic Versioning by compatibility. While the version is 0.x, a PATCH never breaks and a MINOR may, saying how in the changelog ([what a version number says](../releases.md#what-a-version-number-says)). Between two releases, the interface of `main` can change from one commit to the next. |
 | The jar and the native library | Two files, released apart. The jar is generated for one ABI of the C library (`Abi.ABI_VERSION`, `1`) and refuses a library of another when it loads it (`-Dkmipkit.library.checkAbi=false` turns that off). They work together when they have the same ABI and the library is the release the jar was generated against or newer ([the library and the jar](install.md#the-library-and-the-jar)). |
 
-Until a first release, a version of the binding is a commit. Every build
-from the clone says `0.1.0`; the commit it was built from is what tells two
-of them apart:
+A jar built from a clone says the version of its `pom.xml`, which stays
+the last release's until the next release is prepared: a build of `main`
+after 0.1.0 also says `0.1.0`. For such a build, the commit it was built
+from is what tells it apart from the release:
 
 ```bash
 git -C KMIPKit rev-parse HEAD          # which commit the jar and the library were built from
@@ -109,26 +110,33 @@ static String advice(KmipException error) {
 | Virtual threads | A native call pins its virtual thread in every Java so far ([virtual threads](concurrency.md#virtual-threads)). If a later Java changes that, the binding needs no change to benefit. |
 | Raising the minimum | Not decided: there is no policy, such as "the last two long-term-support releases". Raising it changes `maven.compiler.release` and the enforcer rule, so the build says so. |
 
-## Upgrading from one commit to another
+## Upgrading from one release to another
 
-There is no migration guide because there is nothing yet to migrate from.
-Once there are releases, the changelog says what a MINOR changed or
-removed. Until then:
+0.1.0 is the first release: there is nothing yet to migrate from. From the
+next one on, its section of the
+[changelog](../../bindings/java/CHANGELOG.md) says what a MINOR changed or
+removed, and how to move.
 
-1. Stay at a commit, and write down which.
-2. To move, read `git log <old>..<new> -- bindings/java crates/kmipkit-ffi crates/kmipkit`
-   in the clone: the commit messages say what changed.
-3. Build both parts again, from the new commit. The compiler finds what was
+1. Read the changelog of the Java binding between the two versions, and
+   that of the C library if its release changes too.
+2. Change the version of the dependency. The compiler finds what was
    renamed. What it cannot find is a change of behaviour, and those are the
-   commits to read: a default, what is retried, what is validated.
-4. Deploy the new jar and the new native library together, never one of
-   them alone ([when native code fails](safety.md#when-native-code-fails)).
-   Once there are releases, a newer release of `kmipkit_c` of the same ABI
-   can replace the library alone: that is how a fix of the library reaches
-   a program ([releases](../releases.md#which-packages-a-change-releases)).
-5. Run the program against your server before trusting it. The library is
+   entries to read: a default, what is retried, what is validated.
+3. A new jar may need a newer `kmipkit_c`: the release notes of the
+   `java-vX.Y.Z` release name the C release and the ABI it needs. A newer
+   release of `kmipkit_c` of the same ABI can replace the library alone:
+   that is how a fix of the library reaches a program
+   ([releases](../releases.md#which-packages-a-change-releases)).
+4. Run the program against your server before trusting it. The library is
    tested against one real server
    ([what was tested](../interop.md#servers-tested)); yours may be another.
+
+**A program built from commits of `main`** stays at one commit and writes
+down which; to move, it reads
+`git log <old>..<new> -- bindings/java crates/kmipkit-ffi crates/kmipkit`,
+builds both parts again from the new commit, and deploys the new jar and
+the new native library together, never one of them alone
+([when native code fails](safety.md#when-native-code-fails)).
 
 A program that keeps the binding behind an interface of its own has one
 place to change
@@ -136,13 +144,11 @@ place to change
 
 ## Known gaps
 
-- A release or a tag (the release workflow exists; none has been made
-  yet), a jar on Maven Central or any repository (the workflow publishes
-  it there with its first release), a hosted Javadoc. (The jars on Maven
-  Central will be signed with the project's release key:
-  [checking a signature](../releases.md#a-signature-from-maven-central).)
-- A build of the native library to download, until the first release of
-  `kmipkit_c`: it is built from the clone ([installing](install.md#building)).
+- A hosted Javadoc web site: the Javadoc is the `-javadoc.jar` on Maven
+  Central, or built from a clone.
+- A prebuilt native library for a platform the C release has no archive
+  for (Linux on musl, 32-bit systems, Windows on arm64): it is built from
+  source there ([building from source](install.md#building-from-source)).
 - A check, when loading, that the native library is the very build the jar
   was made with: the jar checks the ABI, not the release
   ([the library and the jar](install.md#the-library-and-the-jar)).

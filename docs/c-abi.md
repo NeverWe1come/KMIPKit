@@ -23,11 +23,11 @@ kmip_response_free(&response);                      /* frees what its fields poi
 | **Operations** | Every client-to-server operation of those versions is a function ([the list](c/operations.md)); the five server-to-client ones are answered ([guide](c/server-requests.md)). |
 | **On the wire** | TTLV, JSON or XML; straight over TLS (port 5696) or as HTTPS requests. TLS 1.2 and 1.3, by OpenSSL. |
 | **Shape** | A function per operation, a request structure in and a response structure out, a status back. Blocking; a pool for threads; an asynchronous pool that calls a function of yours with each answer. |
-| **Your program needs** | A C99 compiler for the header (the examples are C11), or C++11. The library, built from this repository, and the system's OpenSSL 3 (`libssl`, `libcrypto`) at run time; the macOS and Windows archives of a release have OpenSSL built in ([which OpenSSL](releases.md#openssl-in-the-prebuilt-libraries)). No Rust. |
-| **Building the library needs** | Rust 1.94 or later, OpenSSL 3.0 or later with its headers, a C compiler ([building](c/building.md#requirements)). |
+| **Your program needs** | A C99 compiler for the header (the examples are C11), or C++11. The library, from the archive of a release or built from this repository, and the system's OpenSSL 3 (`libssl`, `libcrypto`) at run time; the macOS and Windows archives of a release have OpenSSL built in ([which OpenSSL](releases.md#openssl-in-the-prebuilt-libraries)). No Rust. |
+| **Building the library needs** | Nothing, with the archive of a release. From source: Rust 1.94 or later, OpenSSL 3.0 or later with its headers, a C compiler ([building](c/building.md#requirements)). |
 | **Systems** | Linux, macOS and Windows: CI builds the library and the examples on the three; the C tests run on Linux and macOS ([where it is tested](platforms.md#where-it-is-tested)). |
 | **Is not** | A KMIP server or proxy, a key store, or a cryptography library: it computes nothing itself; the server does. There is no C++ wrapper: C++ includes the C header. |
-| **State** | Version 0.1.0, ABI 1 (`KMIP_ABI_VERSION`). No release has been made yet: no package and no prebuilt binary so far. Releases are tagged `c-vX.Y.Z` and carry prebuilt libraries for Linux, macOS and Windows, with a [changelog](../crates/kmipkit-ffi/CHANGELOG.md) ([releases](releases.md)); the ABI number changes only when a program built against an older header could no longer use the library ([stability](c/stability.md)). Tested against one real server so far ([what was tested](interop.md)). |
+| **State** | Version 0.1.0, the first release, ABI 1 (`KMIP_ABI_VERSION`). Releases are tagged `c-vX.Y.Z` and carry prebuilt libraries for Linux, macOS and Windows on GitHub; no system package or C package manager has it. Each release has its section of the [changelog](../crates/kmipkit-ffi/CHANGELOG.md) ([releases](releases.md)); the ABI number changes only when a program built against an older header could no longer use the library ([stability](c/stability.md)). Tested against one real server so far ([what was tested](interop.md)). |
 | **License** | Apache-2.0. |
 
 Using it from Rust, Java, Python or Go: [rust.md](rust.md),
@@ -35,9 +35,45 @@ Using it from Rust, Java, Python or Go: [rust.md](rust.md),
 
 ## Installation
 
-Nothing is published, so the library is built from a clone of the
-repository. On Linux and macOS, with Rust, OpenSSL's headers and a C
-compiler installed:
+The GitHub release of the C library,
+[`c-v0.1.0`](https://github.com/NeverWe1come/KMIPKit/releases/tag/c-v0.1.0),
+has a prebuilt archive per platform: `kmipkit_c-0.1.0-<platform>.tar.gz`
+for `linux-x86_64`, `linux-aarch64`, `macos-arm64` and `macos-x86_64`,
+and `kmipkit_c-0.1.0-windows-x86_64.zip`. Each holds the three headers,
+the shared and the static library and, except on Windows,
+`lib/pkgconfig/kmipkit.pc` ([what it holds, and the systems it runs
+on](releases.md#what-a-release-contains)). No Rust is needed. On Linux
+x86-64:
+
+```bash
+curl -LO https://github.com/NeverWe1come/KMIPKit/releases/download/c-v0.1.0/kmipkit_c-0.1.0-linux-x86_64.tar.gz
+curl -LO https://github.com/NeverWe1come/KMIPKit/releases/download/c-v0.1.0/SHA256SUMS
+sha256sum --check --ignore-missing SHA256SUMS
+tar -xzf kmipkit_c-0.1.0-linux-x86_64.tar.gz
+KMIPKIT=$PWD/kmipkit_c-0.1.0-linux-x86_64
+```
+
+A program is then built with what pkg-config says. The archive's
+`kmipkit.pc` finds the rest from where it is unpacked and adds no rpath,
+so the command names the directory the program finds the library in when
+it runs ([from a release archive](c/building.md#from-a-release-archive)):
+
+```bash
+export PKG_CONFIG_PATH=$KMIPKIT/lib/pkgconfig
+cc -std=c11 program.c $(pkg-config --cflags --libs kmipkit) -Wl,-rpath,$KMIPKIT/lib -o program
+```
+
+The Linux archives use the system's OpenSSL 3 (`libssl.so.3`), which must
+be installed; the macOS and Windows ones have OpenSSL built in
+([which OpenSSL](releases.md#openssl-in-the-prebuilt-libraries)). How to
+check a download, with its checksums and GitHub's attestation:
+[checking a download](releases.md#checking-a-download).
+
+### From source
+
+To build the library yourself (another platform, what is on `main` and not
+released yet, or a library that links the system's OpenSSL on macOS): on
+Linux and macOS, with Rust, OpenSSL's headers and a C compiler installed,
 
 ```bash
 git clone https://github.com/NeverWe1come/KMIPKit
@@ -45,19 +81,10 @@ cd KMIPKit
 make -C crates/kmipkit-ffi install PREFIX=$HOME/.local
 ```
 
-That builds the library for release and installs the three headers, the
-shared library, the static one and `kmipkit.pc`. A program is then built
-with what pkg-config says:
-
-```bash
-export PKG_CONFIG_PATH=$HOME/.local/lib/pkgconfig
-cc -std=c11 program.c $(pkg-config --cflags --libs kmipkit) -Wl,-rpath,$HOME/.local/lib -o program
-```
-
-From the archive of a release, unpacked anywhere, the same command works
-with `PKG_CONFIG_PATH=<archive>/lib/pkgconfig` and
-`-Wl,-rpath,<archive>/lib`: the archive's `kmipkit.pc` adds no rpath
-([from a release archive](c/building.md#from-a-release-archive)).
+builds the library for release and installs the three headers, the shared
+library, the static one and `kmipkit.pc` under `$HOME/.local`. A program is
+built as above, with `PKG_CONFIG_PATH=$HOME/.local/lib/pkgconfig` and
+`-Wl,-rpath,$HOME/.local/lib`.
 
 On Debian and Ubuntu what the build needs is
 `sudo apt install build-essential pkg-config libssl-dev`, and Rust from
@@ -65,8 +92,9 @@ On Debian and Ubuntu what the build needs is
 asynchronous pool and the variables of `make`:
 [building, installing and linking](c/building.md).
 
-Until a first release, a version is a commit: note which one your clone
-is at (`git rev-parse HEAD`).
+A release is identified by its version (`kmip_library_version()`); a
+build from source by its commit: note which one your clone is at
+(`git rev-parse HEAD`).
 
 ## The first request
 
@@ -216,10 +244,12 @@ int main(void)
 }
 ```
 
-Build it and run it against your server:
+Build it and run it against your server (`$KMIPKIT/lib` is where the
+library is: the unpacked archive's, or `$HOME/.local/lib` after
+`make install`):
 
 ```bash
-cc -std=c11 quickstart.c $(pkg-config --cflags --libs kmipkit) -Wl,-rpath,$HOME/.local/lib -o quickstart
+cc -std=c11 quickstart.c $(pkg-config --cflags --libs kmipkit) -Wl,-rpath,$KMIPKIT/lib -o quickstart
 export KMIP_HOST=kms.example.com
 export KMIP_CA=ca.pem                                # who signed the server's certificate
 export KMIP_CERT=client.pem KMIP_KEY=client.key      # who you are, if the server asks
@@ -242,7 +272,8 @@ server of this repository answers.
 The repository has the one its tests use. It answers *Create*, *Get*,
 *Destroy* and *Discover Versions*, which is what this program needs, and a
 few operations more, keeping its objects in memory
-([which](testing.md#the-fake-server)). In the clone:
+([which](testing.md#the-fake-server)). It is not in a release: run it from
+a clone of the repository, with Rust and OpenSSL's headers:
 
 ```bash
 cargo run -p kmipkit-test-server -- /tmp/kmipkit-certs

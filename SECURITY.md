@@ -10,7 +10,8 @@ and a key management server. A defect in it can expose them.
 on the repository's page, *Security*, then *Report a vulnerability*.
 
 Say what you found, how to reproduce it (a message, a program, the input a
-fuzzer found), which commit you used, and what you think an attacker gains.
+fuzzer found), which release or commit you used, and what you think an
+attacker gains.
 
 ## What to expect
 
@@ -22,10 +23,13 @@ There is no bug bounty and no fixed disclosure timetable.
 
 ## Supported versions
 
-No version has been released. Fixes are made on `main`; there are no
-older versions to patch. Once there are releases, the latest release of
-each package gets security fixes, as a PATCH released as soon as it is
-ready, from `main` or from a `hotfix/` branch cut from the release's tag
+| Package | Supported |
+|---|---|
+| Each of the five (Rust, C, Java, Python, Go) | Its latest release: 0.1.0, the first |
+
+The latest release of each package gets security fixes, as a PATCH
+released as soon as it is ready, from `main` or from a `hotfix/` branch
+cut from the release's tag
 ([what is supported](docs/releases.md#what-is-supported),
 [branching](docs/branching.md#fixing-a-released-version-a-hotfix-branch)).
 The fix of a reported vulnerability is prepared in private, in the

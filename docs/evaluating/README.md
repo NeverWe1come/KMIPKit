@@ -26,7 +26,7 @@ reading; nothing is a plan.
   Python and Go. Not a server, not KMIP 1.x, no cryptography on the client
   ([scope](adoption.md#what-it-is-and-what-it-is-not)).
 - **Maturity.** Complete against the specification and its 609 OASIS test
-  cases; young in every other way. Version 0.1.0, no release made yet,
+  cases; young in every other way. Version 0.1.0, the first release,
   history since 2026-12-07, one real server tested (Cosmian KMS 5.30.0).
   While the version is 0.x, a MINOR release may change the interface
   ([stability](governance.md#stability)).
@@ -89,11 +89,12 @@ reading; nothing is a plan.
   GitHub environments that need the maintainer's approval
   ([policy](supply-chain.md#the-policy-and-who-enforces-it),
   [CI](security.md#what-ci-checks)).
-- **Verifying a build.** No release has been made yet, so there are no
-  binaries to verify: you build the commit you reviewed
+- **Verifying a build.** Every file of a release has its SHA-256 in
+  `SHA256SUMS`, an SBOM and a build provenance attestation signed by
+  GitHub, which `gh attestation verify` checks
+  ([checking a download](../releases.md#checking-a-download)); or you
+  build the commit you reviewed
   ([how](supply-chain.md#building-from-source-and-checking-what-you-built)).
-  A release will carry checksums, an SBOM and a build provenance
-  attestation of each file ([checking a download](../releases.md#checking-a-download)).
 
 ### Legal and open-source office: licence, attribution, patents, export?
 
@@ -125,8 +126,8 @@ reading; nothing is a plan.
   regenerate the library is in the repository.
 - **Support.** The issue tracker, best effort. No contract, no response
   times ([support](governance.md#support)).
-- **Releases.** Five packages, each with its own version (all 0.1.0),
-  changelog and tag, built by CI; none released yet
+- **Releases.** Five packages, each with its own version, changelog and
+  tag, built and published by CI; the first release of each is 0.1.0
   ([releases](governance.md#releases-and-versions)).
 - **Telemetry.** None. It connects only to the server it is given, reads
   only the certificate files it is given, writes nothing
@@ -142,9 +143,9 @@ the current state is described.
 
 | A reviewer will look for | State today |
 |---|---|
-| A release, a tag | None made yet. The release workflow, the tags and the changelogs exist; the first release of each package is made by hand. [Governance](governance.md#releases-and-versions) |
-| Packages on crates.io, Maven Central, PyPI; a Go module tag | None yet: nothing has been released or tagged. The release workflow publishes each package to its registry when it is released, after the maintainer's approval. Built from source until then. [Releases](../releases.md#registries) |
-| Signed artifacts, checksums, an SBOM, SLSA provenance | A release will have checksums, an SBOM and a build provenance attestation signed by GitHub; PyPI's files an attestation each; the jars on Maven Central a GPG signature by the project's release key. None exists until the first release. [Supply chain](supply-chain.md#known-gaps) |
+| A release, a tag | One: 0.1.0 of each package, tags `rust-v0.1.0`, `c-v0.1.0`, `java-v0.1.0`, `python-v0.1.0`, `bindings/go/v0.1.0`. No release history beyond it. [Governance](governance.md#releases-and-versions) |
+| Packages on crates.io, Maven Central, PyPI; a Go module tag | Published with 0.1.0: the crate `kmipkit`, `io.github.kmipkit:kmipkit`, the Python `kmipkit`, the Go module by its tag; the C library as archives on its GitHub release. No system package (deb, rpm, Homebrew). [Releases](../releases.md#registries) |
+| Signed artifacts, checksums, an SBOM, SLSA provenance | Every release has `SHA256SUMS`, an SBOM and a build provenance attestation signed by GitHub; PyPI's files an attestation each; the jars on Maven Central a GPG signature by the project's release key. No SLSA level is claimed. [Supply chain](supply-chain.md#known-gaps) |
 | A second maintainer; an organisation; adopters | None named. [Governance](governance.md#who-maintains-it) |
 | Review of every change by a second person | No. Contributions come as pull requests that the maintainer reviews; the maintainer's own commits go to `main` directly, which is not protected yet beyond a check of branch names on pull requests. [Governance](governance.md#how-changes-are-made) |
 | Stable or long-term-support branches, backports | None. A release can be stabilised on a `release/` branch (a freeze: fixes, documentation and release preparation only) and a published version fixed from its tag on a `hotfix/` branch, both protected; no long-lived line exists. [Branching](../branching.md) |
@@ -160,7 +161,7 @@ the current state is described.
 | A `NOTICE` file, copyright headers, a contributor licence agreement | None; contributions are signed off under the DCO instead. [Licensing](licensing.md#the-licence-of-kmipkit) |
 | An export classification | None obtained. [Licensing](licensing.md#cryptography-for-an-export-or-compliance-review) |
 | Static analysis of the Java, Python, Go and C code | CodeQL covers Rust and the workflows only. [Security](security.md#what-ci-checks) |
-| Hosted API documentation | None; `cargo doc` builds it from a clone. |
+| Hosted API documentation | Rust: docs.rs builds it from the published crate. Go: pkg.go.dev, from the module. Java: the Javadoc is a jar on Maven Central, not a site of the project. C and Python: none hosted; the guides in this repository, and `cargo doc` in a clone. |
 
 ## Checking it yourself
 

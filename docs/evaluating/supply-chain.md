@@ -18,7 +18,7 @@ below, a version this page names or its count of the packages of
 | Where do dependencies come from? | crates.io only. A git or other registry source fails the build of the policy. |
 | Are versions pinned? | `Cargo.lock` is committed and CI builds with `--locked`. The Python package's build backend and test tools are pinned with their SHA-256, and the release workflow builds with a Rust of a fixed version ([below](#the-policy-and-who-enforces-it)). |
 | Who watches for vulnerabilities in them? | `cargo-deny`, on every change and every day, against the RustSec advisory database. Dependabot proposes updates every week ([below](#automated-updates)). |
-| Are there prebuilt binaries? | Not yet. The release workflow builds them, with `SHA256SUMS`, an SBOM and a build provenance attestation of each file, but no release has been made: today you build from source ([releases](../releases.md)). |
+| Are there prebuilt binaries? | Yes, from 0.1.0 on: the C library for five platforms on its GitHub release, and the Python wheels, which carry it. Each release has `SHA256SUMS`, an SBOM and a build provenance attestation of each file ([releases](../releases.md#what-a-release-contains)). Or you build from source ([below](#building-from-source-and-checking-what-you-built)). |
 
 ## The dependency tree
 
@@ -244,9 +244,9 @@ is raised by hand.
 
 ## Building from source and checking what you built
 
-Until a first release there is nothing to download but the source, so
-"verifying the artifact" is building it (a release's files are checked as
-[releases.md](../releases.md#checking-a-download) says):
+A release's files are checked as
+[releases.md](../releases.md#checking-a-download) says. The other way to
+know what you run is to build it from the source you reviewed:
 
 ```bash
 git clone https://github.com/NeverWe1come/KMIPKit
@@ -254,7 +254,8 @@ cd KMIPKit
 git rev-parse HEAD
 ```
 
-Record that commit: it is the version you reviewed. Then, with the
+Record that commit (or check out the tag of a release, such as
+`c-v0.1.0`): it is the version you reviewed. Then, with the
 dependencies exactly as locked:
 
 ```bash
@@ -263,8 +264,10 @@ cargo build --release --locked -p kmipkit-ffi
 
 leaves `libkmipkit_c.so` (or `.dylib`, or `kmipkit_c.dll`) and
 `libkmipkit_c.a` in `target/release/`. A Rust program needs no such step:
-it depends on the crate, as a `git` dependency (the commit is in its
-`Cargo.lock`) or on a clone by path, and cargo builds it with the program.
+it depends on the crate (from crates.io, whose `.crate` file is the one
+of the release `rust-v0.1.0`; or as a `git` dependency, the commit in its
+`Cargo.lock`; or on a clone by path), and cargo builds it with the
+program.
 
 What you can check on that tree:
 
@@ -283,24 +286,18 @@ copies the source of every crate of `Cargo.lock` into `vendor/`.
 
 ## Known gaps
 
-- **A release.** The release workflow
-  ([`release.yml`](../../.github/workflows/release.yml)) exists and
+- **A release history.** One release so far, 0.1.0 of each package. The
+  release workflow ([`release.yml`](../../.github/workflows/release.yml))
   attaches to every release `SHA256SUMS`, a CycloneDX SBOM and a build
   provenance attestation of each file, signed by GitHub
-  (`gh attestation verify` checks it). None has been made yet, so none of
-  these files exists yet, and no tag.
-- **Published packages.** No crate on crates.io, no artifact on Maven
-  Central, no wheel on PyPI: nothing has been released. The release
-  workflow publishes each package to its registry when it is, with the
-  files of the release, after the maintainer approves the job
-  ([registries](../releases.md#registries)). The Go module is not tagged
-  yet.
+  (`gh attestation verify` checks it); there is no SLSA level claimed and
+  no third party that rebuilds the files.
 - **Signatures of our own, except for Maven Central.** The provenance
   attestations are GitHub's. The only key of the project is the GPG
   release key ([`docs/release-signing-key.asc`](../release-signing-key.asc)),
   which signs the files published to Maven Central, as Central requires
   ([fingerprint and how to check](../releases.md#a-signature-from-maven-central));
-  nothing else is signed with it, and nothing has been yet. Commits are
+  nothing else is signed with it. Commits are
   not signed as a rule (`git log --format=%G?` shows it).
 - **Reproducible-build verification**, except for the crate and the
   jars. The registry jobs build the crate and the jars again from the tagged commit and stop
@@ -317,6 +314,7 @@ copies the source of every crate of `Cargo.lock` into `vendor/`.
   needs none. Dependabot proposes their updates, but no job checks them
   against an advisory database.
 
-If your process needs an SBOM before a first release, generate it from
-the lock file with your own tool (for example CycloneDX's cargo plugin, the
-one the release workflow uses); it will list the crates of this page.
+Every release has its SBOM. For a commit that is not released, generate
+one from the lock file with your own tool (for example CycloneDX's cargo
+plugin, the one the release workflow uses); it will list the crates of
+this page.

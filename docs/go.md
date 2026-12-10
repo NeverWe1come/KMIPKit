@@ -37,11 +37,11 @@ func encryptWithNewKey(ctx context.Context, options *kmipkit.Options, data []byt
 | **On the wire** | TTLV, JSON or XML; straight over TLS (port 5696) or as HTTPS requests. TLS 1.2 and 1.3, by OpenSSL inside the native library, not by `crypto/tls`. |
 | **Shape** | A `Client` that waits for each answer, closed with `defer client.Close()`. A `Pool` for goroutines. An `AsyncPool` that keeps hundreds of requests in flight on one thread, with `context.Context` honoured while waiting ([what a context cancels](go/concurrency.md#what-a-context-does)). |
 | **How it is made** | The Rust library of this project behind its [C ABI](c-abi.md), called through cgo. The Go types are generated from the same source as the C header. |
-| **Needs** | Go 1.24 or later with cgo, so a C compiler (on Windows, MinGW-w64's GCC). The native library `kmipkit_c`, built from this repository (Rust 1.94, OpenSSL 3 with its headers: [platforms.md](platforms.md)), found with pkg-config or the build tag `kmipkit_manual` ([how](go/install.md#how-the-native-library-is-found)). |
+| **Needs** | Go 1.24 or later with cgo, so a C compiler (on Windows, MinGW-w64's GCC). The native library `kmipkit_c`: the archive of a C release, or built from this repository (Rust 1.94, OpenSSL 3 with its headers: [platforms.md](platforms.md)); found with pkg-config or the build tag `kmipkit_manual` ([how](go/install.md#how-the-native-library-is-found)). |
 | **Systems** | 64-bit. The tests run on Linux x86-64 (also with `-race`), macOS arm64 and Windows x86-64, with Go 1.24 and the newest Go, on every change ([where it is tested](go/install.md#where-it-is-tested)). |
 | **Brings in** | No Go module: the package imports the standard library and nothing else. One native library, which, built from source, links to the system's OpenSSL; the C release's archives for macOS and Windows have OpenSSL built in ([which OpenSSL](releases.md#openssl-in-the-prebuilt-libraries)). |
 | **Is not** | Pure Go: `CGO_ENABLED=0` does not build it ([cgo, what it costs](go/install.md#what-cgo-costs)). A `crypto.Signer` or a `crypto/tls` key store: it computes nothing itself, the server does. A KMIP server. |
-| **State** | Version 0.1.0 (`kmipkit.ModuleVersion`). No release has been made yet, so no tag: `go get` resolves a pseudo-version of the default branch, and the native library is built from a clone ([installing today](go/install.md#installing-today)). Releases are tagged `bindings/go/vX.Y.Z`, with a [changelog](../bindings/go/CHANGELOG.md); a program needs a `kmipkit_c` of the ABI it was built for ([releases](releases.md)). Tested against one real server so far ([what was tested](interop.md)). See [stability](go/stability.md). |
+| **State** | Version 0.1.0 (`kmipkit.ModuleVersion`), the first release: the tag `bindings/go/v0.1.0`, fetched by `go get` ([installing](go/install.md#installing)). Each release is a tag `bindings/go/vX.Y.Z`, with a [changelog](../bindings/go/CHANGELOG.md); a program needs a `kmipkit_c` of the ABI it was built for ([releases](releases.md)). Tested against one real server so far ([what was tested](interop.md)). See [stability](go/stability.md). |
 | **License** | Apache-2.0. |
 
 Using it from another language: [Rust](rust.md), [C](c-abi.md),
@@ -50,31 +50,34 @@ Using it from another language: [Rust](rust.md), [C](c-abi.md),
 ## Installation
 
 The Go package and the native library come separately: `go get` fetches the
-package, and the library is built from a clone of the repository with
-cargo. With Go, Rust, OpenSSL's headers and pkg-config installed:
+package, and the library comes from the archive of a release of the C
+library (`c-v0.1.0`). On Linux x86-64, with Go, a C compiler, pkg-config
+and OpenSSL 3 installed:
 
 ```bash
-git clone https://github.com/NeverWe1come/KMIPKit
-make -C KMIPKit/crates/kmipkit-ffi install PREFIX=$HOME/.local   # the library, its headers, kmipkit.pc
-export PKG_CONFIG_PATH=$HOME/.local/lib/pkgconfig
-export LD_LIBRARY_PATH=$HOME/.local/lib                                  # Linux; not needed on macOS
+curl -LO https://github.com/NeverWe1come/KMIPKit/releases/download/c-v0.1.0/kmipkit_c-0.1.0-linux-x86_64.tar.gz
+tar -xzf kmipkit_c-0.1.0-linux-x86_64.tar.gz
+export PKG_CONFIG_PATH=$PWD/kmipkit_c-0.1.0-linux-x86_64/lib/pkgconfig
+export CGO_LDFLAGS="-Wl,-rpath,$PWD/kmipkit_c-0.1.0-linux-x86_64/lib"   # the program finds the library there
 cd your-module
-go get github.com/NeverWe1come/KMIPKit/bindings/go
+go get github.com/NeverWe1come/KMIPKit/bindings/go@v0.1.0
 ```
 
-`go get` works with Go 1.24 and later, through the default module proxy
-and from Git itself (`GOPROXY=direct`)
-([installing today](go/install.md#installing-today)). It fetches only the
+The archives are for Linux (x86-64, arm64), macOS (arm64, x86-64) and
+Windows (x86-64); the library can also be built from source with cargo
+([installing](go/install.md#installing)). `go get` works with Go 1.24 and
+later, through the default module proxy and from Git itself
+(`GOPROXY=direct`). It fetches only the
 Go package: `go build` then needs the native library, found with
 pkg-config, and fails with `Package kmipkit was not found` until it is
 installed ([troubleshooting](go/troubleshooting.md#pkg-config-does-not-find-the-library)).
 Without a C compiler, cgo is off and the build fails with `kmipkit needs cgo`
 ([troubleshooting](go/troubleshooting.md#kmipkit-needs-cgo-cgo-is-off)).
 
-[Installing and building](go/install.md) has the rest: working from a clone
-with `replace` or a workspace, how the native library is found at build time
-and at run time, Windows, the build tags, cross-compiling, static linking,
-the race detector, what to ship.
+[Installing and building](go/install.md) has the rest: the library built
+from source, working from a clone with `replace` or a workspace, how the
+native library is found at build time and at run time, Windows, the build
+tags, cross-compiling, static linking, the race detector, what to ship.
 
 ## The first request
 
@@ -403,11 +406,11 @@ against any KMIP server.
 `go doc` is the reference to search: every operation is a method of
 `Client`, `Pool` and `AsyncPool`, every request and response a struct of the
 package, every tag, enumeration and mask of the specification a typed
-constant. Once a version of the module is tagged (`bindings/go/v0.1.0`),
-pkg.go.dev renders it, at
-`https://pkg.go.dev/github.com/NeverWe1come/KMIPKit/bindings/go`, the first
-time someone asks for that version there; before that, and for any
-version, from the module:
+constant. pkg.go.dev renders it for each tagged version, at
+`https://pkg.go.dev/github.com/NeverWe1come/KMIPKit/bindings/go` (the
+release workflow asks the module proxy for a new version, and pkg.go.dev
+learns of it from there). `go doc` shows the same from the module, for
+any version, a commit not released included:
 
 ```bash
 go doc github.com/NeverWe1come/KMIPKit/bindings/go

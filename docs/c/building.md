@@ -1,17 +1,18 @@
 # Building, installing and linking
 
-Part of the [C guide](../c-abi.md). No release has been made yet: there
-is no package and no prebuilt binary so far. The library is built from a
-clone of the repository, with cargo, and a C program links to what that
-leaves. A release of the C library (`c-vX.Y.Z`) will carry an archive per
-platform with what `make dist` makes ([below](#a-relocatable-tree-make-dist),
-[releases](../releases.md#what-a-release-contains)).
+Part of the [C guide](../c-abi.md). Each release of the C library
+(`c-vX.Y.Z`, the first `c-v0.1.0`) carries a prebuilt archive per platform
+with what `make dist` makes: unpacked, it needs no build
+([from a release archive](#from-a-release-archive)). This page is also how
+to build the library from a clone of the repository, with cargo, and how a
+C program links to either. No system package (deb, rpm, Homebrew) and no C
+package manager has it ([releases](../releases.md#c)).
 
 ## Requirements
 
 | | Needed | For |
 |---|---|---|
-| Rust | 1.94 or later, with cargo | Building the library. Not needed afterwards: a program that uses the library needs no Rust. |
+| Rust | 1.94 or later, with cargo | Building the library. Not needed with a release archive, nor afterwards: a program that uses the library needs no Rust. |
 | OpenSSL | 3.0 or later, with its headers | TLS. The library links to the system's OpenSSL, unless it is built with OpenSSL inside ([below](#openssl-built-into-the-library)). |
 | A C compiler | `cc`, `gcc`, `clang` or MSVC | Your program, and the build of the `openssl-sys` crate. |
 | pkg-config | On Linux and macOS | The build finds OpenSSL with it; your program can find KMIPKit with it. |
@@ -123,16 +124,38 @@ It is what the archive of a release holds.
 
 ### From a release archive
 
-The archive of a release (`kmipkit_c-X.Y.Z-<platform>.tar.gz`,
-[what it holds](../releases.md#what-a-release-contains)) is that tree:
-unpack it anywhere and point pkg-config at it.
+The archive of a release is that tree, with `LICENSE`, the
+`CHANGELOG.md` and a `README.txt` beside it
+([what it holds](../releases.md#what-a-release-contains)). They are the
+files of the GitHub release of the C library,
+`https://github.com/NeverWe1come/KMIPKit/releases/tag/c-vX.Y.Z`, one per
+platform:
+
+| Platform | Archive | OpenSSL |
+|---|---|---|
+| `linux-x86_64`, `linux-aarch64` | `kmipkit_c-X.Y.Z-<platform>.tar.gz` | The system's OpenSSL 3 (`libssl.so.3`), which must be installed |
+| `macos-arm64`, `macos-x86_64` | `kmipkit_c-X.Y.Z-<platform>.tar.gz` | Built into the library |
+| `windows-x86_64` | `kmipkit_c-X.Y.Z-windows-x86_64.zip`: `bin/kmipkit_c.dll`, `lib/kmipkit_c.dll.lib`, `lib/kmipkit_c.lib`, no `kmipkit.pc` ([Windows](#windows)) | Built into the library |
+
+The systems each runs on are in
+[releases](../releases.md#what-a-release-contains); why the OpenSSL
+differs, in [OpenSSL in the prebuilt libraries](../releases.md#openssl-in-the-prebuilt-libraries).
+Unpack it anywhere and point pkg-config at it:
 
 ```bash
-tar -xzf kmipkit_c-X.Y.Z-linux-x86_64.tar.gz      # into kmipkit_c-X.Y.Z-linux-x86_64/
-KMIPKIT=$PWD/kmipkit_c-X.Y.Z-linux-x86_64
+curl -LO https://github.com/NeverWe1come/KMIPKit/releases/download/c-v0.1.0/kmipkit_c-0.1.0-linux-x86_64.tar.gz
+curl -LO https://github.com/NeverWe1come/KMIPKit/releases/download/c-v0.1.0/SHA256SUMS
+sha256sum --check --ignore-missing SHA256SUMS      # on macOS: shasum -a 256 -c --ignore-missing SHA256SUMS
+tar -xzf kmipkit_c-0.1.0-linux-x86_64.tar.gz       # into kmipkit_c-0.1.0-linux-x86_64/
+KMIPKIT=$PWD/kmipkit_c-0.1.0-linux-x86_64
 export PKG_CONFIG_PATH=$KMIPKIT/lib/pkgconfig
 cc -std=c11 program.c $(pkg-config --cflags --libs kmipkit) -Wl,-rpath,$KMIPKIT/lib -o program
 ```
+
+`gh release download c-v0.1.0 --repo NeverWe1come/KMIPKit --pattern
+'kmipkit_c-0.1.0-linux-x86_64.tar.gz' --pattern SHA256SUMS` fetches the
+same two files; `gh attestation verify` says which workflow run built the
+archive ([checking a download](../releases.md#checking-a-download)).
 
 Its `kmipkit.pc` gives where the headers and the library are, not where the
 program finds the library when it runs: pkg-config files do not carry an
@@ -229,7 +252,15 @@ arm64.
 
 ## Windows
 
-The build is told where OpenSSL is with two environment variables. These
+The archive of a release, `kmipkit_c-X.Y.Z-windows-x86_64.zip`, needs no
+build: `include\` has the headers, `bin\kmipkit_c.dll` the library, with
+OpenSSL built in, and `lib\` its import library `kmipkit_c.dll.lib` and
+the static `kmipkit_c.lib`, built with MSVC. A program is built as the
+four lines below show, with the headers from `include`, the import library
+from `lib` and the DLL copied from `bin` (the examples' CMake file expects
+the DLL and its import library in one directory, as cargo leaves them).
+
+To build it, the build is told where OpenSSL is with two environment variables. These
 are the ones the continuous integration sets, for the OpenSSL its runner
 has:
 
@@ -317,8 +348,8 @@ prints `KMIPKit 0.1.0`. The version is the C library's own
 (`crates/kmipkit-ffi/Cargo.toml`, released as `c-vX.Y.Z`);
 `kmip_abi_version()` gives the number of its binary interface, `1`, which
 a program can compare with `KMIP_ABI_VERSION` of the header it was
-compiled with. Until a first release, the commit of the clone is what
-identifies a build ([stability](stability.md),
+compiled with. A build from a clone of what is not released is
+identified by the commit of the clone ([stability](stability.md),
 [releases](../releases.md)).
 
 If something on this page does not work, see

@@ -8,18 +8,14 @@ can create, find, use and retire keys that never leave the server
 One library written in Rust, and the same library from **C**, **Java**,
 **Python** and **Go**.
 
-> **Status: version 0.1.0, not released yet.** Each package (Rust, C, Java,
-> Python, Go) has its own version and changelog, and CI tags and builds its
-> releases ([versions and releases](docs/releases.md)); none has been made
-> yet, and nothing is published in a package registry: the library is built
-> from this repository. Once released, the packages are published by CI:
-> `cargo add kmipkit` (crates.io), `pip install kmipkit` (PyPI),
-> `io.github.kmipkit:kmipkit` (Maven Central), and the Go module by its tag
-> ([registries](docs/releases.md#registries)). Every operation of
-> KMIP 2.0, 2.1 and 3.0 is implemented and tested against the OASIS test
-> cases; one real server has been tested so far (Cosmian KMS 5.30.0). The
-> interface may still change. [What exists and what does not](docs/evaluating/README.md)
-> is written down for those who have to approve it.
+> **Status: version 0.1.0, the first release.** Each package (Rust, C, Java,
+> Python, Go) has its own version, changelog and tag, and CI builds and
+> publishes its releases ([versions and releases](docs/releases.md)). Every
+> operation of KMIP 2.0, 2.1 and 3.0 is implemented and tested against the
+> OASIS test cases; one real server has been tested so far (Cosmian KMS
+> 5.30.0). While the version is 0.x the interface may still change.
+> [What exists and what does not](docs/evaluating/README.md) is written
+> down for those who have to approve it.
 
 ## What it does
 
@@ -39,13 +35,13 @@ and TLS is OpenSSL's. [Scope, and when not to use it](docs/evaluating/adoption.m
 
 ## Languages
 
-| Language | It needs | Guide |
-|---|---|---|
-| Rust | Rust 1.94 or later | [docs/rust.md](docs/rust.md) |
-| C, C++ | A C11 or C++11 compiler | [docs/c-abi.md](docs/c-abi.md) |
-| Java | Java 22 or later (no JNI) | [docs/java.md](docs/java.md) |
-| Python | Python 3.10 or later | [docs/python.md](docs/python.md) |
-| Go | Go 1.24 or later, with cgo | [docs/go.md](docs/go.md) |
+| Language | It needs | Install | Guide |
+|---|---|---|---|
+| Rust | Rust 1.94 or later, OpenSSL 3 with its headers | `cargo add kmipkit` ([crates.io](https://crates.io/crates/kmipkit)) | [docs/rust.md](docs/rust.md) |
+| C, C++ | A C11 or C++11 compiler | A prebuilt archive of the [release `c-v0.1.0`](https://github.com/NeverWe1come/KMIPKit/releases/tag/c-v0.1.0) | [docs/c-abi.md](docs/c-abi.md) |
+| Java | Java 22 or later (no JNI) | `io.github.kmipkit:kmipkit:0.1.0` (Maven Central), and the C library | [docs/java.md](docs/java.md) |
+| Python | Python 3.10 or later | `pip install kmipkit` ([PyPI](https://pypi.org/project/kmipkit/)) | [docs/python.md](docs/python.md) |
+| Go | Go 1.24 or later, with cgo | `go get github.com/NeverWe1come/KMIPKit/bindings/go@v0.1.0`, and the C library | [docs/go.md](docs/go.md) |
 
 Every language has every operation, setting and feature of the Rust library,
 its own guide and examples, and the same verification of a server. C, Java, Python and
@@ -53,9 +49,14 @@ Go call one native library, `kmipkit_c`, which is the Rust library behind a C
 header; none of them adds a dependency beyond its language's standard
 library.
 
-Today every language also needs what builds that library: a Rust toolchain
-and OpenSSL with its headers. [Platforms and requirements](docs/platforms.md)
-has the systems and versions that are tested.
+The C library is published as archives on GitHub, for Linux (x86-64,
+arm64), macOS (arm64, x86-64) and Windows (x86-64); the Python wheels for
+those five platforms carry it inside. Elsewhere, or for a commit that is
+not released, the library is built from this repository, which needs a
+Rust toolchain and OpenSSL with its headers.
+[Platforms and requirements](docs/platforms.md) has the systems and
+versions that are tested; [versions and releases](docs/releases.md#what-a-release-contains)
+what each release contains and how to check a download.
 
 ## A first request
 

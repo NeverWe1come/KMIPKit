@@ -34,14 +34,29 @@ first request in five minutes, a page per task, every setting, every
 exception, threads, troubleshooting. The examples, one program per task,
 are in [`examples`](examples/README.md).
 
+## Installing
+
+The jar is on Maven Central as `io.github.kmipkit:kmipkit:0.1.0`
+(released as `java-v0.1.0`: [releases](../../docs/releases.md#maven-central)):
+
+```xml
+<dependency>
+  <groupId>io.github.kmipkit</groupId>
+  <artifactId>kmipkit</artifactId>
+  <version>0.1.0</version>
+</dependency>
+```
+
+It carries no native code. The native library comes from the archive of
+the C release `c-v0.1.0` for the platform,
+`kmipkit_c-0.1.0-<platform>.tar.gz` (`.zip` on Windows), or is built from
+source
+([installing](../../docs/java/install.md#in-a-maven-or-gradle-project)).
+
 ## Building
 
-Nothing is published to Maven Central yet, and no release has been made
-(releases are tagged `java-vX.Y.Z` and built by CI, which then publishes
-the jar to Maven Central as `io.github.kmipkit:kmipkit`:
-[releases](../../docs/releases.md#maven-central)). From a clone of the repository,
-with Rust, OpenSSL 3 and its headers, a JDK 22 or later and Maven 3.9 or
-later:
+From a clone of the repository, with Rust, OpenSSL 3 and its headers, a
+JDK 22 or later and Maven 3.9 or later:
 
 ```bash
 cargo build -p kmipkit-ffi -p kmipkit-test-server
@@ -51,9 +66,8 @@ mvn -f bindings/java/pom.xml install      # compiles, lints, tests, installs the
 `-DskipTests` skips the tests, which use the library of `target/debug` (the
 pom names it with `kmipkit.library.path`) and start the fake servers of the
 Rust tests ([`crates/kmipkit-test-server`](../../crates/kmipkit-test-server)).
-A Maven or Gradle project then depends on `io.github.kmipkit:kmipkit:0.1.0`
-from the local repository
-([installing](../../docs/java/install.md#in-a-maven-or-gradle-project)).
+A Maven or Gradle project can then depend on the jar just built, from the
+local repository (`mavenLocal()`), under the version of the `pom.xml`.
 
 ## Running
 
@@ -81,7 +95,7 @@ the module path, what to ship, the systems tested.
 | `src/test/java` | The tests: what the C ABI's own test (`crates/kmipkit-ffi/tests/c/abi.c`) does, in Java, and the checks that the examples and the guide say what the binding does. |
 | `examples` | One program per task. |
 
-Licence: Apache-2.0. Version 0.1.0; no release has been made yet
+Licence: Apache-2.0. Version 0.1.0, the first release
 ([stability](../../docs/java/stability.md), [changelog](CHANGELOG.md)). The
 jar needs a native library of the ABI it was generated for
 (`Abi.ABI_VERSION`, 1), and refuses one of another when it loads it.

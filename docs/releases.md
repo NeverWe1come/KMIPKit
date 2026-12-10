@@ -13,9 +13,9 @@ library handles the versions *of KMIP* is another page:
 | | Today |
 |---|---|
 | Versions | Each published package has its own, all `0.1.0`. |
-| Releases | Built by CI ([`release.yml`](../.github/workflows/release.yml)); none made yet. The first release of each package is made by hand. |
-| Registries | Nothing published yet. When a package is released, the release workflow publishes it: the crate to crates.io, the jars to Maven Central, the sdist and wheels to PyPI; the Go module is fetched by its tag. Each registry needs a setup the maintainer makes once; [what is set up](#what-is-set-up) says where it stands. |
-| Changelogs | One per package, each with what exists under *Unreleased*. |
+| Releases | Built by CI ([`release.yml`](../.github/workflows/release.yml)). The first, 0.1.0 of each package (tags `rust-v0.1.0`, `c-v0.1.0`, `java-v0.1.0`, `python-v0.1.0`, `bindings/go/v0.1.0`), was made by hand; later ones start by themselves. |
+| Registries | Published with 0.1.0: the crate [`kmipkit`](https://crates.io/crates/kmipkit) on crates.io, `io.github.kmipkit:kmipkit` on Maven Central, [`kmipkit`](https://pypi.org/project/kmipkit/) on PyPI; the Go module is fetched by its tag; the C library is the archives of its [GitHub release](https://github.com/NeverWe1come/KMIPKit/releases/tag/c-v0.1.0). |
+| Changelogs | One per package: a section per release, and what is not released yet under *Unreleased*. |
 | ABI of the C library | `1` (`KMIP_ABI_VERSION`). |
 
 ## Five packages, five versions
@@ -268,7 +268,12 @@ depends on its name:
    and `__version__` together), and the lines under *Unreleased* in its
    changelog moved under `## [X.Y.Z] - YYYY-MM-DD`, with an empty
    *Unreleased* left on top. For a C release, the ABI number if the
-   interface broke.
+   interface broke. For the crate and the Python package, the tag in the
+   links of the page their registry shows: `rust-vX.Y.Z` in
+   `crates/kmipkit/README.md`; `python-vX.Y.Z` in
+   `bindings/python/README.md` and in the `[project.urls]` of
+   `pyproject.toml` (crates.io and PyPI do not resolve relative links, so
+   those links are absolute and name the release's tag).
 2. `cargo xtask check` and the usual checks
    ([CONTRIBUTING](../CONTRIBUTING.md#local-checks)); push.
 3. When CI, Java, Python, Go and Dependencies have all succeeded on that
@@ -286,8 +291,9 @@ depends on its name:
 
 **The first release of a package** is not made by itself (a package that
 has never been tagged is skipped, so that nothing is released by
-accident). It is made by hand, from `main` (or a `release/` or `hotfix/`
-branch), after step 2:
+accident). It is made by hand, from `main` (or a `release/` branch),
+after step 2. That is how 0.1.0 of the five packages was made; a package
+added later is released the same way:
 
 ```sh
 # A dry run: builds everything and keeps the files as artifacts of the run.
@@ -310,9 +316,8 @@ releases, so the package's registry is set up first
 
 When a package is released, the release workflow publishes it to its
 registry, with the files the same run built and attached to the GitHub
-release. **Nothing has been published yet**: no package has been released.
-Each registry needs a setup made once by the maintainer, described below;
-most of it is done ([what is set up](#what-is-set-up)). The reasons are in [decision 0025](decisions/0025-publishing-to-registries.md).
+release. Each registry needed a setup made once by the maintainer,
+described below ([what is set up](#what-is-set-up)). The reasons are in [decision 0025](decisions/0025-publishing-to-registries.md).
 
 | Package | Registry | Name there | Job | Environment | Authentication |
 |---|---|---|---|---|---|
@@ -322,11 +327,11 @@ most of it is done ([what is set up](#what-is-set-up)). The reasons are in [deci
 | `go` | none: proxy.golang.org reads the tag | `github.com/NeverWe1come/KMIPKit/bindings/go` | `go-proxy` | none | None ([Go](#go)) |
 | `c` | none | | | | The GitHub release is the publication ([C](#c)) |
 
-Until a package is published, it is installed from the repository, as each
-language's install page says. Once released, the files of its GitHub
-release can be used directly as well: a wheel with `pip install <url of
-the wheel>`, the jar on a class path, a C archive unpacked anywhere (cargo
-takes no `.crate` file from a URL).
+Each language's install page says how to install from the registry, and
+from the repository for a commit that is not released. The files of a
+GitHub release can be used directly as well: a wheel with `pip install
+<url of the wheel>`, the jar on a class path, a C archive unpacked
+anywhere (cargo takes no `.crate` file from a URL).
 
 ### How the registry jobs run
 
@@ -396,7 +401,7 @@ As last checked, on 2026-12-09 (the three environments again on
 |---|---|---|
 | crates.io | The environment `crates-io` (approval; `main`, `release/*`, `hotfix/*`) and its secret `CARGO_REGISTRY_TOKEN`. | After the first release: trusted publishing, and the token deleted ([crates.io](#cratesio)). |
 | PyPI | The pending publisher (project `kmipkit`, `NeverWe1come/KMIPKit`, `release.yml`, environment `pypi`); the environment `pypi` (approval; `main`, `release/*`, `hotfix/*`). | Nothing before the first release. |
-| Maven Central | The environment `maven-central` and its four secrets; the [release key](#a-signature-from-maven-central). | The namespace `io.github.kmipkit`, being verified through the GitHub organisation `KMIPKit`. The key on keyserver.ubuntu.com, where it was not found yet. |
+| Maven Central | The environment `maven-central` and its four secrets; the [release key](#a-signature-from-maven-central), found on keyserver.ubuntu.com on 2026-12-10; the namespace `io.github.kmipkit`, *Verified* through the GitHub organisation `KMIPKit`. | Nothing before the first release. |
 | Go | Nothing is needed. | |
 
 ### crates.io

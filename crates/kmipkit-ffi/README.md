@@ -23,11 +23,11 @@ request structure in, a response structure out, a `kmip_status` back.
 
 ## Status
 
-Version 0.1.0, ABI 1 (`KMIP_ABI_VERSION`, `kmip_abi_version()`). **No
-release has been made yet**: there is no package and no prebuilt binary so
-far. Releases are tagged `c-vX.Y.Z` and carry an archive per platform,
-built by CI ([releases](../../docs/releases.md)); what changes is in the
-[changelog](CHANGELOG.md). The ABI number changes only when a program built
+Version 0.1.0, the first release, ABI 1 (`KMIP_ABI_VERSION`,
+`kmip_abi_version()`). Releases are tagged `c-vX.Y.Z` and carry an archive
+per platform, built by CI, on GitHub
+([releases](../../docs/releases.md)); no system package has it. What each
+changes is in the [changelog](CHANGELOG.md). The ABI number changes only when a program built
 against an older header could no longer use the library
 ([stability](../../docs/c/stability.md)). Tested against one real server so
 far, Cosmian KMS 5.30.0 ([interop](../../docs/interop.md)). It has one
@@ -45,10 +45,28 @@ maintainer.
 | Everything else | Batches, traces, previews of a request, vendors' extensions, a transport of the program's own, a listener that can be closed from another thread: everything the Rust library has. |
 | Headers | `include/kmipkit.h`, which includes `kmipkit_operations.h` and `kmipkit_constants.h`. C99 and C++11. Generated from the Rust source by `cargo xtask ffi`: never edited by hand. |
 
+## Installing
+
+The GitHub release
+[`c-v0.1.0`](https://github.com/NeverWe1come/KMIPKit/releases/tag/c-v0.1.0)
+has a prebuilt archive for `linux-x86_64`, `linux-aarch64`, `macos-arm64`,
+`macos-x86_64` (`kmipkit_c-0.1.0-<platform>.tar.gz`) and `windows-x86_64`
+(`kmipkit_c-0.1.0-windows-x86_64.zip`): the headers, the shared and the
+static library and, but on Windows, a `kmipkit.pc` that works wherever the
+archive is unpacked. The Linux ones use the system's OpenSSL 3; the
+others have it built in. No Rust is needed
+([from a release archive](../../docs/c/building.md#from-a-release-archive)):
+
+```bash
+tar -xzf kmipkit_c-0.1.0-linux-x86_64.tar.gz
+export PKG_CONFIG_PATH=$PWD/kmipkit_c-0.1.0-linux-x86_64/lib/pkgconfig
+cc -std=c11 program.c $(pkg-config --cflags --libs kmipkit) -Wl,-rpath,$PWD/kmipkit_c-0.1.0-linux-x86_64/lib
+```
+
 ## Building
 
-It needs Rust 1.94 or later, OpenSSL 3.0 or later with its headers, and a
-C compiler. On Linux and macOS:
+From source, it needs Rust 1.94 or later, OpenSSL 3.0 or later with its
+headers, and a C compiler. On Linux and macOS:
 
 ```bash
 git clone https://github.com/NeverWe1come/KMIPKit

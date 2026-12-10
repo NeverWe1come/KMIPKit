@@ -46,6 +46,10 @@ export KMIPKIT_LIBRARY=$PWD/../../target/debug/libkmipkit_c.so
 `libkmipkit_c.dylib` on macOS); without it the package looks for a copy of
 its own and then asks the system loader
 ([how the library is found](../../../docs/python/install.md#how-the-library-is-found)).
+With the package from PyPI instead (`pip install kmipkit`, a wheel with the
+library inside), no cargo and no `KMIPKIT_LIBRARY` are needed: the files of
+this directory run as they are, the examples of the release from the tag
+`python-v0.1.0`.
 
 The server is named with environment variables, the same ones as for the
 Rust and C examples:

@@ -11,14 +11,15 @@ is what they mean for a Rust program.
 | | Today |
 |---|---|
 | Version | `0.1.0` in `crates/kmipkit/Cargo.toml`, the crate's own: the C library and the bindings have theirs ([releases](../releases.md#five-packages-five-versions)). |
-| Releases | None made yet. The release workflow builds them, tagged `rust-vX.Y.Z`, with the `.crate` file and an SBOM, and publishes the crate to crates.io ([releases](../releases.md#cratesio)), from where docs.rs builds its documentation. Nothing on crates.io or docs.rs yet. |
-| Changelog | [`crates/kmipkit/CHANGELOG.md`](../../crates/kmipkit/CHANGELOG.md); what exists is under *Unreleased*. |
-| Compatibility promise | Semantic Versioning by compatibility. While the version is 0.x, a PATCH never breaks and a MINOR may, saying how in the changelog ([what a version number says](../releases.md#what-a-version-number-says)). Between two releases, the interface can change from one commit to the next. |
+| Releases | 0.1.0 is the first. The release workflow builds each, tagged `rust-vX.Y.Z`, with the `.crate` file and an SBOM, and publishes the crate to [crates.io](https://crates.io/crates/kmipkit) ([releases](../releases.md#cratesio)), from where docs.rs builds its documentation ([docs.rs/kmipkit](https://docs.rs/kmipkit)). |
+| Changelog | [`crates/kmipkit/CHANGELOG.md`](../../crates/kmipkit/CHANGELOG.md): a section per release; what is on `main` and not released yet is under *Unreleased*. |
+| Compatibility promise | Semantic Versioning by compatibility. While the version is 0.x, a PATCH never breaks and a MINOR may, saying how in the changelog ([what a version number says](../releases.md#what-a-version-number-says)). On `main`, between two releases, the interface can change from one commit to the next. |
 
-Until a first release, a version of `kmipkit` is a commit. A program takes
-the crate as a `git` dependency or from a clone by path
-([installation](install.md)), and the version it has is a commit either
-way.
+A program that takes the crate from crates.io has a version:
+`kmipkit = "0.1"` takes the PATCH releases of 0.1 and no MINOR, and
+`Cargo.lock` records the one it has. A program that takes what is on
+`main` and not released yet, as a `git` dependency or from a clone by path
+([installation](install.md#from-git)), has a commit instead.
 
 With a `git` dependency, `Cargo.lock` records the commit
 (`source = "git+https://github.com/NeverWe1come/KMIPKit#<commit>"`),
@@ -135,15 +136,19 @@ raised is not decided: there is no policy yet, such as "the last N stable
 versions". Raising it changes `rust-version`, so cargo says so instead of
 failing in the middle of a build.
 
-## Upgrading from one commit to another
+## Upgrading from one version to another
 
-There is no migration guide because there is nothing yet to migrate from.
-Once there are releases, the changelog says what a MINOR changed or
-removed. Until then:
+There is no migration guide: 0.1.0 is the first release, and there is
+nothing yet to migrate from. From one release to the next, the changelog
+says what a MINOR changed or removed, under *Changed* and *Removed*. To
+move:
 
-1. Stay at a commit, and write down which.
-2. To move, read `git log <old>..<new> -- crates/kmipkit` in the clone: the
-   commit messages say what changed.
+1. Read the changelog's sections between the version you have and the one
+   you move to. From one commit of `main` to another, read
+   `git log <old>..<new> -- crates/kmipkit` instead: the commit messages
+   say what changed.
+2. Change the version in `Cargo.toml` (`kmipkit = "0.2"`), or the commit,
+   and write down which.
 3. Build. The compiler finds what was renamed. What it cannot find is a
    change of behaviour, and those are the commits to read: a default, what
    is retried, what is validated.
@@ -157,9 +162,6 @@ to change ([how](../evaluating/adoption.md#keeping-it-behind-an-interface-of-you
 
 ## Known gaps
 
-- A release or a tag (the release workflow exists; none has been made
-  yet), a crate on crates.io (the workflow publishes it with its first
-  release), hosted rustdoc.
 - A deprecation policy before 1.0. From 1.0 on, what is deprecated is said
   one MINOR before it is removed ([what is supported](../releases.md#what-is-supported)).
 - A check of semantic versioning by a machine: no `cargo-semver-checks` or

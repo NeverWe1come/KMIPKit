@@ -1,7 +1,7 @@
 # Installing and building
 
 Part of the [Go guide](../go.md). What the package needs, how to add it to
-a module today, how the native library is found when building and when
+a module, how the native library is found when building and when
 running, and what cgo means for cross-compiling, static binaries and the
 race detector.
 
@@ -11,29 +11,83 @@ race detector.
 |---|---|---|
 | Go | 1.24 or later (`go.mod` says `go 1.24`) | `runtime.AddCleanup`, which frees what a forgotten client holds, appeared in 1.24. CI tests 1.24 and the newest Go. |
 | cgo and a C compiler | `gcc` or `clang`; on Windows, MinGW-w64's GCC | The package calls the native library through cgo. Without a C compiler Go turns cgo off by itself, and the package does not build ([what is seen](troubleshooting.md#kmipkit-needs-cgo-cgo-is-off)). |
-| The native library | `kmipkit_c` and its headers, of the ABI the package is built for (`kmipkit.ABI`): built from this repository, or, once the C library is released, from the archive of a release ([how](#from-a-release-archive)) | It is the client: the Go package is its interface. Building it needs Rust 1.94 or later and OpenSSL 3 with its headers ([platforms.md](../platforms.md#what-every-language-needs)). |
+| The native library | `kmipkit_c` and its headers, of the ABI the package is built for (`kmipkit.ABI`): the archive of a release of the C library ([how](#from-a-release-archive)), or built from this repository ([how](#from-source)) | It is the client: the Go package is its interface. Building it from source needs Rust 1.94 or later and OpenSSL 3 with its headers ([platforms.md](../platforms.md#what-every-language-needs)). |
 | pkg-config | on Linux and macOS, unless the tag `kmipkit_manual` is used | How the package finds the library and its headers ([below](#how-the-native-library-is-found)). |
 | At run time | `libkmipkit_c` (unless linked statically), of the same ABI, and OpenSSL 3's `libssl` and `libcrypto` (unless the library carries OpenSSL, as the macOS and Windows archives of a release do) | What the program loads when it starts. |
 
 The package imports nothing outside the standard library: `go.mod` has no
 `require`.
 
-## Installing today
+## Installing
 
-Nothing is tagged yet: no release of the module has been made, and `go
-get` resolves a pseudo-version of the default branch: the date and time
-of its last commit, then that commit
-(`v0.0.0-20261209181835-826fd9046b4a`, for example). Once
-the module is released it is tagged `bindings/go/v0.1.0`, and
-`go get github.com/NeverWe1come/KMIPKit/bindings/go@v0.1.0` fetches
-it ([releases](../releases.md)). Two things are needed: the Go package,
-which `go get` fetches, and the native library, which comes from a clone
-until the C library is released.
+<a id="installing-today"></a>
+
+The module is released by tags `bindings/go/vX.Y.Z` (the form Go requires
+of a module in a subdirectory of its repository); the first is
+`bindings/go/v0.1.0`. Two things are needed: the Go package, which `go get`
+fetches, and the native library `kmipkit_c`, which `go get` does not
+fetch: the archive of a release of the C library, or a build from the
+source.
 
 ### The native library
 
+#### From a release archive
+
+Each release of the C library, `c-vX.Y.Z` (the first is `c-v0.1.0`), has
+an archive per platform on its
+[GitHub release](https://github.com/NeverWe1come/KMIPKit/releases):
+`kmipkit_c-0.1.0-<platform>.tar.gz` for `linux-x86_64`, `linux-aarch64`,
+`macos-arm64` and `macos-x86_64`, and `kmipkit_c-0.1.0-windows-x86_64.zip`
+([what it holds](../releases.md#what-a-release-contains),
+[how to check a download](../releases.md#checking-a-download)). The
+archives of 0.1.0 are of ABI 1, the ABI the module 0.1.0 is built for.
+No Rust, cargo or clone is needed:
+
 ```bash
-git clone https://github.com/NeverWe1come/KMIPKit
+curl -LO https://github.com/NeverWe1come/KMIPKit/releases/download/c-v0.1.0/kmipkit_c-0.1.0-linux-x86_64.tar.gz
+tar -xzf kmipkit_c-0.1.0-linux-x86_64.tar.gz      # the directory kmipkit_c-0.1.0-linux-x86_64
+```
+
+Unpack it anywhere, and point pkg-config at its `lib/pkgconfig`. Its
+`kmipkit.pc` finds the headers and the library from where it is, but adds
+no rpath, so the program must also be told where the library is when it
+runs: with an rpath written into it when it is linked, or, on Linux, with
+`LD_LIBRARY_PATH` each time it runs. On macOS the library is named
+`@rpath/libkmipkit_c.1.dylib`, so the rpath is the way. With `<archive>`
+the directory it was unpacked into:
+
+```bash
+export PKG_CONFIG_PATH=<archive>/lib/pkgconfig           # for go build
+export CGO_LDFLAGS="-Wl,-rpath,<archive>/lib"           # the program finds the library there
+go build ./...
+```
+
+or, on Linux, without the rpath:
+
+```bash
+export PKG_CONFIG_PATH=<archive>/lib/pkgconfig           # for go build
+go build -o app .
+LD_LIBRARY_PATH=<archive>/lib ./app                       # each time it runs
+```
+
+The Linux archives link the system's OpenSSL 3 (`libssl.so.3`), which
+must be installed; the macOS and Windows archives carry OpenSSL. The
+Windows archive has no `kmipkit.pc`: build with the tag `kmipkit_manual`,
+as [on Windows](#on-windows), with its `include/` in `CGO_CFLAGS`, its
+`bin/kmipkit_c.dll` in `CGO_LDFLAGS` and `bin/` in `PATH` (not tried with
+the archive; CI builds the library on Windows with cargo). After changing
+where the library comes from, build once with `go build -a`
+([the build cache](#the-build-cache-and-kmipkitpc)).
+
+#### From source
+
+For a platform without an archive, a library with other features, or a
+change not released yet: build it from a clone, at the tag of a release
+(`c-v0.1.0`) or at `main`. It needs Rust 1.94 or later and OpenSSL 3 with
+its headers ([platforms.md](../platforms.md#what-every-language-needs)).
+
+```bash
+git clone --branch c-v0.1.0 https://github.com/NeverWe1come/KMIPKit
 make -C KMIPKit/crates/kmipkit-ffi install PREFIX=$HOME/.local
 ```
 
@@ -50,46 +104,31 @@ export PKG_CONFIG_PATH=$HOME/.local/lib/pkgconfig    # for go build
 export LD_LIBRARY_PATH=$HOME/.local/lib              # for running, on Linux
 ```
 
-#### From a release archive
-
-The clone is the way while the C library has no release. Once it has one,
-the archive of a release for the platform
-(`kmipkit_c-X.Y.Z-<platform>.tar.gz`,
-[what it holds](../releases.md#what-a-release-contains)) replaces the
-clone, Rust and cargo: unpack it anywhere, and point pkg-config at its
-`lib/pkgconfig`. Its `kmipkit.pc` finds the headers and the library from
-where it is, but adds no rpath, so the program must also be told where
-the library is when it runs: with an rpath written into it when it is
-linked, or with `LD_LIBRARY_PATH` each time it runs. With `<archive>` the
-directory it was unpacked into:
-
-```bash
-export PKG_CONFIG_PATH=<archive>/lib/pkgconfig           # for go build
-export CGO_LDFLAGS="-Wl,-rpath,<archive>/lib"           # the program finds the library there
-go build ./...
-```
-
-or, without the rpath:
-
-```bash
-export PKG_CONFIG_PATH=<archive>/lib/pkgconfig           # for go build
-go build -o app .
-LD_LIBRARY_PATH=<archive>/lib ./app                       # on Linux, each time it runs
-```
-
-The macOS and Windows archives carry OpenSSL; on Linux the system's
-OpenSSL 3 is used. After changing where the library comes from, build once
-with `go build -a` ([the build cache](#the-build-cache-and-kmipkitpc)).
-
 ### The package, with go get
 
 ```bash
-go get github.com/NeverWe1come/KMIPKit/bindings/go
+go get github.com/NeverWe1come/KMIPKit/bindings/go@v0.1.0
 ```
 
-Tested on 2026-12-09, each from an empty module cache and an empty
-`GOPATH`, with Git 2.53, then building a program that calls the library
-against the library of [the section above](#the-native-library):
+`@v0.1.0` is the tag `bindings/go/v0.1.0`, published with 0.1.0. When it
+made the tag, the release workflow asked proxy.golang.org for the version,
+so that the proxy keeps it and pkg.go.dev lists it
+([releases](../releases.md#go)). With no version, `go get` takes the
+newest release. `@main`, or `@<commit>`, takes a commit that is not
+released, as a pseudo-version (for a commit after the tag,
+`v0.1.1-0.<date and time>-<commit>`), and needs a native library built
+from the same commit.
+
+`go get` brings only the Go package: until the native library is
+installed, `go build` stops with `Package kmipkit was not found in the
+pkg-config search path`
+([troubleshooting](troubleshooting.md#pkg-config-does-not-find-the-library)).
+
+How the module is fetched was tried before the first tag, on 2026-12-09,
+each from an empty module cache and an empty `GOPATH`, with Git 2.53, then
+building a program that calls the library against a library built from
+source. With no tag then, `go get` resolved a pseudo-version of the
+default branch:
 
 | Go | How the module is fetched | Result |
 |---|---|---|
@@ -99,22 +138,17 @@ against the library of [the section above](#the-native-library):
 | 1.27.5 | from Git itself (`GOPROXY=direct`) | Works. |
 | 1.24.13 | from Git itself, because of `GOPRIVATE=github.com/NeverWe1come` | Works. |
 
-With no version, `go get` takes the default branch, `main`; `@main` says
-so. Under the repository's present name, Go 1.27.5 fetches it both through
-the proxy and with `GOPROXY=direct`
-([what was tried](../decisions/0025-publishing-to-registries.md#record-before-the-first-release)). So `go get` works through the
-public proxy and where Go fetches from Git itself; 1.25 and 1.26 were not
-tried, and neither was a company proxy.
-`go get` brings only the Go package: until the native library is
-installed, `go build` stops with `Package kmipkit was not found in the
-pkg-config search path`
-([troubleshooting](troubleshooting.md#pkg-config-does-not-find-the-library)).
-The other way to have the package is a clone, below.
+So `go get` works through the public proxy and where Go fetches from Git
+itself ([what was tried](../decisions/0025-publishing-to-registries.md#record-before-the-first-release));
+1.25 and 1.26 were not tried, and neither was a company proxy.
 
 ### The package, from a clone
 
-With the clone next to the module that uses it, a `replace` directive in
-that module's `go.mod` points the import path at the clone:
+To work on the binding, or to use a change that is not released yet,
+with the clone next to the module that uses it: a `replace` directive in
+that module's `go.mod` points the import path at the clone. The version
+in `require` is a placeholder (`v0.0.0`): the `replace` decides what is
+built.
 
 <!-- go-module: replace -->
 ```text
@@ -161,7 +195,7 @@ pkg-config for the flags of `kmipkit.pc`, and pkg-config looks for it in
 |---|---|---|---|
 | `$PREFIX/lib/pkgconfig/kmipkit.pc` | `make -C crates/kmipkit-ffi install` | the installed library | no |
 | `bindings/go/.pkgconfig/kmipkit.pc` | `make` in `bindings/go` (any target) | `target/debug` of the clone, or `KMIPKIT_LIB` | yes |
-| `<archive>/lib/pkgconfig/kmipkit.pc` | the archive of a release of the C library, once there is one | the unpacked library, wherever it is | no |
+| `<archive>/lib/pkgconfig/kmipkit.pc` | the archive of a release of the C library | the unpacked library, wherever it is | no |
 | your own | you | where your build system puts the library | your choice |
 
 The second is for working in the repository: it adds
@@ -224,7 +258,7 @@ program when it starts
 | under another prefix, on Linux | `LD_LIBRARY_PATH` names the directory |
 | installed with `make install`, on macOS | the library's install name is its full path under the prefix (`make install` sets it), and the linker copies that into the program |
 | in `target/` of the clone | the rpath the repository's `.pc` adds |
-| unpacked from the archive of a release, once the C library has one, on Linux | `LD_LIBRARY_PATH` names its `lib/`, or the program was linked with an rpath to it, `CGO_LDFLAGS="-Wl,-rpath,<archive>/lib"` (its `lib/pkgconfig/kmipkit.pc`, which works wherever the archive is unpacked, adds none): [from a release archive](#from-a-release-archive) |
+| unpacked from the archive of a release, on Linux or macOS | the program was linked with an rpath to its `lib/`, `CGO_LDFLAGS="-Wl,-rpath,<archive>/lib"`, or, on Linux, `LD_LIBRARY_PATH` names that `lib/` (its `lib/pkgconfig/kmipkit.pc`, which works wherever the archive is unpacked, adds no rpath): [from a release archive](#from-a-release-archive) |
 | next to the program | an rpath of `$ORIGIN` (Linux), given when building: below |
 | on Windows | its directory, and OpenSSL's, are in `PATH` |
 

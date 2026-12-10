@@ -23,6 +23,7 @@ Apache License, Version 2.0. Where it is declared:
 |---|---|
 | [`LICENSE`](../../LICENSE) | The text of the licence, unmodified. |
 | `Cargo.toml` (`[workspace.package]`) | `license = "Apache-2.0"`, inherited by every crate. |
+| `crates/kmipkit/LICENSE` | A copy of the text, which `cargo package` puts in the crate published on crates.io. |
 | `bindings/java/pom.xml` | `<license><name>Apache-2.0</name>` |
 | `bindings/python/pyproject.toml` | `license = "Apache-2.0"`, with a copy of the text in `bindings/python/LICENSE` |
 | `bindings/go/LICENSE` | A copy of the text, where Go's tools look for it. |
@@ -97,8 +98,8 @@ the macOS and Windows archives of a release and the Python wheels are made
 so, and contain OpenSSL
 ([releases](../releases.md#openssl-in-the-prebuilt-libraries)). That
 OpenSSL comes from the crate `openssl-src` (`MIT/Apache-2.0`), which
-carries its source; the version is in `Cargo.lock`. No
-release has been made yet. OpenSSL 3.0 and later are themselves under
+carries its source; the version is in `Cargo.lock`, and the `README.txt`
+of each macOS and Windows archive names it. OpenSSL 3.0 and later are themselves under
 Apache-2.0. If you distribute OpenSSL with your product, inside one of
 those files or beside it, its licence is yours to comply with, as for any
 program that uses TLS.

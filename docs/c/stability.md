@@ -11,8 +11,8 @@ and the promises that hold for every language are in
 |---|---|
 | Version | `0.1.0`: `kmip_library_version()`, and `Version` in `kmipkit.pc`. Its own line, released as `c-vX.Y.Z` ([releases](../releases.md)). |
 | ABI | `1`: `KMIP_ABI_VERSION` in `kmipkit.h`, `kmip_abi_version()` in the library. |
-| Releases | Built by CI: an archive per platform with the headers, the shared and the static library and `kmipkit.pc`, with checksums, SBOM and provenance ([what a release contains](../releases.md#what-a-release-contains)). None made yet: until then the library is built from a clone ([building](building.md)). No package for a system. |
-| Changelog | [`crates/kmipkit-ffi/CHANGELOG.md`](../../crates/kmipkit-ffi/CHANGELOG.md). |
+| Releases | 0.1.0 is the first, [`c-v0.1.0`](https://github.com/NeverWe1come/KMIPKit/releases/tag/c-v0.1.0). Built by CI: an archive per platform with the headers, the shared and the static library and `kmipkit.pc`, with checksums, SBOM and provenance ([what a release contains](../releases.md#what-a-release-contains)). The library can also be built from a clone ([building](building.md)). No package for a system. |
+| Changelog | [`crates/kmipkit-ffi/CHANGELOG.md`](../../crates/kmipkit-ffi/CHANGELOG.md): a section per release; what is on `main` and not released yet is under *Unreleased*. |
 | Compatibility promise | The ABI number, below. The API (names, what a function does) may still change in a 0.x MINOR release, and its changelog says how. |
 
 ## The ABI number
@@ -141,21 +141,26 @@ the number moves (it moves once per release). A program built from a
 clone is still best compiled against the headers of the same commit as
 the library it runs with.
 
-## Upgrading from one commit to another
+## Upgrading from one version to another
 
-There is no migration guide because there is nothing yet to migrate from.
-Once there are releases, the changelog says what each changed. Until then:
+There is no migration guide: 0.1.0 is the first release, and there is
+nothing yet to migrate from. From one release to the next:
 
-1. Stay at a commit, and write down which (`git rev-parse HEAD`).
-2. To move, read what changed: the **Unreleased** section of
-   [`CHANGELOG.md`](../../crates/kmipkit-ffi/CHANGELOG.md), which marks
-   what breaks a program with **Breaking**, and
+1. Write down the version you have (`kmip_library_version()`), or, for a
+   build from a clone, the commit (`git rev-parse HEAD`).
+2. To move, read what changed: the sections of
+   [`CHANGELOG.md`](../../crates/kmipkit-ffi/CHANGELOG.md) between the two
+   versions, which say what breaks a program under *Changed* and
+   *Removed*, and whether the ABI number moved. Between two commits of
+   `main`, its **Unreleased** section and
    `git log <old>..<new> -- crates/kmipkit-ffi crates/kmipkit` in the clone.
-3. See whether the binary interface broke: keep the `abi.txt` of the old
-   commit and run `cargo xtask ffi --since <that abi.txt>` in the new one;
-   it names every function and structure that changed in a way an older
-   program would notice.
-4. Build the library and the program again, from the same commit. The
+3. See whether the binary interface broke: the release's `KMIP_ABI_VERSION`
+   says it. Between two commits, keep the `abi.txt` of the old one and run
+   `cargo xtask ffi --since <that abi.txt>` in the new one; it names every
+   function and structure that changed in a way an older program would
+   notice.
+4. Build the program again, against the headers of the library it runs
+   with: the same release's archive, or the same commit. The
    compiler finds what was renamed or changed its signature. What it
    cannot find is a change of behaviour, and those are the entries to
    read: a default, what is retried, what is validated.
