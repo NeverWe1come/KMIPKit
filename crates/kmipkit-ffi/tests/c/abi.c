@@ -20,6 +20,11 @@
  * as it is): what the tests of `identifier_check` look at.
  * KMIP_TEST_TRICKLING_PORT is one that answers a byte at a time, 20 ms
  * apart: what the test of `exchange_timeout_ms` looks at.
+ * KMIP_TEST_COSMIAN_PORT, KMIP_TEST_COSMIAN_NEXT_PORT and
+ * KMIP_TEST_EXAMPLE_PORT answer Query Server Information as Cosmian KMS
+ * 5.30.0, Cosmian KMS 5.31.0 and Example KMS 1.2.0, the product of the
+ * profile in the file KMIP_TEST_PROFILE_FILE: what the tests of detecting
+ * and loading profiles look at.
  */
 
 /* strdup */
@@ -2448,6 +2453,147 @@ static void test_identifier_check(void)
     free(id);
 }
 
+/* What a server says it is, from a client connected to it. */
+static kmip_detected *detected_at(const char *port)
+{
+    kmip_options opts = options();
+    opts.port = (uint16_t)atoi(env(port));
+    kmip_client *client = NULL;
+    OK(kmip_connect(&opts, &client, &error));
+    kmip_detected *detected = NULL;
+    OK(kmip_profile_detect(client, &detected, &error));
+    kmip_client_free(client);
+    return detected;
+}
+
+/* Which profile a server needs: only a suggestion. Loading a profile from
+ * a file, or refusing it with the line and the key. */
+static void test_profile_detect_and_load(void)
+{
+    kmip_error *error = NULL;
+    const kmip_profile *cosmian = NULL;
+    OK(kmip_profile_find("Cosmian KMS", "5.30.0", &cosmian, &error));
+    CHECK(kmip_profile_built_in(cosmian));
+    CHECK(kmip_profile_source(cosmian) != NULL && kmip_profile_source(NULL) == NULL);
+    kmip_profile_identity identity = KMIP_PROFILE_IDENTITY_INIT;
+    CHECK(kmip_profile_identifies(cosmian, &identity));
+    CHECK(strcmp(identity.vendor_identification, "cosmian") == 0);
+    CHECK(strcmp(identity.server_name, "Cosmian KMS") == 0 && identity.product_name == NULL);
+    CHECK(identity.version_from == KMIP_VERSION_FROM_SERVER_VERSION);
+    CHECK(!kmip_profile_identifies(NULL, &identity) && !kmip_profile_identifies(cosmian, NULL));
+
+    /* A known product at a known version: its profile, applied to nothing. */
+    kmip_detected *detected = detected_at("KMIP_TEST_COSMIAN_PORT");
+    CHECK(strcmp(kmip_detected_vendor_identification(detected), "cosmian") == 0);
+    CHECK(strcmp(kmip_detected_server_name(detected), "Cosmian KMS") == 0);
+    CHECK(kmip_detected_product_name(detected) == NULL);
+    CHECK(strcmp(kmip_detected_server_version(detected), "5.30.0") == 0);
+    CHECK(strcmp(kmip_detected_version(detected), "5.30.0") == 0);
+    CHECK(strcmp(kmip_detected_product(detected), "Cosmian KMS") == 0);
+    CHECK(kmip_detected_profile_count(detected) == 1);
+    CHECK(kmip_detected_profile_at(detected, 0) == cosmian);
+    CHECK(kmip_detected_profile_at(detected, 1) == NULL);
+    CHECK(kmip_detected_nearest(detected) == NULL);
+    CHECK(strstr(kmip_detected_text(detected), "its profile: Cosmian KMS 5.30.0") != NULL);
+    kmip_detected_free(detected);
+
+    /* Another version: no profile, only the nearest older one. */
+    detected = detected_at("KMIP_TEST_COSMIAN_NEXT_PORT");
+    CHECK(kmip_detected_profile_count(detected) == 0);
+    CHECK(kmip_detected_nearest(detected) == cosmian);
+    CHECK(strstr(kmip_detected_text(detected), "only the program") != NULL);
+    kmip_detected_free(detected);
+
+    /* A product no profile identifies, until its profile is loaded. */
+    detected = detected_at("KMIP_TEST_EXAMPLE_PORT");
+    CHECK(kmip_detected_product(detected) == NULL && kmip_detected_profile_count(detected) == 0);
+    CHECK(strstr(kmip_detected_text(detected), "no profile identifies") != NULL);
+    kmip_detected_free(detected);
+
+    const kmip_profile *example = NULL;
+    OK(kmip_profile_load_file(env("KMIP_TEST_PROFILE_FILE"), "1.2.0", &example, &error));
+    CHECK(example != NULL && !kmip_profile_built_in(example));
+    CHECK(strcmp(kmip_profile_product(example), "Example KMS") == 0);
+    CHECK(strcmp(kmip_profile_name(example), "example_kms") == 0);
+    CHECK(kmip_profile_vendor(example) == NULL);
+    kmip_settings settings = KMIP_SETTINGS_INIT;
+    OK(kmip_profile_settings(example, &settings, &error));
+    CHECK(settings.mask_names == KMIP_MASK_NAMES_NUMBER);
+    CHECK(settings.enumeration_names == KMIP_ENUMERATION_NAMES_HEXADECIMAL);
+    /* Loaded again: the same profile; and the library lists it. */
+    const kmip_profile *again = NULL;
+    OK(kmip_profile_load_file(env("KMIP_TEST_PROFILE_FILE"), "1.2.0", &again, &error));
+    CHECK(again == example);
+    OK(kmip_profile_load_file(env("KMIP_TEST_PROFILE_FILE"), NULL, NULL, &error));
+    const kmip_profile *found = NULL;
+    OK(kmip_profile_find("example kms", "1.2.0", &found, &error));
+    CHECK(found == example);
+    CHECK(kmip_profile_at(kmip_profile_count() - 1) != NULL);
+    OK(kmip_profile_check("Example KMS", "1.2.0", &error));
+
+    detected = detected_at("KMIP_TEST_EXAMPLE_PORT");
+    CHECK(kmip_detected_profile_at(detected, 0) == example);
+    kmip_detected_free(detected);
+
+    /* A connection with it, by name, as with a built-in one. */
+    kmip_options opts = options();
+    opts.port = (uint16_t)atoi(env("KMIP_TEST_EXAMPLE_PORT"));
+    opts.profile_product = "Example KMS";
+    opts.profile_version = "1.2.0";
+    kmip_client *client = NULL;
+    OK(kmip_connect(&opts, &client, &error));
+    OK(kmip_client_settings(client, &settings, &error));
+    CHECK(settings.mask_names == KMIP_MASK_NAMES_NUMBER);
+
+    /* Identifying an answer the program has. */
+    const uint32_t functions[] = {KMIP_QUERY_FUNCTION_QUERY_SERVER_INFORMATION};
+    kmip_query_request query = KMIP_QUERY_REQUEST_INIT;
+    query.query_functions.items = functions;
+    query.query_functions.count = 1;
+    kmip_query_response answer = KMIP_QUERY_RESPONSE_INIT;
+    OK(kmip_query(client, &query, &answer, &error));
+    OK(kmip_profile_identify(&answer, &detected, &error));
+    CHECK(kmip_detected_profile_at(detected, 0) == example);
+    kmip_detected_free(detected);
+    kmip_response_free(&answer);
+    kmip_client_free(client);
+    CHECK(kmip_profile_identify(NULL, &detected, &error) == KMIP_STATUS_INVALID_ARGUMENT);
+    kmip_error_free(error);
+    error = NULL;
+
+    /* Refused: where, and why. */
+    const char *never = "format: 1\n"
+                        "product: Bad KMS\n"
+                        "versions: [\"1.0.0\"]\n"
+                        "source: a test\n"
+                        "settings:\n"
+                        "  - setting: identifier_check\n"
+                        "    value: off\n"
+                        "    since: \"1.0.0\"\n"
+                        "    note: {date: 2026-12-10, change: c, reason: r, standard: s, evidence: e}\n";
+    CHECK(kmip_profile_validate(never, &error) == KMIP_STATUS_INVALID_ARGUMENT);
+    CHECK(strstr(kmip_error_message(error), "line 6") != NULL);
+    CHECK(strstr(kmip_error_message(error), "settings[0].setting") != NULL);
+    CHECK(strstr(kmip_error_message(error), "never") != NULL);
+    kmip_error_free(error);
+    error = NULL;
+    CHECK(kmip_profile_load_text(never, NULL, NULL, &error) == KMIP_STATUS_INVALID_ARGUMENT);
+    kmip_error_free(error);
+    error = NULL;
+    CHECK(kmip_profile_load_file("/no/such/profile.yaml", NULL, NULL, &error) ==
+          KMIP_STATUS_INVALID_ARGUMENT);
+    CHECK(strstr(kmip_error_message(error), "/no/such/profile.yaml") != NULL);
+    kmip_error_free(error);
+    error = NULL;
+    CHECK(kmip_profile_load_text(NULL, NULL, NULL, &error) == KMIP_STATUS_INVALID_ARGUMENT);
+    kmip_error_free(error);
+    error = NULL;
+    /* A version the file does not have. */
+    CHECK(kmip_profile_load_file(env("KMIP_TEST_PROFILE_FILE"), "9.9.9", &again, &error) ==
+          KMIP_STATUS_INVALID_ARGUMENT);
+    kmip_error_free(error);
+}
+
 /* A server that answers a byte at a time keeps every read within
  * `timeout_ms`; only `exchange_timeout_ms` stops it, with
  * KMIP_STATUS_TIMEOUT. */
@@ -2903,6 +3049,7 @@ int main(void)
     test_profile_list_and_live_settings();
     test_unread_answer();
     test_identifier_check();
+    test_profile_detect_and_load();
     test_async_check_inside();
     test_exchange_timeout();
     test_structures_from_named_fields();

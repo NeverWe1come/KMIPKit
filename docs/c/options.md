@@ -246,16 +246,19 @@ header gets the fields it knows.
 
 #### The profiles the library has: `kmip_profile`
 
-A `kmip_profile` is one product at one version. The library has them all
-from the start: a pointer to one lives as long as the program, from any
-thread, and is never freed.
+A `kmip_profile` is one product at one version: built into the library,
+or loaded from a file ([below](#loading-a-profile-and-detecting-the-servers)).
+A pointer to one lives as long as the program, from any thread, and is
+never freed.
 
 | Function | Gives |
 |---|---|
-| `kmip_profile_count`, `kmip_profile_at` | Every profile, one per product and version. |
+| `kmip_profile_count`, `kmip_profile_at` | Every profile, one per product and version: those built in, then those loaded, in the order they were loaded. |
 | `kmip_profile_find` | The profile of a product (`"Cosmian KMS"`, in any case, or `"cosmian_kms"`) at a version, or an error that names those the library knows. `kmip_profile_check` says the same without the profile. |
 | `kmip_profile_product`, `kmip_profile_version` | `"Cosmian KMS"`, `"5.30.0"`: what `profile_product` and `profile_version` take. |
-| `kmip_profile_name` | The name of its function in Rust: `"cosmian_kms"`. |
+| `kmip_profile_name` | The product in lower case with `_` between its words, which `kmip_profile_find` also takes, and the name of its function in Rust if it is built in: `"cosmian_kms"`. |
+| `kmip_profile_built_in`, `kmip_profile_source` | Whether it is built in (false: loaded), and where what it sets was measured (the `source` of its file). |
+| `kmip_profile_identifies` | How the server says it is the product, in its answer to *Query*: fills a `kmip_profile_identity` (from `KMIP_PROFILE_IDENTITY_INIT`) with its `vendor_identification`, `server_name`, `product_name` (null when the profile does not compare it) and `version_from` (`KMIP_VERSION_FROM_SERVER_VERSION`). False if the profile does not say. |
 | `kmip_profile_vendor` | The product whose extensions a connection with the profile is told (what `kmip_vendor.product` takes), or null. |
 | `kmip_profile_settings`, `kmip_profile_negotiation` | What it sets, as a `kmip_settings`, and its `KMIP_NEGOTIATION_*` (0 if it says nothing). |
 | `kmip_profile_entry_count`, `kmip_profile_entry_at` | Each setting it sets, with why: a `kmip_profile_entry`. |
@@ -280,6 +283,62 @@ if (kmip_profile_find("Cosmian KMS", "5.30.0", &profile, &error) == KMIP_STATUS_
 
 The entry, and every text in it, lives as long as the program too; a
 later release may add fields at the end of the structure.
+
+#### Loading a profile, and detecting the server's
+
+A program can load the profile of a server the library has none for,
+written in [the format of a profile](../profiles/format.md), and ask the
+server which profile it needs ([profiles](../profiles.md#detecting-the-profile-of-a-server)).
+Nothing is applied by itself: a profile is used by naming it in
+`profile_product` and `profile_version`.
+
+| Function | Does |
+|---|---|
+| `kmip_profile_load_file(path, version, &profile, &error)` | Loads the profile in the file for the rest of the program; with a `version`, `profile` receives it at that version (with null, it is only loaded). From then on `kmip_profile_find`, `profile_product`, the detection and the hints know it. The same profile loaded again is the first one. |
+| `kmip_profile_load_text(text, version, &profile, &error)` | The same, from the text of a file. |
+| `kmip_profile_validate(text, &error)` | Checks the text as loading would, without loading it. |
+| `kmip_profile_detect(client, &detected, &error)` | Asks the server what it is (*Query Server Information*) and which profile there is for it: a `kmip_detected`, freed with `kmip_detected_free`. |
+| `kmip_profile_identify(&answer, &detected, &error)` | The same from an answer of `kmip_query` the program has. |
+
+A file is refused with `KMIP_STATUS_INVALID_ARGUMENT`, and a message that
+says the line, the column and the key: if it is not in the format, if it
+sets what a profile never sets (TLS, credentials, the server's address,
+`identifier_check`, `keep_unread_answer`), if it says something else than
+a profile the library has of the same product and version, or after the
+256th. Loading is safe from any thread.
+
+| Function of `kmip_detected` | Gives |
+|---|---|
+| `kmip_detected_vendor_identification`, `kmip_detected_server_name`, `kmip_detected_product_name`, `kmip_detected_server_version` | What the server said, or null: its *Vendor Identification* and the fields of its *Server Information*. |
+| `kmip_detected_version` | Its version, when its *Server Version* is `major.minor.patch`. |
+| `kmip_detected_product` | The product, as a profile names it, when a profile identifies the server; null when none does. |
+| `kmip_detected_profile_count`, `kmip_detected_profile_at` | The profiles prepared for that product at that version, loaded ones first: the first is the one to use. |
+| `kmip_detected_nearest` | When there is none for that version, the profile of the nearest older one: not a profile for this server, only what the program may decide to try. |
+| `kmip_detected_text` | All of it in one sentence, for people. |
+
+The texts live as long as the `kmip_detected`; the profiles, as long as
+the program.
+
+```c
+const kmip_profile *acme = NULL;
+if (kmip_profile_load_file("acme-kms.yaml", "2.4.1", &acme, &error) != KMIP_STATUS_OK) {
+    fprintf(stderr, "%s\n", kmip_error_message(error)); /* line, column, key */
+    kmip_error_free(error);
+    error = NULL;
+}
+
+kmip_detected *detected = NULL;
+if (kmip_profile_detect(client, &detected, &error) == KMIP_STATUS_OK) {
+    printf("%s\n", kmip_detected_text(detected));
+    const kmip_profile *profile = kmip_detected_profile_at(detected, 0);
+    if (profile != NULL) {
+        options.profile_product = kmip_profile_product(profile);
+        options.profile_version = kmip_profile_version(profile);
+        /* kmip_connect(&options, ...) with it: the program decides. */
+    }
+    kmip_detected_free(detected);
+}
+```
 
 ### Tracing and diagnostics
 

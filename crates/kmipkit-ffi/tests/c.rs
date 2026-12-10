@@ -699,6 +699,9 @@ struct Ground {
     other_identifier: servers::Server,
     /// The one that answers a byte at a time, 20 ms apart.
     trickling_port: u16,
+    /// Those that answer *Query* as Cosmian KMS 5.30.0, Cosmian KMS 5.31.0
+    /// and the product of the example profile, Example KMS 1.2.0.
+    identified: [servers::Server; 3],
     certificates: Certificates,
     directory: PathBuf,
 }
@@ -716,6 +719,16 @@ impl Ground {
         let other_identifier = servers::serve_other_identifier(&certificates);
         let trickling_port =
             servers::serve_trickling(&certificates, std::time::Duration::from_millis(20));
+        let identified = [
+            ("cosmian", "Cosmian KMS", "5.30.0"),
+            ("cosmian", "Cosmian KMS", "5.31.0"),
+            ("example", "Example KMS", "1.2.0"),
+        ]
+        .map(|(vendor, name, version)| {
+            let server = servers::serve(&certificates, 0);
+            server.state.lock().unwrap().identity(vendor, name, version);
+            server
+        });
         let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
         fs::create_dir_all(&directory).unwrap();
         let write = |name: &str, contents: Vec<u8>| {
@@ -741,6 +754,7 @@ impl Ground {
             unreadable_port,
             other_identifier,
             trickling_port,
+            identified,
             certificates,
             directory,
         }
@@ -776,6 +790,23 @@ impl Ground {
                 self.other_identifier.port.to_string(),
             )
             .env("KMIP_TEST_TRICKLING_PORT", self.trickling_port.to_string())
+            .env(
+                "KMIP_TEST_COSMIAN_PORT",
+                self.identified[0].port.to_string(),
+            )
+            .env(
+                "KMIP_TEST_COSMIAN_NEXT_PORT",
+                self.identified[1].port.to_string(),
+            )
+            .env(
+                "KMIP_TEST_EXAMPLE_PORT",
+                self.identified[2].port.to_string(),
+            )
+            .env(
+                "KMIP_TEST_PROFILE_FILE",
+                Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../kmipkit/tests/profile-files/example-kms.yaml"),
+            )
             .env("KMIP_TEST_CA", self.file("ca.pem"))
             .env("KMIP_TEST_CERT", self.file("client.pem"))
             .env("KMIP_TEST_KEY", self.file("client.key"))

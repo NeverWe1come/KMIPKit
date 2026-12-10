@@ -102,7 +102,9 @@ compiled before. A `size` of 0 (what `= {0}` leaves) or one too small for
 what must be written is refused with `KMIP_STATUS_INVALID_ARGUMENT`, and
 nothing is written; for a response, nothing is sent either. The structures the library makes and lends,
 `kmip_event` and `kmip_profile_entry` (and a response given to a
-completion), have their `size` set by the library: a program reads a
+completion), have their `size` set by the library (and `kmip_profile_identity`,
+which the program starts from `KMIP_PROFILE_IDENTITY_INIT` and the library
+fills as a response): a program reads a
 field added later only if `size` reaches it
 ([decision 0023](../decisions/0023-listener-close-sized-outputs-non-exhaustive.md)).
 

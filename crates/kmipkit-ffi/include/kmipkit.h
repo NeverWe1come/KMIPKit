@@ -241,10 +241,10 @@ typedef struct kmip_client kmip_client;
 
 /**
  * A server profile: one product at one version, and the settings that make
- * the client work with it. The library has them all from the start and
- * never frees them: a pointer to one (`kmip_profile_at`,
- * `kmip_profile_find`) stays valid for as long as the program runs, from
- * any thread.
+ * the client work with it: built into the library, or loaded from a file
+ * (`kmip_profile_load_file`). The library never frees one: a pointer to one
+ * (`kmip_profile_at`, `kmip_profile_find`, `kmip_profile_load_file`) stays
+ * valid for as long as the program runs, from any thread.
  */
 typedef struct kmip_profile kmip_profile;
 
@@ -292,6 +292,13 @@ typedef struct kmip_listener kmip_listener;
  * A server that connected. Used by one thread at a time.
  */
 typedef struct kmip_connection kmip_connection;
+
+/**
+ * What a server says it is, and the profiles there are for it
+ * (`kmip_profile_detect`, `kmip_profile_identify`). Freed with
+ * `kmip_detected_free`; the profiles it gives live as long as the program.
+ */
+typedef struct kmip_detected kmip_detected;
 
 /** Several values in a row. `items` null: none, not even an empty list. */
 typedef struct kmip_u32_list {
@@ -2306,8 +2313,10 @@ kmip_status kmip_profile_find(
 const char *kmip_profile_product(const kmip_profile *profile);
 
 /**
- * The name of the profile's function in Rust, which `kmip_profile_find`
- * also accepts: `"cosmian_kms"`. Null if `profile` is null.
+ * The product's name in lower case with `_` between its words, which
+ * `kmip_profile_find` also accepts, and which is the name of the
+ * profile's function in Rust if it is built in: `"cosmian_kms"`. Null if
+ * `profile` is null.
  */
 const char *kmip_profile_name(const kmip_profile *profile);
 
@@ -2335,6 +2344,112 @@ size_t kmip_profile_entry_count(const kmip_profile *profile);
  * program.
  */
 const kmip_profile_entry *kmip_profile_entry_at(const kmip_profile *profile, size_t index);
+
+/**
+ * Where what the profile sets was measured: the `source` of its file, as
+ * its author wrote it (for Cosmian KMS, the reports of its verification).
+ * Null if `profile` is null.
+ */
+const char *kmip_profile_source(const kmip_profile *profile);
+
+/**
+ * Whether the profile is built into the library (true) or was loaded from
+ * a file or a text (`kmip_profile_load_file`); false if `profile` is null.
+ */
+bool kmip_profile_built_in(const kmip_profile *profile);
+
+/**
+ * The version of the product is the *Server Version* of *Server
+ * Information*, `major.minor.patch`.
+ */
+#define KMIP_VERSION_FROM_SERVER_VERSION 1u
+
+/**
+ * How a server says it is the product of a profile, in its answer to
+ * *Query* (`kmip_profile_identifies`): what `kmip_profile_detect` compares,
+ * each text without regard to case. A later release may add fields at its
+ * end.
+ */
+typedef struct kmip_profile_identity {
+    /**
+     * `sizeof(kmip_profile_identity)`: set by `KMIP_PROFILE_IDENTITY_INIT`.
+     * The library writes only the fields that fit in it.
+     */
+    size_t size;
+    /**
+     * The *Vendor Identification* the server gives: `"cosmian"`.
+     */
+    const char *vendor_identification;
+    /**
+     * The *Server Name* of its *Server Information*, or null if the profile
+     * does not compare it: `"Cosmian KMS"`.
+     */
+    const char *server_name;
+    /**
+     * The *Product Name* of its *Server Information*, or null if the
+     * profile does not compare it.
+     */
+    const char *product_name;
+    /**
+     * Where the version of the product is read (`KMIP_VERSION_FROM_*`).
+     */
+    uint32_t version_from;
+} kmip_profile_identity;
+
+/** A `kmip_profile_identity` with nothing set. */
+#ifdef __cplusplus
+#define KMIP_PROFILE_IDENTITY_INIT \
+    ([] { kmip_profile_identity value = kmip_profile_identity(); value.size = sizeof(kmip_profile_identity); return value; }())
+#else
+#define KMIP_PROFILE_IDENTITY_INIT { .size = sizeof(kmip_profile_identity) }
+#endif
+
+/**
+ * Fills `identity` (from `KMIP_PROFILE_IDENTITY_INIT`) with how a server
+ * says it is the product of `profile`, with texts that live as long as the
+ * program. False, and `identity` as it was, if the profile does not say
+ * (it cannot be detected), or if `profile` or `identity` is null.
+ */
+bool kmip_profile_identifies(const kmip_profile *profile, kmip_profile_identity *identity);
+
+/**
+ * Loads the server profile in the file `path` (docs/profiles/format.md),
+ * for the rest of the program: from then on `kmip_profile_find`,
+ * `kmip_profile_at`, `kmip_options.profile_product`, the detection and the
+ * hints know it. With `version` (`"1.2.0"`), `profile` receives the
+ * profile at that version, which lives as long as the program; with null,
+ * it is only loaded and `profile` may be null.
+ *
+ * The same profile loaded again is the one loaded first. The file is
+ * refused, with its line and key in the message of the error
+ * (`KMIP_STATUS_INVALID_ARGUMENT`), if it is not in the format, if it sets
+ * what a profile never sets (TLS, credentials, the server's address,
+ * `identifier_check`, `keep_unread_answer`), if it says something else
+ * than a profile the library has for the same product and version, or if
+ * the program has loaded as many as it may (256). Safe from any thread.
+ */
+kmip_status kmip_profile_load_file(
+    const char *path,
+    const char *version,
+    const kmip_profile **profile,
+    kmip_error **error);
+
+/**
+ * Loads a server profile from its text, as `kmip_profile_load_file` does
+ * from a file: for a program that keeps its profiles elsewhere.
+ */
+kmip_status kmip_profile_load_text(
+    const char *text,
+    const char *version,
+    const kmip_profile **profile,
+    kmip_error **error);
+
+/**
+ * Checks the text of a profile as `kmip_profile_load_text` would, without
+ * loading it: `KMIP_STATUS_OK`, or the error says where and what is
+ * wrong. It does not compare it with the profiles the library has.
+ */
+kmip_status kmip_profile_validate(const char *text, kmip_error **error);
 
 /**
  * Fills `settings` (from `KMIP_SETTINGS_INIT`) with what the profile sets:
@@ -3478,6 +3593,102 @@ kmip_status kmip_retire(
     uint32_t state,
     kmip_destroy_response *response,
     kmip_error **error);
+
+/* ---- detect ---- */
+
+/**
+ * Asks the server what it is (*Query* with *Query Server Information*) and
+ * which profile there is for it, built in or loaded: `detected` receives
+ * it, to free with `kmip_detected_free`. Only a suggestion: the connection
+ * goes on as it was, and the program decides whether to connect again with
+ * the profile (`kmip_options.profile_product`). A refusal of *Query*, or an
+ * answer that cannot be read, is the error of that call.
+ */
+kmip_status kmip_profile_detect(
+    kmip_client *client,
+    kmip_detected **detected,
+    kmip_error **error);
+
+/**
+ * Which profile the server that gave `answer` (an answer to `kmip_query`)
+ * needs, as `kmip_profile_detect` says it: `detected` receives it, to free
+ * with `kmip_detected_free`. Only *Vendor Identification* and *Server
+ * Information* are read.
+ */
+kmip_status kmip_profile_identify(
+    const kmip_query_response *answer,
+    kmip_detected **detected,
+    kmip_error **error);
+
+/**
+ * The *Vendor Identification* the server gave, without spaces around it;
+ * null if it gave none, or if `detected` is null. Lives as long as
+ * `detected`, as every text of it.
+ */
+const char *kmip_detected_vendor_identification(const kmip_detected *detected);
+
+/**
+ * The *Server Name* of the server's *Server Information*; null if it gave
+ * none.
+ */
+const char *kmip_detected_server_name(const kmip_detected *detected);
+
+/**
+ * The *Product Name* of the server's *Server Information*; null if it gave
+ * none.
+ */
+const char *kmip_detected_product_name(const kmip_detected *detected);
+
+/**
+ * The *Server Version* of the server's *Server Information*, as it wrote
+ * it; null if it gave none.
+ */
+const char *kmip_detected_server_version(const kmip_detected *detected);
+
+/**
+ * The version of the product (`"5.30.0"`), when its *Server Version* is
+ * `major.minor.patch`; null otherwise.
+ */
+const char *kmip_detected_version(const kmip_detected *detected);
+
+/**
+ * The product, as a profile names it (`"Cosmian KMS"`), when a profile
+ * identifies the server; null when none does. It lives as long as the
+ * program.
+ */
+const char *kmip_detected_product(const kmip_detected *detected);
+
+/**
+ * How many profiles were prepared for this product at this version: those
+ * loaded first, then the built-in one. Mostly one, or none.
+ */
+size_t kmip_detected_profile_count(const kmip_detected *detected);
+
+/**
+ * The profile at `index` (from 0 to `kmip_detected_profile_count - 1`), or
+ * null beyond. The first is the profile for the server. It lives as long
+ * as the program.
+ */
+const kmip_profile *kmip_detected_profile_at(const kmip_detected *detected, size_t index);
+
+/**
+ * When no profile was prepared for this version: the profile of the
+ * nearest older version the library knows, or null. Never a profile for
+ * this server: it may have fixed what that one works around, or broken
+ * something else. Only the program can decide to try it.
+ */
+const kmip_profile *kmip_detected_nearest(const kmip_detected *detected);
+
+/**
+ * The detection in one sentence, for people: `"the server is Cosmian KMS
+ * 5.30.0; its profile: Cosmian KMS 5.30.0"`. Null if `detected` is null.
+ */
+const char *kmip_detected_text(const kmip_detected *detected);
+
+/**
+ * Frees a detection. Null is accepted. The profiles it gave stay.
+ */
+void kmip_detected_free(kmip_detected *detected);
 
 #ifdef __cplusplus
 }

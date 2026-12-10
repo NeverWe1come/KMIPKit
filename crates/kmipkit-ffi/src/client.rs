@@ -4,7 +4,7 @@
 use std::ffi::{CString, c_char, c_void};
 use std::io;
 use std::ptr;
-use std::sync::OnceLock;
+use std::sync::Mutex;
 use std::time::Duration;
 
 use zeroize::Zeroizing;
@@ -820,12 +820,12 @@ impl kmip_settings {
 }
 
 /// A server profile: one product at one version, and the settings that make
-/// the client work with it. The library has them all from the start and
-/// never frees them: a pointer to one (`kmip_profile_at`,
-/// `kmip_profile_find`) stays valid for as long as the program runs, from
-/// any thread.
+/// the client work with it: built into the library, or loaded from a file
+/// (`kmip_profile_load_file`). The library never frees one: a pointer to one
+/// (`kmip_profile_at`, `kmip_profile_find`, `kmip_profile_load_file`) stays
+/// valid for as long as the program runs, from any thread.
 pub struct kmip_profile {
-    profile: profiles::Profile,
+    pub(crate) profile: profiles::Profile,
     version: CString,
     entries: Vec<kmip_profile_entry>,
     /// The versions the entries point to.
@@ -953,20 +953,32 @@ impl kmip_profile {
     }
 }
 
-/// Every profile of the library, product by product and version by version.
-fn all_profiles() -> &'static [kmip_profile] {
-    static ALL: OnceLock<Vec<kmip_profile>> = OnceLock::new();
-    ALL.get_or_init(|| {
-        let mut all = Vec::new();
-        for table in profiles::ALL {
-            for version in table.versions {
-                if let Ok(profile) = table.at(&version.to_string()) {
-                    all.push(kmip_profile::new(profile));
-                }
+/// Every profile of the library, product by product and version by version:
+/// those built in, then those loaded, in the order they were loaded. A
+/// profile keeps its place: one loaded later only adds to the end. Each is
+/// made once and never freed.
+pub(crate) fn all_profiles() -> Vec<&'static kmip_profile> {
+    static ALL: Mutex<Vec<&'static kmip_profile>> = Mutex::new(Vec::new());
+    let mut all = ALL.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    for table in profiles::tables() {
+        for version in table.versions {
+            let Ok(profile) = table.at(&version.to_string()) else {
+                continue;
+            };
+            if !all.iter().any(|known| known.profile == profile) {
+                all.push(Box::leak(Box::new(kmip_profile::new(profile))));
             }
         }
-        all
-    })
+    }
+    all.clone()
+}
+
+/// The `kmip_profile` of a profile of the library.
+pub(crate) fn profile_of(profile: profiles::Profile) -> Result<&'static kmip_profile, Failure> {
+    all_profiles()
+        .into_iter()
+        .find(|known| known.profile == profile)
+        .ok_or_else(|| Failure::argument("the library has no such profile"))
 }
 
 /// How many profiles the library has: one per product and version it was
@@ -981,7 +993,9 @@ pub unsafe extern "C" fn kmip_profile_count() -> usize {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_profile_at(index: usize) -> *const kmip_profile {
     guard_value(std::ptr::null(), || {
-        all_profiles().get(index).map_or(ptr::null(), ptr::from_ref)
+        all_profiles()
+            .get(index)
+            .map_or(ptr::null(), |profile| ptr::from_ref(*profile))
     })
 }
 
@@ -1005,8 +1019,8 @@ pub unsafe extern "C" fn kmip_profile_find(
         }
         // SAFETY: C text of the caller (kmipkit.h).
         let found = unsafe { profile(product, version) }?
-            .and_then(|found| all_profiles().iter().find(|known| known.profile == found))
             .ok_or_else(|| Failure::argument("the library has no such profile"))?;
+        let found = profile_of(found)?;
         // SAFETY: the caller gave a place for one pointer.
         unsafe { profile_out.write(found) };
         Ok(())
@@ -1014,7 +1028,7 @@ pub unsafe extern "C" fn kmip_profile_find(
 }
 
 /// A profile of the caller: null, or one the library gave.
-fn known<'a>(profile: *const kmip_profile) -> Option<&'a kmip_profile> {
+pub(crate) fn known<'a>(profile: *const kmip_profile) -> Option<&'a kmip_profile> {
     // SAFETY: null or a profile of `all_profiles`, which lives for ever.
     unsafe { profile.as_ref() }
 }
@@ -1030,16 +1044,14 @@ pub unsafe extern "C" fn kmip_profile_product(profile: *const kmip_profile) -> *
     })
 }
 
-/// The name of the profile's function in Rust, which `kmip_profile_find`
-/// also accepts: `"cosmian_kms"`. Null if `profile` is null.
+/// The product's name in lower case with `_` between its words, which
+/// `kmip_profile_find` also accepts, and which is the name of the
+/// profile's function in Rust if it is built in: `"cosmian_kms"`. Null if
+/// `profile` is null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_profile_name(profile: *const kmip_profile) -> *const c_char {
     guard_value(std::ptr::null(), || {
-        known(profile).map_or(ptr::null(), |p| {
-            let product = p.profile.product_name();
-            let table = profiles::ALL.iter().find(|table| table.product == product);
-            table.map_or(ptr::null(), |table| memory::static_text(table.name))
-        })
+        known(profile).map_or(ptr::null(), |p| memory::static_text(p.profile.name()))
     })
 }
 
@@ -1084,6 +1096,188 @@ pub unsafe extern "C" fn kmip_profile_entry_at(
         known(profile)
             .and_then(|p| p.entries.get(index))
             .map_or(ptr::null(), ptr::from_ref)
+    })
+}
+
+/// Where what the profile sets was measured: the `source` of its file, as
+/// its author wrote it (for Cosmian KMS, the reports of its verification).
+/// Null if `profile` is null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_profile_source(profile: *const kmip_profile) -> *const c_char {
+    guard_value(std::ptr::null(), || {
+        known(profile).map_or(ptr::null(), |p| {
+            memory::static_text(p.profile.table().source)
+        })
+    })
+}
+
+/// Whether the profile is built into the library (true) or was loaded from
+/// a file or a text (`kmip_profile_load_file`); false if `profile` is null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_profile_built_in(profile: *const kmip_profile) -> bool {
+    guard_value(false, || {
+        known(profile).is_some_and(|p| p.profile.table().built_in)
+    })
+}
+
+/// The version of the product is the *Server Version* of *Server
+/// Information*, `major.minor.patch`.
+pub const KMIP_VERSION_FROM_SERVER_VERSION: u32 = 1;
+
+/// How a server says it is the product of a profile, in its answer to
+/// *Query* (`kmip_profile_identifies`): what `kmip_profile_detect` compares,
+/// each text without regard to case. A later release may add fields at its
+/// end.
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct kmip_profile_identity {
+    /// `sizeof(kmip_profile_identity)`: set by `KMIP_PROFILE_IDENTITY_INIT`.
+    /// The library writes only the fields that fit in it.
+    pub size: usize,
+    /// The *Vendor Identification* the server gives: `"cosmian"`.
+    pub vendor_identification: *const c_char,
+    /// The *Server Name* of its *Server Information*, or null if the profile
+    /// does not compare it: `"Cosmian KMS"`.
+    pub server_name: *const c_char,
+    /// The *Product Name* of its *Server Information*, or null if the
+    /// profile does not compare it.
+    pub product_name: *const c_char,
+    /// Where the version of the product is read (`KMIP_VERSION_FROM_*`).
+    pub version_from: u32,
+}
+
+/// Fills `identity` (from `KMIP_PROFILE_IDENTITY_INIT`) with how a server
+/// says it is the product of `profile`, with texts that live as long as the
+/// program. False, and `identity` as it was, if the profile does not say
+/// (it cannot be detected), or if `profile` or `identity` is null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_profile_identifies(
+    profile: *const kmip_profile,
+    identity: *mut kmip_profile_identity,
+) -> bool {
+    guard_value(false, || {
+        let Some(identifies) = known(profile).and_then(|p| p.profile.table().identifies) else {
+            return false;
+        };
+        if identity.is_null() {
+            return false;
+        }
+        let optional = |text: Option<&'static str>| text.map_or(ptr::null(), memory::static_text);
+        let value = kmip_profile_identity {
+            size: size_of::<kmip_profile_identity>(),
+            vendor_identification: memory::static_text(identifies.vendor_identification),
+            server_name: optional(identifies.server_name),
+            product_name: optional(identifies.product_name),
+            version_from: match identifies.version_from {
+                profiles::VersionFrom::ServerVersion => KMIP_VERSION_FROM_SERVER_VERSION,
+                // A way this header has no number for.
+                _ => 0,
+            },
+        };
+        // SAFETY: a structure of the caller that starts with its size.
+        unsafe { memory::write_sized(identity, &value) }.is_ok()
+    })
+}
+
+/// A profile file loaded, or the reason it was refused.
+fn loaded(
+    result: Result<&'static profiles::Table, profiles::Error>,
+) -> Result<&'static profiles::Table, Failure> {
+    result.map_err(|error| Failure::argument(error.to_string()))
+}
+
+/// What loading a profile gives: the profile at `version`, if one was
+/// asked for and there is a place for it.
+///
+/// # Safety
+/// `version` is null or C text; `profile_out` is null or a place for one
+/// pointer.
+unsafe fn loaded_at(
+    table: &'static profiles::Table,
+    version: *const c_char,
+    profile_out: *mut *const kmip_profile,
+) -> Result<(), Failure> {
+    // SAFETY: the caller's promise.
+    let Some(version) = (unsafe { memory::text(version) })? else {
+        return Ok(());
+    };
+    if profile_out.is_null() {
+        return Err(Failure::argument(
+            "the place for the profile is required with a version",
+        ));
+    }
+    let profile = table
+        .at(&version)
+        .map_err(|error| Failure::argument(error.to_string()))?;
+    let profile = profile_of(profile)?;
+    // SAFETY: the caller's promise.
+    unsafe { profile_out.write(profile) };
+    Ok(())
+}
+
+/// Loads the server profile in the file `path` (docs/profiles/format.md),
+/// for the rest of the program: from then on `kmip_profile_find`,
+/// `kmip_profile_at`, `kmip_options.profile_product`, the detection and the
+/// hints know it. With `version` (`"1.2.0"`), `profile` receives the
+/// profile at that version, which lives as long as the program; with null,
+/// it is only loaded and `profile` may be null.
+///
+/// The same profile loaded again is the one loaded first. The file is
+/// refused, with its line and key in the message of the error
+/// (`KMIP_STATUS_INVALID_ARGUMENT`), if it is not in the format, if it sets
+/// what a profile never sets (TLS, credentials, the server's address,
+/// `identifier_check`, `keep_unread_answer`), if it says something else
+/// than a profile the library has for the same product and version, or if
+/// the program has loaded as many as it may (256). Safe from any thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_profile_load_file(
+    path: *const c_char,
+    version: *const c_char,
+    profile: *mut *const kmip_profile,
+    error: *mut *mut kmip_error,
+) -> kmip_status {
+    guard(error, || {
+        // SAFETY: C text of the caller (kmipkit.h).
+        let path =
+            unsafe { memory::text(path) }?.ok_or_else(|| Failure::argument("path is required"))?;
+        let table = loaded(profiles::load_file(path))?;
+        // SAFETY: the caller's promise (kmipkit.h).
+        unsafe { loaded_at(table, version, profile) }
+    })
+}
+
+/// Loads a server profile from its text, as `kmip_profile_load_file` does
+/// from a file: for a program that keeps its profiles elsewhere.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_profile_load_text(
+    text: *const c_char,
+    version: *const c_char,
+    profile: *mut *const kmip_profile,
+    error: *mut *mut kmip_error,
+) -> kmip_status {
+    guard(error, || {
+        // SAFETY: C text of the caller (kmipkit.h).
+        let text =
+            unsafe { memory::text(text) }?.ok_or_else(|| Failure::argument("text is required"))?;
+        let table = loaded(profiles::load_str(&text))?;
+        // SAFETY: the caller's promise (kmipkit.h).
+        unsafe { loaded_at(table, version, profile) }
+    })
+}
+
+/// Checks the text of a profile as `kmip_profile_load_text` would, without
+/// loading it: `KMIP_STATUS_OK`, or the error says where and what is
+/// wrong. It does not compare it with the profiles the library has.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_profile_validate(
+    text: *const c_char,
+    error: *mut *mut kmip_error,
+) -> kmip_status {
+    guard(error, || {
+        // SAFETY: C text of the caller (kmipkit.h).
+        let text =
+            unsafe { memory::text(text) }?.ok_or_else(|| Failure::argument("text is required"))?;
+        profiles::validate(&text).map_err(|error| Failure::argument(error.to_string()))
     })
 }
 

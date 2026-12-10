@@ -29,6 +29,7 @@ pub mod attributes;
 pub mod batch;
 pub mod client;
 pub mod convert;
+pub mod detect;
 #[rustfmt::skip]
 pub mod generated;
 pub mod item;

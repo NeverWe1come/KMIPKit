@@ -195,7 +195,7 @@ impl kmip_error {
 
 /// What the library's hints call by its Rust name, and what the header
 /// calls it. The longer names come first: one may contain another.
-const NAMES_IN_C: [(&str, &str); 42] = [
+const NAMES_IN_C: [(&str, &str); 43] = [
     (
         "`.keep_unread_answer(bytes)`",
         "`keep_unread_answer` in `kmip_options` or `kmip_call`",
@@ -225,6 +225,7 @@ const NAMES_IN_C: [(&str, &str); 42] = [
         "`client.query([QueryFunction::QueryOperations])`",
         "`kmip_query` with `KMIP_QUERY_FUNCTION_QUERY_OPERATIONS`",
     ),
+    ("`client.detect_profile()`", "`kmip_profile_detect`"),
     ("`client.locate()`", "`kmip_locate`"),
     ("`client.get_attributes()`", "`kmip_get_attributes`"),
     ("`client.export()`", "`kmip_export`"),
@@ -285,13 +286,15 @@ pub(crate) fn in_c(hint: &str) -> String {
     for (rust, c) in NAMES_IN_C {
         hint = hint.replace(rust, c);
     }
-    // A profile: `profiles::cosmian_kms("5.30.0")` is the product and the
-    // version a C program gives.
-    for table in kmipkit::profiles::ALL {
+    // A profile: `profiles::cosmian_kms("5.30.0")`, or a loaded one,
+    // `profiles::find("Acme KMS", "2.4.1")`, is the product and the version
+    // a C program gives.
+    for table in kmipkit::profiles::tables() {
         for version in table.versions {
-            let rust = format!("`profiles::{}(\"{version}\")`", table.name);
             let c = format!("`\"{}\"` and `\"{version}\"`", table.product);
-            hint = hint.replace(&rust, &c);
+            let built_in = format!("`profiles::{}(\"{version}\")`", table.name);
+            let loaded = format!("`profiles::find(\"{}\", \"{version}\")`", table.product);
+            hint = hint.replace(&built_in, &c).replace(&loaded, &c);
         }
     }
     hint
@@ -650,6 +653,18 @@ mod tests {
                 ResultReason::UnknownEnumeration,
                 names,
                 Some(Sent::new(Encoding::Ttlv, Settings::new(), profile)),
+            ),
+            // A refusal of JSON or XML that says nothing more, on a
+            // connection without a profile.
+            refused(
+                ResultReason::InvalidField,
+                None,
+                json(Settings::new(), None),
+            ),
+            refused(
+                ResultReason::InvalidMessage,
+                None,
+                Some(Sent::new(Encoding::Xml, Settings::new(), None)),
             ),
             Error::UnreadableAttributes {
                 attributes: Vec::new(),

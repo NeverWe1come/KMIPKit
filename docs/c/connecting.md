@@ -147,7 +147,9 @@ request with a setting of its own:
  * settings the library keeps for a product at a version (masks written as
  * numbers, enumeration values in hexadecimal... for Cosmian KMS 5.30.0).
  * The code that uses them never asks which server it talks to. One request
- * then says something of its own, before what its connection says.
+ * then says something of its own, before what its connection says. Each
+ * server is also asked which product it is, and which profile there is for
+ * it: only a suggestion, which the program prints.
  *
  *   KMIP_PROFILE_PORT=9998 KMIP_PROFILE_HTTPS=1 KMIP_PROFILE="Cosmian KMS 5.30.0" \
  *       ./profiles
@@ -156,7 +158,8 @@ request with a setting of its own:
  * that follows KMIP. The second is on the same host, at KMIP_PROFILE_PORT
  * (the same port if not set; with KMIP_PROFILE_HTTPS set, in HTTPS and
  * JSON), with the profile KMIP_PROFILE names: the product and its version
- * (Cosmian KMS 5.30.0 if not set).
+ * (Cosmian KMS 5.30.0 if not set). KMIP_PROFILE_FILE is a profile to load
+ * first (docs/profiles/format.md), which KMIP_PROFILE can then name.
  */
 
 #include "common.h"
@@ -169,6 +172,14 @@ request with a setting of its own:
  */
 static kmip_status find_profile(const kmip_profile **profile, kmip_error **error)
 {
+    /* A profile the library does not have, from a file. */
+    const char *file = common_variable("KMIP_PROFILE_FILE");
+    if (file != NULL) {
+        kmip_status status = kmip_profile_load_file(file, NULL, NULL, error);
+        if (status != KMIP_STATUS_OK) {
+            return status;
+        }
+    }
     const char *named = common_variable("KMIP_PROFILE");
     char product[128];
     snprintf(product, sizeof product, "%s", named != NULL ? named : "Cosmian KMS 5.30.0");
@@ -261,7 +272,15 @@ int main(void)
         printf("%s:\n", servers[i].name);
         kmip_client *client = NULL;
         status = kmip_connect(servers[i].options, &client, &error);
+        /* What the server says it is, and its profile: the program decides
+         * whether to use it. */
+        kmip_detected *detected = NULL;
         if (status == KMIP_STATUS_OK) {
+            status = kmip_profile_detect(client, &detected, &error);
+        }
+        if (status == KMIP_STATUS_OK) {
+            printf("  %s\n", kmip_detected_text(detected));
+            kmip_detected_free(detected);
             status = use(client, &error);
         }
         kmip_client_free(client);
@@ -279,10 +298,17 @@ server (`KMIP_PROFILE_PORT=<HTTPS port> KMIP_PROFILE_HTTPS=1`), it prints:
 <!-- c-output: profiles -->
 ```text
 the standard:
+  the server does not say which product it is
   created a key of 256 bits and read it back
 Cosmian KMS 5.30.0:
+  the server does not say which product it is
   created a key of 256 bits and read it back
 ```
+
+That is what the test server says (`kmipkit-test-server`), which does not
+say which product it is. Cosmian KMS 5.30.0 says it, and the line is
+`the server is Cosmian KMS 5.30.0; its profile: Cosmian KMS 5.30.0`
+([detecting the profile of a server](../profiles.md#detecting-the-profile-of-a-server)).
 
 `kmip_profile_find` knows only the versions the profile was prepared for:
 any other is `KMIP_STATUS_INVALID_ARGUMENT`, whose message names the ones

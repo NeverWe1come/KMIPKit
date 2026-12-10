@@ -19,6 +19,36 @@ says so, and the heading of the release gives the new number.
 
 ## [Unreleased]
 
+### Added
+
+- Which profile a server needs: `kmip_profile_detect` asks it (*Query
+  Server Information*) and `kmip_profile_identify` reads an answer of
+  `kmip_query`; both give a `kmip_detected` (`kmip_detected_text`,
+  `kmip_detected_profile_at`, `kmip_detected_nearest`...), freed with
+  `kmip_detected_free`. Nothing is applied: the program decides
+  ([decision 0031](../../docs/decisions/0031-discovering-and-loading-server-profiles.md)).
+- Profiles loaded at run time from a file or a text, in the format of
+  `docs/profiles/format.md` (provisional, `format: 1`):
+  `kmip_profile_load_file`, `kmip_profile_load_text`,
+  `kmip_profile_validate`. A loaded profile is the library's, never
+  freed, and `kmip_profile_count`, `kmip_profile_at`, `kmip_profile_find`,
+  `profile_product` and the hints know it; a file is refused with its line
+  and key. The library now carries the YAML parser `saphyr-parser`.
+- `kmip_profile_source`, `kmip_profile_built_in`, and
+  `kmip_profile_identifies` with `kmip_profile_identity` and
+  `KMIP_VERSION_FROM_SERVER_VERSION`.
+- The hints that name the profiles also name `kmip_profile_detect`; a
+  request refused as malformed in JSON or XML on a connection without a
+  profile has a hint that says so.
+
+`KMIP_ABI_VERSION` stays 1: everything is added.
+
+### Changed
+
+- `kmip_profile_name` is the product in lower case with `_` between its
+  words, for a loaded profile too; for a built-in profile it is what it
+  was.
+
 ### Fixed
 
 - The identifier check (`identifier_check`) no longer fails a request of a

@@ -218,7 +218,13 @@ connection in JSON or XML whose request was written that way, and the
 server's profile only on a connection that has none; over TTLV, an
 *Unknown Enumeration* says to check the values given. When the server
 sends what KMIP does not define, the hint names the setting that reads
-past it and the profiles ([profiles](../profiles.md)).
+past it and the profiles ([profiles](../profiles.md)). A request refused as
+malformed (*Invalid Message*, *Invalid Field*, or no reason) on a
+connection in JSON or XML without a profile, when nothing more precise is
+known, has a hint that says servers differ in the forms they read. Every
+hint that names the profiles also names `kmip_profile_detect`, which asks
+the server which product it is and names its profile, built in or loaded
+([options](options.md#loading-a-profile-and-detecting-the-servers)).
 
 ### In a log
 

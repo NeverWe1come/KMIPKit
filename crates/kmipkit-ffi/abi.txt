@@ -68,6 +68,7 @@ number KMIP_UNREAD_ANSWER_MAX 1048576
 number KMIP_VERSION_2_0 512
 number KMIP_VERSION_2_1 513
 number KMIP_VERSION_3_0 768
+number KMIP_VERSION_FROM_SERVER_VERSION 1
 number KMIP_XML_NAMESPACE_OMITTED 1
 number KMIP_XML_NAMESPACE_WRITTEN 2
 function kmip_abi_version() -> uint32_t
@@ -525,6 +526,18 @@ struct-sized kmip_destroy_response
     kmip_bytes raw_xml
     kmip_item_list extensions
     kmip_item_list unread_attributes
+opaque kmip_detected
+function kmip_detected_free(kmip_detected *) -> void
+function kmip_detected_nearest(const kmip_detected *) -> const kmip_profile *
+function kmip_detected_product(const kmip_detected *) -> const char *
+function kmip_detected_product_name(const kmip_detected *) -> const char *
+function kmip_detected_profile_at(const kmip_detected *, size_t) -> const kmip_profile *
+function kmip_detected_profile_count(const kmip_detected *) -> size_t
+function kmip_detected_server_name(const kmip_detected *) -> const char *
+function kmip_detected_server_version(const kmip_detected *) -> const char *
+function kmip_detected_text(const kmip_detected *) -> const char *
+function kmip_detected_vendor_identification(const kmip_detected *) -> const char *
+function kmip_detected_version(const kmip_detected *) -> const char *
 struct-sized kmip_discover_versions_request
     size_t size
     kmip_item_list protocol_versions
@@ -1125,8 +1138,10 @@ struct-sized kmip_process_response
     kmip_item_list unread_attributes
 opaque kmip_profile
 function kmip_profile_at(size_t) -> const kmip_profile *
+function kmip_profile_built_in(const kmip_profile *) -> bool
 function kmip_profile_check(const char *, const char *, kmip_error **) -> kmip_status
 function kmip_profile_count() -> size_t
+function kmip_profile_detect(kmip_client *, kmip_detected **, kmip_error **) -> kmip_status
 struct-sized kmip_profile_entry
     size_t size
     const char * setting
@@ -1142,10 +1157,22 @@ struct-sized kmip_profile_entry
 function kmip_profile_entry_at(const kmip_profile *, size_t) -> const kmip_profile_entry *
 function kmip_profile_entry_count(const kmip_profile *) -> size_t
 function kmip_profile_find(const char *, const char *, const kmip_profile **, kmip_error **) -> kmip_status
+function kmip_profile_identifies(const kmip_profile *, kmip_profile_identity *) -> bool
+function kmip_profile_identify(const kmip_query_response *, kmip_detected **, kmip_error **) -> kmip_status
+struct-sized kmip_profile_identity
+    size_t size
+    const char * vendor_identification
+    const char * server_name
+    const char * product_name
+    uint32_t version_from
+function kmip_profile_load_file(const char *, const char *, const kmip_profile **, kmip_error **) -> kmip_status
+function kmip_profile_load_text(const char *, const char *, const kmip_profile **, kmip_error **) -> kmip_status
 function kmip_profile_name(const kmip_profile *) -> const char *
 function kmip_profile_negotiation(const kmip_profile *) -> uint32_t
 function kmip_profile_product(const kmip_profile *) -> const char *
 function kmip_profile_settings(const kmip_profile *, kmip_settings *, kmip_error **) -> kmip_status
+function kmip_profile_source(const kmip_profile *) -> const char *
+function kmip_profile_validate(const char *, kmip_error **) -> kmip_status
 function kmip_profile_vendor(const kmip_profile *) -> const char *
 function kmip_profile_version(const kmip_profile *) -> const char *
 struct-sized kmip_put_request

@@ -30,7 +30,7 @@ const MODULES: [&str; 10] = [
     "batch",
     "aio",
 ];
-const AFTER_OPERATIONS: [&str; 2] = ["serve", "shortcuts"];
+const AFTER_OPERATIONS: [&str; 3] = ["serve", "shortcuts", "detect"];
 
 /// The lists the structures use: the element in Rust, the name in C and the
 /// element in C.
