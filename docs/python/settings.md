@@ -161,7 +161,10 @@ both: the server may have mixed up two requests, and may have done what was
 asked to either object. In a batch, the request that got such an answer has
 that error (`BatchResults.get`), and an answer to a request by
 `Id.placeholder()` or `Id.index(n)` must name an object that an earlier
-request of the batch returned. Nothing changes on the wire.
+request of the batch returned. A request with no identifier that goes on
+with a multi-part operation (it has a *Correlation Value*) is not compared:
+its key is the one of the operation it continues. Nothing changes on the
+wire.
 
 | Value | Meaning |
 |---|---|

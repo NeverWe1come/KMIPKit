@@ -18,6 +18,14 @@ its shared library: the notes of each release say which release of
 
 ## [Unreleased]
 
+### Fixed
+
+- The identifier check (`identifier_check`) no longer fails a request of a
+  batch that goes on with a multi-part operation (a *Correlation Value* and
+  no *Unique Identifier*, KMIP 2.x) after a request that made another
+  object: its key is the one of the operation it continues, and it is not
+  compared.
+
 ## [0.1.0] - 2026-12-10
 
 The first release of the Go module

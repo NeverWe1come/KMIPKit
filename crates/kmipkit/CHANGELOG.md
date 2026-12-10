@@ -14,6 +14,14 @@ then made by the release workflow ([docs/releases.md](../../docs/releases.md)).
 
 ## [Unreleased]
 
+### Fixed
+
+- `IdentifierCheck` no longer fails a request of a batch that goes on with
+  a multi-part operation (KMIP 2.x, a *Correlation Value* and no *Unique
+  Identifier*) after a request that made another object: its key is the
+  one of the operation it continues, so it is not taken for a request by
+  the ID Placeholder, and not compared ([decision 0029](../../docs/decisions/0029-a-response-names-the-object-of-its-request.md)).
+
 ## [0.1.0] - 2026-12-10
 
 The first release of the crate `kmipkit`, a client of KMIP 2.0, 2.1 and

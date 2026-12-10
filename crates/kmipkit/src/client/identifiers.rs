@@ -59,7 +59,8 @@ pub(crate) enum Named {
     Earlier,
     /// Nothing to compare: an operation whose response names another
     /// object or none, several identifiers, a reference or a name of KMIP
-    /// 3.0.
+    /// 3.0, or no identifier in a request that goes on with a multi-part
+    /// operation (its *Correlation Value* says which).
     Nothing,
 }
 
@@ -88,6 +89,11 @@ pub(crate) fn named(operation: Option<Operation>, fields: &[Ttlv]) -> Named {
     }
     let mut named = identifiers(fields);
     match (named.next(), named.next()) {
+        // A request that goes on with a multi-part operation (KMIP 2.x,
+        // "On subsequent requests: Provide the Correlation Value") may omit
+        // the identifier: its key is the one of the operation it continues,
+        // which need not be an earlier request's object.
+        (None, _) if continues_an_operation(fields) => Named::Nothing,
         (None, _) => Named::Earlier,
         (Some(only), None) => match &only.value {
             Value::TextString(id) | Value::Identifier(id) => Named::Id(id.clone()),
@@ -96,6 +102,15 @@ pub(crate) fn named(operation: Option<Operation>, fields: &[Ttlv]) -> Named {
         },
         (Some(_), Some(_)) => Named::Nothing,
     }
+}
+
+/// Whether the payload `fields` of a request has a *Correlation Value*: it
+/// goes on with a multi-part cryptographic operation begun by an earlier
+/// request, maybe of another batch.
+fn continues_an_operation(fields: &[Ttlv]) -> bool {
+    fields
+        .iter()
+        .any(|field| field.tag.known() == Some(Tag::CorrelationValue))
 }
 
 /// The one identifier the payload of a response names, if it names one.
@@ -205,6 +220,26 @@ mod tests {
         // Several identifiers in a request: nothing to compare.
         let two = [id("a"), id("b")];
         assert_eq!(named(Some(Operation::Get), &two), Named::Nothing);
+    }
+
+    #[test]
+    fn a_multi_part_operation_goes_on_with_its_own_key() {
+        let correlation = Ttlv::new(Tag::CorrelationValue, Value::ByteString(vec![1, 2]));
+        // No identifier: the key is the stream's, not an earlier object.
+        let more = named(Some(Operation::Encrypt), std::slice::from_ref(&correlation));
+        assert_eq!(more, Named::Nothing);
+        assert!(same_object(&more, &[id("b")], || vec!["a"]).is_ok());
+        // With an identifier, it is compared as any other request.
+        let named_too = named(Some(Operation::Decrypt), &[id("b"), correlation.clone()]);
+        assert_eq!(named_too, Named::Id("b".into()));
+        assert!(same_object(&named_too, &[id("a")], Vec::new).is_err());
+        // The ID Placeholder written out (KMIP 3.0) is still the placeholder.
+        let placeholder = Ttlv::new(
+            Tag::UniqueIdentifier,
+            Value::Enumeration(UniqueIdentifier::IdPlaceholder.value()),
+        );
+        let by_placeholder = named(Some(Operation::Sign), &[placeholder, correlation]);
+        assert_eq!(by_placeholder, Named::Earlier);
     }
 
     #[test]

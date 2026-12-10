@@ -51,6 +51,18 @@ KMIP gives two ways to tell:
   *Derive Key*...) or none, and identifiers given by name or reference in
   KMIP 3.0, are not compared. In a batch, the mismatch is that request's
   own result, as any other failure of one request is.
+- **A multi-part operation goes on with its own key.** In KMIP 2.x a
+  request that continues a multi-part cryptographic operation (*Encrypt*,
+  *Decrypt*, *Sign*, *MAC*... with a *Correlation Value*) may leave out the
+  *Unique Identifier*: "On subsequent requests: Provide the Correlation
+  Value from the response to the first request" (KMIP 2.1 §6.1, the
+  introduction to the operations) asks for nothing else, and the
+  operation it continues, maybe begun in another batch, says which key it
+  uses. Such a request is not compared: taking it for one by the ID
+  Placeholder would fail a batch that creates a key and then goes on with
+  an operation begun on another (added 2026-12-10, after an external
+  audit). With a *Unique Identifier*, or the *ID Placeholder* written out,
+  it is compared as any other.
 - **It is a setting, on by default** ([decision 0017](0017-client-decisions-are-settings.md)):
   `identifier_check(IdentifierCheck::Match | Off)`, in `Settings`, on the
   builder, a call, a batch and `CallOptions`, the most specific first

@@ -204,7 +204,9 @@ whose message names both; the request was sent, and the server may have
 done it to either object. A request of a batch that names its object by
 the *ID Placeholder* or by the index of an earlier request must be
 answered about an object an earlier request of the batch was answered
-with. Nothing changes in what is sent.
+with. A request with no identifier that goes on with a multi-part
+operation (it has a *Correlation Value*) is not compared: its key is the
+one of the operation it continues. Nothing changes in what is sent.
 
 `KMIP_IDENTIFIER_CHECK_OFF` stops the comparison, for a server known to
 write identifiers in a form of its own: in `kmip_options` for the

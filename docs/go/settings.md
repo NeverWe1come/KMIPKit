@@ -310,7 +310,10 @@ another fails with `StatusInvalidResponse`, and the message names both
 identifiers: the server may have mixed up two requests, and may have done
 what was asked to either object. In a batch, a request that names its
 object by an ID placeholder must be answered with an identifier that an
-earlier item of the same batch returned. Nothing changes on the wire.
+earlier item of the same batch returned. A request with no identifier that
+goes on with a multi-part operation (it has a *Correlation Value*) is not
+compared: its key is the one of the operation it continues. Nothing
+changes on the wire.
 
 | `IdentifierCheck` | |
 |---|---|

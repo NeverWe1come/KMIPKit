@@ -10,7 +10,8 @@ mod servers;
 use fake::{AboutAnotherObject, Shared, another};
 use kmipkit::client::{CallOptions, IdentifierCheck, Settings};
 use kmipkit::protocol::Identifier;
-use kmipkit::protocol::message::ResponseMessage;
+use kmipkit::protocol::message::{RequestMessage, ResponseMessage};
+use kmipkit::protocol::operations::EncryptRequest;
 use kmipkit::spec::Tag;
 use kmipkit::transport::{self, Transport};
 use kmipkit::ttlv::{self, Value};
@@ -143,6 +144,65 @@ fn a_request_by_the_placeholder_must_be_about_an_earlier_object() {
             if *requested == new && answered == "elsewhere"),
         "{error:?}"
     );
+}
+
+/// A server that goes on with multi-part operations: a request with a
+/// *Correlation Value* and no identifier is about the key of its stream,
+/// here always `key`.
+struct Streams {
+    server: Shared,
+    key: String,
+}
+
+impl Transport for Streams {
+    fn exchange(&mut self, request: &[u8]) -> Result<Vec<u8>, transport::Error> {
+        let mut message = RequestMessage::decode(&ttlv::decode(request).unwrap()).unwrap();
+        for item in &mut message.batch_items {
+            let has = |tag| {
+                item.payload
+                    .iter()
+                    .any(|field| field.tag.known() == Some(tag))
+            };
+            if has(Tag::CorrelationValue) && !has(Tag::UniqueIdentifier) {
+                let id = Value::TextString(self.key.clone());
+                item.payload
+                    .insert(0, ttlv::Ttlv::new(Tag::UniqueIdentifier, id));
+            }
+        }
+        self.server
+            .exchange(&ttlv::encode(&message.encode().unwrap()).unwrap())
+    }
+}
+
+#[test]
+fn a_multi_part_operation_goes_on_with_its_own_key_in_a_batch() {
+    let server = Shared::new(&[Version::V2_1]);
+    let mut client = Client::over(server.clone(), Version::V2_1);
+    let key = client.create_aes_key(128).send().unwrap().unique_identifier;
+    client.activate(&key).send().unwrap();
+    let mut client = Client::over(
+        Streams {
+            server,
+            key: key.to_string(),
+        },
+        Version::V2_1,
+    );
+    // A Create, then the next part of an Encrypt begun on `key` earlier.
+    let create = client.create_aes_key(128).into_request();
+    let next_part = EncryptRequest {
+        data: Some(b"more".to_vec().into()),
+        correlation_value: Some(vec![7; 8]),
+        ..Default::default()
+    };
+    let mut batch = client.batch();
+    let created = batch.add(&create).unwrap();
+    let encrypted = batch.add(&next_part).unwrap();
+    let results = batch.send().unwrap();
+    let new = results.get(&created).unwrap().unique_identifier;
+    let part = results.get(&encrypted).unwrap();
+    // About the stream's key, not the one Create made: not a mismatch.
+    assert_eq!(part.unique_identifier, Some(key));
+    assert_ne!(part.unique_identifier, Some(new));
 }
 
 #[test]
