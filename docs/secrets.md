@@ -30,6 +30,12 @@ What a program needs to know is short:
   program asks for it: the answer that could not be read, kept in the error
   by `keep_unread_answer` (off by default) and given only by
   `unread_answer` ([below](#an-answer-kept-because-it-could-not-be-read)).
+- An error never quotes a value that can be a key. When a JSON or XML
+  message cannot be read, the error says where and why: for a Byte String
+  or a Big Integer, its type, its length and the first character that is
+  wrong, never the value; for any other value, the value only if it has at
+  most 24 characters (twelve bytes in hexadecimal), and otherwise its
+  length; text found where none belongs, only its length.
 - TTLV keeps fewer copies than JSON or XML ([below](#what-is-not-erased)).
 
 ## What is erased, and when
@@ -44,6 +50,7 @@ What a program needs to know is short:
 | `client` | The response message as the server sent it, which every response keeps in `raw_ttlv`, `raw_json` or `raw_xml` | `Raw` (`protocol/operations/raw.rs`) holds it in a shared `Secret`: erased when the last response read from that message is dropped. The copies made on the way (the TTLV a JSON or XML message is converted to, the HTTP body) are erased as soon as they are read. |
 | `client` | The start of an answer that could not be read, kept in the error when the call was told to (`keep_unread_answer`) | `UnreadAnswer` holds it in a `Secret<Vec<u8>>`, and `text()` returns a `Secret<String>` written once at its final size: erased when the error is dropped. Its `Debug` shows only its sizes. In C, the `kmip_error` keeps the bytes and the text in `Secret`s, erased by `kmip_error_free`. |
 | `s2c` | The encoded request received from the server | `Zeroizing<Vec<u8>>` in `s2c::serve`. |
+| `transport` | What is read from the connection: a TTLV message, a JSON or XML document read from TLS, the body of an HTTP response or request | `Zeroizing<Vec<u8>>` from the first byte, also when reading fails or an asynchronous call is cancelled. A buffer that grows (a document, a chunked body) moves to a larger one through `transport::reserve_erasing`, which erases the old one, so it leaves no copy behind; a body whose length is known is allocated once. |
 | `transport` | What is written to the connection; the JSON or XML text received | `Encoding::write` returns `Zeroizing`; `Encoding::read` erases the text. A text that cannot be read is erased too; its start, up to 1 MiB, goes in `transport::Error::DecodeText` as an `UnreadAnswer`, which the client erases at once unless its setting keeps it (a listener and `Client::serve` never keep it). |
 | `transport` | The PEM data and PKCS#12 archive of the TLS identity, its password, and the passphrase of an encrypted PEM key | `Zeroizing` in `TlsConfig` and `ListenerConfig`, and in every copy read from them. `Debug` says only whether they are set. |
 
@@ -102,15 +109,23 @@ plaintext.len();                               // reads like a Vec<u8>
 let copy = plaintext.to_vec();                 // a copy: yours to erase
 ```
 
-A `Secret` dereferences to the value inside, cannot be moved out of, prints
-as `<redacted>` and compares in constant time. Anything that takes
-`impl Into<Secret<Vec<u8>>>` accepts a `Vec<u8>` (which it takes over and
-erases) or a slice or array (which it copies: the original is the caller's).
+A `Secret` dereferences to the value inside for reading only, prints as
+`<redacted>` and compares in constant time. It cannot be changed in place
+(there is no `DerefMut`): a value that could be changed could be moved out
+(`std::mem::take`) or grown, and a buffer that grows leaves its old copy in
+freed memory, unerased. To change a secret, make a new one.
+
+Anything that takes `impl Into<Secret<Vec<u8>>>` accepts a `Vec<u8>`
+(which it takes over and erases), a slice (which it copies: the original is
+the caller's) or an array. An array is taken by value and erased once
+copied, but arrays are `Copy`: the array the caller still holds, or the
+bytes a move left behind on its stack, are the caller's to erase.
 
 ## What is not erased
 
 - **Copies the application makes**: `to_vec()`, `clone()` of the inner value,
-  the slice or array a `Secret` was built from.
+  the slice a `Secret` was built from, and the caller's own copy of an
+  array (the array passed by value is erased).
 - **OpenSSL's memory**: TLS records and the parsed private key. OpenSSL
   cleanses its own buffers when it frees them.
 - **The copy the `openssl` crate makes of a PKCS#12 password**: it turns it
@@ -122,7 +137,8 @@ erases) or a slice or array (which it copies: the original is the caller's).
 - **JSON and XML**: the text is built in strings that grow, and parsed by
   `serde_json` and `roxmltree`, which keep their own copies. The final text
   is erased; those intermediate copies are not. Use TTLV where this matters.
-- **HTTPS**: the buffer of the HTTP reader (8 KiB of the last message read).
+- **HTTPS**: the buffer of the HTTP reader (`BufReader`, up to 8 KiB of the
+  last message read). The body itself is erased.
 - **Strings that are not secrets by type** but could be by content, outside
   a TTLV tree: for example a *Name* attribute. Inside a tree they are erased.
 - **The stack and registers**, and anything the operating system copied

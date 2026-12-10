@@ -391,3 +391,35 @@ pub fn serve_unreadable(certificates: &Certificates) -> u16 {
     });
     port
 }
+
+/// Starts a server that answers every request a byte at a time, `pause`
+/// apart: each read of the client gets something well within its timeout,
+/// and the whole answer takes far longer. What only a bound on the whole
+/// exchange stops.
+pub fn serve_trickling(certificates: &Certificates, pause: std::time::Duration) -> u16 {
+    let acceptor = certificates.acceptor(SslVersion::TLS1_3).build();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    thread::spawn(move || {
+        let mut server = FakeServer::new(&[Version::V2_1]);
+        for connection in listener.incoming() {
+            let Ok(connection) = connection else { continue };
+            let Ok(mut stream) = acceptor.accept(connection) else {
+                continue;
+            };
+            while let Some(request) = read_message(&mut stream) {
+                for byte in server.handle(&request) {
+                    if stream
+                        .write_all(&[byte])
+                        .and_then(|()| stream.flush())
+                        .is_err()
+                    {
+                        break;
+                    }
+                    thread::sleep(pause);
+                }
+            }
+        }
+    });
+    port
+}

@@ -371,3 +371,73 @@ fn a_trace_shows_every_exchange_without_its_secrets() {
         .collect();
     assert!(!text.to_uppercase().contains(&key_hex));
 }
+
+/// A trace function that panics while a pool opens a connection does not
+/// cost the pool that connection for good: the count of connections is
+/// given back as the panic unwinds, and the next `get` tries again.
+#[test]
+fn a_trace_that_panics_while_the_pool_connects_does_not_lose_the_slot() {
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+    use std::sync::atomic::AtomicBool;
+    use std::time::Duration;
+
+    let certificates = Certificates::new();
+    // A port nothing listens on: connecting is refused at once.
+    let port = TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let armed = Arc::new(AtomicBool::new(false));
+    let trigger = Arc::clone(&armed);
+    let pool = Client::builder("127.0.0.1")
+        .port(port)
+        .tls(certificates.config().server_name("localhost"))
+        // One retry: the only event a connect gives the trace is Retrying.
+        .connect_retry(Retry::times(1).delay(Duration::ZERO))
+        // A lost slot shows as a timeout instead of a hang.
+        .pool_wait(Some(Duration::from_millis(300)))
+        .trace(move |event| {
+            if matches!(event, Event::Retrying { .. }) && trigger.swap(false, Ordering::SeqCst) {
+                panic!("the trace panics while the pool connects");
+            }
+        })
+        .pool(1);
+
+    armed.store(true, Ordering::SeqCst);
+    let panicked = catch_unwind(AssertUnwindSafe(|| pool.get().map(drop)));
+    assert!(panicked.is_err(), "the trace should have panicked");
+    assert!(format!("{pool:?}").contains("open: 0"), "{pool:?}");
+
+    let again = pool.get().map(drop).unwrap_err();
+    assert!(again.is_connection_failure(), "{again:?}");
+}
+
+/// A server that answers a byte at a time keeps every read within the
+/// timeout; only the bound on a whole exchange stops it.
+#[test]
+fn an_exchange_timeout_bounds_a_server_that_trickles() {
+    use std::time::{Duration, Instant};
+
+    let certificates = Certificates::new();
+    let port = servers::serve_trickling(&certificates, Duration::from_millis(20));
+    let started = Instant::now();
+    let error = Client::builder("localhost")
+        .port(port)
+        .tls(certificates.config())
+        .version(Version::V2_1)
+        .timeout(Some(Duration::from_secs(5)))
+        .exchange_timeout(Some(Duration::from_millis(300)))
+        .retry(Retry::never())
+        .connect()
+        .unwrap()
+        .create_aes_key(256)
+        .send()
+        .unwrap_err();
+    assert!(error.is_connection_failure(), "{error:?}");
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "{:?}",
+        started.elapsed()
+    );
+}

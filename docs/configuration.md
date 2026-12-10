@@ -66,11 +66,13 @@ How to use each is in [Connecting](rust/connecting.md).
 | Setting | Default | What it decides | Change it when |
 |---|---|---|---|
 | `.timeout(Some(d))` / `None` | 30 seconds | How long to wait for each read and write on the connection: the TLS handshake, writing a request, each part of reading its response; and for the connection to open, unless `connect_timeout` is set. Each wait, not a whole call. `None` waits for ever. | An operation takes the server longer (creating a large RSA key), or the program must give up sooner. |
-| `.connect_timeout(Some(d))` / `None` | the timeout | How long to wait for the TCP connection to open, each address of the host; then `timeout` applies. | To find out soon that a server is not there: usually a few seconds. |
+| `.connect_timeout(Some(d))` / `None` | the timeout | How long to wait for the TCP connection to open, each address of the host (and, in the asynchronous client, for finding the addresses); then `timeout` applies. | To find out soon that a server is not there: usually a few seconds. |
+| `.exchange_timeout(Some(d))` / `None` | `None`: no bound on a whole exchange | How long one exchange may take in all: writing the request and reading the whole response. When it passes, the call fails with kind `Timeout`, the connection is closed, and `retry` decides as after any timeout. Opening the connection is not part of it. | A server could answer a few bytes at a time, each within `timeout`, and a call must still end in bounded time. |
 | `.pool_wait(Some(d))` / `None` | `None`: for as long as it takes | How long `pool.get()` waits when every connection is in use, before failing with `Error::PoolTimeout`. | A request should fail instead of queueing behind the others. |
 
-`TlsConfig::timeout` and `TlsConfig::connect_timeout` are the same two
-settings, for a transport used on its own. On a builder, what the builder is
+`TlsConfig::timeout`, `TlsConfig::connect_timeout` and
+`TlsConfig::exchange_timeout` are the same three settings, for a transport
+used on its own. On a builder, what the builder is
 told counts over what its `TlsConfig` says, whichever is called first; what
 the builder is not told comes from the `TlsConfig`
 ([timeouts](connections.md#timeouts)).

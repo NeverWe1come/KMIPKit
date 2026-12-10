@@ -102,5 +102,22 @@ fn write_the_seeds_of_the_fuzzers() {
     });
     let chunked = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nBtlv\r\n0\r\n\r\n";
     corpus.add("http", chunked.to_vec());
+    // What the HTTP reader skips or refuses: an interim answer before the
+    // final one, a trailer after the last chunk.
+    let interim = b"HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nBtlv";
+    corpus.add("http", interim.to_vec());
+    let trailer =
+        b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nBtlv\r\n0\r\nX-T: 1\r\n\r\n";
+    corpus.add("http", trailer.to_vec());
+    // A tree as deep as the default limits allow, the innermost structure
+    // empty: the deepest JSON the library writes (twice as many levels of
+    // JSON), which it must read back.
+    let mut deepest = Ttlv::structure(Tag::ProtocolVersion, Vec::new());
+    for _ in 1..kmipkit::ttlv::Limits::default().max_depth {
+        deepest = Ttlv::structure(Tag::ProtocolVersion, vec![deepest]);
+    }
+    corpus.add("ttlv", ttlv::encode(&deepest).unwrap());
+    corpus.add("json", json::encode(&deepest).unwrap().into_bytes());
+    corpus.add("xml", xml::encode(&deepest).unwrap().into_bytes());
     println!("{} seeds", corpus.written.len());
 }

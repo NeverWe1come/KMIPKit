@@ -395,8 +395,14 @@ let mut client = Client::over(transport, Version::V2_1);
 ```
 
 A client made this way was given its connection and cannot open another:
-it does not reconnect and repeats nothing. The asynchronous counterpart is
-`kmipkit::aio::AsyncTransport`.
+it does not reconnect and repeats nothing. After a failure that leaves the
+connection in an unknown state (a timeout, a lost connection, an answer
+that could not be framed), or an asynchronous call cancelled half way, it
+drops the transport, and every later call fails at once with kind
+`Connection` and nothing sent: make a new client. A refusal of the server,
+a request that could not be written, or a JSON or XML answer that arrived
+whole but is not KMIP leaves the connection as it was, and the client keeps
+it. The asynchronous counterpart is `kmipkit::aio::AsyncTransport`.
 
 A transport may also say which encoding its messages travel in
 (`Transport::encoding`; the library's own say it, and so does the C

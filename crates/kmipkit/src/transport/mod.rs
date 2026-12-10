@@ -47,7 +47,12 @@ pub trait Transport: Send {
     /// Sends `request` and returns the response to it.
     ///
     /// After an error the connection is in an unknown state and must not be
-    /// used again.
+    /// used again, except after three errors that leave it as it was:
+    /// [`Error::Configuration`], [`Error::Encoding`] (nothing was sent) and
+    /// [`Error::DecodeText`] (the answer was read whole). A
+    /// [`Client`](crate::Client) drops its transport after any other error,
+    /// and keeps it after those three; a transport of its own returns them
+    /// only when that holds.
     fn exchange(&mut self, request: &[u8]) -> Result<Vec<u8>, Error>;
 
     /// Like [`exchange`](Transport::exchange), keeping the response as it
@@ -108,6 +113,16 @@ pub trait Responder {
 
     /// Sends the response to the request just received.
     fn reply(&mut self, response: &[u8]) -> Result<(), Error>;
+
+    /// The limits the requests received are read within: those the
+    /// connection was made with ([`TlsConfig::limits`](tls::TlsConfig::limits),
+    /// [`ListenerConfig::limits`](listener::ListenerConfig::limits)).
+    /// [`s2c::serve`](crate::s2c::serve) decodes each request within them.
+    /// The default, for a responder of a program's own, is
+    /// [`Limits::default`](crate::ttlv::Limits::default).
+    fn limits(&self) -> crate::ttlv::Limits {
+        crate::ttlv::Limits::default()
+    }
 }
 
 impl<T: Transport + ?Sized> Transport for Box<T> {
@@ -235,6 +250,29 @@ impl From<io::Error> for Error {
         }
         Error::Io(error)
     }
+}
+
+/// Makes room in `buffer` for `additional` more bytes without leaving a copy
+/// of what it holds behind. A `Vec` that grows moves its bytes and frees the
+/// old allocation as it is; here the bytes move to a larger buffer and the
+/// old one is erased. The new one is at least twice as large, so that
+/// growing a byte at a time costs no more than `Vec` does.
+pub(crate) fn reserve_erasing(buffer: &mut zeroize::Zeroizing<Vec<u8>>, additional: usize) {
+    let needed = buffer.len().saturating_add(additional);
+    if needed <= buffer.capacity() {
+        return;
+    }
+    let mut larger = Vec::with_capacity(needed.max(buffer.capacity().saturating_mul(2)));
+    larger.extend_from_slice(buffer);
+    // The old buffer is erased as it is dropped.
+    *buffer = zeroize::Zeroizing::new(larger);
+}
+
+/// Appends `bytes` to `buffer` without leaving a copy behind
+/// ([`reserve_erasing`]).
+pub(crate) fn append_erasing(buffer: &mut zeroize::Zeroizing<Vec<u8>>, bytes: &[u8]) {
+    reserve_erasing(buffer, bytes.len());
+    buffer.extend_from_slice(bytes);
 }
 
 /// What the fuzzers in `fuzz/` call: the parts of the transports that read

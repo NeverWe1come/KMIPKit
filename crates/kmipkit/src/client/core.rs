@@ -41,7 +41,7 @@ pub(crate) struct Core {
     /// The settings of the connection: the builder's, then its profile's.
     pub(crate) settings: Settings,
     /// Whether how JSON and XML are written was changed after the
-    /// transport was made (`set_settings`): every exchange then tells the
+    /// transport was made (`set_settings`, `add_vendor`): every exchange then tells the
     /// transport, which otherwise writes as it was told when it was made.
     pub(crate) text_changed: bool,
     pub(crate) limits: Limits,
@@ -332,6 +332,66 @@ impl Core {
         });
         Some(self.retry.pause(*failures))
     }
+
+    /// Says which product the server is, from now on. The names it uses in
+    /// JSON and XML change how messages are written: every exchange then
+    /// tells the transport, as after `set_settings`.
+    pub(crate) fn add_product(&mut self, product: Product) {
+        self.products.push(product);
+        self.text_changed = true;
+    }
+}
+
+/// What an exchange that failed with `error` says of the connection:
+/// whether it can still be used, and whether the request may have reached
+/// the server.
+///
+/// A setting that cannot be used, a message the encoding cannot hold
+/// (nothing was sent) and an answer that arrived whole but could not be
+/// read leave the connection as it was. Any other failure leaves it in an
+/// unknown state: half a request written, or an answer partly read.
+pub(crate) fn after_failure(error: &transport::Error) -> (bool, bool) {
+    let usable = matches!(
+        error,
+        transport::Error::Configuration(_)
+            | transport::Error::Encoding(_)
+            | transport::Error::DecodeText { .. }
+    );
+    let sent = !matches!(error, transport::Error::Encoding(_));
+    (usable, sent)
+}
+
+/// Why a client over a transport somebody else opened
+/// ([`Client::over`](super::Client::over)) has no connection: an earlier
+/// exchange failed and the client closed it, and it cannot open another.
+#[derive(Debug)]
+struct ConnectionLost;
+
+impl std::fmt::Display for ConnectionLost {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(
+            "the connection was closed after an earlier failure, and a client made over a \
+             transport (`Client::over`) cannot open another",
+        )
+    }
+}
+
+impl std::error::Error for ConnectionLost {}
+
+/// The error of every call of a client over a transport after its
+/// connection was closed ([`ConnectionLost`]). Nothing was sent.
+pub(crate) fn connection_lost() -> transport::Error {
+    transport::Error::Io(std::io::Error::new(
+        std::io::ErrorKind::NotConnected,
+        ConnectionLost,
+    ))
+}
+
+/// Whether `error` is [`connection_lost`]'s.
+pub(crate) fn is_connection_lost(error: &std::io::Error) -> bool {
+    error
+        .get_ref()
+        .is_some_and(|inner| inner.is::<ConnectionLost>())
 }
 
 /// The one batch item of the answer to a message of one request.

@@ -169,9 +169,11 @@ impl kmip_error {
             // Written once at its final size: a buffer that grows leaves
             // copies behind. A zero byte in the text ends it early, which
             // is all a C string can do.
-            let mut terminated = Secret::new(Vec::with_capacity(text.len() + 1));
-            terminated.extend_from_slice(text.as_bytes());
-            terminated.push(0);
+            // The buffer moves into the Secret as it is, without a copy.
+            let mut bytes = Vec::with_capacity(text.len() + 1);
+            bytes.extend_from_slice(text.as_bytes());
+            bytes.push(0);
+            let terminated = Secret::new(bytes);
             Unread {
                 bytes: Secret::from(answer.bytes()),
                 text: terminated,

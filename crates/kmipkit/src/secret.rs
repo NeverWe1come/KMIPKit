@@ -22,7 +22,7 @@
 //! ```
 
 use std::fmt;
-use std::ops::{Deref, DerefMut};
+use std::ops::Deref;
 
 use zeroize::{Zeroize, Zeroizing};
 
@@ -32,10 +32,13 @@ pub(crate) const REDACTED: &str = "<redacted>";
 /// A value that is overwritten with zeros when dropped: `Secret<Vec<u8>>`
 /// for bytes, `Secret<String>` for text.
 ///
-/// It dereferences to the value inside, so it is read like one. The value
-/// cannot be moved out; copying it out (`to_vec`, `to_string`) makes a copy
-/// that is the caller's to erase. `Debug` never shows the value, and `==`
-/// takes the same time wherever the first difference is.
+/// It dereferences to the value inside, so it is read like one, but only
+/// read: there is no `DerefMut`. A value that could be changed in place could
+/// be moved out (`std::mem::take`) or grown (`push`, `extend`), and a buffer
+/// that grows leaves its old copy in freed memory, unerased. To change a
+/// secret, make a new one. Copying the value out (`to_vec`, `to_string`)
+/// makes a copy that is the caller's to erase. `Debug` never shows the
+/// value, and `==` takes the same time wherever the first difference is.
 #[derive(Clone, Default)]
 pub struct Secret<T: Zeroize>(Zeroizing<T>);
 
@@ -43,6 +46,12 @@ impl<T: Zeroize> Secret<T> {
     /// Takes ownership of `value`, which is erased when the secret is dropped.
     pub fn new(value: T) -> Secret<T> {
         Secret(Zeroizing::new(value))
+    }
+
+    /// The value, to change in place: for the crate alone, which takes care
+    /// not to grow a buffer beyond what it reserved.
+    pub(crate) fn value_mut(&mut self) -> &mut T {
+        &mut self.0
     }
 }
 
@@ -64,9 +73,14 @@ impl<const N: usize> From<&[u8; N]> for Secret<Vec<u8>> {
     }
 }
 
+/// The array given is erased once copied. An array is `Copy`, so the one the
+/// caller still has (or the bytes a move left behind) is a copy this cannot
+/// reach: the caller's to erase.
 impl<const N: usize> From<[u8; N]> for Secret<Vec<u8>> {
-    fn from(bytes: [u8; N]) -> Secret<Vec<u8>> {
-        Secret::new(bytes.to_vec())
+    fn from(mut bytes: [u8; N]) -> Secret<Vec<u8>> {
+        let secret = Secret::new(bytes.to_vec());
+        bytes.zeroize();
+        secret
     }
 }
 
@@ -81,12 +95,6 @@ impl<T: Zeroize> Deref for Secret<T> {
 
     fn deref(&self) -> &T {
         &self.0
-    }
-}
-
-impl<T: Zeroize> DerefMut for Secret<T> {
-    fn deref_mut(&mut self) -> &mut T {
-        &mut self.0
     }
 }
 

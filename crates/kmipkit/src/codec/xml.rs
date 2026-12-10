@@ -26,8 +26,8 @@
 //! Profiles allow.
 
 use super::{
-    Error, Naming, Syntax, parse_item_type, parse_tag, tag_hex, tag_label, tag_name,
-    value_from_text, value_text,
+    Error, Naming, Syntax, check_name, parse_item_type, parse_tag, quoted_name, tag_hex, tag_label,
+    tag_name, value_from_text, value_text,
 };
 use crate::spec::{Enumeration, ItemType, Tag};
 use crate::ttlv::{Limits, TagId, Ttlv, Value};
@@ -194,7 +194,7 @@ fn read_item(
             _ => {
                 return Err(Error::new(
                     &here,
-                    format!("unexpected attribute {:?}", attribute.name()),
+                    format!("unexpected attribute {}", quoted_name(attribute.name())),
                 ));
             }
         };
@@ -248,13 +248,8 @@ fn element_tag(
         return match (tag_attr, name_attr) {
             (Some(hex), name) => {
                 let tag = parse_tag(hex, names)?;
-                if let Some(named) = name.and_then(Tag::from_wire_name)
-                    && tag != named
-                {
-                    return Err(format!(
-                        "tag {hex} and name {:?} disagree",
-                        name.unwrap_or_default()
-                    ));
+                if let Some(name) = name {
+                    check_name(tag, hex, name, names)?;
                 }
                 Ok(tag)
             }
@@ -268,16 +263,20 @@ fn element_tag(
     match element.strip_prefix(['x', 'X']) {
         Some(digits) if digits.len() == 6 => parse_tag(&format!("0x{digits}"), names),
         // An element with the name a vendor gives to one of its tags.
-        _ => parse_tag(element, names).map_err(|_| format!("unknown tag {element:?}")),
+        _ => parse_tag(element, names).map_err(|_| format!("unknown tag {}", quoted_name(element))),
     }
 }
 
 /// Accepts comments, processing instructions and whitespace; rejects text.
 fn reject_text(node: roxmltree::Node<'_, '_>, path: &str) -> Result<(), Error> {
     match node.text() {
+        // Not the text itself, which can be a key in the wrong place.
         Some(text) if node.is_text() && !text.trim().is_empty() => Err(Error::new(
             path,
-            format!("unexpected text {:?}", text.trim()),
+            format!(
+                "unexpected text of {} characters (not shown)",
+                text.trim().chars().count()
+            ),
         )),
         _ => Ok(()),
     }

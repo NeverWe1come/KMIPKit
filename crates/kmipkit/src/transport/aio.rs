@@ -10,7 +10,10 @@
 //! The timeout of the [`TlsConfig`] is the longest each step may take: the
 //! handshake, writing a request, and each part of reading its response.
 //! Opening the connection has its own
-//! ([`TlsConfig::connect_timeout`]), which is the same unless set.
+//! ([`TlsConfig::connect_timeout`]), which is the same unless set: finding
+//! the addresses of the host may take that long, and so may connecting to
+//! each of them, as in the synchronous transports.
+//! [`TlsConfig::exchange_timeout`], off unless set, bounds a whole exchange.
 
 use std::fmt;
 use std::future::Future;
@@ -25,8 +28,8 @@ use zeroize::Zeroizing;
 
 use super::encoding::document_ends;
 use super::https::{
-    Body, DEFAULT_PATH, Head, MAX_LINE, Response, chunk_size, request_head, status, text_line,
-    too_large,
+    Body, DEFAULT_PATH, Head, MAX_LINE, Response, chunk_end, chunk_size, grow, interim_seen,
+    is_interim, request_head, status, text_line, too_large,
 };
 use super::tls::{OpenSslErrors, TlsConfig, tls_failure, with_verification};
 use super::{Encoding, Error, Received};
@@ -52,7 +55,11 @@ pub trait AsyncTransport: Send {
     /// there.
     ///
     /// After an error the connection is in an unknown state and must not be
-    /// used again.
+    /// used again, except after the three errors that
+    /// [`Transport::exchange`](super::Transport::exchange) names, which
+    /// leave it as it was. The future may be dropped before it ends (a
+    /// timeout, `select!`): the connection is then in an unknown state too,
+    /// and the client drops the transport.
     fn exchange_keeping_text<'a>(&'a mut self, request: &'a [u8]) -> Exchange<'a>;
 
     /// Like [`exchange_keeping_text`](AsyncTransport::exchange_keeping_text),
@@ -121,22 +128,50 @@ async fn timed<T>(
     }
 }
 
+/// Waits for `step`, bounded by `deadline` if there is one: what is left
+/// of a whole exchange ([`TlsConfig::exchange_timeout`]).
+async fn before<T>(
+    deadline: Option<tokio::time::Instant>,
+    step: impl Future<Output = Result<T, Error>>,
+) -> Result<T, Error> {
+    match deadline {
+        None => step.await,
+        Some(deadline) => match tokio::time::timeout_at(deadline, step).await {
+            Ok(done) => done,
+            Err(_) => Err(Error::Io(io::ErrorKind::TimedOut.into())),
+        },
+    }
+}
+
+/// The moment an exchange that starts now must end by, if it is bounded.
+fn deadline(limit: Option<Duration>) -> Option<tokio::time::Instant> {
+    limit.and_then(|limit| tokio::time::Instant::now().checked_add(limit))
+}
+
 /// Connects to the first address of `host` that accepts, as
 /// `TcpStream::connect` does, with the error of a host that has no address
-/// told apart as the synchronous transports tell it.
-async fn connect_tcp(host: &str, port: u16) -> io::Result<TcpStream> {
-    let addresses = tokio::net::lookup_host((host, port))
-        .await
-        .map_err(|error| super::tls::unresolved(host, error))?;
+/// told apart as the synchronous transports tell it. Finding the addresses
+/// may take `timeout`, and so may each address: as the synchronous
+/// transports give it to each.
+async fn connect_tcp(host: &str, port: u16, timeout: Option<Duration>) -> Result<TcpStream, Error> {
+    let addresses = timed(timeout, async {
+        tokio::net::lookup_host((host, port))
+            .await
+            .map_err(|error| super::tls::unresolved(host, error))
+    })
+    .await?;
     let mut last_error = None;
     for address in addresses {
-        match TcpStream::connect(address).await {
+        match timed(timeout, TcpStream::connect(address)).await {
             Ok(stream) => return Ok(stream),
             Err(error) => last_error = Some(error),
         }
     }
     Err(last_error.unwrap_or_else(|| {
-        io::Error::new(io::ErrorKind::NotFound, format!("{host} has no address"))
+        Error::Io(io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("{host} has no address"),
+        ))
     }))
 }
 
@@ -145,7 +180,7 @@ async fn connect_tcp(host: &str, port: u16) -> io::Result<TcpStream> {
 async fn open(host: &str, port: u16, config: &TlsConfig) -> Result<SslStream<TcpStream>, Error> {
     let session = config.session(host)?;
     let timeout = config.time_allowed();
-    let tcp = timed(config.time_to_connect(), connect_tcp(host, port)).await?;
+    let tcp = connect_tcp(host, port, config.time_to_connect()).await?;
     tcp.set_nodelay(true)?;
     let mut stream = SslStream::new(session, tcp)
         .map_err(|e| Error::Configuration(OpenSslErrors(&e).to_string()))?;
@@ -183,27 +218,28 @@ async fn write(
 
 /// Reads one message in `encoding` from a stream that has nothing else to
 /// say where the message ends (TLS without HTTP): what `Encoding::read_from`
-/// does for the synchronous transport.
+/// does for the synchronous transport. The message, and the chunks it is
+/// read in, are erased when dropped, also if reading fails or is given up.
 async fn read_message(
     stream: &mut (impl AsyncRead + Unpin),
     encoding: Encoding,
     limits: &Limits,
     timeout: Option<Duration>,
-) -> Result<Vec<u8>, Error> {
+) -> Result<Zeroizing<Vec<u8>>, Error> {
     let Some(mut end) = encoding.document_end() else {
         // TTLV carries its length.
         let mut header = [0; ttlv::HEADER_LEN];
         timed(timeout, stream.read_exact(&mut header)).await?;
         let length = ttlv::message_length(&header, limits).map_err(Error::Framing)?;
-        let mut message = vec![0; length];
+        let mut message = Zeroizing::new(vec![0; length]);
         message[..ttlv::HEADER_LEN].copy_from_slice(&header);
         timed(timeout, stream.read_exact(&mut message[ttlv::HEADER_LEN..])).await?;
         return Ok(message);
     };
-    let mut document = Vec::new();
-    let mut chunk = [0; 8192];
+    let mut document = Zeroizing::new(Vec::new());
+    let mut chunk = Zeroizing::new([0; 8192]);
     loop {
-        let read = timed(timeout, stream.read(&mut chunk)).await?;
+        let read = timed(timeout, stream.read(&mut chunk[..])).await?;
         if document_ends(&mut document, &chunk[..read], end.as_mut(), limits)? {
             return Ok(document);
         }
@@ -219,6 +255,8 @@ pub struct AsyncTlsTransport {
     names: Naming,
     limits: Limits,
     timeout: Option<Duration>,
+    /// [`TlsConfig::exchange_timeout`].
+    exchange_timeout: Option<Duration>,
 }
 
 impl AsyncTlsTransport {
@@ -234,6 +272,7 @@ impl AsyncTlsTransport {
             names: Naming::default(),
             limits: config.response_limits(),
             timeout: config.time_allowed(),
+            exchange_timeout: config.time_for_exchange(),
         })
     }
 
@@ -274,9 +313,13 @@ impl AsyncTlsTransport {
     ) -> Result<Received, Error> {
         let names = naming.unwrap_or(&self.names);
         let request = self.encoding.write(request, &self.limits, names)?;
-        write(&mut self.stream, &[&request], self.timeout).await?;
-        let response =
-            read_message(&mut self.stream, self.encoding, &self.limits, self.timeout).await?;
+        let (stream, encoding, limits, timeout) =
+            (&mut self.stream, self.encoding, &self.limits, self.timeout);
+        let response = before(deadline(self.exchange_timeout), async {
+            write(stream, &[&request], timeout).await?;
+            read_message(stream, encoding, limits, timeout).await
+        })
+        .await?;
         self.encoding
             .read_keeping_text(response, &self.limits, names)
     }
@@ -379,9 +422,13 @@ impl AsyncHttpsTransport {
             Some(stream) => stream,
             None => open(&self.host, self.port, &self.config).await?,
         };
-        write(&mut stream, &[head.as_bytes(), &body], timeout).await?;
-
-        let response = read_response(&mut stream, &limits, timeout).await?;
+        // If this fails or is given up, the connection is dropped, and so
+        // closed.
+        let response = before(deadline(self.config.time_for_exchange()), async {
+            write(&mut stream, &[head.as_bytes(), &body], timeout).await?;
+            read_response(&mut stream, &limits, timeout).await
+        })
+        .await?;
         let keep_alive = response.keep_alive;
         // After an answer that is not a message the connection is closed.
         let message = response.message();
@@ -450,7 +497,24 @@ async fn read_response(
     // Nothing follows a response until the next request is sent, so the
     // reader's buffer never holds bytes that belong to anything else.
     let mut reader = BufReader::new(stream);
-    let (status, reason, version) = status(&read_line(&mut reader, timeout).await?)?;
+    // Interim answers (1xx but 101) are skipped, as the synchronous
+    // transport skips them (`https::Response::read`).
+    let mut interim = 0;
+    let (status, reason, version) = loop {
+        let (status, reason, version) = status(&read_line(&mut reader, timeout).await?)?;
+        if !is_interim(status) {
+            break (status, reason, version);
+        }
+        interim_seen(&mut interim)?;
+        let mut head = Head::new(&version);
+        loop {
+            let line = read_line(&mut reader, timeout).await?;
+            if line.is_empty() {
+                break;
+            }
+            head.header(&line)?;
+        }
+    };
     let mut head = Head::new(&version);
     loop {
         let line = read_line(&mut reader, timeout).await?;
@@ -460,30 +524,43 @@ async fn read_response(
         head.header(&line)?;
     }
 
-    let mut body = Vec::new();
+    // A body that grows leaves no copy behind, and one whose length is
+    // known is reserved once.
+    let mut body = Zeroizing::new(Vec::new());
     match head.body(true, limits)? {
         Body::Chunked => loop {
             let line = read_line(&mut reader, timeout).await?;
             let size = chunk_size(&line, body.len(), limits)?;
             if size == 0 {
                 // Trailers, if any, up to the empty line.
-                while !read_line(&mut reader, timeout).await?.is_empty() {}
+                loop {
+                    let line = read_line(&mut reader, timeout).await?;
+                    if line.is_empty() {
+                        break;
+                    }
+                    head.trailer(&line)?;
+                }
                 break;
             }
-            let start = body.len();
-            body.resize(start + size, 0);
-            timed(timeout, reader.read_exact(&mut body[start..])).await?;
-            read_line(&mut reader, timeout).await?;
+            let range = grow(&mut body, size);
+            timed(timeout, reader.read_exact(&mut body[range])).await?;
+            chunk_end(&read_line(&mut reader, timeout).await?)?;
         },
         Body::Sized(length) => {
-            body.resize(length, 0);
+            body = Zeroizing::new(vec![0; length]);
             timed(timeout, reader.read_exact(&mut body)).await?;
         }
         Body::ToTheEnd => {
-            let mut limited = (&mut reader).take(limits.max_message_size as u64 + 1);
-            timed(timeout, limited.read_to_end(&mut body)).await?;
-            if body.len() > limits.max_message_size {
-                return Err(too_large(limits));
+            let mut chunk = Zeroizing::new([0; 8192]);
+            loop {
+                let read = timed(timeout, reader.read(&mut chunk[..])).await?;
+                if read == 0 {
+                    break;
+                }
+                if read > limits.max_message_size - body.len() {
+                    return Err(too_large(limits));
+                }
+                super::append_erasing(&mut body, &chunk[..read]);
             }
         }
         Body::Empty => {}

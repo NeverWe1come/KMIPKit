@@ -21,16 +21,18 @@ pub fn encode(item: &Ttlv) -> Result<Vec<u8>, EncodeError> {
 }
 
 /// The number of bytes `item` takes when encoded, padding included. Fails
-/// if it is nested deeper than `max_depth`.
+/// if it is nested deeper than `max_depth`, or if a value is longer than
+/// its length field can say: before anything is reserved for it.
 fn encoded_length(item: &Ttlv, depth: usize, max_depth: usize) -> Result<usize, EncodeError> {
     if depth > max_depth {
         return Err(EncodeError::TooDeep { max_depth });
     }
     let value = match &item.value {
         Value::Structure(children) => {
-            let mut total = 0;
+            let mut total: usize = 0;
             for child in children {
-                total += encoded_length(child, depth + 1, max_depth)?;
+                let child = encoded_length(child, depth + 1, max_depth)?;
+                total = total.checked_add(child).ok_or(EncodeError::TooLong)?;
             }
             total
         }
@@ -39,14 +41,28 @@ fn encoded_length(item: &Ttlv, depth: usize, max_depth: usize) -> Result<usize, 
         | Value::DateTime(_)
         | Value::DateTimeExtended(_)
         | Value::Boolean(_) => 8,
-        Value::BigInteger(bytes) => bytes.len() + big_integer_extension(bytes),
+        Value::BigInteger(bytes) => bytes
+            .len()
+            .checked_add(big_integer_extension(bytes))
+            .ok_or(EncodeError::TooLong)?,
         Value::TextString(s)
         | Value::Identifier(s)
         | Value::Reference(s)
         | Value::NameReference(s) => s.len(),
         Value::ByteString(bytes) => bytes.len(),
     };
-    Ok(HEADER_LEN + value + padding(value))
+    item_length(value)
+}
+
+/// The bytes an item whose value is `value` bytes long takes: its header,
+/// its value and its padding. Fails if the 4-byte length field cannot say
+/// `value`.
+fn item_length(value: usize) -> Result<usize, EncodeError> {
+    u32::try_from(value).map_err(|_| EncodeError::TooLong)?;
+    HEADER_LEN
+        .checked_add(value)
+        .and_then(|length| length.checked_add(padding(value)))
+        .ok_or(EncodeError::TooLong)
 }
 
 /// Error returned by [`encode`].
@@ -133,5 +149,25 @@ fn big_integer_extension(bytes: &[u8]) -> usize {
         super::ALIGNMENT
     } else {
         padding(bytes.len())
+    }
+}
+
+#[cfg(test)]
+mod length_tests {
+    use super::{EncodeError, item_length};
+
+    /// A value too long for its length field is refused while the length
+    /// is counted, before the buffer is reserved: not after reserving more
+    /// than 4 GiB.
+    #[test]
+    fn a_value_longer_than_its_length_field_is_refused_before_reserving() {
+        assert_eq!(item_length(0), Ok(8));
+        assert_eq!(item_length(5), Ok(16));
+        let longest = usize::try_from(u32::MAX).unwrap();
+        if let Some(too_long) = longest.checked_add(1) {
+            assert!(item_length(longest).is_ok());
+            assert_eq!(item_length(too_long), Err(EncodeError::TooLong));
+        }
+        assert_eq!(item_length(usize::MAX), Err(EncodeError::TooLong));
     }
 }

@@ -35,9 +35,13 @@ use crate::ttlv::Limits;
 /// The path KMIP servers receive requests on.
 pub const DEFAULT_PATH: &str = "/kmip";
 
-/// The longest status line or header line accepted, and the most of them.
+/// The longest status line or header line accepted, and the most of them
+/// (headers and trailers together).
 pub(super) const MAX_LINE: usize = 8 * 1024;
 const MAX_HEADERS: usize = 100;
+
+/// The most interim answers (`100 Continue`...) skipped before a response.
+pub(super) const MAX_INTERIM: usize = 10;
 
 /// An HTTPS connection to a KMIP server.
 pub struct HttpsTransport {
@@ -108,6 +112,17 @@ pub(super) fn request_head(
             "{path:?} is not an HTTP path"
         )));
     }
+    // Nor may the host break the line.
+    if host.is_empty() || host.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return Err(Error::Configuration(format!("{host:?} is not a host name")));
+    }
+    // An IPv6 address goes in brackets, so that its colons are not taken
+    // for the one before the port (RFC 9110 §7.2, RFC 3986 §3.2.2).
+    let host = if host.contains(':') && !host.starts_with('[') {
+        format!("[{host}]")
+    } else {
+        host.to_string()
+    };
     Ok(format!(
         "POST {path} HTTP/1.1\r\n\
          Host: {host}:{port}\r\n\
@@ -160,11 +175,15 @@ impl HttpsTransport {
             Some(stream) => stream,
             None => self.config.open(&self.host, self.port)?,
         };
+        // The connection is dropped, and so closed, if this fails.
+        let deadline = super::tls::deadline(self.config.time_for_exchange());
+        stream.get_mut().set_deadline(deadline)?;
         stream.write_all(head.as_bytes())?;
         stream.write_all(&body)?;
         stream.flush()?;
 
         let response = Response::read(&mut stream, &limits)?;
+        stream.get_mut().set_deadline(None)?;
         let keep_alive = response.keep_alive;
         // After an answer that is not a message the connection is closed.
         let message = response.message();
@@ -190,11 +209,12 @@ impl fmt::Debug for HttpsTransport {
     }
 }
 
-/// An HTTP response.
+/// An HTTP response. Its body is erased when dropped: it is a KMIP message,
+/// which can hold keys, whatever the status.
 pub(super) struct Response {
     pub(super) status: u16,
     pub(super) reason: String,
-    pub(super) body: Vec<u8>,
+    pub(super) body: Zeroizing<Vec<u8>>,
     /// Whether the server keeps the connection open for another request.
     pub(super) keep_alive: bool,
 }
@@ -202,11 +222,31 @@ pub(super) struct Response {
 impl Response {
     /// Reads one response. Without a length, its body is everything until
     /// the server closes the connection.
+    ///
+    /// Interim answers (`1xx` but `101`), which a server may send before
+    /// the response even unasked, are read and skipped, as HTTP requires of
+    /// a client (RFC 9110 §15.2). `101 Switching Protocols` is a response,
+    /// and not a KMIP message.
     pub(super) fn read(stream: &mut impl Read, limits: &Limits) -> Result<Response, Error> {
         // Nothing follows a response until the next request is sent, so the
         // reader's buffer never holds bytes that belong to anything else.
         let mut reader = BufReader::new(stream);
-        let (status, reason, version) = status(&read_line(&mut reader)?)?;
+        let mut interim = 0;
+        let (status, reason, version) = loop {
+            let (status, reason, version) = status(&read_line(&mut reader)?)?;
+            if !is_interim(status) {
+                break (status, reason, version);
+            }
+            interim_seen(&mut interim)?;
+            let mut head = Head::new(&version);
+            loop {
+                let line = read_line(&mut reader)?;
+                if line.is_empty() {
+                    break;
+                }
+                head.header(&line)?;
+            }
+        };
         let rest = Rest::read(&mut reader, &version, true, limits)?;
         Ok(Response {
             status,
@@ -217,7 +257,7 @@ impl Response {
     }
 
     /// The KMIP message of the response, or why it has none.
-    pub(super) fn message(self) -> Result<Vec<u8>, Error> {
+    pub(super) fn message(self) -> Result<Zeroizing<Vec<u8>>, Error> {
         if self.status != 200 {
             return Err(Error::Http(format!(
                 "the server answered {} {}",
@@ -226,6 +266,25 @@ impl Response {
         }
         Ok(self.body)
     }
+}
+
+/// Whether a response with `status` is an interim one, which another
+/// follows: `1xx`, but `101 Switching Protocols`, after which the connection
+/// is no longer HTTP.
+pub(super) fn is_interim(status: u16) -> bool {
+    (100..200).contains(&status) && status != 101
+}
+
+/// Counts one more interim answer, of which at most [`MAX_INTERIM`] are
+/// skipped.
+pub(super) fn interim_seen(seen: &mut usize) -> Result<(), Error> {
+    *seen += 1;
+    if *seen > MAX_INTERIM {
+        return Err(Error::Http(format!(
+            "more than {MAX_INTERIM} interim answers (1xx) before the response"
+        )));
+    }
+    Ok(())
 }
 
 /// The status, the reason and the HTTP version of the first line of a
@@ -251,8 +310,11 @@ pub(super) struct Head {
     pub(super) content_type: String,
     length: Option<usize>,
     chunked: bool,
+    /// Whether there was a `Transfer-Encoding` at all.
+    transfer_encoding: bool,
     /// Whether the sender keeps the connection open for another message.
     pub(super) keep_alive: bool,
+    /// How many header and trailer lines were read.
     headers: usize,
 }
 
@@ -276,6 +338,7 @@ impl Head {
             content_type: String::new(),
             length: None,
             chunked: false,
+            transfer_encoding: false,
             keep_alive: version != "HTTP/1.0",
             headers: 0,
         }
@@ -283,23 +346,24 @@ impl Head {
 
     /// Takes one header line.
     pub(super) fn header(&mut self, line: &str) -> Result<(), Error> {
-        let Some((name, value)) = line.split_once(':') else {
-            return Err(Error::Http(format!("not an HTTP header: {line:?}")));
-        };
-        if self.headers == MAX_HEADERS {
-            return Err(Error::Http("too many headers".into()));
-        }
-        self.headers += 1;
-        let value = value.trim();
+        let (name, value) = self.counted(line)?;
         match name.to_ascii_lowercase().as_str() {
             "content-type" => self.content_type = value.to_string(),
             "content-length" => {
                 let parsed = value
                     .parse::<usize>()
                     .map_err(|_| Error::Http(format!("invalid Content-Length {value:?}")))?;
+                // Which one to believe is what a smuggled message relies on
+                // (RFC 9112 §6.3): neither.
+                if self.length.is_some_and(|length| length != parsed) {
+                    return Err(Error::Http("Content-Length headers that disagree".into()));
+                }
                 self.length = Some(parsed);
             }
-            "transfer-encoding" => self.chunked = value.to_ascii_lowercase().contains("chunked"),
+            "transfer-encoding" => {
+                self.transfer_encoding = true;
+                self.chunked = value.to_ascii_lowercase().contains("chunked");
+            }
             "connection" => match value.to_ascii_lowercase().as_str() {
                 "close" => self.keep_alive = false,
                 "keep-alive" => self.keep_alive = true,
@@ -310,11 +374,39 @@ impl Head {
         Ok(())
     }
 
+    /// Takes one trailer line, after the last chunk: counted with the
+    /// headers, and otherwise ignored.
+    pub(super) fn trailer(&mut self, line: &str) -> Result<(), Error> {
+        self.counted(line).map(drop)
+    }
+
+    /// The name and the value of a header or trailer line, counted against
+    /// [`MAX_HEADERS`].
+    fn counted<'a>(&mut self, line: &'a str) -> Result<(&'a str, &'a str), Error> {
+        let Some((name, value)) = line.split_once(':') else {
+            return Err(Error::Http(format!("not an HTTP header: {line:?}")));
+        };
+        if self.headers == MAX_HEADERS {
+            return Err(Error::Http("too many headers".into()));
+        }
+        self.headers += 1;
+        Ok((name, value.trim()))
+    }
+
     /// How the body ends, once every header was taken: what
     /// `Content-Length` says or the chunks of a chunked transfer; with
     /// neither, everything until the connection closes if `to_the_end` (a
     /// response), nothing otherwise (a request).
+    ///
+    /// A message with both a `Content-Length` and a `Transfer-Encoding` is
+    /// refused: RFC 9112 §6.3 says it "ought to be handled as an error",
+    /// since the two ends may not agree on where it ends.
     pub(super) fn body(&mut self, to_the_end: bool, limits: &Limits) -> Result<Body, Error> {
+        if self.transfer_encoding && self.length.is_some() {
+            return Err(Error::Http(
+                "both a Content-Length and a Transfer-Encoding".into(),
+            ));
+        }
         if self.chunked {
             return Ok(Body::Chunked);
         }
@@ -342,6 +434,25 @@ pub(super) fn chunk_size(line: &str, read: usize, limits: &Limits) -> Result<usi
     Ok(size)
 }
 
+/// Checks the line that follows the data of a chunk, which must be empty:
+/// a chunk longer than its size said is not skipped over.
+pub(super) fn chunk_end(line: &str) -> Result<(), Error> {
+    if line.is_empty() {
+        Ok(())
+    } else {
+        Err(Error::Http("a chunk is longer than its size says".into()))
+    }
+}
+
+/// Makes room for `size` more bytes at the end of `body`, without leaving
+/// a copy behind, and returns where they go.
+pub(super) fn grow(body: &mut Zeroizing<Vec<u8>>, size: usize) -> std::ops::Range<usize> {
+    let start = body.len();
+    super::reserve_erasing(body, size);
+    body.resize(start + size, 0);
+    start..start + size
+}
+
 pub(super) fn too_large(limits: &Limits) -> Error {
     Error::Http(format!(
         "the message is larger than {} bytes",
@@ -353,7 +464,8 @@ pub(super) fn too_large(limits: &Limits) -> Error {
 pub(super) struct Rest {
     /// The value of `Content-Type`.
     pub(super) content_type: String,
-    pub(super) body: Vec<u8>,
+    /// Erased when dropped: it is a KMIP message.
+    pub(super) body: Zeroizing<Vec<u8>>,
     /// Whether the sender keeps the connection open for another message.
     pub(super) keep_alive: bool,
 }
@@ -376,29 +488,44 @@ impl Rest {
             head.header(&line)?;
         }
 
-        let mut body = Vec::new();
+        // A body that grows leaves no copy behind, and one whose length is
+        // known is reserved once.
+        let mut body = Zeroizing::new(Vec::new());
         match head.body(to_the_end, limits)? {
             Body::Chunked => loop {
                 let size = chunk_size(&read_line(reader)?, body.len(), limits)?;
                 if size == 0 {
                     // Trailers, if any, up to the empty line.
-                    while !read_line(reader)?.is_empty() {}
+                    loop {
+                        let line = read_line(reader)?;
+                        if line.is_empty() {
+                            break;
+                        }
+                        head.trailer(&line)?;
+                    }
                     break;
                 }
-                let start = body.len();
-                body.resize(start + size, 0);
-                reader.read_exact(&mut body[start..])?;
-                read_line(reader)?;
+                let range = grow(&mut body, size);
+                reader.read_exact(&mut body[range])?;
+                chunk_end(&read_line(reader)?)?;
             },
             Body::Sized(length) => {
-                body.resize(length, 0);
+                body = Zeroizing::new(vec![0; length]);
                 reader.read_exact(&mut body)?;
             }
             Body::ToTheEnd => {
-                let limit = limits.max_message_size as u64 + 1;
-                reader.by_ref().take(limit).read_to_end(&mut body)?;
-                if body.len() > limits.max_message_size {
-                    return Err(too_large(limits));
+                let mut chunk = Zeroizing::new([0; 8192]);
+                loop {
+                    let read = match reader.read(&mut chunk[..]) {
+                        Ok(0) => break,
+                        Ok(read) => read,
+                        Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                        Err(error) => return Err(error.into()),
+                    };
+                    if read > limits.max_message_size - body.len() {
+                        return Err(too_large(limits));
+                    }
+                    super::append_erasing(&mut body, &chunk[..read]);
                 }
             }
             Body::Empty => {}
@@ -450,7 +577,7 @@ mod tests {
         let response =
             read("HTTP/1.1 200 OK\r\ncontent-LENGTH: 4\r\nX: y\r\n\r\nbodyextra").unwrap();
         assert_eq!((response.status, response.reason.as_str()), (200, "OK"));
-        assert_eq!(response.body, b"body");
+        assert_eq!(*response.body, b"body");
         assert!(response.keep_alive);
 
         let closing = read("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
@@ -472,14 +599,47 @@ mod tests {
             "4;name=value\r\nbody\r\nA\r\n0123456789\r\n0\r\nTrailer: x\r\n\r\n"
         ))
         .unwrap();
-        assert_eq!(chunked.body, b"body0123456789");
+        assert_eq!(*chunked.body, b"body0123456789");
         assert!(chunked.keep_alive);
 
         let unsized_body = read("HTTP/1.1 500 Internal Server Error\r\n\r\nto the end").unwrap();
         assert_eq!(unsized_body.status, 500);
         assert_eq!(unsized_body.reason, "Internal Server Error");
-        assert_eq!(unsized_body.body, b"to the end");
+        assert_eq!(*unsized_body.body, b"to the end");
         assert!(!unsized_body.keep_alive);
+    }
+
+    #[test]
+    fn interim_answers_are_skipped() {
+        let response = read(concat!(
+            "HTTP/1.1 100 Continue\r\n\r\n",
+            "HTTP/1.1 102 Processing\r\nX: y\r\n\r\n",
+            "HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nbody"
+        ))
+        .unwrap();
+        assert_eq!(response.status, 200);
+        assert_eq!(*response.body, b"body");
+        // 101 ends HTTP on the connection: it is the answer, and not a
+        // message.
+        let switching = read("HTTP/1.1 101 Switching Protocols\r\n\r\n").unwrap();
+        assert!(switching.message().is_err());
+        let endless = "HTTP/1.1 100 Continue\r\n\r\n".repeat(MAX_INTERIM + 1);
+        assert!(matches!(read(&endless), Err(Error::Http(reason)) if reason.contains("interim")));
+    }
+
+    #[test]
+    fn the_host_is_written_as_http_wants_it() {
+        let head = |host| request_head("/kmip", host, 5696, Encoding::Ttlv, 0);
+        assert!(head("::1").unwrap().contains("\r\nHost: [::1]:5696\r\n"));
+        assert!(head("[::1]").unwrap().contains("\r\nHost: [::1]:5696\r\n"));
+        assert!(
+            head("kms.example.com")
+                .unwrap()
+                .contains("\r\nHost: kms.example.com:5696\r\n")
+        );
+        for bad in ["kms\r\nX-Injected: 1", "kms example", ""] {
+            assert!(matches!(head(bad), Err(Error::Configuration(_))), "{bad:?}");
+        }
     }
 
     #[test]
@@ -518,6 +678,32 @@ mod tests {
             let result = Response::read(&mut response.as_bytes(), &small);
             assert!(matches!(result, Err(Error::Http(reason)) if reason.contains("larger")));
         }
+        // Where the end of a message is not certain, it is refused.
+        for (response, reason) in [
+            (
+                "HTTP/1.1 200 OK\r\nContent-Length: 4\r\nContent-Length: 2\r\n\r\nbody",
+                "disagree",
+            ),
+            (
+                "HTTP/1.1 200 OK\r\nContent-Length: 4\r\nTransfer-Encoding: chunked\r\n\r\n",
+                "both",
+            ),
+            (
+                "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nbodyGARBAGE\r\n0\r\n\r\n",
+                "longer than its size",
+            ),
+        ] {
+            assert!(http(response).contains(reason), "{response:?}");
+        }
+        // The same length twice is one length.
+        let twice = read("HTTP/1.1 200 OK\r\nContent-Length: 4\r\ncontent-length: 4\r\n\r\nbody");
+        assert_eq!(*twice.unwrap().body, b"body");
+        // Trailers count with the headers.
+        let trailers = "X: y\r\n".repeat(MAX_HEADERS);
+        let response =
+            format!("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n{trailers}\r\n");
+        assert_eq!(http(&response), "too many headers");
+
         // A response cut short is a connection failure.
         assert!(matches!(
             read("HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nabc"),

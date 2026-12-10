@@ -19,7 +19,12 @@ use crate::spec::{Enumeration, ItemType};
 pub struct Limits {
     /// Largest accepted message, in bytes, including its header.
     pub max_message_size: usize,
-    /// Deepest accepted nesting of structures (the outermost item is depth 1).
+    /// Deepest accepted nesting of structures (the outermost item is depth 1),
+    /// in TTLV, JSON and XML alike.
+    ///
+    /// The decoders recurse once per level, so the stack of the thread
+    /// that decodes bounds how far this can be raised: a few hundred levels
+    /// are safe on any thread, tens of thousands are not.
     pub max_depth: usize,
 }
 

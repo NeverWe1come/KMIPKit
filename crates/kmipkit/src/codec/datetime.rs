@@ -5,6 +5,10 @@
 //! (('+' | '-') hh ':' mm | 'Z')`, always with a time zone. Fractional seconds
 //! are ignored (truncated).
 //!
+//! As XML Schema 1.0 says (Part 2, §3.2.7): there is no year `0000`, the
+//! year before `0001` is `-0001` (1 BCE), and a time zone is at most 14
+//! hours from UTC (`+14:00`, `-14:00`).
+//!
 //! Conversion between days and civil dates uses the algorithms of Howard
 //! Hinnant, "chrono-Compatible Low-Level Date Algorithms"
 //! (<https://howardhinnant.github.io/date_algorithms.html>), valid for every
@@ -17,10 +21,14 @@ pub(crate) fn format(seconds: i64) -> String {
     let days = seconds.div_euclid(SECONDS_PER_DAY);
     let secs = seconds.rem_euclid(SECONDS_PER_DAY);
     let (year, month, day) = civil_from_days(days);
-    let sign = if year < 0 { "-" } else { "" };
+    // The calendar counts year 0 (1 BCE); XML Schema 1.0 has none.
+    let (sign, year) = if year <= 0 {
+        ("-", 1 - year)
+    } else {
+        ("", year)
+    };
     format!(
-        "{sign}{:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}+00:00",
-        year.unsigned_abs(),
+        "{sign}{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}+00:00",
         secs / 3600,
         secs / 60 % 60,
         secs % 60
@@ -39,10 +47,10 @@ pub(crate) fn parse(text: &str) -> Option<i64> {
     if year_digits.len() < 4 {
         return None;
     }
-    let mut year: i64 = number(year_digits)?;
-    if negative {
-        year = -year;
-    }
+    // No year 0000; `-0001` is the year before `0001`, which the calendar
+    // below counts as year 0.
+    let year: i64 = number(year_digits).filter(|year| *year > 0)?;
+    let year = if negative { 1 - year } else { year };
     let month_text = date_parts.next()?;
     let day_text = date_parts.next()?;
     if month_text.len() != 2 || day_text.len() != 2 {
@@ -81,7 +89,7 @@ pub(crate) fn parse(text: &str) -> Option<i64> {
                 return None;
             }
             let h: i64 = number(h).filter(|h| *h <= 14)?;
-            let m: i64 = number(m).filter(|m| *m <= 59)?;
+            let m: i64 = number(m).filter(|m| *m <= 59 && (h < 14 || *m == 0))?;
             sign * (h * 3600 + m * 60)
         }
     };
@@ -191,7 +199,29 @@ mod tests {
         }
         // One second past either end is not a Date-Time.
         assert_eq!(parse("292277026596-12-04T15:30:08+00:00"), None);
-        assert_eq!(parse("-292277022657-01-27T08:29:51+00:00"), None);
+        assert_eq!(parse("-292277022658-01-27T08:29:51+00:00"), None);
+    }
+
+    #[test]
+    fn has_no_year_zero_and_zones_end_at_14_hours() {
+        // The day before 0001-01-01 is in 1 BCE: -0001.
+        let first = parse("0001-01-01T00:00:00Z").unwrap();
+        assert_eq!(format(first - 1), "-0001-12-31T23:59:59+00:00");
+        assert_eq!(parse("-0001-12-31T23:59:59Z"), Some(first - 1));
+        assert_eq!(format(first - 366 * 86_400), "-0001-01-01T00:00:00+00:00");
+        assert_eq!(format(first - 367 * 86_400), "-0002-12-31T00:00:00+00:00");
+        for bad in [
+            "0000-01-01T00:00:00Z",
+            "-0000-01-01T00:00:00Z",
+            "2001-01-01T00:00:00+14:01",
+            "2001-01-01T00:00:00-14:59",
+            "2001-01-01T00:00:00+15:00",
+        ] {
+            assert_eq!(parse(bad), None, "{bad}");
+        }
+        let midnight = parse("2001-01-01T00:00:00Z").unwrap();
+        assert_eq!(parse("2001-01-01T14:00:00+14:00"), Some(midnight));
+        assert_eq!(parse("2000-12-31T10:00:00-14:00"), Some(midnight));
     }
 
     #[test]

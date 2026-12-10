@@ -134,6 +134,9 @@ pub struct TlsConfig {
     timeout: Option<Duration>,
     /// `None` until set: opening the connection then takes `timeout`.
     connect_timeout: Option<Option<Duration>>,
+    /// How long a whole exchange may take; `None`, the default, sets no
+    /// bound beyond `timeout` for each step.
+    exchange_timeout: Option<Duration>,
     minimum_version: TlsVersion,
     limits: Limits,
 }
@@ -170,6 +173,7 @@ impl TlsConfig {
             cipher_suites: None,
             timeout: Some(DEFAULT_TIMEOUT),
             connect_timeout: None,
+            exchange_timeout: None,
             minimum_version: TlsVersion::Tls12,
             limits: Limits::default(),
         }
@@ -292,6 +296,22 @@ impl TlsConfig {
         self
     }
 
+    /// The longest a whole exchange may take: writing a request and reading
+    /// its whole response. When it passes, the exchange fails with a
+    /// timeout (`transport::Error::Io`, kind `TimedOut`) and the client
+    /// closes the connection, as after any timeout.
+    ///
+    /// `None`, the default, sets no such bound: each read and each write
+    /// waits at most [`timeout`](TlsConfig::timeout), so a server that
+    /// sends its answer a few bytes at a time can make one exchange last
+    /// much longer than that. Set it to bound every call, whatever the
+    /// server does. Opening the connection is not part of it
+    /// ([`connect_timeout`](TlsConfig::connect_timeout)).
+    pub fn exchange_timeout(mut self, timeout: Option<Duration>) -> TlsConfig {
+        self.exchange_timeout = timeout;
+        self
+    }
+
     /// The oldest version of TLS accepted. The default, TLS 1.2, is the
     /// oldest KMIP allows.
     pub fn minimum_version(mut self, version: TlsVersion) -> TlsConfig {
@@ -303,6 +323,11 @@ impl TlsConfig {
     pub fn limits(mut self, limits: Limits) -> TlsConfig {
         self.limits = limits;
         self
+    }
+
+    /// How long a whole exchange may take.
+    pub(super) fn time_for_exchange(&self) -> Option<Duration> {
+        self.exchange_timeout
     }
 
     /// How long opening the connection may take.
@@ -329,7 +354,7 @@ impl TlsConfig {
         settings.set_verify_hostname(self.verify);
         let name = self.server_name.as_deref().unwrap_or(host);
         settings
-            .connect(name, Socket(tcp))
+            .connect(name, Socket::new(tcp))
             .map_err(|e| Error::Handshake(handshake_failure(&e)))
     }
 
@@ -635,6 +660,7 @@ impl fmt::Debug for TlsConfig {
             .field("cipher_suites", &self.cipher_suites)
             .field("timeout", &self.timeout)
             .field("connect_timeout", &self.time_to_connect())
+            .field("exchange_timeout", &self.exchange_timeout)
             .field("minimum_version", &self.minimum_version)
             .field("limits", &self.limits)
             .finish()
@@ -689,6 +715,8 @@ pub struct TlsTransport {
     encoding: Encoding,
     names: Naming,
     limits: Limits,
+    /// [`TlsConfig::exchange_timeout`].
+    exchange_timeout: Option<Duration>,
 }
 
 impl TlsTransport {
@@ -699,6 +727,7 @@ impl TlsTransport {
             encoding: Encoding::Ttlv,
             names: Naming::default(),
             limits: config.limits,
+            exchange_timeout: config.exchange_timeout,
         })
     }
 
@@ -744,10 +773,79 @@ impl TlsTransport {
 ///
 /// The timeout of the socket still holds: an interrupted call is repeated
 /// only while that time has not passed since the first attempt.
+///
+/// It also keeps the deadline of an exchange
+/// ([`TlsConfig::exchange_timeout`]), if one is under way: each read and
+/// write then waits at most what is left of it, and none starts after it.
 #[derive(Debug)]
-pub(super) struct Socket(pub(super) TcpStream);
+pub(super) struct Socket {
+    tcp: TcpStream,
+    deadline: Option<Deadline>,
+}
+
+/// When the exchange under way must end, and the timeouts of each read and
+/// write to give the socket back after it.
+#[derive(Debug)]
+struct Deadline {
+    at: Instant,
+    read: Option<Duration>,
+    write: Option<Duration>,
+}
+
+/// The moment an exchange that starts now must end by, if it is bounded.
+pub(super) fn deadline(limit: Option<Duration>) -> Option<Instant> {
+    limit.and_then(|limit| Instant::now().checked_add(limit))
+}
 
 impl Socket {
+    pub(super) fn new(tcp: TcpStream) -> Socket {
+        Socket {
+            tcp,
+            deadline: None,
+        }
+    }
+
+    /// Bounds every read and write from now on by `at` as well as by the
+    /// socket's timeouts, or, with `None`, by those alone again.
+    pub(super) fn set_deadline(&mut self, at: Option<Instant>) -> io::Result<()> {
+        if let Some(old) = self.deadline.take() {
+            self.tcp.set_read_timeout(old.read)?;
+            self.tcp.set_write_timeout(old.write)?;
+        }
+        if let Some(at) = at {
+            self.deadline = Some(Deadline {
+                at,
+                read: self.tcp.read_timeout()?,
+                write: self.tcp.write_timeout()?,
+            });
+        }
+        Ok(())
+    }
+
+    /// Before a read (`reading`) or a write: gives the socket what is left
+    /// of the deadline as its timeout, if that is less than its own; fails
+    /// if nothing is left.
+    fn within_deadline(&self, reading: bool) -> io::Result<()> {
+        let Some(deadline) = &self.deadline else {
+            return Ok(());
+        };
+        let left = deadline.at.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        let step = if reading {
+            deadline.read
+        } else {
+            deadline.write
+        };
+        let limit = Some(step.map_or(left, |step| step.min(left)));
+        if reading {
+            self.tcp.set_read_timeout(limit)
+        } else {
+            self.tcp.set_write_timeout(limit)
+        }
+    }
+
     fn uninterrupted<T>(
         &self,
         timeout: impl Fn(&TcpStream) -> io::Result<Option<Duration>>,
@@ -755,9 +853,9 @@ impl Socket {
     ) -> io::Result<T> {
         let started = Instant::now();
         loop {
-            match call(&self.0) {
+            match call(&self.tcp) {
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {
-                    if let Ok(Some(limit)) = timeout(&self.0)
+                    if let Ok(Some(limit)) = timeout(&self.tcp)
                         && started.elapsed() >= limit
                     {
                         return Err(io::ErrorKind::TimedOut.into());
@@ -773,22 +871,25 @@ impl Deref for Socket {
     type Target = TcpStream;
 
     fn deref(&self) -> &TcpStream {
-        &self.0
+        &self.tcp
     }
 }
 
 impl Read for Socket {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        self.within_deadline(true)?;
         self.uninterrupted(TcpStream::read_timeout, |mut tcp| tcp.read(buffer))
     }
 }
 
 impl Write for Socket {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.within_deadline(false)?;
         self.uninterrupted(TcpStream::write_timeout, |mut tcp| tcp.write(bytes))
     }
 
     fn flush(&mut self) -> io::Result<()> {
+        self.within_deadline(false)?;
         self.uninterrupted(TcpStream::write_timeout, |mut tcp| tcp.flush())
     }
 }
@@ -839,9 +940,13 @@ impl TlsTransport {
     fn exchange_as(&mut self, request: &[u8], naming: Option<&Naming>) -> Result<Received, Error> {
         let names = naming.unwrap_or(&self.names);
         let request = self.encoding.write(request, &self.limits, names)?;
+        self.stream
+            .get_mut()
+            .set_deadline(deadline(self.exchange_timeout))?;
         self.stream.write_all(&request)?;
         self.stream.flush()?;
         let response = self.encoding.read_from(&mut self.stream, &self.limits)?;
+        self.stream.get_mut().set_deadline(None)?;
         self.encoding
             .read_keeping_text(response, &self.limits, names)
     }
@@ -885,6 +990,10 @@ impl Responder for TlsTransport {
         let response = self.encoding.write(response, &self.limits, &self.names)?;
         self.stream.write_all(&response)?;
         Ok(self.stream.flush()?)
+    }
+
+    fn limits(&self) -> Limits {
+        self.limits
     }
 }
 

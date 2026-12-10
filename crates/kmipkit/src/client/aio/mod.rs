@@ -57,7 +57,10 @@ impl Client {
     ///
     /// The client cannot open the transport again: if the connection fails
     /// it reconnects nothing and repeats nothing. A client made by the
-    /// builder does both.
+    /// builder does both. After a failure that leaves the connection in an
+    /// unknown state, or a call whose future was dropped before it ended,
+    /// the client drops the transport and every later call fails: see
+    /// [`Client::over`](crate::Client::over).
     pub fn over(transport: impl AsyncTransport + 'static, version: Version) -> Client {
         let mut core = Core::new(version);
         core.encoding = transport.encoding();
@@ -114,7 +117,7 @@ impl Client {
     /// Says which product the server is: see
     /// [`Client::add_vendor`](crate::Client::add_vendor).
     pub fn add_vendor(&mut self, product: impl Into<Product>) {
-        self.core.products.push(product.into());
+        self.core.add_product(product.into());
     }
 
     /// What to do with an attribute of a response that cannot be read: see
@@ -321,29 +324,47 @@ impl Client {
         request: &[u8],
         naming: Option<&Naming>,
     ) -> Result<Received, (transport::Error, bool)> {
-        if self.transport.is_none() {
-            let connector = self.connector.as_ref().expect("only a connector closes it");
-            connector.reopening(&self.core);
-            let transport = connector
-                .open_async()
-                .await
-                .map_err(|error| (error, false))?;
-            self.transport = Some(transport);
-        }
-        let transport = self.transport.as_mut().expect("just opened");
+        // The connection is out of the client while the exchange is under
+        // way, and goes back only once the exchange ends in a known state.
+        // If the future is dropped half way (a timeout, `select!`), the
+        // connection is dropped with it, half-written or half-read, and
+        // closed: the client opens another for its next call. Left in the
+        // client, its next call would read this call's answer.
+        let mut transport = match self.transport.take() {
+            Some(transport) => transport,
+            None => {
+                // A client over a transport somebody else opened closed it
+                // after a failure, and cannot open another.
+                let connector = self
+                    .connector
+                    .as_ref()
+                    .ok_or((core::connection_lost(), false))?;
+                connector.reopening(&self.core);
+                connector
+                    .open_async()
+                    .await
+                    .map_err(|error| (error, false))?
+            }
+        };
         let exchanged = match naming {
             Some(naming) => transport.exchange_naming(request, naming).await,
             None => transport.exchange_keeping_text(request).await,
         };
-        exchanged.map_err(|error| {
-            // After an error a connection must not be used again. A setting
-            // that cannot be used says nothing about the connection.
-            let broken = !matches!(error, transport::Error::Configuration(_));
-            if broken && self.connector.is_some() {
-                self.transport = None;
+        match exchanged {
+            Ok(received) => {
+                self.transport = Some(transport);
+                Ok(received)
             }
-            (error, true)
-        })
+            Err(error) => {
+                // After most errors a connection must not be used again:
+                // dropping it closes it, whoever opened it.
+                let (usable, sent) = core::after_failure(&error);
+                if usable {
+                    self.transport = Some(transport);
+                }
+                Err((error, sent))
+            }
+        }
     }
 }
 

@@ -33,8 +33,10 @@
 //!   on: [`transport::listener`] accepts it and
 //!   [`serve`] answers on it.
 //!
-//! Both end in [`respond`], which turns one request message into its
-//! response without any I/O.
+//! Both end in [`respond_with`], which turns one request message into its
+//! response without any I/O, within the [`Limits`] of the connection
+//! ([`Responder::limits`]): a request larger or deeper than they allow is
+//! answered with an *Invalid Message* failure.
 //!
 //! The server is authenticated by TLS, when the connection is opened;
 //! credentials in the header of its requests are not looked at.
@@ -137,15 +139,17 @@ pub enum End {
 }
 
 /// Answers the requests that arrive on `connection` until the server closes
-/// it or gives the client role back.
+/// it or gives the client role back. Each request is read within the
+/// limits of the connection ([`Responder::limits`]).
 pub fn serve(
     connection: &mut dyn Responder,
     handler: &mut dyn Handler,
 ) -> Result<End, transport::Error> {
+    let limits = connection.limits();
     while let Some(request) = connection.receive()? {
         // Erased when dropped: a Put carries an object.
         let request = Zeroizing::new(request);
-        let reply = respond(handler, &request, now());
+        let reply = respond_with(handler, &request, now(), &limits);
         connection.reply(&reply.message)?;
         if reply.role == EndpointRole::Client {
             return Ok(End::RolesRestored);
@@ -166,8 +170,19 @@ fn now() -> i64 {
 ///
 /// Every request gets a response: one that cannot be read is answered with
 /// an *Invalid Message* failure in the newest KMIP version.
+///
+/// The request is read within the default [`Limits`] (16 MiB, 64 levels);
+/// [`respond_with`] takes others.
 pub fn respond(handler: &mut dyn Handler, request: &[u8], now: i64) -> Reply {
-    let request = ttlv::decode_with(request, &Limits::default())
+    respond_with(handler, request, now, &Limits::default())
+}
+
+/// Like [`respond`], reading the request within `limits`: those of the
+/// connection it arrived on, which [`serve`] gives
+/// ([`Responder::limits`]). A request larger or nested deeper than they
+/// allow is answered with an *Invalid Message* failure.
+pub fn respond_with(handler: &mut dyn Handler, request: &[u8], now: i64, limits: &Limits) -> Reply {
+    let request = ttlv::decode_with(request, limits)
         .map_err(|error| error.to_string())
         .and_then(|tree| RequestMessage::decode(&tree).map_err(|error| error.to_string()));
     let mut role = EndpointRole::Server;

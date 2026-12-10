@@ -14,7 +14,9 @@ repository.workspace = true
 [dependencies]
 openssl = "0.10"
 roxmltree = "0.21"
-serde_json = "1"
+# `unbounded_depth`: the JSON decoder checks the depth itself, on the text,
+# before parsing (codec/json.rs), so that `Limits::max_depth` holds.
+serde_json = { version = "1", features = ["unbounded_depth"] }
 tokio = { version = "1", default-features = false, features = ["net", "time", "io-util", "sync"], optional = true }
 tokio-openssl = { version = "0.6", optional = true }
 zeroize = { version = "1", default-features = false, features = ["alloc"] }

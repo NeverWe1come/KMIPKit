@@ -306,3 +306,70 @@ fn handlers_can_answer_query_themselves() {
         Some(ResultReason::GeneralFailure.into())
     );
 }
+
+/// The limits of the connection hold for what arrives on it: a request the
+/// default limits read is refused by smaller ones, and one larger than the
+/// default is read by larger ones.
+#[test]
+fn requests_are_read_within_the_limits_of_the_connection() {
+    let version = Version::V2_1;
+    let request = message(version, vec![item(&put("k"), version)]);
+    let invalid = |reply: &Reply| {
+        let response = ResponseMessage::decode(&ttlv::decode(&reply.message).unwrap()).unwrap();
+        let item = &response.batch_items[0];
+        item.result_reason == Some(ResultReason::InvalidMessage.into())
+    };
+
+    let mut handler = Recorder::default();
+    assert!(!invalid(&respond(&mut handler, &request, NOW)));
+    let shallow = Limits {
+        max_depth: 3,
+        ..Limits::default()
+    };
+    assert!(invalid(&respond_with(
+        &mut handler,
+        &request,
+        NOW,
+        &shallow
+    )));
+    let small = Limits {
+        max_message_size: request.len() - 1,
+        ..Limits::default()
+    };
+    assert!(invalid(&respond_with(&mut handler, &request, NOW, &small)));
+
+    // `serve` takes them from the connection.
+    struct Once {
+        request: Option<Vec<u8>>,
+        replies: Vec<Vec<u8>>,
+        limits: Limits,
+    }
+    impl Responder for Once {
+        fn receive(&mut self) -> Result<Option<Vec<u8>>, transport::Error> {
+            Ok(self.request.take())
+        }
+        fn reply(&mut self, response: &[u8]) -> Result<(), transport::Error> {
+            self.replies.push(response.to_vec());
+            Ok(())
+        }
+        fn limits(&self) -> Limits {
+            self.limits
+        }
+    }
+    let mut connection = Once {
+        request: Some(request),
+        replies: Vec::new(),
+        limits: shallow,
+    };
+    let mut handler = Recorder::default();
+    assert!(matches!(
+        serve(&mut connection, &mut handler),
+        Ok(End::Closed)
+    ));
+    assert!(handler.puts.is_empty());
+    let reply = Reply {
+        message: connection.replies.remove(0),
+        role: EndpointRole::Server,
+    };
+    assert!(invalid(&reply));
+}

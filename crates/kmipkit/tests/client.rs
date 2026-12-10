@@ -333,3 +333,119 @@ fn bytes_that_are_not_ttlv_are_kept_only_when_asked() {
     let error = client.get("id").keep_unread_answer(0).send().unwrap_err();
     assert!(error.unread_answer().is_none());
 }
+
+/// A transport over the fake server that fails the exchanges a test lines
+/// up, before they reach the server, and counts the exchanges it is asked
+/// for and the namings it is given.
+struct Scripted {
+    server: Shared,
+    failures: std::collections::VecDeque<Option<transport::Error>>,
+    exchanges: std::sync::Arc<std::sync::Mutex<Vec<Option<Vec<&'static str>>>>>,
+}
+
+impl Scripted {
+    fn new(failures: Vec<Option<transport::Error>>) -> Scripted {
+        Scripted {
+            server: Shared::new(&[Version::V2_1]),
+            failures: failures.into(),
+            exchanges: Default::default(),
+        }
+    }
+
+    fn answer(
+        &mut self,
+        request: &[u8],
+        naming: Option<Vec<&'static str>>,
+    ) -> Result<transport::Received, transport::Error> {
+        self.exchanges.lock().unwrap().push(naming);
+        if let Some(Some(error)) = self.failures.pop_front() {
+            return Err(error);
+        }
+        let ttlv = self.server.0.lock().unwrap().handle(request);
+        Ok(transport::Received { ttlv, text: None })
+    }
+}
+
+impl Transport for Scripted {
+    fn exchange(&mut self, request: &[u8]) -> Result<Vec<u8>, transport::Error> {
+        self.answer(request, None).map(|received| received.ttlv)
+    }
+
+    fn exchange_naming(
+        &mut self,
+        request: &[u8],
+        naming: &kmipkit::codec::Naming,
+    ) -> Result<transport::Received, transport::Error> {
+        let names = naming.vendors.iter().map(|vendor| vendor.product).collect();
+        self.answer(request, Some(names))
+    }
+}
+
+/// A client over a transport drops it after a failure that leaves the
+/// connection in an unknown state: a late answer must not be read as the
+/// answer to the next request. Every later call says why, and sends
+/// nothing.
+#[test]
+fn a_client_over_a_transport_drops_a_broken_connection() {
+    let timeout = std::io::Error::from(std::io::ErrorKind::TimedOut);
+    let transport = Scripted::new(vec![Some(timeout.into())]);
+    let exchanges = std::sync::Arc::clone(&transport.exchanges);
+    let mut client = Client::over(transport, Version::V2_1);
+
+    let first = client.create_aes_key(256).send().unwrap_err();
+    assert!(first.is_connection_failure(), "{first:?}");
+    for _ in 0..2 {
+        let lost = client.create_aes_key(256).send().unwrap_err();
+        assert!(lost.is_connection_failure(), "{lost:?}");
+        assert!(lost.nothing_was_sent());
+        assert!(lost.to_string().contains("cannot open another"), "{lost}");
+        assert!(lost.hint().unwrap().contains("Client::builder"), "{lost:?}");
+    }
+    assert_eq!(exchanges.lock().unwrap().len(), 1, "nothing more was sent");
+}
+
+/// A message the encoding cannot hold (nothing was sent) and an answer
+/// that cannot be read (it arrived whole) leave the connection usable.
+#[test]
+fn failures_that_leave_the_connection_as_it_was_keep_it() {
+    let failures = vec![
+        Some(transport::Error::Encoding("a control character".into())),
+        Some(transport::Error::Configuration("a setting".into())),
+    ];
+    let transport = Scripted::new(failures);
+    let exchanges = std::sync::Arc::clone(&transport.exchanges);
+    let mut client = Client::over(transport, Version::V2_1);
+
+    let unwritable = client.create_aes_key(256).send().unwrap_err();
+    assert!(
+        matches!(unwritable, Error::Transport(transport::Error::Encoding(_))),
+        "{unwritable:?}"
+    );
+    let unusable = client.create_aes_key(256).send().unwrap_err();
+    assert!(
+        matches!(
+            unusable,
+            Error::Transport(transport::Error::Configuration(_))
+        ),
+        "{unusable:?}"
+    );
+    client.create_aes_key(256).send().unwrap();
+    assert_eq!(exchanges.lock().unwrap().len(), 3);
+}
+
+/// A vendor added to a client tells the transport its names for JSON and
+/// XML from the next exchange on, as a change of the settings does.
+#[test]
+fn a_vendor_added_later_reaches_the_transport() {
+    use kmipkit::vendors::cosmian;
+
+    let transport = Scripted::new(Vec::new());
+    let exchanges = std::sync::Arc::clone(&transport.exchanges);
+    let mut client = Client::over(transport, Version::V2_1);
+    client.create_aes_key(256).send().unwrap();
+    client.add_vendor(cosmian::version(5, 30, 0));
+    client.create_aes_key(256).send().unwrap();
+    let exchanges = exchanges.lock().unwrap();
+    assert_eq!(exchanges[0], None);
+    assert_eq!(exchanges[1], Some(vec!["Cosmian KMS"]));
+}

@@ -171,18 +171,14 @@ impl Pool {
     /// Opens a connection already counted. Called without the lock, so
     /// that the other threads do not wait for the handshake.
     fn open(&self, builder: ClientBuilder) -> Result<PooledClient, Error> {
-        match builder.connect() {
-            Ok(client) => {
-                self.lock().version.get_or_insert(client.version());
-                Ok(self.lend(client))
-            }
-            Err(error) => {
-                self.lock().open -= 1;
-                // Whoever waits may open the connection this one could not.
-                self.shared.returned.notify_one();
-                Err(error)
-            }
-        }
+        // Until the client exists, the count is given back when this
+        // returns: on an error, and on a panic unwinding through here (a
+        // trace function that panics while the connection is opened).
+        let slot = Slot(&self.shared);
+        let client = builder.connect()?;
+        std::mem::forget(slot);
+        self.lock().version.get_or_insert(client.version());
+        Ok(self.lend(client))
     }
 
     fn lend(&self, client: Client) -> PooledClient {
@@ -190,6 +186,24 @@ impl Pool {
             client: Some(client),
             shared: Arc::clone(&self.shared),
         }
+    }
+}
+
+/// A connection [`Pool::next`] counted and [`Pool::open`] has not opened
+/// yet: dropping it takes it off the count.
+struct Slot<'a>(&'a Shared);
+
+impl Drop for Slot<'_> {
+    fn drop(&mut self) {
+        let mut state = self
+            .0
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        state.open -= 1;
+        drop(state);
+        // Whoever waits may open the connection this one could not.
+        self.0.returned.notify_one();
     }
 }
 

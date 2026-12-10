@@ -594,3 +594,124 @@ async fn a_raw_send_goes_through_a_pool_over_tls() {
         "{payload:?}"
     );
 }
+
+/// The loopback fake server, answering each request 300 ms late while
+/// `slow` is set.
+fn serve_slow(certificates: &Certificates, slow: Arc<std::sync::atomic::AtomicBool>) -> u16 {
+    use std::io::Write;
+
+    let acceptor = certificates
+        .acceptor(openssl::ssl::SslVersion::TLS1_3)
+        .build();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let state = Arc::new(Mutex::new(fake::FakeServer::new(&[Version::V2_1])));
+    std::thread::spawn(move || {
+        for connection in listener.incoming() {
+            let Ok(connection) = connection else { continue };
+            let Ok(mut stream) = acceptor.accept(connection) else {
+                continue;
+            };
+            let (state, slow) = (Arc::clone(&state), Arc::clone(&slow));
+            std::thread::spawn(move || {
+                while let Some(request) = servers::read_message(&mut stream) {
+                    if slow.load(Ordering::SeqCst) {
+                        std::thread::sleep(Duration::from_millis(300));
+                    }
+                    let response = state.lock().unwrap().handle(&request);
+                    if stream.write_all(&response).is_err() {
+                        return;
+                    }
+                }
+            });
+        }
+    });
+    port
+}
+
+/// A call whose future is dropped before it ends (a timeout, `select!`)
+/// costs the connection: the client of a pool that took it back must not
+/// read the abandoned call's answer as the answer to the next one.
+#[tokio::test]
+async fn a_cancelled_call_does_not_give_its_answer_to_the_next_one() {
+    let certificates = Certificates::new();
+    let slow = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let port = serve_slow(&certificates, Arc::clone(&slow));
+    let pool = Client::builder("localhost")
+        .port(port)
+        .tls(certificates.config())
+        .version(Version::V2_1)
+        .pool_async(1);
+
+    let (a, b, b_bytes) = {
+        let mut client = pool.get().await.unwrap();
+        let a = client.create_aes_key(256).send().await.unwrap();
+        let b = client.create_aes_key(256).send().await.unwrap();
+        let (a, b) = (a.unique_identifier, b.unique_identifier);
+        let got = client.get(&b).send().await.unwrap();
+        (a, b, got.object.key_bytes().unwrap().to_vec())
+    };
+
+    slow.store(true, Ordering::SeqCst);
+    {
+        let mut client = pool.get().await.unwrap();
+        let call = client.get(&a).send();
+        let cancelled = tokio::time::timeout(Duration::from_millis(50), call).await;
+        assert!(cancelled.is_err(), "the call should have been cancelled");
+    }
+    slow.store(false, Ordering::SeqCst);
+    // The abandoned answer arrives meanwhile, on the old connection.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+
+    let mut client = pool.get().await.unwrap();
+    let got = client.get(&b).send().await.unwrap();
+    assert_eq!(got.unique_identifier, b);
+    assert_eq!(got.object.key_bytes().unwrap(), &b_bytes[..]);
+
+    // A client over a transport cannot open another connection: after a
+    // cancelled call, it says so instead of reading the late answer.
+    slow.store(true, Ordering::SeqCst);
+    let transport = AsyncTlsTransport::connect("localhost", port, &certificates.config())
+        .await
+        .unwrap();
+    let mut client = Client::over(transport, Version::V2_1);
+    let call = client.get(&a).send();
+    assert!(
+        tokio::time::timeout(Duration::from_millis(50), call)
+            .await
+            .is_err()
+    );
+    slow.store(false, Ordering::SeqCst);
+    let lost = client.get(&b).send().await.unwrap_err();
+    assert!(lost.nothing_was_sent(), "{lost:?}");
+    assert!(lost.to_string().contains("cannot open another"), "{lost}");
+}
+
+/// What `an_exchange_timeout_bounds_a_server_that_trickles` checks of the
+/// synchronous client, for the asynchronous one, over TLS and HTTPS alike.
+#[tokio::test]
+async fn an_exchange_timeout_bounds_a_server_that_trickles() {
+    let certificates = Certificates::new();
+    let port = servers::serve_trickling(&certificates, Duration::from_millis(20));
+    let started = Instant::now();
+    let error = Client::builder("localhost")
+        .port(port)
+        .tls(certificates.config())
+        .version(Version::V2_1)
+        .timeout(Some(Duration::from_secs(5)))
+        .exchange_timeout(Some(Duration::from_millis(300)))
+        .retry(Retry::never())
+        .connect_async()
+        .await
+        .unwrap()
+        .create_aes_key(256)
+        .send()
+        .await
+        .unwrap_err();
+    assert!(error.is_connection_failure(), "{error:?}");
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "{:?}",
+        started.elapsed()
+    );
+}

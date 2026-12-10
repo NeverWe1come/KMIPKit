@@ -58,10 +58,13 @@ taken all the same (`client/pool.rs`), so the other threads go on.
 The synchronous client blocks its thread while a request is in flight. Each
 read and each write waits at most the timeout (30 seconds by default), so a
 call can take longer than one timeout: connecting, writing and reading are
-separate waits, and a retry starts again. To bound a whole call, use a
-shorter timeout and `Retry::never()`, or the asynchronous client with a
-timeout of your own around the call (see cancelling, below). The settings
-are in [configuration.md](../configuration.md#waiting).
+separate waits, and a retry starts again. A server that answers a few
+bytes at a time can keep each wait short and the call long.
+`.exchange_timeout(Some(d))` bounds each exchange, writing and reading, in
+both clients; with `Retry::never()` that bounds the call once it is
+connected. The asynchronous client can also have a timeout of your own
+around the call (see cancelling, below). The settings are in
+[configuration.md](../configuration.md#waiting).
 
 From asynchronous code, do not call the synchronous client on a runtime
 thread: use `kmipkit::aio`, or `spawn_blocking`
@@ -104,9 +107,14 @@ the connection end.
 
 Dropping the future of a call before it ends (a `select!`, a
 `tokio::time::timeout` around it) is allowed. It leaves the exchange half
-way: the client opens another connection for its next call, and whether the
-server performed the abandoned request is not known, as with any lost
-connection ([from asynchronous code](../connections.md#from-asynchronous-code)).
+way: the connection is dropped with the call, so its answer never reaches
+another call; the client opens another connection for its next call, and
+whether the server performed the abandoned request is not known, as with any
+lost connection ([from asynchronous code](../connections.md#from-asynchronous-code)).
+A client made with `Client::over` has no way to open one: its next calls
+fail with kind `Connection` (nothing sent), and the program makes a new
+client. A pool lends its clients one connection each, so a cancelled call
+costs the pool that connection, and the next `get` opens another.
 For a request that must not be done twice, find out before sending it again
 ([errors](errors.md#was-anything-sent)).
 

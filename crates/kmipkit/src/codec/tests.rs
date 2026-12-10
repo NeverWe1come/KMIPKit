@@ -592,3 +592,193 @@ mod json {
         assert!(decode_with(&big, &limits).is_err());
     }
 }
+
+/// What every encoding must do alike: read its own output at every depth
+/// the limits allow, check the name given beside a tag, and never quote a
+/// value that can be a key in an error.
+mod shared {
+    use crate::codec::{Naming, json, xml};
+    use crate::spec::Tag;
+    use crate::ttlv::{self, Limits, TagId, Ttlv, Value};
+    use crate::vendors::cosmian;
+
+    /// `depth` structures, the innermost one empty.
+    fn empty_chain(depth: usize) -> Ttlv {
+        let mut item = Ttlv::structure(Tag::ProtocolVersion, vec![]);
+        for _ in 1..depth {
+            item = Ttlv::structure(Tag::ProtocolVersion, vec![item]);
+        }
+        item
+    }
+
+    /// `depth` items: structures down to an Integer.
+    fn chain(depth: usize) -> Ttlv {
+        let mut item = Ttlv::new(Tag::ProtocolVersionMajor, Value::Integer(1));
+        for _ in 1..depth {
+            item = Ttlv::structure(Tag::ProtocolVersion, vec![item]);
+        }
+        item
+    }
+
+    #[test]
+    fn json_reads_its_own_output_at_the_deepest_level_the_limits_allow() {
+        let deepest = Limits::default().max_depth;
+        for tree in [empty_chain(deepest), chain(deepest)] {
+            let text = json::encode(&tree).unwrap();
+            assert_eq!(json::decode(&text).unwrap(), tree);
+            let back = ttlv::decode(&ttlv::encode(&tree).unwrap()).unwrap();
+            assert_eq!(back, tree);
+            assert_eq!(xml::decode(&xml::encode(&tree).unwrap()).unwrap(), tree);
+        }
+        // One level more is refused, as TTLV refuses it.
+        let deeper = Ttlv::structure(Tag::ProtocolVersion, vec![empty_chain(deepest)]);
+        let inner = json::encode(&empty_chain(deepest)).unwrap();
+        let text = format!(r#"{{"tag":"ProtocolVersion","value":[{inner}]}}"#);
+        let error = json::decode(&text).unwrap_err();
+        assert!(error.message.contains("deeper than 64"), "{error}");
+        // A limit above 64, which the parser's own (128) used to cap.
+        let limits = Limits {
+            max_depth: 100,
+            ..Limits::default()
+        };
+        let tree = json::decode_with(&text, &limits).unwrap();
+        assert_eq!(tree, deeper);
+        let mut text = text;
+        for _ in deepest + 1..100 {
+            text = format!(r#"{{"tag":"ProtocolVersion","value":[{text}]}}"#);
+        }
+        assert!(json::decode_with(&text, &limits).is_ok());
+        let text = format!(r#"{{"tag":"ProtocolVersion","value":[{text}]}}"#);
+        assert!(json::decode_with(&text, &limits).is_err());
+    }
+
+    #[test]
+    fn json_nesting_is_checked_before_parsing_and_strings_do_not_count() {
+        // Far deeper than any stack: refused on the text, without parsing.
+        let deep = "[".repeat(1_000_000);
+        let error = json::decode(&deep).unwrap_err();
+        assert!(error.message.contains("deeper than 64"), "{error}");
+        // Brackets inside a string, and escaped quotes, are text.
+        let text = format!(
+            r#"{{"tag":"Name","type":"TextString","value":"\"{}"}}"#,
+            "[{".repeat(500)
+        );
+        assert!(json::decode(&text).is_ok());
+        // One value, and only one.
+        assert!(json::decode("").is_err());
+        assert!(json::decode(r#"{"tag":"BatchItem"} {"tag":"BatchItem"}"#).is_err());
+        assert!(json::decode(r#"{"tag":"BatchItem"} x"#).is_err());
+        assert!(json::decode(" {\"tag\":\"BatchItem\"}\n").is_ok());
+    }
+
+    #[test]
+    fn a_name_beside_a_tag_must_be_that_tags() {
+        let wrong = [
+            // KMIP knows the tag: only its own name.
+            (
+                r#"{"tag":"0x42006A","name":"NoSuchTagAnywhere","type":"Integer","value":1}"#,
+                r#"<TTLV tag="0x42006A" name="NoSuchTagAnywhere" type="Integer" value="1"/>"#,
+            ),
+            (
+                r#"{"tag":"0x42006A","name":"ProtocolVersionMinor","type":"Integer","value":1}"#,
+                r#"<TTLV tag="0x42006A" name="ProtocolVersionMinor" type="Integer" value="1"/>"#,
+            ),
+            (
+                r#"{"tag":"ProtocolVersionMajor","name":"Other","type":"Integer","value":1}"#,
+                r#"<TTLV name="Other" tag="ProtocolVersionMajor" type="Integer" value="1"/>"#,
+            ),
+            // A tag nobody names, with a name KMIP gives to another.
+            (
+                r#"{"tag":"0x54FFFF","name":"ActivationDate","type":"Integer","value":1}"#,
+                r#"<TTLV tag="0x54FFFF" name="ActivationDate" type="Integer" value="1"/>"#,
+            ),
+        ];
+        for (json_text, xml_text) in wrong {
+            assert!(json::decode(json_text).is_err(), "{json_text}");
+            assert!(xml::decode(xml_text).is_err(), "{xml_text}");
+        }
+        // The Profiles' own example: a vendor's tag with a name of its own.
+        let extension = Ttlv::new(TagId::new(0x54_FFFF).unwrap(), Value::Integer(1));
+        let text =
+            r#"{"tag":"0x54FFFF","name":"SomeExtension","type":"Integer","value":"0x00000001"}"#;
+        assert_eq!(json::decode(text).unwrap(), extension);
+        let text = r#"<TTLV tag="0x54FFFF" name="SomeExtension" type="Integer" value="1"/>"#;
+        assert_eq!(xml::decode(text).unwrap(), extension);
+        let text = r#"{"tag":"0x42006A","name":"ProtocolVersionMajor","type":"Integer","value":1}"#;
+        assert!(json::decode(text).is_ok());
+
+        // A vendor in use names its tags: another name is refused, its own
+        // is read.
+        let names = Naming {
+            vendors: vec![&cosmian::VENDOR],
+            ..Naming::default()
+        };
+        let tag = cosmian::Tag::CertificateAttributes
+            .structure(Vec::new())
+            .tag;
+        let hex = format!("0x{:06X}", tag.raw());
+        let limits = Limits::default();
+        let own = format!(r#"{{"tag":"{hex}","name":"CertificateAttributes","value":[]}}"#);
+        assert_eq!(json::decode_naming(&own, &limits, &names).unwrap().tag, tag);
+        let other = format!(r#"{{"tag":"{hex}","name":"SomethingElse","value":[]}}"#);
+        assert!(json::decode_naming(&other, &limits, &names).is_err());
+        let other = format!(r#"<TTLV tag="{hex}" name="SomethingElse"/>"#);
+        assert!(xml::decode_naming(&other, &limits, &names).is_err());
+        // Without the vendor, the tag is nobody's here: any name is read.
+        assert!(json::decode(&own).is_ok());
+    }
+
+    #[test]
+    fn errors_never_quote_a_key() {
+        // A 32-byte key whose last digit is wrong.
+        let key = "00112233445566778899AABBCCDDEEFF00112233445566778899AABBCCDDEEFZ";
+        let documents = [
+            json::decode(&format!(
+                r#"{{"tag":"KeyMaterial","type":"ByteString","value":"{key}"}}"#
+            )),
+            json::decode(&format!(
+                r#"{{"tag":"KeyMaterial","type":"BigInteger","value":"0x{key}"}}"#
+            )),
+            json::decode(&format!(
+                r#"{{"tag":"KeyMaterial","type":"Integer","value":"{key}"}}"#
+            )),
+            json::decode(&format!(
+                r#"{{"tag":"KeyMaterial","type":"ByteString","value":["{key}"]}}"#
+            )),
+            xml::decode(&format!(
+                r#"<KeyMaterial type="ByteString" value="{key}"/>"#
+            )),
+            xml::decode(&format!(
+                r#"<KeyMaterial type="BigInteger" value="{key}"/>"#
+            )),
+            xml::decode(&format!(
+                r#"<KeyMaterial type="Enumeration" value="{key}"/>"#
+            )),
+            xml::decode(&format!("<KeyBlock>{key}</KeyBlock>")),
+        ];
+        for result in documents {
+            let error = result.unwrap_err();
+            let shown = format!("{error} {error:?}");
+            assert!(!shown.contains(&key[..24]), "{shown}");
+        }
+        let error = json::decode(&format!(
+            r#"{{"tag":"KeyMaterial","type":"ByteString","value":"{key}"}}"#
+        ))
+        .unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "KeyMaterial: invalid ByteString value of 64 characters (not shown): \
+             character 64 is not a hexadecimal digit"
+        );
+        let error = xml::decode(r#"<KeyMaterial type="ByteString" value="ABC"/>"#).unwrap_err();
+        assert!(
+            error.message.ends_with("it has an odd number of digits"),
+            "{error}"
+        );
+        // A short value that is not a key is still shown.
+        let error =
+            json::decode(r#"{"tag":"ProtocolVersionMajor","type":"Integer","value":"twelve"}"#)
+                .unwrap_err();
+        assert!(error.message.contains("\"twelve\""), "{error}");
+    }
+}

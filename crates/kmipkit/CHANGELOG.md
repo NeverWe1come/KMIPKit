@@ -147,9 +147,54 @@ The first release, not yet made. What it has:
 - `impl From<vendors::cosmian::CertificateAttributes> for Attribute`, and
   `impl From<Ttlv> for Attribute` (an attribute of a vendor).
 - docs/rust.md: installing from the `.crate` file of a release.
+- `ClientBuilder::exchange_timeout` and `TlsConfig::exchange_timeout`: the
+  longest a whole exchange may take, writing the request and reading the
+  whole response; off by default. Without it, each read and write waits at
+  most `timeout`, and a server that answers a few bytes at a time can make
+  one call last much longer. Blocking and asynchronous, TLS and HTTPS.
+- `s2c::respond_with(handler, request, now, &Limits)` and
+  `Responder::limits()` (default `Limits::default()`): `s2c::serve`, and so
+  `Client::serve` and the connections of a `Listener`, read each request of
+  the server within the limits the connection was made with.
 
 ### Changed
 
+- **Breaking.** `Secret<T>` no longer implements `DerefMut`: a secret is
+  read through `Deref` (or `expose`), and changed by making a new one.
+  Through `&mut`, a `Vec` inside could grow and leave a copy of the secret
+  behind that nothing erases. `Secret::from([u8; N])` now erases the array
+  it is given after copying it (the caller's own copies are still theirs).
+- After an error that leaves the connection as it was (`Configuration`,
+  `Encoding`, `DecodeText`), the client keeps it; after any other, it drops
+  it as before. A client made with `Client::over` drops a broken transport
+  too, and every later call fails at once with `transport::Error::Io`
+  (kind `NotConnected`, nothing sent) and a hint to connect with
+  `Client::builder`, instead of writing on a connection in an unknown state.
+- JSON and XML: a `name` beside a `tag` (JSON) or an element name beside
+  its `tag` attribute (XML) must agree with it. A known tag must carry its
+  own name; a name KMIP or a vendor's table knows must belong to the tag; an
+  unknown tag may carry any name, as the KMIP Profiles' own example of an
+  extension does (`{"tag":"0x54FFFF","name":"SomeExtension"}`). Before, the
+  name was not looked at.
+- Date-times in JSON and XML follow XSD 1.0 for years before 1: there is no
+  year `0000` (it is refused), and `-0001` is the year before `0001`. Time
+  zone offsets above `+14:00` or below `-14:00` are refused. Before, `0000`
+  was read and offsets up to `±23:59` were.
+- Errors no longer quote values of more than 24 characters, nor any
+  *Byte String* or *Big Integer* value, nor names of more than 64
+  characters: they say how long the text is and where it is wrong. A key in
+  a malformed message no longer reaches an error, a log or a trace.
+- JSON is read without serde_json's limit of 128 levels: the nesting is
+  measured first, outside strings, against `Limits::max_depth`, and a
+  document within it is read whole however deep (`max_depth` above 64
+  works). `Limits::max_depth` documents that the decoders recurse, so the
+  stack bounds what it may be set to.
+- The asynchronous transports give `connect_timeout` to finding the
+  addresses of the host and to each address in turn, as the blocking ones
+  do; before, one budget covered all of them.
+- The bodies of HTTP responses and requests, and JSON and XML documents
+  read from a stream, are erased when dropped, also when reading fails or
+  is cancelled; growing them leaves no copy behind.
 - **Breaking.** `Error::Server` has a fourth field, `sent`: a pattern
   names its fields with `..`.
 - The hint of an attribute that cannot be read (`UnreadableAttributes`)
@@ -269,3 +314,29 @@ The first release, not yet made. What it has:
   has a hint, which says what each state allows and names revoke and
   retire; Cosmian's refusal of a *Certify* subject names its *Certificate
   Attributes* structure, and the profile when the connection has none.
+- A cancelled asynchronous call (a timeout, `select!`) no longer leaves its
+  answer for the next call to read: the transport is taken out of the
+  client for the exchange, so dropping the call drops the connection, and
+  the next call opens another.
+- `Client::add_vendor` (and the asynchronous one) after `connect`: the
+  vendor's names now reach the transport for JSON and XML, as a vendor
+  given to the builder does.
+- A pool no longer loses a slot when opening a connection panics (in a
+  trace, for example): the slot is given back.
+- A JSON message nested exactly as deep as `Limits` allows, ending in an
+  empty structure, is read; before, serde_json refused it at 128 levels.
+- `TTLV` encoding checks every length against `u32::MAX` and adds without
+  overflow before reserving memory.
+- HTTP responses: trailers count against the limits; each chunk must end
+  with an empty line; `Content-Length` headers that disagree, and a
+  `Content-Length` with a `Transfer-Encoding`, are refused (RFC 9112
+  §6.3); interim answers (`1xx` but `101`) are skipped, up to 10. Requests
+  write an IPv6 host between brackets and refuse a host with control
+  characters or white space.
+- XML on a stream: a CDATA section is read up to its `]]>`, and a
+  `<!DOCTYPE ...>`, with an internal subset, is read whole, so the end of the
+  document is found where it is (the decoder still refuses a DOCTYPE).
+  White space before a document (the line break after the previous one) is
+  not part of it.
+- The listener reads the media type of a `Content-Type` without regard to
+  case and parameters (`Application/JSON; charset=utf-8`), as HTTP says.

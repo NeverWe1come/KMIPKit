@@ -240,6 +240,63 @@ impl Syntax {
     }
 }
 
+// --- Texts in error messages ----------------------------------------------------
+
+/// The most characters of a value an error message quotes. A Byte String or
+/// a Big Integer is never quoted, whatever its length: either can be a key.
+/// Nothing that holds a key in hexadecimal fits in this many characters
+/// either (twelve bytes), so a key given with the wrong type is not shown.
+const SHOWN_VALUE: usize = 24;
+
+/// The most characters of a name (a tag, a type, a member) an error message
+/// quotes.
+const SHOWN_NAME: usize = 64;
+
+/// A text from a document as an error message shows it: quoted if it has at
+/// most `most` characters, and otherwise only its length.
+fn quoted_up_to(text: &str, most: usize) -> String {
+    let length = text.chars().count();
+    if length <= most {
+        format!("{text:?}")
+    } else {
+        format!("of {length} characters (not shown)")
+    }
+}
+
+/// A value from a document as an error message shows it ([`SHOWN_VALUE`]).
+fn quoted_value(text: &str) -> String {
+    quoted_up_to(text, SHOWN_VALUE)
+}
+
+/// A name from a document as an error message shows it ([`SHOWN_NAME`]).
+fn quoted_name(text: &str) -> String {
+    quoted_up_to(text, SHOWN_NAME)
+}
+
+/// Why `text` is not a Byte String or a Big Integer in hexadecimal, without
+/// any of it: its type, its length and the first character that is wrong.
+/// `skipped` characters (a `0x` prefix) come before the digits.
+fn invalid_hex(item_type: ItemType, text: &str, skipped: usize, strict: bool) -> String {
+    let digits = &text[skipped..];
+    let wrong = text
+        .chars()
+        .enumerate()
+        .skip(skipped)
+        .find(|(_, c)| !c.is_ascii_hexdigit());
+    let why = match wrong {
+        Some((at, _)) => format!("character {} is not a hexadecimal digit", at + 1),
+        None if digits.is_empty() => "it has no digits".to_string(),
+        None if !digits.len().is_multiple_of(2) => "it has an odd number of digits".to_string(),
+        None if strict => "it is not a multiple of 8 bytes, which strict reading requires".into(),
+        None => "it is not valid".to_string(),
+    };
+    format!(
+        "invalid {} value of {} characters (not shown): {why}",
+        item_type.wire_name(),
+        text.chars().count()
+    )
+}
+
 // --- Tags and item types ------------------------------------------------------
 
 /// Parses a tag written as `0x` and six hexadecimal digits, as a
@@ -252,9 +309,42 @@ fn parse_tag(text: &str, names: &Naming) -> Result<TagId, String> {
     let known = Tag::from_wire_name(text).map(TagId::from);
     known.or_else(|| names.tag_named(text)).ok_or_else(|| {
         format!(
-            "unknown tag {text:?}; tags this library does not know must be written in hexadecimal"
+            "unknown tag {}; tags this library does not know must be written in hexadecimal",
+            quoted_name(text)
         )
     })
+}
+
+/// Checks the name given beside a tag (JSON's `name` member, the `name`
+/// attribute of XML's `<TTLV>`) against the tag `tag_text` names.
+///
+/// The Profiles make the name optional, and give a vendor's tag in
+/// hexadecimal with a name of its own as their example (§5.4.1, §5.5.1:
+/// `{"tag": "0x54FFFF", "name":"SomeExtension", ...}`). So:
+///
+/// - a name that KMIP, or a vendor of `names`, gives to a tag must be this
+///   tag's;
+/// - a tag that KMIP, or a vendor of `names`, names must be given that
+///   name: any other, known or not, contradicts it;
+/// - a tag that neither names may carry any name: the producer's, which
+///   this library cannot check.
+fn check_name(tag: TagId, tag_text: &str, name: &str, names: &Naming) -> Result<(), String> {
+    let named = Tag::from_wire_name(name)
+        .map(TagId::from)
+        .or_else(|| names.tag_named(name));
+    let known = tag.known().is_some() || names.vendors.iter().any(|v| v.tag(tag).is_some());
+    match named {
+        Some(named) if named == tag => Ok(()),
+        None if !known => Ok(()),
+        _ => {
+            let tag = if tag_text.chars().count() <= SHOWN_NAME {
+                tag_text.to_string()
+            } else {
+                quoted_name(tag_text)
+            };
+            Err(format!("tag {tag} and name {} disagree", quoted_name(name)))
+        }
+    }
 }
 
 /// The name to write a tag with: the normalized name of a tag of KMIP,
@@ -279,7 +369,7 @@ fn tag_label(tag: TagId) -> String {
 }
 
 fn parse_item_type(text: &str) -> Result<ItemType, String> {
-    ItemType::from_wire_name(text).ok_or_else(|| format!("unknown item type {text:?}"))
+    ItemType::from_wire_name(text).ok_or_else(|| format!("unknown item type {}", quoted_name(text)))
 }
 
 // --- Hexadecimal --------------------------------------------------------------
@@ -351,7 +441,13 @@ fn value_from_text(
     syntax: Syntax,
     vendors: &Naming,
 ) -> Result<Value, String> {
-    let invalid = || format!("invalid {} value {text:?}", item_type.wire_name());
+    let invalid = || {
+        format!(
+            "invalid {} value {}",
+            item_type.wire_name(),
+            quoted_value(text)
+        )
+    };
     let names = tag.known().and_then(tag_values);
     let strict = vendors.strict_reading;
     let hex = |text: &str, digits| parse_hex_number(text, digits, strict);
@@ -377,7 +473,7 @@ fn value_from_text(
                     bits |= match hex(token, 8) {
                         Some(v) => v as u32,
                         None => named(&mask, token)
-                            .ok_or_else(|| format!("unknown mask bit {token:?}"))?,
+                            .ok_or_else(|| format!("unknown mask bit {}", quoted_value(token)))?,
                     };
                 }
                 Value::Integer(bits as i32)
@@ -401,7 +497,10 @@ fn value_from_text(
                 // The Profiles: "sign extended to contain a multiple of 8
                 // bytes".
                 .filter(|b| !strict || b.len().is_multiple_of(8))
-                .ok_or_else(invalid)?;
+                .ok_or_else(|| {
+                    let skipped = text.len() - digits.len();
+                    invalid_hex(item_type, text, skipped, strict)
+                })?;
             Value::BigInteger(sign_extended(&bytes))
         }
         ItemType::Enumeration => {
@@ -409,13 +508,16 @@ fn value_from_text(
                 Value::Enumeration(v as u32)
             } else if let Some(TagValues::Enumeration(e)) = names {
                 let value = named(&e, text).or_else(|| vendors.value_named(tag, text));
-                Value::Enumeration(value.ok_or_else(|| format!("unknown value {text:?}"))?)
+                Value::Enumeration(
+                    value.ok_or_else(|| format!("unknown value {}", quoted_value(text)))?,
+                )
             } else if let Some(value) = vendors.value_named(tag, text) {
                 // An enumeration for which KMIP defines no values.
                 Value::Enumeration(value)
             } else {
                 return Err(format!(
-                    "no enumeration names are known for this tag; write {text:?} in hexadecimal"
+                    "no enumeration names are known for this tag; write {} in hexadecimal",
+                    quoted_value(text)
                 ));
             }
         }
@@ -429,7 +531,9 @@ fn value_from_text(
             },
         },
         ItemType::TextString => Value::TextString(text.to_string()),
-        ItemType::ByteString => Value::ByteString(parse_hex_bytes(text).ok_or_else(invalid)?),
+        ItemType::ByteString => Value::ByteString(
+            parse_hex_bytes(text).ok_or_else(|| invalid_hex(item_type, text, 0, strict))?,
+        ),
         ItemType::DateTime => Value::DateTime(
             hex(text, 16)
                 .map(|bits| bits as i64)

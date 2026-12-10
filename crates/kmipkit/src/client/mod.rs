@@ -402,7 +402,8 @@ impl Error {
     /// It is what [`ErrorKind::nothing_was_sent`] says of the kind, and
     /// also true of a connection that could not be opened at all: nothing
     /// listened at the address (*connection refused*) or the name of the
-    /// host has no address. A connection that timed out or was lost may
+    /// host has no address; and of a client made by [`Client::over`] whose
+    /// connection an earlier failure closed. A connection that timed out or was lost may
     /// have carried the request, so those are false.
     ///
     /// ```
@@ -538,7 +539,7 @@ fn never_connected(error: &io::Error) -> bool {
     matches!(
         error.kind(),
         io::ErrorKind::ConnectionRefused | io::ErrorKind::NotFound
-    )
+    ) || core::is_connection_lost(error)
 }
 
 /// The hint of a response that is not KMIP in the connection's JSON or XML.
@@ -609,6 +610,12 @@ fn transport_hint(error: &transport::Error) -> Option<String> {
             "no server connected in the listener's accept timeout \
              (`ListenerConfig::accept_timeout`, 5 minutes by default). Nothing is wrong and the \
              listener is still usable: accept again."
+        }
+        transport::Error::Io(error) if core::is_connection_lost(error) => {
+            "an earlier call failed and closed the connection, and a client made over a \
+             transport (`Client::over`) cannot open another: make a new client over a new \
+             transport, or connect with `Client::builder`, whose clients open the connection \
+             again."
         }
         transport::Error::Io(error) => match error.kind() {
             io::ErrorKind::ConnectionRefused => {
@@ -1156,6 +1163,7 @@ impl Client {
             versions: Vec::new(),
             timeout: None,
             connect_timeout: None,
+            exchange_timeout: None,
             limits: None,
             pool_wait: None,
         }
@@ -1167,6 +1175,18 @@ impl Client {
     /// The client cannot open the transport again: if the connection fails
     /// it reconnects nothing and repeats nothing. A client made by
     /// [`Client::builder`] does both.
+    ///
+    /// After an exchange fails in a way that leaves the connection in an
+    /// unknown state (an [`Io`](transport::Error::Io) error such as a
+    /// timeout, a response that is not KMIP, an HTTP failure), the client
+    /// drops the transport, which closes it: a late answer must not be read
+    /// as the answer to the next request. Every call after that fails with
+    /// a [`Connection`](ErrorKind::Connection) error saying that the
+    /// connection was lost and cannot be opened again; nothing is sent.
+    /// The failures that leave the connection as it was keep it:
+    /// [`Configuration`](transport::Error::Configuration),
+    /// [`Encoding`](transport::Error::Encoding) and
+    /// [`DecodeText`](transport::Error::DecodeText).
     pub fn over(transport: impl Transport + 'static, version: Version) -> Client {
         let mut core = Core::new(version);
         core.encoding = transport.encoding();
@@ -1229,10 +1249,12 @@ impl Client {
     /// of being sent. May be called several times; a product without a
     /// version checks nothing.
     ///
-    /// The names the product uses in JSON and XML are the transport's to
-    /// know: [`ClientBuilder::vendor`] tells both.
+    /// It also gives the names the product uses in JSON and XML: from now
+    /// on every exchange tells the transport how to write and read them, as
+    /// after [`set_settings`](Client::set_settings) (what
+    /// [`ClientBuilder::vendor`] does for the connection from the start).
     pub fn add_vendor(&mut self, product: impl Into<Product>) {
-        self.core.products.push(product.into());
+        self.core.add_product(product.into());
     }
 
     /// What to do with an attribute of a response that cannot be read: see
@@ -1283,7 +1305,11 @@ impl Client {
             let reason = "this transport cannot receive requests from the server";
             Error::Transport(transport::Error::Configuration(reason.into()))
         };
-        if self.responder().is_none() {
+        // A connection closed after a failure is opened again by the
+        // request below, or the request says that it cannot be.
+        if let Some(transport) = &mut self.transport
+            && transport.responder().is_none()
+        {
             return Err(one_way());
         }
         let role = EndpointRole::Server;
@@ -1482,26 +1508,38 @@ impl Client {
         request: &[u8],
         naming: Option<&Naming>,
     ) -> Result<transport::Received, (transport::Error, bool)> {
-        if self.transport.is_none() {
-            let connector = self.connector.as_ref().expect("only a connector closes it");
-            connector.reopening(&self.core);
-            let transport = connector.open().map_err(|error| (error, false))?;
-            self.transport = Some(transport);
-        }
-        let transport = self.transport.as_mut().expect("just opened");
+        let mut transport = match self.transport.take() {
+            Some(transport) => transport,
+            None => {
+                // A client over a transport somebody else opened closed it
+                // after a failure, and cannot open another.
+                let connector = self
+                    .connector
+                    .as_ref()
+                    .ok_or((core::connection_lost(), false))?;
+                connector.reopening(&self.core);
+                connector.open().map_err(|error| (error, false))?
+            }
+        };
         let exchanged = match naming {
             Some(naming) => transport.exchange_naming(request, naming),
             None => transport.exchange_keeping_text(request),
         };
-        exchanged.map_err(|error| {
-            // After an error a connection must not be used again. A setting
-            // that cannot be used says nothing about the connection.
-            let broken = !matches!(error, transport::Error::Configuration(_));
-            if broken && self.connector.is_some() {
-                self.transport = None;
+        match exchanged {
+            Ok(received) => {
+                self.transport = Some(transport);
+                Ok(received)
             }
-            (error, true)
-        })
+            Err(error) => {
+                // After most errors a connection must not be used again:
+                // dropping it closes it, whoever opened it.
+                let (usable, sent) = core::after_failure(&error);
+                if usable {
+                    self.transport = Some(transport);
+                }
+                Err((error, sent))
+            }
+        }
     }
 
     /// The connection as the end that answers, if it can be.
@@ -1612,7 +1650,7 @@ impl fmt::Debug for Client {
 /// | Where and who | [`port`](ClientBuilder::port), [`tls`](ClientBuilder::tls), [`credential`](ClientBuilder::credential) | 5696; the system's authorities and no client certificate; no credential |
 /// | How messages travel | [`https`](ClientBuilder::https), [`https_path`](ClientBuilder::https_path), [`encoding`](ClientBuilder::encoding) | TTLV straight over TLS |
 /// | The KMIP version | [`versions`](ClientBuilder::versions), [`version`](ClientBuilder::version) | The newest the server also speaks |
-/// | Waiting | [`timeout`](ClientBuilder::timeout), [`connect_timeout`](ClientBuilder::connect_timeout), [`pool_wait`](ClientBuilder::pool_wait) | 30 seconds; the same; for as long as it takes |
+/// | Waiting | [`timeout`](ClientBuilder::timeout), [`connect_timeout`](ClientBuilder::connect_timeout), [`exchange_timeout`](ClientBuilder::exchange_timeout), [`pool_wait`](ClientBuilder::pool_wait) | 30 seconds; the same; no bound on a whole exchange; for as long as it takes |
 /// | A lost connection | [`retry`](ClientBuilder::retry), [`connection`](ClientBuilder::connection) | One repetition of requests that only read; the connection stays open |
 /// | Connecting | [`connect_retry`](ClientBuilder::connect_retry) | One attempt: a failure is the error of `connect` |
 /// | What is accepted | [`limits`](ClientBuilder::limits) | Responses up to 16 MiB and 64 levels |
@@ -1649,6 +1687,7 @@ pub struct ClientBuilder {
     /// first.
     timeout: Option<Option<Duration>>,
     connect_timeout: Option<Option<Duration>>,
+    exchange_timeout: Option<Option<Duration>>,
     limits: Option<Limits>,
     /// How long a pool waits for a connection; `None` for ever.
     pool_wait: Option<Duration>,
@@ -1722,6 +1761,20 @@ impl ClientBuilder {
     /// a server is not there ([`TlsConfig::connect_timeout`]).
     pub fn connect_timeout(mut self, timeout: Option<Duration>) -> ClientBuilder {
         self.connect_timeout = Some(timeout);
+        self
+    }
+
+    /// The longest a whole exchange may take: writing a request and reading
+    /// its whole response ([`TlsConfig::exchange_timeout`]). `None`, the
+    /// default, sets no bound beyond [`timeout`](ClientBuilder::timeout) for
+    /// each read and write, which a server that answers a few bytes at a
+    /// time can stretch. When it passes, the call fails as after any
+    /// timeout, and is repeated as [`retry`](ClientBuilder::retry) says.
+    ///
+    /// The same as [`TlsConfig::exchange_timeout`], here so that it is
+    /// found: whichever is called, in any order, this one counts.
+    pub fn exchange_timeout(mut self, timeout: Option<Duration>) -> ClientBuilder {
+        self.exchange_timeout = Some(timeout);
         self
     }
 
@@ -1989,6 +2042,9 @@ impl ClientBuilder {
         }
         if let Some(timeout) = self.connect_timeout {
             tls = tls.connect_timeout(timeout);
+        }
+        if let Some(timeout) = self.exchange_timeout {
+            tls = tls.exchange_timeout(timeout);
         }
         if let Some(limits) = self.limits {
             tls = tls.limits(limits);

@@ -32,10 +32,10 @@
 use serde_json::Value as Json;
 
 use super::{
-    Error, Naming, Syntax, parse_item_type, parse_tag, tag_hex, tag_label, tag_name,
-    value_from_text, value_text,
+    Error, Naming, Syntax, check_name, parse_item_type, parse_tag, quoted_name, quoted_value,
+    tag_hex, tag_label, tag_name, value_from_text, value_text,
 };
-use crate::spec::{Enumeration, ItemType, Tag};
+use crate::spec::{Enumeration, ItemType};
 use crate::ttlv::{Limits, TagId, Ttlv, Value};
 
 /// Long Integers within ±`EXACT_LIMIT` are written as JSON numbers (Profiles
@@ -77,9 +77,67 @@ pub fn decode_naming(text: &str, limits: &Limits, names: &Naming) -> Result<Ttlv
             format!("document is larger than {} bytes", limits.max_message_size),
         ));
     }
-    let json: Json =
-        serde_json::from_str(text).map_err(|e| Error::new("", format!("invalid JSON: {e}")))?;
+    // Each structure is two levels of JSON (its object and the array of its
+    // children) and a leaf one, so a tree within the limit never nests
+    // deeper than twice it; one more lets `read_item` say which item is too
+    // deep. The parser recurses, so the depth is checked first, on the text,
+    // and then it is told to have no limit of its own: its fixed limit (128)
+    // would refuse trees the limits allow.
+    let deepest = limits.max_depth.saturating_mul(2).saturating_add(1);
+    if nested_deeper_than(text, deepest) {
+        return Err(Error::new(
+            "",
+            format!(
+                "structures are nested deeper than {} levels",
+                limits.max_depth
+            ),
+        ));
+    }
+    let mut parser = serde_json::Deserializer::from_str(text);
+    parser.disable_recursion_limit();
+    let mut values = parser.into_iter::<Json>();
+    let invalid = |e: serde_json::Error| Error::new("", format!("invalid JSON: {e}"));
+    let json = match values.next() {
+        Some(json) => json.map_err(invalid)?,
+        None => return Err(Error::new("", "invalid JSON: the document is empty")),
+    };
+    if let Some(more) = values.next() {
+        more.map_err(invalid)?;
+        return Err(Error::new("", "invalid JSON: more than one value"));
+    }
     read_item(&json, 1, limits.max_depth, "", names)
+}
+
+/// Whether the arrays and objects of `text` nest deeper than `limit`,
+/// counting only brackets outside strings. It reads the bytes once and
+/// recurses into nothing, whatever the text.
+fn nested_deeper_than(text: &str, limit: usize) -> bool {
+    let mut depth = 0usize;
+    let mut in_string = false;
+    let mut escaped = false;
+    for &byte in text.as_bytes() {
+        if in_string {
+            match byte {
+                _ if escaped => escaped = false,
+                b'\\' => escaped = true,
+                b'"' => in_string = false,
+                _ => {}
+            }
+            continue;
+        }
+        match byte {
+            b'"' => in_string = true,
+            b'[' | b'{' => {
+                depth += 1;
+                if depth > limit {
+                    return true;
+                }
+            }
+            b']' | b'}' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    false
 }
 
 // --- Encoding -------------------------------------------------------------------
@@ -194,12 +252,10 @@ fn read_item(
         .keys()
         .find(|k| !["tag", "name", "type", "value"].contains(&k.as_str()))
     {
-        return Err(at(format!("unexpected member {key:?}")));
+        return Err(at(format!("unexpected member {}", quoted_name(key))));
     }
-    if let Some(name) = text_member("name").map_err(at)?
-        && Tag::from_wire_name(name).is_some_and(|named| tag != named)
-    {
-        return Err(at(format!("tag {tag_text} and name {name:?} disagree")));
+    if let Some(name) = text_member("name").map_err(at)? {
+        check_name(tag, tag_text, name, names).map_err(at)?;
     }
     let item_type = match text_member("type").map_err(at)? {
         Some(text) => parse_item_type(text).map_err(at)?,
@@ -226,9 +282,16 @@ fn read_item(
         }
         Some(Json::Number(n)) => number_value(item_type, n).map_err(at)?,
         Some(Json::Bool(b)) if item_type == ItemType::Boolean => Value::Boolean(*b),
+        // Not the value itself, which can be a key in the wrong form.
         Some(other) => {
+            let kind = match other {
+                Json::Null => "null",
+                Json::Bool(_) => "a JSON boolean",
+                Json::Array(_) => "a JSON array",
+                _ => "a JSON object",
+            };
             return Err(at(format!(
-                "invalid {} value {other}",
+                "invalid {} value: {kind}",
                 item_type.wire_name()
             )));
         }
@@ -238,7 +301,15 @@ fn read_item(
 
 /// A value given as a JSON number.
 fn number_value(item_type: ItemType, n: &serde_json::Number) -> Result<Value, String> {
-    let invalid = || format!("invalid {} value {n}", item_type.wire_name());
+    let invalid = || {
+        // A number given for a Big Integer or a Byte String is not shown:
+        // either can be a key.
+        let shown = match item_type {
+            ItemType::BigInteger | ItemType::ByteString => "(a JSON number, not shown)".into(),
+            _ => quoted_value(&n.to_string()),
+        };
+        format!("invalid {} value {shown}", item_type.wire_name())
+    };
     let int = n.as_i64().ok_or_else(invalid)?;
     Ok(match item_type {
         ItemType::Integer => Value::Integer(i32::try_from(int).map_err(|_| invalid())?),

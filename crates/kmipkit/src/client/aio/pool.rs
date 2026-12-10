@@ -42,8 +42,8 @@ use crate::client::{ClientBuilder, Error};
 ///
 /// Waiting for a connection does not block a thread. The KMIP version is
 /// agreed with the server by the first connection, and the others speak it
-/// without asking. A connection that fails is not thrown away: its client
-/// opens another when it is next used.
+/// without asking. A connection that fails, or whose call was cancelled, is
+/// not thrown away: its client opens another when it is next used.
 #[derive(Clone)]
 pub struct Pool {
     shared: Arc<Shared>,
@@ -164,8 +164,13 @@ impl fmt::Debug for Pool {
 /// goes back to the pool when dropped.
 ///
 /// What is changed on it (`set_trace`, `add_credential`, `add_vendor`,
-/// `set_unreadable_attributes`) lasts until then: the next to take the
-/// connection gets it as the pool's builder says.
+/// `set_unreadable_attributes`, `set_settings`) lasts until then: the next
+/// to take the connection gets it as the pool's builder says.
+///
+/// A call on it whose future is dropped before it ends (a timeout,
+/// `select!`) costs the connection: the client closes it, and opens another
+/// when it is next used. The pool never lends a connection with an exchange
+/// half done.
 pub struct PooledClient {
     client: Option<Client>,
     shared: Arc<Shared>,

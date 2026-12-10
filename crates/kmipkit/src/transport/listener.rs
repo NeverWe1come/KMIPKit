@@ -369,7 +369,7 @@ impl Listener {
         tcp.set_nodelay(true)?;
         let stream = self
             .acceptor
-            .accept(super::tls::Socket(tcp))
+            .accept(super::tls::Socket::new(tcp))
             .map_err(|e| Error::Handshake(handshake_failure(&e)))?;
         Ok(Connection {
             stream,
@@ -520,9 +520,7 @@ impl Connection {
                 )));
             };
             let rest = Rest::read(&mut reader, version, false, &self.limits)?;
-            let encoding = [Encoding::Ttlv, Encoding::Json, Encoding::Xml]
-                .into_iter()
-                .find(|encoding| rest.content_type.starts_with(encoding.content_type()));
+            let encoding = encoding_of(&rest.content_type);
             let refusal = match (method, target == path, encoding) {
                 ("POST", true, Some(encoding)) => {
                     match encoding.read(rest.body, &self.limits, &self.names) {
@@ -566,6 +564,16 @@ impl Connection {
     }
 }
 
+/// The encoding a `Content-Type` names: its media type, before any
+/// parameter (`; charset=utf-8`), compared without regard to case, as HTTP
+/// says (RFC 9110 §8.3.1). `None` for any other.
+fn encoding_of(content_type: &str) -> Option<Encoding> {
+    let media_type = content_type.split(';').next().unwrap_or_default().trim();
+    [Encoding::Ttlv, Encoding::Json, Encoding::Xml]
+        .into_iter()
+        .find(|encoding| media_type.eq_ignore_ascii_case(encoding.content_type()))
+}
+
 impl Responder for Connection {
     fn receive(&mut self) -> Result<Option<Vec<u8>>, Error> {
         match self.framing.clone() {
@@ -593,6 +601,10 @@ impl Responder for Connection {
             (Framing::Https(_), None) => Err(Error::Http("there is no request to answer".into())),
         }
     }
+
+    fn limits(&self) -> Limits {
+        self.limits
+    }
 }
 
 impl fmt::Debug for Connection {
@@ -601,5 +613,28 @@ impl fmt::Debug for Connection {
             .field("peer", &self.peer_addr().ok())
             .field("open", &self.open)
             .finish_non_exhaustive()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_content_type_is_its_media_type_in_any_case() {
+        assert_eq!(encoding_of("application/json"), Some(Encoding::Json));
+        assert_eq!(encoding_of("Application/JSON"), Some(Encoding::Json));
+        assert_eq!(
+            encoding_of("application/json; charset=utf-8"),
+            Some(Encoding::Json)
+        );
+        assert_eq!(encoding_of(" TEXT/XML ;charset=UTF-8"), Some(Encoding::Xml));
+        assert_eq!(
+            encoding_of("application/octet-stream"),
+            Some(Encoding::Ttlv)
+        );
+        assert_eq!(encoding_of("application/json-patch"), None);
+        assert_eq!(encoding_of("application/jsonx"), None);
+        assert_eq!(encoding_of(""), None);
     }
 }

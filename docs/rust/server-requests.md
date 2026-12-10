@@ -247,4 +247,8 @@ less; `s2c::default_query` is the default answer to start from.
 
 To do the I/O yourself, `s2c::respond(handler, request_bytes, now)` turns
 one encoded request message into its encoded response, without touching a
-connection.
+connection, reading the request within `Limits::default()`;
+`s2c::respond_with(handler, request_bytes, now, &limits)` takes others.
+`s2c::serve`, `Client::serve` and a listener's connections read each
+request within the limits the connection was made with
+(`Responder::limits`).

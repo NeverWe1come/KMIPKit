@@ -77,7 +77,7 @@ impl Encoding {
     /// is the caller's to erase.
     pub(super) fn read(
         self,
-        message: Vec<u8>,
+        message: Zeroizing<Vec<u8>>,
         limits: &Limits,
         names: &Naming,
     ) -> Result<Vec<u8>, Error> {
@@ -105,22 +105,22 @@ impl Encoding {
     /// the error, for the client to keep or erase as its setting says.
     pub(super) fn read_keeping_text(
         self,
-        message: Vec<u8>,
+        mut message: Zeroizing<Vec<u8>>,
         limits: &Limits,
         names: &Naming,
     ) -> Result<Received, Error> {
         type Decode = fn(&str, &Limits, &Naming) -> Result<ttlv::Ttlv, codec::Error>;
         let decode: Decode = match self {
             Encoding::Ttlv => {
+                // The buffer moves to the caller, who erases it.
                 return Ok(Received {
-                    ttlv: message,
+                    ttlv: std::mem::take(&mut *message),
                     text: None,
                 });
             }
             Encoding::Json => codec::json::decode_naming,
             Encoding::Xml => codec::xml::decode_naming,
         };
-        let mut message = Zeroizing::new(message);
         // The message arrived whole: what fails here is what it says, not
         // the exchange.
         let invalid = |error: codec::Error| Error::DecodeText {
@@ -147,17 +147,20 @@ impl Encoding {
     ///
     /// A TTLV message carries its length. A JSON or XML message ends where
     /// its outermost object or element closes.
+    ///
+    /// The message is erased when dropped, also when reading it fails half
+    /// way.
     pub(super) fn read_from(
         self,
         stream: &mut impl Read,
         limits: &Limits,
-    ) -> Result<Vec<u8>, Error> {
+    ) -> Result<Zeroizing<Vec<u8>>, Error> {
         match self {
             Encoding::Ttlv => {
                 let mut header = [0; ttlv::HEADER_LEN];
                 stream.read_exact(&mut header)?;
                 let length = ttlv::message_length(&header, limits).map_err(Error::Framing)?;
-                let mut message = vec![0; length];
+                let mut message = Zeroizing::new(vec![0; length]);
                 message[..ttlv::HEADER_LEN].copy_from_slice(&header);
                 stream.read_exact(&mut message[ttlv::HEADER_LEN..])?;
                 Ok(message)
@@ -175,7 +178,7 @@ impl Encoding {
         self,
         stream: &mut impl Read,
         limits: &Limits,
-    ) -> Result<Option<Vec<u8>>, Error> {
+    ) -> Result<Option<Zeroizing<Vec<u8>>>, Error> {
         let mut first = [0];
         match stream.read(&mut first) {
             Ok(0) => return Ok(None),
@@ -207,16 +210,17 @@ pub(super) trait DocumentEnd {
     fn ends_with(&mut self, byte: u8) -> bool;
 }
 
-/// Reads from `stream` until `end` sees the last byte of a document.
+/// Reads from `stream` until `end` sees the last byte of a document. The
+/// document, and the chunk it is read in, are erased.
 fn read_document(
     stream: &mut impl Read,
     limits: &Limits,
     mut end: impl DocumentEnd,
-) -> Result<Vec<u8>, Error> {
-    let mut document = Vec::new();
-    let mut chunk = [0; 8192];
+) -> Result<Zeroizing<Vec<u8>>, Error> {
+    let mut document = Zeroizing::new(Vec::new());
+    let mut chunk = Zeroizing::new([0; 8192]);
     loop {
-        let read = stream.read(&mut chunk)?;
+        let read = stream.read(&mut chunk[..])?;
         if document_ends(&mut document, &chunk[..read], &mut end, limits)? {
             return Ok(document);
         }
@@ -225,9 +229,10 @@ fn read_document(
 
 /// Adds to `document` the bytes just read from a stream, up to the last one
 /// of the document if it is among them: true then. Reading nothing means
-/// the stream ended before the document did.
+/// the stream ended before the document did. The document grows without
+/// leaving copies of itself behind.
 pub(super) fn document_ends(
-    document: &mut Vec<u8>,
+    document: &mut Zeroizing<Vec<u8>>,
     read: &[u8],
     end: &mut (impl DocumentEnd + ?Sized),
     limits: &Limits,
@@ -238,11 +243,20 @@ pub(super) fn document_ends(
     for (index, byte) in read.iter().enumerate() {
         if end.ends_with(*byte) {
             // Nothing follows a response but, at most, a line break.
-            document.extend_from_slice(&read[..=index]);
+            super::append_erasing(document, &read[..=index]);
+            // White space before the document is not part of it: the line
+            // break a peer may send after the previous one, when it arrives
+            // on its own. It counted against the limit all the same. The
+            // bytes move within the buffer, which is erased whole.
+            let blank = document
+                .iter()
+                .take_while(|byte| byte.is_ascii_whitespace())
+                .count();
+            document.drain(..blank);
             return Ok(true);
         }
     }
-    document.extend_from_slice(read);
+    super::append_erasing(document, read);
     // Where a message ends on the stream is the framing's to say, as the
     // length of a TTLV message is.
     if document.len() > limits.max_message_size {
@@ -288,7 +302,12 @@ impl DocumentEnd for JsonEnd {
 }
 
 /// The end of an XML document: the tag that closes the first element opened.
-/// Declarations (`<?xml ...?>`) and comments before it are skipped.
+/// Declarations (`<?xml ...?>`), comments and a document type declaration
+/// (`<!DOCTYPE ...>`, with its internal subset) before it are skipped, and
+/// so is a `<![CDATA[...]]>` section: a `>` or a tag inside any of them ends
+/// nothing. The decoder refuses a document type declaration and text that
+/// is not white space; the scanner only has to find where the document
+/// ends, so that the next one is read from where it starts.
 #[derive(Default)]
 struct XmlEnd {
     depth: usize,
@@ -304,9 +323,15 @@ enum XmlState {
     Open,
     /// After `<!`.
     Bang,
-    /// Inside `<?...?>`, `<!--...-->` or `<!...>`: until `end`, of which
-    /// `matched` bytes have just been seen.
+    /// Inside `<?...?>`, `<!--...-->` or `<![CDATA[...]]>`: until `end`,
+    /// of which `matched` bytes have just been seen.
     Until { end: &'static [u8], matched: usize },
+    /// Inside `<!DOCTYPE ...>`: until a `>` outside its quoted literals and
+    /// its internal subset (`[...]`), which is `Some` while it is read.
+    Doctype {
+        quote: Option<u8>,
+        subset: Option<Subset>,
+    },
     /// Inside the tag of an element.
     Tag {
         closing: bool,
@@ -342,20 +367,36 @@ impl DocumentEnd for XmlEnd {
             XmlState::Bang => {
                 self.state = match byte {
                     b'-' => until(b"-->"),
-                    _ => until(b">"),
+                    b'[' => until(b"]]>"),
+                    _ => XmlState::Doctype {
+                        quote: None,
+                        subset: None,
+                    },
                 }
             }
             XmlState::Until { end, matched } => {
-                if byte == end[*matched] {
-                    *matched += 1;
-                } else if !(*matched == 2 && byte == b'-') {
-                    // "--->" still ends a comment: keep "--" matched.
-                    *matched = usize::from(byte == end[0]);
-                }
-                if *matched == end.len() {
+                if until_ends(end, matched, byte) {
                     self.state = XmlState::Text;
                 }
             }
+            XmlState::Doctype { quote, subset } => match (subset.as_mut(), *quote) {
+                (Some(inside), _) => {
+                    if inside.ends_with(byte) {
+                        *subset = None;
+                    }
+                }
+                (None, Some(open)) => {
+                    if byte == open {
+                        *quote = None;
+                    }
+                }
+                (None, None) => match byte {
+                    b'"' | b'\'' => *quote = Some(byte),
+                    b'[' => *subset = Some(Subset::default()),
+                    b'>' => self.state = XmlState::Text,
+                    _ => {}
+                },
+            },
             XmlState::Tag {
                 closing,
                 quote,
@@ -384,9 +425,93 @@ impl DocumentEnd for XmlEnd {
     }
 }
 
+/// One more byte of a section that ends with `end`, of which `matched`
+/// bytes have just been seen: true if it is the last. A run longer than
+/// the start of `end` still ends it: `--->` ends a comment, `]]]>` a CDATA
+/// section.
+fn until_ends(end: &[u8], matched: &mut usize, byte: u8) -> bool {
+    if byte == end[*matched] {
+        *matched += 1;
+    } else if !(*matched == 2 && end[0] == end[1] && byte == end[0]) {
+        *matched = usize::from(byte == end[0]);
+    }
+    *matched == end.len()
+}
+
+/// Where the internal subset of a document type declaration is: between
+/// its declarations, or inside one. Each kind of markup is skipped as XML
+/// says it ends, so that a `]` or a `>` inside it ends nothing.
+#[derive(Default)]
+enum Subset {
+    /// Between declarations (white space, parameter-entity references).
+    #[default]
+    Between,
+    /// After `<`.
+    Open,
+    /// After `<!`.
+    Bang,
+    /// Inside `<?...?>` or `<!--...-->`.
+    Until { end: &'static [u8], matched: usize },
+    /// Inside `<!ENTITY ...>` and the like, with its quoted literals.
+    Declaration { quote: Option<u8> },
+}
+
+impl Subset {
+    /// Takes the next byte; true if it is the `]` that ends the subset.
+    fn ends_with(&mut self, byte: u8) -> bool {
+        match self {
+            Subset::Between => match byte {
+                b']' => return true,
+                b'<' => *self = Subset::Open,
+                _ => {}
+            },
+            Subset::Open => {
+                *self = match byte {
+                    b'?' => Subset::Until {
+                        end: b"?>",
+                        matched: 0,
+                    },
+                    b'!' => Subset::Bang,
+                    _ => Subset::Between,
+                }
+            }
+            Subset::Bang => {
+                *self = match byte {
+                    b'-' => Subset::Until {
+                        end: b"-->",
+                        matched: 0,
+                    },
+                    _ => Subset::Declaration { quote: None },
+                }
+            }
+            Subset::Until { end, matched } => {
+                if until_ends(end, matched, byte) {
+                    *self = Subset::Between;
+                }
+            }
+            Subset::Declaration { quote } => match (*quote, byte) {
+                (Some(open), _) => {
+                    if byte == open {
+                        *quote = None;
+                    }
+                }
+                (None, b'"' | b'\'') => *quote = Some(byte),
+                (None, b'>') => *self = Subset::Between,
+                (None, _) => {}
+            },
+        }
+        false
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A message as a transport reads it.
+    fn text(bytes: &[u8]) -> Zeroizing<Vec<u8>> {
+        Zeroizing::new(bytes.to_vec())
+    }
 
     /// Where the document ends in `text`, if it does.
     fn end(mut scanner: impl DocumentEnd, text: &str) -> Option<usize> {
@@ -416,12 +541,43 @@ mod tests {
         assert_eq!(end(XmlEnd::default(), "<?xml?><A x=\"1\"/>"), Some(16));
     }
 
+    /// A `>` or a tag inside a CDATA section or a document type
+    /// declaration ends nothing.
+    #[test]
+    fn xml_cdata_and_doctype_are_skipped_whole() {
+        for document in [
+            "<A><![CDATA[ > </A> ]]><B/></A>",
+            "<A><![CDATA[ > <C> ]]></A>",
+            "<A><![CDATA[]]]]></A>",
+            "<!DOCTYPE A><A/>",
+            "<!DOCTYPE A SYSTEM \"a>b.dtd\"><A/>",
+            concat!(
+                "<!DOCTYPE A [\n",
+                "  <!ENTITY e \"x > ] y\">\n",
+                "  <!-- it's a ] > comment -->\n",
+                "  <?pi ] > ?>\n",
+                "  %p;\n",
+                "]><A>&e;</A>"
+            ),
+        ] {
+            assert_eq!(
+                end(XmlEnd::default(), document),
+                Some(document.len() - 1),
+                "{document}"
+            );
+        }
+    }
+
     #[test]
     fn documents_are_read_from_a_stream_up_to_the_limit() {
         let limits = Limits::default();
         let mut stream = &b"<A><B/></A>\n"[..];
         let document = Encoding::Xml.read_from(&mut stream, &limits).unwrap();
-        assert_eq!(document, b"<A><B/></A>");
+        assert_eq!(*document, b"<A><B/></A>");
+        // The line break after the previous document is not this one's.
+        let mut stream = &b"\r\n {\"a\":1}"[..];
+        let document = Encoding::Json.read_from(&mut stream, &limits).unwrap();
+        assert_eq!(*document, b"{\"a\":1}");
 
         let mut cut = &b"{\"a\":["[..];
         assert!(matches!(
@@ -449,7 +605,7 @@ mod tests {
     fn a_message_that_cannot_be_read_is_not_one_that_cannot_be_written() {
         let limits = Limits::default();
         let unread =
-            Encoding::Json.read_keeping_text(b"{\"tag\":1}".to_vec(), &limits, &Naming::default());
+            Encoding::Json.read_keeping_text(text(b"{\"tag\":1}"), &limits, &Naming::default());
         match unread {
             Err(Error::DecodeText {
                 encoding: Encoding::Json,
@@ -463,12 +619,12 @@ mod tests {
             other => panic!("{other:?}"),
         }
         // A request of the server keeps nothing.
-        let read = Encoding::Json.read(b"{\"tag\":1}".to_vec(), &limits, &Naming::default());
+        let read = Encoding::Json.read(text(b"{\"tag\":1}"), &limits, &Naming::default());
         assert!(
             matches!(read, Err(Error::DecodeText { answer: None, .. })),
             "{read:?}"
         );
-        let not_utf8 = Encoding::Xml.read_keeping_text(vec![0xFF], &limits, &Naming::default());
+        let not_utf8 = Encoding::Xml.read_keeping_text(text(&[0xFF]), &limits, &Naming::default());
         assert!(
             matches!(&not_utf8, Err(Error::DecodeText { encoding: Encoding::Xml, error, .. }) if error.message.contains("UTF-8")),
             "{not_utf8:?}"

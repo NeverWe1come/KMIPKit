@@ -130,7 +130,9 @@ impl UnreadAnswer {
             // A byte that is not UTF-8 becomes three.
             Encoding::Json | Encoding::Xml => 3 * self.bytes.len(),
         };
-        let mut text = Secret::new(String::with_capacity(room + marker.len()));
+        let mut secret = Secret::new(String::with_capacity(room + marker.len()));
+        // Reserved whole above: the text never grows past it.
+        let text = secret.value_mut();
         match self.encoding {
             Encoding::Ttlv => {
                 for byte in self.bytes.iter() {
@@ -147,7 +149,7 @@ impl UnreadAnswer {
             }
         }
         text.push_str(&marker);
-        text
+        secret
     }
 }
 
