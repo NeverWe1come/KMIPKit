@@ -63,6 +63,11 @@ has no profile for can be given one from a file
 (`kmipkit.LoadProfile`,
 [loading a profile](../../docs/go/connecting.md#loading-a-profile-at-run-time)).
 
+An error is one of the server (`errors.Is(err, kmipkit.ErrServer)`: it
+answered, and refused) or of the library (`kmipkit.ErrLibrary`: no answer
+to act on), with a hint of what may fix it. `KMIPKIT_LOG=debug`, or
+`kmipkit.EnableLogging`, shows what the library does.
+
 The guide is [`docs/go.md`](../../docs/go.md); the examples, one program
 per task, are in [`examples`](examples/README.md); `go doc` has the
 reference of every type and function.

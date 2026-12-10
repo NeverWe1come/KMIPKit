@@ -42,6 +42,7 @@ var noWrapper = map[string]string{
 	"kmip_item_encode":                 "kmip_item_encode_naming with a null naming is the same",
 	"kmip_item_decode":                 "kmip_item_decode_naming with a null naming is the same",
 	"kmip_error_clone":                 "an error is copied into an *Error at once and the C error freed",
+	"kmip_error_origin":                "Error.Origin asks kmip_status_origin of the Kind, which an Error made in Go has too",
 	"kmip_batch_results_count":         "the binding knows how many requests it added: one receipt each",
 	"kmip_profile_check":               "kmip_profile_find says the same, and gives the profile",
 	"kmip_version_name":                "Version.String writes a version in Go, major.minor as the library does",

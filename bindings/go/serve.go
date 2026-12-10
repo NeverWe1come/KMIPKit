@@ -350,7 +350,7 @@ func (l *Listener) Close() error {
 func errListenerClosed() *Error {
 	return &Error{
 		Kind:    StatusListenerClosed,
-		Message: "the listener was closed",
+		Message: libraryPrefix + "the listener was closed",
 		Hint: "the listener was closed (`Listener.Close`): stop accepting. " +
 			"To accept again, bind a new listener.",
 		NothingWasSent: true,

@@ -231,7 +231,7 @@ func TestRequiredAndOptionalFields(t *testing.T) {
 	defer client.Close()
 	err = client.ValidateRequest(&kmipkit.CreateRequest{}, nil)
 	expect(t, errors.Is(err, kmipkit.StatusInvalidArgument) &&
-		err.Error() == "kmipkit: INVALID_ARGUMENT: ObjectType: is required", "Create without ObjectType: "+errString(err))
+		err.Error() == "KMIPKit: ObjectType: is required", "Create without ObjectType: "+errString(err))
 	err = client.ValidateRequest(&kmipkit.RegisterRequest{ObjectType: kmipkit.ObjectTypeSymmetricKey}, nil)
 	expect(t, errors.Is(err, kmipkit.StatusInvalidArgument), "Register without its object: "+errString(err))
 	// KMIP 2.1 Table 220: without a Unique Identifier, Get is of the ID

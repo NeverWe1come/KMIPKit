@@ -245,7 +245,7 @@ program can decide.
 
 <!-- go-error: unknown-profile-version -->
 ```text
-error: kmipkit: INVALID_ARGUMENT: the profile of Cosmian KMS was not prepared for 5.31.0; it knows 5.30.0. If Cosmian KMS 5.31.0 behaves as 5.30.0 did, ask for the profile of 5.30.0
+error: KMIPKit: the profile of Cosmian KMS was not prepared for 5.31.0; it knows 5.30.0. If Cosmian KMS 5.31.0 behaves as 5.30.0 did, ask for the profile of 5.30.0
 ```
 
 What the options say comes before the profile, and what a call says comes
@@ -607,7 +607,7 @@ func toAcme() (*kmipkit.Client, error) {
   file, after its name):
 
 ```text
-error: kmipkit: INVALID_ARGUMENT: the profile was refused: line 7, column 12: settings[0].value: mask_names is one of by_name, number, not "numbers"
+error: KMIPKit: the profile was refused: line 7, column 12: settings[0].value: mask_names is one of by_name, number, not "numbers"
 ```
 
 `LoadProfile` with a version the file does not have fails with the same

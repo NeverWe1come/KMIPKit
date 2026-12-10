@@ -19,7 +19,7 @@ bindings/go/
   kmipkit.go, abi.go, version.go, options.go, profiles.go, detect.go,
   client.go, pool.go, async.go, batch.go, serve.go, item.go, attributes.go,
   structures.go, shortcuts.go, retire.go, retire_async.go, vendors.go,
-  memory.go, callbacks.go, names.go, hints.go
+  memory.go, callbacks.go, names.go, hints.go, logs.go
                                 written by hand
   link_pkgconfig.go             #cgo pkg-config: kmipkit (left out by the tag kmipkit_manual)
   noasync.go                    what replaces async.go under the tag kmipkit_no_async
@@ -120,6 +120,7 @@ it are skipped when it cannot be built or found (`server_test.go`).
 | `unread_test.go`, `unread_async_test.go` | `KeepUnreadAnswer`, against the server that answers what cannot be read: nothing kept by default; kept and truncated at the limit by the connection, more or nothing by a call, by a batch, a pool, an `AsyncPool`, `SendRaw` and `Connect`; in JSON, XML and TTLV; never shown by the message, the hint, `fmt` or JSON; and as one of `Settings`, set and read back. |
 | `identifier_test.go`, `identifier_async_test.go` | `IdentifierCheck`, against the server whose answers name another object: a *Get* fails by default with a message that names both identifiers and a hint in Go's names; it succeeds when the call, a batch, the connection or `client.SetSettings` turns the check off, and a call that turns it on comes before a connection that turned it off; on an `AsyncPool` too; as one of `Settings`, never set by a profile. And that `ExchangeTimeout` is accepted. |
 | `validate_async_test.go` | `ValidateRequest` and `PreviewRequest` of an `AsyncPool` answer at once while its only connection waits for a server that does not answer. |
+| `origin_test.go` | Where each kind of error comes from, the messages and the detail; the library's logs: off by default, on from the program and from the environment, each level, several goroutines, and no secret in them at `trace`. |
 | `options_internal_test.go` | How durations become milliseconds. |
 | `example_test.go` | The examples of `go doc`; those with an `Output` comment run without a server. |
 | `docs_test.go` | The documentation ([below](#how-the-documentation-is-checked)). |
@@ -148,7 +149,7 @@ test's own `GOFLAGS`, so the checks say the same on Windows with
 | A block of Go | `TestDocumentationCompiles`: every block of a page goes, as it is, into one package of a temporary module that uses this binding, after a fixed list of imports; `go vet` builds them all. A block is a whole declaration: functions and types, never statements alone. |
 | A program of `examples/`, marked `<!-- go-example: path -->` | `TestDocumentationShowsTheExamples`: the block is the file, to the letter. |
 | What a program prints, marked `<!-- go-output: name -->` | `TestDocumentationOutputs` builds the program, runs it against the test server as a reader would, and compares (identifiers and ports aside). Today: `quickstart`, `batch`, `profiles` (its second server the HTTPS port of the same test server), and `listener`, to which the test connects as a server and sends a *Put* and a *Notify*. |
-| An error and its hint, marked `<!-- go-error: case -->` or `<!-- go-error-hint: case -->` | `TestDocumentationErrors` reproduces the case against the test server and compares the hint, and with `go-error` the message too. A message with the text of OpenSSL or of the system is marked `go-error-hint`, which compares the kind. Every case of the test is shown somewhere. |
+| An error and its hint, marked `<!-- go-error: case -->` or `<!-- go-error-hint: case -->` | `TestDocumentationErrors` reproduces the case against the test server and compares the hint, and with `go-error` the message too. A message with the text of OpenSSL or of the system is marked `go-error-hint`, which compares the message up to what depends on the system or on the run. `KMIPKIT_WRITE_DOCS=1 go test -run TestDocumentationErrors` writes the messages. Every case of the test is shown somewhere. |
 | A `go.mod` with `replace`, a `go.work`, marked `<!-- go-module: ... -->`, `<!-- go-work: ... -->` | `TestDocumentationModules` compiles the quickstart (`go vet`) in a module with each. |
 | The list of every operation, setting and kind of error | `TestDocumentationLists`: [operations](operations.md), [settings](settings.md) and [errors](errors.md) have a row for every method of the operations, every field of `Options`, `Retry`, `Vendor`, `Profile`, `CallOptions`, `Batch`, `ListenerOptions`, `Naming` and `Settings`, every `Status` and every field of `Error`; and every exported name of the hand-written files appears in the code of the guide. |
 | A relative link | `TestDocumentationLinks`: the file exists, and so does the heading it names. |

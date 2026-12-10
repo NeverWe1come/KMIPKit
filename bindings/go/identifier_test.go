@@ -46,7 +46,7 @@ func aboutAnother(t *testing.T, err error, id string) {
 	if !errors.As(err, &failure) || failure.Kind != kmipkit.StatusInvalidResponse {
 		t.Fatalf("not a response about another object: %v", err)
 	}
-	want := fmt.Sprintf("the response is about the object `%s-other`, not the one the request named (`%s`)", id, id)
+	want := fmt.Sprintf("the server's answer is about the object `%s-other`, not the one the request named (`%s`)", id, id)
 	expect(t, strings.Contains(failure.Message, want), "message: "+failure.Message)
 	contains(t, failure.Hint, "`Options.IdentifierCheck` or `CallOptions.IdentifierCheck` set to `IdentifierCheckOff`")
 	expect(t, !strings.Contains(failure.Hint, "kmip_") && !strings.Contains(failure.Hint, "identifier_check") &&

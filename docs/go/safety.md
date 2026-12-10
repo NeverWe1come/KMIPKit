@@ -169,8 +169,9 @@ is not to take it out: [use the key on the server](cryptography.md).
 | `fmt` of `Options`, `ListenerOptions` | `KeyPEM`, `PKCS12`, `PKCS12Password`, `KeyPassphrase`, `Password` as `<redacted>`. The user name, the host and the paths of files are shown. `json.Marshal` of an `Options` fails (its `Trace` is a function). |
 | `fmt` of a `Batch`, `BatchResults`, `Pending` | The operations and how many failed; nothing they hold. Each has `String`, `GoString` and `Format` for every verb, and `BatchResults` a `MarshalJSON` that writes the same. |
 | A trace `Event`, `client.PreviewRequest(...)` | Every byte string and big integer as its size, passwords hidden. Names and identifiers are shown. |
-| `err.Error()`, `Hint` | What was wrong and what the server said (its *Result Message*). Not the values of a request or a response. |
+| `err.Error()`, `Hint`, `Detail()` | What was wrong and what the server said (its *Result Message*). Not the values of a request or a response. |
 | `fmt` and `json.Marshal` of an `*Error`, of an `*UnreadAnswer` | The error's fields; the answer it kept, never: an `UnreadAnswer` prints, with every verb, as its encoding and sizes (`UnreadAnswer{encoding: JSON, length: 93, kept: 9, bytes: <redacted>}`). |
+| The library's logs, at any level ([diagnostics](diagnostics.md#the-librarys-logs)) | No key, password or data: a message as a trace shows it. Hosts, names and identifiers are shown: keep their file as the program's other logs. |
 | `failure.UnreadAnswer().Bytes()` turned into `[]byte`, `.Text()` | **Everything** the error kept of an answer that could not be read: turned on by `KeepUnreadAnswer`, for diagnosing only. |
 | `[]byte(response.RawTTLV)`, `results.Raw(...)` turned into `[]byte` | **Everything**: the message as it arrived. |
 | `kmipkit.Encode(item, ...)` | **Everything**: that is what encoding is. |

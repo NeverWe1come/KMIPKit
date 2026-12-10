@@ -407,9 +407,10 @@ runs:
   a release). Most Linux images have them; a `distroless/base` or
   `debian-slim` image does, `scratch` and `distroless/static` do not.
 
-No configuration file, no environment variable and nothing else: the
-library reads what `Options` gives it and the certificate files named
-there ([configuration](../configuration.md#tracing-and-diagnostics)).
+No configuration file and nothing else: the library reads what `Options`
+gives it and the certificate files named there. The two environment
+variables it knows, `KMIPKIT_LOG` and `KMIPKIT_LOG_FILE`, turn its logs on
+([configuration](../configuration.md#tracing-and-diagnostics)).
 
 ## Where it is tested
 

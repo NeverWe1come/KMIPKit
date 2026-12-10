@@ -18,6 +18,37 @@ its shared library: the notes of each release say which release of
 
 ## [Unreleased]
 
+### Added
+
+- Where an error comes from: `errors.Is(err, kmipkit.ErrServer)` (the
+  server answered in KMIP, and its answer is not a success: `StatusServer`,
+  `StatusPending`, `StatusNotPerformed`) and `errors.Is(err,
+  kmipkit.ErrLibrary)` (there is no KMIP answer to act on: every other
+  kind). `Error.Origin` and `Status.Origin` give it as a value,
+  `OriginServer` or `OriginLibrary` (docs/go/errors.md).
+- `Error.Detail`: the technical detail of an error, apart from its message
+  (what OpenSSL or the operating system said, where in the server's answer
+  the problem is).
+- The library's logs, off by default: `EnableLogging(level, logger)` gives
+  them to a `log/slog` logger (`slog.Default()` if it is nil),
+  `DisableLogging` turns them off, `LoggingLevel` says the level in force
+  and `LevelTrace` is the most detailed. Without changing the program,
+  `KMIPKIT_LOG=debug` writes them to the standard error and
+  `KMIPKIT_LOG_FILE` to a file. They never carry a key, a password or data
+  (docs/go/diagnostics.md, "The library's logs").
+
+### Changed
+
+- The text of every error. `Message` starts with where the error comes
+  from, `KMIP server: ` or `KMIPKit: `, and is a sentence for a person:
+  `KMIP server: Get refused — Item Not Found: "no object with id 42"`,
+  `KMIPKit: could not connect to kms.example.com:5696 (connection
+  refused)`. OpenSSL's errors and the system's are in `Detail()`.
+  `Error()` is that message, without `kmipkit: ` and the kind in front
+  (`kmipkit: SERVER: ...`). A program that looks for words in an error has
+  to change: decide by `Kind` and `ResultReason`, which are the same as
+  before.
+
 ## [0.2.0] - 2026-12-10
 
 ### Added

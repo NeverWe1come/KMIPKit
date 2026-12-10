@@ -284,12 +284,12 @@ from KMIP answers with an error whose hint names the profile to use.
 
 <!-- go-error-hint: untrusted -->
 ```text
-error: kmipkit: TLS: TLS handshake failed: error:0A000086:SSL routines:tls_post_process_server_certificate:certificate verify failed: self-signed certificate in certificate chain
+error: KMIPKit: the TLS handshake failed: the certificate of the other end was not accepted (self-signed certificate in certificate chain)
 hint: check `Options`: `Options.CAFile` must be the authority that signed the server's certificate, `Options.ServerName` the name in it if that is not the host, and `Options.CertificateFile` and `Options.KeyFile` the certificate the server expects from this client.
 ```
 
-That one is a missing `KMIP_CA`. The text after `kmipkit:` is the kind of
-error (`TLS`), then what happened. `Package kmipkit was not found in the
+That one is a missing `KMIP_CA`. `KMIPKit: ` says the error is not an
+answer of the server, whose refusals start with `KMIP server: `. `Package kmipkit was not found in the
 pkg-config search path` is the native library not found when building;
 `error while loading shared libraries: libkmipkit_c.so` is the same when
 running. These and the others that come up first are in
@@ -343,8 +343,10 @@ func newKey(ctx context.Context, options *kmipkit.Options) (kmipkit.ID, error) {
   `Options.Timeout` (each read and write) and `Options.ExchangeTimeout` (a
   whole exchange), not by the context. The `AsyncPool` stops waiting when
   the context ends ([what a context does](go/concurrency.md#what-a-context-does)).
-- **An error** is a `*kmipkit.Error`. `errors.Is(err, kmipkit.StatusServer)`
-  asks for a kind; `errors.As` gives the kind, the server's reason and a
+- **An error** is a `*kmipkit.Error`. `errors.Is(err, kmipkit.ErrServer)`
+  asks whether the server answered and refused, `kmipkit.ErrLibrary`
+  whether there was no answer to act on, and `kmipkit.StatusTimeout` (or
+  another) for one kind; `errors.As` gives the kind, the server's reason and a
   hint of what may fix it ([errors](go/errors.md)).
 - **The numbers of the protocol** (tags, enumeration values, mask bits) are
   typed constants generated from the specification:
@@ -387,7 +389,7 @@ against any KMIP server.
 | Talk to a server that reads only some forms of JSON and XML: its profile, the settings of a connection, a call or a batch; several servers at once; list the profiles; change the settings of a connected client | [Connecting: a server's profile](go/connecting.md#a-servers-profile), [Settings](go/settings.md#changing-a-connected-client); for every language, [profiles.md](profiles.md#in-each-language) | [`profiles`](../bindings/go/examples/profiles/main.go) |
 | Find out which server it is and which profile it needs (`client.DetectProfile()`, `kmipkit.IdentifyProfile`); load the profile of a server the library has none for, from a file (`kmipkit.LoadProfile`) | [Connecting: detecting the profile of a server](go/connecting.md#detecting-the-profile-of-a-server), [loading a profile at run time](go/connecting.md#loading-a-profile-at-run-time); for every language, [profiles.md](profiles.md#detecting-the-profile-of-a-server) | [`profiles`](../bindings/go/examples/profiles/main.go) |
 | Use what a product adds to KMIP | [Vendor extensions](go/vendors.md) | [`certificate`](../bindings/go/examples/certificate/main.go) |
-| Find out why something fails; see a response the library will not read | [Diagnostics](go/diagnostics.md), [Troubleshooting](go/troubleshooting.md), [`SendRaw`](go/requests.md#payloads-the-library-does-not-read), [an answer that cannot be read](go/diagnostics.md#an-answer-that-cannot-be-read) | [`diagnostics`](../bindings/go/examples/diagnostics/main.go) |
+| Find out why something fails; see a response the library will not read | [Diagnostics](go/diagnostics.md), [the library's logs](go/diagnostics.md#the-librarys-logs), [Troubleshooting](go/troubleshooting.md), [`SendRaw`](go/requests.md#payloads-the-library-does-not-read), [an answer that cannot be read](go/diagnostics.md#an-answer-that-cannot-be-read) | [`diagnostics`](../bindings/go/examples/diagnostics/main.go) |
 
 ## Reference
 

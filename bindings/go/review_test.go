@@ -413,7 +413,7 @@ func TestMissingFieldHasItsGoName(t *testing.T) {
 	}
 	defer client.Close()
 	_, err = client.Create(ctx, &kmipkit.CreateRequest{})
-	expect(t, errors.Is(err, kmipkit.StatusInvalidArgument) && err.Error() == "kmipkit: INVALID_ARGUMENT: ObjectType: is required",
+	expect(t, errors.Is(err, kmipkit.StatusInvalidArgument) && err.Error() == "KMIPKit: ObjectType: is required",
 		fmt.Sprint("a Create without its object type: ", err))
 }
 

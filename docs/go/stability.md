@@ -70,6 +70,7 @@ will be read the same way by every later version
 |---|---|
 | A value of an enumeration of KMIP, or a vendor's | Nothing: an enumeration is a `uint32` type, so a value the package has no constant for is sent and received as it is, and prints as its number. |
 | A kind of error | `Status` is a number. A kind of a newer native library keeps its number and prints as `STATUS 14`. A `switch` over `failure.Kind` with a `default` handles it. |
+| The text of an error | `Message`, `Hint`, `Detail()` and the lines of the logs are for people, and change between versions: decide by `Kind`, `Origin()` and `ResultReason`. |
 | An event of the trace | An `EventKind` of its own number, with its `Text`. |
 | A setting | A new field of `Options`, whose zero value is the library's default: code that does not set it is unchanged. |
 

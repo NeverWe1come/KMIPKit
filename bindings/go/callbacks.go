@@ -147,7 +147,7 @@ func goOnQuery(user C.uintptr_t, request *C.kmip_query_request, version C.uint32
 	if a.err != nil {
 		return refuse(refusal, state, &Refusal{
 			Reason:  ResultReasonGeneralFailure,
-			Message: "the answer of OnQuery cannot be written: " + a.err.Error(),
+			Message: "the answer of OnQuery cannot be written: " + unprefixed(a.err),
 		})
 	}
 	owner := response.owner

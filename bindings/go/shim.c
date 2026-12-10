@@ -55,6 +55,17 @@ void kmipkit_go_handler(kmip_handler *handler, uintptr_t handle, int on_put, int
     handler->on_query = on_query ? kmipkit_go_on_query : NULL;
 }
 
+void kmipkit_go_log_set(uint32_t level)
+{
+    kmip_log_set(level, level == KMIP_LOG_OFF ? NULL : kmipkit_go_log, NULL);
+}
+
+void kmipkit_go_log(void *context, uint32_t level, const char *target, const char *text)
+{
+    (void)context;
+    goLog(level, (char *)target, (char *)text);
+}
+
 void kmipkit_go_trace(void *user, const kmip_event *event)
 {
     goTrace((uintptr_t)user, (kmip_event *)event);

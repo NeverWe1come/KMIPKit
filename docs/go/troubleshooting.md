@@ -7,13 +7,19 @@ what to do.
 
 Every message shown here was printed when the case was reproduced, on
 Linux with Go 1.27.5 and OpenSSL 3, against the test server of this
-repository. The text of OpenSSL (from `error:` to its reason, as OpenSSL
-writes it, without the file and line of its source) and of the operating
-system (`os error 111`) changes with their versions;
-the rest is the library's or Go's. A test of the binding
+repository. In parentheses, a failure of TLS or of the network has
+OpenSSL's or the system's reason, which can change with their versions;
+their whole text is in `failure.Detail()`. The rest is the library's or
+Go's. A test of the binding
 (`TestDocumentationErrors`) reproduces the cases whose blocks are marked in
 this page's source, and fails if the library's hint (and, where nothing of
 the system is in it, its message) is no longer the one shown.
+
+A message that starts with `KMIP server: ` is the server's refusal; one
+that starts with `KMIPKit: ` had no KMIP answer behind it
+([which is which](errors.md#the-servers-or-the-librarys)). To see what the
+library did before it failed, **turn on the logs**: run the program again
+with `KMIPKIT_LOG=debug` ([the library's logs](diagnostics.md#the-librarys-logs)).
 
 Print both the error and its hint, as
 [`examples/quickstart`](../../bindings/go/examples/quickstart/main.go)
@@ -31,19 +37,19 @@ does; the hint is often the answer
 | `panic: kmipkit: the C library (...) has ABI ...` when the program starts | [The library has another ABI](#the-library-has-another-abi) |
 | `Could not find directory of OpenSSL installation` while building the library | [The build does not find OpenSSL](#the-build-does-not-find-openssl) |
 | `does not implement kmipkit.GetOption (missing method applyGet)` and the like, when compiling | [An option of a shortcut does not compile](#an-option-of-a-shortcut-does-not-compile) |
-| `certificate verify failed` | [The server's certificate is not trusted](#the-servers-certificate-is-not-trusted), [the name in the certificate is not the host](#the-name-in-the-certificate-is-not-the-host) |
-| `alert certificate required`, `alert unknown ca`, `unexpected EOF` when connecting | [The server does not accept the client](#the-server-does-not-accept-the-client) |
-| `cannot read ...`, `invalid private key`, `the private key is encrypted` | [The certificate or key files cannot be read](#the-certificate-or-key-files-cannot-be-read) |
+| `the certificate of the other end was not accepted` | [The server's certificate is not trusted](#the-servers-certificate-is-not-trusted), [the name in the certificate is not the host](#the-name-in-the-certificate-is-not-the-host) |
+| `alert certificate required`, `alert unknown ca`, `the other end closed the connection` when connecting | [The server does not accept the client](#the-server-does-not-accept-the-client) |
+| `cannot read the file ...`, `the private key cannot be read as PEM`, `the private key is encrypted` | [The certificate or key files cannot be read](#the-certificate-or-key-files-cannot-be-read) |
 | `is not a host name` | [The host is refused](#the-host-is-refused) |
-| `Connection refused`, `cannot find the address of` | [Nothing answers](#nothing-answers) |
-| The first request waits and then fails, `Connection reset by peer`, `unexpected end of file`, `404 Not Found` | [The first request fails or hangs](#the-first-request-fails-or-hangs) |
-| `... does not exist in KMIP 2.1`, `NO_COMMON_VERSION` | [The KMIP version](#the-kmip-version) |
+| `could not connect to ... (connection refused)`, `could not find the address of` | [Nothing answers](#nothing-answers) |
+| The first request waits and then fails, `the server did not answer in time`, `the other end closed the connection`, `404 Not Found` | [The first request fails or hangs](#the-first-request-fails-or-hangs) |
+| `... does not exist in KMIP 2.1`, `the server speaks no KMIP version this client does` | [The KMIP version](#the-kmip-version) |
 | `Operation Not Supported`, `Item Not Found`, `Permission Denied` | [The server refuses](#the-server-refuses) |
 | `Invalid Message` or another refusal over JSON or XML that works over TTLV, a hint that names `MaskNames` or a profile | [The server does not read a form of JSON or XML](#the-server-does-not-read-a-form-of-json-or-xml) |
-| `INVALID_RESPONSE`, `the response is not valid KMIP JSON`, `UnreadAttributes` | [The server answers something the library does not read](#the-server-answers-something-the-library-does-not-read) |
-| `the response is about the object ..., not the one the request named` | [The response is about another object](#the-response-is-about-another-object) |
+| `the server's answer is not KMIP in JSON`, `the server's answer cannot be read`, `UnreadAttributes` | [The server answers something the library does not read](#the-server-answers-something-the-library-does-not-read) |
+| `the server's answer is about the object ..., not the one the request named` | [The response is about another object](#the-response-is-about-another-object) |
 | `no connection of the pool was free` | [The pool has no free connection](#the-pool-has-no-free-connection) |
-| `TIMEOUT: connection failed: no server connected in 300s` from `listener.Accept()` | Not a failure: [accept again](server-requests.md#what-the-listener-accepts) |
+| `no server connected to the listener in time` from `listener.Accept()` | Not a failure: [accept again](server-requests.md#what-the-listener-accepts) |
 | Goroutines that do not wake up, a cancelled context that changes nothing, many threads | [A goroutine waits forever](#a-goroutine-waits-forever) |
 | `fatal error: unexpected signal`, `SIGSEGV` | [The program crashes](#the-program-crashes) |
 
@@ -220,11 +226,11 @@ since it is the same build.
 
 <!-- go-error-hint: untrusted -->
 ```text
-error: kmipkit: TLS: TLS handshake failed: error:0A000086:SSL routines:tls_post_process_server_certificate:certificate verify failed: self-signed certificate in certificate chain
+error: KMIPKit: the TLS handshake failed: the certificate of the other end was not accepted (self-signed certificate in certificate chain)
 hint: check `Options`: `Options.CAFile` must be the authority that signed the server's certificate, `Options.ServerName` the name in it if that is not the host, and `Options.CertificateFile` and `Options.KeyFile` the certificate the server expects from this client.
 ```
 
-The words after the last `::` are the reason. `self-signed certificate in
+The words in parentheses are OpenSSL's reason. `self-signed certificate in
 certificate chain` and `unable to get local issuer certificate` mean that
 the authority that signed the server's certificate is not one the client
 trusts. Without `CAFile` the client trusts the authorities OpenSSL finds on
@@ -252,7 +258,7 @@ who the server is. It is for a test with throwaway certificates.
 
 <!-- go-error-hint: mismatch -->
 ```text
-error: kmipkit: TLS: TLS handshake failed: error:0A000086:SSL routines:tls_post_process_server_certificate:certificate verify failed: IP address mismatch
+error: KMIPKit: the TLS handshake failed: the certificate of the other end was not accepted (IP address mismatch)
 hint: check `Options`: `Options.CAFile` must be the authority that signed the server's certificate, `Options.ServerName` the name in it if that is not the host, and `Options.CertificateFile` and `Options.KeyFile` the certificate the server expects from this client.
 ```
 
@@ -272,10 +278,11 @@ Against the test server of the repository, a client without a certificate
 sees:
 
 ```text
-error: kmipkit: CONNECTION: connection failed: unexpected EOF
+error: KMIPKit: the other end closed the connection
 ```
 
-Other servers send a TLS alert, which OpenSSL reports by name:
+Other servers send a TLS alert, which the message has by its name in
+OpenSSL:
 `tlsv13 alert certificate required`, `alert unknown ca`, `alert bad
 certificate`, `alert certificate expired`
 ([as the Rust guide shows](../rust/troubleshooting.md#the-server-does-not-accept-the-client)).
@@ -295,19 +302,20 @@ sent.
 
 <!-- go-error-hint: unreadable -->
 ```text
-error: kmipkit: CONFIGURATION: invalid transport settings: cannot read /nonexistent/ca.pem: No such file or directory (os error 2)
+error: KMIPKit: a setting cannot be used: cannot read the file /nonexistent/ca.pem (it does not exist)
 hint: check the files given to `Options`: PEM certificates and keys, or a PKCS#12 archive with its password.
 ```
 
 ```text
-error: kmipkit: CONFIGURATION: invalid transport settings: invalid private key: error:1E08010C:DECODER routines:OSSL_DECODER_from_bio:unsupported:No supported data to decode. Input type: PEM
+error: KMIPKit: a setting cannot be used: the private key cannot be read as PEM
 hint: check the files given to `Options`: PEM certificates and keys, or a PKCS#12 archive with its password.
 ```
 
 | Seen | Cause |
 |---|---|
-| `cannot read <path>` | The path is wrong, or the program may not read the file. A relative path is relative to the working directory of the process, not to the source file or the binary. |
-| `invalid private key ... No supported data to decode` | The file is not a PEM private key: the certificate given twice, or a key in DER (`openssl pkey -inform DER -in key.der -out key.pem`). |
+| `cannot read the file <path>` | The path is wrong, or the program may not read the file. A relative path is relative to the working directory of the process, not to the source file or the binary. |
+| `the private key cannot be read as PEM` | The file is not a PEM private key: the certificate given twice, or a key in DER (`openssl pkey -inform DER -in key.der -out key.pem`). |
+| `the private key is not the one of the certificate` | `KeyFile` and `CertificateFile` are not a pair. |
 | `the private key is encrypted and no passphrase was given for it` | The PEM key is encrypted: give its passphrase in `KeyPassphrase` ([connecting](connecting.md)). Nothing is asked on the terminal. |
 | `cannot decrypt the private key with the passphrase` | `KeyPassphrase` is not the key's, or the key file is not the one meant. |
 | A key from `crypto/tls`, an HSM or a cloud KMS (a `crypto.Signer`) | Not usable: the library needs the private key as PEM or PKCS #12 ([OpenSSL, not crypto/tls](connecting.md#openssl-not-cryptotls)). |
@@ -319,7 +327,7 @@ brackets, is refused before anything is looked up, with
 `StatusConfiguration`: nothing was sent.
 
 ```text
-error: kmipkit: CONFIGURATION: invalid transport settings: "kms.example.com:5696" is not a host name: a host has a ':' only if it is an IPv6 address, written without brackets; the port is a setting of its own
+error: KMIPKit: a setting cannot be used: "kms.example.com:5696" is not a host name: a host has a ':' only if it is an IPv6 address, written without brackets; the port is a setting of its own
 hint: the host is a name or an address alone: the port is a setting of its own (`Options.Port`), and an IPv6 address is written without brackets.
 ```
 
@@ -330,12 +338,12 @@ Give the port apart (`Options.Port`), and an IPv6 address as `::1` or
 
 <!-- go-error-hint: refused -->
 ```text
-error: kmipkit: CONNECTION: connection failed: Connection refused (os error 111)
+error: KMIPKit: could not connect to 127.0.0.1:1 (connection refused)
 hint: nothing listens there: check the host and the port (5696 is KMIP over TLS; HTTPS usually has another).
 ```
 
 ```text
-error: kmipkit: CONNECTION: connection failed: cannot find the address of kms.example.invalid: failed to lookup address information: Name or service not known
+error: KMIPKit: could not find the address of kms.example.invalid
 hint: the name of the host has no address: check the host name, and that this machine's DNS (or hosts file) knows it.
 ```
 
@@ -357,28 +365,28 @@ port, and in three encodings:
 
 | The client | The port | What is seen |
 |---|---|---|
-| Sends straight over TLS (the default) | Is the server's HTTPS port | Nothing until the timeout, then `connection failed: Resource temporarily unavailable (os error 11)`, kind `TIMEOUT`. The server is waiting for an HTTP request. |
-| Sends HTTPS (`HTTPS: true`) | Is the server's KMIP port | `connection failed: Connection reset by peer (os error 104)`, kind `CONNECTION`. |
-| Sends JSON or XML (`Encoding`) | Reads only TTLV | `connection failed: unexpected end of file`, kind `CONNECTION`. |
-| Sends HTTPS to a path the server does not have | Is HTTPS | `HTTP request failed: the server answered 404 Not Found`, kind `HTTP`. |
+| Sends straight over TLS (the default) | Is the server's HTTPS port | Nothing until the timeout, then `the server did not answer in time`, kind `TIMEOUT`. The server is waiting for an HTTP request. |
+| Sends HTTPS (`HTTPS: true`) | Is the server's KMIP port | `the other end closed the connection`, kind `CONNECTION`. |
+| Sends JSON or XML (`Encoding`) | Reads only TTLV | `the other end closed the connection`, kind `CONNECTION`. |
+| Sends HTTPS to a path the server does not have | Is HTTPS | `the HTTPS exchange failed: the server answered 404 Not Found`, kind `HTTP`. |
 
 What each prints, with its hint:
 
 <!-- go-error-hint: wrong-port -->
 ```text
-error: kmipkit: TIMEOUT: connection failed: Resource temporarily unavailable (os error 11)
+error: KMIPKit: the server did not answer in time
 hint: the server did not answer in time: `Options.Timeout` sets how long to wait for each read and write (30 seconds unless told otherwise), and `Options.ExchangeTimeout` how long a whole exchange may take (120 seconds). If the port is the server's HTTPS one, the server may be waiting for an HTTP request: `Options.HTTPS`.
 ```
 
 <!-- go-error-hint: closed -->
 ```text
-error: kmipkit: CONNECTION: connection failed: Connection reset by peer (os error 104)
+error: KMIPKit: the other end closed the connection
 hint: the server closed the connection. If it happens on the first request, it may want a client certificate (`Options.CertificateFile` and `Options.KeyFile`) or not accept this one, or it may not speak this transport or encoding on this port (`Options.HTTPS`, `Options.Encoding`).
 ```
 
 <!-- go-error: not-found -->
 ```text
-error: kmipkit: HTTP: HTTP request failed: the server answered 404 Not Found
+error: KMIPKit: the HTTPS exchange failed: the server answered 404 Not Found
 hint: check the path (`Options.HTTPSPath`) and that the server takes this encoding over HTTPS (`Options.Encoding`).
 ```
 
@@ -392,7 +400,7 @@ port takes what, and say it
 
 A request the agreed version does not define is refused before it is sent
 (kind `INVALID_REQUEST`, `NotInVersion` true):
-`kmipkit: INVALID_REQUEST: Operation Deactivate does not exist in KMIP 2.1`,
+`KMIPKit: the request cannot be sent: Operation Deactivate does not exist in KMIP 2.1`,
 with its hint ([errors](errors.md#every-kind)).
 [Operations](operations.md) marks the operations that are not in all
 three; `client.Version()` says which one the connection speaks. A program
@@ -437,7 +445,7 @@ says which setting writes the other form and which profiles the library
 has:
 
 ```text
-error: kmipkit: SERVER: the server answered Operation Failed (Invalid Message): ...
+error: KMIP server: Create refused — Invalid Message: "..."
 hint: if this connection uses JSON or XML, the server may not read masks written with the names of their bits: `Options.MaskNames` or `CallOptions.MaskNames` set to `MaskNamesNumber` writes their numbers instead, which is KMIP too. If the server is a product this library has a profile for, its profile (`Options.Profile`) sets everything it needs: `FindProfile("Cosmian KMS", "5.30.0")`. `Client.DetectProfile` asks the server which product it is and names the profile there is for it, built in or loaded; if there is none, the command kmipkit-probe measures what the server needs and writes its profile, to be loaded (docs/probe.md).
 ```
 
@@ -455,7 +463,7 @@ A request refused as malformed on a connection in JSON or XML without a
 profile, when nothing more precise is known, has a hint that says so:
 
 ```text
-error: kmipkit: SERVER: the server answered Operation Failed (Invalid Message): ...
+error: KMIP server: Create refused — Invalid Message: "..."
 hint: the server refused the request as it was written in JSON. Servers differ in the forms of JSON they read where KMIP allows two, and this connection has no profile: `Client.DetectProfile` asks the server which product it is and names the profile there is for it, built in or loaded; if there is none, the command kmipkit-probe measures what the server needs and writes its profile, to be loaded (docs/probe.md).
 ```
 A version the profile was not prepared for is refused when the profile is
@@ -474,7 +482,7 @@ guess. The server may have done what was asked.
   keeps those attributes, as they arrived, in the response's
   `UnreadAttributes` ([settings](settings.md#server-compatibility)).
 - A JSON or XML answer that is not KMIP in that encoding reads
-  `the response is not valid KMIP JSON: ...` (or `XML`), with where in the
+  `the server's answer is not KMIP in JSON: ...` (or `in XML`), with where in the
   message and what was found. A server that writes names of its own is
   read with its profile (`Options.Profile`,
   [connecting](connecting.md#a-servers-profile)). The same request over
@@ -500,7 +508,7 @@ A JSON answer with a tag KMIP does not have reads:
 
 <!-- go-error: not-kmip -->
 ```text
-error: kmipkit: INVALID_RESPONSE: the response is not valid KMIP JSON: ResponseMessage: unknown tag "NoSuchTag"; tags this library does not know must be written in hexadecimal
+error: KMIPKit: the server's answer is not KMIP in JSON: unknown tag "NoSuchTag"; tags this library does not know must be written in hexadecimal
 hint: the server sent something that is not KMIP in this encoding, and it may have done what was asked; the error says where in the answer, and what was found. A server may write names KMIP does not define: if it is a product this library has a profile for, its profile (`Options.Profile`) reads its names and sets the rest it needs: `FindProfile("Cosmian KMS", "5.30.0")`. It may also answer in a KMIP version other than the one asked (`Options.Versions`), or not offer this encoding (`Options.Encoding`). To see what it answers, `Options.KeepUnreadAnswer` or `CallOptions.KeepUnreadAnswer` keeps the start of the answer in the error (`Error.UnreadAnswer`): only while diagnosing, since it can hold secrets. Or `Client.SendRaw` on a connection in TTLV, which has no names, gives the payload unread; in JSON or XML it cannot read this answer either. `Client.DetectProfile` asks the server which product it is and names the profile there is for it, built in or loaded; if there is none, the command kmipkit-probe measures what the server needs and writes its profile, to be loaded (docs/probe.md).
 ```
 
@@ -518,7 +526,7 @@ done what was asked to either object: check that object before going on.
 
 <!-- go-error-hint: other-object -->
 ```text
-error: kmipkit: INVALID_RESPONSE: the response is about the object `fake-1-other`, not the one the request named (`fake-1`)
+error: KMIPKit: the server's answer is about the object `fake-1-other`, not the one the request named (`fake-1`)
 hint: KMIP says the response names the object its request named, and this one names another: the server may have mixed up two requests, and may have done what was asked to either object. Check that object before going on. For a server known to write identifiers in a form of its own, `Options.IdentifierCheck` or `CallOptions.IdentifierCheck` set to `IdentifierCheckOff` stops the comparison, for one call or for the connection.
 ```
 
@@ -532,7 +540,7 @@ kmipkit.IdentifierCheckOff`, in `Options` for the connection, or in
 
 <!-- go-error: pool -->
 ```text
-error: kmipkit: POOL_TIMEOUT: no connection of the pool was free after 200ms
+error: KMIPKit: no connection of the pool was free after 200ms
 hint: every connection was in use: make the pool larger, wait longer (`Options.PoolWait`), or give clients back sooner.
 ```
 
@@ -581,8 +589,12 @@ The issue tracker of the repository is where to report. Say:
   OpenSSL the library loaded (`openssl version` on the machine).
 - The server, its version, and the KMIP version of the connection
   (`client.Version()`).
-- The error with its kind, message and hint (`err.Error()` and
-  `failure.Hint`).
+- The error with its kind, message, hint and detail (`failure.Kind`,
+  `err.Error()`, `failure.Hint`, `failure.Detail()`).
+- The library's logs, with `KMIPKIT_LOG=debug`
+  ([diagnostics](diagnostics.md#the-librarys-logs)). Like a trace, they
+  never show key material, but they do show hosts, names and identifiers:
+  read them before posting them.
 - A trace of the exchange ([diagnostics](diagnostics.md#tracing-every-exchange)).
   A trace never shows key material, but it has identifiers, names and the
   server's messages: read it before posting it.

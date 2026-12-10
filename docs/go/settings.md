@@ -41,7 +41,7 @@ made, and one `Options` can make several.
 
 | `Options` | Default | What it decides |
 |---|---|---|
-| `Host` | none: it is required | The server: a name, an IPv4 address, or an IPv6 address without brackets (`::1`, `fe80::1%eth0`). Never with a port, which is a setting of its own: `kms.example.com:5696`, `[::1]`, or a host with `/`, `?`, `#`, `@`, `\`, `%` (but for the zone of an IPv6 address), a space or a control character, is refused before connecting (`StatusConfiguration`). Without it: `kmipkit: INVALID_ARGUMENT: host is required`. |
+| `Host` | none: it is required | The server: a name, an IPv4 address, or an IPv6 address without brackets (`::1`, `fe80::1%eth0`). Never with a port, which is a setting of its own: `kms.example.com:5696`, `[::1]`, or a host with `/`, `?`, `#`, `@`, `\`, `%` (but for the zone of an IPv6 address), a space or a control character, is refused before connecting (`StatusConfiguration`). Without it: `KMIPKit: host is required`. |
 | `Port` | 5696 | The server's port. |
 | `CAFile` | the authorities OpenSSL finds on the system | A PEM file with who may have signed the server's certificate. Then only those are trusted. |
 | `CAPEM` | | The same, in memory. |
@@ -271,9 +271,12 @@ A `Vendor`:
 | `Trace` | `nil`: nothing | A `func(kmipkit.Event)` told about every exchange, reconnection and retry ([diagnostics](diagnostics.md#tracing-every-exchange)). |
 | `KeepUnreadAnswer` | 0: nothing kept | How many bytes of an answer that cannot be read the error keeps, for `failure.UnreadAnswer()` ([below](#an-answer-that-cannot-be-read)). |
 
-The library writes nothing anywhere by itself: no log, no standard output,
-no file. The one exception is the message of a panic of the library (a
-defect), on standard error ([safety](safety.md)). It reads no environment variable to decide how to connect;
+Unless its logs are turned on
+([from the program or with `KMIPKIT_LOG`](diagnostics.md#the-librarys-logs)),
+the library writes nothing anywhere by itself: no standard output, no
+file. The one exception is the message of a panic of the library (a
+defect), on standard error ([safety](safety.md)). It reads no environment
+variable to decide how to connect;
 OpenSSL reads its own (`SSL_CERT_FILE`, `SSL_CERT_DIR`) to find the
 system's authorities. Finding the native library is the build's business
 ([install](install.md#how-the-native-library-is-found)).

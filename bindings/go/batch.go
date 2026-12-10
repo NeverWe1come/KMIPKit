@@ -208,7 +208,7 @@ func (b *Batch) fill(a *arena, batch *C.kmip_batch) (*sentBatch, error) {
 	sent := &sentBatch{entries: append([]batchEntry{}, b.entries...)}
 	for n, entry := range sent.entries {
 		if err := check(nil, entry.request, entry.response); err != nil {
-			return nil, argumentError("request %d of the batch: %v", n, err)
+			return nil, argumentError("request %d of the batch: %s", n, unprefixed(err))
 		}
 		request := entry.request.toC(a)
 		if a.err != nil {

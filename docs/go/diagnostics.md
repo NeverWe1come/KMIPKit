@@ -1,16 +1,19 @@
 # Diagnostics
 
 Part of the [Go guide](../go.md). How to find out why something does not
-work: the five tools of [diagnostics.md](../diagnostics.md), which are the
+work: the tools of [diagnostics.md](../diagnostics.md), which are the
 same in every language, as Go spells them. The program that uses them all
 is [`examples/diagnostics`](../../bindings/go/examples/diagnostics/main.go).
 
 | To find out | In Go |
 |---|---|
+| Whether the server refused, or there was no answer to act on | `errors.Is(err, kmipkit.ErrServer)`, `errors.Is(err, kmipkit.ErrLibrary)`: [errors](errors.md#the-servers-or-the-librarys) |
 | What sort of failure it is, and what to do | `failure.Kind`: [errors](errors.md#every-kind) |
 | What may fix it | `failure.Hint`: [below](#hints) |
+| What OpenSSL or the system said | `failure.Detail()`: [errors](errors.md#three-questions-three-fields) |
 | Whether a request is valid, and what would be sent, without a server | `client.ValidateRequest(request, nil)`, `client.PreviewRequest(request, nil)`: [below](#checking-and-previewing-a-request) |
 | What was sent and what came back | `Options.Trace`: [below](#tracing-every-exchange) |
+| What the library did: connections, pools, profiles, each request in short | `KMIPKIT_LOG=debug`, or `kmipkit.EnableLogging`: [below](#the-librarys-logs) |
 | The exact bytes the server sent | `response.RawTTLV`: [below](#the-raw-message) |
 | An answer that cannot be read | `Options.KeepUnreadAnswer`, then `failure.UnreadAnswer()`: [below](#an-answer-that-cannot-be-read) |
 
@@ -93,7 +96,7 @@ given. On a KMIP 2.1 connection, a *Get* by name (KMIP 3.0's `NameID`)
 gives:
 
 ```text
-kmipkit: INVALID_REQUEST: a Name Reference does not exist in KMIP 2.1
+KMIPKit: the request cannot be sent: a Name Reference does not exist in KMIP 2.1
 ```
 
 What it checks, and what it does not (what a particular server supports),
@@ -144,7 +147,7 @@ ResponseMessage
     ResultReason: ItemNotFound
     ResultMessage: no object there is no such object
 
-kmip: failed: the server answered Operation Failed (Item Not Found): no object there is no such object
+kmip: failed: KMIP server: Get refused — Item Not Found: "no object there is no such object"
 kmip: hint: no object has that identifier for this client: `Client.Locate` finds objects by name or other attributes.
 ```
 
@@ -171,10 +174,10 @@ and the response to a *Get* that worked, with the key replaced by its size:
 An event of a newer native library that this package does not know has a
 `Kind` of its own number; its `Text` still says what.
 
-- **No logging package.** The library writes nothing anywhere by itself
-  (except the message of a panic, a defect, on standard error); the trace
-  is how it tells. Send `event.Text` to `log/slog`, `log`, zap
-  or zerolog from the function: the package depends on none of them.
+- **No logging package.** A trace writes nothing anywhere by itself: send
+  `event.Text` to `log/slog`, `log`, zap or zerolog from the function. The
+  library's own lines, for all its clients, are
+  [its logs](#the-librarys-logs).
 - **Where it runs.** On the goroutine that called the client, inside the
   call. The clients of a `Pool` each call it, perhaps at the same time. The
   trace of an `AsyncPool` runs on the pool's thread, which every answer of
@@ -193,6 +196,73 @@ An event of a newer native library that this package does not know has a
 `examples/diagnostics` always traces, to standard error; the other
 examples trace when `KMIP_TRACE` is set to anything
 (`examples/internal/common`).
+
+## The library's logs
+
+The library can say what it does: connections opened and closed, pools,
+profiles, listeners, each request and response in short, each message
+without its secrets. The logs are off by default, and cost nothing then.
+
+**Without touching the program**, `KMIPKIT_LOG` turns them on, to the
+standard error, or to the file `KMIPKIT_LOG_FILE` names (appended to, and
+readable by its owner only):
+
+```bash
+KMIPKIT_LOG=debug ./my-program
+KMIPKIT_LOG=debug KMIPKIT_LOG_FILE=kmipkit.log ./my-program
+```
+
+**From the program**, `kmipkit.EnableLogging` gives each line to a
+`*slog.Logger`, or to `slog.Default()` if it is given `nil`:
+
+```go
+func logsOn() {
+	handler := slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug})
+	kmipkit.EnableLogging(slog.LevelDebug, slog.New(handler))
+}
+```
+
+```text
+time=2026-12-10T21:30:12.115Z level=INFO msg="conn=1 call=- connected to kms.example.com:5696 over TLS in TTLV, KMIP 2.1" target=kmipkit::client
+time=2026-12-10T21:30:12.117Z level=DEBUG msg="conn=1 call=3 request: Get in KMIP 2.1 (224 bytes of TTLV)" target=kmipkit::client
+```
+
+| `KMIPKIT_LOG` | `EnableLogging` | What it adds |
+|---|---|---|
+| `error` | `slog.LevelError` | Each call that failed: its message, where it comes from, its kind and its hint. |
+| `warn` | `slog.LevelWarn` | What the library tolerated or adjusted: a request sent again, a connection opened again, an answer it read past. |
+| `info` | `slog.LevelInfo` | Connections opened and closed, pools, profiles, listeners. |
+| `debug` | `slog.LevelDebug` | Each request and response in short, the settings in force, the technical detail of each failure. |
+| `trace` | `kmipkit.LevelTrace` (-8) | Each message as text without its secrets, and the steps of TLS and of the transport. |
+
+- **Two levels.** The one given to `EnableLogging` is what the library
+  writes; the handler of the logger has one of its own, which the line must
+  pass too. That of `slog.Default()` is `slog.LevelInfo` unless the program
+  sets another (`slog.SetLogLoggerLevel(slog.LevelDebug)`).
+- `kmipkit.DisableLogging()` turns the logs off: when it returns, no line
+  is being given to a logger. `kmipkit.LoggingLevel()` is the level in
+  force, and whether they are on.
+- What the program sets wins over the environment. A value of
+  `KMIPKIT_LOG` that is not a level leaves the logs off, and one line on
+  the standard error says so. The environment is read once, when the
+  native library is first used.
+- Each line has the part of the library that wrote it in the attribute
+  `target` (`kmipkit::client`, `kmipkit::transport`, `kmipkit::pool`,
+  `kmipkit::profiles`, `kmipkit::listener`, `kmipkit::ffi`), and starts
+  with `conn=N call=M`: the connection and the call it is about, so that
+  the lines of one request can be told from those of another in a pool.
+- A line never carries a secret: keys, passwords, plaintext and ciphertext
+  are left out, as in a trace. It does carry host names, names and
+  identifiers of objects: the logs are for developing and diagnosing, and
+  a program in production leaves them off or at `error`.
+- The handler is called inside the call the line is about, from any
+  goroutine or thread, so it must not use the package. A panic in it is
+  recovered and dropped.
+
+A trace is the program's, for one client, as events it can read field by
+field; the logs are the library's, for every client, as lines for a
+person. The same in every language:
+[the library's logs](../diagnostics.md#the-librarys-logs).
 
 ## The raw message
 
@@ -219,8 +289,8 @@ To read such a message, `kmipkit.Decode(kmipkit.EncodingTTLV, raw)` turns
 it into an `*Item`, and printing that gives the same text as the trace,
 secrets hidden. For a response the library refuses to read, the trace has
 already shown it: a message is traced before it is interpreted, as long as
-it is KMIP in its encoding. JSON or XML that is not KMIP (`the response
-is not valid KMIP JSON: ...`) gives no response event: the error says
+it is KMIP in its encoding. JSON or XML that is not KMIP (`the server's
+answer is not KMIP in JSON: ...`) gives no response event: the error says
 where and what was found, and over TTLV the same request may be read
 ([diagnostics](../diagnostics.md#the-raw-message)). `client.SendRaw` (and `AsyncPool.SendRaw`,
 `AsyncPool.GoRaw`) returns the payload unread, every attribute in it

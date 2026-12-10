@@ -44,6 +44,12 @@ kmip_status kmipkit_go_client_over(uintptr_t handle, uint32_t version, kmip_clie
 void kmipkit_go_handler(kmip_handler *handler, uintptr_t handle, int on_put, int on_notify,
                         int on_query);
 
+/* kmip_log_set with the function that gives each line to Go's goLog; with
+ * KMIP_LOG_OFF, no function. */
+void kmipkit_go_log_set(uint32_t level);
+
+void kmipkit_go_log(void *context, uint32_t level, const char *target, const char *text);
+
 void kmipkit_go_trace(void *user, const kmip_event *event);
 
 void kmipkit_go_exchange(void *user, const uint8_t *request, size_t len, kmip_reply *reply);

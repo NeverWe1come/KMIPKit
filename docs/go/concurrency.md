@@ -42,7 +42,7 @@ once wants a pool.
 
 `Close` takes the same turn: it waits for the request in progress, then
 closes. A client closed while others wait makes them fail with
-`kmipkit: INVALID_ARGUMENT: the client is closed`.
+`KMIPKit: the client is closed`.
 
 ## What a context does
 

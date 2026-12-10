@@ -6,6 +6,12 @@ import (
 	"sync"
 )
 
+// What a message starts with, by where the error comes from.
+const (
+	libraryPrefix = "KMIPKit: "
+	serverPrefix  = "KMIP server: "
+)
+
 // cIdentifier is a name of the C ABI in a text of the library: a function
 // or structure (kmip_locate, kmip_options), a field of one
 // (kmip_options.encoding), a constant (KMIP_ENCODING_JSON), or, at the
@@ -216,6 +222,10 @@ var leadingField = regexp.MustCompile(`^([a-z][a-z0-9]*(?:_[a-z0-9]+)*): `)
 // (ObjectType), then the rest as inGo writes it.
 func argumentInGo(text string) string {
 	var out strings.Builder
+	if rest, ok := strings.CutPrefix(text, libraryPrefix); ok {
+		out.WriteString(libraryPrefix)
+		text = rest
+	}
 	for {
 		found := leadingField.FindStringSubmatch(text)
 		if found == nil || strings.HasPrefix(found[1], "kmip_") {

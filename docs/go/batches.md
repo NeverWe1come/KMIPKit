@@ -111,7 +111,7 @@ Against the test server of the repository, with the variables of
 ```text
 one message created fake-1 and returned its 32 bytes
 destroy: done
-get after destroy: refused (the server answered Operation Failed (Item Not Found): no object fake-1)
+get after destroy: refused (KMIP server: Get refused — Item Not Found: "no object fake-1")
 ```
 
 - **`kmipkit.NewBatch()`** makes an empty batch: Go values only, read when

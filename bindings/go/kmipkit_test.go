@@ -298,7 +298,7 @@ func TestKeyLifecycle(t *testing.T) {
 	_, err = client.Get(ctx, &kmipkit.GetRequest{UniqueIdentifier: kmipkit.ID{Kind: 77}})
 	var failure *kmipkit.Error
 	expect(t, errors.As(err, &failure) && failure.Kind == kmipkit.StatusInvalidArgument &&
-		strings.HasPrefix(failure.Message, "UniqueIdentifier: ") && failure.NothingWasSent, "wrong request: "+fmt.Sprint(err))
+		strings.HasPrefix(failure.Message, "KMIPKit: UniqueIdentifier: ") && failure.NothingWasSent, "wrong request: "+fmt.Sprint(err))
 
 	// What the server refuses comes back with its reason.
 	missing := &kmipkit.GetRequest{UniqueIdentifier: kmipkit.TextID("no-such-object")}

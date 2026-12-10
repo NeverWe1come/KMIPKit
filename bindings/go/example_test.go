@@ -238,7 +238,7 @@ func ExampleBatch() {
 func ExampleError() {
 	var err error = &kmipkit.Error{
 		Kind:         kmipkit.StatusServer,
-		Message:      "the server answered Operation Failed (Item Not Found): no object key-1",
+		Message:      `KMIP server: Get refused — Item Not Found: "no object key-1"`,
 		ResultReason: kmipkit.ResultReasonItemNotFound,
 	}
 	err = fmt.Errorf("reading the key: %w", err)
@@ -250,7 +250,7 @@ func ExampleError() {
 	fmt.Println(err)
 	// Output:
 	// SERVER Item Not Found
-	// reading the key: kmipkit: SERVER: the server answered Operation Failed (Item Not Found): no object key-1
+	// reading the key: KMIP server: Get refused — Item Not Found: "no object key-1"
 }
 
 // A Secret prints as <redacted> with every verb, and encodes so in JSON.

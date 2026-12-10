@@ -1,13 +1,17 @@
 // Find out why something does not work: see the messages, check a request
-// before sending it, and read what an error suggests.
+// before sending it, read where an error comes from and what it suggests,
+// and turn the library's logs on.
 //
 //	go run ./examples/diagnostics
+//	KMIPKIT_LOG=debug go run ./examples/diagnostics     # the logs, without changing it
+//	KMIP_LOG_TO_SLOG=1 go run ./examples/diagnostics    # the logs, to log/slog
 package main
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 
 	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
@@ -63,8 +67,9 @@ func example(ctx context.Context, client *kmipkit.Client) error {
 		fmt.Printf("--- not valid in KMIP %s ---\n%v\n\n", client.Version(), err)
 	}
 
-	// 3. An error says what happened; its hint, when there is one, what to
-	//    try. The trace has printed both already.
+	// 3. An error says where it comes from and what happened; its hint,
+	//    when there is one, what to try; its detail, what is technical. The
+	//    trace has printed the message and the hint already.
 	_, err = client.Get(ctx, kmipkit.NewGetRequest(kmipkit.TextID("there is no such object")))
 	// Errors are data, too: a program can tell them apart.
 	var refusal *kmipkit.Error
@@ -73,12 +78,18 @@ func example(ctx context.Context, client *kmipkit.Client) error {
 		if refusal.Hint != "" {
 			fmt.Printf("hint: %s\n", refusal.Hint)
 		}
-		fmt.Printf("kind: %s\n", refusal.Kind.String())
-		// errors.Is compares the kind.
-		if errors.Is(err, kmipkit.StatusServer) {
-			fmt.Printf("result reason: %s\n", refusal.ResultReason)
+		if refusal.Detail() != "" {
+			fmt.Printf("detail: %s\n", refusal.Detail())
 		}
-		fmt.Printf("connection failure: %t\n", refusal.ConnectionFailure)
+		fmt.Printf("kind: %s\n", refusal.Kind.String())
+		// The first question: did the server answer, or was there nothing
+		// to act on? errors.Is compares the kind too (kmipkit.StatusServer).
+		switch {
+		case errors.Is(err, kmipkit.ErrServer):
+			fmt.Printf("the server refused; result reason: %s\n", refusal.ResultReason)
+		case errors.Is(err, kmipkit.ErrLibrary):
+			fmt.Println("the library's error")
+		}
 	}
 
 	// 4. A response keeps the message it was read from, exactly as it
@@ -94,6 +105,12 @@ func example(ctx context.Context, client *kmipkit.Client) error {
 }
 
 func main() {
+	// 5. The library's logs: off unless asked for. KMIPKIT_LOG turns them on
+	//    without changing the program; here the program does, and gives them
+	//    to log/slog. What a program sets wins over the environment.
+	if os.Getenv("KMIP_LOG_TO_SLOG") != "" {
+		kmipkit.EnableLogging(slog.LevelInfo, slog.New(slog.NewTextHandler(os.Stderr, nil)))
+	}
 	options := common.Options()
 	options.Trace = trace
 	client, err := kmipkit.Connect(options)

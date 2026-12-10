@@ -5,6 +5,40 @@ server is a `*kmipkit.Error`, returned as an `error`; the package never
 panics on a failure of the server or the network. The exceptions are said
 [below](#errors-that-are-not-kmipkiterror).
 
+## The server's or the library's
+
+An error comes from one of two places, and the first question is which:
+
+```go
+func fetch(ctx context.Context, client *kmipkit.Client, key kmipkit.ID) error {
+	_, err := client.Get(ctx, kmipkit.NewGetRequest(key))
+	switch {
+	case errors.Is(err, kmipkit.ErrServer):
+		// The server answered, and refused: its ResultReason says why.
+	case errors.Is(err, kmipkit.ErrLibrary):
+		// No KMIP answer to act on: the Kind says what failed.
+	}
+	return err // nil if the server said yes
+}
+```
+
+- **`kmipkit.ErrServer`**: the server answered in KMIP, and its answer is
+  not a success. It refused or failed (`StatusServer`), it is doing it
+  later (`StatusPending`), or it skipped it in a batch
+  (`StatusNotPerformed`). The message starts with `KMIP server: ` and names
+  the operation, the reason and the server's own words.
+- **`kmipkit.ErrLibrary`**: there is no KMIP answer to act on. Every other
+  kind: a setting, the network, TLS, a timeout, an answer that is not valid
+  KMIP, the pool, the library's own refusal of a request, a mistake of the
+  program. The message starts with `KMIPKit: `.
+
+`failure.Origin()` says the same as a value, `OriginServer` or
+`OriginLibrary`, and `Status.Origin()` for a kind alone. Which kind comes
+from where is the same in every language
+([where an error comes from](../diagnostics.md#where-an-error-comes-from)).
+An error of the context is neither
+([below](#errors-that-are-not-kmipkiterror)).
+
 ## Three questions, three fields
 
 ```go
@@ -41,7 +75,7 @@ kind first; look at the rest only for what the kind does not say.
 | Field of `Error` | Gives |
 |---|---|
 | `Kind` | The `Status`. |
-| `Message` | What happened, as text for a person. The library writes it for every language; the binding puts the Go names in it (`Client.Locate`, `Options.Timeout`, a field of a request such as `ObjectType`, `Encoding*` for any `Encoding`). What the server wrote is never changed. |
+| `Message` | What happened, as text for a person. It starts with `KMIP server: ` or `KMIPKit: `, where it comes from. The library writes it for every language; the binding puts the Go names in it (`Client.Locate`, `Options.Timeout`, a field of a request such as `ObjectType`, `Encoding*` for any `Encoding`). What the server wrote is never changed. |
 | `Hint` | What may fix it, or `""`, with the Go names too. |
 | `ResultStatus` | What the server said, for `StatusServer`: its *Result Status*; 0 otherwise. |
 | `ResultReason` | Its *Result Reason* (`kmipkit.ResultReasonItemNotFound`...), which prints as its name; 0 otherwise. |
@@ -51,21 +85,22 @@ kind first; look at the rest only for what the kind does not say.
 | `ConnectionFailure` | Whether the connection is what failed. |
 | `NotInVersion` | Whether the request uses what the connection's KMIP version lacks. |
 
-and one method, for what may be secret:
+and what is asked with a method:
 
 | Method of `*Error` | Gives |
 |---|---|
+| `Origin()` | `OriginServer` or `OriginLibrary` ([above](#the-servers-or-the-librarys)). |
+| `Detail()` | The technical detail, apart from the message: what OpenSSL or the operating system said, where in the server's answer the problem is; `""` if there is nothing to add. Never a secret. |
 | `UnreadAnswer()` | The start of an answer that could not be read, when `KeepUnreadAnswer` asked for it; `nil` otherwise ([below](#an-answer-that-cannot-be-read)). |
 
-`err.Error()` is `kmipkit: ` followed by the kind and the message, as Go's
-own packages write errors (`open x: no such file`): a log line that has
-only the error says where it came from and what kind it is. The message
-alone, as Rust's `Display`, Java's `getMessage()` and Python's `message`
-give it, is `failure.Message`:
+`err.Error()` is the message, the same text Rust's `Display`, Java's
+`getMessage()` and Python's `message` give: it starts with where the error
+comes from, so a log line that has only the error says it. The kind is not
+in it: a program that logs it writes `failure.Kind` too.
 
 <!-- go-error: not-found-object -->
 ```text
-error: kmipkit: SERVER: the server answered Operation Failed (Item Not Found): no object nothing
+error: KMIP server: Get refused — Item Not Found: "no object nothing"
 hint: no object has that identifier for this client: `Client.Locate` finds objects by name or other attributes.
 ```
 
@@ -124,20 +159,20 @@ func findKey(ctx context.Context, client *kmipkit.Client, key kmipkit.ID) (kmipk
 }
 ```
 
-The message is the server's own text and differs between servers: decide
-by the reason. An operation the server does not have reads:
+`ResultMessage` is the server's own text and differs between servers:
+decide by the reason. An operation the server does not have reads:
 
 <!-- go-error: not-supported -->
 ```text
-error: kmipkit: SERVER: the server answered Operation Failed (Operation Not Supported): Check is not supported
+error: KMIP server: Check refused — Operation Not Supported: "Check is not supported"
 hint: the server does not offer what the request asks. `Client.Query` with `QueryFunctionQueryOperations` lists the operations it has; if Query is what it refused, its documentation is where to look.
 ```
 
 ## An answer that cannot be read
 
 An answer that arrived whole and is not valid TTLV, or is JSON or XML that
-is not KMIP, fails with `StatusInvalidResponse`, and the message says where
-in the answer and what was found. To see the answer itself, ask the
+is not KMIP, fails with `StatusInvalidResponse`: the message says what was found, and `Detail()`
+where in the answer. To see the answer itself, ask the
 connection (`Options.KeepUnreadAnswer`), one call (`CallOptions`) or a
 batch to keep its start ([settings](settings.md#an-answer-that-cannot-be-read)):
 
@@ -211,17 +246,17 @@ Some of the mistakes of the program, as they read:
 
 <!-- go-error: no-host -->
 ```text
-error: kmipkit: INVALID_ARGUMENT: host is required
+error: KMIPKit: host is required
 ```
 
 <!-- go-error: zero-byte -->
 ```text
-error: kmipkit: INVALID_ARGUMENT: a text holds a zero byte, which C cannot carry
+error: KMIPKit: a text holds a zero byte, which C cannot carry
 ```
 
 <!-- go-error: closed-client -->
 ```text
-error: kmipkit: INVALID_ARGUMENT: the client is closed
+error: KMIPKit: the client is closed
 ```
 
 and a request the connection's version does not have, refused before it is
@@ -229,7 +264,7 @@ sent (`NotInVersion` is true):
 
 <!-- go-error: not-in-version -->
 ```text
-error: kmipkit: INVALID_REQUEST: Operation Deactivate does not exist in KMIP 2.1
+error: KMIPKit: the request cannot be sent: Operation Deactivate does not exist in KMIP 2.1
 hint: the connection speaks the KMIP version `Client.Version` says, agreed with the server when connecting; what the request uses belongs to another.
 ```
 
@@ -283,8 +318,8 @@ names its profile, built in or loaded
 
 ## In a log
 
-`Error()`, `Message` and `Hint` carry no key, data or password: the library
-writes them without ([secrets](safety.md#secrets)). Nor does any verb of
+`Error()`, `Message`, `Hint` and `Detail()` carry no key, data or password:
+the library writes them without ([secrets](safety.md#secrets)). Nor does any verb of
 `fmt` on an `*Error`: what `KeepUnreadAnswer` kept is given by
 `UnreadAnswer()` alone, and that is not for a log. They do carry the
 server's *Result Message*, identifiers of objects, host names and paths of
@@ -293,5 +328,7 @@ certificate files.
 A `Status` is an `error` (so that `errors.Is` can take it), and `fmt`
 prints an `error` with its `Error` method rather than `String`: the two
 return the same name, so `fmt.Println(failure.Kind)` prints `SERVER`, as
-`failure.Kind.String()` does; `%d` gives the number. The `kmipkit: `
-prefix is that of an `*Error`, whose `Error()` also has the message.
+`failure.Kind.String()` does; `%d` gives the number.
+
+What the library does, each failure included, is in its own logs when they
+are turned on ([the library's logs](diagnostics.md#the-librarys-logs)).

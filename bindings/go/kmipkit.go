@@ -66,6 +66,14 @@
 // [Listener.Close], from any goroutine, interrupts it: it then fails with
 // [StatusListenerClosed], the end of accepting.
 //
+// # Errors and logs
+//
+// Every failure is an [*Error]: one of the server ([ErrServer] with
+// errors.Is), which answered and refused, or one of the library
+// ([ErrLibrary]), with no answer to act on. The library's own logs are off
+// until [EnableLogging] gives them to log/slog, or KMIPKIT_LOG=debug writes
+// them to the standard error.
+//
 // # Goroutines and contexts
 //
 // A [Client] is one connection; goroutines may share it and take turns. A
@@ -109,6 +117,7 @@ import "C"
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"unsafe"
@@ -190,11 +199,61 @@ func (s Status) String() string {
 // and a Status printed is its name either way.
 func (s Status) Error() string { return s.String() }
 
-// Error is the failure of a call: its kind and what is known of it.
+// Origin is where an error comes from: the answer to "did the server
+// answer, or is there nothing to act on?".
+type Origin uint32
+
+const (
+	// OriginLibrary: there is no KMIP answer to act on. The library's own
+	// refusal of a request, a setting, the network, TLS, a timeout, an
+	// answer that is not valid KMIP, the pool, a mistake of the caller.
+	OriginLibrary Origin = C.KMIP_ORIGIN_LIBRARY
+	// OriginServer: the server answered in KMIP, and its answer is not a
+	// success (StatusServer, StatusPending, StatusNotPerformed).
+	OriginServer Origin = C.KMIP_ORIGIN_SERVER
+)
+
+// String is "library" or "server".
+func (o Origin) String() string {
+	switch o {
+	case OriginLibrary:
+		return "library"
+	case OriginServer:
+		return "server"
+	default:
+		return fmt.Sprintf("origin %d", uint32(o))
+	}
+}
+
+// Origin is where an error of this kind comes from; 0 for StatusOK, which
+// is not an error.
+func (s Status) Origin() Origin { return Origin(C.kmip_status_origin(C.kmip_status(s))) }
+
+// The two sorts of [Error], for errors.Is:
+//
+//	_, err := client.Get(ctx, kmipkit.NewGetRequest(id))
+//	switch {
+//	case errors.Is(err, kmipkit.ErrServer):
+//		// The server answered, and refused: its ResultReason says why.
+//	case errors.Is(err, kmipkit.ErrLibrary):
+//		// No KMIP answer to act on: the Kind says what failed.
+//	}
+var (
+	// ErrLibrary is the target of errors.Is for an Error whose Origin is
+	// OriginLibrary.
+	ErrLibrary = errors.New("kmipkit: an error of the library")
+	// ErrServer is the target of errors.Is for an Error whose Origin is
+	// OriginServer.
+	ErrServer = errors.New("kmipkit: an error of the server")
+)
+
+// Error is the failure of a call: its kind and what is known of it. It
+// comes from the server or from the library: [Error.Origin].
 type Error struct {
 	// Kind is the kind of failure.
 	Kind Status
-	// Message says what happened, in English.
+	// Message says what happened, in English. It starts with where it
+	// comes from: "KMIP server: " or "KMIPKit: ".
 	Message string
 	// Hint says what may fix it; empty if the library has nothing to add.
 	Hint string
@@ -220,7 +279,25 @@ type Error struct {
 	// unread is what UnreadAnswer gives: unexported, so that no verb of
 	// fmt and no encoding/json shows it.
 	unread *UnreadAnswer
+	// detail is what Detail gives.
+	detail string
 }
+
+// Origin is where the error comes from: OriginServer if the server answered
+// in KMIP and its answer is not a success, OriginLibrary if there is no KMIP
+// answer to act on. errors.Is with [ErrServer] or [ErrLibrary] asks the
+// same of an error in a chain.
+func (e *Error) Origin() Origin {
+	if e.Kind.Origin() == OriginServer {
+		return OriginServer
+	}
+	return OriginLibrary
+}
+
+// Detail is the technical detail of the error, apart from its message: what
+// OpenSSL or the operating system said, where in the server's answer the
+// problem is. It is empty if there is nothing to add, and never a secret.
+func (e *Error) Detail() string { return e.detail }
 
 // UnreadAnswer is the start of the answer that could not be read, kept
 // only when Options.KeepUnreadAnswer (or that of CallOptions, a Batch or
@@ -308,29 +385,50 @@ func getUnreadAnswer(failure *C.kmip_error) *UnreadAnswer {
 	}
 }
 
-// Error is the kind and the message.
+// Error is the message, which starts with where the error comes from; of an
+// Error without one, the name of its kind.
 func (e *Error) Error() string {
-	var text strings.Builder
-	text.WriteString("kmipkit: ")
-	text.WriteString(e.Kind.String())
 	if e.Message != "" {
-		text.WriteString(": ")
-		text.WriteString(e.Message)
+		return e.Message
 	}
-	return text.String()
+	return messageOf(e.Origin(), e.Kind.String())
 }
 
-// Is reports whether target is the Status of the error.
+// Is reports whether target is the Status of the error, or the one of
+// [ErrServer] and [ErrLibrary] that says where it comes from.
 func (e *Error) Is(target error) bool {
+	switch target {
+	case ErrServer:
+		return e.Origin() == OriginServer
+	case ErrLibrary:
+		return e.Origin() == OriginLibrary
+	}
 	status, ok := target.(Status)
 	return ok && status == e.Kind
 }
+
+// messageOf is a message made here, as the library writes its own.
+func messageOf(origin Origin, text string) string {
+	if origin == OriginServer {
+		return serverPrefix + text
+	}
+	return libraryPrefix + text
+}
+
+// nameOnly is the error of a status of which nothing else is known.
+func nameOnly(status C.kmip_status) *Error {
+	kind := Status(status)
+	return &Error{Kind: kind, Message: messageOf(kind.Origin(), kind.String())}
+}
+
+// unprefixed is what an error says, to be part of another message.
+func unprefixed(err error) string { return strings.TrimPrefix(err.Error(), libraryPrefix) }
 
 // newError reads and frees an error of the library. error may be nil: then
 // only the status is known.
 func newError(status C.kmip_status, failure *C.kmip_error) *Error {
 	if failure == nil {
-		return &Error{Kind: Status(status), Message: Status(status).String()}
+		return nameOnly(status)
 	}
 	defer C.kmip_error_free(failure)
 	return readError(status, failure)
@@ -340,15 +438,18 @@ func newError(status C.kmip_status, failure *C.kmip_error) *Error {
 // function receives).
 func readError(status C.kmip_status, failure *C.kmip_error) *Error {
 	if failure == nil {
-		return &Error{Kind: Status(status), Message: Status(status).String()}
+		return nameOnly(status)
 	}
 	correlation := C.kmip_error_correlation_value(failure)
 	kind := Status(C.kmip_error_status(failure))
 	message := goText(C.kmip_error_message(failure))
-	if kind == StatusInvalidArgument {
+	switch {
+	case kind == StatusInvalidArgument:
 		// It may begin with the field it is about, by its name in C.
 		message = argumentInGo(message)
-	} else {
+	case kind.Origin() == OriginServer:
+		// As it is: the names in it, if any, are the server's words.
+	default:
 		message = inGo(message)
 	}
 	return &Error{
@@ -363,6 +464,7 @@ func readError(status C.kmip_status, failure *C.kmip_error) *Error {
 		ConnectionFailure: bool(C.kmip_error_is_connection_failure(failure)),
 		NotInVersion:      bool(C.kmip_error_is_not_in_version(failure)),
 		unread:            getUnreadAnswer(failure),
+		detail:            goText(C.kmip_error_detail(failure)),
 	}
 }
 
@@ -371,7 +473,7 @@ func readError(status C.kmip_status, failure *C.kmip_error) *Error {
 func argumentError(format string, values ...any) *Error {
 	return &Error{
 		Kind:           StatusInvalidArgument,
-		Message:        fmt.Sprintf(format, values...),
+		Message:        libraryPrefix + fmt.Sprintf(format, values...),
 		NothingWasSent: true,
 	}
 }

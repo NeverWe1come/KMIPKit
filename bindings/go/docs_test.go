@@ -608,8 +608,32 @@ func errorCases(s *testServer) map[string]func() error {
 	}
 }
 
+// varies is where what depends on the system or on the run begins in a
+// message: OpenSSL's or the system's reason, an identifier, a path.
+var varies = regexp.MustCompile(" \\(|`|the file ")
+
+// prefixOf is what the message of an error starts with, before that.
+func prefixOf(failure *kmipkit.Error) string {
+	if at := varies.FindStringIndex(failure.Message); at != nil {
+		return failure.Message[:at[1]]
+	}
+	return failure.Message
+}
+
+// rewriteLine puts text in the place of a line (from 1) of a page.
+func rewriteLine(t *testing.T, page string, line int, text string) {
+	t.Helper()
+	name := filepath.Join("..", "..", filepath.FromSlash(page))
+	lines := strings.Split(readPage(t, page), "\n")
+	lines[line-1] = text
+	if err := os.WriteFile(name, []byte(strings.Join(lines, "\n")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // TestDocumentationErrors reproduces each failure a page shows and checks
-// that the library still says what the page shows.
+// that the library still says what the page shows. With KMIPKIT_WRITE_DOCS
+// set, it writes the messages instead.
 func TestDocumentationErrors(t *testing.T) {
 	cases := errorCases(needServer(t))
 	shown := map[string]bool{}
@@ -649,11 +673,15 @@ func TestDocumentationErrors(t *testing.T) {
 			if hint != want {
 				t.Errorf("%s: the hint is now\n  %s", block.where(), want)
 			}
+			if same := exact == "" && failure != nil && strings.HasPrefix(lines[0], "error: "+prefixOf(failure)); os.Getenv("KMIPKIT_WRITE_DOCS") != "" && !same {
+				rewriteLine(t, page, block.line+1, "error: "+err.Error())
+				continue
+			}
 			if exact != "" && lines[0] != "error: "+err.Error() {
 				t.Errorf("%s: the message is now\n  error: %v", block.where(), err)
 			}
-			if exact == "" && failure != nil && !strings.HasPrefix(lines[0], "error: kmipkit: "+failure.Kind.String()+": ") {
-				t.Errorf("%s: the kind is now %v", block.where(), failure.Kind)
+			if exact == "" && failure != nil && !strings.HasPrefix(lines[0], "error: "+prefixOf(failure)) {
+				t.Errorf("%s: the message is now like\n  error: %v", block.where(), err)
 			}
 		}
 	}
