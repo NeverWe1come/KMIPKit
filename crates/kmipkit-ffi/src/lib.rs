@@ -33,6 +33,7 @@ pub mod detect;
 #[rustfmt::skip]
 pub mod generated;
 pub mod item;
+pub mod logs;
 pub mod memory;
 pub mod operations;
 pub mod serve;

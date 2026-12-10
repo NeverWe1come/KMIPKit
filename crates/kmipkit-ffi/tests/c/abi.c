@@ -125,6 +125,21 @@ static void test_names_and_statuses(void)
     CHECK(strcmp(kmip_status_name(KMIP_STATUS_TIMEOUT), "TIMEOUT") == 0);
     CHECK(strcmp(kmip_status_name(KMIP_STATUS_INVALID_ARGUMENT), "INVALID_ARGUMENT") == 0);
     CHECK(kmip_status_name(999) == NULL);
+
+    /* Where an error comes from: the server's KMIP answer for three
+     * statuses, the library for every other. */
+    for (kmip_status status = 1; status <= 13; status++) {
+        int server = status == KMIP_STATUS_SERVER || status == KMIP_STATUS_PENDING ||
+                     status == KMIP_STATUS_NOT_PERFORMED;
+        CHECK(kmip_status_origin(status) ==
+              (server ? KMIP_ORIGIN_SERVER : KMIP_ORIGIN_LIBRARY));
+    }
+    CHECK(kmip_status_origin(KMIP_STATUS_INVALID_ARGUMENT) == KMIP_ORIGIN_LIBRARY);
+    CHECK(kmip_status_origin(KMIP_STATUS_INTERNAL) == KMIP_ORIGIN_LIBRARY);
+    CHECK(kmip_status_origin(KMIP_STATUS_OK) == 0);
+    CHECK(kmip_status_origin(999) == 0);
+    CHECK(kmip_error_origin(NULL) == 0);
+    CHECK(kmip_error_detail(NULL) == NULL);
     CHECK(strcmp(kmip_tag_name(KMIP_TAG_UNIQUE_IDENTIFIER), "Unique Identifier") == 0);
     CHECK(kmip_tag_name(0x123456) == NULL);
     CHECK(strcmp(kmip_value_name(KMIP_TAG_OBJECT_TYPE, KMIP_OBJECT_TYPE_SYMMETRIC_KEY),
@@ -952,6 +967,13 @@ static void test_connection_errors(void)
     CHECK(kmip_connect(&closed, &client, &error) == KMIP_STATUS_CONNECTION);
     CHECK(kmip_error_is_connection_failure(error));
     CHECK(kmip_error_nothing_was_sent(error));
+    /* There was no KMIP answer: the library's error, which says where it
+     * could not connect, with what the system said apart. */
+    CHECK(kmip_error_origin(error) == KMIP_ORIGIN_LIBRARY);
+    CHECK(strcmp(kmip_error_message(error),
+                 "KMIPKit: could not connect to localhost:1 (connection refused)") == 0);
+    CHECK(kmip_error_detail(error) != NULL &&
+          strncmp(kmip_error_detail(error), "localhost:1: ", 13) == 0);
     kmip_error_free(error);
     error = NULL;
     CHECK(client == NULL);

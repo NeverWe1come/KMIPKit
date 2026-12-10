@@ -32,10 +32,18 @@ number KMIP_JSON_DATE_TIMES_HEXADECIMAL 2
 number KMIP_JSON_DATE_TIMES_TEXT 1
 number KMIP_JSON_NUMBERS_HEXADECIMAL 2
 number KMIP_JSON_NUMBERS_NUMBER 1
+number KMIP_LOG_DEBUG 4
+number KMIP_LOG_ERROR 1
+number KMIP_LOG_INFO 3
+number KMIP_LOG_OFF 0
+number KMIP_LOG_TRACE 5
+number KMIP_LOG_WARN 2
 number KMIP_MASK_NAMES_BY_NAME 1
 number KMIP_MASK_NAMES_NUMBER 2
 number KMIP_NEGOTIATION_ONLY_REFUSALS 2
 number KMIP_NEGOTIATION_UNREADABLE_IS_REFUSAL 1
+number KMIP_ORIGIN_LIBRARY 1
+number KMIP_ORIGIN_SERVER 2
 number KMIP_SERVE_END_CLOSED 1
 number KMIP_SERVE_END_ROLES_RESTORED 2
 number KMIP_STATUS_CONFIGURATION 1
@@ -592,12 +600,14 @@ struct-sized kmip_encrypt_response
 opaque kmip_error
 function kmip_error_clone(const kmip_error *) -> kmip_error *
 function kmip_error_correlation_value(const kmip_error *) -> kmip_bytes
+function kmip_error_detail(const kmip_error *) -> const char *
 function kmip_error_free(kmip_error *) -> void
 function kmip_error_hint(const kmip_error *) -> const char *
 function kmip_error_is_connection_failure(const kmip_error *) -> bool
 function kmip_error_is_not_in_version(const kmip_error *) -> bool
 function kmip_error_message(const kmip_error *) -> const char *
 function kmip_error_nothing_was_sent(const kmip_error *) -> bool
+function kmip_error_origin(const kmip_error *) -> uint32_t
 function kmip_error_result_message(const kmip_error *) -> const char *
 function kmip_error_result_reason(const kmip_error *) -> uint32_t
 function kmip_error_result_status(const kmip_error *) -> uint32_t
@@ -884,6 +894,8 @@ struct-sized kmip_locate_response
     kmip_bytes raw_xml
     kmip_item_list extensions
     kmip_item_list unread_attributes
+function-type kmip_log_function(void *, uint32_t, const char *, const char *) -> void
+function kmip_log_level() -> uint32_t
 struct-sized kmip_log_request
     size_t size
     const char * log_message
@@ -895,6 +907,7 @@ struct-sized kmip_log_response
     kmip_bytes raw_xml
     kmip_item_list extensions
     kmip_item_list unread_attributes
+function kmip_log_set(uint32_t, kmip_log_function, void *) -> kmip_status
 struct-sized kmip_login_request
     size_t size
     const kmip_item * lease_time
@@ -1488,6 +1501,7 @@ struct-sized kmip_signature_verify_response
     kmip_item_list unread_attributes
 alias kmip_status = uint32_t
 function kmip_status_name(kmip_status) -> const char *
+function kmip_status_origin(kmip_status) -> uint32_t
 function kmip_string_free(char *) -> void
 function kmip_tag_in_version(uint32_t, uint32_t) -> bool
 function kmip_tag_name(uint32_t) -> const char *

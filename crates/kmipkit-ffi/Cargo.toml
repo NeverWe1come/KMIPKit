@@ -31,6 +31,9 @@ kmipkit = { path = "../kmipkit", features = ["profile-files"] }
 openssl = { version = "0.10", optional = true }
 tokio = { version = "1", default-features = false, features = ["rt", "sync"], optional = true }
 zeroize = "1"
+# The library's logs reach C through the logger this crate installs
+# (src/logs.rs).
+log = "0.4"
 
 # The workspace forbids `unsafe`; a C ABI is made of it. This crate is the
 # only one that allows it (docs/decisions/0019-the-c-abi.md).

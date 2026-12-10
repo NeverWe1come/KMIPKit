@@ -186,4 +186,6 @@ response, and what `kmip_item_encode` writes, have everything in them. So
 do `kmip_error_unread_answer` and `kmip_error_unread_answer_text`, when the
 program asked for an answer that cannot be read to be kept
 (`keep_unread_answer`, off by default): they are erased when the error is
-freed, and never in `kmip_error_message`, the hint or a trace.
+freed, and never in `kmip_error_message`, the hint, the detail, a trace or
+the library's logs, which show messages as a trace does
+([diagnostics](diagnostics.md#the-librarys-logs)).

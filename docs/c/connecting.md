@@ -33,8 +33,10 @@ version both speak. `client` receives the connection, to close with
 `kmip_client_free`. The whole program is
 [`connect.c`](../../crates/kmipkit-ffi/examples/connect.c).
 
-Only `host` is required. The library reads no environment variable and no
-configuration file: what is not in the options is the default.
+Only `host` is required. The library reads no configuration
+file, and no environment variable but the two of
+[its logs](diagnostics.md#the-librarys-logs): what is not in the options
+is the default.
 
 ## The server's certificate
 

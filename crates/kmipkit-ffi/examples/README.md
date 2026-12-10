@@ -22,7 +22,7 @@ they print.
 | [`async_pool.c`](async_pool.c) | The asynchronous pool: requests that do not block, answered through a function. |
 | [`batch.c`](batch.c) | Several requests in one message: create a key and read it back in one round trip; each request has its own outcome. |
 | [`profiles.c`](profiles.c) | Two servers that need different things, with the same code: one as KMIP says, one with its server profile (Cosmian KMS 5.30.0); one request with a setting of its own. |
-| [`diagnostics.c`](diagnostics.c) | Trace the messages, preview and validate a request before sending it, read the hint of an error. |
+| [`diagnostics.c`](diagnostics.c) | Trace the messages, preview and validate a request before sending it, tell the server's errors from the library's, read the hint and the detail of an error, turn the library's logs on (`KMIPKIT_LOG=debug`, or `kmip_log_set` with `KMIP_LOG_TO_FUNCTION` set). |
 | [`listener.c`](listener.c) | The other direction: listen for a server, and answer the *Put* and *Notify* it sends. Uses nothing of the others. |
 
 ## Building them

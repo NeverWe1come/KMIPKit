@@ -15,6 +15,12 @@ ld's on Linux, reproduced by hand.
 Print the status, the message and the hint, as
 [`quickstart.c`](../../crates/kmipkit-ffi/examples/quickstart.c) does. The
 hint is often the answer ([what an error says](errors.md#what-an-error-says)).
+A message that starts with `KMIP server: ` is the server's refusal; one
+that starts with `KMIPKit: ` had no KMIP answer behind it
+([where an error comes from](errors.md#where-an-error-comes-from)), and
+`kmip_error_detail` has what OpenSSL or the system said. To see what the
+library did before it failed, run the program again with `KMIPKIT_LOG=debug`
+([the library's logs](diagnostics.md#the-librarys-logs)).
 
 | What is seen | Go to |
 |---|---|
@@ -25,18 +31,18 @@ hint is often the answer ([what an error says](errors.md#what-an-error-says)).
 | `undefined reference to 'kmip_async_...'` | [A library without the asynchronous pool](#a-library-without-the-asynchronous-pool) |
 | `undefined reference to 'BIO_meth_new'`, `SSL_...`, `pthread_...` | [Linking the static library](#linking-the-static-library) |
 | `error while loading shared libraries: libkmipkit_c.so.1`, `Library not loaded`, `kmipkit_c.dll was not found` | [The program does not find the library when it starts](#the-program-does-not-find-the-library-when-it-starts) |
-| `KMIP_STATUS_TLS` with `certificate verify failed` | [The server's certificate is not trusted](#the-servers-certificate-is-not-trusted), [The name in the certificate is not the host](#the-name-in-the-certificate-is-not-the-host) |
-| `KMIP_STATUS_CONNECTION` with `unexpected EOF`, or an alert, right after connecting | [The server does not accept the client](#the-server-does-not-accept-the-client) |
-| `KMIP_STATUS_CONFIGURATION`: `cannot read ...`, `invalid private key` | [The certificate or key files cannot be read](#the-certificate-or-key-files-cannot-be-read) |
+| `KMIP_STATUS_TLS`: `the certificate of the other end was not accepted` | [The server's certificate is not trusted](#the-servers-certificate-is-not-trusted), [The name in the certificate is not the host](#the-name-in-the-certificate-is-not-the-host) |
+| `KMIP_STATUS_CONNECTION`: `the other end closed the connection`, or `KMIP_STATUS_TLS` with an alert, right after connecting | [The server does not accept the client](#the-server-does-not-accept-the-client) |
+| `KMIP_STATUS_CONFIGURATION`: `cannot read the file ...`, `the private key cannot be read as PEM` | [The certificate or key files cannot be read](#the-certificate-or-key-files-cannot-be-read) |
 | `KMIP_STATUS_CONFIGURATION`: `is not a host name` | [The host is refused](#the-host-is-refused) |
-| `KMIP_STATUS_CONNECTION`: `Connection refused`, `cannot find the address of` | [Nothing answers](#nothing-answers) |
-| `KMIP_STATUS_TIMEOUT`, `Connection reset by peer`, `KMIP_STATUS_HTTP` with `404 Not Found` | [The first request hangs, or the server closes the connection](#the-first-request-hangs-or-the-server-closes-the-connection) |
+| `KMIP_STATUS_CONNECTION`: `could not connect to ... (connection refused)`, `could not find the address of` | [Nothing answers](#nothing-answers) |
+| `KMIP_STATUS_TIMEOUT`, `the other end closed the connection`, `KMIP_STATUS_HTTP` with `404 Not Found` | [The first request hangs, or the server closes the connection](#the-first-request-hangs-or-the-server-closes-the-connection) |
 | `KMIP_STATUS_NO_COMMON_VERSION`, or *Invalid Message* when connecting | [No KMIP version in common](#no-kmip-version-in-common) |
 | `KMIP_STATUS_INVALID_ARGUMENT`: `the size field of the structure is not set` | [A structure that did not start from its macro](#a-structure-that-did-not-start-from-its-macro) |
 | `KMIP_STATUS_INVALID_REQUEST`: `... does not exist in KMIP 2.1` | [The request is not of the connection's version](#the-request-is-not-of-the-connections-version) |
 | `KMIP_STATUS_SERVER`: *Operation Not Supported*, *Item Not Found*, *Permission Denied* | [The server refuses](#the-server-refuses) |
 | `KMIP_STATUS_INVALID_RESPONSE` | [The server answers something the library does not read](#the-server-answers-something-the-library-does-not-read) |
-| `KMIP_STATUS_INVALID_RESPONSE`: `the response is about the object ...` | [The response is about another object](#the-response-is-about-another-object) |
+| `KMIP_STATUS_INVALID_RESPONSE`: `the server's answer is about the object ...` | [The response is about another object](#the-response-is-about-another-object) |
 | `KMIP_STATUS_POOL_TIMEOUT` | [The pool has no free connection](#the-pool-has-no-free-connection) |
 | A call that does not return, a thread that waits forever | [A thread waits forever](#a-thread-waits-forever) |
 | A crash, or the sanitizer reports a use after free, a double free or a leak | [The program crashes or leaks](#the-program-crashes-or-leaks) |
@@ -137,14 +143,17 @@ that uses `target/` ([from the repository](building.md#from-the-repository-witho
 
 ### The server's certificate is not trusted
 
-`kmip_connect` fails with `KMIP_STATUS_TLS`, and the message has OpenSSL's
-`certificate verify failed` and its reason (`self-signed certificate in
-certificate chain`, `unable to get local issuer certificate`). Without
+`kmip_connect` fails with `KMIP_STATUS_TLS`, and the message says that
+the certificate of the other end was not accepted, with OpenSSL's reason
+(`self-signed certificate in certificate chain`, `unable to get local
+issuer certificate`); `kmip_error_detail` has OpenSSL's errors
+(`certificate verify failed`). Without
 `ca_file`, against the test server:
 
 <!-- c-output: guide#errors-tls -->
 ```text
 status: TLS
+origin: library
 hint: check `kmip_options`: `ca_file` must be the authority that signed the server's certificate, `server_name` the name in it if that is not the host, and `certificate_file` and `key_file` the certificate the server expects from this client.
 ```
 
@@ -156,8 +165,8 @@ this failure: the server received no request.
 
 ### The name in the certificate is not the host
 
-`KMIP_STATUS_TLS` with `certificate verify failed` and `hostname
-mismatch`. The certificate is trusted, but it is not for the name
+`KMIP_STATUS_TLS`: the certificate of the other end was not accepted
+(`hostname mismatch`). The certificate is trusted, but it is not for the name
 connected to. With `server_name` set to a name the test server's
 certificate does not have:
 
@@ -179,10 +188,12 @@ server at all: for a test with throwaway certificates, not for this
 Most KMIP servers want a client certificate. A server that does not get
 one it accepts ends the connection during or right after the TLS
 handshake. With TLS 1.3 the client learns it only when it reads, so
-`kmip_connect` fails with `KMIP_STATUS_CONNECTION` and a message such as
-`connection failed: unexpected EOF` (seen against the test server on
-Linux), or with `KMIP_STATUS_TLS` and the server's alert (`certificate
-required`, `unknown ca`, `bad certificate`).
+`kmip_connect` fails with `KMIP_STATUS_CONNECTION` and the message
+`KMIPKit: the other end closed the connection` (seen against the test
+server on Linux) or, if it reads the server's alert first, `KMIPKit: the
+other end ended the TLS connection (tlsv13 alert certificate
+required)`. With TLS 1.2 it fails with `KMIP_STATUS_TLS`, and the alert
+after `the other end refused it`.
 
 | Check | |
 |---|---|
@@ -198,18 +209,20 @@ there:
 <!-- c-output: guide#trouble-files -->
 ```text
 status: CONFIGURATION
-message: invalid transport settings: cannot read missing.key: No such file or directory (os error 2)
+message: KMIPKit: a setting cannot be used: cannot read the file missing.key (it does not exist)
+from the library
 hint: check the files given to `kmip_options`: PEM certificates and keys, or a PKCS#12 archive with its password.
+detail: No such file or directory (os error 2)
 nothing was sent: true
 ```
 
 | Message | Cause |
 |---|---|
-| `cannot read <file>` | The path is wrong, or the program may not read the file. A relative path is relative to where the program runs. |
-| `invalid private key`, `invalid certificate`, `no certificate in the PEM` | The file is not what the field wants: a key in DER (convert it with `openssl pkey -inform DER -in key.der -out key.pem`), a PKCS #12 archive (give its bytes to `pkcs12` instead), or the certificate given twice. |
+| `cannot read the file <file>` | The path is wrong, or the program may not read the file. A relative path is relative to where the program runs. |
+| `the private key cannot be read as PEM`, `the client certificate cannot be read as PEM`, `the certificate file has no certificate in PEM` | The file is not what the field wants: a key in DER (convert it with `openssl pkey -inform DER -in key.der -out key.pem`), a PKCS #12 archive (give its bytes to `pkcs12` instead), or the certificate given twice. |
 | `the private key is encrypted and no passphrase was given for it` | The PEM key is encrypted: give its passphrase in `key_passphrase` ([connecting](connecting.md)). Nothing is asked on the terminal. |
 | `cannot decrypt the private key with the passphrase` | `key_passphrase` is not the key's, or the key file is not the one meant. |
-| `invalid identity` with OpenSSL's `key values mismatch` | The key is not the one of the certificate. |
+| `the private key is not the one of the certificate` | The two files are not a pair. |
 
 The two fields of a pair go together: `certificate_file` without
 `key_file` is `KMIP_STATUS_INVALID_ARGUMENT`.
@@ -222,7 +235,7 @@ brackets, is refused before anything is looked up, with
 
 ```text
 status: CONFIGURATION
-message: invalid transport settings: "kms.example.com:5696" is not a host name: a host has a ':' only if it is an IPv6 address, written without brackets; the port is a setting of its own
+message: KMIPKit: a setting cannot be used: "kms.example.com:5696" is not a host name: a host has a ':' only if it is an IPv6 address, written without brackets; the port is a setting of its own
 hint: the host is a name or an address alone: the port is a setting of its own (`kmip_options.port`), and an IPv6 address is written without brackets.
 ```
 
@@ -268,7 +281,8 @@ HTTPS to a path the server does not have:
 <!-- c-output: guide#trouble-https-path -->
 ```text
 status: HTTP
-message: HTTP request failed: the server answered 404 Not Found
+message: KMIPKit: the HTTPS exchange failed: the server answered 404 Not Found
+from the library
 hint: check the path (`kmip_options.https_path`) and that the server takes this encoding over HTTPS (`kmip_options.encoding`).
 nothing was sent: false
 ```
@@ -276,7 +290,7 @@ nothing was sent: false
 | The client sends | The server expects | What happens |
 |---|---|---|
 | TTLV over TLS | HTTPS | The server waits for an HTTP request: `KMIP_STATUS_TIMEOUT`. |
-| HTTPS | TTLV over TLS | The server cannot read the request and closes: `KMIP_STATUS_CONNECTION`, often `Connection reset by peer`. |
+| HTTPS | TTLV over TLS | The server cannot read the request and closes: `KMIP_STATUS_CONNECTION`, often `the other end closed the connection`. |
 | HTTPS to the wrong path | HTTPS | `KMIP_STATUS_HTTP` with the server's status, often `404 Not Found`. The path is `https_path`: `/kmip` unless set. |
 | JSON or XML | Another encoding | The server refuses or closes; servers differ. `encoding` must be one the server takes on that port and transport. |
 | Anything, without a client certificate | Mutual TLS | [The server does not accept the client](#the-server-does-not-accept-the-client). |
@@ -296,7 +310,7 @@ to 3.0 and 2.0:
 <!-- c-output: guide#trouble-versions -->
 ```text
 status: SERVER
-message: the server answered Operation Failed (Invalid Message): cannot read the request
+message: KMIP server: Discover Versions refused — Invalid Message: "cannot read the request"
 result reason: Invalid Message
 nothing was sent: false
 ```
@@ -366,7 +380,7 @@ version of the connection, and the library does not guess. The server may
 have performed the request.
 
 - In JSON or XML, an answer that arrived whole but is not KMIP in that
-  encoding says `the response is not valid KMIP JSON: ...` (or `XML`),
+  encoding says `the server's answer is not KMIP in JSON: ...` (or `in XML`),
   with where in the message: a value written by a name KMIP does not
   define, an answer in another KMIP version than the one asked
   (`versions`), or a server that does not offer this encoding. The hint
@@ -404,7 +418,8 @@ Every connection of the pool was in use for longer than `pool_wait_ms`:
 <!-- c-output: guide#trouble-pool -->
 ```text
 status: POOL_TIMEOUT
-message: no connection of the pool was free after 50ms
+message: KMIPKit: no connection of the pool was free after 50ms
+from the library
 hint: every connection was in use: make the pool larger, wait longer (`kmip_options.pool_wait_ms`), or give clients back sooner.
 nothing was sent: true
 ```
@@ -433,7 +448,7 @@ under a `kmip_` function.
 `KMIP_STATUS_INVALID_RESPONSE`, whose message is:
 
 ```text
-the response is about the object `b`, not the one the request named (`a`)
+KMIPKit: the server's answer is about the object `b`, not the one the request named (`a`)
 ```
 
 KMIP says the response to an operation on one object (`kmip_get`, `kmip_activate`,

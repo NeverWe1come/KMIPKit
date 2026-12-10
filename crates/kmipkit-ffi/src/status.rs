@@ -6,7 +6,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr;
 
 use kmipkit::transport::Encoding;
-use kmipkit::{Error, ErrorKind, Secret, protocol, transport};
+use kmipkit::{Error, ErrorKind, Origin, Secret, protocol, transport};
 
 use crate::memory::{self, kmip_bytes};
 
@@ -23,12 +23,24 @@ pub const KMIP_STATUS_INVALID_ARGUMENT: u32 = 100;
 /// sent.
 pub const KMIP_STATUS_INTERNAL: u32 = 101;
 
+/// Where an error comes from (`kmip_error_origin`): the library, with no
+/// KMIP answer to act on. Its own refusal, its settings, the network, TLS,
+/// a timeout, an answer that is not valid KMIP, and the mistakes of the
+/// caller (`KMIP_STATUS_INVALID_ARGUMENT`) and of the library
+/// (`KMIP_STATUS_INTERNAL`). Its message starts with `KMIPKit: `.
+pub const KMIP_ORIGIN_LIBRARY: u32 = 1;
+/// Where an error comes from: a KMIP answer of the server that is not a
+/// success (`KMIP_STATUS_SERVER`, `KMIP_STATUS_PENDING`,
+/// `KMIP_STATUS_NOT_PERFORMED`). Its message starts with `KMIP server: `.
+pub const KMIP_ORIGIN_SERVER: u32 = 2;
+
 /// The details of a failure. Freed with `kmip_error_free`.
 #[derive(Clone)]
 pub struct kmip_error {
     status: kmip_status,
     message: CString,
     hint: Option<CString>,
+    detail: Option<CString>,
     result_status: u32,
     result_reason: u32,
     server_message: Option<CString>,
@@ -126,16 +138,26 @@ impl From<protocol::Error> for Failure {
 }
 
 impl kmip_error {
+    /// An error of the ABI itself, whose message is said here: it starts
+    /// with `KMIPKit: `, as every error of the library does.
     fn plain(status: kmip_status, message: &str) -> kmip_error {
+        let mut details = kmip_error::of_text(status, &format!("KMIPKit: {message}"));
+        details.nothing_was_sent = status == KMIP_STATUS_INVALID_ARGUMENT;
+        details
+    }
+
+    /// An error with this message as it is.
+    fn of_text(status: kmip_status, message: &str) -> kmip_error {
         kmip_error {
             status,
             message: memory::c_string(message),
             hint: None,
+            detail: None,
             result_status: 0,
             result_reason: 0,
             server_message: None,
             correlation_value: Vec::new(),
-            nothing_was_sent: status == KMIP_STATUS_INVALID_ARGUMENT,
+            nothing_was_sent: false,
             connection_failure: false,
             not_in_version: false,
             unread_answer: None,
@@ -144,8 +166,9 @@ impl kmip_error {
 
     pub(crate) fn of(error: &Error) -> kmip_error {
         let kind = error.kind();
-        let mut details = kmip_error::plain(kind.code(), &error.to_string());
+        let mut details = kmip_error::of_text(kind.code(), &error.to_string());
         details.hint = error.hint().map(|hint| memory::c_string(&in_c(&hint)));
+        details.detail = error.detail().map(|detail| memory::c_string(&detail));
         details.nothing_was_sent = error.nothing_was_sent();
         details.connection_failure = error.is_connection_failure();
         details.not_in_version = matches!(
@@ -315,6 +338,7 @@ pub(crate) fn guard(
     error: *mut *mut kmip_error,
     body: impl FnOnce() -> Result<(), Failure>,
 ) -> kmip_status {
+    crate::logs::init();
     let details = match catch_unwind(AssertUnwindSafe(body)) {
         Ok(Ok(())) => return KMIP_STATUS_OK,
         Ok(Err(failure)) => failure.into_error(),
@@ -330,6 +354,7 @@ pub(crate) fn guard(
 
 /// The same for a function that returns a pointer: null if it failed.
 pub(crate) fn guard_pointer<T>(body: impl FnOnce() -> Option<*mut T>) -> *mut T {
+    crate::logs::init();
     catch_unwind(AssertUnwindSafe(body))
         .ok()
         .flatten()
@@ -341,6 +366,7 @@ pub(crate) fn guard_pointer<T>(body: impl FnOnce() -> Option<*mut T>) -> *mut T 
 /// if it panicked, which is what the function returns when it is given
 /// nothing to work on (0, `false`, null, no bytes).
 pub(crate) fn guard_value<T>(fallback: T, body: impl FnOnce() -> T) -> T {
+    crate::logs::init();
     catch_unwind(AssertUnwindSafe(body)).unwrap_or(fallback)
 }
 
@@ -349,6 +375,7 @@ pub(crate) fn guard_value<T>(fallback: T, body: impl FnOnce() -> T) -> T {
 /// it had not done yet is not done: a `_free` that panicked leaves the rest
 /// of its object unfreed, never freed twice.
 pub(crate) fn guard_void(body: impl FnOnce()) {
+    crate::logs::init();
     // The panic was told to the hook (on standard error, by default); the
     // caller has no status to read.
     let _ = catch_unwind(AssertUnwindSafe(body));
@@ -385,6 +412,46 @@ pub unsafe extern "C" fn kmip_error_hint(error: *const kmip_error) -> *const c_c
     guard_value(std::ptr::null(), || {
         text(details(error).and_then(|error| error.hint.as_ref()))
     })
+}
+
+/// The technical detail of the error, apart from its message: OpenSSL's
+/// errors, what the operating system said, where in the server's answer
+/// the problem is. Null if there is none. Never a secret.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_error_detail(error: *const kmip_error) -> *const c_char {
+    guard_value(std::ptr::null(), || {
+        text(details(error).and_then(|error| error.detail.as_ref()))
+    })
+}
+
+/// Where the error comes from: `KMIP_ORIGIN_SERVER` for a KMIP answer of
+/// the server that is not a success, `KMIP_ORIGIN_LIBRARY` for everything
+/// else (no KMIP answer to act on). 0 if `error` is null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_error_origin(error: *const kmip_error) -> u32 {
+    guard_value(0, || {
+        details(error).map_or(0, |error| status_origin(error.status))
+    })
+}
+
+/// Where an error with this status comes from: `KMIP_ORIGIN_SERVER` for
+/// `KMIP_STATUS_SERVER`, `KMIP_STATUS_PENDING` and
+/// `KMIP_STATUS_NOT_PERFORMED`; `KMIP_ORIGIN_LIBRARY` for every other
+/// error. 0 for `KMIP_STATUS_OK`, which is no error, and for a number that
+/// is not a status.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_status_origin(status: kmip_status) -> u32 {
+    guard_value(0, || status_origin(status))
+}
+
+fn status_origin(status: kmip_status) -> u32 {
+    match status {
+        KMIP_STATUS_INVALID_ARGUMENT | KMIP_STATUS_INTERNAL => KMIP_ORIGIN_LIBRARY,
+        _ => ErrorKind::from_code(status).map_or(0, |kind| match kind.origin() {
+            Origin::Server => KMIP_ORIGIN_SERVER,
+            _ => KMIP_ORIGIN_LIBRARY,
+        }),
+    }
 }
 
 /// *Result Status* of the server's answer, or 0 if the error is not the

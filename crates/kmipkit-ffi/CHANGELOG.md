@@ -19,6 +19,39 @@ says so, and the heading of the release gives the new number.
 
 ## [Unreleased]
 
+### Added
+
+- Where an error comes from: `kmip_error_origin` and `kmip_status_origin`
+  give `KMIP_ORIGIN_SERVER` (the server answered in KMIP,
+  and its answer is not a success) or `KMIP_ORIGIN_LIBRARY` (there is no
+  KMIP answer to act on). Every status has one origin, which is part of the
+  interface
+  ([decision 0032](../../docs/decisions/0032-where-an-error-comes-from-and-the-librarys-logs.md)).
+- `kmip_error_detail`: what is technical of an error, apart from its
+  message: what OpenSSL or the operating system said, where in the server's
+  answer the problem is. Null if there is nothing to add.
+- The library's logs, off by default: `kmip_log_set(level, function,
+  context)` gives each line to a function of the program, or to the
+  standard error with a null function; `kmip_log_level()` says the level in
+  force. Without changing the program, `KMIPKIT_LOG=debug` writes them to
+  the standard error, or to the file of `KMIPKIT_LOG_FILE`. They never
+  carry a key, a password or data
+  ([diagnostics](../../docs/c/diagnostics.md#the-librarys-logs)).
+
+`KMIP_ABI_VERSION` stays 1: everything is added.
+
+### Changed
+
+- The text of every error (`kmip_error_message`), which starts with where
+  it comes from, `KMIP server: ` or `KMIPKit: `, and is a sentence for a
+  person: `KMIP server: Get refused — Item Not Found: "no object 42"`,
+  `KMIPKit: could not connect to kms.example.com:5696 (connection
+  refused)`. OpenSSL's errors and the system's are in `kmip_error_detail`.
+  A program that looks for words in a message has to change: decide by the
+  status and `kmip_error_result_reason`, which are the same as before. The
+  [changelog of the crate](../kmipkit/CHANGELOG.md) has the messages before
+  and after.
+
 ## [0.2.0] - 2026-12-10
 
 ### Added

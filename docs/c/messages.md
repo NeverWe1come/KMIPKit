@@ -229,7 +229,7 @@ which is an Enumeration:
 
 <!-- c-output: guide#attribute-type -->
 ```text
-INVALID_REQUEST: Cryptographic Algorithm must be a Enumeration, found a Integer
+INVALID_REQUEST: KMIPKit: the request is not valid KMIP: Cryptographic Algorithm must be a Enumeration, found a Integer
 ```
 
 The attributes of a response are a list too, read by tag or by position.

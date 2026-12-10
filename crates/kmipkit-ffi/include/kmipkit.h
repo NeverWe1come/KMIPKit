@@ -407,6 +407,22 @@ typedef uint32_t kmip_status;
 #define KMIP_STATUS_INTERNAL 101u
 
 /**
+ * Where an error comes from (`kmip_error_origin`): the library, with no
+ * KMIP answer to act on. Its own refusal, its settings, the network, TLS,
+ * a timeout, an answer that is not valid KMIP, and the mistakes of the
+ * caller (`KMIP_STATUS_INVALID_ARGUMENT`) and of the library
+ * (`KMIP_STATUS_INTERNAL`). Its message starts with `KMIPKit: `.
+ */
+#define KMIP_ORIGIN_LIBRARY 1u
+
+/**
+ * Where an error comes from: a KMIP answer of the server that is not a
+ * success (`KMIP_STATUS_SERVER`, `KMIP_STATUS_PENDING`,
+ * `KMIP_STATUS_NOT_PERFORMED`). Its message starts with `KMIP server: `.
+ */
+#define KMIP_ORIGIN_SERVER 2u
+
+/**
  * The status the failed call returned.
  */
 kmip_status kmip_error_status(const kmip_error *error);
@@ -420,6 +436,29 @@ const char *kmip_error_message(const kmip_error *error);
  * What may fix it, or null if the library has nothing to add.
  */
 const char *kmip_error_hint(const kmip_error *error);
+
+/**
+ * The technical detail of the error, apart from its message: OpenSSL's
+ * errors, what the operating system said, where in the server's answer
+ * the problem is. Null if there is none. Never a secret.
+ */
+const char *kmip_error_detail(const kmip_error *error);
+
+/**
+ * Where the error comes from: `KMIP_ORIGIN_SERVER` for a KMIP answer of
+ * the server that is not a success, `KMIP_ORIGIN_LIBRARY` for everything
+ * else (no KMIP answer to act on). 0 if `error` is null.
+ */
+uint32_t kmip_error_origin(const kmip_error *error);
+
+/**
+ * Where an error with this status comes from: `KMIP_ORIGIN_SERVER` for
+ * `KMIP_STATUS_SERVER`, `KMIP_STATUS_PENDING` and
+ * `KMIP_STATUS_NOT_PERFORMED`; `KMIP_ORIGIN_LIBRARY` for every other
+ * error. 0 for `KMIP_STATUS_OK`, which is no error, and for a number that
+ * is not a status.
+ */
+uint32_t kmip_status_origin(kmip_status status);
 
 /**
  * *Result Status* of the server's answer, or 0 if the error is not the
@@ -516,6 +555,81 @@ void kmip_error_free(kmip_error *error);
  * is not one.
  */
 const char *kmip_status_name(kmip_status status);
+
+/* ---- logs ---- */
+
+/**
+ * No logs: the default.
+ */
+#define KMIP_LOG_OFF 0u
+
+/**
+ * A call failed: its error, where it comes from, its hint.
+ */
+#define KMIP_LOG_ERROR 1u
+
+/**
+ * What the library tolerated or adjusted: a request sent again, a
+ * connection opened again, attributes kept that are not as KMIP defines
+ * them.
+ */
+#define KMIP_LOG_WARN 2u
+
+/**
+ * Connections opened and closed, pools, profiles, listeners.
+ */
+#define KMIP_LOG_INFO 3u
+
+/**
+ * Each request and response in short, and the settings in force.
+ */
+#define KMIP_LOG_DEBUG 4u
+
+/**
+ * Each message as text without its secrets, and the steps of the
+ * transport.
+ */
+#define KMIP_LOG_TRACE 5u
+
+/**
+ * The function that receives the lines: called with the `context` given
+ * with it, the level of the line (`KMIP_LOG_ERROR` to `KMIP_LOG_TRACE`),
+ * its target (`"kmipkit::client"`...) and its text, both lent for the call
+ * only. It may be called from any thread, also from several at once, and
+ * must return: it must not unwind into the library.
+ */
+typedef void (*kmip_log_function)(void *, uint32_t, const char *, const char *);
+
+/**
+ * Turns the library's logs on or off, and says where they go: from the
+ * most important down to `level` (`KMIP_LOG_ERROR` to `KMIP_LOG_TRACE`),
+ * each line given to `function` with `context`, or written to the standard
+ * error if `function` is null. `KMIP_LOG_OFF` turns them off; the default
+ * is off.
+ *
+ * What a program says here wins over the environment (`KMIPKIT_LOG`,
+ * `KMIPKIT_LOG_FILE`), which the library reads once, when it is first
+ * used. The logs are for developing and diagnosing a program; one in
+ * production leaves them off. They never carry a secret (keys, passwords,
+ * the data of cryptographic operations), but they do carry host names,
+ * object identifiers and names.
+ *
+ * `function` may be called from any thread, also from several at once,
+ * and must return. When this returns, the function given before is no
+ * longer called, and no call of it is still running (but one of this very
+ * thread, if `kmip_log_set` is called from it): its `context` can then be
+ * freed. A line the function itself makes the library log is dropped.
+ *
+ * Returns `KMIP_STATUS_INVALID_ARGUMENT` for a level that is not one of
+ * the six, and changes nothing then.
+ */
+kmip_status kmip_log_set(uint32_t level, kmip_log_function function, void *context);
+
+/**
+ * The level the logs are at now: `KMIP_LOG_OFF` unless the program or the
+ * environment turned them on.
+ */
+uint32_t kmip_log_level(void);
 
 /* ---- convert ---- */
 

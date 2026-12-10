@@ -1,8 +1,10 @@
 /*
  * Find out why something does not work: see the messages, check a request
- * before sending it, and read what an error suggests.
+ * before sending it, read where an error comes from and what it suggests,
+ * and turn the library's logs on.
  *
  *   ./diagnostics
+ *   KMIPKIT_LOG=debug ./diagnostics      (the logs, without changing it)
  */
 
 #include "common.h"
@@ -80,8 +82,9 @@ static kmip_status example(kmip_client *client, kmip_error **error)
     refusal = NULL;
 
     /*
-     * 3. An error says what happened; its hint, when there is one, what to
-     *    try. The trace has printed both already.
+     * 3. An error says where it comes from and what happened; its hint,
+     *    when there is one, what to try; its detail, what is technical. The
+     *    trace has printed the message and the hint already.
      */
     kmip_get_request missing = KMIP_GET_REQUEST_INIT;
     missing.unique_identifier.text = "there is no such object";
@@ -91,11 +94,17 @@ static kmip_status example(kmip_client *client, kmip_error **error)
         if (kmip_error_hint(refusal) != NULL) {
             printf("hint: %s\n", kmip_error_hint(refusal));
         }
-        /* Errors are data, too: a program can tell them apart. */
+        if (kmip_error_detail(refusal) != NULL) {
+            printf("detail: %s\n", kmip_error_detail(refusal));
+        }
+        /* Errors are data, too: a program can tell them apart. The first
+         * question: did the server answer, or was there nothing to act on? */
         printf("kind: %s\n", kmip_status_name(refused));
-        if (refused == KMIP_STATUS_SERVER) {
-            printf("result reason: %s\n",
+        if (kmip_error_origin(refusal) == KMIP_ORIGIN_SERVER) {
+            printf("the server refused; result reason: %s\n",
                    common_value_name(KMIP_TAG_RESULT_REASON, kmip_error_result_reason(refusal)));
+        } else {
+            printf("the library's error\n");
         }
         printf("connection failure: %s\n",
                kmip_error_is_connection_failure(refusal) ? "true" : "false");
@@ -120,8 +129,23 @@ static kmip_status example(kmip_client *client, kmip_error **error)
     return status;
 }
 
+/*
+ * 5. The library's logs: off unless asked for. KMIPKIT_LOG=debug turns
+ *    them on without changing the program; with KMIP_LOG_TO_FUNCTION set,
+ *    this program takes them over, which wins over the environment. The
+ *    function is called from any thread, and its texts are lent.
+ */
+static void log_line(void *context, uint32_t level, const char *target, const char *text)
+{
+    (void)context;
+    fprintf(stderr, "[log %u] %s: %s\n", (unsigned)level, target, text);
+}
+
 int main(void)
 {
+    if (getenv("KMIP_LOG_TO_FUNCTION") != NULL) {
+        kmip_log_set(KMIP_LOG_INFO, log_line, NULL);
+    }
     kmip_options options = common_options();
     options.trace = trace;
     kmip_client *client = NULL;

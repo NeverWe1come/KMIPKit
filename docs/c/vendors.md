@@ -338,7 +338,7 @@ refused before it is sent:
 
 <!-- c-output: guide#values-refused -->
 ```text
-INVALID_REQUEST: Cryptographic Algorithm ML-KEM-768 does not exist in KMIP 2.1
+INVALID_REQUEST: KMIPKit: the request cannot be sent: Cryptographic Algorithm ML-KEM-768 does not exist in KMIP 2.1
 ```
 
 ## Limits

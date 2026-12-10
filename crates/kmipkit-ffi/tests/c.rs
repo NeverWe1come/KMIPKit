@@ -774,10 +774,25 @@ impl Ground {
     /// `abi.c` documents. A leak is a failure too, where the sanitizer can
     /// see them.
     fn run_test_program(&self, name: &str) -> String {
+        self.run_test_program_with(name, &[])
+    }
+
+    /// The same, with more variables, and without those of the library's
+    /// logs unless they are among them.
+    fn run_test_program_with(&self, name: &str, more: &[(&str, String)]) -> String {
+        self.run_test_program_full(name, more).0
+    }
+
+    /// The same, giving what the program printed on its standard output
+    /// and on its standard error.
+    fn run_test_program_full(&self, name: &str, more: &[(&str, String)]) -> (String, String) {
         let source = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/c/{name}.c"));
         let program = self.directory.join(name);
         compile(&source, &program, &[]);
         let output = Command::new(&program)
+            .env_remove("KMIPKIT_LOG")
+            .env_remove("KMIPKIT_LOG_FILE")
+            .envs(more.iter().map(|(name, value)| (*name, value)))
             .env("KMIP_TEST_PORT", self.server.port.to_string())
             .env("KMIP_TEST_HTTPS_PORT", self.https_port.to_string())
             .env("KMIP_TEST_ECHO_PORT", self.echo_port.to_string())
@@ -828,7 +843,10 @@ impl Ground {
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
         );
-        String::from_utf8(output.stdout).unwrap()
+        (
+            String::from_utf8(output.stdout).unwrap(),
+            String::from_utf8_lossy(&output.stderr).into_owned(),
+        )
     }
 
     /// Compiles an example as its Makefile does, with the sanitizers too.
@@ -974,6 +992,81 @@ fn the_abi_works_from_a_c_program() {
         never_sent, 0,
         "a request refused before sending reached the server"
     );
+}
+
+/// The library's logs from C: what the environment turns on, where it
+/// says, with a value it refuses in one line; and what a program sets with
+/// `kmip_log_set`, which wins (`tests/c/logs.c`).
+#[test]
+fn the_logs_reach_c_from_the_environment_and_from_code() {
+    let ground = Ground::new("c-logs");
+    let file = ground.file("kmipkit.log");
+    let _ = fs::remove_file(&file);
+
+    // Debug, to a file.
+    let printed = ground.run_test_program_with(
+        "logs",
+        &[
+            ("KMIPKIT_LOG", "debug".into()),
+            ("KMIPKIT_LOG_FILE", file.display().to_string()),
+        ],
+    );
+    assert!(printed.starts_with("level at start: 4\n"), "{printed}");
+    let written = fs::read_to_string(&file).unwrap();
+    assert!(
+        written.contains(" INFO  kmipkit::client: conn="),
+        "{written}"
+    );
+    assert!(written.contains("connected to localhost:"), "{written}");
+    assert!(
+        written.contains(" DEBUG kmipkit::client: conn="),
+        "{written}"
+    );
+    assert!(written.contains("KMIP server: Get refused"), "{written}");
+    // Not more detailed than told, and nothing of what the program then
+    // took over (its connections are `logs-thread`...), nor a secret.
+    assert!(!written.contains(" TRACE "), "{written}");
+    assert!(
+        !written.contains("a-password-that-must-not-leak"),
+        "{written}"
+    );
+    assert!(
+        !written.contains("PLAINTEXT-THAT-MUST-NOT-LEAK"),
+        "{written}"
+    );
+    let lines = written.lines().count();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(&file).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600, "only its owner reads the file");
+    }
+    // Appended to, never truncated.
+    ground.run_test_program_with(
+        "logs",
+        &[
+            ("KMIPKIT_LOG", "info".into()),
+            ("KMIPKIT_LOG_FILE", file.display().to_string()),
+        ],
+    );
+    assert!(fs::read_to_string(&file).unwrap().lines().count() > lines);
+
+    // A value that is not a level: one line on the standard error, and off.
+    let (printed, errors) = ground.run_test_program_full("logs", &[("KMIPKIT_LOG", "loud".into())]);
+    assert!(printed.starts_with("level at start: 0\n"), "{printed}");
+    let warnings: Vec<&str> = errors
+        .lines()
+        .filter(|line| line.contains("KMIPKit"))
+        .collect();
+    assert_eq!(warnings.len(), 1, "{errors}");
+    assert!(
+        warnings[0].contains("KMIPKIT_LOG=\"loud\" is not a level"),
+        "{errors}"
+    );
+
+    // Nothing set: off.
+    let printed = ground.run_test_program_with("logs", &[]);
+    assert!(printed.starts_with("level at start: 0\n"), "{printed}");
 }
 
 /// Whether `item`, or an item in it, is the text `text`.

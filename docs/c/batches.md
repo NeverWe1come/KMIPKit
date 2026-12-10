@@ -19,7 +19,7 @@ crates/kmipkit-ffi/examples/batch
 ```text
 one message created fake-1 and returned its 32 bytes
 destroy: done
-get after destroy: refused (the server answered Operation Failed (Item Not Found): no object fake-1)
+get after destroy: refused (KMIP server: Get refused — Item Not Found: "no object fake-1")
 ```
 
 A KMIP message carries one or more requests, which the server performs in

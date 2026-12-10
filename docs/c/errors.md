@@ -68,8 +68,10 @@ treat it as a failure about which nothing is known.
 | Function | Gives | When there is none |
 |---|---|---|
 | `kmip_error_status` | The status the failed call returned. | |
-| `kmip_error_message` | What happened, in English. | |
+| `kmip_error_message` | What happened, in English, starting with where it comes from: `KMIP server: ` or `KMIPKit: ` ([below](#where-an-error-comes-from)). | |
+| `kmip_error_origin` | Where it comes from: `KMIP_ORIGIN_SERVER` or `KMIP_ORIGIN_LIBRARY`. | 0 |
 | `kmip_error_hint` | What may fix it. | Null. |
+| `kmip_error_detail` | The technical detail, apart from the message: what OpenSSL or the operating system said, where in the server's answer the problem is. | Null. |
 | `kmip_error_nothing_was_sent` | Whether it is certain that the server received nothing. | |
 | `kmip_error_is_connection_failure` | Whether the connection is what failed, and connecting again may help. | |
 | `kmip_error_is_not_in_version` | Whether the request was refused because it uses something the KMIP version of the connection does not have. | |
@@ -86,6 +88,54 @@ treat it as a failure about which nothing is known.
 
 Every one of them accepts a null error and answers as "there is none".
 The texts are the error's: they last until it is freed.
+
+### Where an error comes from
+
+Every error comes from one of two places, and the first thing a program
+handling it wants to know is which:
+
+- **The server** (`KMIP_ORIGIN_SERVER`): it answered in KMIP, and its
+  answer is not a success. `KMIP_STATUS_SERVER` (it refused or failed:
+  its *Result Reason* says why), `KMIP_STATUS_PENDING` (it is doing it
+  asynchronously) and `KMIP_STATUS_NOT_PERFORMED` (it skipped it in a
+  batch). The message starts with `KMIP server: ` and names the
+  operation, the reason and the server's own words:
+  `KMIP server: Get refused — Item Not Found: "no object with id 42"`.
+- **The library** (`KMIP_ORIGIN_LIBRARY`): there is no KMIP answer to act
+  on. Every other status: its own refusal of a request, a setting, the
+  network, TLS, a timeout, an answer that is not valid KMIP, the pool, a
+  mistake of the program (`KMIP_STATUS_INVALID_ARGUMENT`) and a defect of
+  the library (`KMIP_STATUS_INTERNAL`). The message starts with
+  `KMIPKit: `. What kind of failure it is stays in the status: a timeout
+  is `KMIP_STATUS_TIMEOUT` and comes from the library.
+
+<!-- c-example: crates/kmipkit-ffi/tests/c/guide.c#errors-origin -->
+```c
+if (kmip_error_origin(error) == KMIP_ORIGIN_SERVER) {
+    /* The server answered: act on its Result Reason. */
+} else if (kmip_error_origin(error) == KMIP_ORIGIN_LIBRARY) {
+    /* No answer to act on: the status says what failed. */
+}
+```
+
+`kmip_status_origin` says the same of a status alone: 0 for
+`KMIP_STATUS_OK`, which is no error, and for a number that is not a
+status. Which status comes from where is part of the interface
+([decision 0032](../decisions/0032-where-an-error-comes-from-and-the-librarys-logs.md)).
+
+### The message and the detail
+
+The message is one or two sentences for a person: what failed, in words
+that do not need the library's source to be understood. What a person
+diagnosing it may also want, and that is technical, is apart, in
+`kmip_error_detail`: OpenSSL's own errors for a handshake, what the
+operating system said for a connection or a file, where in the server's
+answer the library could not read it. Neither carries a secret.
+
+```text
+message: KMIPKit: a setting cannot be used: cannot read the file missing.key (it does not exist)
+detail: No such file or directory (os error 2)
+```
 
 ### An answer that cannot be read
 
@@ -132,17 +182,26 @@ static void report(kmip_status status, const kmip_error *error)
     if (error == NULL) {
         return; /* the call was given no place for the details */
     }
-    /* What happened, for a person. */
+    /* What happened, for a person: it starts with `KMIP server: ` or
+     * `KMIPKit: `, where it comes from. */
     printf("message: %s\n", kmip_error_message(error));
-    /* What the server said, when it is the server that refused. */
-    if (status == KMIP_STATUS_SERVER) {
+    if (kmip_error_origin(error) == KMIP_ORIGIN_SERVER) {
+        /* The server answered, and refused: its reason says why. */
         const char *reason =
             kmip_value_name(KMIP_TAG_RESULT_REASON, kmip_error_result_reason(error));
         printf("result reason: %s\n", reason != NULL ? reason : "none, or a vendor's own");
+    } else {
+        /* No KMIP answer to act on: the library's own failure, the
+         * network's, TLS's, or the program's. */
+        printf("from the library\n");
     }
     /* What may fix it, when the library can tell. */
     if (kmip_error_hint(error) != NULL) {
         printf("hint: %s\n", kmip_error_hint(error));
+    }
+    /* The technical detail, for whoever diagnoses it. */
+    if (kmip_error_detail(error) != NULL) {
+        printf("detail: %s\n", kmip_error_detail(error));
     }
     printf("nothing was sent: %s\n", kmip_error_nothing_was_sent(error) ? "true" : "false");
 }
@@ -153,7 +212,7 @@ Four failures, as that function prints them. A server that refuses:
 <!-- c-output: guide#errors-server -->
 ```text
 status: SERVER
-message: the server answered Operation Failed (Item Not Found): no object no-such-object
+message: KMIP server: Get refused — Item Not Found: "no object no-such-object"
 result reason: Item Not Found
 hint: no object has that identifier for this client: `kmip_locate` finds objects by name or other attributes.
 nothing was sent: false
@@ -165,7 +224,8 @@ Reference*, which is of KMIP 3.0, on a 2.1 connection):
 <!-- c-output: guide#errors-version -->
 ```text
 status: INVALID_REQUEST
-message: a Name Reference does not exist in KMIP 2.1
+message: KMIPKit: the request cannot be sent: a Name Reference does not exist in KMIP 2.1
+from the library
 hint: the connection speaks the KMIP version `kmip_client_version` says, agreed with the server when connecting; what the request uses belongs to another.
 nothing was sent: true
 ```
@@ -176,22 +236,25 @@ macro):
 <!-- c-output: guide#errors-argument -->
 ```text
 status: INVALID_ARGUMENT
-message: the size field of the structure is not set: start from its _INIT macro
+message: KMIPKit: the size field of the structure is not set: start from its _INIT macro
+from the library
 nothing was sent: true
 ```
 
-A server whose certificate is not trusted. The message is OpenSSL's and
-depends on its version, so only the rest is shown:
+A server whose certificate is not trusted. Its message says that the TLS
+handshake failed and why, in OpenSSL's words, which depend on its
+version, so only the rest is shown:
 
 <!-- c-output: guide#errors-tls -->
 ```text
 status: TLS
+origin: library
 hint: check `kmip_options`: `ca_file` must be the authority that signed the server's certificate, `server_name` the name in it if that is not the host, and `certificate_file` and `key_file` the certificate the server expects from this client.
 ```
 
-The message and the hint are for people: their words can change. What a
-program decides by is the status, the two functions that answer yes or
-no, and the server's *Result Reason*.
+The message, the hint and the detail are for people: their words can
+change. What a program decides by is the status, its origin, the two
+functions that answer yes or no, and the server's *Result Reason*.
 
 ### Hints
 
@@ -228,8 +291,8 @@ the server which product it is and names its profile, built in or loaded
 
 ### In a log
 
-The message and the hint carry no key, data or password: the library
-writes them without ([secrets](safety.md#secrets)). They do carry the
+The message, the hint and the detail carry no key, data or password: the
+library writes them without ([secrets](safety.md#secrets)). They do carry the
 server's *Result Message*, identifiers of objects, host names and the paths
 of certificate files. What `kmip_error_unread_answer` and
 `kmip_error_unread_answer_text` give is not for a log

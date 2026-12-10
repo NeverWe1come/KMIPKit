@@ -413,17 +413,26 @@ static void report(kmip_status status, const kmip_error *error)
     if (error == NULL) {
         return; /* the call was given no place for the details */
     }
-    /* What happened, for a person. */
+    /* What happened, for a person: it starts with `KMIP server: ` or
+     * `KMIPKit: `, where it comes from. */
     printf("message: %s\n", kmip_error_message(error));
-    /* What the server said, when it is the server that refused. */
-    if (status == KMIP_STATUS_SERVER) {
+    if (kmip_error_origin(error) == KMIP_ORIGIN_SERVER) {
+        /* The server answered, and refused: its reason says why. */
         const char *reason =
             kmip_value_name(KMIP_TAG_RESULT_REASON, kmip_error_result_reason(error));
         printf("result reason: %s\n", reason != NULL ? reason : "none, or a vendor's own");
+    } else {
+        /* No KMIP answer to act on: the library's own failure, the
+         * network's, TLS's, or the program's. */
+        printf("from the library\n");
     }
     /* What may fix it, when the library can tell. */
     if (kmip_error_hint(error) != NULL) {
         printf("hint: %s\n", kmip_error_hint(error));
+    }
+    /* The technical detail, for whoever diagnoses it. */
+    if (kmip_error_detail(error) != NULL) {
+        printf("detail: %s\n", kmip_error_detail(error));
     }
     printf("nothing was sent: %s\n", kmip_error_nothing_was_sent(error) ? "true" : "false");
 }
@@ -441,6 +450,14 @@ static void the_errors(kmip_client *client, kmip_options options)
     kmip_status status = kmip_get(client, &missing, &response, &error);
     report(status, error);
     CHECK(status == KMIP_STATUS_SERVER);
+    /* [errors-origin] */
+    if (kmip_error_origin(error) == KMIP_ORIGIN_SERVER) {
+        /* The server answered: act on its Result Reason. */
+    } else if (kmip_error_origin(error) == KMIP_ORIGIN_LIBRARY) {
+        /* No answer to act on: the status says what failed. */
+    }
+    /* [/errors-origin] */
+    CHECK(kmip_error_origin(error) == KMIP_ORIGIN_SERVER);
     /* [errors-reason] */
     if (status == KMIP_STATUS_SERVER &&
         kmip_error_result_reason(error) == KMIP_RESULT_REASON_ITEM_NOT_FOUND) {
@@ -477,6 +494,7 @@ static void the_errors(kmip_client *client, kmip_options options)
     options.ca_file = NULL;
     status = kmip_connect(&options, &never, &error);
     printf("status: %s\n", kmip_status_name(status));
+    printf("origin: %s\n", kmip_error_origin(error) == KMIP_ORIGIN_LIBRARY ? "library" : "server");
     printf("hint: %s\n", kmip_error_hint(error));
     CHECK(status == KMIP_STATUS_TLS && never == NULL);
     CHECK(kmip_error_nothing_was_sent(error));

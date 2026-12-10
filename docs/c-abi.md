@@ -389,7 +389,7 @@ C's alone.
 | Receive what a server sends: *Put*, *Notify*, *Query*; the listener | [Answering the server](c/server-requests.md) | [`listener.c`](../crates/kmipkit-ffi/examples/listener.c) |
 | Talk to a server that reads only some forms: its profile, the settings of a connection and of a call; list the profiles and why each sets what it sets; ask the server which profile it needs; load a profile from a file; change the settings of a client already connected | [A server's profile](c/connecting.md#a-servers-profile), [every option: how the library behaves with a server](c/options.md#server-compatibility), [loading a profile, detecting the server's](c/options.md#loading-a-profile-and-detecting-the-servers); for every language, [profiles.md](profiles.md) | [`profiles.c`](../crates/kmipkit-ffi/examples/profiles.c) |
 | Use what a product adds to KMIP | [Vendor extensions](c/vendors.md) | [`certificate.c`](../crates/kmipkit-ffi/examples/certificate.c) |
-| Find out why something fails | [Diagnostics](c/diagnostics.md), [Troubleshooting](c/troubleshooting.md) | [`diagnostics.c`](../crates/kmipkit-ffi/examples/diagnostics.c) |
+| Find out why something fails | [Diagnostics](c/diagnostics.md), [the library's logs](c/diagnostics.md#the-librarys-logs), [Troubleshooting](c/troubleshooting.md) | [`diagnostics.c`](../crates/kmipkit-ffi/examples/diagnostics.c) |
 | Write a binding for another language over this ABI | [For binding authors](c/bindings.md) | |
 
 ## Reference
@@ -473,6 +473,7 @@ or the one `CC` names) does all of this:
 | `the_c_shown_is_the_c_of_the_files` | A block after `<!-- c-example: path -->` is that file, or with `#name` the part of it between `/* [name] */` and `/* [/name] */`, to the letter. The files are the examples and `tests/c/guide.c`. |
 | `the_programs_run_and_print_what_the_guide_shows` | `tests/c/guide.c` runs under the sanitizers, and so do `quickstart`, `batch`, `profiles` (with the HTTPS server as its second server) and `listener` (which is sent a *Put* and a *Notify* by the library's own client); a ```` ```text ```` block after `<!-- c-output: name -->` is what they printed. |
 | `the_guide_names_everything_the_header_declares` | Every function, type, constant, field and operation of the header is named somewhere in this guide. |
+| `the_logs_reach_c_from_the_environment_and_from_code` | `tests/c/logs.c` runs with `KMIPKIT_LOG` and `KMIPKIT_LOG_FILE` set, and sets `kmip_log_set`, which wins; no line has a secret. |
 | `the_header_is_accepted_by_a_c_plus_plus_compiler` | The header compiles as C++11 and C++17 with every warning an error (if there is a C++ compiler: `c++`, or `CXX`). |
 | `the_header_leaves_out_what_a_build_without_async_lacks` | With `KMIP_NO_ASYNC`, the header declares nothing of the asynchronous pool. |
 | `hints_name_what_the_header_has` (in `src/status.rs`) | Every hint of the library, as C gives it, names what the header has and nothing of Rust, and is the line of [`tests/hints.txt`](../crates/kmipkit-ffi/tests/hints.txt) the bindings translate ([hints](c/errors.md#hints)). |

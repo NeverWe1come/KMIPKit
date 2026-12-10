@@ -14,6 +14,7 @@ this page is how each is used from C.
 | What a server answered that the library does not read | [`kmip_send_raw`](#the-payload-as-the-server-wrote-it) |
 | What a server answered that cannot be read at all (not TTLV, JSON or XML that is not KMIP) | [`keep_unread_answer`, `kmip_error_unread_answer`](#an-answer-that-cannot-be-read-at-all) |
 | What a number of KMIP means | [`kmip_value_name` and the like](#names-for-numbers) |
+| What the library itself did: connections, pools, profiles, each request in short | [Its logs](#the-librarys-logs): `kmip_log_set`, or `KMIPKIT_LOG` without touching the program |
 
 The errors met first when starting, with what each looks like and its
 cure, are in [troubleshooting](troubleshooting.md).
@@ -188,8 +189,9 @@ A field that is not set for an event is null or 0.
 - **`trace_user` must stay valid** for as long as the client, or the
   pool, that was given it.
 
-The library logs nothing by itself, and depends on no logging library: a
-program that has one calls it from this function.
+A trace is the program's, for one client: it sees every exchange of that
+client and nothing else. The library's own lines, for every client at
+once, are [its logs](#the-librarys-logs).
 
 ### What a trace never shows
 
@@ -217,7 +219,7 @@ connection or its profile, the attributes a typed response would put in
 `unread_attributes` are still where the server put them
 ([profiles](../profiles.md#what-a-raw-send-gives)). It reads the message
 as `kmip_send_with` does until the payload: JSON or XML that is not KMIP
-(`the response is not valid KMIP JSON: ...`) fails here too, and over TTLV
+(`the server's answer is not KMIP in JSON: ...`) fails here too, and over TTLV
 (`encoding` left at 0) the same request may be read
 ([diagnostics](../diagnostics.md#the-raw-message)), or
 `keep_unread_answer` keeps the answer in the error
@@ -336,6 +338,86 @@ of a newer KMIP).
 | `kmip_version_name(version)` | A KMIP version (`kmip_client_version`, `KMIP_VERSION_*`, `kmip_item_get_protocol_version`) as people write it; also one the library does not speak. | `"2.1"` |
 | `kmip_mask_describe(tag, mask)` | The bits of a mask, by name; a bit KMIP does not define is written as its number. The text is the caller's, to free with `kmip_string_free`. | `"Encrypt \| Decrypt"` |
 | `kmip_tag_in_version(tag, version)` | Whether a KMIP version defines a tag. | `false` for `KMIP_TAG_PROTECTION_STORAGE_MASK` and `KMIP_VERSION_2_0` |
+
+## The library's logs
+
+The library can say what it does, as lines of text: connections opened
+and closed, pools, profiles, listeners, each request and response in
+short, each message without its secrets. They are off by default, and
+cost nothing then. Two ways turn them on.
+
+**Without touching the program**, from the environment, which the library
+reads once, when it is first used:
+
+```sh
+KMIPKIT_LOG=debug ./my-program                                # to the standard error
+KMIPKIT_LOG=debug KMIPKIT_LOG_FILE=kmipkit.log ./my-program   # appended to a file
+```
+
+The level is `off`, `error`, `warn`, `info`, `debug` or `trace`, in any
+case. A value that is not one leaves the logs off and says so in one line
+on the standard error. The file is appended to, never truncated, and made
+readable by its owner only (mode 0600 on Unix); if it cannot be opened,
+the lines go to the standard error, and one line says why.
+
+**From the program**, with `kmip_log_set`: the level (`KMIP_LOG_OFF` to
+`KMIP_LOG_TRACE`), and a `kmip_log_function` that receives each line, or
+null for the standard error. What the program says wins over the
+environment; `kmip_log_level` says the level in force.
+
+```c
+static void to_my_log(void *context, uint32_t level, const char *target, const char *text)
+{
+    FILE *log = context;
+    /* `level` is KMIP_LOG_ERROR to KMIP_LOG_TRACE; `target` says which part
+     * of the library wrote it ("kmipkit::client"...). */
+    fprintf(log, "[%u] %s: %s\n", level, target, text);
+}
+
+static void logs_on(FILE *log)
+{
+    kmip_log_set(KMIP_LOG_DEBUG, to_my_log, log);
+}
+
+static void logs_off(void)
+{
+    /* When this returns, `to_my_log` is no longer called. */
+    kmip_log_set(KMIP_LOG_OFF, NULL, NULL);
+}
+```
+
+The rules of the function: it is called from any thread, also from
+several at once, so what it writes to is protected; it must return; its
+texts are lent for the call only. When `kmip_log_set` returns, the
+function given before is no longer called and no call of it is still
+running, so its `context` can be freed. A line the function itself makes
+the library write is dropped, not sent back to it.
+
+| Constant | `KMIPKIT_LOG` | What it adds |
+|---|---|---|
+| `KMIP_LOG_OFF` | `off` | Nothing: the default. |
+| `KMIP_LOG_ERROR` | `error` | Each call that failed: its message, where it comes from, its kind and its hint. |
+| `KMIP_LOG_WARN` | `warn` | What the library tolerated or adjusted: a request sent again, a connection opened again, an answer it read past. |
+| `KMIP_LOG_INFO` | `info` | Connections opened and closed, pools, profiles, listeners. |
+| `KMIP_LOG_DEBUG` | `debug` | Each request and response in short, the settings in force, the technical detail of each failure. |
+| `KMIP_LOG_TRACE` | `trace` | Each message as text without its secrets, and the steps of TLS and of the transport. |
+
+The targets, and what each level writes, are the same in every language
+([the library's logs](../diagnostics.md#the-librarys-logs)). Every line
+starts with `conn=N call=M`: the connection and the call it is about, so
+that the lines of one request can be told from those of another on a
+pool. A line never carries a secret: keys, passwords, plaintext and
+ciphertext are left out, as in a trace. It does carry host names,
+identifiers of objects and names: the logs are for developing and
+diagnosing a program, and one in production leaves them off or at
+`KMIP_LOG_ERROR`.
+
+A trace and the logs are two things. A trace is the program's, for one
+client, as events it can read field by field; the logs are the
+library's, for all of it, as lines for a person.
+`tests/c/logs.c` checks the logs from C, from the environment and from
+code, from several threads, at each level, and that no secret reaches
+them.
 
 ## Which library is loaded
 

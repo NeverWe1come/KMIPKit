@@ -18,7 +18,9 @@ Four rules hold for every structure on this page:
   ([memory](memory.md#what-you-give)). The exception is `trace` and
   `trace_user`.
 
-The library reads no environment variable and no file of its own, and
+The library reads no file of its own, and no environment variable but
+`KMIPKIT_LOG` and `KMIPKIT_LOG_FILE`, which turn
+[its logs](diagnostics.md#the-librarys-logs) on. Unless they are on, it
 writes nothing anywhere by itself, except the message of a panic (a
 defect), on standard error ([safety](safety.md#what-a-program-can-make-the-library-do)). OpenSSL reads `SSL_CERT_FILE` and
 `SSL_CERT_DIR` to find the system's authorities.
