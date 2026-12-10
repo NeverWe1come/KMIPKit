@@ -187,13 +187,23 @@ pub(crate) fn c_string(text: &str) -> CString {
 
 /// C text that lives as long as the program, for names the library knows.
 pub(crate) fn static_text(text: &'static str) -> *const c_char {
-    static TEXTS: OnceLock<Mutex<HashMap<&'static str, CString>>> = OnceLock::new();
+    static TEXTS: OnceLock<Mutex<HashMap<&'static str, &'static CStr>>> = OnceLock::new();
     let mut texts = TEXTS
         .get_or_init(Mutex::default)
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    // The pointer is to the heap of the CString, which is never dropped.
-    texts.entry(text).or_insert_with(|| c_string(text)).as_ptr()
+    // The map holds references to text leaked once: when it grows, it moves
+    // the references, never the text they point to, nor anything that owns
+    // it (moving a `CString` would invalidate the pointers taken from it).
+    texts
+        .entry(text)
+        .or_insert_with(|| leaked_text(text))
+        .as_ptr()
+}
+
+/// `text` as C text that is never freed.
+pub(crate) fn leaked_text(text: &str) -> &'static CStr {
+    Box::leak(c_string(text).into_boxed_c_str())
 }
 
 /// Reads C text; `None` if the pointer is null.

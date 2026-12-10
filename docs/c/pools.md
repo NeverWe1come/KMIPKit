@@ -197,7 +197,7 @@ static void on_answer(void *user, kmip_status status, const void *response,
 |---|---|
 | `user` | The pointer given with the request. It must stay valid until the function has been called. |
 | `status` | How it went: what the blocking function would have returned. |
-| `response` | If it went well, the response structure of the operation: cast it to `const kmip_<operation>_response *` (its `size`, set by the library, says which fields it has). For `kmip_async_send_raw`, the payload: a `const kmip_item *`. Otherwise null. |
+| `response` | If it went well, the response structure of the operation: cast it to `const kmip_<operation>_response *` (its `size`, set by the library, says which fields it has). For `kmip_async_send_raw`, the payload: a `const kmip_item *`; for `kmip_async_detect_profile`, a `const kmip_detected *`. Otherwise null. |
 | `error` | If it did not, the details. Otherwise null. |
 
 The rules a completion function lives by:
@@ -222,6 +222,7 @@ The rules a completion function lives by:
 | `kmip_async_request_validate`, `kmip_async_request_preview` | Check and describe a request as the pool would send it, in the version of KMIP the pool speaks ([diagnostics](diagnostics.md#checking-and-previewing-a-request)). They need no connection: they neither open one nor wait for one, send nothing, and may be called from any thread, a completion function included. |
 | `kmip_async_batch_new`, `kmip_async_batch_send` | A batch through the pool ([batches](batches.md#without-waiting)). |
 | `kmip_async_retire` | `kmip_retire` through the pool: its requests are sent one after the other on one of its connections, and the completion receives the `kmip_destroy_response` ([retiring an object](shortcuts.md#retiring-an-object-kmip_retire)). |
+| `kmip_async_detect_profile` | `kmip_profile_detect` through the pool: the completion's `response` is the `const kmip_detected *`, lent for the call; the profiles it gives live as long as the program, its texts are copied to be kept, and it is not freed ([detecting the server's profile](options.md#loading-a-profile-and-detecting-the-servers)). Only a suggestion: the pool goes on as it was. |
 
 The pool can be used by every thread at once. More requests than
 connections is fine: the ones that do not have a connection yet wait for

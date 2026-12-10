@@ -321,7 +321,7 @@ kmip_async_pool_free(async_pool); /* waits for the answer and for `on_created` *
 | Your function | What it is lent | To keep it |
 |---|---|---|
 | `kmip_trace_function` | The `kmip_event` and its texts (its `size` says which fields it has) | Copy the text |
-| `kmip_completion` | The response structure (its `size` set by the library), the payload item of `kmip_async_send_raw`, or the error | Copy the fields; `kmip_item_clone`; `kmip_error_clone` |
+| `kmip_completion` | The response structure (its `size` set by the library), the payload item of `kmip_async_send_raw`, the `kmip_detected` of `kmip_async_detect_profile`, or the error | Copy the fields; `kmip_item_clone`; the texts of the `kmip_detected` (its profiles live as long as the program); `kmip_error_clone` |
 | `kmip_batch_completion` | The results. A response read from them with `kmip_batch_get` is yours and is freed as always. | Read the responses during the call |
 | `exchange` of a `kmip_transport` | The bytes of the request, and the `kmip_reply` | `kmip_reply_set` copies the answer you give it |
 | `on_put`, `on_notify`, `on_query` of a `kmip_handler` | The request of the server, and the `kmip_refusal` | Copy what is kept; an item with `kmip_item_clone` |

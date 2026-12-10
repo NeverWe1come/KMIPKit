@@ -88,7 +88,7 @@ language say more: [C](c/options.md#server-compatibility),
 | ...as settings | `profile.settings()`, `profile.negotiation()` | `kmip_profile_settings`, `kmip_profile_negotiation` | `profile.settings()`, `profile.negotiation()` | `profile.settings()`, `profile.negotiation()` | `profile.Settings()`, `profile.Negotiation()` |
 | ...its name and product | `profile.product_name()`, `profile.version()`, `profile.name()`, `profile.product()` | `kmip_profile_product`, `kmip_profile_version`, `kmip_profile_name`, `kmip_profile_vendor` | `product()`, `version()`, `name()`, `vendor()` | `product`, `version`, `name()`, `vendor()` | `Product`, `Version`, `Name()`, `Vendor()` |
 | ...where it comes from | `profile.table()`: `source`, `built_in`, `identifies` | `kmip_profile_source`, `kmip_profile_built_in`, `kmip_profile_identifies` | `source()`, `builtIn()`, `identifies()` | `source`, `built_in`, `identifies` | `Source()`, `BuiltIn()`, `Identifies()` |
-| Which profile a server needs | `client.detect_profile()`, `profiles::identify(&answer)`: `Detected` | `kmip_profile_detect(client, &detected, &error)`, `kmip_profile_identify(&answer, &detected, &error)`: `kmip_detected` | `client.detectProfile()`, `Profile.identify(answer)`: `Profile.Detected` | `client.detect_profile()`, `await pool.detect_profile()` (`AsyncPool`), `Profile.identify(answer)`: `DetectedProfile` | `client.DetectProfile()`, `kmipkit.IdentifyProfile(answer)`: `DetectedProfile` |
+| Which profile a server needs | `client.detect_profile()` (also `.await` on `aio::Client`), `profiles::identify(&answer)`: `Detected` | `kmip_profile_detect(client, &detected, &error)`, `kmip_async_detect_profile(pool, completion, user, &error)`, `kmip_profile_identify(&answer, &detected, &error)`: `kmip_detected` | `client.detectProfile()`, `pool.detectProfile()` (`AsyncPool`), `Profile.identify(answer)`: `Profile.Detected` | `client.detect_profile()`, `await pool.detect_profile()` (`AsyncPool`), `Profile.identify(answer)`: `DetectedProfile` | `client.DetectProfile()`, `pool.DetectProfile(ctx)` (`AsyncPool`), `kmipkit.IdentifyProfile(answer)`: `DetectedProfile` |
 | A profile from a file | `Profile::from_file(path, version)`, `Profile::from_str(text, version)`, `profiles::load_file`, `load_str`, `validate` (feature `profile-files`) | `kmip_profile_load_file`, `kmip_profile_load_text`, `kmip_profile_validate` | `Profile.fromFile`, `fromString`, `load`, `loadText`, `validate` | `Profile.from_file`, `from_text`, `load`, `load_text`, `validate` | `kmipkit.LoadProfile`, `ParseProfile`, `LoadProfileFile`, `LoadProfileText`, `ValidateProfile` |
 | ...for a connection | `.profile(p)` | `profile_product`, `profile_version` of `kmip_options` | `ClientOptions.profile(p)` | `Options(profile=p)` | `Options.Profile` |
 | The connection's settings | `Client::builder(host).mask_names(..)` | fields of `kmip_options` | `ClientOptions.maskNames(..)` | `Options(mask_names=..)` | `Options.MaskNames` |
@@ -233,7 +233,7 @@ connection ever asks the server what it is by itself. What it gives
 | `version` | The *Server Version*, when it is `major.minor.patch`. |
 | `product` | The product a profile recognises in the answer, or none. |
 | `profiles` (`profile()`, the first) | The profiles prepared for that product at that version: those [loaded](#loading-a-profile-at-run-time) first, then the built-in one. Mostly one. |
-| `nearest` | When there is none for that version: the profile of the nearest **older** version known. Never one for this server: a newer server may have fixed what it works around, or broken something else. Only the program can decide to try it, as with `UnknownVersion`. |
+| `nearest` | When there is none for that version: the profile of the nearest **older** version known; of two for that version, the first in the order of `profiles` (loaded before built in). Never one for this server: a newer server may have fixed what it works around, or broken something else. Only the program can decide to try it, as with `UnknownVersion`. |
 
 Texts are compared whole, without regard to ASCII case. A server whose
 answer no profile recognises gives what it said, and no product. A
@@ -241,9 +241,10 @@ refusal of *Query*, or an answer that cannot be read, is the error of
 that call. `profiles::identify(&answer)` does the same with an answer to
 *Query* the program already has: over the asynchronous client, a pool, or
 a *Query* of its own. The asynchronous client also has
-`detect_profile().await`, and Python's `AsyncPool` has
-`await pool.detect_profile()`; over the asynchronous pool of C, Java and
-Go, the program sends the *Query* and gives its answer to `identify`.
+`detect_profile().await`, and so has the asynchronous pool of each
+language: `kmip_async_detect_profile` in C (its completion receives the
+`kmip_detected`), `pool.detectProfile()` in Java (a future),
+`await pool.detect_profile()` in Python, `pool.DetectProfile(ctx)` in Go.
 
 The [hints](diagnostics.md) say to detect: a request refused as malformed
 (*Invalid Message*, *Invalid Field* or no reason) in JSON or XML, on a

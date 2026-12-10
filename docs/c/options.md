@@ -64,7 +64,7 @@ settings.unreadable_attributes = KMIP_UNREADABLE_ATTRIBUTES_KEEP;
 | `certificate_pem` and `key_pem` | | `TlsConfig::identity_pem` |
 | `pkcs12` and `pkcs12_password` | | `TlsConfig::identity_pkcs12` |
 | `key_passphrase` | Null: an encrypted PEM key is `KMIP_STATUS_CONFIGURATION` | `TlsConfig::key_passphrase` |
-| `server_name` | `host` | `TlsConfig::server_name` |
+| `server_name` | `host`, an IPv6 address without its zone | `TlsConfig::server_name` |
 | `insecure_skip_verification` | `false`: verify | `TlsConfig::insecure_skip_verification` |
 | `username` and `password` | No credential | `.credential`, for a user name and password. Any other credential: `kmip_client_add_credential`. |
 
@@ -294,11 +294,12 @@ Nothing is applied by itself: a profile is used by naming it in
 
 | Function | Does |
 |---|---|
-| `kmip_profile_load_file(path, version, &profile, &error)` | Loads the profile in the file for the rest of the program; with a `version`, `profile` receives it at that version (with null, it is only loaded). From then on `kmip_profile_find`, `profile_product`, the detection and the hints know it. The same profile loaded again is the first one. |
+| `kmip_profile_load_file(path, version, &profile, &error)` | Loads the profile in the file for the rest of the program; with a `version`, `profile` receives it at that version (with null, it is only loaded). From then on `kmip_profile_find`, `profile_product`, the detection and the hints know it. The same profile loaded again is the first one. A `version` with `profile` null, or not UTF-8, is `KMIP_STATUS_INVALID_ARGUMENT` before anything is loaded. |
 | `kmip_profile_load_text(text, version, &profile, &error)` | The same, from the text of a file. |
 | `kmip_profile_validate(text, &error)` | Checks the text as loading would, without loading it, and without comparing it with the profiles the library has. |
 | `kmip_profile_detect(client, &detected, &error)` | Asks the server what it is (*Query Server Information*) and which profile there is for it: a `kmip_detected`, freed with `kmip_detected_free`. |
 | `kmip_profile_identify(&answer, &detected, &error)` | The same from an answer of `kmip_query` the program has. |
+| `kmip_async_detect_profile(pool, completion, user, &error)` | `kmip_profile_detect` through an asynchronous pool, without waiting: the completion's `response` is the `const kmip_detected *`, lent for the call ([pools](pools.md#without-waiting-the-asynchronous-pool)). |
 
 A file is refused with `KMIP_STATUS_INVALID_ARGUMENT`, and a message that
 names the file and, for what is wrong in its text, the line, the column

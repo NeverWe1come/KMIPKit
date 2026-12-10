@@ -42,10 +42,10 @@ with it.
   asynchronous) sends *Query Server Information* and calls it; a refusal
   or an unreadable answer is that call's error. In C,
   `kmip_profile_detect` on a client and `kmip_profile_identify` on a
-  `kmip_query_response`, with a result the caller frees; each binding has
-  the same on its blocking client (and Python on its `AsyncPool`; over the
-  other asynchronous pools, the program gives its *Query* answer to
-  `identify`).
+  `kmip_query_response`, with a result the caller frees, and
+  `kmip_async_detect_profile` on an asynchronous pool, whose completion is
+  lent the result; each binding has the same on its blocking client and on
+  its asynchronous pool.
 - **A profile says how the server names itself.** `identifies:` holds the
   *Vendor Identification* (compared whole, without regard to ASCII case;
   Cosmian KMS 5.30.0 answers `cosmian`, measured on 2026-12-10), and

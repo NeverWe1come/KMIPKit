@@ -1727,7 +1727,8 @@ typedef struct kmip_options {
      */
     const char *pkcs12_password;
     /**
-     * The name the server's certificate must have, if not `host`.
+     * The name the server's certificate must have, if not `host` (an IPv6
+     * `host` without its zone).
      */
     const char *server_name;
     /**
@@ -2430,7 +2431,9 @@ bool kmip_profile_identifies(const kmip_profile *profile, kmip_profile_identity 
  * than a profile the library has for the same product and version, or if
  * the program has loaded as many as it may (256). A `version` the file
  * does not have fails with the same status, and leaves the profile loaded
- * at the versions it has. Safe from any thread.
+ * at the versions it has; a `version` that is not UTF-8, or one with
+ * `profile` null, fails with it before anything is loaded. Safe from any
+ * thread.
  */
 kmip_status kmip_profile_load_file(
     const char *path,
@@ -3003,8 +3006,9 @@ void kmip_batch_results_free(kmip_batch_results *results);
  * Called when a request is answered, on the thread of the pool, with the
  * `user` given with the request: `status` says how it went; if it went
  * well `response` points to the response structure of the operation (a
- * `const kmip_item *`, the payload, for `kmip_async_send_raw`), and if
- * not `error` has the details. Both live only during the call: what is
+ * `const kmip_item *`, the payload, for `kmip_async_send_raw`; a
+ * `const kmip_detected *` for `kmip_async_detect_profile`), and if not
+ * `error` has the details. Both live only during the call: what is
  * to be kept is copied (`kmip_item_clone` for a payload,
  * `kmip_error_clone` for the error), and nothing is freed. A response
  * structure has its `size` set by the library. `user` must stay valid
@@ -3161,6 +3165,28 @@ kmip_status kmip_async_retire(
     const char *unique_identifier,
     const kmip_item *reason,
     uint32_t state,
+    kmip_completion completion,
+    void *user,
+    kmip_error **error);
+
+/**
+ * `kmip_profile_detect` without waiting: asks the server what it is
+ * (*Query* with *Query Server Information*) and which profile there is for
+ * it, through a connection of the pool. It returns at once, and
+ * `completion` is called with `user` on the thread of the pool when the
+ * answer arrives: if it went well, its `response` is a
+ * `const kmip_detected *`, lent for the call as a response structure is
+ * (the profiles it gives live as long as the program; what else is kept is
+ * copied, and it is not freed). Only a suggestion: the pool goes on as it
+ * was, and the program decides whether to make another with the profile.
+ * A refusal of *Query*, or an answer that cannot be read, is the error the
+ * function receives.
+ *
+ * Fails with `KMIP_STATUS_INVALID_ARGUMENT`, nothing is sent and
+ * `completion` is never called, if `pool` or `completion` is null.
+ */
+kmip_status kmip_async_detect_profile(
+    const kmip_async_pool *pool_pointer,
     kmip_completion completion,
     void *user,
     kmip_error **error);

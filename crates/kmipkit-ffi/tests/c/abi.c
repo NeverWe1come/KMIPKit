@@ -2466,6 +2466,28 @@ static kmip_detected *detected_at(const char *port)
     return detected;
 }
 
+/* What a completion of kmip_async_detect_profile keeps of the detection it
+ * is lent: the profile, which lives as long as the program, and a copy of
+ * the text. */
+struct detected_async {
+    kmip_status status;
+    const kmip_profile *profile;
+    char text[256];
+};
+
+static void on_detected(void *user, kmip_status status, const void *response,
+                        const kmip_error *error)
+{
+    struct detected_async *kept = user;
+    kept->status = status;
+    CHECK((status == KMIP_STATUS_OK) == (response != NULL && error == NULL));
+    if (response != NULL) {
+        const kmip_detected *detected = response;
+        kept->profile = kmip_detected_profile_at(detected, 0);
+        snprintf(kept->text, sizeof kept->text, "%s", kmip_detected_text(detected));
+    }
+}
+
 /* Which profile a server needs: only a suggestion. Loading a profile from
  * a file, or refusing it with the line and the key. */
 static void test_profile_detect_and_load(void)
@@ -2503,6 +2525,25 @@ static void test_profile_detect_and_load(void)
     CHECK(kmip_detected_nearest(detected) == cosmian);
     CHECK(strstr(kmip_detected_text(detected), "only the program") != NULL);
     kmip_detected_free(detected);
+
+    /* Through an asynchronous pool, without waiting: the same detection,
+     * lent to the completion; freeing the pool waits for it. */
+    kmip_options pool_options = options();
+    pool_options.port = (uint16_t)atoi(env("KMIP_TEST_COSMIAN_PORT"));
+    kmip_async_pool *pool = NULL;
+    OK(kmip_async_pool_new(&pool_options, 1, &pool, &error));
+    struct detected_async kept = {.status = KMIP_STATUS_INTERNAL};
+    OK(kmip_async_detect_profile(pool, on_detected, &kept, &error));
+    CHECK(kmip_async_detect_profile(pool, NULL, &kept, &error) == KMIP_STATUS_INVALID_ARGUMENT);
+    kmip_error_free(error);
+    error = NULL;
+    CHECK(kmip_async_detect_profile(NULL, on_detected, &kept, &error) ==
+          KMIP_STATUS_INVALID_ARGUMENT);
+    kmip_error_free(error);
+    error = NULL;
+    kmip_async_pool_free(pool);
+    CHECK(kept.status == KMIP_STATUS_OK && kept.profile == cosmian);
+    CHECK(strstr(kept.text, "its profile: Cosmian KMS 5.30.0") != NULL);
 
     /* A product no profile identifies, until its profile is loaded. */
     detected = detected_at("KMIP_TEST_EXAMPLE_PORT");
@@ -2586,6 +2627,29 @@ static void test_profile_detect_and_load(void)
     kmip_error_free(error);
     error = NULL;
     CHECK(kmip_profile_load_text(NULL, NULL, NULL, &error) == KMIP_STATUS_INVALID_ARGUMENT);
+    kmip_error_free(error);
+    error = NULL;
+    /* Arguments that are wrong load nothing: a version without the place
+     * for the profile, or a version that is not UTF-8. */
+    const char *valid = "format: 1\n"
+                        "product: Unloaded KMS\n"
+                        "versions: [\"1.0.0\"]\n"
+                        "source: a test\n"
+                        "settings: []\n";
+    OK(kmip_profile_validate(valid, &error));
+    size_t before = kmip_profile_count();
+    CHECK(kmip_profile_load_text(valid, "1.0.0", NULL, &error) == KMIP_STATUS_INVALID_ARGUMENT);
+    kmip_error_free(error);
+    error = NULL;
+    CHECK(kmip_profile_load_text(valid, "\xff", &again, &error) == KMIP_STATUS_INVALID_ARGUMENT);
+    kmip_error_free(error);
+    error = NULL;
+    CHECK(kmip_profile_load_file(env("KMIP_TEST_PROFILE_FILE"), "1.2.0", NULL, &error) ==
+          KMIP_STATUS_INVALID_ARGUMENT);
+    kmip_error_free(error);
+    error = NULL;
+    CHECK(kmip_profile_count() == before);
+    CHECK(kmip_profile_find("Unloaded KMS", "1.0.0", &found, &error) == KMIP_STATUS_INVALID_ARGUMENT);
     kmip_error_free(error);
     error = NULL;
     /* A version the file does not have. */

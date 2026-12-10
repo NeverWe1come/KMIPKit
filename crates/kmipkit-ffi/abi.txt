@@ -126,6 +126,7 @@ struct-sized kmip_archive_response
     kmip_item_list unread_attributes
 function kmip_async_batch_new(const kmip_async_pool *) -> kmip_batch *
 function kmip_async_batch_send(const kmip_async_pool *, kmip_batch *, kmip_batch_completion, void *, kmip_error **) -> kmip_status
+function kmip_async_detect_profile(const kmip_async_pool *, kmip_completion, void *, kmip_error **) -> kmip_status
 opaque kmip_async_pool
 function kmip_async_pool_free(kmip_async_pool *) -> void
 function kmip_async_pool_idle(const kmip_async_pool *) -> size_t

@@ -162,7 +162,8 @@ pub struct kmip_options {
     pub pkcs12: kmip_bytes,
     /// The password of the archive.
     pub pkcs12_password: *const c_char,
-    /// The name the server's certificate must have, if not `host`.
+    /// The name the server's certificate must have, if not `host` (an IPv6
+    /// `host` without its zone).
     pub server_name: *const c_char,
     /// Do not verify the server's certificate. For tests only.
     pub insecure_skip_verification: bool,
@@ -829,8 +830,6 @@ pub struct kmip_profile {
     pub(crate) profile: profiles::Profile,
     version: CString,
     entries: Vec<kmip_profile_entry>,
-    /// The versions the entries point to.
-    _texts: Vec<CString>,
 }
 
 // SAFETY: what the pointers of its entries point to is text that is never
@@ -915,15 +914,10 @@ fn setting_number(setting: profiles::Setting) -> (u32, &'static str) {
 
 impl kmip_profile {
     fn new(profile: profiles::Profile) -> kmip_profile {
-        let mut texts = Vec::new();
-        // The text's bytes are on the heap: the pointer stays as the list
-        // grows.
-        let mut keep = |text: String| {
-            let text = memory::c_string(&text);
-            let pointer = text.as_ptr();
-            texts.push(text);
-            pointer
-        };
+        // The versions the entries point to, leaked: a profile is never
+        // freed, and nothing that owns the text moves once the pointer is
+        // taken.
+        let keep = |text: String| memory::leaked_text(&text).as_ptr();
         let entries = profile
             .entries()
             .map(|entry| {
@@ -950,7 +944,6 @@ impl kmip_profile {
             version: memory::c_string(&profile.version().to_string()),
             profile,
             entries,
-            _texts: texts,
         }
     }
 }
@@ -1188,26 +1181,39 @@ fn loaded(
     result.map_err(|error| Failure::argument(error.to_string()))
 }
 
-/// What loading a profile gives: the profile at `version`, if one was
-/// asked for and there is a place for it.
+/// The version a profile is loaded at, read before anything is loaded: an
+/// argument that is wrong (a version that is not UTF-8, or one without a
+/// place for the profile) loads nothing.
 ///
 /// # Safety
-/// `version` is null or C text; `profile_out` is null or a place for one
-/// pointer.
-unsafe fn loaded_at(
-    table: &'static profiles::Table,
+/// `version` is null or C text.
+unsafe fn version_to_load(
     version: *const c_char,
     profile_out: *mut *const kmip_profile,
-) -> Result<(), Failure> {
+) -> Result<Option<String>, Failure> {
     // SAFETY: the caller's promise.
-    let Some(version) = (unsafe { memory::text(version) })? else {
-        return Ok(());
-    };
-    if profile_out.is_null() {
+    let version = unsafe { memory::text(version) }?;
+    if version.is_some() && profile_out.is_null() {
         return Err(Failure::argument(
             "the place for the profile is required with a version",
         ));
     }
+    Ok(version)
+}
+
+/// What loading a profile gives: the profile at `version`, if one was
+/// asked for (`version_to_load`).
+///
+/// # Safety
+/// `profile_out` is a place for one pointer if `version` is given.
+unsafe fn loaded_at(
+    table: &'static profiles::Table,
+    version: Option<String>,
+    profile_out: *mut *const kmip_profile,
+) -> Result<(), Failure> {
+    let Some(version) = version else {
+        return Ok(());
+    };
     let profile = table
         .at(&version)
         .map_err(|error| Failure::argument(error.to_string()))?;
@@ -1232,7 +1238,9 @@ unsafe fn loaded_at(
 /// than a profile the library has for the same product and version, or if
 /// the program has loaded as many as it may (256). A `version` the file
 /// does not have fails with the same status, and leaves the profile loaded
-/// at the versions it has. Safe from any thread.
+/// at the versions it has; a `version` that is not UTF-8, or one with
+/// `profile` null, fails with it before anything is loaded. Safe from any
+/// thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_profile_load_file(
     path: *const c_char,
@@ -1244,6 +1252,8 @@ pub unsafe extern "C" fn kmip_profile_load_file(
         // SAFETY: C text of the caller (kmipkit.h).
         let path =
             unsafe { memory::text(path) }?.ok_or_else(|| Failure::argument("path is required"))?;
+        // SAFETY: C text of the caller (kmipkit.h).
+        let version = unsafe { version_to_load(version, profile) }?;
         let table = loaded(profiles::load_file(path))?;
         // SAFETY: the caller's promise (kmipkit.h).
         unsafe { loaded_at(table, version, profile) }
@@ -1263,6 +1273,8 @@ pub unsafe extern "C" fn kmip_profile_load_text(
         // SAFETY: C text of the caller (kmipkit.h).
         let text =
             unsafe { memory::text(text) }?.ok_or_else(|| Failure::argument("text is required"))?;
+        // SAFETY: C text of the caller (kmipkit.h).
+        let version = unsafe { version_to_load(version, profile) }?;
         let table = loaded(profiles::load_str(&text))?;
         // SAFETY: the caller's promise (kmipkit.h).
         unsafe { loaded_at(table, version, profile) }
@@ -2011,6 +2023,44 @@ mod tests {
     use super::*;
 
     static TOLD: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+    /// The texts of a profile's entries, and those of `static_text`, stay
+    /// where they are for as long as the program runs: also once the texts
+    /// the library keeps have grown. Under Miri (`cargo +nightly miri test
+    /// -p kmipkit-ffi --lib texts_of_profiles`), also that nothing that owns
+    /// them moved after the pointers were taken.
+    #[test]
+    fn texts_of_profiles_stay_where_they_are() {
+        let read = |text: *const c_char| {
+            assert!(!text.is_null());
+            // SAFETY: C text the library never frees.
+            unsafe { CStr::from_ptr(text) }
+                .to_str()
+                .unwrap()
+                .to_string()
+        };
+        let named = memory::static_text("a name the library knows");
+        let mut seen = Vec::new();
+        for profile in all_profiles() {
+            for entry in &profile.entries {
+                seen.push((entry.since, read(entry.since)));
+                if !entry.until.is_null() {
+                    seen.push((entry.until, read(entry.until)));
+                }
+                seen.push((entry.setting, read(entry.setting)));
+            }
+        }
+        assert!(!seen.is_empty());
+        // Enough new texts for the map of `static_text` to grow.
+        for number in 0..100 {
+            let text: &'static str = Box::leak(format!("text {number}").into_boxed_str());
+            memory::static_text(text);
+        }
+        assert_eq!(read(named), "a name the library knows");
+        for (pointer, text) in seen {
+            assert_eq!(read(pointer), text);
+        }
+    }
 
     unsafe extern "C" fn keep(_: *mut c_void, event: *const kmip_event) {
         // SAFETY: the event the tracer gives, valid during the call.

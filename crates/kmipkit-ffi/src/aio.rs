@@ -30,8 +30,9 @@ use crate::status::{
 /// Called when a request is answered, on the thread of the pool, with the
 /// `user` given with the request: `status` says how it went; if it went
 /// well `response` points to the response structure of the operation (a
-/// `const kmip_item *`, the payload, for `kmip_async_send_raw`), and if
-/// not `error` has the details. Both live only during the call: what is
+/// `const kmip_item *`, the payload, for `kmip_async_send_raw`; a
+/// `const kmip_detected *` for `kmip_async_detect_profile`), and if not
+/// `error` has the details. Both live only during the call: what is
 /// to be kept is copied (`kmip_item_clone` for a payload,
 /// `kmip_error_clone` for the error), and nothing is freed. A response
 /// structure has its `size` set by the library. `user` must stay valid
@@ -232,6 +233,24 @@ impl Completion<Callback> {
                 // SAFETY: the function the caller gave, with the user it
                 // gave; the structure and its owner live until it returns.
                 unsafe { function(user, KMIP_STATUS_OK, response.cast(), std::ptr::null()) };
+            }
+            Err(failure) => self.fail(failure),
+        }
+    }
+
+    /// Calls the function with what the server said it is, lent for the
+    /// call as a response structure is.
+    fn complete_detected(self, result: Result<kmipkit::profiles::Detected, Error>) {
+        let detected = result
+            .map_err(Failure::from)
+            .and_then(crate::detect::kmip_detected::new);
+        match detected {
+            Ok(detected) => {
+                let (function, user, _flight) = self.take();
+                let detected: *const crate::detect::kmip_detected = &detected;
+                // SAFETY: the function the caller gave, with the user it
+                // gave; the detection lives until it returns.
+                unsafe { function(user, KMIP_STATUS_OK, detected.cast(), std::ptr::null()) };
             }
             Err(failure) => self.fail(failure),
         }
@@ -700,6 +719,44 @@ pub unsafe extern "C" fn kmip_async_retire(
                 call.send().await
             };
             completion.complete::<kmip_destroy_response>(result.await, context);
+        });
+        Ok(())
+    })
+}
+
+/// `kmip_profile_detect` without waiting: asks the server what it is
+/// (*Query* with *Query Server Information*) and which profile there is for
+/// it, through a connection of the pool. It returns at once, and
+/// `completion` is called with `user` on the thread of the pool when the
+/// answer arrives: if it went well, its `response` is a
+/// `const kmip_detected *`, lent for the call as a response structure is
+/// (the profiles it gives live as long as the program; what else is kept is
+/// copied, and it is not freed). Only a suggestion: the pool goes on as it
+/// was, and the program decides whether to make another with the profile.
+/// A refusal of *Query*, or an answer that cannot be read, is the error the
+/// function receives.
+///
+/// Fails with `KMIP_STATUS_INVALID_ARGUMENT`, nothing is sent and
+/// `completion` is never called, if `pool` or `completion` is null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_async_detect_profile(
+    pool_pointer: *const kmip_async_pool,
+    completion: kmip_completion,
+    user: *mut c_void,
+    error: *mut *mut kmip_error,
+) -> kmip_status {
+    guard(error, || {
+        let pool = pool(pool_pointer)?;
+        let function =
+            completion.ok_or_else(|| Failure::argument("a completion function is required"))?;
+        let completion = Completion::new(function, user).armed(pool.in_flight.one_more());
+        let connections = pool.pool.clone();
+        pool.runtime.spawn(async move {
+            let result = async {
+                let mut client = connections.get().await?;
+                client.detect_profile().await
+            };
+            completion.complete_detected(result.await);
         });
         Ok(())
     })

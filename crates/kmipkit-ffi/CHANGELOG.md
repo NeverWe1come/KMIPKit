@@ -27,7 +27,10 @@ says so, and the heading of the release gives the new number.
   Server Information*) and `kmip_profile_identify` reads an answer of
   `kmip_query`; both give a `kmip_detected` (`kmip_detected_text`,
   `kmip_detected_profile_at`, `kmip_detected_nearest`...), freed with
-  `kmip_detected_free`. Nothing is applied: the program decides
+  `kmip_detected_free`. `kmip_async_detect_profile` asks it through an
+  asynchronous pool, and its completion is lent the `kmip_detected`.
+  `kmip_profile_identify` reads only *Vendor Identification* and *Server
+  Information*. Nothing is applied: the program decides
   ([decision 0031](../../docs/decisions/0031-discovering-and-loading-server-profiles.md)).
 - Profiles loaded at run time from a file or a text, in the format of
   `docs/profiles/format.md` (provisional, `format: 1`):
@@ -35,7 +38,9 @@ says so, and the heading of the release gives the new number.
   `kmip_profile_validate`. A loaded profile is the library's, never
   freed, and `kmip_profile_count`, `kmip_profile_at`, `kmip_profile_find`,
   `profile_product` and the hints know it; a file is refused with its line
-  and key. The library now carries the YAML parser `saphyr-parser`.
+  and key. A `version` with `profile` null, or not UTF-8, is refused
+  before anything is loaded. The library now carries the YAML parser
+  `saphyr-parser`.
 - `kmip_profile_source`, `kmip_profile_built_in`, and
   `kmip_profile_identifies` with `kmip_profile_identity` and
   `KMIP_VERSION_FROM_SERVER_VERSION`.
@@ -61,10 +66,27 @@ says so, and the heading of the release gives the new number.
   fails to connect with a configuration error that says why, before any
   address is looked up; the port is a setting of its own. Before, the name
   was looked up and not found.
+  An IPv6 address with a zone (`fe80::1%eth0`) is now verified over TLS
+  as the address without its zone, which names an interface of this
+  computer, and no server name is sent for it; before, `fe80::1%eth0` was
+  sent as the server name and checked as a DNS name, so a certificate for
+  the address `fe80::1` was refused.
 - The deepest nesting read (`max_depth`, of a client and of a listener) is
   at most 128 levels: a larger value is taken as 128. With a very large
   one, a deep enough message could overflow the stack of the thread
   reading it and abort the process.
+- A JSON or XML message nested deeper than 64 levels was refused, even
+  with a `max_depth` that allows it (up to 128): the TTLV made of it was
+  written with the default limits. It is now written with those that read
+  it.
+- `kmip_profile_find`, `kmip_profile_check` and the detection took a version with a sign (`+5.30.0`) as `5.30.0`: each part of
+  a version is digits only, as in a profile file.
+- The texts of a profile's entries (`since`, `until` of
+  `kmip_profile_entry`) pointed into strings that were moved after the
+  pointers were taken, which Rust's rules of aliasing do not allow (Miri
+  reports it), though the bytes stayed where they were. They, and the
+  other texts that live as long as the program (`kmip_tag_name`,
+  `kmip_profile_product`...), are now made once and never moved.
 - `kmip_item_describe` (and a trace) keeps each item on its line: a line
   break, a tab or another control character in a text is written escaped
   (`\n`, `\t`, `\u{1b}`), and so a backslash is `\\`. Before, a text with

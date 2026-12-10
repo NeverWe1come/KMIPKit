@@ -33,7 +33,7 @@ pub struct kmip_detected {
 }
 
 impl kmip_detected {
-    fn new(detected: Detected) -> Result<kmip_detected, Failure> {
+    pub(crate) fn new(detected: Detected) -> Result<kmip_detected, Failure> {
         let text = |text: &Option<String>| text.as_deref().map(memory::c_string);
         let profiles = detected
             .profiles
