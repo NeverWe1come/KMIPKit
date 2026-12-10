@@ -69,6 +69,12 @@ Neither carries a secret. The words of both can change from one version
 to the next; the kind, the origin and the server's *Result Reason* are
 what a program decides by, and the two prefixes are kept.
 
+Every text of the library is UTF-8, and a refusal's message has a dash
+that is not ASCII (as the server's words may not be). A Windows console in
+an older code page shows it as `?` or as other characters: `chcp 65001`
+before running the program, and `-Dstdout.encoding=UTF-8
+-Dstderr.encoding=UTF-8` for Java, show it right.
+
 ## Error kinds
 
 Every error says which of thirteen kinds it is (in Rust `Error::kind()`;
