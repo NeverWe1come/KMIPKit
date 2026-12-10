@@ -113,10 +113,15 @@ pub(crate) struct Loose {
 pub(crate) struct Asked {
     pub version: Version,
     pub number: usize,
+    /// The forms of the request that are not the standard's.
+    pub forms: String,
     pub answer: Answer,
     /// The versions it listed, when it was done.
     pub listed: Vec<String>,
 }
+
+/// What a request in JSON or XML is: the same one is sent once.
+type Sent = (Channel, Version, Case, Choice);
 
 /// The measuring of a run.
 pub(crate) struct Measure<'a> {
@@ -124,7 +129,7 @@ pub(crate) struct Measure<'a> {
     pub run: &'a str,
     /// The TTLV channel the requests in JSON and XML are compared with.
     pub control: Option<Channel>,
-    cache: HashMap<(Channel, Version, Case, Choice), (Vec<usize>, Answer)>,
+    cache: HashMap<Sent, (Vec<usize>, Answer)>,
     controls: HashMap<(Version, Case), (usize, Answer)>,
     pub loose: Vec<Loose>,
     /// The name of the probe's own key, if it made one.
@@ -149,20 +154,27 @@ impl<'a> Measure<'a> {
     }
 
     /// Asks *Discover Versions* over `channel` in each of `versions`,
-    /// newest first, as the client's negotiation does.
-    pub fn negotiate(&mut self, channel: Channel, versions: &[Version]) -> Vec<Asked> {
+    /// newest first, as the client's negotiation does, written with
+    /// `choice`.
+    pub fn negotiate(
+        &mut self,
+        channel: Channel,
+        versions: &[Version],
+        choice: Choice,
+    ) -> Vec<Asked> {
         let mut asked = Vec::new();
         let mut newest_first = versions.to_vec();
         newest_first.sort();
         newest_first.reverse();
         // Read leniently, as the library does by default: what is measured
         // here is the layout of the answer.
-        let settings = Choice::standard()
+        let settings = choice
             .with(
                 Knob::TextReading,
                 Setting::TextReading(TextReading::Lenient),
             )
             .settings();
+        let forms = choice.forms(channel);
         for version in newest_first {
             if self.session.interrupted() {
                 break;
@@ -172,7 +184,7 @@ impl<'a> Measure<'a> {
                 channel,
                 version,
                 "Discover Versions",
-                "standard",
+                &forms,
                 &request,
                 settings,
                 false,
@@ -191,11 +203,44 @@ impl<'a> Measure<'a> {
             asked.push(Asked {
                 version,
                 number,
+                forms: forms.clone(),
                 answer,
                 listed,
             });
         }
         asked
+    }
+
+    /// The forms in which the server reads a whole message over `channel`, a
+    /// channel in JSON or XML where it answered in no version when asked in
+    /// the standard ones: those of the settings that change every message,
+    /// the fewest changes first. `None` if it answers in none of them.
+    pub fn opening(&mut self, channel: Channel, version: Version) -> Option<Choice> {
+        let knobs: Vec<Knob> = [
+            Knob::TagNames,
+            Knob::EnumerationNames,
+            Knob::StructureTypes,
+            Knob::JsonNumbers,
+            Knob::XmlNamespace,
+        ]
+        .into_iter()
+        .filter(|knob| knob.applies(channel))
+        .collect();
+        let mut sets: Vec<u32> = (1..1 << knobs.len()).collect();
+        sets.sort_by_key(|set| (set.count_ones(), *set));
+        for set in sets {
+            let mut choice = Choice::standard();
+            for (bit, knob) in knobs.iter().enumerate() {
+                if set & (1 << bit) != 0 {
+                    choice = choice.with(*knob, knob.values()[1]);
+                }
+            }
+            let asked = self.negotiate(channel, &[version], choice);
+            if asked.iter().any(|asked| asked.answer == Answer::Done) {
+                return Some(choice);
+            }
+        }
+        None
     }
 
     /// The answer to `case` in TTLV in `version`, the first time it is
@@ -351,14 +396,14 @@ impl<'a> Measure<'a> {
     }
 
     /// The settings of how a request is written, over `channel` in
-    /// `version`: the fixed point, then pairs.
-    pub fn cell(&mut self, channel: Channel, version: Version) -> Cell {
+    /// `version`: the fixed point from `start`, then pairs.
+    pub fn cell(&mut self, channel: Channel, version: Version, start: Choice) -> Cell {
         let knobs: Vec<Knob> = Knob::WRITTEN
             .into_iter()
             .filter(|knob| knob.applies(channel))
             .collect();
-        let mut baseline = Choice::standard();
-        let mut results = BTreeMap::new();
+        let mut baseline = start;
+        let mut results: BTreeMap<Knob, KnobCell> = BTreeMap::new();
         let mut rounds = 0;
         while rounds < MAX_ROUNDS {
             rounds += 1;
@@ -381,7 +426,8 @@ impl<'a> Measure<'a> {
             }
         }
         // A setting no value of which works alone: with each value of each
-        // other setting, kept only if every setting's requests then work.
+        // other setting, kept only if its requests then work and those of
+        // no other setting stop working.
         let mut pairs = Vec::new();
         for knob in knobs.clone() {
             if results.get(&knob).map(|r| &r.outcome) != Some(&CellOutcome::NoValue) {
@@ -396,8 +442,15 @@ impl<'a> Measure<'a> {
                         let candidate = baseline.with(knob, v).with(*other, w);
                         let mut every = true;
                         for each in &knobs {
+                            let worked = results.get(each).is_some_and(|found| {
+                                matches!(
+                                    found.outcome,
+                                    CellOutcome::Standard | CellOutcome::Needs(_)
+                                )
+                            });
                             match self.works(channel, version, *each, candidate) {
                                 Ok((true, _)) => {}
+                                _ if *each != knob && !worked => {}
                                 _ => {
                                     every = false;
                                     break;
@@ -421,7 +474,13 @@ impl<'a> Measure<'a> {
         }
         if !pairs.is_empty() {
             for knob in &knobs {
-                let found = self.evaluate(channel, version, *knob, baseline);
+                let mut found = self.evaluate(channel, version, *knob, baseline);
+                // Its own requests may work in the standard form, and those
+                // of the setting it was changed for only in the other.
+                let value = baseline.get(*knob);
+                if found.outcome == CellOutcome::Standard && value != knob.standard() {
+                    found.outcome = CellOutcome::Needs(value);
+                }
                 results.insert(*knob, found);
             }
         }

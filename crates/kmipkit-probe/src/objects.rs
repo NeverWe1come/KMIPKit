@@ -5,11 +5,14 @@
 //! none is left that can be used.
 //!
 //! The ledger is also a file (`kmipkit-probe-<run>.ledger` in the
-//! directory of the output, [`ledger_file`]), written line by line as the run goes: the name before
-//! the request that may make an object with it, the identifier as soon as
-//! it is known. If the process is killed before its cleanup,
-//! `kmipkit-probe --cleanup` reads the file and destroys what it lists,
-//! and nothing else.
+//! directory of the output, [`ledger_file`]), written line by line as the
+//! run goes: the name before the request that may make an object with it,
+//! the identifier as soon as it is known. If the process is killed before
+//! its cleanup, `kmipkit-probe --cleanup` reads the file and destroys what
+//! it lists, and nothing else.
+//!
+//! An object counts as gone only when the server said so: an answer that
+//! did not arrive, or that could not be read, is not a *no*.
 
 use std::fs::{self, OpenOptions};
 use std::io::Write as _;
@@ -22,8 +25,7 @@ use kmipkit::protocol::operations::{
     CreateRequest, DestroyRequest, GetAttributesRequest, GetRequest, RevokeRequest,
 };
 use kmipkit::spec::{
-    CryptographicAlgorithm, CryptographicUsageMask, ObjectType, ResultReason, RevocationReasonCode,
-    State, Tag,
+    CryptographicAlgorithm, CryptographicUsageMask, ObjectType, RevocationReasonCode, State, Tag,
 };
 
 use crate::knobs::Choice;
@@ -110,12 +112,20 @@ impl Ledger {
         name
     }
 
+    /// The server refused to make the object it was asked for with `name`
+    /// (or was never asked): no object has it.
+    pub fn unused(&mut self, name: &str) {
+        self.names.retain(|known| known != name);
+        self.write(&format!("unused {name}"));
+    }
+
     /// The server made the object `id` with the name `name`.
     pub fn record(&mut self, id: &str, name: &str, what: &str) {
         if self.objects.iter().any(|made| made.id == id) {
             return;
         }
-        self.write(&format!("object {id} {name}"));
+        // The identifier is the server's text: any characters.
+        self.write(&format!("object {name} {}", serde_json::json!(id)));
         self.objects.push(Made {
             id: id.to_string(),
             name: name.to_string(),
@@ -160,14 +170,17 @@ impl LedgerFile {
         }
         let mut file = LedgerFile::default();
         for line in lines {
-            let mut words = line.split(' ');
+            let mut words = line.splitn(3, ' ');
             match (words.next(), words.next(), words.next()) {
                 (Some("run"), Some(run), None) => file.run = run.to_string(),
                 (Some("name"), Some(name), None) if is_probe_name(name) => {
                     file.names.push(name.to_string());
                 }
-                (Some("object"), Some(id), Some(name)) if is_probe_name(name) => {
-                    file.objects.push((id.to_string(), name.to_string()));
+                (Some("unused"), Some(name), None) => file.names.retain(|known| known != name),
+                (Some("object"), Some(name), Some(id)) if is_probe_name(name) => {
+                    let id: String = serde_json::from_str(id)
+                        .map_err(|_| format!("a line it cannot read: {line:?}"))?;
+                    file.objects.push((id, name.to_string()));
                 }
                 (Some("clean"), None, None) => file.clean = true,
                 (Some(""), None, None) | (None, _, _) => {}
@@ -255,45 +268,59 @@ pub(crate) fn make_key(
             Ok((id, name))
         }
         Err(error) => {
-            let why = format!("Create (#{number}): {}", answer_of(&error).describe());
-            if !matches!(error, kmipkit::Error::Server { .. }) && !error.nothing_was_sent() {
-                found_by_name(session, place, ledger, &name);
-            }
-            Err(why)
+            not_made(session, place, ledger, &error, &name);
+            Err(format!(
+                "Create (#{number}): {}",
+                answer_of(&error).describe()
+            ))
         }
     }
 }
 
-/// After a request that may have made an object whose answer was lost:
-/// the objects with `name`, which only the probe gives, are its own.
-pub(crate) fn found_by_name(session: &mut Session, place: Place, ledger: &mut Ledger, name: &str) {
-    for id in locate(session, place, name, true) {
-        ledger.record(&id, name, "an object whose Create was not answered");
+/// After a request that was to make an object named `name` and failed with
+/// `error`: if the server refused it, or it was never sent, there is none;
+/// otherwise the answer was lost and the object may be there, so it is
+/// looked for by its name, which only the probe gives.
+pub(crate) fn not_made(
+    session: &mut Session,
+    place: Place,
+    ledger: &mut Ledger,
+    error: &kmipkit::Error,
+    name: &str,
+) {
+    if matches!(error, kmipkit::Error::Server { .. }) || error.nothing_was_sent() {
+        ledger.unused(name);
+        return;
+    }
+    // Not found, or not answered: the name stays in the ledger, and the
+    // cleanup looks for it again.
+    for id in locate(session, place, name).unwrap_or_default() {
+        ledger.record(&id, name, "an object whose making was not answered");
     }
 }
 
-/// The identifiers of the objects named `name`.
-fn locate(session: &mut Session, place: Place, name: &str, cleanup: bool) -> Vec<String> {
+/// The identifiers of the objects named `name`, or why the server did not
+/// say. Sent even if the run was interrupted.
+fn locate(session: &mut Session, place: Place, name: &str) -> Result<Vec<String>, String> {
     let request = crate::cases::locate(vec![Attribute::Name(Name::new(name.to_string()))], None);
     let what = format!("Locate (the Name {name})");
-    let (_, result) = session.send(
+    let (number, result) = session.send(
         place.channel,
         place.version,
         &what,
         &place.choice.forms(place.channel),
         &request,
         place.choice.settings(),
-        cleanup,
+        true,
     );
-    result
-        .map(|found| {
-            found
-                .unique_identifiers
-                .iter()
-                .map(ToString::to_string)
-                .collect()
-        })
-        .unwrap_or_default()
+    match result {
+        Ok(found) => Ok(found
+            .unique_identifiers
+            .iter()
+            .map(ToString::to_string)
+            .collect()),
+        Err(error) => Err(format!("#{number}: {}", answer_of(&error).describe())),
+    }
 }
 
 /// What is known of an object after the cleanup.
@@ -336,10 +363,25 @@ pub(crate) fn clean(
     names: &[String],
 ) -> Vec<Checked> {
     let mut all: Vec<Made> = objects.to_vec();
+    let mut checked = Vec::new();
     // An object with one of the run's names that the ledger does not list:
     // made by a request whose answer was lost.
     for name in names {
-        for id in locate(session, place, name, true) {
+        let found = locate(session, place, name);
+        if let Err(why) = &found
+            && !objects.iter().any(|made| made.name == *name)
+        {
+            checked.push(Checked {
+                made: Made {
+                    id: String::new(),
+                    name: name.clone(),
+                    what: "an object that may have been made: the server did not say".into(),
+                },
+                destroy: "not destroyed: its identifier is not known".into(),
+                remains: Remains::Left(format!("it could not be looked for by its name ({why})")),
+            });
+        }
+        for id in found.unwrap_or_default() {
             if !all.iter().any(|made| made.id == id) {
                 all.push(Made {
                     id,
@@ -349,29 +391,33 @@ pub(crate) fn clean(
             }
         }
     }
-    let mut checked = Vec::new();
-    for made in all.iter().rev() {
-        let destroy = destroy(session, place, &made.id);
+    let destroyed: Vec<(Made, bool, String)> = all
+        .iter()
+        .rev()
+        .map(|made| {
+            let (done, how) = destroy(session, place, &made.id);
+            (made.clone(), done, how)
+        })
+        .collect();
+    for (made, done, destroy) in destroyed {
+        let remains = remains(session, place, &made, done);
         checked.push(Checked {
-            made: made.clone(),
+            made,
             destroy,
-            remains: Remains::Nothing,
+            remains,
         });
-    }
-    for entry in &mut checked {
-        entry.remains = remains(session, place, &entry.made);
     }
     // Locate by every name again: what it finds must be among the objects
     // checked, gone or a record of a destroyed one.
     for name in names {
-        for id in locate(session, place, name, true) {
+        for id in locate(session, place, name).unwrap_or_default() {
             if !checked.iter().any(|entry| entry.made.id == id) {
                 let made = Made {
                     id,
                     name: name.clone(),
                     what: "an object found by its name after the cleanup".into(),
                 };
-                let remains = remains(session, place, &made);
+                let remains = remains(session, place, &made, false);
                 checked.push(Checked {
                     made,
                     destroy: "not destroyed: found after the cleanup".into(),
@@ -384,8 +430,9 @@ pub(crate) fn clean(
 }
 
 /// *Destroy*, and if the server refuses it because the object is active,
-/// *Revoke* (*Cessation of Operation*) and *Destroy* again.
-fn destroy(session: &mut Session, place: Place, id: &str) -> String {
+/// *Revoke* (*Cessation of Operation*) and *Destroy* again: whether the
+/// server said the object is gone, and how it went.
+fn destroy(session: &mut Session, place: Place, id: &str) -> (bool, String) {
     let settings = place.choice.settings();
     let forms = place.choice.forms(place.channel);
     let request = DestroyRequest {
@@ -402,11 +449,14 @@ fn destroy(session: &mut Session, place: Place, id: &str) -> String {
         true,
     );
     let first = match result {
-        Ok(_) => return format!("destroyed (#{number})"),
+        Ok(_) => return (true, format!("destroyed (#{number})")),
         Err(error) => answer_of(&error),
     };
-    if first.reason_is(ResultReason::ItemNotFound) {
-        return format!("already gone (#{number}: {})", first.describe());
+    if first.says_gone() {
+        return (
+            true,
+            format!("already gone (#{number}: {})", first.describe()),
+        );
     }
     let revoke = RevokeRequest {
         unique_identifier: Some(id.to_string().into()),
@@ -439,24 +489,30 @@ fn destroy(session: &mut Session, place: Place, id: &str) -> String {
         settings,
         true,
     );
-    match result {
-        Ok(_) => format!(
-            "destroyed after Revoke (#{number}: {}; #{revoked}: {}; #{again}: done)",
-            first.describe(),
-            revoke_answer.describe()
-        ),
-        Err(error) => format!(
-            "not destroyed (#{number}: {}; #{revoked}: {}; #{again}: {})",
-            first.describe(),
-            revoke_answer.describe(),
-            answer_of(&error).describe()
-        ),
-    }
+    let last = match result {
+        Ok(_) => Answer::Done,
+        Err(error) => answer_of(&error),
+    };
+    let done = last == Answer::Done || last.says_gone();
+    let how = format!(
+        "{} (#{number}: {}; #{revoked}: {}; #{again}: {})",
+        if done {
+            "destroyed after Revoke"
+        } else {
+            "not destroyed"
+        },
+        first.describe(),
+        revoke_answer.describe(),
+        last.describe()
+    );
+    (done, how)
 }
 
 /// What remains of `made`: *Get* must give nothing; *Get Attributes* says
-/// whether a record is kept, and in which state.
-fn remains(session: &mut Session, place: Place, made: &Made) -> Remains {
+/// whether a record is kept, and in which state. `destroyed` is whether
+/// the server answered *Destroy* with success: if not, only an answer that
+/// says the object is gone counts.
+fn remains(session: &mut Session, place: Place, made: &Made, destroyed: bool) -> Remains {
     let settings = place.choice.settings();
     let forms = place.choice.forms(place.channel);
     let get = GetRequest {
@@ -474,7 +530,10 @@ fn remains(session: &mut Session, place: Place, made: &Made) -> Remains {
         true,
     );
     // Nothing of the answer is kept: only whether the object was given.
-    let gave = result.is_ok();
+    let gave = match result {
+        Ok(_) => Answer::Done,
+        Err(error) => answer_of(&error),
+    };
     let request = GetAttributesRequest {
         unique_identifier: Some(made.id.clone().into()),
         attribute_references: vec![AttributeReference::Standard(Tag::State.into())],
@@ -507,8 +566,16 @@ fn remains(session: &mut Session, place: Place, made: &Made) -> Remains {
         Ok(_) => Answer::Done,
         Err(error) => answer_of(error),
     };
-    if gave {
-        return Remains::Left(format!("Get still gives the object (#{got})"));
+    match &gave {
+        Answer::Done => return Remains::Left(format!("Get still gives the object (#{got})")),
+        // The server refused: it gives nothing.
+        Answer::Refused { .. } => {}
+        other => {
+            return Remains::Left(format!(
+                "it could not be checked: Get: {} (#{got})",
+                other.describe()
+            ));
+        }
     }
     match (attributes, state) {
         (Answer::Done, Some(state))
@@ -525,10 +592,76 @@ fn remains(session: &mut Session, place: Place, made: &Made) -> Remains {
         (Answer::Done, None) => Remains::DestroyedRecord(format!(
             "Get Attributes answers, without a State (#{asked}); Get gives nothing (#{got})"
         )),
-        (answer, _) if answer.reason_is(ResultReason::ItemNotFound) => Remains::Nothing,
-        (answer, _) => Remains::Unusable(format!(
+        (answer, _) if answer.says_gone() => Remains::Nothing,
+        (answer, _) if destroyed || gave.says_gone() => Remains::Unusable(format!(
             "Get gives nothing (#{got}); Get Attributes: {} (#{asked})",
             answer.describe()
         )),
+        (answer, _) => Remains::Left(format!(
+            "the server did not destroy it, and does not say it is gone: Get: {} (#{got}); Get \
+             Attributes: {} (#{asked})",
+            gave.describe(),
+            answer.describe()
+        )),
+    }
+}
+
+impl Remains {
+    /// What the server answered, in words.
+    pub fn describe(&self) -> &str {
+        match self {
+            Remains::Nothing => "the server knows nothing of it",
+            Remains::DestroyedRecord(how) | Remains::Unusable(how) | Remains::Left(how) => how,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_ledger_is_read_back() {
+        let file = LedgerFile::parse(
+            "kmipkit-probe ledger 1\nrun ab12\nname kmipkit-probe-ab12-1\n\
+             object kmipkit-probe-ab12-1 \"an id with \\\"spaces\\\"\"\n\
+             name kmipkit-probe-ab12-2\nunused kmipkit-probe-ab12-2\n",
+        )
+        .unwrap();
+        assert_eq!(file.run, "ab12");
+        assert_eq!(file.names, ["kmipkit-probe-ab12-1"]);
+        assert_eq!(
+            file.objects,
+            [(
+                "an id with \"spaces\"".to_string(),
+                "kmipkit-probe-ab12-1".to_string()
+            )]
+        );
+        assert!(!file.clean);
+    }
+
+    /// A ledger says which objects to destroy: one that names any other is
+    /// not read at all.
+    #[test]
+    fn only_names_of_the_probe_are_read() {
+        for line in [
+            "name backups",
+            "object backups \"1\"",
+            "object kmipkit-probe-ab12-1 unquoted",
+        ] {
+            let text = format!("kmipkit-probe ledger 1\nrun ab12\n{line}\n");
+            assert!(LedgerFile::parse(&text).is_err(), "{line}");
+        }
+        assert!(LedgerFile::parse("something else\n").is_err());
+        assert!(is_probe_name("kmipkit-probe-ab12-3"));
+        for name in [
+            "kmipkit-probe-",
+            "kmipkit-probe-ab12",
+            "kmipkit-probe-ab12-x",
+            "kmipkit-probe-ab12-0",
+            "my-kmipkit-probe-ab12-1",
+        ] {
+            assert!(!is_probe_name(name), "{name}");
+        }
     }
 }

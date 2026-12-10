@@ -1,0 +1,558 @@
+//! A fake server that departs from KMIP in the ways it is told
+//! ([`Deviation`]), as real servers do, for the tests of `kmipkit-probe`:
+//! KMIP 2.1 and 2.0 over TLS in TTLV and over HTTPS in TTLV, JSON and XML,
+//! both ports with the same objects.
+//!
+//! The library's own reader accepts every form of JSON and XML that KMIP
+//! allows, so a server made with it cannot refuse one. This one looks at
+//! the text of the request first ([`items`]), and refuses what its
+//! deviations say before the library reads it.
+//!
+//! It also keeps what the probe's tests look at: the operation of every
+//! request it received ([`Deviant::operations`]), and its objects, live and
+//! destroyed ([`FakeServer::live`], [`FakeServer::records`]); and it can
+//! lose the answer to one request ([`Fault`]), as a network does.
+
+#![allow(dead_code)]
+
+use std::io::{BufReader, Write};
+use std::net::TcpListener;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::thread;
+
+use kmipkit::protocol::message::{RequestMessage, ResponseHeader, ResponseMessage};
+use kmipkit::spec::{Enumeration, Operation, ResultReason, Tag};
+use kmipkit::transport::Encoding;
+use kmipkit::ttlv::{self, Ttlv, Value};
+use kmipkit::{Version, codec};
+use openssl::ssl::SslVersion;
+use serde_json::Value as Json;
+
+use crate::certificates::Certificates;
+use crate::fake::{FakeServer, NOW, failure};
+use crate::servers::{Request, from_ttlv, read_message, read_request, to_ttlv};
+
+/// One way the server departs from KMIP, or is stricter than it asks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Deviation {
+    /// Reads a mask only as a number, not as the names of its bits.
+    MasksAsNumbers,
+    /// Reads no mask, in any form.
+    NoMasks,
+    /// Does not read the enumeration names with a `_`, nor `IDPlaceholder`.
+    NoUnderscores,
+    /// Reads an Integer only in hexadecimal (JSON).
+    NumbersInHexadecimal,
+    /// Reads a Date-Time only in hexadecimal (JSON).
+    DatesInHexadecimal,
+    /// Reads a tag only in hexadecimal.
+    TagsInHexadecimal,
+    /// Reads a Structure only with its type written.
+    StructureTypes,
+    /// Reads an XML document only with the namespace of KMIP.
+    Namespace,
+    /// Writes the reasons of its refusals with underscores
+    /// (`Invalid_Message`).
+    LooseNames,
+    /// Answers a version it does not have with that version in the header
+    /// and the layout of KMIP 2.x.
+    OldLayout,
+    /// Does not speak XML: HTTP 422.
+    NoXml,
+    /// Sends no attribute that is not as KMIP defines it (the fake server
+    /// sends one by default).
+    ReadableAttributes,
+    /// Keeps a record of each destroyed object, in the state Destroyed.
+    KeepsRecords,
+    /// Makes keys already active, and does not destroy an active one
+    /// before it is revoked.
+    ActiveKeys,
+}
+
+impl Deviation {
+    /// Every one, with its name on the command line of the test server.
+    pub const ALL: [(&'static str, Deviation); 14] = [
+        ("masks-as-numbers", Deviation::MasksAsNumbers),
+        ("no-masks", Deviation::NoMasks),
+        ("no-underscores", Deviation::NoUnderscores),
+        ("numbers-in-hexadecimal", Deviation::NumbersInHexadecimal),
+        ("dates-in-hexadecimal", Deviation::DatesInHexadecimal),
+        ("tags-in-hexadecimal", Deviation::TagsInHexadecimal),
+        ("structure-types", Deviation::StructureTypes),
+        ("namespace", Deviation::Namespace),
+        ("loose-names", Deviation::LooseNames),
+        ("old-layout", Deviation::OldLayout),
+        ("no-xml", Deviation::NoXml),
+        ("readable-attributes", Deviation::ReadableAttributes),
+        ("keeps-records", Deviation::KeepsRecords),
+        ("active-keys", Deviation::ActiveKeys),
+    ];
+
+    /// Those of Cosmian KMS 5.30.0
+    /// (docs/interop/cosmian-kms-5.30.0-discrepancies.md), but for its own
+    /// items. It makes its symmetric keys pre-active; with
+    /// [`Deviation::ActiveKeys`] the cleanup must revoke, as it must for
+    /// the key pairs the probe activates there.
+    pub const COSMIAN: &'static [Deviation] = &[
+        Deviation::MasksAsNumbers,
+        Deviation::NoUnderscores,
+        Deviation::LooseNames,
+        Deviation::OldLayout,
+        Deviation::NoXml,
+        Deviation::KeepsRecords,
+        Deviation::ActiveKeys,
+    ];
+
+    /// The deviations `list` names, separated by commas; `cosmian` is
+    /// those of Cosmian KMS.
+    pub fn parse(list: &str) -> Option<Vec<Deviation>> {
+        if list == "cosmian" {
+            return Some(Deviation::COSMIAN.to_vec());
+        }
+        list.split(',')
+            .filter(|name| !name.is_empty())
+            .map(|name| {
+                Deviation::ALL
+                    .iter()
+                    .find(|(known, _)| *known == name)
+                    .map(|(_, deviation)| *deviation)
+            })
+            .collect()
+    }
+}
+
+/// What happens to the answer to one request: the server has already done
+/// what it asked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fault {
+    /// It never comes, and the connection stays open.
+    Hold,
+    /// The connection is closed instead.
+    Drop,
+}
+
+/// What both ports share.
+struct Shared {
+    server: Mutex<FakeServer>,
+    deviations: Vec<Deviation>,
+    operations: Mutex<Vec<Operation>>,
+    /// The operation whose next answer is lost, and how.
+    fault: Mutex<Option<(Operation, Fault)>>,
+    /// Whether it was.
+    faulted: AtomicBool,
+}
+
+/// A running deviant server. It serves until the process ends.
+#[derive(Clone)]
+pub struct Deviant {
+    pub tls_port: u16,
+    pub https_port: u16,
+    shared: Arc<Shared>,
+}
+
+impl Deviant {
+    /// Starts one on two loopback ports.
+    pub fn start(certificates: &Certificates, deviations: &[Deviation]) -> Deviant {
+        let has = |deviation| deviations.contains(&deviation);
+        let mut server = FakeServer::new(&[Version::V2_1, Version::V2_0]);
+        server.sends_unreadable_attribute = !has(Deviation::ReadableAttributes);
+        server.keeps_records = has(Deviation::KeepsRecords);
+        server.active_keys = has(Deviation::ActiveKeys);
+        let shared = Arc::new(Shared {
+            server: Mutex::new(server),
+            deviations: deviations.to_vec(),
+            operations: Mutex::default(),
+            fault: Mutex::default(),
+            faulted: AtomicBool::new(false),
+        });
+        let (tls, https) = (Arc::clone(&shared), Arc::clone(&shared));
+        Deviant {
+            tls_port: listen(certificates, move |mut stream| {
+                while let Some(request) = read_message(&mut stream) {
+                    let Some(answer) = tls.answer(&request) else {
+                        return;
+                    };
+                    if stream.write_all(&answer).is_err() {
+                        return;
+                    }
+                }
+            }),
+            https_port: listen(certificates, move |stream| {
+                let mut stream = BufReader::new(stream);
+                while let Some(request) = read_request(&mut stream) {
+                    let (status, body) = match https.answer_http(&request) {
+                        Ok(Some(body)) => ("200 OK", body),
+                        Ok(None) => return,
+                        Err(status) => (status, Vec::new()),
+                    };
+                    // In one write: two would wait for each other's
+                    // acknowledgement.
+                    let mut answer = format!(
+                        "HTTP/1.1 {status}\r\nContent-Type: {}\r\nContent-Length: {}\r\n\r\n",
+                        request.content_type,
+                        body.len()
+                    )
+                    .into_bytes();
+                    answer.extend(body);
+                    if stream.get_mut().write_all(&answer).is_err() {
+                        return;
+                    }
+                }
+            }),
+            shared,
+        }
+    }
+
+    /// The server's objects and what it says of itself.
+    pub fn state(&self) -> MutexGuard<'_, FakeServer> {
+        self.shared.server.lock().unwrap()
+    }
+
+    /// The operation of every request received, oldest first, with those
+    /// refused for their form.
+    pub fn operations(&self) -> Vec<Operation> {
+        self.shared.operations.lock().unwrap().clone()
+    }
+
+    /// The next answer to `operation` is lost.
+    pub fn lose(&self, operation: Operation, fault: Fault) {
+        self.shared.faulted.store(false, Ordering::SeqCst);
+        *self.shared.fault.lock().unwrap() = Some((operation, fault));
+    }
+
+    /// Whether the answer [`Deviant::lose`] asked for was lost.
+    pub fn lost(&self) -> bool {
+        self.shared.faulted.load(Ordering::SeqCst)
+    }
+}
+
+type Stream = openssl::ssl::SslStream<std::net::TcpStream>;
+
+/// A TLS listener on a free loopback port, each connection on a thread of
+/// its own: the port.
+fn listen(certificates: &Certificates, serve: impl Fn(Stream) + Clone + Send + 'static) -> u16 {
+    let acceptor = certificates.acceptor(SslVersion::TLS1_3).build();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    thread::spawn(move || {
+        for connection in listener.incoming() {
+            let Ok(Ok(stream)) = connection.map(|tcp| acceptor.accept(tcp)) else {
+                continue;
+            };
+            let serve = serve.clone();
+            thread::spawn(move || serve(stream));
+        }
+    });
+    port
+}
+
+impl Shared {
+    fn has(&self, deviation: Deviation) -> bool {
+        self.deviations.contains(&deviation)
+    }
+
+    /// The answer to a request in TTLV; `None` when the connection is to be
+    /// closed instead.
+    fn answer(&self, request: &[u8]) -> Option<Vec<u8>> {
+        let tree = ttlv::decode(request).ok();
+        let message = tree
+            .as_ref()
+            .and_then(|tree| RequestMessage::decode(tree).ok());
+        let operations: Vec<Operation> = message
+            .iter()
+            .flat_map(|message| &message.batch_items)
+            .filter_map(|item| item.operation.known())
+            .collect();
+        self.operations.lock().unwrap().extend(&operations);
+        let old_layout = self.has(Deviation::OldLayout)
+            && message.is_some_and(|message| message.header.version == Version::V3_0);
+        let answer = self.server.lock().unwrap().handle(request);
+        let answer = if old_layout {
+            in_old_layout(&answer)
+        } else {
+            answer
+        };
+        let mut fault = self.fault.lock().unwrap();
+        let lost = fault.filter(|(operation, _)| operations.contains(operation));
+        let Some((_, how)) = lost else {
+            return Some(answer);
+        };
+        *fault = None;
+        drop(fault);
+        self.faulted.store(true, Ordering::SeqCst);
+        if how == Fault::Hold {
+            loop {
+                thread::park();
+            }
+        }
+        None
+    }
+
+    /// The body of the answer to an HTTP request, or the status that
+    /// refuses it.
+    fn answer_http(&self, request: &Request) -> Result<Option<Vec<u8>>, &'static str> {
+        if request.line != "POST /kmip HTTP/1.1" {
+            return Err("404 Not Found");
+        }
+        let encoding = [Encoding::Ttlv, Encoding::Json, Encoding::Xml]
+            .into_iter()
+            .find(|encoding| encoding.content_type() == request.content_type)
+            .ok_or("415 Unsupported Media Type")?;
+        if encoding == Encoding::Xml && self.has(Deviation::NoXml) {
+            return Err("422 Unprocessable Entity");
+        }
+        let message = to_ttlv(encoding, &request.body).ok_or("400 Bad Request")?;
+        if encoding == Encoding::Ttlv {
+            return Ok(self.answer(&message));
+        }
+        let text = String::from_utf8(request.body.clone()).map_err(|_| "400 Bad Request")?;
+        let answer = match self.refuses(encoding, &text) {
+            Some(why) => Some(self.refusal(&message, why)),
+            None => self.answer(&message),
+        };
+        Ok(answer.map(|answer| {
+            let body = from_ttlv(encoding, answer);
+            if self.has(Deviation::LooseNames) {
+                loose(String::from_utf8(body).unwrap()).into_bytes()
+            } else {
+                body
+            }
+        }))
+    }
+
+    /// Why the deviations refuse the form of a request, if one does.
+    fn refuses(&self, encoding: Encoding, text: &str) -> Option<String> {
+        let hexadecimal = |value: &str| value.starts_with("0x");
+        // The only mask the probe sends, by its tag in hexadecimal.
+        let usage_mask = format!("0x{:06X}", Tag::CryptographicUsageMask.value());
+        for item in items(encoding, text) {
+            let Item {
+                tag,
+                kind,
+                value,
+                number,
+            } = &item;
+            let mask = kind == "Integer" && (tag.contains("Mask") || *tag == usage_mask);
+            let deviation = if mask && self.has(Deviation::NoMasks) {
+                Some("masks are not supported")
+            } else if mask && !number && !hexadecimal(value) && self.has(Deviation::MasksAsNumbers)
+            {
+                Some("a mask is a number")
+            } else if kind == "Enumeration"
+                && !hexadecimal(value)
+                && (value.contains('_') || value == "IDPlaceholder")
+                && self.has(Deviation::NoUnderscores)
+            {
+                Some("unknown enumeration value")
+            } else if kind == "Integer"
+                && *number
+                && self.has(Deviation::NumbersInHexadecimal)
+                // The version of the header and the Batch Count too: a
+                // server that reads no number reads no message, unless it
+                // reads those.
+                && !tag.starts_with("ProtocolVersion")
+                && tag != "BatchCount"
+            {
+                Some("an integer is in hexadecimal")
+            } else if kind == "DateTime"
+                && !hexadecimal(value)
+                && self.has(Deviation::DatesInHexadecimal)
+            {
+                Some("a date is in hexadecimal")
+            } else if !hexadecimal(tag)
+                && tag != "RequestMessage"
+                && self.has(Deviation::TagsInHexadecimal)
+            {
+                Some("a tag is in hexadecimal")
+            } else if kind.is_empty()
+                && tag != "RequestMessage"
+                && self.has(Deviation::StructureTypes)
+            {
+                Some("a structure has a type")
+            } else {
+                None
+            };
+            if let Some(why) = deviation {
+                return Some(format!("{why}: {tag} {value}"));
+            }
+        }
+        if encoding == Encoding::Xml && self.has(Deviation::Namespace) && !text.contains("xmlns=") {
+            return Some("the document has no namespace".into());
+        }
+        None
+    }
+
+    /// *Invalid Message* to every request of `message`, whose operations
+    /// count as received.
+    fn refusal(&self, message: &[u8], why: String) -> Vec<u8> {
+        let message = ttlv::decode(message)
+            .ok()
+            .and_then(|tree| RequestMessage::decode(&tree).ok());
+        let Some(message) = message else {
+            return self.server.lock().unwrap().handle(&[]);
+        };
+        self.operations.lock().unwrap().extend(
+            message
+                .batch_items
+                .iter()
+                .filter_map(|item| item.operation.known()),
+        );
+        let items = message.batch_items.iter().map(|item| {
+            let mut refused = failure(
+                item.operation.known(),
+                (ResultReason::InvalidMessage, why.clone()),
+            );
+            refused
+                .unique_batch_item_id
+                .clone_from(&item.unique_batch_item_id);
+            refused
+        });
+        let version = if message.header.version == Version::V3_0 {
+            Version::V2_1
+        } else {
+            message.header.version
+        };
+        let response = ResponseMessage {
+            header: ResponseHeader::new(version, NOW),
+            batch_items: items.collect(),
+        };
+        ttlv::encode(&response.encode().expect("valid response")).expect("encodable response")
+    }
+}
+
+/// `answer`, in the layout of the version it has, with KMIP 3.0 in its
+/// header.
+fn in_old_layout(answer: &[u8]) -> Vec<u8> {
+    fn visit(item: &mut Ttlv) {
+        match (item.tag.known(), &mut item.value) {
+            (Some(Tag::ProtocolVersionMajor), value) => *value = Value::Integer(3),
+            (Some(Tag::ProtocolVersionMinor), value) => *value = Value::Integer(0),
+            (_, Value::Structure(fields)) => fields.iter_mut().for_each(visit),
+            _ => {}
+        }
+    }
+    let mut tree = ttlv::decode(answer).expect("the fake server's own answer");
+    visit(&mut tree);
+    ttlv::encode(&tree).expect("encodable response")
+}
+
+/// `text` with the names of the reasons of a refusal written with
+/// underscores, as Cosmian KMS writes them.
+fn loose(text: String) -> String {
+    [
+        ("\"InvalidMessage\"", "\"Invalid_Message\""),
+        ("\"ItemNotFound\"", "\"Item_Not_Found\""),
+        ("\"InvalidField\"", "\"Invalid_Field\""),
+    ]
+    .into_iter()
+    .fold(text, |text, (standard, written)| {
+        text.replace(standard, written)
+    })
+}
+
+/// One item of a request as its text has it.
+#[derive(Debug, PartialEq)]
+struct Item {
+    tag: String,
+    /// The type; empty if not written.
+    kind: String,
+    /// The value as text; empty for a structure.
+    value: String,
+    /// Whether the value is a number in decimal.
+    number: bool,
+}
+
+/// Every item of the request, as it is written: nothing is translated.
+fn items(encoding: Encoding, text: &str) -> Vec<Item> {
+    let mut items = Vec::new();
+    match encoding {
+        Encoding::Json => {
+            if let Ok(tree) = serde_json::from_str(text) {
+                json_items(&tree, &mut items);
+            }
+        }
+        _ => xml_items(text, &mut items),
+    }
+    items
+}
+
+fn json_items(item: &Json, items: &mut Vec<Item>) {
+    let text = |name: &str| item[name].as_str().unwrap_or_default().to_string();
+    items.push(Item {
+        tag: text("tag"),
+        kind: text("type"),
+        value: match &item["value"] {
+            Json::String(value) => value.clone(),
+            Json::Array(_) => String::new(),
+            other => other.to_string(),
+        },
+        number: item["value"].is_number(),
+    });
+    for child in item["value"].as_array().into_iter().flatten() {
+        json_items(child, items);
+    }
+}
+
+/// The elements of an XML document the library wrote: no comments, no
+/// CDATA, values in attributes.
+fn xml_items(text: &str, items: &mut Vec<Item>) {
+    for element in text.split('<').skip(1) {
+        if element.starts_with(['/', '?']) {
+            continue;
+        }
+        let element = element.split('>').next().unwrap_or_default();
+        let name = element.split([' ', '/', '\n']).next().unwrap_or_default();
+        let attribute = |name: &str| {
+            element
+                .split_once(&format!(" {name}=\""))
+                .and_then(|(_, rest)| rest.split('"').next())
+                .unwrap_or_default()
+                .to_string()
+        };
+        // An element called TTLV has its tag in an attribute.
+        let tag = if name == "TTLV" {
+            attribute("tag")
+        } else {
+            name.to_string()
+        };
+        items.push(Item {
+            tag,
+            kind: attribute("type"),
+            value: attribute("value"),
+            number: attribute("value").parse::<i64>().is_ok(),
+        });
+    }
+}
+
+/// Text of both encodings is seen as it is written.
+#[test]
+fn the_text_is_seen_as_written() {
+    let item = |tag: &str, kind: &str, value: &str, number| Item {
+        tag: tag.into(),
+        kind: kind.into(),
+        value: value.into(),
+        number,
+    };
+    let json = r#"{"tag":"RequestPayload","value":[
+        {"tag":"MaximumItems","type":"Integer","value":1},
+        {"tag":"0x42002C","type":"Integer","value":"Encrypt|Decrypt"}]}"#;
+    assert_eq!(
+        items(Encoding::Json, json),
+        [
+            item("RequestPayload", "", "", false),
+            item("MaximumItems", "Integer", "1", true),
+            item("0x42002C", "Integer", "Encrypt|Decrypt", false),
+        ]
+    );
+    let xml = r#"<?xml version="1.0"?><RequestPayload xmlns="u"><KeyFormatType type="Enumeration" value="PKCS_8"/><TTLV tag="0x420092" type="Structure"></TTLV></RequestPayload>"#;
+    assert_eq!(
+        items(Encoding::Xml, xml),
+        [
+            item("RequestPayload", "", "", false),
+            item("KeyFormatType", "Enumeration", "PKCS_8", false),
+            item("0x420092", "Structure", "", false),
+        ]
+    );
+    assert!(codec::json::decode(json).is_ok());
+}

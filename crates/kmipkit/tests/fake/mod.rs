@@ -32,6 +32,10 @@
 //! *Attribute Reference*: by tag, or a *Vendor Attribute* by its vendor and
 //! name.
 //!
+//! Three fields change that, for the server that departs from KMIP on
+//! purpose (`deviant/mod.rs`): [`FakeServer::sends_unreadable_attribute`],
+//! [`FakeServer::keeps_records`] and [`FakeServer::active_keys`].
+//!
 //! Locate finds the objects that have every attribute of the request, equal
 //! (a *Name*, an *Object Type*, a *State*...), in the order they were made.
 //!
@@ -72,7 +76,7 @@ use kmipkit::transport::{self, Transport};
 use kmipkit::ttlv::{self, Ttlv, Value};
 
 /// The time stamp of every response: 2001-01-01T00:00:00Z.
-const NOW: i64 = 978_307_200;
+pub const NOW: i64 = 978_307_200;
 
 /// The server's state.
 pub struct FakeServer {
@@ -86,6 +90,17 @@ pub struct FakeServer {
     pub vendor_identification: Option<String>,
     /// Its *Server Information*, in the answer to *Query*.
     pub server_information: Option<ServerInformation>,
+    /// Whether Get Attributes sends the attribute that is not as KMIP
+    /// defines it (see the module): true by default.
+    pub sends_unreadable_attribute: bool,
+    /// Whether a destroyed object leaves a record: its attributes, in the
+    /// state *Destroyed*, and nothing to get (*Object Destroyed*). False by
+    /// default: nothing is left of it.
+    pub keeps_records: bool,
+    /// Whether it makes its keys *Active*, and refuses to destroy one
+    /// before it is revoked (*Wrong Key Lifecycle State*). False by
+    /// default.
+    pub active_keys: bool,
     objects: HashMap<String, Stored>,
     /// How many objects were made (created or registered): each one's
     /// identifier, and the byte the key of a created one repeats.
@@ -130,6 +145,9 @@ impl FakeServer {
             received: Vec::new(),
             vendor_identification: None,
             server_information: None,
+            sends_unreadable_attribute: true,
+            keeps_records: false,
+            active_keys: false,
             objects: HashMap::new(),
             created: 0,
             placeholder: None,
@@ -149,9 +167,34 @@ impl FakeServer {
         });
     }
 
-    /// The number of objects stored.
+    /// The number of objects stored, without the records of destroyed ones.
     pub fn stored(&self) -> usize {
-        self.objects.len()
+        self.live().len()
+    }
+
+    /// Every object that can be used, oldest first: its identifier, its
+    /// state and its attributes, as text two of which can be compared.
+    pub fn live(&self) -> Vec<String> {
+        self.described(|state| state != State::Destroyed)
+    }
+
+    /// The record of every destroyed object ([`FakeServer::keeps_records`]),
+    /// as [`FakeServer::live`] says those that are not.
+    pub fn records(&self) -> Vec<String> {
+        self.described(|state| state == State::Destroyed)
+    }
+
+    fn described(&self, wanted: impl Fn(State) -> bool) -> Vec<String> {
+        let mut found: Vec<_> = self
+            .objects
+            .iter()
+            .filter(|(_, stored)| wanted(stored.state))
+            .collect();
+        found.sort_by_key(|(_, stored)| stored.number);
+        found
+            .into_iter()
+            .map(|(id, stored)| format!("{id}: {:?}", stored.all_attributes()))
+            .collect()
     }
 
     /// Answers one encoded request message.
@@ -257,7 +300,11 @@ impl FakeServer {
     fn get(&mut self, fields: &[Ttlv], version: Version) -> Result<Vec<Ttlv>, Failure> {
         let request = GetRequest::decode(fields, version).map_err(invalid)?;
         let id = self.target(request.unique_identifier)?;
-        let object = &self.object(&id)?.object;
+        let stored = self.object(&id)?;
+        if stored.state == State::Destroyed {
+            return Err(destroyed(&id));
+        }
+        let object = &stored.object;
         let response = GetResponse {
             object_type: object.object_type().into(),
             unique_identifier: id.into(),
@@ -278,10 +325,12 @@ impl FakeServer {
         let id = self.target(request.unique_identifier)?;
         let stored = self.object(&id)?;
         let length = stored.object.key_bytes().map_or(0, |key| key.len() * 8);
-        let mut attributes = vec![
-            Attribute::CryptographicLength(i32::try_from(length).unwrap_or(i32::MAX)),
-            Attribute::Other(unreadable_attribute(&id)),
-        ];
+        let mut attributes = vec![Attribute::CryptographicLength(
+            i32::try_from(length).unwrap_or(i32::MAX),
+        )];
+        if self.sends_unreadable_attribute {
+            attributes.push(Attribute::Other(unreadable_attribute(&id)));
+        }
         let all = stored.all_attributes();
         for reference in &request.attribute_references {
             if let AttributeReference::Standard(tag) = reference
@@ -309,7 +358,19 @@ impl FakeServer {
     fn destroy(&mut self, fields: &[Ttlv], version: Version) -> Result<Vec<Ttlv>, Failure> {
         let request = DestroyRequest::decode(fields, version).map_err(invalid)?;
         let id = self.target(request.unique_identifier)?;
-        self.objects.remove(&id).ok_or_else(|| not_found(&id))?;
+        match self.object(&id)?.state {
+            State::Destroyed => return Err(destroyed(&id)),
+            State::Active if self.active_keys => {
+                return Err((
+                    ResultReason::WrongKeyLifecycleState,
+                    format!("{id} is active"),
+                ));
+            }
+            _ if self.keeps_records => self.object_mut(&id)?.state = State::Destroyed,
+            _ => {
+                self.objects.remove(&id);
+            }
+        }
         let response = DestroyResponse {
             unique_identifier: id.into(),
             raw_ttlv: Default::default(),
@@ -342,6 +403,7 @@ impl FakeServer {
         let mut found: Vec<(u64, &String)> = self
             .objects
             .iter()
+            .filter(|(_, stored)| stored.state != State::Destroyed)
             .filter(|(_, stored)| {
                 let all = stored.all_attributes();
                 request.attributes.iter().all(|wanted| all.contains(wanted))
@@ -574,7 +636,11 @@ impl FakeServer {
             number: self.created,
             object,
             attributes,
-            state: State::PreActive,
+            state: if self.active_keys {
+                State::Active
+            } else {
+                State::PreActive
+            },
         };
         self.objects.insert(id.clone(), stored);
         self.placeholder = Some(id.clone());
@@ -697,6 +763,10 @@ fn not_found(id: &str) -> Failure {
     (ResultReason::ItemNotFound, format!("no object {id}"))
 }
 
+fn destroyed(id: &str) -> Failure {
+    (ResultReason::ObjectDestroyed, format!("{id} is destroyed"))
+}
+
 fn no_instance(id: &str) -> Failure {
     (
         ResultReason::AttributeInstanceNotFound,
@@ -708,7 +778,7 @@ fn invalid(error: Error) -> Failure {
     (ResultReason::InvalidMessage, error.to_string())
 }
 
-fn failure(operation: Option<Operation>, (reason, message): Failure) -> ResponseBatchItem {
+pub fn failure(operation: Option<Operation>, (reason, message): Failure) -> ResponseBatchItem {
     ResponseBatchItem {
         operation: operation.map(Into::into),
         unique_batch_item_id: None,

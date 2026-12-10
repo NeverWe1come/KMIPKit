@@ -31,7 +31,7 @@ use kmipkit::vendors::{Vendor, cosmian};
 
 use crate::knobs::{Choice, Knob};
 use crate::method::{Outcome, numbers_text};
-use crate::objects::{Ledger, Place, found_by_name};
+use crate::objects::{Ledger, Place, not_made};
 use crate::session::{Session, answer_of};
 use crate::wire::Channel;
 
@@ -172,10 +172,8 @@ fn key_pair(session: &mut Session, place: Place, ledger: &mut Ledger) -> Result<
     let pair = match result {
         Ok(pair) => pair,
         Err(error) => {
-            if !matches!(error, kmipkit::Error::Server { .. }) && !error.nothing_was_sent() {
-                found_by_name(session, place, ledger, &private_name);
-                found_by_name(session, place, ledger, &public_name);
-            }
+            not_made(session, place, ledger, &error, &private_name);
+            not_made(session, place, ledger, &error, &public_name);
             return Err(format!(
                 "Create Key Pair (#{number}): {}",
                 answer_of(&error).describe()
@@ -246,9 +244,7 @@ fn certify(
     let certificate = match result {
         Ok(response) => response.unique_identifier.to_string(),
         Err(error) => {
-            if !matches!(error, kmipkit::Error::Server { .. }) && !error.nothing_was_sent() {
-                found_by_name(session, place, ledger, &name);
-            }
+            not_made(session, place, ledger, &error, &name);
             return (
                 false,
                 format!("#{number}: {}", answer_of(&error).describe()),
@@ -295,7 +291,7 @@ fn certify(
                 .collect()
         })
         .unwrap_or_default();
-    let has = common_names.iter().any(|cn| *cn == name);
+    let has = common_names.contains(&name);
     let what = if has {
         format!("the subject has CN {name} ({})", numbers_text(&numbers))
     } else {

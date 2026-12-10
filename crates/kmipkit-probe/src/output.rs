@@ -457,7 +457,8 @@ pub(crate) fn report(run: &Run<'_>) -> String {
     if let Some(cells) = (!run.state.cells.is_empty()).then_some(&run.state.cells) {
         md.push_str("### How the settings of JSON and XML were found\n\n");
         md.push_str(
-            "Each channel in JSON or XML, at each version, started from the standard values; \
+            "Each channel in JSON or XML, at each version, started from the standard values \
+             (or, where the server answered no message in them, from the first it answered to); \
              each setting was tried with each value, the others as found so far, until a round \
              changed nothing.\n\n",
         );
@@ -592,7 +593,7 @@ fn objects_section(md: &mut String, objects: &[Checked], no_object: Option<&str>
                 Remains::Nothing => "nothing: the server knows nothing of it".to_string(),
                 Remains::DestroyedRecord(how) => format!("a record of the destroyed object: {how}"),
                 Remains::Unusable(how) => format!("nothing usable: {how}"),
-                Remains::Left(how) => format!("**still usable**: {how}"),
+                Remains::Left(how) => format!("**may still be usable**: {how}"),
             };
             let _ = writeln!(
                 md,

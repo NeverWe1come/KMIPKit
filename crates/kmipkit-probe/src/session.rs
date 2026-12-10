@@ -77,7 +77,18 @@ impl Answer {
         }
     }
 
-    pub fn reason_is(&self, wanted: ResultReason) -> bool {
+    /// Whether the server said the object is not there, or is destroyed.
+    pub fn says_gone(&self) -> bool {
+        [
+            ResultReason::ItemNotFound,
+            ResultReason::ObjectNotFound,
+            ResultReason::ObjectDestroyed,
+        ]
+        .into_iter()
+        .any(|reason| self.reason_is(reason))
+    }
+
+    fn reason_is(&self, wanted: ResultReason) -> bool {
         matches!(self, Answer::Refused { reason, .. } if *reason == reason_name(wanted))
     }
 }
@@ -108,6 +119,27 @@ pub(crate) fn answer_of(error: &Error) -> Answer {
     }
 }
 
+/// What is called before each request of the measuring, with its number and
+/// what it asks in a few words: to show how far a run is. Not called for
+/// those of the cleanup, which nothing may stop.
+#[derive(Clone)]
+pub struct Progress(Arc<Call>);
+
+type Call = dyn Fn(usize, &str) + Send + Sync;
+
+impl Progress {
+    /// `call` is given the number of the request and what it asks.
+    pub fn new(call: impl Fn(usize, &str) + Send + Sync + 'static) -> Progress {
+        Progress(Arc::new(call))
+    }
+}
+
+impl std::fmt::Debug for Progress {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Progress(..)")
+    }
+}
+
 /// One request the probe sent, for the report.
 #[derive(Debug, Clone)]
 pub(crate) struct Logged {
@@ -129,6 +161,7 @@ pub(crate) struct Session {
     clients: BTreeMap<(Channel, Version), Client>,
     pub log: Vec<Logged>,
     stop: Option<Arc<AtomicBool>>,
+    progress: Option<Progress>,
     interrupted: bool,
 }
 
@@ -138,6 +171,7 @@ impl Session {
         credential: Option<Credential>,
         vendor: Option<&'static Vendor>,
         stop: Option<Arc<AtomicBool>>,
+        progress: Option<Progress>,
     ) -> Session {
         Session {
             link,
@@ -146,6 +180,7 @@ impl Session {
             clients: BTreeMap::new(),
             log: Vec::new(),
             stop,
+            progress,
             interrupted: false,
         }
     }
@@ -159,6 +194,12 @@ impl Session {
             self.interrupted = stop.load(Ordering::SeqCst);
         }
         self.interrupted
+    }
+
+    fn tell(&self, number: usize, what: &str) {
+        if let Some(progress) = &self.progress {
+            (progress.0)(number, what);
+        }
     }
 
     /// Whether the connection over `channel` opens; the error if not.
@@ -185,6 +226,9 @@ impl Session {
         cleanup: bool,
     ) -> (usize, Result<O::Response, Error>) {
         let number = self.log.len() + 1;
+        if !cleanup {
+            self.tell(number, what);
+        }
         let result = if !cleanup && self.interrupted() {
             Err(Error::Transport(transport::Error::Configuration(
                 "the run was interrupted".into(),
@@ -221,6 +265,7 @@ impl Session {
         settings: Settings,
     ) -> (usize, Result<B::Response, Error>) {
         let number = self.log.len() + 1;
+        self.tell(number, what);
         let result = if self.interrupted() {
             Err(Error::Transport(transport::Error::Configuration(
                 "the run was interrupted".into(),

@@ -78,6 +78,7 @@ pub use crate::method::Outcome;
 pub use crate::objects::{
     Checked, LedgerFile, MAX_OBJECTS, Made, Remains, is_probe_name, ledger_file,
 };
+pub use crate::session::Progress;
 pub use crate::wire::{Channel, Transcript};
 
 /// What a run is told: where the server is, how to reach it, and what to
@@ -130,6 +131,8 @@ pub struct Options {
     pub replay: Option<Transcript>,
     /// When it becomes true, no request is sent but those of the cleanup.
     pub stop: Option<Arc<AtomicBool>>,
+    /// Told of each request of the measuring before it is sent.
+    pub progress: Option<Progress>,
     /// The command line as the report shows it: without secrets or paths.
     pub command: String,
 }
@@ -156,6 +159,7 @@ impl Options {
             record: false,
             replay: None,
             stop: None,
+            progress: None,
             command: String::new(),
         }
     }
@@ -258,6 +262,9 @@ pub struct Cleanup {
 #[derive(Clone)]
 pub(crate) struct Reached {
     pub asked: Vec<(Channel, Result<Vec<Asked>, String>)>,
+    /// The channels that answer, but not to a message in the standard
+    /// forms: the forms they answer to.
+    pub opened: Vec<(Channel, Choice)>,
 }
 
 impl Reached {
@@ -272,6 +279,15 @@ impl Reached {
             .filter(|asked| asked.answer == Answer::Done)
             .map(|asked| asked.version)
             .collect()
+    }
+
+    /// The forms a message needs for the server to answer over `channel` at
+    /// all: the standard ones, but for a channel of `opened`.
+    pub fn forms(&self, channel: Channel) -> Choice {
+        self.opened
+            .iter()
+            .find(|(opened, _)| *opened == channel)
+            .map_or_else(Choice::standard, |(_, choice)| *choice)
     }
 
     pub fn usable(&self) -> Vec<Channel> {
@@ -303,6 +319,7 @@ pub fn run(options: &Options) -> Probe {
         options.credential.clone(),
         vendor,
         options.stop.clone(),
+        options.progress.clone(),
     );
     let mut ledger = match Ledger::new(&run, options.ledger.clone()) {
         Ok(ledger) => ledger,
@@ -347,8 +364,10 @@ pub fn run(options: &Options) -> Probe {
     }
     for checked in &left {
         problems.push(format!(
-            "an object of the probe's own is still on the server: {} ({}); `kmipkit-probe --cleanup` destroys what the ledger lists",
-            checked.made.id, checked.made.name
+            "an object of the probe's own may still be usable on the server: {} ({}): {}; `kmipkit-probe --cleanup` destroys what the ledger lists",
+            if checked.made.id.is_empty() { "identifier not known" } else { &checked.made.id },
+            checked.made.name,
+            checked.remains.describe()
         ));
     }
     if interrupted {
@@ -478,10 +497,37 @@ fn measure(
         let answers = measure
             .session
             .opens(*channel)
-            .map(|()| measure.negotiate(*channel, &versions));
+            .map(|()| measure.negotiate(*channel, &versions, Choice::standard()));
         asked.push((*channel, answers));
     }
-    let reached = Reached { asked };
+    let mut reached = Reached {
+        asked,
+        opened: Vec::new(),
+    };
+    // A channel in JSON or XML that answered nothing: perhaps it does not
+    // speak it, perhaps it reads no message in the standard forms.
+    let agreed = [Channel::TtlvTls, Channel::TtlvHttps]
+        .into_iter()
+        .find_map(|channel| reached.versions(channel).first().copied());
+    if let Some(agreed) = agreed {
+        for at in 0..reached.asked.len() {
+            let (channel, Ok(_)) = &reached.asked[at] else {
+                continue;
+            };
+            let channel = *channel;
+            if !channel.is_text() || !reached.versions(channel).is_empty() {
+                continue;
+            }
+            let Some(choice) = measure.opening(channel, agreed) else {
+                continue;
+            };
+            reached.opened.push((channel, choice));
+            let again = measure.negotiate(channel, &versions, choice);
+            if let (_, Ok(asked)) = &mut reached.asked[at] {
+                asked.extend(again);
+            }
+        }
+    }
     let usable = reached.usable();
     state.reached = Some(reached.clone());
     let Some(first) = usable.first().copied() else {
@@ -495,7 +541,7 @@ fn measure(
         query_functions: vec![QueryFunction::QueryServerInformation.into()],
         ..QueryRequest::default()
     };
-    let lenient = Choice::standard().with(
+    let lenient = reached.forms(first).with(
         Knob::TextReading,
         Setting::TextReading(TextReading::Lenient),
     );
@@ -559,7 +605,7 @@ fn measure(
             if measure.session.interrupted() {
                 break;
             }
-            let cell = measure.cell(*channel, version);
+            let cell = measure.cell(*channel, version, reached.forms(*channel));
             state.cells.push(cell);
         }
     }
@@ -769,9 +815,14 @@ fn negotiation(reached: &Reached) -> Finding {
         for each in asked {
             evidence.push(each.number);
             details.push(format!(
-                "{} {}: {} (#{}){}",
+                "{} {}{}: {} (#{}){}",
                 channel.label(),
                 each.version,
+                if each.forms == "standard" {
+                    String::new()
+                } else {
+                    format!(" with {}", each.forms)
+                },
                 each.answer.describe(),
                 each.number,
                 if each.listed.is_empty() {
@@ -809,7 +860,7 @@ fn negotiation(reached: &Reached) -> Finding {
 /// `kmipkit-probe-<run>-<n>`).
 pub fn cleanup(options: &Options, ledger: &LedgerFile) -> Cleanup {
     let link = link(options);
-    let mut session = Session::new(link, options.credential.clone(), None, None);
+    let mut session = Session::new(link, options.credential.clone(), None, None, None);
     let versions: Vec<Version> = if options.versions.is_empty() {
         Version::ALL.to_vec()
     } else {
@@ -826,7 +877,7 @@ pub fn cleanup(options: &Options, ledger: &LedgerFile) -> Cleanup {
             tried.push(format!("{}: {why}", channel.label()));
             continue;
         }
-        let asked = measure.negotiate(channel, &versions);
+        let asked = measure.negotiate(channel, &versions, Choice::standard());
         if let Some(agreed) = asked.iter().find(|asked| asked.answer == Answer::Done) {
             place = Some(Place {
                 channel,

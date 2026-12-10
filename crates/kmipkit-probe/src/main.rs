@@ -6,7 +6,7 @@
 //! Ctrl-C or SIGTERM stops the measuring and runs the cleanup; a second one
 //! ends the process at once (the ledger then lets `--cleanup` finish).
 
-use std::io::Write;
+use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -14,7 +14,7 @@ use std::sync::atomic::AtomicBool;
 use std::{env, fs};
 
 use kmipkit_probe::options::{self, Cli, Command};
-use kmipkit_probe::{Exit, LedgerFile, Transcript};
+use kmipkit_probe::{Exit, LedgerFile, Progress, Transcript};
 
 fn main() -> ExitCode {
     let command = match options::parse(env::args().skip(1), |name| env::var(name).ok()) {
@@ -70,9 +70,20 @@ fn probe(mut cli: Cli) -> Result<Exit, String> {
         cli.options.ledger = Some(cli.out.join(kmipkit_probe::ledger_file(&run)));
     }
     cli.options.stop = Some(stop_on_signals()?);
+    // How far it is, where a person is looking.
+    let shown = std::io::stderr().is_terminal();
+    if shown {
+        cli.options.progress = Some(Progress::new(|number, what| {
+            let what: String = what.chars().filter(|c| !c.is_control()).take(60).collect();
+            eprint!("\r  request {number}: {what:<60}");
+        }));
+    }
     println!("kmipkit-probe: run {run} against {}", cli.options.host);
 
     let probe = kmipkit_probe::run(&cli.options);
+    if shown {
+        eprint!("\r{:<80}\r", "");
+    }
 
     let name = slug(&format!(
         "{} {}",
@@ -100,7 +111,7 @@ fn probe(mut cli: Cli) -> Result<Exit, String> {
                 kmipkit_probe::Remains::DestroyedRecord(_) =>
                     "destroyed; the server keeps a record".into(),
                 kmipkit_probe::Remains::Unusable(_) => "destroyed; nothing usable".into(),
-                kmipkit_probe::Remains::Left(why) => format!("STILL USABLE: {why}"),
+                kmipkit_probe::Remains::Left(why) => format!("MAY STILL BE USABLE: {why}"),
                 _ => "see the report".into(),
             }
         );
