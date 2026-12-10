@@ -200,7 +200,9 @@ same program prints in every language
 //! settings the library keeps for a product at a version (masks written as
 //! numbers, enumeration values in hexadecimal... for Cosmian KMS 5.30.0).
 //! The code that uses them never asks which server it talks to. One request
-//! then says something of its own, before what its connection says.
+//! then says something of its own, before what its connection says. Each
+//! server is also asked which product it is, and which profile there is for
+//! it: only a suggestion, which the program prints.
 //!
 //! ```text
 //! KMIP_PROFILE_PORT=9998 KMIP_PROFILE_HTTPS=1 KMIP_PROFILE="Cosmian KMS 5.30.0" \
@@ -211,7 +213,9 @@ same program prints in every language
 //! one that follows KMIP. The second is on the same host, at
 //! `KMIP_PROFILE_PORT` (the same port if not set; with `KMIP_PROFILE_HTTPS`
 //! set, in HTTPS and JSON), with the profile `KMIP_PROFILE` names: the
-//! product and its version (Cosmian KMS 5.30.0 if not set).
+//! product and its version (Cosmian KMS 5.30.0 if not set). With the
+//! feature `profile-files`, `KMIP_PROFILE_FILE` is a profile to load first
+//! (docs/profiles/format.md), which `KMIP_PROFILE` can then name.
 
 mod common;
 
@@ -232,9 +236,12 @@ fn main() -> ExitCode {
     };
     for (name, builder) in servers {
         println!("{name}:");
-        let used = builder
-            .connect()
-            .and_then(|mut client| example(&mut client));
+        let used = builder.connect().and_then(|mut client| {
+            // What the server says it is, and its profile: the program
+            // decides whether to use it.
+            println!("  {}", client.detect_profile()?);
+            example(&mut client)
+        });
         if let Err(error) = used {
             return common::report(&error);
         }
@@ -246,6 +253,11 @@ fn main() -> ExitCode {
 fn servers() -> Result<Vec<(String, ClientBuilder)>, profiles::Error> {
     let named = common::variable("KMIP_PROFILE").unwrap_or_else(|| "Cosmian KMS 5.30.0".into());
     let (product, version) = named.rsplit_once(' ').unwrap_or(("", &named));
+    // A profile the library does not have, from a file.
+    #[cfg(feature = "profile-files")]
+    if let Some(path) = common::variable("KMIP_PROFILE_FILE") {
+        profiles::load_file(&path)?;
+    }
     // A profile the library does not have, or a version it was not prepared
     // for, is an error here, before anything is sent: its message names the
     // versions the library knows.
@@ -290,10 +302,17 @@ fn example(client: &mut Client) -> Result<(), Error> {
 
 ```text
 the standard:
+  the server does not say which product it is
   created a key of 256 bits and read it back
 Cosmian KMS 5.30.0:
+  the server does not say which product it is
   created a key of 256 bits and read it back
 ```
+
+That is what the test server says (`kmipkit-test-server`), which does not
+say which product it is. Cosmian KMS 5.30.0 says it, and the line is
+`the server is Cosmian KMS 5.30.0; its profile: Cosmian KMS 5.30.0`
+([detecting the profile of a server](../profiles.md#detecting-the-profile-of-a-server)).
 
 `profiles::ALL` lists the profiles the library has, and
 `Profile::entries` what each sets with the note that says why.
