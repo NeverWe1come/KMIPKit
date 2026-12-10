@@ -281,8 +281,9 @@ depends on its name:
    yet and has been released before, builds its files and makes its
    GitHub release. On `main` and on a `release/` branch of several
    packages, a version must be above the package's last release; on a `release/<package>-X.Y.Z` or `hotfix/` branch it may be
-   below it if it is above the last release of its own MAJOR.MINOR (that release is then not marked as
-   the repository's latest). A package whose version did not change, or is already
+   below it if it is above the last release of its own MAJOR.MINOR. Only the
+   Rust crate's release is ever marked as the repository's latest, and not
+   when it is such a release of an older line. A package whose version did not change, or is already
    tagged, is left alone; a run that finds its tags made does nothing.
 4. Then it publishes each package released to its registry
    ([Registries](#registries)). The jobs of crates.io, PyPI and Maven

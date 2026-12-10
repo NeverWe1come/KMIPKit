@@ -789,9 +789,10 @@ jobs:
             fi
             files=()
             if [ -d "files/$package" ]; then files=("files/$package"/*); fi
-            # A hotfix of an older line is not the latest release.
-            latest=()
-            if printf '%s' "$OLDER" | grep -q "\"$package\""; then latest=(--latest=false); fi
+            # The repository's latest release is always the Rust crate's,
+            # and not a hotfix of an older line of it.
+            latest=(--latest=false)
+            if [ "$package" = rust ] && ! printf '%s' "$OLDER" | grep -q '"rust"'; then latest=(--latest); fi
             if gh release create "$tag" --target "$SHA" --title "${title[$package]} $version" \
               "${latest[@]}" --notes-file "artifacts/notes/$package.md" "${files[@]}"; then
               echo "$tag: released" | tee -a "$GITHUB_STEP_SUMMARY"
