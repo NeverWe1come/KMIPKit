@@ -49,7 +49,7 @@ client
   not to the request structure: a request put in a `Batch` with
   `into_request()` does not carry it.
 
-## A vendor's attribute by its vendor and name
+## Vendor attributes by vendor and name
 
 A *Vendor Attribute* names itself by its *Vendor Identification* and
 *Attribute Name* ([vendors.md](../vendors.md#vendor-attributes-by-vendor-and-name)).
@@ -124,7 +124,7 @@ with another type (which is what happens when the server is not that
 vendor's). `ExtensionItems::extension_item(tag)` gives any item by tag, for
 what no table has.
 
-## Telling the client which product the server is
+## Declaring the server's product
 
 ```rust
 let client = Client::builder(host)
@@ -156,7 +156,7 @@ which of the forms the Profiles allow KMIP's own items are written in:
 `Settings::naming` makes one from the settings of a client. The codec
 functions are `json::encode_naming` / `decode_naming` and the same in `xml`.
 
-## A vendor of your own
+## Defining your own vendor
 
 An application can describe a vendor this library does not include, in its
 own code, with the same types the generated modules use:
@@ -180,4 +180,4 @@ let client = Client::builder(host).vendor(&MINE).connect()?;
 
 Those of [vendors.md](../vendors.md#limits). Operations of a vendor
 (values `8XXXXXXX` of *Operation*) have no call: `Client::send` takes any
-type that implements `Operation` ([requests](requests.md#any-request-send)).
+type that implements `Operation` ([requests](requests.md#sending-any-request-send)).

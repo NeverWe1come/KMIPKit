@@ -11,7 +11,7 @@ first failures people meet, with their messages, are in
 [`crates/kmipkit/examples/diagnostics.rs`](../../crates/kmipkit/examples/diagnostics.rs)
 uses every tool on this page.
 
-## The kind of error
+## Error kinds
 
 `Error::kind()` says which of thirteen kinds a failure is
 ([the table](../diagnostics.md#error-kinds)): what a program
@@ -32,7 +32,7 @@ match client.create_aes_key(256).send() {
 Every variant of `Error`, and the three questions a program asks of one,
 are in [errors](errors.md).
 
-## The error's hint
+## Hints
 
 `Error` says what happened. `Error::hint()` says, when the library can tell,
 what may fix it: a setting to check, an option to turn on, a question to ask
@@ -98,7 +98,7 @@ threads at once ([safety](safety.md#threads)). What a trace looks like, and
 what it never shows, is in
 [diagnostics.md](../diagnostics.md#tracing-every-exchange).
 
-## The message as it arrived
+## The raw message
 
 Every response keeps the message it was read from, byte for byte, in
 `raw_ttlv`, `raw_json` or `raw_xml` (whichever the connection uses):
@@ -110,7 +110,7 @@ the secrets, and is erased from memory when the response is dropped
 everything in it. `Client::send_raw` (and `aio::Client::send_raw`, without
 blocking) sends a request and gives the payload of its response as a tree,
 unread, with every attribute where the server put it
-([requests](requests.md#a-response-the-library-will-not-read)). Which of
+([requests](requests.md#payloads-the-library-does-not-read-send_raw)). Which of
 these shows what, for each way an answer can fail, is in
 [diagnostics.md](../diagnostics.md#the-raw-message).
 

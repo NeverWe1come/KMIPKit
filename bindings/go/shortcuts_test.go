@@ -552,7 +552,7 @@ var (
 // that docs/go/shortcuts.md has a row for each start and refinement.
 func TestShortcutsParity(t *testing.T) {
 	contract := readPage(t, "docs/rust/shortcuts.md")
-	_, starts, _ := strings.Cut(contract, "\n## The starts\n")
+	_, starts, _ := strings.Cut(contract, "\n## Starting calls\n")
 	starts, _, _ = strings.Cut(starts, "\n## ")
 	row := regexp.MustCompile("(?m)^\\| `([a-z_]+)\\(([^`]*)\\)` \\|.*\\| all \\|$")
 	var all []string

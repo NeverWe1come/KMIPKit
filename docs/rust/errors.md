@@ -94,7 +94,7 @@ Found* or *Object Not Found*), so match the reasons the server you use
 really sends; a [trace](diagnostics.md#tracing-every-exchange)
 shows them.
 
-## Every variant
+## Error variants
 
 `Error` is `#[non_exhaustive]`: a `match` needs a `_` arm, and a variant
 can be added without breaking programs.
@@ -118,7 +118,7 @@ can be added without breaking programs.
 | `UnexpectedResponse(_)` | `InvalidResponse` | Valid KMIP, but not an answer to the request. |
 | `IdentifierMismatch { requested, answered }` | `InvalidResponse` | The response is about another object than the one the request named: KMIP says it names the request's. The server may have done the request to either; check that object. `.identifier_check(IdentifierCheck::Off)` stops the comparison ([decision 0029](../decisions/0029-a-response-names-the-object-of-its-request.md)). |
 | `Server { status, reason, message, sent }` | `Server` | The server refused or failed. `sent` (`Option<Box<client::Sent>>`) is how a client of this library wrote the request: `None` for an error made otherwise. |
-| `Pending(correlation_value)` | `Pending` | The server will perform the request later: not a failure ([batches](batches.md#a-server-that-answers-later)). |
+| `Pending(correlation_value)` | `Pending` | The server will perform the request later: not a failure ([batches](batches.md#asynchronous-operations)). |
 | `NotPerformed` | `NotPerformed` | A request of a batch the server skipped after an earlier one failed. |
 | `PoolTimeout { waited }` | `PoolTimeout` | Every connection of the pool was in use for as long as `pool_wait` allows. |
 | `NoCommonVersion { server }` | `NoCommonVersion` | The server offers none of the KMIP versions the client may speak. `server` is what it offers. |
@@ -181,7 +181,7 @@ into the error types built on that.
 
 ## Hints
 
-`error.hint()` is advice for whoever writes or runs the program: a setting
+`error.hint()` is advice for the person who writes or runs the program: a setting
 to check, an option to turn on. It is not part of `Display`, so that the
 message of an error stays what happened; print it next to the error, as the
 examples do (`report` in

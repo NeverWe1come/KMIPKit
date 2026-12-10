@@ -105,7 +105,7 @@ let valid = verified.validity_indicator == Some(ValidityIndicator::Valid.into())
 A signature that does not match is **not an error**: the call succeeds and
 `validity_indicator` is `Invalid`. Check it. The private key needs
 `CryptographicUsageMask::SIGN` and the public key `VERIFY`
-([other kinds of key](keys.md#other-kinds-of-key)); the public key can
+([other key types](keys.md#other-key-types)); the public key can
 also be fetched with `get` and used locally.
 
 ## MAC, hash and random bytes
@@ -133,7 +133,7 @@ let random = client.rng_retrieve(32).send()?.data;
 KMIP 3.0 adds key encapsulation: `client.encapsulate(&public_key)` and
 `client.decapsulate(&private_key, encapsulated)`.
 
-## Data in several requests
+## Data in several parts
 
 Data that does not fit in one message, or that arrives in parts, is sent in
 several requests that the server joins. The first says so; each answer

@@ -5,10 +5,10 @@ that is already connected ([Connecting](connecting.md)); each section names
 the complete program it comes from.
 
 - [The life of a key](#the-life-of-a-key)
-- [Other kinds of key](#other-kinds-of-key)
+- [Other key types](#other-key-types)
 - [Attributes](#attributes)
 - [Finding objects: Locate](#finding-objects-locate)
-- [Getting keys in and out](#getting-keys-in-and-out)
+- [Importing and exporting keys](#importing-and-exporting-keys)
 - [Certificates](#certificates)
 
 ## The life of a key
@@ -113,7 +113,7 @@ If the connection is lost during a `create`, the library does **not** send
 it again: the server may have made the key. What to do then is in
 [connections.md](../connections.md#what-is-sent-again-and-what-is-not).
 
-## Other kinds of key
+## Other key types
 
 `create_aes_key(bits)` is a shortcut. The general forms:
 
@@ -267,7 +267,7 @@ Without attributes, *Locate* returns every object the client may see.
 all. The fields of the request that have no method of their own are reached
 with `with`: `.with(|request| request.storage_status_mask = ...)`.
 
-## Getting keys in and out
+## Importing and exporting keys
 
 Program: [`wrap_export.rs`](../../crates/kmipkit/examples/wrap_export.rs).
 

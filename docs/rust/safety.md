@@ -53,7 +53,7 @@ A thread that panics while it holds a `PooledClient` does not break the
 pool: the client goes back as the thread unwinds, and a poisoned lock is
 taken all the same (`client/pool.rs`), so the other threads go on.
 
-## Blocking and time
+## Blocking and timeouts
 
 The synchronous client blocks its thread while a request is in flight. Each
 read and each write waits at most the timeout (30 seconds by default), so a
@@ -118,7 +118,7 @@ costs the pool that connection, and the next `get` opens another.
 For a request that must not be done twice, find out before sending it again
 ([errors](errors.md#was-anything-sent)).
 
-## What a server can make the library do
+## What a faulty or malicious server can do
 
 Everything read from the network is bounded and parsed into errors:
 

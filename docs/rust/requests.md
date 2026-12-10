@@ -7,7 +7,7 @@ their requests with the [shortcuts](shortcuts.md); this page is the request
 form underneath, which reaches every field of every operation
 ([decision 0006](../decisions/0006-request-response-per-operation.md)).
 
-## The pieces
+## Main types
 
 | Type | What it is |
 |---|---|
@@ -18,9 +18,9 @@ form underneath, which reaches every field of every operation
 | `protocol::Identifier` | The name of a managed object in a request or a response ([below](#identifiers)). |
 | `protocol::attributes::Attribute` | One attribute, a variant per attribute of KMIP ([keys: attributes](keys.md#attributes)). |
 | `ttlv::Ttlv` | An item of a message: a tag and a value, or a structure of items ([below](#items-any-structure-of-kmip)). |
-| `client::CallOptions` | What a request built by hand is sent with besides its fields ([below](#any-request-send)). |
+| `client::CallOptions` | What a request built by hand is sent with besides its fields ([below](#sending-any-request-send)). |
 
-## The request form and the shortcuts
+## Requests and shortcuts
 
 A call holds the request it will send: `call.request()` borrows it, and
 `call.into_request()` gives it, to keep, check, put in a batch or send
@@ -71,13 +71,13 @@ value the connection's KMIP version does not have is refused with kind
 A variant the connection's version does not have is refused before it is
 sent.
 
-## What every response has
+## Fields of every response
 
 Besides the fields of its operation, every response has:
 
 | Field | What it holds |
 |---|---|
-| `raw_ttlv`, `raw_json`, `raw_xml` | The message the response was read from, as it arrived, in whichever is the connection's encoding: `bytes()`, and for JSON and XML `text()`. It holds every secret of the message, and is erased when the response is dropped ([diagnostics](diagnostics.md#the-message-as-it-arrived)). |
+| `raw_ttlv`, `raw_json`, `raw_xml` | The message the response was read from, as it arrived, in whichever is the connection's encoding: `bytes()`, and for JSON and XML `text()`. It holds every secret of the message, and is erased when the response is dropped ([diagnostics](diagnostics.md#the-raw-message)). |
 | `extensions` | The fields of the payload with a vendor's tag, as they arrived ([vendors](vendors.md#receiving)). |
 | `unread_attributes` | The attributes that are not as KMIP defines them, as they arrived, when the client was told to keep them (`UnreadableAttributes::Keep`) instead of failing. |
 
@@ -88,7 +88,7 @@ client ([safety](safety.md#lifetimes)).
 
 How attributes are given to a new object, read and changed is in
 [keys: attributes](keys.md#attributes); a vendor's attribute, in
-[vendors](vendors.md#a-vendors-attribute-by-its-vendor-and-name).
+[vendors](vendors.md#vendor-attributes-by-vendor-and-name).
 
 ## Items: any structure of KMIP
 
@@ -117,14 +117,14 @@ with `codec::describe` instead ([safety](safety.md#secrets)). An item is an
 attribute as it is (`Attribute::Other(item)`), and the field of a call with
 `.extension_field(item)` ([vendors](vendors.md#sending)).
 
-## Any request: `send`
+## Sending any request: `send`
 
 `Client::send(&request)` sends any type that implements `Operation`: the
 request of every operation of KMIP, and one of a vendor's operations that
 a program writes itself. `Client::send_with` sends it with what a call
 would add besides its fields, as `CallOptions`: the asynchronous indicator,
 the fields of a vendor, and the settings of that one request
-([settings](settings.md#the-settings-of-one-call-or-one-batch)):
+([settings](settings.md#per-call-and-per-batch-settings)):
 
 ```rust
 use kmipkit::client::CallOptions;
@@ -138,7 +138,7 @@ let got = client.send_with(&request, &options)?;
 `Client::validate_request` and `Client::preview_request` take the same two
 and send nothing ([diagnostics](diagnostics.md#checking-and-previewing-a-request)).
 
-## A response the library will not read
+## Payloads the library does not read: `send_raw`
 
 `Client::send_raw` sends a request and gives the payload of its response as
 an item, unread, with every attribute where the server put it: for a

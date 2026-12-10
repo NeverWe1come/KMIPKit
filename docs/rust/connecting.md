@@ -68,7 +68,7 @@ connection is then encrypted but not authenticated: whoever can intercept
 it reads and changes every message. It is for tests against servers with
 throwaway certificates, and for nothing else.
 
-## Who the client is: mutual TLS
+## Client certificates: mutual TLS
 
 Most KMIP servers identify the user by the certificate the client presents.
 The certificate and its private key are given in one of three forms:
@@ -302,7 +302,7 @@ for the calls that start after it; on a client of a pool, until it goes
 back to the pool, whose own settings are those of its builder
 ([profiles.md](../profiles.md#three-levels)).
 
-## A user name and password, or another credential
+## User names, passwords and other credentials
 
 Besides the certificate, a server may ask for a credential in every
 request. Given to the builder, it is sent with each one:
@@ -435,7 +435,7 @@ error). An asynchronous transport of your own closes in order by
 implementing `AsyncTransport::close`; the ones of the library do. What
 dropping each type does is in [safety](safety.md#closing).
 
-## A transport of your own
+## Custom transports
 
 `Client::builder` covers TLS and HTTPS. For anything else (a tunnel, a test
 double, a transport the library does not have) implement

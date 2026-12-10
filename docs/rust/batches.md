@@ -59,7 +59,7 @@ answer is not valid KMIP. A request the server refuses is not a failure of
 | `Err(Error::Server { .. })` | The server refused or failed this request. |
 | `Err(Error::NotPerformed)` | The server never got to it: an earlier request failed and the batch stopped there. |
 | `Err(Error::IdentifierMismatch { .. })` | The server answered it about another object than the request named; for a request by the placeholder, about an object no earlier request of the batch was answered with ([decision 0029](../decisions/0029-a-response-names-the-object-of-its-request.md)). `client.batch().identifier_check(IdentifierCheck::Off)` does not compare. |
-| `Err(Error::Pending(value))` | The server will perform it later ([below](#a-server-that-answers-later)). |
+| `Err(Error::Pending(value))` | The server will perform it later ([below](#asynchronous-operations)). |
 
 What the server does with the rest of a batch when a request fails is said
 on the batch:
@@ -74,7 +74,7 @@ let mut batch = client.batch().on_error(BatchErrorContinuationOption::Continue);
 next request; `Undo` asks the server to undo the ones already performed,
 where the server can.
 
-### What to know
+### Caveats
 
 - **Retries.** After a lost connection a batch is sent again only if every
   request in it only reads
@@ -98,7 +98,7 @@ where the server can.
 With the asynchronous client a batch is the same, with `.await` after
 `send()`.
 
-## A server that answers later
+## Asynchronous operations
 
 A server may take a request and perform it later (*asynchronous
 operations*, which have nothing to do with `async` in Rust: both clients

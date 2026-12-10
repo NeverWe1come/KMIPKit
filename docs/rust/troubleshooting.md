@@ -144,7 +144,7 @@ error: invalid transport settings: invalid private key: error:1E08010C:DECODER r
 |---|---|
 | `cannot read <path>` | The path is wrong or the program may not read the file. A relative path is relative to where the program runs. |
 | `invalid private key ... No supported data to decode` | The file is not a PEM private key: the certificate was given twice, or the key is in DER. Convert it with `openssl pkey -inform DER -in key.der -out key.pem`. |
-| `the private key is encrypted and no passphrase was given for it` | The PEM key is encrypted: give its passphrase with `TlsConfig::key_passphrase` ([Connecting](connecting.md#who-the-client-is-mutual-tls)). Nothing is asked on the terminal. |
+| `the private key is encrypted and no passphrase was given for it` | The PEM key is encrypted: give its passphrase with `TlsConfig::key_passphrase` ([Connecting](connecting.md#client-certificates-mutual-tls)). Nothing is asked on the terminal. |
 | `cannot decrypt the private key with the passphrase` | The passphrase is not the key's, or the key file is not the one meant. |
 
 ## Nothing answers
@@ -376,7 +376,7 @@ use it ([A pool for several threads](concurrency.md#a-pool-for-several-threads))
 | No method named `name` (or `attribute`, `extractable`, `usage`...) for a call | Those come from a trait: add `use kmipkit::client::WithAttributes;`. |
 | It cannot find `aio` in `kmipkit`, or `connect_async` in `ClientBuilder` | The asynchronous client is behind a feature: `features = ["tokio"]` in `Cargo.toml`. |
 | A call cannot be sent to another thread, or `client` is borrowed | A call borrows its client until `send`. One client is one connection, used by one thread at a time: use a pool ([safety](safety.md#threads)). |
-| `` non-exhaustive patterns: `_` not covered `` on a `match` of `ErrorKind`, `transport::Error`, `End` or another enum of the library, or `cannot create non-exhaustive struct using struct expression` for `Limits`, `Naming`... | Those types are `#[non_exhaustive]`: add a `_` arm, and build the struct from `default()` (or `new`) and change its fields ([stability](stability.md#written-to-grow-without-breaking)). |
+| `` non-exhaustive patterns: `_` not covered `` on a `match` of `ErrorKind`, `transport::Error`, `End` or another enum of the library, or `cannot create non-exhaustive struct using struct expression` for `Limits`, `Naming`... | Those types are `#[non_exhaustive]`: add a `_` arm, and build the struct from `default()` (or `new`) and change its fields ([stability](stability.md#how-the-interface-grows-without-breaking)). |
 | `?` cannot convert the error in `main` | `kmipkit::Error` implements `std::error::Error`: return `Result<(), Box<dyn std::error::Error>>` or `Result<(), kmipkit::Error>`. |
 
 ## Still stuck

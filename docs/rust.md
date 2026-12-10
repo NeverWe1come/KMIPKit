@@ -35,7 +35,7 @@ let encrypted = client.encrypt(&key, b"the data").send()?;
 Using it from C, Java, Python or Go: [c-abi.md](c-abi.md),
 [java.md](java.md), [python.md](python.md), [go.md](go.md).
 
-## Install
+## Installation
 
 Nothing is on crates.io yet: the release workflow publishes the crate
 there with its first release. Until then, cargo takes it from the
@@ -211,7 +211,7 @@ hint: check `TlsConfig`: `ca_file` must be the authority that signed the server'
 That one is a missing `KMIP_CA`. The ones that come up first are in
 [troubleshooting](rust/troubleshooting.md).
 
-## How every call is shaped
+## How calls work
 
 There is one pattern, and the sixty-odd operations follow it:
 
@@ -259,7 +259,7 @@ against any KMIP server.
 | Write the requests programs write most: `create_aes_key(256).name(..)`, `encrypt(key, data)`; every call and refinement | [Shortcuts](rust/shortcuts.md) | [`key_lifecycle.rs`](../crates/kmipkit/examples/key_lifecycle.rs) |
 | Create a key, find it, activate it, rotate it, retire it | [Keys: the life of a key](rust/keys.md#the-life-of-a-key) | [`key_lifecycle.rs`](../crates/kmipkit/examples/key_lifecycle.rs) |
 | Read and change attributes; find objects with *Locate* | [Keys: attributes](rust/keys.md#attributes) | [`key_lifecycle.rs`](../crates/kmipkit/examples/key_lifecycle.rs) |
-| Store a key you have; take one out, wrapped or in the clear | [Keys: getting keys in and out](rust/keys.md#getting-keys-in-and-out) | [`wrap_export.rs`](../crates/kmipkit/examples/wrap_export.rs) |
+| Store a key you have; take one out, wrapped or in the clear | [Keys: getting keys in and out](rust/keys.md#importing-and-exporting-keys) | [`wrap_export.rs`](../crates/kmipkit/examples/wrap_export.rs) |
 | Have the server issue a certificate | [Keys: certificates](rust/keys.md#certificates) | [`certificate.rs`](../crates/kmipkit/examples/certificate.rs) |
 | Encrypt and decrypt with a key that stays on the server | [Cryptography](rust/cryptography.md#encrypt-and-decrypt) | [`encrypt.rs`](../crates/kmipkit/examples/encrypt.rs) |
 | Sign and verify; MAC; hash; random bytes | [Cryptography](rust/cryptography.md#sign-and-verify) | [`sign.rs`](../crates/kmipkit/examples/sign.rs) |
@@ -296,7 +296,7 @@ every tag, enumeration and mask of the specification a constant of
 cargo doc -p kmipkit --all-features --no-deps --open
 ```
 
-## Leaving
+## Switching to another library
 
 A program that wants to be able to change library keeps `kmipkit` behind a
 trait of its own with the few things it does (`encrypt`, `decrypt`,

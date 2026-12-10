@@ -10,7 +10,7 @@ feature of the asynchronous client.
 | Know what the build needs | [Requirements](#requirements) |
 | Add the crate to a project today | [From Git](#from-git), [from a clone](#from-a-clone) |
 | Add it once it is released | [From crates.io](#from-cratesio) |
-| Use the `.crate` file of a release | [From the files of a release](#from-the-files-of-a-release) |
+| Use the `.crate` file of a release | [From a release's files](#from-a-releases-files) |
 | Use the asynchronous client | [The `tokio` feature](#the-tokio-feature) |
 | Know which version a project has | [Versions before the first release](#versions-before-the-first-release) |
 
@@ -71,7 +71,7 @@ git clone https://github.com/NeverWe1come/KMIPKit
 kmipkit = { path = "../KMIPKit/crates/kmipkit" }
 ```
 
-## From the files of a release
+## From a release's files
 
 A GitHub release of the crate (tag `rust-vX.Y.Z`) has
 `kmipkit-X.Y.Z.crate` among its files ([releases](../releases.md#what-a-release-contains)),

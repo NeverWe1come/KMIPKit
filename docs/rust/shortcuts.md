@@ -28,7 +28,7 @@ not cover, they use the request form, which has everything. Every call,
 with the arguments it always needs, is in [operations](operations.md), and
 in the rustdoc of `kmipkit::Client`.
 
-## The starts
+## Starting calls
 
 | Rust | Builds | Bindings |
 |---|---|---|
@@ -61,7 +61,7 @@ in the rustdoc of `kmipkit::Client`.
 | `hash(parameters, data)`, `rng_retrieve(length)`, `rng_seed(seed)`, `encapsulate(id)`, `decapsulate(id, data)` | the operation of the same name | Rust only: the request form |
 | `discover_versions()`, `query(functions)`, `ping()`, `log(text)`, `login()`, `delegated_login(rights)`, `logout(ticket)`, `set_defaults(...)`, `set_constraints(...)`, `get_constraints()`, `set_endpoint_role(role)`, `pkcs11(function)`, `interop(function, id)`, `poll(value)`, `cancel(value)`, `process(value)`, `query_asynchronous_requests()` | the operation of the same name | Rust only: the request form |
 
-## What refines a call
+## Refinements
 
 | Rust | On | Fills | Bindings |
 |---|---|---|---|

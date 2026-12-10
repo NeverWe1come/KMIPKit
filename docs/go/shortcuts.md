@@ -83,7 +83,7 @@ it, `kmipkit.PlaceholderID(...)` in a batch
 
 ## Every start
 
-The 24 calls every binding has ([the list](../rust/shortcuts.md#the-starts)).
+The 24 calls every binding has ([the list](../rust/shortcuts.md#starting-calls)).
 The other operations have no shortcut in Go: their request is written with
 its fields ([every operation](operations.md)).
 

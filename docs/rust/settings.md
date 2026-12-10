@@ -78,7 +78,7 @@ limits.max_message_size = 64 * 1024 * 1024;   // a Locate of very many objects
 let client = Client::builder("kms.example.com").tls(tls).limits(limits).connect()?;
 ```
 
-## The settings of one call or one batch
+## Per-call and per-batch settings
 
 The settings of how the library behaves with a server can be said at
 three levels: the server's profile, the connection, and one call or batch,
@@ -107,13 +107,13 @@ let got = client.get(&id).settings(settings).send()?;
 does not. `keep_unread_answer(bytes)` is a setting of a call too, for one
 request while diagnosing ([diagnostics](diagnostics.md#an-answer-that-cannot-be-read)).
 
-## Changing a client that is connected
+## Changing a connected client
 
 | Method | Changes |
 |---|---|
 | `client.set_settings(s)` | The settings of the connection from now on, over those it had; a call still comes first. `client.settings()` gives what the connection has, its profile's included. |
 | `client.add_credential(c)` | A credential sent with every request from now on. |
-| `client.add_vendor(product)` | Which product the server is, with the same effect as `ClientBuilder::vendor`, JSON and XML names included ([vendors](vendors.md#telling-the-client-which-product-the-server-is)). |
+| `client.add_vendor(product)` | Which product the server is, with the same effect as `ClientBuilder::vendor`, JSON and XML names included ([vendors](vendors.md#declaring-the-servers-product)). |
 | `client.set_unreadable_attributes(..)` | The same as the builder's `unreadable_attributes`. |
 | `client.set_trace(function)` | Who is told about every exchange from now on ([diagnostics](diagnostics.md#tracing-every-exchange)). |
 

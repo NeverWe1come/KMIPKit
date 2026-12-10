@@ -73,7 +73,7 @@ breaking changes after it:
   of the specification. Those whose shape is fixed (the payload structs
   generated from the specification, `KeyValue`, `Enumerated<T>`, `Ttlv`,
   `Received`, rows of generated tables) stay exhaustive, so a program can
-  still build and destructure them. [docs/rust/stability.md](../rust/stability.md#written-to-grow-without-breaking)
+  still build and destructure them. [docs/rust/stability.md](../rust/stability.md#how-the-interface-grows-without-breaking)
   lists both, with the reason for each.
 
 This amends [0019](0019-the-c-abi.md) (the size is no longer only on what

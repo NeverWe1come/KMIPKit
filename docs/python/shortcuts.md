@@ -67,7 +67,7 @@ A `Pool` lends clients, which have them.
 
 ## The starts
 
-The 24 calls every binding has ([the Rust shortcuts](../rust/shortcuts.md#the-starts)).
+The 24 calls every binding has ([the Rust shortcuts](../rust/shortcuts.md#starting-calls)).
 The arguments of the Rust call come first, by position or by name (the
 names are those of the fields of the request), and are required, as in
 Rust; everything else is a keyword. `key`, `data` and the rest are what the
@@ -153,7 +153,7 @@ the request, named as the specification names them.
 
 What Rust has besides (a method per attribute, `.extractable(false)`; the
 refinements of the calls that are Rust only) is an attribute of
-`attributes=` or a field by name: [the Rust shortcuts](../rust/shortcuts.md#what-refines-a-call).
+`attributes=` or a field by name: [the Rust shortcuts](../rust/shortcuts.md#refinements).
 
 ```python
 from kmipkit import CryptographicParameters

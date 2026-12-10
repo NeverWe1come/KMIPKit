@@ -14,7 +14,7 @@ operations, in which the server sends the request and the client answers:
 Any other operation the server sends is refused with *Operation Not
 Supported*. The module is `kmipkit::s2c`.
 
-## A program that listens
+## Running a listener
 
 Program: [`listener.rs`](../../crates/kmipkit/examples/listener.rs).
 
@@ -115,7 +115,7 @@ of that authority gets in**: what arrives here is key material to trust.
 | `.ca_file(..)`, `.ca_pem(..)` | none: required | The authorities whose servers are accepted. May be called several times. |
 | `.encoding(Encoding::..)` | TTLV | The encoding of the messages, straight over TLS. |
 | `.https()`, `.https_path(path)` | straight over TLS | Messages arrive as HTTPS `POST` requests to `/kmip` or `path`, each in the encoding its `Content-Type` says. |
-| `.timeout(Some(d))` / `None` | 30 seconds | How long to wait for each read and write, and so for a server's next request. `None` waits for ever. |
+| `.timeout(Some(d))` / `None` | 30 seconds | How long to wait for each read and write, and so for a server's next request. `None` waits forever. |
 | `.accept_timeout(Some(d))` / `None` | 5 minutes (`listener::DEFAULT_ACCEPT_TIMEOUT`) | How long `listener.accept()` waits for a server to connect before it fails with a timeout (`is_accept_timeout`). The listener is still usable: accept again. `None` waits for as long as it takes; closing the listener interrupts it either way ([stopping](#stopping)). |
 | `.limits(limits)` | 16 MiB, 64 levels | The largest and most deeply nested request read: `Limits::default()` with the fields changed. |
 | `.naming(Naming)` | the forms of the standard, KMIP's names only | How the responses are written in JSON and XML, how strictly the requests are read, and which vendors' names are understood. To answer a server in the forms the client uses with it, give the client's settings: `.naming(settings.naming(&products))` ([profiles.md](../profiles.md)). Nothing changes in TTLV. |
@@ -204,7 +204,7 @@ the timeout is of the [kind](errors.md) `Timeout`, and no other failure of
 with a hint: "accept again" for the timeout, "stop accepting" for the
 closed listener.
 
-## On the client's own connection
+## Answering on the client's connection
 
 A server can also send its requests on a connection the client opened,
 after the two exchange roles with *Set Endpoint Role*. `Client::serve` asks
@@ -224,7 +224,7 @@ It needs a persistent connection (the default), and waiting for each
 request is subject to the client's timeout: build the client with
 `.timeout(None)` to wait for as long as it takes.
 
-## Saying more to Query
+## Customising the Query answer
 
 By default the library answers *Query* with the five operations above and
 every object type of the connection's KMIP version. Override

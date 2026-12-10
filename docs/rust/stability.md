@@ -6,7 +6,7 @@ promises that hold for every language are in [releases](../releases.md) and
 [governance](../evaluating/governance.md#releases-and-versions); this page
 is what they mean for a Rust program.
 
-## Where it stands
+## Current status
 
 | | Today |
 |---|---|
@@ -17,7 +17,7 @@ is what they mean for a Rust program.
 
 Until a first release, a version of `kmipkit` is a commit. A program takes
 the crate as a `git` dependency or from a clone by path
-([install](../rust.md#install)), and the version it has is a commit either
+([install](../rust.md#installation)), and the version it has is a commit either
 way.
 
 With a `git` dependency, `Cargo.lock` records the commit
@@ -64,7 +64,7 @@ promise.
 KMIP 3.0 is still a draft at OASIS. What the library has of it follows the
 draft, and will follow the standard if it changes.
 
-## Written to grow without breaking
+## How the interface grows without breaking
 
 The public enumerations and structs that a later release can foreseeably
 grow are `#[non_exhaustive]`, so that a new variant or field is not a
@@ -128,14 +128,14 @@ The exception is `zeroize`: `Secret<T>` asks `T: zeroize::Zeroize`.
 What the crate brings into a build, and how that is kept small, is in
 [supply chain](../evaluating/supply-chain.md#the-dependency-tree).
 
-## The oldest Rust
+## Minimum supported Rust version
 
 Rust 1.94, the edition 2024. It is checked on every change. When it may be
 raised is not decided: there is no policy yet, such as "the last N stable
 versions". Raising it changes `rust-version`, so cargo says so instead of
 failing in the middle of a build.
 
-## Moving from one commit to the next
+## Upgrading from one commit to another
 
 There is no migration guide because there is nothing yet to migrate from.
 Once there are releases, the changelog says what a MINOR changed or
@@ -155,7 +155,7 @@ removed. Until then:
 A program that keeps `kmipkit` behind an interface of its own has one place
 to change ([how](../evaluating/adoption.md#keeping-it-behind-an-interface-of-your-own)).
 
-## What does not exist
+## Known gaps
 
 - A release or a tag (the release workflow exists; none has been made
   yet), a crate on crates.io (the workflow publishes it with its first
