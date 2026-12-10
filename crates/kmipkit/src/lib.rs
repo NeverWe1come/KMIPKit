@@ -37,13 +37,13 @@
 //! | It is not | A KMIP server or a proxy, nor a cryptography library: the server makes and uses the keys. |
 //! | State | Version 0.1.0, not released yet; while it is 0.x, a MINOR release may change the interface. |
 //!
-//! The crate is not on crates.io yet. Clone the repository and depend on
-//! it by path (a cargo `git` dependency does not work with it today: see
-//! [install](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/rust.md#install)):
+//! The crate is not on crates.io yet. Depend on it from the repository, or
+//! on a clone by path
+//! ([installation](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/rust/install.md)):
 //!
 //! ```toml
 //! [dependencies]
-//! kmipkit = { path = "../KMIPKit/crates/kmipkit" }
+//! kmipkit = { git = "https://github.com/NeverWe1come/KMIPKit" }
 //! ```
 //!
 //! # How every call is shaped
@@ -154,8 +154,10 @@
 //! - [Examples](https://github.com/NeverWe1come/KMIPKit/blob/main/crates/kmipkit/examples/README.md): complete programs,
 //!   one per task.
 //! - [Every operation and its call](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/rust/operations.md).
-//! - [Every setting](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/configuration.md), its default and when to
-//!   change it.
+//! - [Every setting](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/rust/settings.md), and
+//!   [its default and when to change it](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/configuration.md).
+//! - [Diagnostics](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/rust/diagnostics.md): hints, previews,
+//!   traces, an answer that cannot be read.
 //! - [Errors](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/rust/errors.md) and
 //!   [troubleshooting](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/rust/troubleshooting.md).
 //! - [What is safe](https://github.com/NeverWe1come/KMIPKit/blob/main/docs/rust/safety.md) and

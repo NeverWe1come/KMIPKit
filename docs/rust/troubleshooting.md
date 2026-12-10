@@ -289,7 +289,7 @@ The kind `InvalidResponse` (`Error::InvalidResponse`,
 `UnreadableAttributes`, `Decode`, `DecodeText`): the answer is not what KMIP
 defines for that request. The server may have done what was asked.
 
-1. Turn on [a trace](../diagnostics.md#3-a-trace-of-every-exchange) and
+1. Turn on [a trace](diagnostics.md#tracing-every-exchange) and
    look at the message. A message that does not give a tree (`Decode`,
    `DecodeText`) is not in it: the trace has only the failure, and the
    error says where in the message and what was found. To see such an
@@ -313,7 +313,7 @@ defines for that request. The server may have done what was asked.
    server's refusal says so, the hint of the error names the setting and
    the profiles.
 4. If the server is a product with items of its own, see
-   [vendors.md](../vendors.md).
+   [vendor extensions](vendors.md).
 
 To see what the server answered, as items, `Client::send_raw` sends the
 request as always and gives the payload unread. Nothing is set apart or
@@ -367,7 +367,7 @@ hint: every connection was in use: make the pool larger, wait longer (`ClientBui
 This happens only when `pool_wait` was set: by default `pool.get()` waits
 for as long as it takes. A client goes back to the pool when it is dropped,
 so the usual cause is a client kept in a variable across work that does not
-use it ([A pool for several threads](../connections.md#a-pool-for-several-threads)).
+use it ([A pool for several threads](concurrency.md#a-pool-for-several-threads)).
 
 ## It does not compile
 
@@ -381,7 +381,7 @@ use it ([A pool for several threads](../connections.md#a-pool-for-several-thread
 
 ## Still stuck
 
-- [diagnostics.md](../diagnostics.md): validating and previewing a request
+- [Diagnostics](diagnostics.md): validating and previewing a request
   without a server, and a trace of every message sent and received.
 - [`examples/diagnostics.rs`](../../crates/kmipkit/examples/diagnostics.rs)
   does both.

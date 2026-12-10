@@ -247,7 +247,7 @@ const USAGE: Parameter = Parameter {
 };
 
 /// A shortcut of the Rust client as a method of the operations (decision
-/// 0028 of docs/decisions; the list is docs/shortcuts.md): the method of an operation takes the
+/// 0028 of docs/decisions; the list is docs/rust/shortcuts.md): the method of an operation takes the
 /// arguments of Rust's call in its order, positional or keyword, and
 /// required as Rust requires them, and the other fields as keywords, as
 /// every method does; `name=` and `usage=` stand for Rust's `.name` and
@@ -315,7 +315,7 @@ const fn plain(
     }
 }
 
-/// The 24 starts of docs/shortcuts.md, marked "all".
+/// The 24 starts of docs/rust/shortcuts.md, marked "all".
 const SHORTCUTS: &[Shortcut] = &[
     Shortcut {
         doc: NAME_AND_USAGE_DOC,

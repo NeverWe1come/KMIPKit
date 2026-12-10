@@ -5,7 +5,7 @@ Part of the [Rust guide](../rust.md). Every call returns
 error. The thirteen kinds, what causes each and what to do about it are the
 same in every language and live in
 [diagnostics.md](../diagnostics.md#0-the-kind-of-error); hints, previews
-and traces are there too.
+and traces in Rust are in [diagnostics](diagnostics.md).
 
 ## Three questions, three methods
 
@@ -91,7 +91,7 @@ A *Result Reason* is `Enumerated<ResultReason>`: `Known(..)` for the ones
 KMIP defines, `Unknown(number)` for a vendor's. KMIP has more than one
 reason for some failures (an object that is not there can be *Item Not
 Found* or *Object Not Found*), so match the reasons the server you use
-really sends; a [trace](../diagnostics.md#3-a-trace-of-every-exchange)
+really sends; a [trace](diagnostics.md#tracing-every-exchange)
 shows them.
 
 ## Every variant
@@ -144,7 +144,7 @@ send fails the same way in the same encoding. A connection or a call told
 to keep it (`keep_unread_answer(bytes)`, off by default,
 [configuration](../configuration.md#what-it-tells)) puts its start in the
 error, and `error.unread_answer()` gives it (what is kept and why it is
-off by default: [diagnostics](../diagnostics.md#5-an-answer-that-cannot-be-read)):
+off by default: [diagnostics](diagnostics.md#an-answer-that-cannot-be-read)):
 
 ```rust
 match client.get(&id).keep_unread_answer(4096).send() {

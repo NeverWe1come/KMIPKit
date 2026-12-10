@@ -6,7 +6,7 @@ package kmipkit_test
 // Create, Register, Get, Get Attributes, Locate, Activate, Revoke,
 // Destroy, Add, Set, Modify and Delete Attribute, Encrypt and Decrypt, and
 // answers Operation Not Supported to the others (it has read the message
-// then); every start of docs/shortcuts.md marked "all" is in the package
+// then); every start of docs/rust/shortcuts.md marked "all" is in the package
 // under the name docs/go/shortcuts.md gives it; and an option given to a
 // request it does not refine does not compile.
 
@@ -492,7 +492,7 @@ func TestShortcutsAgainstTheServer(t *testing.T) {
 	expect(t, err == nil, fmt.Sprint("destroy: ", err))
 }
 
-// The starts of docs/shortcuts.md marked "all", by their Rust name, and
+// The starts of docs/rust/shortcuts.md marked "all", by their Rust name, and
 // their names in Go; the refinements marked "all", by theirs.
 var (
 	goStarts = map[string][]string{
@@ -547,20 +547,20 @@ var (
 	}
 )
 
-// TestShortcutsParity checks that every start docs/shortcuts.md marks
+// TestShortcutsParity checks that every start docs/rust/shortcuts.md marks
 // "all" has its constructor here, that each says the Rust call it is, and
 // that docs/go/shortcuts.md has a row for each start and refinement.
 func TestShortcutsParity(t *testing.T) {
-	contract := readPage(t, "docs/shortcuts.md")
-	_, starts, _ := strings.Cut(contract, "### The starts")
-	starts, _, _ = strings.Cut(starts, "###")
+	contract := readPage(t, "docs/rust/shortcuts.md")
+	_, starts, _ := strings.Cut(contract, "\n## The starts\n")
+	starts, _, _ = strings.Cut(starts, "\n## ")
 	row := regexp.MustCompile("(?m)^\\| `([a-z_]+)\\(([^`]*)\\)` \\|.*\\| all \\|$")
 	var all []string
 	for _, m := range row.FindAllStringSubmatch(starts, -1) {
 		all = append(all, m[1])
 	}
 	if len(all) != 24 {
-		t.Fatalf("docs/shortcuts.md marks %d starts \"all\", not 24: %v", len(all), all)
+		t.Fatalf("docs/rust/shortcuts.md marks %d starts \"all\", not 24: %v", len(all), all)
 	}
 
 	// The doc comment of each name, read from shortcuts.go.
@@ -600,7 +600,7 @@ func TestShortcutsParity(t *testing.T) {
 			}
 		}
 	}
-	expect(t, len(goStarts) == len(all), "no start in Go that is not in docs/shortcuts.md")
+	expect(t, len(goStarts) == len(all), "no start in Go that is not in docs/rust/shortcuts.md")
 	for rust, goName := range goRefinements {
 		comment, ok := comments[goName]
 		method, _, _ := strings.Cut(rust, "(")

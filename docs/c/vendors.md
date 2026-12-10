@@ -174,7 +174,7 @@ kmip_attributes_free(attributes);
 ```
 
 The fields are those of the Rust type
-[`kmipkit::vendors::cosmian::CertificateAttributes`](../vendors.md#structures-of-a-vendor-by-name),
+[`kmipkit::vendors::cosmian::CertificateAttributes`](../rust/vendors.md#cosmian-kms-the-subject-of-a-certificate),
 by the same names: `subject_cn`, `subject_o`, `subject_ou`,
 `subject_email`, `subject_c`, `subject_st`, `subject_l`, `subject_uid`,
 `subject_serial_number`, `subject_title`, `subject_dc`,

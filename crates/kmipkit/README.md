@@ -79,7 +79,7 @@ kmipkit = { git = "https://github.com/NeverWe1come/KMIPKit" }
 
 `Cargo.lock` then records the commit; `rev = "<commit>"` names one.
 A clone with `kmipkit = { path = "../KMIPKit/crates/kmipkit" }`
-works as well ([install](../../docs/rust.md#install)).
+works as well ([installation](../../docs/rust/install.md)).
 
 | It needs | |
 |---|---|

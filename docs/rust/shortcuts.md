@@ -1,0 +1,90 @@
+# Shortcuts
+
+Part of the [Rust guide](../rust.md). The Rust client starts each request
+with a *call*: a method that takes what the operation needs, refined by
+more methods, and sent with `send`:
+
+```rust
+use kmipkit::spec::CryptographicUsageMask;
+
+let created = client
+    .create_aes_key(256)                 // Create, Symmetric Key, AES, 256 bits
+    .name("backups")                     // + Name
+    .usage(CryptographicUsageMask::ENCRYPT | CryptographicUsageMask::DECRYPT)
+    .send()?;
+```
+
+A shortcut builds the same request the request form builds
+([requests](requests.md)). What each fills besides its arguments, the
+same in every language, is in
+[shortcuts.md](../shortcuts.md#what-the-shortcuts-fill); how each is
+written in C, Java, Python and Go, in
+[shortcuts.md](../shortcuts.md).
+
+The Rust client has a call for each of the 64 operations a client sends.
+The bindings have the 24 starts below, the ones programs write most
+(marked "all"); for the other operations, and for any field a shortcut does
+not cover, they use the request form, which has everything. Every call,
+with the arguments it always needs, is in [operations](operations.md), and
+in the rustdoc of `kmipkit::Client`.
+
+## The starts
+
+| Rust | Builds | Bindings |
+|---|---|---|
+| `create(object_type)` | *Create* of that object type | all |
+| `create_symmetric_key(algorithm, length)` | *Create*: see [what it fills](../shortcuts.md#what-the-shortcuts-fill) | all |
+| `create_aes_key(length)` | *Create*: see [what it fills](../shortcuts.md#what-the-shortcuts-fill) | all |
+| `create_key_pair(algorithm, length)` | *Create Key Pair*: see [what it fills](../shortcuts.md#what-the-shortcuts-fill) | all |
+| `register(object)` | *Register* of the object, its type read from it | all |
+| `locate()` | *Locate*, with no condition yet | all |
+| `get(id)` | *Get* | all |
+| `get_attributes(id)` | *Get Attributes*: all of them, or those asked with `.attribute(tag)` (a tag or an *Attribute Reference*) | all |
+| `activate(id)` | *Activate* | all |
+| `revoke(id, reason)` | *Revoke*, with a *Revocation Reason* | all |
+| `destroy(id)` | *Destroy* | all |
+| `add_attribute(id, attribute)` | *Add Attribute* | all |
+| `set_attribute(id, attribute)` | *Set Attribute* | all |
+| `modify_attribute(id, attribute)` | *Modify Attribute* | all |
+| `delete_attribute(id, tag)` | *Delete Attribute* of an attribute, by its tag or its *Attribute Reference* | all |
+| `re_key(id)` | *Re-key* | all |
+| `re_key_key_pair(private_key_id)` | *Re-key Key Pair* | all |
+| `certify(id)` | *Certify* of a public key | all |
+| `encrypt(id, data)` | *Encrypt* | all |
+| `decrypt(id, data)` | *Decrypt* | all |
+| `sign(id, data)` | *Sign* | all |
+| `signature_verify(id, data, signature)` | *Signature Verify* | all |
+| `mac(id, data)` | *MAC* | all |
+| `mac_verify(id, data, mac)` | *MAC Verify* | all |
+| `import(id, object)`, `export(id)`, `check(id)`, `archive(id)`, `recover(id)`, `obtain_lease(id)`, `get_usage_allocation(id, count)`, `deactivate(id)`, `obliterate(id)`, `re_certify(id)`, `derive_key(...)`, `create_split_key(...)`, `join_split_key(...)`, `validate()`, `re_provision()`, `create_user()`, `create_group()`, `create_credential(...)` | the operation of the same name | Rust only: the request form |
+| `get_attribute_list(id)`, `adjust_attribute(id, tag, adjustment)` | the operation of the same name | Rust only: the request form |
+| `hash(parameters, data)`, `rng_retrieve(length)`, `rng_seed(seed)`, `encapsulate(id)`, `decapsulate(id, data)` | the operation of the same name | Rust only: the request form |
+| `discover_versions()`, `query(functions)`, `ping()`, `log(text)`, `login()`, `delegated_login(rights)`, `logout(ticket)`, `set_defaults(...)`, `set_constraints(...)`, `get_constraints()`, `set_endpoint_role(role)`, `pkcs11(function)`, `interop(function, id)`, `poll(value)`, `cancel(value)`, `process(value)`, `query_asynchronous_requests()` | the operation of the same name | Rust only: the request form |
+
+## What refines a call
+
+| Rust | On | Fills | Bindings |
+|---|---|---|---|
+| `.name(text)` | `create*`, `create_key_pair`, `register`, `locate`, `re_key`, `certify` | *Name* | all |
+| `.attribute(attribute)` | the same | one more attribute | all |
+| `.usage(mask)` | `create*`, `register` | *Cryptographic Usage Mask* | all |
+| `.usage(private, public)` | `create_key_pair` | a usage mask for each key | all |
+| `.private_key_attribute(a)`, `.public_key_attribute(a)` | `create_key_pair` | an attribute for one key | all |
+| `.maximum_items(n)`, `.offset_items(n)` | `locate` | *Maximum Items*, *Offset Items* | all |
+| `.key_format(format)`, `.key_wrap_type(type)`, `.key_compression(type)`, `.wrapped_with(specification)` | `get` | *Key Format Type*, *Key Wrap Type*, *Key Compression Type*, *Key Wrapping Specification* | all |
+| `.attribute(tag)` | `get_attributes` | one more *Attribute Reference* | all |
+| `.compromised_at(seconds)` | `revoke` | *Compromise Occurrence Date* | all |
+| `.replacing(current)` | `modify_attribute` | *Current Attribute* | all |
+| `.parameters(parameters)` | the six cryptographic starts | *Cryptographic Parameters* | all |
+| `.iv(bytes)` | `encrypt`, `decrypt` | *IV/Counter/Nonce* | all |
+| `.additional_data(bytes)` | `encrypt`, `decrypt` | *Authenticated Encryption Additional Data* | all |
+| `.tag(bytes)` | `decrypt` | *Authenticated Encryption Tag* | all |
+| `.first_part()`, `.next_part(value)`, `.last_part()` | the six cryptographic starts | *Init Indicator*, *Correlation Value*, *Final Indicator* | all |
+| `.asynchronous(indicator)`, `.extension_field(item)`, a setting of the call (`.mask_names(...)`...) | every call | what the message says besides the request ([profiles.md](../profiles.md)) | all, as each binding gives what a request is sent with |
+| `.validate()`, `.preview()`, `.request()`, `.into_request()`, `.with(change)`, `.send()` | every call | nothing: they check, show, give or send the request | all, as each binding validates, previews and sends a request |
+| one method per attribute (`.extractable(false)`, `.contact_information(...)`; the trait `WithAttributes`) | the calls that take attributes | that attribute | Rust only: the bindings add attributes with `Attributes` by tag, or `.attribute(item)` |
+| `.key_format`... on `export`, `.replace_existing()` on `import`, `.usage(mask)` on `check` and `derive_key`, `.of(id)` on `create_split_key`, `.by(amount)` on `adjust_attribute`, `.lease_time(...)` and `.request_count(n)` on the logins, `.input(...)` and `.correlation_value(...)` on `pkcs11` | the calls that are Rust only | their field | Rust only |
+
+A batch takes requests: in Rust `call.into_request()`, in each binding the
+request its shortcut builds (each guide shows how).
+

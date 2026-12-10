@@ -43,7 +43,7 @@ is_send::<kmipkit::transport::listener::Connection>();
 To use the server from several threads, use a pool, not a `Mutex<Client>`:
 a pool opens more than one connection, and a thread that waits for the
 server does not hold the others back
-([a pool for several threads](../connections.md#a-pool-for-several-threads)).
+([a pool for several threads](concurrency.md#a-pool-for-several-threads)).
 
 The function given to `.trace(..)` must be `Send + Sync`. It is called on
 the thread that makes the call, by every client of a pool, so it can be
@@ -68,7 +68,7 @@ around the call (see cancelling, below). The settings are in
 
 From asynchronous code, do not call the synchronous client on a runtime
 thread: use `kmipkit::aio`, or `spawn_blocking`
-([from asynchronous code](../connections.md#from-asynchronous-code)).
+([asynchronous code](concurrency.md#asynchronous-code)).
 
 ## Lifetimes
 
@@ -110,7 +110,7 @@ Dropping the future of a call before it ends (a `select!`, a
 way: the connection is dropped with the call, so its answer never reaches
 another call; the client opens another connection for its next call, and
 whether the server performed the abandoned request is not known, as with any
-lost connection ([from asynchronous code](../connections.md#from-asynchronous-code)).
+lost connection ([asynchronous code](concurrency.md#asynchronous-code)).
 A client made with `Client::over` has no way to open one: its next calls
 fail with kind `Connection` (nothing sent), and the program makes a new
 client. A pool lends its clients one connection each, so a cancelled call

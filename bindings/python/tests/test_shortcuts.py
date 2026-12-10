@@ -99,7 +99,7 @@ ENCRYPT_DECRYPT = CryptographicUsageMask.ENCRYPT | CryptographicUsageMask.DECRYP
 # The 24 starts, by their Rust name
 # ---------------------------------------------------------------------------
 
-#: Each start of docs/shortcuts.md marked "all": its Rust name, the Python
+#: Each start of docs/rust/shortcuts.md marked "all": its Rust name, the Python
 #: method, and the parameters Rust's call takes, in its order.
 STARTS: dict[str, tuple[str, list[str]]] = {
     "create": ("create", ["object_type"]),
@@ -209,7 +209,7 @@ def wrapping() -> Item:
 
 Shortcut = Callable[[Batch], Receipt[Any]]
 
-#: Each start, with every refinement of docs/shortcuts.md marked "all", and
+#: Each start, with every refinement of docs/rust/shortcuts.md marked "all", and
 #: the same request in the request form.
 SAME: list[tuple[str, Shortcut, Callable[[], Request[Any]]]] = [
     (

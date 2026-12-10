@@ -25,8 +25,10 @@ asynchronous use, answering a server, vendors' extensions.
 | Python | [python.md](python.md) | [`bindings/python/examples/`](../bindings/python/examples/README.md) | `bindings/python` |
 | Go | [go.md](go.md) | [`bindings/go/examples/`](../bindings/go/examples/README.md) | `bindings/go` |
 
-What is the same in every language is written once. The examples in these
-pages are Rust; each guide says how its language spells them.
+What is the same in every language is written once, in the pages below;
+each language's guide has the code, and its own page for each topic. Where
+these pages name a setting or a type, they use the Rust name, and each
+guide says how its language spells it.
 
 | Read | For |
 |---|---|

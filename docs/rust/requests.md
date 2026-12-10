@@ -1,0 +1,157 @@
+# Requests, responses, attributes and items
+
+Part of the [Rust guide](../rust.md). How a request is built and a response
+read, for every operation alike; how an object is named; and how any
+structure of KMIP is built when a request needs one. Most programs write
+their requests with the [shortcuts](shortcuts.md); this page is the request
+form underneath, which reaches every field of every operation
+([decision 0006](../decisions/0006-request-response-per-operation.md)).
+
+## The pieces
+
+| Type | What it is |
+|---|---|
+| `Client` | One connection to a server ([connecting](connecting.md)). |
+| `client::Call` | A request being written: what a method of `Client` starts (`client.get(&key)`), refined by more methods, sent with `send`. It borrows the client. |
+| `protocol::operations::GetRequest`, `CreateRequest`... | The request of an operation: a struct with a public field for each field KMIP gives it. Every one implements `Operation`. |
+| `protocol::operations::GetResponse`, `CreateResponse`... | The response of an operation: the fields KMIP gives it, and the message it was read from. |
+| `protocol::Identifier` | The name of a managed object in a request or a response ([below](#identifiers)). |
+| `protocol::attributes::Attribute` | One attribute, a variant per attribute of KMIP ([keys: attributes](keys.md#attributes)). |
+| `ttlv::Ttlv` | An item of a message: a tag and a value, or a structure of items ([below](#items-any-structure-of-kmip)). |
+| `client::CallOptions` | What a request built by hand is sent with besides its fields ([below](#any-request-send)). |
+
+## The request form and the shortcuts
+
+A call holds the request it will send: `call.request()` borrows it, and
+`call.into_request()` gives it, to keep, check, put in a batch or send
+later. A field no method of the call covers is set with `.with`:
+
+```rust
+use kmipkit::protocol::Identifier;
+use kmipkit::protocol::operations::GetRequest;
+use kmipkit::spec::KeyFormatType;
+
+// A field without a method of its own, on the call.
+let got = client
+    .get(&key)
+    .with(|request| request.key_format_type = Some(KeyFormatType::Raw.into()))
+    .send()?;
+
+// The request a call would send, without the borrow of the client.
+let request = client.get(&key).into_request();
+
+// The same request written whole: every field is public, and `Default`
+// leaves the optional ones out.
+let written = GetRequest {
+    unique_identifier: Some(Identifier::from("backups-2026")),
+    ..Default::default()
+};
+let got = client.send(&written)?;
+```
+
+Both ways build the same request, and send the same message. A request
+built by hand is checked as a call is, before anything is sent: a field or
+value the connection's KMIP version does not have is refused with kind
+`InvalidRequest` ([versioning](../versioning.md)).
+
+## Identifiers
+
+`Identifier` names an object. Each operation takes it where KMIP has a
+*Unique Identifier*; a `&str` or a `String` converts into one, so
+`client.get("backups-2026")` works.
+
+| Variant | What it names | KMIP versions |
+|---|---|---|
+| `Id(text)` | The object of that unique identifier. | all |
+| `Reference(text)` | The unique identifier of another object, as a reference to it. | 3.0 |
+| `Name(text)` | The object that has that *Name*. | 3.0 |
+| `Placeholder(..)` | An object produced earlier in the same batch; `Identifier::placeholder()` is the *ID Placeholder* ([batches](batches.md)). | all |
+| `Index(n)` | The *n*th unique identifier of the response, counting from zero; negative values count back from the current batch item. | all |
+
+A variant the connection's version does not have is refused before it is
+sent.
+
+## What every response has
+
+Besides the fields of its operation, every response has:
+
+| Field | What it holds |
+|---|---|
+| `raw_ttlv`, `raw_json`, `raw_xml` | The message the response was read from, as it arrived, in whichever is the connection's encoding: `bytes()`, and for JSON and XML `text()`. It holds every secret of the message, and is erased when the response is dropped ([diagnostics](diagnostics.md#the-message-as-it-arrived)). |
+| `extensions` | The fields of the payload with a vendor's tag, as they arrived ([vendors](vendors.md#receiving)). |
+| `unread_attributes` | The attributes that are not as KMIP defines them, as they arrived, when the client was told to keep them (`UnreadableAttributes::Keep`) instead of failing. |
+
+A response owns what it holds and borrows nothing: it can outlive the
+client ([safety](safety.md#lifetimes)).
+
+## Attributes
+
+How attributes are given to a new object, read and changed is in
+[keys: attributes](keys.md#attributes); a vendor's attribute, in
+[vendors](vendors.md#a-vendors-attribute-by-its-vendor-and-name).
+
+## Items: any structure of KMIP
+
+A structure no type of the library has, or a field of a vendor, is built
+from items. An item is a tag and a value of the type KMIP gives that tag;
+a structure is a tag and the items inside it, in order:
+
+```rust
+use kmipkit::spec::Tag;
+use kmipkit::ttlv::{Ttlv, Value};
+
+let description = Ttlv::new(Tag::Description, Value::TextString("nightly backups".into()));
+let attributes = Ttlv::structure(Tag::Attributes, vec![description]);
+
+// Reading: the first child with a tag, or every one.
+let found = attributes.child(Tag::Description);
+for item in attributes.children() {
+    println!("{}", item.tag);
+}
+// As text, with every Byte String and Big Integer hidden: safe to log.
+println!("{}", kmipkit::codec::describe(&attributes));
+```
+
+The `Debug` form of an item shows everything, bytes included: print items
+with `codec::describe` instead ([safety](safety.md#secrets)). An item is an
+attribute as it is (`Attribute::Other(item)`), and the field of a call with
+`.extension_field(item)` ([vendors](vendors.md#sending)).
+
+## Any request: `send`
+
+`Client::send(&request)` sends any type that implements `Operation`: the
+request of every operation of KMIP, and one of a vendor's operations that
+a program writes itself. `Client::send_with` sends it with what a call
+would add besides its fields, as `CallOptions`: the asynchronous indicator,
+the fields of a vendor, and the settings of that one request
+([settings](settings.md#the-settings-of-one-call-or-one-batch)):
+
+```rust
+use kmipkit::client::CallOptions;
+use kmipkit::spec::AsynchronousIndicator;
+
+let request = client.get(&key).into_request();
+let options = CallOptions::new().asynchronous(AsynchronousIndicator::Optional);
+let got = client.send_with(&request, &options)?;
+```
+
+`Client::validate_request` and `Client::preview_request` take the same two
+and send nothing ([diagnostics](diagnostics.md#checking-and-previewing-a-request)).
+
+## A response the library will not read
+
+`Client::send_raw` sends a request and gives the payload of its response as
+an item, unread, with every attribute where the server put it: for a
+server whose answer the library will not read
+([profiles](../profiles.md#what-a-raw-send-gives)). The asynchronous client
+has the same method.
+
+```rust
+use kmipkit::client::CallOptions;
+
+let request = client.get_attributes(&key).into_request();
+let payload = client.send_raw(&request, &CallOptions::new())?;
+for field in payload.children() {
+    println!("{}", field.tag);
+}
+```

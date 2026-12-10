@@ -9,8 +9,9 @@ Every line returns a `Call`: refine it with its methods and finish with
 `.send()?`, which returns the response type named after the operation
 (`CreateResponse` for *Create*) in `kmipkit::protocol::operations`. A field
 of a request that no method covers is reached with
-`.with(|request| request.field = ...)`. What each shortcut and refinement
-fills, and how each is written in the other languages, is in
+`.with(|request| request.field = ...)` ([requests](requests.md)). Every
+shortcut and refinement is in [shortcuts](shortcuts.md); what each fills,
+and how each is written in the other languages, in
 [shortcuts.md](../shortcuts.md).
 
 An operation the connection's KMIP version does not have is refused before
@@ -145,5 +146,5 @@ Guides: [what the server supports](connecting.md#what-the-server-supports),
 | Several requests in one message | `client.batch()` ([batches](batches.md)) |
 | Taking an object out of use whatever its state | `client.retire(id, reason)`: *Get Attributes*, *Revoke* if Active, *Destroy*, each in a message of its own ([the life of a key](keys.md#the-life-of-a-key)) |
 | *Put* and *Notify*, which only a server sends | `kmipkit::s2c::Handler` ([answering the server](server-requests.md)) |
-| A request built by hand, or an operation of a vendor | `client.send(&request)`, with any type that implements `protocol::operations::Operation` |
-| A check or a preview without sending | `call.validate()`, `call.preview()` ([diagnostics](../diagnostics.md#2-checking-and-seeing-a-request-before-sending-it)) |
+| A request built by hand, or an operation of a vendor | `client.send(&request)`, with any type that implements `protocol::operations::Operation` ([requests](requests.md#any-request-send)) |
+| A check or a preview without sending | `call.validate()`, `call.preview()` ([diagnostics](diagnostics.md#checking-and-previewing-a-request)) |

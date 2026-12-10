@@ -74,9 +74,9 @@ class ShortcutsTest {
         assertEquals(0, TestServer.get().stored());
     }
 
-    // ---- The list of docs/shortcuts.md
+    // ---- The list of docs/rust/shortcuts.md
 
-    /** The 24 starts marked "all" in docs/shortcuts.md: Rust's name, then Java's arguments. */
+    /** The 24 starts marked "all" in docs/rust/shortcuts.md: Rust's name, then Java's arguments. */
     private static final Map<String, List<Class<?>>> STARTS = new LinkedHashMap<>();
 
     static {

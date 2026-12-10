@@ -1,0 +1,183 @@
+# Vendor extensions
+
+Part of the [Rust guide](../rust.md). KMIP lets a product add tags of its
+own (`540000` to `54FFFF`) and values to the enumerations of the standard
+(from `80000000`). A program that uses only what KMIP defines needs
+nothing of this page. Why the library never takes a vendor's number for
+anything until the program says whose it is, how the tables are made, and
+how a vendor is added, is the same in every language and is in
+[vendors.md](../vendors.md).
+
+## What the crate has
+
+`kmipkit::vendors` has a module per product the library has the tables of,
+generated from them: today one, `vendors::cosmian`, for Cosmian KMS
+([what is included](../vendors.md#what-is-included)). Each module has the
+product's tables as data (`VENDOR`), the product at a version
+(`version(major, minor, patch)`), its tags (`Tag`), one enum per
+enumeration it extends, and the trait `Extensions` that reads its items
+from a response ([the generated module](../vendors.md#the-tables)).
+
+## Sending
+
+```rust
+use kmipkit::client::WithAttributes;
+use kmipkit::vendors::cosmian;
+
+// A value the vendor adds to an enumeration of KMIP:
+client
+    .create_key_pair(cosmian::CryptographicAlgorithm::Covercrypt, 256)
+    .send()?;
+
+client
+    .certify(&public_key)
+    // an attribute with a tag of the vendor
+    .attribute(cosmian::Tag::CertificateAttributes.structure(fields))
+    // a field of the request payload with a tag of the vendor
+    .extension_field(item)
+    .send()?;
+```
+
+- A vendor's enumeration value converts into the `Enumerated<..>` of the
+  standard enumeration, so it is accepted wherever that one is (as a number,
+  for the enumerations KMIP defines no values for, like *Opaque Data Type*).
+- `Tag::item(value)` and `Tag::structure(fields)` build an item with a
+  vendor's tag.
+- `attribute` takes a vendor's item as it takes a KMIP attribute: an item
+  is `Attribute::Other(item)`, sent as it is. `extension_field` adds a
+  field of the request payload, not an attribute; it belongs to the call,
+  not to the request structure: a request put in a `Batch` with
+  `into_request()` does not carry it.
+
+## A vendor's attribute by its vendor and name
+
+A *Vendor Attribute* names itself by its *Vendor Identification* and
+*Attribute Name* ([vendors.md](../vendors.md#a-vendors-attribute-by-its-vendor-and-name)).
+In Rust it is `Attribute::Vendor`, and its *Attribute Reference* is
+`AttributeReference::Vendor`, which `get_attributes(..).attribute(..)` and
+`delete_attribute` take as they take a tag:
+
+```rust
+use kmipkit::protocol::attributes::{Attribute, VendorAttribute};
+use kmipkit::protocol::operations::AttributeReference;
+use kmipkit::ttlv::Value;
+
+let tier = VendorAttribute {
+    vendor_identification: "example".into(),
+    attribute_name: "tier".into(),
+    attribute_value: Some(Value::TextString("gold".into())),
+};
+client.add_attribute(&key, Attribute::Vendor(tier)).send()?;
+
+let reference = AttributeReference::Vendor {
+    vendor_identification: "example".into(),
+    attribute_name: "tier".into(),
+};
+let read = client.get_attributes(&key).attribute(reference.clone()).send()?;
+client.delete_attribute(&key, reference).send()?;
+```
+
+## Cosmian KMS: the subject of a certificate
+
+A vendor's structure that programs need often has a type of its own, written
+by hand next to the generated module (`crates/kmipkit/src/vendors/structures/`)
+and reached through it. Cosmian KMS has one:
+`cosmian::CertificateAttributes`, the subject and issuer of *Certify*, with
+the 24 fields of KMIP 2.1 §4.6 by name. The server refuses the structure
+unless every field is in it, the empty ones too; `to_ttlv()` writes them
+all ([interop.md](../interop.md#cosmian-kms-5300)).
+
+```rust
+use kmipkit::client::WithAttributes;
+use kmipkit::vendors::cosmian;
+
+let subject = cosmian::CertificateAttributes {
+    subject_cn: "www.example.com".into(),
+    subject_o: "Example".into(),
+    subject_c: "ES".into(),
+    ..Default::default()
+};
+// The structure converts into an attribute; `subject.to_ttlv()` is the
+// same item.
+client.certify(&public_key).attribute(subject).send()?;
+```
+
+## Receiving
+
+Every response has an `extensions` field: the fields of its payload whose
+tag is in the extension range, as they arrived
+([vendors.md](../vendors.md#receiving)). An attribute the library has no
+variant for is `Attribute::Other`. A vendor's trait reads them:
+
+```rust
+use kmipkit::vendors::cosmian::{self, Extensions};
+
+let response = client.get_attributes(&id).send()?;
+// One method per tag of the vendor, on responses and on attribute lists:
+let subject = response.attributes.cosmian_certificate_attributes()?;
+// A vendor's value of a standard enumeration:
+let curve = parameters.recommended_curve.and_then(cosmian::RecommendedCurve::read);
+```
+
+A method returns `None` if the item is not there and fails if it is there
+with another type (which is what happens when the server is not that
+vendor's). `ExtensionItems::extension_item(tag)` gives any item by tag, for
+what no table has.
+
+## Telling the client which product the server is
+
+```rust
+let client = Client::builder(host)
+    .vendor(cosmian::version(5, 30, 0))   // or `&cosmian::VENDOR`: any version
+    .connect()?;
+```
+
+`Client::add_vendor` says it after connecting, with the same effect from
+then on, JSON and XML names included. A server's profile may say it too:
+`profiles::cosmian_kms("5.30.0")` declares `vendors::cosmian` at 5.30.0.
+With a version, a request that uses something of that vendor which the
+version does not have fails with `Error::NotInProduct`, before anything is
+sent ([what "does not have" means](../vendors.md#the-version-of-the-product)).
+
+## JSON and XML
+
+With `.vendor(..)`, the names of that vendor are read, after those of
+KMIP. `.extension_names(ExtensionNames::ByName)` writes the items of the
+declared vendors by name; the default, `Hexadecimal`, is the standard
+form. A call or a batch may say it for its own message
+(`client.certify(..).extension_names(ExtensionNames::ByName)`), and the
+server's profile may say it for the connection
+([why](../vendors.md#json-and-xml)).
+
+For a transport built by hand, `TlsTransport::with_naming` and
+`HttpsTransport::with_naming` take a `codec::Naming` (which also says
+which of the forms the Profiles allow KMIP's own items are written in:
+[profiles.md](../profiles.md#how-json-and-xml-are-written));
+`Settings::naming` makes one from the settings of a client. The codec
+functions are `json::encode_naming` / `decode_naming` and the same in `xml`.
+
+## A vendor of your own
+
+An application can describe a vendor this library does not include, in its
+own code, with the same types the generated modules use:
+
+```rust
+use kmipkit::vendors::{Life, ProductVersion, Since, TagEntry, Vendor};
+
+static TAGS: [TagEntry; 1] = [TagEntry {
+    value: 0x54_0010,
+    name: "Tenant",
+    wire_name: "Tenant",
+    item_type: ItemType::TextString,
+    life: Life { since: ProductVersion::new(2, 0, 0), since_is: Since::Introduced, until: None },
+}];
+static MINE: Vendor = Vendor { product: "My KMS", tags: &TAGS, values: &[] };
+
+let client = Client::builder(host).vendor(&MINE).connect()?;
+```
+
+## Limits
+
+Those of [vendors.md](../vendors.md#limits). Operations of a vendor
+(values `8XXXXXXX` of *Operation*) have no call: `Client::send` takes any
+type that implements `Operation` ([requests](requests.md#any-request-send)).

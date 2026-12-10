@@ -362,21 +362,78 @@ for operation in &answer.operations {
 does not have with an error of the kind `Server`, whose *Result Reason*
 says so (*Operation Not Supported*).
 
-## How long to wait, and what happens when the connection is lost
+## Timeouts, retries and reconnection
 
 A client waits 30 seconds for each read and write unless told otherwise
-(`.timeout(..)`, `.connect_timeout(..)`), opens its connection again when
-it is lost, and sends again only the requests that only read. Connecting
-is tried once: `.connect_retry(Retry::times(5).delay(..))` keeps trying
-for a server that is starting or restarting
-([connecting to a server that is not ready](../connections.md#connecting-to-a-server-that-is-not-ready)).
-The rules are in [connections.md](../connections.md); the settings
-in [configuration.md](../configuration.md).
+(`.timeout(..)`, `.connect_timeout(..)`, `.exchange_timeout(..)`), opens
+its connection again when it is lost, and sends again only the requests
+that only read. The rules are in [connections.md](../connections.md); the
+settings in [settings](settings.md) and, with when to change each, in
+[configuration.md](../configuration.md).
+
+Connecting is tried once. A program started with its server, or one that
+connects while the server restarts, says how long to keep trying
+([connecting to a server that is not ready](../connections.md#connecting-to-a-server-that-is-not-ready)):
+
+```rust
+use std::time::Duration;
+use kmipkit::client::Retry;
+
+let client = Client::builder("kms.example.com")
+    .tls(tls)
+    .connect_retry(Retry::times(5).delay(Duration::from_millis(500))) // 0.5, 1, 2, 4, 8 s
+    .connect()?;
+```
+
+`.retry(..)` says how a request is sent again when the connection fails
+during an exchange; the default is one repetition, at once:
+
+```rust
+use std::time::Duration;
+use kmipkit::client::Retry;
+
+Client::builder("kms.example.com")
+    .retry(Retry::times(3).delay(Duration::from_millis(100))) // 100, 200, 400 ms
+    // .retry(Retry::never())
+    .connect()?;
+```
+
+The wait doubles each time up to 30 seconds; `Retry::backoff` and
+`Retry::max_delay` change both. A program for which repeating some other
+operation is harmless says so
+([what is sent again](../connections.md#what-is-sent-again-and-what-is-not)):
+
+```rust
+use kmipkit::spec::Operation;
+
+let retry = Retry::times(3).also([Operation::Encrypt, Operation::Decrypt]);
+```
+
+A request that changes something is not sent again. When its answer was
+lost, the program finds out whether it was done; a key given a name, for
+example, is found by that name:
+
+```rust
+match client.create_aes_key(256).name("backups").send() {
+    Err(error) if error.is_connection_failure() => {
+        // Was it created? The name tells.
+        let found = client.locate().name("backups").send()?;
+        // ...
+    }
+    other => { other?; }
+}
+```
 
 ## Closing
 
 There is nothing to call. Dropping the client closes the connection, telling
 the server first as TLS asks ([connections.md](../connections.md#closing)).
+An asynchronous client that is dropped closes its socket without that
+notice, because a drop cannot wait for a write; it sends the notice when
+it closes a connection itself (one connection per request, or after an
+error). An asynchronous transport of your own closes in order by
+implementing `AsyncTransport::close`; the ones of the library do. What
+dropping each type does is in [safety](safety.md#closing).
 
 ## A transport of your own
 

@@ -37,94 +37,26 @@ Using it from C, Java, Python or Go: [c-abi.md](c-abi.md),
 
 ## Install
 
-Once the crate is released, it is on crates.io, and this is all:
-
-```sh
-cargo add kmipkit                    # cargo add kmipkit --features tokio: with the asynchronous client
-```
-
-**Nothing is on crates.io yet**: the release workflow publishes the crate
-there with its first release ([releases](releases.md#cratesio)). Until
-then, cargo takes the crate from the repository on GitHub:
+Nothing is on crates.io yet: the release workflow publishes the crate
+there with its first release. Until then, cargo takes it from the
+repository on GitHub:
 
 ```toml
 [dependencies]
 kmipkit = { git = "https://github.com/NeverWe1come/KMIPKit" }
 ```
 
-Cargo finds the crate `kmipkit` inside the repository by its name, fetches
-the default branch, and records the commit in `Cargo.lock`. Add
-`rev = "<commit>"` to name the commit yourself, or `branch = "main"` to
-say which branch. Each form works from an empty project: with cargo
-1.100.1, no `rev`, `rev`, `branch` and `features = ["tokio"]`; with cargo
-1.94.1, the oldest the crate supports, no `rev`; and `cargo fetch` with
-`net.git-fetch-with-cli = true`, which uses the system's `git`
-([what was tried](decisions/0025-publishing-to-registries.md#record-before-the-first-release)).
-
-Or clone the repository next to your project and depend on the clone by
-path, which is what to do to work on the crate itself:
-
-```bash
-git clone https://github.com/NeverWe1come/KMIPKit
-```
-
-```toml
-[dependencies]
-kmipkit = { path = "../KMIPKit/crates/kmipkit" }
-```
-
-For the asynchronous client add `features = ["tokio"]` to either line
-([From asynchronous code](connections.md#from-asynchronous-code)).
-
-### From the files of a release
-
-A GitHub release of the crate (tag `rust-vX.Y.Z`) has
-`kmipkit-X.Y.Z.crate` among its files ([releases](releases.md#what-a-release-contains)),
-the file crates.io serves for that version. Once the crate is on
-crates.io, `cargo add kmipkit` is the normal way and takes the same file.
-Without crates.io (a machine with no access to it, or to check a release
-before it is published), the `.crate` is a gzipped tar of the crate's
-sources: unpack it into the project and depend on it by path.
-
-```bash
-mkdir -p vendor
-tar -xzf kmipkit-0.1.0.crate -C vendor      # vendor/kmipkit-0.1.0/
-```
-
-```toml
-[dependencies]
-kmipkit = { path = "vendor/kmipkit-0.1.0" }
-```
-
-Check the file against the release's `SHA256SUMS` first
-([checking a download](releases.md#checking-a-download)). cargo
-takes no `.crate` from a URL or a file directly. The crate's own
-dependencies still come from crates.io, or from a mirror or a `cargo
-vendor` directory configured in `.cargo/config.toml` (`[source]`); a
-project that already depends on `kmipkit` from crates.io or git can point
-it at the unpacked copy with `[patch.crates-io]` or `[patch."<git url>"]`
-instead of changing the dependency. A new project builds against the
-unpacked `kmipkit-0.1.0.crate` of `cargo package` with `cargo build
---offline` and the dependencies in cargo's cache
-([what was tried](decisions/0025-publishing-to-registries.md#record-before-the-first-release)).
-
-Until a first release, a version is a commit: `Cargo.lock` holds the one
-a `git` dependency is at (`source = "git+https://...#<commit>"`), and
-`git rev-parse HEAD` the one of a clone. Move it on purpose
-([stability](rust/stability.md)). Once the crate is released, its version
-on crates.io names it (`kmipkit = "0.1"`), and the tag `rust-vX.Y.Z` the
-commit it was built from ([releases](releases.md)).
-
-The build needs Rust 1.94 or later, OpenSSL 3.0 or later with its headers,
-and a C compiler. [platforms.md](platforms.md) says what that is on each
-system and where it is tested. On Debian and Ubuntu:
+Once it is released, `cargo add kmipkit` is all. For the asynchronous
+client add `features = ["tokio"]`. The build needs Rust 1.94 or later,
+OpenSSL 3.0 or later with its headers, and a C compiler; on Debian and
+Ubuntu:
 
 ```bash
 sudo apt install build-essential pkg-config libssl-dev
 ```
 
-If the build does not find OpenSSL, see
-[troubleshooting](rust/troubleshooting.md#the-build-does-not-find-openssl).
+[Installation](rust/install.md) has the rest: a clone, the files of a
+release, which commit a project is at, and what each system needs.
 
 ## The first request
 
@@ -296,10 +228,12 @@ let key = response.unique_identifier;   // a response type per operation
 
 - **`Client`** is one connection to one server. It is made by
   `Client::builder(host)`, where everything about the connection is said,
-  once ([every setting](configuration.md)).
+  once ([settings](rust/settings.md)).
 - **A call** does nothing until `send`. Before that it can be checked
   (`validate`) and printed (`preview`) without a server
-  ([diagnostics](diagnostics.md)).
+  ([diagnostics](rust/diagnostics.md)). The request it holds is a plain
+  struct, which can also be written whole and sent with `client.send`
+  ([requests](rust/requests.md)).
 - **A response** has the fields the specification gives that operation, with
   Rust types: `response.unique_identifier`, `response.object`,
   `response.data`.
@@ -308,7 +242,7 @@ let key = response.unique_identifier;   // a response type per operation
   ([errors](rust/errors.md)).
 - **Nothing of the protocol shows** unless you ask for it: no tags, no TTLV,
   no batch items. They are there when needed (`kmipkit::protocol`,
-  `kmipkit::ttlv`).
+  `kmipkit::ttlv`: [requests](rust/requests.md#items-any-structure-of-kmip)).
 
 ## Guides
 
@@ -318,7 +252,11 @@ against any KMIP server.
 
 | To | Read | Program |
 |---|---|---|
+| Add the crate to a project: from Git, a clone or a release's file; what the build needs | [Installation](rust/install.md) | |
 | Connect: TLS, a client certificate, HTTPS, JSON or XML, a user name and password, a KMIP version | [Connecting](rust/connecting.md) | [`connect.rs`](../crates/kmipkit/examples/connect.rs) |
+| Talk to a server that reads only some forms: its profile, the settings of a connection and of a call; several servers at once | [Server profiles and settings](profiles.md), [connecting: a server's profile](rust/connecting.md#a-servers-profile), [settings](rust/settings.md) | [`profiles.rs`](../crates/kmipkit/examples/profiles.rs) |
+| Write a request whole, read a response, build any structure of KMIP; send a request built by hand | [Requests, responses, attributes and items](rust/requests.md) | [`diagnostics.rs`](../crates/kmipkit/examples/diagnostics.rs) |
+| Write the requests programs write most: `create_aes_key(256).name(..)`, `encrypt(key, data)`; every call and refinement | [Shortcuts](rust/shortcuts.md) | [`key_lifecycle.rs`](../crates/kmipkit/examples/key_lifecycle.rs) |
 | Create a key, find it, activate it, rotate it, retire it | [Keys: the life of a key](rust/keys.md#the-life-of-a-key) | [`key_lifecycle.rs`](../crates/kmipkit/examples/key_lifecycle.rs) |
 | Read and change attributes; find objects with *Locate* | [Keys: attributes](rust/keys.md#attributes) | [`key_lifecycle.rs`](../crates/kmipkit/examples/key_lifecycle.rs) |
 | Store a key you have; take one out, wrapped or in the clear | [Keys: getting keys in and out](rust/keys.md#getting-keys-in-and-out) | [`wrap_export.rs`](../crates/kmipkit/examples/wrap_export.rs) |
@@ -326,26 +264,27 @@ against any KMIP server.
 | Encrypt and decrypt with a key that stays on the server | [Cryptography](rust/cryptography.md#encrypt-and-decrypt) | [`encrypt.rs`](../crates/kmipkit/examples/encrypt.rs) |
 | Sign and verify; MAC; hash; random bytes | [Cryptography](rust/cryptography.md#sign-and-verify) | [`sign.rs`](../crates/kmipkit/examples/sign.rs) |
 | Send several requests in one message; let the server answer later | [Batches and asynchronous operations](rust/batches.md) | [`batch.rs`](../crates/kmipkit/examples/batch.rs) |
-| Use the server from several threads | [A pool for several threads](connections.md#a-pool-for-several-threads) | [`pool.rs`](../crates/kmipkit/examples/pool.rs) |
-| Use it from `async` code | [From asynchronous code](connections.md#from-asynchronous-code) | [`async_pool.rs`](../crates/kmipkit/examples/async_pool.rs) |
+| Use the server from several threads | [Threads, pools and asynchronous code](rust/concurrency.md#a-pool-for-several-threads) | [`pool.rs`](../crates/kmipkit/examples/pool.rs) |
+| Use it from `async` code | [Asynchronous code](rust/concurrency.md#asynchronous-code) | [`async_pool.rs`](../crates/kmipkit/examples/async_pool.rs) |
 | Receive what a server sends: *Put*, *Notify*, *Query*; listen, and stop listening | [Answering the server](rust/server-requests.md), [stopping a listener](rust/server-requests.md#stopping) | [`listener.rs`](../crates/kmipkit/examples/listener.rs) |
-| Talk to a server that reads only some forms: its profile, the settings of a connection and of a call; several servers at once | [Server profiles and settings](profiles.md), [connecting: a server's profile](rust/connecting.md) | [`profiles.rs`](../crates/kmipkit/examples/profiles.rs) |
-| Use what a product adds to KMIP | [Vendor extensions](vendors.md) | [`certificate.rs`](../crates/kmipkit/examples/certificate.rs) |
-| Find out why something fails; see an answer the library will not read (`send_raw`) | [Diagnostics](diagnostics.md), [Troubleshooting](rust/troubleshooting.md#the-server-answers-something-the-library-does-not-read) | [`diagnostics.rs`](../crates/kmipkit/examples/diagnostics.rs) |
+| Use what a product adds to KMIP | [Vendor extensions](rust/vendors.md) | [`certificate.rs`](../crates/kmipkit/examples/certificate.rs) |
+| Find out why something fails; see an answer that cannot be read; see a payload the library will not read (`send_raw`) | [Diagnostics](rust/diagnostics.md), [Troubleshooting](rust/troubleshooting.md#the-server-answers-something-the-library-does-not-read) | [`diagnostics.rs`](../crates/kmipkit/examples/diagnostics.rs) |
 
 ## Reference
 
 | What | Where |
 |---|---|
-| Every setting, its default and when to change it | [configuration.md](configuration.md) |
-| What happens when a connection is lost; what is sent again; pools | [connections.md](connections.md) |
+| Every setting and where it is given | [rust/settings.md](rust/settings.md); what each decides, its default and when to change it, in every language: [configuration.md](configuration.md) |
+| What happens when a connection is lost; what is sent again | [connections.md](connections.md) |
+| Threads, pools, `async` | [rust/concurrency.md](rust/concurrency.md) |
 | Every operation and its call | [rust/operations.md](rust/operations.md) |
-| The shortcuts (`create_aes_key`, `.name`, `.usage`...), what each fills, and how each is written in C, Java, Python and Go | [shortcuts.md](shortcuts.md) |
-| Every kind of error, its cause and what to do | [diagnostics.md](diagnostics.md#0-the-kind-of-error), [rust/errors.md](rust/errors.md) |
+| Every shortcut and refinement, and which the bindings have | [rust/shortcuts.md](rust/shortcuts.md); what each fills, in every language: [shortcuts.md](shortcuts.md) |
+| Every kind of error, its cause and what to do | [rust/errors.md](rust/errors.md); the kinds, in every language: [diagnostics.md](diagnostics.md#0-the-kind-of-error) |
 | Threads, closing, lifetimes, cancelling | [rust/safety.md](rust/safety.md) |
-| Secrets in memory and in logs | [secrets.md](secrets.md) |
+| Secrets in memory and in logs | [secrets.md](secrets.md), and [in Rust](rust/safety.md#secrets) |
 | KMIP versions: how one is chosen, what differs | [versioning.md](versioning.md) |
 | What is stable, what may change, supported Rust | [rust/stability.md](rust/stability.md) |
+| How the crate is made and tested | [rust/internals.md](rust/internals.md) |
 | Every type, function and constant | The crate's rustdoc, below |
 
 The rustdoc is the reference to search: every operation is a method of

@@ -217,7 +217,7 @@ class GuideTest {
     }
 
     /**
-     * The page of the shortcuts has each start of docs/shortcuts.md under its
+     * The page of the shortcuts has each start of docs/rust/shortcuts.md under its
      * Rust name and its Java name, each method of the classes the starts
      * return, and each of those classes.
      */

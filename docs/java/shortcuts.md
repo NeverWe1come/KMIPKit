@@ -63,7 +63,7 @@ covers ([below](#a-field-no-shortcut-covers)).
 
 ## The starts
 
-The 24 of [shortcuts.md](../shortcuts.md#the-starts), the requests
+The 24 of [the Rust shortcuts](../rust/shortcuts.md#the-starts), the requests
 programs write most. Each takes Rust's arguments in Rust's order; where
 Rust takes an identifier, Java takes a `String` or an `Id`. None takes
 `null`: it throws `NullPointerException` before anything is sent.
@@ -319,6 +319,6 @@ Key Pair*, *Certify*, *Sign*, *Signature Verify*, *MAC*, *MAC Verify*) to
 be refused as not supported, which shows the message went through, checks that a `null` literal does not
 compile where a start and the request form share a name, and checks
 that the 24 starts and the refinements of
-[shortcuts.md](../shortcuts.md#every-shortcut-of-the-rust-client) are
+[the Rust shortcuts](../rust/shortcuts.md#the-starts) are
 here under their Rust names. `GuideTest` checks that this page lists each
 of them ([how the guide is checked](internals.md#how-the-documentation-is-checked)).

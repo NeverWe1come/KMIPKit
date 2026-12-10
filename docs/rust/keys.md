@@ -230,7 +230,7 @@ server answers *Attribute Read Only* or *Permission Denied*.
 
 **An attribute the library cannot read.** An attribute of a newer KMIP
 version or a vendor's own is kept whole, as `Attribute::Other`; a vendor's
-is read with its trait ([vendors.md](../vendors.md)). One that is not
+is read with its trait ([vendors](vendors.md#receiving)). One that is not
 encoded as KMIP says makes the response fail, unless the client was built
 with `.unreadable_attributes(UnreadableAttributes::Keep)`
 ([interop.md](../interop.md#standard-first-flexible-on-request)).
@@ -418,4 +418,4 @@ if let ManagedObject::Certificate(object) = got.object {
   `ManagedObject::Certificate`.
 - How a server reads the subject varies. Cosmian KMS 5.30.0 reads it only
   from a structure of its own; the program shows that form too
-  (`KMIP_PROFILE="Cosmian KMS 5.30.0"`), and [vendors.md](../vendors.md) explains it.
+  (`KMIP_PROFILE="Cosmian KMS 5.30.0"`), and [vendors](vendors.md#cosmian-kms-the-subject-of-a-certificate) explains it.

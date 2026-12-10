@@ -83,7 +83,7 @@ where the server can.
   request.
 - **Vendor fields.** A field added to a call with `extension_field` belongs
   to the call: `into_request()` does not carry it into a batch
-  ([vendors.md](../vendors.md)).
+  ([vendors](vendors.md#sending)).
 - **The raw message.** `results.raw_ttlv()` (or `raw_json`, `raw_xml`) is
   the response message as it arrived, readable even when no request
   succeeded.

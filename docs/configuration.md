@@ -2,42 +2,22 @@
 
 Every setting of a client: what it decides, its default, and when to change
 it. The settings and their defaults are the same in every language; the
-names here are the Rust ones, and each language's guide says how it spells
-them ([C](c-abi.md), [Java](java.md), [Python](python.md), [Go](go.md)).
+names here are the Rust ones, and each language's settings page says how
+it spells them and where each is given ([Rust](rust/settings.md),
+[C](c/options.md), [Java](java/settings.md), [Python](python/settings.md),
+[Go](go/settings.md)).
 
 The library decides nothing for a program that the program cannot change.
 Everything that is the client's to decide (how long to wait, whether to try
 again, how many connections to keep) has a default meant to be reasonable
 for most programs, and a setting.
 
-They are set where the client is made, once, on `Client::builder(host)`.
-The settings of [how the library behaves with a server](#how-the-library-behaves-with-a-server)
-can also be made by the server's profile, below the builder, and by one call
-or batch, above it ([profiles.md](profiles.md)); the others belong to the
-connection, which every call shares. The asynchronous client
-(`connect_async`, `pool_async`) takes the same builder, and every setting
-means the same for it.
-
-```rust
-use std::time::Duration;
-use kmipkit::Client;
-use kmipkit::client::{Connection, Retry};
-use kmipkit::spec::Operation;
-
-let pool = Client::builder("kms.example.com")
-    .tls(tls)
-    .timeout(Some(Duration::from_secs(10)))
-    .connect_timeout(Some(Duration::from_secs(2)))
-    .retry(
-        Retry::times(4)
-            .delay(Duration::from_millis(100))
-            .max_delay(Duration::from_secs(2))
-            .also([Operation::Encrypt]),
-    )
-    .connection(Connection::Persistent)
-    .pool_wait(Some(Duration::from_secs(5)))
-    .pool(8);
-```
+They are set where the client is made, once. The settings of
+[how the library behaves with a server](#how-the-library-behaves-with-a-server)
+can also be made by the server's profile, below the connection, and by one
+call or batch, above it ([profiles.md](profiles.md)); the others belong to
+the connection, which every call shares. An asynchronous client or pool
+takes the same settings, and every setting means the same for it.
 
 A program that sets nothing but the host and the certificates gets: port
 5696, TTLV straight over TLS 1.2 or later, the newest KMIP version the
@@ -59,7 +39,9 @@ read.
 | `TlsConfig::insecure_skip_verification()` | verify | Whether the server's certificate is checked at all. | Only in a test with throwaway certificates. |
 | `.credential(Credential)` | none | A KMIP credential sent with every request. | The server wants a user name and password, or another credential, besides or instead of the certificate. |
 
-How to use each is in [Connecting](rust/connecting.md).
+How to use each is in each language's connecting page:
+[Rust](rust/connecting.md), [C](c/connecting.md), [Java](java/connecting.md),
+[Python](python/connecting.md), [Go](go/connecting.md).
 
 ## Waiting
 
@@ -70,11 +52,9 @@ How to use each is in [Connecting](rust/connecting.md).
 | `.exchange_timeout(Some(d))` / `None` | `None`: no bound on a whole exchange | How long one exchange may take in all: writing the request and reading the whole response. When it passes, the call fails with kind `Timeout`, the connection is closed, and `retry` decides as after any timeout. Opening the connection is not part of it. | A server could answer a few bytes at a time, each within `timeout`, and a call must still end in bounded time. |
 | `.pool_wait(Some(d))` / `None` | `None`: for as long as it takes | How long `pool.get()` waits when every connection is in use, before failing with `Error::PoolTimeout`. | A request should fail instead of queueing behind the others. |
 
-`TlsConfig::timeout`, `TlsConfig::connect_timeout` and
-`TlsConfig::exchange_timeout` are the same three settings, for a transport
-used on its own. On a builder, what the builder is
-told counts over what its `TlsConfig` says, whichever is called first; what
-the builder is not told comes from the `TlsConfig`
+In Rust the three timeouts are also settings of `TlsConfig`, for a
+transport used on its own; which one counts on a builder is in
+[Rust settings](rust/settings.md#tls-settings-and-the-builder)
 ([timeouts](connections.md#timeouts)).
 
 ## Trying again

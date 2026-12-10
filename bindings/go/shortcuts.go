@@ -408,7 +408,7 @@ func WithTag(tag []byte) DecryptOption {
 }
 
 // ---------------------------------------------------------------------------
-// The constructors: one for each start of docs/shortcuts.md
+// The constructors: one for each start of docs/rust/shortcuts.md
 // ---------------------------------------------------------------------------
 
 // NewCreateRequest is a Create of an object of objectType, refined with
