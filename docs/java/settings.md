@@ -283,8 +283,10 @@ it). A call, a batch and `Client.setSettings` say it over the connection;
 number). What is kept, and what never shows it, is in
 [secrets](safety.md#secrets).
 
-The library writes nothing anywhere by itself: no log, no standard output,
-no file. The one exception is the message of a panic of the library (a
+Unless its logs are turned on
+([from the program, or with `KMIPKIT_LOG` or `-Dkmipkit.log`](diagnostics.md#the-librarys-logs)),
+the library writes nothing anywhere by itself: no standard output, no
+file. The one exception is the message of a panic of the library (a
 defect), on standard error ([safety](safety.md)). It reads no system property and no environment variable to decide
 how to connect; OpenSSL reads its own (`SSL_CERT_FILE`, `SSL_CERT_DIR`) to
 find the system's authorities. (Finding the native library is the binding's

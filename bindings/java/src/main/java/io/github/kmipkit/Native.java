@@ -98,6 +98,56 @@ final class Native {
         }
     }
 
+    private static final MethodHandle KMIP_ERROR_DETAIL =
+        Library.function("kmip_error_detail", FunctionDescriptor.of(ADDRESS, ADDRESS));
+
+    /**
+     * The technical detail of the error, apart from its message: OpenSSL's
+     * errors, what the operating system said, where in the server's answer
+     * the problem is. Null if there is none. Never a secret.
+     */
+    static MemorySegment kmip_error_detail(MemorySegment error) {
+        try {
+            return (MemorySegment) KMIP_ERROR_DETAIL.invokeExact(error);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_ERROR_ORIGIN =
+        Library.function("kmip_error_origin", FunctionDescriptor.of(JAVA_INT, ADDRESS));
+
+    /**
+     * Where the error comes from: {@code KMIP_ORIGIN_SERVER} for a KMIP answer of
+     * the server that is not a success, {@code KMIP_ORIGIN_LIBRARY} for everything
+     * else (no KMIP answer to act on). 0 if {@code error} is null.
+     */
+    static int kmip_error_origin(MemorySegment error) {
+        try {
+            return (int) KMIP_ERROR_ORIGIN.invokeExact(error);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_STATUS_ORIGIN =
+        Library.function("kmip_status_origin", FunctionDescriptor.of(JAVA_INT, JAVA_INT));
+
+    /**
+     * Where an error with this status comes from: {@code KMIP_ORIGIN_SERVER} for
+     * {@code KMIP_STATUS_SERVER}, {@code KMIP_STATUS_PENDING} and
+     * {@code KMIP_STATUS_NOT_PERFORMED}; {@code KMIP_ORIGIN_LIBRARY} for every other
+     * error. 0 for {@code KMIP_STATUS_OK}, which is no error, and for a number that
+     * is not a status.
+     */
+    static int kmip_status_origin(int status) {
+        try {
+            return (int) KMIP_STATUS_ORIGIN.invokeExact(status);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
     private static final MethodHandle KMIP_ERROR_RESULT_STATUS =
         Library.function("kmip_error_result_status", FunctionDescriptor.of(JAVA_INT, ADDRESS));
 
@@ -315,6 +365,55 @@ final class Native {
     static MemorySegment kmip_status_name(int status) {
         try {
             return (MemorySegment) KMIP_STATUS_NAME.invokeExact(status);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_LOG_SET =
+        Library.function("kmip_log_set", FunctionDescriptor.of(JAVA_INT, JAVA_INT, ADDRESS, ADDRESS));
+
+    /**
+     * Turns the library's logs on or off, and says where they go: from the
+     * most important down to {@code level} ({@code KMIP_LOG_ERROR} to {@code KMIP_LOG_TRACE}),
+     * each line given to {@code function} with {@code context}, or written to the standard
+     * error if {@code function} is null. {@code KMIP_LOG_OFF} turns them off; the default
+     * is off.
+     *
+     * What a program says here wins over the environment ({@code KMIPKIT_LOG},
+     * {@code KMIPKIT_LOG_FILE}), which the library reads once, when it is first
+     * used. The logs are for developing and diagnosing a program; one in
+     * production leaves them off. They never carry a secret (keys, passwords,
+     * the data of cryptographic operations), but they do carry host names,
+     * object identifiers and names.
+     *
+     * {@code function} may be called from any thread, also from several at once,
+     * and must return. When this returns, the function given before is no
+     * longer called, and no call of it is still running (but one of this very
+     * thread, if {@code kmip_log_set} is called from it): its {@code context} can then be
+     * freed. A line the function itself makes the library log is dropped.
+     *
+     * Returns {@code KMIP_STATUS_INVALID_ARGUMENT} for a level that is not one of
+     * the six, and changes nothing then.
+     */
+    static int kmip_log_set(int level, MemorySegment function, MemorySegment context) {
+        try {
+            return (int) KMIP_LOG_SET.invokeExact(level, function, context);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_LOG_LEVEL =
+        Library.function("kmip_log_level", FunctionDescriptor.of(JAVA_INT));
+
+    /**
+     * The level the logs are at now: {@code KMIP_LOG_OFF} unless the program or the
+     * environment turned them on.
+     */
+    static int kmip_log_level() {
+        try {
+            return (int) KMIP_LOG_LEVEL.invokeExact();
         } catch (Throwable failure) {
             throw Library.rethrow(failure);
         }
@@ -3381,6 +3480,16 @@ final class Native {
     // ---- The functions the library calls: what they receive and return.
 
     /**
+     * The function that receives the lines: called with the {@code context} given
+     * with it, the level of the line ({@code KMIP_LOG_ERROR} to {@code KMIP_LOG_TRACE}),
+     * its target ({@code "kmipkit::client"}...) and its text, both lent for the call
+     * only. It may be called from any thread, also from several at once, and
+     * must return: it must not unwind into the library.
+     */
+    static final FunctionDescriptor KMIP_LOG_FUNCTION =
+        FunctionDescriptor.ofVoid(ADDRESS, JAVA_INT, ADDRESS, ADDRESS);
+
+    /**
      * The trace function: called with the {@code trace_user} given with it and an
      * event that lives only during the call, by the thread that uses the
      * client. The clients of a pool each call it, perhaps at the same time;
@@ -3465,6 +3574,9 @@ final class Native {
         "kmip_error_status",
         "kmip_error_message",
         "kmip_error_hint",
+        "kmip_error_detail",
+        "kmip_error_origin",
+        "kmip_status_origin",
         "kmip_error_result_status",
         "kmip_error_result_reason",
         "kmip_error_result_message",
@@ -3479,6 +3591,8 @@ final class Native {
         "kmip_error_clone",
         "kmip_error_free",
         "kmip_status_name",
+        "kmip_log_set",
+        "kmip_log_level",
         "kmip_item_structure",
         "kmip_item_integer",
         "kmip_item_long_integer",

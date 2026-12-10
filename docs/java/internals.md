@@ -68,6 +68,10 @@ written by hand anywhere in the binding.
   (`Handle`). `close()` does not free it while a call uses it, and a closed
   object is refused in Java before any native call; a
   `java.lang.ref.Cleaner` frees it if the object is never closed.
+- **Logs.** The library gives every line of its logs to one upcall stub
+  (`Logs`), made when they are first turned on and kept for the life of the
+  JVM, which hands it to the `System.Logger` of its target. A shutdown hook
+  turns them off before the JVM goes.
 - **Functions the library calls** (a trace, a completion of the
   asynchronous pool, a transport, a handler) are one `upcallStub` per kind
   for the whole JVM. The `user` pointer the library gives back is a number

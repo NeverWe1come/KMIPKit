@@ -18,6 +18,40 @@ native library alone is a release of the C library, not of the jar.
 
 ## [Unreleased]
 
+### Added
+
+- Where an error comes from: every exception of the binding is now a
+  `KmipServerException` (the server answered in KMIP, and its answer is not
+  a success: the kinds `SERVER`, `PENDING` and `NOT_PERFORMED`) or a
+  `KmipLibraryException` (there is no KMIP answer to act on: every other
+  kind), both a `KmipException`, so two `catch` tell them apart and
+  `catch (KmipException e)` still catches both. `origin()` gives it as a
+  value (`Origin.SERVER`, `Origin.LIBRARY`); an exception made with `new
+  KmipException(kind, message)` has the origin of its kind
+  (docs/java/errors.md).
+- `KmipException.detail()`: the technical detail of an error, apart from
+  its message (what OpenSSL or the operating system said, where in the
+  server's answer the problem is), or null.
+- The library's logs, off by default: `Kmip.enableLogging(level)` gives
+  them to the `System.Logger` `io.github.kmipkit` and those under it,
+  `Kmip.disableLogging()` turns them off and `Kmip.loggingLevel()` says the
+  level in force. Without changing the program, `KMIPKIT_LOG=debug` or
+  `-Dkmipkit.log=debug` writes them to the standard error, and
+  `KMIPKIT_LOG_FILE` to a file. They never carry a key, a password or data
+  (docs/java/diagnostics.md, "The library's logs").
+
+### Changed
+
+- The text of every error. `getMessage()` starts with where the error comes
+  from, `KMIP server: ` or `KMIPKit: `, and is a sentence for a person:
+  `KMIP server: Get refused — Item Not Found: "no object with id 42"`,
+  `KMIPKit: could not connect to kms.example.com:5696 (connection
+  refused)`. OpenSSL's errors and the system's are in `detail()`. A program
+  that looks for words in a message has to change: decide by the class,
+  `kind()` and `resultReason()`, which are the same as before.
+- `toString()` starts with the class of the exception:
+  `KmipServerException[SERVER]: ...`, where it was `KmipException[SERVER]`.
+
 ## [0.2.0] - 2026-12-10
 
 ### Added

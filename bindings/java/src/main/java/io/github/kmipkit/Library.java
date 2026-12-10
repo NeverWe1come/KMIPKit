@@ -305,4 +305,12 @@ final class Library {
         }
         return new IllegalStateException(failure);
     }
+
+    // Last, once everything above is set: -Dkmipkit.log turns the library's
+    // logs on as soon as it is loaded, as KMIPKIT_LOG does.
+    static {
+        if (LOOKUP != null) {
+            Logs.fromProperty();
+        }
+    }
 }

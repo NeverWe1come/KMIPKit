@@ -108,7 +108,7 @@ final class Marshal implements AutoCloseable {
      */
     static MemorySegment cText(Arena arena, String text, String field) {
         if (text.indexOf('\0') >= 0) {
-            throw new KmipException(ErrorKind.INVALID_ARGUMENT,
+            throw KmipException.ofBinding(ErrorKind.INVALID_ARGUMENT,
                 field + " has a NUL character (U+0000), which a C text cannot hold");
         }
         byte[] utf8 = text.getBytes(StandardCharsets.UTF_8);

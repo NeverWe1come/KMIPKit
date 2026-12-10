@@ -64,7 +64,7 @@ public record ProtocolVersion(int major, int minor) implements Comparable<Protoc
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment number = arena.allocate(JAVA_INT);
             if (!Native.kmip_item_get_protocol_version(pointer, number)) {
-                throw new KmipException(ErrorKind.INVALID_ARGUMENT, "the item is not a Protocol Version");
+                throw KmipException.ofBinding(ErrorKind.INVALID_ARGUMENT, "the item is not a Protocol Version");
             }
             int packed = number.get(JAVA_INT, 0);
             return new ProtocolVersion(packed >> 8, packed & 0xFF);

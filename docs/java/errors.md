@@ -4,6 +4,41 @@ Part of the [Java guide](../java.md). Every failure of the library or of
 the server is a `KmipException`. It is unchecked (`RuntimeException`), so no
 method declares it; this page is where they are declared instead.
 
+## The server's or the library's
+
+A call that works returns its response. One that does not throws one of two
+exceptions, both a `KmipException`, and the first question is which:
+
+```java
+try {
+    client.get(new GetRequest().uniqueIdentifier(key));
+} catch (KmipServerException refused) {
+    // The server answered, and refused: resultReason() says why.
+    System.err.println(refused.getMessage());
+} catch (KmipLibraryException failed) {
+    // No KMIP answer to act on: kind() says what failed.
+    System.err.println(failed.getMessage());
+}
+```
+
+- **`KmipServerException`**: the server answered in KMIP, and its answer is
+  not a success. It refused or failed (`SERVER`), it is doing it later
+  (`PENDING`), or it skipped it in a batch (`NOT_PERFORMED`). The message
+  starts with `KMIP server: ` and names the operation, the reason and the
+  server's own words.
+- **`KmipLibraryException`**: there is no KMIP answer to act on. Every
+  other kind: a setting, the network, TLS, a timeout, an answer that is not
+  valid KMIP, the pool, the library's own refusal of a request. The message
+  starts with `KMIPKit: `.
+
+`catch (KmipException error)` still catches both, and `error.origin()` says
+which it is as a value, `Origin.SERVER` or `Origin.LIBRARY`, for a program
+that holds an exception instead of catching it (the one of a batch, the
+cause of a `CompletionException`). `new KmipException(kind, message)`, for
+a test double, keeps working: its origin is that of its kind. Which kind
+comes from where is the same in every language
+([where an error comes from](../diagnostics.md#where-an-error-comes-from)).
+
 ## Three questions, three methods
 
 ```java
@@ -30,8 +65,10 @@ kind first; look at the rest only for what the kind does not say.
 | Method | Gives |
 |---|---|
 | `kind()` | The `ErrorKind`. |
-| `getMessage()` | What happened, as text for a person. |
+| `origin()` | `Origin.SERVER` or `Origin.LIBRARY` ([above](#the-servers-or-the-librarys)). |
+| `getMessage()` | What happened, as text for a person. It starts with `KMIP server: ` or `KMIPKit: `. |
 | `hint()` | What may fix it, or null. |
+| `detail()` | The technical detail, apart from the message: what OpenSSL or the operating system said, where in the server's answer the problem is; null if there is nothing to add. Never a secret. |
 | `resultStatus()`, `resultReason()`, `resultMessage()` | What the server said, for the kind `SERVER`; 0, 0 and null otherwise. |
 | `correlationValue()` | For the kind `PENDING`, what to give to *Poll*; empty otherwise. |
 | `nothingWasSent()` | Whether it is certain the server received nothing. |
@@ -39,13 +76,13 @@ kind first; look at the rest only for what the kind does not say.
 | `isNotInVersion()` | Whether the request uses what the connection's KMIP version lacks. |
 | `unreadAnswer()` | For the kind `INVALID_RESPONSE`, the start of the answer that could not be read, if the call was told to keep it ([below](#the-answer-that-could-not-be-read)); empty otherwise. It can hold secrets. |
 | `status()`, `statusName()` | The number and short name of the kind (`7`, `"SERVER"`), as the C ABI has them. |
-| `toString()` | `KmipException[SERVER]: the message (hint: the hint)`, for a log. |
+| `toString()` | `KmipServerException[SERVER]: the message (hint: the hint)`, for a log. |
 
 ## The answer that could not be read
 
 An answer that arrived whole and cannot be read (TTLV that is not valid,
 JSON or XML that is not KMIP) is an `INVALID_RESPONSE` whose message says
-where and what was found, not the answer. To have the answer, the call is
+what was found, and `detail()` where, not the answer. To have the answer, the call is
 told to keep its start: `keepUnreadAnswer(bytes)` on the options, on a
 `Call` or on a `Batch`, or in a `Settings`
 ([settings](settings.md#an-answer-that-cannot-be-read)). It is off unless a
@@ -133,13 +170,13 @@ static byte[] find(Client client, String key) {
 ```
 
 `resultReason()` is a value of `io.github.kmipkit.spec.ResultReason`;
-`Kmip.valueName(Tag.RESULT_REASON, error.resultReason())` is its name. The
-message is the server's own text and differs between servers: decide by the
-reason. Two messages as they read:
+`Kmip.valueName(Tag.RESULT_REASON, error.resultReason())` is its name.
+`resultMessage()` is the server's own text and differs between servers:
+decide by the reason. Two messages as they read:
 
 ```text
-the server answered Operation Failed (Item Not Found): no object nothing
-the server answered Operation Failed (Operation Not Supported): Check is not supported
+KMIP server: Get refused — Item Not Found: "no object nothing"
+KMIP server: Check refused — Operation Not Supported: "Check is not supported"
 ```
 
 ## Every kind
@@ -151,7 +188,7 @@ the server answered Operation Failed (Operation Not Supported): Check is not sup
 | `TIMEOUT` | 3 | The server did not answer in the time allowed. From `listener.accept()`: no server connected in the accept timeout (5 minutes by default); the listener is still usable, accept again. | Perhaps (nothing, from `accept()`). |
 | `TLS` | 4 | The TLS handshake failed: a certificate one end did not accept, or no shared version or cipher suite. | No. |
 | `INVALID_REQUEST` | 5 | The request cannot be written in the connection's KMIP version or in its XML (a control character in a text), is too large, or uses what the declared product lacks. | No. |
-| `INVALID_RESPONSE` | 6 | What arrived is not a valid KMIP response to the request: not KMIP in the connection's version, an attribute not as KMIP defines it, or JSON or XML that arrived whole but is not KMIP in that encoding (`the response is not valid KMIP JSON: ...`), or a response about another object than the one the request named (`the response is about the object ...`: the server may have done what was asked to either; `identifierCheck(IdentifierCheck.OFF)` on the options, a `Call` or a `Batch`, or in a `Settings` given to `ClientOptions.settings`, `Call.settings`, `Batch.settings` or `Client.setSettings`, stops the comparison: [settings](settings.md#server-compatibility), [decision 0029](../decisions/0029-a-response-names-the-object-of-its-request.md)). `client.sendRaw` shows what the server sent, over TTLV for JSON or XML that is not KMIP; `keepUnreadAnswer` keeps an answer that cannot be read in `unreadAnswer()` ([above](#the-answer-that-could-not-be-read), [troubleshooting](troubleshooting.md#the-server-answers-something-the-library-does-not-read)). | Yes. |
+| `INVALID_RESPONSE` | 6 | What arrived is not a valid KMIP response to the request: not KMIP in the connection's version, an attribute not as KMIP defines it, or JSON or XML that arrived whole but is not KMIP in that encoding (`the server's answer is not KMIP in JSON: ...`), or a response about another object than the one the request named (`the server's answer is about the object ...`: the server may have done what was asked to either; `identifierCheck(IdentifierCheck.OFF)` on the options, a `Call` or a `Batch`, or in a `Settings` given to `ClientOptions.settings`, `Call.settings`, `Batch.settings` or `Client.setSettings`, stops the comparison: [settings](settings.md#server-compatibility), [decision 0029](../decisions/0029-a-response-names-the-object-of-its-request.md)). `client.sendRaw` shows what the server sent, over TTLV for JSON or XML that is not KMIP; `keepUnreadAnswer` keeps an answer that cannot be read in `unreadAnswer()` ([above](#the-answer-that-could-not-be-read), [troubleshooting](troubleshooting.md#the-server-answers-something-the-library-does-not-read)). | Yes. |
 | `SERVER` | 7 | The server refused or failed. | Yes. |
 | `PENDING` | 8 | The server will perform the request later: not a failure ([batches](batches.md#asynchronous-operations)). | Yes. |
 | `NOT_PERFORMED` | 9 | A request of a batch the server skipped after an earlier one failed. | Yes, and not done. |
@@ -237,8 +274,11 @@ report, not a different error.
 
 ## In a log
 
-`getMessage()`, `hint()` and `toString()` carry no key, data or password:
+`getMessage()`, `hint()`, `detail()` and `toString()` carry no key, data or password:
 the library writes them without ([secrets](safety.md#secrets)), and they
 never show the answer `unreadAnswer()` gives. They do
 carry the server's *Result Message*, identifiers of objects, host names and
 paths of certificate files.
+
+What the library does, each failure included, is in its own logs when they
+are turned on ([the library's logs](diagnostics.md#the-librarys-logs)).

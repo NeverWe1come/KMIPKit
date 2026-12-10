@@ -3,11 +3,13 @@ import io.github.kmipkit.Client;
 import io.github.kmipkit.ClientOptions;
 import io.github.kmipkit.CreateRequest;
 import io.github.kmipkit.Event;
-import io.github.kmipkit.ErrorKind;
 import io.github.kmipkit.GetRequest;
 import io.github.kmipkit.GetResponse;
 import io.github.kmipkit.Id;
+import io.github.kmipkit.Kmip;
 import io.github.kmipkit.KmipException;
+import io.github.kmipkit.KmipLibraryException;
+import io.github.kmipkit.KmipServerException;
 import io.github.kmipkit.spec.CryptographicAlgorithm;
 import io.github.kmipkit.spec.CryptographicUsageMask;
 import io.github.kmipkit.spec.ObjectType;
@@ -15,7 +17,11 @@ import io.github.kmipkit.spec.Tag;
 
 /**
  * Find out why something does not work: see the messages, check a request
- * before sending it, and read what an error suggests.
+ * before sending it, read where an error comes from and what it suggests,
+ * and turn the library's logs on: {@code KMIPKIT_LOG=debug} (or
+ * {@code -Dkmipkit.log=debug}) does it without changing the program; with
+ * {@code KMIP_LOG_TO_JAVA} set, this one gives them to
+ * {@code System.Logger}.
  *
  * <p>This example writes its requests in the request form: an object per
  * operation with a setter per field of KMIP ({@code new CreateRequest()...}),
@@ -64,21 +70,27 @@ public final class Diagnostics {
                     + refusal.getMessage() + "\n");
             }
 
-            // 3. An error says what happened; its hint, when there is one,
-            //    what to try. The trace has printed both already.
+            // 3. An error says where it comes from and what happened; its
+            //    hint, when there is one, what to try; its detail, what is
+            //    technical. The trace has printed the message and the hint
+            //    already. The first question: did the server answer, or was
+            //    there nothing to act on?
             try {
                 client.get(new GetRequest().uniqueIdentifier("there is no such object"));
-            } catch (KmipException refusal) {
+            } catch (KmipServerException refusal) {
                 System.out.println("--- an error ---\n" + refusal.getMessage());
                 if (refusal.hint() != null) {
                     System.out.println("hint: " + refusal.hint());
                 }
                 // Errors are data, too: a program can tell them apart.
-                System.out.println("kind: " + refusal.kind());
-                if (refusal.kind() == ErrorKind.SERVER) {
-                    System.out.println("result reason: " + Common.nameOf(Tag.RESULT_REASON, refusal.resultReason()));
+                System.out.println("the server refused; kind: " + refusal.kind() + ", result reason: "
+                    + Common.nameOf(Tag.RESULT_REASON, refusal.resultReason()));
+            } catch (KmipLibraryException failure) {
+                System.out.println("--- an error ---\n" + failure.getMessage());
+                if (failure.detail() != null) {
+                    System.out.println("detail: " + failure.detail());
                 }
-                System.out.println("connection failure: " + refusal.isConnectionFailure());
+                System.out.println("the library's error; kind: " + failure.kind());
             }
 
             // 4. A response keeps the message it was read from, exactly as it
@@ -92,6 +104,12 @@ public final class Diagnostics {
     }
 
     public static void main(String[] arguments) {
+        // 5. The library's logs: off unless asked for. KMIPKIT_LOG turns them
+        //    on without changing the program; here the program does, and gives
+        //    them to System.Logger. What a program sets wins.
+        if (System.getenv("KMIP_LOG_TO_JAVA") != null) {
+            Kmip.enableLogging(System.Logger.Level.INFO);
+        }
         ClientOptions options = Common.options().trace(Diagnostics::trace);
         try (Client client = Client.connect(options)) {
             example(client);

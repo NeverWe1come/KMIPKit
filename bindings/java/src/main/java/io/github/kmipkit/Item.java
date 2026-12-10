@@ -286,7 +286,7 @@ public final class Item {
     /** An item the library made for the caller: read, then freed. */
     static Item owned(MemorySegment pointer, String what) {
         if (pointer.equals(MemorySegment.NULL)) {
-            throw new KmipException(ErrorKind.INVALID_ARGUMENT, what + " is not a valid item");
+            throw KmipException.ofBinding(ErrorKind.INVALID_ARGUMENT, what + " is not a valid item");
         }
         try {
             return read(pointer);
@@ -583,7 +583,7 @@ public final class Item {
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment pointer = build(arena);
             if (pointer.equals(MemorySegment.NULL)) {
-                throw new KmipException(ErrorKind.INVALID_ARGUMENT,
+                throw KmipException.ofBinding(ErrorKind.INVALID_ARGUMENT,
                     "the item " + label() + " cannot be made: its tag is not one");
             }
             if (type == ItemType.STRUCTURE) {
@@ -598,7 +598,7 @@ public final class Item {
                     }
                     if (!Native.kmip_item_add(pointer, made)) {
                         Native.kmip_item_free(pointer);
-                        throw new KmipException(ErrorKind.INVALID_ARGUMENT,
+                        throw KmipException.ofBinding(ErrorKind.INVALID_ARGUMENT,
                             "the item " + child.label() + " cannot be put in " + label());
                     }
                 }

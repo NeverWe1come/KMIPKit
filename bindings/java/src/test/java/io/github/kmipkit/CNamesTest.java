@@ -72,6 +72,8 @@ class CNamesTest {
             CNames.argument("key_wrapping_specification: unique_identifier: has no text"));
         assertEquals("ClientOptions.caFile: not UTF-8", CNames.argument("ca_file: not UTF-8"));
         assertEquals("host is required", CNames.argument("host is required"));
+        // The origin stays first, whatever follows it.
+        assertEquals("KMIPKit: objectType: is required", CNames.argument("KMIPKit: object_type: is required"));
         assertEquals("Client.locate: x", CNames.argument("kmip_locate: x"));
         Client client = Client.over(request -> {
             throw new IllegalStateException("nothing is sent");
@@ -79,7 +81,7 @@ class CNamesTest {
         try (client) {
             KmipException missing = assertThrows(KmipException.class, () -> client.create(new CreateRequest()));
             assertEquals(ErrorKind.INVALID_ARGUMENT, missing.kind());
-            assertEquals("objectType: is required", missing.getMessage());
+            assertEquals("KMIPKit: objectType: is required", missing.getMessage());
         }
     }
 

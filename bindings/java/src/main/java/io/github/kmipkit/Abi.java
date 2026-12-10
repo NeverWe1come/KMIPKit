@@ -12,6 +12,55 @@ public final class Abi {
     private Abi() {}
 
     /**
+     * Where an error comes from ({@code kmip_error_origin}): the library, with no
+     * KMIP answer to act on. Its own refusal, its settings, the network, TLS,
+     * a timeout, an answer that is not valid KMIP, and the mistakes of the
+     * caller ({@code KMIP_STATUS_INVALID_ARGUMENT}) and of the library
+     * ({@code KMIP_STATUS_INTERNAL}). Its message starts with {@code KMIPKit: }.
+     */
+    public static final int ORIGIN_LIBRARY = 1;
+
+    /**
+     * Where an error comes from: a KMIP answer of the server that is not a
+     * success ({@code KMIP_STATUS_SERVER}, {@code KMIP_STATUS_PENDING},
+     * {@code KMIP_STATUS_NOT_PERFORMED}). Its message starts with {@code KMIP server: }.
+     */
+    public static final int ORIGIN_SERVER = 2;
+
+    /**
+     * No logs: the default.
+     */
+    public static final int LOG_OFF = 0;
+
+    /**
+     * A call failed: its error, where it comes from, its hint.
+     */
+    public static final int LOG_ERROR = 1;
+
+    /**
+     * What the library tolerated or adjusted: a request sent again, a
+     * connection opened again, attributes kept that are not as KMIP defines
+     * them.
+     */
+    public static final int LOG_WARN = 2;
+
+    /**
+     * Connections opened and closed, pools, profiles, listeners.
+     */
+    public static final int LOG_INFO = 3;
+
+    /**
+     * Each request and response in short, and the settings in force.
+     */
+    public static final int LOG_DEBUG = 4;
+
+    /**
+     * Each message as text without its secrets, and the steps of the
+     * transport.
+     */
+    public static final int LOG_TRACE = 5;
+
+    /**
      * The identifier is {@code text}: what a server returned.
      */
     public static final int ID_TEXT = 0;

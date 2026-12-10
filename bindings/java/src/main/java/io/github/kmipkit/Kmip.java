@@ -43,6 +43,56 @@ public final class Kmip {
     }
 
     /**
+     * Turns the library's logs on: each line, from {@code level} up, to the
+     * {@link System.Logger} of its part of the library
+     * ({@code io.github.kmipkit.client}, {@code .transport}, {@code .pool},
+     * {@code .profiles}, {@code .listener}, {@code .ffi}), all under
+     * {@code io.github.kmipkit}. Whatever the program's logging is
+     * (java.util.logging by default, or SLF4J, Log4j... through their
+     * bridge), it receives them; it may filter them further.
+     *
+     * <p>The logs are off by default. Without changing the program,
+     * {@code KMIPKIT_LOG=debug} or {@code -Dkmipkit.log=debug} turns them on
+     * to the standard error, and {@code KMIPKIT_LOG_FILE} to a file; what
+     * this method sets wins over both. A line never carries a secret (keys,
+     * passwords, the data of cryptographic operations); it does carry host
+     * names and the identifiers and names of objects (docs/diagnostics.md).
+     *
+     * @param level the most detailed level to log: {@code ERROR},
+     *     {@code WARNING}, {@code INFO}, {@code DEBUG}, {@code TRACE}
+     *     ({@code ALL} is {@code TRACE}; {@code OFF} turns them off)
+     */
+    public static void enableLogging(System.Logger.Level level) {
+        Logs.enable(Objects.requireNonNull(level, "level"));
+    }
+
+    /**
+     * Turns the library's logs off, whoever turned them on. When it returns,
+     * no line is being given to a logger any more.
+     */
+    public static void disableLogging() {
+        Logs.disable();
+    }
+
+    /**
+     * The level the library's logs are at now, as {@code System.Logger}
+     * names it: {@code OFF} unless the program or the environment turned
+     * them on.
+     *
+     * @return the level
+     */
+    public static System.Logger.Level loggingLevel() {
+        return switch (Native.kmip_log_level()) {
+            case Abi.LOG_ERROR -> System.Logger.Level.ERROR;
+            case Abi.LOG_WARN -> System.Logger.Level.WARNING;
+            case Abi.LOG_INFO -> System.Logger.Level.INFO;
+            case Abi.LOG_DEBUG -> System.Logger.Level.DEBUG;
+            case Abi.LOG_TRACE -> System.Logger.Level.TRACE;
+            default -> System.Logger.Level.OFF;
+        };
+    }
+
+    /**
      * The name of a status of the library ({@code "KMIP_STATUS_SERVER_ERROR"}).
      *
      * @param status the number ({@link ErrorKind#number()})

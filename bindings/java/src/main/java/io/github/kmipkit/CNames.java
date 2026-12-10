@@ -114,6 +114,11 @@ final class CNames {
         }
         StringBuilder out = new StringBuilder();
         String rest = text;
+        // The origin first, as every message of the library starts.
+        if (rest.startsWith(KmipException.LIBRARY_PREFIX)) {
+            out.append(KmipException.LIBRARY_PREFIX);
+            rest = rest.substring(KmipException.LIBRARY_PREFIX.length());
+        }
         for (Matcher field = LEADING_FIELD.matcher(rest); field.find(); field = LEADING_FIELD.matcher(rest)) {
             String c = field.group(1);
             if (c.startsWith("kmip_")) {

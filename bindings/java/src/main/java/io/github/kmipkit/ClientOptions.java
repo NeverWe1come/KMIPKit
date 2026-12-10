@@ -826,7 +826,7 @@ public final class ClientOptions {
      */
     MemorySegment write(Marshal marshal, MemorySegment traceUser) {
         if (host == null) {
-            throw new KmipException(ErrorKind.INVALID_ARGUMENT, "the options do not name the host");
+            throw KmipException.ofBinding(ErrorKind.INVALID_ARGUMENT, "the options do not name the host");
         }
         MemorySegment o = marshal.allocate(Structs.KMIP_OPTIONS);
         o.set(JAVA_LONG, SIZE, Structs.KMIP_OPTIONS.byteSize());

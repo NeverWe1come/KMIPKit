@@ -8,10 +8,28 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * Why a call failed: what kind of failure it was ({@link #kind()}, the
- * numbered {@code kmip_status} of the C ABI), what happened, what may fix it,
- * and, when the server refused, its <em>Result Status</em>, <em>Result
- * Reason</em> and <em>Result Message</em>.
+ * Why a call failed: where it comes from ({@link #origin()}), what kind of
+ * failure it was ({@link #kind()}, the numbered {@code kmip_status} of the C
+ * ABI), what happened, what may fix it, its technical detail, and, when the
+ * server refused, its <em>Result Status</em>, <em>Result Reason</em> and
+ * <em>Result Message</em>.
+ *
+ * <p>What the library throws is one of two subclasses, so that two
+ * {@code catch} blocks tell the origins apart:
+ *
+ * <pre>{@code
+ * try {
+ *     client.get(id).send();
+ * } catch (KmipServerException refused) {
+ *     // The server answered, and refused: act on refused.resultReason().
+ * } catch (KmipLibraryException failed) {
+ *     // No answer to act on: failed.kind() says what failed.
+ * }
+ * }</pre>
+ *
+ * <p>A program that catches {@code KmipException} still catches both. Its
+ * message starts with where it comes from: {@code KMIP server: } or
+ * {@code KMIPKit: }.
  *
  * <p>A request the server left pending ({@link ErrorKind#PENDING}) is one too:
  * not a failure, but no response yet; {@link #correlationValue()} is what to
@@ -26,6 +44,7 @@ public class KmipException extends RuntimeException {
 
     private final ErrorKind kind;
     private final String hint;
+    private final String detail;
     private final int resultStatus;
     private final int resultReason;
     private final String resultMessage;
@@ -37,9 +56,10 @@ public class KmipException extends RuntimeException {
     private final transient UnreadAnswer unreadAnswer;
 
     /**
-     * An error of the binding itself, with nothing from the library: what it
-     * was given cannot be used ({@link ErrorKind#INVALID_ARGUMENT}), for
-     * example.
+     * An error made by a program, with nothing from the library: its message
+     * is taken as it is, and {@link #origin()} is that of its kind. The
+     * library and this binding throw {@link KmipLibraryException} and
+     * {@link KmipServerException}, never this class itself.
      *
      * @param kind what kind of failure it is
      * @param message what happened
@@ -48,11 +68,12 @@ public class KmipException extends RuntimeException {
         this(kind, message, null);
     }
 
-    /** An error of the binding itself, with a hint. */
+    /** An error with a hint, the message as it is. */
     KmipException(ErrorKind kind, String message, String hint) {
         super(message);
         this.kind = Objects.requireNonNull(kind, "kind");
         this.hint = hint;
+        this.detail = null;
         this.resultStatus = 0;
         this.resultReason = 0;
         this.resultMessage = null;
@@ -63,12 +84,28 @@ public class KmipException extends RuntimeException {
         this.unreadAnswer = null;
     }
 
-    private KmipException(int status, MemorySegment error) {
-        super(status == ErrorKind.INVALID_ARGUMENT.number()
-            ? CNames.argument(message(status, error))
-            : CNames.translate(message(status, error)));
+    /**
+     * An error of this binding: what it was given cannot be used
+     * ({@link ErrorKind#INVALID_ARGUMENT}), for example. Its message starts
+     * with {@code KMIPKit: }, as every message of the library does.
+     */
+    static KmipLibraryException ofBinding(ErrorKind kind, String message) {
+        return ofBinding(kind, message, null);
+    }
+
+    /** The same, with a hint. */
+    static KmipLibraryException ofBinding(ErrorKind kind, String message, String hint) {
+        return new KmipLibraryException(kind, LIBRARY_PREFIX + message, hint);
+    }
+
+    /** What the message of every error of the library starts with. */
+    static final String LIBRARY_PREFIX = "KMIPKit: ";
+
+    KmipException(int status, MemorySegment error) {
+        super(inJava(status, message(status, error)));
         this.kind = ErrorKind.of(status);
         this.hint = CNames.translate(Read.cText(Native.kmip_error_hint(error)));
+        this.detail = Read.cText(Native.kmip_error_detail(error));
         this.resultStatus = Native.kmip_error_result_status(error);
         this.resultReason = Native.kmip_error_result_reason(error);
         this.resultMessage = Read.cText(Native.kmip_error_result_message(error));
@@ -101,6 +138,17 @@ public class KmipException extends RuntimeException {
             bytes == null ? new byte[0] : bytes,
             Native.kmip_error_unread_answer_length(error),
             text);
+    }
+
+    /**
+     * A message of the library with the names of Java. A server's is as it
+     * is: the names in it, if any, are in the server's own words.
+     */
+    private static String inJava(int status, String message) {
+        if (status == ErrorKind.INVALID_ARGUMENT.number()) {
+            return CNames.argument(message);
+        }
+        return Native.kmip_status_origin(status) == Abi.ORIGIN_SERVER ? message : CNames.translate(message);
     }
 
     private static String message(int status, MemorySegment error) {
@@ -151,7 +199,14 @@ public class KmipException extends RuntimeException {
      * function receives): read, not freed.
      */
     static KmipException lent(int status, MemorySegment error) {
-        return new KmipException(status, error);
+        return of(status, error);
+    }
+
+    /** The exception of the origin of the status, read from the error. */
+    private static KmipException of(int status, MemorySegment error) {
+        return Native.kmip_status_origin(status) == Abi.ORIGIN_SERVER
+            ? new KmipServerException(status, error)
+            : new KmipLibraryException(status, error);
     }
 
     /**
@@ -165,7 +220,7 @@ public class KmipException extends RuntimeException {
         }
         MemorySegment error = slot.get(ADDRESS, 0);
         try {
-            throw new KmipException(status, error);
+            throw of(status, error);
         } finally {
             Native.kmip_error_free(error);
         }
@@ -178,6 +233,45 @@ public class KmipException extends RuntimeException {
      */
     public ErrorKind kind() {
         return kind;
+    }
+
+    /**
+     * Where it comes from: the server, whose KMIP answer is not a success, or
+     * the library, with no KMIP answer to act on.
+     *
+     * @return the origin
+     */
+    public Origin origin() {
+        return Origin.of(kind);
+    }
+
+    /**
+     * Whether the server answered, and its answer is not a success.
+     *
+     * @return whether the origin is the server
+     */
+    public boolean isServer() {
+        return origin() == Origin.SERVER;
+    }
+
+    /**
+     * Whether there was no KMIP answer to act on: the library's error.
+     *
+     * @return whether the origin is the library
+     */
+    public boolean isLibrary() {
+        return origin() == Origin.LIBRARY;
+    }
+
+    /**
+     * The technical detail, apart from the message: what OpenSSL or the
+     * operating system said, where in the server's answer the library could
+     * not read it. Null if there is none. Never a secret.
+     *
+     * @return the detail, or null
+     */
+    public String detail() {
+        return detail;
     }
 
     /**
@@ -294,10 +388,14 @@ public class KmipException extends RuntimeException {
         return Optional.ofNullable(unreadAnswer);
     }
 
-    /** The kind and the message, and the hint if there is one; never the answer that could not be read. */
+    /**
+     * The class, the kind and the message, and the hint if there is one:
+     * {@code KmipServerException[SERVER]: KMIP server: Get refused ...}. Never
+     * the answer that could not be read.
+     */
     @Override
     public String toString() {
-        String text = "KmipException[" + kind + "]: " + getMessage();
+        String text = getClass().getSimpleName() + "[" + kind + "]: " + getMessage();
         return hint == null ? text : text + " (hint: " + hint + ")";
     }
 }

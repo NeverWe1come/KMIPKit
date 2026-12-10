@@ -273,7 +273,7 @@ loaded from its file ([detecting and loading](java/connecting.md#detecting-a-ser
 
 <!-- error-hint: untrusted -->
 ```text
-error: TLS handshake failed: error:0A000086:SSL routines:tls_post_process_server_certificate:certificate verify failed: self-signed certificate in certificate chain
+error: KMIPKit: the TLS handshake failed: the certificate of the other end was not accepted (self-signed certificate in certificate chain)
 hint: check `ClientOptions`: `ClientOptions.caFile` must be the authority that signed the server's certificate, `ClientOptions.serverName` the name in it if that is not the host, and `ClientOptions.certificateFile` and `ClientOptions.keyFile` the certificate the server expects from this client.
 ```
 
@@ -353,8 +353,9 @@ requests of any operation ([requests](java/requests.md)).
   operation: `response.uniqueIdentifier()`, `response.object()`,
   `response.data()`. It is a copy in Java: it stays valid after the client
   is closed.
-- **An error** is a `KmipException`, unchecked. `error.kind()` says which
-  kind it is, and `error.hint()` what may fix it ([errors](java/errors.md)).
+- **An error** is a `KmipException`, unchecked: a `KmipServerException` if
+  the server answered and refused, a `KmipLibraryException` if there was no
+  answer to act on. `error.kind()` says which kind it is, and `error.hint()` what may fix it ([errors](java/errors.md)).
 - **The numbers of the protocol** (tags, enumeration values, mask bits) are
   `int` constants in `io.github.kmipkit.spec`: `ObjectType.SYMMETRIC_KEY`,
   `Tag.CRYPTOGRAPHIC_LENGTH`. A structure of KMIP that is not a field of a
@@ -399,7 +400,7 @@ against any KMIP server.
 | Talk to a server that reads only some forms: its profile, the settings of a connection, a call or a batch | [Connecting: a server's profile](java/connecting.md#a-servers-profile), [every setting](java/settings.md#server-compatibility), [profiles.md](profiles.md) | [`Profiles.java`](../bindings/java/examples/Profiles.java) |
 | Ask a server which profile it needs; load a profile from a file | [Detecting a server's profile](java/connecting.md#detecting-a-servers-profile), [loading one](java/connecting.md#loading-a-profile-from-a-file) | [`Profiles.java`](../bindings/java/examples/Profiles.java) |
 | Use what a product adds to KMIP | [Vendor extensions](java/vendors.md) | [`Certificate.java`](../bindings/java/examples/Certificate.java) |
-| Find out why something fails | [Diagnostics](java/diagnostics.md), [Troubleshooting](java/troubleshooting.md) | [`Diagnostics.java`](../bindings/java/examples/Diagnostics.java) |
+| Find out why something fails | [Diagnostics](java/diagnostics.md), [the library's logs](java/diagnostics.md#the-librarys-logs), [Troubleshooting](java/troubleshooting.md) | [`Diagnostics.java`](../bindings/java/examples/Diagnostics.java) |
 
 ## Reference
 

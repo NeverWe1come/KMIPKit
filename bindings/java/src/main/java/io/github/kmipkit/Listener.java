@@ -121,7 +121,7 @@ public final class Listener implements AutoCloseable {
 
     /** What an accept on a closed listener throws, as the library says it. */
     private static KmipException closed() {
-        return new KmipException(ErrorKind.LISTENER_CLOSED, "the listener was closed",
+        return KmipException.ofBinding(ErrorKind.LISTENER_CLOSED, "the listener was closed",
             "the listener was closed (Listener.close()): stop accepting. To accept again, bind a new listener.");
     }
 

@@ -373,7 +373,7 @@ public final class Attributes implements Iterable<Item> {
                 case RAW -> Native.kmip_attributes_add_raw(list, ((Item) each.value).toNative());
             };
             if (!done) {
-                throw new KmipException(ErrorKind.INVALID_ARGUMENT, String.format(
+                throw KmipException.ofBinding(ErrorKind.INVALID_ARGUMENT, String.format(
                     "the attribute with tag 0x%06X cannot be added: the tag is not one", each.tag));
             }
         }

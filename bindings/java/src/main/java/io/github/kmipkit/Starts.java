@@ -56,7 +56,7 @@ final class Starts {
         }
         if (objectType == 0) {
             String tag = Kmip.tagName(object.tag());
-            throw new KmipException(ErrorKind.INVALID_ARGUMENT, "register(object): the object is not a managed "
+            throw KmipException.ofBinding(ErrorKind.INVALID_ARGUMENT, "register(object): the object is not a managed "
                 + "object (a Symmetric Key, a Certificate, a Secret Data...) but "
                 + (tag != null ? tag : String.format("the tag 0x%06X", object.tag()))
                 + "; build it with Structures (symmetricKey, privateKey, certificate...)");
@@ -76,7 +76,7 @@ final class Starts {
     static Item attributeReference(int attributeTag) {
         MemorySegment reference = Native.kmip_item_attribute_reference(attributeTag);
         if (reference.equals(MemorySegment.NULL)) {
-            throw new KmipException(ErrorKind.INVALID_ARGUMENT, String.format(
+            throw KmipException.ofBinding(ErrorKind.INVALID_ARGUMENT, String.format(
                 "0x%06X is not the tag of an attribute: give a constant of Tag (Tag.STATE...)", attributeTag));
         }
         return Item.owned(reference, "the attribute reference");

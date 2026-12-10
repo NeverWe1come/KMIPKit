@@ -1,16 +1,19 @@
 # Diagnostics
 
 Part of the [Java guide](../java.md). How to find out why something does
-not work: the five tools of [diagnostics.md](../diagnostics.md), which are
+not work: the tools of [diagnostics.md](../diagnostics.md), which are
 the same in every language, as Java spells them. The program that uses them
 all is [`Diagnostics.java`](../../bindings/java/examples/Diagnostics.java).
 
 | To find out | In Java |
 |---|---|
+| Whether the server refused, or there was no answer to act on | `catch (KmipServerException e)`, `catch (KmipLibraryException e)`: [exceptions](errors.md#the-servers-or-the-librarys) |
 | What sort of failure it is, and what to do | `error.kind()`: [exceptions](errors.md#every-kind) |
 | What may fix it | `error.hint()`: [below](#hints) |
+| What OpenSSL or the system said | `error.detail()`: [exceptions](errors.md#three-questions-three-methods) |
 | Whether a request is valid, and what would be sent, without a server | `client.validateRequest(request)`, `client.previewRequest(request)`: [below](#checking-and-previewing-a-request) |
 | What was sent and what came back | `ClientOptions.trace(...)`: [below](#tracing-every-exchange) |
+| What the library did: connections, pools, profiles, each request in short | `KMIPKIT_LOG=debug`, `-Dkmipkit.log=debug` or `Kmip.enableLogging`: [below](#the-librarys-logs) |
 | The exact bytes the server sent | `response.rawTtlv()`: [below](#the-raw-message) |
 | An answer that could not be read | `keepUnreadAnswer(bytes)`, then `error.unreadAnswer()`: [below](#an-answer-that-cannot-be-read) |
 
@@ -32,7 +35,7 @@ try {
 
 <!-- error: no-such-object -->
 ```text
-error: the server answered Operation Failed (Item Not Found): no object there is no such object
+error: KMIP server: Get refused — Item Not Found: "no object there is no such object"
 hint: no object has that identifier for this client: `Client.locate` finds objects by name or other attributes.
 ```
 
@@ -129,7 +132,7 @@ ResponseMessage
     ResultReason: ItemNotFound
     ResultMessage: no object there is no such object
 
-kmip: failed: the server answered Operation Failed (Item Not Found): no object there is no such object
+kmip: failed: KMIP server: Get refused — Item Not Found: "no object there is no such object"
 kmip: hint: no object has that identifier for this client: `Client.locate` finds objects by name or other attributes.
 ```
 
@@ -142,11 +145,11 @@ kmip: hint: no object has that identifier for this client: `Client.locate` finds
 | `FAILED` | A request failed. | `error()`, `hint()`. |
 | `OTHER` | An event of a newer native library that this jar does not know. | `text()` says what. |
 
-- **No logging framework.** The library writes nothing anywhere by itself
-  (except the message of a panic, a defect, on standard error); the trace
-  is how it tells. Send `event.text()` to `System.Logger`, SLF4J,
-  Log4j or `java.util.logging` from the function: the binding depends on
-  none of them.
+- **No logging framework.** A trace writes nothing anywhere by itself:
+  send `event.text()` to `System.Logger`, SLF4J, Log4j or
+  `java.util.logging` from the function; the binding depends on none of
+  them. The library's own lines, for all its clients, are
+  [its logs](#the-librarys-logs).
 - **Where it runs.** On the thread that called the client, inside the call.
   The clients of a `Pool` each call it, perhaps at the same time. The trace
   of an `AsyncPool` runs on the library's own thread, which every answer of
@@ -163,6 +166,82 @@ kmip: hint: no object has that identifier for this client: `Client.locate` finds
 
 `Diagnostics.java` always traces, to standard error; the other examples
 trace when `KMIP_TRACE` is set to anything (`Common.java`).
+
+## The library's logs
+
+The library can say what it does: connections opened and closed, pools,
+profiles, listeners, each request and response in short, each message
+without its secrets. The logs are off by default, and cost nothing then.
+
+**Without touching the program**, the environment variable `KMIPKIT_LOG`
+turns them on, to the standard error, or to the file `KMIPKIT_LOG_FILE`
+names (appended to, and readable by its owner only). The system property
+`kmipkit.log` does the same for one JVM, to the standard error:
+
+```bash
+KMIPKIT_LOG=debug java -jar my-program.jar
+KMIPKIT_LOG=debug KMIPKIT_LOG_FILE=kmipkit.log java -jar my-program.jar
+java -Dkmipkit.log=debug -jar my-program.jar
+```
+
+**From the program**, `Kmip.enableLogging` gives each line to the Java
+platform's own logging, `System.Logger`, and the configuration of what is
+behind it (`java.util.logging`, or Log4j or SLF4J with their bridge) says
+where it goes:
+
+```java
+Kmip.enableLogging(System.Logger.Level.DEBUG);
+// ... what is being looked at ...
+Kmip.disableLogging();
+```
+
+```text
+2026-12-10T21:30:12.115Z INFO  kmipkit::client: conn=1 call=- connected to kms.example.com:5696 over TLS in TTLV, KMIP 2.1
+2026-12-10T21:30:12.117Z DEBUG kmipkit::client: conn=1 call=3 request: Get in KMIP 2.1 (224 bytes of TTLV)
+```
+
+(as the environment variable writes them; a `System.Logger` gives each its
+own date and format.)
+
+| `KMIPKIT_LOG` | `System.Logger.Level` | What it adds |
+|---|---|---|
+| `error` | `ERROR` | Each call that failed: its message, where it comes from, its kind and its hint. |
+| `warn` | `WARNING` | What the library tolerated or adjusted: a request sent again, a connection opened again, an answer it read past. |
+| `info` | `INFO` | Connections opened and closed, pools, profiles, listeners. |
+| `debug` | `DEBUG` | Each request and response in short, the settings in force, the technical detail of each failure. |
+| `trace` | `TRACE` | Each message as text without its secrets, and the steps of TLS and of the transport. |
+
+- **Two levels.** The one given to `enableLogging` is what the library
+  writes; the logger has one of its own, which the line must pass too.
+  With `java.util.logging`, the default, that is `INFO` unless its
+  configuration says otherwise, for the logger and for its handler
+  (`io.github.kmipkit.level = FINE` and
+  `java.util.logging.ConsoleHandler.level = FINE` in its file).
+- Each part of the library has its logger: `io.github.kmipkit.client`,
+  `.transport`, `.pool`, `.profiles`, `.listener` and `.ffi`, all under
+  `io.github.kmipkit`.
+- `Kmip.disableLogging()` turns the logs off: when it returns, no line is
+  being given to a logger. `Kmip.loggingLevel()` is the level in force
+  (`OFF` if they are off).
+- What the program sets wins over the property, and the property over
+  `KMIPKIT_LOG`. A value that is not a level leaves the logs off, and one
+  line on the standard error says so. Both are read once, when the native
+  library is loaded.
+- Every line starts with `conn=N call=M`: the connection and the call it is
+  about, so that the lines of one request can be told from those of
+  another in a pool.
+- A line never carries a secret: keys, passwords, plaintext and ciphertext
+  are left out, as in a trace. It does carry host names, names and
+  identifiers of objects: the logs are for developing and diagnosing, and
+  a program in production leaves them off or at `error`.
+- The logger is called inside the call the line is about, on its thread or
+  on the library's, so a handler must not use the binding. What it throws
+  is dropped.
+
+A trace is the program's, for one client, as events it can read field by
+field; the logs are the library's, for every client, as lines for a
+person. The same in every language:
+[the library's logs](../diagnostics.md#the-librarys-logs).
 
 ## The raw message
 
@@ -182,8 +261,8 @@ To read such a message, `Item.decode(Encoding.TTLV, bytes)` turns it into
 an item, and `item.describe()` gives the same text as the trace, secrets
 hidden. For a response the library refuses to read, the trace has already
 shown it: a message is traced before it is interpreted, as long as it is
-KMIP in its encoding. JSON or XML that is not KMIP (`the response is not
-valid KMIP JSON: ...`) gives no response event: the error says where and
+KMIP in its encoding. JSON or XML that is not KMIP (`the server's answer
+is not KMIP in JSON: ...`) gives no response event: the error says where and
 what was found, and over TTLV the same request may be read
 ([diagnostics](../diagnostics.md#the-raw-message)). `client.sendRaw` (and `AsyncPool.sendRaw`)
 returns the payload unread, every attribute in it

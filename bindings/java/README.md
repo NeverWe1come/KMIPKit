@@ -54,6 +54,14 @@ the C release `c-v0.2.0` for the platform,
 source
 ([installing](../../docs/java/install.md#in-a-maven-or-gradle-project)).
 
+A failure is a `KmipServerException` (the server answered, and refused)
+or a `KmipLibraryException` (no answer to act on), both `KmipException`,
+with a hint of what may fix it
+([exceptions](../../docs/java/errors.md#the-servers-or-the-librarys)).
+`KMIPKIT_LOG=debug`, `-Dkmipkit.log=debug` or `Kmip.enableLogging` shows
+what the library does
+([its logs](../../docs/java/diagnostics.md#the-librarys-logs)).
+
 ## Building
 
 From a clone of the repository, with Rust, OpenSSL 3 and its headers, a

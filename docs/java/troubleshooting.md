@@ -7,10 +7,10 @@ seen and what to do.
 
 Every message shown here was printed when the case was reproduced, on
 Linux with Java 25 and OpenSSL 3.5, against the test server of this
-repository. The text of OpenSSL (from `error:` to its reason, as OpenSSL
-writes it, without the file and line of its source) and of the operating
-system (`os error 111`) changes with their versions;
-the rest is the library's or the JVM's. A test of the binding
+repository. In parentheses, a failure of TLS or of the network has
+OpenSSL's or the system's reason, which can change with their versions;
+their whole text is in `error.detail()`. The rest is the library's or the
+JVM's. A test of the binding
 (`GuideTest`) reproduces the cases whose blocks are marked in this page's
 source, and fails if the library's hint (and, where nothing of the system is
 in it, its message) is no longer the one shown.
@@ -18,6 +18,12 @@ in it, its message) is no longer the one shown.
 Print both the error and its hint, as
 [`Quickstart.java`](../../bindings/java/examples/Quickstart.java) does; the
 hint is often the answer ([exceptions](errors.md#three-questions-three-methods)).
+A message that starts with `KMIP server: ` is the server's refusal; one
+that starts with `KMIPKit: ` had no KMIP answer behind it
+([which is which](errors.md#the-servers-or-the-librarys)). To see what the
+library did before it failed, **turn on the logs**: run the program again
+with `KMIPKIT_LOG=debug`, or `-Dkmipkit.log=debug`
+([the library's logs](diagnostics.md#the-librarys-logs)).
 
 | What is seen | Go to |
 |---|---|
@@ -29,16 +35,16 @@ hint is often the answer ([exceptions](errors.md#three-questions-three-methods))
 | `IllegalArgumentException: Cannot open library` | [The library is found but cannot be loaded](#the-library-is-found-but-cannot-be-loaded) |
 | `WARNING: A restricted method in java.lang.foreign.SymbolLookup has been called`, `UnsatisfiedLinkError: native access is denied to KMIPKit` | [The native-access warning](#the-native-access-warning) |
 | `UnsupportedOperationException: the KMIPKit library has no function ...` | [The library is older than the jar](#the-library-is-older-than-the-jar) |
-| `certificate verify failed` | [The server's certificate is not trusted](#the-servers-certificate-is-not-trusted), [the name in the certificate is not the host](#the-name-in-the-certificate-is-not-the-host) |
-| `alert certificate required`, `alert unknown ca`, `unexpected EOF` when connecting | [The server does not accept the client](#the-server-does-not-accept-the-client) |
-| `cannot read ...`, `invalid private key`, a JKS key store | [The certificate or key files cannot be read](#the-certificate-or-key-files-cannot-be-read) |
+| `the certificate of the other end was not accepted` | [The server's certificate is not trusted](#the-servers-certificate-is-not-trusted), [the name in the certificate is not the host](#the-name-in-the-certificate-is-not-the-host) |
+| `alert certificate required`, `alert unknown ca`, `the other end closed the connection` when connecting | [The server does not accept the client](#the-server-does-not-accept-the-client) |
+| `cannot read the file ...`, `the private key cannot be read as PEM`, a JKS key store | [The certificate or key files cannot be read](#the-certificate-or-key-files-cannot-be-read) |
 | `is not a host name` | [The host is refused](#the-host-is-refused) |
-| `Connection refused`, `cannot find the address of` | [Nothing answers](#nothing-answers) |
-| The first request waits and then fails, `Connection reset by peer`, `unexpected end of file`, `404 Not Found` | [The first request fails or hangs](#the-first-request-fails-or-hangs) |
-| `... does not exist in KMIP 2.1`, `the server supports no KMIP version this client speaks` | [The KMIP version](#the-kmip-version) |
+| `could not connect to ... (connection refused)`, `could not find the address of` | [Nothing answers](#nothing-answers) |
+| The first request waits and then fails, `the server did not answer in time`, `the other end closed the connection`, `404 Not Found` | [The first request fails or hangs](#the-first-request-fails-or-hangs) |
+| `... does not exist in KMIP 2.1`, `the server speaks no KMIP version this client does` | [The KMIP version](#the-kmip-version) |
 | `Operation Not Supported`, `Item Not Found`, `Permission Denied` | [The server refuses](#the-server-refuses) |
-| `INVALID_RESPONSE`: `the response is not valid KMIP JSON`, `the response has attributes that are not as KMIP defines them` | [The server answers something the library does not read](#the-server-answers-something-the-library-does-not-read) |
-| `INVALID_RESPONSE`: `the response is about the object ..., not the one the request named` | [The response is about another object](#the-response-is-about-another-object) |
+| `INVALID_RESPONSE`: `the server's answer is not KMIP in JSON`, `the response has attributes that are not as KMIP defines them` | [The server answers something the library does not read](#the-server-answers-something-the-library-does-not-read) |
+| `INVALID_RESPONSE`: `the server's answer is about the object ..., not the one the request named` | [The response is about another object](#the-response-is-about-another-object) |
 | A JSON or XML request refused over a mask or an enumeration name (`invalid type: string "Encrypt\|Decrypt"`, `Unknown enumeration value`) | [The server does not read a form KMIP allows](#the-server-does-not-read-a-form-kmip-allows) |
 | `INVALID_ARGUMENT`: `the profile of ... was not prepared for ...`, `this library has no profile for ...` | [The server has no profile for that version](#the-server-has-no-profile-for-that-version) |
 | `INVALID_ARGUMENT`: `the profile ... was refused` | The file of a profile being loaded: the message says what is wrong, and where ([loading a profile](connecting.md#loading-a-profile-from-a-file), [the format](../profiles/format.md)) |
@@ -216,7 +222,7 @@ wrong when a library and a jar do not agree is in
 
 <!-- error-hint: untrusted -->
 ```text
-error: TLS handshake failed: error:0A000086:SSL routines:tls_post_process_server_certificate:certificate verify failed: self-signed certificate in certificate chain
+error: KMIPKit: the TLS handshake failed: the certificate of the other end was not accepted (self-signed certificate in certificate chain)
 hint: check `ClientOptions`: `ClientOptions.caFile` must be the authority that signed the server's certificate, `ClientOptions.serverName` the name in it if that is not the host, and `ClientOptions.certificateFile` and `ClientOptions.keyFile` the certificate the server expects from this client.
 ```
 
@@ -246,7 +252,7 @@ who the server is. It is for a test with throwaway certificates.
 
 <!-- error-hint: mismatch -->
 ```text
-error: TLS handshake failed: error:0A000086:SSL routines:tls_post_process_server_certificate:certificate verify failed: IP address mismatch
+error: KMIPKit: the TLS handshake failed: the certificate of the other end was not accepted (IP address mismatch)
 hint: check `ClientOptions`: `ClientOptions.caFile` must be the authority that signed the server's certificate, `ClientOptions.serverName` the name in it if that is not the host, and `ClientOptions.certificateFile` and `ClientOptions.keyFile` the certificate the server expects from this client.
 ```
 
@@ -266,7 +272,7 @@ Against the test server of the repository, a client without a certificate
 sees:
 
 ```text
-error: connection failed: unexpected EOF
+error: KMIPKit: the other end closed the connection
 ```
 
 Other servers send a TLS alert, which OpenSSL reports by name:
@@ -295,19 +301,20 @@ sent.
 
 <!-- error-hint: unreadable -->
 ```text
-error: invalid transport settings: cannot read /nonexistent/ca.pem: No such file or directory (os error 2)
+error: KMIPKit: a setting cannot be used: cannot read the file /nonexistent/ca.pem (it does not exist)
 hint: check the files given to `ClientOptions`: PEM certificates and keys, or a PKCS#12 archive with its password.
 ```
 
 ```text
-error: invalid transport settings: invalid private key: error:1E08010C:DECODER routines:OSSL_DECODER_from_bio:unsupported:No supported data to decode. Input type: PEM
+error: KMIPKit: a setting cannot be used: the private key cannot be read as PEM
 hint: check the files given to `ClientOptions`: PEM certificates and keys, or a PKCS#12 archive with its password.
 ```
 
 | Seen | Cause |
 |---|---|
-| `cannot read <path>` | The path is wrong, or the program may not read the file. A relative path is relative to where the JVM was started. |
-| `invalid private key ... No supported data to decode` | The file is not a PEM private key: the certificate given twice, or a key in DER (`openssl pkey -inform DER -in key.der -out key.pem`). |
+| `cannot read the file <path>` | The path is wrong, or the program may not read the file. A relative path is relative to where the JVM was started. |
+| `the private key cannot be read as PEM` | The file is not a PEM private key: the certificate given twice, or a key in DER (`openssl pkey -inform DER -in key.der -out key.pem`). |
+| `the private key is not the one of the certificate` | The two files are not a pair. |
 | `the private key is encrypted and no passphrase was given for it` | The PEM key is encrypted: give its passphrase with `keyPassphrase` ([connecting](connecting.md)). Nothing is asked on the terminal. |
 | `cannot decrypt the private key with the passphrase` | The passphrase is not the key's, or the key file is not the one meant. |
 | The certificates are in a JKS or JCEKS key store | Not read. `keytool -importkeystore -srckeystore client.jks -destkeystore client.p12 -deststoretype PKCS12` makes a PKCS#12 archive, which `.pkcs12(...)` takes. |
@@ -319,7 +326,7 @@ brackets, is refused before anything is looked up, with the kind
 `CONFIGURATION`: nothing was sent.
 
 ```text
-error: invalid transport settings: "kms.example.com:5696" is not a host name: a host has a ':' only if it is an IPv6 address, written without brackets; the port is a setting of its own
+error: KMIPKit: a setting cannot be used: "kms.example.com:5696" is not a host name: a host has a ':' only if it is an IPv6 address, written without brackets; the port is a setting of its own
 hint: the host is a name or an address alone: the port is a setting of its own (`ClientOptions.port`), and an IPv6 address is written without brackets.
 ```
 
@@ -330,12 +337,12 @@ Give the port apart (`ClientOptions.port`), and an IPv6 address as `::1` or
 
 <!-- error-hint: refused -->
 ```text
-error: connection failed: Connection refused (os error 111)
+error: KMIPKit: could not connect to localhost:1 (connection refused)
 hint: nothing listens there: check the host and the port (5696 is KMIP over TLS; HTTPS usually has another).
 ```
 
 ```text
-error: connection failed: cannot find the address of kms.example.invalid: failed to lookup address information: Name or service not known
+error: KMIPKit: could not find the address of kms.example.invalid
 hint: the name of the host has no address: check the host name, and that this machine's DNS (or hosts file) knows it.
 ```
 
@@ -356,28 +363,28 @@ port, and in three encodings:
 
 | The client | The port | What is seen |
 |---|---|---|
-| Sends straight over TLS (the default) | Is the server's HTTPS port | Nothing until the timeout, then `connection failed: Resource temporarily unavailable (os error 11)`, kind `TIMEOUT`. The server is waiting for an HTTP request. |
-| Sends HTTPS (`.https(true)`) | Is the server's KMIP port | `connection failed: Connection reset by peer (os error 104)`, kind `CONNECTION`. |
-| Sends JSON or XML (`.encoding(...)`) | Reads only TTLV | `connection failed: unexpected end of file`, kind `CONNECTION`. |
-| Sends HTTPS to a path the server does not have | Is HTTPS | `HTTP request failed: the server answered 404 Not Found`, kind `HTTP`. |
+| Sends straight over TLS (the default) | Is the server's HTTPS port | Nothing until the timeout, then `the server did not answer in time`, kind `TIMEOUT`. The server is waiting for an HTTP request. |
+| Sends HTTPS (`.https(true)`) | Is the server's KMIP port | `the other end closed the connection`, kind `CONNECTION`. |
+| Sends JSON or XML (`.encoding(...)`) | Reads only TTLV | `the other end closed the connection`, kind `CONNECTION`. |
+| Sends HTTPS to a path the server does not have | Is HTTPS | `the HTTPS exchange failed: the server answered 404 Not Found`, kind `HTTP`. |
 
 What each prints, with its hint:
 
 <!-- error-hint: wrong-port -->
 ```text
-error: connection failed: Resource temporarily unavailable (os error 11)
+error: KMIPKit: the server did not answer in time
 hint: the server did not answer in time: `ClientOptions.timeout` sets how long to wait for each read and write (30 seconds unless told otherwise), and `ClientOptions.exchangeTimeout` how long a whole exchange may take (120 seconds). If the port is the server's HTTPS one, the server may be waiting for an HTTP request: `ClientOptions.https`.
 ```
 
 <!-- error-hint: closed -->
 ```text
-error: connection failed: Connection reset by peer (os error 104)
+error: KMIPKit: the other end closed the connection
 hint: the server closed the connection. If it happens on the first request, it may want a client certificate (`ClientOptions.certificateFile` and `ClientOptions.keyFile`) or not accept this one, or it may not speak this transport or encoding on this port (`ClientOptions.https`, `ClientOptions.encoding`).
 ```
 
 <!-- error: not-found -->
 ```text
-error: HTTP request failed: the server answered 404 Not Found
+error: KMIPKit: the HTTPS exchange failed: the server answered 404 Not Found
 hint: check the path (`ClientOptions.httpsPath`) and that the server takes this encoding over HTTPS (`ClientOptions.encoding`).
 ```
 
@@ -398,7 +405,7 @@ ClientOptions overHttps = new ClientOptions().host("kms.example.com")
 
 <!-- error: not-in-version -->
 ```text
-error: Operation Deactivate does not exist in KMIP 2.1
+error: KMIPKit: the request cannot be sent: Operation Deactivate does not exist in KMIP 2.1
 hint: the connection speaks the KMIP version `Client.version()` says, agreed with the server when connecting; what the request uses belongs to another.
 ```
 
@@ -426,13 +433,13 @@ answer *Discover Versions* is given one version, which asks nothing:
 
 <!-- error: not-supported -->
 ```text
-error: the server answered Operation Failed (Operation Not Supported): Check is not supported
+error: KMIP server: Check refused — Operation Not Supported: "Check is not supported"
 hint: the server does not offer what the request asks. `Client.query` with `QueryFunction.QUERY_OPERATIONS` lists the operations it has; if Query is what it refused, its documentation is where to look.
 ```
 
 <!-- error: not-found-object -->
 ```text
-error: the server answered Operation Failed (Item Not Found): no object nothing
+error: KMIP server: Get refused — Item Not Found: "no object nothing"
 hint: no object has that identifier for this client: `Client.locate` finds objects by name or other attributes.
 ```
 
@@ -448,7 +455,7 @@ which is the same for every language; how to read it in code is in
 
 The kind `INVALID_RESPONSE`: the answer is not what KMIP defines for that
 request, and the server may have done what was asked. The message says
-which: `the response is not valid KMIP JSON: ...` (or XML) for a message
+which: `the server's answer is not KMIP in JSON: ...` (or XML) for a message
 that arrived whole but is not KMIP in its encoding, `the response has
 attributes that are not as KMIP defines them (...)` for a response that
 would be valid without them.
@@ -474,7 +481,7 @@ would be valid without them.
 
 <!-- error: unread-answer -->
 ```text
-error: the response is not valid KMIP JSON: ResponseMessage: unknown tag "NoSuchTag"; tags this library does not know must be written in hexadecimal
+error: KMIPKit: the server's answer is not KMIP in JSON: unknown tag "NoSuchTag"; tags this library does not know must be written in hexadecimal
 hint: the server sent something that is not KMIP in this encoding, and it may have done what was asked; the error says where in the answer, and what was found. A server may write names KMIP does not define: if it is a product this library has a profile for, its profile (`ClientOptions.profile(Profile.find(product, version))`) reads its names and sets the rest it needs: `Profile.find("Cosmian KMS", "5.30.0")`. It may also answer in a KMIP version other than the one asked (`ClientOptions.versions`), or not offer this encoding (`ClientOptions.encoding`). To see what it answers, `ClientOptions.keepUnreadAnswer` or `Call.keepUnreadAnswer` keeps the start of the answer in the error (`KmipException.unreadAnswer()`): only while diagnosing, since it can hold secrets. Or `Client.sendRaw` on a connection in TTLV, which has no names, gives the payload unread; in JSON or XML it cannot read this answer either. `Client.detectProfile()` asks the server which product it is and names the profile there is for it, built in or loaded; if there is none, the command kmipkit-probe measures what the server needs and writes its profile, to be loaded (docs/probe.md).
 ```
 
@@ -505,7 +512,7 @@ System.out.println(payload.describe());   // byte strings hidden
 
 ## The response is about another object
 
-The kind `INVALID_RESPONSE`, with the message `the response is about the
+The kind `INVALID_RESPONSE`, with the message `the server's answer is about the
 object ..., not the one the request named (...)`. KMIP says the response to
 an operation on one object (*Get*, *Activate*, *Revoke*, *Destroy*,
 *Encrypt*, *Decrypt*, *Sign*, *Get Attributes*...) carries the *Unique
@@ -515,7 +522,7 @@ was asked to either object. Check both objects before going on.
 
 <!-- error-hint: other-identifier -->
 ```text
-error: the response is about the object `...-other`, not the one the request named (`...`)
+error: KMIPKit: the server's answer is about the object `...-other`, not the one the request named (`...`)
 hint: KMIP says the response names the object its request named, and this one names another: the server may have mixed up two requests, and may have done what was asked to either object. Check that object before going on. For a server known to write identifiers in a form of its own, `ClientOptions.identifierCheck(IdentifierCheck.OFF)` or `Call.identifierCheck(IdentifierCheck.OFF)` stops the comparison, for one call or for the connection.
 ```
 
@@ -538,7 +545,7 @@ the reason is the server's own words, left out here):
 
 <!-- error-hint: mask-form -->
 ```text
-error: the server answered Operation Failed (General Failure): ...
+error: KMIP server: Create refused — General Failure: "..."
 hint: the server may not read masks written with the names of their bits: `ClientOptions.maskNames(MaskNames.NUMBER)` or `Call.maskNames(MaskNames.NUMBER)` writes their numbers instead, which is KMIP too. If the server is a product this library has a profile for, its profile (`ClientOptions.profile(Profile.find(product, version))`) sets everything it needs: `Profile.find("Cosmian KMS", "5.30.0")`. `Client.detectProfile()` asks the server which product it is and names the profile there is for it, built in or loaded; if there is none, the command kmipkit-probe measures what the server needs and writes its profile, to be loaded (docs/probe.md).
 ```
 
@@ -567,7 +574,7 @@ against, and `Profile.find` refuses any other, before anything connects:
 
 <!-- error: unknown-profile -->
 ```text
-error: the profile of Cosmian KMS was not prepared for 5.31.0; it knows 5.30.0. If Cosmian KMS 5.31.0 behaves as 5.30.0 did, ask for the profile of 5.30.0
+error: KMIPKit: the profile of Cosmian KMS was not prepared for 5.31.0; it knows 5.30.0. If Cosmian KMS 5.31.0 behaves as 5.30.0 did, ask for the profile of 5.30.0
 ```
 
 It is a `KmipException` of the kind `INVALID_ARGUMENT`, with no hint: the
@@ -587,7 +594,7 @@ decide to try.
 
 <!-- error: pool -->
 ```text
-error: no connection of the pool was free after 200ms
+error: KMIPKit: no connection of the pool was free after 200ms
 hint: every connection was in use: make the pool larger, wait longer (`ClientOptions.poolWait`), or give clients back sooner.
 ```
 
