@@ -46,6 +46,10 @@ required-features = ["profile-files"]
 name = "profile_files_limit"
 required-features = ["profile-files"]
 
+[[test]]
+name = "profile_identify"
+required-features = ["profile-files"]
+
 [[example]]
 name = "async_pool"
 required-features = ["tokio"]

@@ -15,7 +15,6 @@ use certificates::Certificates;
 use kmipkit::client::{EnumerationNames, MaskNames, Negotiation};
 use kmipkit::profiles::{self, Error, LoadError, Profile};
 use kmipkit::protocol::attributes::Attribute;
-use kmipkit::protocol::operations::{QueryResponse, ServerInformation};
 use kmipkit::spec::CryptographicUsageMask;
 use kmipkit::transport::Encoding;
 use kmipkit::{Client, Version};
@@ -180,51 +179,6 @@ fn a_loaded_profile_writes_what_the_built_in_one_writes() {
         };
         assert_eq!(wire(loaded), wire(built_in), "{encoding:?}");
     }
-}
-
-#[test]
-fn identify_sees_loaded_profiles_first() {
-    let answer = |vendor: &str, version: &str| QueryResponse {
-        vendor_identification: Some(vendor.into()),
-        server_information: Some(ServerInformation {
-            server_version: Some(version.into()),
-            ..ServerInformation::default()
-        }),
-        ..QueryResponse::default()
-    };
-    assert_eq!(
-        profiles::identify(&answer("detected", "2.0.0")).product,
-        None
-    );
-    let first = profiles::load_str(&small("Detected KMS", "detected", "\"2.0.0\"")).unwrap();
-    let second = profiles::load_str(&small("Detected KMS Fork", "detected", "\"2.0.0\"")).unwrap();
-    let detected = profiles::identify(&answer("DETECTED", "2.0.0"));
-    assert_eq!(detected.product, Some("Detected KMS"));
-    let tables: Vec<_> = detected.profiles.iter().map(|p| p.table()).collect();
-    assert!(std::ptr::eq(tables[0], first) && std::ptr::eq(tables[1], second));
-    assert!(
-        detected
-            .to_string()
-            .contains("(also: Detected KMS Fork 2.0.0)")
-    );
-    // Loaded first, built in after.
-    let mine = small("Cosmian KMS Patched", "cosmian", "\"5.30.0\"")
-        .replace("version_from", "server_name: Cosmian KMS\n  version_from");
-    let mine = profiles::load_str(&mine).unwrap();
-    let mut cosmian = answer("cosmian", "5.30.0");
-    cosmian.server_information.as_mut().unwrap().server_name = Some("Cosmian KMS".into());
-    let detected = profiles::identify(&cosmian);
-    assert!(std::ptr::eq(detected.profiles[0].table(), mine));
-    assert!(detected.profiles[1].table().built_in);
-    // A version none was prepared for: the nearest older one is chosen in
-    // the same order, the loaded profile before the built-in one, and the
-    // first loaded before the second.
-    cosmian.server_information.as_mut().unwrap().server_version = Some("5.31.0".into());
-    let detected = profiles::identify(&cosmian);
-    assert_eq!(detected.product, Some("Cosmian KMS Patched"));
-    assert!(std::ptr::eq(detected.nearest.unwrap().table(), mine));
-    let detected = profiles::identify(&answer("detected", "2.1.0"));
-    assert!(std::ptr::eq(detected.nearest.unwrap().table(), first));
 }
 
 #[test]
