@@ -1,0 +1,621 @@
+//! How a setting is decided (amendment A6 of the plan of the probe).
+//!
+//! For each channel in JSON or XML and each KMIP version the server
+//! answers on it (a *cell*), the settings of how a request is written start
+//! at their standard values, the baseline. Each setting in turn is tried
+//! with each of its values, the others as the baseline says, on the
+//! requests of its corpus ([`Case::of`]); the baseline takes the standard
+//! value if it works, or else the other one if that works. That is
+//! repeated until a whole round changes nothing (a fixed point), since one
+//! setting's requests may also need another's value. A setting for which
+//! no value works is tried again together with each value of each other
+//! setting (pairs). What was found in each cell is then put together per
+//! setting ([`Outcome`]): a value the server needs must work in every cell,
+//! or it is a conflict for a person.
+//!
+//! A request works in a cell when the server answers it as it answers the
+//! same request in TTLV (the control): see [`crate::cases`].
+
+use std::collections::{BTreeMap, HashMap};
+
+use kmipkit::Version;
+use kmipkit::client::{TextReading, UnreadableAttributes};
+use kmipkit::profiles::Setting;
+use kmipkit::protocol::operations::{DiscoverVersionsRequest, GetAttributesRequest};
+
+use crate::cases::Case;
+use crate::knobs::{Choice, Knob};
+use crate::session::{Answer, Session};
+use crate::wire::Channel;
+
+/// What was found for one setting, over every channel and version.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Outcome {
+    /// The standard value worked everywhere it was tried.
+    StandardWorks,
+    /// The server needs this value (by its name in a profile: `number`),
+    /// and it worked everywhere it was tried.
+    Needs(&'static str),
+    /// No value worked somewhere: a deviation no setting covers, for a
+    /// person.
+    NoValueWorks,
+    /// A setting of reading: no answer needed anything but the standard.
+    NotObserved,
+    /// Not measured, and why.
+    NotProbed(String),
+    /// One channel or version needs one value and another refuses it: for
+    /// a person, who knows which the program uses.
+    Conflict(String),
+}
+
+impl Outcome {
+    /// Whether a person has to decide something.
+    pub fn needs_a_person(&self) -> bool {
+        matches!(self, Outcome::NoValueWorks | Outcome::Conflict(_))
+    }
+
+    /// The outcome in the report's words.
+    pub fn describe(&self) -> String {
+        match self {
+            Outcome::StandardWorks => "standard works".into(),
+            Outcome::Needs(value) => format!("needs {value}"),
+            Outcome::NoValueWorks => "no value works".into(),
+            Outcome::NotObserved => "not observed".into(),
+            Outcome::NotProbed(why) => format!("not probed: {why}"),
+            Outcome::Conflict(why) => format!("conflict: {why}"),
+        }
+    }
+}
+
+/// What was found in one cell for one setting.
+#[derive(Debug, Clone)]
+pub(crate) struct KnobCell {
+    /// Each value, whether every request of the corpus worked with it, and
+    /// the numbers of those requests.
+    pub tried: Vec<(Setting, bool, Vec<usize>)>,
+    pub outcome: CellOutcome,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum CellOutcome {
+    Standard,
+    Needs(Setting),
+    NoValue,
+    NotProbed(String),
+}
+
+/// One channel in JSON or XML, at one KMIP version.
+#[derive(Debug, Clone)]
+pub(crate) struct Cell {
+    pub channel: Channel,
+    pub version: Version,
+    /// The settings that work there: the fixed point.
+    pub baseline: Choice,
+    pub knobs: BTreeMap<Knob, KnobCell>,
+    /// How many rounds the fixed point took, and the pairs adopted.
+    pub rounds: usize,
+    pub pairs: Vec<String>,
+}
+
+/// An answer that strict reading refused and lenient reading read: the
+/// numbers of both requests.
+#[derive(Debug, Clone)]
+pub(crate) struct Loose {
+    pub channel: Channel,
+    pub version: Version,
+    pub strict: usize,
+    pub lenient: usize,
+}
+
+/// The answer to *Discover Versions* asked in one version.
+#[derive(Debug, Clone)]
+pub(crate) struct Asked {
+    pub version: Version,
+    pub number: usize,
+    pub answer: Answer,
+    /// The versions it listed, when it was done.
+    pub listed: Vec<String>,
+}
+
+/// The measuring of a run.
+pub(crate) struct Measure<'a> {
+    pub session: &'a mut Session,
+    pub run: &'a str,
+    /// The TTLV channel the requests in JSON and XML are compared with.
+    pub control: Option<Channel>,
+    cache: HashMap<(Channel, Version, Case, Choice), (Vec<usize>, Answer)>,
+    controls: HashMap<(Version, Case), (usize, Answer)>,
+    pub loose: Vec<Loose>,
+    /// The name of the probe's own key, if it made one.
+    pub object: Option<String>,
+}
+
+/// The most rounds of the fixed point: each changes at least one setting,
+/// and a setting has two values.
+const MAX_ROUNDS: usize = 8;
+
+impl<'a> Measure<'a> {
+    pub fn new(session: &'a mut Session, run: &'a str, control: Option<Channel>) -> Measure<'a> {
+        Measure {
+            session,
+            run,
+            control,
+            cache: HashMap::new(),
+            controls: HashMap::new(),
+            loose: Vec::new(),
+            object: None,
+        }
+    }
+
+    /// Asks *Discover Versions* over `channel` in each of `versions`,
+    /// newest first, as the client's negotiation does.
+    pub fn negotiate(&mut self, channel: Channel, versions: &[Version]) -> Vec<Asked> {
+        let mut asked = Vec::new();
+        let mut newest_first = versions.to_vec();
+        newest_first.sort();
+        newest_first.reverse();
+        // Read leniently, as the library does by default: what is measured
+        // here is the layout of the answer.
+        let settings = Choice::standard()
+            .with(
+                Knob::TextReading,
+                Setting::TextReading(TextReading::Lenient),
+            )
+            .settings();
+        for version in newest_first {
+            if self.session.interrupted() {
+                break;
+            }
+            let request = DiscoverVersionsRequest::default();
+            let (number, result) = self.session.send(
+                channel,
+                version,
+                "Discover Versions",
+                "standard",
+                &request,
+                settings,
+                false,
+            );
+            let (answer, listed) = match result {
+                Ok(response) => (
+                    Answer::Done,
+                    response
+                        .protocol_versions
+                        .iter()
+                        .map(|v| format!("{}.{}", v.major, v.minor))
+                        .collect(),
+                ),
+                Err(error) => (crate::session::answer_of(&error), Vec::new()),
+            };
+            asked.push(Asked {
+                version,
+                number,
+                answer,
+                listed,
+            });
+        }
+        asked
+    }
+
+    /// The answer to `case` in TTLV in `version`, the first time it is
+    /// asked.
+    fn control(&mut self, version: Version, case: Case) -> Option<(usize, Answer)> {
+        let control = self.control?;
+        if let Some(found) = self.controls.get(&(version, case)) {
+            return Some(found.clone());
+        }
+        let found = case.sends(
+            self.session,
+            control,
+            version,
+            Choice::standard(),
+            self.run,
+            self.object.as_deref(),
+        );
+        self.controls.insert((version, case), found.clone());
+        Some(found)
+    }
+
+    /// `case` over `channel` in `version` with `choice`: the numbers of the
+    /// requests sent and the answer. An answer that strict reading cannot
+    /// read is asked again read leniently, and that one counts.
+    fn send(
+        &mut self,
+        channel: Channel,
+        version: Version,
+        case: Case,
+        choice: Choice,
+    ) -> (Vec<usize>, Answer) {
+        let key = (channel, version, case, choice);
+        if let Some(found) = self.cache.get(&key) {
+            return found.clone();
+        }
+        let (first, answer) = case.sends(
+            self.session,
+            channel,
+            version,
+            choice,
+            self.run,
+            self.object.as_deref(),
+        );
+        let found = if matches!(answer, Answer::Unreadable(_))
+            && choice.get(Knob::TextReading) == Setting::TextReading(TextReading::Strict)
+        {
+            let lenient = choice.with(
+                Knob::TextReading,
+                Setting::TextReading(TextReading::Lenient),
+            );
+            let (second, again) = case.sends(
+                self.session,
+                channel,
+                version,
+                lenient,
+                self.run,
+                self.object.as_deref(),
+            );
+            if !matches!(again, Answer::Unreadable(_)) {
+                self.loose.push(Loose {
+                    channel,
+                    version,
+                    strict: first,
+                    lenient: second,
+                });
+            }
+            (vec![first, second], again)
+        } else {
+            (vec![first], answer)
+        };
+        self.cache.insert(key, found.clone());
+        found
+    }
+
+    /// Whether every request of `knob`'s corpus works over `channel` in
+    /// `version` with `choice`, and the numbers of the requests; `None`
+    /// when TTLV answered none of them in a way they can be compared with.
+    fn works(
+        &mut self,
+        channel: Channel,
+        version: Version,
+        knob: Knob,
+        choice: Choice,
+    ) -> Result<(bool, Vec<usize>), String> {
+        let mut all = true;
+        let mut numbers = Vec::new();
+        let mut compared = 0;
+        let mut uninformative = Vec::new();
+        for case in Case::of(knob) {
+            let Some((control_number, control)) = self.control(version, *case) else {
+                return Err("no channel in TTLV to compare with".into());
+            };
+            if !control.is_informative() {
+                uninformative.push(format!(
+                    "{} in TTLV: {} (#{control_number})",
+                    case.label(),
+                    control.describe()
+                ));
+                continue;
+            }
+            compared += 1;
+            let (sent, answer) = self.send(channel, version, *case, choice);
+            numbers.push(control_number);
+            numbers.extend(sent);
+            if answer.signature() != control.signature() {
+                all = false;
+            }
+        }
+        if compared == 0 {
+            return Err(format!(
+                "the server did not take its requests in TTLV either: {}",
+                uninformative.join("; ")
+            ));
+        }
+        numbers.sort_unstable();
+        numbers.dedup();
+        Ok((all, numbers))
+    }
+
+    fn evaluate(
+        &mut self,
+        channel: Channel,
+        version: Version,
+        knob: Knob,
+        baseline: Choice,
+    ) -> KnobCell {
+        let mut tried = Vec::new();
+        for value in knob.values() {
+            if self.session.interrupted() {
+                return KnobCell {
+                    tried,
+                    outcome: CellOutcome::NotProbed("the run was interrupted".into()),
+                };
+            }
+            match self.works(channel, version, knob, baseline.with(knob, value)) {
+                Ok((works, numbers)) => tried.push((value, works, numbers)),
+                Err(why) => {
+                    return KnobCell {
+                        tried,
+                        outcome: CellOutcome::NotProbed(why),
+                    };
+                }
+            }
+        }
+        let outcome = if tried[0].1 {
+            CellOutcome::Standard
+        } else if tried[1].1 {
+            CellOutcome::Needs(tried[1].0)
+        } else {
+            CellOutcome::NoValue
+        };
+        KnobCell { tried, outcome }
+    }
+
+    /// The settings of how a request is written, over `channel` in
+    /// `version`: the fixed point, then pairs.
+    pub fn cell(&mut self, channel: Channel, version: Version) -> Cell {
+        let knobs: Vec<Knob> = Knob::WRITTEN
+            .into_iter()
+            .filter(|knob| knob.applies(channel))
+            .collect();
+        let mut baseline = Choice::standard();
+        let mut results = BTreeMap::new();
+        let mut rounds = 0;
+        while rounds < MAX_ROUNDS {
+            rounds += 1;
+            let mut changed = false;
+            for knob in &knobs {
+                let found = self.evaluate(channel, version, *knob, baseline);
+                let best = match &found.outcome {
+                    CellOutcome::Standard => knob.standard(),
+                    CellOutcome::Needs(value) => *value,
+                    _ => baseline.get(*knob),
+                };
+                if best != baseline.get(*knob) {
+                    baseline = baseline.with(*knob, best);
+                    changed = true;
+                }
+                results.insert(*knob, found);
+            }
+            if !changed || self.session.interrupted() {
+                break;
+            }
+        }
+        // A setting no value of which works alone: with each value of each
+        // other setting, kept only if every setting's requests then work.
+        let mut pairs = Vec::new();
+        for knob in knobs.clone() {
+            if results.get(&knob).map(|r| &r.outcome) != Some(&CellOutcome::NoValue) {
+                continue;
+            }
+            'pairs: for other in knobs.iter().filter(|other| **other != knob) {
+                for w in other.values() {
+                    if w == baseline.get(*other) {
+                        continue;
+                    }
+                    for v in knob.values() {
+                        let candidate = baseline.with(knob, v).with(*other, w);
+                        let mut every = true;
+                        for each in &knobs {
+                            match self.works(channel, version, *each, candidate) {
+                                Ok((true, _)) => {}
+                                _ => {
+                                    every = false;
+                                    break;
+                                }
+                            }
+                        }
+                        if every {
+                            baseline = candidate;
+                            pairs.push(format!(
+                                "{}: {} works only together with {}: {}",
+                                knob.name(),
+                                v.value(),
+                                other.name(),
+                                w.value()
+                            ));
+                            break 'pairs;
+                        }
+                    }
+                }
+            }
+        }
+        if !pairs.is_empty() {
+            for knob in &knobs {
+                let found = self.evaluate(channel, version, *knob, baseline);
+                results.insert(*knob, found);
+            }
+        }
+        Cell {
+            channel,
+            version,
+            baseline,
+            knobs: results,
+            rounds,
+            pairs,
+        }
+    }
+
+    /// *Get Attributes* of the probe's object `id` over `channel` in
+    /// `version`, with every attribute: whether one could not be read and
+    /// was read once kept apart. The numbers of the requests, and `Some`
+    /// with the second when it needed `keep`.
+    pub fn attributes(
+        &mut self,
+        channel: Channel,
+        version: Version,
+        id: &str,
+        choice: Choice,
+    ) -> (usize, Answer, Option<(usize, Answer)>) {
+        let request = GetAttributesRequest {
+            unique_identifier: Some(id.to_string().into()),
+            attribute_references: Vec::new(),
+        };
+        let what = "Get Attributes (the probe's own key, every attribute)";
+        let failing = choice
+            .with(
+                Knob::TextReading,
+                Setting::TextReading(TextReading::Lenient),
+            )
+            .with(
+                Knob::UnreadableAttributes,
+                Setting::UnreadableAttributes(UnreadableAttributes::Fail),
+            );
+        let forms = failing.forms(channel);
+        let (first, result) = self.session.send(
+            channel,
+            version,
+            what,
+            &forms,
+            &request,
+            failing.settings(),
+            false,
+        );
+        let answer = match &result {
+            Ok(_) => Answer::Done,
+            Err(error) => crate::session::answer_of(error),
+        };
+        if !matches!(answer, Answer::Unreadable(_)) {
+            return (first, answer, None);
+        }
+        let keeping = failing.with(
+            Knob::UnreadableAttributes,
+            Setting::UnreadableAttributes(UnreadableAttributes::Keep),
+        );
+        let forms = keeping.forms(channel);
+        let (second, result) = self.session.send(
+            channel,
+            version,
+            what,
+            &forms,
+            &request,
+            keeping.settings(),
+            false,
+        );
+        let again = match &result {
+            Ok(_) => Answer::Done,
+            Err(error) => crate::session::answer_of(error),
+        };
+        (first, answer, Some((second, again)))
+    }
+}
+
+/// What the cells found for one setting of how a request is written, put
+/// together: the outcome, the numbers of the requests that show it, and a
+/// line per cell for the report.
+pub(crate) fn combine(knob: Knob, cells: &[Cell]) -> (Outcome, Vec<usize>, Vec<String>) {
+    let mut lines = Vec::new();
+    let mut evidence = Vec::new();
+    let mut needed: Vec<(Setting, String)> = Vec::new();
+    let mut none = Vec::new();
+    let mut probed = 0;
+    let mut not_probed = Vec::new();
+    for cell in cells {
+        let Some(found) = cell.knobs.get(&knob) else {
+            continue;
+        };
+        let place = format!("{} {}", cell.channel.label(), cell.version);
+        let tried: Vec<String> = found
+            .tried
+            .iter()
+            .map(|(value, works, numbers)| {
+                format!(
+                    "{} {} ({})",
+                    value.value(),
+                    if *works { "works" } else { "refused" },
+                    numbers_text(numbers)
+                )
+            })
+            .collect();
+        let line = match &found.outcome {
+            CellOutcome::Standard => format!("{place}: standard works; {}", tried.join(", ")),
+            CellOutcome::Needs(value) => {
+                needed.push((*value, place.clone()));
+                for (_, _, numbers) in &found.tried {
+                    evidence.extend(numbers.iter().copied());
+                }
+                format!("{place}: needs {}; {}", value.value(), tried.join(", "))
+            }
+            CellOutcome::NoValue => {
+                none.push(place.clone());
+                for (_, _, numbers) in &found.tried {
+                    evidence.extend(numbers.iter().copied());
+                }
+                format!("{place}: no value works; {}", tried.join(", "))
+            }
+            CellOutcome::NotProbed(why) => {
+                not_probed.push(format!("{place}: {why}"));
+                format!("{place}: not probed: {why}")
+            }
+        };
+        if !matches!(found.outcome, CellOutcome::NotProbed(_)) {
+            probed += 1;
+        }
+        lines.push(line);
+    }
+    evidence.sort_unstable();
+    evidence.dedup();
+    if !none.is_empty() {
+        return (Outcome::NoValueWorks, evidence, lines);
+    }
+    if probed == 0 {
+        let why = if not_probed.is_empty() {
+            "no channel in JSON or XML where it matters answered".to_string()
+        } else {
+            not_probed.join("; ")
+        };
+        return (Outcome::NotProbed(why), evidence, lines);
+    }
+    let Some((value, _)) = needed.first().cloned() else {
+        return (Outcome::StandardWorks, evidence, lines);
+    };
+    if let Some((other, place)) = needed.iter().find(|(v, _)| *v != value) {
+        return (
+            Outcome::Conflict(format!(
+                "{place} needs {}, and {} elsewhere",
+                other.value(),
+                value.value()
+            )),
+            evidence,
+            lines,
+        );
+    }
+    // The value needed must work where the standard did too.
+    for cell in cells {
+        let Some(found) = cell.knobs.get(&knob) else {
+            continue;
+        };
+        if found.outcome == CellOutcome::Standard
+            && let Some((_, false, numbers)) = found.tried.iter().find(|(v, _, _)| *v == value)
+        {
+            evidence.extend(numbers.iter().copied());
+            evidence.sort_unstable();
+            evidence.dedup();
+            return (
+                Outcome::Conflict(format!(
+                    "{} needs {}, and {} {} refuses it ({})",
+                    needed
+                        .iter()
+                        .map(|(_, place)| place.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                    value.value(),
+                    cell.channel.label(),
+                    cell.version,
+                    numbers_text(numbers)
+                )),
+                evidence,
+                lines,
+            );
+        }
+    }
+    (Outcome::Needs(value.value()), evidence, lines)
+}
+
+/// Request numbers as the report writes them: `#3, #4`.
+pub(crate) fn numbers_text(numbers: &[usize]) -> String {
+    numbers
+        .iter()
+        .map(|n| format!("#{n}"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}

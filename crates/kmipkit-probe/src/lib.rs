@@ -1,0 +1,990 @@
+//! Measures what a KMIP server needs beyond the standard, setting by
+//! setting, and writes it as a KMIPKit profile (in the format of
+//! `docs/profiles/format.md`) with a report of everything it tried,
+//! leaving the server as it found it.
+//!
+//! ```no_run
+//! use kmipkit::transport::tls::TlsConfig;
+//! use kmipkit_probe::{Exit, Options};
+//!
+//! let mut options = Options::new("kms.example.com");
+//! options.tls = TlsConfig::new()
+//!     .ca_file("ca.pem")
+//!     .identity_files("client.pem", "client.key");
+//! let probe = kmipkit_probe::run(&options);
+//! if let Some(profile) = &probe.profile {
+//!     std::fs::write("profile.yaml", profile)?;
+//! }
+//! std::fs::write("report.md", &probe.report)?;
+//! assert!(matches!(probe.exit, Exit::Done | Exit::NeedsPerson | Exit::Failed));
+//! # Ok::<(), std::io::Error>(())
+//! ```
+//!
+//! The command, `kmipkit-probe`, does the same from its options
+//! (`kmipkit-probe --help`); `docs/probe.md` is its guide.
+//!
+//! **How a setting is measured.** By requests that create and change
+//! nothing (*Query*, *Discover Versions*, *Locate* of a name no object has,
+//! *Get* and *Get Attributes* of an object that does not exist), each sent
+//! in TTLV and in JSON or XML in each form: a form is read when the server
+//! answers it as it answers TTLV. The settings of reading are measured on
+//! every answer. Two settings cannot be measured without an object:
+//! `unreadable_attributes` (the attributes of an object of the probe's own)
+//! and `extension_names` (a certificate, with `--vendor`).
+//!
+//! **Nothing is left.** Only where a setting needs an object does the
+//! probe make one, named `kmipkit-probe-<run>-<n>` and written in a ledger
+//! as soon as the server gives its identifier; it never acts on an object
+//! it did not make. Whatever happens (an error, a panic, Ctrl-C or SIGTERM
+//! in the command), its cleanup destroys every object of the ledger,
+//! newest first (revoking one the server will not destroy while active),
+//! and then checks that none can still be used. [`Options::read_only`]
+//! sends nothing that creates or changes anything. What KMIP cannot erase
+//! (a record of a destroyed object, the server's own logs) is said in the
+//! report.
+
+#![forbid(unsafe_code)]
+
+mod cases;
+mod knobs;
+mod method;
+mod objects;
+pub mod options;
+mod output;
+mod session;
+mod vendor;
+mod wire;
+
+use std::panic::{self, AssertUnwindSafe};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::time::Duration;
+
+use kmipkit::Version;
+use kmipkit::client::TextReading;
+use kmipkit::profiles::Setting;
+use kmipkit::protocol::credential::Credential;
+use kmipkit::protocol::operations::QueryRequest;
+use kmipkit::spec::QueryFunction;
+use kmipkit::transport::tls::TlsConfig;
+
+use crate::knobs::{Choice, Knob};
+use crate::method::{Asked, Cell, Measure};
+use crate::objects::{Ledger, Place};
+use crate::session::{Answer, Session};
+
+pub use crate::method::Outcome;
+pub use crate::objects::{
+    Checked, LedgerFile, MAX_OBJECTS, Made, Remains, is_probe_name, ledger_file,
+};
+pub use crate::wire::{Channel, Transcript};
+
+/// What a run is told: where the server is, how to reach it, and what to
+/// measure. [`Options::new`] has the defaults; `options::parse` makes it
+/// from the command line.
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub struct Options {
+    /// The server.
+    pub host: String,
+    /// The channels to measure: all four by default. One the server does
+    /// not answer on is said in the report, and is not an error.
+    pub channels: Vec<Channel>,
+    /// The KMIP versions to measure; empty for every one the server
+    /// answers in.
+    pub versions: Vec<Version>,
+    /// The port of KMIP over TLS: 5696.
+    pub tls_port: u16,
+    /// The port of KMIP over HTTPS: 9998.
+    pub https_port: u16,
+    /// The path of KMIP over HTTPS: `/kmip`.
+    pub https_path: String,
+    /// TLS: the CA, the client's identity, the timeouts.
+    pub tls: TlsConfig,
+    /// A credential for every request, if the server wants one.
+    pub credential: Option<Credential>,
+    /// The vendor tables of the product, by the name of their directory in
+    /// `vendors/` (`cosmian`): its items are declared on every connection,
+    /// `extension_names` is measured with them when the probe knows how,
+    /// and the profile says `vendor:`.
+    pub vendor: Option<String>,
+    /// Send nothing that creates or changes anything: the settings that
+    /// need an object are not probed.
+    pub read_only: bool,
+    /// The product's name in the profile, instead of what *Query* says.
+    pub product: Option<String>,
+    /// The product's version in the profile, instead of what *Query* says.
+    pub product_version: Option<String>,
+    /// The run's identifier, in the names of its objects: a new one by
+    /// default.
+    pub run_id: Option<String>,
+    /// The date of the notes, `YYYY-MM-DD`: today by default (UTC).
+    pub date: Option<String>,
+    /// Where the ledger is written as the run goes: what `--cleanup` reads
+    /// after a run that was killed.
+    pub ledger: Option<PathBuf>,
+    /// Keep a transcript of every exchange ([`Probe::transcript`]).
+    pub record: bool,
+    /// Play this transcript back instead of talking to a server.
+    pub replay: Option<Transcript>,
+    /// When it becomes true, no request is sent but those of the cleanup.
+    pub stop: Option<Arc<AtomicBool>>,
+    /// The command line as the report shows it: without secrets or paths.
+    pub command: String,
+}
+
+impl Options {
+    /// The defaults, for the server `host`.
+    pub fn new(host: impl Into<String>) -> Options {
+        Options {
+            host: host.into(),
+            channels: Channel::ALL.to_vec(),
+            versions: Vec::new(),
+            tls_port: 5696,
+            https_port: 9998,
+            https_path: "/kmip".into(),
+            tls: TlsConfig::new().timeout(Some(Duration::from_secs(30))),
+            credential: None,
+            vendor: None,
+            read_only: false,
+            product: None,
+            product_version: None,
+            run_id: None,
+            date: None,
+            ledger: None,
+            record: false,
+            replay: None,
+            stop: None,
+            command: String::new(),
+        }
+    }
+}
+
+/// How a run ended: the process's exit code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Exit {
+    /// 0: every setting was decided, and nothing of the probe's own is left
+    /// that can be used.
+    Done = 0,
+    /// 1: the run could not be done (no channel answered, the options are
+    /// wrong, it was interrupted), or it left an object that can still be
+    /// used.
+    Failed = 1,
+    /// 2: something needs a person: no value of a setting works, two
+    /// channels or versions need different values, or the profile could
+    /// not say the product's version.
+    NeedsPerson = 2,
+}
+
+impl Exit {
+    /// The exit code of the process.
+    pub fn code(self) -> i32 {
+        self as i32
+    }
+}
+
+/// What was found for one setting.
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub struct Finding {
+    /// The setting, by its name in a profile (`mask_names`).
+    pub setting: &'static str,
+    /// What was found.
+    pub outcome: Outcome,
+    /// The numbers of the requests that show it, as the report lists them.
+    pub evidence: Vec<usize>,
+    /// What was found on each channel and version, for the report.
+    pub details: Vec<String>,
+}
+
+/// What the server said of itself in its answer to *Query*.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Identity {
+    /// *Vendor Identification*.
+    pub vendor_identification: Option<String>,
+    /// *Server Name*.
+    pub server_name: Option<String>,
+    /// *Product Name*.
+    pub product_name: Option<String>,
+    /// *Server Version*.
+    pub server_version: Option<String>,
+}
+
+/// The result of a run.
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub struct Probe {
+    /// The run's identifier, in the names of its objects.
+    pub run: String,
+    /// How it ended.
+    pub exit: Exit,
+    /// Why it did not end with [`Exit::Done`].
+    pub problems: Vec<String>,
+    /// What the server said of itself.
+    pub identity: Identity,
+    /// Every setting, in the order of the format.
+    pub findings: Vec<Finding>,
+    /// Every object of the probe's own, and what remains of it.
+    pub objects: Vec<Checked>,
+    /// The profile, checked by the library's reader; `None` when it could
+    /// not be written (the run did not finish, no channel answered, no
+    /// version).
+    pub profile: Option<String>,
+    /// The report, in Markdown.
+    pub report: String,
+    /// The transcript, if [`Options::record`] asked for one.
+    pub transcript: Option<Transcript>,
+    /// Where a run played back ([`Options::replay`]) differed from its
+    /// transcript, if it did.
+    pub replay_mismatch: Option<String>,
+}
+
+/// What `--cleanup` did.
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub struct Cleanup {
+    /// How it ended: [`Exit::Failed`] if something can still be used.
+    pub exit: Exit,
+    /// Every object found, and what remains of it.
+    pub objects: Vec<Checked>,
+    /// The report, as text.
+    pub report: String,
+}
+
+/// What a run found of the channels and versions.
+#[derive(Clone)]
+pub(crate) struct Reached {
+    pub asked: Vec<(Channel, Result<Vec<Asked>, String>)>,
+}
+
+impl Reached {
+    /// The versions in which the server answered *Discover Versions* over
+    /// `channel`, newest first.
+    pub fn versions(&self, channel: Channel) -> Vec<Version> {
+        self.asked
+            .iter()
+            .filter(|(c, _)| *c == channel)
+            .filter_map(|(_, asked)| asked.as_ref().ok())
+            .flatten()
+            .filter(|asked| asked.answer == Answer::Done)
+            .map(|asked| asked.version)
+            .collect()
+    }
+
+    pub fn usable(&self) -> Vec<Channel> {
+        self.asked
+            .iter()
+            .map(|(channel, _)| *channel)
+            .filter(|channel| !self.versions(*channel).is_empty())
+            .collect()
+    }
+}
+
+/// Measures the server `options` name and writes its profile and report.
+/// It never fails: what went wrong is in [`Probe::problems`] and the
+/// report, and [`Probe::exit`] says how it ended.
+pub fn run(options: &Options) -> Probe {
+    let run = options.run_id.clone().unwrap_or_else(new_run_id);
+    let date = options.date.clone().unwrap_or_else(today);
+    let mut problems = Vec::new();
+    let vendor = match options.vendor.as_deref().map(vendor_table).transpose() {
+        Ok(vendor) => vendor,
+        Err(problem) => {
+            problems.push(problem);
+            None
+        }
+    };
+    let link = link(options);
+    let mut session = Session::new(
+        link.clone(),
+        options.credential.clone(),
+        vendor,
+        options.stop.clone(),
+    );
+    let mut ledger = match Ledger::new(&run, options.ledger.clone()) {
+        Ok(ledger) => ledger,
+        Err(problem) => {
+            problems.push(format!("cannot write the ledger: {problem}"));
+            Ledger::new(&run, None).expect("a ledger without a file")
+        }
+    };
+
+    let mut state = State::default();
+    // Whatever happens while measuring (a panic included), the cleanup
+    // runs: the state, the session and the ledger outlive it.
+    let measured = panic::catch_unwind(AssertUnwindSafe(|| {
+        if problems.is_empty() {
+            measure(options, &run, &mut session, &mut ledger, vendor, &mut state);
+        }
+    }));
+    let panicked_at_all = measured.is_err();
+    if let Err(panicked) = measured {
+        let what = panicked
+            .downcast_ref::<String>()
+            .cloned()
+            .or_else(|| panicked.downcast_ref::<&str>().map(|s| (*s).to_string()))
+            .unwrap_or_else(|| "a panic".into());
+        problems.push(format!("the probe stopped on a bug of its own: {what}"));
+    }
+    let interrupted = session.interrupted();
+
+    // The cleanup.
+    let objects = match state.place {
+        Some(place) if !ledger.names.is_empty() => {
+            objects::clean(&mut session, place, &ledger.objects, &ledger.names)
+        }
+        _ => Vec::new(),
+    };
+    let left: Vec<&Checked> = objects
+        .iter()
+        .filter(|checked| matches!(checked.remains, Remains::Left(_)))
+        .collect();
+    if left.is_empty() && !ledger.names.is_empty() {
+        ledger.finished();
+    }
+    for checked in &left {
+        problems.push(format!(
+            "an object of the probe's own is still on the server: {} ({}); `kmipkit-probe --cleanup` destroys what the ledger lists",
+            checked.made.id, checked.made.name
+        ));
+    }
+    if interrupted {
+        problems.push("the run was interrupted (Ctrl-C or SIGTERM): the cleanup ran, and the settings not measured are not probed".into());
+    }
+    if state
+        .reached
+        .as_ref()
+        .is_some_and(|r| r.usable().is_empty())
+    {
+        problems.push(
+            "the server answered Discover Versions on no channel: nothing was measured".into(),
+        );
+    }
+
+    // A run that did not finish measured some settings and not others: what
+    // it did not reach is not probed, and it writes no profile, which would
+    // say less than the server needs.
+    let finished = !interrupted && !panicked_at_all;
+    if !finished {
+        let why = if interrupted {
+            "the run was interrupted"
+        } else {
+            "the probe stopped on a bug of its own"
+        };
+        for finding in &mut state.findings {
+            if matches!(finding.outcome, Outcome::NotObserved) {
+                finding.outcome = Outcome::NotProbed(why.into());
+            }
+        }
+    }
+    let identity = state.identity.clone();
+    let findings = state.findings.clone();
+    let profile = if finished {
+        output::profile(options, &run, &date, &identity, &findings, &session, &state)
+    } else {
+        Err("the run did not finish".into())
+    };
+    let mut needs_person: Vec<String> = findings
+        .iter()
+        .filter(|finding| finding.outcome.needs_a_person())
+        .map(|finding| format!("{}: {}", finding.setting, finding.outcome.describe()))
+        .collect();
+    let profile = match profile {
+        Ok(profile) => Some(profile),
+        Err(why) => {
+            if state
+                .reached
+                .as_ref()
+                .is_some_and(|r| !r.usable().is_empty())
+            {
+                needs_person.push(format!("no profile was written: {why}"));
+            }
+            None
+        }
+    };
+    let exit = if !problems.is_empty() {
+        Exit::Failed
+    } else if !needs_person.is_empty() {
+        Exit::NeedsPerson
+    } else {
+        Exit::Done
+    };
+    problems.extend(needs_person);
+    let report = output::report(&output::Run {
+        options,
+        run: &run,
+        date: &date,
+        exit,
+        problems: &problems,
+        identity: &identity,
+        findings: &findings,
+        objects: &objects,
+        session: &session,
+        state: &state,
+        profile: profile.as_deref(),
+    });
+    Probe {
+        run,
+        exit,
+        problems,
+        identity,
+        findings,
+        objects,
+        profile,
+        report,
+        transcript: link.transcript(),
+        replay_mismatch: link.replay_mismatch(),
+    }
+}
+
+/// What the measuring found, kept apart from it so that the cleanup and
+/// the report have it even after a panic.
+#[derive(Default)]
+pub(crate) struct State {
+    pub reached: Option<Reached>,
+    pub identity: Identity,
+    pub control: Option<Channel>,
+    pub cells: Vec<Cell>,
+    pub findings: Vec<Finding>,
+    /// Where the probe's objects are made and destroyed.
+    pub place: Option<Place>,
+    /// Why the settings that need an object were not probed, if they were
+    /// not.
+    pub no_object: Option<String>,
+}
+
+fn measure(
+    options: &Options,
+    run: &str,
+    session: &mut Session,
+    ledger: &mut Ledger,
+    vendor: Option<&'static kmipkit::vendors::Vendor>,
+    state: &mut State,
+) {
+    let versions: Vec<Version> = if options.versions.is_empty() {
+        Version::ALL.to_vec()
+    } else {
+        options.versions.clone()
+    };
+    let mut measure = Measure::new(session, run, None);
+
+    // Which channels answer, in which versions: Discover Versions in each,
+    // newest first, as the library negotiates.
+    let mut asked = Vec::new();
+    for channel in &options.channels {
+        let answers = measure
+            .session
+            .opens(*channel)
+            .map(|()| measure.negotiate(*channel, &versions));
+        asked.push((*channel, answers));
+    }
+    let reached = Reached { asked };
+    let usable = reached.usable();
+    state.reached = Some(reached.clone());
+    let Some(first) = usable.first().copied() else {
+        return;
+    };
+    let best = |channel: Channel| reached.versions(channel).first().copied();
+
+    // Who the server says it is.
+    let version = best(first).expect("a usable channel has a version");
+    let query = QueryRequest {
+        query_functions: vec![QueryFunction::QueryServerInformation.into()],
+        ..QueryRequest::default()
+    };
+    let lenient = Choice::standard().with(
+        Knob::TextReading,
+        Setting::TextReading(TextReading::Lenient),
+    );
+    let (_, answer) = measure.session.send(
+        first,
+        version,
+        "Query (Server Information)",
+        &lenient.forms(first),
+        &query,
+        lenient.settings(),
+        false,
+    );
+    if let Ok(answer) = answer {
+        state.identity = Identity {
+            vendor_identification: answer.vendor_identification.map(|v| v.trim().to_string()),
+            server_name: answer
+                .server_information
+                .as_ref()
+                .and_then(|i| i.server_name.as_ref().map(|v| v.trim().to_string())),
+            product_name: answer
+                .server_information
+                .as_ref()
+                .and_then(|i| i.product_name.as_ref().map(|v| v.trim().to_string())),
+            server_version: answer
+                .server_information
+                .as_ref()
+                .and_then(|i| i.server_version.as_ref().map(|v| v.trim().to_string())),
+        };
+    }
+
+    // The control: TTLV over HTTPS, where JSON and XML go too, or else
+    // over TLS.
+    let control = [Channel::TtlvHttps, Channel::TtlvTls]
+        .into_iter()
+        .find(|channel| usable.contains(channel));
+    state.control = control;
+    measure.control = control;
+
+    // Where the probe's objects are made: the control at its newest
+    // version. Its key is made first, so that the requests of the settings
+    // can name it (the ID Placeholder needs an object to stand for).
+    let lenient = |choice: Choice| {
+        choice.with(
+            Knob::TextReading,
+            Setting::TextReading(TextReading::Lenient),
+        )
+    };
+    let mut object = None;
+    if let Some(channel) = control {
+        state.place = best(channel).map(|version| Place {
+            channel,
+            version,
+            choice: lenient(Choice::standard()),
+        });
+        object = make_object(options, &mut measure, state, ledger);
+    }
+
+    // The settings of how a request is written, in each cell.
+    for channel in usable.iter().filter(|channel| channel.is_text()) {
+        for version in reached.versions(*channel) {
+            if measure.session.interrupted() {
+                break;
+            }
+            let cell = measure.cell(*channel, version);
+            state.cells.push(cell);
+        }
+    }
+    let mut findings = Vec::new();
+    for knob in Knob::WRITTEN {
+        let (outcome, evidence, details) = method::combine(knob, &state.cells);
+        findings.push(Finding {
+            setting: knob.name(),
+            outcome,
+            evidence,
+            details,
+        });
+    }
+
+    // text_reading: every answer in JSON and XML was read strictly first.
+    let text_cells = !state.cells.is_empty();
+    let loose = measure.loose.clone();
+    findings.push(Finding {
+        setting: Knob::TextReading.name(),
+        outcome: if !loose.is_empty() {
+            Outcome::Needs("lenient")
+        } else if text_cells {
+            Outcome::NotObserved
+        } else {
+            Outcome::NotProbed("no channel in JSON or XML answered".into())
+        },
+        evidence: loose.iter().flat_map(|l| [l.strict, l.lenient]).collect(),
+        details: loose
+            .iter()
+            .map(|l| {
+                format!(
+                    "{} {}: the answer to #{} could not be read strictly, and was read leniently (#{})",
+                    l.channel.label(),
+                    l.version,
+                    l.strict,
+                    l.lenient
+                )
+            })
+            .collect(),
+    });
+
+    // negotiation: an answer that cannot be read before the version agreed.
+    findings.push(negotiation(&reached));
+
+    // Without TTLV, objects are made over the first channel in JSON or XML,
+    // with what works there.
+    if control.is_none() {
+        state.place = state.cells.first().map(|cell| Place {
+            channel: cell.channel,
+            version: cell.version,
+            choice: lenient(cell.baseline),
+        });
+        object = make_object(options, &mut measure, state, ledger);
+    }
+    let place = state.place;
+    let mut unreadable = Finding {
+        setting: Knob::UnreadableAttributes.name(),
+        outcome: Outcome::NotObserved,
+        evidence: Vec::new(),
+        details: Vec::new(),
+    };
+    match &object {
+        None => {
+            unreadable.outcome = Outcome::NotProbed(
+                state
+                    .no_object
+                    .clone()
+                    .unwrap_or_else(|| "no channel answered".into()),
+            );
+        }
+        Some(id) => {
+            let mut kept = false;
+            for channel in &usable {
+                for version in reached.versions(*channel) {
+                    if measure.session.interrupted() {
+                        break;
+                    }
+                    let choice = state
+                        .cells
+                        .iter()
+                        .find(|cell| cell.channel == *channel && cell.version == version)
+                        .map_or_else(Choice::standard, |cell| cell.baseline);
+                    let (first, answer, again) = measure.attributes(*channel, version, id, choice);
+                    unreadable.evidence.push(first);
+                    let line = match again {
+                        None => format!(
+                            "{} {}: read (#{first}: {})",
+                            channel.label(),
+                            version,
+                            answer.describe()
+                        ),
+                        Some((second, again)) => {
+                            unreadable.evidence.push(second);
+                            if again == Answer::Done {
+                                kept = true;
+                                format!(
+                                    "{} {}: not read (#{first}: {}); read with keep (#{second})",
+                                    channel.label(),
+                                    version,
+                                    answer.describe()
+                                )
+                            } else {
+                                format!(
+                                    "{} {}: not read (#{first}: {}), nor with keep (#{second}: {})",
+                                    channel.label(),
+                                    version,
+                                    answer.describe(),
+                                    again.describe()
+                                )
+                            }
+                        }
+                    };
+                    unreadable.details.push(line);
+                }
+            }
+            if kept {
+                unreadable.outcome = Outcome::Needs("keep");
+            }
+        }
+    }
+
+    let mut extension = Finding {
+        setting: Knob::ExtensionNames.name(),
+        outcome: Outcome::NotProbed("no vendor was named (--vendor)".into()),
+        evidence: Vec::new(),
+        details: Vec::new(),
+    };
+    if let Some(vendor) = vendor {
+        if let Some(why) = &state.no_object {
+            extension.outcome = Outcome::NotProbed(why.clone());
+        } else if let Some(place) = place {
+            let cells: Vec<(Channel, Version, Choice)> = state
+                .cells
+                .iter()
+                .map(|cell| {
+                    (
+                        cell.channel,
+                        cell.version,
+                        cell.baseline.with(
+                            Knob::TextReading,
+                            Setting::TextReading(TextReading::Lenient),
+                        ),
+                    )
+                })
+                .collect();
+            let (outcome, evidence, details) =
+                vendor::probe(measure.session, place, &cells, ledger, vendor);
+            extension.outcome = outcome;
+            extension.evidence = evidence;
+            extension.details = details;
+        }
+    }
+
+    // In the order of the format.
+    findings.push(unreadable);
+    findings.push(extension);
+    findings.sort_by_key(|finding| {
+        Knob::ALL
+            .iter()
+            .position(|knob| knob.name() == finding.setting)
+    });
+    state.findings = findings;
+}
+
+/// Makes the probe's key at the place of `state`, unless the run is read
+/// only or was interrupted: its identifier, and its name for the cases.
+fn make_object(
+    options: &Options,
+    measure: &mut Measure<'_>,
+    state: &mut State,
+    ledger: &mut Ledger,
+) -> Option<String> {
+    if options.read_only {
+        state.no_object = Some("--read-only: it needs an object of the probe's own".into());
+        return None;
+    }
+    if measure.session.interrupted() {
+        state.no_object = Some("the run was interrupted".into());
+        return None;
+    }
+    let place = state.place?;
+    match objects::make_key(measure.session, place, ledger) {
+        Ok((id, name)) => {
+            measure.object = Some(name);
+            Some(id)
+        }
+        Err(why) => {
+            state.no_object = Some(format!("the probe could not make its key: {why}"));
+            None
+        }
+    }
+}
+
+/// `negotiation`, from the answers to *Discover Versions*: the default is
+/// needed when, on some channel, an answer that cannot be read came before
+/// the first version the server answered in.
+fn negotiation(reached: &Reached) -> Finding {
+    let mut details = Vec::new();
+    let mut evidence = Vec::new();
+    let mut needed = false;
+    let mut any = false;
+    for (channel, asked) in &reached.asked {
+        let Ok(asked) = asked else {
+            continue;
+        };
+        let mut before_agreed = true;
+        for each in asked {
+            evidence.push(each.number);
+            details.push(format!(
+                "{} {}: {} (#{}){}",
+                channel.label(),
+                each.version,
+                each.answer.describe(),
+                each.number,
+                if each.listed.is_empty() {
+                    String::new()
+                } else {
+                    format!("; it lists {}", each.listed.join(", "))
+                }
+            ));
+            if each.answer == Answer::Done {
+                any = true;
+                before_agreed = false;
+            } else if before_agreed && matches!(each.answer, Answer::Unreadable(_)) {
+                needed = true;
+            }
+        }
+    }
+    let outcome = if needed {
+        Outcome::Needs("unreadable_is_refusal")
+    } else if any {
+        Outcome::StandardWorks
+    } else {
+        Outcome::NotProbed("no channel answered Discover Versions".into())
+    };
+    Finding {
+        setting: Knob::Negotiation.name(),
+        outcome,
+        evidence,
+        details,
+    }
+}
+
+/// Destroys the objects `ledger` lists, and those with its names, and
+/// checks what remains: for a run that was killed before its cleanup.
+/// It acts only on objects the ledger names (by identifier, or by a name
+/// `kmipkit-probe-<run>-<n>`).
+pub fn cleanup(options: &Options, ledger: &LedgerFile) -> Cleanup {
+    let link = link(options);
+    let mut session = Session::new(link, options.credential.clone(), None, None);
+    let versions: Vec<Version> = if options.versions.is_empty() {
+        Version::ALL.to_vec()
+    } else {
+        options.versions.clone()
+    };
+    // The first channel that answers, TTLV first.
+    let mut order = options.channels.clone();
+    order.sort_by_key(|channel| channel.is_text());
+    let mut place = None;
+    let mut tried = Vec::new();
+    for channel in order {
+        let mut measure = Measure::new(&mut session, &ledger.run, None);
+        if let Err(why) = measure.session.opens(channel) {
+            tried.push(format!("{}: {why}", channel.label()));
+            continue;
+        }
+        let asked = measure.negotiate(channel, &versions);
+        if let Some(agreed) = asked.iter().find(|asked| asked.answer == Answer::Done) {
+            place = Some(Place {
+                channel,
+                version: agreed.version,
+                choice: Choice::standard().with(
+                    Knob::TextReading,
+                    Setting::TextReading(TextReading::Lenient),
+                ),
+            });
+            break;
+        }
+        tried.push(format!("{}: no version answered", channel.label()));
+    }
+    let made: Vec<Made> = ledger
+        .objects
+        .iter()
+        .map(|(id, name)| Made {
+            id: id.clone(),
+            name: name.clone(),
+            what: "listed in the ledger".into(),
+        })
+        .collect();
+    let mut names = ledger.names.clone();
+    for (_, name) in &ledger.objects {
+        if !names.contains(name) {
+            names.push(name.clone());
+        }
+    }
+    let objects = match place {
+        Some(place) => objects::clean(&mut session, place, &made, &names),
+        None => Vec::new(),
+    };
+    let left = objects
+        .iter()
+        .any(|checked| matches!(checked.remains, Remains::Left(_)));
+    let exit = if place.is_none() || left {
+        Exit::Failed
+    } else {
+        Exit::Done
+    };
+    let report = output::cleanup_report(&ledger.run, place.is_some(), &tried, &objects, &session);
+    Cleanup {
+        exit,
+        objects,
+        report,
+    }
+}
+
+fn link(options: &Options) -> wire::Link {
+    let address = wire::Address {
+        host: options.host.clone(),
+        tls_port: options.tls_port,
+        https_port: options.https_port,
+        https_path: options.https_path.clone(),
+        tls: options.tls.clone(),
+    };
+    match &options.replay {
+        Some(transcript) => wire::Link::replay(address, transcript.clone()),
+        None => wire::Link::live(address, options.record),
+    }
+}
+
+/// The vendor tables named `name` (the name of their directory in
+/// `vendors/`, as a profile's `vendor:` says it).
+pub(crate) fn vendor_table(name: &str) -> Result<&'static kmipkit::vendors::Vendor, String> {
+    let wanted = name.to_lowercase();
+    // The reader of profiles knows the names; a profile that names it is
+    // the check.
+    let check = format!(
+        "format: 1\nproduct: check\nvendor: {wanted}\nversions: [1.0.0]\nsource: check\nsettings: []\n"
+    );
+    let known: Vec<_> = kmipkit::vendors::ALL.iter().map(|v| v.product).collect();
+    if !wanted
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        || kmipkit::profiles::validate(&check).is_err()
+    {
+        return Err(format!(
+            "--vendor {name}: KMIPKit has vendor tables for {}",
+            known.join(", ")
+        ));
+    }
+    kmipkit::vendors::ALL
+        .iter()
+        .find(|vendor| vendor.product.to_lowercase().starts_with(&wanted))
+        .copied()
+        .ok_or_else(|| {
+            format!(
+                "--vendor {name}: KMIPKit has vendor tables for {}",
+                known.join(", ")
+            )
+        })
+}
+
+/// A new run identifier: eight hexadecimal digits, from the random keys of
+/// the standard library's hash maps and the time. It is in the names of
+/// the run's objects, `kmipkit-probe-<run>-<n>`.
+pub fn new_run_id() -> String {
+    use std::hash::{BuildHasher, Hasher};
+    let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+    if let Ok(now) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
+        hasher.write_u128(now.as_nanos());
+    }
+    hasher.write_u32(std::process::id());
+    format!("{:08x}", hasher.finish() as u32)
+}
+
+/// Today in UTC, `YYYY-MM-DD`.
+fn today() -> String {
+    let seconds = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let days = (seconds / 86_400) as i64;
+    // Howard Hinnant's days-to-civil.
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_names_of_the_probe_are_recognised() {
+        assert!(is_probe_name("kmipkit-probe-1a2b3c4d-1"));
+        assert!(is_probe_name("kmipkit-probe-run-12"));
+        assert!(!is_probe_name("kmipkit-probe-1a2b3c4d-0"));
+        assert!(!is_probe_name("kmipkit-probe-1a2b3c4d"));
+        assert!(!is_probe_name("kmipkit-interop-1"));
+        assert!(!is_probe_name("kmipkit-probe--1"));
+    }
+
+    #[test]
+    fn today_is_a_date() {
+        let date = today();
+        assert_eq!(date.len(), 10);
+        assert!(date.starts_with("20"));
+    }
+
+    #[test]
+    fn a_run_identifier_has_eight_digits() {
+        let id = new_run_id();
+        assert_eq!(id.len(), 8);
+        assert!(id.chars().all(|c| c.is_ascii_hexdigit()));
+    }
+
+    #[test]
+    fn the_vendor_is_named_as_in_a_profile() {
+        assert_eq!(vendor_table("cosmian").unwrap().product, "Cosmian KMS");
+        assert!(vendor_table("nobody").is_err());
+        assert!(vendor_table("cos mian").is_err());
+    }
+}

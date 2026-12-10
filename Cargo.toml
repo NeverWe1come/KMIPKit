@@ -2,6 +2,7 @@
 members = [
     "crates/kmipkit",
     "crates/kmipkit-ffi",
+    "crates/kmipkit-probe",
     "crates/kmipkit-test-server",
     "crates/xtask",
     "verifications/rust",

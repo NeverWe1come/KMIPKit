@@ -1,0 +1,692 @@
+//! What a run writes: the profile (in the format of
+//! `docs/profiles/format.md`, checked by the library's reader before it is
+//! given) and the report.
+//!
+//! Neither has a credential, a path given on the command line nor key
+//! material (the probe never asks for any). What the server wrote (its
+//! name, its messages) is written in the report escaped, and in the
+//! profile quoted, without control characters.
+
+use std::fmt::Write as _;
+
+use kmipkit::profiles;
+
+use crate::knobs::Knob;
+use crate::method::{Outcome, numbers_text};
+use crate::objects::{Checked, Remains};
+use crate::session::{Logged, Session};
+use crate::{Exit, Finding, Identity, Options, State};
+
+/// The version of the probe, in what it writes.
+const PROBE: &str = concat!("kmipkit-probe ", env!("CARGO_PKG_VERSION"));
+
+/// The most request numbers a note lists.
+const MAX_NUMBERS: usize = 12;
+
+/// The rows of the profile: each setting the server needs, with its value.
+pub(crate) fn rows(findings: &[Finding]) -> Vec<(&'static str, &'static str)> {
+    findings
+        .iter()
+        .filter_map(|finding| match finding.outcome {
+            Outcome::Needs(value) => Some((finding.setting, value)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The profile, or why it cannot be written.
+pub(crate) fn profile(
+    options: &Options,
+    run: &str,
+    date: &str,
+    identity: &Identity,
+    findings: &[Finding],
+    session: &Session,
+    state: &State,
+) -> Result<String, String> {
+    let reached = state.reached.as_ref().ok_or("nothing was measured")?;
+    if reached.usable().is_empty() {
+        return Err("no channel answered".into());
+    }
+    let product = options
+        .product
+        .clone()
+        .or_else(|| identity.server_name.clone())
+        .or_else(|| identity.product_name.clone())
+        .or_else(|| identity.vendor_identification.clone())
+        .ok_or("the server did not say its name in its answer to Query; give it with --product")?;
+    let product = one_line(&product);
+    if !product.chars().any(|c| c.is_ascii_alphanumeric()) {
+        return Err(format!(
+            "the product's name {product:?} has no ASCII letter or digit; give one with --product"
+        ));
+    }
+    let version = options
+        .product_version
+        .clone()
+        .or_else(|| identity.server_version.clone())
+        .ok_or("the server did not say its version in its answer to Query; give it with --product-version")?;
+    if !is_version(&version) {
+        return Err(format!(
+            "the server's version {:?} is not major.minor.patch; give it with --product-version",
+            one_line(&version)
+        ));
+    }
+
+    let mut yaml = String::new();
+    let _ = writeln!(
+        yaml,
+        "# The profile of {}, measured by {PROBE} (run {run}, {date}):\n\
+         # what a connection to it needs beyond KMIP, setting by setting, with why.\n\
+         # The report of the run lists every request it names.\n\
+         # The format is docs/profiles/format.md.",
+        one_line(&product).replace('#', " ")
+    );
+    yaml.push_str("format: 1\n");
+    let _ = writeln!(yaml, "product: {}", quoted(&product));
+    if let Some(vendor) = &options.vendor {
+        let _ = writeln!(yaml, "vendor: {}", vendor.to_lowercase());
+    }
+    if let Some(vendor_identification) = &identity.vendor_identification
+        && !vendor_identification.is_empty()
+        && options.product.is_none()
+    {
+        yaml.push_str("identifies:\n");
+        let _ = writeln!(
+            yaml,
+            "  vendor_identification: {}",
+            quoted(vendor_identification)
+        );
+        if let Some(name) = &identity.server_name
+            && !name.is_empty()
+        {
+            let _ = writeln!(yaml, "  server_name: {}", quoted(name));
+        }
+        yaml.push_str("  version_from: server_version\n");
+    }
+    let _ = writeln!(yaml, "versions: [\"{version}\"]");
+    let channels: Vec<String> = reached
+        .usable()
+        .iter()
+        .map(|channel| {
+            let versions: Vec<String> = reached
+                .versions(*channel)
+                .iter()
+                .map(ToString::to_string)
+                .collect();
+            format!("{} (KMIP {})", channel.label(), versions.join(", "))
+        })
+        .collect();
+    let _ = writeln!(
+        yaml,
+        "source: >-\n  {PROBE}, run {run} of {date}: {}; its report lists every request",
+        channels.join(", ")
+    );
+    let rows = rows(findings);
+    if rows.is_empty() {
+        yaml.push_str("settings: []\n");
+    } else {
+        yaml.push_str("settings:\n");
+    }
+    for finding in findings {
+        let Outcome::Needs(value) = finding.outcome else {
+            continue;
+        };
+        let knob = Knob::ALL
+            .into_iter()
+            .find(|knob| knob.name() == finding.setting)
+            .expect("a finding is of a knob");
+        let setting = knob
+            .values()
+            .into_iter()
+            .find(|setting| setting.value() == value)
+            .expect("a value of the knob");
+        let _ = writeln!(yaml, "  - setting: {}", finding.setting);
+        let _ = writeln!(yaml, "    value: {value}");
+        let _ = writeln!(yaml, "    since: \"{version}\"");
+        yaml.push_str("    note:\n");
+        let _ = writeln!(yaml, "      date: {date}");
+        let _ = writeln!(
+            yaml,
+            "      change: >-\n        {}",
+            prose(knob.change(setting))
+        );
+        let _ = writeln!(
+            yaml,
+            "      reason: >-\n        {}",
+            prose(&reason(knob, finding, session))
+        );
+        let _ = writeln!(
+            yaml,
+            "      standard: >-\n        {}",
+            prose(knob.standard_clause())
+        );
+        let _ = writeln!(
+            yaml,
+            "      evidence: >-\n        {}",
+            prose(&evidence(run, date, &finding.evidence))
+        );
+    }
+    profiles::validate(&yaml).map_err(|error| {
+        format!("the profile the probe wrote is not valid (a bug of the probe): {error}")
+    })?;
+    Ok(yaml)
+}
+
+/// What the server does, as observed, for a profile's note.
+fn reason(knob: Knob, finding: &Finding, session: &Session) -> String {
+    let logged = |number: usize| session.log.get(number.wrapping_sub(1));
+    match knob {
+        Knob::TextReading
+        | Knob::UnreadableAttributes
+        | Knob::Negotiation
+        | Knob::ExtensionNames => {
+            let mut text = match knob {
+                Knob::TextReading => "In JSON or XML the server writes names that are not the normalized ones: ".to_string(),
+                Knob::UnreadableAttributes => "The server answers Get Attributes with attributes that are not as KMIP defines them: ".to_string(),
+                Knob::Negotiation => "The server answers Discover Versions in a version it does not have with a message that cannot be read, not a refusal: ".to_string(),
+                _ => "The server reads its own items only by name: ".to_string(),
+            };
+            let shown: Vec<String> = finding
+                .details
+                .iter()
+                .filter(|line| match knob {
+                    Knob::Negotiation => line.contains("unreadable"),
+                    Knob::UnreadableAttributes => line.contains("not read"),
+                    _ => true,
+                })
+                .take(4)
+                .cloned()
+                .collect();
+            text.push_str(&shown.join("; "));
+            text.push('.');
+            text
+        }
+        _ => {
+            // The first request in the standard form the server did not
+            // answer as TTLV, and the same in the form it needs.
+            let mut text = String::from(
+                "The server does not answer a request written in the standard form as it answers the same request in TTLV, and does in this one: ",
+            );
+            let examples: Vec<String> = finding
+                .details
+                .iter()
+                .filter(|line| line.contains(": needs "))
+                .take(3)
+                .cloned()
+                .collect();
+            text.push_str(&examples.join("; "));
+            // An example: the same request in both forms, answered
+            // differently.
+            let Outcome::Needs(value) = finding.outcome else {
+                text.push('.');
+                return text;
+            };
+            let other = format!("{}: {value}", knob.name());
+            let requests: Vec<&Logged> = finding
+                .evidence
+                .iter()
+                .filter_map(|n| logged(*n))
+                .filter(|l| l.channel.is_text())
+                .collect();
+            let example = requests.iter().find_map(|standard| {
+                if standard.forms.contains(&other) {
+                    return None;
+                }
+                requests
+                    .iter()
+                    .find(|needed| {
+                        needed.forms.contains(&other)
+                            && needed.channel == standard.channel
+                            && needed.version == standard.version
+                            && needed.what == standard.what
+                            && needed.answer.signature() != standard.answer.signature()
+                    })
+                    .map(|needed| (*standard, *needed))
+            });
+            if let Some((standard, needed)) = example {
+                let _ = write!(
+                    text,
+                    ". For example, over {} in KMIP {}, {}: {} in the standard form (#{}), {} with {} (#{})",
+                    standard.channel.label(),
+                    standard.version,
+                    standard.what,
+                    standard.answer.signature(),
+                    standard.number,
+                    needed.answer.signature(),
+                    other,
+                    needed.number
+                );
+            }
+            text.push('.');
+            text
+        }
+    }
+}
+
+fn evidence(run: &str, date: &str, numbers: &[usize]) -> String {
+    let mut numbers = numbers.to_vec();
+    numbers.sort_unstable();
+    numbers.dedup();
+    let more = numbers.len().saturating_sub(MAX_NUMBERS);
+    numbers.truncate(MAX_NUMBERS);
+    let mut text = format!(
+        "{PROBE}, run {run} of {date}: requests {} of its report",
+        numbers_text(&numbers)
+    );
+    if more > 0 {
+        let _ = write!(text, " and {more} more");
+    }
+    text
+}
+
+/// Whether `text` is `major.minor.patch`.
+fn is_version(text: &str) -> bool {
+    let parts: Vec<&str> = text.split('.').collect();
+    parts.len() == 3
+        && parts.iter().all(|part| {
+            !part.is_empty() && part.len() <= 9 && part.chars().all(|c| c.is_ascii_digit())
+        })
+}
+
+/// `text` on one line, without control characters.
+fn one_line(text: &str) -> String {
+    text.chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect::<String>()
+        .trim()
+        .to_string()
+}
+
+/// `text` as a double-quoted YAML scalar.
+fn quoted(text: &str) -> String {
+    let mut out = String::from("\"");
+    for c in one_line(text).chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// `text` for a folded block scalar: one line, nothing that ends it.
+fn prose(text: &str) -> String {
+    one_line(text)
+}
+
+/// `text` written in Markdown as text: nothing in it is markup, and it
+/// stays on one line, at most `max` characters.
+pub(crate) fn escape(text: &str, max: usize) -> String {
+    let mut out = String::new();
+    for (count, c) in text.chars().enumerate() {
+        if count == max {
+            out.push('…');
+            break;
+        }
+        match c {
+            c if c.is_control() => out.push(' '),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '&' => out.push_str("&amp;"),
+            '|' | '`' | '*' | '_' | '[' | ']' | '\\' | '#' | '~' => {
+                out.push('\\');
+                out.push(c);
+            }
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// What the report is made of.
+pub(crate) struct Run<'a> {
+    pub options: &'a Options,
+    pub run: &'a str,
+    pub date: &'a str,
+    pub exit: Exit,
+    pub problems: &'a [String],
+    pub identity: &'a Identity,
+    pub findings: &'a [Finding],
+    pub objects: &'a [Checked],
+    pub session: &'a Session,
+    pub state: &'a State,
+    pub profile: Option<&'a str>,
+}
+
+/// The report of a run.
+pub(crate) fn report(run: &Run<'_>) -> String {
+    let mut md = String::new();
+    let identity = run.identity;
+    let name = identity
+        .server_name
+        .clone()
+        .or_else(|| identity.product_name.clone())
+        .or_else(|| identity.vendor_identification.clone())
+        .unwrap_or_else(|| "a KMIP server".into());
+    let version = identity.server_version.clone().unwrap_or_default();
+    let _ = writeln!(
+        md,
+        "# What {} {} needs beyond KMIP\n",
+        escape(&name, 80),
+        escape(&version, 40)
+    );
+    let _ = writeln!(
+        md,
+        "Measured by {PROBE} on {}, run `{}`{}. Command: `{}`.\n",
+        run.date,
+        run.run,
+        if run.options.read_only {
+            ", read only (`--read-only`): nothing was created or changed"
+        } else {
+            ""
+        },
+        run.options.command.replace('`', "'")
+    );
+    let _ = writeln!(
+        md,
+        "The server says it is: Vendor Identification {}, Server Name {}, Product Name {}, Server Version {}.\n",
+        shown(identity.vendor_identification.as_deref()),
+        shown(identity.server_name.as_deref()),
+        shown(identity.product_name.as_deref()),
+        shown(identity.server_version.as_deref())
+    );
+
+    md.push_str("## Result\n\n");
+    let _ = writeln!(
+        md,
+        "Exit code {}: {}.\n",
+        run.exit.code(),
+        match run.exit {
+            Exit::Done =>
+                "every setting was decided, and nothing of the probe's own can still be used",
+            Exit::NeedsPerson => "something needs a person (below)",
+            Exit::Failed => "the run could not be done, or left something (below)",
+        }
+    );
+    for problem in run.problems {
+        let _ = writeln!(md, "- {}", escape(problem, 400));
+    }
+    if !run.problems.is_empty() {
+        md.push('\n');
+    }
+    match run.profile {
+        Some(_) => md.push_str(
+            "The profile is written beside this report; the library's reader checked it.\n\n",
+        ),
+        None => md.push_str("No profile was written.\n\n"),
+    }
+    compare(&mut md, run);
+
+    md.push_str("## The settings\n\n");
+    md.push_str("| Setting | Outcome | In the profile | Requests |\n|---|---|---|---|\n");
+    for finding in run.findings {
+        let value = match finding.outcome {
+            Outcome::Needs(value) => format!("`{value}`"),
+            _ => "—".into(),
+        };
+        let _ = writeln!(
+            md,
+            "| `{}` | {} | {} | {} |",
+            finding.setting,
+            escape(&finding.outcome.describe(), 300),
+            value,
+            short_numbers(&finding.evidence)
+        );
+    }
+    md.push('\n');
+    md.push_str(
+        "Standard works: the form of KMIP's own examples was read everywhere it was tried. \
+         Needs: the server needs the other value, which worked everywhere it was tried. \
+         No value works: a deviation no setting covers. Conflict: channels or versions need \
+         different values. Not observed: no answer needed anything but the standard (a setting \
+         of reading). Not probed: not measured, and why.\n\n",
+    );
+    for finding in run.findings {
+        if finding.details.is_empty() {
+            continue;
+        }
+        let _ = writeln!(md, "### `{}`\n", finding.setting);
+        for line in &finding.details {
+            let _ = writeln!(md, "- {}", escape(line, 600));
+        }
+        md.push('\n');
+    }
+    if let Some(cells) = (!run.state.cells.is_empty()).then_some(&run.state.cells) {
+        md.push_str("### How the settings of JSON and XML were found\n\n");
+        md.push_str(
+            "Each channel in JSON or XML, at each version, started from the standard values; \
+             each setting was tried with each value, the others as found so far, until a round \
+             changed nothing.\n\n",
+        );
+        for cell in cells {
+            let _ = writeln!(
+                md,
+                "- {} {}: {} round(s); what works there: {}{}",
+                cell.channel.label(),
+                cell.version,
+                cell.rounds,
+                escape(&cell.baseline.forms(cell.channel), 300),
+                if cell.pairs.is_empty() {
+                    String::new()
+                } else {
+                    format!("; pairs: {}", escape(&cell.pairs.join("; "), 300))
+                }
+            );
+        }
+        md.push('\n');
+    }
+    if let Some(control) = run.state.control {
+        let _ = writeln!(
+            md,
+            "Requests in JSON and XML were compared with the same requests over {}.\n",
+            control.label()
+        );
+    }
+
+    objects_section(
+        &mut md,
+        run.objects,
+        run.state.no_object.as_deref(),
+        run.options.read_only,
+    );
+
+    md.push_str("## Every request\n\n");
+    requests(&mut md, &run.session.log);
+    md
+}
+
+/// The comparison with the profile the library has for the server, if it
+/// has one.
+fn compare(md: &mut String, run: &Run<'_>) {
+    let Some(version) = run.identity.server_version.as_deref() else {
+        return;
+    };
+    let name = run.identity.server_name.as_deref().unwrap_or_default();
+    let Some(table) = profiles::tables()
+        .into_iter()
+        .find(|table| table.product.eq_ignore_ascii_case(name))
+    else {
+        return;
+    };
+    let Ok(profile) = table.at(version) else {
+        let _ = writeln!(
+            md,
+            "The library has a profile for {} at other versions; none for this one.\n",
+            table.product
+        );
+        return;
+    };
+    let theirs: Vec<(&str, &str)> = profile
+        .entries()
+        .map(|entry| (entry.setting.name(), entry.setting.value()))
+        .collect();
+    let ours = rows(run.findings);
+    let _ = writeln!(
+        md,
+        "The library has a profile for this server ({} {}{}). Compared with it:\n",
+        table.product,
+        version,
+        if table.built_in {
+            ", built in"
+        } else {
+            ", loaded"
+        }
+    );
+    let mut same = true;
+    for knob in Knob::ALL {
+        let theirs = theirs
+            .iter()
+            .find(|(name, _)| *name == knob.name())
+            .map(|(_, v)| *v);
+        let ours = ours
+            .iter()
+            .find(|(name, _)| *name == knob.name())
+            .map(|(_, v)| *v);
+        let finding = run.findings.iter().find(|f| f.setting == knob.name());
+        if theirs == ours {
+            continue;
+        }
+        same = false;
+        let _ = writeln!(
+            md,
+            "- `{}`: the library's profile says {}, the probe {}{}",
+            knob.name(),
+            theirs.map_or("nothing".to_string(), |v| format!("`{v}`")),
+            ours.map_or("nothing".to_string(), |v| format!("`{v}`")),
+            finding.map_or(String::new(), |f| format!(
+                " ({})",
+                escape(&f.outcome.describe(), 200)
+            ))
+        );
+    }
+    if same {
+        md.push_str("- the same settings.\n");
+    }
+    md.push('\n');
+}
+
+fn objects_section(md: &mut String, objects: &[Checked], no_object: Option<&str>, read_only: bool) {
+    md.push_str("## The probe's own objects, and what remains of them\n\n");
+    if objects.is_empty() {
+        let why = if read_only {
+            "With `--read-only` the probe sent no request that creates or changes anything."
+                .to_string()
+        } else {
+            match no_object {
+                Some(why) => format!("The probe made no object: {}.", escape(why, 300)),
+                None => "The probe made no object.".to_string(),
+            }
+        };
+        let _ = writeln!(md, "{why}\n");
+    } else {
+        md.push_str(
+            "Each was made only to measure a setting that needs one, named \
+             `kmipkit-probe-<run>-<n>`, and destroyed by the cleanup, newest first.\n\n",
+        );
+        md.push_str("| Object | Name | What | Destroy | What remains |\n|---|---|---|---|---|\n");
+        for checked in objects {
+            let remains = match &checked.remains {
+                Remains::Nothing => "nothing: the server knows nothing of it".to_string(),
+                Remains::DestroyedRecord(how) => format!("a record of the destroyed object: {how}"),
+                Remains::Unusable(how) => format!("nothing usable: {how}"),
+                Remains::Left(how) => format!("**still usable**: {how}"),
+            };
+            let _ = writeln!(
+                md,
+                "| {} | {} | {} | {} | {} |",
+                escape(&checked.made.id, 80),
+                escape(&checked.made.name, 80),
+                escape(&checked.made.what, 80),
+                escape(&checked.destroy, 300),
+                escape(&remains, 300).replace("\\*\\*", "**")
+            );
+        }
+        md.push('\n');
+    }
+    md.push_str(
+        "**What KMIP cannot erase.** *Destroy* is the strongest operation KMIP has: it \
+         destroys the object's key material, and KMIP allows a server to keep a record of the \
+         object afterwards, in the state *Destroyed*, with its attributes (its name, its \
+         dates); a server that does says so above. Every server may also keep its own logs of \
+         every request, which no KMIP operation reaches. The probe acts only on its own \
+         objects, so what may remain is a record of objects named `kmipkit-probe-<run>-<n>` \
+         that hold nothing usable, and the server's log of the requests below.\n\n",
+    );
+}
+
+fn requests(md: &mut String, log: &[Logged]) {
+    md.push_str(
+        "| # | Channel | KMIP | Request | Settings | Answer |\n|---|---|---|---|---|---|\n",
+    );
+    for logged in log {
+        let _ = writeln!(
+            md,
+            "| {} | {} | {} | {} | {} | {} |",
+            logged.number,
+            logged.channel.label(),
+            logged.version,
+            escape(&logged.what, 200),
+            escape(&logged.forms, 200),
+            escape(&logged.answer.describe(), 300)
+        );
+    }
+    md.push('\n');
+}
+
+fn shown(text: Option<&str>) -> String {
+    match text {
+        Some(text) => format!("“{}”", escape(text, 120)),
+        None => "(none)".into(),
+    }
+}
+
+fn short_numbers(numbers: &[usize]) -> String {
+    if numbers.is_empty() {
+        return "—".into();
+    }
+    let mut shown: Vec<usize> = numbers.to_vec();
+    shown.sort_unstable();
+    shown.dedup();
+    let more = shown.len().saturating_sub(MAX_NUMBERS);
+    shown.truncate(MAX_NUMBERS);
+    let mut text = numbers_text(&shown);
+    if more > 0 {
+        let _ = write!(text, " and {more} more");
+    }
+    text
+}
+
+/// The report of `--cleanup`.
+pub(crate) fn cleanup_report(
+    run: &str,
+    reached: bool,
+    tried: &[String],
+    objects: &[Checked],
+    session: &Session,
+) -> String {
+    let mut md = String::new();
+    let _ = writeln!(
+        md,
+        "# Cleanup of the run `{}` of kmipkit-probe\n",
+        escape(run, 40)
+    );
+    if !reached {
+        md.push_str("No channel answered, so nothing was destroyed:\n\n");
+        for line in tried {
+            let _ = writeln!(md, "- {}", escape(line, 300));
+        }
+        md.push('\n');
+    }
+    objects_section(
+        &mut md,
+        objects,
+        Some("nothing of the run was found"),
+        false,
+    );
+    md.push_str("## Every request\n\n");
+    requests(&mut md, &session.log);
+    md
+}

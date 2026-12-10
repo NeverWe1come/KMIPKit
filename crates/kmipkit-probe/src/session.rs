@@ -1,0 +1,295 @@
+//! The connections of a run, one per channel and KMIP version, and every
+//! request sent on them, numbered: the number is what a profile's note and
+//! the report give as the evidence of what was decided.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use kmipkit::client::{CallOptions, Settings};
+use kmipkit::protocol::credential::Credential;
+use kmipkit::protocol::operations::Operation;
+use kmipkit::spec::ResultReason;
+use kmipkit::transport;
+use kmipkit::vendors::Vendor;
+use kmipkit::{Client, Error, Version};
+
+use crate::wire::{Channel, Link};
+
+/// What the server made of one request, as far as the probe cares.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Answer {
+    /// Done: *Result Status* *Success*.
+    Done,
+    /// Refused or failed: *Operation Failed* and the rest, with the reason
+    /// by its name (`Item Not Found`), or `no reason`.
+    Refused { reason: String, message: String },
+    /// An answer arrived and is not KMIP as the client reads it.
+    Unreadable(String),
+    /// The HTTP request was refused (a status other than 200).
+    Http(String),
+    /// The connection failed or could not be opened.
+    Failed(String),
+    /// The library did not send the request (it cannot be written in this
+    /// version, the run was interrupted).
+    NotSent(String),
+}
+
+impl Answer {
+    /// What two answers are compared on: whether the server did it, and
+    /// if not, why.
+    pub fn signature(&self) -> String {
+        match self {
+            Answer::Done => "done".into(),
+            Answer::Refused { reason, .. } => format!("refused: {reason}"),
+            Answer::Unreadable(_) => "unreadable".into(),
+            Answer::Http(_) => "refused by HTTP".into(),
+            Answer::Failed(_) => "connection failed".into(),
+            Answer::NotSent(_) => "not sent".into(),
+        }
+    }
+
+    /// The answer as the report says it, with what the server or the
+    /// library said (escaped by the report).
+    pub fn describe(&self) -> String {
+        match self {
+            Answer::Done => "done".into(),
+            Answer::Refused { reason, message } if message.is_empty() => {
+                format!("refused: {reason}")
+            }
+            Answer::Refused { reason, message } => format!("refused: {reason} ({message})"),
+            Answer::Unreadable(what) => format!("unreadable: {what}"),
+            Answer::Http(what) => format!("refused by HTTP: {what}"),
+            Answer::Failed(what) => format!("connection failed: {what}"),
+            Answer::NotSent(what) => format!("not sent: {what}"),
+        }
+    }
+
+    /// Whether the answer says what the server made of the request: done,
+    /// or refused for a reason other than the form of the message. Only
+    /// such an answer, in TTLV, is something a form in JSON or XML can be
+    /// compared with.
+    pub fn is_informative(&self) -> bool {
+        match self {
+            Answer::Done => true,
+            Answer::Refused { reason, .. } => reason != &reason_name(ResultReason::InvalidMessage),
+            _ => false,
+        }
+    }
+
+    pub fn reason_is(&self, wanted: ResultReason) -> bool {
+        matches!(self, Answer::Refused { reason, .. } if *reason == reason_name(wanted))
+    }
+}
+
+/// The name of a reason, as [`Answer::Refused`] holds it.
+pub(crate) fn reason_name(reason: ResultReason) -> String {
+    kmipkit::protocol::Enumerated::Known(reason).to_string()
+}
+
+/// What the client's error says of the answer.
+pub(crate) fn answer_of(error: &Error) -> Answer {
+    match error {
+        Error::Server {
+            reason, message, ..
+        } => Answer::Refused {
+            reason: reason.map_or_else(|| "no reason".to_string(), |reason| reason.to_string()),
+            message: message.clone().unwrap_or_default(),
+        },
+        Error::Transport(transport::Error::Http(what)) => Answer::Http(what.clone()),
+        Error::Transport(
+            transport::Error::Configuration(what) | transport::Error::Encoding(what),
+        ) => Answer::NotSent(what.clone()),
+        Error::Transport(other) => Answer::Failed(other.to_string()),
+        Error::InvalidRequest(_) | Error::Encode(_) | Error::NotInProduct { .. } => {
+            Answer::NotSent(error.to_string())
+        }
+        other => Answer::Unreadable(other.to_string()),
+    }
+}
+
+/// One request the probe sent, for the report.
+#[derive(Debug, Clone)]
+pub(crate) struct Logged {
+    pub number: usize,
+    pub channel: Channel,
+    pub version: Version,
+    /// What was asked, in a few words (`Locate, a mask of one bit`).
+    pub what: String,
+    /// The settings of the request that are not the standard's.
+    pub forms: String,
+    pub answer: Answer,
+}
+
+/// The connections of a run, and the requests sent.
+pub(crate) struct Session {
+    link: Link,
+    credential: Option<Credential>,
+    vendor: Option<&'static Vendor>,
+    clients: BTreeMap<(Channel, Version), Client>,
+    pub log: Vec<Logged>,
+    stop: Option<Arc<AtomicBool>>,
+    interrupted: bool,
+}
+
+impl Session {
+    pub fn new(
+        link: Link,
+        credential: Option<Credential>,
+        vendor: Option<&'static Vendor>,
+        stop: Option<Arc<AtomicBool>>,
+    ) -> Session {
+        Session {
+            link,
+            credential,
+            vendor,
+            clients: BTreeMap::new(),
+            log: Vec::new(),
+            stop,
+            interrupted: false,
+        }
+    }
+
+    /// Whether the run was told to stop (Ctrl-C, SIGTERM): no request is
+    /// sent from then on but those of the cleanup.
+    pub fn interrupted(&mut self) -> bool {
+        if !self.interrupted
+            && let Some(stop) = &self.stop
+        {
+            self.interrupted = stop.load(Ordering::SeqCst);
+        }
+        self.interrupted
+    }
+
+    /// Whether the connection over `channel` opens; the error if not.
+    pub fn opens(&self, channel: Channel) -> Result<(), String> {
+        self.link
+            .open(channel)
+            .map(drop)
+            .map_err(|error| error.to_string())
+    }
+
+    /// Sends `request` over `channel` in `version` with `settings`, as
+    /// request number [`Logged::number`]: the response, or the client's
+    /// error. `what` and `forms` are for the report. Unless `cleanup`, no
+    /// request leaves once the run was told to stop.
+    #[allow(clippy::too_many_arguments)]
+    pub fn send<O: Operation>(
+        &mut self,
+        channel: Channel,
+        version: Version,
+        what: &str,
+        forms: &str,
+        request: &O,
+        settings: Settings,
+        cleanup: bool,
+    ) -> (usize, Result<O::Response, Error>) {
+        let number = self.log.len() + 1;
+        let result = if !cleanup && self.interrupted() {
+            Err(Error::Transport(transport::Error::Configuration(
+                "the run was interrupted".into(),
+            )))
+        } else {
+            self.exchange(channel, version, request, settings)
+        };
+        let answer = match &result {
+            Ok(_) => Answer::Done,
+            Err(error) => answer_of(error),
+        };
+        self.log.push(Logged {
+            number,
+            channel,
+            version,
+            what: what.to_string(),
+            forms: forms.to_string(),
+            answer,
+        });
+        (number, result)
+    }
+
+    /// Sends `first` and `second` in one message, as [`send`](Session::send)
+    /// sends one request: the answer to the second.
+    #[allow(clippy::too_many_arguments)]
+    pub fn send_pair<A: Operation, B: Operation>(
+        &mut self,
+        channel: Channel,
+        version: Version,
+        what: &str,
+        forms: &str,
+        first: &A,
+        second: &B,
+        settings: Settings,
+    ) -> (usize, Result<B::Response, Error>) {
+        let number = self.log.len() + 1;
+        let result = if self.interrupted() {
+            Err(Error::Transport(transport::Error::Configuration(
+                "the run was interrupted".into(),
+            )))
+        } else {
+            self.client(channel, version).and_then(|client| {
+                let mut batch = client.batch().settings(settings);
+                batch.add(first)?;
+                let receipt = batch.add(second)?;
+                let results = batch.send()?;
+                results.get(&receipt)
+            })
+        };
+        if let Err(error) = &result
+            && !matches!(error, Error::Server { .. } | Error::NotPerformed)
+        {
+            self.clients.remove(&(channel, version));
+        }
+        let answer = match &result {
+            Ok(_) => Answer::Done,
+            Err(error) => answer_of(error),
+        };
+        self.log.push(Logged {
+            number,
+            channel,
+            version,
+            what: what.to_string(),
+            forms: forms.to_string(),
+            answer,
+        });
+        (number, result)
+    }
+
+    /// The client of `channel` at `version`, opened if it is not.
+    fn client(&mut self, channel: Channel, version: Version) -> Result<&mut Client, Error> {
+        let key = (channel, version);
+        if !self.clients.contains_key(&key) {
+            let transport = self.link.open(channel).map_err(Error::Transport)?;
+            let mut client = Client::over(transport, version);
+            if let Some(vendor) = self.vendor {
+                client.add_vendor(vendor);
+            }
+            if let Some(credential) = &self.credential {
+                client.add_credential(credential.clone());
+            }
+            self.clients.insert(key, client);
+        }
+        Ok(self.clients.get_mut(&key).expect("opened above"))
+    }
+
+    fn exchange<O: Operation>(
+        &mut self,
+        channel: Channel,
+        version: Version,
+        request: &O,
+        settings: Settings,
+    ) -> Result<O::Response, Error> {
+        let key = (channel, version);
+        let client = self.client(channel, version)?;
+        let mut options = CallOptions::new();
+        options.settings = settings;
+        let result = client.send_with(request, &options);
+        // After anything but a refusal of the server the connection may be
+        // in a state of its own: the next request opens another.
+        if let Err(error) = &result
+            && !matches!(error, Error::Server { .. })
+        {
+            self.clients.remove(&key);
+        }
+        result
+    }
+}
