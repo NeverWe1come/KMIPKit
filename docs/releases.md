@@ -135,9 +135,9 @@ alone reaches their users through the C release.
 Every release has notes, `SHA256SUMS` over its files, and a [build provenance
 attestation](#checking-a-download) of each file. The notes start with
 how to install that release (the registry's command, and for Java and Go
-a link to each archive of the C library they load) and a table of the
-other languages' releases, the ones made with it or else the last of
-each (`cargo xtask release head`); then comes the section of its
+a link to each archive of the C library they load, of the release the
+table names) and a table of the other languages' releases, the ones made
+with it or else the last of each (`cargo xtask release head`); then comes the section of its
 changelog. Built by the release
 workflow from the tagged commit, after the tests of that commit passed,
 with build tools of fixed versions, not the newest of the day: the Rust

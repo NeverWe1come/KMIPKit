@@ -338,6 +338,36 @@ fn install(package: &str, version: &str, repo: &str) -> Install {
     }
 }
 
+/// The release of each package to link from the notes of `package`'s:
+/// the one made with it (named in `releasing`, or its version already
+/// tagged), else the last one tagged, or none. `known` has each package
+/// with its version and its tags, oldest first. Gives the other packages,
+/// and the C library's release that Java and Go load, linked alike: the
+/// table of the other languages and the download links never disagree.
+fn linked_releases(
+    package: &str,
+    known: &[(&'static str, String, Vec<String>)],
+    releasing: &[String],
+) -> (Vec<(&'static str, Option<String>)>, Option<String>) {
+    let mut others = Vec::new();
+    let mut c = None;
+    for (name, current, tags) in known {
+        let made = releasing.iter().any(|r| r == name) || tags.contains(current);
+        let linked = if made {
+            Some(current.clone())
+        } else {
+            tags.last().cloned()
+        };
+        if *name == "c" {
+            c.clone_from(&linked);
+        }
+        if *name != package {
+            others.push((*name, linked));
+        }
+    }
+    (others, c)
+}
+
 /// The head of the notes of the release of `package` at `version`: how to
 /// install it, and where the other languages' releases are. `others` has
 /// each other package with the version of its release to link (the one
@@ -574,26 +604,11 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), String> {
                 .lines()
                 .find_map(|line| line.strip_prefix("abi ").map(|n| n.trim().to_string()))
                 .ok_or("crates/kmipkit-ffi/abi.txt: no line `abi N`")?;
-            // The release of each package to link: the one made with this
-            // one, or the last one tagged.
-            let mut others = Vec::new();
-            let mut c = None;
+            let mut known = Vec::new();
             for other in &PACKAGES {
-                let current = other.version(root)?;
-                let tags = tagged(root, other)?;
-                let made = releasing.iter().any(|r| r == other.name) || tags.contains(&current);
-                if other.name == "c" && made {
-                    c = Some(current.clone());
-                }
-                if other.name != package.name {
-                    let linked = if made {
-                        Some(current)
-                    } else {
-                        tags.last().cloned()
-                    };
-                    others.push((other.name, linked));
-                }
+                known.push((other.name, other.version(root)?, tagged(root, other)?));
             }
+            let (others, c) = linked_releases(package.name, &known, &releasing);
             let version = package.version(root)?;
             print!(
                 "{}",
@@ -686,6 +701,49 @@ mod tests {
         assert!(c.contains("ABI 1"));
         let rust = head("rust", "0.2.0", &others, None, "1", "o/r");
         assert!(rust.contains("cargo add kmipkit@0.2.0"));
+    }
+
+    /// The C library linked from a release of Java or Go alone is its last
+    /// release when its version is bumped but not released yet: the same as
+    /// the table of the other languages says.
+    #[test]
+    fn a_release_alone_links_the_last_release_of_the_c_library() {
+        let known = |c: &str| {
+            vec![
+                (
+                    "rust",
+                    "0.2.0".to_string(),
+                    vec!["0.1.0".into(), "0.2.0".into()],
+                ),
+                ("c", c.to_string(), vec!["0.1.0".into(), "0.2.0".into()]),
+                (
+                    "java",
+                    "0.2.1".to_string(),
+                    vec!["0.1.0".into(), "0.2.0".into()],
+                ),
+                ("python", "0.1.0".to_string(), vec![]),
+            ]
+        };
+        let java = vec!["java".to_string()];
+        let (others, c) = linked_releases("java", &known("0.2.1"), &java);
+        assert_eq!(c.as_deref(), Some("0.2.0"));
+        assert!(others.contains(&("c", Some("0.2.0".into()))));
+        assert!(others.contains(&("python", None)));
+        assert!(!others.iter().any(|(name, _)| *name == "java"));
+        // Released together, or already released: that version.
+        let both = vec!["java".to_string(), "c".to_string()];
+        assert_eq!(
+            linked_releases("java", &known("0.2.1"), &both).1.as_deref(),
+            Some("0.2.1")
+        );
+        assert_eq!(
+            linked_releases("java", &known("0.2.0"), &java).1.as_deref(),
+            Some("0.2.0")
+        );
+        // Never released: none.
+        let mut none = known("0.1.0");
+        none[1].2.clear();
+        assert_eq!(linked_releases("java", &none, &java).1, None);
     }
 
     /// A tree with the crate's manifest and changelog, as `check_branch`
