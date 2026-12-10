@@ -87,6 +87,10 @@ be accepted.
 - **No `unsafe`** in the library (`unsafe_code` is forbidden). The C ABI,
   `crates/kmipkit-ffi`, is the only crate that allows it.
 - **Every public item is documented.**
+- **The library's own words are ASCII.** Messages, hints, details and log
+  lines, in Rust and in every binding, are printed on consoles of every
+  kind (`cargo xtask check`;
+  [decision 0032](docs/decisions/0032-where-an-error-comes-from-and-the-librarys-logs.md)).
 - **Code written for one server says so.** Anything done only because a
   particular server or device departs from the specification carries an
   `INTEROP` note where it is done: date, server and version, change,

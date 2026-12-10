@@ -26,3 +26,6 @@ A change to the crate adds a line under **Unreleased** in the same commit.
   material, and played back without the server.
 - The library: `run`, `cleanup`, `Options`, `Probe`, `Cleanup`, `Finding`,
   `Outcome`, `LedgerFile`.
+- `KMIPKIT_LOG` and `KMIPKIT_LOG_FILE` turn the library's logs on, as in a
+  program over the C library: off by default, to the standard error or to a
+  file ([guide](../../docs/probe.md#running-it)).

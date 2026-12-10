@@ -32,6 +32,16 @@ cargo run -p kmipkit-verify -- --host 127.0.0.1 --tls-port 1
 kmipkit-verify: cannot connect over TTLV/TLS: KMIPKit: could not connect to 127.0.0.1:1 (connection refused). nothing listens there: check the host and the port (5696 is KMIP over TLS; HTTPS usually has another).
 ```
 
+To see what the library does while it runs, turn on
+[its logs](../../docs/diagnostics.md#the-librarys-logs), as in any program
+over the C library: off by default, to the standard error, or appended to
+the file `KMIPKIT_LOG_FILE` names.
+
+```bash
+KMIPKIT_LOG=debug KMIPKIT_LOG_FILE=verify.log \
+    cargo run -p kmipkit-verify -- --host kms.example.com ...
+```
+
 **Run it against a test server**: it creates, revokes and destroys
 objects.
 

@@ -78,6 +78,16 @@ but two settings are measured the same.
 | 2 | The measure is done and [something needs a person](#when-something-needs-a-person). |
 | 1 | The run could not be done or was interrupted, or an object of its own may still be usable: the report says which. |
 
+To see what the library does under a run (each connection, request and
+refusal), turn on [its logs](diagnostics.md#the-librarys-logs), which carry
+no key and no password. They are off by default, and go to the standard
+error, among the progress, or to the end of the file `KMIPKIT_LOG_FILE`
+names:
+
+```bash
+KMIPKIT_LOG=debug KMIPKIT_LOG_FILE=probe.log kmipkit-probe --host kms.example.com ...
+```
+
 ## What it leaves on the server
 
 **It creates as little as it can.** Nine of the eleven settings are

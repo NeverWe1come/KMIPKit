@@ -39,6 +39,9 @@ mod claims;
 mod harness;
 mod kit;
 mod local;
+// The same as the probe's: what KMIPKIT_LOG means is written once.
+#[path = "../../../crates/kmipkit-probe/src/logs/mod.rs"]
+mod logs;
 mod options;
 mod report;
 
@@ -264,6 +267,7 @@ fn run() -> Result<bool, String> {
 }
 
 fn main() -> ExitCode {
+    logs::from_environment("kmipkit-verify");
     match run() {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,

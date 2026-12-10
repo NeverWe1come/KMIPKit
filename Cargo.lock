@@ -240,6 +240,7 @@ name = "kmipkit-probe"
 version = "0.1.0"
 dependencies = [
  "kmipkit",
+ "log",
  "openssl",
  "serde_json",
  "signal-hook",
@@ -259,6 +260,7 @@ name = "kmipkit-verify"
 version = "0.1.0"
 dependencies = [
  "kmipkit",
+ "log",
  "openssl",
 ]
 

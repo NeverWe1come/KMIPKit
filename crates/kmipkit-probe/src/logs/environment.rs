@@ -1,0 +1,157 @@
+//! What `KMIPKIT_LOG` and `KMIPKIT_LOG_FILE` say, and how a line of the
+//! library's logs is written to the standard error or to that file.
+//!
+//! One source for the programs of the repository and the C library, so that
+//! the variables and the lines are the same in all of them: `kmipkit-probe`
+//! (`mod.rs`, beside this file), `kmipkit-verify` (by `#[path]`, through
+//! `mod.rs`) and `kmipkit-ffi` (this file alone, by `#[path]`, since its own
+//! logger can also give the lines to a C function). It is not in `kmipkit`,
+//! which installs no logger and has none to offer (decision 0032), and it is
+//! in the probe because a published crate can only have files of its own.
+
+use std::ffi::OsStr;
+use std::fs::{File, OpenOptions};
+use std::io::Write;
+use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use kmipkit::logging::{self, LevelFilter};
+use log::Record;
+
+/// Where the lines are written.
+#[derive(Clone)]
+pub(crate) enum Output {
+    /// The standard error.
+    Stderr,
+    /// The file `KMIPKIT_LOG_FILE` names.
+    File(Arc<Mutex<File>>),
+}
+
+impl Output {
+    /// Where the lines go, for the line that says so.
+    pub(crate) fn describe(&self) -> &'static str {
+        match self {
+            Output::Stderr => "the standard error",
+            Output::File(_) => "the file KMIPKIT_LOG_FILE names",
+        }
+    }
+
+    /// Writes a line: the time in UTC, the level, the target and `text`. A
+    /// line that cannot be written is lost: there is nowhere to say it.
+    pub(crate) fn write(&self, record: &Record<'_>, text: &str) {
+        let line = format!(
+            "{} {:<5} {}: {text}\n",
+            utc_now(),
+            record.level(),
+            record.target()
+        );
+        let _ = match self {
+            Output::Stderr => std::io::stderr().lock().write_all(line.as_bytes()),
+            Output::File(file) => file
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .write_all(line.as_bytes()),
+        };
+    }
+}
+
+/// The level and the place the environment asks for; `None` if it asks for
+/// nothing. A value that is not a level, or a file that cannot be opened, is
+/// said in one line on the standard error and otherwise ignored.
+pub(crate) fn read() -> Option<(LevelFilter, Output)> {
+    let value = std::env::var_os(logging::ENV)?;
+    let Some(level) = value.to_str().and_then(logging::parse_level) else {
+        complain(format_args!(
+            "KMIPKit: {}={value:?} is not a level (off, error, warn, info, debug, trace): the \
+             library's logs stay off",
+            logging::ENV
+        ));
+        return None;
+    };
+    let output = match std::env::var_os(logging::ENV_FILE) {
+        Some(path) if !path.is_empty() => match open(&path) {
+            Ok(file) => Output::File(Arc::new(Mutex::new(file))),
+            Err(error) => {
+                complain(format_args!(
+                    "KMIPKit: cannot open {}={path:?} ({error}): the library's logs go to the \
+                     standard error",
+                    logging::ENV_FILE
+                ));
+                Output::Stderr
+            }
+        },
+        _ => Output::Stderr,
+    };
+    Some((level, output))
+}
+
+/// The first line of logs the environment turned on.
+pub(crate) fn turned_on(level: LevelFilter, output: &Output) -> String {
+    format!(
+        "conn=- call=- logs at {}, from {}, to {}",
+        level.as_str().to_lowercase(),
+        logging::ENV,
+        output.describe()
+    )
+}
+
+/// One line on the standard error, which may be closed: nothing then.
+fn complain(text: std::fmt::Arguments<'_>) {
+    let _ = writeln!(std::io::stderr(), "{text}");
+}
+
+/// The file of the logs, appended to, and made readable and writable by
+/// its owner alone if it is new.
+fn open(path: &OsStr) -> std::io::Result<File> {
+    let mut options = OpenOptions::new();
+    options.append(true).create(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(path)
+}
+
+/// The time now in UTC, to the millisecond: `2026-12-10T09:30:00.123Z`.
+fn utc_now() -> String {
+    let since = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
+    let seconds = since.as_secs() as i64;
+    let (days, rest) = (seconds.div_euclid(86_400), seconds.rem_euclid(86_400));
+    // Howard Hinnant's days_from_civil, backwards.
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let day_of_era = z - era * 146_097;
+    let year_of_era =
+        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_index = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month_index + 2) / 5 + 1;
+    let month = if month_index < 10 {
+        month_index + 3
+    } else {
+        month_index - 9
+    };
+    let year = year_of_era + era * 400 + i64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{:03}Z",
+        rest / 3600,
+        rest % 3600 / 60,
+        rest % 60,
+        since.subsec_millis()
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_time_is_written_in_utc() {
+        let now = utc_now();
+        assert_eq!(now.len(), "2026-12-10T09:30:00.123Z".len(), "{now}");
+        assert!(now.starts_with("20") && now.ends_with('Z'), "{now}");
+    }
+}

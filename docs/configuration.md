@@ -163,7 +163,7 @@ listener writes to the same place
 | Setting | Default | What it decides |
 |---|---|---|
 | C `kmip_log_set`, Python `enable_logging`, Go `EnableLogging`, Java `Kmip.enableLogging`; in Rust, the logger the program installs for the `log` facade | off | The level of the lines (`error`, `warn`, `info`, `debug`, `trace`) and where they go: a function of the program, or its language's own logging. |
-| `KMIPKIT_LOG`, in the environment | off | The same level, for a program in any language but Rust that says nothing of it: the lines go to the standard error. Read once, when the C library is first used. A value that is not a level leaves the logs off and says so on the standard error. |
+| `KMIPKIT_LOG`, in the environment | off | The same level, for a program in any language but Rust that says nothing of it, and for `kmipkit-probe` and `kmipkit-verify`: the lines go to the standard error. Read once, when the C library is first used. A value that is not a level leaves the logs off and says so on the standard error. |
 | `KMIPKIT_LOG_FILE`, in the environment | the standard error | The file the lines of `KMIPKIT_LOG` are appended to; it is created readable by its owner only. |
 | `-Dkmipkit.log`, in Java | off | As `KMIPKIT_LOG`, for one JVM, to the standard error; it wins over the variable. |
 

@@ -10,16 +10,22 @@
 
 use std::cell::Cell;
 use std::ffi::{CString, c_char, c_void};
-use std::fs::{File, OpenOptions};
-use std::io::Write;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, Once};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::{Condvar, Mutex, MutexGuard, Once};
 
 use kmipkit::logging::{self, LevelFilter};
 use log::{Level, Log, Metadata, Record};
 
 use crate::status::{Failure, guard, guard_value, kmip_status};
+
+/// What the environment says of the logs and how a line is written: the
+/// same code as that of the programs `kmipkit-probe` and `kmipkit-verify`.
+/// It lives in the probe because a crate that is published can only have
+/// files of its own.
+#[path = "../../kmipkit-probe/src/logs/environment.rs"]
+mod environment;
+
+use environment::Output;
 
 /// No logs: the default.
 pub const KMIP_LOG_OFF: u32 = 0;
@@ -53,8 +59,8 @@ enum Sink {
         /// The caller's pointer, as a number: it is only given back.
         context: usize,
     },
-    Stderr,
-    File(Arc<Mutex<File>>),
+    /// The standard error, or the file `KMIPKIT_LOG_FILE` names.
+    Output(Output),
 }
 
 /// What comes before the hint in the line of a failure (`Hint` of
@@ -66,8 +72,7 @@ impl Sink {
     fn describe(&self) -> &'static str {
         match self {
             Sink::Function { .. } => "the program's function",
-            Sink::Stderr => "the standard error",
-            Sink::File(_) => "the file KMIPKIT_LOG_FILE names",
+            Sink::Output(output) => output.describe(),
         }
     }
 }
@@ -81,7 +86,7 @@ struct State {
 
 static STATE: Mutex<State> = Mutex::new(State {
     level: LevelFilter::Off,
-    sink: Sink::Stderr,
+    sink: Sink::Output(Output::Stderr),
     in_flight: 0,
 });
 
@@ -156,30 +161,11 @@ impl Log for Logger {
                 state().in_flight -= 1;
                 RETURNED.notify_all();
             }
-            Sink::Stderr => {
-                let line = line(record, &text);
-                let _ = std::io::stderr().lock().write_all(line.as_bytes());
-            }
-            Sink::File(file) => {
-                let line = line(record, &text);
-                let mut file = file.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-                let _ = file.write_all(line.as_bytes());
-            }
+            Sink::Output(output) => output.write(record, &text),
         }
     }
 
     fn flush(&self) {}
-}
-
-/// A line as the standard error and a file get it: the time in UTC, the
-/// level, the target and the text.
-fn line(record: &Record<'_>, text: &str) -> String {
-    format!(
-        "{} {:<5} {}: {text}\n",
-        utc_now(),
-        record.level(),
-        record.target()
-    )
 }
 
 /// Text as C reads it: a zero byte, which would end it early, written `\0`.
@@ -207,37 +193,6 @@ fn level_filter(level: u32) -> Option<LevelFilter> {
         KMIP_LOG_TRACE => LevelFilter::Trace,
         _ => return None,
     })
-}
-
-/// The time now in UTC, to the millisecond: `2026-12-10T09:30:00.123Z`.
-fn utc_now() -> String {
-    let since = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default();
-    let seconds = since.as_secs() as i64;
-    let (days, rest) = (seconds.div_euclid(86_400), seconds.rem_euclid(86_400));
-    // Howard Hinnant's days_from_civil, backwards.
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let day_of_era = z - era * 146_097;
-    let year_of_era =
-        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
-    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-    let month_index = (5 * day_of_year + 2) / 153;
-    let day = day_of_year - (153 * month_index + 2) / 5 + 1;
-    let month = if month_index < 10 {
-        month_index + 3
-    } else {
-        month_index - 9
-    };
-    let year = year_of_era + era * 400 + i64::from(month <= 2);
-    format!(
-        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{:03}Z",
-        rest / 3600,
-        rest % 3600 / 60,
-        rest % 60,
-        since.subsec_millis()
-    )
 }
 
 /// Whether this crate's logger is the one of the process.
@@ -282,61 +237,14 @@ fn install() {
     }
 }
 
-/// What `KMIPKIT_LOG` and `KMIPKIT_LOG_FILE` say. A value that is not a
-/// level, or a file that cannot be opened, is said in one line on the
-/// standard error and otherwise ignored.
+/// What `KMIPKIT_LOG` and `KMIPKIT_LOG_FILE` say ([`environment::read`]).
 fn from_environment() {
-    let Some(value) = std::env::var_os(logging::ENV) else {
+    let Some((level, output)) = environment::read() else {
         return;
     };
-    let Some(level) = value.to_str().and_then(logging::parse_level) else {
-        warn(format_args!(
-            "KMIPKit: {}={value:?} is not a level (off, error, warn, info, debug, trace): the \
-             library's logs stay off",
-            logging::ENV
-        ));
-        return;
-    };
-    let sink = match std::env::var_os(logging::ENV_FILE) {
-        Some(path) if !path.is_empty() => match open_log_file(&path) {
-            Ok(file) => Sink::File(Arc::new(Mutex::new(file))),
-            Err(error) => {
-                warn(format_args!(
-                    "KMIPKit: cannot open {}={path:?} ({error}): the library's logs go to the \
-                     standard error",
-                    logging::ENV_FILE
-                ));
-                Sink::Stderr
-            }
-        },
-        _ => Sink::Stderr,
-    };
-    let to = sink.describe();
-    configure(level, sink);
-    log::info!(
-        target: logging::FFI,
-        "conn=- call=- logs at {}, from {}, to {to}",
-        level.as_str().to_lowercase(),
-        logging::ENV
-    );
-}
-
-/// One line on the standard error, which may be closed: nothing then.
-fn warn(text: std::fmt::Arguments<'_>) {
-    let _ = writeln!(std::io::stderr(), "{text}");
-}
-
-/// The file of the logs, appended to, and made readable and writable by
-/// its owner alone if it is new.
-fn open_log_file(path: &std::ffi::OsStr) -> std::io::Result<File> {
-    let mut options = OpenOptions::new();
-    options.append(true).create(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    options.open(path)
+    let turned_on = environment::turned_on(level, &output);
+    configure(level, Sink::Output(output));
+    log::info!(target: logging::FFI, "{turned_on}");
 }
 
 /// Turns the library's logs on or off, and says where they go: from the
@@ -375,7 +283,7 @@ pub unsafe extern "C" fn kmip_log_set(
                 function,
                 context: context as usize,
             },
-            None => Sink::Stderr,
+            None => Sink::Output(Output::Stderr),
         };
         let to = sink.describe();
         configure(level, sink);
@@ -405,13 +313,6 @@ pub unsafe extern "C" fn kmip_log_level() -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_time_is_written_in_utc() {
-        let now = utc_now();
-        assert_eq!(now.len(), "2026-12-10T09:30:00.123Z".len(), "{now}");
-        assert!(now.starts_with("20") && now.ends_with('Z'), "{now}");
-    }
 
     #[test]
     fn the_levels_have_the_numbers_of_the_header() {

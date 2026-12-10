@@ -11,7 +11,8 @@
 //!   - the catalogues of the verification battery, one per language under
 //!     `verifications/`, hold the same tables and rows (`verifications.rs`);
 //!   - `docs/evaluating/supply-chain.md` states the trees, versions and
-//!     package count of `Cargo.lock` (`supply_chain.rs`).
+//!     package count of `Cargo.lock` (`supply_chain.rs`);
+//!   - the texts of the library and of the bindings are ASCII (`ascii.rs`).
 //! - `extract-spec <docs-dir>`: copies the specification tables into `spec/`.
 //! - `doc-examples [--check]`: copies the Rust examples of the documentation
 //!   into a test file, so that they compile (see `docs/testing.md`).
@@ -45,6 +46,7 @@ use std::process::ExitCode;
 use std::{env, fs};
 
 mod abi;
+mod ascii;
 mod branches;
 mod codegen;
 mod csv;
@@ -130,7 +132,7 @@ fn print_help() {
         "usage: cargo xtask <command>\n\n\
          commands:\n  \
          check                    run repository rules (no hand-written KMIP tags, every payload fuzzed, versions and changelogs,\n                           \
-         the same catalogue in every verification battery, the supply chain page against Cargo.lock)\n  \
+         the same catalogue in every verification battery, the supply chain page against Cargo.lock, texts in ASCII)\n  \
          extract-spec <docs-dir>  copy the spec tables from the OASIS .docx files into spec/\n  \
          codegen [--check]        generate Rust from spec/, vendors/ and profiles/, and the schema of profile files (--check: fail if out of date)\n  \
          ffi [--check]            generate the C ABI of the operations and the C constants (--check: fail if out of date)\n  \
@@ -245,11 +247,12 @@ fn check() -> ExitCode {
         verifications::problems(&root),
     );
     rule("the supply chain page", supply_chain::problems(&root));
+    rule("texts that are not ASCII", ascii::problems(&root));
     if failed.is_empty() {
         println!(
             "check: ok (no hand-written KMIP tags outside generated code; every payload is fuzzed; \
              versions and changelogs agree; the catalogues of the verifications agree; \
-             the supply chain page agrees with Cargo.lock)"
+             the supply chain page agrees with Cargo.lock; the texts of the library are ASCII)"
         );
         ExitCode::SUCCESS
     } else {

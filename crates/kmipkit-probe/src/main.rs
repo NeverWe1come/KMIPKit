@@ -6,6 +6,8 @@
 //! Ctrl-C or SIGTERM stops the measuring and runs the cleanup; a second one
 //! ends the process at once (the ledger then lets `--cleanup` finish).
 
+mod logs;
+
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -17,6 +19,7 @@ use kmipkit_probe::options::{self, Cli, Command};
 use kmipkit_probe::{Exit, LedgerFile, Progress, Transcript};
 
 fn main() -> ExitCode {
+    logs::from_environment("kmipkit-probe");
     let command = match options::parse(env::args().skip(1), |name| env::var(name).ok()) {
         Ok(command) => command,
         Err(error) => {
