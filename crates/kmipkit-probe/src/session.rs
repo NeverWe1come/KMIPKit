@@ -109,13 +109,22 @@ pub(crate) fn answer_of(error: &Error) -> Answer {
         },
         Error::Transport(transport::Error::Http(what)) => Answer::Http(what.clone()),
         Error::Transport(
-            transport::Error::Configuration(what) | transport::Error::Encoding(what),
-        ) => Answer::NotSent(what.clone()),
+            other @ (transport::Error::Configuration(_) | transport::Error::Encoding(_)),
+        ) => Answer::NotSent(other.to_string()),
         Error::Transport(other) => Answer::Failed(other.to_string()),
         Error::InvalidRequest(_) | Error::Encode(_) | Error::NotInProduct { .. } => {
             Answer::NotSent(error.to_string())
         }
-        other => Answer::Unreadable(other.to_string()),
+        other => Answer::Unreadable(with_detail(other)),
+    }
+}
+
+/// What the client's error says, and its technical detail: a report says
+/// where in the answer the problem is.
+fn with_detail(error: &Error) -> String {
+    match error.detail() {
+        Some(detail) => format!("{error} ({detail})"),
+        None => error.to_string(),
     }
 }
 
