@@ -165,7 +165,7 @@ is not to take it out: [use the key on the server](cryptography.md).
 | Printing | Shows |
 |---|---|
 | `fmt` of a request or a response (`%v`, `%+v`) | Every `Secret` field as `<redacted>`, every `*Item` as its description, the attributes as theirs. Plain `[]byte` fields, which KMIP does not count as secret (an IV, a signature, additional authenticated data), print as numbers: `IVCounterNonce:[1 2]`. |
-| `fmt` and `json.Marshal` of an `*Item` | Its description (`Item.String`, `GoString`, `Format`, `MarshalJSON`), for every verb: every Byte String and Big Integer as its size, `KeyMaterial: (32 bytes, hidden)`; a *Password* as `Password: (hidden)`. |
+| `fmt` and `json.Marshal` of an `*Item` | Its description (`Item.String`, `GoString`, `Format`, `MarshalJSON`), for every verb: every Byte String and Big Integer as its size, `KeyMaterial: (32 bytes, hidden)`; a *Password* as `Password: (hidden)`. A text stays on its line: a line break or another control character is written escaped (`\n`). |
 | `fmt` of `Options`, `ListenerOptions` | `KeyPEM`, `PKCS12`, `PKCS12Password`, `KeyPassphrase`, `Password` as `<redacted>`. The user name, the host and the paths of files are shown. `json.Marshal` of an `Options` fails (its `Trace` is a function). |
 | `fmt` of a `Batch`, `BatchResults`, `Pending` | The operations and how many failed; nothing they hold. Each has `String`, `GoString` and `Format` for every verb, and `BatchResults` a `MarshalJSON` that writes the same. |
 | A trace `Event`, `client.PreviewRequest(...)` | Every byte string and big integer as its size, passwords hidden. Names and identifiers are shown. |

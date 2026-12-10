@@ -131,7 +131,7 @@ reading; nothing is a plan.
   tag, built and published by CI; the first release of each is 0.1.0
   ([releases](governance.md#releases-and-versions)).
 - **Telemetry.** None. It connects only to the server it is given, reads
-  only the certificate files it is given, writes nothing
+  only the certificate and profile files it is given, writes nothing
   ([privacy](governance.md#privacy-and-telemetry)).
 - **Known to work with.** One server product, with a report in this
   repository of every difference found; a program to produce the same report for yours
@@ -173,7 +173,7 @@ for a line above:
 |---|---|
 | What the library links | `cargo tree -p kmipkit -e normal --locked` |
 | The licence of each crate | `cargo tree -p kmipkit-ffi -e normal --locked --prefix none --format "{p} {l}"` |
-| That the library has no `unsafe` | `grep -rn "unsafe" crates/kmipkit/src` (nothing), and `unsafe_code = "forbid"` in `Cargo.toml` |
+| That the library has no `unsafe` | `grep -rn "unsafe" crates/kmipkit/src` (only the comment of `lib.rs` that says it has none), and `unsafe_code = "forbid"` in `Cargo.toml` |
 | Every use of cryptographic code | `grep -rn "openssl::" crates/kmipkit/src` |
 | That nothing is typed by hand that should be generated | `cargo xtask check`, `cargo xtask codegen --check`, `cargo xtask ffi --check` |
 | That it works on your system | `cargo test --workspace --locked` |

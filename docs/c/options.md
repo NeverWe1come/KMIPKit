@@ -296,16 +296,19 @@ Nothing is applied by itself: a profile is used by naming it in
 |---|---|
 | `kmip_profile_load_file(path, version, &profile, &error)` | Loads the profile in the file for the rest of the program; with a `version`, `profile` receives it at that version (with null, it is only loaded). From then on `kmip_profile_find`, `profile_product`, the detection and the hints know it. The same profile loaded again is the first one. |
 | `kmip_profile_load_text(text, version, &profile, &error)` | The same, from the text of a file. |
-| `kmip_profile_validate(text, &error)` | Checks the text as loading would, without loading it. |
+| `kmip_profile_validate(text, &error)` | Checks the text as loading would, without loading it, and without comparing it with the profiles the library has. |
 | `kmip_profile_detect(client, &detected, &error)` | Asks the server what it is (*Query Server Information*) and which profile there is for it: a `kmip_detected`, freed with `kmip_detected_free`. |
 | `kmip_profile_identify(&answer, &detected, &error)` | The same from an answer of `kmip_query` the program has. |
 
 A file is refused with `KMIP_STATUS_INVALID_ARGUMENT`, and a message that
-says the line, the column and the key: if it is not in the format, if it
+names the file and, for what is wrong in its text, the line, the column
+and the key: if it cannot be read, if it is not in the format, if it
 sets what a profile never sets (TLS, credentials, the server's address,
 `identifier_check`, `keep_unread_answer`), if it says something else than
 a profile the library has of the same product and version, or after the
-256th file. Loading is safe from any thread.
+256th file. With a `version` the file does not have, the call fails with
+the same status, and the profile stays loaded at the versions it has.
+Loading is safe from any thread.
 
 | Function of `kmip_detected` | Gives |
 |---|---|
@@ -415,7 +418,7 @@ Given to `kmip_listener_bind`
 | `https`, `https_path` | `false`; `/kmip` |
 | `timeout_ms` | 30 seconds |
 | `accept_timeout_ms` | 0: `kmip_listener_accept` waits 5 minutes, then returns `KMIP_STATUS_TIMEOUT` (accept again); negative: for as long as it takes. `kmip_listener_close` interrupts it either way |
-| `max_message_size`, `max_depth` | 16 MiB, 64 levels |
+| `max_message_size`, `max_depth` | 16 MiB, 64 levels; the depth is at most 128 |
 | `naming` | null: the forms of the standard, KMIP's names only. A `kmip_naming`: how the answers are written, how the requests are read |
 
 ## The structures of functions

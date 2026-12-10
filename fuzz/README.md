@@ -6,7 +6,8 @@ hang or contradict itself. A library that other languages call through C
 must never panic on what it reads: there, a panic ends the caller's
 process.
 
-They run in CI on every push and pull request, twenty seconds each, and
+They run in CI on every pull request and every push to `main` and to the
+branches releases are made from, twenty seconds each, and
 every night, ten minutes each, starting from the corpus the last nightly
 run kept, minimized (`cargo fuzz cmin`) before it is saved
 ([`fuzz.yml`](../.github/workflows/fuzz.yml)). What they cover of the

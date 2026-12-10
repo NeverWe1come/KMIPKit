@@ -16,6 +16,7 @@ reason, as OpenSSL writes them, which change with its version. Read the hint fir
 | `TLS: ... IP address mismatch`, `hostname mismatch` | [The name in the certificate is not the host](#the-name-in-the-certificate-is-not-the-host) |
 | `CONNECTION: ... certificate required` | [The server wants a client certificate](#the-server-wants-a-client-certificate) |
 | `CONFIGURATION: invalid transport settings: ...` | [The certificate or key cannot be read](#the-certificate-or-key-cannot-be-read) |
+| `CONFIGURATION: ... is not a host name` | [The host is refused](#the-host-is-refused) |
 | `CONNECTION: ... refused`, `TIMEOUT`, `reset by peer` | [Nothing answers, or the connection is closed](#nothing-answers-or-the-connection-is-closed) |
 | `INVALID_REQUEST: ... does not exist in KMIP 2.1`, `NO_COMMON_VERSION` | [The KMIP version](#the-kmip-version) |
 | `SERVER: ... Operation Not Supported`, `Item Not Found`, another *Result Reason* | [The server refuses](#the-server-refuses) |
@@ -195,6 +196,20 @@ and no passphrase was given for it`, with a hint that names
 `Options.key_passphrase`. A passphrase that is not the key's fails with
 `cannot decrypt the private key with the passphrase`.
 
+## The host is refused
+
+The host is a name or an address alone. A port in it, or an IPv6 address in
+brackets, is refused before anything is looked up, with
+`ConfigurationError`: nothing was sent.
+
+```text
+CONFIGURATION: invalid transport settings: "kms.example.com:5696" is not a host name: a host has a ':' only if it is an IPv6 address, written without brackets; the port is a setting of its own
+hint: the host is a name or an address alone: the port is a setting of its own (`Options.port`), and an IPv6 address is written without brackets.
+```
+
+Give the port apart (`Options.port`), and an IPv6 address as `::1` or
+`fe80::1%eth0`.
+
 ## Nothing answers, or the connection is closed
 
 Nothing listens at that port:
@@ -219,7 +234,7 @@ timeout (here half a second):
 <!-- python-output: guide#tls-to-https -->
 ```text
 TIMEOUT: connection failed: Resource temporarily unavailable (os error 11)
-hint: the server did not answer in time: `Options.timeout_ms` sets how long to wait (30 seconds unless told otherwise). If the port is the server's HTTPS one, the server may be waiting for an HTTP request: `Options.https`.
+hint: the server did not answer in time: `Options.timeout_ms` sets how long to wait for each read and write (30 seconds unless told otherwise), and `Options.exchange_timeout_ms` how long a whole exchange may take (120 seconds). If the port is the server's HTTPS one, the server may be waiting for an HTTP request: `Options.https`.
 ```
 
 HTTPS sent to a port that expects TTLV: the server cannot read the request

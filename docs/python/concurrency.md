@@ -240,7 +240,8 @@ own thread:
   own (which would wait for itself). A thread named `kmipkit-free` frees
   it, and is not a daemon: the interpreter waits for it at exit. At the
   exit itself, when no thread can be started, the pool is freed by the
-  thread that exits.
+  thread that exits, unless that is the pool's own thread: then it is
+  left to the end of the process.
 - Its trace is not called any more once the pool is collected: what the
   library traces while it frees the pool (connections closing) is
   dropped. A trace may refer to its pool; that does not keep the pool

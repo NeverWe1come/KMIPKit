@@ -56,10 +56,11 @@ of the package (docs/releases.md).
   object: its key is the one of the operation it continues, and it is not
   compared.
 - A host with a port (`kms.example.com:5696`), an IPv6 address in brackets
-  (`[::1]`), or a host with `/`, `?`, `#`, `@` or a space, fails to connect
-  with a configuration error that says why, before any address is looked
-  up; the port is a setting of its own. Before, the name was looked up and
-  not found.
+  (`[::1]`), or a host with `/`, `?`, `#`, `@`, `\`, `%` (outside the zone
+  of an IPv6 address), a space or a control character, fails to connect
+  with `ConfigurationError` that says why, before any address is looked
+  up; the port is a setting of its own, and the hint says so
+  (`Options.port`). Before, the name was looked up and not found.
 - The deepest nesting read (`max_depth`, of a client and of a listener) is
   at most 128 levels: a larger value is taken as 128. With a very large
   one, a deep enough message could overflow the stack of the thread
@@ -75,6 +76,12 @@ of the package (docs/releases.md).
   freed by a `kmipkit-free` thread that the exit of the interpreter waits
   for, as documented. Started from the pool's thread, which Python did not
   start, it was a daemon, and an exit right after could cut the free short.
+- With an exchange timeout (now the default), a connection the server had
+  closed failed on macOS with an error other than a lost connection, and
+  no hint: macOS refuses to change the timeout of such a socket. It is now
+  reported as the lost connection it is.
+- The hint of a timeout names `Options.exchange_timeout_ms` too, the bound
+  on a whole exchange, and not only the one on each read and write.
 
 ### Changed
 

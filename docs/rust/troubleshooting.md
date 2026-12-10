@@ -30,6 +30,7 @@ if let Err(error) = client.get(&id).send() {
 | `certificate verify failed` | [The server's certificate is not trusted](#the-servers-certificate-is-not-trusted), [The name in the certificate is not the host](#the-name-in-the-certificate-is-not-the-host) |
 | `alert certificate required`, `alert unknown ca`, `alert bad certificate` | [The server does not accept the client](#the-server-does-not-accept-the-client) |
 | `the private key is encrypted`, `cannot decrypt the private key`, `invalid private key`, `cannot read ...` | [The certificate or key files cannot be read](#the-certificate-or-key-files-cannot-be-read) |
+| `is not a host name` | [The host is refused](#the-host-is-refused) |
 | `Connection refused`, `cannot find the address of` | [Nothing answers](#nothing-answers) |
 | The first request waits and then fails, or `Connection reset by peer`, `unexpected end of file`, `404 Not Found` | [The first request hangs, or the server closes the connection](#the-first-request-hangs-or-the-server-closes-the-connection) |
 | `the server supports no KMIP version this client speaks` | [No KMIP version in common](#no-kmip-version-in-common) |
@@ -146,6 +147,20 @@ error: invalid transport settings: invalid private key: error:1E08010C:DECODER r
 | `invalid private key ... No supported data to decode` | The file is not a PEM private key: the certificate was given twice, or the key is in DER. Convert it with `openssl pkey -inform DER -in key.der -out key.pem`. |
 | `the private key is encrypted and no passphrase was given for it` | The PEM key is encrypted: give its passphrase with `TlsConfig::key_passphrase` ([Connecting](connecting.md#client-certificates-mutual-tls)). Nothing is asked on the terminal. |
 | `cannot decrypt the private key with the passphrase` | The passphrase is not the key's, or the key file is not the one meant. |
+
+## The host is refused
+
+The host is a name or an address alone. A port in it, or an IPv6 address in
+brackets, is refused before anything is looked up, with the kind
+`Configuration`: nothing was sent.
+
+```text
+error: invalid transport settings: "kms.example.com:5696" is not a host name: a host has a ':' only if it is an IPv6 address, written without brackets; the port is a setting of its own
+hint: the host is a name or an address alone: the port is a setting of its own (`ClientBuilder::port`), and an IPv6 address is written without brackets.
+```
+
+Give the port apart (`ClientBuilder::port`), and an IPv6 address as `::1` or
+`fe80::1%eth0`.
 
 ## Nothing answers
 

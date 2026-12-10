@@ -32,6 +32,7 @@ hint is often the answer ([exceptions](errors.md#three-questions-three-methods))
 | `certificate verify failed` | [The server's certificate is not trusted](#the-servers-certificate-is-not-trusted), [the name in the certificate is not the host](#the-name-in-the-certificate-is-not-the-host) |
 | `alert certificate required`, `alert unknown ca`, `unexpected EOF` when connecting | [The server does not accept the client](#the-server-does-not-accept-the-client) |
 | `cannot read ...`, `invalid private key`, a JKS key store | [The certificate or key files cannot be read](#the-certificate-or-key-files-cannot-be-read) |
+| `is not a host name` | [The host is refused](#the-host-is-refused) |
 | `Connection refused`, `cannot find the address of` | [Nothing answers](#nothing-answers) |
 | The first request waits and then fails, `Connection reset by peer`, `unexpected end of file`, `404 Not Found` | [The first request fails or hangs](#the-first-request-fails-or-hangs) |
 | `... does not exist in KMIP 2.1`, `the server supports no KMIP version this client speaks` | [The KMIP version](#the-kmip-version) |
@@ -39,6 +40,8 @@ hint is often the answer ([exceptions](errors.md#three-questions-three-methods))
 | `INVALID_RESPONSE`: `the response is not valid KMIP JSON`, `the response has attributes that are not as KMIP defines them` | [The server answers something the library does not read](#the-server-answers-something-the-library-does-not-read) |
 | `INVALID_RESPONSE`: `the response is about the object ..., not the one the request named` | [The response is about another object](#the-response-is-about-another-object) |
 | A JSON or XML request refused over a mask or an enumeration name (`invalid type: string "Encrypt\|Decrypt"`, `Unknown enumeration value`) | [The server does not read a form KMIP allows](#the-server-does-not-read-a-form-kmip-allows) |
+| `INVALID_ARGUMENT`: `the profile of ... was not prepared for ...`, `this library has no profile for ...` | [The server has no profile for that version](#the-server-has-no-profile-for-that-version) |
+| `INVALID_ARGUMENT`: `the profile ... was refused` | The file of a profile being loaded: the message says what is wrong, and where ([loading a profile](connecting.md#loading-a-profile-from-a-file), [the format](../profiles/format.md)) |
 | `listener.accept()` throws `TIMEOUT` after five minutes; `LISTENER_CLOSED` | [A thread waits forever](#a-thread-waits-forever), [answering the server](server-requests.md#stopping) |
 | `no connection of the pool was free` | [The pool has no free connection](#the-pool-has-no-free-connection) |
 | Threads that do not wake up, a program that stops moving | [A thread waits forever](#a-thread-waits-forever) |
@@ -309,6 +312,20 @@ hint: check the files given to `ClientOptions`: PEM certificates and keys, or a 
 | `cannot decrypt the private key with the passphrase` | The passphrase is not the key's, or the key file is not the one meant. |
 | The certificates are in a JKS or JCEKS key store | Not read. `keytool -importkeystore -srckeystore client.jks -destkeystore client.p12 -deststoretype PKCS12` makes a PKCS#12 archive, which `.pkcs12(...)` takes. |
 
+## The host is refused
+
+The host is a name or an address alone. A port in it, or an IPv6 address in
+brackets, is refused before anything is looked up, with the kind
+`CONFIGURATION`: nothing was sent.
+
+```text
+error: invalid transport settings: "kms.example.com:5696" is not a host name: a host has a ':' only if it is an IPv6 address, written without brackets; the port is a setting of its own
+hint: the host is a name or an address alone: the port is a setting of its own (`ClientOptions.port`), and an IPv6 address is written without brackets.
+```
+
+Give the port apart (`ClientOptions.port`), and an IPv6 address as `::1` or
+`fe80::1%eth0`.
+
 ## Nothing answers
 
 <!-- error-hint: refused -->
@@ -349,7 +366,7 @@ What each prints, with its hint:
 <!-- error-hint: wrong-port -->
 ```text
 error: connection failed: Resource temporarily unavailable (os error 11)
-hint: the server did not answer in time: `ClientOptions.timeout` sets how long to wait (30 seconds unless told otherwise). If the port is the server's HTTPS one, the server may be waiting for an HTTP request: `ClientOptions.https`.
+hint: the server did not answer in time: `ClientOptions.timeout` sets how long to wait for each read and write (30 seconds unless told otherwise), and `ClientOptions.exchangeTimeout` how long a whole exchange may take (120 seconds). If the port is the server's HTTPS one, the server may be waiting for an HTTP request: `ClientOptions.https`.
 ```
 
 <!-- error-hint: closed -->

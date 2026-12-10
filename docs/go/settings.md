@@ -41,7 +41,7 @@ made, and one `Options` can make several.
 
 | `Options` | Default | What it decides |
 |---|---|---|
-| `Host` | none: it is required | The server: a name, an IPv4 address, or an IPv6 address without brackets (`::1`, `fe80::1%eth0`). Never with a port, which is a setting of its own: `kms.example.com:5696`, `[::1]`, or a host with `/`, `?`, `#`, `@` or a space, is refused before connecting (`StatusConfiguration`). Without it: `kmipkit: INVALID_ARGUMENT: host is required`. |
+| `Host` | none: it is required | The server: a name, an IPv4 address, or an IPv6 address without brackets (`::1`, `fe80::1%eth0`). Never with a port, which is a setting of its own: `kms.example.com:5696`, `[::1]`, or a host with `/`, `?`, `#`, `@`, `\`, `%` (but for the zone of an IPv6 address), a space or a control character, is refused before connecting (`StatusConfiguration`). Without it: `kmipkit: INVALID_ARGUMENT: host is required`. |
 | `Port` | 5696 | The server's port. |
 | `CAFile` | the authorities OpenSSL finds on the system | A PEM file with who may have signed the server's certificate. Then only those are trusted. |
 | `CAPEM` | | The same, in memory. |
@@ -82,7 +82,8 @@ A `time.Duration` of these four means:
 
 Each wait bounds one step, and none of them replaces another: whichever
 step is under way is bounded by its own. Only `ExchangeTimeout` bounds an
-exchange as a whole (120 seconds by default; negative, not at all).
+exchange as a whole (120 seconds by default; negative, no bound beyond
+`Timeout` for each read and write).
 
 | Step | Bounded by | |
 |---|---|---|
@@ -179,10 +180,12 @@ A `Profile`:
 | `Version` | none: required | Its version: `"5.30.0"`. A version the profile was not prepared for is an error. |
 
 `kmipkit.FindProfile(product, version)` makes one, with the product as
-the library names it (`"Cosmian KMS"` for `"cosmian_kms"`), or fails with
+the library names it (`"Cosmian KMS"`, found by that name in any case or
+by `"cosmian_kms"`), or fails with
 `StatusInvalidArgument` and a message that names the versions the profile
 knows; a `Profile` written by hand fails the same way when the client is
-made. `profile.String()` is `"Cosmian KMS 5.30.0"`.
+made. `profile.String()` is its `Product` and `Version`: `"Cosmian KMS
+5.30.0"` for a profile from `FindProfile`.
 
 `kmipkit.Profiles()` lists every profile the library has, those built in
 and then those [loaded](connecting.md#loading-a-profile-at-run-time) (it

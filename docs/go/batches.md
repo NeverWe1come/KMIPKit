@@ -151,7 +151,7 @@ error is what `results.Err(receipt)` returns for that request, the same
 | `nil` | The server performed it, and its response was filled. |
 | an `*Error` of the kind `StatusServer` | The server refused or failed this request. |
 | one of the kind `StatusNotPerformed` | The server never got to it: an earlier request failed and the batch stopped there. |
-| one of the kind `StatusInvalidResponse` | The answer to it is not valid, or is about another object than the request named (for a request by the placeholder, about an object no earlier request of the batch was answered with; [decision 0029](../decisions/0029-a-response-names-the-object-of-its-request.md)). `batch.IdentifierCheck = kmipkit.IdentifierCheckOff` does not compare. |
+| one of the kind `StatusInvalidResponse` | The answer to it is not valid, or is about another object than the request named (for a request by the placeholder, about an object no earlier request of the batch was answered with; a request that goes on with a multi-part operation, by its *Correlation Value*, is not compared; [decision 0029](../decisions/0029-a-response-names-the-object-of-its-request.md)). `batch.IdentifierCheck = kmipkit.IdentifierCheckOff` does not compare. |
 | one of the kind `StatusPending` | The server will perform it later ([below](#asynchronous-operations)). |
 
 What the server does with the rest of a batch when a request fails is
@@ -178,7 +178,8 @@ server to undo those already performed, where it can.
 - **Each response names its object.** A response to a request on one
   object must name the object the request named, and one to a request by
   the ID placeholder an object an earlier request of the batch was
-  answered with; otherwise `results.Err(receipt)` is an error of kind
+  answered with (one that goes on with a multi-part operation, by its
+  *Correlation Value*, is not compared); otherwise `results.Err(receipt)` is an error of kind
   `StatusInvalidResponse`. `batch.IdentifierCheck =
   kmipkit.IdentifierCheckOff` stops the comparison for the batch
   ([settings](settings.md#a-response-about-another-object)).

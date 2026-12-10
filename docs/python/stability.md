@@ -51,7 +51,7 @@ reads or writes memory wrongly; nothing can check that.
 | What is sent by default | What KMIP says. What a particular server needs is a setting, off by default ([decision 0013](../decisions/0013-standard-first-flexible-on-request.md)). |
 | The generated modules match the headers | `cargo xtask python --check` fails in CI if they do not. |
 
-## What is the interface
+## The public interface
 
 The public interface is what `kmipkit`, `kmipkit.constants`,
 `kmipkit.operations`, `kmipkit.structures`, `kmipkit.vendors`,

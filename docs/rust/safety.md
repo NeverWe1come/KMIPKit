@@ -155,7 +155,7 @@ the program's to erase.
 |---|---|
 | `{:?}` of a `Secret`, or of a request or response that has one | `<redacted>` in its place. |
 | `{:?}` of a `Credential`, a `Ticket`, a `TlsConfig` | No password, key or ticket value. |
-| A trace event, `call.preview()`, `codec::describe(..)` | Every byte string and big integer as its size, passwords hidden. Names and identifiers are shown. |
+| A trace event, `call.preview()`, `codec::describe(..)` | Every byte string and big integer as its size, passwords hidden. Names and identifiers are shown. A text stays on its line: a line break or another control character is written escaped (`\n`), so that a text cannot pass for another item. |
 | `{}` of an `Error` | What was wrong (a tag, a type, an HTTP header line, OpenSSL's reason) and what the server said (its *Result Message*). Not the values of a request or a response. |
 | `{:?}` of an `Error`, of an `UnreadAnswer` | The same, and of an answer kept because it could not be read only its encoding and sizes (`bytes: <redacted>`). |
 | `error.unread_answer()`: `bytes()`, `text()` | **Everything** the server sent, as it arrived: only when the call was told to keep it (`keep_unread_answer`, off by default). Erased when the error is dropped. |

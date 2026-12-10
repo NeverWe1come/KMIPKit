@@ -283,7 +283,8 @@ pub struct kmip_options {
     /// with `KMIP_STATUS_TIMEOUT`, and is sent again as `retry` says.
     pub exchange_timeout_ms: i64,
     /// `KMIP_IDENTIFIER_CHECK_*`: whether a response must be about the
-    /// object its request named. 0: what the profile says, or it must.
+    /// object its request named. 0: the default, it must; no profile sets
+    /// it.
     pub identifier_check: u32,
 }
 
@@ -871,7 +872,8 @@ pub struct kmip_profile_entry {
     pub reason: *const c_char,
     /// What the specification or the KMIP Profiles say, with the section.
     pub standard: *const c_char,
-    /// The test that shows what the setting does without the server.
+    /// What shows it: the test that shows what the setting does without the
+    /// server, or the request that measured it.
     pub tested: *const c_char,
 }
 
@@ -981,8 +983,8 @@ pub(crate) fn profile_of(profile: profiles::Profile) -> Result<&'static kmip_pro
         .ok_or_else(|| Failure::argument("the library has no such profile"))
 }
 
-/// How many profiles the library has: one per product and version it was
-/// prepared for.
+/// How many profiles the library has, built in and loaded: one per
+/// product and version each was prepared for.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_profile_count() -> usize {
     guard_value(0, || all_profiles().len())
@@ -999,8 +1001,8 @@ pub unsafe extern "C" fn kmip_profile_at(index: usize) -> *const kmip_profile {
     })
 }
 
-/// The profile of `product` (`"Cosmian KMS"`, in any case, or the name of
-/// its Rust function, `"cosmian_kms"`) at `version` (`"5.30.0"`), as
+/// The profile of `product` (`"Cosmian KMS"`, in any case, or its name,
+/// in lower case with `_` between its words, `"cosmian_kms"`) at `version` (`"5.30.0"`), as
 /// `kmip_profile_check` finds it: `profile` receives it, or the error names
 /// the products or the versions the library knows.
 #[unsafe(no_mangle)]
@@ -1228,7 +1230,9 @@ unsafe fn loaded_at(
 /// what a profile never sets (TLS, credentials, the server's address,
 /// `identifier_check`, `keep_unread_answer`), if it says something else
 /// than a profile the library has for the same product and version, or if
-/// the program has loaded as many as it may (256). Safe from any thread.
+/// the program has loaded as many as it may (256). A `version` the file
+/// does not have fails with the same status, and leaves the profile loaded
+/// at the versions it has. Safe from any thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_profile_load_file(
     path: *const c_char,

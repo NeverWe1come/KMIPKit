@@ -1924,7 +1924,8 @@ typedef struct kmip_options {
     int64_t exchange_timeout_ms;
     /**
      * `KMIP_IDENTIFIER_CHECK_*`: whether a response must be about the
-     * object its request named. 0: what the profile says, or it must.
+     * object its request named. 0: the default, it must; no profile sets
+     * it.
      */
     uint32_t identifier_check;
 } kmip_options;
@@ -2277,14 +2278,15 @@ typedef struct kmip_profile_entry {
      */
     const char *standard;
     /**
-     * The test that shows what the setting does without the server.
+     * What shows it: the test that shows what the setting does without the
+     * server, or the request that measured it.
      */
     const char *tested;
 } kmip_profile_entry;
 
 /**
- * How many profiles the library has: one per product and version it was
- * prepared for.
+ * How many profiles the library has, built in and loaded: one per
+ * product and version each was prepared for.
  */
 size_t kmip_profile_count(void);
 
@@ -2295,8 +2297,8 @@ size_t kmip_profile_count(void);
 const kmip_profile *kmip_profile_at(size_t index);
 
 /**
- * The profile of `product` (`"Cosmian KMS"`, in any case, or the name of
- * its Rust function, `"cosmian_kms"`) at `version` (`"5.30.0"`), as
+ * The profile of `product` (`"Cosmian KMS"`, in any case, or its name,
+ * in lower case with `_` between its words, `"cosmian_kms"`) at `version` (`"5.30.0"`), as
  * `kmip_profile_check` finds it: `profile` receives it, or the error names
  * the products or the versions the library knows.
  */
@@ -2426,7 +2428,9 @@ bool kmip_profile_identifies(const kmip_profile *profile, kmip_profile_identity 
  * what a profile never sets (TLS, credentials, the server's address,
  * `identifier_check`, `keep_unread_answer`), if it says something else
  * than a profile the library has for the same product and version, or if
- * the program has loaded as many as it may (256). Safe from any thread.
+ * the program has loaded as many as it may (256). A `version` the file
+ * does not have fails with the same status, and leaves the profile loaded
+ * at the versions it has. Safe from any thread.
  */
 kmip_status kmip_profile_load_file(
     const char *path,
@@ -3641,7 +3645,7 @@ const char *kmip_detected_product_name(const kmip_detected *detected);
 
 /**
  * The *Server Version* of the server's *Server Information*, as it wrote
- * it; null if it gave none.
+ * it but for the spaces around it; null if it gave none.
  */
 const char *kmip_detected_server_version(const kmip_detected *detected);
 

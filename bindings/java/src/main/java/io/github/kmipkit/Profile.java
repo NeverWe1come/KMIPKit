@@ -88,7 +88,8 @@ public final class Profile {
      * @param change what the client does with the setting that it would not do without
      * @param reason what the server does, as observed
      * @param standard what the specification or the KMIP Profiles say, with the section
-     * @param tested the test that shows what the setting does without the server
+     * @param tested what shows it: the test that shows what the setting does
+     *     without the server, or the request that measured it
      */
     public record Note(String date, String change, String reason, String standard, String tested) {}
 
@@ -238,7 +239,7 @@ public final class Profile {
 
         /**
          * The <em>Server Version</em> of the server's <em>Server
-         * Information</em>, as it wrote it.
+         * Information</em>, as it wrote it but for the spaces around it.
          *
          * @return the text, or null if it gave none
          */
@@ -328,12 +329,14 @@ public final class Profile {
      * one ({@code kmip_profile_find} in C).
      *
      * @param product the product, as people name it ({@code "Cosmian KMS"}), in
-     *     any case, or the name of its function in Rust ({@code "cosmian_kms"})
+     *     any case, or its name, in lower case with {@code _} between its
+     *     words ({@code "cosmian_kms"})
      * @param version its version ({@code "5.30.0"})
      * @return the profile
      * @throws KmipException of kind {@link ErrorKind#INVALID_ARGUMENT} if the
-     *     library has no profile of that product, or none of that version: the
-     *     message names the products or the versions it knows
+     *     library has no profile of that product, or none of that version, or
+     *     if the version is not written {@code major.minor.patch}: the message
+     *     names the products or the versions it knows
      */
     public static Profile find(String product, String version) {
         Objects.requireNonNull(product, "product");
@@ -385,15 +388,18 @@ public final class Profile {
      * come from anyone. The same profile loaded again is the one loaded
      * first; a profile of a product and version the library already has is
      * refused unless it says exactly the same. A loaded profile is never
-     * freed nor changed, and at most 256 are loaded in one program.
+     * freed nor changed, and at most 256 files are loaded in one program. A
+     * version the file does not have fails, and leaves the profile loaded at
+     * the versions it has.
      *
      * @param path the file
      * @param version the version of the product ({@code "2.4.1"}), one the
      *     file names
      * @return the profile
      * @throws KmipException of kind {@link ErrorKind#INVALID_ARGUMENT} if the
-     *     file cannot be read or is refused, its message naming the file, the
-     *     line, the column and the key; or if the file has no such version
+     *     file cannot be read or is refused, its message naming the file and,
+     *     for what is wrong in its text, the line, the column and the key; or
+     *     if the file has no such version
      */
     public static Profile fromFile(Path path, String version) {
         Objects.requireNonNull(path, "path");

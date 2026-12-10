@@ -36,7 +36,7 @@ is the library's default. The options are read when a `Client`, `Pool` or
 
 | `ClientOptions` | Default | What it decides |
 |---|---|---|
-| `host(String)` | none: it is required | The server: a name, an IPv4 address, or an IPv6 address without brackets (`::1`, `fe80::1%eth0`). Never with a port, which is a setting of its own: `kms.example.com:5696`, `[::1]`, or a host with `/`, `?`, `#`, `@` or a space, is refused before connecting (kind `CONFIGURATION`). |
+| `host(String)` | none: it is required | The server: a name, an IPv4 address, or an IPv6 address without brackets (`::1`, `fe80::1%eth0`). Never with a port, which is a setting of its own: `kms.example.com:5696`, `[::1]`, or a host with `/`, `?`, `#`, `@`, `\`, `%` (but for the zone of an IPv6 address), a space or a control character, is refused before connecting (kind `CONFIGURATION`). |
 | `port(int)` | 5696 | The server's port. |
 | `caFile(Path)` | the authorities OpenSSL finds on the system | A PEM file with who may have signed the server's certificate. Then only those are trusted. |
 | `caPem(byte[])` | | The same, in memory. |
@@ -162,8 +162,8 @@ static Client cosmian(ClientOptions options) {
 ```
 
 `Profile.find(product, version)` finds the profile of a product, named as
-people name it (`"Cosmian KMS"`, in any case) or as Rust names its function
-(`"cosmian_kms"`), at one version. A version the profile was not prepared
+people name it (`"Cosmian KMS"`, in any case) or by its name, in lower
+case with `_` between its words (`"cosmian_kms"`), at one version. A version the profile was not prepared
 for throws `KmipException` of kind `INVALID_ARGUMENT`, whose message names
 the versions it knows: a newer server may have fixed what the profile works
 around, or broken something else, so only the program can decide to use

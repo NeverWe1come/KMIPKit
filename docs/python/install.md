@@ -117,7 +117,7 @@ project, from the clone:
 python -m pip install ./bindings/python          # or: uv pip install ./bindings/python
 ```
 
-What else works, as tested on 2026-12-09:
+What else has been tried:
 
 | How | Works | Notes |
 |---|---|---|

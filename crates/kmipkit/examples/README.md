@@ -34,6 +34,7 @@ The server is named with environment variables:
 | `KMIP_TRACE` | Set to anything to print every message exchanged, without its secrets. | off |
 | `KMIP_PROFILE` | The product and version of the server's profile, `Cosmian KMS 5.30.0` for that server ([profiles](../../../docs/rust/connecting.md)): every example connects with it, and `certificate.rs` then sends the subject in Cosmian's own structure. For `profiles.rs`: the profile of the second server; the first has none. | none, standard KMIP (`profiles.rs`: `Cosmian KMS 5.30.0`) |
 | `KMIP_PROFILE_PORT`, `KMIP_PROFILE_HTTPS` | For `profiles.rs`: the port of the second server, on `KMIP_HOST`, and whether it speaks HTTPS (then in JSON). | `KMIP_PORT`, TLS |
+| `KMIP_PROFILE_FILE` | For `profiles.rs`, built with the feature `profile-files`: a profile to load first, from a file in [the format of a profile](../../../docs/profiles/format.md), which `KMIP_PROFILE` can then name. | none |
 
 ```bash
 export KMIP_HOST=kms.example.com KMIP_CA=ca.pem KMIP_CERT=client.pem KMIP_KEY=client.key
@@ -56,11 +57,12 @@ variables, reporting an error, removing an object); it is not an example.
 
 The server the tests of this repository use answers *Create*, *Register*,
 *Get*, *Get Attributes*, *Locate*, *Activate*, *Revoke*, *Destroy*, the
-four attribute operations, *Encrypt* and *Decrypt* (a XOR with the key)
-and *Discover Versions* ([how](../../../docs/testing.md#the-fake-server)).
-That is enough for `quickstart`, `batch`, `profiles`, `pool`, `async_pool`
-and `diagnostics`. The others are written for a real server and stop
-against this one: `connect` at *Query*, `sign` and `certificate` at
+four attribute operations, *Encrypt* and *Decrypt* (a XOR with the key),
+*Discover Versions* and *Query* (without saying which product it is)
+([how](../../../docs/testing.md#the-fake-server)). That is enough for
+`quickstart`, `connect`, `batch`, `profiles`, `pool`, `async_pool` and
+`diagnostics`. The others are written for a real server and stop
+against this one: `sign` and `certificate` at
 *Create Key Pair*, `key_lifecycle` at the *Short Unique Identifier* it
 sends as a Text String on purpose, `encrypt` because it returns no IV,
 `wrap_export` because it returns the key unwrapped.

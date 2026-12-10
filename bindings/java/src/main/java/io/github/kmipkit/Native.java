@@ -1589,8 +1589,8 @@ final class Native {
         Library.function("kmip_profile_count", FunctionDescriptor.of(JAVA_LONG));
 
     /**
-     * How many profiles the library has: one per product and version it was
-     * prepared for.
+     * How many profiles the library has, built in and loaded: one per
+     * product and version each was prepared for.
      */
     static long kmip_profile_count() {
         try {
@@ -1619,8 +1619,8 @@ final class Native {
         Library.function("kmip_profile_find", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS));
 
     /**
-     * The profile of {@code product} ({@code "Cosmian KMS"}, in any case, or the name of
-     * its Rust function, {@code "cosmian_kms"}) at {@code version} ({@code "5.30.0"}), as
+     * The profile of {@code product} ({@code "Cosmian KMS"}, in any case, or its name,
+     * in lower case with {@code _} between its words, {@code "cosmian_kms"}) at {@code version} ({@code "5.30.0"}), as
      * {@code kmip_profile_check} finds it: {@code profile} receives it, or the error names
      * the products or the versions the library knows.
      */
@@ -1790,7 +1790,9 @@ final class Native {
      * what a profile never sets (TLS, credentials, the server's address,
      * {@code identifier_check}, {@code keep_unread_answer}), if it says something else
      * than a profile the library has for the same product and version, or if
-     * the program has loaded as many as it may (256). Safe from any thread.
+     * the program has loaded as many as it may (256). A {@code version} the file
+     * does not have fails with the same status, and leaves the profile loaded
+     * at the versions it has. Safe from any thread.
      */
     static int kmip_profile_load_file(MemorySegment path, MemorySegment version, MemorySegment profile, MemorySegment error) {
         try {
@@ -3227,7 +3229,7 @@ final class Native {
 
     /**
      * The <em>Server Version</em> of the server's <em>Server Information</em>, as it wrote
-     * it; null if it gave none.
+     * it but for the spaces around it; null if it gave none.
      */
     static MemorySegment kmip_detected_server_version(MemorySegment detected) {
         try {

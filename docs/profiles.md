@@ -86,9 +86,9 @@ language say more: [C](c/options.md#server-compatibility),
 | A profile | `profiles::find(product, version)` | `kmip_profile_find(product, version, &profile, &error)`, or `kmip_profile_check` | `Profile.find(product, version)` | `Profile.find(product, version)` | `kmipkit.FindProfile(product, version)` |
 | ...what it sets, and why | `profile.entries()`: `Entry`, `Note` | `kmip_profile_entry_count`, `kmip_profile_entry_at`: `kmip_profile_entry` | `profile.entries()`: `Profile.Entry`, `Profile.Note` | `profile.entries()`: `ProfileEntry`, `ProfileNote` | `profile.Entries()`: `ProfileEntry`, `ProfileNote` |
 | ...as settings | `profile.settings()`, `profile.negotiation()` | `kmip_profile_settings`, `kmip_profile_negotiation` | `profile.settings()`, `profile.negotiation()` | `profile.settings()`, `profile.negotiation()` | `profile.Settings()`, `profile.Negotiation()` |
-| ...its name and product | `profile.product_name()`, `profile.version()`, `profile.product()` | `kmip_profile_product`, `kmip_profile_version`, `kmip_profile_name`, `kmip_profile_vendor` | `product()`, `version()`, `name()`, `vendor()` | `product`, `version`, `name()`, `vendor()` | `Product`, `Version`, `Name()`, `Vendor()` |
+| ...its name and product | `profile.product_name()`, `profile.version()`, `profile.name()`, `profile.product()` | `kmip_profile_product`, `kmip_profile_version`, `kmip_profile_name`, `kmip_profile_vendor` | `product()`, `version()`, `name()`, `vendor()` | `product`, `version`, `name()`, `vendor()` | `Product`, `Version`, `Name()`, `Vendor()` |
 | ...where it comes from | `profile.table()`: `source`, `built_in`, `identifies` | `kmip_profile_source`, `kmip_profile_built_in`, `kmip_profile_identifies` | `source()`, `builtIn()`, `identifies()` | `source`, `built_in`, `identifies` | `Source()`, `BuiltIn()`, `Identifies()` |
-| Which profile a server needs | `client.detect_profile()`, `profiles::identify(&answer)`: `Detected` | `kmip_profile_detect(client, &detected, &error)`, `kmip_profile_identify(&answer, &detected, &error)`: `kmip_detected` | `client.detectProfile()`, `Profile.identify(answer)`: `Profile.Detected` | `client.detect_profile()`, `Profile.identify(answer)`: `DetectedProfile` | `client.DetectProfile()`, `kmipkit.IdentifyProfile(answer)`: `DetectedProfile` |
+| Which profile a server needs | `client.detect_profile()`, `profiles::identify(&answer)`: `Detected` | `kmip_profile_detect(client, &detected, &error)`, `kmip_profile_identify(&answer, &detected, &error)`: `kmip_detected` | `client.detectProfile()`, `Profile.identify(answer)`: `Profile.Detected` | `client.detect_profile()`, `await pool.detect_profile()` (`AsyncPool`), `Profile.identify(answer)`: `DetectedProfile` | `client.DetectProfile()`, `kmipkit.IdentifyProfile(answer)`: `DetectedProfile` |
 | A profile from a file | `Profile::from_file(path, version)`, `Profile::from_str(text, version)`, `profiles::load_file`, `load_str`, `validate` (feature `profile-files`) | `kmip_profile_load_file`, `kmip_profile_load_text`, `kmip_profile_validate` | `Profile.fromFile`, `fromString`, `load`, `loadText`, `validate` | `Profile.from_file`, `from_text`, `load`, `load_text`, `validate` | `kmipkit.LoadProfile`, `ParseProfile`, `LoadProfileFile`, `LoadProfileText`, `ValidateProfile` |
 | ...for a connection | `.profile(p)` | `profile_product`, `profile_version` of `kmip_options` | `ClientOptions.profile(p)` | `Options(profile=p)` | `Options.Profile` |
 | The connection's settings | `Client::builder(host).mask_names(..)` | fields of `kmip_options` | `ClientOptions.maskNames(..)` | `Options(mask_names=..)` | `Options.MaskNames` |
@@ -158,7 +158,9 @@ connection opens.
 | `profiles::cosmian_kms(version)` | Cosmian KMS | 5.30.0 | `vendors::cosmian` | [results](interop/cosmian-kms-5.30.0-results.md), [discrepancies](interop/cosmian-kms-5.30.0-discrepancies.md) |
 
 `profiles::find(product, version)` finds one by the product's name, in any
-case (`"Cosmian KMS"`), or by its function's (`"cosmian_kms"`): for a
+case (`"Cosmian KMS"`), or by its name, in lower case with `_` between
+its words (`"cosmian_kms"`, also the name of a built-in profile's
+function): for a
 program whose configuration names the server. It finds the profiles built
 into the library and those [loaded](#loading-a-profile-at-run-time);
 `profiles::tables()` lists them all, `profiles::ALL` the built-in ones.
@@ -239,7 +241,9 @@ refusal of *Query*, or an answer that cannot be read, is the error of
 that call. `profiles::identify(&answer)` does the same with an answer to
 *Query* the program already has: over the asynchronous client, a pool, or
 a *Query* of its own. The asynchronous client also has
-`detect_profile().await`.
+`detect_profile().await`, and Python's `AsyncPool` has
+`await pool.detect_profile()`; over the asynchronous pool of C, Java and
+Go, the program sends the *Query* and gives its answer to `identify`.
 
 The [hints](diagnostics.md) say to detect: a request refused as malformed
 (*Invalid Message*, *Invalid Field* or no reason) in JSON or XML, on a
@@ -266,11 +270,15 @@ the bindings always have it. Every language has the same functions
 ([in each language](#in-each-language)).
 
 - **The file is checked as a built-in one is**, by the same code, and
-  strictly: a file may come from anyone. A refusal names the file, the
-  line, the column and the key
+  strictly: a file may come from anyone. A refusal names the file and,
+  for what is wrong in its text, the line, the column and the key
   (`the profile acme-kms.yaml was refused: line 14, column 12:
   settings[0].value: mask_names is one of by_name, number, not "numbers"`).
-  `validate` checks a text without loading it.
+  `validate` checks a text without loading it (and without comparing it
+  with the profiles the library has).
+- **Loading at a version** (`Profile::from_file(path, version)`) loads
+  the whole file first: if the file has no such version the call fails,
+  and the profile stays loaded at the versions it has.
 - **A loaded profile belongs to the library**, for as long as the program
   runs: `find`, detection, the list of profiles and the hints see it as they
   see the built-in ones, and it is never freed nor changed. So a profile

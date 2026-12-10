@@ -96,7 +96,7 @@ returns for that request.
 | `KMIP_STATUS_OK` | The server performed it: the response is filled. |
 | `KMIP_STATUS_SERVER` | The server refused or failed this request: the error has its *Result Reason*. |
 | `KMIP_STATUS_NOT_PERFORMED` | The server never got to it: an earlier request failed and the batch stopped there. |
-| `KMIP_STATUS_INVALID_RESPONSE` | The answer to it is not valid, or is about another object than the request named (for a request by the placeholder, about an object no earlier request of the batch was answered with): `identifier_check` of the `kmip_call` given with `kmip_batch_set_call` ([options](options.md#a-response-about-another-object)). |
+| `KMIP_STATUS_INVALID_RESPONSE` | The answer to it is not valid, or is about another object than the request named (for a request by the placeholder, about an object no earlier request of the batch was answered with; a request that goes on with a multi-part operation, by its *Correlation Value*, is not compared): `identifier_check` of the `kmip_call` given with `kmip_batch_set_call` ([options](options.md#a-response-about-another-object)). |
 | `KMIP_STATUS_PENDING` | The server will perform it later ([below](#asynchronous-operations)). |
 
 What the server does with the rest of a batch when a request fails is

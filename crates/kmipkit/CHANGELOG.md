@@ -58,13 +58,14 @@ then made by the release workflow ([docs/releases.md](../../docs/releases.md)).
   not as a request that may have been sent. No call behaved differently:
   only a lost connection (`Io`) is ever sent again.
 - A host with a port (`kms.example.com:5696`), an IPv6 address in brackets
-  (`[::1]`), or a host with `/`, `?`, `#`, `@`, `%` (outside the zone of an
-  IPv6 address) or a space, fails to connect with a `Configuration` error
-  that says why, before any address is looked up, over TLS and HTTPS,
-  blocking or asynchronous. Before, the name was looked up and not found,
-  and the `Host` of an HTTPS request could be bracketed twice
-  (`[kms.example.com:5696]:5696`). An IPv6 address with a zone
-  (`fe80::1%eth0`) is written `[fe80::1%25eth0]` in the `Host`.
+  (`[::1]`), an empty host, or one with `/`, `?`, `#`, `@`, `\`, `%`
+  (outside the zone of an IPv6 address), a space or a control character,
+  fails to connect with a `Configuration` error that says why, before any
+  address is looked up, over TLS and HTTPS, blocking or asynchronous.
+  Before, the name was looked up and not found, and the `Host` of an HTTPS
+  request could be bracketed twice (`[kms.example.com:5696]:5696`). An
+  IPv6 address with a zone (`fe80::1%eth0`) is written `[fe80::1%25eth0]`
+  in the `Host`.
 - No `Limits` let a message nest deeper than `Limits::DEEPEST` (128
   levels), in TTLV, JSON and XML: a larger `max_depth` is taken as 128.
   The decoders recurse once per level, and with a very large `max_depth` a
@@ -83,6 +84,10 @@ then made by the release workflow ([docs/releases.md](../../docs/releases.md)).
   socket (`EINVAL`). That refusal is now ignored, and the read or write
   that follows reports what happened to the connection; the bound on the
   exchange is checked before every read and write as before.
+- The hint of a timeout names `ClientBuilder::exchange_timeout` too, the
+  bound on a whole exchange, and not only `TlsConfig::timeout`. A host
+  refused as not a host name has a hint of its own (the port is
+  `ClientBuilder::port`), instead of the one about certificate files.
 
 ### Changed
 

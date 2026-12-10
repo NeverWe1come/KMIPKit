@@ -75,8 +75,9 @@ the layers below it.
 
 Every layer is complete: every client-to-server and server-to-client
 operation of KMIP 2.0, 2.1 and 3.0, over TLS and HTTPS, in TTLV, JSON and
-XML. Only `transport` touches the network or the file system; everything
-below it is pure, which is what lets the asynchronous client share it
+XML. Only `transport` touches the network or the file system, but for
+the profile files a program loads (`profiles::load_file`, with the
+`profile-files` feature); everything below it is pure, which is what lets the asynchronous client share it
 ([decision 0007](decisions/0007-synchronous-first-io-free-core.md),
 [0015](decisions/0015-async-is-a-second-client.md)).
 
@@ -116,7 +117,8 @@ functions (KMIP §10.1 in all three versions).
 - **Lenient where it is silent:** the content of padding bytes is not checked
   (the encoder always writes zeros).
 - **Bounded:** `Limits` caps message size (16 MiB) and nesting depth (64) by
-  default; `message_length` reads a header to frame messages on a stream.
+  default, and the depth is never more than `Limits::DEEPEST` (128), so that
+  no message can overflow the stack; `message_length` reads a header to frame messages on a stream.
 - **Erased:** dropping a `Value` overwrites its bytes and text with zeros,
   and `encode` allocates its buffer once. See [secrets.md](secrets.md).
 - **Version-agnostic:** it accepts every item type, including the KMIP 3.0
@@ -343,9 +345,10 @@ client.encrypt(&key, data).send()
 
 | Path | Purpose |
 |---|---|
-| `crates/xtask` | The repository's tooling, run as `cargo xtask <command>`: `check` (the rules of the repository), `extract-spec` and `codegen` ([codegen.md](codegen.md)), `ffi`, `java`, `python` and `go` (the generated part of the C ABI and of each binding), `doc-examples` ([testing.md](testing.md#the-examples-of-the-documentation)), `site` (the website of the documentation, from `docs/website/`: [the website](website/README.md)). |
+| `crates/xtask` | The repository's tooling, run as `cargo xtask <command>`: `check` (the rules of the repository), `extract-spec` and `codegen` ([codegen.md](codegen.md)), `ffi`, `java`, `python` and `go` (the generated part of the C ABI and of each binding), `doc-examples` ([testing.md](testing.md#the-examples-of-the-documentation)), `site` (the website of the documentation, from `docs/website/`: [the website](website/README.md)), `release` (the versions, tags and notes of a release: [releases.md](releases.md)) and `branches` (the branch model: [branching.md](branching.md)). |
 | `spec/` | Tables extracted from the specification (input to code generation). |
 | `vendors/` | Tables of what each vendor's product adds to KMIP, one directory per vendor ([vendors.md](vendors.md)). |
+| `profiles/` | The built-in server profiles, one YAML file per product, from which `codegen` writes their Rust ([profiles.md](profiles.md)). |
 | `fuzz/` | The fuzzers of everything the library reads from the other end ([testing.md](testing.md#fuzzing)). A project of its own: it needs a nightly compiler. |
 | `tests/vectors/oasis/` | The OASIS test cases, unchanged ([testing.md](testing.md#oasis-test-vectors)). |
 | `verifications/` | The verification of a server ([interop.md](interop.md#verifying-a-server-completely)): `rust/` is `kmipkit-verify`, built on the library like any other program; `claims/` is what each server's documentation says, as data. One project per language, as in `bindings/`. |

@@ -195,7 +195,7 @@ impl kmip_error {
 
 /// What the library's hints call by its Rust name, and what the header
 /// calls it. The longer names come first: one may contain another.
-const NAMES_IN_C: [(&str, &str); 43] = [
+const NAMES_IN_C: [(&str, &str); 45] = [
     (
         "`.keep_unread_answer(bytes)`",
         "`keep_unread_answer` in `kmip_options` or `kmip_call`",
@@ -247,6 +247,11 @@ const NAMES_IN_C: [(&str, &str); 43] = [
     ("`ClientBuilder::https_path`", "`kmip_options.https_path`"),
     ("`ClientBuilder::https`", "`kmip_options.https`"),
     ("`ClientBuilder::pool_wait`", "`kmip_options.pool_wait_ms`"),
+    ("`ClientBuilder::port`", "`kmip_options.port`"),
+    (
+        "`ClientBuilder::exchange_timeout`",
+        "`kmip_options.exchange_timeout_ms`",
+    ),
     ("`ClientBuilder::retry`", "`kmip_options.retry`"),
     ("`ClientBuilder::trace`", "`kmip_options.trace`"),
     ("`ClientBuilder::vendor`", "`kmip_options.vendors`"),
@@ -705,6 +710,11 @@ mod tests {
                 version: kmipkit::vendors::ProductVersion::new(5, 0, 0),
             },
             Error::Transport(transport::Error::Configuration("no file".into())),
+            Error::Transport(transport::Error::Configuration(
+                "\"kms.example.com:5696\" is not a host name: a host has a ':' only if it is \
+                 an IPv6 address, written without brackets; the port is a setting of its own"
+                    .into(),
+            )),
             Error::Transport(transport::Error::Configuration(
                 "the private key is encrypted and no passphrase was given for it".into(),
             )),

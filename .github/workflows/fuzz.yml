@@ -1,7 +1,8 @@
 name: Fuzz
 
 # The fuzzers in fuzz/ against what the library reads from the other end:
-# twenty seconds each on every push and pull request, ten minutes each
+# twenty seconds each on every pull request and every push to the branches
+# below, ten minutes each
 # every night. Every run starts from the corpus the last nightly run kept
 # (a cache), plus the seeds of the OASIS vectors; only the nightly run
 # saves what it found, minimized first. A crash is kept as an artifact of

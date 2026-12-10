@@ -191,7 +191,8 @@ it against yours before deciding: one command, a report
   listener, on the address the program gives. It makes no other request:
   no update check, no download.
 - **Files.** It reads the certificate, key and PKCS#12 files the program
-  names, and no others. It writes none.
+  names, and the profile files it is told to load
+  ([profiles](../profiles.md)), and no others. It writes none.
 - **Environment.** The Rust library reads no environment variable. The
   bindings read what they document to find the native library (for
   example `KMIPKIT_LIBRARY` in Python).
@@ -199,7 +200,8 @@ it against yours before deciding: one command, a report
   material ([security](security.md#who-it-defends-against)).
 
 These can be checked in the source: all network and file access of the
-library is in `crates/kmipkit/src/transport/`.
+library is in `crates/kmipkit/src/transport/`, but for the reading of a
+profile file, in `crates/kmipkit/src/profiles/loaded.rs`.
 
 The verification programs are different by purpose: they talk to the
 server you point them at and write a report in the directory you choose.

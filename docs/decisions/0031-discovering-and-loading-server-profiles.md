@@ -33,8 +33,8 @@ with it.
   connection asks the server what it is, and no profile is ever applied by
   the library. Detection suggests; the program decides.
 - **Detection is a pure function over *Query*.** `profiles::identify`
-  takes an answer to *Query* and gives a `Detected`: the raw *Vendor
-  Identification*, *Server Name*, *Product Name* and *Server Version*, the
+  takes an answer to *Query* and gives a `Detected`: the *Vendor
+  Identification* (without the spaces around it, as each text), *Server Name*, *Product Name* and *Server Version*, the
   version when it is `major.minor.patch`, the product a profile recognises,
   the profiles prepared for that version, and, when there is none, the
   profile of the nearest **older** version, never applied (the rule of
@@ -43,7 +43,9 @@ with it.
   or an unreadable answer is that call's error. In C,
   `kmip_profile_detect` on a client and `kmip_profile_identify` on a
   `kmip_query_response`, with a result the caller frees; each binding has
-  the same.
+  the same on its blocking client (and Python on its `AsyncPool`; over the
+  other asynchronous pools, the program gives its *Query* answer to
+  `identify`).
 - **A profile says how the server names itself.** `identifies:` holds the
   *Vendor Identification* (compared whole, without regard to ASCII case;
   Cosmian KMS 5.30.0 answers `cosmian`, measured on 2026-12-10), and
@@ -81,10 +83,10 @@ with it.
 - **The reader is strict, for files of third parties.** YAML is read as a
   stream of events with `saphyr-parser`; anchors, aliases, tags, a second
   document, a key given twice, a key the format does not have, more than
-  64 KiB, nesting deeper than four, more than 256 rows are refused before
-  a value is used. Every value is text (a version needs no quotes);
-  block scalars are allowed. Every refusal names the file, the line, the
-  column and the key. A loader fuzzer runs with the others.
+  64 KiB, nesting deeper than four, more than 256 items in a list are
+  refused before a value is used. Every value is text (a version needs no
+  quotes); block scalars are allowed. Every refusal names the file and,
+  for what is wrong in its text, the line, the column and the key. A loader fuzzer runs with the others.
 - **What a profile never sets.** Only the eleven settings of decision 0022
   (`tag_names` to `negotiation`). Never TLS, credentials, host, port,
   path, `identifier_check` or `keep_unread_answer`: they belong to the
@@ -100,7 +102,8 @@ with it.
   no type, function or structure of 0.1.0 changes. The same content loaded
   twice gives the first; a profile of a product and version the library
   has already is refused unless it says exactly the same; at most 256
-  distinct profiles are loaded in one process, since none is ever freed.
+  distinct profile files are loaded in one process, since none is ever
+  freed.
   The set is guarded by a lock.
 - **The parser is behind a feature.** `profile-files` of `kmipkit`, off by
   default like `tokio`: a Rust program that does not load profiles has no

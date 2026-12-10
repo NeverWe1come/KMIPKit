@@ -227,7 +227,9 @@ SymmetricKey
 
 `Attributes` shows its attributes the same way. `describe()`, a trace and
 a preview show every Byte String and Big Integer by its size only, and
-passwords not at all ([diagnostics](diagnostics.md#tracing-every-exchange)). The
+passwords not at all ([diagnostics](diagnostics.md#tracing-every-exchange)). A
+text stays on its line: a line break or another control character is
+written escaped (`\n`), so that a text cannot pass for another item. The
 raw messages are not in any `repr`.
 
 ### In tracebacks and logs

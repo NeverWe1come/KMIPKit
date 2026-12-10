@@ -189,7 +189,7 @@ pub unsafe extern "C" fn kmip_detected_product_name(
 }
 
 /// The *Server Version* of the server's *Server Information*, as it wrote
-/// it; null if it gave none.
+/// it but for the spaces around it; null if it gave none.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_detected_server_version(
     detected: *const kmip_detected,

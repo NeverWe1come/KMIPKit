@@ -30,7 +30,7 @@ made, before anything is sent ([values](safety.md#values)).
 
 | Field | Default | Meaning |
 |---|---|---|
-| `host` | required | The server: a name, an IPv4 address, or an IPv6 address without brackets (`::1`, `fe80::1%eth0`). Never with a port, which is a setting of its own: `kms.example.com:5696`, `[::1]`, or a host with `/`, `?`, `#`, `@` or a space, is refused before connecting (`ConfigurationError`). |
+| `host` | required | The server: a name, an IPv4 address, or an IPv6 address without brackets (`::1`, `fe80::1%eth0`). Never with a port, which is a setting of its own: `kms.example.com:5696`, `[::1]`, or a host with `/`, `?`, `#`, `@`, `\`, `%` (but for the zone of an IPv6 address), a space or a control character, is refused before connecting (`ConfigurationError`). |
 | `port` | `0`: 5696 | Its port (KMIP's). |
 | `ca_file` | `None` | A PEM file of the authorities to trust. With neither this nor `ca_pem`, the system's. |
 | `ca_pem` | `None` | The same, as `bytes`. |
@@ -262,7 +262,7 @@ built into the library, or loaded from a file
 
 | | Meaning |
 |---|---|
-| `Profile.find(product, version)` | The profile, or `InvalidArgument` if the library has none: the message names the products it has or the versions it knows, and suggests the nearest older one to ask for explicitly. The product is its name in any case (`"Cosmian KMS"`) or its Rust function's (`"cosmian_kms"`); the profile found has the product's own name. |
+| `Profile.find(product, version)` | The profile, or `InvalidArgument` if the library has none: the message names the products it has or the versions it knows, and suggests the nearest older one to ask for explicitly. The product is its name in any case (`"Cosmian KMS"`) or its name, in lower case with `_` between its words (`"cosmian_kms"`); the profile found has the product's own name. |
 | `Profile.all()` | Every profile the library has, one per product and version: the built-in ones, then those loaded, in the order they were loaded. Read again at each call, so it has those loaded since. |
 | `Profile.identify(answer)` | Which profile the server that gave an answer to *Query* needs: a `DetectedProfile`, as `client.detect_profile()` gives ([connecting](connecting.md#detecting-a-servers-profile)). |
 | `Profile.from_file(path, version)`, `Profile.from_text(text, version)`, `Profile.load(path)`, `Profile.load_text(text)`, `Profile.validate(text)` | A profile from a file or a text, for the rest of the program ([connecting](connecting.md#loading-a-profile-from-a-file)); a refusal is `InvalidArgument` with the line and the key. |

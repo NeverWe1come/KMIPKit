@@ -34,6 +34,7 @@ does; the hint is often the answer
 | `certificate verify failed` | [The server's certificate is not trusted](#the-servers-certificate-is-not-trusted), [the name in the certificate is not the host](#the-name-in-the-certificate-is-not-the-host) |
 | `alert certificate required`, `alert unknown ca`, `unexpected EOF` when connecting | [The server does not accept the client](#the-server-does-not-accept-the-client) |
 | `cannot read ...`, `invalid private key`, `the private key is encrypted` | [The certificate or key files cannot be read](#the-certificate-or-key-files-cannot-be-read) |
+| `is not a host name` | [The host is refused](#the-host-is-refused) |
 | `Connection refused`, `cannot find the address of` | [Nothing answers](#nothing-answers) |
 | The first request waits and then fails, `Connection reset by peer`, `unexpected end of file`, `404 Not Found` | [The first request fails or hangs](#the-first-request-fails-or-hangs) |
 | `... does not exist in KMIP 2.1`, `NO_COMMON_VERSION` | [The KMIP version](#the-kmip-version) |
@@ -311,6 +312,20 @@ hint: check the files given to `Options`: PEM certificates and keys, or a PKCS#1
 | `cannot decrypt the private key with the passphrase` | `KeyPassphrase` is not the key's, or the key file is not the one meant. |
 | A key from `crypto/tls`, an HSM or a cloud KMS (a `crypto.Signer`) | Not usable: the library needs the private key as PEM or PKCS #12 ([OpenSSL, not crypto/tls](connecting.md#openssl-not-cryptotls)). |
 
+## The host is refused
+
+The host is a name or an address alone. A port in it, or an IPv6 address in
+brackets, is refused before anything is looked up, with
+`StatusConfiguration`: nothing was sent.
+
+```text
+error: kmipkit: CONFIGURATION: invalid transport settings: "kms.example.com:5696" is not a host name: a host has a ':' only if it is an IPv6 address, written without brackets; the port is a setting of its own
+hint: the host is a name or an address alone: the port is a setting of its own (`Options.Port`), and an IPv6 address is written without brackets.
+```
+
+Give the port apart (`Options.Port`), and an IPv6 address as `::1` or
+`fe80::1%eth0`.
+
 ## Nothing answers
 
 <!-- go-error-hint: refused -->
@@ -352,7 +367,7 @@ What each prints, with its hint:
 <!-- go-error-hint: wrong-port -->
 ```text
 error: kmipkit: TIMEOUT: connection failed: Resource temporarily unavailable (os error 11)
-hint: the server did not answer in time: `Options.Timeout` sets how long to wait (30 seconds unless told otherwise). If the port is the server's HTTPS one, the server may be waiting for an HTTP request: `Options.HTTPS`.
+hint: the server did not answer in time: `Options.Timeout` sets how long to wait for each read and write (30 seconds unless told otherwise), and `Options.ExchangeTimeout` how long a whole exchange may take (120 seconds). If the port is the server's HTTPS one, the server may be waiting for an HTTP request: `Options.HTTPS`.
 ```
 
 <!-- go-error-hint: closed -->

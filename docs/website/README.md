@@ -53,8 +53,8 @@ copy of the pages, so `mdbook serve` would not see the change.
    `index.html`); a link to a file of the repository that is not a page (a
    source file, a workflow, a directory without a README) becomes a link
    to that file on GitHub, on `main`; and it fails on any other link that
-   leads nowhere, and on an `#anchor` that is not a heading of the page it
-   points to.
+   leads nowhere, and on an `#anchor` that is not an `id` of the page it
+   points to (a heading's, or one an HTML element of the page has).
 
 It prints each broken link with the Markdown file it is in, and the count
 of links checked.

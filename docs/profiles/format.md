@@ -165,8 +165,11 @@ VS Code, for example, a first line
 `# yaml-language-server: $schema=<path>/profile.schema.json`). It is
 generated from the table of settings of the reader
 (`cargo xtask codegen`; CI fails if it is out of date). The reader is
-stricter than any schema and is what decides: a schema cannot see anchors,
-tags, keys given twice, or two rows that set one thing for a version.
+what decides. It refuses what a schema cannot see: anchors, tags, keys
+given twice, or two rows that set one thing for a version. And it reads
+every value as text, so a value the schema wants as a string but YAML
+reads as a number (`source: 2024`) is flagged by an editor and accepted
+by the reader; quoting it satisfies both.
 
 ## Loading a file
 

@@ -124,11 +124,10 @@ installed, `go build` stops with `Package kmipkit was not found in the
 pkg-config search path`
 ([troubleshooting](troubleshooting.md#pkg-config-does-not-find-the-library)).
 
-How the module is fetched was tried before the first tag, on 2026-12-09,
-each from an empty module cache and an empty `GOPATH`, with Git 2.53, then
-building a program that calls the library against a library built from
-source. With no tag then, `go get` resolved a pseudo-version of the
-default branch:
+How the module is fetched has been tried each way, from an empty module
+cache and an empty `GOPATH`, with Git 2.53, then building a program that
+calls the library against a library built from source (before the first
+tag, so `go get` resolved a pseudo-version of the default branch):
 
 | Go | How the module is fetched | Result |
 |---|---|---|

@@ -29,8 +29,9 @@ type Profile struct {
 
 // FindProfile is the profile of product at version, if the library has
 // one, built in or loaded, with the product as the library names it
-// ("Cosmian KMS" for "cosmian_kms"). A product it has no profile for, or a version the
-// profile was not prepared for, is an error of kind StatusInvalidArgument
+// ("Cosmian KMS" for "cosmian_kms"). A product it has no profile for, a
+// version not written major.minor.patch, or a version the profile was not
+// prepared for, is an error of kind StatusInvalidArgument
 // that names the products or the versions it knows, and suggests the
 // nearest older version for the program to ask for explicitly: a newer
 // server may have fixed what a profile works around, or broken something
@@ -80,8 +81,9 @@ func Profiles() []*Profile {
 // it sets what a profile never sets (TLS, credentials, the server's
 // address, IdentifierCheck, KeepUnreadAnswer), if it says something else
 // than a profile the library has for the same product and version, or if
-// the program has loaded as many as it may (256). A version the file was
-// not prepared for is an error too. Safe from any goroutine.
+// the program has loaded as many as it may (256 files). A version the file
+// was not prepared for is an error too, and leaves the profile loaded at
+// the versions it has. Safe from any goroutine.
 func LoadProfile(path, version string) (*Profile, error) {
 	a := newArena()
 	defer a.free()
@@ -383,8 +385,8 @@ type ProfileNote struct {
 	// Standard is what the specification or the KMIP Profiles say, with
 	// the section.
 	Standard string
-	// Tested is the test that shows what the setting does without the
-	// server.
+	// Tested is what shows it: the test that shows what the setting does
+	// without the server, or the request that measured it.
 	Tested string
 }
 

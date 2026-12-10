@@ -83,8 +83,9 @@ const (
 // Decrypt, Sign, Get Attributes and the other operations on one object
 // carry the Unique Identifier of the request, as KMIP says. In a batch, a
 // request that names its object by an ID placeholder must be answered with
-// an identifier an earlier item of the batch returned. Nothing changes on
-// the wire.
+// an identifier an earlier item of the batch returned. A request with no
+// identifier that goes on with a multi-part operation (it has a Correlation
+// Value) is not compared. Nothing changes on the wire.
 type IdentifierCheck uint32
 
 // Whether the identifier of a response is compared. 0 says nothing: the

@@ -127,7 +127,8 @@ class ProfileNote:
         reason: What the server does, as observed.
         standard: What the specification or the KMIP Profiles say, with the
             section.
-        tested: The test that shows what the setting does without the server.
+        tested: What shows it: the test that shows what the setting does
+            without the server, or the request that measured it.
     """
 
     date: str
@@ -227,8 +228,8 @@ class Profile:
     @classmethod
     def find(cls, product: str, version: str) -> Profile:
         """The profile of `product` at `version`: the product as people call
-        it (`"Cosmian KMS"`, in any case) or the name of its Rust function
-        (`"cosmian_kms"`); the profile found has the product's own name.
+        it (`"Cosmian KMS"`, in any case) or its name, in lower case with
+        `_` between its words (`"cosmian_kms"`); the profile found has the product's own name.
         Raises `InvalidArgument`, whose message names the products or the
         versions the library knows, if it has none: a newer version may have
         fixed what the profile works around, or broken something else, and
@@ -359,7 +360,10 @@ class Profile:
     @classmethod
     def from_file(cls, path: str | os.PathLike[str], version: str) -> Profile:
         """Loads the profile in the file at `path` (docs/profiles/format.md
-        in the repository), as `load` does, and gives it at `version`."""
+        in the repository), as `load` does, and gives it at `version`.
+
+        A version the file does not have raises `InvalidArgument`, and leaves
+        the profile loaded at the versions it has."""
         found = c_void_p()
         error = c_void_p()
         status = _lib().kmip_profile_load_file(
@@ -469,7 +473,7 @@ class DetectedProfile:
         server_name: The *Server Name* of its *Server Information*, or None.
         product_name: The *Product Name* of its *Server Information*, or None.
         server_version: The *Server Version* of its *Server Information*, as
-            it wrote it, or None.
+            it wrote it but for the spaces around it, or None.
         version: The version of the product (`"5.30.0"`), when its *Server
             Version* is `major.minor.patch`; None otherwise.
         product: The product, as a profile names it (`"Cosmian KMS"`), when a

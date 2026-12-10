@@ -920,9 +920,9 @@ impl Write for Socket {
     }
 }
 
-/// What finding the addresses of a host failed with, as an error of kind
-/// `NotFound` that names the host: the system's own kind for it is not one
-/// a program can test, and differs between systems.
+/// What the error of a host [`check_host`] refuses says, after the host.
+pub(crate) const NOT_A_HOST: &str = "is not a host name";
+
 /// Checks that `host` is what a connection can be opened to, and what the
 /// name of the server's certificate and the `Host` of an HTTP request are
 /// made from: a name, an IPv4 address or an IPv6 address (with its zone
@@ -931,7 +931,7 @@ impl Write for Socket {
 pub(super) fn check_host(host: &str) -> Result<(), Error> {
     let refuse = |why: &str| {
         Err(Error::Configuration(format!(
-            "{host:?} is not a host name: {why}"
+            "{host:?} {NOT_A_HOST}: {why}"
         )))
     };
     if host.is_empty() {
@@ -972,6 +972,9 @@ pub(super) fn is_ipv6(host: &str) -> bool {
     address.parse::<std::net::Ipv6Addr>().is_ok() && zone_valid
 }
 
+/// What finding the addresses of a host failed with, as an error of kind
+/// `NotFound` that names the host: the system's own kind for it is not one
+/// a program can test, and differs between systems.
 pub(super) fn unresolved(host: &str, error: io::Error) -> io::Error {
     io::Error::new(
         io::ErrorKind::NotFound,

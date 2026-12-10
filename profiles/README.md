@@ -44,7 +44,7 @@ here when it is contributed
 - The note is the `INTEROP` note of [`docs/interop.md`](../docs/interop.md#marking-code-written-for-a-server),
   every field required: when it was seen, what the setting changes, what the
   server does, what the standard says, and the evidence (a test that runs
-  without the server). The server is the profile's product, at the row's
+  without the server, or the request that measured it). The server is the profile's product, at the row's
   versions.
 - A row may say what the default already does (`text_reading` is `lenient`
   for Cosmian KMS): the profile then keeps working if the default changes,

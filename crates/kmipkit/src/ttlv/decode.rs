@@ -110,7 +110,8 @@ pub enum DecodeErrorKind {
     TrailingBytes,
     /// The input exceeds [`Limits::max_message_size`].
     TooLarge,
-    /// Structures are nested deeper than [`Limits::max_depth`].
+    /// Structures are nested deeper than [`Limits::max_depth`], or than
+    /// [`Limits::DEEPEST`] if that is less.
     TooDeep,
     /// The tag is in a range the specification marks as unused.
     InvalidTag(u32),

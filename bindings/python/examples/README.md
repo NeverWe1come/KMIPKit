@@ -76,11 +76,12 @@ export KMIP_PROFILE="Cosmian KMS 5.30.0"     # only if the server is Cosmian KMS
 No KMIP server at hand? The test server of the repository answers *Create*,
 *Register*, *Get*, *Get Attributes*, *Locate*, *Activate*, *Revoke*,
 *Destroy*, *Add*, *Set*, *Modify* and *Delete Attribute*, *Encrypt* and
-*Decrypt* (a XOR with the key, not a cipher) and *Discover Versions*
+*Decrypt* (a XOR with the key, not a cipher), *Discover Versions* and
+*Query* (without saying which product it is)
 ([how](../../../docs/testing.md#the-fake-server)): enough for
 `quickstart.py`, `batch.py`, `pool.py`, `async_pool.py`, `diagnostics.py`
 and `profiles.py` (its HTTPS port as the second server). The others need
-what it does not have (*Query*, *Re-key*, key pairs, *Sign*, AES-GCM, key
+what it does not have (*Re-key*, key pairs, *Sign*, AES-GCM, key
 wrapping, certificates). It makes its own certificates in the
 directory given, prints `ready <TLS port> <HTTPS port>`, and stops when its
 standard input closes:

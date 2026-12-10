@@ -146,7 +146,7 @@ the server answered Operation Failed (Operation Not Supported): Check is not sup
 
 | `ErrorKind` | Number | It means | Sent? |
 |---|---|---|---|
-| `CONFIGURATION` | 1 | A setting cannot be used: a file that cannot be read, a certificate or key that is not PEM, a cipher list OpenSSL refuses. | No. |
+| `CONFIGURATION` | 1 | A setting cannot be used: a file that cannot be read, a certificate or key that is not PEM, a cipher list OpenSSL refuses, a host that is not a name or an address alone (`kms.example.com:5696`). | No. |
 | `CONNECTION` | 2 | The connection could not be opened, or was lost while in use. | Perhaps. |
 | `TIMEOUT` | 3 | The server did not answer in the time allowed. From `listener.accept()`: no server connected in the accept timeout (5 minutes by default); the listener is still usable, accept again. | Perhaps (nothing, from `accept()`). |
 | `TLS` | 4 | The TLS handshake failed: a certificate one end did not accept, or no shared version or cipher suite. | No. |
@@ -159,7 +159,7 @@ the server answered Operation Failed (Operation Not Supported): Check is not sup
 | `NO_COMMON_VERSION` | 11 | The server offers none of the KMIP versions the client may speak. | Only *Discover Versions*. |
 | `HTTP` | 12 | The HTTPS request was answered with a status other than 200, or with something that is not HTTP. | Perhaps. |
 | `LISTENER_CLOSED` | 13 | `listener.accept()` on a listener that was closed (`listener.close()`), before or while it waited. Not a failure: the end of accepting. | No. |
-| `INVALID_ARGUMENT` | 100 | The binding was given something it cannot pass on: no host in the options, a field the operation requires left out (`objectType: is required`, the setter's name), a text with a NUL character (U+0000), an item whose tag is not one, a product the library has no tables for. | No. |
+| `INVALID_ARGUMENT` | 100 | The binding was given something it cannot pass on: no host in the options, a field the operation requires left out (`objectType: is required`, the setter's name), a text with a NUL character (U+0000), an item whose tag is not one, a product the library has no tables for; a profile the library does not have, a version not written `major.minor.patch` (`Profile.find`), a profile file that cannot be read or is refused, or that lacks the version asked for (`Profile.fromFile`, `Profile.load`, `Profile.validate`). | No. |
 | `INTERNAL` | 101 | A defect of the library: it panicked, and the panic was caught at the C boundary. | Not known. |
 
 The first thirteen are the library's, the same in every language; what to do

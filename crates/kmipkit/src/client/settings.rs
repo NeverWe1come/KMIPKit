@@ -186,7 +186,10 @@ pub enum UnreadableAttributes {
 /// *Import*...) are not. In a [`Batch`](super::Batch), a request that names
 /// its object by the *ID Placeholder* (no identifier, or a *Unique
 /// Identifier* enumeration or index) must be answered with an identifier an
-/// earlier request of the same batch was answered with. Nothing changes on
+/// earlier request of the same batch was answered with. A request with no
+/// identifier that goes on with a multi-part operation (it has a
+/// *Correlation Value*) is not compared: its object is the one of the
+/// operation it continues, maybe begun in another batch. Nothing changes on
 /// the wire: the check only reads the response.
 ///
 /// Specification: the *Response Payload* of each operation, and the *ID

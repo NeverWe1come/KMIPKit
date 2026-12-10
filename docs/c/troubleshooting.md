@@ -28,6 +28,7 @@ hint is often the answer ([what an error says](errors.md#what-an-error-says)).
 | `KMIP_STATUS_TLS` with `certificate verify failed` | [The server's certificate is not trusted](#the-servers-certificate-is-not-trusted), [The name in the certificate is not the host](#the-name-in-the-certificate-is-not-the-host) |
 | `KMIP_STATUS_CONNECTION` with `unexpected EOF`, or an alert, right after connecting | [The server does not accept the client](#the-server-does-not-accept-the-client) |
 | `KMIP_STATUS_CONFIGURATION`: `cannot read ...`, `invalid private key` | [The certificate or key files cannot be read](#the-certificate-or-key-files-cannot-be-read) |
+| `KMIP_STATUS_CONFIGURATION`: `is not a host name` | [The host is refused](#the-host-is-refused) |
 | `KMIP_STATUS_CONNECTION`: `Connection refused`, `cannot find the address of` | [Nothing answers](#nothing-answers) |
 | `KMIP_STATUS_TIMEOUT`, `Connection reset by peer`, `KMIP_STATUS_HTTP` with `404 Not Found` | [The first request hangs, or the server closes the connection](#the-first-request-hangs-or-the-server-closes-the-connection) |
 | `KMIP_STATUS_NO_COMMON_VERSION`, or *Invalid Message* when connecting | [No KMIP version in common](#no-kmip-version-in-common) |
@@ -213,6 +214,21 @@ nothing was sent: true
 The two fields of a pair go together: `certificate_file` without
 `key_file` is `KMIP_STATUS_INVALID_ARGUMENT`.
 
+### The host is refused
+
+The host is a name or an address alone. A port in it, or an IPv6 address in
+brackets, is refused before anything is looked up, with
+`KMIP_STATUS_CONFIGURATION`: nothing was sent.
+
+```text
+status: CONFIGURATION
+message: invalid transport settings: "kms.example.com:5696" is not a host name: a host has a ':' only if it is an IPv6 address, written without brackets; the port is a setting of its own
+hint: the host is a name or an address alone: the port is a setting of its own (`kmip_options.port`), and an IPv6 address is written without brackets.
+```
+
+Give the port apart (`kmip_options.port`), and an IPv6 address as `::1` or
+`fe80::1%eth0`.
+
 ### Nothing answers
 
 `KMIP_STATUS_CONNECTION`: `Connection refused`, or `cannot find the
@@ -243,7 +259,7 @@ HTTPS (with `timeout_ms` at one second):
 <!-- c-output: guide#trouble-https-port -->
 ```text
 status: TIMEOUT
-hint: the server did not answer in time: `kmip_options.timeout_ms` sets how long to wait (30 seconds unless told otherwise). If the port is the server's HTTPS one, the server may be waiting for an HTTP request: `kmip_options.https`.
+hint: the server did not answer in time: `kmip_options.timeout_ms` sets how long to wait for each read and write (30 seconds unless told otherwise), and `kmip_options.exchange_timeout_ms` how long a whole exchange may take (120 seconds). If the port is the server's HTTPS one, the server may be waiting for an HTTP request: `kmip_options.https`.
 nothing was sent: false
 ```
 

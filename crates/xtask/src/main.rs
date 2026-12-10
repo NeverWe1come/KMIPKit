@@ -28,8 +28,10 @@
 //! - `ffi [--check | --since <abi.txt>]`: generates the C ABI; with
 //!   `--since`, fails if it breaks the ABI of an earlier `abi.txt` without
 //!   a new `KMIP_ABI_VERSION` (see `docs/releases.md`).
-//! - `release versions | notes <package>`: the versions, tags and release
-//!   notes of the published packages, for `.github/workflows/release.yml`.
+//! - `release versions | notes <package> [--or-unreleased] | head <package>
+//!   --repo <owner/name> [--releasing <package,...>]`: the versions, tags
+//!   and release notes of the published packages, and what the notes start
+//!   with, for `.github/workflows/release.yml` (see `crates/xtask/src/release.rs`).
 //! - `release branch <name>`: what a `release/` or `hotfix/` branch
 //!   releases, checked against the versions (see `docs/branching.md`).
 //! - `branches check --head <branch> --base <branch> | rules`: whether a
@@ -138,7 +140,10 @@ fn print_help() {
          python [--check]         generate the Python binding's ctypes, constants and operations (--check: fail if out of date)\n  \
          doc-examples [--check]   make the examples of the documentation compile (--check: fail if out of date)\n  \
          release versions         the version and tag of each published package\n  \
-         release notes <package>  the section of the package's changelog for its version\n  \
+         release notes <package> [--or-unreleased]\n                           \
+         the section of the package's changelog for its version (or the Unreleased one if there is none)\n  \
+         release head <package> --repo <owner/name> [--releasing <package,...>]\n                           \
+         what the release notes start with: how to install the package, and the other languages' releases\n  \
          release branch <name>    what a release/ or hotfix/ branch releases, checked against the versions and changelogs\n  \
          branches check --head <branch> --base <branch>\n                           \
          whether a pull request from <head> into <base> is allowed by the branch model\n  \

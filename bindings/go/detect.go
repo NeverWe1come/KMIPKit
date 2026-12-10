@@ -20,7 +20,7 @@ type DetectedProfile struct {
 	// ProductName is the Product Name of its Server Information.
 	ProductName string
 	// ServerVersion is the Server Version of its Server Information, as it
-	// wrote it.
+	// wrote it but for the spaces around it.
 	ServerVersion string
 	// Version is the version of the product ("5.30.0"), when its Server
 	// Version is major.minor.patch.

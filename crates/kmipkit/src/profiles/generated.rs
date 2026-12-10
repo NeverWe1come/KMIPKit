@@ -16,7 +16,8 @@ use crate::vendors::{ProductVersion, Vendor};
 
 /// Cosmian KMS at `version` (`"5.30.0"`): how a connection talks to it.
 ///
-/// Prepared for 5.30.0; any other version is [`Error::UnknownVersion`].
+/// Prepared for 5.30.0; any other version is [`Error::UnknownVersion`], and
+/// one not written `major.minor.patch` [`Error::InvalidVersion`].
 /// From `profiles/cosmian-kms/profile.yaml`; measured: docs/interop/cosmian-kms-5.30.0-results.md and cosmian-kms-5.30.0-discrepancies.md: the complete verification of 2026-12-08, Docker image 5.30.0 (non-FIPS), TTLV over TLS and TTLV and JSON over HTTPS.
 ///
 /// The connection is also told the product ([`vendors::cosmian`](crate::vendors::cosmian)), so that its names are read in JSON and XML.

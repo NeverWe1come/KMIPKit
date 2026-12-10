@@ -155,7 +155,8 @@ impl<T: Transport + ?Sized> Transport for Box<T> {
 #[non_exhaustive]
 pub enum Error {
     /// A setting is not usable: an unreadable or invalid certificate or key
-    /// file, a rejected cipher list...
+    /// file, a rejected cipher list, a host that is not a name or an address
+    /// alone (one with a port)... Nothing was sent.
     Configuration(String),
     /// The connection could not be opened, or failed or timed out while in
     /// use.

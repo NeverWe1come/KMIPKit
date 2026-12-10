@@ -77,10 +77,11 @@ Without a server of your own, the test server of the repository answers
 (its HTTPS port as the second server of `profiles`). It carries out
 *Create*, *Register*, *Get*, *Get Attributes*, *Locate*, *Activate*,
 *Revoke*, *Destroy*, *Add*, *Set*, *Modify* and *Delete Attribute*,
-*Encrypt* and *Decrypt* (a XOR with the key, not a cipher) and *Discover
-Versions* ([how](../../../docs/testing.md#the-fake-server)); the other
-examples need what it does not have (*Query*, *Re-key*, key pairs,
-*Sign*, AES-GCM, key wrapping, certificates).
+*Encrypt* and *Decrypt* (a XOR with the key, not a cipher), *Discover
+Versions* and *Query* (without saying which product it is)
+([how](../../../docs/testing.md#the-fake-server)); the other examples
+need what it does not have (*Re-key*, key pairs, *Sign*, AES-GCM, key
+wrapping, certificates).
 [The first request](../../../docs/go.md#the-first-request) says how to
 start it, and shows what the quickstart prints.
 

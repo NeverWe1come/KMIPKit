@@ -11,7 +11,9 @@ public enum IdentifierCheck {
      * A response about another object than the one its request named fails
      * with {@link ErrorKind#INVALID_RESPONSE} (the default). In a batch, a
      * request by an ID placeholder or by the index of an earlier item must be
-     * answered with an identifier an earlier item of the batch returned.
+     * answered with an identifier an earlier item of the batch returned. A
+     * request with no identifier that goes on with a multi-part operation (it
+     * has a <em>Correlation Value</em>) is not compared.
      */
     MATCH(Abi.IDENTIFIER_CHECK_MATCH),
 

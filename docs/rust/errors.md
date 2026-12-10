@@ -101,7 +101,7 @@ can be added without breaking programs.
 
 | `Error::` | Kind | It means |
 |---|---|---|
-| `Transport(transport::Error::Configuration(_))` | `Configuration` | A setting cannot be used: a file that cannot be read, a certificate or key that is not PEM, a cipher list OpenSSL refuses. |
+| `Transport(transport::Error::Configuration(_))` | `Configuration` | A setting cannot be used: a file that cannot be read, a certificate or key that is not PEM, a cipher list OpenSSL refuses, a host that is not a name or an address alone (`kms.example.com:5696`). |
 | `Transport(transport::Error::Io(_))` | `Connection`, or `Timeout` when the `io::Error` is `TimedOut` or `WouldBlock` | The connection could not be opened, was lost, or the server did not answer in time. `is_connection_failure()` is true for these, and only these. |
 | `Transport(transport::Error::Handshake(_))` | `Tls` | The TLS handshake failed: a certificate one end did not accept, or no shared version or cipher suite. |
 | `Transport(transport::Error::Framing(_))` | `InvalidResponse` | What arrived does not start like a KMIP message on this port (TTLV spoken to an HTTPS port), or is larger than the limit. |
@@ -135,6 +135,16 @@ A transport used on its own (`Transport::exchange`) reports a JSON or XML messag
 `Transport` error. A request the server sends to `Client::serve` that cannot
 be read keeps the transport's error, `Transport(transport::Error::DecodeText
 { .. })`, of kind `InvalidResponse`.
+
+Finding or loading a profile has an error of its own, `profiles::Error`
+(`#[non_exhaustive]`), not a `client::Error`: nothing is sent.
+
+| `profiles::Error::` | It means |
+|---|---|
+| `UnknownProduct { product }` | `profiles::find` knows no profile of that product, built in or loaded. |
+| `InvalidVersion { product, version }` | The version is not `major.minor.patch`. |
+| `UnknownVersion { product, version, known }` | The profile was not prepared for that version; `known` are the versions it was. A newer server may have fixed what the profile works around, or broken something else: the message suggests the nearest older version, to ask for explicitly. |
+| `Load(LoadError)` | A profile file or text was refused, or could not be read (`load_file`, `load_str`, `Profile::from_file`; feature `profile-files`). `LoadError` has the file, and, for what is wrong in its text, the line, the column and the key ([loading a profile](../profiles.md#loading-a-profile-at-run-time)). |
 
 ### An answer that cannot be read
 

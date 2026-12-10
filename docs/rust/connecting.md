@@ -182,6 +182,18 @@ A version the profile was not prepared for is an error that names those it
 knows. Every point where servers differ, its default and its setting:
 [profiles.md](../profiles.md).
 
+Which profile a server needs, the library can ask it:
+`client.detect_profile()` sends *Query Server Information* and names the
+profile there is for the product and version the server says it is
+(`profiles::identify` does the same with a *Query* answer the program
+already has); nothing is applied by itself
+([detecting](../profiles.md#detecting-the-profile-of-a-server)). A server
+the library has no profile for gets one as a YAML file, loaded at run time
+with the feature `profile-files`: `Profile::from_file(path, version)`, or
+`profiles::load_file(path)` and then `profiles::find`
+([loading](../profiles.md#loading-a-profile-at-run-time),
+[the format](../profiles/format.md)).
+
 A program that talks to several servers makes one client for each, each
 with its server's profile, and the same calls go to all of them: it never
 asks which server it is talking to. `profiles.rs` does it with two servers,

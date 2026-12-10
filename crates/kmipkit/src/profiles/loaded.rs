@@ -183,13 +183,16 @@ fn read(path: &Path) -> Result<String, Error> {
 
 impl Profile {
     /// Loads the profile in the file at `path` ([`load_file`]) and gives it
-    /// at `version`.
+    /// at `version`. The whole file is loaded first: if it has no such
+    /// version, this fails, and the profile stays loaded at the versions it
+    /// has.
     pub fn from_file(path: impl AsRef<Path>, version: &str) -> Result<Profile, Error> {
         load_file(path)?.at(version)
     }
 
     /// Loads the profile in `text` ([`load_str`]) and gives it at
-    /// `version`.
+    /// `version`; as [`from_file`](Profile::from_file), a version the text
+    /// does not have leaves the profile loaded.
     pub fn from_str(text: &str, version: &str) -> Result<Profile, Error> {
         load_str(text)?.at(version)
     }

@@ -448,15 +448,17 @@ static Client acme(ClientOptions options) {
 |---|---|
 | `fromFile(path, version)`, `fromString(text, version)` | Load the profile in the file, or in the text, and give it at that version. |
 | `load(path)`, `loadText(text)` | Load it, every version, without giving one: `Profile.find` names it after. |
-| `validate(text)` | Checks the text as loading would, without loading it. |
+| `validate(text)` | Checks the text as loading would, without loading it, and without comparing it with the profiles the library has. |
 | `builtIn()`, `source()` | Whether a profile is built into the library (false: loaded), and where what it sets was measured (the `source` of its file). |
 
 - **The file is checked as strictly as a built-in profile**: a file may
   come from anyone. A refusal is a `KmipException` of the kind
-  `INVALID_ARGUMENT` whose message names the file, the line, the column
-  and the key (`the profile acme-kms.yaml was refused: line 14, column 12:
-  settings[0].value: ...`); a file that cannot be read, or a version it
-  does not have, is the same kind.
+  `INVALID_ARGUMENT` whose message names the file and, for what is wrong
+  in its text, the line, the column and the key (`the profile
+  acme-kms.yaml was refused: line 14, column 12: settings[0].value: ...`);
+  a file that cannot be read, or a version it does not have, is the same
+  kind. A version the file does not have leaves the profile loaded, at
+  the versions it has.
 - **A loaded profile belongs to the library** for as long as the program
   runs: `Profile.find`, `Profile.all()` (after the built-in ones),
   `detectProfile()` and the hints of the errors see it as they see the

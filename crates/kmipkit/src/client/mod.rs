@@ -658,6 +658,10 @@ fn transport_hint(error: &transport::Error) -> Option<String> {
             "check the passphrase given for the key (`TlsConfig::key_passphrase`; for a \
              listener, `ListenerConfig::key_passphrase`), and that the key file is the right one."
         }
+        transport::Error::Configuration(reason) if reason.contains(tls::NOT_A_HOST) => {
+            "the host is a name or an address alone: the port is a setting of its own \
+             (`ClientBuilder::port`), and an IPv6 address is written without brackets."
+        }
         transport::Error::Configuration(_) => {
             "check the files given to `TlsConfig`: PEM certificates and keys, or a PKCS#12 \
              archive with its password."
@@ -684,7 +688,9 @@ fn transport_hint(error: &transport::Error) -> Option<String> {
             }
             io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => {
                 "the server did not answer in time: `TlsConfig::timeout` sets how long to \
-                 wait (30 seconds unless told otherwise). If the port is the server's HTTPS \
+                 wait for each read and write (30 seconds unless told otherwise), and \
+                 `ClientBuilder::exchange_timeout` how long a whole exchange may take (120 \
+                 seconds). If the port is the server's HTTPS \
                  one, the server may be waiting for an HTTP request: `ClientBuilder::https`."
             }
             io::ErrorKind::UnexpectedEof

@@ -73,8 +73,8 @@ Each read and each write waits at most `timeout_ms` (30 seconds unless
 told otherwise), so a call can take longer than one timeout: connecting,
 writing and reading are separate waits, and a retry starts again.
 `exchange_timeout_ms` bounds one whole exchange, writing the request and
-reading all of its response: 120 seconds by default, no bound if
-negative. To bound a whole call, keep it, use a
+reading all of its response: 120 seconds by default; negative, no bound
+beyond `timeout_ms` for each read and write. To bound a whole call, keep it, use a
 `kmip_retry` of zero attempts, and set `connect_timeout_ms` too: opening
 again a connection that was lost happens before the exchange, outside
 `exchange_timeout_ms` ([timeouts](options.md#timeouts)).
@@ -177,7 +177,9 @@ erase; the library copies what it is given and erases its own copy.
 
 **In text.** A trace event, `kmip_request_preview` and
 `kmip_item_describe` show every Byte String and Big Integer as its size,
-and hide passwords. Names and identifiers are shown.
+and hide passwords. Names and identifiers are shown. A text stays on its
+line: a line break or another control character is written escaped
+(`\n`), so that a text cannot pass for another item.
 
 **Complete, on purpose.** `raw_ttlv`, `raw_json` and `raw_xml` of a
 response, and what `kmip_item_encode` writes, have everything in them. So

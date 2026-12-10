@@ -82,6 +82,7 @@ Rust examples:
 | `KMIP_TRACE` | Set to anything to print every message exchanged, without its secrets. | off |
 | `KMIP_PROFILE` | The product and version of the server's profile, `Cosmian KMS 5.30.0` for that server ([profiles](../../../docs/c/connecting.md#a-servers-profile)): every example connects with it, and `certificate.c` then sends the subject in Cosmian's own structure. For `profiles.c`: the profile of the second server; the first has none. | none, standard KMIP (`profiles.c`: `Cosmian KMS 5.30.0`) |
 | `KMIP_PROFILE_PORT`, `KMIP_PROFILE_HTTPS` | For `profiles.c`: the port of the second server, on `KMIP_HOST`, and whether it speaks HTTPS (then in JSON). | `KMIP_PORT`, TLS |
+| `KMIP_PROFILE_FILE` | For `profiles.c`: a profile to load first, from a file in [the format of a profile](../../../docs/profiles/format.md) (`kmip_profile_load_file`), which `KMIP_PROFILE` can then name. | none |
 
 ```bash
 export KMIP_HOST=kms.example.com KMIP_CA=ca.pem KMIP_CERT=client.pem KMIP_KEY=client.key
@@ -92,8 +93,8 @@ export KMIP_HOST=kms.example.com KMIP_CA=ca.pem KMIP_CERT=client.pem KMIP_KEY=cl
 ./key_lifecycle
 ```
 
-`quickstart`, `batch` and `profiles` need only *Create*, *Get*, *Destroy*
-and *Discover Versions*, so they also run against the test server of the
+`quickstart`, `batch` and `profiles` need only *Create*, *Get*, *Destroy*,
+*Discover Versions* and *Query*, so they also run against the test server of the
 repository (which has a few operations more:
 [which](../../../docs/testing.md#the-fake-server)) ([no KMIP server at hand](../../../docs/c-abi.md#without-a-kmip-server)),
 `profiles` with its HTTPS port as the second server

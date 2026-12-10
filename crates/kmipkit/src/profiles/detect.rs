@@ -16,13 +16,17 @@ use crate::vendors::ProductVersion;
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Detected {
-    /// *Vendor Identification*, as the server wrote it.
+    /// *Vendor Identification*, as the server wrote it but
+    /// for the spaces around it.
     pub vendor_identification: Option<String>,
-    /// *Server Name* of *Server Information*, as the server wrote it.
+    /// *Server Name* of *Server Information*, as the server wrote it but
+    /// for the spaces around it.
     pub server_name: Option<String>,
-    /// *Product Name* of *Server Information*, as the server wrote it.
+    /// *Product Name* of *Server Information*, as the server wrote it but
+    /// for the spaces around it.
     pub product_name: Option<String>,
-    /// *Server Version* of *Server Information*, as the server wrote it.
+    /// *Server Version* of *Server Information*, as the server wrote it but
+    /// for the spaces around it.
     pub server_version: Option<String>,
     /// The version of the product, when it is `major.minor.patch`.
     pub version: Option<ProductVersion>,

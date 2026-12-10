@@ -11,7 +11,8 @@
 //! - the link to edit a page on GitHub names its file from the root of the
 //!   repository;
 //! - a link to a file of the repository that is not a page (a source file,
-//!   a workflow, a directory) becomes a link to that file on GitHub;
+//!   a workflow, a directory without a `README`) becomes a link to that
+//!   file on GitHub; a directory with a `README` is its `index.html`;
 //! - any other link that does not resolve, and any `#anchor` that is not
 //!   an `id` of the page it points to, is an error.
 //!

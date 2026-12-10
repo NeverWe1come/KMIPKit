@@ -576,7 +576,7 @@ func toAcme() (*kmipkit.Client, error) {
 | `kmipkit.LoadProfile(path, version)` | Loads the profile in the file for the rest of the program and gives it at `version`, a `*Profile` for `Options.Profile`. |
 | `kmipkit.ParseProfile(text, version)` | The same from the text of a file: for a program that keeps its profiles elsewhere. |
 | `kmipkit.LoadProfileFile(path)`, `kmipkit.LoadProfileText(text)` | Only load it: `FindProfile` finds it afterwards, at each version it was prepared for. |
-| `kmipkit.ValidateProfile(text)` | Checks the text as loading would, without loading it. |
+| `kmipkit.ValidateProfile(text)` | Checks the text as loading would, without loading it, and without comparing it with the profiles the library has. |
 
 - **A loaded profile belongs to the library** for as long as the program
   runs: `FindProfile`, `Profiles()` (after the built-in ones),
@@ -597,6 +597,9 @@ func toAcme() (*kmipkit.Client, error) {
 ```text
 error: kmipkit: INVALID_ARGUMENT: the profile was refused: line 7, column 12: settings[0].value: mask_names is one of by_name, number, not "numbers"
 ```
+
+`LoadProfile` with a version the file does not have fails with the same
+kind, and leaves the profile loaded at the versions it has.
 
 ## User names, passwords and other credentials
 

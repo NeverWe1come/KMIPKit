@@ -408,6 +408,8 @@ fn invalid_settings_are_reported_before_connecting() {
             "{refused:?}"
         );
         assert!(refused.nothing_was_sent());
+        let hint = refused.hint().unwrap();
+        assert!(hint.contains("`ClientBuilder::port`"), "{hint}");
     }
 
     let debug = format!("{:?}", TlsConfig::new().identity_pkcs12(vec![1], "hunter2"));

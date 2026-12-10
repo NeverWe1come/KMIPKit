@@ -125,7 +125,8 @@ impl Product {
             out,
             "/// {product} at `version` (`\"{}\"`): how a connection talks to it.\n\
              ///\n\
-             /// Prepared for {}; any other version is [`Error::UnknownVersion`].\n\
+             /// Prepared for {}; any other version is [`Error::UnknownVersion`], and\n\
+             /// one not written `major.minor.patch` [`Error::InvalidVersion`].\n\
              /// From `{PROFILES_DIR}/{directory}/{PROFILE_FILE}`; measured: {}.",
             known[0],
             known.join(", "),
