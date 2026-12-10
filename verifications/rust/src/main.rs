@@ -26,7 +26,8 @@
 //!
 //! The report is `<name>-results.md` in `--output`. With `--claims`, it
 //! compares the outcomes with what the server's documentation says, which a
-//! file in `verifications/claims` holds as data.
+//! file in `verifications/claims` holds as data. With `--profile`, the
+//! flexible way is the settings of that profile.
 //!
 //! The process ends with 0 when the verification was done, whatever the
 //! server supports; with 1 when it could not be done (the server cannot be
@@ -131,14 +132,17 @@ fn command() -> String {
         .iter()
         .filter_map(|name| option(name).map(|value| format!("--{name} {value}")))
         .collect();
-    if let Some(claims) = option("claims") {
+    for name in ["profile", "claims"] {
+        let Some(file) = option(name) else {
+            continue;
+        };
         // An absolute path says where the files of whoever ran it are.
-        let path = PathBuf::from(&claims);
+        let path = PathBuf::from(&file);
         let shown = match path.file_name() {
             Some(name) if path.is_absolute() => name.to_string_lossy().into_owned(),
-            _ => claims,
+            _ => file,
         };
-        parts.push(format!("--claims {shown}"));
+        parts.push(format!("--{name} {shown}"));
     }
     parts.join(" ")
 }
@@ -153,6 +157,7 @@ fn run() -> Result<bool, String> {
         return Err("--host is required (--help lists the options)".into());
     }
     let vendor = options::vendor()?;
+    let profile = options::profile()?;
     let claims = match option("claims") {
         Some(path) => {
             let text = std::fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))?;
@@ -225,6 +230,7 @@ fn run() -> Result<bool, String> {
         left_behind: &left_behind,
         claims: claims.as_ref(),
         vendor: vendor.map(|vendor| vendor.product),
+        profile,
         command: &command,
     });
     if option("only").is_some() {

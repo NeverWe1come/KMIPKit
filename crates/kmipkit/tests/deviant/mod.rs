@@ -21,11 +21,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 
+use kmipkit::Version;
 use kmipkit::protocol::message::{RequestMessage, ResponseHeader, ResponseMessage};
 use kmipkit::spec::{Enumeration, Operation, ResultReason, Tag};
 use kmipkit::transport::Encoding;
 use kmipkit::ttlv::{self, Ttlv, Value};
-use kmipkit::{Version, codec};
 use openssl::ssl::SslVersion;
 use serde_json::Value as Json;
 
@@ -554,5 +554,5 @@ fn the_text_is_seen_as_written() {
             item("0x420092", "Structure", "", false),
         ]
     );
-    assert!(codec::json::decode(json).is_ok());
+    assert!(kmipkit::codec::json::decode(json).is_ok());
 }

@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::env;
 use std::sync::OnceLock;
 
+use kmipkit::profiles::{self, Profile};
 use kmipkit::vendors::{self, Vendor};
 
 /// One option: its flag, the placeholder of its value (empty for a switch)
@@ -103,6 +104,13 @@ pub const FLAGS: &[Flag] = &[
          written by name in the flexible way, and the checks of its extensions run.",
     ),
     flag(
+        "profile",
+        "FILE",
+        "A server profile (docs/profiles/format.md), as kmipkit-probe writes it: the flexible \
+         way is then its settings, at the newest version it lists, instead of every option \
+         that adapts to a server.",
+    ),
+    flag(
         "claims",
         "FILE",
         "What the server's documentation says it supports, to compare with what is measured \
@@ -199,6 +207,24 @@ pub fn vendor() -> Result<Option<&'static Vendor>, String> {
                 known.join(", ")
             )
         })
+}
+
+/// The profile in the file `--profile` names, at the newest version it
+/// lists. Read once.
+pub fn profile() -> Result<Option<Profile>, String> {
+    static PROFILE: OnceLock<Result<Option<Profile>, String>> = OnceLock::new();
+    PROFILE
+        .get_or_init(|| {
+            let Some(path) = option("profile") else {
+                return Ok(None);
+            };
+            let failed = |error: profiles::Error| format!("--profile {path}: {error}");
+            let table = profiles::load_file(&path).map_err(failed)?;
+            let newest = table.versions.iter().max();
+            let newest = newest.ok_or_else(|| format!("--profile {path}: it lists no version"))?;
+            table.at(&newest.to_string()).map(Some).map_err(failed)
+        })
+        .clone()
 }
 
 /// The text of `--help`.

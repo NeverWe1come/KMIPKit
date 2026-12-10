@@ -149,7 +149,14 @@ impl Transport {
             Transport::XmlHttps => builder.encoding(Encoding::Xml),
             _ => builder,
         };
-        if way == Way::Flexible {
+        if way == Way::Flexible
+            && let Ok(Some(profile)) = options::profile()
+        {
+            builder = builder.profile(profile);
+            if let Ok(Some(vendor)) = options::vendor() {
+                builder = builder.vendor(vendor);
+            }
+        } else if way == Way::Flexible {
             builder = builder
                 .enumeration_names(EnumerationNames::Hexadecimal)
                 .mask_names(MaskNames::Number)

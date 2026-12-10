@@ -6,6 +6,7 @@ use std::fmt::Write as _;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use kmipkit::Version;
+use kmipkit::profiles::Profile;
 
 use crate::catalogue::TABLES;
 use crate::claims::{Claim, Claims};
@@ -32,6 +33,8 @@ pub struct Run<'a> {
     pub claims: Option<&'a Claims>,
     /// The product `--vendor` named.
     pub vendor: Option<&'a str>,
+    /// The profile `--profile` gave: what the flexible way was.
+    pub profile: Option<Profile>,
     /// The options of the run that are neither files nor secrets, to run it
     /// again.
     pub command: &'a str,
@@ -437,14 +440,35 @@ pub fn render(run: &Run<'_>) -> String {
         }
         None => String::new(),
     };
+    let flexible = match &run.profile {
+        Some(profile) => {
+            let settings: Vec<String> = profile
+                .entries()
+                .map(|entry| format!("`{}: {}`", entry.setting.name(), entry.setting.value()))
+                .collect();
+            format!(
+                "the settings of the profile of {} {} ({})",
+                profile.product_name(),
+                profile.version(),
+                if settings.is_empty() {
+                    "none".to_string()
+                } else {
+                    settings.join(", ")
+                }
+            )
+        }
+        None => format!(
+            "`EnumerationNames::Hexadecimal` (enumeration values \
+             written as numbers in JSON and XML, the other form the KMIP Profiles define), \
+             `MaskNames::Number` (masks written as their numbers instead of the names of their bits, \
+             the other form the Profiles define), `UnreadableAttributes::Keep` (a response is read without the attributes that are not as \
+             KMIP defines them, which are kept apart){vendor}"
+        ),
+    };
     writeln!(
         w,
         "Every check is tried **the standard way** first. If it does not pass, it is tried again, \
-         from the start, **the flexible way**: `EnumerationNames::Hexadecimal` (enumeration values \
-         written as numbers in JSON and XML, the other form the KMIP Profiles define), \
-         `MaskNames::Number` (masks written as their numbers instead of the names of their bits, \
-         the other form the Profiles define), `UnreadableAttributes::Keep` (a response is read without the attributes that are not as \
-         KMIP defines them, which are kept apart){vendor}. Passing either way counts as \
+         from the start, **the flexible way**: {flexible}. Passing either way counts as \
          compatible, and the outcome says which; a check fails only if both ways fail, and then \
          the outcome shown is that of the flexible way, the furthest the check got, with the \
          standard way's failure as a note (\"the standard way: ...\") when it was another.\n"
@@ -822,6 +846,7 @@ mod tests {
             left_behind: &[],
             claims,
             vendor: None,
+            profile: None,
             command: "--host kms.example.com",
         })
     }

@@ -177,25 +177,27 @@ fn check() -> ExitCode {
     // Each rule reports every problem it finds; the summary names the rules
     // that failed.
     let mut failed: Vec<String> = Vec::new();
-    let src = root.join("crates/kmipkit/src");
-    match hardcoded_tags::scan_dir(&src) {
-        Ok(violations) => {
-            for v in &violations {
-                let path = v.path.strip_prefix(&root).unwrap_or(&v.path);
-                eprintln!(
-                    "{}:{}: hand-written KMIP tag `{}`; use the generated `Tag` enum instead",
-                    path.display(),
-                    v.line,
-                    v.literal
-                );
+    for source in ["crates/kmipkit/src", "crates/kmipkit-probe/src"] {
+        let src = root.join(source);
+        match hardcoded_tags::scan_dir(&src) {
+            Ok(violations) => {
+                for v in &violations {
+                    let path = v.path.strip_prefix(&root).unwrap_or(&v.path);
+                    eprintln!(
+                        "{}:{}: hand-written KMIP tag `{}`; use the generated `Tag` enum instead",
+                        path.display(),
+                        v.line,
+                        v.literal
+                    );
+                }
+                if !violations.is_empty() {
+                    failed.push(format!("{} hand-written KMIP tag(s)", violations.len()));
+                }
             }
-            if !violations.is_empty() {
-                failed.push(format!("{} hand-written KMIP tag(s)", violations.len()));
+            Err(e) => {
+                eprintln!("error: cannot scan {}: {e}", src.display());
+                failed.push("the scan for hand-written KMIP tags could not run".into());
             }
-        }
-        Err(e) => {
-            eprintln!("error: cannot scan {}: {e}", src.display());
-            failed.push("the scan for hand-written KMIP tags could not run".into());
         }
     }
     match fuzzed::missing(&root) {

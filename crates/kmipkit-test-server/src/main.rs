@@ -54,6 +54,17 @@
 //! the tests of detecting a server's profile send to. The first server
 //! answers *Query* without saying who it is.
 //!
+//! `kmipkit-test-server <directory> --deviant LIST` (with or without the
+//! others) also starts a server that departs from KMIP in the ways `LIST`
+//! names, separated by commas (`deviant::Deviation::ALL`:
+//! `masks-as-numbers`, `no-underscores`...; `cosmian` is those of Cosmian
+//! KMS 5.30.0), over TLS and over HTTPS, and which says it is Cosmian KMS
+//! 5.30.0. It prints its ports on a line of its own,
+//! `deviant <tls port> <https port>`, last; and answers the line `deviant`
+//! on its standard input with `deviant <live> <records>`, how many objects
+//! it holds and how many records of destroyed ones: what the tests of the
+//! probe (`kmipkit-probe`) run against.
+//!
 //! A test builds it with `cargo build -p kmipkit-test-server` and runs
 //! `target/debug/kmipkit-test-server`.
 
@@ -62,6 +73,8 @@
 
 #[path = "../../kmipkit/tests/certificates/mod.rs"]
 mod certificates;
+#[path = "../../kmipkit/tests/deviant/mod.rs"]
+mod deviant;
 #[path = "../../kmipkit/tests/fake/mod.rs"]
 mod fake;
 #[path = "../../kmipkit/tests/servers/mod.rs"]
@@ -73,11 +86,13 @@ use std::{env, fs, io};
 
 fn main() {
     const USAGE: &str = "usage: kmipkit-test-server <directory> [--echo] [--unreadable] \
-                         [--other-identifier] [--identity 'VENDOR|NAME|VERSION']...";
+                         [--other-identifier] [--identity 'VENDOR|NAME|VERSION']... \
+                         [--deviant LIST]";
     let mut arguments = env::args().skip(1);
     let directory = PathBuf::from(arguments.next().expect(USAGE));
     let (mut echo, mut unreadable, mut other) = (false, false, false);
     let mut identities: Vec<[String; 3]> = Vec::new();
+    let mut deviations = None;
     while let Some(argument) = arguments.next() {
         match argument.as_str() {
             "--echo" => echo = true,
@@ -87,6 +102,10 @@ fn main() {
                 let identity = arguments.next().expect(USAGE);
                 let parts: Vec<String> = identity.split('|').map(str::to_string).collect();
                 identities.push(parts.try_into().expect(USAGE));
+            }
+            "--deviant" => {
+                let list = arguments.next().expect(USAGE);
+                deviations = Some(deviant::Deviation::parse(&list).expect(USAGE));
             }
             _ => panic!("{USAGE}"),
         }
@@ -132,10 +151,22 @@ fn main() {
     for server in &identified {
         writeln!(out, "identity {}", server.port).unwrap();
     }
+    let deviant = deviations.map(|list| deviant::Deviant::start(&certificates, &list));
+    if let Some(deviant) = &deviant {
+        deviant.state().identity("cosmian", "Cosmian KMS", "5.30.0");
+        writeln!(out, "deviant {} {}", deviant.tls_port, deviant.https_port).unwrap();
+    }
     out.flush().unwrap();
     for line in io::stdin().lock().lines() {
-        if line.is_err() {
+        let Ok(line) = line else {
             break;
+        };
+        if let Some(deviant) = deviant.as_ref().filter(|_| line == "deviant") {
+            let state = deviant.state();
+            let (live, records) = (state.live().len(), state.records().len());
+            writeln!(out, "deviant {live} {records}").unwrap();
+            out.flush().unwrap();
+            continue;
         }
         let stored = server.state.lock().unwrap().stored();
         writeln!(out, "stored {stored}").unwrap();

@@ -12,7 +12,8 @@ repository.workspace = true
 publish = false
 
 [dependencies]
-kmipkit = { path = "../../crates/kmipkit" }
+# `profile-files`: `--profile` loads a profile from its file.
+kmipkit = { path = "../../crates/kmipkit", features = ["profile-files"] }
 openssl = "0.10"
 
 [lints]
