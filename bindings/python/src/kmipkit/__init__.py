@@ -53,6 +53,9 @@ docs/python.md in the repository.
 
 from __future__ import annotations
 
+# `kmipkit.vendors` is there as soon as `kmipkit` is imported, as a hint
+# names it (`kmipkit.vendors.Cosmian.CertificateAttributes`).
+from . import vendors as vendors
 from ._core import Call, DataSource, Id, Receipt, Request, Response, Settings
 from ._library import load_library
 from .aio import AsyncPool

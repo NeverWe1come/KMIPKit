@@ -290,6 +290,16 @@ A variable of a shortcut is written with its class, as above
 (`CreateCall<CreateResponse> call = client.createAesKey(256)`), or with
 `var`. The Javadoc of each method names its Rust equivalent.
 
+## Retiring an object
+
+`client.retire(id, reason)` is Rust's `client.retire`: not the shortcut of
+one request but a `RetireCall` that sends three, each in a message of its
+own (*Get Attributes* of the *State*, *Revoke* only if the object is
+Active, *Destroy*), and returns the *Destroy* response.
+`.state(State.DEACTIVATED)` gives the state the program knows and saves
+the first. It has no request to put in a batch or send without waiting
+([retiring an object](../shortcuts.md#retiring-an-object)).
+
 ## Where they are tested
 
 `ShortcutsTest` (bindings/java/src/test/java/io/github/kmipkit) sends

@@ -985,3 +985,60 @@ func expect(t *testing.T, condition bool, what string) {
 		t.Errorf("failed: %s", what)
 	}
 }
+
+func TestRetireRevokesOnlyAnActiveObjectThenDestroysIt(t *testing.T) {
+	s := needServer(t)
+	client := s.connect(t, s.options())
+	reason := kmipkit.RevocationReason{Code: kmipkit.RevocationReasonCodeCessationOfOperation}.Item()
+
+	active, err := client.CreateAESKey(ctx, 128)
+	expect(t, err == nil, fmt.Sprint("create: ", err))
+	_, err = client.Activate(ctx, kmipkit.NewActivateRequest(active.UniqueIdentifier))
+	expect(t, err == nil, fmt.Sprint("activate: ", err))
+	retired, err := client.Retire(ctx, active.UniqueIdentifier, reason)
+	expect(t, err == nil && retired.UniqueIdentifier == active.UniqueIdentifier, fmt.Sprint("retire an active key: ", err))
+
+	// A state the program knows: Destroy only.
+	revoked, err := client.CreateAESKey(ctx, 128)
+	expect(t, err == nil, fmt.Sprint("create: ", err))
+	_, err = client.Activate(ctx, kmipkit.NewActivateRequest(revoked.UniqueIdentifier))
+	expect(t, err == nil, fmt.Sprint("activate: ", err))
+	_, err = client.Revoke(ctx, kmipkit.NewRevokeRequest(revoked.UniqueIdentifier, reason))
+	expect(t, err == nil, fmt.Sprint("revoke: ", err))
+	_, err = client.Retire(ctx, revoked.UniqueIdentifier, reason, kmipkit.WithState(kmipkit.StateDeactivated))
+	expect(t, err == nil, fmt.Sprint("retire a deactivated key: ", err))
+	expect(t, s.stored() == 0, "everything destroyed")
+
+	// The first request that fails is the error; what is not a server's
+	// identifier, or no reason, is refused before anything is sent.
+	_, err = client.Retire(ctx, active.UniqueIdentifier, reason)
+	expect(t, errors.Is(err, kmipkit.StatusServer), fmt.Sprint("retire again: ", err))
+	_, err = client.Retire(ctx, kmipkit.PlaceholderID(0), reason)
+	expect(t, errors.Is(err, kmipkit.StatusInvalidArgument), fmt.Sprint("a placeholder: ", err))
+	_, err = client.Retire(ctx, active.UniqueIdentifier, nil)
+	expect(t, errors.Is(err, kmipkit.StatusInvalidArgument), fmt.Sprint("no reason: ", err))
+}
+
+func TestConnectingIsTriedAgainOnlyWhenTold(t *testing.T) {
+	retries := 0
+	nowhere := &kmipkit.Options{Host: "127.0.0.1", Port: 1, ConnectTimeout: 2 * time.Second,
+		Trace: func(event kmipkit.Event) {
+			if event.Kind == kmipkit.EventRetrying {
+				retries++
+			}
+		}}
+	_, err := kmipkit.Connect(nowhere)
+	expect(t, err != nil && retries == 0, fmt.Sprint("one attempt by default: ", err, retries))
+	nowhere.ConnectRetry = &kmipkit.Retry{Attempts: 2, Delay: time.Millisecond}
+	_, err = kmipkit.Connect(nowhere)
+	expect(t, err != nil && retries == 2, fmt.Sprint("two more attempts: ", err, retries))
+}
+
+func TestAnOptionalFieldHasAGetter(t *testing.T) {
+	text := "cosmian"
+	response := &kmipkit.QueryResponse{VendorIdentification: &text}
+	expect(t, response.GetVendorIdentification() == "cosmian", "a field that is there")
+	expect(t, (&kmipkit.QueryResponse{}).GetVendorIdentification() == "", "a field that is absent")
+	var none *kmipkit.QueryResponse
+	expect(t, none.GetVendorIdentification() == "", "a nil response")
+}

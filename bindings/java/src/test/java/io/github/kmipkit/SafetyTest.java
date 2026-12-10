@@ -162,6 +162,24 @@ class SafetyTest {
     // ---- What the tests did not cover
 
     @Test
+    void connectingIsTriedAgainOnlyWhenTold() {
+        AtomicInteger retries = new AtomicInteger();
+        ClientOptions nowhere = TestServer.get().options().host("127.0.0.1").port(1)
+            .connectTimeout(Duration.ofSeconds(2))
+            .trace(event -> {
+                if (event.kind() == EventKind.RETRYING) {
+                    retries.incrementAndGet();
+                }
+            });
+        assertThrows(KmipException.class, () -> Client.connect(nowhere));
+        assertEquals(0, retries.get(), "one attempt by default");
+        nowhere.connectRetry(Retry.of(2, Duration.ofMillis(1)));
+        assertTrue(nowhere.toString().contains("connectRetry=Retry[attempts=2"), nowhere.toString());
+        assertThrows(KmipException.class, () -> Client.connect(nowhere));
+        assertEquals(2, retries.get());
+    }
+
+    @Test
     void optionsWithRetryAndVendors() {
         ClientOptions options = TestServer.get().options()
             .retry(new Retry(2, Duration.ofMillis(50), 2, Duration.ofSeconds(1), List.of(Operation.CREATE)))

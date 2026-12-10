@@ -24,6 +24,7 @@ from typing import Any
 
 import pytest
 
+import kmipkit
 from kmipkit import (
     AsyncPool,
     Attributes,
@@ -756,6 +757,29 @@ def test_revoke(client: Client, registered: str | Id) -> None:
     reason = RevocationReason(RevocationReasonCode.CESSATION_OF_OPERATION).to_item()
     assert client.revoke(registered, reason).unique_identifier == registered
     assert state_of(client, registered) == State.DEACTIVATED
+
+
+def test_retire_revokes_only_an_active_object_then_destroys_it(
+    servers: Servers, client: Client
+) -> None:
+    reason = RevocationReason(RevocationReasonCode.CESSATION_OF_OPERATION).to_item()
+    active = str(client.create_aes_key(128).unique_identifier)
+    client.activate(active)
+    assert client.retire(active, reason).unique_identifier == active
+    revoked = str(client.create_aes_key(128).unique_identifier)
+    client.activate(revoked)
+    client.revoke(revoked, reason)
+    # A state the program knows: Destroy only.
+    retired = client.retire(revoked, reason, state=State.DEACTIVATED)
+    assert retired.unique_identifier == revoked
+    assert servers.stored() == 0
+    # The first request that fails is the error: the object is gone.
+    with pytest.raises(kmipkit.KmipError):
+        client.retire(active, reason)
+    with pytest.raises(TypeError):
+        client.retire(active, None)  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        client.retire(active, reason, state=0)
 
 
 def test_encrypt_then_decrypt(client: Client, registered: str | Id) -> None:

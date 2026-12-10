@@ -31,14 +31,10 @@ use super::Tag;
 ///
 /// ```no_run
 /// # fn example(client: &mut kmipkit::Client, public_key: &str) -> Result<(), kmipkit::Error> {
-/// use kmipkit::client::WithAttributes;
 /// use kmipkit::vendors::cosmian::CertificateAttributes;
 ///
 /// let subject = CertificateAttributes::subject("backup-signer");
-/// let certificate = client
-///     .certify(public_key)
-///     .extension_attribute(subject.to_ttlv())
-///     .send()?;
+/// let certificate = client.certify(public_key).attribute(subject).send()?;
 /// # let _ = certificate;
 /// # Ok(())
 /// # }
@@ -178,6 +174,16 @@ impl CertificateAttributes {
             .map(|(tag, value)| Ttlv::new(*tag, Value::TextString((*value).to_string())))
             .collect();
         Tag::CertificateAttributes.structure(fields)
+    }
+}
+
+/// The structure as an attribute of the vendor ([`Attribute::Other`]):
+/// what `.attribute(subject)` of a *Certify* call sends.
+///
+/// [`Attribute::Other`]: crate::protocol::attributes::Attribute::Other
+impl From<CertificateAttributes> for crate::protocol::attributes::Attribute {
+    fn from(attributes: CertificateAttributes) -> crate::protocol::attributes::Attribute {
+        crate::protocol::attributes::Attribute::Other(attributes.to_ttlv())
     }
 }
 

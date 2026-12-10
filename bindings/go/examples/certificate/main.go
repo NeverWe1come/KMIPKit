@@ -2,12 +2,13 @@
 // write it as PEM.
 //
 //	go run ./examples/certificate
-//	KMIP_VENDOR=cosmian go run ./examples/certificate
+//	KMIP_PROFILE="Cosmian KMS 5.30.0" go run ./examples/certificate
 //
-// The first form is KMIP and nothing else. The second is for Cosmian KMS,
+// The first form is KMIP and nothing else. With the profile of Cosmian KMS,
 // which reads the subject only from a structure of its own
-// (kmipkit.CosmianCertificateAttributes): it shows how a vendor's extension
-// is used with the same functions as everything else.
+// (kmipkit.CosmianCertificateAttributes), the example sends that structure
+// instead: it shows how a vendor's extension is used with the same
+// functions as everything else.
 package main
 
 import (
@@ -15,12 +16,18 @@ import (
 	"encoding/pem"
 	"fmt"
 	"os"
+	"strings"
 
 	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
 	"github.com/NeverWe1come/KMIPKit/bindings/go/examples/internal/common"
 )
 
-func forCosmian() bool { return os.Getenv("KMIP_VENDOR") == "cosmian" }
+// forCosmian is whether the profile the environment names (KMIP_PROFILE)
+// is Cosmian KMS's.
+func forCosmian() bool {
+	profile := common.Profile()
+	return profile != nil && strings.EqualFold(profile.Product, "Cosmian KMS")
+}
 
 // cosmianSubject is the subject as Cosmian KMS 5.30.0 reads it: its
 // Certificate Attributes structure, every field of it, the empty ones too.
@@ -98,13 +105,5 @@ func main() {
 		err = withKeyPair(context.Background(), client)
 		client.Close()
 	}
-	if err == nil {
-		return
-	}
-	common.PrintError(err)
-	if os.Getenv("KMIP_VENDOR") == "" {
-		fmt.Fprintln(os.Stderr, "note: Cosmian KMS reads the subject from a structure of its own: "+
-			"set KMIP_VENDOR=cosmian")
-	}
-	os.Exit(1)
+	common.Exit(err)
 }

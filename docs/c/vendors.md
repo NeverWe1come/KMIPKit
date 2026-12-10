@@ -145,7 +145,14 @@ and refuses it unless it has all 24 fields (*Certificate Subject CN* to
 *Certificate Issuer DN Qualifier*, the attributes of KMIP 2.1 §4.6), the
 empty ones too ([the server's discrepancies](../interop.md#cosmian-kms-5300)).
 `kmip_item_cosmian_certificate_attributes` makes it from named fields: a
-field left null is written empty.
+field left null is written empty. It goes into the list of attributes with
+`kmip_attributes_add_item`, as any attribute (Rust's `.attribute(subject)`);
+`kmip_attributes_add_raw` would also send it, unchecked, and is not
+needed. When the server refuses the standard subject attributes ("Certify
+from Subject: the subject name is not found in the attributes"), the
+error's hint names this function. [`certificate.c`](../../crates/kmipkit-ffi/examples/certificate.c)
+sends this structure when `KMIP_PROFILE` names Cosmian KMS, and the
+standard attributes otherwise.
 
 ```c
 kmip_cosmian_certificate_attributes fields = KMIP_COSMIAN_CERTIFICATE_ATTRIBUTES_INIT;

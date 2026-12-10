@@ -621,6 +621,33 @@ type CheckRequest struct {
 // Op is the operation the request is of.
 func (*CheckRequest) Op() Operation { return OperationCheck }
 
+// GetUsageLimitsCount is UsageLimitsCount, or the zero int64 if it is absent.
+func (r *CheckRequest) GetUsageLimitsCount() int64 {
+	if r == nil || r.UsageLimitsCount == nil {
+		var zero int64
+		return zero
+	}
+	return *r.UsageLimitsCount
+}
+
+// GetCryptographicUsageMask is CryptographicUsageMask, or the zero CryptographicUsageMask if it is absent.
+func (r *CheckRequest) GetCryptographicUsageMask() CryptographicUsageMask {
+	if r == nil || r.CryptographicUsageMask == nil {
+		var zero CryptographicUsageMask
+		return zero
+	}
+	return *r.CryptographicUsageMask
+}
+
+// GetLeaseTime is LeaseTime, or the zero uint32 if it is absent.
+func (r *CheckRequest) GetLeaseTime() uint32 {
+	if r == nil || r.LeaseTime == nil {
+		var zero uint32
+		return zero
+	}
+	return *r.LeaseTime
+}
+
 func (r *CheckRequest) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_check_request)(a.alloc(C.sizeof_kmip_check_request))
 	c.size = C.sizeof_kmip_check_request
@@ -678,6 +705,33 @@ type CheckResponse struct {
 
 // Op is the operation the response is of.
 func (*CheckResponse) Op() Operation { return OperationCheck }
+
+// GetUsageLimitsCount is UsageLimitsCount, or the zero int64 if it is absent.
+func (r *CheckResponse) GetUsageLimitsCount() int64 {
+	if r == nil || r.UsageLimitsCount == nil {
+		var zero int64
+		return zero
+	}
+	return *r.UsageLimitsCount
+}
+
+// GetCryptographicUsageMask is CryptographicUsageMask, or the zero CryptographicUsageMask if it is absent.
+func (r *CheckResponse) GetCryptographicUsageMask() CryptographicUsageMask {
+	if r == nil || r.CryptographicUsageMask == nil {
+		var zero CryptographicUsageMask
+		return zero
+	}
+	return *r.CryptographicUsageMask
+}
+
+// GetLeaseTime is LeaseTime, or the zero uint32 if it is absent.
+func (r *CheckResponse) GetLeaseTime() uint32 {
+	if r == nil || r.LeaseTime == nil {
+		var zero uint32
+		return zero
+	}
+	return *r.LeaseTime
+}
 
 func (r *CheckResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_check_response)(a.alloc(C.sizeof_kmip_check_response))
@@ -1375,6 +1429,15 @@ type DeactivateRequest struct {
 // Op is the operation the request is of.
 func (*DeactivateRequest) Op() Operation { return OperationDeactivate }
 
+// GetDeactivationDate is DeactivationDate, or the zero int64 if it is absent.
+func (r *DeactivateRequest) GetDeactivationDate() int64 {
+	if r == nil || r.DeactivationDate == nil {
+		var zero int64
+		return zero
+	}
+	return *r.DeactivationDate
+}
+
 func (r *DeactivateRequest) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_deactivate_request)(a.alloc(C.sizeof_kmip_deactivate_request))
 	c.size = C.sizeof_kmip_deactivate_request
@@ -1611,6 +1674,24 @@ type DecryptRequest struct {
 // Op is the operation the request is of.
 func (*DecryptRequest) Op() Operation { return OperationDecrypt }
 
+// GetInitIndicator is InitIndicator, or the zero bool if it is absent.
+func (r *DecryptRequest) GetInitIndicator() bool {
+	if r == nil || r.InitIndicator == nil {
+		var zero bool
+		return zero
+	}
+	return *r.InitIndicator
+}
+
+// GetFinalIndicator is FinalIndicator, or the zero bool if it is absent.
+func (r *DecryptRequest) GetFinalIndicator() bool {
+	if r == nil || r.FinalIndicator == nil {
+		var zero bool
+		return zero
+	}
+	return *r.FinalIndicator
+}
+
 func (r *DecryptRequest) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_decrypt_request)(a.alloc(C.sizeof_kmip_decrypt_request))
 	c.size = C.sizeof_kmip_decrypt_request
@@ -1742,6 +1823,15 @@ type DelegatedLoginRequest struct {
 
 // Op is the operation the request is of.
 func (*DelegatedLoginRequest) Op() Operation { return OperationDelegatedLogin }
+
+// GetRequestCount is RequestCount, or the zero int32 if it is absent.
+func (r *DelegatedLoginRequest) GetRequestCount() int32 {
+	if r == nil || r.RequestCount == nil {
+		var zero int32
+		return zero
+	}
+	return *r.RequestCount
+}
 
 func (r *DelegatedLoginRequest) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_delegated_login_request)(a.alloc(C.sizeof_kmip_delegated_login_request))
@@ -2370,6 +2460,24 @@ type EncryptRequest struct {
 
 // Op is the operation the request is of.
 func (*EncryptRequest) Op() Operation { return OperationEncrypt }
+
+// GetInitIndicator is InitIndicator, or the zero bool if it is absent.
+func (r *EncryptRequest) GetInitIndicator() bool {
+	if r == nil || r.InitIndicator == nil {
+		var zero bool
+		return zero
+	}
+	return *r.InitIndicator
+}
+
+// GetFinalIndicator is FinalIndicator, or the zero bool if it is absent.
+func (r *EncryptRequest) GetFinalIndicator() bool {
+	if r == nil || r.FinalIndicator == nil {
+		var zero bool
+		return zero
+	}
+	return *r.FinalIndicator
+}
 
 func (r *EncryptRequest) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_encrypt_request)(a.alloc(C.sizeof_kmip_encrypt_request))
@@ -3152,6 +3260,24 @@ type HashRequest struct {
 // Op is the operation the request is of.
 func (*HashRequest) Op() Operation { return OperationHash }
 
+// GetInitIndicator is InitIndicator, or the zero bool if it is absent.
+func (r *HashRequest) GetInitIndicator() bool {
+	if r == nil || r.InitIndicator == nil {
+		var zero bool
+		return zero
+	}
+	return *r.InitIndicator
+}
+
+// GetFinalIndicator is FinalIndicator, or the zero bool if it is absent.
+func (r *HashRequest) GetFinalIndicator() bool {
+	if r == nil || r.FinalIndicator == nil {
+		var zero bool
+		return zero
+	}
+	return *r.FinalIndicator
+}
+
 func (r *HashRequest) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_hash_request)(a.alloc(C.sizeof_kmip_hash_request))
 	c.size = C.sizeof_kmip_hash_request
@@ -3275,6 +3401,15 @@ type ImportRequest struct {
 
 // Op is the operation the request is of.
 func (*ImportRequest) Op() Operation { return OperationImport }
+
+// GetReplaceExisting is ReplaceExisting, or the zero bool if it is absent.
+func (r *ImportRequest) GetReplaceExisting() bool {
+	if r == nil || r.ReplaceExisting == nil {
+		var zero bool
+		return zero
+	}
+	return *r.ReplaceExisting
+}
 
 func (r *ImportRequest) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_import_request)(a.alloc(C.sizeof_kmip_import_request))
@@ -3593,6 +3728,42 @@ type LocateRequest struct {
 // Op is the operation the request is of.
 func (*LocateRequest) Op() Operation { return OperationLocate }
 
+// GetMaximumItems is MaximumItems, or the zero int32 if it is absent.
+func (r *LocateRequest) GetMaximumItems() int32 {
+	if r == nil || r.MaximumItems == nil {
+		var zero int32
+		return zero
+	}
+	return *r.MaximumItems
+}
+
+// GetOffsetItems is OffsetItems, or the zero int32 if it is absent.
+func (r *LocateRequest) GetOffsetItems() int32 {
+	if r == nil || r.OffsetItems == nil {
+		var zero int32
+		return zero
+	}
+	return *r.OffsetItems
+}
+
+// GetStorageStatusMask is StorageStatusMask, or the zero StorageStatusMask if it is absent.
+func (r *LocateRequest) GetStorageStatusMask() StorageStatusMask {
+	if r == nil || r.StorageStatusMask == nil {
+		var zero StorageStatusMask
+		return zero
+	}
+	return *r.StorageStatusMask
+}
+
+// GetObjectClassMask is ObjectClassMask, or the zero ObjectClassMask if it is absent.
+func (r *LocateRequest) GetObjectClassMask() ObjectClassMask {
+	if r == nil || r.ObjectClassMask == nil {
+		var zero ObjectClassMask
+		return zero
+	}
+	return *r.ObjectClassMask
+}
+
 func (r *LocateRequest) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_locate_request)(a.alloc(C.sizeof_kmip_locate_request))
 	c.size = C.sizeof_kmip_locate_request
@@ -3645,6 +3816,15 @@ type LocateResponse struct {
 
 // Op is the operation the response is of.
 func (*LocateResponse) Op() Operation { return OperationLocate }
+
+// GetLocatedItems is LocatedItems, or the zero int32 if it is absent.
+func (r *LocateResponse) GetLocatedItems() int32 {
+	if r == nil || r.LocatedItems == nil {
+		var zero int32
+		return zero
+	}
+	return *r.LocatedItems
+}
 
 func (r *LocateResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_locate_response)(a.alloc(C.sizeof_kmip_locate_response))
@@ -3785,6 +3965,15 @@ type LoginRequest struct {
 
 // Op is the operation the request is of.
 func (*LoginRequest) Op() Operation { return OperationLogin }
+
+// GetRequestCount is RequestCount, or the zero int32 if it is absent.
+func (r *LoginRequest) GetRequestCount() int32 {
+	if r == nil || r.RequestCount == nil {
+		var zero int32
+		return zero
+	}
+	return *r.RequestCount
+}
 
 func (r *LoginRequest) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_login_request)(a.alloc(C.sizeof_kmip_login_request))
@@ -3987,6 +4176,24 @@ type MACRequest struct {
 // Op is the operation the request is of.
 func (*MACRequest) Op() Operation { return OperationMAC }
 
+// GetInitIndicator is InitIndicator, or the zero bool if it is absent.
+func (r *MACRequest) GetInitIndicator() bool {
+	if r == nil || r.InitIndicator == nil {
+		var zero bool
+		return zero
+	}
+	return *r.InitIndicator
+}
+
+// GetFinalIndicator is FinalIndicator, or the zero bool if it is absent.
+func (r *MACRequest) GetFinalIndicator() bool {
+	if r == nil || r.FinalIndicator == nil {
+		var zero bool
+		return zero
+	}
+	return *r.FinalIndicator
+}
+
 func (r *MACRequest) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_mac_request)(a.alloc(C.sizeof_kmip_mac_request))
 	c.size = C.sizeof_kmip_mac_request
@@ -4128,6 +4335,24 @@ type MACVerifyRequest struct {
 
 // Op is the operation the request is of.
 func (*MACVerifyRequest) Op() Operation { return OperationMACVerify }
+
+// GetInitIndicator is InitIndicator, or the zero bool if it is absent.
+func (r *MACVerifyRequest) GetInitIndicator() bool {
+	if r == nil || r.InitIndicator == nil {
+		var zero bool
+		return zero
+	}
+	return *r.InitIndicator
+}
+
+// GetFinalIndicator is FinalIndicator, or the zero bool if it is absent.
+func (r *MACVerifyRequest) GetFinalIndicator() bool {
+	if r == nil || r.FinalIndicator == nil {
+		var zero bool
+		return zero
+	}
+	return *r.FinalIndicator
+}
 
 func (r *MACVerifyRequest) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_mac_verify_request)(a.alloc(C.sizeof_kmip_mac_verify_request))
@@ -4714,6 +4939,15 @@ type PKCS11Request struct {
 // Op is the operation the request is of.
 func (*PKCS11Request) Op() Operation { return OperationPKCS11 }
 
+// GetInterface is Interface, or the zero string if it is absent.
+func (r *PKCS11Request) GetInterface() string {
+	if r == nil || r.Interface == nil {
+		var zero string
+		return zero
+	}
+	return *r.Interface
+}
+
 func (r *PKCS11Request) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_pkcs11_request)(a.alloc(C.sizeof_kmip_pkcs11_request))
 	c.size = C.sizeof_kmip_pkcs11_request
@@ -4775,6 +5009,15 @@ type PKCS11Response struct {
 
 // Op is the operation the response is of.
 func (*PKCS11Response) Op() Operation { return OperationPKCS11 }
+
+// GetInterface is Interface, or the zero string if it is absent.
+func (r *PKCS11Response) GetInterface() string {
+	if r == nil || r.Interface == nil {
+		var zero string
+		return zero
+	}
+	return *r.Interface
+}
 
 func (r *PKCS11Response) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_pkcs11_response)(a.alloc(C.sizeof_kmip_pkcs11_response))
@@ -5212,6 +5455,15 @@ type QueryResponse struct {
 // Op is the operation the response is of.
 func (*QueryResponse) Op() Operation { return OperationQuery }
 
+// GetVendorIdentification is VendorIdentification, or the zero string if it is absent.
+func (r *QueryResponse) GetVendorIdentification() string {
+	if r == nil || r.VendorIdentification == nil {
+		var zero string
+		return zero
+	}
+	return *r.VendorIdentification
+}
+
 func (r *QueryResponse) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_query_response)(a.alloc(C.sizeof_kmip_query_response))
 	c.size = C.sizeof_kmip_query_response
@@ -5422,6 +5674,15 @@ type ReCertifyRequest struct {
 // Op is the operation the request is of.
 func (*ReCertifyRequest) Op() Operation { return OperationReCertify }
 
+// GetOffset is Offset, or the zero uint32 if it is absent.
+func (r *ReCertifyRequest) GetOffset() uint32 {
+	if r == nil || r.Offset == nil {
+		var zero uint32
+		return zero
+	}
+	return *r.Offset
+}
+
 func (r *ReCertifyRequest) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_re_certify_request)(a.alloc(C.sizeof_kmip_re_certify_request))
 	c.size = C.sizeof_kmip_re_certify_request
@@ -5535,6 +5796,15 @@ type ReKeyRequest struct {
 
 // Op is the operation the request is of.
 func (*ReKeyRequest) Op() Operation { return OperationReKey }
+
+// GetOffset is Offset, or the zero uint32 if it is absent.
+func (r *ReKeyRequest) GetOffset() uint32 {
+	if r == nil || r.Offset == nil {
+		var zero uint32
+		return zero
+	}
+	return *r.Offset
+}
 
 func (r *ReKeyRequest) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_re_key_request)(a.alloc(C.sizeof_kmip_re_key_request))
@@ -5659,6 +5929,15 @@ type ReKeyKeyPairRequest struct {
 
 // Op is the operation the request is of.
 func (*ReKeyKeyPairRequest) Op() Operation { return OperationReKeyKeyPair }
+
+// GetOffset is Offset, or the zero uint32 if it is absent.
+func (r *ReKeyKeyPairRequest) GetOffset() uint32 {
+	if r == nil || r.Offset == nil {
+		var zero uint32
+		return zero
+	}
+	return *r.Offset
+}
 
 func (r *ReKeyKeyPairRequest) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_re_key_key_pair_request)(a.alloc(C.sizeof_kmip_re_key_key_pair_request))
@@ -6066,6 +6345,15 @@ type RevokeRequest struct {
 
 // Op is the operation the request is of.
 func (*RevokeRequest) Op() Operation { return OperationRevoke }
+
+// GetCompromiseOccurrenceDate is CompromiseOccurrenceDate, or the zero int64 if it is absent.
+func (r *RevokeRequest) GetCompromiseOccurrenceDate() int64 {
+	if r == nil || r.CompromiseOccurrenceDate == nil {
+		var zero int64
+		return zero
+	}
+	return *r.CompromiseOccurrenceDate
+}
 
 func (r *RevokeRequest) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_revoke_request)(a.alloc(C.sizeof_kmip_revoke_request))
@@ -6705,6 +6993,24 @@ type SignRequest struct {
 // Op is the operation the request is of.
 func (*SignRequest) Op() Operation { return OperationSign }
 
+// GetInitIndicator is InitIndicator, or the zero bool if it is absent.
+func (r *SignRequest) GetInitIndicator() bool {
+	if r == nil || r.InitIndicator == nil {
+		var zero bool
+		return zero
+	}
+	return *r.InitIndicator
+}
+
+// GetFinalIndicator is FinalIndicator, or the zero bool if it is absent.
+func (r *SignRequest) GetFinalIndicator() bool {
+	if r == nil || r.FinalIndicator == nil {
+		var zero bool
+		return zero
+	}
+	return *r.FinalIndicator
+}
+
 func (r *SignRequest) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_sign_request)(a.alloc(C.sizeof_kmip_sign_request))
 	c.size = C.sizeof_kmip_sign_request
@@ -6853,6 +7159,24 @@ type SignatureVerifyRequest struct {
 // Op is the operation the request is of.
 func (*SignatureVerifyRequest) Op() Operation { return OperationSignatureVerify }
 
+// GetInitIndicator is InitIndicator, or the zero bool if it is absent.
+func (r *SignatureVerifyRequest) GetInitIndicator() bool {
+	if r == nil || r.InitIndicator == nil {
+		var zero bool
+		return zero
+	}
+	return *r.InitIndicator
+}
+
+// GetFinalIndicator is FinalIndicator, or the zero bool if it is absent.
+func (r *SignatureVerifyRequest) GetFinalIndicator() bool {
+	if r == nil || r.FinalIndicator == nil {
+		var zero bool
+		return zero
+	}
+	return *r.FinalIndicator
+}
+
 func (r *SignatureVerifyRequest) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_signature_verify_request)(a.alloc(C.sizeof_kmip_signature_verify_request))
 	c.size = C.sizeof_kmip_signature_verify_request
@@ -6985,6 +7309,15 @@ type ValidateRequest struct {
 
 // Op is the operation the request is of.
 func (*ValidateRequest) Op() Operation { return OperationValidate }
+
+// GetValidityDate is ValidityDate, or the zero int64 if it is absent.
+func (r *ValidateRequest) GetValidityDate() int64 {
+	if r == nil || r.ValidityDate == nil {
+		var zero int64
+		return zero
+	}
+	return *r.ValidityDate
+}
 
 func (r *ValidateRequest) toC(a *arena) unsafe.Pointer {
 	c := (*C.kmip_validate_request)(a.alloc(C.sizeof_kmip_validate_request))

@@ -262,6 +262,14 @@ pub struct kmip_options {
     /// profile sets it. The answer can hold secrets (keys, passwords): for
     /// diagnosing a server only.
     pub keep_unread_answer: i64,
+    /// How `kmip_connect` tries again when it cannot open the first
+    /// connection (nothing listens yet, the TLS handshake fails, the
+    /// connection is lost while the version is agreed), and how long it
+    /// waits before each attempt; `also` means nothing here. Null, the
+    /// default: it does not try again, and the failure is its error. A
+    /// pool's clients connect the same way. `retry` covers the requests of
+    /// a client that is connected.
+    pub connect_retry: *const kmip_retry,
 }
 
 /// KMIP 2.0.
@@ -354,7 +362,8 @@ pub const KMIP_EVENT_REQUEST: u32 = 1;
 pub const KMIP_EVENT_RESPONSE: u32 = 2;
 /// The client connects again.
 pub const KMIP_EVENT_RECONNECTING: u32 = 3;
-/// The client sends a request again.
+/// The client sends a request again, or tries again to connect
+/// (`kmip_options.connect_retry`).
 pub const KMIP_EVENT_RETRYING: u32 = 4;
 /// An operation failed.
 pub const KMIP_EVENT_FAILED: u32 = 5;
@@ -479,6 +488,34 @@ impl Tracer {
         // SAFETY: the function the caller gave, with the user it gave.
         unsafe { (self.function)(self.user, &told) };
     }
+}
+
+/// The `Retry` a `kmip_retry` of the caller says, or `None` if `given` is
+/// null; `field` names it in an error.
+///
+/// # Safety
+/// `given` is null or points to a `kmip_retry` that starts with its size.
+unsafe fn retry_of(given: *const kmip_retry, field: &str) -> Result<Option<Retry>, Failure> {
+    if given.is_null() {
+        return Ok(None);
+    }
+    // SAFETY: the caller's promise.
+    let given = unsafe { memory::sized(given) }.map_err(|failure| failure.at(field))?;
+    let mut retry = Retry::times(given.attempts).delay(Duration::from_millis(given.delay_ms));
+    if given.backoff != 0 {
+        retry = retry.backoff(given.backoff);
+    }
+    if given.max_delay_ms != 0 {
+        retry = retry.max_delay(Duration::from_millis(given.max_delay_ms));
+    }
+    // SAFETY: a list of the caller.
+    for operation in unsafe { given.also.values() } {
+        let operation = spec::Operation::from_value(*operation).ok_or_else(|| {
+            Failure::argument(format!("{field}.also: not one of KMIP_OPERATION_*"))
+        })?;
+        retry = retry.also([operation]);
+    }
+    Ok(Some(retry))
 }
 
 fn tracer(
@@ -1184,23 +1221,14 @@ pub(crate) unsafe fn builder(options: *const kmip_options) -> Result<ClientBuild
     )? {
         builder = builder.negotiation(negotiation);
     }
-    if !options.retry.is_null() {
-        // SAFETY: a `kmip_retry` of the caller, which starts with its size.
-        let given = unsafe { memory::sized(options.retry) }.map_err(|f| named("retry", f))?;
-        let mut retry = Retry::times(given.attempts).delay(Duration::from_millis(given.delay_ms));
-        if given.backoff != 0 {
-            retry = retry.backoff(given.backoff);
-        }
-        if given.max_delay_ms != 0 {
-            retry = retry.max_delay(Duration::from_millis(given.max_delay_ms));
-        }
-        // SAFETY: a list of the caller.
-        for operation in unsafe { given.also.values() } {
-            let operation = spec::Operation::from_value(*operation)
-                .ok_or_else(|| Failure::argument("retry.also: not one of KMIP_OPERATION_*"))?;
-            retry = retry.also([operation]);
-        }
+    // SAFETY: null or a `kmip_retry` of the caller, which starts with its
+    // size (kmipkit.h).
+    if let Some(retry) = unsafe { retry_of(options.retry, "retry") }? {
         builder = builder.retry(retry);
+    }
+    // SAFETY: the same.
+    if let Some(retry) = unsafe { retry_of(options.connect_retry, "connect_retry") }? {
+        builder = builder.connect_retry(retry);
     }
     builder = match options.connection {
         0 => builder,

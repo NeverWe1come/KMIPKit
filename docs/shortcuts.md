@@ -121,6 +121,60 @@ for those other operations are in the rustdoc of `kmipkit::Client` and in
 A batch takes requests: in Rust `call.into_request()`, in each binding the
 request its shortcut builds (each guide shows how).
 
+### A batch in every language
+
+A batch is the same thing everywhere: requests added one by one, each
+giving a receipt; one message; each result asked for with its receipt.
+Rust and Java start it from the client, which it then belongs to; Python
+and Go make it on its own and give it to whatever sends it (a client, a
+pool, an asynchronous pool), since it holds only requests; C starts it from
+the client, as Rust does.
+
+| Language | Start | Add | Send | A result |
+|---|---|---|---|---|
+| Rust | `client.batch()` | `batch.add(&call.into_request())?` | `batch.send()?` | `results.get(&receipt)?` |
+| Java | `client.batch()` | `batch.add(call.request())` | `batch.send()` | `results.get(receipt)` |
+| Python | `Batch()` | `batch.create_aes_key(...)`, one method per operation | `client.send_batch(batch)` | `results.get(receipt)` |
+| Go | `kmipkit.NewBatch()` | `batch.Add(kmipkit.New...Request(...), &response)` | `client.SendBatch(ctx, batch)` | `results.Err(receipt)`, the response already filled |
+| C | `kmip_batch_new(client)` | `kmip_batch_add_<operation>(batch, &request, &receipt, &error)` | `kmip_batch_send(batch, &results, &error)` | `kmip_batch_get_<operation>(results, receipt, &response, &error)` |
+
+Each guide's batches page has the whole of it:
+[Rust](rust/batches.md), [Java](java/batches.md),
+[Python](python/batches.md), [Go](go/batches.md), [C](c/batches.md).
+
+## Retiring an object
+
+Taking an object out of use takes one or two operations, depending on its
+state: KMIP destroys a Pre-Active, Deactivated or Compromised object but
+not an Active one, which is revoked first (KMIP 2.1 §6.1.15); and a server
+may refuse to revoke an object that is not Active (Cosmian KMS 5.30.0
+refuses it for a Pre-Active one). So every language has *retire*, a
+convenience of this library over standard operations, not an operation of
+KMIP. It sends, each in a message of its own:
+
+1. *Get Attributes* of the object's *State*, unless the program gives the
+   state it knows. Only the state is read: an attribute of the answer the
+   library cannot read is set aside, whatever the options say;
+2. *Revoke*, with the reason given, only if the state is *Active*;
+3. *Destroy*, whose response it returns.
+
+An object whose state the server does not give is destroyed without
+revoking it. The first request that fails ends the call with its error,
+and what was done stays done.
+
+| Language | Retire | The state already known |
+|---|---|---|
+| Rust | `client.retire(id, reason).send()?` | `.state(State::Active)` |
+| Java | `client.retire(id, reason).send()` | `.state(State.ACTIVE)` |
+| Python | `client.retire(id, reason)` | `state=State.ACTIVE` |
+| Go | `client.Retire(ctx, kmipkit.TextID(id), reason.Item())` | `kmipkit.WithState(kmipkit.StateActive)` |
+| C | `kmip_retire(client, id, reason, 0, &destroyed, &error)` | `KMIP_STATE_ACTIVE` instead of 0 |
+
+The reason is a *Revocation Reason*: `RevocationReason::new(code)` in
+Rust, and the same structure in each binding. Rust's asynchronous client
+has it too; a binding's pool has it where the pool has the operations
+(Go's `Pool.Retire`).
+
 ### A tag or an Attribute Reference
 
 Rust's `delete_attribute(id, ...)` and `.attribute(...)` of

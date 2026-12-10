@@ -1298,6 +1298,7 @@ client_registration_methods	QueryResponse.clientRegistrationMethods()
 common_attributes	commonAttributes
 common_protection_storage_masks	commonProtectionStorageMasks
 compromise_occurrence_date	RevokeRequest.compromiseOccurrenceDate
+connect_retry	ClientOptions.connectRetry
 connect_timeout_ms	ClientOptions.connectTimeout
 credential_information	QueryResponse.credentialInformation()
 credential_type	CreateCredentialRequest.credentialType
@@ -1738,6 +1739,7 @@ kmip_item_at	Item.at
 kmip_item_big_integer	Item.bigInteger
 kmip_item_bytes	Item.bytes
 kmip_item_child	Item.child
+kmip_item_cosmian_certificate_attributes	CosmianCertificateAttributes.item()
 kmip_item_count	Item.count()
 kmip_item_date_time	Item.dateTime
 kmip_item_date_time_extended	Item.dateTimeExtended
@@ -1835,6 +1837,7 @@ kmip_options.certificate_file	ClientOptions.certificateFile
 kmip_options.certificate_pem	ClientOptions.certificatePem
 kmip_options.cipher_list	ClientOptions.cipherList
 kmip_options.cipher_suites	ClientOptions.cipherSuites
+kmip_options.connect_retry	ClientOptions.connectRetry
 kmip_options.connect_timeout_ms	ClientOptions.connectTimeout
 kmip_options.connection	ClientOptions.connection
 kmip_options.encoding	ClientOptions.encoding
@@ -1924,6 +1927,7 @@ kmip_register_response	RegisterResponse
 kmip_request_preview	Client.previewRequest
 kmip_request_validate	Client.validateRequest
 kmip_respond	Kmip.respond
+kmip_retire	Client.retire
 kmip_retry	Retry
 kmip_retry.also	Retry.also()
 kmip_retry.attempts	Retry.attempts()

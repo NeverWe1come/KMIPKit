@@ -19,7 +19,16 @@ or a reason of its own.
 Nothing here is done by Go's `crypto` packages: the bytes go to the server
 and come back. Results that may be secret (a plaintext, random bytes) are a
 `kmipkit.Secret`, which prints as `<redacted>` and is erased by `Wipe`
-([secrets](safety.md#secrets)).
+([secrets](safety.md#secrets)). That is on purpose, so that a log line
+never holds a plaintext; to use the bytes, convert them, and print them
+only knowing what they are:
+
+```go
+func printPlaintext(decrypted *kmipkit.DecryptResponse) {
+	plain := []byte(decrypted.Data) // a Secret is a []byte: the conversion copies nothing
+	fmt.Printf("%s\n", plain)       // what fmt.Println(decrypted.Data) shows as <redacted>
+}
+```
 
 ## Encrypt and decrypt
 

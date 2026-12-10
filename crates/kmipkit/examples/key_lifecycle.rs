@@ -52,15 +52,15 @@ fn example(client: &mut Client) -> Result<(), Error> {
     let rotated = client.re_key(&key).send()?.unique_identifier;
     println!("rotated: {key} is replaced by {rotated}");
 
-    // 5. Retire both. Revoking says why; KMIP does not let an active key be destroyed.
+    // 5. Retire both. KMIP does not let an Active key be destroyed: it is
+    //    revoked first (Revoke), saying why. The old key is Deactivated by
+    //    the Re-key and the new one may not be Active yet, so `retire` reads
+    //    the state (Get Attributes), revokes the key only if it is Active,
+    //    and then destroys it (Destroy).
     for id in [&key, &rotated] {
-        let reason = RevocationReason {
-            code: RevocationReasonCode::CessationOfOperation.into(),
-            message: Some("the example is over".into()),
-        };
-        // The replacement may not have been activated by the server.
-        let _ = client.revoke(id, reason).send();
-        client.destroy(id).send()?;
+        let reason = RevocationReason::new(RevocationReasonCode::CessationOfOperation)
+            .message("the example is over");
+        client.retire(id, reason).send()?;
         println!("destroyed {id}");
     }
     Ok(())

@@ -127,6 +127,10 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   shortcuts, as in Rust and Python
   ([docs/java/vendors.md](../../docs/java/vendors.md#a-vendors-attribute-by-its-vendor-and-name)).
 
+- `client.retire(id, reason)`, a `RetireCall` with `.state(..)` and
+  `send()`: Rust's `client.retire`, over `kmip_retire`.
+- `ClientOptions.connectRetry(Retry)`: Rust's `ClientBuilder::connect_retry`.
+
 ### Changed
 
 - The hint of an answer that is not TTLV that can be read says to check
@@ -199,6 +203,16 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   for (checked by `GuideTest`). The Javadoc of the package starts with a
   shortcut.
 
+- `Item.toString()` names the value of an enumeration (`State=Pre-Active`,
+  a vendor's value in hexadecimal) and the bits of a mask
+  (`Cryptographic Usage Mask=Encrypt | Decrypt`); it printed their numbers.
+- The examples take the server's profile from `KMIP_PROFILE`, all of them;
+  `Certificate.java` sends Cosmian's subject structure when it names
+  Cosmian KMS (`KMIP_VENDOR` is gone). `Common.retire` and `KeyLifecycle`
+  use `client.retire`.
+- A hint names `CosmianCertificateAttributes.item()` and `client.retire`
+  where the C library names its functions.
+
 ### Fixed
 
 - The hint of attributes the library could not read named a C assignment
@@ -216,3 +230,11 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   `UnreadableAttributes.KEEP` in the call, the connection or its profile,
   it left out the attributes a typed response would set apart, although it
   says it gives the payload as the server sent it.
+- Hints (found by an independent evaluation against Cosmian KMS 5.30.0):
+  a mask of one bit refused by name in JSON or XML (`Encrypt`) now has the
+  hint a mask of several bits had; *Permission Denied* names the object's
+  state besides the client's identity (Cosmian denies a *Get* of a
+  Deactivated key, and gives it with *Export*); *Wrong Key Lifecycle State*
+  has a hint, which says what each state allows and names revoke and
+  retire; Cosmian's refusal of a *Certify* subject names its *Certificate
+  Attributes* structure, and the profile when the connection has none.

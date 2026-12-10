@@ -13,7 +13,6 @@ use std::env;
 
 use kmipkit::client::{
     ClientBuilder, Connection, EnumerationNames, ExtensionNames, MaskNames, UnreadableAttributes,
-    WithAttributes,
 };
 use kmipkit::profiles;
 use kmipkit::protocol::attributes::{Attribute, CryptographicParameters, RevocationReason};
@@ -362,10 +361,7 @@ fn cosmian_takes_and_gives_its_own_items() {
         subject_c: "ES".into(),
         ..cosmian::CertificateAttributes::default()
     };
-    let certified = client
-        .certify(&public)
-        .extension_attribute(subject.to_ttlv())
-        .send();
+    let certified = client.certify(&public).attribute(subject).send();
     let certificate = certified.as_ref().map(|c| c.unique_identifier.clone());
     let read = certificate
         .as_ref()

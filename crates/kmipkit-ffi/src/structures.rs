@@ -531,8 +531,9 @@ pub struct kmip_cosmian_certificate_attributes {
 
 /// Cosmian KMS's *Certificate Attributes* structure with every field, the
 /// empty ones too, as `kmipkit::vendors::cosmian::CertificateAttributes`
-/// writes it: an attribute of the vendor for a *Certify* request
-/// (`kmip_attributes_add_raw`). Null if `attributes` is null, does not start
+/// writes it: an attribute of the vendor for a *Certify* request, added to
+/// its list with `kmip_attributes_add_item` as any attribute (Rust's
+/// `.attribute(subject)`). Null if `attributes` is null, does not start
 /// from its `_INIT` macro, or has text that is not UTF-8.
 ///
 /// # Safety

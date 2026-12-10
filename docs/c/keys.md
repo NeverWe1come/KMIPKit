@@ -103,17 +103,43 @@ if (kmip_re_key(client, &request, &replaced, &error) == KMIP_STATUS_OK) {
 kmip_response_free(&replaced);
 ```
 
+Cosmian KMS 5.30.0 then refuses a *Get* of the old key, Deactivated by the
+Re-key: *Permission Denied*, `DENIED`. It is the server's policy, not the
+client's identity; *Export* (`kmip_export`) gives the key
+([D17](../interop/cosmian-kms-5.30.0-discrepancies.md#d17-get-of-a-deactivated-key-is-denied)).
+
 **Retire.** KMIP destroys an object only in the Pre-Active or Deactivated
 state (KMIP 2.1 §6.1.15), so an active key is revoked first, and revoking
 says why. The library does not check the state; the server does, and a
 server may not follow the rule. Cosmian KMS 5.30.0 refuses it (*Wrong Key Lifecycle State*, in the
-[verification](../interop/README.md)). A key that has been re-keyed is no
+[verification](../interop/README.md)), and it also refuses to revoke a
+key that is still Pre-Active. A key that has been re-keyed is no
 longer active: Cosmian's Re-Key leaves the old key Deactivated, and it can
-be destroyed without revoking it. Revoking first works with every
-server. The *Revocation Reason* is an
+be destroyed without revoking it. The *Revocation Reason* is an
 [item](messages.md#items-any-structure-of-kmip) that
 `kmip_item_revocation_reason` makes from its code and message
 ([structures from named fields](messages.md#structures-from-named-fields)).
+
+`kmip_retire` does the right thing for each state: it reads the object's
+*State* (*Get Attributes*), revokes the object only if it is Active, and
+then destroys it. It is a convenience of this library over those standard
+operations, not an operation of KMIP: three requests, each in a message
+of its own (two if `state` gives the state the program knows,
+`KMIP_STATE_*`; 0 reads it). The first that fails ends the call with its
+error. Rust's `client.retire(id, reason)`.
+
+```c
+kmip_item *reason = kmip_item_revocation_reason(
+    KMIP_REVOCATION_REASON_CODE_CESSATION_OF_OPERATION, "the contract ended");
+
+kmip_destroy_response destroyed = KMIP_DESTROY_RESPONSE_INIT;
+kmip_status status = kmip_retire(client, key, reason, 0, &destroyed, &error);
+kmip_response_free(&destroyed);
+kmip_item_free(reason);
+```
+
+The same with the two operations it is made of, for a key known to be
+Active:
 
 ```c
 kmip_item *reason = kmip_item_revocation_reason(

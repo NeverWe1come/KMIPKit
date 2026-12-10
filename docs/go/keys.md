@@ -23,7 +23,15 @@ does not check the state; the server does, and a server may not follow the
 rule. Cosmian KMS 5.30.0 refuses it (*Wrong Key Lifecycle State*, in the
 [verification](../interop/README.md)). A key that has been re-keyed is no
 longer active: Cosmian's Re-Key leaves the old key Deactivated, and it can
-be destroyed without revoking it.
+be destroyed without revoking it. Cosmian KMS 5.30.0 also refuses to
+revoke a key that is still Pre-Active. `client.Retire(ctx, id, reason)` does the right
+thing in every state (below).
+
+Cosmian KMS 5.30.0 refuses a *Get* of a Deactivated key, so of the old key
+after every Re-key: *Permission Denied*, `DENIED`. It is the server's
+policy, not the client's identity, and the error's hint says both;
+`client.Export` gives the key
+([D17](../interop/cosmian-kms-5.30.0-discrepancies.md#d17-get-of-a-deactivated-key-is-denied)).
 
 ```go
 func lifeOfAKey(ctx context.Context, client *kmipkit.Client, name string) error {
@@ -49,18 +57,28 @@ func lifeOfAKey(ctx context.Context, client *kmipkit.Client, name string) error 
 		return err
 	}
 
-	// 4. Retire both. Revoking says why; many servers refuse to destroy
-	//    an active key.
+	// 4. Retire both. KMIP does not let an Active key be destroyed: Retire
+	//    reads the state (Get Attributes), revokes the key only if it is
+	//    Active, saying why, and then destroys it (Destroy).
 	reason := kmipkit.RevocationReason{Code: kmipkit.RevocationReasonCodeCessationOfOperation}.Item()
 	for _, id := range []kmipkit.ID{key, rotated.UniqueIdentifier} {
-		_, _ = client.Revoke(ctx, kmipkit.NewRevokeRequest(id, reason))
-		if _, err := client.Destroy(ctx, kmipkit.NewDestroyRequest(id)); err != nil {
+		if _, err := client.Retire(ctx, id, reason); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 ```
+
+`client.Retire` is a convenience of this library over standard
+operations, not an operation of KMIP: *Get Attributes* of the object's
+*State* (only the state is read: an attribute of the answer the library
+cannot read is set aside, whatever the options say), *Revoke* only if the
+state is *Active*, and *Destroy*, each in a message of its own.
+`kmipkit.WithState(kmipkit.StateDeactivated)` gives the state the program
+knows and saves the *Get Attributes*. The first request that fails is the
+error, and what was done stays done
+([retiring an object](../shortcuts.md#retiring-an-object)).
 
 The other operations of an object's life: *Archive* and *Recover* move it
 to and from storage the server keeps apart, *Obliterate* (KMIP 3.0) removes

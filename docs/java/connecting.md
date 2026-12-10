@@ -279,7 +279,7 @@ public final class Profiles {
     /** Each server, by what the program calls it, with its options. */
     static Map<String, ClientOptions> servers() {
         Map<String, ClientOptions> servers = new LinkedHashMap<>();
-        servers.put("the standard", Common.options());
+        servers.put("the standard", Common.standardOptions());
 
         String named = Common.variable("KMIP_PROFILE");
         named = named != null ? named : "Cosmian KMS 5.30.0";
@@ -288,7 +288,7 @@ public final class Profiles {
         // prepared for, is an error here, before anything is sent: its message
         // names the versions the library knows.
         Profile profile = Profile.find(named.substring(0, Math.max(space, 0)), named.substring(space + 1));
-        ClientOptions profiled = Common.options().profile(profile);
+        ClientOptions profiled = Common.standardOptions().profile(profile);
         String port = Common.variable("KMIP_PROFILE_PORT");
         if (port != null) {
             profiled.port(Common.port(port));
@@ -434,6 +434,17 @@ ClientOptions patient = new ClientOptions().host("kms.example.com")
     .connectTimeout(Duration.ofSeconds(2))
     .timeout(Duration.ofSeconds(10))
     .retry(Retry.of(4, Duration.ofMillis(100)));
+```
+
+Connecting is tried once: a server that is not listening yet, or whose TLS
+is not ready, is an error of `Client.connect` at once. A program that may
+start before its server says how long to keep trying, with the same
+`Retry`; each attempt is a `RETRYING` event of the trace
+([connecting to a server that is not ready](../connections.md#connecting-to-a-server-that-is-not-ready)):
+
+```java
+ClientOptions starting = new ClientOptions().host("kms.example.com")
+    .connectRetry(Retry.of(5, Duration.ofMillis(500)));   // 0.5, 1, 2, 4, 8 s
 ```
 
 A thread waiting in a request is waiting in native code:

@@ -330,7 +330,17 @@ Every module, class and method has a docstring: `help(kmipkit)`,
 `help(kmipkit.Client)`, `help(kmipkit.operations.EncryptRequest)` (which
 says what each field is), or an editor's hover. Each request class says
 what its fields are, from the same text as the Rust and C documentation.
-Nothing is rendered or hosted anywhere yet.
+Python's own `pydoc` renders them as pages, with nothing to install and
+without the C library (the package loads it only when it is first used):
+
+```bash
+python -m pydoc -b kmipkit                    # in the browser, every module linked
+python -m pydoc -w kmipkit kmipkit.client kmipkit.operations   # as HTML files
+```
+
+No rendered reference is published with a release: the docstrings are
+the reference, and `pydoc` shows them as they are in the version
+installed.
 
 ## Leaving
 

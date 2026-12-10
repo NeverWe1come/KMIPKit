@@ -32,7 +32,7 @@ from ._values import text as c_text
 from .constants import EventKind, Negotiation, ServeEnd, Version
 from .errors import check, in_python
 from .item import Item, _take_string
-from .operations import Operations
+from .operations import DestroyResponse, Operations
 
 if TYPE_CHECKING:
     from .batch import Batch, BatchResults
@@ -376,7 +376,15 @@ class Options:
             of an answer to *Discover Versions* it cannot read.
         profile: The server's `Profile`: its settings apply where these
             options say nothing (0). None: the standard.
-        retry: When to send again. None: once, the operations that only read.
+        retry: When to send a request again when the connection fails.
+            None: once, the operations that only read. It covers the
+            requests of a client that is connected, not connecting.
+        connect_retry: How `Client(options)` (and a pool opening a
+            connection) tries again when it cannot open the first
+            connection: nothing listens yet, the TLS handshake fails, or the
+            connection is lost while the version is agreed. `also` means
+            nothing here. None, the default: one attempt, and its failure is
+            the error.
         connection: `Connection`: one connection kept open, or one per request.
         trace: A function told what the client does (`Event`). It is called
             by the thread that uses the client, or the pool's thread.
@@ -424,6 +432,7 @@ class Options:
     negotiation: int = 0
     profile: Profile | None = None
     retry: Retry | None = None
+    connect_retry: Retry | None = None
     connection: int = 0
     trace: Trace | None = None
 
@@ -457,6 +466,23 @@ def _vendor(vendor: Vendor | str, keep: _convert.Keep) -> _ffi.kmip_vendor:
         set_field(out, "minor", minor, "Vendor.version")
         set_field(out, "patch", patch, "Vendor.version")
     return out
+
+
+def _retry(given: Retry, name: str, keep: _convert.Keep) -> Any:
+    """A `kmip_retry` of `given`, kept alive by `keep`, for the option
+    `name` of `Options`."""
+    if not isinstance(given, Retry):
+        raise TypeError(f"Options.{name} is a Retry, not {type(given).__name__}")
+    retry = _ffi.kmip_retry()
+    retry.size = sizeof(_ffi.kmip_retry)
+    for field_name in ("attempts", "delay_ms", "backoff", "max_delay_ms"):
+        set_field(retry, field_name, getattr(given, field_name), f"Retry.{field_name}")
+    if given.also:
+        also = [number(o, c_uint32, "Retry.also") for o in given.also]
+        retry.also.items = keep.array(c_uint32, also)
+        retry.also.count = len(also)
+    keep.alive.append(retry)
+    return pointer(retry)
 
 
 def _event_text(text: str) -> str:
@@ -593,19 +619,9 @@ def options_to_c(options: Options, keep: _convert.Keep) -> tuple[Any, Any]:
         c.vendors.items = keep.array(_ffi.kmip_vendor, vendors)
         c.vendors.count = len(vendors)
     if options.retry is not None:
-        given = options.retry
-        if not isinstance(given, Retry):
-            raise TypeError(f"Options.retry is a Retry, not {type(given).__name__}")
-        retry = _ffi.kmip_retry()
-        retry.size = sizeof(_ffi.kmip_retry)
-        for name in ("attempts", "delay_ms", "backoff", "max_delay_ms"):
-            set_field(retry, name, getattr(given, name), f"Retry.{name}")
-        if given.also:
-            also = [number(o, c_uint32, "Retry.also") for o in given.also]
-            retry.also.items = keep.array(c_uint32, also)
-            retry.also.count = len(also)
-        keep.alive.append(retry)
-        c.retry = pointer(retry)
+        c.retry = _retry(options.retry, "retry", keep)
+    if options.connect_retry is not None:
+        c.connect_retry = _retry(options.connect_retry, "connect_retry", keep)
     trace = _trace_function(options.trace)
     c.trace = trace
     return c, trace
@@ -880,6 +896,62 @@ class Client(Operations):
             raise TypeError(f"expected a Batch, not {type(batch).__name__}")
         with self._life.call() as handle:
             return _send(batch, _lib().kmip_batch_new(handle))
+
+    # ---- Retiring an object ---------------------------------------------
+
+    def retire(
+        self, unique_identifier: str, reason: Item, state: int | None = None
+    ) -> DestroyResponse:
+        """Revokes the object if it is Active, then destroys it: what a
+        program does to take an object out of use whatever state it is in.
+        A convenience of this library over standard operations, not an
+        operation of KMIP (Rust: `client.retire(id, reason)`).
+
+        KMIP lets a Pre-Active, Deactivated or Compromised object be
+        destroyed, but not an Active one, which must be revoked first; and a
+        server may refuse to revoke an object that is not Active (Cosmian
+        KMS 5.30.0 refuses it for a Pre-Active one). So it sends, in this
+        order, each in a message of its own:
+
+        1. *Get Attributes* of the object's *State*, unless `state` gives it
+           (`State.ACTIVE`...; None: read it). Only the state is read: an
+           attribute of the answer that cannot be read is set aside
+           (`UnreadableAttributes.KEEP`) whatever the options say;
+        2. *Revoke* with `reason` (`RevocationReason(code).to_item()`), only
+           if the state is *Active*;
+        3. *Destroy*, whose response it returns.
+
+        An object whose state the server does not give is destroyed without
+        revoking it. The first request that fails raises its `KmipError`,
+        and what was done stays done: an object revoked and not destroyed
+        is Deactivated (or Compromised, as `reason` says).
+        """
+        if not isinstance(unique_identifier, str):
+            given = type(unique_identifier).__name__
+            raise TypeError(f"unique_identifier is the str a server gave, not {given}")
+        if not isinstance(reason, Item):
+            raise TypeError(f"reason is an Item (a Revocation Reason), not {type(reason).__name__}")
+        known = 0 if state is None else number(state, c_uint32, "state")
+        if state is not None and known == 0:
+            raise ValueError("state is a State, not 0: None reads it from the server")
+        keep = _convert.Keep()
+        c_response = DestroyResponse._C()
+        c_response.size = sizeof(DestroyResponse._C)  # as its _INIT macro sets it
+        error = c_void_p()
+        try:
+            identifier = keep.text(unique_identifier, "unique_identifier")
+            with self._life.call() as handle:
+                status = _lib().kmip_retire(
+                    handle, identifier, reason._handle, known, byref(c_response), byref(error)
+                )
+        finally:
+            keep.wipe()
+        check(status, error)
+        try:
+            response: DestroyResponse = _convert.payload_from_c(DestroyResponse, c_response)
+        finally:
+            _lib().kmip_response_free(byref(c_response))
+        return response
 
     # ---- Changing it -----------------------------------------------------
 

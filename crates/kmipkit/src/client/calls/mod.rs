@@ -37,12 +37,17 @@
 //! - `objects`: creating, storing, fetching and retiring managed objects;
 //! - `attributes`: reading and changing their attributes;
 //! - `cryptography`: using keys on the server;
-//! - `server`: what the server supports, sessions and asynchronous requests.
+//! - `server`: what the server supports, sessions and asynchronous requests;
+//! - `retire`: [`Client::retire`], a convenience over *Get Attributes*,
+//!   *Revoke* and *Destroy* rather than one operation.
 
 mod attributes;
 mod cryptography;
 mod objects;
+mod retire;
 mod server;
+
+pub use retire::Retire;
 
 use super::CallOptions;
 use super::{Client, Error};
@@ -182,9 +187,9 @@ impl<O: Operation, C> Call<'_, O, C> {
 
     /// Adds a field of a vendor to the request payload, after the fields of
     /// KMIP: an item built from a tag of [`vendors`](crate::vendors), or by
-    /// hand. For a vendor's *attribute*, use
-    /// [`extension_attribute`](crate::client::WithAttributes::extension_attribute)
-    /// instead.
+    /// hand. A vendor's *attribute* goes with the attributes instead: the
+    /// `attribute` method of the calls that take attributes takes the item
+    /// too.
     ///
     /// The field belongs to this call: [`request`](Call::request) and
     /// [`into_request`](Call::into_request) do not have it.
@@ -271,9 +276,11 @@ macro_rules! calls_with_attributes {
     (required: $($request:ident),*) => {
         $(
             impl<C> Call<'_, $request, C> {
-                /// Adds an attribute for the new object.
-                pub fn attribute(mut self, attribute: Attribute) -> Self {
-                    self.request.attributes.push(attribute);
+                /// Adds an attribute for the new object: one of KMIP
+                /// ([`Attribute`]), or an item of a vendor, which is sent as
+                /// it is ([`Attribute::Other`]).
+                pub fn attribute(mut self, attribute: impl Into<Attribute>) -> Self {
+                    self.request.attributes.push(attribute.into());
                     self
                 }
 
@@ -286,7 +293,7 @@ macro_rules! calls_with_attributes {
             // A method for each attribute (`.extractable(false)`...), on top
             // of the inherent `attribute`, which this calls.
             impl<C> WithAttributes for Call<'_, $request, C> {
-                fn attribute(self, attribute: Attribute) -> Self {
+                fn attribute(self, attribute: impl Into<Attribute>) -> Self {
                     Call::<'_, $request, C>::attribute(self, attribute)
                 }
             }
@@ -295,9 +302,11 @@ macro_rules! calls_with_attributes {
     (optional: $($request:ident),*) => {
         $(
             impl<C> Call<'_, $request, C> {
-                /// Adds an attribute for the new object.
-                pub fn attribute(mut self, attribute: Attribute) -> Self {
-                    self.request.attributes.get_or_insert_default().push(attribute);
+                /// Adds an attribute for the new object: one of KMIP
+                /// ([`Attribute`]), or an item of a vendor, which is sent as
+                /// it is ([`Attribute::Other`]).
+                pub fn attribute(mut self, attribute: impl Into<Attribute>) -> Self {
+                    self.request.attributes.get_or_insert_default().push(attribute.into());
                     self
                 }
 
@@ -310,7 +319,7 @@ macro_rules! calls_with_attributes {
             // A method for each attribute (`.extractable(false)`...), on top
             // of the inherent `attribute`, which this calls.
             impl<C> WithAttributes for Call<'_, $request, C> {
-                fn attribute(self, attribute: Attribute) -> Self {
+                fn attribute(self, attribute: impl Into<Attribute>) -> Self {
                     Call::<'_, $request, C>::attribute(self, attribute)
                 }
             }

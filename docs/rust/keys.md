@@ -25,10 +25,17 @@ used, and must be revoked before it is destroyed (KMIP 2.1 §6.1.15: an
 object is destroyed only in the Pre-Active or Deactivated state). The
 library does not check the state; the server does, and a server may not
 follow the rule. Cosmian KMS 5.30.0 refuses it (*Wrong Key Lifecycle State*, in the
-[verification](../interop/README.md)). A key that has been re-keyed is no
-longer active: Cosmian's Re-Key leaves the old key Deactivated, and it can
-be destroyed without revoking it. Revoking first works with every
-server.
+[verification](../interop/README.md)), and it also refuses to revoke a key
+that is still Pre-Active. A key that has been re-keyed is no longer
+active: Cosmian's Re-Key leaves the old key Deactivated, and it can be
+destroyed without revoking it. `client.retire(&key, reason)` does the
+right thing in every state (below).
+
+Cosmian KMS 5.30.0 also refuses a *Get* of a Deactivated key, so of the
+old key after every Re-key: *Permission Denied*, `DENIED`. It is the
+server's policy, not the client's identity, and the error's hint says
+both; `client.export(&key)` gives the key
+([D17](../interop/cosmian-kms-5.30.0-discrepancies.md#d17-get-of-a-deactivated-key-is-denied)).
 
 ```mermaid
 stateDiagram-v2
@@ -65,12 +72,29 @@ let replacement = client.re_key(&key).send()?.unique_identifier;
 
 // Retire. Revoking says why. KMIP destroys only a Pre-Active or Deactivated
 // key (KMIP 2.1 §6.1.15), so an active one is revoked first.
-let reason = RevocationReason {
-    code: RevocationReasonCode::CessationOfOperation.into(),
-    message: Some("replaced".into()),
-};
+let reason = RevocationReason::new(RevocationReasonCode::CessationOfOperation).message("replaced");
 client.revoke(&key, reason).send()?;
 client.destroy(&key).send()?;
+```
+
+**Retire, whatever the state.** `client.retire(id, reason)` is a
+convenience of this library over standard operations, not an operation of
+KMIP. It sends, each in a message of its own: *Get Attributes* of the
+object's *State* (only the state is read: an attribute of the answer the
+library cannot read is set aside, whatever the options say); *Revoke* with
+the reason, only if the state is *Active*; and *Destroy*, whose response it
+returns. `.state(..)` gives the state the program knows and saves the
+*Get Attributes*. The first request that fails ends the call with its
+error, and what was done stays done
+([retiring an object](../shortcuts.md#retiring-an-object)).
+
+```rust
+use kmipkit::protocol::attributes::RevocationReason;
+use kmipkit::spec::{RevocationReasonCode, State};
+
+let reason = RevocationReason::new(RevocationReasonCode::CessationOfOperation);
+client.retire(&key, reason.clone()).send()?;                  // Get Attributes, Revoke if Active, Destroy
+client.retire(&id, reason).state(State::Deactivated).send()?;  // Destroy only
 ```
 
 - The identifier (`unique_identifier`) is the server's choice. It is an
@@ -320,7 +344,27 @@ let id = client
 
 `KeyBlock::raw` takes the bytes over and erases them when the request is
 dropped. `ManagedObject` has a variant for each kind of object: keys,
-certificates, secret data, opaque objects, split keys, PGP keys.
+certificates, secret data, opaque objects, split keys, PGP keys. Each
+structure has a constructor for what it requires and a method for each
+optional field, so that no field is spelled out that the program does not
+set. A password, as *Secret Data*:
+
+```rust
+use kmipkit::protocol::objects::{KeyBlock, ManagedObject, SecretData};
+use kmipkit::spec::SecretDataType;
+
+let password = SecretData::new(SecretDataType::Password, KeyBlock::opaque(b"hunter2".to_vec()));
+let id = client
+    .register(ManagedObject::SecretData(password))
+    .name("database-password")
+    .send()?
+    .unique_identifier;
+```
+
+`KeyBlock::opaque` is the *Opaque* format, without algorithm or length
+(`.cryptographic_algorithm(..)` and `.cryptographic_length(..)` add them);
+`KeyBlock::new(format, material)` takes any format. A certificate is
+`Certificate::new(CertificateType::X509, der)`.
 
 **From one server to another.** *Export* returns an object with all its
 attributes, and *Import* stores it elsewhere under the identifier it had:
@@ -374,4 +418,4 @@ if let ManagedObject::Certificate(object) = got.object {
   `ManagedObject::Certificate`.
 - How a server reads the subject varies. Cosmian KMS 5.30.0 reads it only
   from a structure of its own; the program shows that form too
-  (`KMIP_VENDOR=cosmian`), and [vendors.md](../vendors.md) explains it.
+  (`KMIP_PROFILE="Cosmian KMS 5.30.0"`), and [vendors.md](../vendors.md) explains it.

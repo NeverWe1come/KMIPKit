@@ -103,7 +103,7 @@ if algorithm is not None:
 
 <!-- python-output: guide#attributes -->
 ```text
-<Attributes CRYPTOGRAPHIC_ALGORITHM, CRYPTOGRAPHIC_LENGTH, CRYPTOGRAPHIC_USAGE_MASK, NAME, OBJECT_GROUP>
+<Attributes CryptographicAlgorithm=AES, CryptographicLength=256, CryptographicUsageMask=Encrypt, Name='backups', ObjectGroup='finance'>
 5 True backups
 finance
 AES

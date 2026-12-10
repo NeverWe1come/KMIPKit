@@ -34,7 +34,7 @@ type server struct {
 }
 
 func servers() ([]server, error) {
-	standard := common.Options()
+	standard := common.StandardOptions()
 	named := common.Variable("KMIP_PROFILE")
 	if named == "" {
 		named = "Cosmian KMS 5.30.0"

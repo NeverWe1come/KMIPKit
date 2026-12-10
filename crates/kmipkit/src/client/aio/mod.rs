@@ -425,7 +425,24 @@ impl ClientBuilder {
     /// [`connect`](ClientBuilder::connect) does for the synchronous one,
     /// with every option of the builder meaning the same. Needs the tokio
     /// runtime.
-    pub async fn connect_async(mut self) -> Result<Client, Error> {
+    ///
+    /// It tries again as [`connect_retry`](ClientBuilder::connect_retry)
+    /// says, waiting without blocking the runtime.
+    pub async fn connect_async(self) -> Result<Client, Error> {
+        let mut failures = 0;
+        loop {
+            match self.clone().connect_async_once().await {
+                Ok(client) => return Ok(client),
+                Err(error) => match self.connect_again_after(&error, &mut failures) {
+                    Some(pause) => tokio::time::sleep(pause).await,
+                    None => return Err(error),
+                },
+            }
+        }
+    }
+
+    /// One attempt of [`connect_async`](ClientBuilder::connect_async).
+    async fn connect_async_once(mut self) -> Result<Client, Error> {
         let transport = self.open_async().await?;
         let mut client = match self.version {
             Some(version) => Client::over(transport, version),

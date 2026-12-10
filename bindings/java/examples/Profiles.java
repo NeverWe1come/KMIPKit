@@ -50,7 +50,7 @@ public final class Profiles {
     /** Each server, by what the program calls it, with its options. */
     static Map<String, ClientOptions> servers() {
         Map<String, ClientOptions> servers = new LinkedHashMap<>();
-        servers.put("the standard", Common.options());
+        servers.put("the standard", Common.standardOptions());
 
         String named = Common.variable("KMIP_PROFILE");
         named = named != null ? named : "Cosmian KMS 5.30.0";
@@ -59,7 +59,7 @@ public final class Profiles {
         // prepared for, is an error here, before anything is sent: its message
         // names the versions the library knows.
         Profile profile = Profile.find(named.substring(0, Math.max(space, 0)), named.substring(space + 1));
-        ClientOptions profiled = Common.options().profile(profile);
+        ClientOptions profiled = Common.standardOptions().profile(profile);
         String port = Common.variable("KMIP_PROFILE_PORT");
         if (port != null) {
             profiled.port(Common.port(port));

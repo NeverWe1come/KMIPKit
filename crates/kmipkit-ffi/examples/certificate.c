@@ -3,10 +3,11 @@
  * write it as PEM.
  *
  *   ./certificate
- *   KMIP_VENDOR=cosmian ./certificate
+ *   KMIP_PROFILE="Cosmian KMS 5.30.0" ./certificate
  *
- * The first form is KMIP and nothing else. The second is for Cosmian KMS,
- * which reads the subject only from a structure of its own: it shows how a
+ * The first form is KMIP and nothing else. With the profile of Cosmian KMS,
+ * which reads the subject only from a structure of its own, the example
+ * sends that structure instead: it shows how a
  * vendor's extension is used with the same functions as everything else
  * (kmip_item_cosmian_certificate_attributes builds that structure; any other
  * is built with kmip_vendor_tag and kmip_item_*).
@@ -14,10 +15,11 @@
 
 #include "common.h"
 
+/* Whether the profile the environment names (KMIP_PROFILE) is Cosmian KMS's. */
 static bool for_cosmian(void)
 {
-    const char *vendor = getenv("KMIP_VENDOR");
-    return vendor != NULL && strcmp(vendor, "cosmian") == 0;
+    kmip_options options = common_options();
+    return options.profile_product != NULL && strcmp(options.profile_product, "Cosmian KMS") == 0;
 }
 
 /*
@@ -182,10 +184,5 @@ static kmip_status with_key_pair(kmip_client *client, kmip_error **error)
 
 int main(void)
 {
-    int code = common_run(with_key_pair);
-    if (code != EXIT_SUCCESS && getenv("KMIP_VENDOR") == NULL) {
-        fprintf(stderr, "note: Cosmian KMS reads the subject from a structure of its own: "
-                        "set KMIP_VENDOR=cosmian\n");
-    }
-    return code;
+    return common_run(with_key_pair);
 }

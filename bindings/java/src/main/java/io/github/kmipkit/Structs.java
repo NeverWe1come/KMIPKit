@@ -274,7 +274,8 @@ final class Structs {
         JAVA_INT.withName("negotiation"),
         ADDRESS.withName("profile_product"),
         ADDRESS.withName("profile_version"),
-        JAVA_LONG.withName("keep_unread_answer"));
+        JAVA_LONG.withName("keep_unread_answer"),
+        ADDRESS.withName("connect_retry"));
 
     /**
      * The settings of a connection, a call or a profile as one value: what a

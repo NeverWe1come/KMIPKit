@@ -237,6 +237,24 @@ pub struct CryptographicDomainParameters {
     pub recommended_curve: Option<Enumerated<RecommendedCurve>>,
 }
 
+impl CryptographicDomainParameters {
+    /// The parameters of an elliptic curve key: its curve.
+    pub fn curve(curve: impl Into<Enumerated<RecommendedCurve>>) -> CryptographicDomainParameters {
+        CryptographicDomainParameters {
+            qlength: None,
+            recommended_curve: Some(curve.into()),
+        }
+    }
+
+    /// The parameters of a DSA or DH key: the bit length of Q.
+    pub fn qlength(qlength: i32) -> CryptographicDomainParameters {
+        CryptographicDomainParameters {
+            qlength: Some(qlength),
+            recommended_curve: None,
+        }
+    }
+}
+
 impl Item for CryptographicDomainParameters {
     fn encode(&self, tag: Tag, version: Version) -> Result<Ttlv> {
         let mut parameters = Writer::new(tag, version)?;
@@ -311,6 +329,202 @@ pub struct CryptographicParameters {
     pub external_mu: Option<bool>,
     /// *Random*. KMIP 3.0.
     pub random: Option<Vec<u8>>,
+}
+
+impl CryptographicParameters {
+    /// Parameters with no field set, to fill with the methods below, one
+    /// per field: the same as `CryptographicParameters::default()`.
+    ///
+    /// ```
+    /// use kmipkit::protocol::attributes::CryptographicParameters;
+    /// use kmipkit::spec::{BlockCipherMode, CryptographicAlgorithm};
+    ///
+    /// let gcm = CryptographicParameters::new()
+    ///     .cryptographic_algorithm(CryptographicAlgorithm::Aes)
+    ///     .block_cipher_mode(BlockCipherMode::Gcm)
+    ///     .tag_length(16);
+    /// assert_eq!(gcm.tag_length, Some(16));
+    /// ```
+    pub fn new() -> CryptographicParameters {
+        CryptographicParameters::default()
+    }
+
+    /// Sets *Block Cipher Mode*.
+    pub fn block_cipher_mode(
+        mut self,
+        value: impl Into<Enumerated<BlockCipherMode>>,
+    ) -> CryptographicParameters {
+        self.block_cipher_mode = Some(value.into());
+        self
+    }
+
+    /// Sets *Padding Method*.
+    pub fn padding_method(
+        mut self,
+        value: impl Into<Enumerated<PaddingMethod>>,
+    ) -> CryptographicParameters {
+        self.padding_method = Some(value.into());
+        self
+    }
+
+    /// Sets *Hashing Algorithm*.
+    pub fn hashing_algorithm(
+        mut self,
+        value: impl Into<Enumerated<HashingAlgorithm>>,
+    ) -> CryptographicParameters {
+        self.hashing_algorithm = Some(value.into());
+        self
+    }
+
+    /// Sets *Key Role Type*.
+    pub fn key_role_type(
+        mut self,
+        value: impl Into<Enumerated<KeyRoleType>>,
+    ) -> CryptographicParameters {
+        self.key_role_type = Some(value.into());
+        self
+    }
+
+    /// Sets *Digital Signature Algorithm*.
+    pub fn digital_signature_algorithm(
+        mut self,
+        value: impl Into<Enumerated<DigitalSignatureAlgorithm>>,
+    ) -> CryptographicParameters {
+        self.digital_signature_algorithm = Some(value.into());
+        self
+    }
+
+    /// Sets *Cryptographic Algorithm*.
+    pub fn cryptographic_algorithm(
+        mut self,
+        value: impl Into<Enumerated<CryptographicAlgorithm>>,
+    ) -> CryptographicParameters {
+        self.cryptographic_algorithm = Some(value.into());
+        self
+    }
+
+    /// Sets *Random IV*: whether the server generates the IV.
+    pub fn random_iv(mut self, value: bool) -> CryptographicParameters {
+        self.random_iv = Some(value);
+        self
+    }
+
+    /// Sets *IV Length*, in bytes.
+    pub fn iv_length(mut self, value: i32) -> CryptographicParameters {
+        self.iv_length = Some(value);
+        self
+    }
+
+    /// Sets *Tag Length*, in bytes, for authenticated encryption.
+    pub fn tag_length(mut self, value: i32) -> CryptographicParameters {
+        self.tag_length = Some(value);
+        self
+    }
+
+    /// Sets *Fixed Field Length*, in bits.
+    pub fn fixed_field_length(mut self, value: i32) -> CryptographicParameters {
+        self.fixed_field_length = Some(value);
+        self
+    }
+
+    /// Sets *Invocation Field Length*, in bits.
+    pub fn invocation_field_length(mut self, value: i32) -> CryptographicParameters {
+        self.invocation_field_length = Some(value);
+        self
+    }
+
+    /// Sets *Counter Length*, in bits.
+    pub fn counter_length(mut self, value: i32) -> CryptographicParameters {
+        self.counter_length = Some(value);
+        self
+    }
+
+    /// Sets *Initial Counter Value*.
+    pub fn initial_counter_value(mut self, value: i32) -> CryptographicParameters {
+        self.initial_counter_value = Some(value);
+        self
+    }
+
+    /// Sets *Salt Length*, in bytes.
+    pub fn salt_length(mut self, value: i32) -> CryptographicParameters {
+        self.salt_length = Some(value);
+        self
+    }
+
+    /// Sets *Mask Generator*.
+    pub fn mask_generator(
+        mut self,
+        value: impl Into<Enumerated<MaskGenerator>>,
+    ) -> CryptographicParameters {
+        self.mask_generator = Some(value.into());
+        self
+    }
+
+    /// Sets *Mask Generator Hashing Algorithm*.
+    pub fn mask_generator_hashing_algorithm(
+        mut self,
+        value: impl Into<Enumerated<HashingAlgorithm>>,
+    ) -> CryptographicParameters {
+        self.mask_generator_hashing_algorithm = Some(value.into());
+        self
+    }
+
+    /// Sets *P Source*: the encoding input P of OAEP.
+    pub fn p_source(mut self, value: impl Into<Vec<u8>>) -> CryptographicParameters {
+        self.p_source = Some(value.into());
+        self
+    }
+
+    /// Sets *Trailer Field* of PSS.
+    pub fn trailer_field(mut self, value: i32) -> CryptographicParameters {
+        self.trailer_field = Some(value);
+        self
+    }
+
+    /// Sets *KEM Algorithm*. KMIP 3.0.
+    pub fn kem_algorithm(
+        mut self,
+        value: impl Into<Enumerated<KemAlgorithm>>,
+    ) -> CryptographicParameters {
+        self.kem_algorithm = Some(value.into());
+        self
+    }
+
+    /// Sets *Deterministic*. KMIP 3.0.
+    pub fn deterministic(mut self, value: bool) -> CryptographicParameters {
+        self.deterministic = Some(value);
+        self
+    }
+
+    /// Sets *Context String*. KMIP 3.0.
+    pub fn context_string(mut self, value: impl Into<Vec<u8>>) -> CryptographicParameters {
+        self.context_string = Some(value.into());
+        self
+    }
+
+    /// Sets *Input Key Material*. KMIP 3.0.
+    pub fn input_key_material(mut self, value: impl Into<Vec<u8>>) -> CryptographicParameters {
+        self.input_key_material = Some(value.into());
+        self
+    }
+
+    /// Sets *Internal*. KMIP 3.0.
+    pub fn internal(mut self, value: bool) -> CryptographicParameters {
+        self.internal = Some(value);
+        self
+    }
+
+    /// Sets *External Mu*, for ML-DSA. KMIP 3.0.
+    pub fn external_mu(mut self, value: bool) -> CryptographicParameters {
+        self.external_mu = Some(value);
+        self
+    }
+
+    /// Sets *Random*. KMIP 3.0.
+    pub fn random(mut self, value: impl Into<Vec<u8>>) -> CryptographicParameters {
+        self.random = Some(value.into());
+        self
+    }
 }
 
 impl Item for CryptographicParameters {
@@ -574,6 +788,22 @@ pub struct RevocationReason {
     pub code: Enumerated<RevocationReasonCode>,
     /// *Revocation Message*.
     pub message: Option<String>,
+}
+
+impl RevocationReason {
+    /// A reason with its code and no message.
+    pub fn new(code: impl Into<Enumerated<RevocationReasonCode>>) -> RevocationReason {
+        RevocationReason {
+            code: code.into(),
+            message: None,
+        }
+    }
+
+    /// The same reason with a *Revocation Message*.
+    pub fn message(mut self, message: impl Into<String>) -> RevocationReason {
+        self.message = Some(message.into());
+        self
+    }
 }
 
 impl Item for RevocationReason {

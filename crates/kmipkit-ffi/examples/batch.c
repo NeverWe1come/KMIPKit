@@ -35,21 +35,18 @@ static kmip_status example(kmip_client *client, kmip_error **error)
      *    object of its own: it acts on the one the first made.
      */
     kmip_attributes *attributes = kmip_attributes_new();
-    bool added = true;
-    added &= kmip_attributes_add_enumeration(attributes, KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM,
-                                             KMIP_CRYPTOGRAPHIC_ALGORITHM_AES);
-    added &= kmip_attributes_add_integer(attributes, KMIP_TAG_CRYPTOGRAPHIC_LENGTH, 256);
-    added &= kmip_attributes_add_name(attributes, name, KMIP_NAME_TYPE_UNINTERPRETED_TEXT_STRING);
-    added &= kmip_attributes_add_mask(
-        attributes, KMIP_TAG_CRYPTOGRAPHIC_USAGE_MASK,
-        KMIP_CRYPTOGRAPHIC_USAGE_MASK_ENCRYPT | KMIP_CRYPTOGRAPHIC_USAGE_MASK_DECRYPT);
-    if (!added) {
+    kmip_create_request create = KMIP_CREATE_REQUEST_INIT;
+    kmip_status status = kmip_create_request_set_aes_key(&create, attributes, 256, error);
+    if (status != KMIP_STATUS_OK) {
+        kmip_attributes_free(attributes);
+        return status;
+    }
+    if (!kmip_attributes_add_name(attributes, name, 0) ||
+        !kmip_attributes_add_usage(attributes, KMIP_CRYPTOGRAPHIC_USAGE_MASK_ENCRYPT |
+                                                   KMIP_CRYPTOGRAPHIC_USAGE_MASK_DECRYPT)) {
         fprintf(stderr, "could not build the attributes of the key\n");
         exit(EXIT_FAILURE);
     }
-    kmip_create_request create = KMIP_CREATE_REQUEST_INIT;
-    create.object_type = KMIP_OBJECT_TYPE_SYMMETRIC_KEY;
-    create.attributes = attributes;
     kmip_get_request get = KMIP_GET_REQUEST_INIT;
     get.unique_identifier.kind = KMIP_ID_PLACEHOLDER;
     get.unique_identifier.number = KMIP_UNIQUE_IDENTIFIER_ID_PLACEHOLDER;
@@ -57,7 +54,7 @@ static kmip_status example(kmip_client *client, kmip_error **error)
     kmip_batch *batch = kmip_batch_new(client);
     kmip_batch_results *results = NULL;
     size_t created = 0, fetched = 0;
-    kmip_status status = kmip_batch_add_create(batch, &create, &created, error);
+    status = kmip_batch_add_create(batch, &create, &created, error);
     if (status == KMIP_STATUS_OK) {
         status = kmip_batch_add_get(batch, &get, &fetched, error);
     }

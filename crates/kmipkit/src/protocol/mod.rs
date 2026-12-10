@@ -155,7 +155,22 @@ impl std::error::Error for Error {}
 /// assert_eq!(Enumerated::<ResultStatus>::from_value(0), status);
 /// assert_eq!(Enumerated::<ResultStatus>::from_value(0x8000_0001).known(), None);
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+///
+/// `Debug` shows a known value as the value itself, without `Known(...)`,
+/// and an unknown one with its number in hexadecimal; `Display` gives the
+/// name of the specification:
+///
+/// ```
+/// use kmipkit::protocol::Enumerated;
+/// use kmipkit::spec::State;
+///
+/// let state: Enumerated<State> = State::PreActive.into();
+/// assert_eq!(format!("{state:?}"), "PreActive");
+/// assert_eq!(state.to_string(), "Pre-Active");
+/// let other = Enumerated::<State>::from_value(0x8000_0001);
+/// assert_eq!(format!("{other:?}"), "Unknown(0x80000001)");
+/// ```
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Enumerated<T> {
     /// A value the specification defines.
     Known(T),
@@ -182,6 +197,15 @@ impl<T: Enumeration> Enumerated<T> {
         match self {
             Enumerated::Known(known) => Some(known),
             Enumerated::Unknown(_) => None,
+        }
+    }
+}
+
+impl<T: fmt::Debug> fmt::Debug for Enumerated<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Enumerated::Known(known) => known.fmt(f),
+            Enumerated::Unknown(value) => write!(f, "Unknown({value:#010x})"),
         }
     }
 }

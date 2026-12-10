@@ -1370,8 +1370,9 @@ typedef struct kmip_cosmian_certificate_attributes {
 /**
  * Cosmian KMS's *Certificate Attributes* structure with every field, the
  * empty ones too, as `kmipkit::vendors::cosmian::CertificateAttributes`
- * writes it: an attribute of the vendor for a *Certify* request
- * (`kmip_attributes_add_raw`). Null if `attributes` is null, does not start
+ * writes it: an attribute of the vendor for a *Certify* request, added to
+ * its list with `kmip_attributes_add_item` as any attribute (Rust's
+ * `.attribute(subject)`). Null if `attributes` is null, does not start
  * from its `_INIT` macro, or has text that is not UTF-8.
  */
 kmip_item *kmip_item_cosmian_certificate_attributes(
@@ -1881,6 +1882,16 @@ typedef struct kmip_options {
      * diagnosing a server only.
      */
     int64_t keep_unread_answer;
+    /**
+     * How `kmip_connect` tries again when it cannot open the first
+     * connection (nothing listens yet, the TLS handshake fails, the
+     * connection is lost while the version is agreed), and how long it
+     * waits before each attempt; `also` means nothing here. Null, the
+     * default: it does not try again, and the failure is its error. A
+     * pool's clients connect the same way. `retry` covers the requests of
+     * a client that is connected.
+     */
+    const kmip_retry *connect_retry;
 } kmip_options;
 
 /** A `kmip_options` with nothing set. */
@@ -2066,7 +2077,8 @@ typedef struct kmip_options {
 #define KMIP_EVENT_RECONNECTING 3u
 
 /**
- * The client sends a request again.
+ * The client sends a request again, or tries again to connect
+ * (`kmip_options.connect_retry`).
  */
 #define KMIP_EVENT_RETRYING 4u
 
@@ -3324,6 +3336,50 @@ kmip_status kmip_register_request_set_object(
     kmip_register_request *request,
     kmip_attributes *attributes,
     const kmip_item *object,
+    kmip_error **error);
+
+/**
+ * Revokes the object `unique_identifier` if it is Active, then destroys
+ * it: Rust's `client.retire(id, reason)`, a convenience of this library
+ * over standard operations, not an operation of KMIP. KMIP lets a
+ * Pre-Active, Deactivated or Compromised object be destroyed but not an
+ * Active one, which must be revoked first, and a server may refuse to
+ * revoke an object that is not Active (Cosmian KMS 5.30.0 refuses it for
+ * a Pre-Active one). So it sends, in this order, each in a message of its
+ * own:
+ *
+ * 1. *Get Attributes* of the object's *State*, unless `state` gives it
+ *    (`KMIP_STATE_*`; 0: read it). Only the state is read: an attribute
+ *    of the answer that cannot be read is set aside
+ *    (`KMIP_UNREADABLE_ATTRIBUTES_KEEP`) whatever the options say;
+ * 2. *Revoke* with `reason` (`kmip_item_revocation_reason`), only if the
+ *    state is *Active*;
+ * 3. *Destroy*, whose response fills `response`, from
+ *    `KMIP_DESTROY_RESPONSE_INIT` and freed with `kmip_response_free`.
+ *
+ * An object whose state the server does not give is destroyed without
+ * revoking it. The first request that fails ends the call with its error,
+ * and what was done stays done. `reason` stays the caller's.
+ *
+ * ```c
+ * kmip_item *reason =
+ *     kmip_item_revocation_reason(KMIP_REVOCATION_REASON_CODE_CESSATION_OF_OPERATION, NULL);
+ * kmip_destroy_response destroyed = KMIP_DESTROY_RESPONSE_INIT;
+ * kmip_retire(client, key, reason, 0, &destroyed, &error);
+ * kmip_response_free(&destroyed);
+ * kmip_item_free(reason);
+ * ```
+ *
+ * Fails with `KMIP_STATUS_INVALID_ARGUMENT`, and sends nothing, if
+ * `client`, `unique_identifier` or `reason` is null or `reason` is not a
+ * *Revocation Reason*, or `response` does not come from its `_INIT` macro.
+ */
+kmip_status kmip_retire(
+    kmip_client *client,
+    const char *unique_identifier,
+    const kmip_item *reason,
+    uint32_t state,
+    kmip_destroy_response *response,
     kmip_error **error);
 
 #ifdef __cplusplus

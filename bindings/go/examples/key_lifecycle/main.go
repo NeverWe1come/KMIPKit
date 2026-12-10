@@ -86,11 +86,13 @@ func example(ctx context.Context, client *kmipkit.Client) (err error) {
 	rotated = replaced.UniqueIdentifier.Text
 	fmt.Printf("rotated: %s is replaced by %s\n", key, rotated)
 
-	// 5. Retire both. Revoking says why; KMIP does not let an active key be destroyed.
+	// 5. Retire both. KMIP does not let an Active key be destroyed: it is
+	//    revoked first, saying why. The old key is Deactivated by the Re-key
+	//    and the new one may not be Active yet, so Retire reads the state
+	//    (Get Attributes), revokes the key only if it is Active, and then
+	//    destroys it.
 	for _, id := range []string{key, rotated} {
-		// The replacement may not have been activated by the server.
-		_, _ = client.Revoke(ctx, kmipkit.NewRevokeRequest(kmipkit.TextID(id), common.RevocationReason("the example is over")))
-		if _, err = client.Destroy(ctx, kmipkit.NewDestroyRequest(kmipkit.TextID(id))); err != nil {
+		if _, err = client.Retire(ctx, kmipkit.TextID(id), common.RevocationReason("the example is over")); err != nil {
 			return err
 		}
 		fmt.Printf("destroyed %s\n", id)

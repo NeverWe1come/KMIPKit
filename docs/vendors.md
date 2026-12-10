@@ -54,7 +54,7 @@ client
 client
     .certify(&public_key)
     // an attribute with a tag of the vendor
-    .extension_attribute(cosmian::Tag::CertificateAttributes.structure(fields))
+    .attribute(cosmian::Tag::CertificateAttributes.structure(fields))
     // a field of the request payload with a tag of the vendor
     .extension_field(item)
     .send()?;
@@ -65,9 +65,13 @@ client
   for the enumerations KMIP defines no values for, like *Opaque Data Type*).
 - `Tag::item(value)` and `Tag::structure(fields)` build an item with a
   vendor's tag.
-- `extension_attribute` is `attribute(Attribute::Other(item))`.
-  `extension_field` belongs to the call, not to the request structure: a
-  request put in a `Batch` with `into_request()` does not carry it.
+- `attribute` takes a vendor's item as it takes a KMIP attribute: an item
+  is `Attribute::Other(item)`, sent as it is. It is the same method, with
+  the same name, in every language (`attribute` in Java, Python and Go,
+  `kmip_attributes_add_item` in C). `extension_field` adds a field of the
+  request payload, not an attribute; it belongs to the call, not to the
+  request structure: a request put in a `Batch` with `into_request()` does
+  not carry it.
 
 ### A vendor's attribute by its vendor and name
 
@@ -128,10 +132,9 @@ let subject = cosmian::CertificateAttributes {
     subject_c: "ES".into(),
     ..Default::default()
 };
-client
-    .certify(&public_key)
-    .extension_attribute(subject.to_ttlv())
-    .send()?;
+// The structure converts into an attribute; `subject.to_ttlv()` is the
+// same item.
+client.certify(&public_key).attribute(subject).send()?;
 ```
 
 The bindings have the same structure: C

@@ -300,6 +300,7 @@ class kmip_options(Structure):
         ("profile_product", c_char_p),
         ("profile_version", c_char_p),
         ("keep_unread_answer", c_int64),
+        ("connect_retry", POINTER(kmip_retry)),
     ]
 
 
@@ -2099,6 +2100,7 @@ FUNCTIONS: dict[str, tuple[Any, tuple[Any, ...]]] = {
     "kmip_create_request_set_aes_key": (c_uint32, (POINTER(kmip_create_request), c_void_p, c_int32, POINTER(c_void_p))),
     "kmip_create_key_pair_request_set_algorithm": (c_uint32, (POINTER(kmip_create_key_pair_request), c_void_p, c_uint32, c_int32, POINTER(c_void_p))),
     "kmip_register_request_set_object": (c_uint32, (POINTER(kmip_register_request), c_void_p, c_void_p, POINTER(c_void_p))),
+    "kmip_retire": (c_uint32, (c_void_p, c_char_p, c_void_p, c_uint32, POINTER(kmip_destroy_response), POINTER(c_void_p))),
 }
 
 # The functions a library built without its asynchronous pool lacks.

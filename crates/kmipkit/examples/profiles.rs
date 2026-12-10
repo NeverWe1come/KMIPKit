@@ -54,7 +54,7 @@ fn servers() -> Result<Vec<(String, ClientBuilder)>, profiles::Error> {
     // for, is an error here, before anything is sent: its message names the
     // versions the library knows.
     let profile = profiles::find(product, version)?;
-    let mut profiled = common::builder().profile(profile);
+    let mut profiled = common::standard_builder().profile(profile);
     if let Some(port) = common::variable("KMIP_PROFILE_PORT") {
         profiled = profiled.port(port.parse().expect("KMIP_PROFILE_PORT is a number"));
     }
@@ -62,7 +62,7 @@ fn servers() -> Result<Vec<(String, ClientBuilder)>, profiles::Error> {
         profiled = profiled.https().encoding(Encoding::Json);
     }
     Ok(vec![
-        ("the standard".into(), common::builder()),
+        ("the standard".into(), common::standard_builder()),
         (profile.to_string(), profiled),
     ])
 }

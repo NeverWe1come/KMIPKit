@@ -425,3 +425,26 @@ def test_what_holds_a_native_object_is_not_pickled() -> None:
     assert copy.deepcopy(item).get_text() == "a name"
     with pytest.raises(TypeError, match="cannot be pickled"):
         copy.deepcopy(attributes)
+
+
+def test_attributes_print_their_values() -> None:
+    """`repr` of a list of attributes names each and shows its value, by
+    the names KMIP gives them, and hides what may be secret."""
+    attributes = Attributes()
+    attributes.add_name("k")
+    attributes.add_item(Item.enumeration(Tag.STATE, State.PRE_ACTIVE))
+    attributes.add_item(Item.enumeration(Tag.STATE, 0x80000001))
+    attributes.add_item(
+        Item.integer(
+            Tag.CRYPTOGRAPHIC_USAGE_MASK,
+            CryptographicUsageMask.ENCRYPT | CryptographicUsageMask.DECRYPT,
+        )
+    )
+    attributes.add_item(Item.integer(Tag.CRYPTOGRAPHIC_LENGTH, 256))
+    attributes.add_item(Item.text(Tag.PASSWORD, "hunter2"))
+    shown = repr(attributes)
+    assert shown == (
+        "<Attributes Name='k', State=PreActive, State=0x80000001, "
+        "CryptographicUsageMask=Encrypt|Decrypt, CryptographicLength=256, Password=(hidden)>"
+    ), shown
+    assert repr(Attributes()) == "<Attributes>"

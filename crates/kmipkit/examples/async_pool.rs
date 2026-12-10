@@ -92,11 +92,7 @@ async fn example() -> Result<(), Error> {
 
     // Remove the key, whatever happened.
     let mut client = pool.get().await?;
-    let reason = RevocationReason {
-        code: RevocationReasonCode::CessationOfOperation.into(),
-        message: None,
-    };
-    client.revoke(&key, reason).send().await?;
-    client.destroy(&key).send().await?;
+    let reason = RevocationReason::new(RevocationReasonCode::CessationOfOperation);
+    client.retire(&key, reason).send().await?;
     result
 }

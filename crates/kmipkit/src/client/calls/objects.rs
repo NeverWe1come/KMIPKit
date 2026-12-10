@@ -361,30 +361,30 @@ calls_with_usage!(CreateRequest, RegisterRequest, DeriveKeyRequest);
 
 /// A method for each attribute, for both keys: see `calls_with_attributes`.
 impl<C> WithAttributes for Call<'_, CreateKeyPairRequest, C> {
-    fn attribute(self, attribute: Attribute) -> Self {
+    fn attribute(self, attribute: impl Into<Attribute>) -> Self {
         Call::<'_, CreateKeyPairRequest, C>::attribute(self, attribute)
     }
 }
 
 impl<C> Call<'_, CreateKeyPairRequest, C> {
     /// Adds an attribute for both keys.
-    pub fn attribute(mut self, attribute: Attribute) -> Self {
+    pub fn attribute(mut self, attribute: impl Into<Attribute>) -> Self {
         let attributes = &mut self.request.common_attributes;
-        attributes.get_or_insert_default().push(attribute);
+        attributes.get_or_insert_default().push(attribute.into());
         self
     }
 
     /// Adds an attribute for the private key.
-    pub fn private_key_attribute(mut self, attribute: Attribute) -> Self {
+    pub fn private_key_attribute(mut self, attribute: impl Into<Attribute>) -> Self {
         let attributes = &mut self.request.private_key_attributes;
-        attributes.get_or_insert_default().push(attribute);
+        attributes.get_or_insert_default().push(attribute.into());
         self
     }
 
     /// Adds an attribute for the public key.
-    pub fn public_key_attribute(mut self, attribute: Attribute) -> Self {
+    pub fn public_key_attribute(mut self, attribute: impl Into<Attribute>) -> Self {
         let attributes = &mut self.request.public_key_attributes;
-        attributes.get_or_insert_default().push(attribute);
+        attributes.get_or_insert_default().push(attribute.into());
         self
     }
 

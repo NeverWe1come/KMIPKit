@@ -128,29 +128,23 @@ static kmip_status example(kmip_client *client, kmip_error **error)
     kmip_response_free(&replaced);
     printf("rotated: %s is replaced by %s\n", key, rotated);
 
-    /* 5. Retire both. Revoking says why; KMIP does not let an active key be
-     * destroyed. */
+    /*
+     * 5. Retire both. KMIP does not let an Active key be destroyed: it is
+     *    revoked first (Revoke), saying why. The old key is Deactivated by
+     *    the Re-key and the new one may not be Active yet, so kmip_retire
+     *    reads the state (Get Attributes), revokes the key only if it is
+     *    Active, and then destroys it (Destroy).
+     */
     const char *const both[] = {key, rotated};
     for (size_t i = 0; i < 2 && status == KMIP_STATUS_OK; i++) {
         kmip_item *reason = common_revocation_reason("the example is over");
-        kmip_revoke_request revoke = KMIP_REVOKE_REQUEST_INIT;
-        revoke.unique_identifier.text = both[i];
-        revoke.revocation_reason = reason;
-        kmip_revoke_response revoked = KMIP_REVOKE_RESPONSE_INIT;
-        /* The replacement may not have been activated by the server. */
-        if (kmip_revoke(client, &revoke, &revoked, NULL) == KMIP_STATUS_OK) {
-            kmip_response_free(&revoked);
-        }
-        kmip_item_free(reason);
-
-        kmip_destroy_request destroy = KMIP_DESTROY_REQUEST_INIT;
-        destroy.unique_identifier.text = both[i];
         kmip_destroy_response destroyed = KMIP_DESTROY_RESPONSE_INIT;
-        status = kmip_destroy(client, &destroy, &destroyed, error);
+        status = kmip_retire(client, both[i], reason, 0, &destroyed, error);
         if (status == KMIP_STATUS_OK) {
             printf("destroyed %s\n", both[i]);
             kmip_response_free(&destroyed);
         }
+        kmip_item_free(reason);
     }
 
 done:

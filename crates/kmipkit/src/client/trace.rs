@@ -35,7 +35,9 @@ pub enum Event {
         /// The server's port.
         port: u16,
     },
-    /// An exchange failed and the request is being sent again.
+    /// An exchange failed and the request is being sent again; or the first
+    /// connection could not be opened and is being tried again
+    /// ([`ClientBuilder::connect_retry`](super::ClientBuilder::connect_retry)).
     Retrying {
         /// Which repetition this is, from 1.
         attempt: u32,

@@ -4,6 +4,7 @@ import io.github.kmipkit.Event;
 import io.github.kmipkit.Item;
 import io.github.kmipkit.Kmip;
 import io.github.kmipkit.KmipException;
+import io.github.kmipkit.Profile;
 import io.github.kmipkit.Structures;
 import io.github.kmipkit.spec.RevocationReasonCode;
 import io.github.kmipkit.spec.Tag;
@@ -27,6 +28,9 @@ import java.util.List;
  *                        certificate and its key.
  * KMIP_TRACE             Set to anything to print every      off
  *                        message exchanged.
+ * KMIP_PROFILE           The server's profile: the product,  none
+ *                        then its version ("Cosmian KMS
+ *                        5.30.0"). None: standard KMIP.
  * </pre>
  */
 final class Common {
@@ -71,7 +75,25 @@ final class Common {
         if (variable("KMIP_TRACE") != null) {
             options.trace(Common::trace);
         }
-        return options;
+        return options.profile(profile());
+    }
+
+    /** {@link #options()} without a profile, whatever KMIP_PROFILE says: standard KMIP. */
+    static ClientOptions standardOptions() {
+        return options().profile(null);
+    }
+
+    /**
+     * The profile KMIP_PROFILE names, or null if it is not set. A profile the
+     * library does not have is a {@link KmipException} that says why.
+     */
+    static Profile profile() {
+        String named = variable("KMIP_PROFILE");
+        if (named == null) {
+            return null;
+        }
+        int space = named.lastIndexOf(' ');
+        return Profile.find(named.substring(0, Math.max(space, 0)), named.substring(space + 1));
     }
 
     /** KMIP_PORT as a number, or the program ends saying why. */
@@ -159,20 +181,16 @@ final class Common {
 
     /**
      * Removes an object from the server whatever state it is in, so that an
-     * example leaves nothing behind. KeyLifecycle.java explains the steps.
-     * Null is accepted: an object that was never created.
+     * example leaves nothing behind: {@code client.retire} revokes it if it
+     * is Active, then destroys it. KeyLifecycle.java shows it too. Null is
+     * accepted: an object that was never created.
      */
     static void retire(Client client, String identifier) {
         if (identifier == null) {
             return;
         }
         try {
-            client.revoke(identifier, revocationReason(null)).send();
-        } catch (KmipException notActive) {
-            // Only an active object needs revoking: the result does not matter.
-        }
-        try {
-            client.destroy(identifier).send();
+            client.retire(identifier, revocationReason(null)).send();
         } catch (KmipException error) {
             System.err.println("could not destroy " + identifier + ": " + error.getMessage());
         }

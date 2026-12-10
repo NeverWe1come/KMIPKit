@@ -41,7 +41,7 @@ The names of the constants say whose they are: a tag is `TAG_...`, and a
 value starts with the name of the standard enumeration it extends
 (`CRYPTOGRAPHIC_ALGORITHM_...`, `KEY_FORMAT_TYPE_...`).
 [`Certificate.java`](../../bindings/java/examples/Certificate.java) is a
-whole program that sends a vendor's attribute (`KMIP_VENDOR=cosmian`).
+whole program that sends a vendor's attribute (`KMIP_PROFILE="Cosmian KMS 5.30.0"`).
 
 ## A vendor's attribute by its vendor and name
 
@@ -106,7 +106,7 @@ It is the structure of the Rust `vendors::cosmian::CertificateAttributes` and
 of C's `kmip_item_cosmian_certificate_attributes`, item for item. Nothing sends it
 unless the program does: to a server that follows KMIP, send the standard
 attributes. [`Certificate.java`](../../bindings/java/examples/Certificate.java)
-sends one or the other (`KMIP_VENDOR=cosmian`).
+sends one or the other (`KMIP_PROFILE="Cosmian KMS 5.30.0"`).
 
 ## Telling the client which product the server is
 

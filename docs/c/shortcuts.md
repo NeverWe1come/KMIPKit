@@ -117,6 +117,32 @@ An identifier is `request.unique_identifier.text = id` (a `kmip_id`,
 
 The header documents each.
 
+## Retiring an object: `kmip_retire`
+
+Rust's `client.retire(id, reason)` is `kmip_retire`: not a shortcut of
+one request but a convenience over three standard operations. It reads
+the object's *State* (*Get Attributes*), revokes it only if it is Active
+(*Revoke*, with the reason), and destroys it (*Destroy*), whose response
+it fills; a `state` other than 0 (`KMIP_STATE_*`) saves the *Get
+Attributes*. [The life of a key](keys.md#the-life-of-a-key) shows it, and
+[shortcuts.md](../shortcuts.md#retiring-an-object) says why it exists.
+
+```c
+kmip_item *reason =
+    kmip_item_revocation_reason(KMIP_REVOCATION_REASON_CODE_CESSATION_OF_OPERATION, NULL);
+kmip_destroy_response destroyed = KMIP_DESTROY_RESPONSE_INIT;
+kmip_status status = kmip_retire(client, key, reason, 0, &destroyed, &error);
+kmip_response_free(&destroyed);
+kmip_item_free(reason);
+```
+
+## Batches
+
+Rust starts a batch from the client, `client.batch()`, and C does the
+same, `kmip_batch_new(client)`, as Java does; Python and Go make a batch
+on its own and give it to whatever sends it
+([the table of every language](../shortcuts.md#a-batch-in-every-language)).
+
 ## Where they are tested
 
 The functions are tested, with the request each fills compared with the
@@ -124,8 +150,8 @@ one written field by field, in `crates/kmipkit-ffi/tests/c/abi.c`
 (`test_shortcuts`); `test_shortcuts_round_trip` sends what they fill to
 the test server: a key registered with `kmip_register_request_set_object`,
 found by name, activated, used to encrypt and decrypt, given an attribute
-and deleted by the reference of `kmip_item_attribute_reference`, revoked
-and destroyed. *Create* with `kmip_create_request_set_aes_key` is what the
+and deleted by the reference of `kmip_item_attribute_reference`, revoked,
+and destroyed with `kmip_retire`. *Create* with `kmip_create_request_set_aes_key` is what the
 quickstart sends to the test server in the same tests. *Set Attribute*
 and *Modify Attribute*, which are request fields only, are not sent to it
 from C.

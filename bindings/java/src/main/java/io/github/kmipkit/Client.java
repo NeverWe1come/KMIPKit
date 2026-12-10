@@ -412,6 +412,41 @@ public final class Client implements Operations, Shortcuts, AutoCloseable {
     }
 
     /**
+     * Revokes the object {@code id} if it is Active, then destroys it: what a
+     * program does to take an object out of use whatever state it is in. A
+     * convenience of this library over three standard operations, not an
+     * operation of KMIP: {@link RetireCall} says which requests it sends.
+     * Rust: {@code client.retire(id, reason)}.
+     *
+     * <pre>{@code
+     * client.retire(key, Structures.revocationReason(RevocationReasonCode.CESSATION_OF_OPERATION)).send();
+     * }</pre>
+     *
+     * @param id the object, as the server named it
+     * @param reason a <em>Revocation Reason</em> ({@link Structures#revocationReason(int)})
+     * @return the call, sent by {@link RetireCall#send()}
+     */
+    public RetireCall retire(String id, Item reason) {
+        return new RetireCall(this, id, reason);
+    }
+
+    /**
+     * {@link #retire(String, Item)} with an {@link Id}, which must be the text
+     * a server returned. Rust: {@code client.retire(id, reason)}.
+     *
+     * @param id the object
+     * @param reason a <em>Revocation Reason</em>
+     * @return the call
+     * @throws IllegalArgumentException if {@code id} is not a text
+     */
+    public RetireCall retire(Id id, Item reason) {
+        if (id.kind() != IdKind.TEXT) {
+            throw new IllegalArgumentException("retire takes the identifier a server returned, not " + id);
+        }
+        return new RetireCall(this, id.text(), reason);
+    }
+
+    /**
      * An empty batch for this client: several operations in one message.
      *
      * @return the batch, to close when done

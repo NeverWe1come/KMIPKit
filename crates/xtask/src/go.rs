@@ -847,6 +847,29 @@ fn go_structure(
         "// Op is the operation the {kind} is of.\n\
          func (*{name}) Op() Operation {{ return {constant} }}\n"
     );
+    // A field that may be absent is a pointer to a value (`*string`), which
+    // prints as an address: its getter gives the value, or the zero value
+    // when it is absent or the structure is nil, as protobuf's do.
+    for field in fields {
+        let Some(value) = field.crossing.go.strip_prefix('*') else {
+            continue;
+        };
+        if matches!(value, "Attributes" | "Item") {
+            continue;
+        }
+        let _ = writeln!(
+            out,
+            "// Get{go} is {go}, or the zero {value} if it is absent.\n\
+             func (r *{name}) Get{go}() {value} {{\n\
+             \tif r == nil || r.{go} == nil {{\n\
+             \t\tvar zero {value}\n\
+             \t\treturn zero\n\
+             \t}}\n\
+             \treturn *r.{go}\n\
+             }}\n",
+            go = field.go_name,
+        );
+    }
     // Written into C memory the arena of the call owns.
     let _ = writeln!(
         out,

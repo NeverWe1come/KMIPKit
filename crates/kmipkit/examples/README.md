@@ -32,8 +32,7 @@ The server is named with environment variables:
 | `KMIP_CA` | PEM file with the authority that signed the server's certificate. | the system's authorities |
 | `KMIP_CERT`, `KMIP_KEY` | PEM files with the client certificate and its private key. | no client certificate |
 | `KMIP_TRACE` | Set to anything to print every message exchanged, without its secrets. | off |
-| `KMIP_VENDOR` | `cosmian`, for `certificate.rs` only. | none |
-| `KMIP_PROFILE` | For `quickstart.rs`: the product and version of the server's profile, `Cosmian KMS 5.30.0` for that server ([profiles](../../../docs/rust/connecting.md)). For `profiles.rs`: the profile of the second server. | `quickstart.rs`: none, standard KMIP. `profiles.rs`: `Cosmian KMS 5.30.0` |
+| `KMIP_PROFILE` | The product and version of the server's profile, `Cosmian KMS 5.30.0` for that server ([profiles](../../../docs/rust/connecting.md)): every example connects with it, and `certificate.rs` then sends the subject in Cosmian's own structure. For `profiles.rs`: the profile of the second server; the first has none. | none, standard KMIP (`profiles.rs`: `Cosmian KMS 5.30.0`) |
 | `KMIP_PROFILE_PORT`, `KMIP_PROFILE_HTTPS` | For `profiles.rs`: the port of the second server, on `KMIP_HOST`, and whether it speaks HTTPS (then in JSON). | `KMIP_PORT`, TLS |
 
 ```bash
@@ -115,7 +114,7 @@ explains it.
 
 | Date | Server | Result |
 |---|---|---|
-| 2026-12-08 | Cosmian KMS 5.30.0, TTLV over TLS, KMIP 2.1 | `connect`, `key_lifecycle`, `encrypt`, `sign`, `wrap_export`, `certificate`, `pool`, `async_pool` and `diagnostics` pass; `certificate` needs `KMIP_VENDOR=cosmian` (the server reads the subject only from a structure of its own: discrepancy D13 of [`docs/interop/`](../../../docs/interop/README.md)). |
+| 2026-12-08 | Cosmian KMS 5.30.0, TTLV over TLS, KMIP 2.1 | `connect`, `key_lifecycle`, `encrypt`, `sign`, `wrap_export`, `certificate`, `pool`, `async_pool` and `diagnostics` pass; `certificate` needs `KMIP_VENDOR=cosmian`, which `KMIP_PROFILE="Cosmian KMS 5.30.0"` replaced on 2026-12-10 (the server reads the subject only from a structure of its own: discrepancy D13 of [`docs/interop/`](../../../docs/interop/README.md)). |
 | 2026-12-09 | The test server of this repository (`kmipkit-test-server`), TTLV over TLS, KMIP 2.1 | `quickstart` and `batch` pass. They were written after the run above and have not been run against a real server. |
 | 2026-12-10 | The test server of this repository, TTLV over TLS, KMIP 2.1 | `quickstart`, `batch`, `pool`, `async_pool` and `diagnostics` pass. |
 | 2026-12-09 | The test server of this repository, its TLS port and its HTTPS port (JSON) as the second server | `profiles` passes. Written after the run against Cosmian KMS: not run against a real server yet. |

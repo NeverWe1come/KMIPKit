@@ -674,6 +674,21 @@ def test_https_path_alone_keeps_tls(servers: Servers) -> None:
         assert client.discover_versions().protocol_versions
 
 
+def test_connecting_is_tried_again_only_when_told(servers: Servers) -> None:
+    events: list[kmipkit.Event] = []
+    nowhere = options(
+        servers, host="127.0.0.1", port=1, connect_timeout_ms=2_000, trace=events.append
+    )
+    with pytest.raises(kmipkit.KmipError):
+        Client(nowhere)
+    assert not [event for event in events if event.kind == EventKind.RETRYING]
+    retried = dataclasses.replace(nowhere, connect_retry=kmipkit.Retry(attempts=2, delay_ms=1))
+    with pytest.raises(kmipkit.KmipError):
+        Client(retried)
+    assert len([event for event in events if event.kind == EventKind.RETRYING]) == 2
+    assert "connect_retry=Retry(attempts=2" in repr(retried)
+
+
 def test_trace_events_name_what_python_has(servers: Servers) -> None:
     """A failure told to the trace function says the Python names, as errors do."""
     events: list[kmipkit.Event] = []

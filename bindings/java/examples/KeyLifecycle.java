@@ -68,16 +68,13 @@ public final class KeyLifecycle {
             rotated = client.reKey(key).send().uniqueIdentifier().text();
             System.out.println("rotated: " + key + " is replaced by " + rotated);
 
-            // 5. Retire both. Revoking says why, and leaves the key in a state
-            //    KMIP lets be destroyed (some servers destroy an active key
-            //    too; revoking first works on all of them).
+            // 5. Retire both. KMIP does not let an Active key be destroyed:
+            //    it is revoked first, saying why. The old key is Deactivated
+            //    by the Re-key and the new one may not be Active yet, so
+            //    retire reads the state (Get Attributes), revokes the key
+            //    only if it is Active, and then destroys it.
             for (String identifier : List.of(key, rotated)) {
-                try {
-                    client.revoke(identifier, Common.revocationReason("the example is over")).send();
-                } catch (KmipException notActive) {
-                    // The replacement may not have been activated by the server.
-                }
-                client.destroy(identifier).send();
+                client.retire(identifier, Common.revocationReason("the example is over")).send();
                 System.out.println("destroyed " + identifier);
             }
             key = null;

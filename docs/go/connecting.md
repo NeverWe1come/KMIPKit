@@ -345,7 +345,7 @@ type server struct {
 }
 
 func servers() ([]server, error) {
-	standard := common.Options()
+	standard := common.StandardOptions()
 	named := common.Variable("KMIP_PROFILE")
 	if named == "" {
 		named = "Cosmian KMS 5.30.0"
@@ -542,6 +542,21 @@ func patient() *kmipkit.Options {
 		ConnectTimeout: 2 * time.Second,
 		Timeout:        10 * time.Second,
 		Retry:          &kmipkit.Retry{Attempts: 4, Delay: 100 * time.Millisecond},
+	}
+}
+```
+
+Connecting is tried once: a server that is not listening yet, or whose TLS
+is not ready, is an error of `Connect` at once. A program that may start
+before its server says how long to keep trying, with the same `Retry`;
+each attempt is an `EventRetrying` of the trace
+([connecting to a server that is not ready](../connections.md#connecting-to-a-server-that-is-not-ready)):
+
+```go
+func starting() *kmipkit.Options {
+	return &kmipkit.Options{
+		Host:         "kms.example.com",
+		ConnectRetry: &kmipkit.Retry{Attempts: 5, Delay: 500 * time.Millisecond}, // 0.5, 1, 2, 4, 8 s
 	}
 }
 ```

@@ -231,8 +231,8 @@ int main(void)
     }
 
     /* Each server, by what the program calls it, with its options. */
-    kmip_options standard = common_options();
-    kmip_options profiled = common_options();
+    kmip_options standard = common_standard_options();
+    kmip_options profiled = common_standard_options();
     profiled.profile_product = kmip_profile_product(profile);
     profiled.profile_version = kmip_profile_version(profile);
     const char *port = common_variable("KMIP_PROFILE_PORT");
@@ -428,6 +428,7 @@ kmip_response_free(&response);
 | `timeout_ms` | 30 seconds | The wait for each read and each write. Negative: for ever. |
 | `connect_timeout_ms` | As `timeout_ms` | The wait for the connection to open. |
 | `retry` | Once, for the operations that only read | When a request is sent again after the connection failed: a `kmip_retry`. |
+| `connect_retry` | Null: one attempt | How `kmip_connect` tries again to open the first connection: a `kmip_retry`. For a server that is starting or restarting, which may accept the TCP connection before its TLS is ready. |
 | `connection` | `KMIP_CONNECTION_PERSISTENT` | Or `KMIP_CONNECTION_PER_REQUEST`: a connection opened and closed for each request. |
 
 ```c
@@ -445,7 +446,21 @@ options.retry = &retry;
 ```
 
 A lost connection is opened again by the next request, without the
-program doing anything. What is sent again and what is not, and why, is in
+program doing anything. `retry` covers those requests, not `kmip_connect`
+itself: by default a failure to connect is its error at once. A program
+that may start before its server, or connect while it restarts, says how
+long to keep trying:
+
+```c
+kmip_retry patience = KMIP_RETRY_INIT;
+patience.attempts = 5;
+patience.delay_ms = 500; /* then 1, 2, 4 and 8 seconds */
+options.connect_retry = &patience;
+```
+
+Each attempt is a `KMIP_EVENT_RETRYING` of the trace. A handshake refused
+for a certificate fails the same way every time, so a long
+`connect_retry` only delays that error. What is sent again and what is not, and why, is in
 [connections.md](../connections.md#what-is-sent-again-and-what-is-not);
 [every option](options.md#trying-again-kmip_retry) has the fields of
 `kmip_retry`.

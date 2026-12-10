@@ -179,7 +179,7 @@ fn vendor_items_are_sent_where_the_call_puts_them() {
     client
         .create_aes_key(256)
         .cryptographic_algorithm(cosmian::CryptographicAlgorithm::Covercrypt)
-        .extension_attribute(attribute.clone())
+        .attribute(attribute.clone())
         .extension_field(field.clone())
         .send()
         .unwrap();
@@ -223,10 +223,7 @@ fn what_the_product_does_not_have_is_not_sent() {
     assert!(sent.lock().unwrap().is_empty(), "nothing was sent");
     // As an attribute, too; and everything else goes on working.
     assert!(matches!(
-        client
-            .create_aes_key(256)
-            .extension_attribute(tenant())
-            .send(),
+        client.create_aes_key(256).attribute(tenant()).send(),
         Err(Error::NotInProduct { .. })
     ));
     client.create_aes_key(256).send().unwrap();

@@ -80,8 +80,7 @@ Rust examples:
 | `KMIP_CA` | PEM file with the authority that signed the server's certificate. | the system's authorities |
 | `KMIP_CERT`, `KMIP_KEY` | PEM files with the client certificate and its private key. | no client certificate |
 | `KMIP_TRACE` | Set to anything to print every message exchanged, without its secrets. | off |
-| `KMIP_VENDOR` | `cosmian`, for `certificate.c` only. | none |
-| `KMIP_PROFILE` | For `quickstart.c`: the product and version of the server's profile, `Cosmian KMS 5.30.0` for that server ([profiles](../../../docs/c/connecting.md#a-servers-profile)). For `profiles.c`: the profile of the second server. | `quickstart.c`: none, standard KMIP. `profiles.c`: `Cosmian KMS 5.30.0` |
+| `KMIP_PROFILE` | The product and version of the server's profile, `Cosmian KMS 5.30.0` for that server ([profiles](../../../docs/c/connecting.md#a-servers-profile)): every example connects with it, and `certificate.c` then sends the subject in Cosmian's own structure. For `profiles.c`: the profile of the second server; the first has none. | none, standard KMIP (`profiles.c`: `Cosmian KMS 5.30.0`) |
 | `KMIP_PROFILE_PORT`, `KMIP_PROFILE_HTTPS` | For `profiles.c`: the port of the second server, on `KMIP_HOST`, and whether it speaks HTTPS (then in JSON). | `KMIP_PORT`, TLS |
 
 ```bash
@@ -149,7 +148,7 @@ CI with `make` and CMake, and run only against a real server, by hand.
 
 | Date | Server | Result |
 |---|---|---|
-| 2026-12-08 | Cosmian KMS 5.30.0, TTLV over TLS, KMIP 2.1 | The nine examples then written (all but `quickstart`, `batch` and `listener`) pass, also under `-fsanitize=address,undefined` with leak detection; `certificate` needs `KMIP_VENDOR=cosmian` (the server reads the subject only from a structure of its own: discrepancy D13 of `docs/interop/`). |
+| 2026-12-08 | Cosmian KMS 5.30.0, TTLV over TLS, KMIP 2.1 | The nine examples then written (all but `quickstart`, `batch` and `listener`) pass, also under `-fsanitize=address,undefined` with leak detection; `certificate` needs `KMIP_VENDOR=cosmian`, which `KMIP_PROFILE="Cosmian KMS 5.30.0"` replaced on 2026-12-10 (the server reads the subject only from a structure of its own: discrepancy D13 of `docs/interop/`). |
 | 2026-12-09 | The test server of the repository (`kmipkit-test-server`) | `quickstart` and `batch` pass, also under `-fsanitize=address,undefined` with leak detection. `quickstart`, `batch` and `listener` were written after the run against Cosmian KMS and have not been run against a real server. |
 | 2026-12-09 | The test server of the repository, its TLS port and its HTTPS port (JSON) as the second server | `profiles` passes, also under the sanitizers. Written after the run against Cosmian KMS: not run against a real server yet. |
 

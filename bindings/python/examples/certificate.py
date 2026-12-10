@@ -2,10 +2,11 @@
 write it as PEM.
 
     python certificate.py
-    KMIP_VENDOR=cosmian python certificate.py
+    KMIP_PROFILE="Cosmian KMS 5.30.0" python certificate.py
 
-The first form is KMIP and nothing else. The second is for Cosmian KMS,
-which reads the subject only from a structure of its own: it shows how a
+The first form is KMIP and nothing else. With the profile of Cosmian KMS,
+which reads the subject only from a structure of its own, the example sends
+that structure instead: it shows how a
 vendor's extension is used (`kmipkit.vendors`) with the same methods as
 everything else.
 """
@@ -13,11 +14,10 @@ everything else.
 from __future__ import annotations
 
 import base64
-import os
 import sys
 import textwrap
 
-from _common import retire, run, unique_name
+from _common import options, retire, run, unique_name
 
 from kmipkit import Attributes, Client, Item
 from kmipkit.constants import (
@@ -31,7 +31,9 @@ from kmipkit.vendors import Cosmian
 
 
 def for_cosmian() -> bool:
-    return os.environ.get("KMIP_VENDOR") == "cosmian"
+    """Whether the profile the environment names (KMIP_PROFILE) is Cosmian KMS's."""
+    profile = options().profile
+    return profile is not None and profile.product.lower() == "cosmian kms"
 
 
 def cosmian_subject(common_name: str) -> Item:
@@ -110,11 +112,4 @@ def with_key_pair(client: Client) -> None:
 
 
 if __name__ == "__main__":
-    code = run(with_key_pair)
-    if code != 0 and "KMIP_VENDOR" not in os.environ:
-        print(
-            "note: Cosmian KMS reads the subject from a structure of its own: "
-            "set KMIP_VENDOR=cosmian",
-            file=sys.stderr,
-        )
-    sys.exit(code)
+    sys.exit(run(with_key_pair))

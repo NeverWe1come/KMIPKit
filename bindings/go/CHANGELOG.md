@@ -124,6 +124,14 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   the versions a server lists, as `Version`, whose `String()` is `2.1`
   (and `1.4` for a version the library does not speak).
 
+- `client.Retire(ctx, id, reason, options...)` and `Pool.Retire`, with
+  `WithState` (a `RetireOption`): Rust's `client.retire`, over
+  `kmip_retire`. A method, as it sends several requests.
+- `Options.ConnectRetry`: Rust's `ClientBuilder::connect_retry`.
+- A getter for every optional field of a request or response that is a
+  pointer to a value (`QueryResponse.GetVendorIdentification()`): the
+  value, or its zero value when it is absent, as protobuf's getters.
+
 ### Changed
 
 - `Attributes.AddName(name, 0)` keeps the type it is written with,
@@ -214,9 +222,28 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   repository is named KMIPKit. A program changes its imports and its
   `go.mod`.
 
+- The examples take the server's profile from `KMIP_PROFILE`, all of them
+  (`common.Options`); `certificate` sends Cosmian's subject structure when
+  it names Cosmian KMS (`KMIP_VENDOR` is gone). `common.Retire` and
+  `key_lifecycle` use `client.Retire`.
+- A hint names `Attributes.Add` and `Client.Retire` where the C library
+  names its functions; `kmip_response_free` is no longer shown as
+  `Client.SendWith`, which was only one of its callers.
+- docs/go: why `err.Error()` starts with `kmipkit: SERVER:`, how to print
+  a `Secret`, which shortcuts are methods (and why `Retire` is one), and
+  pkg.go.dev once a version is tagged.
+
 ### Fixed
 
 - `Client.SendRaw` gives every attribute of the payload. With
   `UnreadableAttributesKeep` in the call, the connection or its profile,
   it left out the attributes a typed response would set apart, although it
   says it gives the payload as the server sent it.
+- Hints (found by an independent evaluation against Cosmian KMS 5.30.0):
+  a mask of one bit refused by name in JSON or XML (`Encrypt`) now has the
+  hint a mask of several bits had; *Permission Denied* names the object's
+  state besides the client's identity (Cosmian denies a *Get* of a
+  Deactivated key, and gives it with *Export*); *Wrong Key Lifecycle State*
+  has a hint, which says what each state allows and names revoke and
+  retire; Cosmian's refusal of a *Certify* subject names its *Certificate
+  Attributes* structure, and the profile when the connection has none.

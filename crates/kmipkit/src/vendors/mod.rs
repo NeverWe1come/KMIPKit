@@ -15,7 +15,7 @@
 //!
 //! let attributes = Vec::new()
 //!     .cryptographic_algorithm(cosmian::CryptographicAlgorithm::Covercrypt)
-//!     .extension_attribute(cosmian::Tag::CertificateAttributes.structure(Vec::new()));
+//!     .attribute(cosmian::Tag::CertificateAttributes.structure(Vec::new()));
 //! assert!(matches!(attributes[1], Attribute::Other(_)));
 //! ```
 //!
@@ -29,7 +29,7 @@
 //! use kmipkit::vendors::cosmian::{self, Extensions};
 //!
 //! let attributes =
-//!     Vec::new().extension_attribute(cosmian::Tag::CertificateAttributes.structure(Vec::new()));
+//!     Vec::new().attribute(cosmian::Tag::CertificateAttributes.structure(Vec::new()));
 //! assert!(attributes.cosmian_certificate_attributes()?.is_some());
 //!
 //! let curve = kmipkit::protocol::Enumerated::Unknown(0x8000_0001);

@@ -151,6 +151,20 @@ class NamesAndItemsTest {
     }
 
     @Test
+    void itemsPrintTheNamesOfTheirValues() {
+        // An enumeration by the name of its value, a vendor's in hexadecimal.
+        assertEquals("State=Pre-Active", Item.enumeration(Tag.STATE, io.github.kmipkit.spec.State.PRE_ACTIVE).toString());
+        assertEquals("State=0x80000001", Item.enumeration(Tag.STATE, 0x80000001).toString());
+        // A mask by the names of its bits; a number that is not a mask as it is.
+        assertEquals("Cryptographic Usage Mask=Encrypt | Decrypt",
+            Item.integer(Tag.CRYPTOGRAPHIC_USAGE_MASK,
+                CryptographicUsageMask.ENCRYPT | CryptographicUsageMask.DECRYPT).toString());
+        assertEquals("Cryptographic Length=256", Item.integer(Tag.CRYPTOGRAPHIC_LENGTH, 256).toString());
+        Item name = new Attributes().addName("k").items().get(0);
+        assertEquals("Name{Name Value=k, Name Type=Uninterpreted Text String}", name.toString());
+    }
+
+    @Test
     void attributes() {
         Attributes attributes = new Attributes()
             .addName("a key")

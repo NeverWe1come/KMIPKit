@@ -11,7 +11,7 @@ public enum EventKind {
     /** The client connects again. */
     RECONNECTING(Abi.EVENT_RECONNECTING),
 
-    /** The client sends a request again. */
+    /** The client sends a request again, or tries again to connect ({@link ClientOptions#connectRetry}). */
     RETRYING(Abi.EVENT_RETRYING),
 
     /** An operation failed. */

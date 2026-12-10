@@ -589,6 +589,26 @@ fn c_names(
             names.insert(function.name.clone(), java);
         }
     }
+    // A vendor's structure from named fields, `kmip_item_<vendor>_<structure>`:
+    // the `item()` of its class in `vendors/` (`kmip_item_cosmian_certificate_attributes`
+    // is `CosmianCertificateAttributes.item()`).
+    for function in &header.functions {
+        let Some(rest) = function.name.strip_prefix("kmip_item_") else {
+            continue;
+        };
+        if names.contains_key(&function.name) {
+            continue;
+        }
+        let class = upper_camel(rest);
+        let path = root.join(OUT).join("vendors").join(format!("{class}.java"));
+        let Ok(text) = fs::read_to_string(&path) else {
+            continue;
+        };
+        let vendor = BTreeMap::from([(class.clone(), text)]);
+        if let Some(java) = member(&vendor, &class, "item") {
+            names.insert(function.name.clone(), java);
+        }
+    }
     // The structures and their fields.
     for structure in &header.structures {
         let rest = structure.name.trim_start_matches("kmip_");

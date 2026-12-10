@@ -28,7 +28,15 @@ works with every server, and records why. The library does not check the
 state; the server does, and a server may not follow the rule. Cosmian KMS 5.30.0 refuses it (*Wrong Key Lifecycle State*, in the
 [verification](../interop/README.md)). A key that has been re-keyed is no
 longer Active: Cosmian's Re-Key leaves the old key Deactivated, and it can
-be destroyed without revoking it.
+be destroyed without revoking it. Cosmian KMS 5.30.0 also refuses to
+revoke a key that is still Pre-Active. `client.retire(key_id, reason)` does the right
+thing in every state (below).
+
+Cosmian KMS 5.30.0 refuses a *Get* of a Deactivated key, so of the old key
+after every Re-key: *Permission Denied*, `DENIED`. It is the server's
+policy, not the client's identity, and the error's hint says both;
+`client.export(key_id)` gives the key
+([D17](../interop/cosmian-kms-5.30.0-discrepancies.md#d17-get-of-a-deactivated-key-is-denied)).
 
 ```python
 from kmipkit import RevocationReason
@@ -68,6 +76,17 @@ client.destroy(key_id)
   gets ([certificates](#certificates)).
 - `deactivate`, `archive`, `recover`, `obliterate` and the other operations
   of a key's life are methods too ([every operation](operations.md)).
+- `client.retire(key_id, reason)` takes an object out of use whatever its
+  state: a convenience of this library over standard operations, not an
+  operation of KMIP. It sends, each in a message of its own: *Get
+  Attributes* of the object's *State* (only the state is read: an
+  attribute of the answer the library cannot read is set aside, whatever
+  the options say); *Revoke* with the reason, only if the state is
+  *Active*; and *Destroy*, whose response it returns. `state=State.ACTIVE`
+  gives the state the program knows and saves the *Get Attributes*. The
+  first request that fails raises, and what was done stays done
+  ([retiring an object](../shortcuts.md#retiring-an-object)):
+  `client.retire(rotated, reason.to_item())`.
 - A *Create* whose answer was lost may have made the key, so it is never
   sent again by itself: find it by name before trying again
   ([what is sent again](../connections.md#what-is-sent-again-and-what-is-not)).
@@ -319,4 +338,4 @@ refuses the attributes of KMIP for it and reads a structure of its own,
 `Cosmian.CertificateAttributes` of `kmipkit.vendors`
 ([vendors](vendors.md#cosmian-kms-the-subject-of-a-certificate)), which
 [`certificate.py`](../../bindings/python/examples/certificate.py) sends
-when `KMIP_VENDOR=cosmian`.
+when `KMIP_PROFILE` names Cosmian KMS (`"Cosmian KMS 5.30.0"`).

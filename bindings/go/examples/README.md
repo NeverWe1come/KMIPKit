@@ -59,8 +59,7 @@ Rust and C examples:
 | `KMIP_CA` | PEM file with the authority that signed the server's certificate. | the system's authorities |
 | `KMIP_CERT`, `KMIP_KEY` | PEM files with the client certificate and its private key. | no client certificate |
 | `KMIP_TRACE` | Set to anything to print every message exchanged, without its secrets. | off |
-| `KMIP_VENDOR` | `cosmian`, for `certificate` only. | none |
-| `KMIP_PROFILE` | For `quickstart`: the product and version of the server's profile, `Cosmian KMS 5.30.0` for that server ([profiles](../../../docs/go/connecting.md#a-servers-profile)). For `profiles`: the profile of the second server. | `quickstart`: none, standard KMIP. `profiles`: `Cosmian KMS 5.30.0` |
+| `KMIP_PROFILE` | The product and version of the server's profile, `Cosmian KMS 5.30.0` for that server ([profiles](../../../docs/go/connecting.md#a-servers-profile)): every example connects with it, and `certificate` then sends the subject in Cosmian's own structure. For `profiles`: the profile of the second server; the first has none. | none, standard KMIP (`profiles`: `Cosmian KMS 5.30.0`) |
 | `KMIP_PROFILE_PORT`, `KMIP_PROFILE_HTTPS` | For `profiles`: the port of the second server, on `KMIP_HOST`, and whether it speaks HTTPS (then in JSON). | `KMIP_PORT`, TLS |
 
 `quickstart` and `listener` read only the variables they need; the second
@@ -102,5 +101,5 @@ object); it is not an example.
 
 | Date | Server | Result |
 |---|---|---|
-| 2026-12-08 | Cosmian KMS 5.30.0, TTLV over TLS, KMIP 2.1 | All pass; `certificate` needs `KMIP_VENDOR=cosmian` (the server reads the subject only from a structure of its own: discrepancy D13 of `docs/interop/`). `quickstart`, `batch` and `listener` did not exist yet. |
+| 2026-12-08 | Cosmian KMS 5.30.0, TTLV over TLS, KMIP 2.1 | All pass; `certificate` needs `KMIP_VENDOR=cosmian`, which `KMIP_PROFILE="Cosmian KMS 5.30.0"` replaced on 2026-12-10 (the server reads the subject only from a structure of its own: discrepancy D13 of `docs/interop/`). `quickstart`, `batch` and `listener` did not exist yet. |
 | every change | The test server of the repository, in the tests of the binding | `quickstart`, `batch` and `profiles` run and print what [the guide](../../../docs/go.md#the-first-request) shows; a test plays a server against `listener`. |

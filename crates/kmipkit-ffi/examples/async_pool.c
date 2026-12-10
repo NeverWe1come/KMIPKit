@@ -166,17 +166,15 @@ static kmip_status example(struct progress *progress, kmip_error **error)
     /* Create the key. The main thread has nothing else to do: it waits. */
     char name[64];
     common_unique_name(name, sizeof name, "async");
-    kmip_attributes_add_enumeration(attributes, KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM,
-                                    KMIP_CRYPTOGRAPHIC_ALGORITHM_AES);
-    kmip_attributes_add_integer(attributes, KMIP_TAG_CRYPTOGRAPHIC_LENGTH, 256);
-    kmip_attributes_add_name(attributes, name, KMIP_NAME_TYPE_UNINTERPRETED_TEXT_STRING);
-    kmip_attributes_add_mask(
-        attributes, KMIP_TAG_CRYPTOGRAPHIC_USAGE_MASK,
-        KMIP_CRYPTOGRAPHIC_USAGE_MASK_ENCRYPT | KMIP_CRYPTOGRAPHIC_USAGE_MASK_DECRYPT);
-    kmip_create_request create = KMIP_CREATE_REQUEST_INIT;
-    create.object_type = KMIP_OBJECT_TYPE_SYMMETRIC_KEY;
-    create.attributes = attributes;
     struct created created = {.progress = progress};
+    kmip_create_request create = KMIP_CREATE_REQUEST_INIT;
+    status = kmip_create_request_set_aes_key(&create, attributes, 256, error);
+    if (status != KMIP_STATUS_OK) {
+        goto done;
+    }
+    kmip_attributes_add_name(attributes, name, 0);
+    kmip_attributes_add_usage(attributes, KMIP_CRYPTOGRAPHIC_USAGE_MASK_ENCRYPT |
+                                              KMIP_CRYPTOGRAPHIC_USAGE_MASK_DECRYPT);
     status = kmip_async_create(pool, &create, on_created, &created, error);
     if (status != KMIP_STATUS_OK) {
         goto done;

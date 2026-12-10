@@ -24,7 +24,8 @@
 //!   `ResponseInfo.UnreadAttributes`, which every response embeds), else
 //!   as `F`;
 //! - a function `kmip_x_m` of a structure `kmip_x` → the method `X.M`
-//!   (`_new` → `NewX`, `_free` → `X.Close`), a function `kmip_f` → the Go
+//!   (`_new` → `NewX`, `_free` → `X.Close`, `_add_item` → `X.Add` if there
+//!   is no `X.AddItem`), a function `kmip_f` → the Go
 //!   function `F`, or else the one exported Go function that calls it;
 //! - a constant `KMIP_A_B` → the one Go constant whose name is the same
 //!   letters (`KMIP_ENCODING_JSON` → `EncodingJSON`).
@@ -435,6 +436,12 @@ pub(super) fn file(
                     "free" => format!("{go_type}.Close"),
                     _ => format!("{go_type}.{}", camel(method)),
                 });
+                // What adds an item is the plain adder: Go's items need no
+                // word for what they are (`kmip_attributes_add_item` is
+                // `Attributes.Add`).
+                if let Some(adder) = method.strip_suffix("_item") {
+                    candidates.push(format!("{go_type}.{}", camel(adder)));
+                }
             }
         }
         candidates.push(camel(function.trim_start_matches("kmip_")));

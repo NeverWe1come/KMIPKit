@@ -63,7 +63,7 @@ mod settings;
 mod trace;
 
 pub use batch::{Batch, BatchResults, Receipt};
-pub use calls::Call;
+pub use calls::{Call, Retire};
 pub use kind::ErrorKind;
 pub use pool::{Pool, PooledClient};
 pub use settings::{
@@ -683,6 +683,9 @@ fn server_hint(
     if let Some(hint) = message.and_then(|message| form_hint(message, sent)) {
         return Some(hint);
     }
+    if let Some(hint) = message.and_then(|message| certify_hint(message, sent)) {
+        return Some(hint);
+    }
     let Some(Enumerated::Known(reason)) = reason else {
         return None;
     };
@@ -692,10 +695,30 @@ fn server_hint(
              `client.query([QueryFunction::QueryOperations])` lists the operations it has; \
              if Query is what it refused, its documentation is where to look."
         }
-        ResultReason::AuthenticationNotSuccessful | ResultReason::PermissionDenied => {
+        ResultReason::AuthenticationNotSuccessful => {
             "the server identifies the client by its TLS certificate \
              (`TlsConfig::identity_files`), a credential (`ClientBuilder::credential`) or \
-             both; the object may also belong to another user."
+             both."
+        }
+        // Not only who the client is: a server may deny an operation on an
+        // object because of the object's state (Cosmian KMS 5.30.0 denies a
+        // Get of a Deactivated key: D17 of docs/interop/).
+        ResultReason::PermissionDenied => {
+            "the server denied this client the operation on this object. It may be who the \
+             client is: its TLS certificate (`TlsConfig::identity_files`) or credential \
+             (`ClientBuilder::credential`), or an object that belongs to another user. It may \
+             also be the object's state: some servers deny a Get of a key that is not Active \
+             (Cosmian KMS 5.30.0 denies it for a Deactivated key, which every Re-key leaves \
+             behind, and gives it with `client.export()`). Its State says which \
+             (`client.get_attributes()`), if the server lets this client read it."
+        }
+        ResultReason::WrongKeyLifecycleState => {
+            "the object's state does not allow this operation; its State says which it is \
+             (`client.get_attributes()`). KMIP allows a Pre-Active object to be activated or \
+             destroyed; an Active one every use but Destroy: revoke it first \
+             (`client.revoke()`), or `client.retire()` revokes it if it is Active and then \
+             destroys it; a Deactivated or Compromised one only to process what it protected \
+             (decrypt, verify) and to be destroyed; a Destroyed one, only its attributes."
         }
         ResultReason::ItemNotFound | ResultReason::ObjectNotFound => {
             "no object has that identifier for this client: `client.locate()` finds objects \
@@ -735,9 +758,13 @@ fn form_hint(message: &str, sent: Option<&Sent>) -> Option<String> {
     let refused = ["invalid", "unknown", "expected", "parse", "deserializ"]
         .iter()
         .any(|word| lower.contains(word));
+    // A mask of one bit has no `|`: the name of the bit is what tells
+    // (`Invalid value for integer hex String: Encrypt (should start with
+    // 0x)`).
     let mut about_masks = refused
         && (lower.contains("mask")
-            || (message.contains('|') && (lower.contains("string") || lower.contains("integer"))));
+            || ((message.contains('|') || names_a_mask_bit(message))
+                && (lower.contains("string") || lower.contains("integer"))));
     // An enumeration value by name (Cosmian KMS 5.30.0: `Unknown
     // enumeration value: "SHA_256"`, `unknown variant`; `object not found
     // for identifier IDPlaceholder`).
@@ -774,6 +801,64 @@ fn form_hint(message: &str, sent: Option<&Sent>) -> Option<String> {
         Some(sent) if sent.profile.is_some() => format!("{setting}."),
         Some(_) => format!("{setting}.{profile}"),
     })
+}
+
+/// Whether `message` has, as a word of its own, the name JSON and XML give
+/// to a bit of one of KMIP's masks (`Encrypt`, `Sign`...): what a server
+/// that reads masks only as numbers quotes when it refuses a mask written
+/// with names, also a mask of one bit.
+fn names_a_mask_bit(message: &str) -> bool {
+    fn named<M: spec::Mask>(word: &str) -> bool {
+        M::FLAGS.iter().any(|flag| flag.wire_name == word)
+    }
+    message
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .any(|word| {
+            named::<spec::CryptographicUsageMask>(word)
+                || named::<spec::ObjectClassMask>(word)
+                || named::<spec::ProtectionStorageMask>(word)
+                || named::<spec::StorageStatusMask>(word)
+        })
+}
+
+/// The hint for a *Certify* refused because the server did not find the
+/// subject in KMIP's attributes, if `message` is that refusal.
+fn certify_hint(message: &str, sent: Option<&Sent>) -> Option<String> {
+    // INTEROP
+    // Date:     2026-12-10
+    // Server:   Cosmian KMS 5.30.0
+    // Change:   a hint that names the server's own structure for the
+    //           subject when it refuses Certify with "Certify from Subject:
+    //           the subject name is not found in the attributes". Nothing is
+    //           sent differently: the hint only says what to send.
+    // Reason:   the server reads the subject only from its Certificate
+    //           Attributes (tag 0x540001), not from Certificate Subject CN
+    //           and the others (D13 of docs/interop/).
+    // Standard: KMIP 2.1 §4.6 and §6.1.4 (Certify): the subject is the
+    //           attributes Certificate Subject CN... of the request.
+    let lower = message.to_ascii_lowercase();
+    if !(lower.contains("certify") && lower.contains("subject")) {
+        return None;
+    }
+    let cosmian = crate::profiles::ALL
+        .iter()
+        .find(|table| table.product == "Cosmian KMS")?;
+    let mut hint = String::from(
+        "Cosmian KMS reads the subject of a new certificate only from a structure of its \
+         own, not from KMIP's Certificate Subject attributes: build it with \
+         `cosmian::CertificateAttributes` and give it to the call as an attribute \
+         (`.attribute(...)`).",
+    );
+    if sent.is_none_or(|sent| sent.profile.is_none()) {
+        let version = cosmian.versions.last()?;
+        hint.push_str(&format!(
+            " Its profile (`ClientBuilder::profile`) is \
+             `profiles::{}(\"{version}\")`: over JSON and XML it writes that structure as the \
+             server reads it.",
+            cosmian.name
+        ));
+    }
+    Some(hint)
 }
 
 /// How many times a client sends a request again when the connection fails,
@@ -1065,6 +1150,7 @@ impl Client {
             settings: Settings::new(),
             negotiation: None,
             retry: Retry::default(),
+            connect_retry: Retry::never(),
             connection: Connection::Persistent,
             tracer: None,
             versions: Vec::new(),
@@ -1528,6 +1614,7 @@ impl fmt::Debug for Client {
 /// | The KMIP version | [`versions`](ClientBuilder::versions), [`version`](ClientBuilder::version) | The newest the server also speaks |
 /// | Waiting | [`timeout`](ClientBuilder::timeout), [`connect_timeout`](ClientBuilder::connect_timeout), [`pool_wait`](ClientBuilder::pool_wait) | 30 seconds; the same; for as long as it takes |
 /// | A lost connection | [`retry`](ClientBuilder::retry), [`connection`](ClientBuilder::connection) | One repetition of requests that only read; the connection stays open |
+/// | Connecting | [`connect_retry`](ClientBuilder::connect_retry) | One attempt: a failure is the error of `connect` |
 /// | What is accepted | [`limits`](ClientBuilder::limits) | Responses up to 16 MiB and 64 levels |
 /// | Where servers differ | [`profile`](ClientBuilder::profile); [`tag_names`](ClientBuilder::tag_names), [`enumeration_names`](ClientBuilder::enumeration_names), [`mask_names`](ClientBuilder::mask_names), [`extension_names`](ClientBuilder::extension_names), [`json_numbers`](ClientBuilder::json_numbers), [`json_date_times`](ClientBuilder::json_date_times), [`structure_types`](ClientBuilder::structure_types), [`xml_namespace`](ClientBuilder::xml_namespace), [`text_reading`](ClientBuilder::text_reading), [`unreadable_attributes`](ClientBuilder::unreadable_attributes), [`settings`](ClientBuilder::settings), [`negotiation`](ClientBuilder::negotiation) | What KMIP says, unless a profile says otherwise |
 /// | A vendor's product | [`vendor`](ClientBuilder::vendor) | None, unless the profile names one |
@@ -1552,6 +1639,8 @@ pub struct ClientBuilder {
     settings: Settings,
     negotiation: Option<Negotiation>,
     retry: Retry,
+    /// How `connect` tries again; never, by default.
+    connect_retry: Retry,
     connection: Connection,
     tracer: Option<Tracer>,
     /// The KMIP versions to agree on; empty for every one of the library.
@@ -1737,6 +1826,74 @@ impl ClientBuilder {
         self
     }
 
+    /// How [`connect`](ClientBuilder::connect) tries again when it cannot
+    /// open the first connection: by default it does not
+    /// ([`Retry::never`]), and the failure is its error.
+    ///
+    /// [`retry`](ClientBuilder::retry) covers the requests of a client that
+    /// is connected: it opens the connection again when a request finds it
+    /// lost. This covers connecting, for a program that may start before
+    /// its server, or reconnect while the server restarts: a server that
+    /// has just started may accept the TCP connection before its TLS is
+    /// ready, and the handshake then fails.
+    ///
+    /// `connect` tries again, as many times and after the waits `retry`
+    /// says, when opening the connection fails (nothing listens, the
+    /// connection is lost or times out) or the TLS handshake fails, and
+    /// when the connection is lost while the KMIP version is agreed. Nothing
+    /// else is tried again: an answer of the server, or a setting that
+    /// cannot be used. A handshake refused for a certificate fails the same
+    /// way every time, so a program that tries again for long waits for as
+    /// long to see that error. Each attempt is in the trace
+    /// ([`Event::Retrying`]). [`Retry::also`] means nothing here.
+    ///
+    /// ```no_run
+    /// use std::time::Duration;
+    /// use kmipkit::Client;
+    /// use kmipkit::client::Retry;
+    ///
+    /// // Up to five more attempts, after 0.5, 1, 2, 4 and 8 seconds.
+    /// let client = Client::builder("kms.example.com")
+    ///     .connect_retry(Retry::times(5).delay(Duration::from_millis(500)))
+    ///     .connect()?;
+    /// # Ok::<(), kmipkit::Error>(())
+    /// ```
+    ///
+    /// The clients of a [`Pool`] connect the same way when the pool opens a
+    /// connection for them.
+    pub fn connect_retry(mut self, retry: Retry) -> ClientBuilder {
+        self.connect_retry = retry;
+        self
+    }
+
+    /// Whether `error`, met while connecting, is one that connecting again
+    /// may not meet: the connection could not be opened or was lost, or the
+    /// TLS handshake failed. When that is so, `connect` waits as
+    /// [`connect_retry`](ClientBuilder::connect_retry) says for the
+    /// `failures` it has had, and says so in the trace.
+    pub(crate) fn connect_again_after(
+        &self,
+        error: &Error,
+        failures: &mut u32,
+    ) -> Option<Duration> {
+        let transient = matches!(
+            error,
+            Error::Transport(transport::Error::Io(_) | transport::Error::Handshake(_))
+        );
+        if !transient || *failures >= self.connect_retry.attempts {
+            return None;
+        }
+        *failures += 1;
+        if let Some(tracer) = &self.tracer {
+            tracer.emit(&Event::Retrying {
+                attempt: *failures,
+                attempts: self.connect_retry.attempts,
+                error: error.to_string(),
+            });
+        }
+        Some(self.connect_retry.pause(*failures))
+    }
+
     /// Whether the connection stays open between requests
     /// ([`Connection::Persistent`], the default) or one is opened for each
     /// message and closed after its response ([`Connection::PerRequest`]).
@@ -1868,8 +2025,25 @@ impl ClientBuilder {
         })
     }
 
-    /// Connects, and agrees on the KMIP version unless one was fixed.
-    pub fn connect(mut self) -> Result<Client, Error> {
+    /// Connects, and agrees on the KMIP version unless one was fixed. If
+    /// that fails, it tries again only as
+    /// [`connect_retry`](ClientBuilder::connect_retry) says: by default,
+    /// not at all.
+    pub fn connect(self) -> Result<Client, Error> {
+        let mut failures = 0;
+        loop {
+            match self.clone().connect_once() {
+                Ok(client) => return Ok(client),
+                Err(error) => match self.connect_again_after(&error, &mut failures) {
+                    Some(pause) => std::thread::sleep(pause),
+                    None => return Err(error),
+                },
+            }
+        }
+    }
+
+    /// One attempt of [`connect`](ClientBuilder::connect).
+    fn connect_once(mut self) -> Result<Client, Error> {
         let transport = self.open()?;
         let mut client = match self.version {
             Some(version) => Client::over(transport, version),

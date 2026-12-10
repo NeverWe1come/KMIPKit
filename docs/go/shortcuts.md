@@ -46,6 +46,17 @@ Go has no overloading, and the methods named after the operations
   `client.CreateSymmetricKey(ctx, algorithm, length, options...)`, which
   send `NewAESKeyRequest` and `NewSymmetricKeyRequest` and wait for the
   answer. `Client`, `Pool` and `AsyncPool` have both.
+- **`Retire` is a method too**, and has no request: it is not a shortcut
+  of one operation but several requests in a row (*Get Attributes*,
+  *Revoke* if the object is Active, *Destroy*), Rust's `client.retire(id,
+  reason)` ([retiring an object](../shortcuts.md#retiring-an-object)).
+  `Client` and `Pool` have it:
+  `client.Retire(ctx, kmipkit.TextID(key), reason.Item())`, with
+  `kmipkit.WithState(state)`, a `RetireOption`, for a state the program
+  knows.
+
+So the rule is: a method where Rust's name is free in Go or where there is
+no single request to build; a `New…Request` constructor everywhere else.
 
 ```go
 func encryptOnce(ctx context.Context, client *kmipkit.Client, key kmipkit.ID, data []byte) ([]byte, error) {

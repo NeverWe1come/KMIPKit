@@ -94,3 +94,15 @@ the right list), and, in Java, a short way to start a request at all.
   method where the name is free). Java's builders carry the type of what
   `send()` returns (`CreateCall<CreateResponse>`,
   `CreateCall<CompletableFuture<CreateResponse>>`).
+
+## Later: retire (2026-12-10)
+
+An independent evaluation found that every example wrote the same few
+lines to take an object out of use, and that Cosmian KMS 5.30.0 refuses to
+revoke a Pre-Active object. Every language now has `retire`
+([shortcuts.md](../shortcuts.md#retiring-an-object)): *Get Attributes* of
+the *State*, *Revoke* only if Active, *Destroy*. It is not a shortcut of
+one request and builds no request of its own, so it is a method in every
+binding, Go included, and in C one function, `kmip_retire`. Go's rule is
+then: a method where Rust's name is free in Go or where there is no single
+request to build; a `New…Request` constructor everywhere else.

@@ -256,7 +256,8 @@ public final class Abi {
     public static final int EVENT_RECONNECTING = 3;
 
     /**
-     * The client sends a request again.
+     * The client sends a request again, or tries again to connect
+     * ({@code kmip_options.connect_retry}).
      */
     public static final int EVENT_RETRYING = 4;
 

@@ -58,6 +58,36 @@ never left unusable.
 A client made with `Client::over(transport, version)` was given its
 transport and cannot open another: it reconnects nothing.
 
+## Connecting to a server that is not ready
+
+`retry` covers the requests of a client that is connected. Connecting
+itself (`connect()`, and a pool when it opens a connection) tries once by
+default: if nothing listens yet, or the TLS handshake fails, the error is
+returned at once. A server that has just started may accept TCP
+connections before its TLS is ready, and a program started with its
+server, or one that connects while the server restarts, says how long to
+keep trying:
+
+```rust
+use std::time::Duration;
+use kmipkit::client::Retry;
+
+let client = Client::builder("kms.example.com")
+    .tls(tls)
+    .connect_retry(Retry::times(5).delay(Duration::from_millis(500))) // 0.5, 1, 2, 4, 8 s
+    .connect()?;
+```
+
+What is tried again: a failure to open the TCP connection, a failed TLS
+handshake, and a connection lost while the version of KMIP is agreed.
+What is not: an answer of the server, a setting that cannot be used, a
+file that cannot be read. Each attempt is an `Event::Retrying` of the
+trace. A handshake refused for a certificate fails the same way every
+time, so a long `connect_retry` only delays that error: that is why it is
+not on by default. Every binding has it: `kmip_options.connect_retry` in
+C, `ClientOptions.connectRetry` in Java, `Options.connect_retry` in
+Python, `Options.ConnectRetry` in Go.
+
 ## Closing
 
 There is nothing to call: a client closes its connection when the program

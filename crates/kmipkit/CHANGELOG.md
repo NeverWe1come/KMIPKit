@@ -128,6 +128,26 @@ The first release, not yet made. What it has:
   `AttributeReference::Vendor`.
   Test code only: nothing of the crate changes.
 
+- `client.retire(id, reason)` (and on the asynchronous client): *Get
+  Attributes* of the object's *State*, *Revoke* only if it is Active, then
+  *Destroy*; `.state(..)` saves the first request. A convenience over
+  standard operations, not an operation of KMIP (docs/shortcuts.md).
+- `ClientBuilder::connect_retry(Retry)`: how many more times connecting is
+  tried when the first connection cannot be opened (nothing listens, the
+  TLS handshake fails, the connection is lost while the version is
+  agreed), with each attempt in the trace (`Event::Retrying`). Default
+  `Retry::never()`: one attempt, as before.
+- Constructors for the structures programs build:
+  `CryptographicParameters::new()` with a method per field,
+  `RevocationReason::new(code).message(..)`,
+  `CryptographicDomainParameters::curve(..)` and `::qlength(..)`,
+  `KeyBlock::new(format, material)`, `KeyBlock::opaque(bytes)` with
+  `.cryptographic_algorithm(..)` and `.cryptographic_length(..)`,
+  `SecretData::new(type, key_block)`, `Certificate::new(type, value)`.
+- `impl From<vendors::cosmian::CertificateAttributes> for Attribute`, and
+  `impl From<Ttlv> for Attribute` (an attribute of a vendor).
+- docs/rust.md: installing from the `.crate` file of a release.
+
 ### Changed
 
 - **Breaking.** `Error::Server` has a fourth field, `sent`: a pattern
@@ -205,6 +225,19 @@ The first release, not yet made. What it has:
   `kmipkit = { git = "https://github.com/NeverWe1come/KMIPKit" }`,
   besides a clone by path (docs/rust.md). Every commit has a new name.
 
+- **Breaking.** `WithAttributes::extension_attribute` is gone:
+  `.attribute(..)` takes `impl Into<Attribute>`, so a vendor's attribute
+  is given as any other (`.attribute(subject)`), with the name every
+  binding has. `create_key_pair`'s `private_key_attribute` and
+  `public_key_attribute` take `impl Into<Attribute>` too.
+- `Enumerated` prints with `{:?}` as the value it holds: `PreActive`, not
+  `Known(PreActive)`; a value the library does not know as
+  `Unknown(0x80000001)`.
+- The examples take the server's profile from `KMIP_PROFILE`, all of them;
+  `certificate.rs` sends Cosmian's subject structure when it names Cosmian
+  KMS. `KMIP_VENDOR` is gone. `common::retire` and `key_lifecycle.rs` use
+  `client.retire`.
+
 ### Fixed
 
 - `Client::set_settings` (and the asynchronous one): what it changes of how
@@ -216,3 +249,11 @@ The first release, not yet made. What it has:
   before, it named its first field (`Constraint` for a *Constraints* of KMIP
   2.0). The C ABI reads what C gives it this way, so C and the bindings
   now say what Rust says.
+- Hints (found by an independent evaluation against Cosmian KMS 5.30.0):
+  a mask of one bit refused by name in JSON or XML (`Encrypt`) now has the
+  hint a mask of several bits had; *Permission Denied* names the object's
+  state besides the client's identity (Cosmian denies a *Get* of a
+  Deactivated key, and gives it with *Export*); *Wrong Key Lifecycle State*
+  has a hint, which says what each state allows and names revoke and
+  retire; Cosmian's refusal of a *Certify* subject names its *Certificate
+  Attributes* structure, and the profile when the connection has none.

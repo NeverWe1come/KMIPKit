@@ -369,7 +369,8 @@ class EventKind(IntEnum):
     RESPONSE = 0x2
     #: The client connects again.
     RECONNECTING = 0x3
-    #: The client sends a request again.
+    #: The client sends a request again, or tries again to connect
+    #: (`Options.connect_retry`).
     RETRYING = 0x4
     #: An operation failed.
     FAILED = 0x5

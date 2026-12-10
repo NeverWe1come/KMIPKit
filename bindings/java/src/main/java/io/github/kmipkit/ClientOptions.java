@@ -79,6 +79,7 @@ public final class ClientOptions {
     private static final long PROFILE_PRODUCT = offset("profile_product");
     private static final long PROFILE_VERSION = offset("profile_version");
     private static final long KEEP_UNREAD_ANSWER = offset("keep_unread_answer");
+    private static final long CONNECT_RETRY = offset("connect_retry");
 
     private static long offset(String name) {
         return Layouts.offset(Structs.KMIP_OPTIONS, name);
@@ -126,6 +127,7 @@ public final class ClientOptions {
     private Negotiation negotiation;
     private Profile profile;
     private Retry retry;
+    private Retry connectRetry;
     private ConnectionMode connection;
     private Consumer<Event> trace;
 
@@ -653,13 +655,44 @@ public final class ClientOptions {
     }
 
     /**
-     * When to send again after the connection failed.
+     * When to send a request again after the connection failed, on a client
+     * that is connected: it opens the connection again when a request finds
+     * it lost. Connecting is {@link #connectRetry(Retry)}.
      *
      * @param retry when, or null for the default
      * @return these options
      */
     public ClientOptions retry(Retry retry) {
         this.retry = retry;
+        return this;
+    }
+
+    /**
+     * How {@link Client#connect(ClientOptions)} tries again when it cannot
+     * open the first connection: nothing listens yet, the TLS handshake
+     * fails (a server that has just started may accept the TCP connection
+     * before its TLS is ready), or the connection is lost while the version
+     * of KMIP is agreed. It tries as many more times as {@code retry} says,
+     * after its waits; each attempt is a {@link EventKind#RETRYING} event of
+     * the trace. Nothing else is tried again: an answer of the server, or a
+     * setting that cannot be used. A handshake refused for a certificate
+     * fails the same way every time, so a long retry only delays that
+     * error. {@link Retry#also()} means nothing here. The clients of a
+     * {@link Pool} connect the same way. Rust: {@code ClientBuilder::connect_retry}.
+     *
+     * <p>Default (null): one attempt, and its failure is the error of
+     * {@code connect}.
+     *
+     * <pre>{@code
+     * // Up to five more attempts, after 0.5, 1, 2, 4 and 8 seconds.
+     * options.connectRetry(Retry.of(5, Duration.ofMillis(500)));
+     * }</pre>
+     *
+     * @param retry how, or null for one attempt
+     * @return these options
+     */
+    public ClientOptions connectRetry(Retry retry) {
+        this.connectRetry = retry;
         return this;
     }
 
@@ -802,6 +835,7 @@ public final class ClientOptions {
             o.set(ADDRESS, PROFILE_VERSION, marshal.cText(profile.version(), "ClientOptions.profile"));
         }
         o.set(ADDRESS, RETRY, retry == null ? MemorySegment.NULL : retry.write(marshal));
+        o.set(ADDRESS, CONNECT_RETRY, connectRetry == null ? MemorySegment.NULL : connectRetry.write(marshal));
         o.set(JAVA_INT, CONNECTION, connection == null ? 0 : connection.number());
         if (trace != null && !traceUser.equals(MemorySegment.NULL)) {
             o.set(ADDRESS, TRACE, Upcalls.Trace.FUNCTION);
@@ -848,6 +882,7 @@ public final class ClientOptions {
             "keepUnreadAnswer", keepUnreadAnswer,
             "negotiation", negotiation,
             "retry", retry,
+            "connectRetry", connectRetry,
             "connection", connection);
     }
 }

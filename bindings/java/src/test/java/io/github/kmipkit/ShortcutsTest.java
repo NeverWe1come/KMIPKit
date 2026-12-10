@@ -557,10 +557,21 @@ class ShortcutsTest {
             assertEquals(List.of(), tiersOf.apply(registered));
 
             // revoke(id, reason).
-            client.revoke(registered, Structures.revocationReason(RevocationReasonCode.CESSATION_OF_OPERATION))
-                .send();
+            Item reason = Structures.revocationReason(RevocationReasonCode.CESSATION_OF_OPERATION);
+            client.revoke(registered, reason).send();
             assertEquals(State.DEACTIVATED, stateOf.apply(registered));
-            client.destroy(registered).send();
+            // retire(id, reason) of a Deactivated object only destroys it.
+            assertEquals(registered.text(), client.retire(registered, reason).send().uniqueIdentifier().text());
+
+            // retire of an Active key revokes it first; one already gone is the
+            // server's refusal.
+            Id active = client.createAesKey(128).send().uniqueIdentifier();
+            client.activate(active).send();
+            client.retire(active, reason).send();
+            assertThrows(KmipException.class, () -> client.retire(active, reason).state(State.DEACTIVATED).send());
+            assertThrows(IllegalArgumentException.class, () -> client.retire(Id.placeholder(1), reason));
+            assertThrows(NullPointerException.class, () -> client.retire("k", null));
+            assertEquals("RetireCall[id=k, state=3]", client.retire("k", reason).state(State.DEACTIVATED).toString());
         }
     }
 

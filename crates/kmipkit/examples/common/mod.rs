@@ -10,6 +10,7 @@
 //! | `KMIP_PORT` | Port. | 5696 |
 //! | `KMIP_CA` | PEM file with the authority that signed the server's certificate. | the system's |
 //! | `KMIP_CERT`, `KMIP_KEY` | PEM files with the client certificate and its key. | none |
+//! | `KMIP_PROFILE` | The server's profile, its product and version (`Cosmian KMS 5.30.0`). | none: standard KMIP |
 //! | `KMIP_TRACE` | Set to anything to print every message exchanged. | off |
 #![allow(dead_code)]
 
@@ -17,6 +18,7 @@ use std::env;
 use std::process::ExitCode;
 
 use kmipkit::client::ClientBuilder;
+use kmipkit::profiles::Profile;
 use kmipkit::protocol::Identifier;
 use kmipkit::protocol::attributes::RevocationReason;
 use kmipkit::spec::RevocationReasonCode;
@@ -28,9 +30,28 @@ pub fn variable(name: &str) -> Option<String> {
     env::var(name).ok().filter(|value| !value.is_empty())
 }
 
-/// How to connect to the server the environment names. `connect.rs` does
-/// the same step by step.
+/// How to connect to the server the environment names, with its profile if
+/// `KMIP_PROFILE` names one. `connect.rs` does the same step by step.
 pub fn builder() -> ClientBuilder {
+    match profile() {
+        Some(profile) => standard_builder().profile(profile),
+        None => standard_builder(),
+    }
+}
+
+/// The profile `KMIP_PROFILE` names: the product, then its version.
+pub fn profile() -> Option<Profile> {
+    let named = variable("KMIP_PROFILE")?;
+    let (product, version) = named.rsplit_once(' ').unwrap_or((&named, ""));
+    Some(
+        kmipkit::profiles::find(product, version)
+            .unwrap_or_else(|error| panic!("KMIP_PROFILE: {error}")),
+    )
+}
+
+/// How to connect to the server the environment names, without a profile
+/// whatever `KMIP_PROFILE` says: standard KMIP.
+pub fn standard_builder() -> ClientBuilder {
     let mut tls = TlsConfig::new();
     if let Some(ca) = variable("KMIP_CA") {
         tls = tls.ca_file(ca);
@@ -70,15 +91,11 @@ pub fn run(example: impl FnOnce(&mut Client) -> Result<(), Error>) -> ExitCode {
 }
 
 /// Removes an object from the server whatever state it is in, so that an
-/// example leaves nothing behind. `key_lifecycle.rs` explains the steps.
+/// example leaves nothing behind: `Client::retire` revokes it if it is
+/// Active, then destroys it. `key_lifecycle.rs` shows the steps one by one.
 pub fn retire(client: &mut Client, id: &Identifier) {
-    let reason = RevocationReason {
-        code: RevocationReasonCode::CessationOfOperation.into(),
-        message: None,
-    };
-    // Only an active object needs revoking: the result does not matter.
-    let _ = client.revoke(id, reason).send();
-    if let Err(error) = client.destroy(id).send() {
+    let reason = RevocationReason::new(RevocationReasonCode::CessationOfOperation);
+    if let Err(error) = client.retire(id, reason).send() {
         eprintln!("could not destroy {id}: {error}");
     }
 }

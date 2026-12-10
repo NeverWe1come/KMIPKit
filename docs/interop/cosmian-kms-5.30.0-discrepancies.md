@@ -566,9 +566,19 @@ ERROR kmip_binary: crate/server/src/core/operations/message.rs:649: fn_name="pro
 the certificate fields are individual attributes (*Certificate Subject CN*,
 *Certificate Subject O*...). Spec 2.1 §6.1.6 "Certify" takes "Attributes".
 
-**Verdict: Cosmian KMS.** The suite works around it by building the vendor
-structure by hand and passing it as an attribute (`cosmian_subject` in
-`verifications/rust/src/checks/operations.rs`); the library has no type for it, nor should it.
+**Verdict: Cosmian KMS.** The suite sends the vendor structure as an
+attribute (`cosmian_subject` in `verifications/rust/src/checks/operations.rs`).
+
+**What the library does.** It sends the standard attributes, as KMIP says,
+and has the structure as a vendor type, named by type in the request
+([decision 0012](../decisions/0012-vendor-extensions.md)):
+`kmipkit::vendors::cosmian::CertificateAttributes`, given as any attribute
+(`.attribute(subject)`; `kmip_item_cosmian_certificate_attributes` in C,
+and the same class in each binding). The profile of Cosmian KMS does not
+translate the standard attributes into it: a profile says how values are
+written, not which attributes a request has. When the server refuses the
+subject, the error's hint names the structure, and the profile if the
+connection has none (since 2026-12-10).
 
 ### D14. Certificate attributes the server must set are missing
 
@@ -647,6 +657,13 @@ forbids a server policy.
 **Verdict: Ambiguous.** Cosmian documents it in its page for *Get* ("use
 *Export*"). The *Result Reason* is unhelpful, and allowing Compromised while
 denying Deactivated is odd, but it is policy, not protocol.
+
+**What the library does.** Nothing changes in what it sends. The hint of
+*Permission Denied* names both causes, the client's identity and the
+object's state, with *Export* for a Deactivated key (since 2026-12-10;
+before, it named only the identity). The guide of every language says it
+where it shows *Re-key*, which leaves the old key Deactivated
+([the life of a key](../rust/keys.md#the-life-of-a-key)).
 
 ### D18. Split keys
 

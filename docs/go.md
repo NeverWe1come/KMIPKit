@@ -397,8 +397,11 @@ against any KMIP server.
 `go doc` is the reference to search: every operation is a method of
 `Client`, `Pool` and `AsyncPool`, every request and response a struct of the
 package, every tag, enumeration and mask of the specification a typed
-constant. pkg.go.dev shows the same once it has indexed the module; until a
-version is tagged that is not something to count on, so from the module:
+constant. Once a version of the module is tagged (`bindings/go/v0.1.0`),
+pkg.go.dev renders it, at
+`https://pkg.go.dev/github.com/NeverWe1come/KMIPKit/bindings/go`, the first
+time someone asks for that version there; before that, and for any
+version, from the module:
 
 ```bash
 go doc github.com/NeverWe1come/KMIPKit/bindings/go

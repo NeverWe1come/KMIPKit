@@ -498,8 +498,53 @@ fn errors_say_what_may_fix_them() {
     let hint = hexadecimal.hint().unwrap();
     assert!(hint.contains("MaskNames::Number"), "{hint}");
     assert!(hint.contains("profiles::cosmian_kms(\"5.30.0\")"), "{hint}");
-    let denied = server(ResultReason::PermissionDenied, "no");
-    assert!(denied.hint().unwrap().contains("identity_files"));
+    // A mask of one bit has no `|`: the name of the bit tells.
+    let one_bit = server(
+        ResultReason::InvalidMessage,
+        "Invalid value for integer hex String: Encrypt (should start with 0x) at line 1 column 839",
+    );
+    assert!(one_bit.hint().unwrap().contains("MaskNames::Number"));
+    // A word that is no bit's name is not a mask.
+    let other = server(
+        ResultReason::InvalidMessage,
+        "Invalid value for integer hex String: Encryption (should start with 0x)",
+    );
+    assert_eq!(other.hint(), None);
+    // Permission Denied: who the client is, and also the object's state.
+    let denied = server(ResultReason::PermissionDenied, "DENIED");
+    let hint = denied.hint().unwrap();
+    assert!(hint.contains("identity_files"), "{hint}");
+    assert!(hint.contains("Deactivated"), "{hint}");
+    assert!(hint.contains("client.get_attributes()"), "{hint}");
+    let unknown = server(ResultReason::AuthenticationNotSuccessful, "no");
+    assert!(!unknown.hint().unwrap().contains("Deactivated"));
+    // Wrong Key Lifecycle State: what each state allows, and Revoke first.
+    let state = server(ResultReason::WrongKeyLifecycleState, "DENIED");
+    let hint = state.hint().unwrap();
+    assert!(hint.contains("client.revoke()"), "{hint}");
+    assert!(hint.contains("client.retire()"), "{hint}");
+    assert!(hint.contains("Pre-Active"), "{hint}");
+    // Certify refused because the subject is not in the server's own
+    // structure (Cosmian KMS 5.30.0): the structure, and the profile if the
+    // connection has none.
+    let certify = "Invalid Request: Certify from Subject: the subject name is not found in the \
+                   attributes";
+    let hint = server(ResultReason::InvalidField, certify).hint().unwrap();
+    assert!(hint.contains("cosmian::CertificateAttributes"), "{hint}");
+    assert!(hint.contains("profiles::cosmian_kms(\"5.30.0\")"), "{hint}");
+    let profiled = Error::Server {
+        status: ResultStatus::OperationFailed.into(),
+        reason: Some(ResultReason::InvalidField.into()),
+        message: Some(certify.into()),
+        sent: Some(Box::new(Sent::new(
+            Encoding::Ttlv,
+            Settings::new(),
+            kmipkit::profiles::cosmian_kms("5.30.0").ok(),
+        ))),
+    };
+    let hint = profiled.hint().unwrap();
+    assert!(hint.contains("cosmian::CertificateAttributes"), "{hint}");
+    assert!(!hint.contains("profiles::"), "{hint}");
     // Nothing to add to an error that says it all.
     assert_eq!(
         server(ResultReason::InvalidField, "bad length").hint(),
@@ -883,4 +928,60 @@ fn the_test_server_carries_out_the_shortcuts_the_bindings_test() {
         client.destroy(registered).send().unwrap();
         assert_eq!(shared.0.lock().unwrap().stored(), 0);
     }
+}
+
+#[test]
+fn retire_revokes_only_an_active_object_then_destroys_it() {
+    let server = Shared::new(&[Version::V2_1]);
+    let mut client = Client::over(server.clone(), Version::V2_1);
+    let sent = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen = std::sync::Arc::clone(&sent);
+    client.set_trace(move |event| {
+        if let kmipkit::client::Event::Request { message } = event {
+            seen.lock().unwrap().push(message.clone());
+        }
+    });
+    let operations = |sent: &std::sync::Mutex<Vec<String>>| -> Vec<&'static str> {
+        let messages = std::mem::take(&mut *sent.lock().unwrap());
+        messages
+            .iter()
+            .map(|message| {
+                ["Get Attributes", "Revoke", "Destroy"]
+                    .into_iter()
+                    .find(|name| {
+                        let written = name.replace(' ', "");
+                        message.contains(&format!("Operation: {name}"))
+                            || message.contains(&format!("Operation: {written}"))
+                    })
+                    .unwrap_or("other")
+            })
+            .collect()
+    };
+    let reason = || RevocationReason::new(RevocationReasonCode::CessationOfOperation);
+
+    // Pre-Active: read, then destroyed without a Revoke.
+    let fresh = client.create_aes_key(128).send().unwrap().unique_identifier;
+    operations(&sent);
+    let destroyed = client.retire(&fresh, reason()).send().unwrap();
+    assert_eq!(destroyed.unique_identifier, fresh);
+    assert_eq!(operations(&sent), ["Get Attributes", "Destroy"]);
+
+    // Active: read, revoked, destroyed.
+    let active = client.create_aes_key(128).send().unwrap().unique_identifier;
+    client.activate(&active).send().unwrap();
+    operations(&sent);
+    client.retire(&active, reason()).send().unwrap();
+    assert_eq!(operations(&sent), ["Get Attributes", "Revoke", "Destroy"]);
+
+    // A state the program knows: nothing is read.
+    let known = client.create_aes_key(128).send().unwrap().unique_identifier;
+    client.activate(&known).send().unwrap();
+    operations(&sent);
+    client
+        .retire(&known, reason())
+        .state(kmipkit::spec::State::Active)
+        .send()
+        .unwrap();
+    assert_eq!(operations(&sent), ["Revoke", "Destroy"]);
+    assert_eq!(server.0.lock().unwrap().stored(), 0);
 }

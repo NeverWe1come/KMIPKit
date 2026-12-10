@@ -89,8 +89,8 @@ int main(void)
     }
 
     /* Each server, by what the program calls it, with its options. */
-    kmip_options standard = common_options();
-    kmip_options profiled = common_options();
+    kmip_options standard = common_standard_options();
+    kmip_options profiled = common_standard_options();
     profiled.profile_product = kmip_profile_product(profile);
     profiled.profile_version = kmip_profile_version(profile);
     const char *port = common_variable("KMIP_PROFILE_PORT");

@@ -42,9 +42,10 @@ client.export(&id);                                               // Export
 client.locate();                                                  // Locate
 client.check(&id);                                                // Check
 client.activate(&id);                                             // Activate
-client.revoke(&id, reason);                                       // Revoke; `reason` is a RevocationReason
+client.revoke(&id, reason.clone());                               // Revoke; `reason` is a RevocationReason
 client.deactivate(&id);                                           // Deactivate (3.0)
 client.destroy(&id);                                              // Destroy
+client.retire(&id, reason);                                       // Get Attributes, Revoke if Active, Destroy: not one operation
 client.obliterate(&id);                                           // Obliterate (3.0)
 client.archive(&id);                                              // Archive
 client.recover(&id);                                              // Recover
@@ -142,6 +143,7 @@ Guides: [what the server supports](connecting.md#what-the-server-supports),
 | | How |
 |---|---|
 | Several requests in one message | `client.batch()` ([batches](batches.md)) |
+| Taking an object out of use whatever its state | `client.retire(id, reason)`: *Get Attributes*, *Revoke* if Active, *Destroy*, each in a message of its own ([the life of a key](keys.md#the-life-of-a-key)) |
 | *Put* and *Notify*, which only a server sends | `kmipkit::s2c::Handler` ([answering the server](server-requests.md)) |
 | A request built by hand, or an operation of a vendor | `client.send(&request)`, with any type that implements `protocol::operations::Operation` |
 | A check or a preview without sending | `call.validate()`, `call.preview()` ([diagnostics](../diagnostics.md#2-checking-and-seeing-a-request-before-sending-it)) |

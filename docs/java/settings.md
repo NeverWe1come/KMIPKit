@@ -93,6 +93,7 @@ A `Duration` here means:
 | `ClientOptions` | Default | What it decides |
 |---|---|---|
 | `retry(Retry)` | once, at once, the requests that only read | When a request is sent again after the connection failed. |
+| `connectRetry(Retry)` | null: one attempt | How many more times `Client.connect` (and a pool, when it opens a connection) tries to open the first connection, and the waits: for a server that is starting or restarting ([connecting to a server that is not ready](../connections.md#connecting-to-a-server-that-is-not-ready)). `also` means nothing here. |
 
 `Retry` is a record: `new Retry(attempts, delay, backoff, maxDelay, also)`,
 or `Retry.of(attempts, delay)` for the usual case.

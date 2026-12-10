@@ -143,6 +143,11 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   stability, what can change and how to move from one commit to the next.
   The outputs shown are checked by tests/test_docs.py.
 
+- `client.retire(unique_identifier, reason, state=None)`: Rust's
+  `client.retire`, over `kmip_retire`.
+- `Options.connect_retry`: Rust's `ClientBuilder::connect_retry`.
+- `kmipkit.vendors` is imported with `kmipkit`.
+
 ### Changed
 
 - The docstrings of `delete_attribute`, `get_attributes` and their
@@ -211,9 +216,28 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   `Documentation` addresses of `pyproject.toml`, and the Git address to
   install from, say so.
 
+- `repr` of `Attributes` shows each attribute with its value, by the names
+  KMIP gives them, hiding what may be secret:
+  `<Attributes Name='k', State=PreActive, CryptographicUsageMask=Encrypt|Decrypt>`;
+  it listed only the tags.
+- The examples: `certificate.py` sends Cosmian's subject structure when
+  `KMIP_PROFILE` names Cosmian KMS (`KMIP_VENDOR` is gone);
+  `_common.retire` and `key_lifecycle.py` use `client.retire`.
+- A hint names `kmipkit.vendors.Cosmian.CertificateAttributes`,
+  `Client.retire` and `Item.decode` where the C library names its
+  functions.
+
 ### Fixed
 
 - `Client.send_raw` gives every attribute of the payload. With
   `UnreadableAttributes.KEEP` in the call, the connection or its profile,
   it left out the attributes a typed response would set apart, although it
   says it gives the payload as the server sent it.
+- Hints (found by an independent evaluation against Cosmian KMS 5.30.0):
+  a mask of one bit refused by name in JSON or XML (`Encrypt`) now has the
+  hint a mask of several bits had; *Permission Denied* names the object's
+  state besides the client's identity (Cosmian denies a *Get* of a
+  Deactivated key, and gives it with *Export*); *Wrong Key Lifecycle State*
+  has a hint, which says what each state allows and names revoke and
+  retire; Cosmian's refusal of a *Certify* subject names its *Certificate
+  Attributes* structure, and the profile when the connection has none.

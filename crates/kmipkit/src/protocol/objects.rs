@@ -215,6 +215,20 @@ pub struct Certificate {
     pub certificate_value: Vec<u8>,
 }
 
+impl Certificate {
+    /// A *Certificate* of type `certificate_type` with its value (DER for
+    /// X.509).
+    pub fn new(
+        certificate_type: impl Into<Enumerated<CertificateType>>,
+        certificate_value: impl Into<Vec<u8>>,
+    ) -> Certificate {
+        Certificate {
+            certificate_type: certificate_type.into(),
+            certificate_value: certificate_value.into(),
+        }
+    }
+}
+
 impl Item for Certificate {
     fn encode(&self, tag: Tag, version: Version) -> Result<Ttlv> {
         let mut certificate = Writer::new(tag, version)?;
@@ -338,6 +352,29 @@ pub struct SecretData {
     pub key_block: KeyBlock,
 }
 
+impl SecretData {
+    /// A *Secret Data* of type `secret_data_type` around `key_block`,
+    /// usually in the *Opaque* format ([`KeyBlock::opaque`]):
+    ///
+    /// ```
+    /// use kmipkit::protocol::objects::{KeyBlock, ManagedObject, SecretData};
+    /// use kmipkit::spec::SecretDataType;
+    ///
+    /// let password = SecretData::new(SecretDataType::Password, KeyBlock::opaque(b"hunter2".to_vec()));
+    /// let object = ManagedObject::SecretData(password);
+    /// assert_eq!(object.key_bytes(), Some(&b"hunter2"[..]));
+    /// ```
+    pub fn new(
+        secret_data_type: impl Into<Enumerated<SecretDataType>>,
+        key_block: KeyBlock,
+    ) -> SecretData {
+        SecretData {
+            secret_data_type: secret_data_type.into(),
+            key_block,
+        }
+    }
+}
+
 impl Item for SecretData {
     fn encode(&self, tag: Tag, version: Version) -> Result<Ttlv> {
         let mut secret = Writer::new(tag, version)?;
@@ -453,6 +490,60 @@ pub struct KeyBlock {
 }
 
 impl KeyBlock {
+    /// A key block holding `key_material` in the clear, in the format
+    /// `key_format_type`, without algorithm or length: add them with
+    /// [`cryptographic_algorithm`](KeyBlock::cryptographic_algorithm) and
+    /// [`cryptographic_length`](KeyBlock::cryptographic_length) where the
+    /// object needs them (a key does; a secret usually does not).
+    ///
+    /// ```
+    /// use kmipkit::protocol::objects::KeyBlock;
+    /// use kmipkit::spec::{CryptographicAlgorithm, KeyFormatType};
+    ///
+    /// let private = KeyBlock::new(KeyFormatType::Pkcs8, vec![0x30, 0x82])
+    ///     .cryptographic_algorithm(CryptographicAlgorithm::Rsa)
+    ///     .cryptographic_length(2048);
+    /// assert_eq!(private.cryptographic_length, Some(2048));
+    /// ```
+    pub fn new(
+        key_format_type: impl Into<Enumerated<KeyFormatType>>,
+        key_material: impl Into<Secret<Vec<u8>>>,
+    ) -> KeyBlock {
+        KeyBlock {
+            key_format_type: key_format_type.into(),
+            key_compression_type: None,
+            key_value: Some(KeyValue::Plain {
+                key_material: KeyMaterial::Bytes(key_material.into()),
+                attributes: Vec::new(),
+            }),
+            cryptographic_algorithm: None,
+            cryptographic_length: None,
+            key_wrapping_data: None,
+        }
+    }
+
+    /// A key block holding `bytes` in the *Opaque* format, not wrapped and
+    /// without algorithm or length: what a [`SecretData`] holds (a
+    /// password, a seed).
+    pub fn opaque(bytes: impl Into<Secret<Vec<u8>>>) -> KeyBlock {
+        KeyBlock::new(KeyFormatType::Opaque, bytes)
+    }
+
+    /// The same key block with its *Cryptographic Algorithm*.
+    pub fn cryptographic_algorithm(
+        mut self,
+        algorithm: impl Into<Enumerated<CryptographicAlgorithm>>,
+    ) -> KeyBlock {
+        self.cryptographic_algorithm = Some(algorithm.into());
+        self
+    }
+
+    /// The same key block with its *Cryptographic Length*, in bits.
+    pub fn cryptographic_length(mut self, length: i32) -> KeyBlock {
+        self.cryptographic_length = Some(length);
+        self
+    }
+
     /// A key block holding `bytes` in the *Raw* format, not wrapped.
     pub fn raw(
         bytes: impl Into<Secret<Vec<u8>>>,

@@ -250,7 +250,7 @@ fn servers() -> Result<Vec<(String, ClientBuilder)>, profiles::Error> {
     // for, is an error here, before anything is sent: its message names the
     // versions the library knows.
     let profile = profiles::find(product, version)?;
-    let mut profiled = common::builder().profile(profile);
+    let mut profiled = common::standard_builder().profile(profile);
     if let Some(port) = common::variable("KMIP_PROFILE_PORT") {
         profiled = profiled.port(port.parse().expect("KMIP_PROFILE_PORT is a number"));
     }
@@ -258,7 +258,7 @@ fn servers() -> Result<Vec<(String, ClientBuilder)>, profiles::Error> {
         profiled = profiled.https().encoding(Encoding::Json);
     }
     Ok(vec![
-        ("the standard".into(), common::builder()),
+        ("the standard".into(), common::standard_builder()),
         (profile.to_string(), profiled),
     ])
 }
@@ -366,8 +366,11 @@ says so (*Operation Not Supported*).
 
 A client waits 30 seconds for each read and write unless told otherwise
 (`.timeout(..)`, `.connect_timeout(..)`), opens its connection again when
-it is lost, and sends again only the requests that only read. The rules
-are in [connections.md](../connections.md); the settings
+it is lost, and sends again only the requests that only read. Connecting
+is tried once: `.connect_retry(Retry::times(5).delay(..))` keeps trying
+for a server that is starting or restarting
+([connecting to a server that is not ready](../connections.md#connecting-to-a-server-that-is-not-ready)).
+The rules are in [connections.md](../connections.md); the settings
 in [configuration.md](../configuration.md).
 
 ## Closing

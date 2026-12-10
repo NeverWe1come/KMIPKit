@@ -201,7 +201,8 @@ const (
 	ConnectionPerRequest ConnectionMode = C.KMIP_CONNECTION_PER_REQUEST
 )
 
-// Retry says when a request is sent again after the connection failed.
+// Retry says when a request is sent again after the connection failed
+// (Options.Retry), or when connecting is tried again (Options.ConnectRetry).
 type Retry struct {
 	// Attempts is how many times more, at most. 0: never.
 	Attempts uint32
@@ -239,7 +240,8 @@ const (
 	EventResponse EventKind = C.KMIP_EVENT_RESPONSE
 	// EventReconnecting: the client connects again.
 	EventReconnecting EventKind = C.KMIP_EVENT_RECONNECTING
-	// EventRetrying: the client sends a request again.
+	// EventRetrying: the client sends a request again, or tries again to
+	// connect (Options.ConnectRetry).
 	EventRetrying EventKind = C.KMIP_EVENT_RETRYING
 	// EventFailed: an operation failed.
 	EventFailed EventKind = C.KMIP_EVENT_FAILED
@@ -380,8 +382,20 @@ type Options struct {
 	// diagnosing a server only.
 	KeepUnreadAnswer int
 	// Retry says when to send again. Nil: once, the operations that only
-	// read.
+	// read. It covers the requests of a client that is connected, which
+	// opens its connection again when a request finds it lost.
 	Retry *Retry
+	// ConnectRetry says how Connect (and a pool, when it opens a connection)
+	// tries again when it cannot open the first connection: nothing
+	// listens yet, the TLS handshake fails (a server that has just started
+	// may accept the TCP connection before its TLS is ready), or the
+	// connection is lost while the version of KMIP is agreed. Attempts,
+	// Delay, Backoff and MaxDelay mean what they mean for Retry; Also
+	// means nothing here. Nil, the default: one attempt, and its failure
+	// is the error. A handshake refused for a certificate fails the same
+	// way every time: a program that tries again for long waits as long to
+	// see that error. Each attempt is in the trace (EventRetrying).
+	ConnectRetry *Retry
 	// Connection says whether a connection is kept between requests.
 	Connection ConnectionMode
 	// Trace is told what the client does, on the goroutine that uses the
@@ -509,16 +523,8 @@ func (a *arena) options(options *Options) (*C.kmip_options, cgo.Handle) {
 		c.profile_product = a.cText(profile.Product)
 		c.profile_version = a.cText(profile.Version)
 	}
-	if retry := options.Retry; retry != nil {
-		r := (*C.kmip_retry)(a.alloc(C.sizeof_kmip_retry))
-		r.size = C.sizeof_kmip_retry
-		r.attempts = C.uint32_t(retry.Attempts)
-		r.delay_ms = a.delay("Retry.Delay", retry.Delay)
-		r.backoff = C.uint32_t(retry.Backoff)
-		r.max_delay_ms = a.delay("Retry.MaxDelay", retry.MaxDelay)
-		r.also = u32List(a, retry.Also)
-		c.retry = r
-	}
+	c.retry = a.retry("Retry", options.Retry)
+	c.connect_retry = a.retry("ConnectRetry", options.ConnectRetry)
 	c.connection = C.uint32_t(options.Connection)
 	var trace cgo.Handle
 	if options.Trace != nil {
@@ -526,6 +532,22 @@ func (a *arena) options(options *Options) (*C.kmip_options, cgo.Handle) {
 		C.kmipkit_go_options_trace(c, C.uintptr_t(trace))
 	}
 	return c, trace
+}
+
+// retry is a Retry as the library takes it, or nil for nil; name is the
+// field of Options it is, for an error.
+func (a *arena) retry(name string, retry *Retry) *C.kmip_retry {
+	if retry == nil {
+		return nil
+	}
+	r := (*C.kmip_retry)(a.alloc(C.sizeof_kmip_retry))
+	r.size = C.sizeof_kmip_retry
+	r.attempts = C.uint32_t(retry.Attempts)
+	r.delay_ms = a.delay(name+".Delay", retry.Delay)
+	r.backoff = C.uint32_t(retry.Backoff)
+	r.max_delay_ms = a.delay(name+".MaxDelay", retry.MaxDelay)
+	r.also = u32List(a, retry.Also)
+	return r
 }
 
 // getEvent copies an event the library lends.

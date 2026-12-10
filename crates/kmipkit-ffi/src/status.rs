@@ -172,7 +172,7 @@ impl kmip_error {
 
 /// What the library's hints call by its Rust name, and what the header
 /// calls it. The longer names come first: one may contain another.
-const NAMES_IN_C: [(&str, &str); 35] = [
+const NAMES_IN_C: [(&str, &str); 41] = [
     (
         "`.keep_unread_answer(bytes)`",
         "`keep_unread_answer` in `kmip_options` or `kmip_call`",
@@ -199,6 +199,15 @@ const NAMES_IN_C: [(&str, &str); 35] = [
         "`kmip_query` with `KMIP_QUERY_FUNCTION_QUERY_OPERATIONS`",
     ),
     ("`client.locate()`", "`kmip_locate`"),
+    ("`client.get_attributes()`", "`kmip_get_attributes`"),
+    ("`client.export()`", "`kmip_export`"),
+    ("`client.revoke()`", "`kmip_revoke`"),
+    ("`client.retire()`", "`kmip_retire`"),
+    (
+        "`cosmian::CertificateAttributes`",
+        "`kmip_item_cosmian_certificate_attributes`",
+    ),
+    ("`.attribute(...)`", "`kmip_attributes_add_item`"),
     ("`Client::send_raw`", "`kmip_send_raw`"),
     ("`Client::version`", "`kmip_client_version`"),
     ("`Client::poll`", "`kmip_poll`"),
@@ -471,6 +480,9 @@ mod tests {
         let mask =
             Some("Invalid value for integer hex String: Encrypt|Decrypt (should start with 0x)");
         let names = Some("Unknown enumeration value: 0x00003039 for ObjectType");
+        let certify = Some(
+            "Invalid Request: Certify from Subject: the subject name is not found in the attributes",
+        );
         let json = |settings: Settings, profile| Some(Sent::new(Encoding::Json, settings, profile));
         let io = |kind: io::ErrorKind| Error::Transport(transport::Error::Io(kind.into()));
         vec![
@@ -478,6 +490,15 @@ mod tests {
             refused(ResultReason::ItemNotFound, None, None),
             refused(ResultReason::AuthenticationNotSuccessful, None, None),
             refused(ResultReason::PermissionDenied, None, None),
+            refused(ResultReason::WrongKeyLifecycleState, None, None),
+            // Cosmian KMS refuses the standard subject of a Certify; with
+            // its profile, the structure alone.
+            refused(ResultReason::InvalidField, certify, None),
+            refused(
+                ResultReason::InvalidField,
+                certify,
+                Some(Sent::new(Encoding::Ttlv, Settings::new(), profile)),
+            ),
             refused(ResultReason::NotExtractable, None, None),
             refused(ResultReason::ResponseTooLarge, None, None),
             refused(ResultReason::UnknownEnumeration, None, None),

@@ -71,7 +71,7 @@ func covercrypt() (*kmipkit.Attributes, error) {
 The names are the ones the product writes in JSON and XML
 ([the tables](../vendors.md#the-tables)).
 [`examples/certificate`](../../bindings/go/examples/certificate/main.go) is
-a whole program that sends a vendor's attribute (`KMIP_VENDOR=cosmian`).
+a whole program that sends a vendor's attribute (`KMIP_PROFILE="Cosmian KMS 5.30.0"`).
 The standard way, one attribute per field
 (`AddText(kmipkit.TagCertificateSubjectCN, ...)`), is what KMIP says and
 what other servers read; Cosmian KMS 5.30.0 refuses it

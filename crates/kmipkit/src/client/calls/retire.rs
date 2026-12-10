@@ -1,0 +1,179 @@
+//! Retiring an object: a convenience of this library over three operations
+//! of KMIP, not an operation of its own.
+
+use crate::client::{CallOptions, Client, Error, UnreadableAttributes};
+use crate::protocol::attributes::{Attribute, RevocationReason};
+use crate::protocol::operations::{
+    DestroyRequest, DestroyResponse, GetAttributesRequest, GetAttributesResponse, RevokeRequest,
+};
+use crate::protocol::{Enumerated, Identifier};
+use crate::spec::{State, Tag};
+
+impl Client {
+    /// Revokes the object if it is Active, then destroys it: what a program
+    /// does to take an object out of use whatever state it is in. A
+    /// convenience of this library over standard operations, not an
+    /// operation of KMIP.
+    ///
+    /// KMIP lets a Pre-Active, Deactivated or Compromised object be
+    /// destroyed, but not an Active one, which must be revoked first; and
+    /// a server may refuse to revoke an object that is not Active (Cosmian
+    /// KMS 5.30.0 refuses it for a Pre-Active one). So [`send`](Retire::send)
+    /// sends, in this order, each in a message of its own:
+    ///
+    /// 1. *Get Attributes* of the object's *State*, unless the call was told
+    ///    the state ([`Retire::state`]). Only the state is read: an
+    ///    attribute of the answer that cannot be read is set aside
+    ///    ([`UnreadableAttributes::Keep`]) whatever the connection says;
+    /// 2. *Revoke* with `reason`, only if the state is *Active*;
+    /// 3. *Destroy*.
+    ///
+    /// An object whose state the server does not give is destroyed without
+    /// revoking it. The first request that fails ends the call with its
+    /// error, and what was done stays done: an object revoked and not
+    /// destroyed is Deactivated (or Compromised, as `reason` says).
+    ///
+    /// ```no_run
+    /// # fn example(client: &mut kmipkit::Client, key: &str) -> Result<(), kmipkit::Error> {
+    /// use kmipkit::protocol::attributes::RevocationReason;
+    /// use kmipkit::spec::{RevocationReasonCode, State};
+    ///
+    /// let reason = RevocationReason::new(RevocationReasonCode::CessationOfOperation);
+    /// client.retire(key, reason.clone()).send()?;
+    /// // A program that knows the state saves the Get Attributes.
+    /// # let other = key;
+    /// client.retire(other, reason).state(State::Active).send()?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn retire(
+        &mut self,
+        unique_identifier: impl Into<Identifier>,
+        reason: RevocationReason,
+    ) -> Retire<'_, Client> {
+        Retire::new(self, unique_identifier.into(), reason)
+    }
+}
+
+#[cfg(feature = "tokio")]
+impl crate::aio::Client {
+    /// Revokes the object if it is Active, then destroys it: what
+    /// [`Client::retire`] does, with each request awaited.
+    pub fn retire(
+        &mut self,
+        unique_identifier: impl Into<Identifier>,
+        reason: RevocationReason,
+    ) -> Retire<'_, crate::aio::Client> {
+        Retire::new(self, unique_identifier.into(), reason)
+    }
+}
+
+/// An object being retired ([`Client::retire`]): revoked if it is Active,
+/// then destroyed. Nothing is sent until [`send`](Retire::send).
+#[derive(Debug)]
+#[must_use = "retiring does nothing until it is sent"]
+pub struct Retire<'c, C = Client> {
+    client: &'c mut C,
+    unique_identifier: Identifier,
+    reason: RevocationReason,
+    state: Option<Enumerated<State>>,
+}
+
+impl<'c, C> Retire<'c, C> {
+    fn new(client: &'c mut C, unique_identifier: Identifier, reason: RevocationReason) -> Self {
+        Retire {
+            client,
+            unique_identifier,
+            reason,
+            state: None,
+        }
+    }
+
+    /// The object's state, as the program knows it: no *Get Attributes* is
+    /// sent, and the object is revoked only if `state` is *Active*.
+    pub fn state(mut self, state: impl Into<Enumerated<State>>) -> Self {
+        self.state = Some(state.into());
+        self
+    }
+
+    /// How the *Get Attributes* that reads the state is sent: only the
+    /// state matters, so an attribute of the answer that cannot be read
+    /// is set aside instead of failing the call (some servers send
+    /// attributes that are not as KMIP defines them in every answer).
+    fn state_options() -> CallOptions {
+        CallOptions::new().unreadable_attributes(UnreadableAttributes::Keep)
+    }
+
+    /// The *Get Attributes* that reads the state.
+    fn state_request(&self) -> GetAttributesRequest {
+        GetAttributesRequest {
+            unique_identifier: Some(self.unique_identifier.clone()),
+            attribute_references: vec![Tag::State.into()],
+        }
+    }
+
+    fn revoke_request(&self) -> RevokeRequest {
+        RevokeRequest {
+            unique_identifier: Some(self.unique_identifier.clone()),
+            revocation_reason: Some(self.reason.clone()),
+            compromise_occurrence_date: None,
+        }
+    }
+
+    fn destroy_request(&self) -> DestroyRequest {
+        DestroyRequest {
+            unique_identifier: Some(self.unique_identifier.clone()),
+        }
+    }
+}
+
+/// The state among the attributes the server gave, if it gave it.
+fn state_of(response: &GetAttributesResponse) -> Option<Enumerated<State>> {
+    response
+        .attributes
+        .iter()
+        .find_map(|attribute| match attribute {
+            Attribute::State(state) => Some(*state),
+            _ => None,
+        })
+}
+
+impl Retire<'_, Client> {
+    /// Sends the requests ([`Client::retire`] lists them) and returns the
+    /// response to *Destroy*.
+    pub fn send(self) -> Result<DestroyResponse, Error> {
+        let state = match self.state {
+            Some(state) => Some(state),
+            None => state_of(
+                &self
+                    .client
+                    .send_with(&self.state_request(), &Self::state_options())?,
+            ),
+        };
+        if state == Some(Enumerated::Known(State::Active)) {
+            self.client.send(&self.revoke_request())?;
+        }
+        self.client.send(&self.destroy_request())
+    }
+}
+
+#[cfg(feature = "tokio")]
+impl Retire<'_, crate::aio::Client> {
+    /// Sends the requests ([`Client::retire`] lists them) and returns the
+    /// response to *Destroy*.
+    pub async fn send(self) -> Result<DestroyResponse, Error> {
+        let state = match self.state {
+            Some(state) => Some(state),
+            None => state_of(
+                &self
+                    .client
+                    .send_with(&self.state_request(), &Self::state_options())
+                    .await?,
+            ),
+        };
+        if state == Some(Enumerated::Known(State::Active)) {
+            self.client.send(&self.revoke_request()).await?;
+        }
+        self.client.send(&self.destroy_request()).await
+    }
+}

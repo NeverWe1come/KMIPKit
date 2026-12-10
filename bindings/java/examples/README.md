@@ -71,8 +71,7 @@ Rust and C examples:
 | `KMIP_CA` | PEM file with the authority that signed the server's certificate. | the system's authorities |
 | `KMIP_CERT`, `KMIP_KEY` | PEM files with the client certificate and its private key. | no client certificate |
 | `KMIP_TRACE` | Set to anything to print every message exchanged, without its secrets. | off |
-| `KMIP_VENDOR` | `cosmian`, for `Certificate.java` only ([below](#why-certificatejava-needs-kmip_vendor-on-cosmian-kms)). | none |
-| `KMIP_PROFILE` | For `Quickstart.java`: the product and version of the server's profile, `Cosmian KMS 5.30.0` for that server ([profiles](../../../docs/java/connecting.md#a-servers-profile)). For `Profiles.java`: the profile of the second server. | `Quickstart.java`: none, standard KMIP. `Profiles.java`: `Cosmian KMS 5.30.0` |
+| `KMIP_PROFILE` | The product and version of the server's profile, `Cosmian KMS 5.30.0` for that server ([profiles](../../../docs/java/connecting.md#a-servers-profile)): every example connects with it, and `Certificate.java` then sends the subject in Cosmian's own structure. For `Profiles.java`: the profile of the second server; the first has none. | none, standard KMIP (`Profiles.java`: `Cosmian KMS 5.30.0`) |
 | `KMIP_PROFILE_PORT`, `KMIP_PROFILE_HTTPS` | For `Profiles.java`: the port of the second server, on `KMIP_HOST`, and whether it speaks HTTPS (then in JSON). | `KMIP_PORT`, TLS |
 
 ```bash
@@ -185,21 +184,22 @@ each in a JVM of its own, comparing what they print with what the guide
 shows. The others need a real server: the table below is when they last
 ran against one.
 
-## Why `Certificate.java` needs `KMIP_VENDOR` on Cosmian KMS
+## Why `Certificate.java` needs `KMIP_PROFILE` on Cosmian KMS
 
 Without a vendor the example sends the standard request: Certify with the
 subject in the Certificate Subject attribute of KMIP. Cosmian KMS 5.30.0
 ignores that attribute and reads the subject only from a structure of its own
 (`CertificateAttributes`, tag 0x540001), so it refuses the request. Run on
-2026-12-08 without `KMIP_VENDOR`, it answered:
+2026-12-08 without a vendor, it answered:
 
 ```text
 Operation Failed (Invalid Field): Invalid Request: Certify from Subject: the subject name is not found in the attributes
 ```
 
-With `KMIP_VENDOR=cosmian` the example sends that structure instead, which
+With `KMIP_PROFILE="Cosmian KMS 5.30.0"` the example sends that structure instead
+(until 2026-12-10, `KMIP_VENDOR=cosmian` said so), which
 `io.github.kmipkit.vendors.CosmianCertificateAttributes` builds with every
-field ([vendors](../../../docs/java/vendors.md#cosmian-kms-certificate-attributes)). A server that follows the standard needs no vendor. The fake
+field ([vendors](../../../docs/java/vendors.md#cosmian-kms-certificate-attributes)). A server that follows the standard needs no profile. The error's hint says the same, and names the profile when the connection has none. The fake
 server of the tests (`crates/kmipkit-test-server`) cannot stand in: it does
 not carry out Create Key Pair or Certify
 ([what it does](../../../docs/testing.md#the-fake-server)).
@@ -208,7 +208,7 @@ not carry out Create Key Pair or Certify
 
 | Date | Server | Result |
 |---|---|---|
-| 2026-12-08 | Cosmian KMS 5.30.0, TTLV over TLS, KMIP 2.1 | `Connect`, `KeyLifecycle`, `Encrypt`, `Sign`, `WrapExport`, `Certificate`, `PoolExample`, `AsyncPoolExample` and `Diagnostics` pass; `Certificate.java` run with `KMIP_VENDOR=cosmian` (the server reads the subject only from a structure of its own: discrepancy D13 of [`docs/interop/`](../../../docs/interop/README.md)). |
+| 2026-12-08 | Cosmian KMS 5.30.0, TTLV over TLS, KMIP 2.1 | `Connect`, `KeyLifecycle`, `Encrypt`, `Sign`, `WrapExport`, `Certificate`, `PoolExample`, `AsyncPoolExample` and `Diagnostics` pass; `Certificate.java` run with `KMIP_VENDOR=cosmian`, which `KMIP_PROFILE="Cosmian KMS 5.30.0"` replaced on 2026-12-10 (the server reads the subject only from a structure of its own: discrepancy D13 of [`docs/interop/`](../../../docs/interop/README.md)). |
 | 2026-12-09 | The test server of this repository (`kmipkit-test-server`), TTLV over TLS, KMIP 2.1 | `Quickstart` and `BatchExample` pass, on every run of the tests. They were written after the run above and have not been run against a real server. |
 | 2026-12-09 | The test server of this repository: TTLV over TLS, and JSON over HTTPS with the profile of Cosmian KMS 5.30.0 | `Profiles` passes, on every run of the tests. It has not been run against a real Cosmian KMS. |
 | 2026-12-09 | The binding's own client, sending *Put* and *Notify* | `ListenerExample` receives and answers both, on every run of the tests. No real server that pushes to clients has been tried. |

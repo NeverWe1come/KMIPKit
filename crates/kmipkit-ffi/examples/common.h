@@ -13,6 +13,8 @@
  *                          certificate and its key.
  *   KMIP_TRACE             Set to anything to print every      off
  *                          message exchanged.
+ *   KMIP_PROFILE           The server's profile, product and   none
+ *                          version ("Cosmian KMS 5.30.0").
  *
  * Include this file before any other: portable.h, which it includes, asks
  * the system for what the examples use besides the C library (the number of
@@ -72,6 +74,32 @@ static inline kmip_options common_options(void)
     if (common_variable("KMIP_TRACE") != NULL) {
         options.trace = common_trace;
     }
+    /*
+     * The server's profile, if KMIP_PROFILE names one: the product, then its
+     * version ("Cosmian KMS 5.30.0"). The product is copied once, to live as
+     * long as the program.
+     */
+    static char product[128];
+    const char *profile = common_variable("KMIP_PROFILE");
+    const char *space = profile != NULL ? strrchr(profile, ' ') : NULL;
+    if (space != NULL && (size_t)(space - profile) < sizeof product) {
+        memcpy(product, profile, (size_t)(space - profile));
+        product[space - profile] = '\0';
+        options.profile_product = product;
+        options.profile_version = space + 1;
+    }
+    return options;
+}
+
+/*
+ * common_options() without a profile, whatever KMIP_PROFILE says: standard
+ * KMIP.
+ */
+static inline kmip_options common_standard_options(void)
+{
+    kmip_options options = common_options();
+    options.profile_product = NULL;
+    options.profile_version = NULL;
     return options;
 }
 
@@ -170,30 +198,27 @@ static inline kmip_item *common_revocation_reason(const char *message)
 
 /*
  * Creates an AES key of 256 bits called `name` that may do what `usage`
- * says (KMIP_CRYPTOGRAPHIC_USAGE_MASK_*). `id` receives its identifier, for
- * the caller to free with free(). key_lifecycle.c does the same step by
- * step.
+ * says (KMIP_CRYPTOGRAPHIC_USAGE_MASK_*): Rust's
+ * client.create_aes_key(256).name(name).usage(usage). `id` receives its
+ * identifier, for the caller to free with free(). key_lifecycle.c does the
+ * same field by field.
  */
 static inline kmip_status common_create_aes_key(kmip_client *client, const char *name,
                                                 uint32_t usage, char **id, kmip_error **error)
 {
     kmip_attributes *attributes = kmip_attributes_new();
-    bool added = true;
-    added &= kmip_attributes_add_enumeration(attributes, KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM,
-                                             KMIP_CRYPTOGRAPHIC_ALGORITHM_AES);
-    added &= kmip_attributes_add_integer(attributes, KMIP_TAG_CRYPTOGRAPHIC_LENGTH, 256);
-    added &= kmip_attributes_add_name(attributes, name, KMIP_NAME_TYPE_UNINTERPRETED_TEXT_STRING);
-    added &= kmip_attributes_add_mask(attributes, KMIP_TAG_CRYPTOGRAPHIC_USAGE_MASK, usage);
-    if (!added) {
+    kmip_create_request request = KMIP_CREATE_REQUEST_INIT;
+    kmip_status status = kmip_create_request_set_aes_key(&request, attributes, 256, error);
+    if (status != KMIP_STATUS_OK) {
+        kmip_attributes_free(attributes);
+        return status;
+    }
+    if (!kmip_attributes_add_name(attributes, name, 0) || !kmip_attributes_add_usage(attributes, usage)) {
         fprintf(stderr, "could not build the attributes of the key\n");
         exit(EXIT_FAILURE);
     }
-
-    kmip_create_request request = KMIP_CREATE_REQUEST_INIT;
-    request.object_type = KMIP_OBJECT_TYPE_SYMMETRIC_KEY;
-    request.attributes = attributes;
     kmip_create_response response = KMIP_CREATE_RESPONSE_INIT;
-    kmip_status status = kmip_create(client, &request, &response, error);
+    status = kmip_create(client, &request, &response, error);
     if (status == KMIP_STATUS_OK) {
         *id = common_copy(response.unique_identifier.text);
     }
@@ -215,36 +240,26 @@ static inline kmip_status common_activate(kmip_client *client, const char *id, k
 
 /*
  * Removes an object from the server whatever state it is in, so that an
- * example leaves nothing behind. key_lifecycle.c explains the steps. Null
- * is accepted: an object that was never created.
+ * example leaves nothing behind: kmip_retire revokes it if it is Active,
+ * then destroys it. key_lifecycle.c shows the steps one by one. Null is
+ * accepted: an object that was never created.
  */
 static inline void common_retire(kmip_client *client, const char *id)
 {
     if (id == NULL) {
         return;
     }
-    /* Only an active object needs revoking: the result does not matter. */
     kmip_item *reason = common_revocation_reason(NULL);
-    kmip_revoke_request revoke = KMIP_REVOKE_REQUEST_INIT;
-    revoke.unique_identifier.text = id;
-    revoke.revocation_reason = reason;
-    kmip_revoke_response revoked = KMIP_REVOKE_RESPONSE_INIT;
-    if (kmip_revoke(client, &revoke, &revoked, NULL) == KMIP_STATUS_OK) {
-        kmip_response_free(&revoked);
-    }
-    kmip_item_free(reason);
-
-    kmip_destroy_request destroy = KMIP_DESTROY_REQUEST_INIT;
-    destroy.unique_identifier.text = id;
     kmip_destroy_response destroyed = KMIP_DESTROY_RESPONSE_INIT;
     kmip_error *error = NULL;
-    if (kmip_destroy(client, &destroy, &destroyed, &error) == KMIP_STATUS_OK) {
+    if (kmip_retire(client, id, reason, 0, &destroyed, &error) == KMIP_STATUS_OK) {
         kmip_response_free(&destroyed);
     } else {
         fprintf(stderr, "could not destroy %s: %s\n", id,
                 error != NULL ? kmip_error_message(error) : "no details");
         kmip_error_free(error);
     }
+    kmip_item_free(reason);
 }
 
 /* A name no other run of the examples uses, written into `name`. */

@@ -177,6 +177,25 @@ mod docs_connections_1 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let tls: TlsConfig = todo!();
+        let mut client: Client = todo!();
+        use std::time::Duration;
+        use kmipkit::client::Retry;
+
+        let client = Client::builder("kms.example.com")
+            .tls(tls)
+            .connect_retry(Retry::times(5).delay(Duration::from_millis(500))) // 0.5, 1, 2, 4, 8 s
+            .connect()?;
+        Ok(())
+    }
+}
+
+/// `docs/connections.md`, example 2.
+#[rustfmt::skip]
+mod docs_connections_2 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         let error: kmipkit::Error = todo!();
         match client.create_aes_key(256).name("backups").send() {
@@ -191,9 +210,9 @@ mod docs_connections_1 {
     }
 }
 
-/// `docs/connections.md`, example 2.
+/// `docs/connections.md`, example 3.
 #[rustfmt::skip]
-mod docs_connections_2 {
+mod docs_connections_3 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -209,9 +228,9 @@ mod docs_connections_2 {
     }
 }
 
-/// `docs/connections.md`, example 3.
+/// `docs/connections.md`, example 4.
 #[rustfmt::skip]
-mod docs_connections_3 {
+mod docs_connections_4 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -222,9 +241,9 @@ mod docs_connections_3 {
     }
 }
 
-/// `docs/connections.md`, example 4.
+/// `docs/connections.md`, example 5.
 #[rustfmt::skip]
-mod docs_connections_4 {
+mod docs_connections_5 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -243,9 +262,9 @@ mod docs_connections_4 {
     }
 }
 
-/// `docs/connections.md`, example 5.
+/// `docs/connections.md`, example 6.
 #[rustfmt::skip]
-mod docs_connections_5 {
+mod docs_connections_6 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -260,9 +279,9 @@ mod docs_connections_5 {
     }
 }
 
-/// `docs/connections.md`, example 6.
+/// `docs/connections.md`, example 7.
 #[rustfmt::skip]
-mod docs_connections_6 {
+mod docs_connections_7 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -1093,10 +1112,7 @@ mod docs_rust_keys_1 {
 
         // Retire. Revoking says why. KMIP destroys only a Pre-Active or Deactivated
         // key (KMIP 2.1 §6.1.15), so an active one is revoked first.
-        let reason = RevocationReason {
-            code: RevocationReasonCode::CessationOfOperation.into(),
-            message: Some("replaced".into()),
-        };
+        let reason = RevocationReason::new(RevocationReasonCode::CessationOfOperation).message("replaced");
         client.revoke(&key, reason).send()?;
         client.destroy(&key).send()?;
         Ok(())
@@ -1106,6 +1122,26 @@ mod docs_rust_keys_1 {
 /// `docs/rust/keys.md`, example 2.
 #[rustfmt::skip]
 mod docs_rust_keys_2 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        let id: kmipkit::protocol::Identifier = todo!();
+        let key: kmipkit::protocol::Identifier = todo!();
+        let reason: kmipkit::protocol::attributes::RevocationReason = todo!();
+        use kmipkit::protocol::attributes::RevocationReason;
+        use kmipkit::spec::{RevocationReasonCode, State};
+
+        let reason = RevocationReason::new(RevocationReasonCode::CessationOfOperation);
+        client.retire(&key, reason.clone()).send()?;                  // Get Attributes, Revoke if Active, Destroy
+        client.retire(&id, reason).state(State::Deactivated).send()?;  // Destroy only
+        Ok(())
+    }
+}
+
+/// `docs/rust/keys.md`, example 3.
+#[rustfmt::skip]
+mod docs_rust_keys_3 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -1156,9 +1192,9 @@ mod docs_rust_keys_2 {
     }
 }
 
-/// `docs/rust/keys.md`, example 3.
+/// `docs/rust/keys.md`, example 4.
 #[rustfmt::skip]
-mod docs_rust_keys_3 {
+mod docs_rust_keys_4 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -1176,9 +1212,9 @@ mod docs_rust_keys_3 {
     }
 }
 
-/// `docs/rust/keys.md`, example 4.
+/// `docs/rust/keys.md`, example 5.
 #[rustfmt::skip]
-mod docs_rust_keys_4 {
+mod docs_rust_keys_5 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -1210,9 +1246,9 @@ mod docs_rust_keys_4 {
     }
 }
 
-/// `docs/rust/keys.md`, example 5.
+/// `docs/rust/keys.md`, example 6.
 #[rustfmt::skip]
-mod docs_rust_keys_5 {
+mod docs_rust_keys_6 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -1233,9 +1269,9 @@ mod docs_rust_keys_5 {
     }
 }
 
-/// `docs/rust/keys.md`, example 6.
+/// `docs/rust/keys.md`, example 7.
 #[rustfmt::skip]
-mod docs_rust_keys_6 {
+mod docs_rust_keys_7 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -1263,9 +1299,9 @@ mod docs_rust_keys_6 {
     }
 }
 
-/// `docs/rust/keys.md`, example 7.
+/// `docs/rust/keys.md`, example 8.
 #[rustfmt::skip]
-mod docs_rust_keys_7 {
+mod docs_rust_keys_8 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -1281,9 +1317,9 @@ mod docs_rust_keys_7 {
     }
 }
 
-/// `docs/rust/keys.md`, example 8.
+/// `docs/rust/keys.md`, example 9.
 #[rustfmt::skip]
-mod docs_rust_keys_8 {
+mod docs_rust_keys_9 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -1321,9 +1357,9 @@ mod docs_rust_keys_8 {
     }
 }
 
-/// `docs/rust/keys.md`, example 9.
+/// `docs/rust/keys.md`, example 10.
 #[rustfmt::skip]
-mod docs_rust_keys_9 {
+mod docs_rust_keys_10 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -1346,9 +1382,30 @@ mod docs_rust_keys_9 {
     }
 }
 
-/// `docs/rust/keys.md`, example 10.
+/// `docs/rust/keys.md`, example 11.
 #[rustfmt::skip]
-mod docs_rust_keys_10 {
+mod docs_rust_keys_11 {
+    use super::given::*;
+
+    async fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        let id: kmipkit::protocol::Identifier = todo!();
+        use kmipkit::protocol::objects::{KeyBlock, ManagedObject, SecretData};
+        use kmipkit::spec::SecretDataType;
+
+        let password = SecretData::new(SecretDataType::Password, KeyBlock::opaque(b"hunter2".to_vec()));
+        let id = client
+            .register(ManagedObject::SecretData(password))
+            .name("database-password")
+            .send()?
+            .unique_identifier;
+        Ok(())
+    }
+}
+
+/// `docs/rust/keys.md`, example 12.
+#[rustfmt::skip]
+mod docs_rust_keys_12 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -1366,9 +1423,9 @@ mod docs_rust_keys_10 {
     }
 }
 
-/// `docs/rust/keys.md`, example 11.
+/// `docs/rust/keys.md`, example 13.
 #[rustfmt::skip]
-mod docs_rust_keys_11 {
+mod docs_rust_keys_13 {
     use super::given::*;
 
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
@@ -1428,9 +1485,10 @@ mod docs_rust_operations_1 {
         client.locate();                                                  // Locate
         client.check(&id);                                                // Check
         client.activate(&id);                                             // Activate
-        client.revoke(&id, reason);                                       // Revoke; `reason` is a RevocationReason
+        client.revoke(&id, reason.clone());                               // Revoke; `reason` is a RevocationReason
         client.deactivate(&id);                                           // Deactivate (3.0)
         client.destroy(&id);                                              // Destroy
+        client.retire(&id, reason);                                       // Get Attributes, Revoke if Active, Destroy: not one operation
         client.obliterate(&id);                                           // Obliterate (3.0)
         client.archive(&id);                                              // Archive
         client.recover(&id);                                              // Recover
@@ -1987,7 +2045,7 @@ mod docs_vendors_1 {
         client
             .certify(&public_key)
             // an attribute with a tag of the vendor
-            .extension_attribute(cosmian::Tag::CertificateAttributes.structure(fields))
+            .attribute(cosmian::Tag::CertificateAttributes.structure(fields))
             // a field of the request payload with a tag of the vendor
             .extension_field(item)
             .send()?;
@@ -2032,6 +2090,7 @@ mod docs_vendors_3 {
     async fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         let public_key: kmipkit::protocol::Identifier = todo!();
+        let item: Ttlv = todo!();
         use kmipkit::client::WithAttributes;
         use kmipkit::vendors::cosmian;
 
@@ -2041,10 +2100,9 @@ mod docs_vendors_3 {
             subject_c: "ES".into(),
             ..Default::default()
         };
-        client
-            .certify(&public_key)
-            .extension_attribute(subject.to_ttlv())
-            .send()?;
+        // The structure converts into an attribute; `subject.to_ttlv()` is the
+        // same item.
+        client.certify(&public_key).attribute(subject).send()?;
         Ok(())
     }
 }

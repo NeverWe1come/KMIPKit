@@ -103,16 +103,12 @@ macro_rules! attributes {
         /// whatever converts into its value (a `&str` for a `String`, an
         /// enumeration value for an `Enumerated`...).
         pub trait WithAttributes: Sized {
-            /// Adds an attribute.
-            fn attribute(self, attribute: Attribute) -> Self;
-
-            /// Adds an item of a vendor as an attribute: one built from a
-            /// tag of [`vendors`](crate::vendors), or by hand. The same as
-            /// [`attribute`](WithAttributes::attribute) with
-            /// [`Attribute::Other`].
-            fn extension_attribute(self, item: Ttlv) -> Self {
-                self.attribute(Attribute::Other(item))
-            }
+            /// Adds an attribute: one of KMIP, or an item of a vendor (a
+            /// [`Ttlv`], built from a tag of [`vendors`](crate::vendors) or
+            /// by hand, or a structure of a vendor such as
+            /// [`cosmian::CertificateAttributes`](crate::vendors::cosmian::CertificateAttributes)),
+            /// which is [`Attribute::Other`] and is sent as it is.
+            fn attribute(self, attribute: impl Into<Attribute>) -> Self;
 
             $(
                 $(#[$doc])*
@@ -164,9 +160,17 @@ macro_rules! attributes {
     };
 }
 
+/// An item of a vendor, or any item, as an attribute: [`Attribute::Other`],
+/// sent as it is.
+impl From<Ttlv> for Attribute {
+    fn from(item: Ttlv) -> Attribute {
+        Attribute::Other(item)
+    }
+}
+
 impl WithAttributes for Vec<Attribute> {
-    fn attribute(mut self, attribute: Attribute) -> Self {
-        self.push(attribute);
+    fn attribute(mut self, attribute: impl Into<Attribute>) -> Self {
+        self.push(attribute.into());
         self
     }
 }

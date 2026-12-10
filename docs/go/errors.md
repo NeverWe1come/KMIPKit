@@ -57,7 +57,11 @@ and one method, for what may be secret:
 |---|---|
 | `UnreadAnswer()` | The start of an answer that could not be read, when `KeepUnreadAnswer` asked for it; `nil` otherwise ([below](#an-answer-that-cannot-be-read)). |
 
-`err.Error()` is `kmipkit: ` followed by the kind and the message:
+`err.Error()` is `kmipkit: ` followed by the kind and the message, as Go's
+own packages write errors (`open x: no such file`): a log line that has
+only the error says where it came from and what kind it is. The message
+alone, as Rust's `Display`, Java's `getMessage()` and Python's `message`
+give it, is `failure.Message`:
 
 <!-- go-error: not-found-object -->
 ```text

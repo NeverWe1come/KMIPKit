@@ -3,36 +3,32 @@
 //!
 //! ```text
 //! cargo run --example certificate
-//! KMIP_VENDOR=cosmian cargo run --example certificate
+//! KMIP_PROFILE="Cosmian KMS 5.30.0" cargo run --example certificate
 //! ```
 //!
-//! The first form is KMIP and nothing else. The second is for Cosmian KMS,
-//! which reads the subject only from a structure of its own: it shows how a
-//! vendor's extension is used (`kmipkit::vendors`) without leaving the
-//! typed API.
+//! The first form is KMIP and nothing else. With the profile of Cosmian
+//! KMS, which reads the subject only from a structure of its own, the
+//! example sends that structure instead: it shows how a vendor's extension
+//! is used (`kmipkit::vendors`) without leaving the typed API.
 
 mod common;
 
-use std::env;
 use std::process::ExitCode;
 
-use kmipkit::client::WithAttributes;
 use kmipkit::protocol::Identifier;
 use kmipkit::protocol::attributes::Attribute;
 use kmipkit::protocol::objects::ManagedObject;
 use kmipkit::spec::{CertificateType, CryptographicAlgorithm, CryptographicUsageMask};
-use kmipkit::ttlv::Ttlv;
 use kmipkit::vendors::cosmian;
 use kmipkit::{Client, Error};
 
 fn main() -> ExitCode {
-    let code = run();
-    if code != ExitCode::SUCCESS && env::var("KMIP_VENDOR").is_err() {
-        eprintln!(
-            "note: Cosmian KMS reads the subject from a structure of its own: set KMIP_VENDOR=cosmian"
-        );
-    }
-    code
+    run()
+}
+
+/// Whether the profile the environment names is Cosmian KMS's.
+fn for_cosmian() -> bool {
+    common::profile().is_some_and(|profile| profile.product_name() == "Cosmian KMS")
 }
 
 fn run() -> ExitCode {
@@ -70,8 +66,8 @@ fn example(
     // Certify the public key. Without an issuer, the certificate is signed
     // with the private key of the same pair: self-signed.
     let call = client.certify(public);
-    let call = if env::var("KMIP_VENDOR").as_deref() == Ok("cosmian") {
-        call.extension_attribute(cosmian_subject(&common_name))
+    let call = if for_cosmian() {
+        call.attribute(cosmian_subject(&common_name))
     } else {
         // KMIP 2.x: the subject is one attribute per field.
         call.attribute(Attribute::CertificateType(CertificateType::X509.into()))
@@ -94,15 +90,14 @@ fn example(
 
 /// The subject as Cosmian KMS 5.30.0 reads it: its own *Certificate
 /// Attributes* structure, which `vendors::cosmian` builds with every field,
-/// the empty ones too.
-fn cosmian_subject(common_name: &str) -> Ttlv {
+/// the empty ones too, and which a call takes as an attribute.
+fn cosmian_subject(common_name: &str) -> cosmian::CertificateAttributes {
     cosmian::CertificateAttributes {
         subject_cn: common_name.to_string(),
         subject_o: "Example".into(),
         subject_c: "ES".into(),
         ..cosmian::CertificateAttributes::default()
     }
-    .to_ttlv()
 }
 
 /// DER bytes as a PEM certificate.

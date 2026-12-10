@@ -108,6 +108,71 @@ fn nothing_is_repeated_when_the_server_is_gone() {
 }
 
 #[test]
+fn connecting_is_tried_again_only_when_told() {
+    let certificates = Certificates::new();
+    // A port nothing listens on yet.
+    let port = TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let retries = Arc::new(Mutex::new(0));
+    let counted = Arc::clone(&retries);
+    let builder = Client::builder("localhost")
+        .port(port)
+        .tls(certificates.config())
+        .trace(move |event| {
+            if matches!(event, Event::Retrying { .. }) {
+                *counted.lock().unwrap() += 1;
+            }
+        });
+
+    // By default, one attempt.
+    builder.clone().connect().unwrap_err();
+    assert_eq!(*retries.lock().unwrap(), 0);
+
+    // Told to, it tries again, and the last failure is the error.
+    let error = builder
+        .clone()
+        .connect_retry(Retry::times(2))
+        .connect()
+        .unwrap_err();
+    assert!(error.is_connection_failure(), "{error:?}");
+    assert_eq!(*retries.lock().unwrap(), 2);
+
+    // A server that starts while it waits is reached.
+    let server = serve(&certificates, usize::MAX);
+    let late = thread::spawn(move || {
+        Client::builder("localhost")
+            .port(port)
+            .tls(certificates.config())
+            .version(Version::V2_1)
+            .connect_retry(
+                Retry::times(50)
+                    .delay(std::time::Duration::from_millis(20))
+                    .backoff(1),
+            )
+            .connect()
+    });
+    thread::sleep(std::time::Duration::from_millis(100));
+    // Nothing listened on `port` until now: a proxy to the server starts.
+    let listener = TcpListener::bind(("127.0.0.1", port)).unwrap();
+    let target = server.port;
+    thread::spawn(move || {
+        for incoming in listener.incoming().flatten() {
+            let outgoing = std::net::TcpStream::connect(("127.0.0.1", target)).unwrap();
+            let (mut read_in, mut write_out) =
+                (incoming.try_clone().unwrap(), outgoing.try_clone().unwrap());
+            let (mut read_out, mut write_in) = (outgoing, incoming);
+            thread::spawn(move || std::io::copy(&mut read_in, &mut write_out));
+            thread::spawn(move || std::io::copy(&mut read_out, &mut write_in));
+        }
+    });
+    let mut client = late.join().unwrap().unwrap();
+    client.create_aes_key(256).send().unwrap();
+}
+
+#[test]
 fn a_connection_can_be_opened_and_closed_for_each_request() {
     let certificates = Certificates::new();
     let server = serve(&certificates, 0);

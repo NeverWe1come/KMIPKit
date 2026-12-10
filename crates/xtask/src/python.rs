@@ -1913,6 +1913,47 @@ fn names_module(
         }
     }
 
+    // A vendor's structure from named fields, `kmip_item_<vendor>_<structure>`:
+    // its class in the vendor's class of `vendors.py`
+    // (`kmip_item_cosmian_certificate_attributes` is
+    // `kmipkit.vendors.Cosmian.CertificateAttributes`), if `_vendor_<vendor>.py`
+    // declares it.
+    for declaration in declarations {
+        let Declaration::Function(function) = declaration else {
+            continue;
+        };
+        let Some(rest) = function.name.strip_prefix("kmip_item_") else {
+            continue;
+        };
+        let Some((vendor, structure)) = rest.split_once('_') else {
+            continue;
+        };
+        if names.contains_key(&function.name) {
+            continue;
+        }
+        let module = directory.join(format!("_vendor_{vendor}.py"));
+        let upper = |snake: &str| -> String {
+            snake
+                .split('_')
+                .map(|word| {
+                    let mut letters = word.chars();
+                    letters.next().map_or_else(String::new, |first| {
+                        first.to_ascii_uppercase().to_string() + letters.as_str()
+                    })
+                })
+                .collect()
+        };
+        let class = upper(structure);
+        let declared = fs::read_to_string(&module)
+            .is_ok_and(|text| text.contains(&format!("\nclass {class}:")));
+        if declared {
+            names.insert(
+                function.name.clone(),
+                format!("kmipkit.vendors.{}.{class}", upper(vendor)),
+            );
+        }
+    }
+
     let mut prefixes: BTreeMap<String, String> = BTreeMap::new();
     for (prefix, class, ..) in LIBRARY_ENUMS {
         prefixes.insert((*prefix).to_string(), (*class).to_string());
@@ -2095,7 +2136,14 @@ fn scan(source: &str, exported: &BTreeSet<String>) -> Package {
         if quotes % 2 == 1 {
             in_string = true;
         }
-        if text.is_empty() || text.starts_with('#') || text.starts_with('@') || quotes > 0 {
+        // The end of a signature on lines of its own (`    ) -> Response:`)
+        // is still the function it closes.
+        if text.is_empty()
+            || text.starts_with('#')
+            || text.starts_with('@')
+            || text.starts_with(')')
+            || quotes > 0
+        {
             continue;
         }
         let definition = text

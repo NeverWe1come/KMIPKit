@@ -1257,8 +1257,9 @@ final class Native {
     /**
      * Cosmian KMS's <em>Certificate Attributes</em> structure with every field, the
      * empty ones too, as {@code kmipkit::vendors::cosmian::CertificateAttributes}
-     * writes it: an attribute of the vendor for a <em>Certify</em> request
-     * ({@code kmip_attributes_add_raw}). Null if {@code attributes} is null, does not start
+     * writes it: an attribute of the vendor for a <em>Certify</em> request, added to
+     * its list with {@code kmip_attributes_add_item} as any attribute (Rust's
+     * {@code .attribute(subject)}). Null if {@code attributes} is null, does not start
      * from its {@code _INIT} macro, or has text that is not UTF-8.
      */
     static MemorySegment kmip_item_cosmian_certificate_attributes(MemorySegment attributes) {
@@ -2932,6 +2933,53 @@ final class Native {
         }
     }
 
+    private static final MethodHandle KMIP_RETIRE =
+        Library.function("kmip_retire", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS));
+
+    /**
+     * Revokes the object {@code unique_identifier} if it is Active, then destroys
+     * it: Rust's {@code client.retire(id, reason)}, a convenience of this library
+     * over standard operations, not an operation of KMIP. KMIP lets a
+     * Pre-Active, Deactivated or Compromised object be destroyed but not an
+     * Active one, which must be revoked first, and a server may refuse to
+     * revoke an object that is not Active (Cosmian KMS 5.30.0 refuses it for
+     * a Pre-Active one). So it sends, in this order, each in a message of its
+     * own:
+     *
+     * 1. <em>Get Attributes</em> of the object's <em>State</em>, unless {@code state} gives it
+     *    ({@code KMIP_STATE_*}; 0: read it). Only the state is read: an attribute
+     *    of the answer that cannot be read is set aside
+     *    ({@code KMIP_UNREADABLE_ATTRIBUTES_KEEP}) whatever the options say;
+     * 2. <em>Revoke</em> with {@code reason} ({@code kmip_item_revocation_reason}), only if the
+     *    state is <em>Active</em>;
+     * 3. <em>Destroy</em>, whose response fills {@code response}, from
+     *    {@code KMIP_DESTROY_RESPONSE_INIT} and freed with {@code kmip_response_free}.
+     *
+     * An object whose state the server does not give is destroyed without
+     * revoking it. The first request that fails ends the call with its error,
+     * and what was done stays done. {@code reason} stays the caller's.
+     *
+     * {@code }{@code c}
+     * kmip_item <em>reason =</em>
+     *     kmip_item_revocation_reason(KMIP_REVOCATION_REASON_CODE_CESSATION_OF_OPERATION, NULL);
+     * kmip_destroy_response destroyed = KMIP_DESTROY_RESPONSE_INIT;
+     * kmip_retire(client, key, reason, 0, &amp;destroyed, &amp;error);
+     * kmip_response_free(&amp;destroyed);
+     * kmip_item_free(reason);
+     * {@code }{@code }
+     *
+     * Fails with {@code KMIP_STATUS_INVALID_ARGUMENT}, and sends nothing, if
+     * {@code client}, {@code unique_identifier} or {@code reason} is null or {@code reason} is not a
+     * <em>Revocation Reason</em>, or {@code response} does not come from its {@code _INIT} macro.
+     */
+    static int kmip_retire(MemorySegment client, MemorySegment uniqueIdentifier, MemorySegment reason, int state, MemorySegment response, MemorySegment error) {
+        try {
+            return (int) KMIP_RETIRE.invokeExact(client, uniqueIdentifier, reason, state, response, error);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
     // ---- The functions the library calls: what they receive and return.
 
     /**
@@ -3188,5 +3236,6 @@ final class Native {
         "kmip_create_request_set_symmetric_key",
         "kmip_create_request_set_aes_key",
         "kmip_create_key_pair_request_set_algorithm",
-        "kmip_register_request_set_object");
+        "kmip_register_request_set_object",
+        "kmip_retire");
 }

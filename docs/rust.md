@@ -68,6 +68,37 @@ kmipkit = { path = "../KMIPKit/crates/kmipkit" }
 For the asynchronous client add `features = ["tokio"]` to either line
 ([From asynchronous code](connections.md#from-asynchronous-code)).
 
+### From the files of a release
+
+A GitHub release of the crate (tag `rust-vX.Y.Z`) has
+`kmipkit-X.Y.Z.crate` among its files ([releases](releases.md#what-a-release-contains)),
+the file crates.io serves for that version. Once the crate is on
+crates.io, `cargo add kmipkit` is the normal way and takes the same file.
+Without crates.io (a machine with no access to it, or to check a release
+before it is published), the `.crate` is a gzipped tar of the crate's
+sources: unpack it into the project and depend on it by path.
+
+```bash
+mkdir -p vendor
+tar -xzf kmipkit-0.1.0.crate -C vendor      # vendor/kmipkit-0.1.0/
+```
+
+```toml
+[dependencies]
+kmipkit = { path = "vendor/kmipkit-0.1.0" }
+```
+
+Check the file against the release's `SHA256SUMS` first
+([checking a download](releases.md#checking-a-download)). cargo
+takes no `.crate` from a URL or a file directly. The crate's own
+dependencies still come from crates.io, or from a mirror or a `cargo
+vendor` directory configured in `.cargo/config.toml` (`[source]`); a
+project that already depends on `kmipkit` from crates.io or git can point
+it at the unpacked copy with `[patch.crates-io]` or `[patch."<git url>"]`
+instead of changing the dependency. Tried on 2026-12-10: a new project
+built against the unpacked `kmipkit-0.1.0.crate` of `cargo package`, with
+`cargo build --offline` and the dependencies in cargo's cache.
+
 Until a first release, a version is a commit: `Cargo.lock` holds the one
 a `git` dependency is at (`source = "git+https://...#<commit>"`), and
 `git rev-parse HEAD` the one of a clone. Move it on purpose

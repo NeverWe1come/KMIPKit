@@ -16,12 +16,11 @@ Each call is a shortcut of the Rust client (`client.create_aes_key(256)`,
 
 from __future__ import annotations
 
-import contextlib
 import sys
 
 from _common import name_of, retire, revocation_reason, run, unique_name
 
-from kmipkit import Client, KmipError
+from kmipkit import Client
 from kmipkit.constants import CryptographicUsageMask, Tag
 
 
@@ -68,13 +67,13 @@ def example(client: Client) -> None:
         rotated = str(client.re_key(key).unique_identifier)
         print(f"rotated: {key} is replaced by {rotated}")
 
-        # 5. Retire both. Revoking says why; KMIP destroys a key only once it
-        #    is no longer active.
+        # 5. Retire both. KMIP does not let an Active key be destroyed: it is
+        #    revoked first, saying why. The old key is Deactivated by the
+        #    Re-key and the new one may not be Active yet, so `retire` reads
+        #    the state (Get Attributes), revokes the key only if it is
+        #    Active, and then destroys it.
         for identifier in (key, rotated):
-            # The replacement may not have been activated by the server.
-            with contextlib.suppress(KmipError):
-                client.revoke(identifier, revocation_reason("the example is over"))
-            client.destroy(identifier)
+            client.retire(identifier, revocation_reason("the example is over"))
             print(f"destroyed {identifier}")
         key = rotated = None
     finally:

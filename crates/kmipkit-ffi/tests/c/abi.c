@@ -886,6 +886,13 @@ static void test_pool(void)
     kmip_pool_free(pool);
 }
 
+static void count_retries(void *user, const kmip_event *event)
+{
+    if (event->kind == KMIP_EVENT_RETRYING) {
+        ++*(int *)user;
+    }
+}
+
 static void test_connection_errors(void)
 {
     kmip_error *error = NULL;
@@ -919,6 +926,20 @@ static void test_connection_errors(void)
     CHECK(kmip_connect(&closed, &client, &error) == KMIP_STATUS_CONNECTION);
     CHECK(kmip_error_is_connection_failure(error));
     CHECK(kmip_error_nothing_was_sent(error));
+    kmip_error_free(error);
+    error = NULL;
+    CHECK(client == NULL);
+
+    /* Told to, connecting is tried again: each attempt is in the trace. */
+    kmip_retry twice = KMIP_RETRY_INIT;
+    twice.attempts = 2;
+    twice.delay_ms = 1;
+    closed.connect_retry = &twice;
+    closed.trace = count_retries;
+    int retries = 0;
+    closed.trace_user = &retries;
+    CHECK(kmip_connect(&closed, &client, &error) == KMIP_STATUS_CONNECTION);
+    CHECK(retries == 2);
     kmip_error_free(error);
     error = NULL;
     CHECK(client == NULL);
@@ -2594,10 +2615,25 @@ static void test_shortcuts_round_trip(void)
     kmip_revoke_response revoked = KMIP_REVOKE_RESPONSE_INIT;
     OK(kmip_revoke(client, &revoke, &revoked, &error));
     kmip_response_free(&revoked);
-    kmip_item_free(reason);
     CHECK(state_of(client, id) == KMIP_STATE_DEACTIVATED);
 
-    destroy_key(client, id);
+    /* retire(id, reason): Deactivated, so destroyed without a Revoke. */
+    kmip_destroy_response retired = KMIP_DESTROY_RESPONSE_INIT;
+    OK(kmip_retire(client, id, reason, 0, &retired, &error));
+    CHECK(retired.unique_identifier.text != NULL && strcmp(retired.unique_identifier.text, id) == 0);
+    kmip_response_free(&retired);
+    /* Gone: a second time, the server does not find it. */
+    kmip_destroy_response again = KMIP_DESTROY_RESPONSE_INIT;
+    CHECK(kmip_retire(client, id, reason, KMIP_STATE_DEACTIVATED, &again, &error) ==
+          KMIP_STATUS_SERVER);
+    kmip_error_free(error);
+    error = NULL;
+    /* Without a reason, nothing is sent. */
+    CHECK(kmip_retire(client, id, NULL, 0, &again, &error) == KMIP_STATUS_INVALID_ARGUMENT);
+    kmip_error_free(error);
+    error = NULL;
+    kmip_item_free(reason);
+
     free(id);
     kmip_client_free(client);
 }

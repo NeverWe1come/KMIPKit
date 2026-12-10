@@ -9,6 +9,7 @@ import io.github.kmipkit.spec.CryptographicAlgorithm;
 import io.github.kmipkit.spec.CryptographicUsageMask;
 import io.github.kmipkit.spec.ObjectType;
 import io.github.kmipkit.spec.Tag;
+import io.github.kmipkit.Profile;
 import io.github.kmipkit.vendors.CosmianCertificateAttributes;
 import java.util.Base64;
 
@@ -18,19 +19,22 @@ import java.util.Base64;
  *
  * <pre>
  * java ... Certificate.java
- * KMIP_VENDOR=cosmian java ... Certificate.java
+ * KMIP_PROFILE="Cosmian KMS 5.30.0" java ... Certificate.java
  * </pre>
  *
- * <p>The first form is KMIP and nothing else. The second is for Cosmian KMS,
- * which reads the subject only from a structure of its own: it shows how a
+ * <p>The first form is KMIP and nothing else. With the profile of Cosmian
+ * KMS, which reads the subject only from a structure of its own, the
+ * example sends that structure instead: it shows how a
  * vendor's extension is used ({@code io.github.kmipkit.vendors}) with the
  * same methods as everything else.
  */
 public final class Certificate {
     private Certificate() {}
 
+    /** Whether the profile the environment names (KMIP_PROFILE) is Cosmian KMS's. */
     static boolean forCosmian() {
-        return "cosmian".equals(System.getenv("KMIP_VENDOR"));
+        Profile profile = Common.profile();
+        return profile != null && profile.product().equalsIgnoreCase("Cosmian KMS");
     }
 
     /**
@@ -106,11 +110,6 @@ public final class Certificate {
     }
 
     public static void main(String[] arguments) {
-        int code = Common.run(Certificate::withKeyPair);
-        if (code != 0 && System.getenv("KMIP_VENDOR") == null) {
-            System.err.println("note: Cosmian KMS reads the subject from a structure of its own: "
-                + "set KMIP_VENDOR=cosmian");
-        }
-        System.exit(code);
+        System.exit(Common.run(Certificate::withKeyPair));
     }
 }

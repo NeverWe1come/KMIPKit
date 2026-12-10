@@ -12,6 +12,9 @@
 //	                       certificate and its key.
 //	KMIP_TRACE             Set to anything to print every      off
 //	                       message exchanged.
+//	KMIP_PROFILE           The server's profile: the product,  none
+//	                       then its version ("Cosmian KMS
+//	                       5.30.0"). None: standard KMIP.
 package common
 
 import (
@@ -20,6 +23,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 
 	kmipkit "github.com/NeverWe1come/KMIPKit/bindings/go"
 )
@@ -49,7 +53,32 @@ func Options() *kmipkit.Options {
 	if Variable("KMIP_TRACE") != "" {
 		options.Trace = func(event kmipkit.Event) { fmt.Fprintln(os.Stderr, event.Text) }
 	}
+	options.Profile = Profile()
 	return options
+}
+
+// StandardOptions is Options without a profile, whatever KMIP_PROFILE says:
+// standard KMIP.
+func StandardOptions() *kmipkit.Options {
+	options := Options()
+	options.Profile = nil
+	return options
+}
+
+// Profile is the profile KMIP_PROFILE names, or nil if it is not set. A
+// profile the library does not have ends the program, saying why.
+func Profile() *kmipkit.Profile {
+	named := Variable("KMIP_PROFILE")
+	if named == "" {
+		return nil
+	}
+	cut := strings.LastIndex(named, " ")
+	profile, err := kmipkit.FindProfile(named[:max(cut, 0)], named[cut+1:])
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "KMIP_PROFILE: %v\n", err)
+		os.Exit(1)
+	}
+	return profile
 }
 
 // PrintError says why a call failed: the kind of error, what happened, what
@@ -116,15 +145,14 @@ func Activate(ctx context.Context, client *kmipkit.Client, id string) error {
 }
 
 // Retire removes an object from the server whatever state it is in, so that
-// an example leaves nothing behind. key_lifecycle/main.go explains the
-// steps. "" is accepted: an object that was never created.
+// an example leaves nothing behind: client.Retire revokes it if it is
+// Active, then destroys it. key_lifecycle/main.go shows it too. "" is
+// accepted: an object that was never created.
 func Retire(ctx context.Context, client *kmipkit.Client, id string) {
 	if id == "" {
 		return
 	}
-	// Only an active object needs revoking: the result does not matter.
-	_, _ = client.Revoke(ctx, kmipkit.NewRevokeRequest(kmipkit.TextID(id), RevocationReason("")))
-	if _, err := client.Destroy(ctx, kmipkit.NewDestroyRequest(kmipkit.TextID(id))); err != nil {
+	if _, err := client.Retire(ctx, kmipkit.TextID(id), RevocationReason("")); err != nil {
 		fmt.Fprintf(os.Stderr, "could not destroy %s: %v\n", id, err)
 	}
 }

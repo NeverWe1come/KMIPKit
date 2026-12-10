@@ -84,9 +84,11 @@ the builder is not told comes from the `TlsConfig`
 | `Retry::backoff(factor)` | 2 | How the wait grows: each is `factor` times the one before. 1 waits the same every time. | Rarely. |
 | `Retry::max_delay(d)` | 30 seconds | The longest wait, however much it has grown. | With many repetitions, to bound the whole. |
 | `Retry::also([operations])` | none | Operations sent again besides those that only read. | The program knows that repeating that operation is harmless *for it*. |
+| `.connect_retry(retry)` | `Retry::never()`: one attempt | How many more times connecting is tried when the first connection cannot be opened (nothing listens, the TLS handshake fails, the connection is lost while the version is agreed), with the waits of `delay`, `backoff` and `max_delay`. `also` means nothing here. | The program may start before its server, or connect while it restarts. |
 
 What is sent again by default, and why nothing else is, is in
-[connections.md](connections.md#what-is-sent-again-and-what-is-not). `Retry::also`
+[connections.md](connections.md#what-is-sent-again-and-what-is-not);
+connecting again, in [connections.md](connections.md#connecting-to-a-server-that-is-not-ready). `Retry::also`
 is for a program that knows that repeating an operation is harmless *for
 it*: the library cannot know, so it does not assume it.
 

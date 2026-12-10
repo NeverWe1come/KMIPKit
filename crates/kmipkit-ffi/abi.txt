@@ -1055,6 +1055,7 @@ struct-sized kmip_options
     const char * profile_product
     const char * profile_version
     int64_t keep_unread_answer
+    const kmip_retry * connect_retry
 opaque kmip_owner
 struct-sized kmip_ping_request
     size_t size
@@ -1299,6 +1300,7 @@ function kmip_request_preview(kmip_client *, uint32_t, const void *, const kmip_
 function kmip_request_validate(kmip_client *, uint32_t, const void *, const kmip_call *, kmip_error **) -> kmip_status
 function kmip_respond(const kmip_handler *, kmip_bytes, kmip_buffer *, uint32_t *, kmip_error **) -> kmip_status
 function kmip_response_free(void *) -> void
+function kmip_retire(kmip_client *, const char *, const kmip_item *, uint32_t, kmip_destroy_response *, kmip_error **) -> kmip_status
 struct-sized kmip_retry
     size_t size
     uint32_t attempts

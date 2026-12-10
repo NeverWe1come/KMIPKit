@@ -98,6 +98,15 @@ is a limit on one wait, not on a whole call
 other field zero means "never try again", which is not the default: the
 default is a null `retry`.
 
+`connect_retry` of `kmip_options` is a `kmip_retry` too, for connecting
+rather than for requests: how many more times `kmip_connect` (and a pool,
+when it opens a connection) tries to open the first connection, and the
+waits, when nothing listens yet, the TLS handshake fails or the connection
+is lost while the version is agreed. Its `also` means nothing. Null, the
+default: one attempt, and its failure is the error of `kmip_connect`. In
+[configuration.md](../configuration.md#trying-again):
+`ClientBuilder::connect_retry`.
+
 What is sent again and what is not:
 [connections.md](../connections.md#what-is-sent-again-and-what-is-not).
 

@@ -23,7 +23,15 @@ server, and records why. The library does not check the state; the server
 does, and a server may not follow the rule. Cosmian KMS 5.30.0 refuses it (*Wrong Key Lifecycle State*, in the
 [verification](../interop/README.md)). A key that has been re-keyed is no
 longer active: Cosmian's Re-Key leaves the old key Deactivated, and it can
-be destroyed without revoking it.
+be destroyed without revoking it. Cosmian KMS 5.30.0 also refuses to
+revoke a key that is still Pre-Active. `client.retire(id, reason)` does the right
+thing in every state (below).
+
+Cosmian KMS 5.30.0 refuses a *Get* of a Deactivated key, so of the old key
+after every Re-key: *Permission Denied*, `DENIED`. It is the server's
+policy, not the client's identity, and the error's hint says both;
+`client.export(id)` gives the key
+([D17](../interop/cosmian-kms-5.30.0-discrepancies.md#d17-get-of-a-deactivated-key-is-denied)).
 
 ```java
 // 1. Create. The server makes the key; it never has to leave it. The usage
@@ -57,6 +65,23 @@ client.destroy(created).send();
   ([versioning.md](../versioning.md)).
 - **Archive and recover** (`client.archive`, `client.recover`) move an
   object to and from offline storage, where the server has it.
+
+**Retire, whatever the state.** `client.retire(id, reason)` is a
+convenience of this library over standard operations, not an operation of
+KMIP. `send()` sends, each in a message of its own: *Get Attributes* of
+the object's *State* (only the state is read: an attribute of the answer
+the library cannot read is set aside, whatever the options say); *Revoke*
+with the reason, only if the state is *Active*; and *Destroy*, whose
+response it returns. `.state(State.DEACTIVATED)` gives the state the
+program knows and saves the *Get Attributes*. The first request that fails
+throws, and what was done stays done
+([retiring an object](../shortcuts.md#retiring-an-object)).
+
+```java
+Item reason = Structures.revocationReason(RevocationReasonCode.CESSATION_OF_OPERATION);
+client.retire(key, reason).send();                                  // Get Attributes, Revoke if Active, Destroy
+client.retire(certificate, reason).state(State.DEACTIVATED).send();  // a state the program knows: Destroy only
+```
 
 The program leaves nothing behind when a step fails: it retires what it
 created in a `finally`. A program of yours that creates keys in a test
@@ -333,6 +358,6 @@ program that wants an `X509Certificate`.
 - How a server reads the subject varies. Cosmian KMS 5.30.0 refuses the
   standard attributes above and reads the subject only from a structure of
   its own, which `CosmianCertificateAttributes` builds; the program shows
-  that form too (`KMIP_VENDOR=cosmian`), and
+  that form too (`KMIP_PROFILE="Cosmian KMS 5.30.0"`), and
   [vendor extensions](vendors.md#cosmian-kms-certificate-attributes)
   explains it.

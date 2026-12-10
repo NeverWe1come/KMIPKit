@@ -154,7 +154,7 @@ print(len(attributes))
 ```
 
 [`certificate.py`](../../bindings/python/examples/certificate.py) sends it
-when `KMIP_VENDOR=cosmian`. It is the library's adaptation to one server,
+when `KMIP_PROFILE` names Cosmian KMS (`"Cosmian KMS 5.30.0"`). It is the library's adaptation to one server,
 recorded with the others in [interop.md](../interop.md); nothing sends it
 unless the program does.
 

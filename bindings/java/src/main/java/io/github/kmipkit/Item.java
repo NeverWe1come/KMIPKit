@@ -756,7 +756,12 @@ public final class Item {
     /**
      * The tag by its name and the value, without the bytes, which may be
      * secret: {@code Cryptographic Length=256},
-     * {@code Key Material=<32 bytes>}, {@code Name{Name Value=k, Name Type=1}}.
+     * {@code Key Material=<32 bytes>},
+     * {@code Name{Name Value=k, Name Type=Uninterpreted Text String}}. An
+     * enumeration is written by the name the specification gives its value
+     * ({@code State=Pre-Active}), or in hexadecimal if the standard does not
+     * define it ({@code 0x80000001}, a vendor's); a mask by the names of its
+     * bits ({@code Cryptographic Usage Mask=Encrypt | Decrypt}).
      */
     @Override
     public String toString() {
@@ -771,6 +776,12 @@ public final class Item {
             }
             case byte[] bytes -> out.append("=<").append(bytes.length).append(" bytes>");
             case String text when isSecretText(tag) -> out.append("=<").append(text.length()).append(" characters>");
+            case Integer number when type == ItemType.ENUMERATION -> {
+                String name = Kmip.valueName(tag, number);
+                out.append('=').append(name != null ? name : String.format("0x%08X", number));
+            }
+            case Integer number when type == ItemType.INTEGER && Kmip.maskDescribe(tag, number) != null ->
+                out.append('=').append(Kmip.maskDescribe(tag, number));
             default -> out.append('=').append(value);
         }
         return out.toString();

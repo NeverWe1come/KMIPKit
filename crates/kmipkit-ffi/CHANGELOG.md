@@ -126,6 +126,15 @@ The first release, not yet made. ABI 1. What it has:
   the guide shows the request written field by field too. Functions only:
   `KMIP_ABI_VERSION` stays 1.
 
+- `kmip_retire(client, id, reason, state, &response, &error)`: Rust's
+  `client.retire`, *Get Attributes* of the *State* (unless `state` gives
+  it), *Revoke* only if Active, then *Destroy*.
+- `kmip_options.connect_retry`, a `kmip_retry`: how `kmip_connect` (and a
+  pool opening a connection) tries again to open the first connection.
+  Null, the default: one attempt. Appended at the end of `kmip_options`, so
+  a program built against the earlier layout still works (its `size` is
+  smaller).
+
 ### Changed
 
 - The hint of an answer that is not TTLV that can be read says to check
@@ -191,6 +200,19 @@ The first release, not yet made. ABI 1. What it has:
 - `kmip_listener_free` no longer requires that no thread be in
   `kmip_listener_accept`: it interrupts it and waits for it.
 
+- The hints name `kmip_retire`, `kmip_export`, `kmip_get_attributes`,
+  `kmip_revoke`, `kmip_item_cosmian_certificate_attributes` and
+  `kmip_attributes_add_item` where Rust's name those of its own.
+- The doc of `kmip_item_cosmian_certificate_attributes` says to add the item
+  with `kmip_attributes_add_item`, as the example does (it said
+  `kmip_attributes_add_raw`).
+- The examples: `common_options()` applies the profile `KMIP_PROFILE`
+  names, for every example; `certificate.c` sends Cosmian's subject
+  structure when it names Cosmian KMS (`KMIP_VENDOR` is gone);
+  `common_retire` and `key_lifecycle.c` use `kmip_retire`; `batch.c` and
+  `async_pool.c` build the key with `kmip_create_request_set_aes_key` and
+  `kmip_attributes_add_usage`.
+
 ### Fixed
 
 - A response the library cannot fill is refused before the request is
@@ -217,3 +239,11 @@ The first release, not yet made. ABI 1. What it has:
 - A request of a structure the connection's KMIP version does not have
   fails naming that structure (`Constraints does not exist in KMIP 2.0`),
   as in Rust; before, it named the first field inside it (`Constraint`).
+- Hints (found by an independent evaluation against Cosmian KMS 5.30.0):
+  a mask of one bit refused by name in JSON or XML (`Encrypt`) now has the
+  hint a mask of several bits had; *Permission Denied* names the object's
+  state besides the client's identity (Cosmian denies a *Get* of a
+  Deactivated key, and gives it with *Export*); *Wrong Key Lifecycle State*
+  has a hint, which says what each state allows and names `kmip_revoke` and
+  `kmip_retire`; Cosmian's refusal of a *Certify* subject names its *Certificate
+  Attributes* structure, and the profile when the connection has none.

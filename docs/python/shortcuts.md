@@ -309,6 +309,16 @@ the same fields; a program writes it to keep a request, build it in one
 place and send it in another, or add it to a batch with `batch.add`
 ([requests as objects](requests.md#requests-as-objects)).
 
+## Retiring an object
+
+`client.retire(unique_identifier, reason, state=None)` is Rust's
+`client.retire`: not the shortcut of one request but three, each in a
+message of its own (*Get Attributes* of the *State*, *Revoke* only if the
+object is Active, *Destroy*), and it returns the `DestroyResponse`.
+`state=State.DEACTIVATED` gives the state the program knows and saves the
+first. It has no request to put in a batch or send without waiting
+([retiring an object](../shortcuts.md#retiring-an-object)).
+
 ## Where they are tested
 
 `bindings/python/tests/test_shortcuts.py` checks that the 24 starts are

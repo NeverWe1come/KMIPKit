@@ -15,6 +15,7 @@
 //! (`client.encrypt(id, data)`) have no function: in C they are the fields
 //! of the request.
 
+use std::ffi::c_char;
 use std::mem::offset_of;
 use std::ptr::addr_of_mut;
 
@@ -22,8 +23,10 @@ use kmipkit::spec::{CryptographicAlgorithm, Enumeration, ObjectType, Tag};
 use kmipkit::ttlv::{Ttlv, Value};
 
 use crate::attributes::kmip_attributes;
+use crate::client::kmip_client;
 use crate::generated::create::kmip_create_request;
 use crate::generated::create_key_pair::kmip_create_key_pair_request;
+use crate::generated::destroy::kmip_destroy_response;
 use crate::generated::register::kmip_register_request;
 use crate::item::kmip_item;
 use crate::memory::check_size;
@@ -232,5 +235,82 @@ pub unsafe extern "C" fn kmip_register_request_set_object(
             addr_of_mut!((*request).object).write(object);
         }
         Ok(())
+    })
+}
+
+/// Revokes the object `unique_identifier` if it is Active, then destroys
+/// it: Rust's `client.retire(id, reason)`, a convenience of this library
+/// over standard operations, not an operation of KMIP. KMIP lets a
+/// Pre-Active, Deactivated or Compromised object be destroyed but not an
+/// Active one, which must be revoked first, and a server may refuse to
+/// revoke an object that is not Active (Cosmian KMS 5.30.0 refuses it for
+/// a Pre-Active one). So it sends, in this order, each in a message of its
+/// own:
+///
+/// 1. *Get Attributes* of the object's *State*, unless `state` gives it
+///    (`KMIP_STATE_*`; 0: read it). Only the state is read: an attribute
+///    of the answer that cannot be read is set aside
+///    (`KMIP_UNREADABLE_ATTRIBUTES_KEEP`) whatever the options say;
+/// 2. *Revoke* with `reason` (`kmip_item_revocation_reason`), only if the
+///    state is *Active*;
+/// 3. *Destroy*, whose response fills `response`, from
+///    `KMIP_DESTROY_RESPONSE_INIT` and freed with `kmip_response_free`.
+///
+/// An object whose state the server does not give is destroyed without
+/// revoking it. The first request that fails ends the call with its error,
+/// and what was done stays done. `reason` stays the caller's.
+///
+/// ```c
+/// kmip_item *reason =
+///     kmip_item_revocation_reason(KMIP_REVOCATION_REASON_CODE_CESSATION_OF_OPERATION, NULL);
+/// kmip_destroy_response destroyed = KMIP_DESTROY_RESPONSE_INIT;
+/// kmip_retire(client, key, reason, 0, &destroyed, &error);
+/// kmip_response_free(&destroyed);
+/// kmip_item_free(reason);
+/// ```
+///
+/// Fails with `KMIP_STATUS_INVALID_ARGUMENT`, and sends nothing, if
+/// `client`, `unique_identifier` or `reason` is null or `reason` is not a
+/// *Revocation Reason*, or `response` does not come from its `_INIT` macro.
+///
+/// # Safety
+/// `client` is null or a client of the caller; `unique_identifier` null or
+/// C text; `reason` null or an item of this library; `response` null or a
+/// response of the caller that starts with its size; `error` null or a
+/// place for an error.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_retire(
+    client: *mut kmip_client,
+    unique_identifier: *const c_char,
+    reason: *const kmip_item,
+    state: u32,
+    response: *mut kmip_destroy_response,
+    error: *mut *mut kmip_error,
+) -> kmip_status {
+    use kmipkit::protocol::Item as _;
+    use kmipkit::protocol::attributes::RevocationReason;
+    use kmipkit::protocol::{Enumerated, Identifier};
+
+    guard(error, || {
+        // SAFETY: the caller's promises (above), for each.
+        let client = unsafe { kmip_client::of(client) }?;
+        unsafe { crate::operations::check_response(response.cast()) }?;
+        let id = unsafe { crate::memory::required_text(unique_identifier) }
+            .map_err(|failure| failure.at("unique_identifier"))?;
+        let reason = crate::item::required(reason).map_err(|failure| failure.at("reason"))?;
+        let reason = RevocationReason::decode(reason, Tag::RevocationReason, client.version())
+            .map_err(|_| Failure::argument("reason: not a Revocation Reason"))?;
+        let mut call = client.retire(Identifier::from(id), reason);
+        if state != 0 {
+            call = call.state(Enumerated::from_value(state));
+        }
+        let destroyed = call.send()?;
+        let context = crate::convert::Context {
+            version: client.version(),
+        };
+        // SAFETY: the response of Destroy (above).
+        unsafe {
+            crate::operations::give::<kmip_destroy_response>(response.cast(), &destroyed, context)
+        }
     })
 }

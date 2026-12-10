@@ -201,6 +201,17 @@ in JSON or XML that cannot be read), the hint names the setting that reads
 past it and the profiles: a profile sets everything a known server needs
 ([profiles](../profiles.md)).
 
+Some refusals have a hint of their own, whatever the encoding: *Wrong Key
+Lifecycle State* says what each state allows and names
+`client.revoke()` and `client.retire()`; *Permission Denied* names both
+causes, the client's identity and the object's state (Cosmian KMS 5.30.0
+denies a *Get* of a Deactivated key, and gives it with `client.export()`);
+Cosmian KMS's refusal of a *Certify* subject names
+`cosmian::CertificateAttributes`, and the profile if the connection has
+none ([troubleshooting](troubleshooting.md#the-server-refuses)). A mask
+refused by name is recognised whether it has one bit (`Encrypt`) or
+several (`Encrypt|Decrypt`).
+
 ## What is not an error
 
 - A signature or MAC that does not verify: the call succeeds with
