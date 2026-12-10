@@ -2071,14 +2071,22 @@ impl Package {
         }
         let rest = c.strip_prefix("kmip_").unwrap_or(c);
         let last = |python: &String| python.rsplit('.').next().unwrap_or("").to_string();
-        let named: BTreeSet<String> = found
+        // The method named as the whole function first (`kmip_status_name`
+        // is `status_name`, not `Profile.name`), then one named as its end.
+        let exact: BTreeSet<String> = found
             .iter()
-            .filter(|python| {
-                let method = last(python);
-                rest == method || rest.ends_with(&format!("_{method}"))
-            })
+            .filter(|python| rest == last(python))
             .cloned()
             .collect();
+        let named: BTreeSet<String> = if exact.is_empty() {
+            found
+                .iter()
+                .filter(|python| rest.ends_with(&format!("_{}", last(python))))
+                .cloned()
+                .collect()
+        } else {
+            exact
+        };
         let mut candidates = if named.is_empty() { found } else { named };
         if candidates.len() > 1 {
             candidates.retain(|python| {

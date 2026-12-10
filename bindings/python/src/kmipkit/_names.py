@@ -585,6 +585,7 @@ NAMES: dict[str, str] = {
     "kmip_settings.xml_namespace": "Settings.xml_namespace",
     "kmip_sign": "Client.sign",
     "kmip_signature_verify": "Client.signature_verify",
+    "kmip_status_name": "kmipkit.status_name",
     "kmip_tag_in_version": "kmipkit.tag_in_version",
     "kmip_tag_name": "kmipkit.tag_name",
     "kmip_transport": "Transport",
