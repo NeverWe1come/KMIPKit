@@ -150,7 +150,7 @@ public final class Report {
         StringBuilder out = new StringBuilder(steady.length());
         for (int i = 0; i < steady.length(); i++) {
             char c = steady.charAt(i);
-            if (c == '\n') {
+            if (c == '\r' || c == '\n') {
                 out.append(' ');
             } else {
                 if ("|\\`*<>&".indexOf(c) >= 0) {
@@ -163,11 +163,32 @@ public final class Report {
     }
 
     /**
-     * Markdown the claims file wrote (its source has links), or a text shown in a code span: on one
-     * line, and only {@code |} escaped.
+     * Markdown the claims file wrote (its source has links): on one line, and only {@code |}
+     * escaped.
      */
     static String markdownCell(String source) {
-        return source.replace("|", "\\|").replace("\n", " ");
+        return source.replace("|", "\\|").replace("\r", " ").replace("\n", " ");
+    }
+
+    /**
+     * A text the server wrote, as a code span in a table cell: on one line, {@code |} escaped, and
+     * between fences of one backtick more than the longest run of backticks in it, with a space
+     * inside each when it starts or ends with a backtick or a space (CommonMark 6.1): no text ends
+     * the span early.
+     */
+    static String codeSpan(String source) {
+        String text = markdownCell(source);
+        int longest = 0;
+        int run = 0;
+        for (int i = 0; i < text.length(); i++) {
+            run = text.charAt(i) == '`' ? run + 1 : 0;
+            longest = Math.max(longest, run);
+        }
+        String fence = "`".repeat(longest + 1);
+        boolean pad = !text.isEmpty()
+            && ("` ".indexOf(text.charAt(0)) >= 0 || "` ".indexOf(text.charAt(text.length() - 1)) >= 0);
+        String space = pad ? " " : "";
+        return fence + space + text + space + fence;
     }
 
     /** The versions of the configurations, in their order, each once. */
@@ -395,8 +416,8 @@ public final class Report {
             .append(now).append(" UTC. Do not edit it: run the verification again.\n\n");
         w.append("| | |\n|---|---|\n");
         w.append("| Server (from *Query*) | ").append(cell(server.name())).append(' ').append(cell(server.version()))
-            .append(", vendor identification `").append(markdownCell(server.vendor()))
-            .append("` |\n| KMIP versions the server offers (*Discover Versions*) | ").append(cell(server.versions()))
+            .append(", vendor identification ").append(codeSpan(server.vendor()))
+            .append(" |\n| KMIP versions the server offers (*Discover Versions*) | ").append(cell(server.versions()))
             .append(" |\n| Configurations run | ");
         for (int i = 0; i < r.configs().size(); i++) {
             w.append(i > 0 ? "; " : "").append(r.configs().get(i).label());

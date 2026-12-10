@@ -143,7 +143,7 @@ static char *stable(const char *source)
  * to free(): on one line, and shown as written. Markdown would take <id>
  * for an HTML tag and hide it, * for emphasis, &lt; for a character: each
  * such character is escaped with a backslash. With markdown, the text is
- * Markdown the claims file wrote (its source has links) or a text shown in
+ * Markdown the claims file wrote (its source has links), or a text shown in
  * a code span: only | is escaped. */
 static char *cell_of(const char *source, bool markdown)
 {
@@ -151,7 +151,7 @@ static char *cell_of(const char *source, bool markdown)
     text out = {0};
     text_add(&out, "");
     for (const char *c = steady; *c != '\0'; c++) {
-        if (*c == '\n') {
+        if (*c == '\r' || *c == '\n') {
             text_add(&out, " ");
         } else {
             if (*c == '|' || (!markdown && strchr("\\`*<>&", *c) != NULL)) {
@@ -180,6 +180,34 @@ static void add_markdown_cell(text *w, const char *source)
 {
     char *shown = cell_of(source, true);
     text_add(w, shown);
+    free(shown);
+}
+
+/* A text the server wrote, as a code span in a table cell: on one line, |
+ * escaped, and between fences of one backtick more than the longest run of
+ * backticks in it, with a space inside each when it starts or ends with a
+ * backtick or a space (CommonMark 6.1): no text ends the span early. */
+static void add_code_span(text *w, const char *source)
+{
+    char *shown = cell_of(source, true);
+    size_t longest = 0, run = 0, length = strlen(shown);
+    for (size_t i = 0; i < length; i++) {
+        run = shown[i] == '`' ? run + 1 : 0;
+        if (run > longest) {
+            longest = run;
+        }
+    }
+    bool pad = length > 0 && (shown[0] == '`' || shown[0] == ' ' || shown[length - 1] == '`' ||
+                              shown[length - 1] == ' ');
+    for (size_t i = 0; i <= longest; i++) {
+        text_add(w, "`");
+    }
+    text_add(w, pad ? " " : "");
+    text_add(w, shown);
+    text_add(w, pad ? " " : "");
+    for (size_t i = 0; i <= longest; i++) {
+        text_add(w, "`");
+    }
     free(shown);
 }
 
@@ -541,9 +569,9 @@ char *report_render(const run *r)
     add_cell(w, server->name);
     text_add(w, " ");
     add_cell(w, server->version);
-    text_add(w, ", vendor identification `");
-    add_markdown_cell(w, server->vendor);
-    text_add(w, "` |\n| KMIP versions the server offers (*Discover Versions*) | ");
+    text_add(w, ", vendor identification ");
+    add_code_span(w, server->vendor);
+    text_add(w, " |\n| KMIP versions the server offers (*Discover Versions*) | ");
     add_cell(w, server->versions);
     text_add(w, " |\n| Configurations run | ");
     for (size_t i = 0; i < r->config_count; i++) {

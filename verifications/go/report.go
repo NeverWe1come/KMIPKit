@@ -145,13 +145,37 @@ func cell(source string) string {
 	return cellEscapes.Replace(stable(source))
 }
 
-var cellEscapes = strings.NewReplacer("\n", " ", "|", "\\|", "\\", "\\\\", "`", "\\`",
+var cellEscapes = strings.NewReplacer("\r", " ", "\n", " ", "|", "\\|", "\\", "\\\\", "`", "\\`",
 	"*", "\\*", "<", "\\<", ">", "\\>", "&", "\\&")
 
-// markdownCell is Markdown the claims file wrote (its source has links),
-// or a text shown in a code span: on one line, and only | escaped.
+// markdownCell is Markdown the claims file wrote (its source has links):
+// on one line, and only | escaped.
 func markdownCell(source string) string {
-	return strings.NewReplacer("|", "\\|", "\n", " ").Replace(source)
+	return strings.NewReplacer("|", "\\|", "\r", " ", "\n", " ").Replace(source)
+}
+
+// codeSpan is a text the server wrote, as a code span in a table cell: on
+// one line, | escaped, and between fences of one backtick more than the
+// longest run of backticks in it, with a space inside each when it starts
+// or ends with a backtick or a space (CommonMark 6.1): no text ends the
+// span early.
+func codeSpan(source string) string {
+	text := markdownCell(source)
+	longest, run := 0, 0
+	for i := 0; i < len(text); i++ {
+		if text[i] == '`' {
+			run++
+		} else {
+			run = 0
+		}
+		longest = max(longest, run)
+	}
+	fence := strings.Repeat("`", longest+1)
+	pad := ""
+	if text != "" && (strings.ContainsRune("` ", rune(text[0])) || strings.ContainsRune("` ", rune(text[len(text)-1]))) {
+		pad = " "
+	}
+	return fence + pad + text + pad + fence
 }
 
 // variantRecords are the records of one row with the same variant, in the
@@ -433,8 +457,8 @@ func (r *run) render() string {
 		"KMIPKit %s, on %s. Do not edit it: run the verification again.\n\n",
 		kmipkit.LibraryVersion(), now)
 	w.WriteString("| | |\n|---|---|\n")
-	fmt.Fprintf(w, "| Server (from *Query*) | %s %s, vendor identification `%s` |\n",
-		cell(server.name), cell(server.version), markdownCell(server.vendor))
+	fmt.Fprintf(w, "| Server (from *Query*) | %s %s, vendor identification %s |\n",
+		cell(server.name), cell(server.version), codeSpan(server.vendor))
 	fmt.Fprintf(w, "| KMIP versions the server offers (*Discover Versions*) | %s |\n", cell(server.versions))
 	labels := make([]string, len(r.configs))
 	for i, c := range r.configs {

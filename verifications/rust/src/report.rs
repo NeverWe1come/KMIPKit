@@ -169,7 +169,7 @@ fn cell(text: &str) -> String {
     let mut out = String::new();
     for ch in stable(text).chars() {
         match ch {
-            '\n' => out.push(' '),
+            '\r' | '\n' => out.push(' '),
             '|' | '\\' | '`' | '*' | '<' | '>' | '&' => {
                 out.push('\\');
                 out.push(ch);
@@ -180,10 +180,33 @@ fn cell(text: &str) -> String {
     out
 }
 
-/// Markdown that the claims file wrote (its source has links), or a text
-/// shown in a code span: on one line, and only `|` escaped.
+/// Markdown that the claims file wrote (its source has links): on one
+/// line, and only `|` escaped.
 fn markdown_cell(text: &str) -> String {
-    text.replace('|', "\\|").replace('\n', " ")
+    text.replace('|', "\\|").replace(['\r', '\n'], " ")
+}
+
+/// A text the server wrote, as a code span in a table cell: on one line,
+/// `|` escaped, and between fences of one backtick more than the longest
+/// run of backticks in it, with a space inside each when it starts or
+/// ends with a backtick or a space (CommonMark §6.1): no text ends the
+/// span early.
+fn code_span(text: &str) -> String {
+    let text = markdown_cell(text);
+    let mut longest = 0;
+    let mut run = 0;
+    for ch in text.chars() {
+        run = if ch == '`' { run + 1 } else { 0 };
+        longest = longest.max(run);
+    }
+    let fence = "`".repeat(longest + 1);
+    let edge = |ch: Option<char>| matches!(ch, Some('`' | ' '));
+    let pad = if edge(text.chars().next()) || edge(text.chars().last()) {
+        " "
+    } else {
+        ""
+    };
+    format!("{fence}{pad}{text}{pad}{fence}")
 }
 
 /// Days since the epoch to a civil date (proleptic Gregorian).
@@ -351,10 +374,10 @@ pub fn render(run: &Run<'_>) -> String {
     writeln!(w, "| | |\n|---|---|").unwrap();
     writeln!(
         w,
-        "| Server (from *Query*) | {} {}, vendor identification `{}` |",
+        "| Server (from *Query*) | {} {}, vendor identification {} |",
         cell(&server.name),
         cell(&server.version),
-        markdown_cell(&server.vendor)
+        code_span(&server.vendor)
     )
     .unwrap();
     writeln!(
@@ -814,6 +837,23 @@ mod tests {
             markdown_cell("of <https://example.com> | x"),
             "of <https://example.com> \\| x"
         );
+        assert_eq!(cell("a\r\nb\rc"), "a  b c");
+    }
+
+    /// A code span holds the server's text whatever it has: a fence longer
+    /// than any run of backticks in it (CommonMark §6.1), on one line.
+    #[test]
+    fn a_code_span_holds_any_text() {
+        assert_eq!(code_span("cosmian"), "`cosmian`");
+        assert_eq!(
+            code_span("foo` <script>x</script>"),
+            "``foo` <script>x</script>``"
+        );
+        assert_eq!(code_span("a``b"), "```a``b```");
+        assert_eq!(code_span("`a"), "`` `a ``");
+        assert_eq!(code_span(" a "), "`  a  `");
+        assert_eq!(code_span("a|b\r\nc"), "`a\\|b  c`");
+        assert_eq!(code_span(""), "``");
     }
 
     #[test]

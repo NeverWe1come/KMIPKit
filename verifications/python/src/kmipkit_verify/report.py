@@ -136,13 +136,33 @@ def _cell(source: str) -> str:
     tag and hide it, `*` for emphasis, `&lt;` for a character, so each such
     character is escaped with a backslash.
     """
-    return "".join(" " if c == "\n" else "\\" + c if c in _ESCAPED else c for c in _stable(source))
+    return "".join(
+        " " if c in "\r\n" else "\\" + c if c in _ESCAPED else c for c in _stable(source)
+    )
 
 
 def _markdown_cell(source: str) -> str:
-    """Markdown the claims file wrote (its source has links), or a text shown in a
-    code span: on one line, and only `|` escaped."""
-    return source.replace("|", "\\|").replace("\n", " ")
+    """Markdown the claims file wrote (its source has links): on one line, and
+    only `|` escaped."""
+    return source.replace("|", "\\|").replace("\r", " ").replace("\n", " ")
+
+
+def _code_span(source: str) -> str:
+    """A text the server wrote, as a code span in a table cell.
+
+    On one line, `|` escaped, and between fences of one backtick more than the
+    longest run of backticks in it, with a space inside each when it starts or
+    ends with a backtick or a space (CommonMark 6.1): no text ends the span
+    early.
+    """
+    text = _markdown_cell(source)
+    longest = run = 0
+    for c in text:
+        run = run + 1 if c == "`" else 0
+        longest = max(longest, run)
+    fence = "`" * (longest + 1)
+    pad = " " if text and (text[0] in "` " or text[-1] in "` ") else ""
+    return f"{fence}{pad}{text}{pad}{fence}"
 
 
 # ---- The records of one row ------------------------------------------------
@@ -345,7 +365,7 @@ def render(run: Run) -> str:
     w("| | |\n|---|---|\n")
     w(
         f"| Server (from *Query*) | {_cell(server.name)} {_cell(server.version)}, "
-        f"vendor identification `{_markdown_cell(server.vendor)}` |\n"
+        f"vendor identification {_code_span(server.vendor)} |\n"
     )
     w(f"| KMIP versions the server offers (*Discover Versions*) | {_cell(server.versions)} |\n")
     w(f"| Configurations run | {'; '.join(c.label for c in run.configs)} |\n")
