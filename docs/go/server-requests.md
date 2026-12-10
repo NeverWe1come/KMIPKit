@@ -18,7 +18,7 @@ A `*kmipkit.Handler` says what to do with them. It serves in one of three
 places: connections a server opens to a `Listener`, the client's own
 connection (`client.Serve`), or message by message (`kmipkit.Respond`).
 
-## A program that listens
+## Running a listener
 
 The program is
 [`examples/listener`](../../bindings/go/examples/listener/main.go). It
@@ -325,7 +325,7 @@ has `ListenerOptions.Timeout`, which also bounds how long `Serve` waits for
 a server's next request (30 seconds unless said otherwise; negative: for
 ever): past it, `Serve` fails with `StatusTimeout`.
 
-## On the client's own connection
+## Answering on the client's connection
 
 A server can also send its requests on a connection the client opened,
 after the two exchange roles with *Set Endpoint Role*. `client.Serve` asks
@@ -353,7 +353,7 @@ request is subject to the client's timeout: make the client with
 `Timeout: -1` to wait for as long as it takes. The client is busy
 meanwhile: its other methods and `Close` wait for `Serve` to return.
 
-## Saying more to Query
+## Customising the Query answer
 
 By default the library answers *Query* with the five operations above and
 every object type of the connection's KMIP version. `OnQuery` receives that
@@ -371,7 +371,7 @@ func namedHandler() *kmipkit.Handler {
 }
 ```
 
-## Message by message
+## Carrying the messages yourself
 
 For a program that carries the messages itself, `kmipkit.Respond(handler,
 request)` turns one request message, in TTLV, into its response message,
@@ -389,7 +389,7 @@ func answer(handler *kmipkit.Handler, requestMessage []byte) ([]byte, error) {
 ```
 
 The same function makes a `Transport` that answers like a client
-([connecting](connecting.md#a-transport-of-your-own)), which is how a test
+([connecting](connecting.md#custom-transports)), which is how a test
 plays a server without one.
 
 ## Limits

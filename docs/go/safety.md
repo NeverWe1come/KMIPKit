@@ -92,7 +92,7 @@ they return: an `Event`, the request message (a `[]byte` the binding
 erases once `Exchange` returns or panics, so copy what is to be kept), a
 `*PutRequest`.
 
-## What a server can make the library do
+## What a faulty or malicious server can do
 
 Everything read from the network is read by the Rust library, not by Go,
 and is bounded and parsed into errors:

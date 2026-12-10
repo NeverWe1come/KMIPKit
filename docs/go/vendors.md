@@ -15,7 +15,7 @@ product, Cosmian KMS. This page is how Go spells it.
 | `kmipkit.Vendor{Product: ..., Versioned: true, Major: 5, Minor: 30}` | "The server is this product", in any version or in that one. |
 | `Options.Vendors`, `client.AddVendor(vendor)` | Tells a client. |
 | `Attributes.Add(item)` | A vendor's attribute, sent among the others. |
-| `kmipkit.WithAttributeReference(reference)`, `kmipkit.NewDeleteAttributeRequest(id, reference)` | A vendor's attribute asked for or deleted by its *Attribute Reference* ([below](#a-vendors-attribute-by-its-vendor-and-name)). |
+| `kmipkit.WithAttributeReference(reference)`, `kmipkit.NewDeleteAttributeRequest(id, reference)` | A vendor's attribute asked for or deleted by its *Attribute Reference* ([below](#vendor-attributes-by-vendor-and-name)). |
 | `kmipkit.CosmianCertificateAttributes{...}.Item()` | Cosmian KMS's *Certificate Attributes*, with every field: the subject and issuer its *Certify* reads, as the Rust API's `vendors::cosmian::CertificateAttributes` writes it. |
 | `CallOptions.Extensions` | A vendor's fields of a request, sent after the request's own. |
 | `response.Extensions` | The vendor's fields of a response, as items. |
@@ -82,7 +82,7 @@ A vendor's field of a request (not an attribute) goes in
 `client.SendWith(ctx, request, response, &kmipkit.CallOptions{Extensions:
 []*kmipkit.Item{field}})`.
 
-## A vendor's attribute by its vendor and name
+## Vendor attributes by vendor and name
 
 KMIP has two ways for a vendor's attribute. One has a tag of the vendor
 (`kmipkit.CosmianTagCertificateAttributes`): it is asked for and deleted by
@@ -123,7 +123,7 @@ It is Rust's `AttributeReference::Vendor { vendor_identification, attribute_name
 The request form takes the same item (`GetAttributesRequest.AttributeReferences`,
 `DeleteAttributeRequest.AttributeReference`).
 
-## Telling the client which product the server is
+## Declaring the server's product
 
 A client that is told checks what the product's version has before
 sending, and reads the product's names in JSON and XML (writing them is

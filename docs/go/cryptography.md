@@ -106,7 +106,7 @@ func signAndVerify(ctx context.Context, client *kmipkit.Client, private, public 
 
 A signature that does not match is not an error: the server answers, and
 `ValidityIndicator` says `ValidityIndicatorInvalid`. The key pair is the
-one [created with *Create Key Pair*](keys.md#other-kinds-of-key): the
+one [created with *Create Key Pair*](keys.md#other-key-types): the
 private key needs `CryptographicUsageMaskSign`, the public key
 `CryptographicUsageMaskVerify`. The public key can also be fetched with
 *Get* and used with `crypto/rsa` locally.
@@ -161,7 +161,7 @@ and the usage mask bits `CryptographicUsageMaskMACGenerate` and
 entropy. KMIP 3.0 adds key encapsulation: `client.Encapsulate` with a
 public key, and `client.Decapsulate` with the private one.
 
-## Data in several requests
+## Data in several parts
 
 Data that does not fit in one message, or that arrives in parts, is sent in
 several requests that the server joins. The first says so
@@ -204,7 +204,7 @@ server says whether it does. The largest message the library reads is a
 setting, 16 MiB by default
 ([`MaxMessageSize`](settings.md#what-is-accepted)).
 
-## What comes out of an operation going into the next
+## Chaining operations in a batch
 
 In a [batch](batches.md), the data of a request can be the result of an
 earlier one without the program seeing it: `kmipkit.DataOutputOf(...)` and

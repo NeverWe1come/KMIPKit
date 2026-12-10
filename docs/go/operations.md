@@ -9,7 +9,7 @@ Every method is `client.Name(ctx, &kmipkit.NameRequest{...})` and returns
 &kmipkit.CreateRequest{...})`, which returns a `*kmipkit.CreateResponse`.
 `Client`, `Pool` and `AsyncPool` have every one of them, with the same
 signature; `go doc` shows them under `Client`
-([how every call is shaped](../go.md#how-every-call-is-shaped)).
+([how calls work](../go.md#how-calls-work)).
 
 The fields of a request are those of the specification; `go doc` of each
 request type says which fields KMIP requires and what each one is. The
@@ -40,7 +40,7 @@ This page is complete by construction: a test of the binding
 | Method | Operation | KMIP | Shortcut | Usually needs |
 |---|---|---|---|---|
 | `Create` | *Create* | all | `NewCreateRequest`, `NewSymmetricKeyRequest`, `NewAESKeyRequest`; `CreateSymmetricKey`, `CreateAESKey` | `ObjectType`, `Attributes` ([keys](keys.md#the-life-of-a-key)) |
-| `CreateKeyPair` | *Create Key Pair* | all | `NewCreateKeyPairRequest` | `CommonAttributes`, `PrivateKeyAttributes`, `PublicKeyAttributes` ([other kinds of key](keys.md#other-kinds-of-key)) |
+| `CreateKeyPair` | *Create Key Pair* | all | `NewCreateKeyPairRequest` | `CommonAttributes`, `PrivateKeyAttributes`, `PublicKeyAttributes` ([other key types](keys.md#other-key-types)) |
 | `Register` | *Register* | all | `NewRegisterRequest` | `ObjectType`, `Object`, `Attributes` ([storing a key](keys.md#storing-a-key-you-have-register)) |
 | `Import` | *Import* | all |  | `UniqueIdentifier`, `ObjectType`, `Object` |
 | `Export` | *Export* | all |  | `UniqueIdentifier` |
@@ -116,7 +116,7 @@ func retire(ctx context.Context, client *kmipkit.Client, key kmipkit.ID) error {
 | `DiscoverVersions` | *Discover Versions* | all |  | nothing; `Connect` sends it itself. `Versions()` reads its answer as `[]Version`, which print as `2.1` |
 | `Query` | *Query* | all |  | `QueryFunctions` ([what the server supports](connecting.md#what-the-server-supports)) |
 | `Ping` | *Ping* | 2.1, 3.0 |  | nothing |
-| `Login` | *Login* | all |  | nothing; returns a `Ticket` ([another credential](connecting.md#a-user-name-and-password-or-another-credential)) |
+| `Login` | *Login* | all |  | nothing; returns a `Ticket` ([another credential](connecting.md#user-names-passwords-and-other-credentials)) |
 | `Logout` | *Logout* | all |  | the ticket |
 | `DelegatedLogin` | *Delegated Login* | all |  | the rights to delegate |
 | `CreateUser` | *Create User* | 3.0 |  | the user's attributes |
@@ -125,13 +125,13 @@ func retire(ctx context.Context, client *kmipkit.Client, key kmipkit.ID) error {
 | `SetDefaults` | *Set Defaults* | 2.1, 3.0 |  | the defaults |
 | `SetConstraints` | *Set Constraints* | 2.1, 3.0 |  | the constraints |
 | `GetConstraints` | *Get Constraints* | 2.1, 3.0 |  | nothing |
-| `Poll` | *Poll* | all |  | `AsynchronousCorrelationValue` ([a server that answers later](batches.md#a-server-that-answers-later)) |
+| `Poll` | *Poll* | all |  | `AsynchronousCorrelationValue` ([asynchronous operations](batches.md#asynchronous-operations)) |
 | `Cancel` | *Cancel* | all |  | `AsynchronousCorrelationValue` |
 | `Process` | *Process* | 2.1, 3.0 |  | the correlation value |
 | `QueryAsynchronousRequests` | *Query Asynchronous Requests* | 2.1, 3.0 |  | nothing |
 | `Log` | *Log* | all |  | the text to log |
 | `Interop` | *Interop* | all |  | the interop function and identifier (for conformance tests) |
-| `SetEndpointRole` | *Set Endpoint Role* | all |  | `EndpointRole`; `client.Serve` sends it itself ([on the client's own connection](server-requests.md#on-the-clients-own-connection)) |
+| `SetEndpointRole` | *Set Endpoint Role* | all |  | `EndpointRole`; `client.Serve` sends it itself ([answering on the client's connection](server-requests.md#answering-on-the-clients-connection)) |
 
 `go doc github.com/NeverWe1come/KMIPKit/bindings/go.LogoutRequest`
 (and the same for every request) names the fields the rows above call "the
@@ -169,10 +169,10 @@ func playTheServer(ctx context.Context, toTheClient *kmipkit.Client, key kmipkit
 | | How |
 |---|---|
 | Several requests in one message | `kmipkit.NewBatch()`, `client.SendBatch` ([batches](batches.md)) |
-| Any request, with the response to fill | `client.Send(ctx, request, response)` ([requests](requests.md#any-request-send)) |
+| Any request, with the response to fill | `client.Send(ctx, request, response)` ([requests](requests.md#sending-any-request-send)) |
 | Any request with `CallOptions` (asynchronous indicator, vendor fields) | `client.SendWith(ctx, request, response, options)` ([more than the fields](requests.md#more-than-the-fields-calloptions)) |
-| A response the library does not read into a struct | `client.SendRaw(ctx, request, options)`, `pool.SendRaw` and `pool.GoRaw` of an `AsyncPool` ([requests](requests.md#a-response-the-library-will-not-read)) |
-| A check or a preview without sending | `client.ValidateRequest(request, options)`, `client.PreviewRequest(request, options)` ([diagnostics](diagnostics.md#checking-and-seeing-a-request-before-sending-it)) |
-| The key of a managed object as bytes | `kmipkit.ObjectKeyBytes(object, client.Version())` ([keys](keys.md#getting-keys-in-and-out)) |
+| A response the library does not read into a struct | `client.SendRaw(ctx, request, options)`, `pool.SendRaw` and `pool.GoRaw` of an `AsyncPool` ([requests](requests.md#payloads-the-library-does-not-read)) |
+| A check or a preview without sending | `client.ValidateRequest(request, options)`, `client.PreviewRequest(request, options)` ([diagnostics](diagnostics.md#checking-and-previewing-a-request)) |
+| The key of a managed object as bytes | `kmipkit.ObjectKeyBytes(object, client.Version())` ([keys](keys.md#importing-and-exporting-keys)) |
 | An identifier inside an item, typed for the connection's version | `kmipkit.UniqueIdentifierItem(tag, text, client.Version())` ([items](requests.md#items-any-structure-of-kmip)) |
 | Answering what a server sends | `client.Serve(handler)`, `kmipkit.Listen`, `kmipkit.Respond` ([answering the server](server-requests.md)) |

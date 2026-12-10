@@ -47,7 +47,7 @@ func encryptWithNewKey(ctx context.Context, options *kmipkit.Options, data []byt
 Using it from another language: [Rust](rust.md), [C](c-abi.md),
 [Java](java.md), [Python](python.md).
 
-## Install
+## Installation
 
 The Go package and the native library come separately: `go get` fetches the
 package, and the library is built from a clone of the repository with
@@ -292,7 +292,7 @@ pkg-config search path` is the native library not found when building;
 running. These and the others that come up first are in
 [troubleshooting](go/troubleshooting.md).
 
-## How every call is shaped
+## How calls work
 
 There is one pattern, and the sixty-odd operations follow it:
 
@@ -372,7 +372,7 @@ against any KMIP server.
 | Write the requests programs send most in one line, as the Rust client does: `CreateAESKey`, `NewEncryptRequest(id, data, WithIV(iv))`... | [Shortcuts: the Rust calls in Go](go/shortcuts.md) | [`key_lifecycle`](../bindings/go/examples/key_lifecycle/main.go) |
 | Create a key, find it, activate it, rotate it, retire it | [Keys: the life of a key](go/keys.md#the-life-of-a-key) | [`key_lifecycle`](../bindings/go/examples/key_lifecycle/main.go) |
 | Read and change attributes; find objects with *Locate* | [Keys: attributes](go/keys.md#attributes), [Locate](go/keys.md#finding-objects-locate) | [`key_lifecycle`](../bindings/go/examples/key_lifecycle/main.go) |
-| Store a key you have; take one out, wrapped or in the clear | [Keys: getting keys in and out](go/keys.md#getting-keys-in-and-out) | [`wrap_export`](../bindings/go/examples/wrap_export/main.go) |
+| Store a key you have; take one out, wrapped or in the clear | [Keys: getting keys in and out](go/keys.md#importing-and-exporting-keys) | [`wrap_export`](../bindings/go/examples/wrap_export/main.go) |
 | Have the server issue a certificate | [Keys: certificates](go/keys.md#certificates) | [`certificate`](../bindings/go/examples/certificate/main.go) |
 | Encrypt and decrypt with a key that stays on the server | [Cryptography](go/cryptography.md#encrypt-and-decrypt) | [`encrypt`](../bindings/go/examples/encrypt/main.go) |
 | Sign and verify; MAC; hash; random bytes | [Cryptography](go/cryptography.md#sign-and-verify) | [`sign`](../bindings/go/examples/sign/main.go) |
@@ -380,9 +380,9 @@ against any KMIP server.
 | Use the server from many goroutines: a pool, `Acquire` | [Goroutines, pools and contexts](go/concurrency.md) | [`pool`](../bindings/go/examples/pool/main.go) |
 | Keep many requests in flight; cancel the wait with a context | [Goroutines, pools and contexts](go/concurrency.md#the-asynchronous-pool) | [`async_pool`](../bindings/go/examples/async_pool/main.go) |
 | Receive what a server sends: *Put*, *Notify*, *Query*; stop listening | [Answering the server](go/server-requests.md), [stopping](go/server-requests.md#stopping) | [`listener`](../bindings/go/examples/listener/main.go) |
-| Talk to a server that reads only some forms of JSON and XML: its profile, the settings of a connection, a call or a batch; several servers at once; list the profiles; change the settings of a connected client | [Connecting: a server's profile](go/connecting.md#a-servers-profile), [Settings](go/settings.md#changing-a-client-that-is-connected); for every language, [profiles.md](profiles.md#in-each-language) | [`profiles`](../bindings/go/examples/profiles/main.go) |
+| Talk to a server that reads only some forms of JSON and XML: its profile, the settings of a connection, a call or a batch; several servers at once; list the profiles; change the settings of a connected client | [Connecting: a server's profile](go/connecting.md#a-servers-profile), [Settings](go/settings.md#changing-a-connected-client); for every language, [profiles.md](profiles.md#in-each-language) | [`profiles`](../bindings/go/examples/profiles/main.go) |
 | Use what a product adds to KMIP | [Vendor extensions](go/vendors.md) | [`certificate`](../bindings/go/examples/certificate/main.go) |
-| Find out why something fails; see a response the library will not read | [Diagnostics](go/diagnostics.md), [Troubleshooting](go/troubleshooting.md), [`SendRaw`](go/requests.md#a-response-the-library-will-not-read), [an answer that cannot be read](go/diagnostics.md#an-answer-that-cannot-be-read) | [`diagnostics`](../bindings/go/examples/diagnostics/main.go) |
+| Find out why something fails; see a response the library will not read | [Diagnostics](go/diagnostics.md), [Troubleshooting](go/troubleshooting.md), [`SendRaw`](go/requests.md#payloads-the-library-does-not-read), [an answer that cannot be read](go/diagnostics.md#an-answer-that-cannot-be-read) | [`diagnostics`](../bindings/go/examples/diagnostics/main.go) |
 
 ## Reference
 
@@ -414,7 +414,7 @@ go doc github.com/NeverWe1come/KMIPKit/bindings/go.CreateRequest
 go doc -all github.com/NeverWe1come/KMIPKit/bindings/go | less
 ```
 
-## Leaving
+## Switching to another library
 
 A program that wants to be able to change library keeps this one behind an
 interface of its own with the few things it does (`Encrypt`, `Decrypt`,

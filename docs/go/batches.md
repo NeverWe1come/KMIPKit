@@ -151,7 +151,7 @@ error is what `results.Err(receipt)` returns for that request, the same
 | `nil` | The server performed it, and its response was filled. |
 | an `*Error` of the kind `StatusServer` | The server refused or failed this request. |
 | one of the kind `StatusNotPerformed` | The server never got to it: an earlier request failed and the batch stopped there. |
-| one of the kind `StatusPending` | The server will perform it later ([below](#a-server-that-answers-later)). |
+| one of the kind `StatusPending` | The server will perform it later ([below](#asynchronous-operations)). |
 
 What the server does with the rest of a batch when a request fails is
 `batch.ErrorContinuation`: `BatchErrorContinuationOptionStop` is what
@@ -159,7 +159,7 @@ happens when nothing is said, `BatchErrorContinuationOptionContinue` goes
 on with the next request, `BatchErrorContinuationOptionUndo` asks the
 server to undo those already performed, where it can.
 
-### What to know
+### Caveats
 
 - **Retries.** After a lost connection a batch is sent again only if every
   request in it only reads
@@ -210,7 +210,7 @@ func batchWithMasksAsNumbers(requests ...kmipkit.Request) *kmipkit.Batch {
 }
 ```
 
-## A server that answers later
+## Asynchronous operations
 
 A server may take a request and perform it later. It does so only when the
 request lets it, with [`CallOptions`](requests.md#more-than-the-fields-calloptions)

@@ -59,7 +59,7 @@ The first release, not yet made. Needs a `kmipkit_c` of ABI 1. What it has:
   attribute named by its vendor and name (Rust's
   `AttributeReference::Vendor`) is asked for and deleted with the
   shortcuts, as in Rust and Python
-  ([docs/go/vendors.md](../../docs/go/vendors.md#a-vendors-attribute-by-its-vendor-and-name)).
+  ([docs/go/vendors.md](../../docs/go/vendors.md#vendor-attributes-by-vendor-and-name)).
   A number written without a type is no longer taken there:
   `kmipkit.Tag(0x540001)`.
 - `Pool.ValidateRequest(request, options)` and `Pool.PreviewRequest(request,

@@ -86,7 +86,7 @@ A program that serves requests with deadlines sets `Timeout` below them,
 or uses an `AsyncPool`, whose waits end with the context. Even then the
 request is not cancelled on the server: a *Create* whose wait was abandoned
 may still create the key. The server's own *Cancel* is for asynchronous
-operations ([batches](batches.md#a-server-that-answers-later)).
+operations ([batches](batches.md#asynchronous-operations)).
 
 ## What blocks in C
 
@@ -209,7 +209,7 @@ takes the requests the others build, as a `Client` does.
 - **`Size`** is the most connections the pool may have, **`Idle`** how
   many are open and free.
 - **`ValidateRequest` and `PreviewRequest`** are those of a client
-  ([diagnostics](diagnostics.md#checking-and-seeing-a-request-before-sending-it))
+  ([diagnostics](diagnostics.md#checking-and-previewing-a-request))
   on a connection of the pool: each takes one, waiting as `Acquire` does,
   checks against its KMIP version without sending anything, and gives it
   back. Rust, Java and Python do the same on a client the pool lends.
@@ -220,7 +220,7 @@ takes the requests the others build, as a `Client` does.
   the connection as the pool's `Options` say. The pool itself, which all
   its goroutines share, has no settings to change once made; a request
   that needs others says so in its `CallOptions`
-  ([settings](settings.md#changing-a-client-that-is-connected)).
+  ([settings](settings.md#changing-a-connected-client)).
 
 When a connection breaks, which requests are sent again, and how a pool
 opens new ones is in
@@ -306,7 +306,7 @@ func encryptAll(pool *kmipkit.AsyncPool, key kmipkit.ID, messages [][]byte) ([][
 - **`InFlight`** is how many requests are in flight, **`Size`** and
   **`Idle`** as for a `Pool`, **`Version`** the KMIP version agreed when
   the pool was made. `ValidateRequest` and `PreviewRequest` are those of a
-  client ([diagnostics](diagnostics.md#checking-and-seeing-a-request-before-sending-it)),
+  client ([diagnostics](diagnostics.md#checking-and-previewing-a-request)),
   against that version: they need no connection of the pool, so they do
   not wait while every connection is in use.
 - **`Close`** waits for the requests in flight to be answered (each within

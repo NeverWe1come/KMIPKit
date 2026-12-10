@@ -22,7 +22,7 @@ func backupKey(ctx context.Context, client *kmipkit.Client) (kmipkit.ID, error) 
 That is Rust's
 `client.create_aes_key(256).name("backups").usage(ENCRYPT | DECRYPT).send()`,
 and the request it sends is the one the
-[request form](requests.md#the-request-form-and-the-shortcuts) builds with
+[request form](requests.md#requests-and-shortcuts) builds with
 its fields: *Create* of a *Symmetric Key* with the attributes
 *Cryptographic Algorithm* AES, *Cryptographic Length* 256, *Name*
 `backups` and *Cryptographic Usage Mask* Encrypt | Decrypt, in that order.
@@ -81,7 +81,7 @@ for one kept as text, `created.UniqueIdentifier` as the server returned
 it, `kmipkit.PlaceholderID(...)` in a batch
 ([identifiers](requests.md#identifiers)).
 
-## Every start
+## Every starting call
 
 The 24 calls every binding has ([the list](../rust/shortcuts.md#starting-calls)).
 The other operations have no shortcut in Go: their request is written with
@@ -224,7 +224,7 @@ Exactly what Rust's calls fill, listed in
   or a tag of a vendor, `CosmianTagCertificateAttributes`), of which they
   write the *Attribute Reference*, or an `*Item`, the *Attribute
   Reference* itself, sent as it is: what names a vendor's attribute by its
-  vendor and name ([vendors](vendors.md#a-vendors-attribute-by-its-vendor-and-name)).
+  vendor and name ([vendors](vendors.md#vendor-attributes-by-vendor-and-name)).
   No other type is one, so a number written without a type does not
   compile there: `kmipkit.Tag(0x540001)`. A number that is not a tag is
   refused when the request is sent
@@ -330,7 +330,7 @@ setting, send their request, `NewAESKeyRequest(...)`, with `SendWith`.
 The constructor returns the request struct, whose every field can be set
 before it is sent: Rust's `.with(|request| ...)`. The request form, the
 struct written whole, is the other way
-([the request form](requests.md#the-request-form-and-the-shortcuts)).
+([the request form](requests.md#requests-and-shortcuts)).
 
 ```go
 // reEncrypt decrypts with one key and encrypts the result with another, in

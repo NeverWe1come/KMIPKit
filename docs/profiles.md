@@ -72,7 +72,7 @@ not given (`null`, `None`, `0`) is left to the next level. The pages of each
 language say more: [C](c/options.md#server-compatibility),
 [Java](java/settings.md#server-compatibility),
 [Python](python/settings.md#server-compatibility),
-[Go](go/settings.md#how-the-library-behaves-with-a-server).
+[Go](go/settings.md#server-compatibility).
 
 | | Rust | C | Java | Python | Go |
 |---|---|---|---|---|---|

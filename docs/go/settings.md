@@ -38,7 +38,7 @@ plain struct, and what is left out is not said. The options are read when a
 that call only: changing the struct afterwards changes nothing in what was
 made, and one `Options` can make several.
 
-## Where the server is, and who the client is
+## Server address and client identity
 
 | `Options` | Default | What it decides |
 |---|---|---|
@@ -60,11 +60,11 @@ made, and one `Options` can make several.
 
 How to use each: [Connecting](connecting.md).
 
-## Waiting and trying again
+## Timeouts and retries
 
 | `Options` | Default | What it decides |
 |---|---|---|
-| `Timeout` | 30 seconds | How long to wait for each read and write on the connection, the TLS handshake's too ([which wait applies to what](#which-wait-applies-to-what)). |
+| `Timeout` | 30 seconds | How long to wait for each read and write on the connection, the TLS handshake's too ([which timeout applies where](#which-timeout-applies-where)). |
 | `ConnectTimeout` | the timeout | How long to wait for the TCP connection to open, to each address of the host. |
 | `ExchangeTimeout` | 0: no bound beyond `Timeout` | The longest a whole exchange may take: writing a request and reading its whole response. Negative is no bound too. When it passes, the call fails with `StatusTimeout`, and is sent again as `Retry` says. |
 | `PoolWait` | for as long as it takes | How long `Pool.Acquire` (and the methods of a `Pool`) waits when every connection is in use, before failing with `StatusPoolTimeout`. |
@@ -76,10 +76,10 @@ A `time.Duration` of these four means:
 | Value | |
 |---|---|
 | `0` | The default. |
-| Negative (`-1`) | Waits for ever (for `ExchangeTimeout`, no bound beyond `Timeout`, as 0). |
+| Negative (`-1`) | Waits forever (for `ExchangeTimeout`, no bound beyond `Timeout`, as 0). |
 | Under a millisecond | One millisecond. |
 
-### Which wait applies to what
+### Which timeout applies where
 
 Each wait bounds one step, and none of them replaces another: whichever
 step is under way is bounded by its own. Only `ExchangeTimeout` bounds an
@@ -138,7 +138,7 @@ The size of a pool is the second argument of `NewPool(options, size)` and
 | `CipherList` | OpenSSL's | The TLS 1.2 cipher suites, in OpenSSL's format. |
 | `CipherSuites` | OpenSSL's | The TLS 1.3 cipher suites, in OpenSSL's format. |
 
-## How the library behaves with a server
+## Server compatibility
 
 Where KMIP servers differ, the default is what KMIP says
 ([interop.md](../interop.md#standard-first-flexible-on-request)). What a
@@ -258,11 +258,11 @@ A `Vendor`:
 | `Minor` | 0 | Its minor version. |
 | `Patch` | 0 | Its patch version. |
 
-## What it tells
+## Tracing and diagnostics
 
 | `Options` | Default | What it decides |
 |---|---|---|
-| `Trace` | `nil`: nothing | A `func(kmipkit.Event)` told about every exchange, reconnection and retry ([diagnostics](diagnostics.md#a-trace-of-every-exchange)). |
+| `Trace` | `nil`: nothing | A `func(kmipkit.Event)` told about every exchange, reconnection and retry ([diagnostics](diagnostics.md#tracing-every-exchange)). |
 | `KeepUnreadAnswer` | 0: nothing kept | How many bytes of an answer that cannot be read the error keeps, for `failure.UnreadAnswer()` ([below](#an-answer-that-cannot-be-read)). |
 
 The library writes nothing anywhere by itself: no log, no standard output,
@@ -288,7 +288,7 @@ start in the error, where `failure.UnreadAnswer()` gives it
 
 It is a field of `Options`, `CallOptions`, `Batch` and `Settings`; a call
 or a batch comes before the connection, as for the settings
-[above](#how-the-library-behaves-with-a-server), and `client.SetSettings`
+[above](#server-compatibility), and `client.SetSettings`
 changes it on a connected client (`client.Settings()` reads it back, `-1`
 for a connection told to keep nothing). It is for diagnosing, not a property of
 a server: no profile sets it. It also keeps the answer to *Discover
@@ -323,13 +323,13 @@ or a batch comes before the connection, and `client.SetSettings` changes
 it on a connected client (`client.Settings()` reads it back). No profile
 sets it.
 
-## Changing a client that is connected
+## Changing a connected client
 
 What can change after `Connect`:
 
 | `Client` | |
 |---|---|
-| `SetSettings(settings)` | The settings of the [table above](#how-the-library-behaves-with-a-server) but `Negotiation`, as one `Settings`: what it says over what the client had; a field that is 0 stays as it was. A call or a batch still comes first ([below](#a-call)). |
+| `SetSettings(settings)` | The settings of the [table above](#server-compatibility) but `Negotiation`, as one `Settings`: what it says over what the client had; a field that is 0 stays as it was. A call or a batch still comes first ([below](#a-call)). |
 | `Settings()` | The connection's settings now: what it was told, and its profile's where it was told nothing; 0 where neither says anything, the standard. |
 | `SetUnreadableAttributes(choice)` | As the option. |
 | `AddCredential(item)` | One more credential sent with every request from now on. |
@@ -358,7 +358,7 @@ in its `CallOptions` (or its `Batch`), which no other request sees.
 
 | `CallOptions` | Default | What it decides |
 |---|---|---|
-| `Asynchronous` | 0: not said, which a server takes as prohibited | Whether the server may perform the request later: an `AsynchronousIndicator` ([a server that answers later](batches.md#a-server-that-answers-later)). |
+| `Asynchronous` | 0: not said, which a server takes as prohibited | Whether the server may perform the request later: an `AsynchronousIndicator` ([asynchronous operations](batches.md#asynchronous-operations)). |
 | `Extensions` | none | A vendor's fields, sent after the request's own ([vendor extensions](vendors.md)). |
 | `ValuesAsGiven` | false: checked | Sends enumeration values as the numbers given, without checking that the connection's KMIP version defines them. Everything else is checked as always. For what a server accepts and KMIP does not say, and for testing servers. |
 | `TagNames` | 0: the connection's | As the field of `Options`, for this request only. |
@@ -422,7 +422,7 @@ with the same fields as `CallOptions`, besides its own two
 | `Encoding` | `EncodingTTLV` | The encoding of the messages, straight over TLS. |
 | `HTTPS` | false: straight over TLS | Whether messages arrive as HTTPS `POST` requests, each in the encoding its `Content-Type` says. |
 | `HTTPSPath` | `/kmip` | The path of those requests. |
-| `Timeout` | 30 seconds | How long to wait for each read and write, and so for a server's next request. Negative waits for ever. |
+| `Timeout` | 30 seconds | How long to wait for each read and write, and so for a server's next request. Negative waits forever. |
 | `AcceptTimeout` | 0: 5 minutes | How long `listener.Accept()` waits for a server to connect before it fails with `StatusTimeout` (hint: "accept again"); the listener is still usable, and a loop that serves accepts again. Negative: for as long as it takes. `listener.Close()` interrupts the wait either way. |
 | `MaxMessageSize` | 16 MiB | The largest request read. |
 | `MaxDepth` | 64 levels | The most deeply nested request read. |

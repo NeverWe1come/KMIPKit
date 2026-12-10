@@ -56,7 +56,7 @@ func connectKnownServer() (*kmipkit.Client, error) {
 nothing in a client that exists, and the same `Options` can make several
 clients (and pools) at once.
 
-## It is not crypto/tls
+## OpenSSL, not crypto/tls
 
 TLS is done by OpenSSL inside the native library. So:
 
@@ -68,7 +68,7 @@ TLS is done by OpenSSL inside the native library. So:
   ones `crypto/x509` would load.
 - The connection is opened by the library, not by `net`: `HTTP_PROXY`,
   `HTTPS_PROXY` and a `net.Dialer` do not apply. For a connection of your
-  own (a tunnel, a proxy), [a transport of your own](#a-transport-of-your-own).
+  own (a tunnel, a proxy), [custom transports](#custom-transports).
 - A `crypto.Signer` (a key in an HSM or a cloud KMS) cannot be the client's
   key: the private key must be readable as PEM or PKCS #12.
 
@@ -101,7 +101,7 @@ then encrypted but not authenticated: whoever can intercept it reads and
 changes every message. It is for tests against servers with throwaway
 certificates, and for nothing else.
 
-## Who the client is: mutual TLS
+## Client certificates: mutual TLS
 
 Most KMIP servers identify the user by the certificate the client presents.
 The certificate and its private key are given in one of three forms:
@@ -253,7 +253,7 @@ before the options ([three levels](../profiles.md#three-levels)): a field
 of `Options` such as `MaskNames` overrides the profile for that
 connection, a field of `CallOptions` overrides both for one request
 ([requests](requests.md#more-than-the-fields-calloptions)). Every setting
-is in [settings](settings.md#how-the-library-behaves-with-a-server).
+is in [settings](settings.md#server-compatibility).
 
 A program that talks to several servers makes one client for each, each
 with its server's profile (or none, for one that reads every form), and
@@ -439,7 +439,7 @@ Cosmian KMS 5.30.0:
 
 A client already connected can be given other settings later
 (`client.SetSettings`), and `kmipkit.Profiles()` lists the profiles with
-what each sets and why ([settings](settings.md#how-the-library-behaves-with-a-server)).
+what each sets and why ([settings](settings.md#server-compatibility)).
 
 Without a profile, the settings are the fields of `Options` themselves:
 `EnumerationNames: kmipkit.EnumerationNamesHexadecimal` for a server that
@@ -447,7 +447,7 @@ does not read every name KMIP gives its values,
 `MaskNames: kmipkit.MaskNamesNumber` for one that reads masks only as
 numbers ([standard first, flexible on request](../interop.md#standard-first-flexible-on-request)).
 
-## A user name and password, or another credential
+## User names, passwords and other credentials
 
 Besides the certificate, a server may ask for a credential in every request.
 Given to the options, it is sent with each one:
@@ -527,14 +527,14 @@ func supported(ctx context.Context, client *kmipkit.Client) error {
 operation it does not have with an `*Error` of the kind `StatusServer`,
 whose `ResultReason` is `ResultReasonOperationNotSupported`.
 
-## How long to wait, and what happens when the connection is lost
+## Timeouts, retries and reconnection
 
 A client waits 30 seconds for each read and write unless told otherwise
 (`Timeout`, `ConnectTimeout`; `ExchangeTimeout` bounds a whole exchange),
 opens its connection again when it is lost,
 and sends again only the requests that only read. The rules are in
 [connections.md](../connections.md); the fields in
-[settings](settings.md#waiting-and-trying-again).
+[settings](settings.md#timeouts-and-retries).
 
 ```go
 func patient() *kmipkit.Options {
@@ -574,7 +574,7 @@ holds in C. Defer it where the client is made. What `Close` waits for, and
 what happens to a client that is never closed, is in
 [safety](safety.md#closing).
 
-## A transport of your own
+## Custom transports
 
 `Connect` covers TLS and HTTPS. For anything else (a tunnel, a test double,
 a transport the library does not have) implement `kmipkit.Transport`, one

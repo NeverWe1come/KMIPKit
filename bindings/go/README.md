@@ -32,7 +32,7 @@ func readmeExample(ctx context.Context) error {
 the same shortcuts as in Rust, with Rust's names and defaults
 ([shortcuts](../../docs/go/shortcuts.md)). Every request is also a struct
 that can be written whole, with every field of the operation
-([the request form](../../docs/go/requests.md#the-request-form-and-the-shortcuts)).
+([the request form](../../docs/go/requests.md#requests-and-shortcuts)).
 
 The library writes what KMIP says. When the server is a product the
 library has a profile for, say so when connecting:

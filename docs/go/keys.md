@@ -9,7 +9,7 @@ has certificates issued. The programs are
 [`certificate`](../../bindings/go/examples/certificate/main.go). The
 requests are written with the [shortcuts](shortcuts.md) (Rust's calls:
 `client.CreateAESKey` is `client.create_aes_key`); each is also a struct
-that can be written whole, [the request form](requests.md#the-request-form-and-the-shortcuts),
+that can be written whole, [the request form](requests.md#requests-and-shortcuts),
 for the fields no shortcut covers.
 
 ## The life of a key
@@ -89,7 +89,7 @@ shape, written with the request form as they have no shortcut
 with `kmipkit.RevocationReasonCodeKeyCompromise` and the date it happened,
 `kmipkit.WithCompromisedAt(seconds)`.
 
-### Other kinds of key
+### Other key types
 
 A key pair is created in one request, with attributes for both halves and
 for each: the algorithm and the length, and `WithName` and `WithAttribute`,
@@ -230,7 +230,7 @@ as a range) is the specification's, and servers differ in what they index:
 a *Locate* by an attribute the server does not search by returns nothing
 rather than an error.
 
-## Getting keys in and out
+## Importing and exporting keys
 
 ### Storing a key you have: Register
 

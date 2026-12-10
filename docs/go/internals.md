@@ -1,7 +1,7 @@
 # How the binding is made and tested
 
-Part of the [Go guide](../go.md). For whoever changes the binding, or
-reviews it: what is generated and what is written by hand, how a call
+Part of the [Go guide](../go.md). For contributors who change the binding, and
+for reviewers: what is generated and what is written by hand, how a call
 reaches the native library, and what the tests check. Why there are
 bindings over a C ABI at all is
 [decision 0020](../decisions/0020-the-bindings.md); the C ABI itself is

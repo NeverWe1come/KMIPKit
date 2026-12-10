@@ -43,7 +43,7 @@ does; the hint is often the answer
 | `the response is about the object ..., not the one the request named` | [The response is about another object](#the-response-is-about-another-object) |
 | `no connection of the pool was free` | [The pool has no free connection](#the-pool-has-no-free-connection) |
 | `TIMEOUT: connection failed: no server connected in 300s` from `listener.Accept()` | Not a failure: [accept again](server-requests.md#what-the-listener-accepts) |
-| Goroutines that do not wake up, a cancelled context that changes nothing, many threads | [A goroutine waits for ever](#a-goroutine-waits-for-ever) |
+| Goroutines that do not wake up, a cancelled context that changes nothing, many threads | [A goroutine waits forever](#a-goroutine-waits-forever) |
 | `fatal error: unexpected signal`, `SIGSEGV` | [The program crashes](#the-program-crashes) |
 
 ## pkg-config does not find the library
@@ -236,7 +236,7 @@ func trusting() *kmipkit.Options {
 ```
 
 `crypto/x509`'s system pool and a `tls.Config` play no part: TLS is
-OpenSSL's ([why](connecting.md#it-is-not-cryptotls)). To see the
+OpenSSL's ([why](connecting.md#openssl-not-cryptotls)). To see the
 certificate the server presents:
 
 ```bash
@@ -279,7 +279,7 @@ certificate`, `alert certificate expired`
 ([as the Rust guide shows](../rust/troubleshooting.md#the-server-does-not-accept-the-client)).
 The server asks every client for a certificate, and this one sent none or
 one it does not trust. Most KMIP servers know the user by that certificate:
-`CertificateFile` and `KeyFile` ([mutual TLS](connecting.md#who-the-client-is-mutual-tls)).
+`CertificateFile` and `KeyFile` ([mutual TLS](connecting.md#client-certificates-mutual-tls)).
 
 With TLS 1.3 the refusal arrives after the handshake, with the first
 message, so the kind is `CONNECTION` and not `TLS`. If the certificate is
@@ -308,7 +308,7 @@ hint: check the files given to `Options`: PEM certificates and keys, or a PKCS#1
 | `invalid private key ... No supported data to decode` | The file is not a PEM private key: the certificate given twice, or a key in DER (`openssl pkey -inform DER -in key.der -out key.pem`). |
 | `the private key is encrypted and no passphrase was given for it` | The PEM key is encrypted: give its passphrase in `KeyPassphrase` ([connecting](connecting.md)). Nothing is asked on the terminal. |
 | `cannot decrypt the private key with the passphrase` | `KeyPassphrase` is not the key's, or the key file is not the one meant. |
-| A key from `crypto/tls`, an HSM or a cloud KMS (a `crypto.Signer`) | Not usable: the library needs the private key as PEM or PKCS #12 ([it is not crypto/tls](connecting.md#it-is-not-cryptotls)). |
+| A key from `crypto/tls`, an HSM or a cloud KMS (a `crypto.Signer`) | Not usable: the library needs the private key as PEM or PKCS #12 ([OpenSSL, not crypto/tls](connecting.md#openssl-not-cryptotls)). |
 
 ## Nothing answers
 
@@ -428,7 +428,7 @@ hint: if this connection uses JSON or XML, the server may not read masks written
 The server's profile (`Options.Profile`) sets everything a known product
 needs at once ([connecting](connecting.md#a-servers-profile)); for another
 server, the settings are the fields of `Options`, or of `CallOptions` for
-one request ([settings](settings.md#how-the-library-behaves-with-a-server)).
+one request ([settings](settings.md#server-compatibility)).
 A version the profile was not prepared for is refused when the profile is
 asked for, with the versions it knows:
 [connecting](connecting.md#a-servers-profile) shows the message.
@@ -443,7 +443,7 @@ guess. The server may have done what was asked.
   fail by default. `UnreadableAttributes: kmipkit.UnreadableAttributesKeep`
   (in `Options`, or in `CallOptions` for one request) reads the rest, and
   keeps those attributes, as they arrived, in the response's
-  `UnreadAttributes` ([settings](settings.md#how-the-library-behaves-with-a-server)).
+  `UnreadAttributes` ([settings](settings.md#server-compatibility)).
 - A JSON or XML answer that is not KMIP in that encoding reads
   `the response is not valid KMIP JSON: ...` (or `XML`), with where in the
   message and what was found. A server that writes names of its own is
@@ -455,10 +455,10 @@ guess. The server may have done what was asked.
 - `client.SendRaw` (and `SendRaw` and `GoRaw` of an `AsyncPool`) sends the
   request as always and gives the payload as the server wrote it, every
   attribute in it, whatever `UnreadableAttributes` says
-  ([requests](requests.md#a-response-the-library-will-not-read)).
+  ([requests](requests.md#payloads-the-library-does-not-read)).
 - A trace shows the whole message, when it is KMIP in its encoding; JSON
   or XML that is not has only the failure in it
-  ([diagnostics](diagnostics.md#a-trace-of-every-exchange)).
+  ([diagnostics](diagnostics.md#tracing-every-exchange)).
 - An answer that cannot be read at all (TTLV that is not valid, JSON or
   XML that is not KMIP) is shown by nothing unless asked:
   `KeepUnreadAnswer` (in `Options`, or in `CallOptions` or a `Batch` for
@@ -512,7 +512,7 @@ for as long as it takes. A client goes back to the pool when it is closed,
 so the usual cause is a client held across work that does not use it, or
 taken without `defer client.Close()`.
 
-## A goroutine waits for ever
+## A goroutine waits forever
 
 | What is seen | Why | What to do |
 |---|---|---|
@@ -520,7 +520,7 @@ taken without `defer client.Close()`.
 | `Pool.Acquire` ignores the context's deadline | It waits in C; only `PoolWait` bounds it. | Set `PoolWait`, or put a semaphore in front of the pool ([what blocks in C](concurrency.md#what-blocks-in-c)). |
 | `Close` of a client or a connection does not return | It waits for the call another goroutine is making with it. | Bound that call with `Options.Timeout`. A listener's `Close` does not wait for a server: it interrupts the `Accept` in a few milliseconds ([stopping](server-requests.md#stopping)). |
 | Thousands of OS threads, `runtime: program exceeds 10000-thread limit` | Each goroutine waiting in C holds a thread. | A semaphore the size of the pool, or the `AsyncPool` ([what blocks in C](concurrency.md#what-blocks-in-c)). |
-| `client.Serve(...)` returns with the kind `TIMEOUT` | The server sent nothing for as long as the timeout. | `Timeout: -1` on that client ([answering the server](server-requests.md#on-the-clients-own-connection)). |
+| `client.Serve(...)` returns with the kind `TIMEOUT` | The server sent nothing for as long as the timeout. | `Timeout: -1` on that client ([answering the server](server-requests.md#answering-on-the-clients-connection)). |
 
 A goroutine dump (`SIGQUIT`, or `runtime/pprof`'s `goroutine` profile with
 `debug=2`) shows a goroutine waiting in C as `[syscall]`, with a
@@ -553,7 +553,7 @@ The issue tracker of the repository is where to report. Say:
   (`client.Version()`).
 - The error with its kind, message and hint (`err.Error()` and
   `failure.Hint`).
-- A trace of the exchange ([diagnostics](diagnostics.md#a-trace-of-every-exchange)).
+- A trace of the exchange ([diagnostics](diagnostics.md#tracing-every-exchange)).
   A trace never shows key material, but it has identifiers, names and the
   server's messages: read it before posting it.
 - For a crash, what Go printed, all of it.

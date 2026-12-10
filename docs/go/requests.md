@@ -7,7 +7,7 @@ The requests programs send most also have a shorter way to write them,
 the [shortcuts](shortcuts.md); this page is the request form underneath,
 which reaches every field of every operation.
 
-## The pieces
+## Main types
 
 | Type | What it is | Ended with |
 |---|---|---|
@@ -26,7 +26,7 @@ Everything that is not a connection or a thread is Go memory: requests,
 responses, items, attributes and batches are converted to C for the length
 of a call, and the C copies are erased and freed before it returns.
 
-## The request form and the shortcuts
+## Requests and shortcuts
 
 The same request, written two ways:
 
@@ -68,7 +68,7 @@ the rest:
   *Query*, *Hash*, *RNG Retrieve* and every other operation that is not
   among the 24 ([which have one](operations.md)).
 - **A request built from data**, or by code that handles requests of any
-  operation ([Send](#any-request-send)).
+  operation ([Send](#sending-any-request-send)).
 
 ## The fields of an operation
 
@@ -161,7 +161,7 @@ The *Data* of a cryptographic operation has the same shape:
 (whose `Kind`, a `DataKind`, is `DataKindIndex` and `DataKindOutputOf`;
 `DataKindBytes` otherwise) take what an earlier request of the batch produced.
 
-### What every response has
+### Fields of every response
 
 Every response embeds `kmipkit.ResponseInfo`:
 
@@ -315,7 +315,7 @@ which `kmipkit.WithAttributeReference(kmipkit.TagState)` and
 `kmipkit.NewDeleteAttributeRequest(id, tag)` write for an attribute given
 by its tag. A vendor's attribute named by its vendor and name has a
 structure instead, which they take as an item
-([vendors](vendors.md#a-vendors-attribute-by-its-vendor-and-name)).
+([vendors](vendors.md#vendor-attributes-by-vendor-and-name)).
 
 Reading one: `Child(tag)` is the first item with the tag directly inside,
 `Children(tag)` all of them, `Find(tag)` searches the whole tree; each is
@@ -373,7 +373,7 @@ else (a certificate, a wrapped key, a transparent format) it fails with
 `StatusInvalidArgument`, whose message says why and whose hint what to
 read instead: a certificate's bytes are its `Child(kmipkit.TagCertificateValue)`.
 
-## Any request: Send
+## Sending any request: Send
 
 The methods named after operations are `Send` with the response of the
 operation. `Send(ctx, request, response)` takes any request, and the
@@ -403,7 +403,7 @@ name. A response of another operation than the request's is refused with
 
 | Field | What it does |
 |---|---|
-| `Asynchronous` | The *Asynchronous Indicator*: whether the server may answer later ([batches](batches.md#a-server-that-answers-later)). |
+| `Asynchronous` | The *Asynchronous Indicator*: whether the server may answer later ([batches](batches.md#asynchronous-operations)). |
 | `Extensions` | A vendor's fields, sent after those of the request ([vendors](vendors.md)). |
 | `ValuesAsGiven` | Sends enumeration values as the numbers given, without checking that the version in use defines them. For a server that accepts what KMIP does not say, and for testing servers. |
 | `TagNames`, `EnumerationNames`, `MaskNames`, `ExtensionNames`, `JSONNumbers`, `JSONDateTimes`, `StructureTypes`, `XMLNamespace`, `TextReading`, `UnreadableAttributes` | How this request is written in JSON and XML, and how its response is read, before what the connection and its profile say; 0 leaves each to the connection ([settings](settings.md#a-call), [profiles.md](../profiles.md#three-levels)). |
@@ -430,9 +430,9 @@ setting of its own, written whole or built by a shortcut, goes through
 `SendWith`, on a `Client`, a `Pool` or an `AsyncPool` alike
 (`AsyncPool.Go` takes the same options). `ValidateRequest(request, options)` and
 `PreviewRequest(request, options)` take the same options
-([diagnostics](diagnostics.md#checking-and-seeing-a-request-before-sending-it)).
+([diagnostics](diagnostics.md#checking-and-previewing-a-request)).
 
-## A response the library will not read
+## Payloads the library does not read
 
 A server that does not follow KMIP may answer something the response struct
 cannot hold, and the call fails with `StatusInvalidResponse`. `SendRaw`

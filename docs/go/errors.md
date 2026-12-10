@@ -186,7 +186,7 @@ is the program's to keep out of logs
 | `StatusInvalidRequest` | 5 | `INVALID_REQUEST` | The request cannot be written in the connection's KMIP version or in its XML (a control character in a text), is too large, or uses what the declared product lacks. | No. |
 | `StatusInvalidResponse` | 6 | `INVALID_RESPONSE` | What arrived is not a valid KMIP response to the request: invalid TTLV, JSON or XML that is not KMIP in that encoding, or an attribute that is not as KMIP defines it ([troubleshooting](troubleshooting.md#the-server-answers-something-the-library-does-not-read)), or a response about another object than the one the request named ([troubleshooting](troubleshooting.md#the-response-is-about-another-object)). | Yes. |
 | `StatusServer` | 7 | `SERVER` | The server refused or failed. | Yes. |
-| `StatusPending` | 8 | `PENDING` | The server will perform the request later: not a failure ([batches](batches.md#a-server-that-answers-later)). | Yes. |
+| `StatusPending` | 8 | `PENDING` | The server will perform the request later: not a failure ([batches](batches.md#asynchronous-operations)). | Yes. |
 | `StatusNotPerformed` | 9 | `NOT_PERFORMED` | A request of a batch the server skipped after an earlier one failed. | Yes, and not done. |
 | `StatusPoolTimeout` | 10 | `POOL_TIMEOUT` | Every connection of the pool was in use for as long as `Options.PoolWait` allows. | No. |
 | `StatusNoCommonVersion` | 11 | `NO_COMMON_VERSION` | The server offers none of the KMIP versions the client may speak. | Only *Discover Versions*. |
@@ -247,7 +247,7 @@ of a `Handler` returns to refuse a request of the server
 
 ## Hints, and the names in them
 
-`Hint` is advice for whoever writes or runs the program: a setting to
+`Hint` is advice for the person who writes or runs the program: a setting to
 check, an option to turn on. It is not part of `Error()`, so that the
 message stays what happened; print it next to the message, as the
 examples do. It is `""` when there is nothing to add. Its text is for

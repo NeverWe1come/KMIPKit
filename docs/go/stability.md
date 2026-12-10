@@ -6,7 +6,7 @@ promises that hold for every language are in [releases](../releases.md) and
 [governance](../evaluating/governance.md#releases-and-versions); this page
 is what they mean for a Go program.
 
-## Where it stands
+## Current status
 
 | | Today |
 |---|---|
@@ -58,7 +58,7 @@ field names (`kmipkit.GetRequest{id, 0, 0, 0, nil}`) stops compiling, and
 KMIP 3.0 is still a draft at OASIS. What the library has of it follows the
 draft, and will follow the standard if it changes.
 
-## Written to grow without breaking
+## How the interface grows without breaking
 
 | What may be added | What a program does about it |
 |---|---|
@@ -92,7 +92,7 @@ func advice(err error) string {
 | `runtime.AddCleanup`, `runtime/cgo.Handle` | What the package relies on beyond cgo itself; both are in Go 1.24. |
 | Raising the minimum | Not decided: there is no policy, such as "the two newest Go releases" (the ones the Go project supports). Raising it changes the `go` line of `go.mod`, and with `GOTOOLCHAIN=local` an older Go then says so. |
 
-## Moving from one commit to the next
+## Upgrading from one commit to another
 
 There is no migration guide because there is nothing yet to migrate from.
 Once there are releases, the changelog says what a MINOR changed or
@@ -118,7 +118,7 @@ A program that keeps the binding behind an interface of its own has one
 place to change
 ([how](../evaluating/adoption.md#keeping-it-behind-an-interface-of-your-own)).
 
-## What does not exist
+## Known gaps
 
 - A release or a tag of the module (the release workflow exists; none has
   been made yet), a page on pkg.go.dev to count on, anything signed with a
