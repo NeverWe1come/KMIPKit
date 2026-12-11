@@ -371,7 +371,7 @@ KMIP_ENUMERATION_NAMES_HEXADECIMAL`) and the profiles
 (`profile_product` and `profile_version`): a server that reads only some of
 the forms KMIP allows ([options](options.md#server-compatibility)).
 
-What one real server accepts and refuses, check by check, is in
+What each real server tested accepts and refuses, check by check, is in
 [interop.md](../interop.md).
 
 ### The server answers something the library does not read

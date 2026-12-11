@@ -46,3 +46,6 @@ enable = true
 # fill every search with hits; it is read by browsing.
 [output.html.search.chapter."docs/interop/cosmian-kms-5.30.0-results.md"]
 enable = false
+
+[output.html.search.chapter."docs/interop/utimaco-eskm-8.50.0-results.md"]
+enable = false

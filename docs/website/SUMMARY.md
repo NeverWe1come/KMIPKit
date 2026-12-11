@@ -566,6 +566,8 @@ The pages of the operations are written by `cargo xtask operation-pages`. -->
   - [Cosmian KMS 5.30.0: discrepancies](../interop/cosmian-kms-5.30.0-discrepancies.md)
   - [Cosmian KMS 5.30.0: what to change, and where](../interop/cosmian-kms-5.30.0-interop-changes.md)
   - [Cosmian KMS 5.30.0: KMIP interoperability results](../interop/cosmian-kms-5.30.0-results.md)
+  - [Utimaco ESKM 8.50.0: discrepancies](../interop/utimaco-eskm-8.50.0-discrepancies.md)
+  - [Utimaco ESKM 8.50.0: KMIP interoperability results](../interop/utimaco-eskm-8.50.0-results.md)
 - [Evaluating KMIPKit](../evaluating/README.md)
   - [Adoption: scope, fit, leaving](../evaluating/adoption.md)
   - [Security](../evaluating/security.md)

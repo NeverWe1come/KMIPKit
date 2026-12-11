@@ -213,17 +213,22 @@ a run against a server shows a check that one program lacks.
 
 ## Status
 
-One server has been verified: Cosmian KMS 5.30.0, in KMIP 2.0 and 2.1, over
-TTLV and JSON, with the five programs
+Two servers have been verified, with the five programs
 ([the record](../docs/interop.md#servers-tested)). On 2026-12-11 every
-check had the same outcome in the five: of 3468 checks, 1684
-pass the standard way and 747 more only the flexible way, 419 are refused,
-4 are library errors, 317 wrong results and 297 not in the version (most of
-them, of KMIP 3.0). Over JSON
-almost every check passes only the flexible way, because the server refuses
-masks by name. KMIP 3.0 and XML are
-accepted by the programs and have not met a server yet. What another server
-shows to be an assumption about Cosmian in a check is a defect of the
+check had the same outcome in the five.
+
+- **Cosmian KMS 5.30.0**, in KMIP 2.0 and 2.1, over TTLV and JSON: of 3468
+  checks, 1684 pass the standard way and 747 more only the flexible way, 419
+  are refused, 4 are library errors, 317 wrong results and 297 not in the
+  version (most of them, of KMIP 3.0). Over JSON almost every check passes
+  only the flexible way, because the server refuses masks by name.
+- **Utimaco ESKM 8.50.0**, in KMIP 2.0, 2.1 and 3.0, over TTLV: of 1725
+  checks, 1057 pass, all the standard way; 480 are refused, 6 are library
+  errors, 74 wrong results and 108 not in the version
+  ([the analysis](../docs/interop/utimaco-eskm-8.50.0-discrepancies.md)).
+
+XML is accepted by the programs and has not met a server yet. What another
+server shows to be an assumption about Cosmian in a check is a defect of the
 check ([decision 0016](../docs/decisions/0016-verification-is-its-own-project.md)).
 
 In CI the programs are built and started, not run: no job has a KMIP

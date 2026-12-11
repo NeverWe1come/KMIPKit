@@ -167,7 +167,7 @@ changed or removed, under *Changed* and *Removed*. To move:
    change of behaviour, and those are the commits to read: a default, what
    is retried, what is validated.
 4. Run the program against your server before trusting it. The library is
-   tested against one real server
+   tested against two real servers
    ([what was tested](../interop.md#servers-tested)); yours may be
    another.
 

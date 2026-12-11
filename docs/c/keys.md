@@ -483,7 +483,7 @@ kmip_response_free(&certified);
 ```
 
 How the subject is said changed between KMIP versions, and servers differ:
-the one real server tested reads it only from a structure of its own,
+Cosmian KMS 5.30.0 reads it only from a structure of its own,
 which the example sends when told the server is that product
 ([vendors](vendors.md)).
 

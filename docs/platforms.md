@@ -111,8 +111,8 @@ Listed here so that nobody has to find out the hard way:
   installed and imported
   ([releases](releases.md#what-a-release-contains)).
 - **Real KMIP servers in CI.** The jobs run against the server of the
-  tests. One real server has been tested, by hand:
-  [Cosmian KMS 5.30.0](interop/README.md).
+  tests. Two real servers have been tested, by hand:
+  [Cosmian KMS 5.30.0 and Utimaco ESKM 8.50.0](interop/README.md).
 - **The published packages themselves.** The tests run on the source of
   each commit. What a release publishes (the crate on crates.io, the jar on
   Maven Central, the wheels on PyPI, the Go module's tag, the C archives)

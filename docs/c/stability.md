@@ -189,7 +189,7 @@ release to the next:
    cannot find is a change of behaviour, and those are the entries to
    read: a default, what is retried, what is validated.
 5. Run the program against your server before trusting it. The library is
-   tested against one real server
+   tested against two real servers
    ([what was tested](../interop.md#servers-tested)); yours may be
    another.
 

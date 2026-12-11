@@ -95,7 +95,7 @@ A client library does that part once:
   certificates, a connection that drops, several threads, timeouts;
 - it says what went wrong in terms a person can act on.
 
-And servers differ from the standard. What one real server does, check by
+And servers differ from the standard. What each real server tested does, check by
 check, is in [`docs/interop/`](interop/README.md); how KMIPKit deals with a
 server that is not strict, without ceasing to be standard for the others,
 is in [interop.md](interop.md#standard-first-flexible-on-request).

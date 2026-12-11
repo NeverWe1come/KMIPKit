@@ -162,8 +162,8 @@ the current state is described.
 | A record of vulnerabilities handled | None yet to show. |
 | FIPS validation, or tests with OpenSSL's FIPS provider | None. |
 | A statement of conformance to a KMIP profile | None; the OASIS test cases are the evidence. [Adoption](adoption.md#what-it-is-and-what-it-is-not) |
-| More than one real server tested | One: Cosmian KMS 5.30.0. [Interop](../interop/README.md) |
-| Tests against KMIP 3.0 or XML on a real server | None: the one server tested offers neither. |
+| More than two real servers tested | Two: Cosmian KMS 5.30.0 and Utimaco ESKM 8.50.0. [Interop](../interop/README.md) |
+| Tests against XML, or against KMIP 3.0 over JSON or HTTPS, on a real server | None: KMIP 3.0 met one server, over TTLV; no server tested offers XML. |
 | Benchmarks | None published. |
 | A `NOTICE` file, copyright headers, a contributor licence agreement | None; contributions are signed off under the DCO instead. [Licensing](licensing.md#the-licence-of-kmipkit) |
 | An export classification | None obtained. [Licensing](licensing.md#cryptography-for-an-export-or-compliance-review) |

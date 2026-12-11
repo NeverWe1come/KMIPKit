@@ -103,7 +103,7 @@ keeps it. The guides above say how to use them; these list everything.
 |---|---|
 | [adding-a-server.md](adding-a-server.md) | The whole way, if it is a server KMIPKit does not know: preparing it, the probe, the verification, reading what they say. |
 | [`verifications/`](../verifications/README.md) | The program that tries everything KMIP defines against a server and writes a report. One command. |
-| [interop/](interop/README.md) | The reports of the servers verified so far: Cosmian KMS 5.30.0. |
+| [interop/](interop/README.md) | The reports of the servers verified so far: Cosmian KMS 5.30.0 and Utimaco ESKM 8.50.0. |
 | [interop.md](interop.md) | Quick tests of the library against a real server, and the record of each server tested. |
 
 ## I am evaluating it

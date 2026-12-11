@@ -31,7 +31,7 @@ static byte[] encryptWithNewKey(ClientOptions options, byte[] data) {
 | **Systems** | 64-bit only. The tests run on Linux x86-64, macOS arm64 and Windows x86-64, with Java 22 and Java 25, on every change ([where it is tested](java/install.md#where-it-is-tested)). |
 | **Brings in** | No Java dependency: the jar uses the module `java.base` and nothing else. One native library, which, built from source, links to the system's OpenSSL; the C release's archives for macOS and Windows have OpenSSL built in ([which OpenSSL](releases.md#openssl-in-the-prebuilt-libraries)). |
 | **Is not** | Pure Java. A JCA provider or a `KeyStore`: it computes nothing itself, the server does. A KMIP server. |
-| **State** | Version 0.3.0, the third release: on Maven Central as `io.github.kmipkit:kmipkit:0.3.0`, tagged `java-v0.3.0`, with a [changelog](../bindings/java/CHANGELOG.md). The jar needs a `kmipkit_c` of the same ABI, released apart as `c-v0.3.0` ([releases](releases.md)). Alpha: while it is 0.x, a MINOR release may change the interface. Tested against one real server so far ([what was tested](interop.md)). See [stability](java/stability.md). |
+| **State** | Version 0.3.0, the third release: on Maven Central as `io.github.kmipkit:kmipkit:0.3.0`, tagged `java-v0.3.0`, with a [changelog](../bindings/java/CHANGELOG.md). The jar needs a `kmipkit_c` of the same ABI, released apart as `c-v0.3.0` ([releases](releases.md)). Alpha: while it is 0.x, a MINOR release may change the interface. Tested against two real servers so far ([what was tested](interop.md)). See [stability](java/stability.md). |
 | **License** | Apache-2.0. |
 
 Using it from another language: [Rust](rust.md), [C](c-abi.md),

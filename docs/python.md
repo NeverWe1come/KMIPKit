@@ -30,7 +30,7 @@ with Client(options) as client:
 | **Brings in** | No Python dependency (`dependencies = []`): the standard library's `ctypes`. One native library, which, built from source, links to the system's OpenSSL; in a wheel it has OpenSSL built in ([which OpenSSL](releases.md#openssl-in-the-prebuilt-libraries)). |
 | **Typed** | Yes: the package ships `py.typed`, and CI checks it, its tests and its examples with `mypy --strict`. |
 | **Is not** | A KMIP server or proxy. A cryptography library: it computes nothing itself, the server does. Pure Python all the way down: the protocol runs in native code. |
-| **State** | Version 0.3.0, the third release: on PyPI as `kmipkit` (`pip install kmipkit`), tagged `python-v0.3.0`, with a [changelog](../bindings/python/CHANGELOG.md) ([releases](releases.md)). Alpha: while it is 0.x, a MINOR release may change the interface. Tested against one real server so far ([what was tested](interop.md)). See [stability](python/stability.md). |
+| **State** | Version 0.3.0, the third release: on PyPI as `kmipkit` (`pip install kmipkit`), tagged `python-v0.3.0`, with a [changelog](../bindings/python/CHANGELOG.md) ([releases](releases.md)). Alpha: while it is 0.x, a MINOR release may change the interface. Tested against two real servers so far ([what was tested](interop.md)). See [stability](python/stability.md). |
 | **License** | Apache-2.0. |
 
 Using it from another language: [Rust](rust.md), [C](c-abi.md),

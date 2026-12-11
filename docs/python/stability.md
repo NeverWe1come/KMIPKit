@@ -144,7 +144,7 @@ and how to move.
    sdist, the library is built again from the C release the notes of
    `python-vX.Y.Z` name, or a newer release of the same ABI.
 4. Run the program against your server before trusting it. The library is
-   tested against one real server
+   tested against two real servers
    ([what was tested](../interop.md#servers-tested)); yours may be another.
 
 **A program that installs commits of `main`** stays at one commit and

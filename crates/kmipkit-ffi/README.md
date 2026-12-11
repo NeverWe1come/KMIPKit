@@ -29,8 +29,8 @@ per platform, built by CI, on GitHub
 ([releases](../../docs/releases.md)); no system package has it. What each
 changes is in the [changelog](CHANGELOG.md). The ABI number changes only when a program built
 against an older header could no longer use the library
-([stability](../../docs/c/stability.md)). Tested against one real server so
-far, Cosmian KMS 5.30.0 ([interop](../../docs/interop.md)). It has one
+([stability](../../docs/c/stability.md)). Tested against two real servers so
+far, Cosmian KMS 5.30.0 and Utimaco ESKM 8.50.0 ([interop](../../docs/interop.md)). It has one
 maintainer.
 
 ## Features

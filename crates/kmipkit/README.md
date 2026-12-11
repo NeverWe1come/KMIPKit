@@ -38,7 +38,7 @@ Version 0.3.0, the third release. While the version is
 0.x a MINOR release may change its interface. Releases are tagged `rust-vX.Y.Z`, built
 by CI and published to crates.io ([releases](https://github.com/NeverWe1come/KMIPKit/blob/rust-v0.3.0/docs/releases.md)); what
 each changes is in the [changelog](https://github.com/NeverWe1come/KMIPKit/blob/rust-v0.3.0/crates/kmipkit/CHANGELOG.md). It is tested against the test cases OASIS
-publishes and against one real server, Cosmian KMS 5.30.0. It has one
+publishes and against two real servers, Cosmian KMS 5.30.0 and Utimaco ESKM 8.50.0. It has one
 maintainer.
 
 ## Features
