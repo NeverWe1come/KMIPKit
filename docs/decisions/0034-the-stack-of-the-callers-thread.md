@@ -20,7 +20,9 @@ the stack afterwards "breaks the invariant expected by the Win32 API functions
 like `__chkstk()`". Its author also says there that it "can cause stack memory
 (including return addresses) to get corrupted". The change for JDK 27
 ([openjdk/jdk27u, 206](https://github.com/openjdk/jdk27u/pull/206)) was open
-on 2026-12-11; that page adds that it is the same on x64 and ARM64.
+on 2026-12-11; that page adds that it is the same on x64 and ARM64. The page
+of the issue itself refuses programs and was not read: nothing here is quoted
+from it.
 
 What we read in the source of the JVM and measured with a debugger: the pages
 the JVM commits are those down to 32 KB below the Java frame, the guard page
@@ -28,6 +30,21 @@ Windows grows the stack with is lost among them, and a native function that
 goes past the last one ends the process. It happens when compiled Java code
 touches its stack past a page nobody has used yet, which a function of the
 program that the library calls (a trace, a log) does.
+
+What was measured before this decision, on Windows Server with JDK 22 and 25:
+
+- With the debug library, a program with a trace function and the logs on
+  ended while it read answers of 64 levels, 20 times of 20
+  (`DeepAnswersTest`).
+- With the release library, which uses a quarter of the stack, the same
+  program never ended, 20 times of 20. It did end, 20 of 20, when Java
+  code touched the stack of the thread 72 KB below its start just before
+  one JSON document of 64 levels was read, which is the defect at its
+  plainest. So the release library could be ended too, though no program
+  was found that meets it without help.
+
+With the decision in place neither program ended, with either library, 20
+times of 20 each.
 
 What the calls of the library need is in
 [evaluating/stack.md](../evaluating/stack.md): on Windows, up to 28 KB for an
@@ -57,8 +74,8 @@ ordinary call and 106 KB for an answer in JSON 64 levels deep.
 ## Why not
 
 - **Less than 32 KB for every call.** The calls that connect are at 21 to
-  28 KB without counting what another version of OpenSSL or of Windows takes, and it
-  would not be enough: with `StackLimit` wrong, a function of OpenSSL or of
+  28 KB, without counting what another version of OpenSSL or of Windows
+  takes, and it would not be enough: with `StackLimit` wrong, a function of OpenSSL or of
   Windows with a frame of a page or more writes over frames in use, at any
   depth.
 - **Deep answers, or every call, in a thread of the library's own.** The
@@ -73,7 +90,10 @@ ordinary call and 106 KB for an answer in JSON 64 levels deep.
 
 - On Windows, each thread that calls the library has 320 KB of its stack
   committed, in any language: memory that counts for the process, of the
-  stack the thread had reserved already.
+  stack the thread had reserved already. The first call of a thread takes
+  some 40 to 60 microseconds more; the others, 4 to 6 nanoseconds in all for
+  the cheapest function, show no difference that repeats (measured on
+  machines of GitHub).
 - It holds for any program whose thread arrives in that state, not only Java.
 - The stack a program gives its threads is its own business: with less than
   some 384 KB, the deepest messages may not fit, as in any system.

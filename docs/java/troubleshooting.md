@@ -655,9 +655,9 @@ A core dump is written only if the system allows it (`ulimit -c unlimited`).
 
 A JVM that ends on Windows with the exit code -1073741819 (0xC0000005) and
 prints nothing, with no `hs_err` file, may have met a defect of the JDK,
-[JDK-8394484](https://bugs.openjdk.org/browse/JDK-8394484): a thread of Java can be left with as little as 32 KB of stack for
-native functions, whatever the size of its stack, and the process ends if one
-needs more.
+[JDK-8394484](https://bugs.openjdk.org/browse/JDK-8394484): a thread of Java
+can be left with as little as 32 KB of stack for native functions, whatever
+the size of its stack, and the process ends if one needs more.
 
 This library is not affected from the version that has
 [decision 0034](../decisions/0034-the-stack-of-the-callers-thread.md) on:
