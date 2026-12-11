@@ -190,7 +190,7 @@ fn payload_name(payload: &Payload, operation: &Operation, go: &str) -> String {
 }
 
 /// `unique_identifier` → `UniqueIdentifier`.
-fn field_name(snake: &str) -> String {
+pub(crate) fn field_name(snake: &str) -> String {
     let mut out = String::new();
     for word in snake.split('_').filter(|word| !word.is_empty()) {
         let mut chars = word.chars();

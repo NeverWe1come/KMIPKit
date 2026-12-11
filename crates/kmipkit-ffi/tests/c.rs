@@ -61,7 +61,8 @@ fn root() -> PathBuf {
         .expect("the crate is two directories below the root")
 }
 
-/// The documents that show C: the guide, its pages and the READMEs.
+/// The documents that show C: the guide, its pages, those of the operations
+/// and the READMEs.
 fn c_documents() -> Vec<PathBuf> {
     let root = root();
     let mut documents: Vec<PathBuf> = [
@@ -73,13 +74,15 @@ fn c_documents() -> Vec<PathBuf> {
     .iter()
     .map(|document| root.join(document))
     .collect();
-    let mut pages: Vec<PathBuf> = fs::read_dir(root.join("docs/c"))
-        .expect("docs/c has the pages of the guide")
-        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-        .filter(|path| path.extension().is_some_and(|extension| extension == "md"))
-        .collect();
-    pages.sort();
-    documents.extend(pages);
+    for directory in ["docs/c", "docs/c/operations", "docs/c/operations/server"] {
+        let mut pages: Vec<PathBuf> = fs::read_dir(root.join(directory))
+            .unwrap_or_else(|error| panic!("{directory} has pages of the guide: {error}"))
+            .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+            .filter(|path| path.extension().is_some_and(|extension| extension == "md"))
+            .collect();
+        pages.sort();
+        documents.extend(pages);
+    }
     documents
 }
 

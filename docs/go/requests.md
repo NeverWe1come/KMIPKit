@@ -66,7 +66,7 @@ the rest:
   write the request whole.
 - **An operation without a shortcut**: *Export*, *Check*, *Derive Key*,
   *Query*, *Hash*, *RNG Retrieve* and every other operation that is not
-  among the 24 ([which have one](operations.md)).
+  among the 24 ([which have one](shortcuts.md#every-starting-call)).
 - **A request built from data**, or by code that handles requests of any
   operation ([Send](#sending-any-request-send)).
 

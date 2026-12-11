@@ -112,7 +112,10 @@ structures; `register.rs` shows a payload written by hand.
     Rust guide lists the call of every operation in
     [`rust/operations.md`](rust/operations.md);
     `cargo xtask doc-examples --check` fails while a call is missing from
-    it.
+    it. Then give it its page in every language: write what it is for in
+    [`docs/operations.yaml`](operations.yaml), run
+    `cargo xtask operation-pages`, and write the two examples of each page
+    it made ([how](testing.md#a-page-for-each-operation)).
 
 ## What not to do
 

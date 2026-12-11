@@ -1,0 +1,126 @@
+# PKCS#11 (C)
+
+<!-- generated: about -->
+
+Part of the [C guide](../../c-abi.md): [every operation](../operations.md).
+
+For programs that speak PKCS#11 to a module that is behind a KMIP
+server. The request has the number of the function and its parameters as
+bytes, encoded as the *PKCS#11 profile* of KMIP says; the answer, the
+output as bytes and the return code. The library carries them and does
+not read them.
+
+| | |
+|---|---|
+| KMIP | 2.0, 2.1, 3.0 |
+| Call | `kmip_pkcs11` |
+| Request | `kmip_pkcs11_request` |
+| Response | `kmip_pkcs11_response` |
+
+<!-- /generated -->
+
+## Basic example
+
+Calls `C_Initialize` through the server. The return code of the function is
+in the answer, apart from the status of the call.
+
+```c
+enum { C_INITIALIZE = 1 }; /* its place in CK_FUNCTION_LIST_3_0 */
+static const uint8_t encoding = 1; /* the version of the encoding of the parameters */
+
+kmip_pkcs11_request request = KMIP_PKCS11_REQUEST_INIT;
+request.function = C_INITIALIZE;
+request.input_parameters.data = &encoding;
+request.input_parameters.len = 1;
+kmip_pkcs11_response answer = KMIP_PKCS11_RESPONSE_INIT;
+if (kmip_pkcs11(client, &request, &answer, &error) == KMIP_STATUS_OK) {
+    printf("C_Initialize returned 0x%lx\n", (unsigned long)answer.return_code); /* 0: CKR_OK */
+}
+kmip_response_free(&answer);
+```
+
+## Advanced example
+
+A whole session: it starts, asks for the information of the module, and ends.
+The server ties the calls together with the *Correlation Value* of the first
+answer, which goes back in the others.
+
+```c
+/* The place of each function in CK_FUNCTION_LIST_3_0. */
+enum { C_INITIALIZE = 1, C_FINALIZE = 2, C_GET_INFO = 3 };
+
+/* One call. KMIP_STATUS_OK says that it was made: look at `answer->return_code` too. */
+static kmip_status call(kmip_client *client, uint32_t function, kmip_bytes session,
+                        kmip_pkcs11_response *answer, kmip_error **error)
+{
+    static const uint8_t encoding = 1;
+    kmip_pkcs11_request request = KMIP_PKCS11_REQUEST_INIT;
+    request.function = function;
+    if (function == C_INITIALIZE) { /* it takes the version of the encoding */
+        request.input_parameters.data = &encoding;
+        request.input_parameters.len = 1;
+    }
+    request.correlation_value = session;
+    return kmip_pkcs11(client, &request, answer, error);
+}
+
+static kmip_status module_information(kmip_client *client, kmip_error **error)
+{
+    const kmip_bytes none = {NULL, 0};
+    kmip_pkcs11_response started = KMIP_PKCS11_RESPONSE_INIT;
+    kmip_pkcs11_response information = KMIP_PKCS11_RESPONSE_INIT;
+    kmip_pkcs11_response ended = KMIP_PKCS11_RESPONSE_INIT;
+    kmip_status status = call(client, C_INITIALIZE, none, &started, error);
+    if (status == KMIP_STATUS_OK && started.return_code == 0) {
+        kmip_bytes session = started.correlation_value; /* it lives in `started` */
+        status = call(client, C_GET_INFO, session, &information, error);
+        if (status == KMIP_STATUS_OK && information.return_code == 0) {
+            /* CK_INFO, encoded as the profile says. */
+            printf("%zu bytes of information\n", information.output_parameters.len);
+        }
+        /* Always, also if C_GetInfo failed; its error, if any, is the one that counts. */
+        kmip_status end = call(client, C_FINALIZE, session, &ended,
+                               status == KMIP_STATUS_OK ? error : NULL);
+        status = status == KMIP_STATUS_OK ? end : status;
+    } else if (status == KMIP_STATUS_OK) {
+        printf("C_Initialize returned 0x%lx\n", (unsigned long)started.return_code);
+    }
+    kmip_response_free(&ended);
+    kmip_response_free(&information);
+    kmip_response_free(&started);
+    return status;
+}
+```
+
+<!-- generated: reference -->
+
+## The request
+
+| Field | Type | What it is |
+|---|---|---|
+| `interface` | `const char *` | *PKCS#11 Interface*: the name of the interface (the default one of PKCS#11 3.0, if absent). |
+| `function` | `uint32_t` | **Required.** *PKCS#11 Function*: the function, numbered as in the PKCS#11 profile. |
+| `correlation_value` | `kmip_bytes` | *Correlation Value*: ties together the calls of one PKCS#11 session; the server gives it in its first response. |
+| `input_parameters` | `kmip_bytes` | *PKCS#11 Input Parameters*, encoded as the PKCS#11 profile says. |
+
+## The response
+
+| Field | Type | What it is |
+|---|---|---|
+| `interface` | `const char *` | *PKCS#11 Interface*: the name of the interface (the default one of PKCS#11 3.0, if absent). |
+| `function` | `uint32_t` | *PKCS#11 Function*: the function, numbered as in the PKCS#11 profile. |
+| `correlation_value` | `kmip_bytes` | *Correlation Value*: ties together the calls of one PKCS#11 session; the server gives it in its first response. |
+| `output_parameters` | `kmip_bytes` | *PKCS#11 Output Parameters*, encoded as the PKCS#11 profile says. |
+| `return_code` | `uint32_t` | *PKCS#11 Return Code*: a `CK_RV` value. |
+
+## What can go wrong
+
+- **The return code is not an error of KMIP**: a function that fails is a successful answer with another code than `CKR_OK`.
+- **The correlation value has to be sent back**: it is the session of PKCS#11.
+- **Few servers have it.**
+
+## Related
+
+[Query](query.md).
+
+<!-- /generated -->

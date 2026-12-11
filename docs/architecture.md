@@ -351,7 +351,7 @@ client.encrypt(&key, data).send()
 
 | Path | Purpose |
 |---|---|
-| `crates/xtask` | The repository's tooling, run as `cargo xtask <command>`: `check` (the rules of the repository), `extract-spec` and `codegen` ([codegen.md](codegen.md)), `ffi`, `java`, `python` and `go` (the generated part of the C ABI and of each binding), `doc-examples` ([testing.md](testing.md#the-examples-of-the-documentation)), `site` (the website of the documentation, from `docs/website/`: [the website](website/README.md)), `release` (the versions, tags and notes of a release: [releases.md](releases.md)) and `branches` (the branch model: [branching.md](branching.md)). |
+| `crates/xtask` | The repository's tooling, run as `cargo xtask <command>`: `check` (the rules of the repository), `extract-spec` and `codegen` ([codegen.md](codegen.md)), `ffi`, `java`, `python` and `go` (the generated part of the C ABI and of each binding), `doc-examples` ([testing.md](testing.md#the-examples-of-the-documentation)), `operation-pages` (a page for each operation in each language: [testing.md](testing.md#a-page-for-each-operation)), `site` (the website of the documentation, from `docs/website/`: [the website](website/README.md)), `release` (the versions, tags and notes of a release: [releases.md](releases.md)) and `branches` (the branch model: [branching.md](branching.md)). |
 | `spec/` | Tables extracted from the specification (input to code generation). |
 | `vendors/` | Tables of what each vendor's product adds to KMIP, one directory per vendor ([vendors.md](vendors.md)). |
 | `profiles/` | The built-in server profiles, one YAML file per product, from which `codegen` writes their Rust ([profiles.md](profiles.md)). |

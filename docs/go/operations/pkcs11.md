@@ -1,0 +1,129 @@
+# PKCS#11 (Go)
+
+<!-- generated: about -->
+
+Part of the [Go guide](../../go.md): [every operation](../operations.md).
+
+For programs that speak PKCS#11 to a module that is behind a KMIP
+server. The request has the number of the function and its parameters as
+bytes, encoded as the *PKCS#11 profile* of KMIP says; the answer, the
+output as bytes and the return code. The library carries them and does
+not read them.
+
+| | |
+|---|---|
+| KMIP | 2.0, 2.1, 3.0 |
+| Call | `client.PKCS11` |
+| Request | `PKCS11Request` |
+| Response | `PKCS11Response` |
+
+<!-- /generated -->
+
+## Basic example
+
+Calls `C_Initialize` and looks at its return code.
+
+```go
+func initialize(ctx context.Context, client *kmipkit.Client) ([]byte, error) {
+	answer, err := client.PKCS11(ctx, &kmipkit.PKCS11Request{
+		Function:        1,         // C_Initialize
+		InputParameters: []byte{1}, // the version of the encoding
+	})
+	if err != nil {
+		return nil, err // KMIP failed: the function was not called
+	}
+	if answer.ReturnCode != 0 { // CKR_OK
+		return nil, fmt.Errorf("C_Initialize: CKR 0x%08X", answer.ReturnCode)
+	}
+	return answer.CorrelationValue, nil // for the calls that follow
+}
+```
+
+The number of a function is its place in the function list of PKCS#11,
+counted from 1.
+
+## Advanced example
+
+A whole session: every call sends the *Correlation Value* of the first
+answer. The module is finalized at the end, also when a call in between
+fails.
+
+```go
+const ( // places in CK_FUNCTION_LIST
+	cInitialize = 1
+	cFinalize   = 2
+	cGetInfo    = 3
+)
+
+type pkcs11Session struct {
+	client      *kmipkit.Client
+	correlation []byte
+}
+
+func (s *pkcs11Session) call(ctx context.Context, function uint32, input []byte) ([]byte, error) {
+	answer, err := s.client.PKCS11(ctx, &kmipkit.PKCS11Request{
+		Function: function, CorrelationValue: s.correlation, InputParameters: input})
+	if err != nil {
+		return nil, err
+	}
+	if answer.ReturnCode != 0 {
+		return nil, fmt.Errorf("function %d: CKR 0x%08X", function, answer.ReturnCode)
+	}
+	if len(answer.CorrelationValue) > 0 {
+		s.correlation = answer.CorrelationValue
+	}
+	return answer.OutputParameters, nil
+}
+
+func cryptokiVersion(ctx context.Context, client *kmipkit.Client) (version string, err error) {
+	session := &pkcs11Session{client: client}
+	if _, err := session.call(ctx, cInitialize, []byte{1}); err != nil {
+		return "", err
+	}
+	defer func() {
+		_, finalErr := session.call(ctx, cFinalize, nil)
+		err = errors.Join(err, finalErr)
+	}()
+	info, err := session.call(ctx, cGetInfo, nil)
+	if err != nil {
+		return "", err
+	}
+	if len(info) < 2 { // CK_INFO starts with cryptokiVersion
+		return "", errors.New("C_GetInfo: the output is too short")
+	}
+	return fmt.Sprintf("%d.%d", info[0], info[1]), nil
+}
+```
+
+<!-- generated: reference -->
+
+## The request
+
+| Field | Type | What it is |
+|---|---|---|
+| `Interface` | `*string` | *PKCS#11 Interface*: the name of the interface (the default one of PKCS#11 3.0, if absent). |
+| `Function` | `uint32` | **Required.** *PKCS#11 Function*: the function, numbered as in the PKCS#11 profile. |
+| `CorrelationValue` | `[]byte` | *Correlation Value*: ties together the calls of one PKCS#11 session; the server gives it in its first response. |
+| `InputParameters` | `Secret` | *PKCS#11 Input Parameters*, encoded as the PKCS#11 profile says. |
+
+## The response
+
+| Field | Type | What it is |
+|---|---|---|
+| `Interface` | `*string` | *PKCS#11 Interface*: the name of the interface (the default one of PKCS#11 3.0, if absent). |
+| `Function` | `uint32` | *PKCS#11 Function*: the function, numbered as in the PKCS#11 profile. |
+| `CorrelationValue` | `[]byte` | *Correlation Value*: ties together the calls of one PKCS#11 session; the server gives it in its first response. |
+| `OutputParameters` | `Secret` | *PKCS#11 Output Parameters*, encoded as the PKCS#11 profile says. |
+| `ReturnCode` | `uint32` | *PKCS#11 Return Code*: a `CK_RV` value. |
+
+## What can go wrong
+
+- **The return code is not an error of KMIP**: a function that fails is a successful answer with another code than `CKR_OK`.
+- **The correlation value has to be sent back**: it is the session of PKCS#11.
+- **Few servers have it.**
+
+## Related
+
+[Query](query.md).
+
+<!-- /generated -->

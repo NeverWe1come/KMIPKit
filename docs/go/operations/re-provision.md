@@ -1,0 +1,116 @@
+# Re-Provision (Go)
+
+<!-- generated: about -->
+
+Part of the [Go guide](../../go.md): [every operation](../operations.md).
+
+The client asks, over a connection made with its current certificate, for
+the one it will use from now on. It sends a certificate request to be
+signed, or a certificate it already has, or nothing: then the server
+makes the key too, and its private key is read with *Get*.
+
+| | |
+|---|---|
+| KMIP | 2.0, 2.1, 3.0 |
+| Call | `client.ReProvision` |
+| Request | `ReProvisionRequest` |
+| Response | `ReProvisionResponse` |
+
+<!-- /generated -->
+
+## Basic example
+
+Asks for a new certificate for this client, with a certificate request
+(PKCS#10, in DER) for a key the program made.
+
+```go
+func reProvision(ctx context.Context, client *kmipkit.Client, csr []byte) (kmipkit.ID, error) {
+	provisioned, err := client.ReProvision(ctx, &kmipkit.ReProvisionRequest{
+		CertificateRequest: kmipkit.Structure(kmipkit.TagCertificateRequest,
+			kmipkit.Enumeration(kmipkit.TagCertificateRequestType, kmipkit.CertificateRequestTypePKCS10),
+			kmipkit.Bytes(kmipkit.TagCertificateRequestValue, csr)),
+	})
+	if err != nil {
+		return kmipkit.ID{}, err
+	}
+	fmt.Println("the new certificate is", provisioned.UniqueIdentifier)
+	return provisioned.UniqueIdentifier, nil
+}
+```
+
+## Advanced example
+
+The whole change. The new certificate is stored in a file of its own, and
+the program connects with it before it lets go of the old connection. If
+anything fails, it goes on with the old one.
+
+```go
+// changeCertificate returns a client connected with the new certificate.
+// options are those of the old connection, and keyFile has the private key
+// the certificate request was made with.
+func changeCertificate(
+	ctx context.Context, old *kmipkit.Client, options kmipkit.Options, csr []byte, certificateFile, keyFile string,
+) (*kmipkit.Client, error) {
+	provisioned, err := old.ReProvision(ctx, &kmipkit.ReProvisionRequest{
+		CertificateRequest: kmipkit.Structure(kmipkit.TagCertificateRequest,
+			kmipkit.Enumeration(kmipkit.TagCertificateRequestType, kmipkit.CertificateRequestTypePKCS10),
+			kmipkit.Bytes(kmipkit.TagCertificateRequestValue, csr)),
+	})
+	if err != nil {
+		return nil, err
+	}
+	got, err := old.Get(ctx, kmipkit.NewGetRequest(provisioned.UniqueIdentifier))
+	if err != nil {
+		return nil, err
+	}
+	der, ok := got.Object.Child(kmipkit.TagCertificateValue).AsBytes()
+	if !ok {
+		return nil, errors.New("the answer has no certificate")
+	}
+	block := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+	if err := os.WriteFile(certificateFile, block, 0o600); err != nil {
+		return nil, err
+	}
+
+	options.CertificateFile, options.KeyFile = certificateFile, keyFile
+	renewed, err := kmipkit.Connect(&options)
+	if err != nil {
+		return nil, fmt.Errorf("the new certificate does not connect yet: %w", err)
+	}
+	// A request, to know that the server takes it as this client.
+	if _, err := renewed.Query(ctx, &kmipkit.QueryRequest{
+		QueryFunctions: []kmipkit.QueryFunction{kmipkit.QueryFunctionQueryOperations}}); err != nil {
+		renewed.Close()
+		return nil, err
+	}
+	old.Close()
+	return renewed, nil
+}
+```
+
+<!-- generated: reference -->
+
+## The request
+
+| Field | Type | What it is |
+|---|---|---|
+| `CertificateRequest` | `*Item` | *Certificate Request* for the server to sign. An item with tag `CertificateRequest`. |
+| `Certificate` | `*Item` | *Certificate* to replace the current one with. An item with tag `Certificate`. |
+
+## The response
+
+| Field | Type | What it is |
+|---|---|---|
+| `UniqueIdentifier` | `ID` | *Unique Identifier* of the certificate or private key. |
+
+## What can go wrong
+
+- **The old certificate stops working**: the new one, with its key, has to be stored before closing the connection.
+- **It is too late**: servers refuse it when the current certificate has expired or was revoked.
+- **Few servers have it.**
+
+## Related
+
+[Certify](certify.md), [Get](get.md).
+
+<!-- /generated -->

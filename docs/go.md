@@ -370,9 +370,18 @@ Each starts from a program of
 [`bindings/go/examples/`](../bindings/go/examples/README.md) that runs
 against any KMIP server.
 
+### Introduction
+
 | To | Read | Program |
 |---|---|---|
 | Add it to a module, find the native library, build for another system, ship it | [Installing and building](go/install.md) | [`quickstart`](../bindings/go/examples/quickstart/main.go) |
+
+### Basic
+
+What almost every program needs.
+
+| To | Read | Program |
+|---|---|---|
 | Connect: TLS, a client certificate, HTTPS, JSON or XML, a user name and password, a KMIP version | [Connecting](go/connecting.md) | [`connect`](../bindings/go/examples/connect/main.go) |
 | Build a request, read a response; attributes; any structure of KMIP | [Requests, responses, attributes and items](go/requests.md) | [`diagnostics`](../bindings/go/examples/diagnostics/main.go) |
 | Write the requests programs send most in one line, as the Rust client does: `CreateAESKey`, `NewEncryptRequest(id, data, WithIV(iv))`... | [Shortcuts: the Rust calls in Go](go/shortcuts.md) | [`key_lifecycle`](../bindings/go/examples/key_lifecycle/main.go) |
@@ -382,6 +391,22 @@ against any KMIP server.
 | Have the server issue a certificate | [Keys: certificates](go/keys.md#certificates) | [`certificate`](../bindings/go/examples/certificate/main.go) |
 | Encrypt and decrypt with a key that stays on the server | [Cryptography](go/cryptography.md#encrypt-and-decrypt) | [`encrypt`](../bindings/go/examples/encrypt/main.go) |
 | Sign and verify; MAC; hash; random bytes | [Cryptography](go/cryptography.md#sign-and-verify) | [`sign`](../bindings/go/examples/sign/main.go) |
+| Find out why something fails; see a response the library will not read | [Diagnostics](go/diagnostics.md), [the library's logs](go/diagnostics.md#the-librarys-logs), [Troubleshooting](go/troubleshooting.md), [`SendRaw`](go/requests.md#payloads-the-library-does-not-read), [an answer that cannot be read](go/diagnostics.md#an-answer-that-cannot-be-read) | [`diagnostics`](../bindings/go/examples/diagnostics/main.go) |
+
+### Operations
+
+A page for each operation of KMIP, with a basic and an advanced example,
+its fields and what can go wrong: the ones [the client
+sends](go/operations.md), and the ones
+[the server sends](go/operations.md#sent-by-the-server).
+
+### Advanced
+
+What a program needs when it grows, or when its server is particular. None
+of it is needed to start.
+
+| To | Read | Program |
+|---|---|---|
 | Send several requests in one message; let the server answer later | [Batches and asynchronous operations](go/batches.md) | [`batch`](../bindings/go/examples/batch/main.go) |
 | Use the server from many goroutines: a pool, `Acquire` | [Goroutines, pools and contexts](go/concurrency.md) | [`pool`](../bindings/go/examples/pool/main.go) |
 | Keep many requests in flight; cancel the wait with a context | [Goroutines, pools and contexts](go/concurrency.md#the-asynchronous-pool) | [`async_pool`](../bindings/go/examples/async_pool/main.go) |
@@ -390,7 +415,6 @@ against any KMIP server.
 | Talk to a server that reads only some forms of JSON and XML: its profile, the settings of a connection, a call or a batch; several servers at once; list the profiles; change the settings of a connected client | [Connecting: a server's profile](go/connecting.md#a-servers-profile), [Settings](go/settings.md#changing-a-connected-client); for every language, [profiles.md](profiles.md#in-each-language) | [`profiles`](../bindings/go/examples/profiles/main.go) |
 | Find out which server it is and which profile it needs (`client.DetectProfile()`, `kmipkit.IdentifyProfile`); load the profile of a server the library has none for, from a file (`kmipkit.LoadProfile`) | [Connecting: detecting the profile of a server](go/connecting.md#detecting-the-profile-of-a-server), [loading a profile at run time](go/connecting.md#loading-a-profile-at-run-time); for every language, [profiles.md](profiles.md#detecting-the-profile-of-a-server) | [`profiles`](../bindings/go/examples/profiles/main.go) |
 | Use what a product adds to KMIP | [Vendor extensions](go/vendors.md) | [`certificate`](../bindings/go/examples/certificate/main.go) |
-| Find out why something fails; see a response the library will not read | [Diagnostics](go/diagnostics.md), [the library's logs](go/diagnostics.md#the-librarys-logs), [Troubleshooting](go/troubleshooting.md), [`SendRaw`](go/requests.md#payloads-the-library-does-not-read), [an answer that cannot be read](go/diagnostics.md#an-answer-that-cannot-be-read) | [`diagnostics`](../bindings/go/examples/diagnostics/main.go) |
 
 ## Reference
 

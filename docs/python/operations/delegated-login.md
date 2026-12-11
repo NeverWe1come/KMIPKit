@@ -1,0 +1,126 @@
+# Delegated Login (Python)
+
+<!-- generated: about -->
+
+Part of the [Python guide](../../python.md): [every operation](../operations.md).
+
+As *Login*, with a list of *Rights*: which operations, on which objects,
+how many times. Who receives the ticket can do that and nothing more, as
+if it were this client.
+
+| | |
+|---|---|
+| KMIP | 2.0, 2.1, 3.0 |
+| Call | `client.delegated_login` |
+| Request | `DelegatedLoginRequest` |
+| Response | `DelegatedLoginResponse` |
+
+<!-- /generated -->
+
+## Basic example
+
+Gets a ticket that can only encrypt with one key, to give it to another
+program.
+
+```python
+from kmipkit import Item
+from kmipkit.constants import Operation, Tag
+
+right = Item.structure(
+    Tag.RIGHT,
+    Item.structure(Tag.OPERATIONS, Item.enumeration(Tag.OPERATION, Operation.ENCRYPT)),
+    Item.structure(Tag.OBJECTS, Item.unique_identifier(Tag.UNIQUE_IDENTIFIER, key, client.version)),
+)
+ticket = client.delegated_login(rights=Item.structure(Tag.RIGHTS, right)).ticket
+print(ticket.tag == Tag.TICKET)
+```
+
+A field that is missing from a right does not limit it: without *Objects*,
+the ticket could encrypt with any key.
+
+## Advanced example
+
+A ticket for a job that runs on another machine: for one hour, it may
+decrypt with one key a thousand times at most, and read the attributes of two.
+The job uses the ticket from its own client.
+
+```python
+from kmipkit import Client, Item, Options
+from kmipkit.constants import CredentialType, Operation, Tag, UsageLimitsUnit
+
+
+def right(operation: Operation, keys: list[str], uses: int | None = None) -> Item:
+    allowed = Item.structure(Tag.RIGHT)
+    if uses is not None:
+        allowed.add(
+            Item.structure(
+                Tag.USAGE_LIMITS,
+                Item.long_integer(Tag.USAGE_LIMITS_TOTAL, uses),
+                Item.long_integer(Tag.USAGE_LIMITS_COUNT, uses),
+                Item.enumeration(Tag.USAGE_LIMITS_UNIT, UsageLimitsUnit.OBJECT),
+            )
+        )
+    identifiers = [
+        Item.unique_identifier(Tag.UNIQUE_IDENTIFIER, each, client.version) for each in keys
+    ]
+    allowed.add(Item.structure(Tag.OPERATIONS, Item.enumeration(Tag.OPERATION, operation)))
+    allowed.add(Item.structure(Tag.OBJECTS, *identifiers))
+    return allowed
+
+
+def ticket_for_job(data_key: str, old_key: str) -> Item:
+    rights = Item.structure(
+        Tag.RIGHTS,
+        right(Operation.DECRYPT, [data_key], uses=1000),
+        right(Operation.GET_ATTRIBUTES, [data_key, old_key]),
+    )
+    return client.delegated_login(
+        rights=rights, lease_time=Item.interval(Tag.LEASE_TIME, 60 * 60)
+    ).ticket
+
+
+def open_job_client(job_options: Options, ticket: Item) -> Client:
+    """What the job does when it receives the ticket."""
+    job = Client(job_options)
+    job.add_credential(
+        Item.structure(
+            Tag.CREDENTIAL,
+            Item.enumeration(Tag.CREDENTIAL_TYPE, CredentialType.TICKET),
+            Item.structure(Tag.CREDENTIAL_VALUE, ticket),
+        )
+    )
+    return job
+```
+
+The order of the fields in a right counts: limits, operations, objects. To
+send the ticket to the other machine use a protected channel, as for a
+password.
+
+<!-- generated: reference -->
+
+## The request
+
+| Field | Type | What it is |
+|---|---|---|
+| `lease_time` | `Item \| None` | *Lease Time*: how long the ticket should last. An item with tag `LeaseTime`. |
+| `request_count` | `int \| None` | *Request Count*: how many requests may be made with the ticket. |
+| `usage_limits` | `Item \| None` | *Usage Limits* for the operations performed with the ticket. An item with tag `UsageLimits`. |
+| `rights` | `Item \| None` | **Required.** *Rights* the ticket gives its holder. An item with tag `Rights`. |
+
+## The response
+
+| Field | Type | What it is |
+|---|---|---|
+| `ticket` | `Item` | *Ticket*: the ticket. An item with tag `Ticket`. |
+
+## What can go wrong
+
+- **A right that says too much**: one without objects is a right over every object.
+- **The ticket is a credential**: send it by a safe way.
+- **Few servers have it.**
+
+## Related
+
+[Login](login.md), [Logout](logout.md).
+
+<!-- /generated -->

@@ -1,0 +1,106 @@
+# Re-Provision (Python)
+
+<!-- generated: about -->
+
+Part of the [Python guide](../../python.md): [every operation](../operations.md).
+
+The client asks, over a connection made with its current certificate, for
+the one it will use from now on. It sends a certificate request to be
+signed, or a certificate it already has, or nothing: then the server
+makes the key too, and its private key is read with *Get*.
+
+| | |
+|---|---|
+| KMIP | 2.0, 2.1, 3.0 |
+| Call | `client.re_provision` |
+| Request | `ReProvisionRequest` |
+| Response | `ReProvisionResponse` |
+
+<!-- /generated -->
+
+## Basic example
+
+Asks the server for a new certificate for this client, from a PKCS#10
+request (`certificate_request`, in DER).
+
+```python
+from kmipkit import Item
+from kmipkit.constants import CertificateRequestType, Tag
+
+request = Item.structure(
+    Tag.CERTIFICATE_REQUEST,
+    Item.enumeration(Tag.CERTIFICATE_REQUEST_TYPE, CertificateRequestType.PKCS_10),
+    Item.bytes(Tag.CERTIFICATE_REQUEST_VALUE, certificate_request),
+)
+answer = client.re_provision(certificate_request=request)
+print("the new certificate is", answer.unique_identifier)
+```
+
+From this moment the old certificate is not valid for the server. Read the
+new one with [*Get*](get.md) on this same connection, before closing it. If
+the server refuses that too, somebody else has to read it, or use the way
+below.
+
+## Advanced example
+
+Changes the certificate of a client for one that an authority of yours has
+already issued. The program has the new file before it starts, so it cannot
+be left outside, and it closes the old connection only when another one
+works with the new certificate.
+
+```python
+import dataclasses
+import ssl
+from pathlib import Path
+
+from kmipkit import Certificate, Client, KmipError, Options
+from kmipkit.constants import CertificateType
+
+
+def change_certificate(settings: Options, new_certificate: Path, new_key: Path) -> Options:
+    """The options to connect with from now on."""
+    der = ssl.PEM_cert_to_DER_cert(new_certificate.read_text())
+    renewed = dataclasses.replace(settings, certificate_file=new_certificate, key_file=new_key)
+    with Client(settings) as current:
+        answer = current.re_provision(certificate=Certificate(CertificateType.X_509, der).to_item())
+        print("registered as", answer.unique_identifier)
+        try:
+            with Client(renewed) as check:
+                check.query()  # a request that the server has to authorize
+        except KmipError as error:
+            raise RuntimeError("the new certificate does not work: keep both") from error
+    return renewed
+
+
+new_options = change_certificate(options, Path("client-2027.pem"), Path("client-2027.key"))
+```
+
+Save the names of the new files where the program reads them, so that the
+next start uses them.
+
+<!-- generated: reference -->
+
+## The request
+
+| Field | Type | What it is |
+|---|---|---|
+| `certificate_request` | `Item \| None` | *Certificate Request* for the server to sign. An item with tag `CertificateRequest`. |
+| `certificate` | `Item \| None` | *Certificate* to replace the current one with. An item with tag `Certificate`. |
+
+## The response
+
+| Field | Type | What it is |
+|---|---|---|
+| `unique_identifier` | `str \| Id \| None` | *Unique Identifier* of the certificate or private key. |
+
+## What can go wrong
+
+- **The old certificate stops working**: the new one, with its key, has to be stored before closing the connection.
+- **It is too late**: servers refuse it when the current certificate has expired or was revoked.
+- **Few servers have it.**
+
+## Related
+
+[Certify](certify.md), [Get](get.md).
+
+<!-- /generated -->

@@ -60,6 +60,8 @@ jobs:
         run: cargo xtask ffi --check
       - name: The examples of the documentation are the ones compiled
         run: cargo xtask doc-examples --check
+      - name: Every operation has its page, with its examples, in every language
+        run: cargo xtask operation-pages --check
       # What a release/ or hotfix/ branch releases, against the versions
       # (docs/branching.md): on release/<package>-X.Y.Z and
       # hotfix/<package>-X.Y.Z the package is never past the version of the

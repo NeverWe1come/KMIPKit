@@ -159,6 +159,8 @@ fn summary(root: &Path, pages: &[String]) -> Result<String, String> {
             .ok_or_else(|| format!("{path}: a link is not closed"))?;
         let target = &after[..end];
         match resolve(WEBSITE, target) {
+            // A heading with pages under it and none of its own.
+            _ if target.is_empty() => {}
             Some(page) => {
                 out.push_str(&page);
                 *named.entry(page).or_default() += 1;

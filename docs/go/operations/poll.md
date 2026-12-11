@@ -1,0 +1,116 @@
+# Poll (Go)
+
+<!-- generated: about -->
+
+Part of the [Go guide](../../go.md): [every operation](../operations.md).
+
+A request sent with an *Asynchronous Indicator* may be answered with an
+*Asynchronous Correlation Value* instead of a result. *Poll* asks for
+that result: it is pending, or it is the answer the request would have
+had.
+
+| | |
+|---|---|
+| KMIP | 2.0, 2.1, 3.0 |
+| Call | `client.Poll` |
+| Request | `PollRequest` |
+| Response | `PollResponse` |
+
+<!-- /generated -->
+
+## Basic example
+
+Asks for a key pair without waiting for it, and then asks every second
+whether it is done.
+
+```go
+func createPairLater(ctx context.Context, client *kmipkit.Client) error {
+	err := client.SendWith(ctx, kmipkit.NewCreateKeyPairRequest(kmipkit.CryptographicAlgorithmRSA, 4096), nil,
+		&kmipkit.CallOptions{Asynchronous: kmipkit.AsynchronousIndicatorMandatory})
+	var pending *kmipkit.Error
+	for errors.As(err, &pending) && pending.Kind == kmipkit.StatusPending {
+		time.Sleep(time.Second)
+		var answer *kmipkit.PollResponse
+		answer, err = client.Poll(ctx, &kmipkit.PollRequest{
+			AsynchronousCorrelationValue: pending.CorrelationValue})
+		if err == nil {
+			for _, field := range answer.Fields { // those of Create Key Pair
+				fmt.Println(field)
+			}
+		}
+	}
+	return err
+}
+```
+
+## Advanced example
+
+A request that has two minutes to finish. The program asks less and less
+often, and when the time is over it cancels the request, so that the server
+does not go on with work nobody waits for.
+
+```go
+func createWithin(ctx context.Context, client *kmipkit.Client, request *kmipkit.CreateRequest) (string, error) {
+	var created kmipkit.CreateResponse
+	err := client.SendWith(ctx, request, &created,
+		&kmipkit.CallOptions{Asynchronous: kmipkit.AsynchronousIndicatorOptional})
+	var pending *kmipkit.Error
+	if !errors.As(err, &pending) || pending.Kind != kmipkit.StatusPending {
+		return created.UniqueIdentifier.Text, err // done at once, or refused
+	}
+	correlation := pending.CorrelationValue
+
+	deadline := time.Now().Add(2 * time.Minute)
+	for wait := time.Second; time.Now().Before(deadline); wait = min(2*wait, 15*time.Second) {
+		time.Sleep(wait)
+		answer, err := client.Poll(ctx, &kmipkit.PollRequest{AsynchronousCorrelationValue: correlation})
+		if errors.Is(err, kmipkit.StatusPending) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		for _, field := range answer.Fields {
+			if id, ok := field.AsText(); ok && field.Tag == kmipkit.TagUniqueIdentifier {
+				return id, nil
+			}
+		}
+		return "", errors.New("the answer has no Unique Identifier")
+	}
+
+	canceled, err := client.Cancel(ctx, &kmipkit.CancelRequest{AsynchronousCorrelationValue: correlation})
+	if err != nil {
+		return "", err
+	}
+	return "", fmt.Errorf("not done in two minutes; its cancellation: %v", canceled.CancellationResult)
+}
+```
+
+If the cancellation says *Completed*, the key was made after all:
+[Cancel](cancel.md#advanced-example) shows what to do then.
+
+<!-- generated: reference -->
+
+## The request
+
+| Field | Type | What it is |
+|---|---|---|
+| `AsynchronousCorrelationValue` | `[]byte` | *Asynchronous Correlation Value* of the request polled. |
+
+## The response
+
+| Field | Type | What it is |
+|---|---|---|
+| `Fields` | `[]*Item` | The fields of the payload, except those with a vendor's tag. |
+
+## What can go wrong
+
+- **Asking without a pause**: wait between one and the next.
+- **The value is of no use twice**: once the result is given, the server forgets it.
+- **The server did it at once**: one that is asked to answer later may not, and the first answer is the result.
+
+## Related
+
+[Cancel](cancel.md), [Process](process.md), [Query Asynchronous Requests](query-asynchronous-requests.md).
+
+<!-- /generated -->

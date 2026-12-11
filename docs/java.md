@@ -381,9 +381,18 @@ Each starts from a program of
 [`bindings/java/examples/`](../bindings/java/examples/README.md) that runs
 against any KMIP server.
 
+### Introduction
+
 | To | Read | Program |
 |---|---|---|
 | Build it, add it to a Maven or Gradle project, start the JVM | [Installing and running](java/install.md) | [`Quickstart.java`](../bindings/java/examples/Quickstart.java) |
+
+### Basic
+
+What almost every program needs.
+
+| To | Read | Program |
+|---|---|---|
 | Connect: TLS, a client certificate, HTTPS, JSON or XML, a user name and password, a KMIP version | [Connecting](java/connecting.md) | [`Connect.java`](../bindings/java/examples/Connect.java) |
 | Write the requests programs write most in one line, as in Rust | [Shortcuts: the Rust calls in Java](java/shortcuts.md) | [`KeyLifecycle.java`](../bindings/java/examples/KeyLifecycle.java) |
 | Build any request, read a response; attributes; any structure of KMIP | [Requests, responses, attributes and items](java/requests.md) | [`Diagnostics.java`](../bindings/java/examples/Diagnostics.java) |
@@ -393,6 +402,22 @@ against any KMIP server.
 | Have the server issue a certificate | [Keys: certificates](java/keys.md#certificates) | [`Certificate.java`](../bindings/java/examples/Certificate.java) |
 | Encrypt and decrypt with a key that stays on the server | [Cryptography](java/cryptography.md#encrypt-and-decrypt) | [`Encrypt.java`](../bindings/java/examples/Encrypt.java) |
 | Sign and verify; MAC; hash; random bytes | [Cryptography](java/cryptography.md#sign-and-verify) | [`Sign.java`](../bindings/java/examples/Sign.java) |
+| Find out why something fails | [Diagnostics](java/diagnostics.md), [the library's logs](java/diagnostics.md#the-librarys-logs), [Troubleshooting](java/troubleshooting.md) | [`Diagnostics.java`](../bindings/java/examples/Diagnostics.java) |
+
+### Operations
+
+A page for each operation of KMIP, with a basic and an advanced example,
+its fields and what can go wrong: the ones [the client
+sends](java/operations.md), and the ones
+[the server sends](java/operations.md#sent-by-the-server).
+
+### Advanced
+
+What a program needs when it grows, or when its server is particular. None
+of it is needed to start.
+
+| To | Read | Program |
+|---|---|---|
 | Send several requests in one message; let the server answer later | [Batches and asynchronous operations](java/batches.md) | [`BatchExample.java`](../bindings/java/examples/BatchExample.java) |
 | Use the server from several threads, or from virtual threads | [Threads, pools and futures](java/concurrency.md) | [`PoolExample.java`](../bindings/java/examples/PoolExample.java) |
 | Send requests without a thread waiting for each: `CompletableFuture` | [Threads, pools and futures](java/concurrency.md#without-blocking-the-asynchronous-pool) | [`AsyncPoolExample.java`](../bindings/java/examples/AsyncPoolExample.java) |
@@ -401,7 +426,6 @@ against any KMIP server.
 | Talk to a server that reads only some forms: its profile, the settings of a connection, a call or a batch | [Connecting: a server's profile](java/connecting.md#a-servers-profile), [every setting](java/settings.md#server-compatibility), [profiles.md](profiles.md) | [`Profiles.java`](../bindings/java/examples/Profiles.java) |
 | Ask a server which profile it needs; load a profile from a file | [Detecting a server's profile](java/connecting.md#detecting-a-servers-profile), [loading one](java/connecting.md#loading-a-profile-from-a-file) | [`Profiles.java`](../bindings/java/examples/Profiles.java) |
 | Use what a product adds to KMIP | [Vendor extensions](java/vendors.md) | [`Certificate.java`](../bindings/java/examples/Certificate.java) |
-| Find out why something fails | [Diagnostics](java/diagnostics.md), [the library's logs](java/diagnostics.md#the-librarys-logs), [Troubleshooting](java/troubleshooting.md) | [`Diagnostics.java`](../bindings/java/examples/Diagnostics.java) |
 
 ## Reference
 

@@ -306,12 +306,19 @@ Each starts from a program of
 runs against any KMIP server; they are the Rust examples, written in
 Python.
 
+### Introduction
+
 | To | Read | Program |
 |---|---|---|
 | Install the package and the library; how the library is found; wheels, Windows, the systems tested | [Installing and running](python/install.md) | |
+
+### Basic
+
+What almost every program needs.
+
+| To | Read | Program |
+|---|---|---|
 | Connect: TLS, a client certificate, HTTPS, JSON or XML, a user name and password, a KMIP version | [Connecting](python/connecting.md) | [`connect.py`](../bindings/python/examples/connect.py) |
-| Talk to a server that reads only some forms of KMIP, or to several servers at once: profiles and the settings of a connection, a call, a batch | [Connecting: a server that is not strict](python/connecting.md#a-server-that-is-not-strict-its-profile), [every setting](python/settings.md#server-compatibility) | [`profiles.py`](../bindings/python/examples/profiles.py) |
-| Ask a server which profile it needs; load a profile from a file | [Detecting a server's profile](python/connecting.md#detecting-a-servers-profile), [loading one](python/connecting.md#loading-a-profile-from-a-file) | [`profiles.py`](../bindings/python/examples/profiles.py) |
 | Write a request and read a response: fields, identifiers, attributes, items, constants, `Call` | [How KMIP looks in Python](python/requests.md) | [`diagnostics.py`](../bindings/python/examples/diagnostics.py) (the request form) |
 | Write what a Rust program writes: `create_aes_key(256, name=...)`, `encrypt(key, data)`; each Rust call and refinement in Python | [Shortcuts: the Rust calls in Python](python/shortcuts.md) | [`key_lifecycle.py`](../bindings/python/examples/key_lifecycle.py) |
 | Build *Cryptographic Parameters*, a *Revocation Reason*, a key to register... from named fields | [Structures from named fields](python/requests.md#structures-from-named-fields) | [`encrypt.py`](../bindings/python/examples/encrypt.py) |
@@ -320,13 +327,30 @@ Python.
 | Have the server issue a certificate | [Keys: certificates](python/keys.md#certificates) | [`certificate.py`](../bindings/python/examples/certificate.py) |
 | Encrypt and decrypt with a key that stays on the server | [Cryptography](python/cryptography.md#encrypt-and-decrypt) | [`encrypt.py`](../bindings/python/examples/encrypt.py) |
 | Sign and verify; MAC; hash; random bytes | [Cryptography](python/cryptography.md#sign-and-verify) | [`sign.py`](../bindings/python/examples/sign.py) |
+| Find out why something fails; see an answer that cannot be read | [Diagnostics](python/diagnostics.md), [the library's logs](python/diagnostics.md#the-librarys-logs), [an answer that cannot be read](python/diagnostics.md#an-answer-that-cannot-be-read), [Troubleshooting](python/troubleshooting.md) | [`diagnostics.py`](../bindings/python/examples/diagnostics.py) |
+
+### Operations
+
+A page for each operation of KMIP, with a basic and an advanced example,
+its fields and what can go wrong: the ones [the client
+sends](python/operations.md), and the ones
+[the server sends](python/operations.md#sent-by-the-server).
+
+### Advanced
+
+What a program needs when it grows, or when its server is particular. None
+of it is needed to start.
+
+| To | Read | Program |
+|---|---|---|
+| Talk to a server that reads only some forms of KMIP, or to several servers at once: profiles and the settings of a connection, a call, a batch | [Connecting: a server that is not strict](python/connecting.md#a-server-that-is-not-strict-its-profile), [every setting](python/settings.md#server-compatibility) | [`profiles.py`](../bindings/python/examples/profiles.py) |
+| Ask a server which profile it needs; load a profile from a file | [Detecting a server's profile](python/connecting.md#detecting-a-servers-profile), [loading one](python/connecting.md#loading-a-profile-from-a-file) | [`profiles.py`](../bindings/python/examples/profiles.py) |
 | Send several requests in one message; let the server answer later | [Batches and asynchronous operations](python/batches.md) | [`batch.py`](../bindings/python/examples/batch.py) |
 | Use the server from several threads | [Threads and asyncio: a pool](python/concurrency.md#several-threads-a-pool) | [`pool.py`](../bindings/python/examples/pool.py) |
 | Use it from `asyncio` | [Threads and asyncio: the asynchronous pool](python/concurrency.md#asyncio-the-asynchronous-pool) | [`async_pool.py`](../bindings/python/examples/async_pool.py) |
 | Measure what a server needs beyond the standard, and write its profile: `kmipkit.probe` and the command `kmipkit-probe` | [The probe](python/probe.md) | [`probe.py`](../bindings/python/examples/probe.py) |
 | Receive what a server sends: *Put*, *Notify*, *Query*; listen, serve several servers, stop a listener | [Answering the server](python/server-requests.md), [stopping](python/server-requests.md#more-than-one-server-and-stopping) | [`listener.py`](../bindings/python/examples/listener.py) |
 | Use what a product adds to KMIP | [Vendor extensions](python/vendors.md) | [`certificate.py`](../bindings/python/examples/certificate.py) |
-| Find out why something fails; see an answer that cannot be read | [Diagnostics](python/diagnostics.md), [the library's logs](python/diagnostics.md#the-librarys-logs), [an answer that cannot be read](python/diagnostics.md#an-answer-that-cannot-be-read), [Troubleshooting](python/troubleshooting.md) | [`diagnostics.py`](../bindings/python/examples/diagnostics.py) |
 
 ## Reference
 

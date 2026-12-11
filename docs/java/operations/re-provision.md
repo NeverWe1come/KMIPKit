@@ -1,0 +1,99 @@
+# Re-Provision (Java)
+
+<!-- generated: about -->
+
+Part of the [Java guide](../../java.md): [every operation](../operations.md).
+
+The client asks, over a connection made with its current certificate, for
+the one it will use from now on. It sends a certificate request to be
+signed, or a certificate it already has, or nothing: then the server
+makes the key too, and its private key is read with *Get*.
+
+| | |
+|---|---|
+| KMIP | 2.0, 2.1, 3.0 |
+| Call | `client.reProvision` |
+| Request | `ReProvisionRequest` |
+| Response | `ReProvisionResponse` |
+
+<!-- /generated -->
+
+## Basic example
+
+Asks for the certificate this client will use from now on. The program makes
+a new key and a certificate request (PKCS#10) with other tools, and sends
+the request.
+
+```java
+byte[] pkcs10 = Files.readAllBytes(Path.of("client-2027.csr.der"));
+ReProvisionResponse provisioned = client.reProvision(new ReProvisionRequest()
+    .certificateRequest(Item.structure(Tag.CERTIFICATE_REQUEST,
+        Item.enumeration(Tag.CERTIFICATE_REQUEST_TYPE, CertificateRequestType.PKCS_10),
+        Item.bytes(Tag.CERTIFICATE_REQUEST_VALUE, pkcs10))));
+System.out.println("new certificate " + provisioned.uniqueIdentifier().text());
+```
+
+KMIP says that the old certificate stops being valid. Read the new one, with
+[Get](get.md), before closing this connection.
+
+## Advanced example
+
+Changes the certificate of the program without stopping it. The new one is
+read and stored over the connection that is open. That connection is closed
+only when a new one, with the new certificate, has answered.
+
+```java
+static Client renewCertificate(Client current, ClientOptions options,
+        byte[] pkcs10, Path newKey, Path newCertificate) throws java.io.IOException {
+    Id issued = current.reProvision(new ReProvisionRequest()
+        .certificateRequest(Item.structure(Tag.CERTIFICATE_REQUEST,
+            Item.enumeration(Tag.CERTIFICATE_REQUEST_TYPE, CertificateRequestType.PKCS_10),
+            Item.bytes(Tag.CERTIFICATE_REQUEST_VALUE, pkcs10)))).uniqueIdentifier();
+    byte[] der = current.get(issued).send().object().child(Tag.CERTIFICATE_VALUE).bytesValue();
+
+    // The options take PEM: the same bytes in Base64, between two lines.
+    String base64 = java.util.Base64.getMimeEncoder(64, new byte[] {'\n'}).encodeToString(der);
+    Files.writeString(newCertificate,
+        "-----BEGIN CERTIFICATE-----\n" + base64 + "\n-----END CERTIFICATE-----\n");
+
+    Client renewed = Client.connect(options.certificateFile(newCertificate).keyFile(newKey));
+    try {
+        renewed.discoverVersions(new DiscoverVersionsRequest());   // the server accepts it
+    } catch (KmipException refused) {
+        renewed.close();
+        throw refused;                            // current is still open
+    }
+    current.close();
+    return renewed;
+}
+```
+
+`options` are those of the current connection: the server and its authority
+are the same.
+
+<!-- generated: reference -->
+
+## The request
+
+| Field | Type | What it is |
+|---|---|---|
+| `certificateRequest` | `Item` | *Certificate Request* for the server to sign. An item with tag `CertificateRequest`. |
+| `certificate` | `Item` | *Certificate* to replace the current one with. An item with tag `Certificate`. |
+
+## The response
+
+| Field | Type | What it is |
+|---|---|---|
+| `uniqueIdentifier` | `Id` | *Unique Identifier* of the certificate or private key. |
+
+## What can go wrong
+
+- **The old certificate stops working**: the new one, with its key, has to be stored before closing the connection.
+- **It is too late**: servers refuse it when the current certificate has expired or was revoked.
+- **Few servers have it.**
+
+## Related
+
+[Certify](certify.md), [Get](get.md).
+
+<!-- /generated -->

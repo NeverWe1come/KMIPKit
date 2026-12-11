@@ -1,0 +1,108 @@
+# PKCS#11 (Rust)
+
+<!-- generated: about -->
+
+Part of the [Rust guide](../../rust.md): [every operation](../operations.md).
+
+For programs that speak PKCS#11 to a module that is behind a KMIP
+server. The request has the number of the function and its parameters as
+bytes, encoded as the *PKCS#11 profile* of KMIP says; the answer, the
+output as bytes and the return code. The library carries them and does
+not read them.
+
+| | |
+|---|---|
+| KMIP | 2.0, 2.1, 3.0 |
+| Call | `client.pkcs11` |
+| Request | `Pkcs11Request` |
+| Response | `Pkcs11Response` |
+
+<!-- /generated -->
+
+## Basic example
+
+This calls `C_Initialize`, the first function of PKCS#11, and reads its return
+code. A function is named by its place in the list of functions of PKCS#11,
+which starts at 1.
+
+```rust
+const C_INITIALIZE: u32 = 1;
+const CKR_OK: u32 = 0;
+
+// Its parameter is one byte: the version of the encoding.
+let answer = client.pkcs11(C_INITIALIZE).input([1u8]).send()?;
+if answer.return_code != CKR_OK {
+    return Err(format!("C_Initialize returned {:#x}", answer.return_code).into());
+}
+```
+
+The call succeeds when the server ran the function. The function itself may
+have failed: look at the return code.
+
+## Advanced example
+
+The first answer has a *Correlation Value*, which says to what session of
+PKCS#11 the next calls belong. This reads the version of the module and ends
+the session.
+
+```rust
+const C_INITIALIZE: u32 = 1;
+const C_FINALIZE: u32 = 2;
+const C_GET_INFO: u32 = 3;
+
+fn check(function: &str, return_code: u32) -> Result<(), String> {
+    match return_code {
+        0 => Ok(()),
+        code => Err(format!("{function} returned {code:#x}")),
+    }
+}
+
+let started = client.pkcs11(C_INITIALIZE).input([1u8]).send()?;
+check("C_Initialize", started.return_code)?;
+let session = started.correlation_value.ok_or("no Correlation Value")?;
+
+let info = client.pkcs11(C_GET_INFO).correlation_value(session.clone()).send()?;
+check("C_GetInfo", info.return_code)?;
+if let Some(output) = &info.output_parameters {
+    // CK_INFO starts with the version of Cryptoki: two bytes.
+    if let [major, minor, ..] = output[..] {
+        println!("Cryptoki {major}.{minor}");
+    }
+}
+
+let ended = client.pkcs11(C_FINALIZE).correlation_value(session).send()?;
+check("C_Finalize", ended.return_code)?;
+```
+
+<!-- generated: reference -->
+
+## The request
+
+| Field | Type | What it is |
+|---|---|---|
+| `interface` | `Option<String>` | *PKCS#11 Interface*: the name of the interface (the default one of PKCS#11 3.0, if absent). |
+| `function` | `u32` | **Required.** *PKCS#11 Function*: the function, numbered as in the PKCS#11 profile. |
+| `correlation_value` | `Option<Vec<u8>>` | *Correlation Value*: ties together the calls of one PKCS#11 session; the server gives it in its first response. |
+| `input_parameters` | `Option<Secret<Vec<u8>>>` | *PKCS#11 Input Parameters*, encoded as the PKCS#11 profile says. |
+
+## The response
+
+| Field | Type | What it is |
+|---|---|---|
+| `interface` | `Option<String>` | *PKCS#11 Interface*: the name of the interface (the default one of PKCS#11 3.0, if absent). |
+| `function` | `u32` | *PKCS#11 Function*: the function, numbered as in the PKCS#11 profile. |
+| `correlation_value` | `Option<Vec<u8>>` | *Correlation Value*: ties together the calls of one PKCS#11 session; the server gives it in its first response. |
+| `output_parameters` | `Option<Secret<Vec<u8>>>` | *PKCS#11 Output Parameters*, encoded as the PKCS#11 profile says. |
+| `return_code` | `u32` | *PKCS#11 Return Code*: a `CK_RV` value. |
+
+## What can go wrong
+
+- **The return code is not an error of KMIP**: a function that fails is a successful answer with another code than `CKR_OK`.
+- **The correlation value has to be sent back**: it is the session of PKCS#11.
+- **Few servers have it.**
+
+## Related
+
+[Query](query.md).
+
+<!-- /generated -->

@@ -194,6 +194,7 @@ cargo xtask check
 cargo xtask codegen --check
 cargo xtask ffi --check
 cargo xtask doc-examples --check
+cargo xtask operation-pages --check
 ```
 
 If the change reaches the C ABI, also the generated part of each binding,
@@ -289,6 +290,9 @@ is true of the repository, and something checks it.
   `cargo xtask doc-examples`; a whole program is shown from its file in
   `crates/kmipkit/examples/`. The C, Java, Python and Go guides have the
   same kind of test ([`docs/testing.md`](docs/testing.md#the-examples-of-the-documentation)).
+- **Every operation has a page in every language**, with a basic and an
+  advanced example ([how they are
+  made](docs/testing.md#a-page-for-each-operation)).
 - **A command that is written was run.** If a document says a command
   prints something, it does.
 - **One home for each fact.** Link to it; do not repeat it. What is true

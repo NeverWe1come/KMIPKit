@@ -11,6 +11,19 @@ in a release yet. For the pages of a release, open its tag on GitHub
 (`rust-v0.3.0`, `c-v0.3.0`, `java-v0.3.0`, `python-v0.3.0`,
 `bindings/go/v0.3.0`).
 
+The website has the same order: **Introduction**, a guide for each language
+(with its own introduction, the **basic** tasks, a page for each
+**operation** and the **advanced** ones), what is advanced and the same in
+every language, and **others**: the servers tested, evaluating, releases,
+contributing. Straight to what is yours:
+
+| You | Start here |
+|---|---|
+| write a program that uses keys of a server | [Your language's guide](#i-use-it), and its [page for each operation](#every-operation) |
+| run the server, or have to make it and the library agree | [What a server does](#i-want-to-know-what-a-server-does) |
+| decide whether to use it: architecture, security, legal | [Evaluating it](#i-am-evaluating-it) |
+| want to change it or fix something | [Working on it](#i-work-on-it) |
+
 ## I am new to KMIP
 
 | Read | For |
@@ -21,9 +34,9 @@ in a release yet. For the pages of a release, open its tag on GitHub
 ## I use it
 
 Each guide starts from a program that runs and goes on to every task:
-connecting, the life of a key, encrypting and signing, wrapping and
-exporting, certificates, attributes and *Locate*, batches, pools,
-asynchronous use, answering a server, vendors' extensions.
+first the basic ones (connecting, the life of a key, encrypting and signing,
+certificates, attributes), then the advanced ones (batches, pools,
+asynchronous use, answering a server, profiles, the probe).
 
 | From | Guide | Examples | In the repository |
 |---|---|---|---|
@@ -32,6 +45,23 @@ asynchronous use, answering a server, vendors' extensions.
 | Java | [java.md](java.md) | [`bindings/java/examples/`](../bindings/java/examples/README.md) | `bindings/java` |
 | Python | [python.md](python.md) | [`bindings/python/examples/`](../bindings/python/examples/README.md) | `bindings/python` |
 | Go | [go.md](go.md) | [`bindings/go/examples/`](../bindings/go/examples/README.md) | `bindings/go` |
+
+### Every operation
+
+Each operation of KMIP has a page in each language: what it is for, a basic
+and an advanced example, its fields and what can go wrong. They are in two
+groups: what the client sends to the server, and what the server sends to the
+client.
+
+| | Sent by the client | Sent by the server |
+|---|---|---|
+| Rust | [operations](rust/operations.md) | [Put, Notify, Query...](rust/operations.md#sent-by-the-server) |
+| C | [operations](c/operations.md) | [Put, Notify, Query...](c/operations.md#sent-by-the-server) |
+| Java | [operations](java/operations.md) | [Put, Notify, Query...](java/operations.md#sent-by-the-server) |
+| Python | [operations](python/operations.md) | [Put, Notify, Query...](python/operations.md#sent-by-the-server) |
+| Go | [operations](go/operations.md) | [Put, Notify, Query...](go/operations.md#sent-by-the-server) |
+
+### Advanced, in every language
 
 What is the same in every language is written once, in the pages below;
 each language's guide has the code, and its own page for each topic. Where

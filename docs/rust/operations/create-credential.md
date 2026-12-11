@@ -1,0 +1,98 @@
+# Create Credential (Rust)
+
+<!-- generated: about -->
+
+Part of the [Rust guide](../../rust.md): [every operation](../operations.md).
+
+A password, a certificate or another credential, as an object a user is
+linked to. It is new in KMIP 3.0.
+
+| | |
+|---|---|
+| KMIP | 3.0 |
+| Call | `client.create_credential` |
+| Request | `CreateCredentialRequest` |
+| Response | `CreateCredentialResponse` |
+
+<!-- /generated -->
+
+## Basic example
+
+This stores a password as a credential. The password comes from the
+environment, not from the code.
+
+```rust
+use kmipkit::Secret;
+use kmipkit::protocol::objects::{ManagedObject, PasswordCredential};
+use kmipkit::spec::CredentialType;
+
+let credential = PasswordCredential {
+    password: Some(Secret::new(std::env::var("NEW_USER_PASSWORD")?)),
+    password_salt: None,
+    password_salt_algorithm: None,
+    salted_password: None,
+    iteration_count: None,
+};
+let created = client
+    .create_credential(CredentialType::Password, ManagedObject::PasswordCredential(credential))
+    .send()?;
+println!("created {}", created.unique_identifier);
+```
+
+Link it to a user with [Create User](create-user.md).
+
+## Advanced example
+
+This makes a credential for one time passwords of six digits that change every
+30 seconds (TOTP). The seed comes from the generator of the server, and the
+user puts the same seed in an authenticator program.
+
+```rust
+use kmipkit::protocol::objects::{ManagedObject, OtpCredential};
+use kmipkit::spec::{CredentialType, CryptographicAlgorithm, OtpAlgorithm};
+
+let seed = client.rng_retrieve(20).send()?.data;
+let credential = OtpCredential {
+    otp_algorithm: OtpAlgorithm::Totp.into(),
+    otp_digest: Some(CryptographicAlgorithm::HmacSha1.into()),
+    otp_serial: Some("anna-phone".into()),
+    otp_seed: Some(seed.clone()),
+    otp_interval: Some(30),
+    otp_digits: Some(6),
+};
+let created = client
+    .create_credential(CredentialType::OneTimePassword, ManagedObject::OtpCredential(credential))
+    .send()?;
+println!("created {}", created.unique_identifier);
+std::fs::write("seed-for-anna.bin", &seed[..])?;    // destroy it after it is used
+```
+
+HMAC-SHA1 is what most authenticator programs expect.
+
+<!-- generated: reference -->
+
+## The request
+
+| Field | Type | What it is |
+|---|---|---|
+| `credential_type` | `Enumerated<CredentialType>` | **Required.** *Credential Type* of the credential. |
+| `attributes` | `Vec<Attribute>` | *Attributes* to give the new object. |
+| `credential` | `ManagedObject` | **Required.** The credential: a *Password Credential*, *Device Credential*, *Hashed Password Credential*, *OTP Credential* or *Certificate*. |
+
+## The response
+
+| Field | Type | What it is |
+|---|---|---|
+| `unique_identifier` | `Identifier` | *Unique Identifier* of the new object. |
+
+## What can go wrong
+
+- **The connection is in 2.0 or 2.1**: the library refuses it before sending anything.
+- **The server refuses**: making credentials is for administrators.
+- **The type and the credential have to agree**: the *Credential Type* says which structure follows.
+
+## Related
+
+[Create User](create-user.md), [Create Group](create-group.md), [Login](login.md).
+
+<!-- /generated -->

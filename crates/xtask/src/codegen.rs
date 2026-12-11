@@ -106,6 +106,13 @@ pub(crate) struct MergedEntry {
     versions: [bool; VERSIONS.len()],
 }
 
+impl MergedEntry {
+    /// Whether the version at this place in [`VERSIONS`] has it.
+    pub(crate) fn is_in(&self, version: usize) -> bool {
+        self.versions[version]
+    }
+}
+
 pub(crate) struct Spec {
     pub(crate) tags: Table,
     pub(crate) extension_tags: (u32, u32),

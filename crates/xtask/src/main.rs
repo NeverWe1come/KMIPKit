@@ -14,6 +14,8 @@
 //!     package count of `Cargo.lock` (`supply_chain.rs`);
 //!   - the texts of the library and of the bindings are ASCII (`ascii.rs`).
 //! - `extract-spec <docs-dir>`: copies the specification tables into `spec/`.
+//! - `operation-pages [--check]`: writes the pages of the operations but for
+//!   their examples, their indexes and their part of the sidebar.
 //! - `doc-examples [--check]`: copies the Rust examples of the documentation
 //!   into a test file, so that they compile (see `docs/testing.md`).
 //! - `codegen [--check]`: generates Rust from `spec/`, `vendors/` and
@@ -63,6 +65,7 @@ mod go;
 mod hardcoded_tags;
 mod ident;
 mod java;
+mod operation_pages;
 mod profiles;
 mod python;
 mod python_c;
@@ -118,6 +121,10 @@ fn main() -> ExitCode {
             &repo_root(),
             args.get(1).map(String::as_str) == Some("--check"),
         )),
+        Some("operation-pages") => report(operation_pages::run(
+            &repo_root(),
+            args.get(1).map(String::as_str) == Some("--check"),
+        )),
         Some("site") => report(site::run(&repo_root(), &args[1..])),
         Some("verify") => report(verify::run(&repo_root(), &args[1..])),
         Some("help" | "--help" | "-h") | None => {
@@ -146,6 +153,8 @@ fn print_help() {
          java [--check]           generate the generated part of the Java binding (--check: fail if out of date)\n  \
          python [--check]         generate the Python binding's ctypes, constants and operations (--check: fail if out of date)\n  \
          doc-examples [--check]   make the examples of the documentation compile (--check: fail if out of date)\n  \
+         operation-pages [--check]\n                           \
+         write what is the same in the pages of every operation, and their index and sidebar (--check: fail if out of date or an example is missing)\n  \
          release versions         the version and tag of each published package\n  \
          release notes <package> [--or-unreleased]\n                           \
          the section of the package's changelog for its version (or the Unreleased one if there is none)\n  \

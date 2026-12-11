@@ -310,6 +310,25 @@ or a program shown in a document, is not what the sources say. A block
 that cannot compile by nature (pseudocode, a macro's input) is opened
 with ```` ```rust,ignore ```` and says why next to it.
 
+### A page for each operation
+
+Each operation has a page in each language, `docs/<language>/operations/`:
+`create.md`, `server/put.md`... `cargo xtask operation-pages` makes them, and
+CI runs it with `--check`.
+
+| Part of a page | Where it comes from |
+|---|---|
+| What the operation is for, what can go wrong, related operations | [`docs/operations.yaml`](operations.yaml), written once for the five languages |
+| The call, the fields of the request and the response, the versions | The sources of the library and of the bindings |
+| The basic and the advanced example | Written by hand in the page. The command never changes them. |
+
+The command also writes the table of each `docs/<language>/operations.md` and
+the operations of the [website's menu](website/SUMMARY.md). What it writes is
+between `<!-- generated: ... -->` and `<!-- /generated -->`: do not change it
+there. `--check` fails if a page is missing or out of date, or if an example is
+not written yet. The examples are compiled as every other block of the guides
+(the table above).
+
 Commands shown in the documentation are not checked by a job: whoever
 writes one runs it ([CONTRIBUTING.md](../CONTRIBUTING.md#documentation)).
 
@@ -382,7 +401,7 @@ systems are GitHub's hosted runners for Linux, macOS and Windows
 
 | Workflow | What it checks | Also runs |
 |---|---|---|
-| `ci.yml` | **Checks**, on Linux: format; Clippy, warnings as errors, on the workspace, on the library without its asynchronous client (`-p kmipkit`) and on the C library without its asynchronous pool and the probe (`-p kmipkit-ffi --no-default-features`); rustdoc; and the repository rules (`xtask check`, `codegen --check`, `ffi --check`, `doc-examples --check`, and the branch's name against the versions, `xtask release branch`: [branching](branching.md#what-checks-the-names)). On a pull request, **the sign-off** (DCO) of every commit. **Tests** on Linux, macOS and Windows: the workspace (`cargo test --workspace`, which has the asynchronous client: the default feature of `kmipkit-ffi` turns `tokio` on for every crate of the workspace), then the library without it (`cargo test -p kmipkit`), then the stack each call uses, in a release build ([the measures](evaluating/stack.md)). **C** on the three: the library and its examples built as a C program would use them (every warning an error where the compiler is GCC or Clang; `make` and CMake), and, where the system has them, the C verifier, the library installed with `make install` and found with pkg-config, and, on Linux, the library without its asynchronous pool and the probe, tested (`cargo test -p kmipkit-ffi --no-default-features`) and linked by a program. **The oldest Rust supported** (1.94) builds the workspace and the library without its asynchronous client. Each system brings its own OpenSSL (3.0, 4.x and 3.x today), and every test uses it: no job builds with `vendored-openssl`, the OpenSSL of `Cargo.lock` built into the library, which only the release workflow uses ([releases](releases.md#openssl-in-the-prebuilt-libraries)). | Weekly; by hand on a branch (`gh workflow run ci.yml --ref <branch>`) |
+| `ci.yml` | **Checks**, on Linux: format; Clippy, warnings as errors, on the workspace, on the library without its asynchronous client (`-p kmipkit`) and on the C library without its asynchronous pool and the probe (`-p kmipkit-ffi --no-default-features`); rustdoc; and the repository rules (`xtask check`, `codegen --check`, `ffi --check`, `doc-examples --check`, `operation-pages --check`, and the branch's name against the versions, `xtask release branch`: [branching](branching.md#what-checks-the-names)). On a pull request, **the sign-off** (DCO) of every commit. **Tests** on Linux, macOS and Windows: the workspace (`cargo test --workspace`, which has the asynchronous client: the default feature of `kmipkit-ffi` turns `tokio` on for every crate of the workspace), then the library without it (`cargo test -p kmipkit`), then the stack each call uses, in a release build ([the measures](evaluating/stack.md)). **C** on the three: the library and its examples built as a C program would use them (every warning an error where the compiler is GCC or Clang; `make` and CMake), and, where the system has them, the C verifier, the library installed with `make install` and found with pkg-config, and, on Linux, the library without its asynchronous pool and the probe, tested (`cargo test -p kmipkit-ffi --no-default-features`) and linked by a program. **The oldest Rust supported** (1.94) builds the workspace and the library without its asynchronous client. Each system brings its own OpenSSL (3.0, 4.x and 3.x today), and every test uses it: no job builds with `vendored-openssl`, the OpenSSL of `Cargo.lock` built into the library, which only the release workflow uses ([releases](releases.md#openssl-in-the-prebuilt-libraries)). | Weekly; by hand on a branch (`gh workflow run ci.yml --ref <branch>`) |
 | `java.yml` | The generated classes are up to date (`xtask java --check`); the binding's lint, tests and package on the three systems, with Java 22 and 25; the verification program builds and starts. | Weekly; by hand |
 | `python.yml` | The generated modules are up to date (`xtask python --check`); ruff and mypy; the tests on the three systems, with Python 3.10 and 3.15; the verification program installs and starts. Every package from PyPI is a wheel (`--only-binary :all:`) at the version and SHA-256 of a requirements file: pytest, ruff and mypy from `requirements-dev.txt` (in `bindings/python` and `verifications/python`, with `--require-hashes`), the battery's `cryptography` from `verifications/python/requirements.txt` (the same), and the build backend from `bindings/python/requirements-build.txt` (`--build-constraints`). The repository's own two packages are built from the checkout, with `--no-deps`. | Weekly; by hand |
 | `go.yml` | The generated files are up to date (`xtask go --check`); gofmt and `go vet`; the tests on the three systems, with Go 1.24 and the current one, and under the race detector on Linux; the examples and the verification program build. | Weekly; by hand |

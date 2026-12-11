@@ -135,13 +135,13 @@ gives the same report against Cosmian KMS 5.30.0
 
 ## How the documentation is checked
 
-The pages the tests read are the guide (`docs/java.md` and every page of
-`docs/java/`), [`bindings/java/README.md`](../../bindings/java/README.md),
-[the examples' README](../../bindings/java/examples/README.md) and
-[the battery's README](../../verifications/java/README.md)
-(`Docs.pages()` in the tests). A page is read with its line ends made `\n`
-and its paths resolved from the repository, so the checks say the same on
-Windows.
+The pages the tests read are the guide (`docs/java.md`, every page of
+`docs/java/` and the page of each operation, in `docs/java/operations/`),
+[`bindings/java/README.md`](../../bindings/java/README.md), [the examples'
+README](../../bindings/java/examples/README.md) and [the battery's
+README](../../verifications/java/README.md) (`Docs.pages()` in the tests). A
+page is read with its line ends made `\n` and its paths resolved from the
+repository, so the checks say the same on Windows.
 
 | What a page shows | What checks it |
 |---|---|

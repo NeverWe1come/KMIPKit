@@ -42,6 +42,7 @@ under the table says so.
 | [0032](0032-where-an-error-comes-from-and-the-librarys-logs.md) | Where an error comes from (the library or the server), messages that say it, and the library's logs, off by default | Accepted |
 | [0033](0033-the-profile-probe.md) | The profile probe: what it measures, and no trace on the server | Accepted |
 | [0034](0034-the-stack-of-the-callers-thread.md) | The stack of the caller's thread is made ready by each function of the C ABI, on Windows | Accepted |
+| [0035](0035-the-documentation-by-language-and-level.md) | The documentation: by language, then by level, with a page for each operation | Accepted |
 
 [0026](0026-branches-and-contributions.md) supersedes
 [0009](0009-commit-directly-to-master.md) as a whole: the default branch is

@@ -11,8 +11,9 @@ import java.util.stream.Stream;
 
 /**
  * The pages of the Java binding's documentation, as the tests read them:
- * the guide (docs/java.md and docs/java/), the READMEs of the binding and of
- * its examples, and the README of the battery written with it.
+ * the guide (docs/java.md and docs/java/, with the page of each operation in
+ * docs/java/operations/), the READMEs of the binding and of its examples, and
+ * the README of the battery written with it.
  *
  * <p>A page is read with its line ends made {@code \n} (git on Windows may
  * check it out with CRLF) and its paths resolved from the repository, so
@@ -51,11 +52,11 @@ final class Docs {
         Path repository = TestServer.repository();
         List<String> pages = new ArrayList<>();
         pages.add("docs/java.md");
-        try (Stream<Path> files = Files.list(repository.resolve("docs/java"))) {
-            files.map(path -> path.getFileName().toString())
+        try (Stream<Path> files = Files.walk(repository.resolve("docs/java"))) {
+            files.map(path -> repository.relativize(path).toString().replace('\\', '/'))
                 .filter(name -> name.endsWith(".md"))
                 .sorted()
-                .forEach(name -> pages.add("docs/java/" + name));
+                .forEach(pages::add);
         }
         pages.add("bindings/java/README.md");
         pages.add("bindings/java/examples/README.md");

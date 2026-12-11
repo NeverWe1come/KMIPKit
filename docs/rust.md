@@ -249,11 +249,19 @@ Each starts from a program of
 [`crates/kmipkit/examples/`](../crates/kmipkit/examples/README.md) that runs
 against any KMIP server.
 
+### Introduction
+
 | To | Read | Program |
 |---|---|---|
 | Add the crate to a project: from crates.io, Git, a clone or a release's file; what the build needs | [Installation](rust/install.md) | |
+
+### Basic
+
+What almost every program needs.
+
+| To | Read | Program |
+|---|---|---|
 | Connect: TLS, a client certificate, HTTPS, JSON or XML, a user name and password, a KMIP version | [Connecting](rust/connecting.md) | [`connect.rs`](../crates/kmipkit/examples/connect.rs) |
-| Talk to a server that reads only some forms: its profile, the settings of a connection and of a call; several servers at once | [Server profiles and settings](profiles.md), [connecting: a server's profile](rust/connecting.md#a-servers-profile), [settings](rust/settings.md) | [`profiles.rs`](../crates/kmipkit/examples/profiles.rs) |
 | Write a request whole, read a response, build any structure of KMIP; send a request built by hand | [Requests, responses, attributes and items](rust/requests.md) | [`diagnostics.rs`](../crates/kmipkit/examples/diagnostics.rs) |
 | Write the requests programs write most: `create_aes_key(256).name(..)`, `encrypt(key, data)`; every call and refinement | [Shortcuts](rust/shortcuts.md) | [`key_lifecycle.rs`](../crates/kmipkit/examples/key_lifecycle.rs) |
 | Create a key, find it, activate it, rotate it, retire it | [Keys: the life of a key](rust/keys.md#the-life-of-a-key) | [`key_lifecycle.rs`](../crates/kmipkit/examples/key_lifecycle.rs) |
@@ -262,13 +270,29 @@ against any KMIP server.
 | Have the server issue a certificate | [Keys: certificates](rust/keys.md#certificates) | [`certificate.rs`](../crates/kmipkit/examples/certificate.rs) |
 | Encrypt and decrypt with a key that stays on the server | [Cryptography](rust/cryptography.md#encrypt-and-decrypt) | [`encrypt.rs`](../crates/kmipkit/examples/encrypt.rs) |
 | Sign and verify; MAC; hash; random bytes | [Cryptography](rust/cryptography.md#sign-and-verify) | [`sign.rs`](../crates/kmipkit/examples/sign.rs) |
+| Find out why something fails; see an answer that cannot be read; see a payload the library will not read (`send_raw`) | [Diagnostics](rust/diagnostics.md), [the library's logs](rust/diagnostics.md#the-librarys-logs), [Troubleshooting](rust/troubleshooting.md#the-server-answers-something-the-library-does-not-read) | [`diagnostics.rs`](../crates/kmipkit/examples/diagnostics.rs) |
+
+### Operations
+
+A page for each operation of KMIP, with a basic and an advanced example,
+its fields and what can go wrong: the ones [the client
+sends](rust/operations.md), and the ones
+[the server sends](rust/operations.md#sent-by-the-server).
+
+### Advanced
+
+What a program needs when it grows, or when its server is particular. None
+of it is needed to start.
+
+| To | Read | Program |
+|---|---|---|
+| Talk to a server that reads only some forms: its profile, the settings of a connection and of a call; several servers at once | [Server profiles and settings](profiles.md), [connecting: a server's profile](rust/connecting.md#a-servers-profile), [settings](rust/settings.md) | [`profiles.rs`](../crates/kmipkit/examples/profiles.rs) |
 | Send several requests in one message; let the server answer later | [Batches and asynchronous operations](rust/batches.md) | [`batch.rs`](../crates/kmipkit/examples/batch.rs) |
 | Use the server from several threads | [Threads, pools and asynchronous code](rust/concurrency.md#a-pool-for-several-threads) | [`pool.rs`](../crates/kmipkit/examples/pool.rs) |
 | Use it from `async` code | [Asynchronous code](rust/concurrency.md#asynchronous-code) | [`async_pool.rs`](../crates/kmipkit/examples/async_pool.rs) |
 | Receive what a server sends: *Put*, *Notify*, *Query*; listen, and stop listening | [Answering the server](rust/server-requests.md), [stopping a listener](rust/server-requests.md#stopping) | [`listener.rs`](../crates/kmipkit/examples/listener.rs) |
 | Measure what a server needs beyond the standard, and write its profile: the crate and the command `kmipkit-probe` | [The probe](probe.md), [from Rust](probe.md#from-rust) | [in that page](probe.md#from-rust) |
 | Use what a product adds to KMIP | [Vendor extensions](rust/vendors.md) | [`certificate.rs`](../crates/kmipkit/examples/certificate.rs) |
-| Find out why something fails; see an answer that cannot be read; see a payload the library will not read (`send_raw`) | [Diagnostics](rust/diagnostics.md), [the library's logs](rust/diagnostics.md#the-librarys-logs), [Troubleshooting](rust/troubleshooting.md#the-server-answers-something-the-library-does-not-read) | [`diagnostics.rs`](../crates/kmipkit/examples/diagnostics.rs) |
 
 ## Reference
 

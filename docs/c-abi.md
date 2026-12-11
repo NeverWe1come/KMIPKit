@@ -372,9 +372,18 @@ Some C pages have other names than the same pages of the other languages:
 below. [Memory](c/memory.md) and [for binding authors](c/bindings.md) are
 C's alone.
 
+### Introduction
+
 | To | Read | Program |
 |---|---|---|
 | Build the library, install it, link to it: pkg-config, static, Windows, macOS, C++ | [Building, installing and linking](c/building.md) | |
+
+### Basic
+
+What almost every program needs.
+
+| To | Read | Program |
+|---|---|---|
 | Connect: TLS, a client certificate, HTTPS, JSON or XML, a user name and password, a KMIP version | [Connecting](c/connecting.md) | [`connect.c`](../crates/kmipkit-ffi/examples/connect.c) |
 | Write a request and read a response: fields, lists, identifiers, attributes, items, constants | [How KMIP looks in C](c/messages.md) | |
 | Write in C what a Rust program writes with `create_aes_key(256).name("k")`: every shortcut of the Rust client and its C | [Shortcuts](c/shortcuts.md) | [`quickstart.c`](../crates/kmipkit-ffi/examples/quickstart.c), [`key_lifecycle.c`](../crates/kmipkit-ffi/examples/key_lifecycle.c) |
@@ -383,6 +392,22 @@ C's alone.
 | Have the server issue a certificate | [Keys: certificates](c/keys.md#certificates) | [`certificate.c`](../crates/kmipkit-ffi/examples/certificate.c) |
 | Encrypt and decrypt with a key that stays on the server | [Cryptography](c/cryptography.md#encrypt-and-decrypt) | [`encrypt.c`](../crates/kmipkit-ffi/examples/encrypt.c) |
 | Sign and verify; MAC; hash; random bytes | [Cryptography](c/cryptography.md#sign-and-verify) | [`sign.c`](../crates/kmipkit-ffi/examples/sign.c) |
+| Find out why something fails | [Diagnostics](c/diagnostics.md), [the library's logs](c/diagnostics.md#the-librarys-logs), [Troubleshooting](c/troubleshooting.md) | [`diagnostics.c`](../crates/kmipkit-ffi/examples/diagnostics.c) |
+
+### Operations
+
+A page for each operation of KMIP, with a basic and an advanced example,
+its fields and what can go wrong: the ones [the client
+sends](c/operations.md), and the ones
+[the server sends](c/operations.md#sent-by-the-server).
+
+### Advanced
+
+What a program needs when it grows, or when its server is particular. None
+of it is needed to start.
+
+| To | Read | Program |
+|---|---|---|
 | Send several requests in one message; let the server answer later | [Batches and asynchronous operations](c/batches.md) | [`batch.c`](../crates/kmipkit-ffi/examples/batch.c) |
 | Use the server from several threads | [Pools](c/pools.md#a-pool-for-several-threads) | [`pool.c`](../crates/kmipkit-ffi/examples/pool.c) |
 | Send requests without waiting, answered through a function | [Pools: the asynchronous pool](c/pools.md#without-waiting-the-asynchronous-pool) | [`async_pool.c`](../crates/kmipkit-ffi/examples/async_pool.c) |
@@ -390,7 +415,6 @@ C's alone.
 | Measure what a server needs beyond the standard, and write its profile | [The probe](c/probe.md) | [`probe.c`](../crates/kmipkit-ffi/examples/probe.c), [`kmipkit_probe.c`](../crates/kmipkit-ffi/examples/kmipkit_probe.c) |
 | Talk to a server that reads only some forms: its profile, the settings of a connection and of a call; list the profiles and why each sets what it sets; ask the server which profile it needs; load a profile from a file; change the settings of a client already connected | [A server's profile](c/connecting.md#a-servers-profile), [every option: how the library behaves with a server](c/options.md#server-compatibility), [loading a profile, detecting the server's](c/options.md#loading-a-profile-and-detecting-the-servers); for every language, [profiles.md](profiles.md) | [`profiles.c`](../crates/kmipkit-ffi/examples/profiles.c) |
 | Use what a product adds to KMIP | [Vendor extensions](c/vendors.md) | [`certificate.c`](../crates/kmipkit-ffi/examples/certificate.c) |
-| Find out why something fails | [Diagnostics](c/diagnostics.md), [the library's logs](c/diagnostics.md#the-librarys-logs), [Troubleshooting](c/troubleshooting.md) | [`diagnostics.c`](../crates/kmipkit-ffi/examples/diagnostics.c) |
 | Write a binding for another language over this ABI | [For binding authors](c/bindings.md) | |
 
 ## Reference

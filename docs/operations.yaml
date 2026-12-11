@@ -1,0 +1,811 @@
+# What each operation is for and what can go wrong with it: the text that the
+# pages of the operations have in common in the five languages
+# (docs/<language>/operations/). `cargo xtask operation-pages` writes it into
+# them, with the fields, the versions and the links; the examples are written
+# by hand in each page. docs/adding-an-operation.md says how.
+#
+# Each operation: `short`, one line for the index; `about`, what it is for;
+# `wrong`, what can go wrong, a point each; `related`, what to read next. The
+# text is Markdown, in the words of KMIP: no name of one language. The order
+# here is the order of the indexes and of the sidebar.
+
+Making and storing objects:
+  create:
+    short: Makes a symmetric key, or a secret, on the server.
+    about: |
+      The server generates a symmetric key or a *Secret Data*, stores it and
+      answers with its *Unique Identifier*. The key never has to leave the
+      server: what is used afterwards is the identifier.
+
+      The attributes say what is made (*Cryptographic Algorithm*,
+      *Cryptographic Length*) and what it may be used for (*Cryptographic
+      Usage Mask*). A key is made in the state Pre-Active, unless the request
+      gives an *Activation Date* that has come; it has to be Active to be used.
+    wrong:
+      - "**The key cannot be used**: it is still Pre-Active. Send *Activate*, or give an *Activation Date* when making it."
+      - "**An operation with the key is refused**: its *Cryptographic Usage Mask* does not allow it. The mask is given when the key is made, and many servers do not let it be changed."
+      - "**The server refuses the algorithm or the length.** Ask it what it supports with *Query*."
+      - "**The name is taken**: many servers want each *Name* to be of one object."
+    related: [activate, get, encrypt, create_key_pair, register]
+  create_key_pair:
+    short: Makes a public and a private key on the server.
+    about: |
+      The server generates a key pair, stores both keys as two objects and
+      answers with both identifiers. Each key has a *Link* to the other.
+
+      Attributes are given for both at once (*Common Attributes*) or for each
+      one: the *Cryptographic Usage Mask* is usually different (*Sign* for the
+      private key, *Verify* for the public one), and what is given for one key
+      wins over what is common.
+    wrong:
+      - "**A mask that asks too much**: a private key that signs and a public key that verifies each have their own *Cryptographic Usage Mask*. Some servers refuse *Sign* on a public key."
+      - "**An elliptic curve is missing**: with EC keys, give the *Recommended Curve* in the *Cryptographic Domain Parameters*; not every server takes it from the length."
+      - "**Neither key can be used yet**: both are made Pre-Active, and each is activated on its own."
+    related: [activate, sign, signature_verify, certify, re_key_key_pair]
+  register:
+    short: Stores on the server an object the program already has.
+    about: |
+      For a key, a certificate, a secret or any other object made elsewhere:
+      the request has the object itself and its attributes, and the answer its
+      *Unique Identifier*. From then on it is an object of the server like one
+      made by *Create*.
+
+      The server gives the identifier. To keep the one the object had in
+      another server, with every attribute as it was, use *Import*.
+    wrong:
+      - "**The object and its attributes disagree**: the algorithm and the length are in the object and in the attributes, and they have to be the same."
+      - "**The key crosses the network**, protected by TLS alone. To protect it further, register it wrapped by a key both ends have."
+      - "**The type is refused**: not every server stores every object type, or every *Key Format Type*. *Query* says which types it has."
+    related: [import, get, create, activate]
+  import:
+    short: Stores an object with its identifier and all its attributes, as they were in another server.
+    about: |
+      The other half of *Export*. The object is stored under the *Unique
+      Identifier* the request gives, and every attribute has the value given,
+      also those only a server sets in any other case (dates, state).
+
+      With *Replace Existing* an object with the same identifier is replaced;
+      without it, the server refuses if there is one.
+    wrong:
+      - "**The object already exists**: *Replace Existing* was not given, or the server does not allow it."
+      - "**The state comes with it**: an object exported Active is Active here at once. One exported Destroyed has no key."
+      - "**Not allowed to everybody**: an import can write any attribute, so servers often want a special permission."
+    related: [export, register, get]
+  derive_key:
+    short: Makes a key or a secret from others the server has.
+    about: |
+      The server computes a new key from one or more objects it holds, with a
+      *Derivation Method* (PBKDF2, HKDF, HMAC, a hash, encryption...), stores
+      it and answers with its identifier. Neither the base nor the result
+      leaves the server.
+
+      The same base and the same parameters give the same key, so the
+      parameters (salt, iterations, derivation data) are what to keep if it
+      has to be derived again.
+    wrong:
+      - "**The base object is refused**: its *Cryptographic Usage Mask* does not have *Derive Key*."
+      - "**The length is missing**: the attributes of the new object have to give its *Cryptographic Length*, and its algorithm if it is a symmetric key."
+      - "**The method is not supported**: servers differ much here."
+    related: [create, encrypt, hash, mac]
+  create_split_key:
+    short: Makes a key in parts, or splits one the server has.
+    about: |
+      The server makes a key and splits it into parts, each an object of its
+      own, of which a number (the *Split Key Threshold*) rebuilds it. If the
+      request names a key, that key is split instead.
+
+      It is for keys nobody should be able to use alone: each part is given to
+      a different person or server.
+    wrong:
+      - "**The threshold and the method do not agree**: with XOR every part is needed, so the threshold is the number of parts."
+      - "**The method is not supported**: many servers have XOR alone."
+      - "**The original key is still there**: splitting a key does not destroy it."
+    related: [join_split_key, create, get]
+  join_split_key:
+    short: Rebuilds a key or a secret from its parts.
+    about: |
+      The request has the identifiers of the parts, at least as many as the
+      *Split Key Threshold*, and the type of the object they make. The server
+      rebuilds it, stores it as a new object and answers with its identifier.
+    wrong:
+      - "**Not enough parts**: fewer than the threshold."
+      - "**Parts of different keys**: they are combined only with those made together."
+      - "**The parts have to be on the server**: one that is kept elsewhere is stored first with *Register*."
+    related: [create_split_key, register, get]
+
+Reading and finding objects:
+  get:
+    short: Returns an object, with its key, in the clear or wrapped.
+    about: |
+      The server returns the object itself: for a key, its bytes. The request
+      can ask for another *Key Format Type* (PKCS#8, X.509...), and for the key
+      to be wrapped with another key of the server.
+
+      A program that uses the server's *Encrypt* or *Sign* does not need it.
+      Each *Get* is a copy of the key outside the server.
+    wrong:
+      - "**The server refuses**: the key is *Sensitive* or not *Extractable*, and is only given wrapped, or never."
+      - "**The format is not supported**: a server has to return the format the key was registered in; any other conversion is optional."
+      - "**The object is archived**: send *Recover* first. If it is destroyed, its key is gone."
+      - "**The key is now in the program's memory.** What the library erases, and what it cannot, is in the guide of secrets."
+    related: [export, get_attributes, locate, create, encrypt]
+  export:
+    short: Returns an object with all its attributes, to move it to another server.
+    about: |
+      As *Get*, plus every attribute of the object. What it returns is what
+      *Import* needs to store the object in another server as it was, with the
+      same identifier.
+    wrong:
+      - "**The server refuses**: exporting is often a permission of its own, and a key that is not *Extractable* is never given."
+      - "**The object is destroyed**: its attributes come back, its key does not."
+      - "**Some attributes mean nothing elsewhere**: a *Link* names an object of the first server."
+    related: [import, get, get_attributes]
+  locate:
+    short: Finds the objects whose attributes match.
+    about: |
+      The server answers with the identifiers of the objects that have every
+      attribute given, the newest first. With no attributes, it answers with
+      every object this client may see.
+
+      Two values of the same date attribute are a range. A *Cryptographic
+      Usage Mask* matches the objects that have at least those uses.
+    wrong:
+      - "**Nothing found is not an error**: the answer is an empty list."
+      - "**Not all of them**: the server may limit how many it returns. Ask for pages, with *Maximum Items* and *Offset Items*."
+      - "**Destroyed and archived objects do not appear** unless the *Storage Status Mask* asks for them."
+      - "**An attribute the server ignores** finds more objects than it should: check what is found before destroying it."
+    related: [get_attributes, get, destroy]
+  check:
+    short: Asks whether an object may be used in a given way, without using it.
+    about: |
+      The request says what the client wants to do: some uses
+      (*Cryptographic Usage Mask*), an amount (*Usage Limits Count*) or a time
+      (*Lease Time*). If it is allowed, the server answers with the object's
+      identifier. If not, it answers with the values that are not.
+
+      KMIP means it for a batch, between a *Locate* and a *Get*: if the check
+      fails, the rest has no object to work on.
+    wrong:
+      - "**A denial may come without an error**: look at the fields of the answer. One that repeats a value of the request is saying no to it."
+      - "**Servers differ**: some refuse the operation instead of answering with the values."
+      - "**It reserves nothing**: what was allowed may not be a moment later. *Get Usage Allocation* reserves."
+    related: [get_usage_allocation, obtain_lease, locate, get]
+
+Life of an object:
+  activate:
+    short: Lets an object be used.
+    about: |
+      Moves an object from the state Pre-Active to Active, with its
+      *Activation Date* now. Only an Active key encrypts, signs or derives.
+    wrong:
+      - "**It is not Pre-Active**: an object is activated once. One that is already Active is refused by most servers."
+      - "**A pair is two objects**: the private and the public key are activated each on its own."
+    related: [create, encrypt, revoke, destroy]
+  revoke:
+    short: Takes an object out of use, with the reason.
+    about: |
+      In KMIP 2.0 and 2.1, the *Revocation Reason* decides what happens:
+      *Key Compromise* or *CA Compromise* makes the object Compromised; any
+      other reason makes it Deactivated. In KMIP 3.0 it always makes it
+      Compromised, and *Deactivate* is the operation for a key that is
+      no longer needed.
+
+      A key that is Deactivated or Compromised protects nothing new. Whether
+      it still decrypts or verifies what it protected is the server's policy.
+    wrong:
+      - "**There is no way back**: a revoked object is not activated again."
+      - "**The reason is required in 2.x** and optional in 3.0."
+      - "**What was encrypted may stop being readable**: check the server's policy, and encrypt again with the new key before revoking the old one."
+    related: [deactivate, destroy, re_key, activate]
+  deactivate:
+    short: Ends the use of an object that is not compromised.
+    about: |
+      Makes the object Deactivated, with its *Deactivation Date* now. It may
+      have a *Deactivation Reason*. It is new in KMIP 3.0: in 2.0 and 2.1 the
+      same is done with *Revoke* and a reason that is not a compromise.
+    wrong:
+      - "**The connection is in 2.0 or 2.1**: the library refuses it before sending anything. Use *Revoke*."
+      - "**There is no way back**: a deactivated object is not activated again."
+    related: [revoke, destroy, activate]
+  destroy:
+    short: Destroys the key of an object; its attributes stay.
+    about: |
+      The server destroys the key, or makes it impossible to reach. What it
+      knows about the object (its name, its dates, its state) stays, as a
+      record that it existed.
+
+      Only an object that is not Active is destroyed: a new one, or one that
+      was deactivated or revoked before.
+    wrong:
+      - "**It is still Active**: revoke it first (*Revoke*, or *Deactivate* in 3.0)."
+      - "**It cannot be undone**: what only that key could decrypt is lost."
+      - "**A pair is two objects**: some servers destroy both keys with one, and others do not."
+      - "**The name may stay taken** by the record of the destroyed object."
+    related: [revoke, deactivate, obliterate, archive]
+  obliterate:
+    short: Removes an object and everything the server knew of it.
+    about: |
+      Where *Destroy* leaves the attributes as a record, this removes them
+      too: the server then answers *Object Not Found* to that identifier, and
+      another object may use it. It is new in KMIP 3.0.
+    wrong:
+      - "**The connection is in 2.0 or 2.1**: the library refuses it before sending anything."
+      - "**The server refuses**: the standard asks for a special permission, and a server may keep it for its administrators."
+      - "**It cannot be undone, and leaves no record** of the object."
+    related: [destroy, deactivate]
+  archive:
+    short: Tells the server that an object may be moved to slower storage.
+    about: |
+      The client says that, for its part, the object need not be at hand. When
+      it is moved, and where, is the server's decision. An archived object
+      is brought back with *Recover* before it is used.
+    wrong:
+      - "**Nothing seems to change**: the server may archive it later, or never."
+      - "**Later operations fail**: an archived object is not found by *Locate*, unless asked for, nor returned by *Get*."
+      - "**Few servers have it.** *Query* says so."
+    related: [recover, locate, destroy]
+  recover:
+    short: Brings an archived object back.
+    about: |
+      Once the server answers, the object is at hand again and can be read and
+      used as before. It may take long if the archive is slow: a server may
+      answer later, to a request sent asynchronously.
+    wrong:
+      - "**It takes longer than the client waits**: raise the timeout for this call, or send it asynchronously and *Poll*."
+      - "**The object is not archived**: servers refuse it."
+    related: [archive, get, poll]
+  re_key:
+    short: Replaces a symmetric key with a new one that has its attributes.
+    about: |
+      The server makes a new key with the attributes of the old one, its
+      *Name* included, and links each to the other. What looks the key up by
+      name finds the new one from then on.
+
+      The old key is not destroyed: it is what decrypts the data it encrypted.
+    wrong:
+      - "**Old data is still under the old key**: keep it until that data is encrypted again. *Re-key* does not do it."
+      - "**The new key may not be Active**: its dates are those of the old key moved by the *Offset*. Look at its *State* before using it."
+      - "**Only once for each key**: the next time, the one to replace is the new key."
+    related: [re_key_key_pair, activate, revoke, locate]
+  re_key_key_pair:
+    short: Replaces a key pair with a new one that has its attributes.
+    about: |
+      As *Re-key*, for a pair: the request names the private key, and the
+      answer has the identifiers of the two new keys. Names pass to the new
+      pair, and links join each key with the one that replaces it.
+    wrong:
+      - "**The certificate is of the old public key**: the new pair needs one of its own (*Certify*)."
+      - "**The old public key is still needed** to verify what the old private key signed."
+      - "**The request names the private key**, not the public one."
+    related: [create_key_pair, certify, re_key, re_certify]
+  obtain_lease:
+    short: Asks for how long a copy of an object may be used.
+    about: |
+      For a program that keeps a copy of a key: the answer says for how long
+      it may use it (*Lease Time*) and when the object last changed. When the
+      time is over, the copy is not used until another lease is obtained.
+    wrong:
+      - "**A lease of zero is not a refusal**: it means there is no limit."
+      - "**The object changed**: if the *Last Change Date* is later than the copy, read the object again."
+      - "**Nobody enforces it**: keeping to the lease is up to the program."
+    related: [get, check, get_usage_allocation]
+  get_usage_allocation:
+    short: Reserves part of what a key may still be used for.
+    about: |
+      A key with *Usage Limits* may protect only so many bytes or operations.
+      A program that uses its own copy of the key asks here for a part of what
+      is left, and the server takes it off the total.
+
+      It is not needed when the server does the work: *Encrypt* and *Sign*
+      take from the limit themselves.
+    wrong:
+      - "**The key has no *Usage Limits***: there is nothing to reserve."
+      - "**Not enough is left**: the server refuses, and gives nothing."
+      - "**What is not used is lost**: the server counts all of it as used."
+    related: [check, encrypt, obtain_lease]
+
+Attributes:
+  get_attributes:
+    short: Returns attributes of an object.
+    about: |
+      With a list of attributes, it returns those the object has; without it,
+      all of them. An attribute the object does not have is missing from the
+      answer, and that is not an error.
+    wrong:
+      - "**An attribute is missing**: the object does not have it, or the server does not support it. The answer is the same."
+      - "**The server sends one that cannot be read**: some write an attribute otherwise than KMIP defines it. The library can keep it apart instead of failing (the setting *unreadable attributes*)."
+    related: [get_attribute_list, locate, set_attribute, get]
+  get_attribute_list:
+    short: Returns which attributes an object has, without their values.
+    about: |
+      The names alone. To know the values too, *Get Attributes* without a list
+      does both in one request.
+    wrong:
+      - "**An attribute of a vendor** comes as a reference with the vendor's name, not as one of KMIP's."
+    related: [get_attributes]
+  add_attribute:
+    short: Gives an object an attribute it does not have, or one more value.
+    about: |
+      For an attribute that may have several values (a *Name*, a *Link*), it
+      adds another and leaves the others. For one that has a single value, it
+      sets it, if the object has none. It never changes an existing value.
+    wrong:
+      - "**The object already has it**: use *Set Attribute* or *Modify Attribute*."
+      - "**The attribute is read-only**: the server sets it (dates, *State*, *Digest*...)."
+    related: [set_attribute, modify_attribute, delete_attribute, get_attributes]
+  set_attribute:
+    short: Sets an attribute that has one value, whether or not it had one.
+    about: |
+      If the object does not have the attribute, it is added; if it has it, it
+      is replaced. It is the simplest way for an attribute with a single value.
+    wrong:
+      - "**The attribute has several values**: the server cannot know which to replace. Use *Modify Attribute* with the current one."
+      - "**The attribute is read-only**: the server sets it."
+    related: [add_attribute, modify_attribute, adjust_attribute, get_attributes]
+  modify_attribute:
+    short: Changes one value of an attribute.
+    about: |
+      The request has the new value and, if the attribute has several, the
+      current one, which says which of them is changed.
+    wrong:
+      - "**The object does not have the attribute**: use *Add Attribute* or *Set Attribute*."
+      - "**It has several values and none was named**: give the current one."
+      - "**The current value does not match**: it has to be written exactly as the server has it. Read it first."
+    related: [set_attribute, add_attribute, delete_attribute, get_attributes]
+  delete_attribute:
+    short: Removes an attribute, or one of its values.
+    about: |
+      An attribute is named by its value, which removes that value alone, or
+      by its reference, which removes it whole.
+    wrong:
+      - "**The object does not have it**: it is an error, not a success."
+      - "**Every object needs it**: what KMIP requires of an object (its *State*, its *Object Type*...) is not removed."
+    related: [add_attribute, modify_attribute, get_attributes]
+  adjust_attribute:
+    short: Adds to, subtracts from or negates an attribute, without reading it.
+    about: |
+      The server does the sum, so two programs that count on the same object
+      do not overwrite each other, as they would reading and then setting.
+      Numbers and intervals are incremented and decremented; a Boolean is
+      negated. One the object does not have counts as zero, or false.
+    wrong:
+      - "**The attribute has several values**: the server refuses."
+      - "**The attribute is not a number or a Boolean**, or is read-only."
+      - "**Few servers have it.** *Query* says so."
+    related: [set_attribute, modify_attribute, get_attributes]
+
+Cryptography on the server:
+  encrypt:
+    short: Encrypts data with a key that stays on the server.
+    about: |
+      The program sends the data and gets the ciphertext. How it is encrypted
+      (the mode, the padding, whether the server makes the IV) is in the
+      *Cryptographic Parameters* of the request or, if it has none, in those
+      of the key.
+
+      What has to be kept with the ciphertext is what *Decrypt* will need: the
+      IV and, with GCM or another authenticated mode, the tag.
+    wrong:
+      - "**The key is not Active**, or its *Cryptographic Usage Mask* does not have *Encrypt*."
+      - "**The IV or the tag was not kept**: without them the data cannot be decrypted."
+      - "**An IV used twice** with the same key breaks GCM and CTR. Let the server make it (*Random IV*)."
+      - "**The data is too large for one message**: send it in parts, or encrypt it with a key of its own and only that key here."
+      - "**The *Usage Limits* of the key are spent**: the server refuses."
+    related: [decrypt, create, activate, mac]
+  decrypt:
+    short: Decrypts data with a key that stays on the server.
+    about: |
+      It takes the ciphertext and what *Encrypt* gave with it: the same
+      *Cryptographic Parameters*, the IV and, with an authenticated mode, the
+      tag and the additional data.
+    wrong:
+      - "**The parameters are not those it was encrypted with**: with an authenticated mode the server refuses; with another, the result may be nonsense without an error."
+      - "**The *Cryptographic Usage Mask* does not have *Decrypt***."
+      - "**The key was replaced by *Re-key***: the data is still under the old one."
+    related: [encrypt, get, re_key]
+  sign:
+    short: Signs data with a private key that stays on the server.
+    about: |
+      The program sends the data, or its digest, and gets the signature. The
+      algorithm is in the *Cryptographic Parameters*: the *Digital Signature
+      Algorithm*, or the padding and the hash.
+    wrong:
+      - "**The key is not Active**, or its *Cryptographic Usage Mask* does not have *Sign*."
+      - "**Data and digest are different fields**: a digest given as data is hashed again, and the signature is valid for something else."
+      - "**The verifier uses other parameters**: PSS and PKCS#1 v1.5 do not verify each other. Say which one in the request."
+    related: [signature_verify, create_key_pair, hash, certify]
+  signature_verify:
+    short: Checks a signature with a public key of the server.
+    about: |
+      The answer has a *Validity Indicator*: valid, invalid or unknown. That
+      is the result. The operation succeeds also when the signature is not
+      valid.
+    wrong:
+      - "**Looking only at whether the call failed**: an invalid signature is a successful answer that says *Invalid*."
+      - "**The parameters are not those it was signed with**: the answer is *Invalid*, with nothing that says why."
+      - "**The key given is the private one**: it is verified with the public key."
+    related: [sign, create_key_pair, validate]
+  mac:
+    short: Computes a message authentication code with a key of the server.
+    about: |
+      It proves that who made the code had the key, and that the data has not
+      changed. The algorithm (HMAC-SHA256...) is in the *Cryptographic
+      Parameters* or is that of the key.
+    wrong:
+      - "**The key is not Active**, or its *Cryptographic Usage Mask* does not have *MAC Generate*."
+      - "**No algorithm**: neither the request nor the key says which one."
+    related: [mac_verify, hash, sign]
+  mac_verify:
+    short: Checks a message authentication code with a key of the server.
+    about: |
+      As *Signature Verify*, the answer has a *Validity Indicator* that says
+      whether the code is valid, and the operation succeeds in both cases.
+    wrong:
+      - "**Looking only at whether the call failed**: an invalid code is a successful answer that says *Invalid*."
+      - "**The key's *Cryptographic Usage Mask* does not have *MAC Verify***."
+    related: [mac, signature_verify]
+  hash:
+    short: Computes a digest on the server.
+    about: |
+      It needs no key: the request has the data and the *Hashing Algorithm*,
+      in the *Cryptographic Parameters*. The same digest can be computed in
+      the program; this is for when it has to be made by the server's
+      cryptographic module.
+    wrong:
+      - "**The algorithm is missing**: here it is required."
+      - "**The data crosses the network** to be hashed: for much data, hash it in the program."
+    related: [sign, mac]
+  encapsulate:
+    short: Makes a secret that only the holder of a private key can recover.
+    about: |
+      The key agreement of ML-KEM and other key encapsulation mechanisms. With
+      a public key, the server makes a shared secret and an *encapsulation* of
+      it. The encapsulation is sent to the holder of the private key, who
+      recovers the same secret with *Decapsulate*.
+
+      It is new in KMIP 3.0.
+    wrong:
+      - "**The connection is in 2.0 or 2.1**: the library refuses it before sending anything."
+      - "**The key is not one for encapsulation**: ML-KEM keys are. With RSA, the server has to support RSASVE."
+      - "**The secret is not the encapsulation**: the first one is kept, the second one is sent."
+    related: [decapsulate, create_key_pair, derive_key]
+  decapsulate:
+    short: Recovers a secret that was encapsulated for a private key.
+    about: |
+      With the private key and what *Encapsulate* gave to send, the server
+      recovers the shared secret and keeps it as an object, whose identifier
+      it answers with. It is new in KMIP 3.0.
+    wrong:
+      - "**The connection is in 2.0 or 2.1**: the library refuses it before sending anything."
+      - "**An encapsulation for another key may give no error**: ML-KEM answers with a secret that is not the same. Confirm it with the other end, with a *MAC* for example."
+    related: [encapsulate, create_key_pair, derive_key]
+  rng_retrieve:
+    short: Returns random bytes of the server.
+    about: |
+      Random data from the server's generator, usually that of its
+      cryptographic module. To make a key, use *Create*: it does not leave
+      the server.
+    wrong:
+      - "**Too many at once**: servers limit how many bytes they return. Ask several times."
+    related: [rng_seed, create]
+  rng_seed:
+    short: Gives the server's random generator more seed.
+    about: |
+      The answer says how many bytes were used. A server may ignore the seed
+      and answer zero, which is not an error.
+    wrong:
+      - "**Zero bytes used**: the server does not take seeds from clients."
+      - "**Few servers allow it.**"
+    related: [rng_retrieve]
+
+Certificates:
+  certify:
+    short: Issues a certificate for a public key.
+    about: |
+      The server signs a certificate, with the authority it is configured
+      with, and stores it. The request names a public key of the server or
+      brings a certificate request (PKCS#10) made elsewhere. The certificate
+      is then read with *Get*.
+    wrong:
+      - "**No authority is configured** in the server, or this client may not use it."
+      - "**The subject is missing**: without a certificate request, it goes in the attributes, and servers differ in how they want it."
+      - "**The request and the attributes disagree**: the certificate request wins."
+    related: [re_certify, get, validate, create_key_pair]
+  re_certify:
+    short: Renews a certificate, for the same key.
+    about: |
+      The server issues a new certificate for the key of an existing one, with
+      its name, and links each to the other. The old one stays until it is
+      revoked or expires.
+    wrong:
+      - "**The dates are those of the old one**: without an *Offset* they are copied, and the new certificate may be born expired."
+      - "**Only once for each certificate**: the next time, the one to renew is the new one."
+      - "**A new key needs *Certify***: this keeps the key."
+    related: [certify, validate, re_key_key_pair]
+  validate:
+    short: Checks a chain of certificates.
+    about: |
+      The request has certificates, or identifiers of those the server holds,
+      and perhaps a date. The answer has a *Validity Indicator*: valid,
+      invalid or unknown.
+    wrong:
+      - "**Looking only at whether the call failed**: a chain that is not valid is a successful answer that says *Invalid*."
+      - "**The chain is incomplete**: the server answers *Invalid* or *Unknown* if it does not have the authority."
+    related: [certify, signature_verify]
+  re_provision:
+    short: Replaces the certificate this client authenticates with.
+    about: |
+      The client asks, over a connection made with its current certificate, for
+      the one it will use from now on. It sends a certificate request to be
+      signed, or a certificate it already has, or nothing: then the server
+      makes the key too, and its private key is read with *Get*.
+    wrong:
+      - "**The old certificate stops working**: the new one, with its key, has to be stored before closing the connection."
+      - "**It is too late**: servers refuse it when the current certificate has expired or was revoked."
+      - "**Few servers have it.**"
+    related: [certify, get]
+
+The server and the session:
+  discover_versions:
+    short: Asks which KMIP versions the server speaks.
+    about: |
+      The answer has them from the one it prefers to the one it likes least.
+      The library sends it by itself when it connects without a version fixed,
+      to choose one; a program needs it only to show them.
+    wrong:
+      - "**An empty list**: the server has none of the versions the request named."
+    related: [query, ping]
+  query:
+    short: Asks what the server supports and who it is.
+    about: |
+      Each *Query Function* asks for one thing: the operations, the object
+      types, the name and version of the server, its profiles, its
+      capabilities, its extensions... The answer has what was asked for and
+      the server has to say.
+    wrong:
+      - "**A part is missing**: the server has nothing to say of that function, or does not know it. It is not an error."
+      - "**What it lists and what it does are not always the same**: a server may list an operation and refuse it to this client, or for this type of key."
+    related: [discover_versions, ping]
+  ping:
+    short: Checks that the server answers.
+    about: |
+      It does nothing else, and a server may leave it out of its log. It is
+      new in KMIP 2.1; in 2.0, *Query* or *Discover Versions* do as well.
+    wrong:
+      - "**The connection is in 2.0**: the library refuses it before sending anything."
+      - "**It proves little**: that the server answers says nothing of what this client may do with a key."
+    related: [query, discover_versions]
+  log:
+    short: Writes a message in the server's log.
+    about: |
+      So that what the program did is next to what the server recorded. The
+      answer is empty.
+    wrong:
+      - "**Others read that log**: no keys, passwords or personal data in it."
+      - "**It may be nowhere to be seen**: where the server writes it is its own matter."
+    related: [query]
+  login:
+    short: Gets a ticket to authenticate later requests with.
+    about: |
+      The client authenticates once, with its credentials, and gets a *Ticket*
+      to send instead of them. The request may limit its life: a date, a
+      number of requests, a kind of use.
+    wrong:
+      - "**The ticket is a credential**: who has it is the client. Keep it as a password, and end it with *Logout*."
+      - "**The ticket is not sent by itself**: it goes as a credential in the requests that follow."
+      - "**Few servers have it**: most authenticate with the certificate of the TLS connection."
+    related: [logout, delegated_login]
+  delegated_login:
+    short: Gets a ticket for somebody else, for only some operations.
+    about: |
+      As *Login*, with a list of *Rights*: which operations, on which objects,
+      how many times. Who receives the ticket can do that and nothing more, as
+      if it were this client.
+    wrong:
+      - "**A right that says too much**: one without objects is a right over every object."
+      - "**The ticket is a credential**: send it by a safe way."
+      - "**Few servers have it.**"
+    related: [login, logout]
+  logout:
+    short: Ends a ticket.
+    about: |
+      The server stops accepting the ticket of *Login* or *Delegated Login*.
+    wrong:
+      - "**The ticket already expired**: servers may refuse it, and there is nothing to do."
+    related: [login, delegated_login]
+  set_endpoint_role:
+    short: Exchanges the roles of client and server on this connection.
+    about: |
+      After it, the server sends requests on the same connection and the
+      client answers them, which lets a server reach a client that nobody can
+      connect to. The library sends it when a program asks to serve on its
+      connection, and goes on to answer: a program hardly ever sends it itself.
+    wrong:
+      - "**The connection has to stay open**: with one connection for each request there is nobody to ask."
+      - "**Nothing else can be sent meanwhile**: until the roles are exchanged back, this end only answers."
+      - "**Few servers have it.**"
+    related: [put, notify, query]
+  get_constraints:
+    short: Asks what limits the server puts on the attributes of new objects.
+    about: |
+      The answer has the *Constraints*: for some object types or groups, the
+      attributes a new object has to have, such as a length. KMIP does not say
+      if a length is the minimum or the only one allowed: ask the maker of the
+      server. It is new in KMIP 2.1.
+    wrong:
+      - "**The connection is in 2.0**: the library refuses it before sending anything."
+      - "**An empty answer**: there are none."
+    related: [set_constraints, set_defaults]
+  set_constraints:
+    short: Replaces the limits on the attributes of new objects.
+    about: |
+      From then on the server refuses what does not keep to them: a key of a
+      length that is not allowed, for example. The request has all of them,
+      not only the ones that change; without any, there are no constraints.
+      It is new in KMIP 2.1.
+    wrong:
+      - "**It is for the whole server**, not for this client: read the current ones first with *Get Constraints*, and expect to need an administrator's permission."
+      - "**It replaces them all**: those not in the request are gone."
+      - "**The connection is in 2.0**: the library refuses it before sending anything."
+    related: [get_constraints, set_defaults]
+  set_defaults:
+    short: Replaces the attributes new objects get when the client gives none.
+    about: |
+      For example, a length of 256 for every AES key that is made without one.
+      The request has all of them, by object type; without any, there are no
+      defaults. *Query* reads them (*Query Defaults Information*). It is new
+      in KMIP 2.1.
+    wrong:
+      - "**It is for the whole server**, not for this client: expect to need an administrator's permission."
+      - "**It replaces them all**: those not in the request are gone."
+      - "**The connection is in 2.0**: the library refuses it before sending anything."
+    related: [set_constraints, query]
+  pkcs11:
+    short: Calls a function of PKCS#11 on the server.
+    about: |
+      For programs that speak PKCS#11 to a module that is behind a KMIP
+      server. The request has the number of the function and its parameters as
+      bytes, encoded as the *PKCS#11 profile* of KMIP says; the answer, the
+      output as bytes and the return code. The library carries them and does
+      not read them.
+    wrong:
+      - "**The return code is not an error of KMIP**: a function that fails is a successful answer with another code than `CKR_OK`."
+      - "**The correlation value has to be sent back**: it is the session of PKCS#11."
+      - "**Few servers have it.**"
+    related: [query]
+  interop:
+    short: Tells a server under test where a test case begins and ends.
+    about: |
+      For the interoperability tests of OASIS: the server puts itself in a
+      known state before each case. A server in production must not have it.
+    wrong:
+      - "**The server refuses it**: that is how it should be outside a test."
+      - "***Reset* may empty the server**: never send it to one with keys that matter."
+    related: [query, log]
+
+Requests answered later:
+  poll:
+    short: Asks for the result of a request the server is still doing.
+    about: |
+      A request sent with an *Asynchronous Indicator* may be answered with an
+      *Asynchronous Correlation Value* instead of a result. *Poll* asks for
+      that result: it is pending, or it is the answer the request would have
+      had.
+    wrong:
+      - "**Asking without a pause**: wait between one and the next."
+      - "**The value is of no use twice**: once the result is given, the server forgets it."
+      - "**The server did it at once**: one that is asked to answer later may not, and the first answer is the result."
+    related: [cancel, process, query_asynchronous_requests]
+  cancel:
+    short: Asks the server to stop a request it is still doing.
+    about: |
+      The answer has a *Cancellation Result*: *Canceled*, *Unable to Cancel*,
+      *Completed* (it was already done), *Failed* or *Unavailable* (the server
+      knows no such request).
+    wrong:
+      - "**Looking only at whether the call failed**: the answer may be that it was not canceled."
+      - "**What was half done**: after a cancel that did not arrive in time, the object may exist. Look for it."
+    related: [poll, query_asynchronous_requests]
+  process:
+    short: Asks the server to finish a pending request now.
+    about: |
+      The next *Poll* of that request will have its result, and not be
+      pending. It is new in KMIP 2.1.
+    wrong:
+      - "**The connection is in 2.0**: the library refuses it before sending anything."
+      - "**It does not return the result**: *Poll* does."
+      - "**The requests before it in the same batch** may have to be done first."
+    related: [poll, cancel, query_asynchronous_requests]
+  query_asynchronous_requests:
+    short: Lists the requests the server has not finished, or nobody has collected.
+    about: |
+      With nothing in the request, all of this client's; with correlation
+      values or operations, those alone. Each comes with its state. It finds
+      again the requests of a program that was stopped. It is new in KMIP 2.1.
+    wrong:
+      - "**The connection is in 2.0**: the library refuses it before sending anything."
+      - "**An empty list**: every result was collected, or the server does not keep them."
+    related: [poll, process, cancel]
+
+Users, groups and credentials:
+  create_user:
+    short: Makes a user of the server.
+    about: |
+      An object that stands for who uses the server, with its name and, by a
+      *Credential Link*, what it authenticates with. It is new in KMIP 3.0:
+      before, users are managed outside KMIP.
+    wrong:
+      - "**The connection is in 2.0 or 2.1**: the library refuses it before sending anything."
+      - "**The server refuses**: making users is for administrators."
+      - "**A user without a credential** cannot authenticate: make the credential first."
+    related: [create_credential, create_group, deactivate, destroy]
+  create_group:
+    short: Makes a group.
+    about: |
+      An object that others join with a *Group Link*. It is new in KMIP 3.0,
+      where it takes the place of the *Object Group* attribute of 2.0 and 2.1.
+    wrong:
+      - "**The connection is in 2.0 or 2.1**: the library refuses it before sending anything. There, give the objects an *Object Group*."
+      - "**The server refuses**: making groups may be for administrators."
+    related: [create_user, create_credential, add_attribute]
+  create_credential:
+    short: Stores what a user authenticates with.
+    about: |
+      A password, a certificate or another credential, as an object a user is
+      linked to. It is new in KMIP 3.0.
+    wrong:
+      - "**The connection is in 2.0 or 2.1**: the library refuses it before sending anything."
+      - "**The server refuses**: making credentials is for administrators."
+      - "**The type and the credential have to agree**: the *Credential Type* says which structure follows."
+    related: [create_user, create_group, login]
+
+Sent by the server:
+  put:
+    short: The server gives the client an object.
+    about: |
+      The server sends a key, a certificate or another object without being
+      asked: a new one, or one that takes the place of another (*Put
+      Function*). The client answers that it has it, with nothing else, or
+      refuses it.
+    wrong:
+      - "**Answering before storing it**: the server understands that the client has the object. Store it first."
+      - "**Replacing one that is not there**: KMIP says to take it as new."
+      - "**It is key material from outside**: what arrives is trusted because of the certificate of who sends it. Never accept a server without one."
+    related: [notify, get, set_endpoint_role]
+  notify:
+    short: The server says that attributes of an object changed.
+    about: |
+      For a client that keeps a copy of what the server has: the notification
+      has the identifier of the object, the attributes that changed, with
+      their new values, and those that were deleted.
+    wrong:
+      - "**It does not bring the object**: if the key changed, read it with *Get*."
+      - "**One may be lost** while the client is not listening: do not count on having seen them all."
+    related: [put, get_attributes, set_endpoint_role]
+  query:
+    short: The server asks what the client supports.
+    about: |
+      The library answers by itself, with the operations it accepts from a
+      server and the object types of the KMIP version. A program can change
+      the answer, for example to say its name.
+    wrong:
+      - "**Saying more than is done**: the server will send what the answer lists."
+    related: [put, notify, discover_versions]
+  discover_versions:
+    short: The server asks which KMIP versions the client speaks.
+    about: |
+      The library answers by itself with 3.0, 2.1 and 2.0, or with those of
+      the server's list that it has. There is nothing to write in the program.
+    wrong:
+      - "**No version in common**: the answer is an empty list, and the server has nothing to go on with."
+    related: [query, put]
+  set_endpoint_role:
+    short: The server gives the client back its role.
+    about: |
+      On a connection where the roles were exchanged, the server ends its turn
+      with this operation. The library answers it, stops serving and tells the
+      program, which can send requests again.
+    wrong:
+      - "**The server closes the connection instead**: the program is told that too, and it is another ending. Connect again."
+      - "**On a connection the server opened** there is no role to give back: the client only answers there."
+    related: [put, notify]

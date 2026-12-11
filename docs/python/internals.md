@@ -95,9 +95,9 @@ package.
 
 ## How the guide is checked
 
-Every block of Python in `docs/python.md`, `docs/python/*.md`, the
-package's README, the examples' README and the battery's README is checked by
-`tests/test_docs.py`:
+Every block of Python in `docs/python.md`, in `docs/python/` (the pages of
+each operation too), in the package's README, the examples' README and the
+battery's README is checked by `tests/test_docs.py`:
 
 | What | How |
 |---|---|
@@ -105,7 +105,7 @@ package's README, the examples' README and the battery's README is checked by
 | A block marked `<!-- python-example: path#part -->` | Must be the text of that file, or of the part of it between `# [part]` and `# [/part]`, dedented. The file is a program the tests run, so the code shown has run. |
 | A block marked `<!-- python-output: program#part -->` | Must be what that program printed in the tests (the examples `quickstart`, `batch`, `listener` and `profiles`, and `tests/guide.py`, which has the parts of this guide), against the test server. Compared on Linux, with OpenSSL's file names and line numbers, durations and long numbers left out. |
 | A command in a `bash` block | Every path it names exists. |
-| The public names | Every name the package exports, every member of a class, every enumeration and every member of the library's own enumerations appears in the guide. Every operation has its method, request and response in [the reference](operations.md); every exception and its `Status` in [the exceptions](errors.md). |
+| The public names | Every name the package exports, every member of a class, every enumeration and every member of the library's own enumerations appears in the guide. Every operation has its method in [the reference](operations.md), and its request and response in its own page; every exception and its `Status` in [the exceptions](errors.md). |
 
 `KMIPKIT_WRITE_DOCS=1 pytest tests/test_docs.py` writes the marked blocks
 from the files and the outputs instead of comparing them; the diff is then

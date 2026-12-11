@@ -76,6 +76,18 @@ of lines that would fill every search with hits, read by browsing from
 [the servers verified](../interop/README.md). A new report of results gets
 its own line there. Everything else is searched.
 
+## The order of the menu
+
+| Part | What goes there |
+|---|---|
+| Introduction | What KMIP is, the words, the platforms: what everybody reads first. |
+| Programming with it | A guide for each language, always in the same four groups: *Introduction* (install, first program), *Basic* (what almost every program does), *Operations* (a page for each one, written by `cargo xtask operation-pages`) and *Advanced* (what a program needs when it grows, or when its server is particular). |
+| Advanced, in every language | What is the same in the five: settings, versions, profiles, the probe, verifying a server. |
+| Others | Servers verified, evaluating, releases, contributing, and the decision records. |
+
+A group without a page of its own is written `- [Basic]()`. Why this order:
+[decision 0035](../decisions/0035-the-documentation-by-language-and-level.md).
+
 ## Publishing it
 
 [`docs.yml`](../../.github/workflows/docs.yml) runs on every pull request

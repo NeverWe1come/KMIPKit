@@ -1,7 +1,8 @@
 """The Python of the documentation is true: what the guide (docs/python.md,
-the pages of docs/python/) and the READMEs of the package, its examples and
-the battery show is checked here, the counterpart of `cargo xtask
-doc-examples` for Rust and of crates/kmipkit-ffi/tests/c.rs for C.
+the pages of docs/python/, with those of each operation) and the READMEs of
+the package, its examples and the battery show is checked here, the
+counterpart of `cargo xtask doc-examples` for Rust and of
+crates/kmipkit-ffi/tests/c.rs for C.
 
 A block of those documents is one of four things:
 
@@ -23,8 +24,8 @@ A block of those documents is one of four things:
 - **A command**: in a ```` ```bash ```` block, every path of the repository
   it names exists.
 
-And the guide names every public name of the package, and its reference of
-operations names every operation.
+And the guide names every public name of the package, its list of operations
+has every operation, and every operation has its page.
 
 `KMIPKIT_WRITE_DOCS=1 pytest tests/test_docs.py` writes the programs and
 their output into the documents instead of failing when they differ.
@@ -57,7 +58,7 @@ from .conftest import ROOT
 from .conftest import test_server as server_program
 
 PYTHON = ROOT / "bindings" / "python"
-GUIDE = [ROOT / "docs" / "python.md", *sorted((ROOT / "docs" / "python").glob("*.md"))]
+GUIDE = [ROOT / "docs" / "python.md", *sorted((ROOT / "docs" / "python").rglob("*.md"))]
 READMES = [
     PYTHON / "README.md",
     PYTHON / "examples" / "README.md",
@@ -569,7 +570,15 @@ def test_the_guide_names_everything_the_package_has() -> None:
 
 
 def test_the_reference_names_every_operation() -> None:
-    text = read(ROOT / "docs" / "python" / "operations.md")
+    reference = ROOT / "docs" / "python" / "operations.md"
+    pages = {page: read(page) for page in (ROOT / "docs" / "python" / "operations").rglob("*.md")}
+    text = read(reference)
+    linked = [
+        pages[page]
+        for page in pages
+        if f"({page.relative_to(reference.parent).as_posix()})" in text
+    ]
+    assert len(linked) == len(pages), "docs/python/operations.md does not link every page"
     missing = []
     for request in operations.REQUESTS.values():
         stem = request.__name__.removesuffix("Request")
@@ -578,9 +587,11 @@ def test_the_reference_names_every_operation() -> None:
             for name, function in vars(operations.Operations).items()
             if getattr(function, "__annotations__", {}).get("return") == f"{stem}Response"
         )
-        for name in (f"`{method}`", f"`{stem}Request`", f"`{stem}Response`"):
-            if name not in text:
-                missing.append(name)
+        names = (f"`{stem}Request`", f"`{stem}Response`")
+        if not any(all(name in page for name in names) for page in linked):
+            missing.append(stem)
+        elif method not in ("put", "notify") and f"`client.{method}`" not in text:
+            missing.append(f"client.{method}")  # those two are the server's
     assert not missing, "not in docs/python/operations.md: " + ", ".join(missing)
 
 

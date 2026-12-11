@@ -1,13 +1,13 @@
 package kmipkit_test
 
 // What the documentation of the binding shows is what the binding has. The
-// pages are the guide (docs/go.md and docs/go/), the READMEs of the binding
-// and of its examples, and the README of the battery written with it
-// (docPages). Each check reads a page with its line ends made \n (git on
-// Windows may check it out with \r\n) and its paths made with filepath, so
-// that it says the same on every system; the go commands it runs take the
-// GOFLAGS of the one that runs the tests (the tag kmipkit_manual, on
-// Windows).
+// pages are the guide (docs/go.md and docs/go/, with a page for each
+// operation in docs/go/operations/), the READMEs of the binding and of its
+// examples, and the README of the battery written with it (docPages). Each
+// check reads a page with its line ends made \n (git on Windows may check
+// it out with \r\n) and its paths made with filepath, so that it says the
+// same on every system; the go commands it runs take the GOFLAGS of the one
+// that runs the tests (the tag kmipkit_manual, on Windows).
 //
 //   - Every block of Go compiles and passes go vet, against this package:
 //     no page can show a function that does not exist or a field that was
@@ -72,13 +72,15 @@ var docsGo = true
 func docPages(t *testing.T) []string {
 	t.Helper()
 	pages := []string{"docs/go.md"}
-	entries, err := os.ReadDir(filepath.Join(repository, "docs", "go"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, entry := range entries {
-		if strings.HasSuffix(entry.Name(), ".md") {
-			pages = append(pages, "docs/go/"+entry.Name())
+	for _, dir := range []string{"docs/go/", "docs/go/operations/", "docs/go/operations/server/"} {
+		entries, err := os.ReadDir(filepath.Join(repository, filepath.FromSlash(dir)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, entry := range entries {
+			if strings.HasSuffix(entry.Name(), ".md") {
+				pages = append(pages, dir+entry.Name())
+			}
 		}
 	}
 	sort.Strings(pages[1:])
@@ -190,6 +192,7 @@ const docHeader = `
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
@@ -212,6 +215,7 @@ import (
 var (
 	_ = bytes.Equal
 	_ = context.Background
+	_ = sha256.New
 	_ = x509.ParseCertificate
 	_ = json.Marshal
 	_ = pem.Encode
@@ -821,7 +825,14 @@ func TestDocumentationLists(t *testing.T) {
 	if len(operations) < 60 {
 		t.Fatalf("operations: %v", operations)
 	}
-	listed(t, "docs/go/operations.md", operations, "every operation")
+	// The index has the call in its second column; what only a server sends
+	// has a table of its own.
+	index := readPage(t, "docs/go/operations.md")
+	for _, name := range operations {
+		if !strings.Contains(index, "| `client."+name+"` |") && !strings.Contains(index, "\n| `"+name+"` |") {
+			t.Errorf("docs/go/operations.md has no row for the operation %s", name)
+		}
+	}
 
 	var kinds []string
 	for _, name := range exported(t, func(file string) bool { return file == "kmipkit.go" }) {

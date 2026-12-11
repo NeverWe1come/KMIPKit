@@ -153,6 +153,7 @@ From there:
 | Write Rust | [docs/rust.md](docs/rust.md) |
 | Write C or C++, or a binding for another language | [docs/c-abi.md](docs/c-abi.md) |
 | Write Java, Python or Go | [docs/java.md](docs/java.md), [docs/python.md](docs/python.md), [docs/go.md](docs/go.md) |
+| Look for one operation | Its page, with a basic and an advanced example, in [Rust](docs/rust/operations.md), [C](docs/c/operations.md), [Java](docs/java/operations.md), [Python](docs/python/operations.md) or [Go](docs/go/operations.md) |
 | Have never used KMIP | [What KMIP is](docs/kmip.md) and the [glossary](docs/glossary.md) |
 | Have to approve it as a dependency (security, legal, architecture, risk) | [docs/evaluating/](docs/evaluating/README.md): each question answered in a few lines, with the evidence |
 | Want to know what a server really does | [`verifications/`](verifications/README.md): some 580 checks against any KMIP server, written as a report. [The one of Cosmian KMS 5.30.0](docs/interop/README.md) |

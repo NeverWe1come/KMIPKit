@@ -1,166 +1,208 @@
 # Every operation
 
-The 66 operations of KMIP 2.0, 2.1 and 3.0, with what Python calls them.
-Each is:
+Part of the [Python guide](../python.md). Each of the 66 operations of KMIP
+2.0, 2.1 and 3.0 is a method of `Client`. It takes the fields of the request
+as arguments, sends it, and returns the response:
 
-- a method of `Client`, which takes the fields of the request as keyword
-  arguments plus `call=` ([`Call`](requests.md#more-than-the-fields-call)),
-  and returns the response; the operations the Rust client has a
-  shortcut for (the list is below) take the arguments of its call first,
-  in its order, by position or by name, required as in Rust
-  ([shortcuts](shortcuts.md)),
-  and each is also a function of `kmipkit.operations` that returns the
-  request without sending it (`operations.get_request(key)`);
-- a coroutine of `AsyncPool` with the same name and arguments
-  (`await pool.get(...)`);
-- a method of `Batch` with the same name and arguments, which adds the
-  request and returns its `Receipt` ([batches](batches.md));
-- a request class and a response class in `kmipkit.operations`, whose
-  docstrings say what each field is; `send(request)` sends one built
-  beforehand ([requests](requests.md#requests-as-objects)).
+```python
+created = client.create_aes_key(256, name="backups")
+print("created", created.unique_identifier)
+```
 
-The method is the name of the operation in snake case (`import_` has a `_`:
-`import` is a keyword of Python).
+Each operation has a page, with a basic example, an advanced one, and the
+fields of its request and its response. The tables below have them all, by
+what they are for. What they do not say is the same for every operation, and
+it is [after them](#what-every-operation-has).
 
-The 22 operations that have a shortcut of the Rust client, and the
-arguments their method takes first: `create(object_type)`,
-`create_key_pair(algorithm, length)`, `register(object)`, `locate()`,
-`get(unique_identifier)`, `get_attributes(unique_identifier)`,
-`activate(unique_identifier)`, `revoke(unique_identifier,
-revocation_reason)`, `destroy(unique_identifier)`,
-`add_attribute(unique_identifier, new_attribute)`,
-`set_attribute(unique_identifier, new_attribute)`,
-`modify_attribute(unique_identifier, new_attribute)`,
-`delete_attribute(unique_identifier, attribute_reference)`,
-`re_key(unique_identifier)`, `re_key_key_pair(private_key_unique_identifier)`,
-`certify(unique_identifier)`, `encrypt`, `decrypt`, `sign` and `mac`
-`(unique_identifier, data)`, `signature_verify(unique_identifier, data,
-signature_data)` and `mac_verify(unique_identifier, data, mac_data)`.
-*Create* has two more methods, `create_symmetric_key(algorithm, length)`
-and `create_aes_key(length)`. The three of *Create*, `create_key_pair`,
-`register`, `re_key`, `certify` and `locate` take `name=` (as Rust's
-`.name`), and *Create*, *Create Key Pair* and *Register* `usage=`
-([what they fill](shortcuts.md#what-a-shortcut-fills)). Every other
-operation is its method with the fields by name. Every field but those arguments is optional in Python and
-defaults to "not given" (`None`, or `0` for an enumeration KMIP requires):
-what KMIP requires is checked by the library before the
-request is sent, in the version of the connection. A request for an
-operation the version does not have is refused the same way: the KMIP
-column says which versions have it, from the tables of the specification
-in `spec/`.
+<!-- generated: index -->
 
-What a server implements is another matter: most implement a part of
-these. `client.query(query_functions=[QueryFunction.QUERY_OPERATIONS])`
-asks it, and the [verification battery](../../verifications/python/README.md)
-tries them.
+## Making and storing objects
 
-## Objects: making them
+| Operation | Call | KMIP | What it does |
+|---|---|---|---|
+| [Create](operations/create.md) | `client.create` | all | Makes a symmetric key, or a secret, on the server. |
+| [Create Key Pair](operations/create-key-pair.md) | `client.create_key_pair` | all | Makes a public and a private key on the server. |
+| [Register](operations/register.md) | `client.register` | all | Stores on the server an object the program already has. |
+| [Import](operations/import.md) | `client.import_` | all | Stores an object with its identifier and all its attributes, as they were in another server. |
+| [Derive Key](operations/derive-key.md) | `client.derive_key` | all | Makes a key or a secret from others the server has. |
+| [Create Split Key](operations/create-split-key.md) | `client.create_split_key` | all | Makes a key in parts, or splits one the server has. |
+| [Join Split Key](operations/join-split-key.md) | `client.join_split_key` | all | Rebuilds a key or a secret from its parts. |
 
-| Operation | Method | Request | Response | KMIP | Gives |
-|---|---|---|---|---|---|
-| *Create* | `create` | `CreateRequest` | `CreateResponse` | 2.0, 2.1, 3.0 | A symmetric key or secret data, made by the server. |
-| *Create Key Pair* | `create_key_pair` | `CreateKeyPairRequest` | `CreateKeyPairResponse` | 2.0, 2.1, 3.0 | A private and a public key. |
-| *Register* | `register` | `RegisterRequest` | `RegisterResponse` | 2.0, 2.1, 3.0 | An object the program brings: a key, a certificate, secret data. |
-| *Re-key* | `re_key` | `ReKeyRequest` | `ReKeyResponse` | 2.0, 2.1, 3.0 | A new key replacing one, with the same attributes. |
-| *Re-key Key Pair* | `re_key_key_pair` | `ReKeyKeyPairRequest` | `ReKeyKeyPairResponse` | 2.0, 2.1, 3.0 | The same for a key pair. |
-| *Derive Key* | `derive_key` | `DeriveKeyRequest` | `DeriveKeyResponse` | 2.0, 2.1, 3.0 | A key derived from others. |
-| *Certify* | `certify` | `CertifyRequest` | `CertifyResponse` | 2.0, 2.1, 3.0 | A certificate for a public key, or for a certificate request. |
-| *Re-certify* | `re_certify` | `ReCertifyRequest` | `ReCertifyResponse` | 2.0, 2.1, 3.0 | A new certificate replacing one. |
-| *Create Split Key* | `create_split_key` | `CreateSplitKeyRequest` | `CreateSplitKeyResponse` | 2.0, 2.1, 3.0 | A key split in parts. |
-| *Join Split Key* | `join_split_key` | `JoinSplitKeyRequest` | `JoinSplitKeyResponse` | 2.0, 2.1, 3.0 | A key joined from its parts. |
-| *Import* | `import_` | `ImportRequest` | `ImportResponse` | 2.0, 2.1, 3.0 | An object with all its attributes, as *Export* gives it. |
+## Reading and finding objects
 
-## Objects: finding and reading them
+| Operation | Call | KMIP | What it does |
+|---|---|---|---|
+| [Get](operations/get.md) | `client.get` | all | Returns an object, with its key, in the clear or wrapped. |
+| [Export](operations/export.md) | `client.export` | all | Returns an object with all its attributes, to move it to another server. |
+| [Locate](operations/locate.md) | `client.locate` | all | Finds the objects whose attributes match. |
+| [Check](operations/check.md) | `client.check` | all | Asks whether an object may be used in a given way, without using it. |
 
-| Operation | Method | Request | Response | KMIP | Gives |
-|---|---|---|---|---|---|
-| *Locate* | `locate` | `LocateRequest` | `LocateResponse` | 2.0, 2.1, 3.0 | The identifiers of the objects that have the attributes given. |
-| *Check* | `check` | `CheckRequest` | `CheckResponse` | 2.0, 2.1, 3.0 | Whether an object can be used as the request says. |
-| *Get* | `get` | `GetRequest` | `GetResponse` | 2.0, 2.1, 3.0 | The object: a key in the clear or wrapped, a certificate. |
-| *Export* | `export` | `ExportRequest` | `ExportResponse` | 2.0, 2.1, 3.0 | The object and all its attributes. |
-| *Get Attributes* | `get_attributes` | `GetAttributesRequest` | `GetAttributesResponse` | 2.0, 2.1, 3.0 | Attributes of an object. |
-| *Get Attribute List* | `get_attribute_list` | `GetAttributeListRequest` | `GetAttributeListResponse` | 2.0, 2.1, 3.0 | The names of the attributes an object has. |
-| *Obtain Lease* | `obtain_lease` | `ObtainLeaseRequest` | `ObtainLeaseResponse` | 2.0, 2.1, 3.0 | How long the client may use an object without asking again. |
-| *Get Usage Allocation* | `get_usage_allocation` | `GetUsageAllocationRequest` | `GetUsageAllocationResponse` | 2.0, 2.1, 3.0 | An amount of use of a key. |
-| *Validate* | `validate` | `ValidateRequest` | `ValidateResponse` | 2.0, 2.1, 3.0 | Whether a chain of certificates is valid. |
+## Life of an object
 
-## Objects: changing them
+| Operation | Call | KMIP | What it does |
+|---|---|---|---|
+| [Activate](operations/activate.md) | `client.activate` | all | Lets an object be used. |
+| [Revoke](operations/revoke.md) | `client.revoke` | all | Takes an object out of use, with the reason. |
+| [Deactivate](operations/deactivate.md) | `client.deactivate` | 3.0 | Ends the use of an object that is not compromised. |
+| [Destroy](operations/destroy.md) | `client.destroy` | all | Destroys the key of an object; its attributes stay. |
+| [Obliterate](operations/obliterate.md) | `client.obliterate` | 3.0 | Removes an object and everything the server knew of it. |
+| [Archive](operations/archive.md) | `client.archive` | all | Tells the server that an object may be moved to slower storage. |
+| [Recover](operations/recover.md) | `client.recover` | all | Brings an archived object back. |
+| [Re-key](operations/re-key.md) | `client.re_key` | all | Replaces a symmetric key with a new one that has its attributes. |
+| [Re-key Key Pair](operations/re-key-key-pair.md) | `client.re_key_key_pair` | all | Replaces a key pair with a new one that has its attributes. |
+| [Obtain Lease](operations/obtain-lease.md) | `client.obtain_lease` | all | Asks for how long a copy of an object may be used. |
+| [Get Usage Allocation](operations/get-usage-allocation.md) | `client.get_usage_allocation` | all | Reserves part of what a key may still be used for. |
 
-| Operation | Method | Request | Response | KMIP | Gives |
-|---|---|---|---|---|---|
-| *Add Attribute* | `add_attribute` | `AddAttributeRequest` | `AddAttributeResponse` | 2.0, 2.1, 3.0 | One more attribute. |
-| *Set Attribute* | `set_attribute` | `SetAttributeRequest` | `SetAttributeResponse` | 2.0, 2.1, 3.0 | An attribute, added or replaced. |
-| *Modify Attribute* | `modify_attribute` | `ModifyAttributeRequest` | `ModifyAttributeResponse` | 2.0, 2.1, 3.0 | An attribute's value changed. |
-| *Adjust Attribute* | `adjust_attribute` | `AdjustAttributeRequest` | `AdjustAttributeResponse` | 2.0, 2.1, 3.0 | A number or date attribute moved by an amount. |
-| *Delete Attribute* | `delete_attribute` | `DeleteAttributeRequest` | `DeleteAttributeResponse` | 2.0, 2.1, 3.0 | An attribute removed. |
-| *Activate* | `activate` | `ActivateRequest` | `ActivateResponse` | 2.0, 2.1, 3.0 | The object usable from now. |
-| *Deactivate* | `deactivate` | `DeactivateRequest` | `DeactivateResponse` | 3.0 | The object no longer usable, without saying it was compromised. |
-| *Revoke* | `revoke` | `RevokeRequest` | `RevokeResponse` | 2.0, 2.1, 3.0 | The object no longer usable, with the reason. |
-| *Destroy* | `destroy` | `DestroyRequest` | `DestroyResponse` | 2.0, 2.1, 3.0 | The object's value destroyed (its attributes may stay). |
-| *Obliterate* | `obliterate` | `ObliterateRequest` | `ObliterateResponse` | 3.0 | The object and everything of it removed. |
-| *Archive* | `archive` | `ArchiveRequest` | `ArchiveResponse` | 2.0, 2.1, 3.0 | The object moved out of the server's active storage. |
-| *Recover* | `recover` | `RecoverRequest` | `RecoverResponse` | 2.0, 2.1, 3.0 | An archived object brought back. |
+## Attributes
 
-## Cryptography
+| Operation | Call | KMIP | What it does |
+|---|---|---|---|
+| [Get Attributes](operations/get-attributes.md) | `client.get_attributes` | all | Returns attributes of an object. |
+| [Get Attribute List](operations/get-attribute-list.md) | `client.get_attribute_list` | all | Returns which attributes an object has, without their values. |
+| [Add Attribute](operations/add-attribute.md) | `client.add_attribute` | all | Gives an object an attribute it does not have, or one more value. |
+| [Set Attribute](operations/set-attribute.md) | `client.set_attribute` | all | Sets an attribute that has one value, whether or not it had one. |
+| [Modify Attribute](operations/modify-attribute.md) | `client.modify_attribute` | all | Changes one value of an attribute. |
+| [Delete Attribute](operations/delete-attribute.md) | `client.delete_attribute` | all | Removes an attribute, or one of its values. |
+| [Adjust Attribute](operations/adjust-attribute.md) | `client.adjust_attribute` | all | Adds to, subtracts from or negates an attribute, without reading it. |
 
-| Operation | Method | Request | Response | KMIP | Gives |
-|---|---|---|---|---|---|
-| *Encrypt* | `encrypt` | `EncryptRequest` | `EncryptResponse` | 2.0, 2.1, 3.0 | Data encrypted with a key on the server. |
-| *Decrypt* | `decrypt` | `DecryptRequest` | `DecryptResponse` | 2.0, 2.1, 3.0 | Data decrypted. |
-| *Sign* | `sign` | `SignRequest` | `SignResponse` | 2.0, 2.1, 3.0 | A signature of data or of a digest. |
-| *Signature Verify* | `signature_verify` | `SignatureVerifyRequest` | `SignatureVerifyResponse` | 2.0, 2.1, 3.0 | Whether a signature is valid. |
-| *MAC* | `mac` | `MacRequest` | `MacResponse` | 2.0, 2.1, 3.0 | A MAC of data. |
-| *MAC Verify* | `mac_verify` | `MacVerifyRequest` | `MacVerifyResponse` | 2.0, 2.1, 3.0 | Whether a MAC is valid. |
-| *Hash* | `hash` | `HashRequest` | `HashResponse` | 2.0, 2.1, 3.0 | A digest of data. |
-| *RNG Retrieve* | `rng_retrieve` | `RngRetrieveRequest` | `RngRetrieveResponse` | 2.0, 2.1, 3.0 | Random bytes from the server. |
-| *RNG Seed* | `rng_seed` | `RngSeedRequest` | `RngSeedResponse` | 2.0, 2.1, 3.0 | Entropy given to the server. |
-| *Encapsulate* | `encapsulate` | `EncapsulateRequest` | `EncapsulateResponse` | 3.0 | A shared secret and its encapsulation (KEM). |
-| *Decapsulate* | `decapsulate` | `DecapsulateRequest` | `DecapsulateResponse` | 3.0 | The shared secret from an encapsulation. |
+## Cryptography on the server
+
+| Operation | Call | KMIP | What it does |
+|---|---|---|---|
+| [Encrypt](operations/encrypt.md) | `client.encrypt` | all | Encrypts data with a key that stays on the server. |
+| [Decrypt](operations/decrypt.md) | `client.decrypt` | all | Decrypts data with a key that stays on the server. |
+| [Sign](operations/sign.md) | `client.sign` | all | Signs data with a private key that stays on the server. |
+| [Signature Verify](operations/signature-verify.md) | `client.signature_verify` | all | Checks a signature with a public key of the server. |
+| [MAC](operations/mac.md) | `client.mac` | all | Computes a message authentication code with a key of the server. |
+| [MAC Verify](operations/mac-verify.md) | `client.mac_verify` | all | Checks a message authentication code with a key of the server. |
+| [Hash](operations/hash.md) | `client.hash` | all | Computes a digest on the server. |
+| [Encapsulate](operations/encapsulate.md) | `client.encapsulate` | 3.0 | Makes a secret that only the holder of a private key can recover. |
+| [Decapsulate](operations/decapsulate.md) | `client.decapsulate` | 3.0 | Recovers a secret that was encapsulated for a private key. |
+| [RNG Retrieve](operations/rng-retrieve.md) | `client.rng_retrieve` | all | Returns random bytes of the server. |
+| [RNG Seed](operations/rng-seed.md) | `client.rng_seed` | all | Gives the server's random generator more seed. |
+
+## Certificates
+
+| Operation | Call | KMIP | What it does |
+|---|---|---|---|
+| [Certify](operations/certify.md) | `client.certify` | all | Issues a certificate for a public key. |
+| [Re-certify](operations/re-certify.md) | `client.re_certify` | all | Renews a certificate, for the same key. |
+| [Validate](operations/validate.md) | `client.validate` | all | Checks a chain of certificates. |
+| [Re-Provision](operations/re-provision.md) | `client.re_provision` | all | Replaces the certificate this client authenticates with. |
 
 ## The server and the session
 
-| Operation | Method | Request | Response | KMIP | Gives |
-|---|---|---|---|---|---|
-| *Discover Versions* | `discover_versions` | `DiscoverVersionsRequest` | `DiscoverVersionsResponse` | 2.0, 2.1, 3.0 | The KMIP versions the server speaks. |
-| *Query* | `query` | `QueryRequest` | `QueryResponse` | 2.0, 2.1, 3.0 | What the server supports: operations, objects, profiles... |
-| *Ping* | `ping` | `PingRequest` | `PingResponse` | 2.1, 3.0 | Whether the server answers. |
-| *Log* | `log` | `LogRequest` | `LogResponse` | 2.0, 2.1, 3.0 | A message for the server's log. |
-| *Login* | `login` | `LoginRequest` | `LoginResponse` | 2.0, 2.1, 3.0 | A ticket for the requests that follow. |
-| *Logout* | `logout` | `LogoutRequest` | `LogoutResponse` | 2.0, 2.1, 3.0 | The ticket given up. |
-| *Delegated Login* | `delegated_login` | `DelegatedLoginRequest` | `DelegatedLoginResponse` | 2.0, 2.1, 3.0 | A ticket for another user. |
-| *Set Defaults* | `set_defaults` | `SetDefaultsRequest` | `SetDefaultsResponse` | 2.1, 3.0 | The defaults of the server's attributes. |
-| *Set Constraints* | `set_constraints` | `SetConstraintsRequest` | `SetConstraintsResponse` | 2.1, 3.0 | Constraints on the server's attributes. |
-| *Get Constraints* | `get_constraints` | `GetConstraintsRequest` | `GetConstraintsResponse` | 2.1, 3.0 | Those constraints. |
-| *Create Group* | `create_group` | `CreateGroupRequest` | `CreateGroupResponse` | 3.0 | A group of users. |
-| *Create User* | `create_user` | `CreateUserRequest` | `CreateUserResponse` | 3.0 | A user. |
-| *Create Credential* | `create_credential` | `CreateCredentialRequest` | `CreateCredentialResponse` | 3.0 | A credential for a user. |
-| *Re-Provision* | `re_provision` | `ReProvisionRequest` | `ReProvisionResponse` | 2.0, 2.1, 3.0 | As the specification defines it. |
-| *Interop* | `interop` | `InteropRequest` | `InteropResponse` | 2.0, 2.1, 3.0 | For interoperability tests between implementations. |
-| *Process* | `process` | `ProcessRequest` | `ProcessResponse` | 2.1, 3.0 | As the specification defines it; few servers have it. |
-| *PKCS#11* | `pkcs11` | `Pkcs11Request` | `Pkcs11Response` | 2.0, 2.1, 3.0 | A PKCS #11 call carried over KMIP. |
+| Operation | Call | KMIP | What it does |
+|---|---|---|---|
+| [Discover Versions](operations/discover-versions.md) | `client.discover_versions` | all | Asks which KMIP versions the server speaks. |
+| [Query](operations/query.md) | `client.query` | all | Asks what the server supports and who it is. |
+| [Ping](operations/ping.md) | `client.ping` | 2.1, 3.0 | Checks that the server answers. |
+| [Log](operations/log.md) | `client.log` | all | Writes a message in the server's log. |
+| [Login](operations/login.md) | `client.login` | all | Gets a ticket to authenticate later requests with. |
+| [Delegated Login](operations/delegated-login.md) | `client.delegated_login` | all | Gets a ticket for somebody else, for only some operations. |
+| [Logout](operations/logout.md) | `client.logout` | all | Ends a ticket. |
+| [Set Endpoint Role](operations/set-endpoint-role.md) | `client.set_endpoint_role` | all | Exchanges the roles of client and server on this connection. |
+| [Get Constraints](operations/get-constraints.md) | `client.get_constraints` | 2.1, 3.0 | Asks what limits the server puts on the attributes of new objects. |
+| [Set Constraints](operations/set-constraints.md) | `client.set_constraints` | 2.1, 3.0 | Replaces the limits on the attributes of new objects. |
+| [Set Defaults](operations/set-defaults.md) | `client.set_defaults` | 2.1, 3.0 | Replaces the attributes new objects get when the client gives none. |
+| [PKCS#11](operations/pkcs11.md) | `client.pkcs11` | all | Calls a function of PKCS#11 on the server. |
+| [Interop](operations/interop.md) | `client.interop` | all | Tells a server under test where a test case begins and ends. |
 
-## Asynchronous operations
+## Requests answered later
 
-| Operation | Method | Request | Response | KMIP | Gives |
-|---|---|---|---|---|---|
-| *Poll* | `poll` | `PollRequest` | `PollResponse` | 2.0, 2.1, 3.0 | The answer to a request left pending. |
-| *Cancel* | `cancel` | `CancelRequest` | `CancelResponse` | 2.0, 2.1, 3.0 | A pending request given up. |
-| *Query Asynchronous Requests* | `query_asynchronous_requests` | `QueryAsynchronousRequestsRequest` | `QueryAsynchronousRequestsResponse` | 2.1, 3.0 | The requests left pending. |
+| Operation | Call | KMIP | What it does |
+|---|---|---|---|
+| [Poll](operations/poll.md) | `client.poll` | all | Asks for the result of a request the server is still doing. |
+| [Cancel](operations/cancel.md) | `client.cancel` | all | Asks the server to stop a request it is still doing. |
+| [Process](operations/process.md) | `client.process` | 2.1, 3.0 | Asks the server to finish a pending request now. |
+| [Query Asynchronous Requests](operations/query-asynchronous-requests.md) | `client.query_asynchronous_requests` | 2.1, 3.0 | Lists the requests the server has not finished, or nobody has collected. |
 
-## Sent by the server to the client
+## Users, groups and credentials
 
-| Operation | Method | Request | Response | KMIP | Gives |
-|---|---|---|---|---|---|
-| *Put* | `put` | `PutRequest` | `PutResponse` | 2.0, 2.1, 3.0 | An object given to the client. |
-| *Notify* | `notify` | `NotifyRequest` | `NotifyResponse` | 2.0, 2.1, 3.0 | Attributes of an object changed. |
-| *Set Endpoint Role* | `set_endpoint_role` | `SetEndpointRoleRequest` | `SetEndpointRoleResponse` | 2.0, 2.1, 3.0 | The roles of client and server exchanged. |
+| Operation | Call | KMIP | What it does |
+|---|---|---|---|
+| [Create User](operations/create-user.md) | `client.create_user` | 3.0 | Makes a user of the server. |
+| [Create Group](operations/create-group.md) | `client.create_group` | 3.0 | Makes a group. |
+| [Create Credential](operations/create-credential.md) | `client.create_credential` | 3.0 | Stores what a user authenticates with. |
+
+## Sent by the server
+
+The client answers these ([how](server-requests.md)).
+
+| Operation | KMIP | What it does |
+|---|---|---|
+| [Put](operations/server/put.md) | all | The server gives the client an object. |
+| [Notify](operations/server/notify.md) | all | The server says that attributes of an object changed. |
+| [Query](operations/server/query.md) | all | The server asks what the client supports. |
+| [Discover Versions](operations/server/discover-versions.md) | all | The server asks which KMIP versions the client speaks. |
+| [Set Endpoint Role](operations/server/set-endpoint-role.md) | all | The server gives the client back its role. |
+
+<!-- /generated -->
+
+## What every operation has
+
+- **A method of `Client`**, with the name of the operation in lower case and
+  `_` between the words (`import_` ends in `_`, because `import` is a keyword
+  of Python). Besides the fields of the request it takes `call=`
+  ([`Call`](requests.md#more-than-the-fields-call)).
+- **A coroutine of `AsyncPool`** with the same name and arguments:
+  `await pool.get(...)` ([concurrency](concurrency.md)).
+- **A method of `Batch`** with the same name and arguments, which adds the
+  request and returns its `Receipt` ([batches](batches.md)).
+- **A request class and a response class** in `kmipkit.operations`
+  (`CreateRequest` and `CreateResponse` for *Create*), whose docstrings say
+  what each field is. `client.send(request)` sends a request built beforehand
+  ([requests](requests.md#requests-as-objects)).
+- **A function of `kmipkit.operations`**, with the same name and arguments as
+  the method, that returns the request without sending it:
+  `operations.get_request(key)`.
+
+## Arguments
+
+Most methods take the fields of the request by name only. These 22, the ones
+used most, also take the first ones by position ([shortcuts](shortcuts.md)):
+
+| Methods | First arguments |
+|---|---|
+| `create` | `object_type` |
+| `create_key_pair` | `algorithm`, `length` |
+| `register` | `object` |
+| `locate` | none |
+| `get`, `get_attributes`, `activate`, `destroy`, `re_key`, `certify` | `unique_identifier` |
+| `re_key_key_pair` | `private_key_unique_identifier` |
+| `revoke` | `unique_identifier`, `revocation_reason` |
+| `add_attribute`, `set_attribute`, `modify_attribute` | `unique_identifier`, `new_attribute` |
+| `delete_attribute` | `unique_identifier`, `attribute_reference` |
+| `encrypt`, `decrypt`, `sign`, `mac` | `unique_identifier`, `data` |
+| `signature_verify` | `unique_identifier`, `data`, `signature_data` |
+| `mac_verify` | `unique_identifier`, `data`, `mac_data` |
+
+*Create* has two more methods: `create_symmetric_key(algorithm, length)` and
+`create_aes_key(length)`. These two, `create`, `create_key_pair`, `register`,
+`re_key`, `certify` and `locate` take `name=`; the ones that create or
+register take `usage=` too ([what they fill](shortcuts.md#what-a-shortcut-fills)).
+
+Every other argument is optional in Python, and one that is not given is
+`None`, or `0` for an enumeration. What KMIP requires is checked by the
+library before the request is sent, in the version of the connection.
+
+## What a server has
+
+- **An operation that the KMIP version of the connection does not have** is
+  refused before anything is sent. The column *KMIP* of the tables says which
+  versions have it, from the tables of the specification in `spec/`.
+- **An operation that the server does not have** is refused by the server,
+  and most servers have only a part of them.
+  `client.query(query_functions=[QueryFunction.QUERY_OPERATIONS])` asks it
+  ([Query](operations/query.md)), and the
+  [verification battery](../../verifications/python/README.md) tries them.
 
 ## Not operations
 
 | | How |
 |---|---|
 | Several requests in one message | `client.send_batch(batch)` ([batches](batches.md)) |
-| Taking an object out of use whatever its state | `client.retire(unique_identifier, reason.to_item())`: *Get Attributes*, *Revoke* if Active, *Destroy*, each in a message of its own ([shortcuts](shortcuts.md#retiring-an-object)) |
+| Taking an object out of use whatever its state | `client.retire(unique_identifier, reason.to_item())`: *Get Attributes*, *Revoke* if Active (*Deactivate* in KMIP 3.0, unless it is compromised), *Destroy*, each in a message of its own ([shortcuts](shortcuts.md#retiring-an-object)) |
 | A request built beforehand, with a `Call` (asynchronous indicator, vendor fields, the settings of that request) | `client.send(request, call=...)` ([requests](requests.md#requests-as-objects)) |
 | A response the library does not read into a class | `client.send_raw(request)`, `await pool.send_raw(request)` ([diagnostics](diagnostics.md#the-raw-message)) |
 | A check or a preview without sending | `client.validate_request(request)`, `client.preview_request(request)` ([diagnostics](diagnostics.md#checking-and-previewing-a-request)) |
