@@ -36,9 +36,9 @@ To build the jar and the library from source, also:
 | OpenSSL's headers | 3.0 or later | Building the native library. |
 | A C compiler | | The Rust build of OpenSSL's bindings needs one. The binding itself has no C code. |
 
-On Windows with a JDK before 28, start Java with `-XX:StackShadowPages=38`: it
-avoids [a defect of those JDKs](troubleshooting.md#on-windows-without-a-report)
-that can end a program in any native library.
+On Windows no option of the JVM is needed: the library works around
+[a defect of the JDKs before 28](troubleshooting.md#on-windows-without-a-report)
+that can end a program in a native library.
 
 TLS is done by the native library, not by the JDK: `javax.net.ssl`,
 `KeyStore` and the JDK's trust store play no part

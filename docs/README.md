@@ -77,6 +77,7 @@ For those who approve a dependency: security, legal, architecture, risk.
 | [evaluating/](evaluating/README.md) | **Start here.** Each reviewer's question answered in a few lines, with the evidence, and the list of what does not exist. |
 | [evaluating/adoption.md](evaluating/adoption.md) | Scope and non-goals, when not to use it, how to wrap it, how to leave. |
 | [evaluating/security.md](evaluating/security.md) | Threat model, what is parsed from the network, fuzzing, `unsafe`, what CI checks. |
+| [evaluating/stack.md](evaluating/stack.md) | How much of the caller's stack each call uses, measured, and how. |
 | [evaluating/supply-chain.md](evaluating/supply-chain.md) | The dependency tree and why each crate; what each binding adds; building and verifying. |
 | [evaluating/licensing.md](evaluating/licensing.md) | Apache-2.0, the dependencies' licences, third-party content, cryptography. |
 | [evaluating/governance.md](evaluating/governance.md) | Who maintains it, releases and stability, support, privacy. |

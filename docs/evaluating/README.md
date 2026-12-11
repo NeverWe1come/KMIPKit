@@ -13,6 +13,7 @@ reading; nothing is a plan.
 | This one | Everyone: the answers in short, and the list of what does not exist |
 | [Adoption](adoption.md) | Tech lead: scope, fit, cost to learn, cost to leave |
 | [Security](security.md) | Application security: threat model, attack surface, fuzzing, `unsafe`, CI checks |
+| [Stack](stack.md) | Application security: how much of the caller's stack a call uses, measured |
 | [Supply chain](supply-chain.md) | Application security, architecture: the dependency tree, building and verifying |
 | [Licensing](licensing.md) | Legal, open-source office: licences, notices, patents, cryptography |
 | [Governance](governance.md) | Third-party risk: maintainer, releases, stability, support, privacy |

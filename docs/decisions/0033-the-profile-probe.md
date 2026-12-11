@@ -146,7 +146,9 @@ in Java, Python and Go: as functions, and as the same command.
   ends without a word when it needs more; the probe needs 35 KB, so a run in
   the caller's thread could be cut with its objects on the server. Committing
   that stack from the binding instead was tried and made it worse: native
-  code then writes over what the thread has in use.
+  code then writes over what the thread has in use. Every other call is
+  covered since by [0034](0034-the-stack-of-the-callers-thread.md), and the
+  probe keeps its thread.
 
 What it costs: the release library is larger (on Linux x86-64, 11.2 MB where
 it was 10.0). Who does not want it builds the library without the feature.

@@ -166,6 +166,7 @@ Markdown file of the repository is missing here (docs/website/README.md). -->
 - [Evaluating KMIPKit](../evaluating/README.md)
   - [Adoption: scope, fit, leaving](../evaluating/adoption.md)
   - [Security](../evaluating/security.md)
+  - [The stack of the caller's thread](../evaluating/stack.md)
   - [Supply chain](../evaluating/supply-chain.md)
   - [Licensing](../evaluating/licensing.md)
   - [Governance and maintenance](../evaluating/governance.md)
@@ -225,3 +226,4 @@ Markdown file of the repository is missing here (docs/website/README.md). -->
   - [0031. Discovering server profiles, and loading them at run time](../decisions/0031-discovering-and-loading-server-profiles.md)
   - [0032. Where an error comes from, and the library's logs](../decisions/0032-where-an-error-comes-from-and-the-librarys-logs.md)
   - [0033. The profile probe: what it measures, and no trace on the server](../decisions/0033-the-profile-probe.md)
+  - [0034. The stack of the caller's thread is made ready, on Windows](../decisions/0034-the-stack-of-the-callers-thread.md)

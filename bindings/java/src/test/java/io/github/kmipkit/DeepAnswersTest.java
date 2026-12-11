@@ -31,36 +31,50 @@ class DeepAnswersTest {
         public static void main(String[] arguments) throws InterruptedException {
             int port = Integer.parseInt(arguments[0]);
             Path directory = Path.of(arguments[1]);
-            // Java code touches its stack 32 KB below its frame once it is
-            // compiled: so the code a thread starts with has to be, and a
-            // new thread has only the first pages of its stack.
-            for (int i = 0; i < 4000; i++) {
-                int number = i;
-                inANewThread(() -> last = number);
-            }
+            // The stack of a thread is left short by a function of Java that
+            // native code calls, once it is compiled: it touches the stack
+            // 32 KB below its frame, past pages nobody has used. So there is
+            // a trace function and the logs are on, the code is compiled
+            // first, and each answer is read in a new thread, which has used
+            // none of its stack: with a connection of its own or another's.
+            Kmip.enableLogging(System.Logger.Level.TRACE);
             for (Encoding encoding : List.of(Encoding.JSON, Encoding.XML, Encoding.TTLV)) {
                 ClientOptions options = new ClientOptions()
-                    .host("localhost").port(port).https(true).encoding(encoding)
+                    .host("127.0.0.1").serverName("localhost").port(port).https(true).encoding(encoding)
+                    .trace(event -> last = event)
                     .caFile(directory.resolve("ca.pem"))
                     .certificateFile(directory.resolve("client.pem"))
                     .keyFile(directory.resolve("client.key"));
-                for (int connection = 0; connection < 10; connection++) {
-                    Client[] client = new Client[1];
-                    inANewThread(() -> client[0] = Client.connect(options));
-                    String[] id = new String[1];
-                    inANewThread(() -> id[0] = client[0].createAesKey(256).send().uniqueIdentifier().text());
-                    for (int i = 0; i < 20; i++) {
-                        inANewThread(() -> {
-                            GetResponse answer = client[0].get(new GetRequest().uniqueIdentifier(id[0]));
-                            Item deep = answer.extensions().get(0);
-                            byte[] written = deep.encode(encoding);
-                            last = Item.decode(encoding, written).toString();
-                        });
+                String[] id = new String[1];
+                inANewThread(() -> {
+                    try (Client client = Client.connect(options)) {
+                        id[0] = client.createAesKey(256).send().uniqueIdentifier().text();
+                        for (int i = 0; encoding == Encoding.JSON && i < 1000; i++) {
+                            client.get(new GetRequest().uniqueIdentifier(id[0]));
+                        }
                     }
-                    inANewThread(() -> client[0].close());
+                });
+                for (int connection = 0; connection < 40; connection++) {
+                    inANewThread(() -> {
+                        try (Client client = Client.connect(options)) {
+                            read(client, id[0], encoding);
+                        }
+                    });
+                }
+                try (Client client = Client.connect(options)) {
+                    for (int i = 0; i < 200; i++) {
+                        inANewThread(() -> read(client, id[0], encoding));
+                    }
                 }
                 System.out.println(encoding + " read");
             }
+        }
+
+        private static void read(Client client, String id, Encoding encoding) {
+            GetResponse answer = client.get(new GetRequest().uniqueIdentifier(id));
+            Item deep = answer.extensions().get(0);
+            byte[] written = deep.encode(encoding);
+            last = Item.decode(encoding, written).toString();
         }
 
         private static void inANewThread(Runnable work) throws InterruptedException {

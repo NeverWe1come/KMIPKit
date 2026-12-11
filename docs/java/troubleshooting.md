@@ -655,29 +655,26 @@ A core dump is written only if the system allows it (`ulimit -c unlimited`).
 
 A JVM that ends on Windows with the exit code -1073741819 (0xC0000005) and
 prints nothing, with no `hs_err` file, may have met a defect of the JDK,
-[JDK-8394484](https://bugs.openjdk.org/browse/JDK-8394484): compiled Java
-code can leave a thread with 32 KB of stack for native functions, whatever
-the size of its stack, and the process ends if one needs more. The JDKs
-before 28 have it, on Windows only, with any native library.
+[JDK-8394484](https://bugs.openjdk.org/browse/JDK-8394484): a thread of Java can be left with as little as 32 KB of stack for
+native functions, whatever the size of its stack, and the process ends if one
+needs more.
 
-What the binding does about it, and what is left:
+This library is not affected from the version that has
+[decision 0034](../decisions/0034-the-stack-of-the-callers-thread.md) on:
+each of its functions makes the stack it needs ready before it uses it, with
+nothing to set in the JVM. Answers as deep as [`maxDepth`](settings.md) allows
+by default are read in threads the defect has reached, in a test that runs on
+Windows with JDK 22 and 25 (`DeepAnswersTest`).
 
-- The [probe](probe.md), which needs more than that and must not be cut,
-  works in a thread of the library's own, which the defect does not reach.
-- The other calls run in the thread that makes them. None has been seen to
-  fail for this, in the tests or in thousands of connections made to look for
-  it, but an answer in JSON nested some 25 levels deep needs more than 32 KB,
-  and nothing in the binding prevents the defect there. KMIP's own answers
-  are far less deep.
+Another native library in the same process can still meet it. What is known,
+and from where:
 
-The JVM's option `-XX:StackShadowPages=38` avoids it: the JVM then keeps 152 KB
-for native functions, enough for an answer as deep as
-[`maxDepth`](settings.md) allows by default. Use it on Windows with a JDK
-before 28, or use JDK 28:
-
-```bash
-java -XX:StackShadowPages=38 --enable-native-access=ALL-UNNAMED -jar app.jar
-```
+| | Source |
+|---|---|
+| It is repaired in JDK 28 (commit `eb4e83bddc`, first in the build 28+24). | [openjdk/jdk, pull request 33729](https://github.com/openjdk/jdk/pull/33729) |
+| It is on Windows only, on x64 and ARM64. The repair for JDK 27 was proposed, and not integrated on 2026-12-11. | [openjdk/jdk27u, pull request 206](https://github.com/openjdk/jdk27u/pull/206) |
+| JDK 22 and 25 have it, on Windows x64. No repair for a JDK between 22 and 26 was found on 2026-12-11. | Measured, and looked for in their repositories, by this project |
+| The JVM's option `-XX:StackShadowPages=38` avoids it: the JVM then keeps 152 KB for native functions and not 32 KB. | Measured by this project with JDK 25; OpenJDK does not say it |
 
 ## What to send in a report
 

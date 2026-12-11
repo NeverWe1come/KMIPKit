@@ -71,6 +71,18 @@ says so, and the heading of the release gives the new number.
 - The format of a profile file is settled: a file with `format: 1` will be
   read the same way by every later version.
 
+### Fixed
+
+- On Windows, in a process of Java with a JDK that has the defect
+  JDK-8394484 (measured with 22 and 25), an answer of the server nested
+  deep, or any call in a thread the defect had reached, could end the
+  process without a word (0xC0000005). Every function now makes the stack
+  it needs ready before it uses it: 320 KB in each thread that calls, in any
+  language. Nothing to set, and nothing changes on other systems
+  ([decision 0034](../../docs/decisions/0034-the-stack-of-the-callers-thread.md);
+  what each call uses is in
+  [evaluating/stack.md](../../docs/evaluating/stack.md)).
+
 ## [0.2.0] - 2026-12-10
 
 ### Added

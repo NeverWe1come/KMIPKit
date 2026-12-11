@@ -14,11 +14,11 @@
 //! guard is gone and `StackLimit` is above pages in use. A native function
 //! that runs past those pages ends the process without a word (0xC0000005),
 //! and one with a large frame writes zeros over frames in use. The JVM leaves
-//! as little as 32 KB; the calls of this library need up to some 90 KB
+//! as little as 32 KB; the calls of this library need up to some 110 KB
 //! (`docs/evaluating/stack.md`). So every function of the ABI begins with
-//! [`ready`], which puts the guard back below the caller and goes down from
-//! there as any program does: Windows itself gives the pages and corrects
-//! `StackLimit`. It is no matter of KMIP: nothing that is sent changes.
+//! [`ready`], which commits the pages the call may need and puts a guard at
+//! the last one: touched, Windows itself puts the next guard below and
+//! corrects `StackLimit`, as whenever a stack grows. It is no matter of KMIP: nothing that is sent changes.
 
 /// How much stack a call finds ready below it: more than any call uses with
 /// the deepest messages the limits allow (`tests/stack.rs` measures it). The
@@ -26,7 +26,7 @@
 pub const READY: usize = if cfg!(debug_assertions) {
     640 << 10
 } else {
-    256 << 10
+    320 << 10
 };
 
 /// Makes the running thread have [`READY`] bytes of stack below the caller,
@@ -42,7 +42,6 @@ pub(crate) fn ready() {
 mod windows {
     use std::arch::asm;
     use std::ffi::c_void;
-    use std::ptr::null_mut;
 
     use super::READY;
 
@@ -125,47 +124,23 @@ mod windows {
         // Clear of the frame of this function and of those it calls.
         let frame = here & !(PAGE - 1);
         let clear = frame.saturating_sub(2 * PAGE);
-        let top = limit().min(clear);
-        let Some(first) = top.checked_sub(PAGE) else {
+        let Some(first) = limit().min(clear).checked_sub(PAGE) else {
             return;
         };
         let wanted = (here.saturating_sub(READY) & !(PAGE - 1)).max(low);
         let target = wanted.max(lowest(first, low, wanted).saturating_add(KEPT));
-        if first < target {
+        if target >= clear || target >= limit() {
             return; // the stack is nearly over: the call has what is left
         }
-        // The pages above `first` that Windows has not given yet, if any.
-        if top == clear && limit() > clear && !commit(clear, frame - clear, PAGE_READWRITE) {
-            return;
+        // Every page down to the target, whoever gave them, and a guard
+        // there, the one the JVM may have removed. Touched, it is Windows
+        // that puts the next guard below it and corrects the limit.
+        if commit(target, frame - target, PAGE_READWRITE)
+            && commit(target, PAGE, PAGE_READWRITE | PAGE_GUARD)
+        {
+            // SAFETY: a page of this thread's stack, committed just now.
+            unsafe { (target as *const u8).read_volatile() };
         }
-        // The guard that the JVM may have removed: touched, it is Windows
-        // that gives the page, sets the next guard and corrects the limit.
-        if !commit(first, PAGE, PAGE_READWRITE | PAGE_GUARD) {
-            return;
-        }
-        touch(first);
-        let mut reached = limit();
-        while reached > target {
-            let next = reached - PAGE;
-            touch(next);
-            if limit() >= reached {
-                // Not a guard: a page that the JVM had given itself.
-                if !commit(next, PAGE, PAGE_READWRITE | PAGE_GUARD) {
-                    return;
-                }
-                touch(next);
-                if limit() >= reached {
-                    return;
-                }
-            }
-            reached = limit();
-        }
-    }
-
-    fn touch(page: usize) {
-        // SAFETY: a page of this thread's stack that is committed, or the
-        // guard below those.
-        unsafe { (page as *const u8).read_volatile() };
     }
 
     /// The lowest address of the stack that can be used, going down from
@@ -311,17 +286,19 @@ mod windows {
 
         #[test]
         fn the_pages_a_jvm_protects_are_not_touched() {
-            in_a_thread(512 << 10, || {
+            in_a_thread(256 << 10, || {
                 let (mut low, mut high) = (0, 0);
                 // SAFETY: as in `prepare`.
                 unsafe { GetCurrentThreadStackLimits(&mut low, &mut high) };
-                let guarded = PAGE_READWRITE | PAGE_GUARD;
-                // Nearer than what is made ready in a debug build too.
-                let zone = high - (256 << 10);
-                assert!(commit(zone, 4 * PAGE, guarded));
+                // As a JVM does, at the very end of the stack.
+                let (zone, guarded) = (4 * PAGE, PAGE_READWRITE | PAGE_GUARD);
+                assert!(commit(low, zone, guarded));
+                as_the_jvm_does(32 << 10);
+                let before = limit();
                 ready();
-                assert_eq!(protection(zone), (MEM_COMMIT, guarded));
-                assert!(limit() >= zone + KEPT);
+                assert_eq!(protection(low), (MEM_COMMIT, guarded));
+                assert!(limit() >= low + zone + KEPT);
+                assert!(limit() < before);
             });
         }
 

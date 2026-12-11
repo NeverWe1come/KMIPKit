@@ -1,0 +1,80 @@
+# 0034. The stack of the caller's thread is made ready, on Windows
+
+**Status:** Accepted · 2026-12-11. Adds to
+[0033](0033-the-profile-probe.md), which solved it for the probe alone, and
+to [0019](0019-the-c-abi.md)
+
+## Context
+
+On Windows, with the JDKs that have the defect JDK-8394484, an answer of a
+server could end the Java process: no exception, no report, the exit code
+0xC0000005. A server, hostile or not, could do it with an answer the library
+says it accepts (64 levels of structures, the default `max_depth`).
+
+What OpenJDK says of the defect, in the change that repairs it
+([openjdk/jdk, pull request 33729](https://github.com/openjdk/jdk/pull/33729),
+commit `eb4e83bddc`, in JDK 28): when Java code touches its stack below what
+Windows has given it, the JVM commits the pages with `VirtualAlloc()`, "but
+doing so does not update the `StackLimit` field" of the thread, and what uses
+the stack afterwards "breaks the invariant expected by the Win32 API functions
+like `__chkstk()`". Its author also says there that it "can cause stack memory
+(including return addresses) to get corrupted". The change for JDK 27
+([openjdk/jdk27u, 206](https://github.com/openjdk/jdk27u/pull/206)) was open
+on 2026-12-11; that page adds that it is the same on x64 and ARM64.
+
+What we read in the source of the JVM and measured with a debugger: the pages
+the JVM commits are those down to 32 KB below the Java frame, the guard page
+Windows grows the stack with is lost among them, and a native function that
+goes past the last one ends the process. It happens when compiled Java code
+touches its stack past a page nobody has used yet, which a function of the
+program that the library calls (a trace, a log) does.
+
+What the calls of the library need is in
+[evaluating/stack.md](../evaluating/stack.md): on Windows, up to 28 KB for an
+ordinary call and 106 KB for an answer in JSON 64 levels deep.
+
+## Decision
+
+- **Every function of the C ABI begins by making the stack below it ready**,
+  on Windows (`crates/kmipkit-ffi/src/stack.rs`): 320 KB, 640 KB in a debug
+  build. If the thread has them already, which it says itself (`StackLimit`),
+  that is a comparison. If not, the library commits them, puts a guard page
+  at the last one and touches it: Windows does then what it does whenever a
+  stack grows, puts the next guard below and corrects `StackLimit`. The
+  repair of JDK 28 rests on the same: it touches the pages and lets Windows
+  do it.
+- **It asks nothing of the program.** The option of the JVM that avoids the
+  defect is no longer needed for this library.
+- **It stops above the end of the stack**: 64 KB over it, or over the pages a
+  JVM protects there to notice that its stack is over. A call made with less
+  stack than that left has what is left, as before.
+- **A test holds every call to three quarters of what is made ready**, in
+  each build and system of CI, and another reads answers 64 levels deep from
+  Java, in the three encodings, in threads that the defect has reached.
+- **The probe keeps its own thread.** It must not be cut, and it costs
+  nothing to keep both.
+
+## Why not
+
+- **Less than 32 KB for every call.** The calls that connect are at 21 to
+  28 KB without counting what another version of OpenSSL or of Windows takes, and it
+  would not be enough: with `StackLimit` wrong, a function of OpenSSL or of
+  Windows with a frame of a page or more writes over frames in use, at any
+  depth.
+- **Deep answers, or every call, in a thread of the library's own.** The
+  first leaves what is above. The second costs two switches of threads in
+  each call and moves the functions of the program to another thread, or
+  costs two more for each of them.
+- **A decoder that does not recurse.** It is one of the uses of the stack,
+  not all of them.
+- **An option of the JVM in the documentation.** A library cannot rest on it.
+
+## Consequences
+
+- On Windows, each thread that calls the library has 320 KB of its stack
+  committed, in any language: memory that counts for the process, of the
+  stack the thread had reserved already.
+- It holds for any program whose thread arrives in that state, not only Java.
+- The stack a program gives its threads is its own business: with less than
+  some 384 KB, the deepest messages may not fit, as in any system.
+- The code that does it can go when no JDK in use has the defect.

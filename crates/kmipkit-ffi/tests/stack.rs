@@ -6,8 +6,12 @@
 //! system. `docs/evaluating/stack.md` has the table this file prints:
 //!
 //! ```text
-//! cargo test --release -p kmipkit-ffi --test stack -- --nocapture
+//! cargo test --release -p kmipkit-ffi --test stack -- --nocapture --test-threads=1
 //! ```
+//!
+//! No call may use more than three quarters of what `src/stack.rs` makes
+//! ready for it on Windows; CI holds the release build and the debug one to
+//! that, on every system.
 
 #![cfg(all(feature = "async", target_pointer_width = "64"))]
 
@@ -46,6 +50,7 @@ use kmipkit_c::memory::*;
 use kmipkit_c::operations::*;
 use kmipkit_c::serve::*;
 use kmipkit_c::shortcuts::kmip_create_request_set_aes_key;
+use kmipkit_c::stack::READY;
 use kmipkit_c::status::*;
 use kmipkit_c::structures::{kmip_item_key_block, kmip_item_symmetric_key};
 
@@ -105,8 +110,12 @@ impl Measures {
     }
 }
 
-/// Runs `work` in a thread with stack enough to paint, and prints what it
-/// measured.
+/// The most a call may use: what is left is for the code of the program
+/// that calls, and for a system or an OpenSSL that takes more than these.
+const LIMIT: usize = READY / 4 * 3;
+
+/// Runs `work` in a thread with stack enough to paint, prints what it
+/// measured and holds it to the limit.
 fn measured(work: impl FnOnce(&mut Measures) + Send + 'static) {
     let measures = thread::Builder::new()
         .stack_size(PAINTED * 4)
@@ -120,6 +129,12 @@ fn measured(work: impl FnOnce(&mut Measures) + Send + 'static) {
         .unwrap();
     for (name, used) in &measures {
         println!("| {name} | {:.1} |", *used as f64 / 1024.0);
+    }
+    for (name, used) in measures {
+        assert!(
+            used <= LIMIT,
+            "{name} uses {used} bytes of stack, more than {LIMIT}"
+        );
     }
 }
 
@@ -162,6 +177,7 @@ fn bytes(bytes: &[u8]) -> kmip_bytes {
 /// What a connection is made with, alive while its options are used.
 struct Ground {
     host: CString,
+    name: CString,
     ca: Vec<u8>,
     certificate: Vec<u8>,
     key: Vec<u8>,
@@ -170,7 +186,8 @@ struct Ground {
 impl Ground {
     fn new(certificates: &Certificates) -> Ground {
         Ground {
-            host: CString::new("localhost").unwrap(),
+            host: CString::new("127.0.0.1").unwrap(),
+            name: CString::new("localhost").unwrap(),
             ca: certificates.authority.certificate_pem(),
             certificate: certificates.client_pem(),
             key: certificates.client.key_pem(),
@@ -180,6 +197,7 @@ impl Ground {
     fn options(&self, port: u16) -> kmip_options {
         let mut options: kmip_options = init();
         options.host = self.host.as_ptr();
+        options.server_name = self.name.as_ptr();
         options.port = port;
         options.ca_pem = bytes(&self.ca);
         options.certificate_pem = bytes(&self.certificate);
@@ -584,6 +602,17 @@ fn nested_items() {
                     kmip_item_free(item);
                 }
             }
+        }
+        // As deep as a program can set `max_depth`. The code of a debug
+        // build takes more than is made ready for it there.
+        if !cfg!(debug_assertions) {
+            let mut limits = ttlv::Limits::default();
+            limits.max_depth = ttlv::Limits::DEEPEST;
+            let item = |value: &str| format!(r#"{{"tag":"0x540001","value":[{value}]}}"#);
+            let text = (0..limits.max_depth).fold(String::new(), |inner, _| item(&inner));
+            measures.add("Read JSON, 128 levels", || {
+                drop(codec::json::decode_with(&text, &limits).unwrap());
+            });
         }
     });
 }

@@ -70,6 +70,13 @@ native library alone is a release of the C library, not of the jar.
 - The format of a profile file is settled: a file with `format: 1` will be
   read the same way by every later version.
 
+### Fixed
+
+- On Windows with a JDK before 28, a server could end the process with an
+  answer nested deep, through a defect of the JDK (JDK-8394484). The fix is in
+  the native library: use this jar with a `kmipkit_c` that has it. The JVM
+  needs no option for it (docs/java/troubleshooting.md).
+
 ## [0.2.0] - 2026-12-10
 
 ### Added

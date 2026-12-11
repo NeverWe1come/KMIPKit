@@ -41,6 +41,7 @@ under the table says so.
 | [0031](0031-discovering-and-loading-server-profiles.md) | Discovering server profiles, and loading them at run time: hints, a detection that only suggests, one YAML file per profile | Accepted |
 | [0032](0032-where-an-error-comes-from-and-the-librarys-logs.md) | Where an error comes from (the library or the server), messages that say it, and the library's logs, off by default | Accepted |
 | [0033](0033-the-profile-probe.md) | The profile probe: what it measures, and no trace on the server | Accepted |
+| [0034](0034-the-stack-of-the-callers-thread.md) | The stack of the caller's thread is made ready by each function of the C ABI, on Windows | Accepted |
 
 [0026](0026-branches-and-contributions.md) supersedes
 [0009](0009-commit-directly-to-master.md) as a whole: the default branch is
@@ -91,6 +92,8 @@ and [0021](0021-versions-and-releases.md) and
 [0025](0025-publishing-to-registries.md): the probe is a sixth package, a
 version without a dated section in its changelog is never released, and the
 first publish of a crate is made by hand.
+[0034](0034-the-stack-of-the-callers-thread.md) adds to
+[0033](0033-the-profile-probe.md) and [0019](0019-the-c-abi.md).
 
 ## By question
 
