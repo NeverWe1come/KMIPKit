@@ -153,6 +153,9 @@ pub fn parse(arguments: impl IntoIterator<Item = String>) -> Result<(), String> 
             return Err(format!("--{name}: no such option"));
         };
         let value = if flag.value.is_empty() {
+            if inline.is_some() {
+                return Err(format!("--{name} takes no value"));
+            }
             "yes".to_string()
         } else {
             inline
@@ -163,20 +166,50 @@ pub fn parse(arguments: impl IntoIterator<Item = String>) -> Result<(), String> 
     }
     GIVEN
         .set(given)
-        .map_err(|_| "the command line was read twice".to_string())
+        .map_err(|_| "the command line was read twice".to_string())?;
+    // Whatever is wrong with a switch is said before anything is done.
+    for flag in FLAGS.iter().filter(|flag| flag.value.is_empty()) {
+        if let Some(value) = value_of(flag.name) {
+            switch(&value).ok_or_else(|| {
+                format!(
+                    "{} is {value:?}: a switch is 1, true, yes or on, or 0, false, no or off",
+                    variable(flag.name)
+                )
+            })?;
+        }
+    }
+    Ok(())
 }
 
-/// The value of an option, from its flag or from the environment; `None` if
-/// it is not set or is empty.
-pub fn option(name: &str) -> Option<String> {
+/// What the value of a switch says, or `None` if it says nothing.
+fn switch(value: &str) -> Option<bool> {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "1" | "true" | "yes" | "on" => Some(true),
+        "0" | "false" | "no" | "off" => Some(false),
+        _ => None,
+    }
+}
+
+/// The variable of the environment of an option.
+fn variable(name: &str) -> String {
+    format!("KMIPKIT_INTEROP_{}", name.replace('-', "_").to_uppercase())
+}
+
+/// What an option was given, on the command line or in the environment.
+fn value_of(name: &str) -> Option<String> {
     GIVEN
         .get()
         .and_then(|given| given.get(name).cloned())
-        .or_else(|| {
-            let variable = format!("KMIPKIT_INTEROP_{}", name.replace('-', "_").to_uppercase());
-            env::var(variable).ok()
-        })
+        .or_else(|| env::var(variable(name)).ok())
         .filter(|value| !value.is_empty())
+}
+
+/// The value of an option, from its flag or from the environment; `None` if
+/// it is not set, is empty, or is a switch that says no.
+pub fn option(name: &str) -> Option<String> {
+    let is_switch = |flag: &Flag| flag.name == name && flag.value.is_empty();
+    let value = value_of(name)?;
+    (!FLAGS.iter().any(is_switch) || switch(&value) == Some(true)).then_some(value)
 }
 
 /// The items of an option that is a list separated by commas.
@@ -234,7 +267,8 @@ pub fn usage() -> String {
          found as a report.\n\n\
          Usage: kmipkit-verify --host HOST [options]\n\n\
          Every option can also be given in the environment: --tls-port is \
-         KMIPKIT_INTEROP_TLS_PORT.\n\n",
+         KMIPKIT_INTEROP_TLS_PORT. A switch is then 1, true, yes or on, or 0, false, no or \
+         off.\n\n",
     );
     for flag in FLAGS {
         let left = if flag.value.is_empty() {

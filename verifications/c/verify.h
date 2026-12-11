@@ -92,7 +92,7 @@ void *reallocate(void *pointer, size_t size);
 char *options_parse(int count, char **arguments);
 /* The value of an option, from its flag or from the environment
  * (`--tls-port` is KMIPKIT_INTEROP_TLS_PORT; a flag wins). NULL if it is
- * not set or is empty. */
+ * not set, is empty, or is a switch that says no. */
 const char *option(const char *name);
 /* The items of an option that is a list separated by commas; false if the
  * option is not set. The caller frees the list. */

@@ -33,6 +33,16 @@ fn variable(name: &str) -> Option<String> {
         .filter(|value| !value.is_empty())
 }
 
+/// Whether a variable that is a switch says yes.
+fn switch(name: &str) -> bool {
+    let value = variable(name).unwrap_or_default().to_ascii_lowercase();
+    match value.trim() {
+        "1" | "true" | "yes" | "on" => true,
+        "" | "0" | "false" | "no" | "off" => false,
+        _ => panic!("KMIPKIT_INTEROP_{name} is neither yes nor no: {value:?}"),
+    }
+}
+
 /// The connection the `KMIPKIT_INTEROP_*` variables describe.
 fn builder() -> ClientBuilder {
     let host = variable("HOST").expect("set KMIPKIT_INTEROP_HOST (see docs/interop.md)");
@@ -53,7 +63,7 @@ fn builder() -> ClientBuilder {
     if let Some(ciphers) = variable("CIPHER_LIST") {
         tls = tls.cipher_list(ciphers);
     }
-    if variable("INSECURE").is_some() {
+    if switch("INSECURE") {
         tls = tls.insecure_skip_verification();
     }
 

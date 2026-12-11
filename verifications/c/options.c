@@ -83,6 +83,10 @@ static int flag_index(const char *name, size_t length)
     return -1;
 }
 
+static char *variable(const char *name);
+static int switch_value(const char *value);
+static const char *value_of(int index);
+
 char *options_parse(int count, char **arguments)
 {
     static bool registered = false;
@@ -103,6 +107,9 @@ char *options_parse(int count, char **arguments)
             return format_text("--%.*s: no such option", (int)length, body);
         }
         const char *value;
+        if (FLAGS[index].value[0] == '\0' && equals != NULL) {
+            return format_text("--%s takes no value", FLAGS[index].name);
+        }
         if (FLAGS[index].value[0] == '\0') {
             value = "yes";
         } else if (equals != NULL) {
@@ -115,25 +122,65 @@ char *options_parse(int count, char **arguments)
         free(given[index]);
         given[index] = copy_text(value);
     }
+    /* Whatever is wrong with a switch is said before anything is done. */
+    for (size_t i = 0; i < FLAG_COUNT; i++) {
+        const char *value = FLAGS[i].value[0] == '\0' ? value_of((int)i) : NULL;
+        if (value != NULL && switch_value(value) < 0) {
+            char *name = variable(FLAGS[i].name);
+            char *problem = format_text(
+                "%s is \"%s\": a switch is 1, true, yes or on, or 0, false, no or off", name,
+                value);
+            free(name);
+            return problem;
+        }
+    }
     return NULL;
 }
 
-const char *option(const char *name)
+/* The variable of the environment of an option, to free. */
+static char *variable(const char *name)
 {
-    int index = flag_index(name, strlen(name));
-    if (index < 0) {
-        return NULL;
+    text variable = {0};
+    text_add(&variable, "KMIPKIT_INTEROP_");
+    for (const char *c = name; *c != '\0'; c++) {
+        char upper = *c == '-' ? '_' : (char)toupper((unsigned char)*c);
+        text_add_bytes(&variable, &upper, 1);
     }
+    return variable.data;
+}
+
+/* What the value of a switch says: 1 yes, 0 no, -1 nothing. */
+static int switch_value(const char *value)
+{
+    static const char *const SAID[] = {"0", "1", "false", "true", "no", "yes", "off", "on"};
+    while (isspace((unsigned char)*value)) {
+        value++;
+    }
+    size_t length = strlen(value);
+    while (length > 0 && isspace((unsigned char)value[length - 1])) {
+        length--;
+    }
+    for (size_t i = 0; i < sizeof SAID / sizeof SAID[0]; i++) {
+        size_t same = 0;
+        while (same < length && tolower((unsigned char)value[same]) == SAID[i][same]) {
+            same++;
+        }
+        if (same == length && SAID[i][same] == '\0') {
+            return (int)(i % 2);
+        }
+    }
+    return -1;
+}
+
+/* What an option was given, on the command line or in the environment; NULL
+ * if nothing. */
+static const char *value_of(int index)
+{
     const char *value = given[index];
     if (value == NULL) {
-        text variable = {0};
-        text_add(&variable, "KMIPKIT_INTEROP_");
-        for (const char *c = name; *c != '\0'; c++) {
-            char upper = *c == '-' ? '_' : (char)toupper((unsigned char)*c);
-            text_add_bytes(&variable, &upper, 1);
-        }
-        const char *found = getenv(variable.data);
-        free(variable.data);
+        char *name = variable(FLAGS[index].name);
+        const char *found = getenv(name);
+        free(name);
         if (found != NULL) {
             /* Copied: what getenv returns may not outlive the next call. */
             free(from_environment[index]);
@@ -142,6 +189,16 @@ const char *option(const char *name)
         }
     }
     return value != NULL && value[0] != '\0' ? value : NULL;
+}
+
+const char *option(const char *name)
+{
+    int index = flag_index(name, strlen(name));
+    const char *value = index < 0 ? NULL : value_of(index);
+    if (value != NULL && FLAGS[index].value[0] == '\0' && switch_value(value) != 1) {
+        return NULL;
+    }
+    return value;
 }
 
 bool option_list(const char *name, strings *items)
@@ -185,7 +242,8 @@ char *options_usage(void)
              "found as a report.\n\n"
              "Usage: kmipkit-verify-c --host HOST [options]\n\n"
              "Every option can also be given in the environment: --tls-port is "
-             "KMIPKIT_INTEROP_TLS_PORT.\n\n");
+             "KMIPKIT_INTEROP_TLS_PORT. A switch is then 1, true, yes or on, or 0, false, no "
+             "or off.\n\n");
     for (size_t i = 0; i < FLAG_COUNT; i++) {
         if (FLAGS[i].value[0] == '\0') {
             text_addf(&usage, "  --%s\n      %s\n", FLAGS[i].name, FLAGS[i].help);

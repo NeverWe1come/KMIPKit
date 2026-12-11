@@ -207,6 +207,9 @@ jobs:
       - name: Build the verifier (macOS)
         if: runner.os == 'macOS'
         run: make -C verifications/c OPENSSL_PREFIX="$(brew --prefix openssl@3)"
+      - name: Check the options of the verifier
+        if: runner.os != 'Windows'
+        run: verifications/check-options.sh verifications/c/kmipkit-verify-c
       # What `make install` leaves is what a program is built against.
       - name: Install the library and build a program with pkg-config
         if: runner.os != 'Windows'

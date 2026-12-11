@@ -79,6 +79,8 @@ func parseOptions(arguments []string) error {
 			return fmt.Errorf("--%s: no such option", name)
 		}
 		switch {
+		case f.value == "" && hasValue:
+			return fmt.Errorf("--%s takes no value", f.name)
 		case f.value == "":
 			value = "yes"
 		case hasValue:
@@ -90,17 +92,54 @@ func parseOptions(arguments []string) error {
 		}
 		given[f.name] = value
 	}
+	// Whatever is wrong with a switch is said before anything is done.
+	for _, f := range flags {
+		if value := valueOf(f.name); f.value == "" && value != "" {
+			if _, ok := switchValue(value); !ok {
+				return fmt.Errorf("%s is %q: a switch is 1, true, yes or on, or 0, false, no or off",
+					variable(f.name), value)
+			}
+		}
+	}
 	return nil
 }
 
-// option is the value of an option, from its flag or from the environment;
-// "" if it is not set or is empty.
-func option(name string) string {
+// switchValue is what the value of a switch says; false, false if it says
+// nothing.
+func switchValue(value string) (on, ok bool) {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "1", "true", "yes", "on":
+		return true, true
+	case "0", "false", "no", "off":
+		return false, true
+	}
+	return false, false
+}
+
+// variable is the variable of the environment of an option.
+func variable(name string) string {
+	return "KMIPKIT_INTEROP_" + strings.ToUpper(strings.ReplaceAll(name, "-", "_"))
+}
+
+// valueOf is what an option was given, on the command line or in the
+// environment.
+func valueOf(name string) string {
 	if value, ok := given[name]; ok {
 		return value
 	}
-	variable := "KMIPKIT_INTEROP_" + strings.ToUpper(strings.ReplaceAll(name, "-", "_"))
-	return os.Getenv(variable)
+	return os.Getenv(variable(name))
+}
+
+// option is the value of an option, from its flag or from the environment;
+// "" if it is not set, is empty, or is a switch that says no.
+func option(name string) string {
+	value := valueOf(name)
+	if f, known := findFlag(name); known && f.value == "" {
+		if on, _ := switchValue(value); !on {
+			return ""
+		}
+	}
+	return value
 }
 
 // optionList is the items of an option that is a list separated by commas;
@@ -126,7 +165,8 @@ func usage() string {
 		"found as a report.\n\n" +
 		"Usage: kmipkit-verify-go --host HOST [options]\n\n" +
 		"Every option can also be given in the environment: --tls-port is " +
-		"KMIPKIT_INTEROP_TLS_PORT.\n\n")
+		"KMIPKIT_INTEROP_TLS_PORT. A switch is then 1, true, yes or on, or 0, false, no or " +
+		"off.\n\n")
 	for _, f := range flags {
 		if f.value == "" {
 			fmt.Fprintf(&out, "  --%s\n      %s\n", f.name, f.help)

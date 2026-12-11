@@ -85,6 +85,9 @@ public final class Options {
             }
             String value;
             if (flag.value.isEmpty()) {
+                if (equals >= 0) {
+                    return "--" + flag.name + " takes no value";
+                }
                 value = "yes";
             } else if (equals >= 0) {
                 value = body.substring(equals + 1);
@@ -95,22 +98,48 @@ public final class Options {
             }
             GIVEN.put(flag.name, value);
         }
+        // Whatever is wrong with a switch is said before anything is done.
+        for (Flag flag : FLAGS) {
+            String value = valueOf(flag.name);
+            if (flag.value.isEmpty() && value != null && !value.isEmpty() && switchValue(value) == null) {
+                return variable(flag.name) + " is \"" + value
+                    + "\": a switch is 1, true, yes or on, or 0, false, no or off";
+            }
+        }
         return null;
+    }
+
+    /** What the value of a switch says; null if it says nothing. */
+    private static Boolean switchValue(String value) {
+        return switch (value.strip().toLowerCase(Locale.ROOT)) {
+            case "1", "true", "yes", "on" -> Boolean.TRUE;
+            case "0", "false", "no", "off" -> Boolean.FALSE;
+            default -> null;
+        };
+    }
+
+    /** The variable of the environment of an option. */
+    private static String variable(String name) {
+        return "KMIPKIT_INTEROP_" + name.replace('-', '_').toUpperCase(Locale.ROOT);
+    }
+
+    /** What an option was given, on the command line or in the environment. */
+    private static String valueOf(String name) {
+        String value = GIVEN.get(name);
+        return value != null ? value : System.getenv(variable(name));
     }
 
     /**
      * The value of an option, from its flag or from the environment. Null if
-     * it is not set or is empty.
+     * it is not set, is empty, or is a switch that says no.
      */
     public static String option(String name) {
-        if (flag(name) == null) {
+        Flag flag = flag(name);
+        String value = flag == null ? null : valueOf(name);
+        if (value == null || value.isEmpty()) {
             return null;
         }
-        String value = GIVEN.get(name);
-        if (value == null) {
-            value = System.getenv("KMIPKIT_INTEROP_" + name.replace('-', '_').toUpperCase(Locale.ROOT));
-        }
-        return value != null && !value.isEmpty() ? value : null;
+        return flag.value.isEmpty() && !Boolean.TRUE.equals(switchValue(value)) ? null : value;
     }
 
     /** The items of an option that is a list separated by commas; null if it is not set. */
@@ -134,7 +163,8 @@ public final class Options {
         usage.append(PROGRAM).append(": tries everything KMIP defines against a server and writes what it ")
             .append("found as a report.\n\nUsage: ").append(PROGRAM).append(" --host HOST [options]\n\n")
             .append("Every option can also be given in the environment: --tls-port is ")
-            .append("KMIPKIT_INTEROP_TLS_PORT.\n\n");
+            .append("KMIPKIT_INTEROP_TLS_PORT. A switch is then 1, true, yes or on, or 0, false, no or ")
+            .append("off.\n\n");
         for (Flag flag : FLAGS) {
             if (flag.value.isEmpty()) {
                 usage.append("  --").append(flag.name).append("\n      ").append(flag.help).append('\n');

@@ -92,6 +92,8 @@ def parse(arguments: list[str]) -> None:
         if name not in _NAMES:
             raise OptionError(f"--{name}: no such option")
         if name in _SWITCHES:
+            if equals:
+                raise OptionError(f"--{name} takes no value")
             value = "yes"
         elif equals:
             value = rest
@@ -101,16 +103,42 @@ def parse(arguments: list[str]) -> None:
         else:
             raise OptionError(f"--{name} needs a value")
         _given[name] = value
+    # Whatever is wrong with a switch is said before anything is done.
+    for name in _SWITCHES:
+        value = _value_of(name)
+        if value and _switch(value) is None:
+            raise OptionError(
+                f'{_variable(name)} is "{value}": a switch is 1, true, yes or on, or 0, false, '
+                "no or off"
+            )
+
+
+def _switch(value: str) -> bool | None:
+    """What the value of a switch says; None if it says nothing."""
+    said = value.strip().lower()
+    if said in ("1", "true", "yes", "on"):
+        return True
+    return False if said in ("0", "false", "no", "off") else None
+
+
+def _variable(name: str) -> str:
+    return "KMIPKIT_INTEROP_" + name.upper().replace("-", "_")
+
+
+def _value_of(name: str) -> str | None:
+    """What an option was given, on the command line or in the environment."""
+    value = _given.get(name)
+    return value if value is not None else os.environ.get(_variable(name))
 
 
 def option(name: str) -> str | None:
     """The value of an option, from its flag or from the environment. None if
-    it is not set or is empty."""
+    it is not set, is empty, or is a switch that says no."""
     if name not in _NAMES:
         return None
-    value = _given.get(name)
-    if value is None:
-        value = os.environ.get("KMIPKIT_INTEROP_" + name.upper().replace("-", "_"))
+    value = _value_of(name)
+    if value and name in _SWITCHES and not _switch(value):
+        return None
     return value or None
 
 
@@ -130,7 +158,8 @@ def usage() -> str:
         "found as a report.\n\n"
         f"Usage: {PROGRAM} --host HOST [options]\n\n"
         "Every option can also be given in the environment: --tls-port is "
-        "KMIPKIT_INTEROP_TLS_PORT.\n\n"
+        "KMIPKIT_INTEROP_TLS_PORT. A switch is then 1, true, yes or on, or 0, false, no or "
+        "off.\n\n"
     ]
     for name, value, help_text in FLAGS:
         if value:

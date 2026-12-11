@@ -80,7 +80,7 @@ cargo test -p kmipkit --test interop -- --ignored --nocapture --test-threads 1
 | `CERT`, `KEY` | PEM files with the client certificate and its private key. | no client certificate |
 | `PKCS12`, `PKCS12_PASSWORD` | A PKCS#12 archive with the client certificate and key, instead of `CERT` and `KEY`. | |
 | `SERVER_NAME` | The name in the server's certificate, when it is not `HOST`. | `HOST` |
-| `INSECURE` | Set to anything to accept any server certificate. | verify |
+| `INSECURE` | `1`, `true`, `yes` or `on`: accept any server certificate. | verify |
 | `CIPHER_LIST` | TLS 1.2 cipher suites, in OpenSSL's format. | OpenSSL's defaults |
 | `HTTPS_PATH` | Use HTTPS, with this path (`/kmip`). | straight over TLS |
 | `ENCODING` | `ttlv`, `json` or `xml`. | `ttlv` |

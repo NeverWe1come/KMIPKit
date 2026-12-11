@@ -200,6 +200,7 @@ jobs:
             echo "the battery says it ran without a server" >&2
             exit 1
           fi
+          ../check-options.sh ./kmipkit-verify-go
 
   # One check that stands for every job above: the one the rulesets
   # require (docs/branching.md), so that a job added, renamed or with

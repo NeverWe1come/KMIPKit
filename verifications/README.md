@@ -73,6 +73,9 @@ in the current directory. The options, which `--help` lists:
 
 Every option can be given in the environment instead: `--tls-port` is
 `KMIPKIT_INTEROP_TLS_PORT`. That is the place for a password.
+A switch (`--insecure`, `--verbose`, `--help`) is there `1`, `true`, `yes` or
+`on`, or `0`, `false`, `no` or `off`; with anything else the program stops
+before it does anything (`check-options.sh` holds it in every language).
 
 The program ends with 0 when the verification was done, whatever the server
 supports, and with 1 when it could not be done (the server cannot be

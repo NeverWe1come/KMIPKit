@@ -138,6 +138,9 @@ jobs:
             echo "the battery says it ran without a server" >&2
             exit 1
           fi
+          verifications/check-options.sh java --enable-native-access=ALL-UNNAMED \
+            -Dkmipkit.library.path="$GITHUB_WORKSPACE/target/debug/libkmipkit_c.so" \
+            -jar verifications/java/target/kmipkit-verify.jar
 
   # One check that stands for every job above: the one the rulesets
   # require (docs/branching.md), so that a job added, renamed or with

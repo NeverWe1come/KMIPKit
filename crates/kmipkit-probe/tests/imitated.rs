@@ -1221,3 +1221,93 @@ fn a_transcript_is_a_new_file() {
     assert_eq!(server.operations().len(), asked);
     assert_eq!(fs::read_to_string(&path).unwrap(), text);
 }
+
+/// Without TTLV there is nothing to compare with: a form of the items that
+/// works shows that the server has them.
+#[test]
+fn extension_names_without_a_channel_in_ttlv() {
+    let (server, mut options, certificates) = started(&[
+        Deviation::JsonExtensionsByName,
+        Deviation::NamelessCertificates,
+        Deviation::ReadableAttributes,
+    ]);
+    owned_by_others(&server, &certificates);
+    let before = server.state().live();
+    options.channels = vec![kmipkit_probe::Channel::JsonHttps];
+    options.vendor = Some("cosmian".into());
+    let probe = kmipkit_probe::run(&options);
+    let found = outcome(&probe, "extension_names");
+    assert_eq!(*found, Outcome::Needs("by_name"), "{}", probe.report);
+    assert_eq!(server.state().live(), before);
+}
+
+/// The run is told to stop when an answer could not be read strictly: the
+/// request that reads it leniently is not sent, and shows nothing.
+#[test]
+fn a_lenient_reading_that_was_not_tried() {
+    let deviations = [Deviation::LooseNames, Deviation::ReadableAttributes];
+    let (_server, options, _certificates) = started(&deviations);
+    let whole = kmipkit_probe::run(&options);
+    let finding = |probe: &Probe| {
+        let found = probe.findings.iter().find(|f| f.setting == "text_reading");
+        found.unwrap().clone()
+    };
+    let found = finding(&whole);
+    assert_eq!(found.outcome, Outcome::Needs("lenient"), "{}", whole.report);
+    let strict = found.evidence[0];
+
+    let (_server, mut options, _certificates) = started(&deviations);
+    let stop = Arc::new(AtomicBool::new(false));
+    options.stop = Some(Arc::clone(&stop));
+    options.progress = Some(Progress::new(move |number, _| {
+        if number == strict {
+            stop.store(true, Ordering::SeqCst);
+        }
+    }));
+    let probe = kmipkit_probe::run(&options);
+    let found = finding(&probe);
+    assert!(!matches!(found.outcome, Outcome::Needs(_)), "{found:?}");
+}
+
+/// What a server says of itself may be long, or have what a line of the
+/// profile cannot: the profile is valid, and says no name that is not the
+/// server's.
+#[test]
+fn a_server_with_odd_names() {
+    let long = "x".repeat(70_000);
+    let odd = "Odd\u{2028}\u{85}KMS\n\u{202e}\"#";
+    for (name, vendor) in [
+        (long.as_str(), "acme"),
+        (odd, "ac\u{1b}[2Jme"),
+        ("KMS", "acme"),
+    ] {
+        let (server, mut options, _certificates) = started(&[Deviation::ReadableAttributes]);
+        server.state().identity(vendor, name, "1.2.3");
+        options.read_only = true;
+        options.command = "kmipkit-probe --out a\nb`c".into();
+        let probe = kmipkit_probe::run(&options);
+        let profile = probe.profile.unwrap();
+        kmipkit::profiles::validate(&profile).unwrap();
+        assert!(profile.len() < 10_000, "{}", profile.len());
+        let odd = |c: char| c.is_control() && c != '\n' || "\u{2028}\u{202e}".contains(c);
+        assert!(!profile.contains(odd), "{profile:?}");
+        assert_eq!(profile.contains("identifies:"), name == "KMS", "{profile}");
+        let report = probe.report;
+        assert!(
+            report.contains("Command: `kmipkit-probe --out a b'c`"),
+            "{report}"
+        );
+    }
+}
+
+/// A name of spaces is no name: the next one is asked for.
+#[test]
+fn a_server_without_a_name() {
+    let (server, mut options, _certificates) = started(&[Deviation::ReadableAttributes]);
+    server.state().identity("Acme KMS", "  ", "1.2.3");
+    options.read_only = true;
+    let probe = kmipkit_probe::run(&options);
+    assert_eq!(probe.identity.name(), Some("Acme KMS"));
+    let profile = probe.profile.unwrap();
+    assert!(profile.contains("product: \"Acme KMS\""), "{profile}");
+}
