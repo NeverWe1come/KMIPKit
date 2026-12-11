@@ -211,6 +211,7 @@ impl Deviant {
     pub fn start(certificates: &Certificates, deviations: &[Deviation]) -> Deviant {
         let has = |deviation| deviations.contains(&deviation);
         let mut server = FakeServer::new(&[Version::V2_1, Version::V2_0]);
+        server.certifies = true;
         server.sends_unreadable_attribute = !has(Deviation::ReadableAttributes);
         server.keeps_records = has(Deviation::KeepsRecords);
         server.active_keys = has(Deviation::ActiveKeys);

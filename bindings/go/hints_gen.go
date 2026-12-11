@@ -2448,7 +2448,6 @@ var goNamesTable = [...][2]string{
 	{"kmip_probe_options.vendor", "ProbeOptions.Vendor"},
 	{"kmip_probe_result", "ProbeResult"},
 	{"kmip_probe_run", "Probe"},
-	{"kmip_probe_stop_now", "ProbeCommand"},
 	{"kmip_process", "Client.Process"},
 	{"kmip_process_request", "ProcessRequest"},
 	{"kmip_process_request.asynchronous_correlation_value", "ProcessRequest.AsynchronousCorrelationValue"},

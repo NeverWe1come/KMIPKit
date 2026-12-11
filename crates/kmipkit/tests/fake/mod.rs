@@ -1,11 +1,11 @@
 //! A minimal KMIP server for tests, written with the same `protocol` types
 //! as the client: it keeps objects in memory, each with its attributes and
-//! its state, and answers Create (of symmetric keys), Create Key Pair (whose
-//! keys are not real ones), Certify (a certificate nobody could verify, with
-//! the subject of Cosmian's *Certificate Attributes*), Register, Get, Get
+//! its state, and answers Create (of symmetric keys), Register, Get, Get
 //! Attributes, Locate, Activate, Revoke, Destroy, Add, Set, Modify and
 //! Delete Attribute, Encrypt, Decrypt, Discover Versions and Query. Any
-//! other operation is refused with *Operation Not Supported*.
+//! other operation is refused with *Operation Not Supported*, and so are
+//! Create Key Pair and Certify unless it is told to answer them
+//! ([`FakeServer::certifies`]).
 //!
 //! Its answer to *Query* says who it is as its fields
 //! [`FakeServer::vendor_identification`] and
@@ -113,6 +113,10 @@ pub struct FakeServer {
     /// Whether it refuses *Get Attributes* when the *Name* is asked for.
     /// False by default.
     pub refuses_names: bool,
+    /// Whether it answers Create Key Pair (with keys that are not real ones)
+    /// and Certify (with a certificate nobody could verify, whose subject is
+    /// that of Cosmian's *Certificate Attributes*). False by default.
+    pub certifies: bool,
     /// The operation that makes objects whose answer names another object
     /// instead: the oldest the server has. None by default.
     pub misnames: Option<Operation>,
@@ -201,6 +205,7 @@ impl FakeServer {
             active_keys: false,
             locates_names: NameSearch::Exact,
             refuses_names: false,
+            certifies: false,
             misnames: None,
             names_certificates: true,
             refuses: Vec::new(),
@@ -306,8 +311,10 @@ impl FakeServer {
                 format!("{operation:?} is not for you"),
             )),
             Some(Operation::Create) => self.create(fields, version),
-            Some(Operation::CreateKeyPair) => self.create_key_pair(fields, version),
-            Some(Operation::Certify) => self.certify(fields, version),
+            Some(Operation::CreateKeyPair) if self.certifies => {
+                self.create_key_pair(fields, version)
+            }
+            Some(Operation::Certify) if self.certifies => self.certify(fields, version),
             Some(Operation::Register) => self.register(fields, version),
             Some(Operation::Get) => self.get(fields, version),
             Some(Operation::GetAttributes) => self.get_attributes(fields, version),
@@ -845,8 +852,6 @@ impl FakeServer {
         if asked(QueryFunction::QueryOperations) {
             response.operations = [
                 Operation::Create,
-                Operation::CreateKeyPair,
-                Operation::Certify,
                 Operation::Register,
                 Operation::Get,
                 Operation::GetAttributes,
