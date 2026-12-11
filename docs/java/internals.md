@@ -103,6 +103,7 @@ builds; the tests that need it are skipped when neither is there.
 |---|---|
 | `ClientTest`, `AsyncPoolTest`, `ServeTest`, `NamesAndItemsTest` | What `crates/kmipkit-ffi/tests/c/abi.c` checks in C, in Java: names and statuses, items in the three encodings, attributes, a key's life with its errors, KMIP 3.0 over HTTPS and JSON, batches, a pool shared by threads, the asynchronous pool, a transport of the test's own, a handler and a listener; and that every object created was destroyed. |
 | `DeepAnswersTest` | Answers of 64 levels, in JSON, XML and TTLV, read in a JVM of their own in threads with a trace function: what ended the process on Windows before [decision 0034](../decisions/0034-the-stack-of-the-callers-thread.md). |
+| `OriginAndLogsTest` | Where each kind of error comes from, the messages and the detail; the library's logs: off by default, on from the program, the property and the environment, a logger that throws, and no secret in them at `TRACE`. |
 | `ReentryTest` | What a function the library calls may not do to the object it runs under, and what closing waits for. |
 | `SafetyTest` | The cases a review of the binding found. |
 | `SecretsTest` | No `toString()` of any request or response class (all of them, by reflection) shows a byte string or a password it was given. |

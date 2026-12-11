@@ -343,8 +343,7 @@ maintainer applies them with GitHub's API.
 | `release/**`, `hotfix/**` | Never force-pushed, never deleted. | No one |
 | `release/**`, `hotfix/**` | Changed by pull request: one approval, the code owners' review, approval after the last push, conversations resolved, the checks below passed with the branch up to date. | The administrators (the maintainer), who may push directly |
 | `fix/**`, `feature/**`, `chore/**`, `doc/**` and every other branch | None | |
-| Tags `rust-v*`, `c-v*`, `java-v*`, `python-v*`, `bindings/go/v*` | Never moved, never deleted. | No one |
-| Tags `probe-v*` (the [profile probe](probe.md), not released yet) | None yet: the maintainer adds them to the rule above before its first release. | |
+| Tags `rust-v*`, `c-v*`, `java-v*`, `python-v*`, `bindings/go/v*`, `probe-v*` | Never moved, never deleted. | No one |
 | The same tags | Not restricted on creation: in a repository of a personal account GitHub does not let GitHub Actions go around a ruleset, so a rule on who creates them would stop the release workflow too. Anyone with write access could create one; the release workflow and the maintainer are the only ones who should. | |
 | Branch names | Not restricted on creation: GitHub refuses a rule on branch names on this plan. Enforced on pull requests by the check `branch names` ([what checks the names](#what-checks-the-names)). | |
 

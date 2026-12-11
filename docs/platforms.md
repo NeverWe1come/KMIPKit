@@ -52,7 +52,9 @@ has the table and which OpenSSL each uses. Every release publishes them
 (the latest, 0.2.0): the archives `kmipkit_c-0.2.0-<platform>.tar.gz`
 (`.zip` on Windows) on the GitHub release
 [`c-v0.2.0`](https://github.com/NeverWe1come/KMIPKit/releases/tag/c-v0.2.0),
-and the wheels on [PyPI](https://pypi.org/project/kmipkit/).
+and the wheels on [PyPI](https://pypi.org/project/kmipkit/). The program
+[`kmipkit-probe`](probe.md) will have archives for the same five platforms
+from its first release on.
 
 ## Where it is tested
 
@@ -64,11 +66,12 @@ and Windows on x86-64.
 |---|:---:|:---:|:---:|---|
 | The tests of the Rust workspace (`cargo test --workspace`), with the asynchronous client: the default feature of `kmipkit-ffi`, `async`, turns on the feature `tokio` of `kmipkit` for every crate of the workspace | yes | yes | yes | `ci.yml` |
 | The tests of the Rust library without the asynchronous client (`cargo test -p kmipkit`) | yes | yes | yes | `ci.yml` |
-| Clippy, warnings as errors: the workspace, the library without the asynchronous client, the C library without its asynchronous pool | yes | | | `ci.yml` |
+| Clippy, warnings as errors: the workspace, the library without the asynchronous client, the C library without its asynchronous pool and the probe | yes | | | `ci.yml` |
 | Build with the oldest Rust supported (1.94): the workspace, and the library without the asynchronous client | yes | | | `ci.yml` |
 | The C library and its examples built as a C program would | make, CMake | make, CMake | CMake | `ci.yml` |
 | The C test program, with the address and undefined-behaviour sanitizers | yes | yes | | `ci.yml` (part of the Rust tests; Unix only) |
-| The C library without its asynchronous pool: its tests, the C program included, and a program built against it | yes | | | `ci.yml` |
+| The stack each call uses, in the build a release has ([the measures](evaluating/stack.md)) | yes | yes | yes | `ci.yml` |
+| The C library without its asynchronous pool and the probe: its tests, the C program included, and a program built against it | yes | | | `ci.yml` |
 | The C library installed with `make install` and found with pkg-config | yes | yes | | `ci.yml` |
 | Java 22 and Java 25 | yes | yes | yes | `java.yml` |
 | Python 3.10 and Python 3.15 | yes | yes | yes | `python.yml` |

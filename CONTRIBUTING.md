@@ -127,14 +127,14 @@ be accepted.
   [`docs/configuration.md`](docs/configuration.md) and a test in
   `tests/settings.rs`
   ([decision 0017](docs/decisions/0017-client-decisions-are-settings.md)).
-- **A new dependency is a decision.** The library has four
+- **A new dependency is a decision.** The library has five
   ([why each](docs/evaluating/supply-chain.md#the-five-that-were-chosen)),
   and one more behind the feature `profile-files`, the YAML parser
   ([why](docs/evaluating/supply-chain.md#with-profile-files)); another
   needs a reason that outweighs what every user then has to review, and
   must pass [`deny.toml`](deny.toml). The bindings have none.
 - **A change says what it changes for users.** A change to a published
-  package (the crate, the C library, Java, Python, Go) adds its line under
+  package (the crate, the C library, Java, Python, Go, the probe) adds its line under
   *Unreleased* in that package's `CHANGELOG.md`, in the same commit. A
   change that breaks the binary interface of the C library (see
   [`docs/releases.md`](docs/releases.md#the-abi-of-the-c-library)) says so
@@ -213,7 +213,7 @@ cargo xtask site
 
 CI also runs the tests on macOS and Windows; the tests of the library
 without its asynchronous client (`cargo test -p kmipkit`) and, on Linux,
-of the C library without its asynchronous pool (`cargo test -p
+of the C library without its asynchronous pool and the probe (`cargo test -p
 kmipkit-ffi --no-default-features`); builds with the oldest Rust
 supported; checks the dependencies against `deny.toml`
 (`cargo deny check`, if you have
@@ -238,7 +238,8 @@ GitHub release, then publishes to the registries
    break. The version is in `crates/kmipkit/Cargo.toml`,
    `crates/kmipkit-ffi/Cargo.toml`, `bindings/java/pom.xml`,
    `bindings/python/pyproject.toml` with `__version__` in
-   `src/kmipkit/__init__.py`, or `bindings/go/version.go`. A new version of
+   `src/kmipkit/__init__.py`, `bindings/go/version.go`, or
+   `crates/kmipkit-probe/Cargo.toml`. A new version of
    the crate `kmipkit` is also the one `crates/kmipkit-probe/Cargo.toml`
    asks for.
 2. In its `CHANGELOG.md`, move the lines under *Unreleased* to

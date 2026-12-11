@@ -31,20 +31,19 @@ goes past the last one ends the process. It happens when compiled Java code
 touches its stack past a page nobody has used yet, which a function of the
 program that the library calls (a trace, a log) does.
 
-What was measured before this decision, on Windows Server with JDK 22 and 25:
+What was measured on Windows Server with JDK 22 and 25, without this
+decision and with it. Each number is how many runs the defect ended:
 
-- With the debug library, a program with a trace function and the logs on
-  ended while it read answers of 64 levels, 20 times of 20
-  (`DeepAnswersTest`).
-- With the release library, which uses a quarter of the stack, the same
-  program never ended, 20 times of 20. It did end, 20 of 20, when Java
-  code touched the stack of the thread 72 KB below its start just before
-  one JSON document of 64 levels was read, which is the defect at its
-  plainest. So the release library could be ended too, though no program
-  was found that meets it without help.
+| Library | Program | Before | After |
+|---|---|---|---|
+| Debug | `DeepAnswersTest`: a trace function and the logs on, answers of 64 levels | 10 of 10 | 0 of 10 |
+| Release | The same | 0 of 20 | 0 of 10 |
+| Release | One JSON document of 64 levels, read just after Java code touched the stack of the thread 72 KB below its start | 20 of 20 | 0 of 10 |
 
-With the decision in place neither program ended, with either library, 20
-times of 20 each.
+The release library uses a quarter of the stack of the debug one. The last
+row damages the thread on purpose: it is the defect at its plainest. So the
+release library could be ended too, though no program was found that meets
+the defect without help.
 
 What the calls of the library need is in
 [evaluating/stack.md](../evaluating/stack.md): on Windows, up to 28 KB for an

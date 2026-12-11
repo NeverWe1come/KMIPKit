@@ -5,6 +5,12 @@ Everything written about KMIPKit, by who reads it. The
 pages, with a sidebar and search, are on the website:
 <https://neverwe1come.github.io/KMIPKit/> ([how it is made](website/README.md)).
 
+These pages describe the branch `main`, which can be ahead of the last
+release: the changelog of each package says, under *Unreleased*, what is not
+in a release yet. For the pages of a release, open its tag on GitHub
+(`rust-v0.2.0`, `c-v0.2.0`, `java-v0.2.0`, `python-v0.2.0`,
+`bindings/go/v0.2.0`).
+
 ## I am new to KMIP
 
 | Read | For |

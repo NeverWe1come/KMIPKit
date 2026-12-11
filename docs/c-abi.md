@@ -434,6 +434,10 @@ workspace that allows `unsafe`.
 | `src/generated.rs` | *Generated.* The C structure of every request and response and its conversion to and from the Rust payload. |
 | `src/operations.rs`, `src/batch.rs`, `src/aio.rs` | Sending: alone, in a batch, without waiting. |
 | `src/client.rs`, `src/serve.rs` | Connections, pools, a transport of the caller; listeners and handlers. |
+| `src/shortcuts.rs`, `src/structures.rs` | The shortcuts that fill more than their arguments; the structures from named fields. |
+| `src/detect.rs`, `src/probe.rs` | Which profile a server needs; the profile probe. |
+| `src/logs.rs` | The logger behind `kmip_log_set` and `KMIPKIT_LOG`. |
+| `src/stack.rs` | The stack of the caller's thread, made ready on Windows ([decision 0034](decisions/0034-the-stack-of-the-callers-thread.md)). |
 | `include/*.h` | *Generated.* |
 | `abi.txt` | *Generated.* The interface the headers describe, as a list, and the ABI number: what `cargo xtask ffi --since <old abi.txt>` compares to find a break ([the ABI](releases.md#the-abi-of-the-c-library)). |
 | `Makefile`, `kmipkit.pc.in` | `make install` and `make dist` ([building](c/building.md)). |
@@ -476,6 +480,7 @@ or the one `CC` names) does all of this:
 | `the_guide_names_everything_the_header_declares` | Every function, type, constant, field and operation of the header is named somewhere in this guide. |
 | `the_logs_reach_c_from_the_environment_and_from_code` | `tests/c/logs.c` runs with `KMIPKIT_LOG` and `KMIPKIT_LOG_FILE` set, and sets `kmip_log_set`, which wins; no line has a secret. |
 | `tests/probe.rs` | The probe ([testing](testing.md#the-profile-probe)): `tests/c/probe.c` and the examples `probe` and `kmipkit_probe`, with the sanitizers, against a server that departs from KMIP. Each scenario gives what every language gives; whatever ends the run (its end, a stop from another thread, Ctrl-C, SIGTERM, `kill -9` and then `--cleanup`), the server is as it was. |
+| `tests/stack.rs` | How much stack each call uses: none may take more than three quarters of what the library makes ready on Windows ([the measures](evaluating/stack.md)). It runs on Windows too. |
 | `the_header_is_accepted_by_a_c_plus_plus_compiler` | The header compiles as C++11 and C++17 with every warning an error (if there is a C++ compiler: `c++`, or `CXX`). |
 | `the_header_leaves_out_what_a_build_without_a_feature_lacks` | With `KMIP_NO_ASYNC`, the header declares nothing of the asynchronous pool; with `KMIP_NO_PROBE`, nothing of the probe. |
 | `hints_name_what_the_header_has` (in `src/status.rs`) | Every hint of the library, as C gives it, names what the header has and nothing of Rust, and is the line of [`tests/hints.txt`](../crates/kmipkit-ffi/tests/hints.txt) the bindings translate ([hints](c/errors.md#hints)). |

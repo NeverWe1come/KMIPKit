@@ -23,6 +23,7 @@ crates/kmipkit/
     transport/        TLS and HTTPS, the listener, encodings: the only layer that does I/O
     client/           Client, Call, Batch, Pool, settings, errors, trace; aio/ for the asynchronous client
     aio.rs            kmipkit::aio, behind the feature `tokio`
+    logging.rs        the library's logs: their targets, and the conn=N call=M of each line
     s2c/              answering the requests a server sends
     secret.rs         Secret, which erases what it holds
   tests/              the integration tests (below)
@@ -64,6 +65,10 @@ covers and where it lives, are in [testing.md](../testing.md#levels):
   `settings.rs` and `profiles.rs`: the same server behind real TLS and
   HTTPS on the loopback interface (`tests/servers/`);
 - `tests/s2c.rs`: the listener, and answering a server;
+- `tests/logs.rs`: the library's logs, and that no secret is in them;
+- `tests/profile_files.rs`, `profile_files_limit.rs` and
+  `profile_identify.rs`: profiles loaded from files, and which one a server
+  needs;
 - `tests/interop.rs`: a real server, opt-in ([interop.md](../interop.md));
 - the fuzzers of `fuzz/` ([security](../evaluating/security.md#how-it-is-fuzzed)).
 

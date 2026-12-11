@@ -74,9 +74,9 @@ misbehave with the newer library:
 | Change | Breaks the ABI? |
 |---|---|
 | A function added; a structure, status, constant or event kind added | No |
-| A field added **at the end** of a structure that starts with `size` (requests, `kmip_options`, `kmip_listener_options`, `kmip_call`, `kmip_naming`, `kmip_settings`, `kmip_retry`, `kmip_vendor`, `kmip_transport`, `kmip_handler`) | No: the library reads no more than `size` says, and writes no more into a `kmip_settings` it fills (in a list of `kmip_vendor`, it steps by `size`) |
+| A field added **at the end** of a structure that starts with `size` (requests, `kmip_options`, `kmip_listener_options`, `kmip_call`, `kmip_naming`, `kmip_settings`, `kmip_retry`, `kmip_vendor`, `kmip_transport`, `kmip_handler`, `kmip_probe_options`) | No: the library reads no more than `size` says, and writes no more into a `kmip_settings` it fills (in a list of `kmip_vendor`, it steps by `size`) |
 | A field added **at the end** of a response or `kmip_buffer` (they start with `size` too) | No: the library writes no more than `size` says |
-| A field added at the end of `kmip_event` or `kmip_profile_entry` | No: the library allocates them, lends them and sets their `size` |
+| A field added at the end of `kmip_event`, `kmip_profile_entry`, `kmip_probe_finding`, `kmip_probe_object` or `kmip_probe_lost` | No: the library allocates them, lends them and sets their `size` |
 | A function removed, renamed, or with another signature | **Yes** |
 | Any change to a value held inside a structure (`kmip_bytes`, `kmip_id`, `kmip_data`, the lists: no `size`) | **Yes** |
 | A field inserted, removed, reordered or retyped in any structure | **Yes** |
@@ -467,6 +467,10 @@ the first, 0.1.0, was run
 | PyPI | The trusted publisher (project `kmipkit`, `NeverWe1come/KMIPKit`, `release.yml`, environment `pypi`); the environment `pypi` (approval; `main`, `release/*`, `hotfix/*`); `kmipkit` 0.1.0 and 0.2.0 published (each a sdist and five wheels). | Nothing. |
 | Maven Central | The environment `maven-central` and its four secrets; the [release key](#a-signature-from-maven-central), found on keyserver.ubuntu.com on 2026-12-10; the namespace `io.github.kmipkit`, *Verified* through the GitHub organisation `KMIPKit`; `io.github.kmipkit:kmipkit` 0.1.0 and 0.2.0 uploaded and validated, published by Central. | Nothing. |
 | Go | Nothing is needed; proxy.golang.org serves `v0.1.0` and `v0.2.0`. | |
+
+The release tags of the six packages, `probe-v*` included since 2026-12-11,
+are protected: none can be moved or deleted
+([what GitHub enforces](branching.md#what-github-enforces)).
 
 ### crates.io
 
