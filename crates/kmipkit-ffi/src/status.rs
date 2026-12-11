@@ -75,6 +75,7 @@ pub(crate) enum Failure {
     /// The library's answer.
     Library(Error),
     /// The system refused what the library needs to start: nothing was sent.
+    #[cfg(feature = "probe")]
     System(String),
     /// The library panicked: a defect. What `guard` reports for a panic it
     /// catches, for a place that learns of the panic after it was caught.
@@ -112,6 +113,7 @@ impl Failure {
                 details
             }
             Failure::Library(error) => kmip_error::of(&error),
+            #[cfg(feature = "probe")]
             Failure::System(message) => {
                 let mut details = kmip_error::plain(KMIP_STATUS_INTERNAL, &message);
                 details.nothing_was_sent = true;

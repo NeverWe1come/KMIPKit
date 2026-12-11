@@ -503,6 +503,7 @@ static int cleanup_of_freed(char **arguments)
 
 static int no_thread(void)
 {
+#ifdef __linux__
     kmip_options connection = KMIP_OPTIONS_INIT;
     connection.host = "127.0.0.1";
     kmip_probe_options options = KMIP_PROBE_OPTIONS_INIT;
@@ -511,7 +512,6 @@ static int no_thread(void)
     options.https_port = 1;
     kmip_probe_result *result = NULL;
     kmip_error *error = NULL;
-#ifdef __linux__
     /* Each thread counts as a process of its user. */
     struct rlimit before;
     CHECK(getrlimit(RLIMIT_NPROC, &before) == 0);

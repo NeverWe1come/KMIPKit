@@ -1020,13 +1020,9 @@ fn a_cleanup_where_the_standard_forms_are_not_read() {
         .args(json)
         .spawn()
         .unwrap();
-    // Killed once its key is there.
-    let start = Instant::now();
-    while server.state().stored() == 0 {
-        assert!(start.elapsed() < Duration::from_secs(60), "no key");
-        thread::sleep(Duration::from_millis(2));
-    }
-    thread::sleep(Duration::from_millis(5));
+    // Killed once its key is there and its Get waits for the answer: a run
+    // killed before would leave that fault to the Get of the cleanup.
+    until_lost(&server, &mut child);
     child.kill().unwrap();
     child.wait().unwrap();
     let (code, said) = cleaned(&server, &certificates, &directory.0, &json);

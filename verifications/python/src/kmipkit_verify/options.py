@@ -109,10 +109,10 @@ def parse(arguments: list[str]) -> None:
             raise OptionError(f"--{name} {port}: a port is a number from 1 to 65535")
     # Whatever is wrong with a switch is said before anything is done.
     for name in _SWITCHES:
-        value = _value_of(name)
-        if value and _switch(value) is None:
+        said = _value_of(name)
+        if said and _switch(said) is None:
             raise OptionError(
-                f'{_variable(name)} is "{value}": a switch is 1, true, yes or on, or 0, false, '
+                f'{_variable(name)} is "{said}": a switch is 1, true, yes or on, or 0, false, '
                 "no or off"
             )
 
