@@ -202,7 +202,7 @@ impl<O: Operation, C> Call<'_, O, C> {
 
     /// How long the exchange of this call may take, sending the request
     /// and reading the whole response, instead of the time the connection
-    /// was made with ([`ClientBuilder::exchange_timeout`](crate::ClientBuilder::exchange_timeout),
+    /// was made with ([`ClientBuilder::exchange_timeout`](crate::client::ClientBuilder::exchange_timeout),
     /// 120 seconds by default); `None` is no limit. Opening the connection
     /// again, if it was lost, has its own limit, and each attempt
     /// ([`Retry`](crate::client::Retry)) has this one.

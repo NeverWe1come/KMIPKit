@@ -471,7 +471,17 @@ fn a_call_has_a_time_of_its_own() {
         "{:?}",
         started.elapsed()
     );
-    // A batch too.
+    // A batch too, on a connection opened before the clock starts: the
+    // timeout closed the first one (opening one can take seconds on Windows).
+    let mut client = Client::builder("localhost")
+        .port(port)
+        .tls(certificates.config())
+        .version(Version::V2_1)
+        .timeout(Some(Duration::from_secs(5)))
+        .exchange_timeout(None)
+        .retry(Retry::never())
+        .connect()
+        .unwrap();
     let started = Instant::now();
     let mut batch = client.batch().timeout(Some(Duration::from_millis(300)));
     let request = kmipkit::protocol::operations::QueryRequest::default();
